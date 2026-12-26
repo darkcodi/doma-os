@@ -5,7 +5,7 @@ use smithay::utils::{Logical, Point, SERIAL_COUNTER, Serial};
 use crate::{
     decor::edge_cursor,
     state::State,
-    wm::{self, Edges, Take, WindowId},
+    wm::{self, Edges, WindowId},
 };
 
 /// What holds the window.
@@ -17,7 +17,7 @@ pub enum Holder {
 
 #[derive(Debug, Clone, Copy)]
 enum Kind {
-    Move(Take),
+    Move,
     Resize(Edges),
 }
 
@@ -40,12 +40,11 @@ impl State {
     pub(super) fn start_move(
         &mut self,
         window: WindowId,
-        take: Take,
         holder: Holder,
         button: u32,
         at: Point<f64, Logical>,
     ) {
-        self.start_drag(window, Kind::Move(take), holder, button, at);
+        self.start_drag(window, Kind::Move, holder, button, at);
     }
 
     pub(super) fn start_resize(
@@ -83,7 +82,7 @@ impl State {
     pub(crate) fn drag_for_app(&mut self, window: WindowId, edges: Option<Edges>, serial: Serial) {
         let kind = match edges {
             Some(edges) => Kind::Resize(edges),
-            None => Kind::Move(Take::Stack),
+            None => Kind::Move,
         };
         let time = self.now();
         let touch = self.seat.touch().clone();
@@ -137,7 +136,7 @@ impl State {
             let (window, kind) = (drag.window, drag.kind);
             let from = wm::Point::floor(drag.from.x, drag.from.y);
             let possible = match kind {
-                Kind::Move(take) => self.windows.wm.begin_move(window, from, take),
+                Kind::Move => self.windows.wm.begin_move(window, from),
                 Kind::Resize(edges) => {
                     self.force_cursor(Some(edge_cursor(edges)));
                     self.windows.wm.begin_resize(window, from, edges)

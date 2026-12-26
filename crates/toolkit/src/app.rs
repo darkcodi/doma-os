@@ -148,8 +148,6 @@ pub struct WindowSpec {
     pub resizable: bool,
     /// Everything in it is gone after a reboot. Its tab shows that.
     pub temporary: bool,
-    /// It opens next to the window with this key, instead of where it was the last time.
-    pub beside: Option<String>,
     /// It is a dialog of a window of another program: the handle that `xdg_foreign` gave that one.
     pub of_another: Option<String>,
 }
@@ -242,7 +240,6 @@ impl WindowSpec {
             min_size: (220.0, 120.0),
             resizable: true,
             temporary: false,
-            beside: None,
             of_another: None,
         }
     }
@@ -316,12 +313,6 @@ impl WindowSpec {
     /// Makes it a dialog of a window of another program, by the handle that `xdg_foreign` gave that one.
     pub fn of_another(mut self, handle: impl Into<String>) -> WindowSpec {
         self.of_another = Some(handle.into());
-        self
-    }
-
-    /// Opens it next to the window with this key, so that both can be seen.
-    pub fn beside(mut self, other: impl Into<String>) -> WindowSpec {
-        self.beside = Some(other.into());
         self
     }
 
@@ -491,16 +482,10 @@ impl Menu {
             format!("{app}.menu.window"),
             "Window",
             [
-                MenuItem::new(id("zoom"), "Zoom").does(WindowAction::Zoom),
-                MenuItem::new(id("hide"), "Hide in Deskbar")
+                MenuItem::new(id("maximize"), "Maximize").does(WindowAction::Maximize),
+                MenuItem::new(id("minimize"), "Minimize")
                     .keys("Alt+M")
-                    .does(WindowAction::Hide),
-                MenuItem::line(),
-                MenuItem::new(id("unstack"), "Take out of the stack").does(WindowAction::Unstack),
-                MenuItem {
-                    kind: MenuKind::OtherWindows,
-                    ..MenuItem::new(id("stack-with"), "Stack with")
-                },
+                    .does(WindowAction::Minimize),
             ],
         )
     }
@@ -893,12 +878,12 @@ impl<M: Send + 'static> Cx<'_, M> {
 
     /// Makes a window as large as useful, or as it was before.
     pub fn zoom(&mut self, window: impl Into<String>) {
-        self.act_on(window, WindowAction::Zoom);
+        self.act_on(window, WindowAction::Maximize);
     }
 
     /// Only the Deskbar shows the window then.
     pub fn hide(&mut self, window: impl Into<String>) {
-        self.act_on(window, WindowAction::Hide);
+        self.act_on(window, WindowAction::Minimize);
     }
 
     fn act_on(&mut self, window: impl Into<String>, action: WindowAction) {

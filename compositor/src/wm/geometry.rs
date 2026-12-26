@@ -170,10 +170,6 @@ impl Rect {
             (self.height - by.top - by.bottom).max(1),
         )
     }
-
-    pub(super) fn limited(self) -> Self {
-        Rect::at(self.origin().limited(), self.size().limited())
-    }
 }
 
 /// Room along the four sides.

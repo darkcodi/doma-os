@@ -93,7 +93,6 @@ fn window(id: u64, app: &str, title: &str) -> Window {
         id,
         app: app.into(),
         title: title.into(),
-        workspace: 1,
         ..Window::default()
     }
 }
@@ -218,7 +217,7 @@ fn a_click_on_a_line_shows_the_window_and_another_one_hides_it() {
     );
     assert_eq!(
         one(bar.act(Act::Line(2))).1,
-        Order::Window(2, WindowUse::Hide)
+        Order::Window(2, WindowUse::Minimize)
     );
     let mut home = window(2, "explorer", "Home");
     home.minimized = true;
@@ -241,29 +240,24 @@ fn a_line_has_a_menu_for_its_window() {
     let mut bar = bar();
     let mut a = window(1, "firefox", "The Harbor Museum");
     let mut b = window(2, "explorer", "Home");
-    (a.stack, b.stack, b.active) = (Some(1), Some(1), true);
+    (a.maximized, b.active) = (true, true);
     bar.hear(News::Windows(vec![a, b]));
     let menu = bar.menu_of("taskbar.window.1").unwrap();
     assert_eq!(menu, Menu::Window(2));
     assert_eq!(
         lines(&bar.menu(&menu)),
         [
-            "(Stacked with The Harbor Museum)",
             "Show (off)",
-            "Hide in the taskbar",
-            "Zoom",
-            "-",
-            "[x] Workspace 1",
-            "Workspace 2",
-            "Workspace 3",
-            "Workspace 4",
+            "Restore (off)",
+            "Minimize",
+            "Maximize",
             "-",
             "Close",
         ]
     );
     assert_eq!(
-        one(bar.choose(&menu, "taskbar.window.workspace.3")).1,
-        Order::Window(2, WindowUse::Workspace(3))
+        one(bar.choose(&menu, "taskbar.window.maximize")).1,
+        Order::Window(2, WindowUse::Maximize)
     );
     assert_eq!(
         one(bar.choose(&menu, "taskbar.window.close")).1,

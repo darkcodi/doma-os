@@ -11,7 +11,7 @@ use serde_json::Value;
 use super::display::Spot;
 use super::geometry::{Point, Size};
 
-pub(super) const VERSION: u32 = 1;
+pub(super) const VERSION: u32 = 2;
 
 /// Reads the value, or takes the default if it has another shape than expected.
 pub(super) fn or_default<'de, D: Deserializer<'de>, T: DeserializeOwned + Default>(
@@ -83,22 +83,19 @@ impl From<SavedSpot> for Spot {
     }
 }
 
-/// All windows, their stacks and workspaces.
+/// All windows.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default)]
 pub struct SavedWindows {
     /// For people who look into the file. No version refuses the file of another one.
     #[serde(deserialize_with = "or_default")]
     pub version: u32,
-    #[serde(deserialize_with = "or_default")]
-    pub workspace: u32,
-    #[serde(deserialize_with = "or_default")]
-    pub workspaces: u32,
-    #[serde(deserialize_with = "or_default")]
-    pub columns: u32,
     /// From the back to the front.
     #[serde(deserialize_with = "each")]
-    pub stacks: Vec<SavedStack>,
+    pub windows: Vec<SavedWindow>,
+    /// Version 1 had groups of windows that shared one place instead. They are read, and never written.
+    #[serde(skip_serializing, deserialize_with = "each")]
+    stacks: Vec<Group>,
     #[serde(deserialize_with = "or_default")]
     pub active: Option<u64>,
     /// The next window gets this ID or a higher one.
@@ -106,32 +103,50 @@ pub struct SavedWindows {
     pub next: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+impl SavedWindows {
+    pub fn new(windows: Vec<SavedWindow>, active: Option<u64>, next: u64) -> Self {
+        SavedWindows {
+            version: VERSION,
+            windows,
+            stacks: Vec::new(),
+            active,
+            next,
+        }
+    }
+
+    /// Every window by itself, also those from version 1.
+    pub(super) fn all(self) -> Vec<SavedWindow> {
+        let mut windows = self.windows;
+        for mut group in self.stacks {
+            // The one in front of its group comes last.
+            group.windows.sort_by_key(|window| window.id == group.front);
+            windows.extend(group.windows.into_iter().map(|window| SavedWindow {
+                minimized: group.minimized,
+                maximized: group.zoomed && group.zoomed_spot.is_none(),
+                spot: group.zoomed_spot.clone().or_else(|| group.spot.clone()),
+                ..window
+            }));
+        }
+        windows
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Default, Deserialize)]
 #[serde(rename_all = "kebab-case", default)]
-pub struct SavedStack {
-    /// From left to right.
+struct Group {
     #[serde(deserialize_with = "each")]
-    pub windows: Vec<SavedWindow>,
-    /// The ID of the window in front.
+    windows: Vec<SavedWindow>,
     #[serde(deserialize_with = "or_default")]
-    pub front: u64,
+    front: u64,
     #[serde(deserialize_with = "or_default")]
-    pub workspace: u32,
+    minimized: bool,
     #[serde(deserialize_with = "or_default")]
-    pub minimized: bool,
+    spot: Option<SavedSpot>,
     #[serde(deserialize_with = "or_default")]
-    pub spot: Option<SavedSpot>,
+    zoomed: bool,
+    /// Where a zoomed one was moved to.
     #[serde(deserialize_with = "or_default")]
-    pub zoomed: bool,
-    /// It was moved after it was zoomed, to here.
-    #[serde(
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "or_default"
-    )]
-    pub zoomed_spot: Option<SavedSpot>,
-    /// How far the tabs are from the left edge of the frame.
-    #[serde(deserialize_with = "or_default")]
-    pub slide: i32,
+    zoomed_spot: Option<SavedSpot>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -161,6 +176,10 @@ pub struct SavedWindow {
     #[serde(deserialize_with = "or_default")]
     pub modal: bool,
     #[serde(deserialize_with = "or_default")]
+    pub minimized: bool,
+    #[serde(deserialize_with = "or_default")]
+    pub maximized: bool,
+    #[serde(deserialize_with = "or_default")]
     pub fullscreen: bool,
     /// The app asked to fill this one.
     #[serde(
@@ -168,6 +187,8 @@ pub struct SavedWindow {
         deserialize_with = "or_default"
     )]
     pub fullscreen_display: Option<String>,
+    #[serde(deserialize_with = "or_default")]
+    pub spot: Option<SavedSpot>,
     #[serde(deserialize_with = "or_default")]
     pub attention: bool,
     /// The window with the highest number was active last.
@@ -184,24 +205,52 @@ mod tests {
         let saved: SavedWindows = serde_json::from_str(
             r#"{
                 "version": "two",
-                "workspace": -1,
                 "invented-later": {"a": 1},
-                "stacks": [
-                    "not a stack",
-                    {"windows": [{"id": 7, "app": "files", "mood": "good"}, 5], "spot": {"display": "Dell"}},
-                    {"windows": "none"}
+                "windows": [
+                    "not a window",
+                    {"id": 7, "app": "explorer", "mood": "good", "spot": {"display": "Dell"}},
+                    {"id": "none"}
                 ],
                 "active": 7
             }"#,
         )
         .unwrap();
         assert_eq!(saved.version, 0);
-        assert_eq!(saved.workspace, 0);
         assert_eq!(saved.active, Some(7));
-        assert_eq!(saved.stacks.len(), 2);
-        assert_eq!(saved.stacks[0].windows.len(), 1);
-        assert_eq!(saved.stacks[0].windows[0].app, "files");
-        assert_eq!(saved.stacks[0].spot, None, "half a place is no place");
+        assert_eq!(saved.windows.len(), 2);
+        assert_eq!(saved.windows[0].app, "explorer");
+        assert_eq!(saved.windows[0].spot, None, "half a place is no place");
+    }
+
+    #[test]
+    fn windows_that_shared_a_place_in_version_1_stand_alone() {
+        let spot = |x| {
+            format!(
+                r#"{{"display": "Dell", "x": {x}, "y": 20, "width": 400, "height": 300,
+                    "display-width": 1920, "display-height": 1080}}"#
+            )
+        };
+        let saved: SavedWindows = serde_json::from_str(&format!(
+            r#"{{
+                "version": 1, "workspace": 2, "workspaces": 4, "columns": 2,
+                "stacks": [
+                    {{"windows": [{{"id": 1}}, {{"id": 2}}], "front": 1, "workspace": 3, "spot": {}, "slide": 9}},
+                    {{"windows": [{{"id": 3}}], "front": 3, "minimized": true, "zoomed": true, "spot": {}}}
+                ],
+                "active": 3, "next": 4
+            }}"#,
+            spot(10),
+            spot(50),
+        ))
+        .unwrap();
+        let written = serde_json::to_value(&saved).unwrap();
+        assert_eq!(written.get("stacks"), None);
+        let windows = saved.all();
+        let ids: Vec<u64> = windows.iter().map(|window| window.id).collect();
+        assert_eq!(ids, [2, 1, 3], "the one in front comes last");
+        assert_eq!(windows[0].spot, windows[1].spot);
+        assert_eq!(windows[0].spot.as_ref().map(|spot| spot.x), Some(10));
+        assert!(windows[2].minimized && windows[2].maximized);
     }
 
     #[test]

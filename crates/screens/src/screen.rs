@@ -20,27 +20,27 @@ pub trait Screen {
     /// What the app says is in this window.
     fn describe(&self, window: u64) -> Described;
 
-    /// Controls the compositor draws around a window, in the window's own coordinates, so the tab is at a negative `y`.
-    /// By default only the tab, called `window.<app>.title`.
+    /// Controls the compositor draws around a window, in the window's own coordinates, so the title bar is at a negative
+    /// `y`. By default only the title bar, called `window.<app>.title`.
     fn frame_controls(&self, window: &Window) -> Vec<Node> {
-        if window.tab.width <= 0.0 || window.tab.height <= 0.0 {
+        if window.title_bar.width <= 0.0 || window.title_bar.height <= 0.0 {
             return Vec::new();
         }
         vec![Node {
-            id: format!("window.{}.tab", window.app),
+            id: format!("window.{}.title", window.app),
             role: "title-bar".into(),
             name: window.title.clone(),
             bounds: Rect {
-                x: window.tab.x - window.bounds.x,
-                y: window.tab.y - window.bounds.y,
-                ..window.tab
+                x: window.title_bar.x - window.bounds.x,
+                y: window.title_bar.y - window.bounds.y,
+                ..window.title_bar
             },
             actions: vec!["click".into()],
             ..Node::default()
         }]
     }
 
-    /// The window that would get a click at this point of the screen, by its content, its tab or one of its menus.
+    /// The window that would get a click at this point of the screen, by its content, its frame or one of its menus.
     fn window_at(&self, x: f64, y: f64) -> Option<u64>;
 
     /// Every program has handled the input it was sent, has described what it shows now, and that is on the screen.

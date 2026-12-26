@@ -193,7 +193,7 @@ impl Hands {
         let done = |()| Reply::Done;
         match order {
             // See `desktop::line`: the window has the connection to the compositor.
-            Order::Window(..) | Order::Workspace(_) => Err(refusal("The compositor isn't there.")),
+            Order::Window(..) => Err(refusal("The compositor isn't there.")),
             Order::Open { app, files } => services::open(self.bus()?, &app, &files).await.map(done),
             Order::Lock => services::lock(self.bus()?).await.map(done),
             Order::AtRisk => services::at_risk(self.bus()?).await.map(Reply::AtRisk),

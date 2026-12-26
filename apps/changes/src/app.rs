@@ -324,7 +324,7 @@ impl App for YourChanges {
                     .min_size(360.0, 420.0),
             ),
             Window::Diff => {
-                Some(WindowSpec::framed("diff", "Diff", look.size.open.diff).beside("main"))
+                Some(WindowSpec::framed("diff", "Diff", look.size.open.diff))
             }
             Window::Details => Some(
                 WindowSpec::framed("details", "Details", look.size.open.diff)

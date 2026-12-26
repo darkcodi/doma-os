@@ -1,4 +1,4 @@
-//! Running apps, their windows and stacks, and the small picture of every workspace.
+//! Running apps and their windows.
 
 use super::apps::{App, Catalog, Icon};
 use std::collections::BTreeMap;
@@ -45,16 +45,11 @@ pub struct Window {
     /// `explorer`, or the app ID of a third-party app.
     pub app: String,
     pub title: String,
-    /// Without its tab.
+    /// Without its frame.
     pub area: Area,
-    /// Where its tab begins, which is the order within a stack.
-    pub tab: f64,
     pub active: bool,
     pub minimized: bool,
-    /// Counts from 1.
-    pub workspace: u32,
-    /// Windows with the same number share a frame.
-    pub stack: Option<u64>,
+    pub maximized: bool,
     /// The window that this dialog belongs to.
     pub parent: Option<u64>,
     /// It wants to be looked at, and hasn't been yet.
@@ -84,44 +79,14 @@ pub struct WindowRow {
     pub front: bool,
     pub minimized: bool,
     pub attention: bool,
-    pub workspace: u32,
-}
-
-/// One workspace in the pager.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Page {
-    /// Counts from 1.
-    pub number: u32,
-    pub current: bool,
-    /// One for each stack, the active one last. Parts of the desktop, from 0 to 1.
-    pub frames: Vec<Frame>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Frame {
-    pub area: Area,
-    pub front: bool,
 }
 
 /// Everything that is open.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct Windows {
     all: BTreeMap<u64, Window>,
-    pub workspace: u32,
-    pub workspaces: u32,
     /// All displays together.
     pub desktop: Area,
-}
-
-impl Default for Windows {
-    fn default() -> Self {
-        Windows {
-            all: BTreeMap::new(),
-            workspace: 1,
-            workspaces: 4,
-            desktop: Area::default(),
-        }
-    }
 }
 
 /// What the taskbar itself is called among the apps.
@@ -173,17 +138,9 @@ impl Windows {
         at
     }
 
-    /// The windows that get a line, in the order in which their stacks were opened. Nothing moves when another window is
-    /// activated.
+    /// The windows that get a line, the oldest first. Nothing moves when another window is activated.
     fn listed(&self) -> Vec<&Window> {
-        let mut first: BTreeMap<u64, u64> = BTreeMap::new();
-        for window in self.all.values() {
-            if let Some(stack) = window.stack {
-                first.entry(stack).or_insert(window.id);
-            }
-        }
-        let mut windows: Vec<&Window> = self
-            .all
+        self.all
             .values()
             .filter(|w| {
                 // A dialog whose window is gone would otherwise be out of reach. The taskbar's own questions belong to
@@ -193,15 +150,7 @@ impl Windows {
                     .is_none_or(|parent| !self.all.contains_key(&parent));
                 alone && w.app != OWN
             })
-            .collect();
-        windows.sort_by(|a, b| {
-            let place = |w: &Window| w.stack.and_then(|s| first.get(&s)).copied().unwrap_or(w.id);
-            place(a)
-                .cmp(&place(b))
-                .then(a.tab.total_cmp(&b.tab))
-                .then(a.id.cmp(&b.id))
-        });
-        windows
+            .collect()
     }
 
     /// The list of running apps: an app with one window has one line, and one with several has its name above them.
@@ -239,82 +188,12 @@ impl Windows {
                             .all
                             .values()
                             .any(|w| w.attention && w.parent == Some(window.id)),
-                    workspace: window.workspace,
                 }));
                 number += 1;
             }
         }
         rows
     }
-
-    /// The titles of the other windows that share a frame with this one.
-    pub fn stacked_with(&self, id: u64) -> Vec<&str> {
-        let Some(stack) = self.all.get(&id).and_then(|w| w.stack) else {
-            return Vec::new();
-        };
-        let mut others: Vec<&Window> = self
-            .all
-            .values()
-            .filter(|w| w.stack == Some(stack) && w.id != id && w.parent.is_none())
-            .collect();
-        others.sort_by(|a, b| a.tab.total_cmp(&b.tab).then(a.id.cmp(&b.id)));
-        others.iter().map(|w| w.title.as_str()).collect()
-    }
-
-    /// Every workspace with the frames on it.
-    pub fn pages(&self) -> Vec<Page> {
-        let front = self
-            .all
-            .values()
-            .find(|w| w.active && !w.minimized)
-            .map(|w| w.stack.ok_or(w.id));
-        let desktop = self.desktop;
-        (1..=self.workspaces.clamp(1, MOST_WORKSPACES))
-            .map(|number| {
-                let mut frames: Vec<(Result<u64, u64>, Area)> = Vec::new();
-                for window in self.all.values() {
-                    if window.workspace != number || window.minimized {
-                        continue;
-                    }
-                    let frame = window.stack.ok_or(window.id);
-                    // Windows in a stack are all in the same place, and count once.
-                    if !frames.iter().any(|(other, _)| *other == frame) {
-                        frames.push((frame, window.area));
-                    }
-                }
-                // The compositor doesn't say what covers what. The active one is certainly in front.
-                frames.sort_by_key(|(frame, _)| Some(*frame) == front);
-                Page {
-                    number,
-                    current: number == self.workspace,
-                    frames: frames
-                        .into_iter()
-                        .filter_map(|(frame, area)| {
-                            Some(Frame {
-                                area: part_of(area, desktop)?,
-                                front: Some(frame) == front,
-                            })
-                        })
-                        .collect(),
-                }
-            })
-            .collect()
-    }
-}
-
-/// More don't fit beside each other.
-const MOST_WORKSPACES: u32 = 8;
-
-/// Where something is as parts of the whole, cut off at its edges.
-fn part_of(area: Area, whole: Area) -> Option<Area> {
-    if whole.width <= 0.0 || whole.height <= 0.0 {
-        return None;
-    }
-    let left = ((area.x - whole.x) / whole.width).clamp(0.0, 1.0);
-    let top = ((area.y - whole.y) / whole.height).clamp(0.0, 1.0);
-    let right = ((area.x + area.width - whole.x) / whole.width).clamp(0.0, 1.0);
-    let bottom = ((area.y + area.height - whole.y) / whole.height).clamp(0.0, 1.0);
-    (right > left && bottom > top).then(|| Area::new(left, top, right - left, bottom - top))
 }
 
 /// What to call a window. Apps can send any text, or none.
@@ -337,7 +216,6 @@ mod tests {
             app: app.into(),
             title: title.into(),
             area: Area::new(0.0, 0.0, 100.0, 100.0),
-            workspace: 1,
             ..Window::default()
         }
     }
@@ -370,20 +248,15 @@ mod tests {
 
     /// The scene `desktop` of the mock.
     fn the_mock() -> Windows {
-        let stacked = |mut w: Window, tab: f64| {
-            w.stack = Some(9);
-            w.tab = tab;
-            w
-        };
-        let mut script = stacked(window(4, "editor", "script.txt"), 118.0);
+        let mut script = window(4, "editor", "script.txt");
         script.active = true;
         windows(vec![
             window(1, "firefox", "The Harbor Museum"),
             window(2, "explorer", "Home"),
             window(3, "viewer", "harbor.jpg"),
             script,
-            stacked(window(5, "terminal", "Terminal"), 225.0),
-            stacked(window(6, "editor", "studio-notes.txt"), 328.0),
+            window(5, "terminal", "Terminal"),
+            window(6, "editor", "studio-notes.txt"),
         ])
     }
 
@@ -456,51 +329,6 @@ mod tests {
     fn a_window_without_a_title_is_called_like_its_app() {
         let all = windows(vec![window(1, "org.example.Player", " \n")]);
         assert_eq!(lines(&all), ["0 Player"]);
-    }
-
-    #[test]
-    fn the_pager_shows_a_stack_once_and_the_active_one_in_front() {
-        let mut windows = the_mock();
-        let mut away = window(7, "blender", "Blender");
-        away.workspace = 3;
-        away.area = Area::new(500.0, 250.0, 1000.0, 1000.0);
-        windows.change(away);
-        let mut hidden = window(8, "vlc", "VLC");
-        hidden.minimized = true;
-        windows.change(hidden);
-
-        let pages = windows.pages();
-        assert_eq!(pages.len(), 4);
-        assert!(pages[0].current && !pages[2].current);
-        assert_eq!(pages[0].frames.len(), 4, "three windows and one stack");
-        assert!(pages[0].frames[3].front);
-        assert_eq!(
-            pages[2].frames,
-            [Frame {
-                area: Area::new(0.5, 0.5, 0.5, 0.5),
-                front: false
-            }],
-            "cut off at the edge of the desktop"
-        );
-        assert!(pages[1].frames.is_empty());
-    }
-
-    #[test]
-    fn without_a_display_the_pager_is_empty_but_there() {
-        let mut windows = the_mock();
-        windows.desktop = Area::default();
-        assert!(windows.pages().iter().all(|page| page.frames.is_empty()));
-        windows.workspaces = 0;
-        assert_eq!(windows.pages().len(), 1);
-        windows.workspaces = u32::MAX;
-        assert_eq!(windows.pages().len(), MOST_WORKSPACES as usize);
-    }
-
-    #[test]
-    fn says_what_a_window_is_stacked_with() {
-        let windows = the_mock();
-        assert_eq!(windows.stacked_with(4), ["Terminal", "studio-notes.txt"]);
-        assert!(windows.stacked_with(1).is_empty());
     }
 
     #[test]

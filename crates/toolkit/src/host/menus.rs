@@ -25,7 +25,6 @@ impl Host {
         let owner_id = owner.elements[element].view.id.clone();
         let from_app = items.is_none();
         let items = items.unwrap_or_else(|| self.app.menu(&owner.spec.key, &owner_id));
-        let items = self.fill_in(win, items);
         self.close_menus();
         if items.is_empty() {
             return;

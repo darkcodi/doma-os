@@ -4,7 +4,7 @@
 //! this one, which is the session manager. The kernel says whose they are, and never the program itself.
 //!
 //! **Two names for a window.** A program calls its windows by keys of its own, which it also sets as `xdg_toplevel_tag_v1`. The
-//! Deskbar and Search use the numbers of [`crate::wm`]. The two are joined here, by process and key.
+//! taskbar and Search use the numbers of [`crate::wm`]. The two are joined here, by process and key.
 
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
@@ -21,10 +21,7 @@ use doma_screens::protocol::{Rect, Window};
 use serde::Serialize;
 use smithay::{
     input::keyboard::Layout,
-    reexports::{
-        calloop::{Interest, Mode, PostAction, generic::Generic},
-        wayland_server::{Resource, protocol::wl_surface::WlSurface},
-    },
+    reexports::calloop::{Interest, Mode, PostAction, generic::Generic},
 };
 
 use crate::{
@@ -52,12 +49,8 @@ pub(super) struct Lines {
     /// When `Super` was tapped before anybody listened.
     tapped: Option<Instant>,
     frames: Vec<FrameWish>,
-    /// Which window of a process opens next to which other one of it, by their keys.
-    beside: HashMap<(u32, String), String>,
     /// What those who watch windows know.
     windows: BTreeMap<u64, Window>,
-    /// The present workspace and their number, as far as those who watch know.
-    workspaces: (u32, u32),
     /// Something may be different from that.
     news: bool,
 }
@@ -89,7 +82,7 @@ struct FrameWish {
     pid: u32,
     /// `None`: all windows of the process.
     window: Option<String>,
-    style: String,
+    preview: bool,
     label: String,
 }
 
@@ -247,9 +240,7 @@ impl Lines {
     }
 
     fn forget(&mut self, id: ProgramId) {
-        if let Some(program) = self.programs.remove(&id) {
-            self.beside.retain(|(pid, _), _| *pid != program.pid);
-        }
+        self.programs.remove(&id);
         self.frames.retain(|wish| wish.by != id);
         let lost: Vec<_> = self
             .asked
@@ -355,16 +346,10 @@ impl State {
                     self.act_on(own.id, action);
                 }
             }
-            ToCompositor::ShowWorkspace { workspace } => {
-                let there = workspace.checked_sub(1).ok_or(wm::Refusal::NoWorkspace);
-                match there.and_then(|workspace| self.go_to_workspace(workspace)) {
-                    Ok(()) => {
-                        // The Deskbar has the keyboard after a click on its workspaces. The next key is for the window there.
-                        self.focused_layer = None;
-                        self.layout_changed();
-                    }
-                    Err(refusal) => tracing::debug!("{refusal}"),
-                }
+            ToCompositor::ToggleDesktop => {
+                self.focused_layer = None;
+                self.toggle_desktop();
+                self.layout_changed();
             }
             ToCompositor::SetLayout { layout } => self.set_layout(layout),
             ToCompositor::Commands {
@@ -437,11 +422,6 @@ impl State {
             } => {
                 self.dress_windows(id, window, pid, style, label);
             }
-            ToCompositor::OpenBeside { window, other } => {
-                let lines = &mut self.desktop.lines;
-                let pid = lines.programs[&id].pid;
-                lines.beside.insert((pid, window), other);
-            }
             ToCompositor::SetShortcuts { list } => {
                 let list = list
                     .into_iter()
@@ -508,11 +488,6 @@ impl State {
                         list.iter().map(|it| (it.id, it.clone())).collect();
                     Some(ToProgram::Windows { list })
                 }
-                Topic::Workspaces => {
-                    self.desktop.lines.workspaces = self.count_workspaces();
-                    let (current, count) = self.desktop.lines.workspaces;
-                    Some(ToProgram::Workspaces { current, count })
-                }
                 Topic::Lock => Some(ToProgram::Lock {
                     state: self.desktop.lock.state,
                 }),
@@ -538,9 +513,9 @@ impl State {
         }
     }
 
-    /// Tells those who watch windows and workspaces what is different. Part of the end of every turn.
+    /// Tells those who watch windows what is different. Part of the end of every turn.
     pub(super) fn tell_news(&mut self) {
-        // Where a window is matters once it is let go. Until then, every step of it would wake up the Deskbar and Search.
+        // Where a window is matters once it is let go. Until then, every step of it would wake up the taskbar and Search.
         if self.windows.wm.dragging().is_none() {
             self.tell_differences();
         }
@@ -564,12 +539,6 @@ impl State {
                 lines.tell(Topic::Windows, &ToProgram::WindowClosed { id });
             }
             lines.windows = now.into_iter().map(|window| (window.id, window)).collect();
-        }
-        let now = self.count_workspaces();
-        let lines = &mut self.desktop.lines;
-        if std::mem::replace(&mut lines.workspaces, now) != now {
-            let (current, count) = now;
-            lines.tell(Topic::Workspaces, &ToProgram::Workspaces { current, count });
         }
     }
 
@@ -625,7 +594,7 @@ impl State {
     }
 }
 
-/// Windows, for the Deskbar and Search.
+/// Windows, for the taskbar and Search.
 impl State {
     fn describe_windows(&self) -> Vec<Window> {
         self.windows
@@ -649,11 +618,9 @@ impl State {
             app: info.app.to_string(),
             title: info.title.to_string(),
             bounds: rect(info.content),
-            tab: rect(info.tab),
+            title_bar: rect(info.title_bar),
             active: info.active,
             visible: info.visible,
-            workspace: info.workspace + 1,
-            stack: info.stacked.then_some(info.stack.0),
             pid: info.pid,
             has_tree: info.key.is_some()
                 && programs
@@ -661,49 +628,24 @@ impl State {
                     .any(|program| info.pid == Some(program.pid)),
             parent: info.parent.map(|parent| parent.0),
             minimized: info.minimized,
+            maximized: info.maximized,
             attention: info.attention,
         }
     }
 
-    /// The present one, counted from 1, and how many there are.
-    fn count_workspaces(&self) -> (u32, u32) {
-        (
-            self.windows.wm.workspace() + 1,
-            self.windows.wm.workspaces(),
-        )
-    }
-
     fn act_on(&mut self, id: WindowId, action: WindowAction) {
-        match action {
-            WindowAction::Activate => {
-                // Usually the Deskbar or Search has the keyboard right now, because it was clicked.
-                self.focused_layer = None;
-                self.activate_window(id);
-                self.layout_changed();
-            }
-            WindowAction::Close => self.close_window(id),
-            WindowAction::Hide => self.minimize_window(id),
-            WindowAction::Zoom => self.zoom_window(id),
-            WindowAction::ToWorkspace { workspace } => {
-                let there = workspace.checked_sub(1).ok_or(wm::Refusal::NoWorkspace);
-                self.try_on_windows(|wm| wm.send_to_workspace(id, there?));
-            }
-            WindowAction::StackOnto { onto } => {
-                self.try_on_windows(|wm| wm.stack(id, WindowId(onto), None));
-            }
-            WindowAction::Unstack => {
-                self.windows.wm.unstack(id);
-                self.windows_changed();
-            }
-            WindowAction::Unknown => {}
+        if let WindowAction::Activate | WindowAction::Maximize | WindowAction::Restore = action {
+            // Usually the taskbar or Search has the keyboard right now, because it was clicked.
+            self.focused_layer = None;
+            self.layout_changed();
         }
-    }
-
-    fn try_on_windows(&mut self, change: impl FnOnce(&mut wm::Wm) -> Result<(), wm::Refusal>) {
-        match change(&mut self.windows.wm) {
-            Ok(()) => self.windows_changed(),
-            // Usually the window has been closed meanwhile.
-            Err(refusal) => tracing::debug!("{refusal}"),
+        match action {
+            WindowAction::Activate => self.activate_window(id),
+            WindowAction::Close => self.close_window(id),
+            WindowAction::Minimize => self.minimize_window(id),
+            WindowAction::Maximize => self.maximize_window(id),
+            WindowAction::Restore => self.restore_window(id),
+            WindowAction::Unknown => {}
         }
     }
 
@@ -732,12 +674,7 @@ impl State {
             (None, Some(pid)) => (pid, None),
             (None, None) => return,
         };
-        // The usual frame has no name in there.
-        let style = if style == "window" {
-            String::new()
-        } else {
-            style
-        };
+        let preview = style == "preview";
         let label = label.unwrap_or_default();
         lines
             .frames
@@ -746,7 +683,7 @@ impl State {
             by,
             pid,
             window,
-            style,
+            preview,
             label,
         };
         let meant: Vec<WindowId> = self
@@ -757,25 +694,12 @@ impl State {
             .map(|info| info.id)
             .collect();
         for id in meant {
-            self.set_window_style(id, &wish.style);
+            self.set_window_preview(id, wish.preview);
             self.set_window_label(id, &wish.label);
         }
-        if !(wish.style.is_empty() && wish.label.is_empty()) {
+        if wish.preview || !wish.label.is_empty() {
             self.desktop.lines.frames.push(wish);
         }
-    }
-
-    /// The window that a new one of the same process should open next to.
-    pub(crate) fn window_beside(&self, new: &WlSurface, key: Option<&str>) -> Option<WindowId> {
-        let pid = new
-            .client()
-            .and_then(|client| crate::clients::pid(&client))?;
-        let pid = u32::try_from(pid).ok()?;
-        let other = self.desktop.lines.beside.get(&(pid, key?.to_string()))?;
-        let mut windows = self.windows.wm.windows();
-        windows
-            .find(|info| info.pid == Some(pid) && info.key.as_deref() == Some(other))
-            .map(|info| info.id)
     }
 
     /// A window that somebody has wished another frame for before it opened.
@@ -789,8 +713,8 @@ impl State {
             .frames
             .iter()
             .find(|wish| wish.is_for(&info));
-        if let Some((style, label)) = wish.map(|wish| (wish.style.clone(), wish.label.clone())) {
-            self.set_window_style(id, &style);
+        if let Some((preview, label)) = wish.map(|wish| (wish.preview, wish.label.clone())) {
+            self.set_window_preview(id, preview);
             self.set_window_label(id, &label);
         }
     }

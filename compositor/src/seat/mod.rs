@@ -6,7 +6,7 @@
 //! | File | Decides |
 //! | --- | --- |
 //! | `keyboard.rs` | Shortcuts, the tap on `Super`, layouts, and which surface has the keyboard |
-//! | `pointer.rs` | What is under the pointer, clicks on tabs and windows, scrolling |
+//! | `pointer.rs` | What is under the pointer, clicks on frames and windows, scrolling |
 //! | `touch.rs` | Fingers |
 //! | `drags.rs` | Moving and resizing windows, with either of them |
 //!
@@ -33,12 +33,7 @@ use smithay::{
     utils::{Logical, Point},
 };
 
-use crate::{
-    decor::Spot,
-    options::Keyboard,
-    state::State,
-    wm::{StackId, WindowId},
-};
+use crate::{decor::Spot, options::Keyboard, state::State, wm::WindowId};
 
 pub use pointer::{Owner, Under};
 use shortcuts::{Shortcuts, Tap};
@@ -174,8 +169,8 @@ pub struct Seat {
     pub(crate) raise: Option<WindowId>,
     /// Where the last finger was.
     finger: Point<f64, Logical>,
-    /// A finger on a tab or a frame, the stack, and where on it.
-    decor_finger: Option<(u32, StackId, Spot)>,
+    /// A finger on a frame, and where on it.
+    decor_finger: Option<(u32, Spot)>,
 }
 
 impl Seat {

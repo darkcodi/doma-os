@@ -277,29 +277,27 @@ impl Desk<'_> {
             app: String::new(),
             title: String::new(),
             bounds: rect(listed.place),
-            tab: Rect::default(),
+            title_bar: Rect::default(),
             active: has_keyboard,
             visible: true,
-            workspace: self.state.windows.wm.workspace() + 1,
-            stack: None,
             pid: listed.pid,
             has_tree,
             parent: None,
             minimized: false,
+            maximized: false,
             attention: false,
         };
         match &listed.what {
             What::Window(info) => Window {
                 app: info.app.to_string(),
                 title: info.title.to_string(),
-                tab: rect(from_rect(info.tab)),
+                title_bar: rect(from_rect(info.title_bar)),
                 // Search can have the keyboard while a window stays the active one for its app.
                 active: has_keyboard || (info.active && focus.is_none() && !covered),
                 visible: info.visible && !covered,
-                workspace: info.workspace + 1,
-                stack: info.stacked.then_some(info.stack.0),
                 parent: info.parent.map(|parent| parent.0),
                 minimized: info.minimized,
+                maximized: info.maximized,
                 attention: info.attention,
                 ..window
             },
@@ -400,7 +398,7 @@ impl Desk<'_> {
                         .map(|listed| listed.id)
                 }
             },
-            Under::Decor { spot, .. } => Some(spot.window.0),
+            Under::Decor(spot) => Some(spot.window.0),
             Under::Nothing => None,
         }
     }
@@ -504,31 +502,17 @@ impl doma_screens::Screen for Desk<'_> {
     }
 
     fn frame_controls(&self, window: &Window) -> Vec<Node> {
+        let id = WindowId(window.id);
         let wm = &self.state.windows.wm;
-        let Some(info) = wm.info(WindowId(window.id)) else {
-            return Vec::new();
-        };
-        // Behind the lock screen, on another workspace or minimized: there is no frame to see.
-        if self.state.is_covered() || !wm.drawn().iter().any(|drawn| drawn.stack == info.stack) {
+        // Behind the lock screen, minimized or in full screen: there is no frame to see.
+        let framed = |info: &crate::wm::Info| info.visible && !info.fullscreen;
+        if self.state.is_covered() || !wm.info(id).as_ref().is_some_and(framed) {
             return Vec::new();
         }
-        let (Some(dress), Some(frame)) = (self.state.dress(info.stack), wm.frame(info.stack))
-        else {
-            return Vec::new();
-        };
-        if dress.stack.fullscreen {
-            return Vec::new();
-        }
-        let in_front = dress.stack.front == info.id;
-        let mut controls = self.state.decor.controls(&dress);
-        // Each window has what is on its own tab. The rest of the frame belongs to the one in front.
-        controls.retain(|control| {
-            let (x, y) = control.bounds.center();
-            let at = crate::wm::Point::floor(x, y);
-            let tab = frame.tabs.iter().find(|(_, tab)| tab.contains(at));
-            tab.map_or(in_front, |(window, _)| *window == info.id)
-        });
-        controls
+        self.state
+            .dress(id)
+            .map(|dress| self.state.decor.controls(&dress))
+            .unwrap_or_default()
     }
 
     fn window_at(&self, x: f64, y: f64) -> Option<u64> {
@@ -645,7 +629,7 @@ impl doma_screens::Screen for Desk<'_> {
     }
 
     fn reload_look(&mut self) -> Result<(), Refusal> {
-        // Tabs and apps read the same file, and with a mistake in it all of them would keep the old look without a word.
+        // Frames and apps read the same file, and with a mistake in it all of them would keep the old look without a word.
         if let Err(mistake) = doma_look::LookPlace::find().read() {
             return Err(Refusal::refused(mistake.to_string()));
         }

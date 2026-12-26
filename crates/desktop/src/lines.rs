@@ -42,8 +42,8 @@ pub enum ToCompositor {
         #[serde(flatten)]
         action: WindowAction,
     },
-    /// Counted from 1.
-    ShowWorkspace { workspace: u32 },
+    /// Minimizes every window, or brings those back if none is left to see.
+    ToggleDesktop,
     /// Use this one of the keyboard layouts that are set, counted from 0. Also works while the session is covered.
     SetLayout { layout: u32 },
     /// The commands in the menus of a window, for Search. Answered with [`Commands`]. The compositor asks the window's program
@@ -62,7 +62,7 @@ pub enum ToCompositor {
     KeepDisplays { request: u64 },
     /// Goes back to the layout before the trial at once.
     DropDisplays { request: u64 },
-    /// The frame around a window, for example the colored one of a preview.
+    /// The frame around a window. That of a preview has another color.
     Frame {
         /// A window of the program that sends this.
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -75,10 +75,6 @@ pub enum ToCompositor {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         label: Option<String>,
     },
-    /// The next time this window of the program opens, it does so next to another one of it, with both to be seen if there is
-    /// room.
-    OpenBeside { window: String, other: String },
-
     /// Replaces the list. Only from the session manager, see [`ToCompositor::is_for_session`].
     SetShortcuts { list: Vec<Shortcut> },
     /// Applies a layout that was confirmed before. Only from the session manager.
@@ -127,11 +123,10 @@ impl ToCompositor {
             | ToCompositor::Watch { .. }
             | ToCompositor::Window { .. }
             | ToCompositor::OwnWindow { .. }
-            | ToCompositor::ShowWorkspace { .. }
+            | ToCompositor::ToggleDesktop
             | ToCompositor::SetLayout { .. }
             | ToCompositor::RunCommand { .. }
             | ToCompositor::Frame { .. }
-            | ToCompositor::OpenBeside { .. }
             | ToCompositor::SetShortcuts { .. }
             | ToCompositor::LockScreen { .. }
             | ToCompositor::NightLight { .. }
@@ -231,11 +226,6 @@ pub enum ToProgram {
     WindowClosed {
         id: u64,
     },
-    /// Counted from 1.
-    Workspaces {
-        current: u32,
-        count: u32,
-    },
     /// `Super` was tapped: pressed and released, and nothing else in between.
     Super,
     /// A shortcut was pressed. Only to the session manager.
@@ -289,7 +279,6 @@ impl ToProgram {
             | ToProgram::Windows { .. }
             | ToProgram::WindowChanged { .. }
             | ToProgram::WindowClosed { .. }
-            | ToProgram::Workspaces { .. }
             | ToProgram::Super
             | ToProgram::Shortcut { .. }
             | ToProgram::Lock { .. }
@@ -440,7 +429,6 @@ pub mod code {
 #[serde(rename_all = "kebab-case")]
 pub enum Topic {
     Windows,
-    Workspaces,
     /// Taps on `Super`. There is no present state.
     Super,
     /// Only for the session manager. There is no present state.
@@ -459,18 +447,12 @@ pub enum WindowAction {
     Activate,
     /// Ask it to close. It may ask back first.
     Close,
-    Hide,
-    Zoom,
-    /// Counted from 1.
-    ToWorkspace {
-        workspace: u32,
-    },
-    /// Make it the last tab of the stack that the other window is in.
-    StackOnto {
-        onto: u64,
-    },
-    /// Take it out of its stack.
-    Unstack,
+    /// Only the taskbar shows it.
+    Minimize,
+    /// Give it all the room that is free, and show it. A dialog and a window of a fixed size stay as they are.
+    Maximize,
+    /// Show a minimized window as it was before, or take a maximized one back to its place.
+    Restore,
     #[serde(other, skip_serializing)]
     Unknown,
 }

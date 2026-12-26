@@ -56,12 +56,11 @@ pub struct Window {
     pub app: String,
     pub title: String,
     pub bounds: Rect,
-    pub tab: Rect,
+    /// Above it, with its name and buttons. Empty without a frame.
+    #[serde(default)]
+    pub title_bar: Rect,
     pub active: bool,
     pub visible: bool,
-    pub workspace: u32,
-    /// Windows with the same number are stacked.
-    pub stack: Option<u64>,
     pub pid: Option<u32>,
     /// False for apps that describe nothing: use pixels and virtual input.
     pub has_tree: bool,
@@ -71,6 +70,8 @@ pub struct Window {
     /// Only the taskbar shows it.
     #[serde(default)]
     pub minimized: bool,
+    #[serde(default)]
+    pub maximized: bool,
     /// It wants to be looked at, and hasn't been yet.
     #[serde(default)]
     pub attention: bool,

@@ -16,7 +16,7 @@
 //! - Dragging the title moves the window, a double-click on it maximizes, and one on the icon closes. A click on the icon and
 //!   a right-click on the title open the menu of the window.
 //! - A button does its work when it is let go, unless the pointer has left it.
-//! - [`Dress::style`] knows one word: `preview` is somebody else's desktop, and its title is plum.
+//! - The title of somebody else's desktop is plum, see [`Dress::preview`].
 //! - The controls are `window.<app>.title`, `.icon`, `.minimize`, `.maximize`, `.close` and `.resize`.
 
 mod bar;
@@ -42,10 +42,12 @@ use self::{
     pen::Pen,
 };
 use crate::{
-    decor::{Act, Answer, Decor, Dress, Fill, Paint, Pointer, Spot, habits},
+    decor::{Act, Answer, Decor, Fill, Paint, Pointer, Spot, habits},
     seat::{LEFT, RIGHT},
-    wm::{self, Frame, Insets, Part, Rect, Size, StackId, WindowId},
+    wm::{self, Frame, Insets, Part, Rect, Size, WindowId},
 };
+
+pub use crate::decor::Dress;
 
 /// Something that comes with Doma isn't there.
 #[derive(Debug, thiserror::Error)]
@@ -129,7 +131,7 @@ pub struct Frames {
     inks: Inks,
     pen: Pen,
     icons: Icons,
-    windows: HashMap<StackId, Kept>,
+    windows: HashMap<WindowId, Kept>,
     edges: HashMap<u32, Edges>,
     buttons: HashMap<(Look3, u32), MemoryRenderBuffer>,
     /// The button that is held down, and whether the pointer is still on it.
@@ -152,13 +154,11 @@ struct Painted {
     picture: MemoryRenderBuffer,
 }
 
-const PREVIEW: &str = "preview";
-
 fn buttons(dress: &Dress) -> Buttons {
     Buttons {
         dialog: dress.dialog,
-        maximized: dress.stack.zoomed,
-        fixed: !dress.stack.resizable,
+        maximized: dress.maximized,
+        fixed: !dress.can_maximize,
     }
 }
 
@@ -192,35 +192,29 @@ impl Frames {
     }
 
     fn button_at(&self, dress: &Dress, spot: Spot) -> Option<Button> {
-        let title = title_area(dress.stack.size.width);
+        let title = title_area(dress.size.width);
         let at = wm::Point::floor(spot.at.x, spot.at.y).minus(title.origin());
-        (spot.part == Part::Tab)
+        (spot.part == Part::Title)
             .then(|| buttons(dress).at(title.width, at))
             .flatten()
     }
 
     fn on_icon(&self, dress: &Dress, spot: Spot) -> bool {
-        let title = title_area(dress.stack.size.width);
+        let title = title_area(dress.size.width);
         let at = wm::Point::floor(spot.at.x, spot.at.y).minus(title.origin());
-        spot.part == Part::Tab && !dress.dialog && icon_area().contains(at)
+        spot.part == Part::Title && !dress.dialog && icon_area().contains(at)
     }
 
     fn paint_title(&mut self, dress: &Dress, scale: f32) -> Option<MemoryRenderBuffer> {
-        let front = dress
-            .stack
-            .tabs
-            .iter()
-            .position(|tab| tab.window == dress.stack.front)?;
-        let app = dress.apps.get(front).map_or("", String::as_str);
         let title = Title {
-            text: dress.stack.tabs[front].title.clone(),
-            icon: (!dress.dialog).then(|| self.icons.of(app, dress.icon.as_deref(), scale)),
-            front: dress.stack.active,
-            preview: dress.style == PREVIEW,
-            width: dress.stack.size.width,
+            text: dress.title.clone(),
+            icon: (!dress.dialog).then(|| self.icons.of(&dress.app, dress.icon.as_deref(), scale)),
+            front: dress.front,
+            preview: dress.preview,
+            width: dress.size.width,
             buttons: buttons(dress).width(),
         };
-        let known = &mut self.windows.get_mut(&dress.stack.id)?.titles;
+        let known = &mut self.windows.get_mut(&dress.window)?.titles;
         let at = known.iter().position(|painted| painted.scale == scale);
         if let Some(at) = at
             && known[at].title == title
@@ -250,7 +244,7 @@ impl Frames {
         let buttons = buttons(dress);
         let pressed = self
             .held
-            .filter(|(window, _, over)| *window == dress.stack.front && *over)
+            .filter(|(window, _, over)| *window == dress.window && *over)
             .map(|(_, button, _)| button);
         let how = (buttons.dialog, buttons.maximized, buttons.fixed, pressed);
         let (inks, pen) = (&self.inks, &mut self.pen);
@@ -265,7 +259,7 @@ impl Frames {
         let title = insets(true, scale).top;
         let height = px(TITLE as f32, scale);
         let width = (buttons.width() as f32 * scale).round() as i32;
-        let end = Point::new(dress.stack.size.width, 0);
+        let end = Point::new(dress.size.width, 0);
         Paint::Edge {
             from: end,
             to: end,
@@ -274,37 +268,30 @@ impl Frames {
             skip: Point::default(),
         }
     }
-
-    fn frame(&self, maximized: bool, resizable: bool) -> Frame {
-        let can = resizable && !maximized;
-        Frame {
-            border: insets(maximized, 1.0),
-            corner: if can { CORNER } else { 0 },
-            ..Frame::default()
-        }
-    }
 }
 
 impl Decor for Frames {
-    fn usual(&self) -> (Frame, Rect) {
-        (self.frame(false, true), title_area(SMALLEST.width))
-    }
-
-    fn layout(&mut self, dress: &Dress) -> Frame {
-        let mut frame = self.frame(dress.stack.zoomed, dress.stack.resizable);
-        let size = dress.stack.size;
-        frame.tabs = vec![(dress.stack.front, title_area(size.width))];
-        frame.smallest = SMALLEST.min(size);
-        self.windows.entry(dress.stack.id).or_insert_with(|| Kept {
-            ground: Fill::new(Rectangle::default(), [0.0; 4]),
-            titles: Vec::new(),
-        });
-        frame
+    fn frames(&self) -> wm::Frames {
+        let frame = |maximized: bool| Frame {
+            border: insets(maximized, 1.0),
+            title: TITLE + BELOW,
+            margin: 0,
+            corner: CORNER,
+            smallest: SMALLEST,
+        };
+        wm::Frames {
+            normal: frame(false),
+            maximized: frame(true),
+        }
     }
 
     fn paint(&mut self, dress: &Dress, scale: f64) -> Vec<Paint> {
         let scale = scale as f32;
-        let size = dress.stack.size;
+        let size = dress.size;
+        self.windows.entry(dress.window).or_insert_with(|| Kept {
+            ground: Fill::new(Rectangle::default(), [0.0; 4]),
+            titles: Vec::new(),
+        });
         let Some(title) = self.paint_title(dress, scale) else {
             return Vec::new();
         };
@@ -316,12 +303,12 @@ impl Decor for Frames {
             picture: title,
             skip: Point::default(),
         });
-        if let Some(kept) = self.windows.get_mut(&dress.stack.id) {
+        if let Some(kept) = self.windows.get_mut(&dress.window) {
             let area = Rectangle::from_size((size.width, size.height).into());
             kept.ground.set(area, color(self.inks.face));
             paints.push(Paint::Fill(kept.ground.clone()));
         }
-        if !dress.stack.zoomed {
+        if !dress.maximized {
             let inks = &self.inks;
             self.edges
                 .entry(scale.to_bits())
@@ -362,13 +349,8 @@ impl Decor for Frames {
             }
             Pointer::Press { button, count } => {
                 answer = habits(spot, event);
-                if spot.part == Part::Tab
-                    && button == LEFT
-                    && count == 2
-                    && dress.stack.resizable
-                    && !dress.dialog
-                {
-                    answer.acts = vec![Act::Activate(window), Act::Zoom(window)];
+                if spot.part == Part::Title && button == LEFT && count == 2 && dress.can_maximize {
+                    answer.acts = vec![Act::Activate(window), Act::Maximize(window)];
                 }
             }
             Pointer::Release { button: LEFT } => {
@@ -377,12 +359,12 @@ impl Decor for Frames {
                 {
                     answer.acts.push(match button {
                         Button::Close => Act::Close(window),
-                        Button::Maximize => Act::Zoom(window),
+                        Button::Maximize => Act::Maximize(window),
                         Button::Minimize => Act::Minimize(window),
                     });
                 }
             }
-            Pointer::Release { button: RIGHT } if spot.part == Part::Tab => {
+            Pointer::Release { button: RIGHT } if spot.part == Part::Title => {
                 answer.acts.push(Act::Menu(window));
             }
             Pointer::Release { .. } => {}
@@ -392,13 +374,9 @@ impl Decor for Frames {
     }
 
     fn controls(&self, dress: &Dress) -> Vec<Node> {
-        let window = dress.stack.front;
-        let Some(at) = dress.stack.tabs.iter().position(|tab| tab.window == window) else {
-            return Vec::new();
-        };
-        let named = |what: &str| match dress.apps.get(at).filter(|app| !app.is_empty()) {
-            Some(app) => format!("window.{app}.{what}"),
-            None => format!("window.{what}"),
+        let named = |what: &str| match &*dress.app {
+            "" => format!("window.{what}"),
+            app => format!("window.{app}.{what}"),
         };
         let bounds = |area: Rect| doma_screens::protocol::Rect {
             x: f64::from(area.x),
@@ -407,14 +385,14 @@ impl Decor for Frames {
             height: f64::from(area.height),
         };
         let click = || vec!["click".to_owned()];
-        let area = title_area(dress.stack.size.width);
+        let area = title_area(dress.size.width);
         let mut controls = vec![Node {
             id: named("title"),
             role: "title".into(),
-            name: dress.stack.tabs[at].title.to_string(),
+            name: dress.title.to_string(),
             value: Some(dress.label.clone()).filter(|label| !label.is_empty()),
             bounds: bounds(area),
-            selected: dress.stack.active,
+            selected: dress.front,
             actions: click(),
             ..Node::default()
         }];
@@ -445,8 +423,8 @@ impl Decor for Frames {
                 button(id, name, at.moved(area.origin()), row.is_off(*which));
             }
         }
-        if dress.stack.resizable && !dress.stack.zoomed {
-            let size = dress.stack.size;
+        if dress.can_resize && !dress.maximized {
+            let size = dress.size;
             controls.push(Node {
                 id: named("resize"),
                 role: "splitter".into(),
@@ -458,8 +436,8 @@ impl Decor for Frames {
         controls
     }
 
-    fn forget(&mut self, stack: StackId) {
-        self.windows.remove(&stack);
+    fn forget(&mut self, window: WindowId) {
+        self.windows.remove(&window);
         // Perhaps the pointer was on one of its buttons. Nobody will say that it has left.
         self.held = None;
     }

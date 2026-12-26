@@ -495,33 +495,12 @@ impl Taskbar {
             )
         };
         let mut entries = Vec::new();
-        let others = self.windows.stacked_with(id);
-        if !others.is_empty() {
-            let others: Vec<String> = others.iter().map(|t| super::plain(t, 40)).collect();
-            let others: Vec<&str> = others.iter().map(String::as_str).collect();
-            entries.push(Entry::only(
-                Kind::Heading,
-                format!("Stacked with {}", super::list(&others)),
-            ));
-        }
         entries
             .push(does("show", "Show", WindowUse::Show).enabled(self.windows.front() != Some(id)));
-        entries
-            .push(does("hide", "Hide in the taskbar", WindowUse::Hide).enabled(!window.minimized));
-        entries.push(does("zoom", "Zoom", WindowUse::Zoom));
-        if self.windows.workspaces > 1 {
-            entries.push(Entry::separator());
-            for number in 1..=self.windows.workspaces.min(8) {
-                entries.push(
-                    does(
-                        &format!("workspace.{number}"),
-                        &format!("Workspace {number}"),
-                        WindowUse::Workspace(number),
-                    )
-                    .kind(Kind::Radio(window.workspace == number)),
-                );
-            }
-        }
+        let restore = window.minimized || window.maximized;
+        entries.push(does("restore", "Restore", WindowUse::Restore).enabled(restore));
+        entries.push(does("minimize", "Minimize", WindowUse::Minimize).enabled(!window.minimized));
+        entries.push(does("maximize", "Maximize", WindowUse::Maximize).enabled(!window.maximized));
         entries.push(Entry::separator());
         entries.push(does("close", "Close", WindowUse::Close));
         entries

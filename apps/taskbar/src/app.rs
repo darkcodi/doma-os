@@ -440,20 +440,14 @@ impl Bar {
                     self.model.let_go();
                 }
                 _ => {
-                    if let Some(number) = id.strip_prefix("taskbar.workspace.") {
-                        if let Ok(number) = number.parse() {
-                            self.act(Act::Workspace(number), cx);
+                    match self.model.menu_of(id) {
+                        Some(Which::Window(window)) => self.act(Act::Line(window), cx),
+                        Some(Which::Item(key)) => {
+                            self.act(Act::Item(key, ItemUse::Activate), cx);
                         }
-                    } else {
-                        match self.model.menu_of(id) {
-                            Some(Which::Window(window)) => self.act(Act::Line(window), cx),
-                            Some(Which::Item(key)) => {
-                                self.act(Act::Item(key, ItemUse::Activate), cx);
-                            }
-                            _ => {}
-                        }
-                        self.model.let_go();
+                        _ => {}
                     }
+                    self.model.let_go();
                 }
             },
             What::Scroll { dy, .. } if dy != 0.0 => {

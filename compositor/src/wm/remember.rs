@@ -1,4 +1,4 @@
-//! Where the windows of an app were last. This is what makes folders spatial: each one opens where it was, at its size.
+//! Where the windows of an app were last, and how large. The next one opens there.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -14,7 +14,7 @@ const MOST: usize = 1000;
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Remembered {
     pub spot: Spot,
-    pub zoomed: bool,
+    pub maximized: bool,
     used: u64,
 }
 
@@ -35,21 +35,21 @@ impl Places {
     }
 
     /// An app without a name can't be told from another one, so nothing is remembered for it.
-    pub fn put(&mut self, app: &Arc<str>, key: &Option<Arc<str>>, spot: Spot, zoomed: bool) {
+    pub fn put(&mut self, app: &Arc<str>, key: &Option<Arc<str>>, spot: Spot, maximized: bool) {
         if app.is_empty() || spot.size.is_empty() {
             return;
         }
         self.clock += 1;
         let place = Remembered {
             spot,
-            zoomed,
+            maximized,
             used: self.clock,
         };
         let before = self
             .places
             .insert((app.clone(), key.clone()), place.clone());
-        self.changed |=
-            before.is_none_or(|before| (before.spot, before.zoomed) != (place.spot, place.zoomed));
+        self.changed |= before
+            .is_none_or(|before| (before.spot, before.maximized) != (place.spot, place.maximized));
         if self.places.len() > MOST {
             let oldest = self
                 .places
@@ -94,7 +94,7 @@ impl Places {
                     app: app.to_string(),
                     key: key.as_deref().map(str::to_owned),
                     spot: SavedSpot::from(&place.spot),
-                    zoomed: place.zoomed,
+                    maximized: place.maximized,
                 })
                 .collect(),
         }
@@ -107,7 +107,7 @@ impl Places {
                 &place.app.into(),
                 &place.key.map(Into::into),
                 place.spot.into(),
-                place.zoomed,
+                place.maximized,
             );
         }
         places.changed = false;
@@ -144,8 +144,9 @@ pub struct SavedPlace {
     pub key: Option<String>,
     #[serde(flatten)]
     pub spot: SavedSpot,
-    #[serde(default, deserialize_with = "saved::or_default")]
-    pub zoomed: bool,
+    /// Older versions called it `zoomed`.
+    #[serde(default, alias = "zoomed", deserialize_with = "saved::or_default")]
+    pub maximized: bool,
 }
 
 #[cfg(test)]
@@ -163,12 +164,12 @@ mod tests {
     }
 
     fn put(places: &mut Places, key: &str, x: i32) {
-        places.put(&"files".into(), &Some(key.into()), spot(x), false);
+        places.put(&"explorer".into(), &Some(key.into()), spot(x), false);
     }
 
     fn x(places: &Places, key: &str) -> Option<i32> {
         places
-            .get(&"files".into(), &Some(key.into()))
+            .get(&"explorer".into(), &Some(key.into()))
             .map(|place| place.spot.offset.x)
     }
 
@@ -180,7 +181,7 @@ mod tests {
         put(&mut places, "~/Projects", 30);
         assert_eq!(x(&places, "~/Projects"), Some(30));
         assert_eq!(x(&places, "~/Music"), Some(20));
-        assert_eq!(places.get(&"files".into(), &None), None);
+        assert_eq!(places.get(&"explorer".into(), &None), None);
     }
 
     #[test]
@@ -188,11 +189,11 @@ mod tests {
         let mut places = Places::default();
         put(&mut places, "~/Work", 1);
         put(&mut places, "~/Work/sketches", 2);
-        put(&mut places, "~/Workshop", 3);
-        places.rename("files", "~/Work", "~/Projects");
+        put(&mut places, "~/Workroom", 3);
+        places.rename("explorer", "~/Work", "~/Projects");
         assert_eq!(x(&places, "~/Projects"), Some(1));
         assert_eq!(x(&places, "~/Projects/sketches"), Some(2));
-        assert_eq!(x(&places, "~/Workshop"), Some(3), "only whole names count");
+        assert_eq!(x(&places, "~/Workroom"), Some(3), "only whole names count");
         assert_eq!(x(&places, "~/Work"), None);
     }
 

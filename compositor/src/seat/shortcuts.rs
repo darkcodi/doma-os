@@ -2,8 +2,6 @@
 
 use smithay::input::keyboard::{Keysym, ModifiersState, keysyms, xkb};
 
-use crate::wm::Direction;
-
 /// What is held while the key goes down. Other modifiers, such as Caps Lock, don't matter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
 pub struct Held {
@@ -109,8 +107,6 @@ fn key_named(name: &str) -> Option<Keysym> {
 /// What the compositor does by itself, without asking anybody.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BuiltIn {
-    /// Goes to the workspace on this side.
-    Workspace(Direction),
     NextWindow,
     PreviousWindow,
     /// Text consoles, on real displays.
@@ -144,14 +140,9 @@ impl Default for Shortcuts {
             },
             key: Keysym::new(key),
         };
-        let side = |key, to| (combo(true, true, false, false, key), BuiltIn::Workspace(to));
         Shortcuts {
             set: Vec::new(),
             built_in: vec![
-                side(keysyms::KEY_Left, Direction::Left),
-                side(keysyms::KEY_Right, Direction::Right),
-                side(keysyms::KEY_Up, Direction::Up),
-                side(keysyms::KEY_Down, Direction::Down),
                 (
                     combo(false, false, false, true, keysyms::KEY_Tab),
                     BuiltIn::NextWindow,

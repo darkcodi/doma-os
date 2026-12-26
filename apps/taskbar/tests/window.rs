@@ -54,29 +54,20 @@ fn window(id: u64, app: &str, title: &str, area: (f64, f64, f64, f64)) -> Window
             width: area.2,
             height: area.3,
         },
-        tab: Rect::default(),
+        title_bar: Rect::default(),
         active: false,
         visible: true,
-        workspace: 1,
-        stack: None,
         pid: None,
         has_tree: false,
         parent: None,
         minimized: false,
+        maximized: false,
         attention: false,
     }
 }
 
 /// The windows in the scene `desktop` of the design.
 fn windows() -> Vec<Window> {
-    let stacked = |window: Window, tab: f64| Window {
-        stack: Some(1),
-        tab: Rect {
-            x: tab,
-            ..Rect::default()
-        },
-        ..window
-    };
     let editor = (118.0, 530.0, 526.0, 340.0);
     vec![
         window(
@@ -89,10 +80,10 @@ fn windows() -> Vec<Window> {
         window(3, "viewer", "harbor.jpg", (696.0, 606.0, 356.0, 268.0)),
         Window {
             active: true,
-            ..stacked(window(4, "editor", "script.txt", editor), 118.0)
+            ..window(4, "editor", "script.txt", editor)
         },
-        stacked(window(5, "terminal", "Terminal", editor), 224.0),
-        stacked(window(6, "editor", "studio-notes.txt", editor), 328.0),
+        window(5, "terminal", "Terminal", editor),
+        window(6, "editor", "studio-notes.txt", editor),
     ]
 }
 
@@ -189,10 +180,6 @@ impl Desk {
             unconfirmed: false,
             seconds: None,
             screens: vec![],
-        });
-        desk.says(ToProgram::Workspaces {
-            current: 1,
-            count: 4,
         });
         desk.says(ToProgram::Windows { list: windows() });
         desk
@@ -684,23 +671,21 @@ fn the_menu_opens_apps_and_ends_the_session() {
 }
 
 #[test]
-fn lines_and_workspaces_move_windows() {
+fn a_line_shows_and_minimizes_its_window() {
     let mut desk = Desk::new();
     desk.app.told_desktop.clear();
     desk.app.click("taskbar.window.1");
     desk.app.click("taskbar.window.3");
-    desk.app.click("taskbar.workspace.3");
     desk.app.right_click("taskbar.window.0");
     desk.save("window-menu");
-    desk.app.click("taskbar.window.workspace.2");
+    desk.app.click("taskbar.window.maximize");
     let does = |id, action| ToCompositor::Window { id, action };
     assert_eq!(
         desk.app.told_desktop,
         [
             does(2, WindowAction::Activate),
-            does(4, WindowAction::Hide),
-            ToCompositor::ShowWorkspace { workspace: 3 },
-            does(1, WindowAction::ToWorkspace { workspace: 2 }),
+            does(4, WindowAction::Minimize),
+            does(1, WindowAction::Maximize),
         ]
     );
     assert!(desk.orders().is_empty(), "nobody else is asked");
@@ -942,7 +927,6 @@ fn everything_can_be_reached_with_the_keyboard() {
         "tray.volume",
         "taskbar.clock",
         "taskbar.changes",
-        "taskbar.workspace.4",
         "taskbar.window.5",
     ] {
         assert!(

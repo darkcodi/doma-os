@@ -43,7 +43,7 @@ impl std::fmt::Debug for Picture {
 
 #[derive(Debug, thiserror::Error)]
 pub enum PictureError {
-    #[error("There is no window with the ID {0}, or it can't be seen on this workspace.")]
+    #[error("There is no window with the ID {0}, or it can't be seen now.")]
     NoWindow(WindowId),
     #[error("There is no display called \"{0}\".")]
     NoDisplay(String),

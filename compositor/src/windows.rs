@@ -31,13 +31,13 @@ use crate::{
     scene::Shown,
     state::State,
     thirdparty::icon::Icon,
-    wm::{self, Ask, Direction, Hints, Info, NewWindow, Part, StackId, WindowId, Wm},
+    wm::{self, Ask, Hints, Info, NewWindow, Part, WindowId, Wm},
 };
 
 /// What an app asked for before its window had a picture.
 #[derive(Debug, Clone, Default)]
 struct Wishes {
-    zoomed: bool,
+    maximized: bool,
     fullscreen: bool,
     /// The display it wants to fill.
     display: Option<String>,
@@ -92,14 +92,12 @@ pub struct Windows {
     /// [`State`], or call [`State::windows_changed`] afterwards.
     pub wm: Wm,
     entries: Vec<Entry>,
-    styles: HashMap<WindowId, String>,
+    /// Windows with somebody else's desktop in them.
+    previews: HashSet<WindowId>,
     labels: HashMap<WindowId, String>,
     /// Icons that windows brought themselves.
     icons: HashMap<WindowId, Arc<Icon>>,
     switch: Option<Switch>,
-    drop: Option<wm::Drop>,
-    /// Stacks whose frame was laid out.
-    framed: HashSet<StackId>,
     changed: bool,
 }
 
@@ -195,9 +193,9 @@ impl State {
 
     fn forget_window(&mut self, id: WindowId) {
         crate::desktop::window_closes(self, id);
-        self.windows.styles.remove(&id);
-        self.windows.icons.remove(&id);
+        self.windows.previews.remove(&id);
         self.windows.labels.remove(&id);
+        self.windows.icons.remove(&id);
         self.windows.wm.close(id);
         self.windows_changed();
     }
@@ -291,9 +289,8 @@ impl State {
                 let output = self.displays.near(self.seat.pointer_location());
                 output.filter(|_| nothing_active).map(Output::name)
             }),
-            beside: self.window_beside(surface, entry.wishes.key.as_deref()),
             quiet: false,
-            zoomed: entry.wishes.zoomed,
+            maximized: entry.wishes.maximized,
             fullscreen: entry.wishes.fullscreen,
         })
     }
@@ -343,7 +340,7 @@ impl State {
                 (!ask.bounds.is_empty()).then(|| (ask.bounds.width, ask.bounds.height).into());
             for (told, on) in [
                 (Told::Activated, ask.active),
-                (Told::Maximized, ask.zoomed),
+                (Told::Maximized, ask.maximized),
                 (Told::Fullscreen, ask.fullscreen),
                 (Told::Resizing, ask.resizing),
                 (Told::Suspended, ask.hidden),
@@ -377,17 +374,8 @@ impl State {
         if !std::mem::take(&mut self.windows.changed) {
             return;
         }
-        // A frame that was laid out again can move a window, and that can't go on forever.
-        const ROUNDS: usize = 8;
-        for _ in 0..ROUNDS {
-            let changes = self.windows.wm.take_changes();
-            let dropped = self.settle_drop();
-            if changes.is_empty() && !dropped {
-                break;
-            }
-            for stack in &changes.frames {
-                self.lay_out(*stack);
-            }
+        let changes = self.windows.wm.take_changes();
+        if !changes.is_empty() {
             for (id, ask) in &changes.asks {
                 self.tell_window(*id, ask);
             }
@@ -415,12 +403,8 @@ impl State {
             self.tell(Notice::WindowOpened(*id));
         }
         for id in &changes.closed {
+            self.decor.forget(*id);
             self.tell(Notice::WindowClosed(*id));
-        }
-        // Also when a window has joined another stack.
-        let Windows { framed, wm, .. } = &mut self.windows;
-        for stack in framed.extract_if(|stack| wm.stack_info(*stack).is_none()) {
-            self.decor.forget(stack);
         }
         for id in &changes.changed {
             if !changes.opened.contains(id) {
@@ -430,9 +414,6 @@ impl State {
         if let Some((_, now)) = changes.active {
             self.tell(Notice::ActiveChanged(now));
             self.update_keyboard_focus(SERIAL_COUNTER.next_serial());
-        }
-        if let Some((_, now)) = changes.workspace {
-            self.tell(Notice::WorkspaceChanged(now));
         }
         if changes.places {
             self.tell(Notice::PlacesChanged);
@@ -473,63 +454,27 @@ impl State {
         }
     }
 
-    fn lay_out(&mut self, stack: StackId) {
-        if let Some(dress) = self.dress(stack)
-            && !dress.stack.fullscreen
-        {
-            self.windows.framed.insert(stack);
-            let frame = self.decor.layout(&dress);
-            self.windows.wm.set_frame(stack, frame);
-        }
-    }
-
-    /// A window that is held over the tabs of another one: both frames may show it.
-    fn settle_drop(&mut self) -> bool {
-        let now = self.windows.wm.drop_target();
-        let before = std::mem::replace(&mut self.windows.drop, now);
-        if now == before {
-            return false;
-        }
-        for drop in [before, now].into_iter().flatten() {
-            self.lay_out(drop.onto);
-            self.redraw_stack(drop.onto);
-        }
-        true
-    }
-
-    /// What the frame around a stack has to know.
-    pub fn dress(&self, stack: StackId) -> Option<Dress> {
-        let info = self.windows.wm.stack_info(stack)?;
-        let apps = info
-            .tabs
-            .iter()
-            .map(|tab| {
-                let info = self.windows.wm.info(tab.window);
-                info.map(|info| info.app.to_string()).unwrap_or_default()
-            })
-            .collect();
-        let style = self.windows.styles.get(&info.front);
-        let label = self.windows.labels.get(&info.front);
+    /// What the frame around a window has to know.
+    pub fn dress(&self, id: WindowId) -> Option<Dress> {
+        let info = self.windows.wm.info(id)?;
+        let label = self.windows.labels.get(&id);
         Some(Dress {
-            apps,
-            drop: self
-                .windows
-                .drop
-                .filter(|drop| drop.onto == stack)
-                .map(|drop| drop.index),
-            style: style.cloned().unwrap_or_default(),
+            window: id,
+            app: info.app,
+            title: info.title,
+            icon: self.windows.icons.get(&id).cloned(),
+            size: info.content.size(),
+            front: info.active,
+            maximized: info.maximized,
+            dialog: !info.can_minimize || info.modal,
+            can_maximize: info.can_maximize,
+            can_resize: info.can_resize,
+            preview: self.windows.previews.contains(&id),
             label: label.cloned().unwrap_or_default(),
-            dialog: self
-                .windows
-                .wm
-                .info(info.front)
-                .is_some_and(|info| info.parent.is_some() || info.modal),
-            icon: self.windows.icons.get(&info.front).cloned(),
-            stack: info,
         })
     }
 
-    /// Puts another module in charge of tabs and frames.
+    /// Puts another module in charge of frames.
     pub fn set_decor(&mut self, decor: Box<dyn Decor>) {
         self.decor = decor;
         self.dress_all();
@@ -542,12 +487,7 @@ impl State {
     }
 
     fn dress_all(&mut self) {
-        let (frame, tab) = self.decor.usual();
-        self.windows.wm.set_usual_frame(frame, tab);
-        let stacks: Vec<StackId> = self.windows.wm.windows().map(|info| info.stack).collect();
-        for stack in stacks {
-            self.lay_out(stack);
-        }
+        self.windows.wm.set_frames(self.decor.frames());
         self.windows_changed();
         self.redraw_all();
     }
@@ -596,18 +536,13 @@ impl State {
                 let entry = self.windows.entry(drawn.window)?;
                 let dress = match drawn.fullscreen {
                     Some(_) => None,
-                    None => self.dress(drawn.stack),
+                    None => self.dress(drawn.window),
                 };
                 Some(Shown {
                     id: drawn.window,
-                    stack: drawn.stack,
                     window: entry.window.clone(),
                     content: from_rect(drawn.content),
-                    whole: drawn
-                        .pieces()
-                        .map(from_rect)
-                        .reduce(Rectangle::merge)
-                        .unwrap_or_default(),
+                    whole: from_rect(drawn.whole()),
                     fullscreen: drawn.fullscreen.map(from_rect),
                     black: entry.black.clone(),
                     dress,
@@ -616,8 +551,8 @@ impl State {
             .collect()
     }
 
-    /// Tabs and frames at this spot, from front to back.
-    pub(crate) fn decor_hits(&self, at: Point<f64, Logical>) -> Vec<(StackId, WindowId, Part)> {
+    /// Frames at this spot, from front to back.
+    pub(crate) fn decor_hits(&self, at: Point<f64, Logical>) -> Vec<(WindowId, Part)> {
         if self.is_covered() {
             return Vec::new();
         }
@@ -625,13 +560,7 @@ impl State {
             .wm
             .hits(wm::Point::floor(at.x, at.y))
             .filter(|hit| hit.part != Part::Content)
-            .filter_map(|hit| {
-                Some((
-                    self.windows.wm.info(hit.window)?.stack,
-                    hit.window,
-                    hit.part,
-                ))
-            })
+            .map(|hit| (hit.window, hit.part))
             .collect()
     }
 
@@ -712,23 +641,20 @@ impl State {
         }
     }
 
-    pub(crate) fn redraw_stack(&mut self, stack: StackId) {
-        let area = self
-            .windows
-            .wm
-            .drawn()
-            .into_iter()
-            .find(|drawn| drawn.stack == stack)
-            .and_then(|drawn| drawn.pieces().map(from_rect).reduce(Rectangle::merge));
-        if let Some(area) = area {
-            self.redraw_area(area);
+    /// Only its frame looks different.
+    pub(crate) fn redraw_frame(&mut self, id: WindowId) {
+        let drawn = self.windows.wm.drawn();
+        if let Some(drawn) = drawn.iter().find(|drawn| drawn.window == id) {
+            for piece in drawn.frame() {
+                self.redraw_area(from_rect(piece));
+            }
         }
     }
 }
 
 /// What people and other programs want of a window.
 impl State {
-    /// Brings it to the front and gives it the keyboard, from whatever workspace it is on.
+    /// Brings it to the front and gives it the keyboard, also if it was minimized.
     pub fn activate_window(&mut self, id: WindowId) {
         self.windows.wm.activate(id);
         self.windows_changed();
@@ -747,8 +673,27 @@ impl State {
         }
     }
 
-    pub fn zoom_window(&mut self, id: WindowId) {
-        self.windows.wm.zoom(id);
+    /// Maximizes it, or takes it back to its place.
+    pub fn toggle_maximized(&mut self, id: WindowId) {
+        self.windows.wm.toggle_maximized(id);
+        self.windows_changed();
+    }
+
+    /// Maximizes it and brings it to the front, also if it was minimized.
+    pub fn maximize_window(&mut self, id: WindowId) {
+        self.windows.wm.set_maximized(id, true);
+        self.activate_window(id);
+    }
+
+    /// Brings a minimized window back as it was, and takes a maximized one to its place.
+    pub fn restore_window(&mut self, id: WindowId) {
+        self.windows.wm.restore_window(id);
+        self.windows_changed();
+    }
+
+    /// Minimizes every window, or brings them back.
+    pub fn toggle_desktop(&mut self) {
+        self.windows.wm.toggle_desktop();
         self.windows_changed();
     }
 
@@ -757,14 +702,20 @@ impl State {
         self.windows_changed();
     }
 
-    pub fn send_window_to_back(&mut self, id: WindowId) {
-        self.windows.wm.send_to_back(id);
-        self.windows_changed();
-    }
-
-    /// Another word for [`Dress::style`]. An empty one is the usual frame.
-    pub fn set_window_style(&mut self, id: WindowId, style: &str) {
-        self.dress_window(id, style, |windows| &mut windows.styles);
+    /// Whether somebody else's desktop is in this window. Its title has another color then.
+    pub fn set_window_preview(&mut self, id: WindowId, preview: bool) {
+        if self.windows.wm.info(id).is_none() {
+            return;
+        }
+        let previews = &mut self.windows.previews;
+        let changed = if preview {
+            previews.insert(id)
+        } else {
+            previews.remove(&id)
+        };
+        if changed {
+            self.redraw_frame(id);
+        }
     }
 
     /// Reads the icon that a window brought, for its title.
@@ -782,51 +733,24 @@ impl State {
             Some(icon) => self.windows.icons.insert(id, Arc::new(icon)),
             None => self.windows.icons.remove(&id),
         };
-        if let Some(info) = self.windows.wm.info(id) {
-            self.redraw_stack(info.stack);
-        }
+        self.redraw_frame(id);
     }
 
     /// Another text for [`Dress::label`]. An empty one takes it away.
     pub fn set_window_label(&mut self, id: WindowId, label: &str) {
-        self.dress_window(id, label, |windows| &mut windows.labels);
-    }
-
-    fn dress_window(
-        &mut self,
-        id: WindowId,
-        word: &str,
-        words: impl Fn(&mut Windows) -> &mut HashMap<WindowId, String>,
-    ) {
-        let Some(info) = self.windows.wm.info(id) else {
-            return;
-        };
-        let words = words(&mut self.windows);
-        if words.get(&id).map_or("", String::as_str) == word {
+        if self.windows.wm.info(id).is_none() {
             return;
         }
-        if word.is_empty() {
-            words.remove(&id);
+        let labels = &mut self.windows.labels;
+        if labels.get(&id).map_or("", String::as_str) == label {
+            return;
+        }
+        if label.is_empty() {
+            labels.remove(&id);
         } else {
-            words.insert(id, word.to_owned());
+            labels.insert(id, label.to_owned());
         }
-        self.lay_out(info.stack);
-        self.windows_changed();
-        self.redraw_stack(info.stack);
-    }
-
-    pub fn go_to_workspace(&mut self, workspace: u32) -> Result<(), wm::Refusal> {
-        self.windows.wm.switch_workspace(workspace)?;
-        self.windows_changed();
-        Ok(())
-    }
-
-    pub(crate) fn go_to_workspace_beside(&mut self, direction: Direction) {
-        if let Some(workspace) = self.windows.wm.neighbor(direction)
-            && let Err(refusal) = self.go_to_workspace(workspace)
-        {
-            tracing::debug!("{refusal}");
-        }
+        self.redraw_frame(id);
     }
 
     /// `Super+Tab`: the window used before this one, then the one before that, for as long as `Super` is held.
@@ -888,11 +812,11 @@ impl State {
         self.windows_changed();
     }
 
-    pub(crate) fn app_zooms(&mut self, toplevel: &ToplevelSurface, on: bool) {
+    pub(crate) fn app_maximizes(&mut self, toplevel: &ToplevelSurface, on: bool) {
         self.ask_for(
             toplevel,
-            |wm, id| wm.set_zoomed(id, on),
-            |wishes| wishes.zoomed = on,
+            |wm, id| wm.set_maximized(id, on),
+            |wishes| wishes.maximized = on,
         );
     }
 

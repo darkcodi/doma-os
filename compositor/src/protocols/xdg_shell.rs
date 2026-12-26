@@ -70,11 +70,11 @@ impl XdgShellHandler for State {
     }
 
     fn maximize_request(&mut self, surface: ToplevelSurface) {
-        self.app_zooms(&surface, true);
+        self.app_maximizes(&surface, true);
     }
 
     fn unmaximize_request(&mut self, surface: ToplevelSurface) {
-        self.app_zooms(&surface, false);
+        self.app_maximizes(&surface, false);
     }
 
     fn fullscreen_request(&mut self, surface: ToplevelSurface, output: Option<WlOutput>) {

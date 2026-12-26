@@ -171,7 +171,6 @@ impl State {
             }
             Match::BuiltIn(BuiltIn::NextWindow) => self.switch_window(false),
             Match::BuiltIn(BuiltIn::PreviousWindow) => self.switch_window(true),
-            Match::BuiltIn(BuiltIn::Workspace(side)) => self.go_to_workspace_beside(side),
         }
     }
 

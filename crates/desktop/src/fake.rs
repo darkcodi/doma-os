@@ -1,6 +1,6 @@
 //! Stands in for the compositor's end of `desktop.sock`, for tests of programs that use [`Client`](crate::Client).
 //!
-//! It draws nothing. It has three windows of its own and four workspaces, does what it is told, answers those who watch, and
+//! It draws nothing. It has three windows of its own, does what it is told, answers those who watch, and
 //! asks every program for its trees. A test sees what a program sent and asks it questions:
 //!
 //! ```no_run
@@ -28,7 +28,7 @@ use crate::{
 };
 use crate::{Mode, ProgramId};
 use doma_profile::Display;
-use doma_screens::protocol::{Node, Rect, Window};
+use doma_screens::protocol::{Node, Window};
 use rustix::event::{EventfdFlags, PollFd, PollFlags, eventfd, poll};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -318,25 +318,22 @@ struct State {
     programs: BTreeMap<ProgramId, Program>,
     watchers: BTreeMap<ProgramId, BTreeSet<Topic>>,
     windows: Vec<Window>,
-    workspace: u32,
     lock: LockState,
     displays: Vec<Display>,
     trial: Option<Trial>,
     tokens: u32,
 }
 
-const WORKSPACES: u32 = 4;
-
 impl State {
     fn new(server: Server) -> State {
-        let window = |id: u64, app: &str, title: &str, workspace: u32| -> Window {
+        let window = |id: u64, app: &str, title: &str, minimized: bool| -> Window {
             let (x, y) = (40.0 * id as f64, 60.0 * id as f64);
             // Read like a line from a compositor that knows no more than this, so that new fields don't matter here.
             let window = json!({
-                "id": id, "app": app, "title": title, "workspace": workspace,
+                "id": id, "app": app, "title": title, "minimized": minimized,
                 "bounds": {"x": x, "y": y, "width": 640.0, "height": 420.0},
-                "tab": {"x": x, "y": y - 24.0, "width": 120.0, "height": 24.0},
-                "active": id == 1, "visible": workspace == 1, "has-tree": app == "explorer",
+                "title-bar": {"x": x, "y": y - 19.0, "width": 640.0, "height": 19.0},
+                "active": id == 1, "visible": !minimized, "has-tree": app == "explorer",
             });
             serde_json::from_value(window).expect("a window needs more than the fake knows")
         };
@@ -345,11 +342,10 @@ impl State {
             programs: BTreeMap::new(),
             watchers: BTreeMap::new(),
             windows: vec![
-                window(1, "explorer", "Home", 1),
-                window(2, "org.mozilla.firefox", "Doma", 1),
-                window(3, "org.blender.Blender", "Untitled", 2),
+                window(1, "explorer", "Home", false),
+                window(2, "org.mozilla.firefox", "Doma", false),
+                window(3, "org.blender.Blender", "Untitled", true),
             ],
-            workspace: 1,
             lock: LockState::Open,
             displays: vec![Display {
                 name: "FAKE-1".into(),
@@ -414,7 +410,7 @@ impl State {
             ToCompositor::Window { id, action } => self.act(id, action),
             // Its three windows belong to nobody who could send this.
             ToCompositor::OwnWindow { .. } => {}
-            ToCompositor::ShowWorkspace { workspace } => self.show_workspace(workspace),
+            ToCompositor::ToggleDesktop => self.toggle_desktop(),
             ToCompositor::Commands {
                 request,
                 id: window,
@@ -468,7 +464,6 @@ impl State {
             | ToCompositor::SetLayout { .. }
             | ToCompositor::RunCommand { .. }
             | ToCompositor::Frame { .. }
-            | ToCompositor::OpenBeside { .. }
             | ToCompositor::SetShortcuts { .. }
             | ToCompositor::LockScreen { .. }
             | ToCompositor::NightLight { .. }
@@ -498,7 +493,6 @@ impl State {
                 Topic::Windows => ToProgram::Windows {
                     list: self.windows.clone(),
                 },
-                Topic::Workspaces => self.workspaces(),
                 Topic::Lock => ToProgram::Lock { state: self.lock },
                 Topic::Displays => self.described(),
                 Topic::Super | Topic::Shortcuts | Topic::Unknown => continue,
@@ -514,13 +508,6 @@ impl State {
             if topics.contains(&topic) {
                 self.server.send(*id, line);
             }
-        }
-    }
-
-    fn workspaces(&self) -> ToProgram {
-        ToProgram::Workspaces {
-            current: self.workspace,
-            count: WORKSPACES,
         }
     }
 
@@ -598,66 +585,34 @@ impl State {
         };
         match action {
             WindowAction::Activate => {
-                self.show_workspace(window.workspace);
                 for mut other in self.windows.clone() {
                     if other.id != id && other.active {
                         other.active = false;
                         self.set_window(other);
                     }
                 }
-                (window.active, window.visible) = (true, true);
+                (window.active, window.visible, window.minimized) = (true, true, false);
             }
             WindowAction::Close => return self.close_window(id),
-            WindowAction::Hide => (window.active, window.visible) = (false, false),
-            WindowAction::Zoom => {
-                if let Some(display) = self.displays.first() {
-                    window.bounds = Rect {
-                        x: 0.0,
-                        y: 24.0,
-                        width: f64::from(display.width) / display.scale,
-                        height: f64::from(display.height) / display.scale - 24.0,
-                    };
-                }
+            WindowAction::Minimize => {
+                (window.active, window.visible, window.minimized) = (false, false, true);
             }
-            WindowAction::ToWorkspace { workspace } => {
-                if !(1..=WORKSPACES).contains(&workspace) {
-                    return;
-                }
-                window.workspace = workspace;
-                window.visible = workspace == self.workspace;
-                window.active &= window.visible;
+            WindowAction::Maximize => window.maximized = true,
+            WindowAction::Restore if window.minimized => {
+                return self.act(id, WindowAction::Activate);
             }
-            WindowAction::StackOnto { onto } => {
-                let Some(mut other) = self
-                    .windows
-                    .iter()
-                    .find(|it| it.id == onto && onto != id)
-                    .cloned()
-                else {
-                    return;
-                };
-                other.stack = other.stack.or(Some(onto));
-                window.stack = other.stack;
-                window.workspace = other.workspace;
-                window.bounds = other.bounds;
-                self.set_window(other);
-            }
-            WindowAction::Unstack => window.stack = None,
+            WindowAction::Restore => window.maximized = false,
             WindowAction::Unknown => return,
         }
         self.set_window(window);
     }
 
-    fn show_workspace(&mut self, workspace: u32) {
-        if workspace == self.workspace || !(1..=WORKSPACES).contains(&workspace) {
-            return;
-        }
-        self.workspace = workspace;
-        let line = self.workspaces();
-        self.tell(Topic::Workspaces, &line);
+    /// Minimizes all, or brings all back if none is left to see.
+    fn toggle_desktop(&mut self) {
+        let minimize = self.windows.iter().any(|window| window.visible);
         for mut window in self.windows.clone() {
-            window.visible = window.workspace == workspace;
-            window.active &= window.visible;
+            (window.minimized, window.visible) = (minimize, !minimize);
+            window.active &= !minimize;
             self.set_window(window);
         }
     }

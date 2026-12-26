@@ -17,12 +17,11 @@ pub enum Notice {
     Shortcut(String),
     /// A window shows its first picture.
     WindowOpened(WindowId),
-    /// Its title, app, place, size, workspace, stack or state is different.
+    /// Its title, app, place, size or state is different.
     WindowChanged(WindowId),
     WindowClosed(WindowId),
     /// Another window is active, or none.
     ActiveChanged(Option<WindowId>),
-    WorkspaceChanged(u32),
     /// The remembered places of windows are different. [`Wm::save_places`](crate::wm::Wm::save_places) has them all.
     PlacesChanged,
     /// An app wants the menu of its window here, on the desktop. It drew its own title bar and got a right click on it.

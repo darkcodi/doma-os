@@ -1,4 +1,4 @@
-//! Fingers. On a tab or a frame, the first one acts like the left button. In an app, all of them go to the app.
+//! Fingers. On a frame, the first one acts like the left button. In an app, all of them go to the app.
 
 use smithay::{
     backend::input::{InputTime, TouchSlot},
@@ -28,9 +28,9 @@ impl State {
             self.dismiss_popups();
         }
         let focus = match &under {
-            Under::Decor { stack, spot } if self.seat.decor_finger.is_none() => {
-                self.seat.decor_finger = Some((finger, *stack, *spot));
-                self.press_decor(*stack, *spot, Holder::Finger(finger), LEFT, time);
+            Under::Decor(spot) if self.seat.decor_finger.is_none() => {
+                self.seat.decor_finger = Some((finger, *spot));
+                self.press_decor(*spot, Holder::Finger(finger), LEFT, time);
                 return;
             }
             Under::Surface {
@@ -90,12 +90,12 @@ impl State {
     pub(super) fn finger_up(&mut self, finger: u32, time: InputTime) {
         let dragged = self.drag_released(Holder::Finger(finger), LEFT)
             || self.drag_released(Holder::Finger(finger), 0);
-        if let Some((_, stack, spot)) = self
+        if let Some((_, spot)) = self
             .seat
             .decor_finger
             .take_if(|(other, ..)| *other == finger)
         {
-            let answer = self.tell_decor(stack, spot, Pointer::Release { button: LEFT });
+            let answer = self.tell_decor(spot, Pointer::Release { button: LEFT });
             self.act(answer.acts, Holder::Finger(finger), LEFT);
             self.leave_decor();
             return;

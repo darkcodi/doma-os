@@ -229,32 +229,3 @@ impl Control for Arrow {
         cx.sign("down", color, place);
     }
 }
-
-/// The frames of a workspace, as small as its place in the pager.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Frames(pub Vec<crate::model::windows::Frame>);
-
-impl Control for Frames {
-    fn draw(&self, cx: &mut DrawCx) {
-        let place = cx.rect();
-        cx.clip(place);
-        for frame in &self.0 {
-            let across = |part: f64| (part * f64::from(place.width)).round() as i32;
-            let down = |part: f64| (part * f64::from(place.height)).round() as i32;
-            // So small that nobody could see it otherwise.
-            let least = cx.px(3.0);
-            let rect = Rect::new(
-                place.x + across(frame.area.x),
-                place.y + down(frame.area.y),
-                across(frame.area.width).max(least),
-                down(frame.area.height).max(least),
-            );
-            let state = if frame.front {
-                State::Selected
-            } else {
-                State::Rest
-            };
-            cx.surface_as(Part::WorkspaceWindow, state, rect);
-        }
-    }
-}

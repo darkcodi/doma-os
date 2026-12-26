@@ -21,8 +21,6 @@ pub(super) struct Desktop {
     waiting: Vec<Waiting>,
     /// Keys of windows whose tab shows that everything in them is temporary.
     temporary: HashSet<String>,
-    /// Keys of windows that the compositor opens next to another one.
-    beside: HashSet<String>,
 }
 
 struct Waiting {
@@ -68,18 +66,7 @@ impl Desktop {
             client,
             waiting: Vec::new(),
             temporary: HashSet::new(),
-            beside: HashSet::new(),
         })
-    }
-
-    /// Has a window open next to another one. Said once, before the window's first picture.
-    pub fn open_beside(&mut self, key: &str, other: &str) {
-        if self.beside.insert(key.to_string()) {
-            self.client.send(&ToCompositor::OpenBeside {
-                window: key.to_string(),
-                other: other.to_string(),
-            });
-        }
     }
 
     /// Hatches the tab of a window whose content is gone after the next reboot.
@@ -203,7 +190,7 @@ impl Shell {
         }
     }
 
-    /// Zooms, hides, raises or stacks a window of this app.
+    /// Raises, minimizes, maximizes or closes a window of this app.
     pub(super) fn act_on(&mut self, id: WinId, action: WindowAction) {
         let Some(win) = self.host.win(id) else { return };
         if let Some(desktop) = &mut self.desktop {
@@ -213,14 +200,15 @@ impl Shell {
             });
             return;
         }
-        // On another desktop, for development. It knows nothing of stacks.
+        // On another desktop, for development. It doesn't know our lines.
         let Some(at) = self.shown(id) else { return };
         let Role::Window(window) = &self.shown[at].role else {
             return;
         };
         match action {
-            WindowAction::Zoom => window.set_maximized(),
-            WindowAction::Hide => window.set_minimized(),
+            WindowAction::Maximize => window.set_maximized(),
+            WindowAction::Restore => window.unset_maximized(),
+            WindowAction::Minimize => window.set_minimized(),
             _ => tracing::debug!("only Doma's desktop does this to a window: {action:?}"),
         }
     }

@@ -2,8 +2,8 @@
 
 use super::Wm;
 use super::display::Display;
+use super::frame::Drawn;
 use super::geometry::{Edges, Insets, Point, Rect};
-use super::stack::{Drawn, Frame, Stack, StackId, StackInfo, Tab};
 use super::window::{Ask, Hit, Info, Part, Window, WindowId};
 
 impl Wm {
@@ -14,33 +14,31 @@ impl Wm {
         }
         self.order
             .iter()
-            .filter_map(|id| self.stacks.get(id))
-            .filter(|stack| self.is_shown(self.front_of(stack)))
-            .map(|stack| self.draw(stack))
+            .filter(|id| self.is_shown(**id))
+            .filter_map(|id| self.windows.get(id))
+            .map(|window| self.draw(window))
             .collect()
     }
 
-    fn draw(&self, stack: &Stack) -> Drawn {
-        let window = self.front_of(stack);
-        let content = self.content(stack, window);
-        let fullscreen = self
-            .windows
-            .get(&window)
-            .and_then(|window| window.fullscreen.as_ref())
-            .map(|fullscreen| self.screen(stack, fullscreen).area());
+    fn draw(&self, window: &Window) -> Drawn {
+        let content = self.content(window);
+        let fullscreen = window
+            .fullscreen
+            .as_ref()
+            .map(|fullscreen| self.screen(window, fullscreen).area());
+        let frame = self.frame(window);
         Drawn {
-            stack: stack.id,
-            window,
+            window: window.id,
             content,
             outer: match fullscreen {
                 Some(_) => content,
-                None => content.grown(stack.frame.border),
+                None => content.grown(frame.border),
             },
-            tabs: match fullscreen {
-                Some(_) => Vec::new(),
-                None => tabs(&stack.frame, content.origin()).collect(),
+            title: match fullscreen {
+                Some(_) => Rect::default(),
+                None => frame.title_of(content),
             },
-            active: self.active == Some(window),
+            active: self.active == Some(window.id),
             fullscreen,
         }
     }
@@ -60,54 +58,43 @@ impl Wm {
     }
 
     fn hit_one(&self, drawn: &Drawn, at: Point) -> Option<Hit> {
-        let content = drawn.content.origin();
-        let hit = |window, part| Hit {
-            window,
+        let hit = |part| Hit {
+            window: drawn.window,
             part,
-            content,
+            content: drawn.content.origin(),
         };
         if let Some(area) = drawn.fullscreen {
-            return area.contains(at).then(|| hit(drawn.window, Part::Content));
+            return area.contains(at).then(|| hit(Part::Content));
         }
-        // The tab of the window in front lies over the others, if they overlap.
-        let on_tab = |id: &&(WindowId, Rect)| id.1.contains(at);
-        let front = |tab: &&(WindowId, Rect)| tab.0 == drawn.window;
-        let tab = (drawn.tabs.iter().filter(front).find(on_tab))
-            .or_else(|| drawn.tabs.iter().find(on_tab));
-        if let Some((window, _)) = tab {
-            return Some(hit(*window, Part::Tab));
-        }
-        let frame = &self.stacks.get(&drawn.stack)?.frame;
         if drawn.content.contains(at) {
-            let from_corner =
-                Point::new(drawn.content.right() - at.x, drawn.content.bottom() - at.y);
-            if from_corner.x.max(from_corner.y) <= frame.grip {
-                let corner = Edges {
-                    right: true,
-                    bottom: true,
-                    ..Edges::default()
-                };
-                return Some(hit(drawn.window, Part::Border(corner)));
-            }
-            return Some(hit(drawn.window, Part::Content));
+            return Some(hit(Part::Content));
         }
-        // The title is a part of what the edges go around.
-        let inside = drawn
-            .tabs
-            .iter()
-            .fold(drawn.content, |all, (_, title)| all.around(*title));
-        let all = Insets::new(frame.margin, frame.margin, frame.margin, frame.margin);
-        drawn.outer.grown(all).contains(at).then(|| {
-            hit(
-                drawn.window,
-                Part::Border(edges(inside, drawn.outer, frame.corner, at)),
-            )
-        })
+        if drawn.title.contains(at) {
+            return Some(hit(Part::Title));
+        }
+        let window = self.windows.get(&drawn.window)?;
+        let frame = self.frame(window);
+        let resizes = !window.maximized && !self.limits(window).fixed();
+        let margin = if resizes { frame.margin } else { 0 };
+        if !drawn
+            .outer
+            .grown(Insets::new(margin, margin, margin, margin))
+            .contains(at)
+        {
+            return None;
+        }
+        let edges = if resizes {
+            let inside = drawn.content.grown(Insets::new(0, frame.title, 0, 0));
+            edges(inside, drawn.outer, frame.corner, at)
+        } else {
+            Edges::default()
+        };
+        Some(hit(Part::Border(edges)))
     }
 
     /// Everything there is to know about a window.
     pub fn info(&self, id: WindowId) -> Option<Info> {
-        self.here(id).and_then(|window| self.describe(window))
+        self.here(id).map(|window| self.describe(window))
     }
 
     /// All windows, the oldest one first.
@@ -115,15 +102,15 @@ impl Wm {
         self.windows
             .values()
             .filter(|window| window.here)
-            .filter_map(|window| self.describe(window))
+            .map(|window| self.describe(window))
     }
 
-    fn describe(&self, window: &Window) -> Option<Info> {
-        let stack = self.stacks.get(&window.stack)?;
-        let root = self.root_stack(window.id)?;
-        let content = self.content(stack, window.id);
+    fn describe(&self, window: &Window) -> Info {
+        let content = self.content(window);
         let fullscreen = window.fullscreen.is_some();
-        Some(Info {
+        let fixed = self.limits(window).fixed();
+        let dialog = window.parent.is_some();
+        Info {
             id: window.id,
             app: window.app.clone(),
             key: window.key.clone(),
@@ -131,90 +118,46 @@ impl Wm {
             pid: window.pid,
             parent: window.parent,
             modal: window.modal,
-            stack: stack.id,
-            stacked: stack.windows.iter().filter_map(|id| self.here(*id)).count() > 1,
-            workspace: root.workspace,
             content,
-            tab: match stack.frame.tab(window.id) {
-                Some(tab) if !fullscreen => tab.moved(content.origin()),
-                _ => Rect::default(),
+            title_bar: if fullscreen {
+                Rect::default()
+            } else {
+                self.frame(window).title_of(content)
             },
             active: self.active == Some(window.id),
             visible: !self.layout.dark && self.is_shown(window.id),
-            minimized: root.minimized,
-            zoomed: stack.zoom.is_some(),
+            minimized: self.is_minimized(window.id),
+            maximized: window.maximized,
             fullscreen,
             attention: window.attention,
-        })
-    }
-
-    /// Everything that the frame of a stack depends on.
-    pub fn stack_info(&self, id: StackId) -> Option<StackInfo> {
-        let stack = self.stacks.get(&id)?;
-        let front = self.front_of(stack);
-        Some(StackInfo {
-            id,
-            tabs: stack
-                .windows
-                .iter()
-                .filter_map(|id| self.here(*id))
-                .map(|window| Tab {
-                    window: window.id,
-                    title: window.title.clone(),
-                    attention: window.attention,
-                })
-                .collect(),
-            front,
-            size: self.content(stack, front).size(),
-            active: self.active == Some(front),
-            zoomed: stack.zoom.is_some(),
-            fullscreen: self.fills(stack),
-            resizable: !self.limits(stack).fixed(),
-            slide: stack.slide,
-        })
-    }
-
-    /// The sizes of the frame that were reported last.
-    pub fn frame(&self, stack: StackId) -> Option<&Frame> {
-        self.stacks.get(&stack).map(|stack| &stack.frame)
+            can_minimize: !dialog,
+            can_maximize: !dialog && !fixed,
+            can_resize: !fixed,
+        }
     }
 
     /// What the app of this window should be told right now. [`super::Changes::asks`] has only what is different from last time.
     pub fn ask(&self, id: WindowId) -> Option<Ask> {
         let window = self.here(id)?;
-        let stack = self.stacks.get(&window.stack)?;
         let resizing = self
             .drag
             .as_ref()
-            .is_some_and(|drag| drag.resizes() && self.is_in(drag.window, stack.id));
-        let in_front = self.front_of(stack) == id;
-        let display = self.layout.find(&stack.spot).0;
-        let fills = stack.zoom.as_ref().is_some_and(|zoom| zoom.moved.is_none());
+            .is_some_and(|drag| drag.resizes() && drag.window == id);
         let size = match &window.fullscreen {
-            Some(fullscreen) => Some(self.screen(stack, fullscreen).size()),
-            // The windows behind it are asked once, when the size is final.
-            None if resizing && !in_front => window.told.size,
-            None if stack.spot.size.is_empty() && !fills => None,
-            None => Some(self.target(stack).size()),
+            Some(fullscreen) => Some(self.screen(window, fullscreen).size()),
+            None if window.spot.size.is_empty() && !window.maximized => None,
+            None => Some(self.target(window).size()),
         };
-        let bounds = display.usable().shrunk(stack.frame.room()).size();
+        let display = self.layout.find(&window.spot).0;
         Some(Ask {
             size,
-            bounds,
+            bounds: display.usable().shrunk(self.frame(window).border).size(),
             active: self.active == Some(id),
-            zoomed: fills && size.is_some_and(|size| size == bounds),
+            maximized: window.maximized,
             fullscreen: window.fullscreen.is_some(),
-            resizing: resizing && in_front,
+            resizing,
             hidden: self.layout.dark || !self.is_shown(id),
         })
-    }
-
-    pub fn workspace(&self) -> u32 {
-        self.workspace
-    }
-
-    pub fn workspaces(&self) -> u32 {
-        self.workspaces
     }
 
     /// The displays, the main one first. While none is connected, these are the ones that were there last.
@@ -224,12 +167,10 @@ impl Wm {
 
     /// The display that shows most of a window.
     pub fn display_of(&self, id: WindowId) -> Option<&Display> {
-        let stack = self.stack_of(id)?;
-        let content = self.content(stack, id);
-        Some(self.layout.showing(content.grown(stack.frame.border)))
+        Some(self.layout.showing(self.outer(self.here(id)?)))
     }
 
-    /// The window that fills this display and has nothing but its own dialogs in front of it. While there is one, the Deskbar and
+    /// The window that fills this display and has nothing but its own dialogs in front of it. While there is one, the taskbar and
     /// everything else that lies over windows stays away.
     pub fn covering(&self, display: &str) -> Option<WindowId> {
         let area = self.layout.named(display)?.area();
@@ -242,7 +183,7 @@ impl Wm {
                 };
                 return dialogs.iter().all(own).then_some(drawn.window);
             }
-            if drawn.pieces().any(|piece| piece.common(area).is_some()) {
+            if drawn.whole().common(area).is_some() {
                 dialogs.push(drawn.window);
             }
         }
@@ -250,21 +191,13 @@ impl Wm {
     }
 }
 
-fn tabs(frame: &Frame, corner: Point) -> impl Iterator<Item = (WindowId, Rect)> {
-    frame
-        .tabs
-        .iter()
-        .filter(|(_, tab)| !tab.is_empty())
-        .map(move |(window, tab)| (*window, tab.moved(corner)))
-}
-
-/// Which edges a spot on the frame stands for. Near a corner, both.
-fn edges(content: Rect, outer: Rect, corner: i32, at: Point) -> Edges {
+/// Which edges a spot on the frame stands for. Near a corner, both. `inside` is the content with the title bar.
+fn edges(inside: Rect, outer: Rect, corner: i32, at: Point) -> Edges {
     let mut edges = Edges {
-        left: at.x < content.x,
-        right: at.x >= content.right(),
-        top: at.y < content.y,
-        bottom: at.y >= content.bottom(),
+        left: at.x < inside.x,
+        right: at.x >= inside.right(),
+        top: at.y < inside.y,
+        bottom: at.y >= inside.bottom(),
     };
     // On a small window, the corners share the edge.
     let across = corner.min(outer.width / 2);

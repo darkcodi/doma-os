@@ -752,7 +752,7 @@ impl Engine {
             }
             let window = &seen.window;
             return Err(Trouble {
-                area: Some(window.bounds.union(&window.tab)),
+                area: Some(window.bounds.union(&window.title_bar)),
                 ..Trouble::new(
                     Code::Stale,
                     format!(
@@ -859,11 +859,9 @@ impl Engine {
         let Some(seen) = view.window(control.window.id) else {
             return Err(covered(format!("{} is gone.", capital(&control.title()))));
         };
-        // Of a window that isn't in front of its stack, only the tab shows. The compositor lists it as long as it does.
-        let on_its_frame = matches!(control.place, Place::Around(..));
-        if !control.window.visible && !on_its_frame {
+        if !control.window.visible {
             return Err(covered(format!(
-                "{} can't be reached, because its window is hidden or on another workspace.",
+                "{} can't be reached, because its window is minimized or the screen is locked.",
                 capital(&control.title())
             )));
         }
@@ -1957,7 +1955,7 @@ fn locate(view: &View, target: &Target, screen: &dyn Screen) -> Result<Control, 
                 window.app, window.id, window.title, seen.drawn_at
             ),
             near: Vec::new(),
-            area: Some(window.bounds.union(&window.tab)),
+            area: Some(window.bounds.union(&window.title_bar)),
             app: Some(window.app.clone()),
         });
     }

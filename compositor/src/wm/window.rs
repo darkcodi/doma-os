@@ -3,8 +3,8 @@
 use std::fmt;
 use std::sync::Arc;
 
+use super::display::Spot;
 use super::geometry::{Point, Rect, Size};
-use super::stack::StackId;
 
 /// Counts up from 1 and is never used again, not even after the desktop was replaced in place.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -25,9 +25,6 @@ pub struct Hints {
     /// Without a base, `min` is used.
     pub base: Size,
     pub step: Size,
-    /// The size that shows everything there is, such as all icons of a folder. This is what zooming goes to. Without it,
-    /// zooming fills the display.
-    pub fit: Option<Size>,
 }
 
 impl Hints {
@@ -40,7 +37,6 @@ impl Hints {
             max: Size::new(side(max.width, min.width), side(max.height, min.height)),
             base: self.base.limited(),
             step: self.step.limited(),
-            fit: self.fit.map(Size::limited).filter(|fit| !fit.is_empty()),
         }
     }
 
@@ -69,7 +65,7 @@ impl Hints {
 /// A window that is about to open.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct NewWindow {
-    /// `files`, or the app ID of a third-party app.
+    /// `explorer`, or the app ID of a third-party app.
     pub app: String,
     /// What it shows, such as the path of a folder. App and key together find its place again.
     pub key: Option<String>,
@@ -86,11 +82,9 @@ pub struct NewWindow {
     pub size: Size,
     /// Where to open it, for a window that hasn't a place yet. Otherwise it opens on the display with the active window.
     pub display: Option<String>,
-    /// Open it next to this window, whatever place it had before.
-    pub beside: Option<WindowId>,
     /// Open it behind the active window, and only mark it. For apps that nobody asked to show something.
     pub quiet: bool,
-    pub zoomed: bool,
+    pub maximized: bool,
     pub fullscreen: bool,
 }
 
@@ -103,7 +97,7 @@ pub struct Ask {
     pub bounds: Size,
     pub active: bool,
     /// It fills the space for windows, and should draw no corners or shadows.
-    pub zoomed: bool,
+    pub maximized: bool,
     pub fullscreen: bool,
     /// A person is resizing it right now.
     pub resizing: bool,
@@ -111,7 +105,7 @@ pub struct Ask {
     pub hidden: bool,
 }
 
-/// Everything about a window that the Deskbar, Search, tests and agents can see.
+/// Everything about a window that the taskbar, its frame, Search, tests and agents can see.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Info {
     pub id: WindowId,
@@ -121,24 +115,23 @@ pub struct Info {
     pub pid: Option<u32>,
     pub parent: Option<WindowId>,
     pub modal: bool,
-    pub stack: StackId,
-    /// Other windows share its frame.
-    pub stacked: bool,
-    /// Counts from 0.
-    pub workspace: u32,
-    /// Without tab and frame. For a window that can't be seen, this is where it would be.
+    /// Without the frame. For a window that can't be seen, this is where it would be.
     pub content: Rect,
-    /// Its tab on the screen. Empty as long as the frame has none.
-    pub tab: Rect,
+    /// On the screen. Empty if there is none, as in full screen.
+    pub title_bar: Rect,
     pub active: bool,
-    /// On the current workspace, in front in its stack and not minimized. Others may still cover it.
+    /// Not minimized, and neither is its parent. Others may still cover it.
     pub visible: bool,
-    /// Only the Deskbar shows it.
+    /// Only the taskbar shows it.
     pub minimized: bool,
-    pub zoomed: bool,
+    pub maximized: bool,
     pub fullscreen: bool,
     /// It wants to be looked at, and hasn't been yet.
     pub attention: bool,
+    /// Dialogs can't, because the taskbar has no button for them.
+    pub can_minimize: bool,
+    pub can_maximize: bool,
+    pub can_resize: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -158,14 +151,30 @@ pub(super) struct Window {
     pub unanswered: bool,
     /// What it has been told last.
     pub told: Ask,
+    /// Its place when it isn't maximized.
+    pub spot: Spot,
+    /// For a dialog, the state of the window at its root counts instead.
+    pub minimized: bool,
+    pub maximized: bool,
     pub fullscreen: Option<Fullscreen>,
+    /// Edges that stay where they are while an app is slower than the person who resizes: the right one and the bottom one.
+    pub hold_right: bool,
+    pub hold_bottom: bool,
+    /// A dialog that nobody has moved stays in the middle of its parent when it grows.
+    pub centered: bool,
     pub attention: bool,
     /// False after a restart, until the app has connected again. Such a window keeps its place in every list, but nobody sees
     /// it and nothing can be done with it.
     pub here: bool,
-    pub stack: StackId,
     /// The window with the highest number was active last.
     pub used: u64,
+}
+
+impl Window {
+    /// The display or the space for windows decides about its size and place, and nobody else.
+    pub fn fills(&self) -> bool {
+        self.maximized || self.fullscreen.is_some()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -179,7 +188,7 @@ pub(super) struct Fullscreen {
 pub struct Hit {
     pub window: WindowId,
     pub part: Part,
-    /// The corner of the content of the window in front. Positions in the window count from here.
+    /// The corner of its content. Positions in the window count from here.
     pub content: Point,
 }
 
@@ -187,9 +196,9 @@ pub struct Hit {
 pub enum Part {
     /// The app decides whether this belongs to it, because a window can have holes. If not, the next hit counts.
     Content,
-    /// The tab of `Hit::window`, which isn't always the one in front.
-    Tab,
-    /// The frame, and the edges it stands for.
+    /// The title bar.
+    Title,
+    /// The frame, and the edges it stands for. None if the window can't be resized.
     Border(super::geometry::Edges),
 }
 
@@ -202,14 +211,12 @@ mod tests {
         let hints = Hints {
             min: Size::new(200, -5),
             max: Size::new(100, i32::MAX),
-            fit: Some(Size::new(0, 10)),
             ..Hints::default()
         }
         .sensible();
         assert_eq!(hints.min, Size::new(200, 0));
         assert_eq!(hints.max.width, 200, "never less than the smallest");
         assert!(hints.max.height < i32::MAX);
-        assert_eq!(hints.fit, None);
         assert_eq!(Hints::default().sensible(), Hints::default());
     }
 

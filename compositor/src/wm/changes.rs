@@ -7,8 +7,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::Wm;
 use super::display::Display;
+use super::frame::Drawn;
 use super::geometry::Rect;
-use super::stack::{Drawn, StackId, StackInfo};
 use super::window::{Ask, Info, WindowId};
 
 /// With more windows than this on the screen, a new order draws all of them again. Comparing every pair would take longer.
@@ -28,12 +28,8 @@ pub struct Changes {
     pub changed: Vec<WindowId>,
     /// Which window was active, and which one is now.
     pub active: Option<(Option<WindowId>, Option<WindowId>)>,
-    /// Which workspace was shown, and which one is now.
-    pub workspace: Option<(u32, u32)>,
     /// What to tell the apps.
     pub asks: Vec<(WindowId, Ask)>,
-    /// Lay out the frames of these again. All of them can be seen.
-    pub frames: Vec<StackId>,
     /// The parts of the screen that look different, clipped to the displays. What an app draws in its own window isn't part of it.
     pub damage: Vec<Rect>,
     /// Something is different about the remembered places. [`Wm::save_places`] has them all.
@@ -50,11 +46,9 @@ impl Changes {
 #[derive(Debug, Clone, Default)]
 pub(super) struct Seen {
     windows: BTreeMap<WindowId, Info>,
-    frames: BTreeMap<StackId, StackInfo>,
     drawn: Vec<Drawn>,
     displays: Vec<Display>,
     active: Option<WindowId>,
-    workspace: u32,
 }
 
 impl Wm {
@@ -66,32 +60,18 @@ impl Wm {
         let drawn = self.drawn();
         let now = Seen {
             windows: self.windows().map(|info| (info.id, info)).collect(),
-            frames: drawn
-                .iter()
-                .filter_map(|drawn| self.stack_info(drawn.stack))
-                .map(|info| (info.id, info))
-                .collect(),
             displays: match self.layout.dark {
                 true => Vec::new(),
                 false => self.layout.all().to_vec(),
             },
             drawn,
             active: self.active,
-            workspace: self.workspace,
         };
         let before = std::mem::replace(&mut self.seen, now);
         let now = &self.seen;
 
         let mut changes = Changes {
             active: (before.active != now.active).then_some((before.active, now.active)),
-            workspace: (before.workspace != now.workspace)
-                .then_some((before.workspace, now.workspace)),
-            frames: now
-                .frames
-                .iter()
-                .filter(|(id, info)| before.frames.get(id) != Some(info))
-                .map(|(id, _)| *id)
-                .collect(),
             places: std::mem::take(&mut self.places.changed),
             ..Changes::default()
         };
@@ -121,7 +101,7 @@ impl Wm {
                 }
             }
         }
-        changes.damage = damage(&before, now, &changes.frames);
+        changes.damage = damage(&before, now);
 
         let asks: Vec<(WindowId, Ask)> = self
             .windows
@@ -140,7 +120,16 @@ impl Wm {
     }
 }
 
-fn damage(before: &Seen, now: &Seen, frames: &[StackId]) -> Vec<Rect> {
+/// Everything the frame shows, apart from its size.
+fn face(info: &Info) -> impl PartialEq {
+    (
+        (info.title.clone(), info.app.clone(), info.attention),
+        (info.active, info.maximized),
+        (info.can_minimize, info.can_maximize, info.can_resize),
+    )
+}
+
+fn damage(before: &Seen, now: &Seen) -> Vec<Rect> {
     let mut damage = Vec::new();
     for display in &now.displays {
         if !before.displays.contains(display) {
@@ -148,24 +137,24 @@ fn damage(before: &Seen, now: &Seen, frames: &[StackId]) -> Vec<Rect> {
         }
     }
 
-    let old: BTreeMap<StackId, (usize, &Drawn)> = by_stack(&before.drawn);
-    let new: BTreeMap<StackId, (usize, &Drawn)> = by_stack(&now.drawn);
+    let old = by_window(&before.drawn);
+    let new = by_window(&now.drawn);
     for (id, (_, old)) in &old {
         if !new.contains_key(id) {
-            damage.extend(old.pieces());
+            damage.push(old.whole());
         }
     }
     for (id, (_, new)) in &new {
         let Some((_, old)) = old.get(id) else {
-            damage.extend(new.pieces());
+            damage.push(new.whole());
             continue;
         };
-        let same_shape = (old.content, old.outer, old.fullscreen, &old.tabs)
-            == (new.content, new.outer, new.fullscreen, &new.tabs);
-        if !same_shape || old.window != new.window {
-            damage.extend(old.pieces());
-            damage.extend(new.pieces());
-        } else if old.active != new.active || frames.contains(id) {
+        let same_shape = (old.content, old.outer, old.title, old.fullscreen)
+            == (new.content, new.outer, new.title, new.fullscreen);
+        if !same_shape {
+            damage.push(old.whole());
+            damage.push(new.whole());
+        } else if before.windows.get(id).map(face) != now.windows.get(id).map(face) {
             damage.extend(new.frame());
         }
     }
@@ -190,30 +179,30 @@ fn damage(before: &Seen, now: &Seen, frames: &[StackId]) -> Vec<Rect> {
     kept
 }
 
-fn by_stack(drawn: &[Drawn]) -> BTreeMap<StackId, (usize, &Drawn)> {
+fn by_window(drawn: &[Drawn]) -> BTreeMap<WindowId, (usize, &Drawn)> {
     drawn
         .iter()
         .enumerate()
-        .map(|(at, drawn)| (drawn.stack, (at, drawn)))
+        .map(|(at, drawn)| (drawn.window, (at, drawn)))
         .collect()
 }
 
-/// Where one stack has gone in front of another one, what they have in common looks different.
+/// Where one window has gone in front of another one, what they have in common looks different.
 fn damage_by_order(
     before: &[Drawn],
     now: &[Drawn],
-    new: &BTreeMap<StackId, (usize, &Drawn)>,
+    new: &BTreeMap<WindowId, (usize, &Drawn)>,
     damage: &mut Vec<Rect>,
 ) {
     let stayed: Vec<(usize, &Drawn)> = before
         .iter()
-        .filter_map(|old| new.get(&old.stack).copied())
+        .filter_map(|old| new.get(&old.window).copied())
         .collect();
     if stayed.is_sorted_by_key(|(at, _)| *at) {
         return;
     }
     if stayed.len() > MANY {
-        damage.extend(now.iter().flat_map(Drawn::pieces));
+        damage.extend(now.iter().map(Drawn::whole));
         return;
     }
     let mut seen = BTreeSet::new();
@@ -222,9 +211,7 @@ fn damage_by_order(
             if other_at > at || !seen.insert((*at, *other_at)) {
                 continue;
             }
-            for piece in below.pieces() {
-                damage.extend(above.pieces().filter_map(|other| other.common(piece)));
-            }
+            damage.extend(above.whole().common(below.whole()));
         }
     }
 }

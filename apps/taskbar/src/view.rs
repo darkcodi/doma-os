@@ -1,12 +1,12 @@
 //! How the taskbar looks. Every size and color comes from the look, and every word from the model.
 
-use crate::controls::{Arrow, Frames, Knob, Marked};
+use crate::controls::{Arrow, Knob, Marked};
 use crate::model::apps::Icon;
 use crate::model::changes::{Changes, Line, Tone};
 use crate::model::clock::{Month, WEEKDAYS};
 use crate::model::menu::{Entry, Kind as Sort};
 use crate::model::tray::{Item, ItemStatus, Picture as ItemPicture, Sign};
-use crate::model::windows::{Page, Row, WindowRow};
+use crate::model::windows::{Row, WindowRow};
 use crate::model::{Question, Taskbar};
 use crate::pictures::Pictures;
 use doma_toolkit::*;
@@ -49,7 +49,6 @@ impl Shown<'_> {
         let mut parts = vec![self.menu_button(cx), self.tray(cx)];
         parts.extend(self.missed(cx));
         parts.push(self.changes(cx));
-        parts.push(self.pager(cx));
         parts.extend(self.apps(cx));
         column(parts)
             .id("taskbar")
@@ -351,33 +350,6 @@ impl Shown<'_> {
             );
         }
         lines
-    }
-
-    fn pager(&self, cx: &ViewCx) -> View {
-        let sizes = &cx.look().size.deskbar;
-        let pages = self.model.pages().into_iter().map(|page| {
-            let Page {
-                number,
-                current,
-                frames,
-            } = page;
-            let frames = row([View::of("", Role::None, Frames(frames)).grow()]);
-            knob(frames, Knob::default())
-                .align(Align::Stretch)
-                .surface(Part::Workspace)
-                .selected(current)
-                .grow()
-                .height(sizes.workspaces)
-                .id(format!("taskbar.workspace.{number}"))
-                .role(Kit::Tab)
-                .name(format!("Workspace {number}"))
-                .tooltip(format!("Workspace {number}"))
-        });
-        self.beside(
-            row(pages).gap(sizes.workspaces_gap),
-            sizes.workspaces_above,
-            cx,
-        )
     }
 
     fn apps(&self, cx: &ViewCx) -> Option<View> {

@@ -17,7 +17,7 @@ pub struct Display {
     pub scale: f64,
     /// Degrees, clockwise: 0, 90, 180 or 270.
     pub rotation: u16,
-    /// Room that new and zoomed windows keep free along the edges, in logical pixels.
+    /// Room that new and maximized windows keep free along the edges, in logical pixels.
     pub reserved: Insets,
 }
 

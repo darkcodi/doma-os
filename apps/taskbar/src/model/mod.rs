@@ -27,7 +27,7 @@ use tray::{
     Battery, Bluetooth, Item, ItemStatus, Key, Network, Night, Sign, Sound, System, Wish,
     next_brightness,
 };
-use windows::{Area, Page, Row, Window, Windows};
+use windows::{Area, Row, Window, Windows};
 
 /// Joins an order and its answer.
 pub type Ticket = u64;
@@ -46,11 +46,6 @@ pub enum News {
     Called,
     /// A key for the volume or the brightness was pressed.
     Key(Key),
-    /// `current` counts from 1.
-    Workspaces {
-        current: u32,
-        count: u32,
-    },
     /// All displays together.
     Desktop(Area),
 
@@ -108,7 +103,6 @@ pub enum Order {
         files: Vec<String>,
     },
     Window(u64, WindowUse),
-    Workspace(u32),
     Lock,
     /// Which folders would lose something by a restart.
     AtRisk,
@@ -144,10 +138,11 @@ pub enum Order {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WindowUse {
     Show,
-    Hide,
-    Zoom,
+    Minimize,
+    Maximize,
+    /// Back to how it was before.
+    Restore,
     Close,
-    Workspace(u32),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -190,7 +185,6 @@ pub enum Act {
     /// A click on a window's line: shows it, or hides the one in front.
     Line(u64),
     Window(u64, WindowUse),
-    Workspace(u32),
     Wish(Wish),
     Lock,
     Leave(How),
@@ -313,10 +307,6 @@ impl Taskbar {
         self.windows.rows(&self.apps)
     }
 
-    pub fn pages(&self) -> Vec<Page> {
-        self.windows.pages()
-    }
-
     pub fn signs(&self) -> Vec<Sign> {
         tray::signs(&self.system())
     }
@@ -435,10 +425,6 @@ impl Taskbar {
             News::Called => {
                 self.by_key = !self.by_key;
                 self.front_before = self.windows.front();
-            }
-            News::Workspaces { current, count } => {
-                self.windows.workspace = current;
-                self.windows.workspaces = count;
             }
             News::Desktop(area) => self.windows.desktop = area,
             News::Apps(apps) => self.apps = apps,
@@ -607,7 +593,6 @@ impl Taskbar {
             Order::AnswerMissed(..) => "The notification couldn't be opened".into(),
             Order::StopSharing(_) => "The app may still see your screen".into(),
             Order::Window(..)
-            | Order::Workspace(_)
             | Order::System(Wish::Night(_))
             | Order::AtRisk
             | Order::Leave { .. }
@@ -641,14 +626,13 @@ impl Taskbar {
                 };
                 let front = self.windows.front() == Some(id) && !window.minimized;
                 let what = if front {
-                    WindowUse::Hide
+                    WindowUse::Minimize
                 } else {
                     WindowUse::Show
                 };
                 self.one(Order::Window(id, what))
             }
             Act::Window(id, what) => self.one(Order::Window(id, what)),
-            Act::Workspace(number) => self.one(Order::Workspace(number)),
             Act::Wish(wish) => self.wish(wish),
             Act::Lock => self.one(Order::Lock),
             Act::StopSharing(id) => self.one(Order::StopSharing(id)),

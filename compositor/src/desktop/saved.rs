@@ -3,7 +3,7 @@
 //! | File in `--state` | Holds | Read |
 //! | --- | --- | --- |
 //! | `places.json` | Where the windows of an app were last, by app and key | Always |
-//! | `windows.json` | All windows, their stacks and workspaces | By a compositor of the same session |
+//! | `windows.json` | All windows and how they are | By a compositor of the same session |
 //!
 //! After a sign-in, nobody comes back for the windows of yesterday, so they are only taken over within one session. The process
 //! that started both compositors tells which one it is.
@@ -31,7 +31,7 @@ use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 
 use crate::{
     state::State,
-    wm::{SavedPlaces, SavedStack, SavedWindows, WindowId, Wm},
+    wm::{SavedPlaces, SavedWindows, WindowId, Wm},
 };
 
 const PLACES: &str = "places.json";
@@ -167,8 +167,7 @@ pub(super) fn start(state: &mut State, folder: Option<PathBuf>) {
         .and_then(|saved| serde_json::from_value::<SavedWindows>(saved).ok());
     let mut wm = windows.map_or_else(Wm::new, Wm::restore);
     wm.restore_places(places);
-    let (frame, tab) = state.decor.usual();
-    wm.set_usual_frame(frame, tab);
+    wm.set_frames(state.decor.frames());
     if wm.missing().next().is_some() {
         let timer = Timer::from_duration(EXPECTED);
         let armed = state.loop_handle.insert_source(timer, |_, _, state| {
@@ -190,40 +189,16 @@ pub(super) fn start(state: &mut State, folder: Option<PathBuf>) {
     };
 }
 
-/// Adds the windows that were there before and aren't any more, each in its old stack.
+/// Adds the windows that were there before and aren't any more, each between the same ones as then.
 fn put_back(now: &mut SavedWindows, before: SavedWindows) {
-    let has = |stack: &SavedStack, id: u64| stack.windows.iter().any(|window| window.id == id);
-    for (at, old) in before.stacks.into_iter().enumerate() {
-        let is_there = |id: u64| now.stacks.iter().any(|stack| has(stack, id));
-        let lost: Vec<u64> = old
-            .windows
-            .iter()
-            .map(|it| it.id)
-            .filter(|id| !is_there(*id))
-            .collect();
-        if lost.is_empty() {
+    for (at, old) in before.windows.into_iter().enumerate() {
+        if now.windows.iter().any(|window| window.id == old.id) {
             continue;
         }
-        if before.active.is_some_and(|active| lost.contains(&active)) {
+        if before.active == Some(old.id) {
             now.active = before.active;
         }
-        // Others of the stack may still be open.
-        let rest = now
-            .stacks
-            .iter_mut()
-            .find(|stack| old.windows.iter().any(|window| has(stack, window.id)));
-        let Some(rest) = rest else {
-            now.stacks.insert(at.min(now.stacks.len()), old);
-            continue;
-        };
-        if lost.contains(&old.front) {
-            rest.front = old.front;
-        }
-        for (at, window) in old.windows.into_iter().enumerate() {
-            if lost.contains(&window.id) {
-                rest.windows.insert(at.min(rest.windows.len()), window);
-            }
-        }
+        now.windows.insert(at.min(now.windows.len()), old);
     }
 }
 
@@ -327,57 +302,34 @@ mod tests {
     use super::*;
     use crate::wm::SavedWindow;
 
-    fn stack(front: u64, windows: &[u64]) -> SavedStack {
+    fn all(active: u64, windows: &[u64]) -> SavedWindows {
         let window = |id: &u64| SavedWindow {
             id: *id,
             ..SavedWindow::default()
         };
-        SavedStack {
-            windows: windows.iter().map(window).collect(),
-            front,
-            ..SavedStack::default()
-        }
-    }
-
-    fn all(active: u64, stacks: &[SavedStack]) -> SavedWindows {
-        SavedWindows {
-            stacks: stacks.to_vec(),
-            active: Some(active),
-            ..SavedWindows::default()
-        }
+        SavedWindows::new(windows.iter().map(window).collect(), Some(active), 9)
     }
 
     #[test]
-    fn windows_go_back_into_their_stacks() {
-        let first = all(3, &[stack(1, &[1]), stack(3, &[2, 3, 4]), stack(5, &[5])]);
-        // 3 closed, then 1 and 5. Meanwhile, somebody opened 6 and put 4 before 2.
-        let second = all(4, &[stack(1, &[1]), stack(4, &[4, 2]), stack(5, &[5])]);
-        let third = all(4, &[stack(4, &[4, 2]), stack(5, &[5])]);
-        let mut now = all(6, &[stack(4, &[4, 2]), stack(6, &[6])]);
+    fn windows_go_back_to_where_they_were() {
+        let first = all(3, &[1, 2, 3, 5]);
+        // 3 closed, then 1 and 5. Meanwhile, somebody opened 6.
+        let second = all(2, &[1, 2, 5]);
+        let third = all(2, &[2, 5]);
+        let mut now = all(6, &[2, 6]);
         for before in [third, second, first] {
             put_back(&mut now, before);
         }
-        assert_eq!(
-            now,
-            all(
-                3,
-                &[
-                    stack(1, &[1]),
-                    stack(3, &[4, 3, 2]),
-                    stack(5, &[5]),
-                    stack(6, &[6])
-                ]
-            )
-        );
+        assert_eq!(now, all(3, &[1, 2, 3, 5, 6]));
     }
 
     #[test]
     fn nothing_is_put_back_twice() {
-        let before = all(1, &[stack(1, &[1, 2])]);
+        let before = all(1, &[1, 2]);
         let mut now = before.clone();
         put_back(&mut now, before.clone());
         assert_eq!(now, before);
-        let mut now = SavedWindows::default();
+        let mut now = SavedWindows::new(Vec::new(), None, 9);
         put_back(&mut now, before.clone());
         put_back(&mut now, before.clone());
         assert_eq!(now, before);

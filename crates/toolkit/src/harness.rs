@@ -248,7 +248,7 @@ impl<A: App> Harness<A> {
                 });
                 match action {
                     WindowAction::Activate => self.activate(id),
-                    WindowAction::Hide => self.leave(id),
+                    WindowAction::Minimize => self.leave(id),
                     _ => {}
                 }
             }

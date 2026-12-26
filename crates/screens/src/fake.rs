@@ -200,7 +200,7 @@ impl FakeScreen {
             app: app.into(),
             title: title.into(),
             bounds,
-            tab: Rect {
+            title_bar: Rect {
                 x,
                 y: y - TAB,
                 width: (title.len() as f64 * 8.0 + 24.0).min(width),
@@ -208,12 +208,11 @@ impl FakeScreen {
             },
             active: true,
             visible: true,
-            workspace: 1,
-            stack: None,
             pid: None,
             has_tree: root.is_some(),
             parent: None,
             minimized: false,
+            maximized: false,
             attention: false,
         };
         self.windows.insert(
@@ -419,7 +418,7 @@ impl Screen for FakeScreen {
     fn window_at(&self, x: f64, y: f64) -> Option<u64> {
         let hit = |w: &&FakeWindow| {
             let window = &w.window;
-            let mut inside = window.bounds.contains(x, y) || window.tab.contains(x, y);
+            let mut inside = window.bounds.contains(x, y) || window.title_bar.contains(x, y);
             if let Some(root) = &w.root {
                 // Menus reach beyond the edge of their window.
                 root.walk(&mut |_, node| {
@@ -553,7 +552,7 @@ impl Screen for FakeScreen {
                 let bounds = window.window.bounds;
                 match area {
                     Area::WindowRegion(_, region) => (region.moved(bounds.x, bounds.y), Some(id)),
-                    _ => (bounds.union(&window.window.tab), Some(id)),
+                    _ => (bounds.union(&window.window.title_bar), Some(id)),
                 }
             }
         };
@@ -577,7 +576,7 @@ impl Screen for FakeScreen {
                 continue;
             }
             let bounds = window.window.bounds;
-            paint(window.window.tab, [170, 170, 170, 255]);
+            paint(window.window.title_bar, [170, 170, 170, 255]);
             paint(bounds, [255, 255, 255, 255]);
             if let Some(root) = &window.root {
                 root.walk(&mut |path, node| {

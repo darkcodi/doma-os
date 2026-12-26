@@ -1,4 +1,4 @@
-//! Windows, stacks, workspaces and displays: who is where, who is in front and who is active. No Wayland, no drawing, no clock.
+//! Windows and displays: who is where, who is in front and who is active. No Wayland, no drawing, no clock.
 //!
 //! # How it is used
 //!
@@ -7,36 +7,33 @@
 //! 2. Once per turn of the loop, take what came out of it with [`Wm::take_changes`]: which windows appeared, went, moved or
 //!    changed, what to tell the apps, and which parts of the screen look different. Two changes that cancel each other out
 //!    leave nothing.
-//! 3. Lay out the frame of every stack in [`Changes::frames`] and report its sizes with [`Wm::set_frame`]. Then take the
-//!    changes once more, because a wider border can move something.
-//! 4. Draw [`Wm::drawn`], from the back to the front.
+//! 3. Draw [`Wm::drawn`], from the back to the front.
 //!
 //! An ID whose window is gone changes nothing: an app may close a window at any moment, also while a click on it is on its way.
 //!
 //! # The rules
 //!
-//! - **Every window is in a stack**, usually alone. A stack has one place, one frame and one window in front. The others are
-//!   tabs. Moving, resizing, zooming and minimizing concern the whole stack, as in Haiku.
-//! - **A dialog belongs to its parent.** It is directly in front of it, on its workspace, and visible only while the parent is.
-//!   While a modal dialog is open, its parent can't become active: the dialog does instead.
-//! - **At most one window is active.** It is in front in its stack and visible. If it goes away, the next one takes over: the
-//!   parent of a dialog, else the window that was used last in the same stack, else the one in front. No window is active only
-//!   if there is none, or after a click on the desktop.
+//! - **Every window stands alone**, with a frame and a title bar of its own. How large they are says [`Wm::set_frames`].
+//! - **A window is in its place, maximized, minimized or fills the display.** Maximized, it takes all the room that the taskbar
+//!   leaves. Minimized, only the taskbar shows it. Out of each of these it goes back to where it was.
+//! - **A dialog belongs to its parent.** It is directly in front of it, and visible only while the parent is. It can't be
+//!   minimized or maximized. While a modal dialog is open, its parent can't become active: the dialog does instead.
+//! - **At most one window is active**, and it is visible. If it goes away, the next one takes over: the parent of a dialog, else
+//!   the one in front. No window is active only if there is none, or after a click on the desktop.
 //! - **A window has a spot on a display**, and its place on the screen follows from that and the displays that are there. When a
 //!   display goes, its windows move to another one, and when it comes back, so do they, unless somebody moved them.
-//! - **Part of the tab stays within reach** on some display, whatever happens.
-//! - **There is one set of workspaces** for all displays together.
+//! - **Part of the title bar stays within reach** on some display, whatever happens.
 
 mod changes;
 mod check;
 mod display;
 mod drag;
 mod focus;
+mod frame;
 mod geometry;
 mod place;
 mod remember;
 mod saved;
-mod stack;
 mod view;
 mod window;
 
@@ -45,24 +42,18 @@ use std::sync::Arc;
 
 pub use changes::Changes;
 pub use display::{Display, Spot};
-pub use drag::Take;
-pub use focus::Direction;
+pub use frame::{Drawn, Frame, Frames};
 pub use geometry::{Edges, Insets, Point, Rect, Size};
 pub use remember::{SavedPlace, SavedPlaces};
-pub use saved::{SavedSpot, SavedStack, SavedWindow, SavedWindows};
-pub use stack::{Drawn, Drop, Frame, StackId, StackInfo, Tab};
+pub use saved::{SavedSpot, SavedWindow, SavedWindows};
 pub use window::{Ask, Hints, Hit, Info, NewWindow, Part, WindowId};
 
 use changes::Seen;
 use display::Layout;
 use drag::Drag;
+use frame::Limits;
 use remember::Places;
-use stack::{Limits, Stack, Zoom};
 use window::{Fullscreen, Window};
-
-/// As in Haiku.
-const WORKSPACES: u32 = 4;
-const MOST_WORKSPACES: u32 = 32;
 
 /// A dialog can have dialogs of its own, but no app needs more levels than this. Deeper ones become siblings.
 const DEEPEST: usize = 16;
@@ -72,12 +63,6 @@ const DEEPEST: usize = 16;
 pub enum Refusal {
     #[error("This window is closed already.")]
     Gone,
-    #[error("A dialog stays with its window and can't be stacked. Stack the window it belongs to.")]
-    Dialog,
-    #[error("These windows are in one stack already.")]
-    Same,
-    #[error("There is no such workspace.")]
-    NoWorkspace,
     #[error("This display isn't connected.")]
     NoDisplay,
 }
@@ -86,25 +71,20 @@ pub enum Refusal {
 #[derive(Debug, Clone)]
 pub struct Wm {
     windows: BTreeMap<WindowId, Window>,
-    stacks: BTreeMap<StackId, Stack>,
-    /// All stacks, from the back to the front. The stacks of a window and its dialogs are always next to each other.
-    order: Vec<StackId>,
+    /// From the back to the front. A window and its dialogs are always next to each other.
+    order: Vec<WindowId>,
     active: Option<WindowId>,
     /// The owner clicked the desktop. No window is active until one is picked or opened.
     desk: bool,
+    /// Minimized to show the desktop. The same key brings them back.
+    set_aside: Vec<WindowId>,
     /// After a restart: the window that was active and gets the focus when it is back, unless the owner picks another one.
     waking: Option<WindowId>,
-    workspace: u32,
-    workspaces: u32,
-    columns: u32,
     layout: Layout,
     places: Places,
-    /// The frame of a window that is alone, without its tab. Used until its own is reported.
-    usual: Frame,
-    usual_tab: Rect,
+    frames: Frames,
     drag: Option<Drag>,
     next_window: u64,
-    next_stack: u64,
     clock: u64,
     seen: Seen,
     touched: bool,
@@ -114,21 +94,16 @@ impl Default for Wm {
     fn default() -> Self {
         Wm {
             windows: BTreeMap::new(),
-            stacks: BTreeMap::new(),
             order: Vec::new(),
             active: None,
             desk: false,
+            set_aside: Vec::new(),
             waking: None,
-            workspace: 0,
-            workspaces: WORKSPACES,
-            columns: 2,
             layout: Layout::default(),
             places: Places::default(),
-            usual: Frame::default(),
-            usual_tab: Rect::default(),
+            frames: Frames::default(),
             drag: None,
             next_window: 1,
-            next_stack: 1,
             clock: 0,
             seen: Seen::default(),
             touched: true,
@@ -151,18 +126,18 @@ impl Wm {
     }
 
     /// Opens a window, usually when its first picture is there. It comes to the front and becomes active, unless
-    /// [`NewWindow::quiet`] says otherwise. A dialog of a window that isn't visible is always quiet: it mustn't pull its parent
-    /// from another workspace.
+    /// [`NewWindow::quiet`] says otherwise. A dialog of a window that isn't visible is always quiet: it mustn't bring back a
+    /// parent that was minimized.
     ///
-    /// If the desktop was replaced, a window of the same app with the same key takes its old place in its old stack.
+    /// If the desktop was replaced, a window of the same app with the same key takes its old place.
     pub fn open(&mut self, new: NewWindow) -> WindowId {
         let app: Arc<str> = new.app.into();
         let key: Option<Arc<str>> = new.key.map(Into::into);
         let title: Arc<str> = new.title.into();
         let parent = new.parent.filter(|parent| self.here(*parent).is_some());
-        let fullscreen = new.fullscreen.then_some(Fullscreen { display: None });
+        let size = new.size.limited();
         let told = Ask {
-            size: (!new.size.is_empty()).then(|| new.size.limited()),
+            size: (!size.is_empty()).then_some(size),
             ..Ask::default()
         };
 
@@ -172,25 +147,20 @@ impl Wm {
                 window.number = new.number;
                 window.pid = new.pid;
                 window.hints = new.hints.sensible();
-                window.size = new.size.limited();
+                window.size = size;
                 window.told = told;
                 window.here = true;
             }
             if parent.is_some() {
                 self.adopt(id, parent);
             }
-            if let Some(stack) = self.stack_of(id)
-                && stack.spot.size.is_empty()
-                && stack.zoom.is_none()
+            if let Some(window) = self.windows.get_mut(&id)
+                && window.spot.size.is_empty()
+                && !window.maximized
             {
                 // The saved state didn't say where it was.
-                let stack = stack.id;
-                let spot = Spot {
-                    size: new.size.limited(),
-                    ..Spot::default()
-                };
-                self.place(stack, spot);
-                self.find_place(stack, new.display.as_deref());
+                window.spot.size = size;
+                self.find_place(id, new.display.as_deref());
             }
             self.settle();
             return id;
@@ -211,62 +181,54 @@ impl Wm {
                 parent: None,
                 modal: new.modal,
                 hints: new.hints.sensible(),
-                size: new.size.limited(),
+                size,
                 unanswered: false,
                 told,
-                fullscreen,
+                spot: Spot {
+                    size,
+                    ..Spot::default()
+                },
+                minimized: false,
+                maximized: false,
+                fullscreen: new.fullscreen.then_some(Fullscreen { display: None }),
+                hold_right: false,
+                hold_bottom: false,
+                centered: false,
                 attention: false,
                 here: true,
-                stack: StackId(0),
                 used: self.clock,
             },
         );
-        let stack = self.new_stack(id, self.workspace, Spot::default());
+        self.order.push(id);
         self.adopt(id, parent);
 
         let remembered = match self.windows[&id].parent {
             Some(_) => None,
-            None if new.beside.is_some() => None,
             None => self.places.get(&app, &key).cloned(),
         };
-        let mut spot = Spot {
-            size: new.size.limited(),
-            ..Spot::default()
-        };
-        let mut zoomed = new.zoomed;
+        let mut maximized = new.maximized;
         if let Some(place) = remembered {
-            zoomed |= place.zoomed;
+            maximized |= place.maximized;
             // An app that fills the display has drawn in that size, which isn't the one to go back to.
-            let size = if new.size.is_empty() || zoomed || new.fullscreen {
+            let size = if size.is_empty() || maximized || new.fullscreen {
                 place.spot.size
             } else {
-                spot.size
+                size
             };
-            spot = Spot { size, ..place.spot };
-            self.place(stack, spot);
+            self.place(id, Spot { size, ..place.spot });
             if key.is_none() {
-                self.step_aside(stack);
+                self.step_aside(id);
             }
         } else {
-            if zoomed || new.fullscreen {
-                spot.size = Size::default();
+            if maximized || new.fullscreen {
+                self.place(id, Spot::default());
             }
-            self.place(stack, spot);
-            match new.beside.and_then(|other| self.stack_of(other)) {
-                Some(other) => {
-                    let other = self.outer(other);
-                    let room = self.layout.showing(other).usable();
-                    let size = self.new_size(&self.stacks[&stack], room);
-                    self.settle_in(stack, place::next_to(size, other, room));
-                }
-                None => self.find_place(stack, new.display.as_deref()),
-            }
+            self.find_place(id, new.display.as_deref());
         }
-        if zoomed && let Some(stack) = self.stacks.get_mut(&stack) {
-            stack.zoom = Some(Zoom {
-                fit: new.hints.sensible().fit,
-                moved: None,
-            });
+        if maximized && self.can_maximize(id) {
+            self.windows
+                .entry(id)
+                .and_modify(|window| window.maximized = true);
         }
 
         let parent_hidden = self.windows[&id]
@@ -276,7 +238,7 @@ impl Wm {
             self.windows
                 .entry(id)
                 .and_modify(|window| window.attention = true);
-            self.slip_behind(stack);
+            self.slip_behind(id);
         } else {
             self.waking = None;
             self.bring(id);
@@ -291,7 +253,8 @@ impl Wm {
             return;
         }
         self.remember(id);
-        let next = (self.active == Some(id)).then(|| self.after(id)).flatten();
+        let parent = self.windows[&id].parent;
+        let next = parent.filter(|parent| self.active == Some(id) && self.is_shown(*parent));
         self.remove(id);
         if let Some(next) = next {
             self.bring(next);
@@ -303,45 +266,39 @@ impl Wm {
     /// the latest [`Ask`] by then. Without that, the size is only what an app that is a little late has just drawn.
     pub fn committed(&mut self, id: WindowId, size: Size, up_to_date: bool) {
         let size = size.limited();
-        let resizing = self.drag.as_ref().is_some_and(|drag| {
-            drag.resizes()
-                && self
-                    .here(id)
-                    .is_some_and(|w| self.is_in(drag.window, w.stack))
-        });
+        let resizing = self
+            .drag
+            .as_ref()
+            .is_some_and(|drag| drag.resizes() && drag.window == id);
         let Some(window) = self.windows.get_mut(&id).filter(|window| window.here) else {
             return;
         };
-        let before = window.size;
-        if size == before && !(window.unanswered && up_to_date) {
+        if size == window.size && !(window.unanswered && up_to_date) {
             return;
         }
         window.size = size;
         let answered = up_to_date && std::mem::take(&mut window.unanswered);
         let own_wish = up_to_date && !answered && !resizing;
-        let (stack, fullscreen) = (window.stack, window.fullscreen.is_some());
-        let Some(state) = self.stacks.get(&stack) else {
-            return;
-        };
-        let in_front = self.front_of(state) == id;
-        if in_front && !fullscreen && state.zoom.is_none() && up_to_date && !resizing {
-            if state.spot.size.is_empty() {
+        if !window.fills() && up_to_date && !resizing {
+            if window.spot.size.is_empty() {
                 // It was asked to choose a size, and here it is.
-                let spot = Spot {
-                    size,
-                    ..Spot::default()
-                };
-                self.place(stack, spot);
-                self.find_place(stack, None);
+                self.place(
+                    id,
+                    Spot {
+                        size,
+                        ..Spot::default()
+                    },
+                );
+                self.find_place(id, None);
                 self.knows_size(id);
             } else {
-                self.let_go(stack);
+                self.let_go(id);
                 if own_wish {
-                    if let Some(state) = self.stacks.get_mut(&stack) {
-                        state.spot.size = size;
-                    }
+                    self.windows
+                        .entry(id)
+                        .and_modify(|window| window.spot.size = size);
                     self.knows_size(id);
-                    self.center(stack);
+                    self.center(id);
                 }
             }
         }
@@ -430,224 +387,43 @@ impl Wm {
     }
 }
 
-/// Stacks.
+/// Places and states.
 impl Wm {
-    /// Puts a window into the stack of another one. It takes over place and size of that stack and becomes active. `index` is
-    /// the tab it goes before. Without one, it goes last.
-    pub fn stack(
-        &mut self,
-        id: WindowId,
-        onto: WindowId,
-        index: Option<usize>,
-    ) -> Result<(), Refusal> {
-        let window = self.here(id).ok_or(Refusal::Gone)?;
-        let onto = self.here(onto).ok_or(Refusal::Gone)?;
-        if window.parent.is_some() || onto.parent.is_some() {
-            return Err(Refusal::Dialog);
-        }
-        if window.stack == onto.stack {
-            return Err(Refusal::Same);
-        }
-        let onto = onto.stack;
-        self.join(&[id], onto, index.unwrap_or(usize::MAX));
-        self.waking = None;
-        self.bring(id);
-        self.settle();
-        Ok(())
-    }
-
-    /// Takes a window out of its stack. It opens next to it in the same size and becomes active.
-    pub fn unstack(&mut self, id: WindowId) {
-        let Some((stack, alone)) = self
-            .here(id)
-            .and_then(|window| self.stacks.get(&window.stack))
-            .map(|stack| (stack.id, stack.windows.len() == 1))
-        else {
-            return;
+    /// How large the frames are.
+    pub fn set_frames(&mut self, frames: Frames) {
+        self.frames = Frames {
+            normal: frames.normal.limited(),
+            maximized: frames.maximized.limited(),
         };
-        if alone {
-            return;
-        }
-        let new = self.split(id, stack);
-        self.step_aside(new);
-        self.waking = None;
-        self.bring(id);
         self.settle();
     }
 
-    /// Puts the tab in another place in its stack. `index` is where it is afterwards.
-    pub fn move_tab(&mut self, id: WindowId, index: usize) {
-        if let Some(window) = self.here(id)
-            && let Some(stack) = self.stacks.get_mut(&window.stack.clone())
-        {
-            stack.windows.retain(|other| *other != id);
-            let index = index.min(stack.windows.len());
-            stack.windows.insert(index, id);
-            self.settle();
+    /// Maximizes the window, or takes it back to where it was.
+    pub fn toggle_maximized(&mut self, id: WindowId) {
+        if let Some(window) = self.here(id) {
+            let maximized = window.maximized;
+            self.set_maximized(id, !maximized);
         }
     }
 
-    /// The sizes of the frame around a stack, after it was laid out.
-    pub fn set_frame(&mut self, stack: StackId, frame: Frame) {
-        if let Some(stack) = self.stacks.get_mut(&stack) {
-            stack.frame = frame.limited();
-            self.settle();
+    /// Maximized, it takes all the room that is free. A dialog and a window of a fixed size can't.
+    pub fn set_maximized(&mut self, id: WindowId, maximized: bool) {
+        if maximized && !self.can_maximize(id) {
+            return;
         }
-    }
-
-    /// The frame that a window has until its own is reported. New windows are placed so that it fits on the display. `tab` is the
-    /// tab of a window that is alone, and `frame` has none.
-    pub fn set_usual_frame(&mut self, frame: Frame, tab: Rect) {
-        self.usual = Frame {
-            tabs: Vec::new(),
-            ..frame.limited()
-        };
-        self.usual_tab = tab.limited();
-        self.settle();
-    }
-
-    /// A stack of its own for this window. It goes to the front.
-    fn new_stack(&mut self, window: WindowId, workspace: u32, spot: Spot) -> StackId {
-        let id = StackId(self.next_stack);
-        self.next_stack += 1;
-        self.stacks.insert(
-            id,
-            Stack {
-                id,
-                windows: vec![window],
-                front: window,
-                workspace,
-                minimized: false,
-                spot,
-                zoom: None,
-                hold_right: false,
-                hold_bottom: false,
-                centered: false,
-                slide: 0,
-                frame: Frame {
-                    tabs: vec![(window, self.usual_tab)],
-                    ..self.usual.clone()
-                },
-            },
-        );
-        self.order.push(id);
-        if let Some(window) = self.windows.get_mut(&window) {
-            window.stack = id;
-        }
-        id
-    }
-
-    /// Takes a window out of a stack that has others. The new stack is on the same spot.
-    fn split(&mut self, id: WindowId, from: StackId) -> StackId {
-        let (workspace, minimized, spot, zoom) = match self.stacks.get(&from) {
-            Some(stack) => (
-                stack.workspace,
-                stack.minimized,
-                stack.spot.clone(),
-                stack.zoom.clone(),
-            ),
-            None => (self.workspace, false, Spot::default(), None),
-        };
-        self.leave(id);
-        let new = self.new_stack(id, workspace, spot);
-        if let Some(stack) = self.stacks.get_mut(&new) {
-            stack.minimized = minimized;
-            stack.zoom = zoom;
-        }
-        new
-    }
-
-    /// Takes a window out of its stack without giving it another one. An empty stack is gone.
-    fn leave(&mut self, id: WindowId) {
-        let Some(stack) = self
-            .windows
-            .get(&id)
-            .and_then(|window| self.stacks.get_mut(&window.stack))
-        else {
+        let Some(window) = self.windows.get_mut(&id).filter(|window| window.here) else {
             return;
         };
-        stack.windows.retain(|other| *other != id);
-        stack.frame.tabs.retain(|(other, _)| *other != id);
-        let (gone, front) = (stack.id, stack.front);
-        if stack.windows.is_empty() {
-            self.stacks.remove(&gone);
-            self.order.retain(|other| *other != gone);
-        } else if front == id {
-            let windows = stack.windows.clone();
-            let next = windows
-                .iter()
-                .copied()
-                .max_by_key(|other| self.windows.get(other).map(|w| (w.here, w.used)));
-            if let (Some(next), Some(stack)) = (next, self.stacks.get_mut(&gone)) {
-                stack.front = next;
-            }
-        }
-    }
-
-    /// Moves windows into a stack, side by side. None of them is a dialog, and none is in it already.
-    fn join(&mut self, ids: &[WindowId], onto: StackId, index: usize) {
-        let index = index.min(
-            self.stacks
-                .get(&onto)
-                .map_or(0, |stack| stack.windows.len()),
-        );
-        for (index, id) in (index..).zip(ids) {
-            let own = self
-                .windows
-                .get(id)
-                .and_then(|window| self.stacks.get(&window.stack)?.frame.tab(*id));
-            self.leave(*id);
-            let Some(stack) = self.stacks.get_mut(&onto) else {
-                return;
-            };
-            stack.windows.insert(index, *id);
-            // Until the frame is laid out again, the new tab is at the end.
-            let tabs = stack.frame.tabs.iter().map(|(_, tab)| *tab);
-            if let Some(last) = tabs.max_by_key(|tab| tab.right())
-                && let Some(own) = own
-            {
-                let next = Rect::new(last.right(), last.y, own.width, last.height);
-                stack.frame.tabs.push((*id, next));
-            }
-            if let Some(window) = self.windows.get_mut(id) {
-                window.stack = onto;
-            }
-        }
-    }
-}
-
-/// Places and states of a stack. Each of them takes the ID of any window in it.
-impl Wm {
-    /// Zooms the stack, or takes it back to where it was.
-    pub fn zoom(&mut self, id: WindowId) {
-        if let Some(stack) = self.stack_of(id) {
-            let zoomed = stack.zoom.is_some();
-            self.set_zoomed(id, !zoomed);
-        }
-    }
-
-    /// Zooming shows everything, if the app said how large that is ([`Hints::fit`]), and else fills the display. It leaves free what
-    /// is reserved.
-    pub fn set_zoomed(&mut self, id: WindowId, zoomed: bool) {
-        let fit = self.stack_of(id).and_then(|stack| {
-            self.windows
-                .get(&self.front_of(stack))
-                .and_then(|window| window.hints.fit)
-        });
-        let Some(stack) = self.stack_mut(id) else {
-            return;
-        };
-        if stack.zoom.is_some() != zoomed {
-            stack.zoom = zoomed.then_some(Zoom { fit, moved: None });
-            stack.hold_right = false;
-            stack.hold_bottom = false;
+        if replace(&mut window.maximized, maximized) {
+            window.hold_right = false;
+            window.hold_bottom = false;
             self.end_resize(id);
             self.remember(id);
         }
         self.settle();
     }
 
-    /// Lets one window fill a whole display, without a frame. The other windows of its stack keep their size.
+    /// Lets a window fill a whole display, without a frame.
     pub fn set_fullscreen(&mut self, id: WindowId, on: bool, display: Option<&str>) {
         let wish = on.then(|| Fullscreen {
             display: display.map(str::to_owned),
@@ -661,140 +437,109 @@ impl Wm {
         }
     }
 
-    /// Puts the corner of the content here. Nothing happens while it fills the display.
+    /// Puts the corner of the content here. Nothing happens while it is maximized or fills the display.
     pub fn move_to(&mut self, id: WindowId, corner: Point) {
-        if let Some(stack) = self.stack_of(id).filter(|stack| !self.fills(stack)) {
-            let (stack, size) = (stack.id, self.target(stack).size());
-            self.put(stack, Rect::at(corner.limited(), size));
+        if let Some(window) = self.here(id).filter(|window| !window.fills()) {
+            let size = self.target(window).size();
+            self.put(id, Rect::at(corner.limited(), size));
             self.remember(id);
             self.settle();
         }
     }
 
-    /// Resizes the content, within the limits of all windows in the stack. The corner at the top left stays. Nothing happens
-    /// while it fills the display.
+    /// Resizes the content, within the limits of the window. The corner at the top left stays. Nothing happens while it is
+    /// maximized or fills the display.
     pub fn resize_to(&mut self, id: WindowId, size: Size) {
-        if let Some(stack) = self.stack_of(id).filter(|stack| !self.fills(stack)) {
-            let size = self.limits(stack).clamp(size.limited());
-            let corner = self.content(stack, self.front_of(stack)).origin();
-            let stack = stack.id;
-            if let Some(stack) = self.stacks.get_mut(&stack) {
-                stack.zoom = None;
-            }
-            self.put(stack, Rect::at(corner, size));
+        if let Some(window) = self.here(id).filter(|window| !window.fills()) {
+            let size = self.limits(window).clamp(size.limited());
+            let corner = self.content(window).origin();
+            self.put(id, Rect::at(corner, size));
             self.remember(id);
             self.settle();
         }
     }
 
-    /// Moves the stack to another display, to the same place on it. A dialog goes alone.
+    /// Moves the window to another display, to the same place on it. A dialog goes alone.
     pub fn send_to_display(&mut self, id: WindowId, display: &str) -> Result<(), Refusal> {
-        let stack = self.stack_of(id).ok_or(Refusal::Gone)?;
-        let content = self.target(stack);
-        let from = self.layout.showing(self.outer(stack));
+        let window = self.here(id).ok_or(Refusal::Gone)?;
+        let content = self.target(window);
+        let from = self.layout.showing(self.outer(window));
         let to = self.layout.named(display).ok_or(Refusal::NoDisplay)?;
-        let spot = match stack.zoom {
-            Some(_) => Spot {
+        let spot = if window.maximized {
+            Spot {
                 display: to.name.clone(),
-                ..stack.spot.clone()
-            },
-            None => Spot {
+                ..window.spot.clone()
+            }
+        } else {
+            Spot {
                 display: to.name.clone(),
                 offset: content.origin().minus(from.area().origin()).limited(),
                 size: content.size(),
                 area: from.size(),
-            },
-        };
-        let (stack, front) = (stack.id, self.front_of(stack));
-        self.place(stack, spot);
-        if let Some(stack) = self.stacks.get_mut(&stack) {
-            if let Some(zoom) = &mut stack.zoom {
-                zoom.moved = None;
             }
-            stack.centered = false;
-        }
-        if let Some(window) = self.windows.get_mut(&front)
-            && let Some(fullscreen) = &mut window.fullscreen
-        {
-            fullscreen.display = Some(display.to_owned());
+        };
+        self.place(id, spot);
+        if let Some(window) = self.windows.get_mut(&id) {
+            window.centered = false;
+            if let Some(fullscreen) = &mut window.fullscreen {
+                fullscreen.display = Some(display.to_owned());
+            }
         }
         self.remember(id);
         self.settle();
         Ok(())
     }
 
-    /// The window in front fills the display.
-    fn fills(&self, stack: &Stack) -> bool {
-        self.windows
-            .get(&self.front_of(stack))
-            .is_some_and(|window| window.fullscreen.is_some())
+    /// Whether anybody can maximize it.
+    fn can_maximize(&self, id: WindowId) -> bool {
+        self.here(id)
+            .is_some_and(|window| window.parent.is_none() && !self.limits(window).fixed())
     }
 
-    /// Keeps the place of a stack for the next time that one of its windows opens.
+    /// Keeps the place of a window for the next time that it opens.
     fn remember(&mut self, id: WindowId) {
-        let stack = self.windows.get(&id).map(|window| window.stack);
-        let Some(stack) = stack.and_then(|stack| self.stacks.get(&stack)) else {
-            return;
-        };
-        let (spot, zoomed) = match &stack.zoom {
-            Some(Zoom {
-                moved: Some(spot), ..
-            }) => (spot.clone(), false),
-            zoom => (stack.spot.clone(), zoom.is_some()),
-        };
-        for id in &stack.windows {
-            if let Some(window) = self.windows.get(id)
-                && window.parent.is_none()
-                && window.here
-            {
-                self.places
-                    .put(&window.app, &window.key, spot.clone(), zoomed);
-            }
+        if let Some(window) = self.windows.get(&id)
+            && window.parent.is_none()
+            && window.here
+        {
+            self.places.put(
+                &window.app,
+                &window.key,
+                window.spot.clone(),
+                window.maximized,
+            );
         }
     }
 
-    /// Gives a stack this content rectangle, as a person or an app wants it.
-    fn put(&mut self, stack: StackId, content: Rect) {
-        let Some(state) = self.stacks.get(&stack) else {
-            return;
-        };
-        let spot = self.layout.spot(content, content.grown(state.frame.room()));
-        if let Some(state) = self.stacks.get_mut(&stack) {
-            match &mut state.zoom {
-                Some(zoom) => zoom.moved = Some(spot),
-                None => state.spot = spot,
-            }
-            state.centered = false;
-            state.hold_right = false;
-            state.hold_bottom = false;
+    /// Gives a window this content rectangle, as a person or an app wants it.
+    fn put(&mut self, id: WindowId, content: Rect) {
+        let outer = content.grown(self.frames.normal.border);
+        self.place(id, self.layout.spot(content, outer));
+        if let Some(window) = self.windows.get_mut(&id) {
+            window.centered = false;
         }
     }
 
-    fn place(&mut self, stack: StackId, spot: Spot) {
-        if let Some(stack) = self.stacks.get_mut(&stack) {
-            stack.spot = spot;
-            stack.hold_right = false;
-            stack.hold_bottom = false;
+    fn place(&mut self, id: WindowId, spot: Spot) {
+        if let Some(window) = self.windows.get_mut(&id) {
+            window.spot = spot;
+            window.hold_right = false;
+            window.hold_bottom = false;
         }
     }
 
     /// Finds a place for a window that has none.
-    fn find_place(&mut self, id: StackId, display: Option<&str>) {
-        let Some(stack) = self.stacks.get(&id) else {
+    fn find_place(&mut self, id: WindowId, display: Option<&str>) {
+        let Some(window) = self.windows.get(&id) else {
             return;
         };
-        let parent = self
-            .windows
-            .get(&stack.front)
-            .and_then(|window| window.parent)
-            .and_then(|parent| self.stack_of(parent));
-        if let Some(parent) = parent {
-            let room = self.layout.showing(self.outer(parent)).usable();
-            let rect = self.new_size(stack, room);
-            let rect = place::inside(place::centered(rect, self.outer(parent)), room);
-            self.settle_in(id, rect);
-            if let Some(stack) = self.stacks.get_mut(&id) {
-                stack.centered = true;
+        if let Some(parent) = window.parent.and_then(|parent| self.here(parent)) {
+            let over = self.outer(parent);
+            let room = self.layout.showing(over).usable();
+            let size = self.new_size(window, room);
+            self.settle_in(id, place::inside(place::centered(size, over), room));
+            if let Some(window) = self.windows.get_mut(&id) {
+                window.centered = true;
             }
             return;
         }
@@ -802,82 +547,97 @@ impl Wm {
         let display = display
             .and_then(|name| self.layout.named(name))
             .or_else(|| {
-                let active = self.stack_of(self.active?)?;
+                let active = self.here(self.active?)?;
                 Some(self.layout.showing(self.outer(active)))
             })
             .unwrap_or(self.layout.main());
         let room = display.usable();
-        let size = self.new_size(stack, room);
+        let size = self.new_size(window, room);
         let corners = self.corners(id, &display.name);
         let near = corners
             .iter()
-            .find(|(other, _)| self.active.is_some_and(|active| self.is_in(active, *other)))
+            .find(|(other, _)| self.active == Some(*other))
             .or(corners.last());
         let rect = match near {
-            None => place::alone(size, room, self.limits(stack).fixed()),
+            None => place::alone(size, room, self.limits(window).fixed()),
             Some((_, near)) => {
                 let taken: Vec<Point> = corners.iter().map(|(_, corner)| *corner).collect();
-                place::beside(size, *near, stack.frame.room().top, &taken, room)
+                place::beside(size, *near, self.frames.normal.border.top, &taken, room)
             }
         };
         self.settle_in(id, rect);
     }
 
-    /// Moves a stack a little if another one is on exactly the same spot, which would hide it.
-    fn step_aside(&mut self, id: StackId) {
-        let Some(stack) = self.stacks.get(&id) else {
+    /// Moves a window a little if another one is on exactly the same spot, which would hide it.
+    fn step_aside(&mut self, id: WindowId) {
+        let Some(window) = self.windows.get(&id) else {
             return;
         };
-        let content = self.target(stack);
-        let outer = content.grown(stack.frame.room());
+        let border = self.frames.normal.border;
+        let outer = self.target(window).grown(border);
         let display = self.layout.showing(outer);
         let taken: Vec<Point> = self
             .corners(id, &display.name)
             .into_iter()
             .map(|(_, corner)| corner)
             .collect();
-        if taken.contains(&outer.origin()) && stack.zoom.is_none() {
-            let step = stack.frame.room().top;
-            let rect = place::beside(outer.size(), outer.origin(), step, &taken, display.usable());
-            let spot = self.layout.spot(rect.shrunk(stack.frame.room()), rect);
-            let size = stack.spot.size;
+        if taken.contains(&outer.origin()) {
+            let rect = place::beside(
+                outer.size(),
+                outer.origin(),
+                border.top,
+                &taken,
+                display.usable(),
+            );
+            let spot = self.layout.spot(rect.shrunk(border), rect);
+            let size = window.spot.size;
             self.place(id, Spot { size, ..spot });
         }
     }
 
-    /// The corners of everything visible on a display except this stack, from the back to the front.
-    fn corners(&self, except: StackId, display: &str) -> Vec<(StackId, Point)> {
+    /// The corners of everything visible on a display except this window, from the back to the front. A maximized window counts
+    /// with the place that it goes back to.
+    fn corners(&self, except: WindowId, display: &str) -> Vec<(WindowId, Point)> {
         self.order
             .iter()
-            .filter(|id| **id != except)
-            .filter_map(|id| self.stacks.get(id))
-            .filter(|stack| self.is_shown(self.front_of(stack)))
-            .map(|stack| (stack.id, self.outer(stack)))
+            .filter(|id| **id != except && self.is_shown(**id))
+            .filter_map(|id| self.windows.get(id))
+            .map(
+                |window| match window.maximized && !window.spot.size.is_empty() {
+                    true => (
+                        window.id,
+                        self.home(window).grown(self.frames.normal.border),
+                    ),
+                    false => (window.id, self.outer(window)),
+                },
+            )
             .filter(|(_, outer)| self.layout.showing(*outer).name == display)
             .map(|(id, outer)| (id, outer.origin()))
             .collect()
     }
 
     /// The size with its frame of a window that is about to be placed. It is made to fit if it can be.
-    fn new_size(&self, stack: &Stack, room: Rect) -> Size {
-        let frame = stack.frame.room();
-        let wanted = match stack.spot.size {
+    fn new_size(&self, window: &Window, room: Rect) -> Size {
+        let border = self.frames.normal.border;
+        let wanted = match window.spot.size {
             size if size.is_empty() => Size::new(room.width / 2, room.height / 2),
             size => size,
         };
         let size = self
-            .limits(stack)
-            .clamp(wanted.min(room.shrunk(frame).size()));
-        Rect::at(Point::default(), size).grown(frame).size()
+            .limits(window)
+            .clamp(wanted.min(room.shrunk(border).size()));
+        Rect::at(Point::default(), size).grown(border).size()
     }
 
     /// `outer` is where it goes, with its frame. If the app hasn't chosen a size yet, it still may.
-    fn settle_in(&mut self, id: StackId, outer: Rect) {
-        let Some(stack) = self.stacks.get(&id) else {
+    fn settle_in(&mut self, id: WindowId, outer: Rect) {
+        let Some(window) = self.windows.get(&id) else {
             return;
         };
-        let open = stack.spot.size.is_empty();
-        let mut spot = self.layout.spot(outer.shrunk(stack.frame.room()), outer);
+        let open = window.spot.size.is_empty();
+        let mut spot = self
+            .layout
+            .spot(outer.shrunk(self.frames.normal.border), outer);
         if open {
             spot.size = Size::default();
         }
@@ -885,86 +645,38 @@ impl Wm {
     }
 
     /// Keeps a dialog in the middle of its parent, as long as nobody has moved it.
-    fn center(&mut self, id: StackId) {
-        if self.stacks.get(&id).is_some_and(|stack| stack.centered) {
+    fn center(&mut self, id: WindowId) {
+        if self.windows.get(&id).is_some_and(|window| window.centered) {
             self.find_place(id, None);
         }
     }
 
     /// An app has caught up with a resize. From here on, the top left corner counts again.
-    fn let_go(&mut self, id: StackId) {
-        let Some(stack) = self.stacks.get(&id) else {
+    fn let_go(&mut self, id: WindowId) {
+        let Some(window) = self.windows.get(&id) else {
             return;
         };
-        if !(stack.hold_right || stack.hold_bottom) {
+        if !(window.hold_right || window.hold_bottom) {
             return;
         }
-        let content = self.content(stack, self.front_of(stack));
-        let size = stack.spot.size;
-        let spot = self.layout.spot(content, content.grown(stack.frame.room()));
+        let content = self.content(window);
+        let size = window.spot.size;
+        let spot = self
+            .layout
+            .spot(content, content.grown(self.frames.normal.border));
         self.place(id, Spot { size, ..spot });
     }
 
     /// The app chose its size by itself. It needn't be told.
     fn knows_size(&mut self, id: WindowId) {
-        let size = self
-            .stack_of(id)
-            .map(|stack| self.target(stack).size())
-            .zip(self.windows.get(&id).map(|window| window.size))
-            .filter(|(target, own)| target == own);
-        if let (Some((size, _)), Some(window)) = (size, self.windows.get_mut(&id)) {
-            window.told.size = Some(size);
+        let Some(size) = self.windows.get(&id).map(|window| self.target(window)) else {
+            return;
+        };
+        if let Some(window) = self.windows.get_mut(&id)
+            && window.size == size.size()
+        {
+            window.told.size = Some(window.size);
         }
-    }
-}
-
-/// Workspaces.
-impl Wm {
-    /// How many there are, and how many of them are in a row. The windows of one that goes away move to the last one that stays.
-    pub fn set_workspaces(&mut self, count: u32, columns: u32) {
-        self.workspaces = count.clamp(1, MOST_WORKSPACES);
-        self.columns = columns.clamp(1, self.workspaces);
-        let last = self.workspaces - 1;
-        self.workspace = self.workspace.min(last);
-        for stack in self.stacks.values_mut() {
-            stack.workspace = stack.workspace.min(last);
-        }
-        self.settle();
-    }
-
-    /// Goes to another workspace. A window that is being moved comes along, as in Haiku.
-    pub fn switch_workspace(&mut self, to: u32) -> Result<(), Refusal> {
-        if to >= self.workspaces {
-            return Err(Refusal::NoWorkspace);
-        }
-        if to == self.workspace {
-            return Ok(());
-        }
-        self.workspace = to;
-        let carried = self
-            .drag
-            .as_ref()
-            .filter(|drag| !drag.resizes())
-            .map(|drag| drag.window);
-        if let Some(stack) = carried.and_then(|id| self.root_stack_mut(id)) {
-            stack.workspace = to;
-        }
-        self.desk = false;
-        self.settle();
-        Ok(())
-    }
-
-    /// Moves the window with its stack and dialogs to another workspace, and stays here.
-    pub fn send_to_workspace(&mut self, id: WindowId, to: u32) -> Result<(), Refusal> {
-        if to >= self.workspaces {
-            return Err(Refusal::NoWorkspace);
-        }
-        self.here(id).ok_or(Refusal::Gone)?;
-        if let Some(stack) = self.root_stack_mut(id) {
-            stack.workspace = to;
-        }
-        self.settle();
-        Ok(())
     }
 }
 
@@ -978,7 +690,7 @@ impl Wm {
         self.settle();
     }
 
-    /// Room along the edges of a display that new and zoomed windows keep free.
+    /// Room along the edges of a display that new and maximized windows keep free.
     pub fn reserve(&mut self, display: &str, insets: Insets) {
         if let Some(display) = self.layout.named_mut(display) {
             display.reserved = insets.limited();
@@ -1000,52 +712,32 @@ impl Wm {
 
     /// Everything the next compositor needs to put the windows back.
     pub fn save(&self) -> SavedWindows {
-        let window = |id: &WindowId| {
-            let window = self.windows.get(id)?;
-            Some(SavedWindow {
-                id: id.0,
+        let windows = self
+            .order
+            .iter()
+            .filter_map(|id| self.windows.get(id))
+            .map(|window| SavedWindow {
+                id: window.id.0,
                 app: window.app.to_string(),
                 key: window.key.as_deref().map(str::to_owned),
                 number: window.number,
                 title: window.title.to_string(),
                 parent: window.parent.map(|parent| parent.0),
                 modal: window.modal,
+                minimized: window.minimized,
+                maximized: window.maximized,
                 fullscreen: window.fullscreen.is_some(),
                 fullscreen_display: window
                     .fullscreen
                     .as_ref()
                     .and_then(|fullscreen| fullscreen.display.clone()),
+                spot: Some(SavedSpot::from(&window.spot)),
                 attention: window.attention,
                 used: window.used,
             })
-        };
-        SavedWindows {
-            version: saved::VERSION,
-            workspace: self.workspace,
-            workspaces: self.workspaces,
-            columns: self.columns,
-            stacks: self
-                .order
-                .iter()
-                .filter_map(|id| self.stacks.get(id))
-                .map(|stack| SavedStack {
-                    windows: stack.windows.iter().filter_map(window).collect(),
-                    front: stack.front.0,
-                    workspace: stack.workspace,
-                    minimized: stack.minimized,
-                    spot: Some(SavedSpot::from(&stack.spot)),
-                    zoomed: stack.zoom.is_some(),
-                    zoomed_spot: stack
-                        .zoom
-                        .as_ref()
-                        .and_then(|zoom| zoom.moved.as_ref())
-                        .map(SavedSpot::from),
-                    slide: stack.slide,
-                })
-                .collect(),
-            active: self.waking.or(self.active).map(|id| id.0),
-            next: self.next_window,
-        }
+            .collect();
+        let active = self.waking.or(self.active).map(|id| id.0);
+        SavedWindows::new(windows, active, self.next_window)
     }
 
     /// Starts with the windows of the compositor before this one. None of them is visible until its app has connected again
@@ -1054,72 +746,55 @@ impl Wm {
         // Larger numbers than this aren't IDs that anybody gave out.
         const LAST: u64 = 1 << 53;
         let mut wm = Wm::new();
-        if saved.workspaces > 0 {
-            wm.set_workspaces(saved.workspaces, saved.columns);
-        }
-        wm.workspace = saved.workspace.min(wm.workspaces - 1);
-
-        let all = saved.stacks.iter().flat_map(|stack| &stack.windows);
-        let highest = all.map(|window| window.id).filter(|id| *id < LAST).max();
-        wm.next_window = highest
-            .map_or(1, |id| id + 1)
-            .max(saved.next.clamp(1, LAST));
+        let (active, next) = (saved.active, saved.next);
+        let windows = saved.all();
+        let highest = windows
+            .iter()
+            .map(|window| window.id)
+            .filter(|id| *id < LAST)
+            .max();
+        wm.next_window = highest.map_or(1, |id| id + 1).max(next.clamp(1, LAST));
 
         let mut parents = Vec::new();
-        for stack in saved.stacks {
-            let mut onto = None;
-            for window in stack.windows {
-                let mut id = WindowId(window.id);
-                if window.id == 0 || window.id >= LAST || wm.windows.contains_key(&id) {
-                    id = WindowId(wm.next_window);
-                    wm.next_window += 1;
-                }
-                wm.clock = wm.clock.max(window.used.min(LAST));
-                wm.windows.insert(
-                    id,
-                    Window {
-                        id,
-                        app: window.app.into(),
-                        key: window.key.map(Into::into),
-                        number: window.number,
-                        title: window.title.into(),
-                        pid: None,
-                        parent: None,
-                        modal: window.modal,
-                        hints: Hints::default(),
-                        size: Size::default(),
-                        unanswered: false,
-                        told: Ask::default(),
-                        fullscreen: window.fullscreen.then_some(Fullscreen {
-                            display: window.fullscreen_display,
-                        }),
-                        attention: window.attention,
-                        here: false,
-                        stack: StackId(0),
-                        used: window.used.min(LAST),
-                    },
-                );
-                if let Some(parent) = window.parent {
-                    parents.push((id, WindowId(parent)));
-                }
-                let new = wm.new_stack(id, stack.workspace.min(wm.workspaces - 1), Spot::default());
-                match onto {
-                    None => onto = Some(new),
-                    Some(onto) => wm.join(&[id], onto, usize::MAX),
-                }
+        for window in windows {
+            let mut id = WindowId(window.id);
+            if window.id == 0 || window.id >= LAST || wm.windows.contains_key(&id) {
+                id = WindowId(wm.next_window);
+                wm.next_window += 1;
             }
-            if let Some(state) = onto.and_then(|id| wm.stacks.get_mut(&id)) {
-                let front = WindowId(stack.front);
-                if state.windows.contains(&front) {
-                    state.front = front;
-                }
-                state.minimized = stack.minimized;
-                state.spot = stack.spot.map(Spot::from).unwrap_or_default();
-                state.slide = stack.slide.max(0);
-                state.zoom = stack.zoomed.then(|| Zoom {
-                    fit: None,
-                    moved: stack.zoomed_spot.map(Spot::from),
-                });
+            wm.clock = wm.clock.max(window.used.min(LAST));
+            wm.windows.insert(
+                id,
+                Window {
+                    id,
+                    app: window.app.into(),
+                    key: window.key.map(Into::into),
+                    number: window.number,
+                    title: window.title.into(),
+                    pid: None,
+                    parent: None,
+                    modal: window.modal,
+                    hints: Hints::default(),
+                    size: Size::default(),
+                    unanswered: false,
+                    told: Ask::default(),
+                    spot: window.spot.map(Spot::from).unwrap_or_default(),
+                    minimized: window.minimized,
+                    maximized: window.maximized,
+                    fullscreen: window.fullscreen.then_some(Fullscreen {
+                        display: window.fullscreen_display,
+                    }),
+                    hold_right: false,
+                    hold_bottom: false,
+                    centered: false,
+                    attention: window.attention,
+                    here: false,
+                    used: window.used.min(LAST),
+                },
+            );
+            wm.order.push(id);
+            if let Some(parent) = window.parent {
+                parents.push((id, WindowId(parent)));
             }
         }
         for (id, parent) in parents {
@@ -1127,8 +802,7 @@ impl Wm {
                 wm.adopt(id, Some(parent));
             }
         }
-        wm.waking = saved
-            .active
+        wm.waking = active
             .map(WindowId)
             .filter(|id| wm.windows.contains_key(id));
         wm.settle();
@@ -1180,34 +854,6 @@ impl Wm {
         self.windows.get(&id).filter(|window| window.here)
     }
 
-    fn stack_of(&self, id: WindowId) -> Option<&Stack> {
-        self.stacks.get(&self.here(id)?.stack)
-    }
-
-    fn stack_mut(&mut self, id: WindowId) -> Option<&mut Stack> {
-        let stack = self.here(id)?.stack;
-        self.stacks.get_mut(&stack)
-    }
-
-    fn is_in(&self, id: WindowId, stack: StackId) -> bool {
-        self.windows
-            .get(&id)
-            .is_some_and(|window| window.stack == stack)
-    }
-
-    /// The window that is seen: the one in front, or the next best while that one is still missing.
-    fn front_of(&self, stack: &Stack) -> WindowId {
-        if self.here(stack.front).is_some() {
-            return stack.front;
-        }
-        stack
-            .windows
-            .iter()
-            .filter_map(|id| self.here(*id))
-            .max_by_key(|window| window.used)
-            .map_or(stack.front, |window| window.id)
-    }
-
     /// The window itself, then its parent, the parent of that and so on.
     fn lineage(&self, id: WindowId) -> impl Iterator<Item = &Window> {
         std::iter::successors(self.windows.get(&id), |window| {
@@ -1215,34 +861,23 @@ impl Wm {
         })
     }
 
-    /// The stack whose workspace and state count for this window.
-    fn root_stack(&self, id: WindowId) -> Option<&Stack> {
-        self.stacks.get(&self.lineage(id).last()?.stack)
+    /// The window whose state counts for this one: itself, or the one its dialog belongs to in the end.
+    fn root(&self, id: WindowId) -> Option<WindowId> {
+        self.lineage(id).last().map(|window| window.id)
     }
 
-    fn root_stack_mut(&mut self, id: WindowId) -> Option<&mut Stack> {
-        let id = self.root_stack(id)?.id;
-        self.stacks.get_mut(&id)
+    fn is_minimized(&self, id: WindowId) -> bool {
+        self.lineage(id)
+            .last()
+            .is_some_and(|window| window.minimized)
     }
 
-    /// On the current workspace, not minimized, in front in its stack, and so is its parent.
+    /// Everybody can see it, unless another window covers it.
     fn is_shown(&self, id: WindowId) -> bool {
-        let in_front = |window: &Window| {
-            self.stacks
-                .get(&window.stack)
-                .is_some_and(|stack| self.front_of(stack) == window.id)
-        };
-        self.here(id).is_some()
-            && self
-                .root_stack(id)
-                .is_some_and(|root| root.workspace == self.workspace && !root.minimized)
-            && self
-                .lineage(id)
-                .all(|window| in_front(window) || !window.here)
+        self.here(id).is_some() && !self.is_minimized(id)
     }
 
-    /// Changes the parent. Sees to it that dialogs are alone in their stack, that there are no circles, and that a window that
-    /// is no dialog any more stays where it is.
+    /// Changes the parent. Sees to it that there are no circles, and that a window that is no dialog any more stays as it is.
     fn adopt(&mut self, id: WindowId, parent: Option<WindowId>) {
         let old = self.windows.get(&id).and_then(|window| window.parent);
         let mut parent = parent.filter(|parent| {
@@ -1263,25 +898,14 @@ impl Wm {
         if parent == old {
             return;
         }
-        let root = self
-            .root_stack(id)
-            .map(|root| (root.workspace, root.minimized));
-        if parent.is_some()
-            && let Some(stack) = self.windows.get(&id).map(|window| window.stack)
-            && self.stacks.get(&stack).is_some_and(|s| s.windows.len() > 1)
-        {
-            self.split(id, stack);
-        }
+        let minimized = self.is_minimized(id);
         if let Some(window) = self.windows.get_mut(&id) {
             window.parent = parent;
-            let stack = window.stack;
-            if parent.is_none()
-                && let Some((workspace, minimized)) = root
-                && let Some(stack) = self.stacks.get_mut(&stack)
-            {
-                stack.workspace = workspace;
-                stack.minimized = minimized;
-                stack.centered = false;
+            if parent.is_some() {
+                window.maximized = false;
+            } else {
+                window.minimized = minimized;
+                window.centered = false;
             }
         }
     }
@@ -1300,8 +924,9 @@ impl Wm {
         for child in children {
             self.adopt(child, parent);
         }
-        self.leave(id);
         self.windows.remove(&id);
+        self.order.retain(|other| *other != id);
+        self.set_aside.retain(|other| *other != id);
         if self.active == Some(id) {
             self.active = None;
         }
@@ -1310,102 +935,104 @@ impl Wm {
         }
     }
 
-    /// The smallest and the largest content that suits all windows of a stack.
-    fn limits(&self, stack: &Stack) -> Limits {
-        let mut limits = Limits {
-            min: stack.frame.smallest.max(Size::new(1, 1)),
-            max: Size::new(geometry::LARGEST, geometry::LARGEST),
-        };
-        for window in stack.windows.iter().filter_map(|id| self.here(*id)) {
-            let max = window.hints.max;
-            let side = |max: i32| if max > 0 { max } else { geometry::LARGEST };
-            limits.min = limits.min.max(window.hints.min);
-            limits.max = limits.max.min(Size::new(side(max.width), side(max.height)));
+    /// The frame it has now. In full screen it has none, and this is the one it goes back to.
+    fn frame(&self, window: &Window) -> &Frame {
+        if window.maximized {
+            &self.frames.maximized
+        } else {
+            &self.frames.normal
         }
-        limits.max = limits.max.max(limits.min);
-        limits
     }
 
-    /// Where the content of a stack belongs and how large it should be, whatever its app draws right now.
-    fn target(&self, stack: &Stack) -> Rect {
-        let spot = match &stack.zoom {
-            Some(Zoom {
-                moved: Some(spot), ..
-            }) => spot,
-            _ => &stack.spot,
-        };
-        let limits = self.limits(stack);
+    /// The smallest and the largest content. One that is smaller by itself than a person could make it stays so.
+    fn limits(&self, window: &Window) -> Limits {
+        let hints = window.hints;
+        let mut smallest = self.frames.normal.smallest;
+        if !window.size.is_empty() {
+            smallest = smallest.min(window.size);
+        }
+        let side = |max: i32| if max > 0 { max } else { geometry::LARGEST };
+        let min = smallest.max(hints.min).max(Size::new(1, 1));
+        let max = Size::new(side(hints.max.width), side(hints.max.height));
+        Limits {
+            min,
+            max: max.max(min),
+        }
+    }
+
+    /// Where the content belongs while it isn't maximized, and how large it should be, whatever its app draws right now.
+    fn home(&self, window: &Window) -> Rect {
+        let spot = &window.spot;
+        let limits = self.limits(window);
         let (display, same) = self.layout.find(spot);
-        let frame = stack.frame.room();
-        let room = display.usable().shrunk(frame);
+        let room = display.usable().shrunk(self.frames.normal.border);
         let corner = display.area().origin().plus(spot.offset);
-        let front = self.windows.get(&self.front_of(stack));
         let size = match spot.size {
             // Not chosen yet, so take what the app has drawn.
-            size if size.is_empty() => front.map_or(size, |window| window.size),
+            size if size.is_empty() => window.size,
             size => size,
         };
-        match &stack.zoom {
-            Some(zoom @ Zoom { moved: None, .. }) => {
-                let size = limits.clamp(zoom.fit.unwrap_or(room.size()).min(room.size()));
-                // It stays as near to its old place as it can.
-                place::inside(Rect::at(corner, size), room)
-            }
-            _ if same => Rect::at(corner, limits.clamp(size)),
-            _ => {
-                let size = limits.clamp(size.min(room.size()));
-                place::inside(Rect::at(corner, size), room)
-            }
+        if same {
+            Rect::at(corner, limits.clamp(size))
+        } else {
+            let size = limits.clamp(size.min(room.size()));
+            place::inside(Rect::at(corner, size), room)
         }
+    }
+
+    /// Where the content belongs now and how large it should be, but for full screen.
+    fn target(&self, window: &Window) -> Rect {
+        if !window.maximized {
+            return self.home(window);
+        }
+        let (display, _) = self.layout.find(&window.spot);
+        let room = display.usable().shrunk(self.frames.maximized.border);
+        Rect::at(room.origin(), self.limits(window).clamp(room.size()))
     }
 
     /// The display that a window would fill.
-    fn screen(&self, stack: &Stack, fullscreen: &Fullscreen) -> &Display {
+    fn screen(&self, window: &Window, fullscreen: &Fullscreen) -> &Display {
         fullscreen
             .display
             .as_deref()
             .and_then(|name| self.layout.named(name))
-            .unwrap_or_else(|| self.layout.find(&stack.spot).0)
+            .unwrap_or_else(|| self.layout.find(&window.spot).0)
     }
 
-    /// Where the content of a stack is on the screen if this window is in front.
-    fn content(&self, stack: &Stack, id: WindowId) -> Rect {
-        let Some(window) = self.windows.get(&id) else {
-            return self.target(stack);
-        };
+    /// Where its content is on the screen.
+    fn content(&self, window: &Window) -> Rect {
         if let Some(fullscreen) = &window.fullscreen {
-            let area = self.screen(stack, fullscreen).area();
+            let area = self.screen(window, fullscreen).area();
             return match window.size {
                 size if size.is_empty() => area,
                 size => place::centered(size, area),
             };
         }
-        let target = self.target(stack);
+        let target = self.target(window);
         let mut content = match window.size {
             size if size.is_empty() => target,
             size => Rect::at(target.origin(), size),
         };
-        if stack.hold_right {
+        if window.hold_right {
             content.x = target.right() - content.width;
         }
-        if stack.hold_bottom {
+        if window.hold_bottom {
             content.y = target.bottom() - content.height;
         }
-        let handle = Drawn::handle(content, &stack.frame, id);
+        let handle = self.frame(window).handle(content);
         content.moved(place::reach(
             handle,
             self.layout.all().iter().map(Display::usable),
         ))
     }
 
-    /// The content with border and tabs, as it is on the screen.
-    fn outer(&self, stack: &Stack) -> Rect {
-        let front = self.front_of(stack);
-        let content = self.content(stack, front);
-        if self.fills(stack) {
+    /// The content with its frame, as it is on the screen.
+    fn outer(&self, window: &Window) -> Rect {
+        let content = self.content(window);
+        if window.fullscreen.is_some() {
             content
         } else {
-            content.grown(stack.frame.room())
+            content.grown(self.frame(window).border)
         }
     }
 

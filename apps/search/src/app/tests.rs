@@ -24,15 +24,14 @@ fn windows() -> ToProgram {
         app: w.app,
         title: w.title,
         bounds: protocol::Rect::default(),
-        tab: protocol::Rect::default(),
+        title_bar: protocol::Rect::default(),
         active: w.active,
         visible: true,
-        workspace: 1,
-        stack: None,
         pid: None,
         has_tree: false,
         parent: None,
         minimized: false,
+        maximized: false,
         attention: false,
     });
     ToProgram::Windows {

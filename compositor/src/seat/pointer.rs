@@ -19,7 +19,7 @@ use crate::{
     decor::{Act, Answer, Pointer, Spot},
     scene::Item,
     state::State,
-    wm::{Edges, StackId, Take, WindowId},
+    wm::{Edges, WindowId},
 };
 
 /// What is at a spot on the desktop.
@@ -31,11 +31,8 @@ pub enum Under {
         corner: Point<f64, Logical>,
         of: Owner,
     },
-    /// The tab or frame of a stack.
-    Decor {
-        stack: StackId,
-        spot: Spot,
-    },
+    /// The frame of a window.
+    Decor(Spot),
     Nothing,
 }
 
@@ -48,16 +45,16 @@ pub enum Owner {
     Cover,
 }
 
-/// The tab or frame under the pointer, and the surface it was last sent to.
+/// The frame under the pointer, and the surface it was last sent to.
 #[derive(Debug, Default)]
 pub(super) struct Hover {
-    decor: Option<(StackId, Spot)>,
+    decor: Option<Spot>,
     surface: Option<(WlSurface, Point<f64, Logical>)>,
     /// Buttons whose press didn't go to an app.
     swallowed: Vec<u32>,
 }
 
-/// Counts clicks on tabs. Apps count for themselves.
+/// Counts clicks on frames. Apps count for themselves.
 #[derive(Debug, Default)]
 pub(super) struct Clicks {
     last: Option<(u32, WindowId, Point<f64, Logical>, InputTime)>,
@@ -100,22 +97,13 @@ impl State {
                 }
             }
             if let Item::Window(shown) = &item
-                && let Some((stack, window, part)) = hits
-                    .iter()
-                    .copied()
-                    .find(|(stack, ..)| *stack == shown.stack)
+                && let Some((window, part)) = hits.iter().copied().find(|(id, _)| *id == shown.id)
             {
-                return Under::Decor {
-                    stack,
-                    spot: Spot {
-                        window,
-                        part,
-                        at: at - shown.content.loc.to_f64(),
-                        logo: self.seat.keyboard.modifier_state().logo,
-                        shift: self.seat.keyboard.modifier_state().shift,
-                        behind: window != shown.id,
-                    },
-                };
+                return Under::Decor(Spot {
+                    window,
+                    part,
+                    at: at - shown.content.loc.to_f64(),
+                });
             }
             if let Some((root, corner)) = item.root()
                 && let Some(under) = surface_under(&item, &root, at, corner)
@@ -191,7 +179,7 @@ impl State {
             _ => None,
         };
         self.seat.hover.surface = focus.clone();
-        // While a button or a menu holds the pointer, tabs don't light up.
+        // While a button or a menu holds the pointer, frames don't hear of it.
         if !pointer.is_grabbed() && !dragging {
             self.hover_decor(&under);
         }
@@ -217,7 +205,7 @@ impl State {
             Under::Surface {
                 surface, corner, ..
             } => Some((surface, corner)),
-            Under::Decor { .. } if self.seat.hover.decor.is_none() => {
+            Under::Decor(_) if self.seat.hover.decor.is_none() => {
                 let time = self.now();
                 return self.move_pointer(at, time);
             }
@@ -231,34 +219,34 @@ impl State {
 
     fn hover_decor(&mut self, under: &Under) {
         let now = match under {
-            Under::Decor { stack, spot } => Some((*stack, *spot)),
+            Under::Decor(spot) => Some(*spot),
             _ => None,
         };
         let before = std::mem::replace(&mut self.seat.hover.decor, now);
-        if let Some((stack, spot)) = before
-            && now.is_none_or(|(other, _)| other != stack)
+        if let Some(spot) = before
+            && now.is_none_or(|other| other.window != spot.window)
         {
-            self.tell_decor(stack, spot, Pointer::Leave);
+            self.tell_decor(spot, Pointer::Leave);
             self.force_cursor(None);
         }
-        if let Some((stack, spot)) = now {
-            let answer = self.tell_decor(stack, spot, Pointer::Move);
+        if let Some(spot) = now {
+            let answer = self.tell_decor(spot, Pointer::Move);
             self.force_cursor(answer.cursor);
         }
     }
 
-    /// The pointer is no longer on any tab, wherever it is.
+    /// The pointer is no longer on any frame, wherever it is.
     pub(super) fn leave_decor(&mut self) {
         self.hover_decor(&Under::Nothing);
     }
 
-    pub(super) fn tell_decor(&mut self, stack: StackId, spot: Spot, event: Pointer) -> Answer {
-        let Some(dress) = self.dress(stack) else {
+    pub(super) fn tell_decor(&mut self, spot: Spot, event: Pointer) -> Answer {
+        let Some(dress) = self.dress(spot.window) else {
             return Answer::default();
         };
         let answer = self.decor.pointer(&dress, spot, event);
         if answer.repaint {
-            self.redraw_stack(stack);
+            self.redraw_frame(spot.window);
         }
         answer
     }
@@ -288,8 +276,8 @@ impl State {
             let count = swallowed.len();
             swallowed.retain(|other| *other != button);
             if swallowed.len() < count {
-                if let Some((stack, spot)) = self.seat.hover.decor {
-                    let answer = self.tell_decor(stack, spot, Pointer::Release { button });
+                if let Some(spot) = self.seat.hover.decor {
+                    let answer = self.tell_decor(spot, Pointer::Release { button });
                     self.act(answer.acts, Holder::Pointer, button);
                 }
             } else {
@@ -319,10 +307,10 @@ impl State {
             return pointer.frame(self);
         }
         match &under {
-            Under::Decor { stack, spot } => {
+            Under::Decor(spot) => {
                 self.dismiss_popups();
                 self.seat.hover.swallowed.push(button);
-                self.press_decor(*stack, *spot, Holder::Pointer, button, time);
+                self.press_decor(*spot, Holder::Pointer, button, time);
             }
             Under::Surface {
                 of: Owner::Window(window),
@@ -361,7 +349,7 @@ impl State {
         match button {
             LEFT => {
                 self.activate_window(window);
-                self.start_move(window, Take::Stack, Holder::Pointer, button, at);
+                self.start_move(window, Holder::Pointer, button, at);
                 true
             }
             RIGHT => {
@@ -383,39 +371,29 @@ impl State {
         }
     }
 
-    /// Something on a tab or a frame was pressed, with a button or a finger.
-    pub(super) fn press_decor(
-        &mut self,
-        stack: StackId,
-        spot: Spot,
-        holder: Holder,
-        button: u32,
-        time: InputTime,
-    ) {
+    /// Something on a frame was pressed, with a button or a finger.
+    pub(super) fn press_decor(&mut self, spot: Spot, holder: Holder, button: u32, time: InputTime) {
         self.focused_layer = None;
         let at = self.holder_location(holder);
         let count = self.seat.clicks.count(button, spot.window, at, time);
-        self.seat.hover.decor = Some((stack, spot));
-        let answer = self.tell_decor(stack, spot, Pointer::Press { button, count });
+        self.seat.hover.decor = Some(spot);
+        let answer = self.tell_decor(spot, Pointer::Press { button, count });
         self.act(answer.acts, holder, button);
     }
 
-    /// Does what the tab or the frame asks for.
+    /// Does what the frame asks for.
     pub(super) fn act(&mut self, acts: Vec<Act>, holder: Holder, button: u32) {
         let at = self.holder_location(holder);
         for act in acts {
             match act {
                 Act::Activate(window) => self.activate_window(window),
-                Act::Move(window) => self.start_move(window, Take::Stack, holder, button, at),
-                Act::MoveTab(window) => self.start_move(window, Take::Tab, holder, button, at),
-                Act::Slide(window) => self.start_move(window, Take::Row, holder, button, at),
+                Act::Move(window) => self.start_move(window, holder, button, at),
                 Act::Resize(window, edges) => {
                     self.start_resize(window, edges, holder, button, at);
                 }
                 Act::Close(window) => self.close_window(window),
-                Act::Zoom(window) => self.zoom_window(window),
+                Act::Maximize(window) => self.toggle_maximized(window),
                 Act::Minimize(window) => self.minimize_window(window),
-                Act::ToBack(window) => self.send_window_to_back(window),
                 Act::Menu(_) => {}
             }
         }
@@ -459,7 +437,7 @@ impl State {
                 }
                 Owner::Cover => {}
             },
-            Under::Decor { .. } => {}
+            Under::Decor(_) => {}
             Under::Nothing => {
                 self.focused_layer = None;
                 self.activate_desktop();
@@ -610,7 +588,11 @@ mod tests {
         assert_eq!(clicks.count(LEFT, one, here, time(1300)), 2);
         assert_eq!(clicks.count(LEFT, one, here, time(1600)), 3);
         assert_eq!(clicks.count(LEFT, one, here, time(2001)), 1, "too late");
-        assert_eq!(clicks.count(LEFT, two, here, time(2002)), 1, "another tab");
+        assert_eq!(
+            clicks.count(LEFT, two, here, time(2002)),
+            1,
+            "another window"
+        );
         assert_eq!(clicks.count(RIGHT, two, here, time(2003)), 1);
         let there = Point::from((50.0, 5.0));
         assert_eq!(clicks.count(RIGHT, two, there, time(2004)), 1, "too far");

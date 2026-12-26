@@ -286,7 +286,6 @@ pub(crate) struct Host {
     /// Names and sizes in logical pixels.
     displays: Vec<Display>,
     keyboard: Keyboard,
-    others: windows::Others,
     /// What is known of windows that are closed now.
     records: Records,
     last_saved: Value,
@@ -350,7 +349,6 @@ impl Host {
             holds: Holds::default(),
             displays,
             keyboard: Keyboard::default(),
-            others: windows::Others::default(),
             records,
             last_saved: saved,
             counts: Counts::default(),

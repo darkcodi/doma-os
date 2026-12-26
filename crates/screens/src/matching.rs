@@ -302,7 +302,7 @@ impl View {
         Miss {
             near: close.into_iter().map(|(_, node)| node).collect(),
             area: match scope {
-                [only] => Some(only.window.bounds.union(&only.window.tab)),
+                [only] => Some(only.window.bounds.union(&only.window.title_bar)),
                 _ => None,
             },
             ..Miss::new(

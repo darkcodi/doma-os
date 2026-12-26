@@ -38,7 +38,7 @@ pub struct Icons {
 impl Icons {
     pub(super) fn new(display: &DisplayHandle) -> Self {
         let mut manager = XdgToplevelIconManager::new::<State>(display);
-        // What the Deskbar and the tabs show, at the usual scales.
+        // What the taskbar and the titles show, at the usual scales.
         for size in [16, 20, 24, 32, 48] {
             manager.add_icon_size(size);
         }

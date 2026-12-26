@@ -5,12 +5,11 @@
 //! place: no title, no frame, no color. Windows are moved with `Super` and the left button, and resized with `Super` and the
 //! right one.
 //!
-//! What the implementation gets and gives, always in logical pixels from the top left corner of the *content* of the window in
-//! front, so that the title above it has a negative `y`:
+//! What the implementation gets and gives, always in logical pixels from the top left corner of the *content* of the window, so
+//! that the title above it has a negative `y`:
 //!
-//! 1. [`Decor::layout`] says how large the frame is and where the title is. It is called when something in the [`Dress`] is
-//!    different, and never while a window just sits there. The answer is the only thing [`crate::wm`] knows about the frame:
-//!    placing, maximizing and finding what is under the pointer all follow from it.
+//! 1. [`Decor::frames`] says how large a frame is, and how high the title bar in it. That is the only thing [`crate::wm`] knows
+//!    about it: placing, maximizing and finding what is under the pointer all follow from it.
 //! 2. [`Decor::paint`] gives the pictures for one scale. Keep them: the same [`MemoryRenderBuffer`] or [`Fill`] in the next
 //!    call means that nothing changed, and then nothing is drawn. Text is painted at the scale it is asked for, and ends up on
 //!    the screen pixel by pixel, without being stretched.
@@ -18,7 +17,7 @@
 //!    answers with what should happen, and the compositor does it. [`habits`] has the answers that don't depend on the look.
 //! 4. [`Decor::controls`] names the controls, so that tests and agents find them like any other.
 //!
-//! A preview's colored frame is the same thing with another [`Dress::style`].
+//! A preview's colored title is the same thing with [`Dress::preview`].
 //!
 //! [`State::set_decor`]: crate::state::State::set_decor
 
@@ -36,7 +35,7 @@ use smithay::{
 };
 
 use crate::thirdparty::icon::Icon;
-use crate::wm::{Edges, Frame, Insets, Part, StackId, StackInfo, WindowId};
+use crate::wm::{Edges, Frames, Insets, Part, Size, WindowId};
 
 /// The pointer that shows where dragging these edges goes.
 pub fn edge_cursor(edges: Edges) -> CursorIcon {
@@ -52,21 +51,25 @@ pub fn edge_cursor(edges: Edges) -> CursorIcon {
 /// Everything a frame depends on.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Dress {
-    /// The windows that share this frame, which one is in front, and whether it is active.
-    pub stack: StackInfo,
-    /// The app of each tab: `files`, or the app ID of a third-party app.
-    pub apps: Vec<String>,
-    /// A window is held over the tabs. If it is let go now, it becomes the tab before the one with this number.
-    pub drop: Option<usize>,
-    /// Empty for ordinary windows, `preview` for a desktop that is being tried. Whoever set it with
-    /// [`State::set_window_style`](crate::state::State::set_window_style) chose the word.
-    pub style: String,
-    /// What this frame says about the window, such as `Preview`. Usually empty.
-    pub label: String,
-    /// It belongs to another window and can only be closed.
-    pub dialog: bool,
+    pub window: WindowId,
+    /// `explorer`, or the app ID of a third-party app.
+    pub app: Arc<str>,
+    pub title: Arc<str>,
     /// The icon that the window brought. Usually it has none, and the one of its app is shown.
     pub icon: Option<Arc<Icon>>,
+    /// Of the content.
+    pub size: Size,
+    /// It is the active window.
+    pub front: bool,
+    pub maximized: bool,
+    /// It belongs to another window and can only be closed.
+    pub dialog: bool,
+    pub can_maximize: bool,
+    pub can_resize: bool,
+    /// Somebody else's desktop that is being tried.
+    pub preview: bool,
+    /// What this frame says about the window, such as `Preview`. Usually empty.
+    pub label: String,
 }
 
 /// A rectangle in one color. Clones are the same rectangle.
@@ -108,7 +111,7 @@ impl Fill {
     }
 }
 
-/// One picture of a tab or a frame. The first one in a list lies on top.
+/// One picture of a frame. The first one in a list lies on top.
 #[derive(Debug, Clone)]
 pub enum Paint {
     Fill(Fill),
@@ -133,16 +136,10 @@ pub enum Paint {
 /// Where on a frame the pointer is.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Spot {
-    /// The window whose tab it is, or the one in front.
     pub window: WindowId,
     /// Never [`Part::Content`]. That is the app's.
     pub part: Part,
     pub at: Point<f64, Logical>,
-    /// `Super` is held.
-    pub logo: bool,
-    pub shift: bool,
-    /// Another window of its stack is in front of it.
-    pub behind: bool,
 }
 
 /// What the pointer does there.
@@ -162,27 +159,21 @@ pub enum Pointer {
     },
 }
 
-/// What should happen. Everything but [`Act::MoveTab`] concerns the whole stack of the window.
+/// What should happen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Act {
-    /// Bring this window to the front, also in its stack, and give it the keyboard.
+    /// Bring this window to the front and give it the keyboard.
     Activate(WindowId),
-    /// Move the stack while the button is held. Starts after a few pixels, so that a click stays a click.
+    /// Move it while the button is held. Starts after a few pixels, so that a click stays a click.
     Move(WindowId),
-    /// Move this one tab: within its row, or out of the stack.
-    MoveTab(WindowId),
-    /// Move the tabs of the stack along the top of their window, which stays where it is.
-    Slide(WindowId),
     /// Resize while the button is held.
     Resize(WindowId, Edges),
-    /// Ask the app to close this one window. It may ask back, about unsaved work for example.
+    /// Ask the app to close it. It may ask back, about unsaved work for example.
     Close(WindowId),
-    /// Show everything there is, or go back.
-    Zoom(WindowId),
-    /// Only the Deskbar shows it.
+    /// Maximize it, or take it back to its place.
+    Maximize(WindowId),
+    /// Only the taskbar shows it.
     Minimize(WindowId),
-    /// Behind all other windows.
-    ToBack(WindowId),
     /// Open the menu of the window.
     Menu(WindowId),
 }
@@ -205,24 +196,16 @@ impl Answer {
     }
 }
 
-/// What a frame does in any design. A button on a tab comes first, and everything it isn't pressed on can go here:
+/// What a frame does in any design. A button in the title comes first, and everything it isn't pressed on can go here:
 ///
-/// - Pressing a tab brings its window to the front. Dragging it moves the whole stack. The tab of a window that wasn't in front
-///   comes out of its stack, as any does with `Super`. With `Shift`, only the tabs move, along the top of the window.
+/// - Pressing a title brings its window to the front. Dragging it moves the window.
 /// - Dragging an edge or a corner resizes. The pointer shows it beforehand.
 pub fn habits(spot: Spot, event: Pointer) -> Answer {
     const LEFT: u32 = crate::seat::LEFT;
     let window = spot.window;
     match (event, spot.part) {
-        (Pointer::Press { button: LEFT, .. }, Part::Tab) => {
-            let drag = if spot.shift {
-                Act::Slide(window)
-            } else if spot.logo || spot.behind {
-                Act::MoveTab(window)
-            } else {
-                Act::Move(window)
-            };
-            Answer::acts([Act::Activate(window), drag])
+        (Pointer::Press { button: LEFT, .. }, Part::Title) => {
+            Answer::acts([Act::Activate(window), Act::Move(window)])
         }
         (Pointer::Press { button: LEFT, .. }, Part::Border(edges)) if edges.any() => {
             Answer::acts([Act::Activate(window), Act::Resize(window, edges)])
@@ -236,52 +219,37 @@ pub fn habits(spot: Spot, event: Pointer) -> Answer {
     }
 }
 
-/// Lays out and draws the tabs and frames of all windows.
+/// Draws the frames of all windows.
 pub trait Decor {
-    /// The frame of a window that is alone, as long as its own isn't known, without the tab, and the tab. New windows are placed
-    /// so that it fits.
-    fn usual(&self) -> (Frame, crate::wm::Rect);
+    /// How large frames are. Asked at the start and after [`Decor::reload`]. A window that fills the display has none.
+    fn frames(&self) -> Frames;
 
-    /// Sizes for this stack. Not asked while a window fills the screen: there is no frame then.
-    fn layout(&mut self, dress: &Dress) -> Frame;
-
-    /// All pictures for one scale. Called for every frame of a display that shows the stack, so keep what was painted.
+    /// All pictures for one scale. Called for every picture of a display that shows the window, so keep what was painted.
     fn paint(&mut self, dress: &Dress, scale: f64) -> Vec<Paint>;
 
-    /// What lies over the content, such as the corner that resizes. Where the pointer gets hold of it is
-    /// [`Frame::grip`]. As with [`Decor::paint`], keep what was painted.
-    fn over(&mut self, dress: &Dress, scale: f64) -> Vec<Paint> {
-        let _ = (dress, scale);
-        Vec::new()
-    }
-
-    /// Something happens on the tab or the frame.
+    /// Something happens on the frame.
     fn pointer(&mut self, dress: &Dress, spot: Spot, event: Pointer) -> Answer {
         let _ = dress;
         habits(spot, event)
     }
 
-    /// The controls on the tab and the frame.
+    /// The controls on the frame.
     fn controls(&self, dress: &Dress) -> Vec<Node>;
 
-    /// A stack is gone, and with it what was painted for it.
-    fn forget(&mut self, stack: StackId);
+    /// A window is gone, and with it what was painted for it.
+    fn forget(&mut self, window: WindowId);
 
-    /// The files with colors and sizes have changed. Everything is laid out and painted again after this.
+    /// The files with colors and sizes have changed. Everything is painted again after this.
     fn reload(&mut self) {}
 }
 
-/// No tab and no frame. In place until something else is, and in tests that aren't about tabs.
+/// No title and no frame. In place until something else is, and in tests that aren't about frames.
 #[derive(Debug, Default)]
 pub struct Bare;
 
 impl Decor for Bare {
-    fn usual(&self) -> (Frame, crate::wm::Rect) {
-        Default::default()
-    }
-
-    fn layout(&mut self, _: &Dress) -> Frame {
-        Frame::default()
+    fn frames(&self) -> Frames {
+        Frames::default()
     }
 
     fn paint(&mut self, _: &Dress, _: f64) -> Vec<Paint> {
@@ -292,7 +260,7 @@ impl Decor for Bare {
         Vec::new()
     }
 
-    fn forget(&mut self, _: StackId) {}
+    fn forget(&mut self, _: WindowId) {}
 }
 
 #[cfg(test)]
@@ -320,47 +288,20 @@ mod tests {
         assert_eq!(edges(false, false, false, false), CursorIcon::Default);
     }
 
-    fn press(part: Part, logo: bool) -> Vec<Act> {
-        press_as(part, logo, false, false)
-    }
-
-    fn press_holding(part: Part, logo: bool, shift: bool) -> Vec<Act> {
-        press_as(part, logo, shift, false)
-    }
-
-    fn press_as(part: Part, logo: bool, shift: bool, behind: bool) -> Vec<Act> {
+    fn press(part: Part) -> Vec<Act> {
         let spot = Spot {
             window: WindowId(1),
             part,
             at: Point::default(),
-            logo,
-            shift,
-            behind,
         };
         let button = crate::seat::LEFT;
         habits(spot, Pointer::Press { button, count: 1 }).acts
     }
 
     #[test]
-    fn a_tab_moves_its_stack_or_with_super_only_itself_or_with_shift_only_the_tabs() {
+    fn a_title_moves_its_window() {
         let one = WindowId(1);
-        assert_eq!(
-            press(Part::Tab, false),
-            [Act::Activate(one), Act::Move(one)]
-        );
-        assert_eq!(
-            press_as(Part::Tab, false, false, true),
-            [Act::Activate(one), Act::MoveTab(one)],
-            "a tab that was behind comes out"
-        );
-        assert_eq!(
-            press(Part::Tab, true),
-            [Act::Activate(one), Act::MoveTab(one)]
-        );
-        assert_eq!(
-            press_holding(Part::Tab, false, true),
-            [Act::Activate(one), Act::Slide(one)]
-        );
+        assert_eq!(press(Part::Title), [Act::Activate(one), Act::Move(one)]);
     }
 
     #[test]
@@ -371,12 +312,9 @@ mod tests {
             ..Edges::default()
         };
         assert_eq!(
-            press(Part::Border(right), false),
+            press(Part::Border(right)),
             [Act::Activate(one), Act::Resize(one, right)]
         );
-        assert_eq!(
-            press(Part::Border(Edges::default()), false),
-            [Act::Activate(one)]
-        );
+        assert_eq!(press(Part::Border(Edges::default())), [Act::Activate(one)]);
     }
 }

@@ -43,18 +43,17 @@ use smithay::{
 use crate::{
     decor::{Dress, Fill, Paint},
     state::State,
-    wm::{StackId, WindowId},
+    wm::WindowId,
 };
 
 /// A window, as it is shown.
 #[derive(Debug, Clone)]
 pub struct Shown {
     pub id: WindowId,
-    pub stack: StackId,
     pub window: Window,
     /// The app's picture without shadows, on the desktop.
     pub content: Rectangle<i32, Logical>,
-    /// The same with its frame and all tabs.
+    /// The same with its frame.
     pub whole: Rectangle<i32, Logical>,
     /// The display it fills. What its picture leaves free is black.
     pub fullscreen: Option<Rectangle<i32, Logical>>,
@@ -76,7 +75,7 @@ pub enum Item {
         surface: WlSurface,
         at: Point<i32, Logical>,
     },
-    /// A part of the desktop: Deskbar, Search, notifications, wallpaper.
+    /// A part of the desktop: The taskbar, Search, balloons, the wallpaper.
     Layer {
         output: Output,
         layer: LayerSurface,
@@ -301,7 +300,7 @@ impl State {
                 layers(output, Layer::Top, &mut parts);
             }
         }
-        // A menu of the Deskbar isn't covered by the notifications beside it, wherever the Deskbar is.
+        // A menu of the taskbar isn't covered by the balloons above it.
         let (open, closed): (Vec<_>, Vec<_>) = parts
             .into_iter()
             .partition(|part| !part.popups().is_empty());
@@ -343,21 +342,6 @@ impl State {
                 tree(renderer, view, popup.wl_surface(), at, &mut elements);
             }
             let mut part = 0;
-            if let Item::Window(shown) = &item
-                && let Some(dress) = &shown.dress
-            {
-                for paint in self.decor.over(dress, view.scale) {
-                    let mark = mark(shown.stack, &mut part);
-                    self::paint(
-                        renderer,
-                        view,
-                        shown.content.loc,
-                        paint,
-                        mark,
-                        &mut elements,
-                    );
-                }
-            }
             if let Some((root, at)) = item.root() {
                 tree(renderer, view, &root, at, &mut elements);
             }
@@ -366,7 +350,7 @@ impl State {
             };
             if let Some(dress) = &shown.dress {
                 for paint in self.decor.paint(dress, view.scale) {
-                    let mark = mark(shown.stack, &mut part);
+                    let mark = mark(shown.id, &mut part);
                     self::paint(
                         renderer,
                         view,
@@ -383,7 +367,7 @@ impl State {
                 let mut black = shown.black.clone();
                 black.place(area);
                 let paint = Paint::Fill(black);
-                let mark = mark(shown.stack, &mut part);
+                let mark = mark(shown.id, &mut part);
                 self::paint(renderer, view, Point::default(), paint, mark, &mut elements);
             }
         }
@@ -551,11 +535,11 @@ fn tree<R>(
     ));
 }
 
-/// Stacks share their pictures, and a long edge has the same one several times. The damage tracker takes all of them for one
+/// Windows share their pictures, and a long edge has the same one several times. The damage tracker takes all of them for one
 /// thing, and overlooks it when some go while others stay. So each gets a number of its own.
-fn mark(stack: StackId, part: &mut usize) -> usize {
+fn mark(window: WindowId, part: &mut usize) -> usize {
     *part += 1;
-    ((stack.0 as usize) << 16) | *part
+    ((window.0 as usize) << 16) | *part
 }
 
 fn paint<R>(

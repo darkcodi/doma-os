@@ -1,4 +1,4 @@
-//! Windows, workspaces and displays, from the compositor.
+//! Windows and displays, from the compositor.
 
 use crate::model::windows::{Area, Window};
 use crate::model::{News, Order, WindowUse};
@@ -9,7 +9,7 @@ use doma_screens::protocol;
 /// What the taskbar wants to hear from the compositor.
 pub fn watch() -> ToCompositor {
     ToCompositor::Watch {
-        what: vec![Topic::Windows, Topic::Workspaces, Topic::Displays],
+        what: vec![Topic::Windows, Topic::Displays],
     }
 }
 
@@ -20,14 +20,11 @@ pub fn line(order: &Order) -> Option<ToCompositor> {
             id: *id,
             action: match *what {
                 WindowUse::Show => WindowAction::Activate,
-                WindowUse::Hide => WindowAction::Hide,
-                WindowUse::Zoom => WindowAction::Zoom,
+                WindowUse::Minimize => WindowAction::Minimize,
+                WindowUse::Maximize => WindowAction::Maximize,
+                WindowUse::Restore => WindowAction::Restore,
                 WindowUse::Close => WindowAction::Close,
-                WindowUse::Workspace(workspace) => WindowAction::ToWorkspace { workspace },
             },
-        },
-        Order::Workspace(workspace) => ToCompositor::ShowWorkspace {
-            workspace: *workspace,
         },
         _ => return None,
     })
@@ -39,10 +36,6 @@ pub fn news(line: &ToProgram) -> Option<News> {
         ToProgram::Windows { list } => News::Windows(list.iter().map(window).collect()),
         ToProgram::WindowChanged { window: changed } => News::Window(window(changed)),
         ToProgram::WindowClosed { id } => News::WindowClosed(*id),
-        ToProgram::Workspaces { current, count } => News::Workspaces {
-            current: *current,
-            count: *count,
-        },
         ToProgram::Displays { list, .. } => News::Desktop(desktop(list)),
         _ => return None,
     })
@@ -55,11 +48,9 @@ fn window(window: &protocol::Window) -> Window {
         app: window.app.clone(),
         title: window.title.clone(),
         area: Area::new(area.x, area.y, area.width, area.height),
-        tab: window.tab.x,
         active: window.active,
         minimized: window.minimized,
-        workspace: window.workspace,
-        stack: window.stack,
+        maximized: window.maximized,
         parent: window.parent,
         attention: window.attention,
     }

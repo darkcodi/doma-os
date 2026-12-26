@@ -240,7 +240,7 @@ impl State {
 
 /// Pictures.
 impl State {
-    /// `None` while there is nothing to show, because the window is on another workspace or the display is gone.
+    /// `None` while there is nothing to show, because the window is minimized or the display is gone.
     fn view_of(&self, target: &Target, cursor: bool) -> Option<View> {
         match target {
             Target::Display(output) => Some(View {

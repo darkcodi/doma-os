@@ -9,7 +9,7 @@
 //! | --- | --- |
 //! | `layers.rs` | A place on the desktop for each part |
 //! | `lock.rs` | Who may cover the session, and who may open it again |
-//! | `lines.rs` | `desktop.sock`: windows, workspaces, `Super`, shortcuts, menus, tokens |
+//! | `lines.rs` | `desktop.sock`: windows, `Super`, shortcuts, menus, tokens |
 //! | `early.rs` | Letters that are typed before Search is there |
 //! | `displays.rs` | Layouts in the words of the profile. Trying one is in [`crate::backend`] |
 //! | `saved.rs` | Windows and places that outlive the compositor |
@@ -93,7 +93,7 @@ pub(crate) fn notice(state: &mut State, notice: &Notice) {
             state.news();
             state.save_soon();
         }
-        Notice::WindowClosed(_) | Notice::WorkspaceChanged(_) => {
+        Notice::WindowClosed(_) => {
             state.news();
             state.save_soon();
         }

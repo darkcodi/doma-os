@@ -1,17 +1,17 @@
-//! Where windows go. Only rectangles here, all of them with tab and border.
+//! Where windows go. Only rectangles here, all of them with their frame.
 
 use super::geometry::{Point, Rect, Size};
 
-/// This much of a tab always stays on a display, so that a person can grab it.
+/// This much of a title bar always stays on a display, so that a person can grab it.
 pub(super) const WITHIN_REACH: Size = Size::new(32, 12);
 
-/// Without a tab to measure by, windows open this far from each other.
+/// Without a title bar to measure by, windows open this far from each other.
 const STEP: i32 = 24;
 
 /// So many windows get a spot of their own.
 const MANY: usize = 200;
 
-/// Moves it into the room. If it is larger, its top left corner counts, because that is where the tab is.
+/// Moves it into the room. If it is larger, its top left corner counts, because that is where the title bar begins.
 pub(super) fn inside(outer: Rect, room: Rect) -> Rect {
     let side = |at: i32, length: i32, from: i32, to: i32| at.min(to - length).max(from);
     Rect::new(
@@ -32,8 +32,8 @@ pub(super) fn centered(size: Size, over: Rect) -> Rect {
     )
 }
 
-/// The first window on a display: in the middle, and a little higher, where one looks first. The design has windows whose size
-/// is `fixed`, such as dialogs, a little lower than others.
+/// The first window on a display: in the middle, and a little higher, where one looks first. Windows whose size is `fixed`,
+/// such as dialogs, are a little lower than others.
 pub(super) fn alone(size: Size, room: Rect, fixed: bool) -> Rect {
     let free = room.height - size.height;
     inside(
@@ -47,25 +47,10 @@ pub(super) fn alone(size: Size, room: Rect, fixed: bool) -> Rect {
     )
 }
 
-/// To the left of another window with the same top, or to the right of it, or else as far right as there is room.
-pub(super) fn next_to(size: Size, other: Rect, room: Rect) -> Rect {
-    const GAP: i32 = 12;
-    let left = other.x - size.width - GAP;
-    let right = other.right() + GAP;
-    let x = if left >= room.x {
-        left
-    } else if right + size.width <= room.right() {
-        right
-    } else {
-        room.right() - size.width
-    };
-    inside(Rect::new(x, other.y, size.width, size.height), room)
-}
-
-/// One step down and to the right of `near`, so that both tabs can be seen. `taken` are the corners of the other windows: two
+/// One step down and to the right of `near`, so that both title bars can be seen. `taken` are the corners of the other windows: two
 /// windows never open on exactly the same spot, unless the room is too small for anything else.
-pub(super) fn beside(size: Size, near: Point, tab: i32, taken: &[Point], room: Rect) -> Rect {
-    let step = if tab > 0 { tab } else { STEP };
+pub(super) fn beside(size: Size, near: Point, title: i32, taken: &[Point], room: Rect) -> Rect {
+    let step = if title > 0 { title } else { STEP };
     let mut spot = near;
     let mut row = 0;
     // An app can open thousands of windows, and no display has that many different spots.
@@ -134,16 +119,7 @@ mod tests {
     }
 
     #[test]
-    fn a_window_opens_next_to_another_where_there_is_room() {
-        let size = Size::new(300, 200);
-        let at = |x| next_to(size, Rect::new(x, 50, 400, 300), ROOM).origin();
-        assert_eq!(at(500), Point::new(188, 50));
-        assert_eq!(at(100), Point::new(512, 50));
-        assert_eq!(at(295), Point::new(700, 50), "covers some of it");
-    }
-
-    #[test]
-    fn many_windows_open_side_by_side_without_covering_a_tab() {
+    fn many_windows_open_without_covering_a_title_bar() {
         let size = Size::new(400, 300);
         let mut taken = vec![alone(size, ROOM, false).origin()];
         for _ in 0..60 {
