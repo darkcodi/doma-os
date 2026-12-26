@@ -1169,7 +1169,10 @@ fn the_compositor_learns_which_window_it_is() {
         own,
         [
             &format!("{OWN_PROTOCOL}#4.set_process({})", std::process::id()),
-            &format!("{OWN_PROTOCOL}#4.set_window(xdg_toplevel#14, 1, 1)"),
+            &format!(
+                "{OWN_PROTOCOL}#4.set_window(xdg_toplevel#14, {}, 1)",
+                stage.first_window()
+            ),
             &format!("{OWN_PROTOCOL}#4.restore_selection(wl_data_device#19, wl_data_source#18)"),
         ]
     );
@@ -1331,4 +1334,22 @@ fn a_hundred_compositors_in_a_row() {
     }
     drop((app, compositor));
     stage.is_at_rest();
+}
+
+#[test]
+fn it_stays_for_its_last_app_after_another_one_has_taken_over() {
+    let mut stage = Stage::new();
+    let (mut app, mut compositor) = stage.pair(GLOBALS);
+    let window = app.open_window();
+    round(&mut app, &mut compositor);
+    stage.retire();
+    // The app doesn't notice, not even when the compositor is replaced.
+    app.say(window.toplevel, "set_title", &[A::S("Notes")]);
+    round(&mut app, &mut compositor);
+    drop(compositor);
+    let mut compositor = stage.compositor(GLOBALS);
+    let said = rebuilt(&mut compositor, "wl_surface#11.commit()");
+    assert!(said.iter().any(|text| text.contains("Notes")), "{said:#?}");
+    drop(app);
+    assert!(stage.ended());
 }

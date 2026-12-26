@@ -2,6 +2,7 @@
 
 use std::fs::File;
 use std::io::{IsTerminal, Write};
+use std::mem::MaybeUninit;
 use std::os::fd::{BorrowedFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
@@ -56,10 +57,12 @@ fn serve(arguments: &Arguments) -> Result<()> {
     // Before anything else opens a file, so that the numbers still mean what the session manager meant.
     let ready = arguments.ready_fd.map(take).transpose()?.map(File::from);
     let started = listener(arguments).and_then(|listener| {
-        Proxy::new(listener, arguments.compositor.clone()).context("The sockets can't be watched.")
+        let retires = retirement().context("The session manager can't be heard.")?;
+        Proxy::new(listener, arguments.compositor.clone(), retires)
+            .context("The sockets can't be watched.")
     });
     let line = match &started {
-        Ok(_) => serde_json::json!({ "pid": std::process::id() }),
+        Ok(_) => serde_json::json!({ "pid": std::process::id(), "retires": true }),
         Err(error) => serde_json::json!({ "failed": format!("{error:#}") }),
     };
     if let Some(mut ready) = ready
@@ -68,6 +71,25 @@ fn serve(arguments: &Arguments) -> Result<()> {
         tracing::warn!("The session manager didn't get the news: {error}");
     }
     started?.run().context("Apps can't be served any more.")
+}
+
+/// There is something to read here once the session manager says that another proxy takes the new apps: `SIGUSR1`.
+fn retirement() -> std::io::Result<OwnedFd> {
+    let mut signals = MaybeUninit::uninit();
+    // SAFETY: the first call fills the set, and the others only read or change it. The new descriptor belongs to nobody else.
+    unsafe {
+        libc::sigemptyset(signals.as_mut_ptr());
+        libc::sigaddset(signals.as_mut_ptr(), libc::SIGUSR1);
+        let signals = signals.as_ptr();
+        // Otherwise it would end this process.
+        if libc::sigprocmask(libc::SIG_BLOCK, signals, std::ptr::null_mut()) != 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        match libc::signalfd(-1, signals, libc::SFD_CLOEXEC | libc::SFD_NONBLOCK) {
+            -1 => Err(std::io::Error::last_os_error()),
+            number => Ok(OwnedFd::from_raw_fd(number)),
+        }
+    }
 }
 
 fn listener(arguments: &Arguments) -> Result<UnixListener> {

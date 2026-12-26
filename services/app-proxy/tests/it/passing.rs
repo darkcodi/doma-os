@@ -271,6 +271,7 @@ fn the_compositor_learns_which_program_it_is() {
     app.open_window();
     app.open_window();
     let (requests, _) = round(&mut app, &mut compositor);
+    let number = stage.first_window();
     let windows: Vec<_> = requests
         .iter()
         .filter(|request| request.starts_with(OWN_PROTOCOL))
@@ -278,8 +279,11 @@ fn the_compositor_learns_which_program_it_is() {
     assert_eq!(
         windows,
         [
-            &format!("{OWN_PROTOCOL}#4.set_window(xdg_toplevel#13, 1, 0)"),
-            &format!("{OWN_PROTOCOL}#4.set_window(xdg_toplevel#16, 2, 0)"),
+            &format!("{OWN_PROTOCOL}#4.set_window(xdg_toplevel#13, {number}, 0)"),
+            &format!(
+                "{OWN_PROTOCOL}#4.set_window(xdg_toplevel#16, {}, 0)",
+                number + 1
+            ),
         ]
     );
 }

@@ -476,7 +476,8 @@ fn it_says_when_it_is_ready_and_waits_for_a_compositor() {
     drop(writes);
     let mut line = String::new();
     reads.read_to_string(&mut line).expect("a line");
-    assert_eq!(line, format!("{{\"pid\":{}}}\n", process.id()));
+    let expected = format!("{{\"pid\":{},\"retires\":true}}\n", process.id());
+    assert_eq!(line, expected);
     let app = UnixStream::connect(&apps).expect("the proxy listens");
     let compositors = UnixListener::bind(&direct).expect("a socket");
     compositors.accept().expect("the proxy finds it");

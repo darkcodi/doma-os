@@ -98,6 +98,27 @@ impl Stage {
         }
     }
 
+    /// What the proxy calls its first window. No other proxy uses this number.
+    pub fn first_window(&self) -> i32 {
+        self.process.id().wrapping_mul(1024).wrapping_add(1) as i32
+    }
+
+    /// Another proxy takes the new apps from now on. Returns once this one lets nobody in any more.
+    pub fn retire(&self) {
+        let pid = rustix::process::Pid::from_child(&self.process);
+        rustix::process::kill_process(pid, rustix::process::Signal::USR1).expect("a process");
+        let deadline = Instant::now() + PATIENCE;
+        while UnixStream::connect(self.path()).is_ok() {
+            assert!(Instant::now() < deadline, "it still listens");
+            std::thread::yield_now();
+        }
+    }
+
+    /// Waits until the proxy has ended by itself. Returns whether it was content.
+    pub fn ended(&mut self) -> bool {
+        self.process.wait().expect("a process").success()
+    }
+
     pub fn path(&self) -> PathBuf {
         self.folder.path().join("apps")
     }

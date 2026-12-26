@@ -885,6 +885,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
+ "libc",
  "rustix 1.1.7",
  "serde_json",
  "tempfile",

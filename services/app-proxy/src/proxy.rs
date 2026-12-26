@@ -38,6 +38,10 @@ const PAUSE_WITHOUT_ROOM: Duration = Duration::from_secs(1);
 
 /// The listening socket. Every app has two more numbers from here on.
 const LISTENER: u64 = 0;
+/// Another proxy takes the new apps.
+const RETIRES: u64 = u64::MAX;
+/// So many windows can have a number of their own before the numbers of another proxy begin.
+const WINDOWS_OF_ONE: u32 = 1024;
 
 /// One app and its connections.
 struct Client {
@@ -66,7 +70,9 @@ enum Leaves {
 
 pub struct Proxy {
     epoll: OwnedFd,
-    listener: UnixListener,
+    /// `None` once another proxy takes the new apps. This one stays for as long as it has some.
+    listener: Option<UnixListener>,
+    _retires: OwnedFd,
     /// Nobody is let in before this, because there was no room.
     full_until: Option<Instant>,
     compositor: PathBuf,
@@ -78,8 +84,13 @@ pub struct Proxy {
 }
 
 impl Proxy {
-    /// `listener` is where apps connect, and `compositor` is the path of the compositor's socket.
-    pub fn new(listener: UnixListener, compositor: PathBuf) -> std::io::Result<Proxy> {
+    /// `listener` is where apps connect, and `compositor` is the path of the compositor's socket. Once there is something to
+    /// read from `retires`, this proxy lets nobody else in.
+    pub fn new(
+        listener: UnixListener,
+        compositor: PathBuf,
+        retires: OwnedFd,
+    ) -> std::io::Result<Proxy> {
         let epoll = epoll::create(CreateFlags::CLOEXEC)?;
         epoll::add(
             &epoll,
@@ -87,22 +98,31 @@ impl Proxy {
             EventData::new_u64(LISTENER),
             EventFlags::IN,
         )?;
+        epoll::add(
+            &epoll,
+            &retires,
+            EventData::new_u64(RETIRES),
+            EventFlags::IN | EventFlags::ONESHOT,
+        )?;
         // An app may use up a part of what this process may have open, but never all of it.
         let descriptors = MOST_DESCRIPTORS.min(allow_many_descriptors() / 4);
         Ok(Proxy {
             epoll,
-            listener,
+            listener: Some(listener),
+            _retires: retires,
             full_until: None,
             compositor,
             clients: HashMap::new(),
             next: 1,
             scratch: vec![0; PIECE],
-            windows: Rc::new(Cell::new(0)),
+            // A compositor knows a window by its number, also when another proxy has windows, too.
+            windows: Rc::new(Cell::new(std::process::id().wrapping_mul(WINDOWS_OF_ONE))),
             descriptors,
         })
     }
 
-    /// Serves apps until something is wrong with the sockets as such.
+    /// Serves apps until something is wrong with the sockets as such, or until the last one has left after another proxy has
+    /// taken over.
     pub fn run(&mut self) -> std::io::Result<()> {
         let mut events: Vec<Event> = Vec::with_capacity(64);
         loop {
@@ -126,10 +146,33 @@ impl Proxy {
             for event in &events {
                 match event.data.u64() {
                     LISTENER => self.accept(),
+                    RETIRES => self.retire(),
                     number => self.ready(number, event.flags),
                 }
             }
             self.catch_up();
+            if self.listener.is_none() && self.clients.is_empty() {
+                return Ok(());
+            }
+        }
+    }
+
+    fn retire(&mut self) {
+        tracing::info!(
+            apps = self.clients.len(),
+            "Another proxy takes the new apps from now on"
+        );
+        if let Some(listener) = self.listener.take() {
+            // Closing it isn't enough, because the session manager has it open, too.
+            let _ = epoll::delete(&self.epoll, &listener);
+        }
+        self.full_until = None;
+    }
+
+    /// Whether to hear of new apps.
+    fn listen(&self, flags: EventFlags) {
+        if let Some(listener) = &self.listener {
+            let _ = epoll::modify(&self.epoll, listener, EventData::new_u64(LISTENER), flags);
         }
     }
 
@@ -152,12 +195,7 @@ impl Proxy {
         let now = Instant::now();
         if self.full_until.is_some_and(|until| until <= now) {
             self.full_until = None;
-            let _ = epoll::modify(
-                &self.epoll,
-                &self.listener,
-                EventData::new_u64(LISTENER),
-                EventFlags::IN,
-            );
+            self.listen(EventFlags::IN);
         }
         // Whoever has lost the compositor a little later than the first one comes along.
         let due = |client: &Client| {
@@ -184,20 +222,15 @@ impl Proxy {
     }
 
     fn accept(&mut self) {
-        loop {
-            match accept_with(&self.listener, SocketFlags::CLOEXEC | SocketFlags::NONBLOCK) {
+        while let Some(listener) = &self.listener {
+            match accept_with(listener, SocketFlags::CLOEXEC | SocketFlags::NONBLOCK) {
                 Ok(socket) => self.welcome(socket),
                 Err(Errno::AGAIN) => return,
                 Err(Errno::INTR | Errno::CONNABORTED) => {}
                 Err(error) => {
                     tracing::warn!("An app can't connect: {error}. Trying again soon.");
                     self.full_until = Some(Instant::now() + PAUSE_WITHOUT_ROOM);
-                    let _ = epoll::modify(
-                        &self.epoll,
-                        &self.listener,
-                        EventData::new_u64(LISTENER),
-                        EventFlags::empty(),
-                    );
+                    self.listen(EventFlags::empty());
                     return;
                 }
             }
