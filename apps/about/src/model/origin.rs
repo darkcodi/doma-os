@@ -178,6 +178,10 @@ fn origin_words(origin: &Origin) -> (String, String) {
         "Fork"
     };
     let words = match at {
+        // The lock file says which code this is, and nobody has compared it with the release.
+        At::Release(name) if origin.is_official() => {
+            format!("Doma {}, not an official release", short(name))
+        }
         At::Release(_) => format!("{whose} releases"),
         At::Default => format!("{whose}, main branch"),
         At::Branch(name) => format!("{whose}, {} branch", short(name)),
@@ -393,14 +397,18 @@ impl About {
         // Who follows the releases already goes on from the present one.
         let present = match self.present() {
             Some(Origin::Release(build)) if dialog.source == Source::Releases => Some(build),
-            Some(Origin::Repository { address: a, at }) if a == address => {
+            Some(Origin::Repository { address: a, at })
+                if a == address && dialog.source == Source::ForkReleases =>
+            {
                 matches!(at, At::Release(_)).then(|| Origin::Repository { address: a, at }.build())
             }
             _ => None,
         };
         present.or_else(|| {
-            let builds = self.offers.get(&place(&address, ""))?.ready()?;
-            Some(builds.releases.first()?.build.clone())
+            let releases = &self.offers.get(&place(&address, ""))?.ready()?.releases;
+            // One for testers, such as 1.1-rc1, is only taken if there is no other.
+            let finished = releases.iter().find(|build| !build.title.contains('-'));
+            Some(finished.or(releases.first())?.build.clone())
         })
     }
 
@@ -641,6 +649,16 @@ impl About {
         }
         let build = self.chosen_build();
         let present = self.present();
+        // A folder that was chosen before and isn't running yet has the same name in the profile.
+        let waits = self
+            .pending_build()
+            .is_some_and(|pending| pending.difference.key == "build");
+        // The service of a Doma that is only replaced at the next sign-in.
+        let place = self.origin.as_ref().and_then(|d| d.place(d.source));
+        let is_older = matches!(
+            place.and_then(|place| self.offers.get(&place)),
+            Some(Load::Failed(failure)) if failure.code == Code::Unknown
+        );
         let Some(dialog) = &mut self.origin else {
             return;
         };
@@ -660,9 +678,9 @@ impl About {
                 dialog.step = OriginStep::Waiting;
                 self.ask_there();
             }
-            // The profile doesn't name the folder, so another name in there wouldn't take its place.
-            (Some(build), Some(Origin::Folder(_))) => self.open_own_on(build),
-            (Some(build), Some(present)) if present.build() == build => {
+            // It would go on using the folder, whatever the profile names.
+            (Some(build), Some(Origin::Folder(_))) if is_older => self.open_own_on(build),
+            (Some(build), Some(present)) if present.build() == build && !waits => {
                 self.origin = None;
                 self.check();
             }
@@ -673,7 +691,7 @@ impl About {
         }
     }
 
-    /// Reviews the owner's own profile with this build. **Use on This Machine** then makes it so.
+    /// Reviews the owner's own profile with this Doma build. **Use on This Machine** then makes it so.
     fn open_own_on(&mut self, build: String) {
         if let Some(dialog) = &mut self.origin {
             dialog.step = OriginStep::Working;

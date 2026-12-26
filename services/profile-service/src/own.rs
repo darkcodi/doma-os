@@ -5,7 +5,7 @@ use crate::error::{Failure, Result};
 use crate::layers::{self, Layered};
 use crate::others;
 use crate::places::{Places, set_local};
-use crate::service::{Loaded, Service};
+use crate::service::{Loaded, News, Service};
 use doma_bus::types::{Applied, Computer};
 use doma_history::Repository;
 use doma_profile::{
@@ -198,7 +198,16 @@ pub fn change(service: &Service, changes: &[Change], agreed: &Agreed) -> Result<
             }
         }
     }
+    // Whoever names a build wants that one, and not the folder that was chosen before.
+    let from_folder = others::local_build(places).is_some()
+        && changes
+            .iter()
+            .any(|change| matches!(change, Change::Set { key, .. } if key == "build"));
     if !applied.changed {
+        if from_folder {
+            set_local(places, "build", None)?;
+            service.tell(News::Status);
+        }
         return Ok(Outcome::Done(applied));
     }
     let after = profile.setup(before.known().filter(|name| {
@@ -213,6 +222,9 @@ pub fn change(service: &Service, changes: &[Change], agreed: &Agreed) -> Result<
     }
     profile.save()?;
     copies.stay();
+    if from_folder {
+        set_local(places, "build", None)?;
+    }
     for change in changes {
         if let Change::RenameComputer { from, to } = change
             && *from == before.computer

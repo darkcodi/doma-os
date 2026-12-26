@@ -4,6 +4,7 @@ mod common;
 
 use common::{Activation, Computer, Prompt, error, in_time};
 use doma_bus::types::{JobState, Opened, PendingState, Sources};
+use doma_profile::{Change, Computers};
 
 const MINE: &str = "schema = 1\nname = \"Mine\"\nbuild = \"1.0\"\n";
 const THEIRS: &str = "schema = 1\nname = \"Theirs\"\nbuild = \"0.9\"\n";
@@ -48,6 +49,21 @@ async fn a_build_from_a_folder_is_built_and_activated() {
             "{pending:?}"
         );
     }
+
+    // Any other build takes its place, also the one that the profile has named all the time.
+    let release = Change::Set {
+        key: "build".into(),
+        value: "1.0".into(),
+        computers: Computers::All,
+    };
+    computer.apply(&[release]).await.unwrap();
+    let job = in_time(profile.build()).await.unwrap();
+    assert_eq!(jobs.end_of(&job).await.state, JobState::Done);
+    let pending = computer.status().await.pending;
+    assert_eq!(pending[0].difference.text, "Doma 1.0");
+    assert_eq!(pending[0].state, PendingState::Built);
+    let local = computer.read(".local/state/doma/local.toml");
+    assert!(!local.contains("src/doma"), "{local}");
 }
 
 #[tokio::test]

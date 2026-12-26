@@ -532,10 +532,41 @@ fn a_folder_with_edits_goes_through_all_three_steps() {
     );
 }
 
-/// The profile doesn't name the folder, so only a review takes something else in its place.
+/// The service forgets the folder once the profile gets a build, also if that is the one it has named all the time.
 #[test]
-fn the_way_from_a_folder_back_to_a_release_leads_through_the_review() {
-    let mut desk = Desk::with([offer("", &["1.0"], &["main"])]);
+fn a_folder_makes_room_for_what_the_profile_names() {
+    for running in [true, false] {
+        let mut desk = Desk::with([offer("", &["1.0"], &["main"])]);
+        if running {
+            desk.about.sources = Load::Ready(Sources {
+                build: "A folder on this computer".into(),
+                official_build: false,
+                build_revision: None,
+                profile: None,
+            });
+        } else {
+            // It was chosen, and couldn't be built.
+            desk.fake.status.pending = vec![Pending {
+                difference: difference("build", "Doma from a folder on this computer", true),
+                state: PendingState::Failed,
+                snapshot: None,
+                error: None,
+                log: None,
+            }];
+            desk.news(News::StatusChanged);
+        }
+        desk.act(Act::ChangeBuild);
+        desk.act(Act::Source(Source::Releases));
+        desk.act(Act::UseSource);
+        assert_eq!(desk.set_build(), Some("1.0"), "running: {running}");
+        assert_eq!(desk.fake.done.last(), Some(&Ask::Build));
+    }
+}
+
+#[test]
+fn with_an_older_service_the_way_from_a_folder_leads_through_the_review() {
+    let mut desk = Desk::new();
+    desk.offers.refuse = Some(Failure::new(Code::Unknown, "Too old."));
     desk.fake.opened.insert(String::new(), mira());
     desk.about.sources = Load::Ready(Sources {
         build: "A folder on this computer".into(),
@@ -544,11 +575,29 @@ fn the_way_from_a_folder_back_to_a_release_leads_through_the_review() {
         profile: None,
     });
     desk.act(Act::ChangeBuild);
-    desk.act(Act::Source(Source::Releases));
+    desk.act(Act::Source(Source::Branch));
     desk.act(Act::UseSource);
     assert_eq!(desk.set_build(), None);
-    assert_eq!(desk.about.origin(), None);
     assert!(desk.desktop().review);
+}
+
+#[test]
+fn nobody_becomes_a_tester_by_choosing_the_releases() {
+    let tag = format!("{}#1.0", doma_profile::OFFICIAL_REPOSITORY);
+    let mut desk = Desk::with([offer("", &["1.1-rc1", "1.0", "0.9"], &["main"])]);
+    desk.fake.setup.build = tag.clone();
+    desk.about.sources = Load::Ready(Sources {
+        build: tag,
+        official_build: false,
+        build_revision: Some("2".repeat(40)),
+        profile: None,
+    });
+    desk.news(News::Changed);
+    // Its lock file can name any code.
+    assert_eq!(desk.about.build().0, "Doma 1.0, not an official release");
+    desk.act(Act::ChangeBuild);
+    desk.act(Act::UseSource);
+    assert_eq!(desk.set_build(), Some("1.0"));
 }
 
 // Open
