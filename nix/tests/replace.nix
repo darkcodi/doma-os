@@ -108,6 +108,8 @@ in
           open_app("foot")
           wait_for_window("foot")
           machine.send_chars("echo unsaved > typed")
+          # `wl-copy` has the keyboard for a moment, and would get the last letters on a busy computer.
+          screen_settles()
           in_session("sh -c 'WAYLAND_DISPLAY=wayland-doma-0 wl-copy copied'")
           foot = machine.succeed("pgrep -x foot")
           before = places()
