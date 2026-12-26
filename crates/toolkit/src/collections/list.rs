@@ -332,7 +332,7 @@ impl Base {
         let rows = matches!(shape, Shape::Rows { .. });
         let drops = !self.drops.is_empty();
         let mut make = |at: usize| {
-            let view = item(at, selected(at)).as_item(at, lead == Some(at));
+            let view = item(at, selected(at)).into_item(at, lead == Some(at));
             if drops && view.drop_target {
                 into.push(at);
             }

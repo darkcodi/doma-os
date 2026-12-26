@@ -113,7 +113,7 @@ impl View {
     }
 
     /// Makes it an item of a list or an icon view. `lead` says that the keyboard is at it.
-    pub(super) fn as_item(mut self, at: usize, lead: bool) -> View {
+    pub(super) fn into_item(mut self, at: usize, lead: bool) -> View {
         self.item = Some(at);
         self.by_name = self.has_name();
         if self.by_name {

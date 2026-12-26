@@ -102,13 +102,15 @@ pub const COPIES: Sign = &[
 /// It can't be dropped here.
 pub const REFUSED: Sign = &[
     "...#####...",
-    ".####w####.",
-    ".####www##.",
-    "##w###www##",
-    "##ww###ww##",
-    "##www###w##",
-    ".##www####.",
-    ".####w####.",
+    ".##wwwww##.",
+    ".#wwwww###.",
+    "#wwwww###w#",
+    "#wwww###ww#",
+    "#www###www#",
+    "#ww###wwww#",
+    "#w###wwwww#",
+    ".###wwwww#.",
+    ".##wwwww##.",
     "...#####...",
 ];
 /// Closes a pane.
