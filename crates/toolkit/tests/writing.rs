@@ -56,7 +56,7 @@ fn a_field_that_asks_for_it_says_when_the_keyboard_goes_elsewhere() {
     impl App for Form {
         type Msg = ();
         fn windows(&self) -> Vec<WindowSpec> {
-            let window = |key: &str| WindowSpec::framed(key, key, [300.0, 200.0]);
+            let window = |key: &str| WindowSpec::new(key, key, 300.0, 200.0);
             vec![window("form"), window("other")]
         }
         fn view(&self, _: &str, _: &ViewCx) -> View {

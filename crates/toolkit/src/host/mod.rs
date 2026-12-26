@@ -671,7 +671,6 @@ impl Host {
             .map(str::to_string);
         win.size = match win.spec.size {
             Extent::Fixed(width, height) => (width, height),
-            Extent::Framed(width, height) => self.unframed(width, height),
             Extent::FitHeight(width) => (width, 0.0),
             Extent::Fit => (0.0, 0.0),
         };
@@ -704,13 +703,6 @@ impl Host {
         self.wins.push(win);
         self.requests.push(Request::Open(id));
         id
-    }
-
-    /// The content of a window that is this large with its frame.
-    pub(crate) fn unframed(&self, width: f32, height: f32) -> (f32, f32) {
-        let sizes = &self.look.size.window;
-        let frame = (sizes.border + sizes.frame + sizes.well) * 2.0;
-        ((width - frame).max(1.0), (height - frame).max(1.0))
     }
 
     pub(crate) fn new_win(&mut self, spec: WindowSpec, content: Content, memory: Memory) -> Win {

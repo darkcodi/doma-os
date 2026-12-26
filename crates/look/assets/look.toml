@@ -67,10 +67,6 @@ term-ink = "#d4d0c8"
 term-green = "#7fc97f"
 term-blue = "#8fb4e8"
 term-yellow = "#f0c453"
-# old: use the ones above
-edge = "#404040"          # dark
-arrow = "#000000"         # mark
-kept = "#f0b429"          # storage-kept
 
 # ---------------------------------------------------------------- type
 
@@ -121,12 +117,6 @@ editor-strong = { size = 12, line = 16, weight = 700 }
 mono = { family = "mono", size = 13, line = 17, weight = 400 }
 diff = { family = "mono", size = 12, line = 16, weight = 400 }
 diff-strong = { family = "mono", size = 12, line = 16, weight = 600 }
-# old: use the ones above
-small = { size = 12, line = 16, weight = 400 }                      # body
-small-strong = { size = 12, line = 16, weight = 700 }               # strong
-lead = { size = 12, line = 16, weight = 700 }                       # strong
-desk = { size = 12, line = 14, weight = 400 }                       # label
-about = { size = 18, line = 22, weight = 700 }                      # heading
 
 # ---------------------------------------------------------------- surfaces
 #
@@ -487,10 +477,6 @@ row = 18                  # one line of a list
 icon-small = 16           # in lists, menus and bars
 icon = 32
 icon-large = 48
-corner = 0                # old: nothing is round
-icon-medium = 16          # old: there are only small and large icons
-icon-desk = 32            # old: icon
-glyph = 16                # old: signs in the tray are icons
 
 [size.window]             # everything around what an app shows
 frame = 4                 # its two lines and 2 px of face
@@ -511,12 +497,6 @@ drag-after = 4            # a press becomes a drag after moving this far
 side = 6                  # how wide the invisible edges for resizing are
 side-outside = 2          # how much of that is outside the frame
 grip = 16                 # how much of the lower right corner resizes both ways
-margin = 0                # old, down to grip-inset
-below-tab = 0
-border = 1
-well = 0
-grip-mark = 13
-grip-inset = 0
 
 [size.menu]
 bar = 20
@@ -549,10 +529,6 @@ app-mark = 24
 app-icon-left = 3
 stripe = 22               # the navy stripe of the main menu
 stripe-gap = 1
-item-left = 2             # old, down to icon-gap
-item-left-icons = 3
-item-right = 3
-icon-gap = 5
 
 [size.tool]               # a tool bar
 bar = 26                  # with the line above
@@ -579,8 +555,7 @@ padding = 10
 gap = 4                   # from the icon to the words
 between = 6               # two buttons beside each other
 icon-width = 22           # a button with only an icon, such as the one beside a field
-padding-small = 10        # old: padding
-default-side = 0          # old
+
 [size.field]
 height = 21
 padding = 5               # with the edge
@@ -602,7 +577,6 @@ dot = 4
 height = 24
 track = 4
 knob = [11, 21]
-notch = 0                 # old
 track-top = 10
 knob-top = 1
 [size.progress]
@@ -631,8 +605,7 @@ arrow = 16
 thumb-min = 12
 step = 36                 # one click on an arrow
 triangle = [7, 4]
-lines = 0                 # old
-lines-side = 0            # old
+
 [size.list]
 header = 19
 padding = 6               # left and right in each column
@@ -649,9 +622,7 @@ status-corner = 18        # right of the words in the last one
 status-min = 92           # the least width of a panel after the first
 twig = 19                 # one step of a tree
 twig-box = 9              # the box with the plus or minus
-item-padding = 6          # old: padding
-status-left = 5           # old
-status-right = 18         # old
+
 [size.cells]              # large and small icons
 cell = [92, 74]
 top = 3
@@ -723,10 +694,6 @@ left = 4
 top = 12
 label-gap = 5
 label-padding = 3
-icon-width = 75           # old
-icon-right = 79           # old
-step = 75                 # old
-trash-bottom = 88         # old
 
 [size.search]
 width = 420
@@ -851,145 +818,5 @@ installer = [495, 360]
 get-changes = [452, 300]
 layout = [402, 160]
 source = [430, 222]
-files = [744, 413]        # old, down to rename
-folder = [744, 413]
-folder-icons = [744, 413]
 include = [402, 200]
-include-warning = [402, 236]
-earlier = [430, 236]
 rename = [364, 128]
-
-# ================================================================ old
-#
-# What the design before had, so that everything compiles until its owner has replaced it. Nothing new uses it, and
-# at the end it goes, with its names in names.rs and size.rs.
-
-[surface.frame-front]
-like = "window"
-[surface.well-front]
-[surface.tab-front]
-like = "title"
-fill = { right = [["@title-from", 0.0], ["@title-to", 1.0]] }
-ink = "@title-ink"
-text = "control-strong"
-[surface.tab-box]
-like = "button"
-[surface.icon-label-temporary]
-like = "icon-label"
-[surface.kept]
-fill = "@doc"
-[surface.temporary]
-fill = "@doc"
-[surface.ledge]
-[surface.ledge-label]
-fill = "@face"
-[surface.peg-kept]
-[surface.peg-kept-with]
-[surface.peg-temporary]
-[surface.deskbar]
-like = "taskbar"
-[surface.deskbar-menu]
-like = "start"
-[surface.deskbar-tray]
-like = "tray"
-[surface.deskbar-glyph]
-like = "tray-sign"
-[surface.deskbar-changes]
-like = "quick"
-[surface.badge]
-border = "@ink"
-fill = "@tip"
-ink = "@ink"
-text = "strong"
-[surface.deskbar-apps]
-[surface.deskbar-app]
-like = "task"
-[surface.section]
-border = { top = "@shadow" }
-inner = { top = "@light" }
-
-[size.tab]
-height = 19
-behind = 19
-overlap = 1
-padding = 5
-padding-bottom = 1
-gap = 7
-title-max = 230
-close = 14
-zoom-width = 16
-zoom-height = 14
-zoom-back = [11, 10]
-zoom-front = [9, 8]
-box-behind = 1
-[size.drop-down]
-left = 5
-right = 18
-gap = 3
-arrow = [7, 4]
-arrow-right = 5
-arrow-top = 7
-[size.alert]
-strip = 0
-strip-wide = 0
-icon-left = 12
-icon-top = 14
-body = [14, 14, 12, 12]
-width = 402
-height = 125
-[size.files]
-name-min = 120
-kept = 88
-repository = 80
-size = 64
-changed = 100
-icon-gap = 2
-kept-below = 0
-temporary-below = 0
-ledge = 0
-ledge-whole = 0
-ledge-line = 0
-ledge-gap = 0
-kept-line = 0
-peg = 9
-peg-gap = 4
-cell = [92, 74]
-cell-top = 3
-cell-gap = 4
-cells-gap = [0, 0]
-cells-padding = [6, 2]
-label-padding = 3
-[size.deskbar]
-width = 164
-bottom = 3
-left = 1
-menu = 24
-menu-left = 4
-menu-right = 6
-menu-gap = 4
-tray = 24
-tray-left = 7
-tray-right = 7
-tray-glyph = 16
-tray-gap = 4
-side-left = 3
-side-right = 4
-above-part = 3
-changes = 22
-changes-padding = [5, 2]
-changes-gap = 6
-badge = [17, 16]
-badge-padding = 4
-progress-above = 4
-progress-below = 2
-workspaces = 0
-workspaces-gap = 0
-workspaces-above = 0
-apps-above = 5
-apps-padding = 3
-app = 24
-app-padding = 6
-app-gap = 4
-window = 24
-window-left = 28
-level = [220, 40]

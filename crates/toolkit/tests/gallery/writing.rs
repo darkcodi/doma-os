@@ -153,7 +153,7 @@ impl App for Writing {
 
     fn windows(&self) -> Vec<WindowSpec> {
         vec![
-            WindowSpec::framed("diff", "Diff", Look::built_in().size.open.diff),
+            WindowSpec::new("diff", "Diff", 560.0, 420.0),
             WindowSpec::new("log", "Log", 300.0, 200.0),
             WindowSpec::new("fields", "Fields", 460.0, 470.0),
         ]

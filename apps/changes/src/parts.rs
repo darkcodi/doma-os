@@ -71,7 +71,7 @@ const LISTED: usize = 300;
 /// nobody should agree to one whose end is missing. What takes more room than `most` lines scrolls.
 pub fn lines(id: &str, name: &str, items: &[Item], most: usize, cx: &ViewCx) -> View {
     let look = cx.look();
-    let side = look.size.list.item_padding;
+    let side = look.size.list.padding;
     // A single line is as high as in any other list.
     let above = 1.0;
     let line = |words: View| {
@@ -110,11 +110,6 @@ pub fn app_icon(app: &str) -> &'static str {
     let first = name.split(['-', '_']).next().unwrap_or(name);
     let known = |name: &str| doma_look::icon_names().find(|icon| *icon == name);
     known(name).or_else(|| known(first)).unwrap_or("app")
-}
-
-/// How much of a window's size in the design is its frame.
-pub fn frame(look: &Look) -> f32 {
-    2.0 * (look.size.window.border + look.size.window.frame + look.size.window.well)
 }
 
 /// What a change is about, by its key in the profile: `shortcut.Super+B`.

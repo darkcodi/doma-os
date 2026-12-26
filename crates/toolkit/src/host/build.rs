@@ -30,7 +30,6 @@ impl Host {
         }
         match extent {
             Extent::Fixed(width, height) => return (width, height),
-            Extent::Framed(width, height) => return self.unframed(width, height),
             Extent::Fit | Extent::FitHeight(_) => {}
         }
         if self.wins[at].mark == Mark::State {
@@ -45,7 +44,7 @@ impl Host {
     fn natural_size(&mut self, at: usize) -> (f32, f32) {
         let scale = self.wins[at].scale;
         let width = match self.wins[at].spec.size {
-            Extent::Fixed(..) | Extent::Framed(..) => return self.wins[at].size,
+            Extent::Fixed(..) => return self.wins[at].size,
             Extent::FitHeight(width) => Some(px(width, scale)),
             Extent::Fit => None,
         };
@@ -169,7 +168,7 @@ impl Host {
         let win = &self.wins[at];
         if win.resized
             || win.spec.resizable && win.opened
-            || matches!(win.spec.size, Extent::Fixed(..) | Extent::Framed(..))
+            || matches!(win.spec.size, Extent::Fixed(..))
         {
             return;
         }

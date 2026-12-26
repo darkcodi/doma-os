@@ -162,8 +162,6 @@ pub enum Extent {
     FitHeight(f32),
     /// As large as its content.
     Fit,
-    /// With the frame around it, as `look.size.open` counts.
-    Framed(f32, f32),
 }
 
 /// What sort of window it is.
@@ -252,14 +250,6 @@ impl WindowSpec {
         WindowSpec {
             icon: Some(name.into()),
             ..self
-        }
-    }
-
-    /// A window of this size with its frame, but without its tab, as the design counts: `look.size.open.files`.
-    pub fn framed(key: impl Into<String>, title: impl Into<String>, size: [f32; 2]) -> WindowSpec {
-        WindowSpec {
-            size: Extent::Framed(size[0], size[1]),
-            ..WindowSpec::new(key, title, size[0], size[1])
         }
     }
 

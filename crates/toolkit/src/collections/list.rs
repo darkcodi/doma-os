@@ -500,14 +500,9 @@ impl Group {
         let head = match self.head {
             Head::None => None,
             Head::Title => Some(
-                row([crate::text(self.name.as_str()).text(Type::SmallStrong)])
+                row([crate::text(self.name.as_str()).text(Type::Strong)])
                     .align(Align::End)
-                    .paddings(
-                        0.0,
-                        look.size.list.padding,
-                        2.0,
-                        look.size.list.item_padding,
-                    ),
+                    .paddings(0.0, look.size.list.padding, 2.0, look.size.list.padding),
             ),
             Head::View(view, _) => Some(*view),
         };

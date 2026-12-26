@@ -394,7 +394,6 @@ fn sheet(words: &str) -> View {
     let cells = order.map(|at| {
         let number = text(format!("{}", at + 1))
             .soft()
-            .small()
             .text_right()
             .width(18.0);
         let word = text(words.get(at).copied().unwrap_or_default());

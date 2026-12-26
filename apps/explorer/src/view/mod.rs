@@ -593,7 +593,7 @@ impl<W: World> ExplorerApp<W> {
         // Nothing can hang on the wallpaper, so its questions stand alone.
         let parent = window.parent.clone().filter(|parent| parent != DESK);
         let dialog = |size: [f32; 2]| WindowSpec {
-            size: Extent::Framed(size[0], size[1]),
+            size: Extent::Fixed(size[0], size[1]),
             ..WindowSpec::dialog(
                 key,
                 title.as_str(),
@@ -974,7 +974,7 @@ fn main_list(window: &Window) -> &'static str {
 /// As wide as this, and as high as its content.
 fn high(spec: WindowSpec) -> WindowSpec {
     let size = match spec.size {
-        Extent::Framed(width, _) | Extent::Fixed(width, _) => Extent::FitHeight(width),
+        Extent::Fixed(width, _) => Extent::FitHeight(width),
         size => size,
     };
     WindowSpec { size, ..spec }

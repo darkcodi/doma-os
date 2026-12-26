@@ -148,7 +148,7 @@ impl Gallery {
                 .role(Kit::Group)
                 .name("Pull me")
                 .draggable()
-                .surface(Part::Badge)
+                .surface(Part::Tip)
                 .padding(4.0)
                 .at(self.place.0 + self.pulled.0, self.place.1 + self.pulled.1),
         ])
@@ -166,7 +166,7 @@ impl Gallery {
         .name("Clickable")
         .clickable()
         .with_scroll()
-        .surface(Part::DeskbarApp);
+        .surface(Part::Button);
         let forms = grid(
             [
                 Track::Is(Len::Px(cx.look().size.settings.label)),
@@ -327,7 +327,7 @@ impl Gallery {
             list,
             column([
                 row([
-                    text("Firefox and printing").text(Type::Lead),
+                    text("Firefox and printing").text(Type::Strong),
                     text("Monday 18:40, from desktop").soft(),
                 ])
                 .gap(8.0)
@@ -363,7 +363,7 @@ impl App for Gallery {
         windows.extend(self.forms.windows());
         windows.extend([
             WindowSpec::new("shelf", "Lists, icons and a tree", 640.0, 700.0),
-            WindowSpec::framed("history", "History", size),
+            WindowSpec::new("history", "History", size[0], size[1]),
             WindowSpec::new("controls", "Gallery", 660.0, 560.0),
         ]);
         windows

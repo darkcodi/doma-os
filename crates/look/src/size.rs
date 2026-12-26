@@ -40,23 +40,20 @@ impl<const N: usize> Each for [f32; N] {
 sizes! {
     /// All sizes, in logical pixels.
     Sizes {
-        unit: f32, control: f32, row: f32, icon_small: f32, icon: f32, icon_large: f32, corner: f32, icon_medium: f32,
-        icon_desk: f32, glyph: f32, window: WindowSize, menu: MenuSize, tool: ToolSize, button: ButtonSize,
+        unit: f32, control: f32, row: f32, icon_small: f32, icon: f32, icon_large: f32,
+        window: WindowSize, menu: MenuSize, tool: ToolSize, button: ButtonSize,
         field: FieldSize, check: CheckSize, slider: SliderSize, progress: ProgressSize, group: GroupSize,
         sheet: SheetSize, scroll: ScrollSize, list: ListSize, cells: CellsSize, pane: PaneSize, balloon: BalloonSize,
         switcher: SwitcherSize,
         wizard: WizardSize, message: MessageSize, taskbar: TaskbarSize, desk: DeskSize, search: SearchSize,
         software: SoftwareSize, changes: ChangesSize, history: HistorySize, diff: DiffSize, settings: SettingsSize,
         sign_in: SignInSize, editor: EditorSize, terminal: TerminalSize, viewer: ViewerSize, open: OpenSize,
-        tab: TabSize, drop_down: DropDownSize, alert: AlertSize, files: FilesSize,
-        deskbar: DeskbarSize,
-    }
+                    }
     /// Everything around what an app shows.
     WindowSize {
         frame: f32, title: f32, title_below: f32, title_left: f32, title_gap: f32, title_right: f32, button: [f32; 2],
-        button_top: f32, button_right: f32, button_gap: f32, corner: f32, min_width: f32, min_height: f32,
-        cascade: f32, drag_after: f32, side: f32, side_outside: f32, grip: f32, margin: f32, below_tab: f32,
-        border: f32, well: f32, grip_mark: f32, grip_inset: f32,
+        button_top: f32, button_right: f32, button_gap: f32, min_width: f32, min_height: f32,
+        cascade: f32, drag_after: f32, side: f32, side_outside: f32, grip: f32,
     }
     /// Menus and the menu bar.
     MenuSize {
@@ -65,7 +62,6 @@ sizes! {
         arrow: f32, arrow_left: f32, right: f32, separator: f32, separator_side: f32, separator_line: f32,
         heading: [f32; 2], big_item: f32, big_mark: f32, big_icon_left: f32, big_width: f32, app_item: f32,
         app_mark: f32, app_icon_left: f32, stripe: f32, stripe_gap: f32,
-        item_left: f32, item_left_icons: f32, item_right: f32, icon_gap: f32,
     }
     /// Tool bars and the address row.
     ToolSize {
@@ -75,7 +71,7 @@ sizes! {
     }
     /// Buttons.
     ButtonSize {
-        min_width: f32, padding: f32, gap: f32, between: f32, icon_width: f32, padding_small: f32, default_side: f32,
+        min_width: f32, padding: f32, gap: f32, between: f32, icon_width: f32,
     }
     /// Text fields and drop-downs.
     FieldSize {
@@ -87,7 +83,7 @@ sizes! {
     }
     /// Sliders.
     SliderSize {
-        height: f32, track: f32, knob: [f32; 2], notch: f32, track_top: f32, knob_top: f32,
+        height: f32, track: f32, knob: [f32; 2], track_top: f32, knob_top: f32,
     }
     /// Progress bars.
     ProgressSize {
@@ -103,13 +99,12 @@ sizes! {
     }
     /// Scroll bars.
     ScrollSize {
-        width: f32, arrow: f32, thumb_min: f32, step: f32, triangle: [f32; 2], lines: f32, lines_side: f32,
+        width: f32, arrow: f32, thumb_min: f32, step: f32, triangle: [f32; 2],
     }
     /// Lists, their headers, trees and the status bar below.
     ListSize {
         header: f32, padding: f32, gap: f32, name_padding: f32, name: f32, item_left: f32, top: f32, status: f32,
         status_top: f32, status_gap: f32, status_padding: f32, status_corner: f32, status_min: f32, twig: f32, twig_box: f32,
-        item_padding: f32, status_left: f32, status_right: f32,
     }
     /// Large and small icons.
     CellsSize {
@@ -144,8 +139,7 @@ sizes! {
     }
     /// Icons on the desktop.
     DeskSize {
-        cell: [f32; 2], left: f32, top: f32, label_gap: f32, label_padding: f32, icon_width: f32, icon_right: f32,
-        step: f32, trash_bottom: f32,
+        cell: [f32; 2], left: f32, top: f32, label_gap: f32, label_padding: f32,
     }
     /// Search.
     SearchSize {
@@ -201,36 +195,7 @@ sizes! {
         changes: [f32; 2], diff: [f32; 2], updates: [f32; 2], share: [f32; 2], about: [f32; 2], origin: [f32; 2],
         trash: [f32; 2], cleared: [f32; 2], terminal: [f32; 2], editor: [f32; 2], viewer: [f32; 2], preview: [f32; 2],
         welcome: [f32; 2], install: [f32; 2], installer: [f32; 2], get_changes: [f32; 2], layout: [f32; 2],
-        source: [f32; 2], files: [f32; 2], folder: [f32; 2], folder_icons: [f32; 2], include: [f32; 2],
-        include_warning: [f32; 2], earlier: [f32; 2], rename: [f32; 2],
-    }
-    /// Old: the tab of a window.
-    TabSize {
-        height: f32, behind: f32, overlap: f32, padding: f32, padding_bottom: f32, gap: f32, title_max: f32,
-        close: f32, zoom_width: f32, zoom_height: f32, zoom_back: [f32; 2], zoom_front: [f32; 2], box_behind: f32,
-    }
-    /// Old: buttons that open a choice.
-    DropDownSize {
-        left: f32, right: f32, gap: f32, arrow: [f32; 2], arrow_right: f32, arrow_top: f32,
-    }
-    /// Old: questions.
-    AlertSize {
-        strip: f32, strip_wide: f32, icon_left: f32, icon_top: f32, body: [f32; 4], width: f32, height: f32,
-    }
-    /// Old: folder windows.
-    FilesSize {
-        name_min: f32, kept: f32, repository: f32, size: f32, changed: f32, icon_gap: f32, kept_below: f32,
-        temporary_below: f32, ledge: f32, ledge_whole: f32, ledge_line: f32, ledge_gap: f32, kept_line: f32, peg: f32,
-        peg_gap: f32, cell: [f32; 2], cell_top: f32, cell_gap: f32, cells_gap: [f32; 2], cells_padding: [f32; 2],
-        label_padding: f32,
-    }
-    /// Old: the bar before the taskbar.
-    DeskbarSize {
-        width: f32, bottom: f32, left: f32, menu: f32, menu_left: f32, menu_right: f32, menu_gap: f32, tray: f32,
-        tray_left: f32, tray_right: f32, tray_glyph: f32, tray_gap: f32, side_left: f32, side_right: f32,
-        above_part: f32, changes: f32, changes_padding: [f32; 2], changes_gap: f32, badge: [f32; 2],
-        badge_padding: f32, progress_above: f32, progress_below: f32, workspaces: f32, workspaces_gap: f32,
-        workspaces_above: f32, apps_above: f32, apps_padding: f32, app: f32, app_padding: f32, app_gap: f32,
-        window: f32, window_left: f32, level: [f32; 2],
+        source: [f32; 2], include: [f32; 2],
+        rename: [f32; 2],
     }
 }

@@ -309,10 +309,6 @@ impl View {
         self.text(Type::Strong)
     }
 
-    pub fn small(self) -> View {
-        self.text(Type::Small)
-    }
-
     pub fn child(mut self, child: impl Into<View>) -> View {
         self.children.push(child.into());
         self

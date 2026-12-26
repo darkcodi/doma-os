@@ -75,10 +75,6 @@ names! {
         TermGreen = "term-green",
         TermBlue = "term-blue",
         TermYellow = "term-yellow",
-        // Old, and gone at the end. `look.toml` says what replaces them.
-        Edge = "edge",
-        Arrow = "arrow",
-        Kept = "kept",
     }
 }
 
@@ -108,12 +104,6 @@ names! {
         Mono = "mono",
         Diff = "diff",
         DiffStrong = "diff-strong",
-        // Old, and gone at the end. `look.toml` says what replaces them.
-        Small = "small",
-        SmallStrong = "small-strong",
-        Lead = "lead",
-        Desk = "desk",
-        About = "about",
     }
 }
 
@@ -210,28 +200,6 @@ names! {
         Viewer = "viewer",
         ViewerPicture = "viewer-picture",
         Terminal = "terminal",
-        // Old, and gone at the end. `look.toml` says what replaces them.
-        FrameFront = "frame-front",
-        WellFront = "well-front",
-        TabFront = "tab-front",
-        TabBox = "tab-box",
-        IconLabelTemporary = "icon-label-temporary",
-        Kept = "kept",
-        Temporary = "temporary",
-        Ledge = "ledge",
-        LedgeLabel = "ledge-label",
-        PegKept = "peg-kept",
-        PegKeptWith = "peg-kept-with",
-        PegTemporary = "peg-temporary",
-        Deskbar = "deskbar",
-        DeskbarMenu = "deskbar-menu",
-        DeskbarTray = "deskbar-tray",
-        DeskbarGlyph = "deskbar-glyph",
-        DeskbarChanges = "deskbar-changes",
-        Badge = "badge",
-        DeskbarApps = "deskbar-apps",
-        DeskbarApp = "deskbar-app",
-        Section = "section",
     }
 }
 

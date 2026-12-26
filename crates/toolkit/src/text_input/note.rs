@@ -19,7 +19,6 @@ use crate::{
 #[track_caller]
 pub fn field_note(id: impl Into<String>, words: impl Into<Words>) -> View {
     crate::label(id, words.into().to_string())
-        .small()
         .ink(Paint::Warn)
         .paddings(4.0, 0.0, 0.0, 0.0)
         .height(18.0)

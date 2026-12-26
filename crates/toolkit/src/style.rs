@@ -1,6 +1,6 @@
 //! How a control is placed. Nothing here is a color or a picture: those come by name from the look.
 
-/// A length. Numbers are logical pixels. Sizes of the design come from the look: `cx.look().size.files.kept`.
+/// A length. Numbers are logical pixels. Sizes of the design come from the look: `cx.look().size.pane.width`.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub enum Len {
     /// As large as the content needs.
