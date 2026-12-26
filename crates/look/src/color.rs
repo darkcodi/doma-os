@@ -101,7 +101,7 @@ impl<'de> Deserialize<'de> for Color {
         impl de::Visitor<'_> for Visitor {
             type Value = Color;
             fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                f.write_str("a color such as \"#ffca1c\" or \"@tab\"")
+                f.write_str("a color such as \"#0a246a\" or \"@face\"")
             }
             fn visit_str<E: de::Error>(self, text: &str) -> Result<Color, E> {
                 text.parse().map_err(E::custom)
