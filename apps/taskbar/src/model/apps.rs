@@ -95,12 +95,11 @@ impl Catalog {
 
     /// What a small icon beside the main menu opens: Explorer, a browser and a terminal.
     pub fn quick(&self) -> Vec<App> {
-        let of = |kind: Kind, best: &str| {
-            let mut all = self.installed().filter(|app| app.kind == Some(kind));
-            let named = self
-                .installed()
-                .find(|app| app.kind == Some(kind) && app.id.contains(best));
-            named.or_else(|| all.next()).cloned()
+        // By its name if it is the usual one, and otherwise by what it says it is.
+        let of = |kind: Kind, usual: &str| {
+            let named = self.installed().find(|app| app.id.contains(usual));
+            let same = || self.installed().find(|app| app.kind == Some(kind));
+            named.or_else(same).cloned()
         };
         let browser = of(Kind::Browser, "firefox").map(|app| App {
             icon: Icon::look("browser"),
