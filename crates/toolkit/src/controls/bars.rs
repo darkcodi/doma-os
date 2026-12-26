@@ -183,7 +183,7 @@ pub fn status_bar(parts: impl IntoIterator<Item = View>) -> View {
     let mut bar = crate::row(panels)
         .role(Kit::Status)
         .surface(Part::StatusBar)
-        .align(Align::Start);
+        .align(Align::Stretch);
     bar.control = Some(Rc::new(StatusBar { corner: true }));
     bar
 }
@@ -601,7 +601,6 @@ impl Control for StatusPanel {
         Lay {
             flow: Some(crate::Flow::Row),
             align: Some(Align::Center),
-            height: Some(Len::Px(sizes.status - sizes.status_top)),
             min_width: Some(Len::Px(if self.first { 0.0 } else { sizes.status_min })),
             padding: [
                 None,
