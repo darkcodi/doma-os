@@ -199,16 +199,18 @@ impl Field {
             Target::Folder(item) => Some(item),
             Target::Desk => None,
             Target::Place => {
+                // The others stay where they are, or they would move up into the gap.
                 let now = |item: usize| {
                     let place = self.places.of(item)?;
                     let logical = |px: i32| (px.max(0) as f32 / scale).round() as i32;
-                    let (x, y) = (place.x + at.x - from.x, place.y + at.y - from.y);
+                    let (x, y) = match self.selection.contains(item) {
+                        true => (place.x + at.x - from.x, place.y + at.y - from.y),
+                        false => (place.x, place.y),
+                    };
                     Some((item, logical(x), logical(y)))
                 };
-                say(
-                    Said::Placed(self.selection.rows().filter_map(now).collect()),
-                    cx,
-                );
+                let all = (0..self.places.count()).filter_map(now).collect();
+                say(Said::Placed(all), cx);
                 return;
             }
         };
