@@ -31,6 +31,8 @@ pub(super) struct Rules {
 /// What a field remembers.
 #[derive(Debug, Default)]
 pub(super) struct Edit {
+    /// It got the keyboard, and nobody has clicked in it since.
+    pub fresh: bool,
     pub text: String,
     /// What the app showed last.
     seen: Option<Words>,
@@ -480,6 +482,7 @@ fn handle(
                 // Typing replaces what is there. A click puts the cursor somewhere right after this.
                 edit.select(0, edit.text.len());
             }
+            edit.fresh = !returned;
             true
         }
         Input::Blur => {

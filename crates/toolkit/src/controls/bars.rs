@@ -101,7 +101,10 @@ pub fn address_bar(
     address: impl Into<Words>,
 ) -> View {
     let id = id.into();
-    let field = text_field(id.as_str(), address).name("Address").grow();
+    let field = text_field(id.as_str(), address)
+        .name("Address")
+        .click_selects_all()
+        .grow();
     let field = field_box(Some(icon.into()), field, Some(&format!("{id}.drop")));
     let mut bar = crate::row([
         text("Address").height(21.0).rigid(),

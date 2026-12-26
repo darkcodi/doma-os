@@ -30,6 +30,8 @@ pub struct Field {
     pub kind: FieldKind,
     /// What is selected when it gets the keyboard for the first time, in bytes. Otherwise all of it.
     pub select: Option<Range<usize>>,
+    /// The click that brings the keyboard leaves all of it selected.
+    pub whole: bool,
     /// The text can be selected and copied, not changed.
     pub fixed: bool,
     /// What is in it can't be used.
@@ -154,6 +156,12 @@ impl View {
     /// What is selected when a field gets the keyboard for the first time, such as a file name without its ending.
     pub fn select(self, range: Range<usize>) -> View {
         self.with_control::<Field>(|field| field.select = Some(range))
+    }
+
+    /// The click that brings the keyboard selects the whole text, and only the next one puts the cursor somewhere. For an
+    /// address, which is mostly replaced.
+    pub fn click_selects_all(self) -> View {
+        self.with_control::<Field>(|field| field.whole = true)
     }
 
     /// How far `Up` and `Down` go in a [`number_field`].
@@ -285,6 +293,12 @@ impl Control for Field {
             cx.tell(crate::What::Leave);
         }
         let hand = self.hand(cx.text_style);
+        if let Input::Press { button, .. } = input {
+            let first = std::mem::take(&mut cx.state::<Edit>().fresh);
+            if self.whole && first && *button == crate::MouseButton::Left {
+                return true;
+            }
+        }
         if self.kind == FieldKind::Keys && keys::input(input, cx) {
             return true;
         }

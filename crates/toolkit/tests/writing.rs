@@ -858,3 +858,35 @@ fn a_button_held_outside_goes_on_selecting() {
     app.release_button(MouseButton::Left);
     assert_eq!(copy(&mut app), long);
 }
+
+#[test]
+fn a_click_in_an_address_selects_all_of_it_and_the_next_one_puts_the_cursor() {
+    struct Places(String);
+    impl App for Places {
+        type Msg = ();
+        fn windows(&self) -> Vec<WindowSpec> {
+            vec![WindowSpec::new("main", "Places", 400.0, 100.0)]
+        }
+        fn view(&self, _: &str, _: &ViewCx) -> View {
+            column([
+                address_bar("address", "home", self.0.as_str()),
+                button("other", "Other"),
+            ])
+        }
+        fn event(&mut self, event: Event, _: &mut Cx<()>) {
+            if let What::Change(Value::Text(text)) = event.what {
+                self.0 = text;
+            }
+        }
+    }
+    let mut app = Harness::new(APP, |_, _| Places("/home/ana".into()));
+    app.click("address");
+    app.type_text("/tmp");
+    assert_eq!(app.node("address").value.as_deref(), Some("/tmp"));
+    app.click("other");
+    app.click("address");
+    app.click("address");
+    app.press("End");
+    app.type_text("/x");
+    assert_eq!(app.node("address").value.as_deref(), Some("/tmp/x"));
+}
