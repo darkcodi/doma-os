@@ -12,6 +12,7 @@ use crate::flake::{Flake, Machine, Passwords};
 use crate::nix::{Nix, Progress};
 use crate::places::Places;
 use crate::program::Job;
+use crate::programs::Programs;
 use crate::{files, generations, machine};
 use doma_bus::types;
 use futures_util::StreamExt;
@@ -284,14 +285,17 @@ impl Helper {
         // done last clears it away, and nothing is written there afterwards.
         let folder = Arc::new(WorkFolder(folder));
         let work = Share(Some(Arc::clone(&folder)));
-        let flake = apart(move || take_over(&input, &folder.0)).await?;
+        let (flake, programs) = apart(move || take_over(&input, &folder.0)).await?;
         let plan = {
             let _only = self.evaluating.lock().await;
             self.nix.evaluate(&flake).await?
         };
         drop(work);
         let link = self.places.state.join("prepared").join(id);
-        let system = self.nix.build(&plan, Some(&link), tell).await?;
+        let system = self
+            .nix
+            .build_with(&plan, programs.as_ref(), Some(&link), tell)
+            .await?;
 
         // Whatever the store has under this name is what Nix worked out. But only a system that says where it comes
         // from can be in History later.
@@ -488,8 +492,9 @@ struct Input {
 }
 
 /// Copies the snapshot out of the caller's hands and writes the flake for it. Every byte is checked against the ID on
-/// the way, so it doesn't matter what the caller does to the folder meanwhile.
-fn take_over(input: &Input, work: &Path) -> Result<Flake> {
+/// the way, so it doesn't matter what the caller does to the folder meanwhile. Beside the flake is where finished programs
+/// for it may be.
+fn take_over(input: &Input, work: &Path) -> Result<(Flake, Option<Programs>)> {
     let claimed = input.claimed.as_str();
     let incoming = work.join("incoming");
     let snapshots = work.join("snapshots");
@@ -519,12 +524,13 @@ fn take_over(input: &Input, work: &Path) -> Result<Flake> {
             );
         }
     }
-    Flake::write_with(
+    let flake = Flake::write_with(
         &copy.folder,
         Some(&input.machine),
         passwords,
         &work.join("flake"),
-    )
+    )?;
+    Ok((flake, Programs::of(&copy.folder)))
 }
 
 /// Does something with files beside everything else, so that no other request waits for the disk.

@@ -330,6 +330,34 @@ async fn a_build_that_fails_changes_nothing() {
 }
 
 #[tokio::test]
+async fn finished_programs_come_from_the_repository_of_the_build() {
+    let computer = Computer::started().await;
+    let programs = "--extra-substituters https://github.com/darkcodi/doma-os/releases/download/programs?trusted=1";
+    // This lock file has the former name of the repository, so it isn't clear where the programs are.
+    computer.prepare(&computer.snapshot()).await.unwrap();
+    assert!(!computer.read("builds").contains("substituters"));
+
+    let lock = computer.read("profile/flake.lock");
+    computer.write(
+        "profile/flake.lock",
+        &lock.replace(r#""repo":"doma""#, r#""repo":"doma-os""#),
+    );
+    computer.write("builds", "");
+    // Nix gives up when GitHub doesn't answer. It is asked once more, and compiles what it can't get.
+    computer.write("github-is-down", "");
+    computer.prepare(&computer.snapshot()).await.unwrap();
+    let builds = computer.read("builds");
+    let builds: Vec<&str> = builds.lines().collect();
+    assert!(
+        matches!(builds[..], [first, second] if first.contains(programs)
+            && second.contains(programs)
+            && !first.contains("--fallback")
+            && second.contains("--fallback")),
+        "{builds:?}"
+    );
+}
+
+#[tokio::test]
 async fn a_system_has_to_say_where_it_comes_from() {
     let computer = Computer::started().await;
     computer.write("says-nothing", "");

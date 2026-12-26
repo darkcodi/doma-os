@@ -8,6 +8,7 @@
 //! | --- | --- |
 //! | [`flake`] | The small flake that Nix evaluates. Also for the profile service, the preview and the installer |
 //! | [`nix`] | Works out and builds a system, at low priority and with a memory limit |
+//! | `programs` | Where the finished programs of a fork are |
 //! | [`machine`] | What a switch would do, without doing it |
 //! | [`generations`] | The versions on the disk |
 //! | `journal` | Which of them ran until when, and which didn't start |
@@ -26,3 +27,4 @@ mod nar;
 pub mod nix;
 pub mod places;
 mod program;
+mod programs;

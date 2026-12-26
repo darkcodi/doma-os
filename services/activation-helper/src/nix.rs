@@ -11,6 +11,7 @@ use crate::error::{Error, Result};
 use crate::flake::{self, Flake, SYSTEM};
 use crate::places::{Places, Units};
 use crate::program::{Finished, Job, plain, set_slice};
+use crate::programs::{Programs, RELEASE};
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::{HashMap, VecDeque};
@@ -173,9 +174,21 @@ impl Nix {
         keep_at: Option<&Path>,
         progress: impl FnMut(Progress),
     ) -> Result<PathBuf> {
+        self.build_with(plan, None, keep_at, progress).await
+    }
+
+    /// The same, and `programs` can bring finished programs that nobody has signed. Only for a system that is going to run
+    /// on this computer, see [`crate::programs`].
+    pub(crate) async fn build_with(
+        &self,
+        plan: &Plan,
+        programs: Option<&Programs>,
+        keep_at: Option<&Path>,
+        progress: impl FnMut(Progress),
+    ) -> Result<PathBuf> {
         let mut target = OsString::from(&plan.0);
         target.push("^out");
-        let answer = self.make(target, keep_at, progress).await?;
+        let answer = self.make(target, programs, keep_at, progress).await?;
         let answer = answer.map_err(|why| {
             Error::build(format!(
                 "This version couldn't be built. The running system is unchanged.\n\n{why}"
@@ -205,7 +218,10 @@ impl Nix {
         progress: impl FnMut(Progress),
     ) -> Result<PathBuf> {
         let path = self.places.in_store(path)?;
-        match self.make(path.clone().into(), keep_at, progress).await? {
+        match self
+            .make(path.clone().into(), None, keep_at, progress)
+            .await?
+        {
             Ok(_) => Ok(path),
             Err(why) => Err(Error::build(why)),
         }
@@ -215,6 +231,7 @@ impl Nix {
     async fn make(
         &self,
         target: OsString,
+        programs: Option<&Programs>,
         keep_at: Option<&Path>,
         mut progress: impl FnMut(Progress),
     ) -> Result<std::result::Result<Vec<u8>, String>> {
@@ -223,21 +240,34 @@ impl Nix {
             Some(link) => arguments.extend(["--out-link".into(), link.into()]),
             None => arguments.push("--no-link".into()),
         }
+        if let Some(programs) = programs {
+            arguments.extend(["--extra-substituters".into(), programs.address().into()]);
+        }
         arguments.push(target);
-        let job = Job {
-            what: "build",
-            program: self.places.nix.join("nix"),
-            arguments,
-            environment: self.environment(),
-            limits: self.limits(),
+        let mut once = async |arguments| {
+            let job = Job {
+                what: "build",
+                program: self.places.nix.join("nix"),
+                arguments,
+                environment: self.environment(),
+                limits: self.limits(),
+            };
+            let mut watch = Watch::default();
+            let finished = self.run(job, |line| {
+                if let Some(now) = watch.line(line) {
+                    progress(now);
+                }
+            });
+            finished.await.map(|finished| (finished, watch))
         };
-        let mut watch = Watch::default();
-        let finished = self.run(job, |line| {
-            if let Some(now) = watch.line(line) {
-                progress(now);
-            }
-        });
-        let finished = finished.await?;
+        let (mut finished, mut watch) = once(arguments.clone()).await?;
+        // GitHub is in trouble, or has heard enough questions for now. Nix gives up then, although it could compile. With
+        // `--fallback` it goes on. That isn't there from the start, because it counts for every cache: after a moment
+        // without a network, a browser would be compiled as well.
+        if !finished.success && watch.errors.iter().any(|error| error.contains(RELEASE)) {
+            arguments.insert(2, "--fallback".into());
+            (finished, watch) = once(arguments).await?;
+        }
         Ok(match finished.success {
             true => Ok(finished.answer),
             false => Err(watch.what_went_wrong(&finished)),
