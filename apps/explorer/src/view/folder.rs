@@ -10,6 +10,8 @@ use std::time::{Duration, SystemTime};
 
 /// The ID of the files in a window, however they show.
 pub const LIST: &str = "explorer.list";
+/// The column of the names is at least this wide before the list scrolls to the right.
+const NAME_LEAST: f32 = 140.0;
 /// The field in the place of a name.
 pub const NAME: &str = "explorer.rename.name";
 
@@ -120,18 +122,15 @@ impl Drawing<'_> {
             None => named(icon, row_.name.as_str(), row_.temporary)
                 .encrypted(row_.repo == "Encrypted")
                 .when(row_.cut || row_.broken, View::soft),
-            Some(field) => row([
-                icon_as(Icon {
+            Some(field) => {
+                let icon = icon_as(Icon {
                     name: icon.into(),
                     size: cx.look().size.icon_small,
                     temporary: row_.temporary,
                     dims: true,
-                }),
-                field.grow(),
-            ])
-            .align(Align::Center)
-            .gap(2.0)
-            .paddings(0.0, 2.0, 0.0, 2.0),
+                });
+                renamed(icon, field)
+            }
         }
     }
 
@@ -193,20 +192,16 @@ impl Drawing<'_> {
             }
             _ => icon_as(icon_),
         };
-        let sizes = &cx.look().size.cells;
         let cell = match self.field(entry, cx) {
-            Some(field) => column([picture, field.width(sizes.label)])
-                .align(Align::Center)
-                .gap(sizes.icon_gap)
-                .paddings(sizes.top, 0.0, 0.0, 0.0),
+            Some(field) => renamed_cell(picture, field, cx),
             None => picture_cell(picture, &row_.name, cx),
         };
         cell.when(row_.cut || row_.broken, View::soft)
-            .encrypted(row_.repo == "Encrypted")
     }
 
     fn details(&self, now: &Now, cx: &ViewCx) -> View {
-        let columns = columns(self.files, self.folder).fit(cx, LIST);
+        let room = cx.visible_width(LIST) as f32 / cx.scale();
+        let columns = columns(self.files, self.folder, room).fit(cx, LIST);
         List::new(LIST, self.folder.count())
             .name(self.files.home().title(&self.folder.path))
             .columns(&columns)
@@ -252,9 +247,14 @@ fn item(view: View, row: &Row) -> View {
         .when(row.folder, View::takes_drops)
 }
 
-/// The columns of the details, as wide as somebody has pulled them.
-pub fn columns(files: &Explorer, folder: &Folder) -> Columns {
-    let mut all = vec![Column::new("name", "Name", 176.0)];
+/// The columns of the details, as wide as somebody has pulled them. Until then, the name gives a little so that all fit.
+fn columns(files: &Explorer, folder: &Folder, room: f32) -> Columns {
+    let others = match folder.finding {
+        Some(_) => 398.0 + 120.0,
+        None => 398.0,
+    };
+    let name = (room - others).clamp(NAME_LEAST, 176.0);
+    let mut all = vec![Column::new("name", "Name", name)];
     if folder.finding.is_some() {
         all.push(Column::new("place", "In folder", 120.0).unsorted());
     }

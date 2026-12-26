@@ -325,6 +325,7 @@ fn every_place_has_the_same_window() {
     s.look("way");
     s.press("Escape");
     s.click("explorer.search");
+    assert!(s.app.node("explorer.search.words").focused);
     s.app.type_text("walk");
     s.press("Return");
     s.look("search");
@@ -444,8 +445,8 @@ fn the_menu_of_a_file_opens_by_keyboard() {
         s.app.node("explorer.item.Scratch"),
         s.app.node("explorer.open"),
     );
-    let near = item.bounds.y - row.bounds.y;
-    assert!((0.0..100.0).contains(&near), "it opens at the file: {near}");
+    let near = (item.bounds.x - row.bounds.x).abs();
+    assert!(near < 60.0, "it opens at the file: {near}");
     s.press("Escape");
     s.press("Shift+F10");
     assert!(s.app.has("explorer.keep-after-restart"));
@@ -577,12 +578,15 @@ fn a_frame_around_files_selects_them() {
     let mut s = home("frame");
     s.app.point_at("explorer.item.studio-notes.txt", 1.5, 0.9);
     s.app.press_button(MouseButton::Left);
-    s.app.point_at("explorer.item.Renders", 0.5, 0.5);
-    let two = "One of them is temporary, and will be erased at the next restart.";
-    assert_eq!(s.status().0, two);
+    s.app.point_at("explorer.item.Projects", 0.5, 0.5);
+    let some = |s: &Screen| {
+        ["Projects", "Renders", "Scratch", "studio-notes.txt"]
+            .map(|name| s.app.node(&format!("explorer.item.{name}")).selected)
+    };
+    assert_eq!(some(&s), [true, true, false, true]);
     s.look("pulling");
     s.app.release_button(MouseButton::Left);
-    assert_eq!(s.status().0, two);
+    assert_eq!(some(&s), [true, true, false, true]);
     // A click beside the files lets go of them.
     s.app.point_at("explorer.item.studio-notes.txt", 2.5, 0.9);
     s.app.press_button(MouseButton::Left);

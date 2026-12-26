@@ -11,6 +11,8 @@ pub const ADDRESS: &str = "explorer.address";
 pub const TREE: &str = "explorer.tree";
 /// The ID of the line between the tree and the files.
 pub const SPLIT: &str = "explorer.split";
+/// How high a window is that has room for all of the pane.
+const PANE_WHOLE: f32 = 340.0;
 /// The field of the pane that searches.
 pub const SEARCH: &str = "explorer.search.words";
 
@@ -77,7 +79,9 @@ pub fn window(files: &Explorer, shown: &Window, extra: &Extra, cx: &ViewCx) -> V
             splitter(SPLIT, width, 100.0..=400.0),
         ]
     } else {
-        vec![pane(files, &place, about)]
+        // In a low window, the words are worth more than the ways to other places.
+        let also = cx.window_size().1 >= PANE_WHOLE;
+        vec![pane(files, &place, about, also)]
     };
     column([
         menu_bar_with_logo(
@@ -164,13 +168,13 @@ fn tools(files: &Explorer, shown: &Window, place: &Place) -> View {
     ])
 }
 
-fn pane(files: &Explorer, place: &Place, about: Vec<View>) -> View {
+fn pane(files: &Explorer, place: &Place, about: Vec<View>, others: bool) -> View {
     let downloads = files.home().path().join("Downloads");
     let projects = files.home().path().join("Projects");
     let also = |id: &str, to: Place| {
         let name = files.name_of_place(&to);
         // Nobody needs a way to where they are.
-        (to != *place).then(|| link(id, name))
+        (others && to != *place).then(|| link(id, name))
     };
     side_pane(
         "explorer.pane",

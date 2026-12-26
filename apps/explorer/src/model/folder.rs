@@ -354,6 +354,8 @@ impl Folder {
                         format!("{count}. Doma can't say what is kept. {why}")
                     }
                     _ if self.count() == 0 => format!("{count}."),
+                    (_, 0) if self.count() == 1 => format!("{count}, and it isn't temporary."),
+                    (_, 1) if self.count() == 1 => format!("{count}, and it is temporary."),
                     (_, 0) => format!("{count}, none of them temporary."),
                     (_, some) if some == self.count() => {
                         format!("{count}, all of them temporary.")

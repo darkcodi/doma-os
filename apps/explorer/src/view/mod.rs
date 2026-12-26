@@ -293,7 +293,9 @@ impl<W: World> ExplorerApp<W> {
             if went {
                 self.leads.remove(key);
                 self.fresh.insert(key.to_owned());
-                if !by_tree {
+                if self.files.frame(key).search.is_some() {
+                    cx.focus(shown.as_str(), SEARCH);
+                } else if !by_tree {
                     cx.focus(shown.as_str(), list);
                 }
             }
