@@ -320,7 +320,7 @@ let
         '';
         meta = {
           description = "The programs of Doma OS";
-          homepage = "https://github.com/darkcodi/doma-os";
+          homepage = "https://github.com/${import ./repository.nix}";
           license = lib.licenses.mit;
           platforms = lib.platforms.linux;
         };

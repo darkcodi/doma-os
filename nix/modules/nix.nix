@@ -1,5 +1,15 @@
 # Nix, at a distance (docs/PERFORMANCE.md, "The expensive neighbor").
 { config, lib, ... }:
+let
+  # Finished programs of Doma (nix/programs.sh). Nobody signs them, because whoever can change them can change the source of
+  # this system as well.
+  #
+  # The priority makes them the last place to look, after cache.nixos.org with its 40. So GitHub only has to answer for what
+  # that one doesn't have, and can't bring another program under the name of one that it does have.
+  #
+  # `services/activation-helper/src/programs.rs` has the same address, for the repository of a fork.
+  programs = "https://github.com/${import ../repository.nix}/releases/download/programs?trusted=1&priority=50";
+in
 {
   nix = {
     # Builds take what nobody else wants.
@@ -11,6 +21,10 @@
         "nix-command"
         "flakes"
       ];
+      substituters = [ programs ];
+      # Nix tries five times. With these, a place that doesn't answer costs half a minute, and not ten times as much.
+      connect-timeout = 5;
+      stalled-download-timeout = 30;
       # A build that fills the disk would take the desktop with it. Below 1 GiB, Nix first clears away what no version uses.
       min-free = 1024 * 1024 * 1024;
     };

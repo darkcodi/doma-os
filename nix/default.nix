@@ -135,7 +135,7 @@ let
       ./example.nix
       machine
       { nixpkgs.hostPlatform = system; }
-    ]).config.system.build;
+    ]).config;
 
   # The tests in `nix/tests`, for the example or for another computer.
   vmTestsFor =
@@ -171,6 +171,7 @@ in
     system:
     let
       build = buildFor.${system};
+      pkgs = pkgsFor.${system};
     in
     build.programs
     // {
@@ -179,15 +180,37 @@ in
       deps-release = build.releaseDeps;
       deps-dev = build.devDeps;
 
+      # A list of everything that a computer with Doma needs and that takes a compiler, for `nix/programs.sh`. If only one of
+      # them is missing there, every computer downloads a compiler for it. What cache.nixos.org has may be in here as well.
+      finished =
+        let
+          example = exampleFor system { };
+        in
+        pkgs.writeText "doma-finished" (
+          toString (
+            [
+              build.doma
+              example.services.greetd.package
+              # The small programs that start others with more rights. There is no other way to name them.
+              example.systemd.services.suid-sgid-wrappers.script
+            ]
+            ++ example.boot.plymouth.themePackages
+            # These two are free to pass on, but not free enough for cache.nixos.org.
+            ++ lib.optionals pkgs.stdenv.hostPlatform.isx86_64 [
+              pkgs.microcode-amd
+              pkgs.microcode-intel
+            ]
+          )
+        );
+
       # A machine to look around in: `nix run .#vm`. The account is amber, and so is the password. Its disk is the file
       # doma.qcow2 in the folder it is started from.
-      vm = (exampleFor system ./vm.nix).vm;
+      vm = (exampleFor system ./vm.nix).system.build.vm;
       # A whole disk with a boot menu, for other virtual machines.
-      vm-image = (exampleFor system ./image.nix).diskoImages;
+      vm-image = (exampleFor system ./image.nix).system.build.diskoImages;
       # A drive to start from, with the desktop in nix/starter: doma.iso (docs/INSTALLER.md, "Making the first image").
       image = import ./iso/from-source.nix {
-        inherit inputs;
-        pkgs = pkgsFor.${system};
+        inherit inputs pkgs;
         desktop = build.doma;
         folder = ./starter;
         place = "nix/starter";
