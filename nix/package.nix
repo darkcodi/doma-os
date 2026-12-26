@@ -470,6 +470,13 @@ let
   });
   # What shows while the computer starts.
   splash = pkgs.callPackage ./splash { };
+  # For other apps: the font of the interface, that of code, and the pointers for those that don't ask the compositor.
+  dress = pkgs.runCommand "doma-dress" { nativeBuildInputs = [ pkgs.python3Minimal ]; } ''
+    mkdir -p $out/share/fonts/truetype $out/share/icons/default
+    cp ${../crates/look/assets/fonts}/{tahoma*,IBMPlexMono-*}.ttf $out/share/fonts/truetype/
+    python3 -B ${./pointers.py} ${../compositor/src/cursor/art.rs} $out/share/icons/doma
+    printf '[Icon Theme]\nInherits=doma\n' > $out/share/icons/default/index.theme
+  '';
 in
 {
   inherit
@@ -483,6 +490,7 @@ in
     doma
     greetd
     splash
+    dress
     ;
 
   # Everything in a system that nobody but Doma offers ready-made (`nix/programs.sh`).
@@ -490,6 +498,7 @@ in
     doma
     greetd
     splash.theme
+    dress
   ];
 
   # The same without the slow optimizations, for tests in a virtual machine while something is being written. One build makes

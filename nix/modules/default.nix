@@ -43,7 +43,8 @@
         config.doma.package
       ]
       ++ lib.optional config.services.greetd.enable config.services.greetd.package
-      ++ lib.optionals config.boot.plymouth.enable config.boot.plymouth.themePackages;
+      ++ lib.optionals config.boot.plymouth.enable config.boot.plymouth.themePackages
+      ++ [ config.doma.build.dress ];
       name = builtins.unsafeDiscardStringContext;
     in
     if programs == null then

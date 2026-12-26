@@ -1,4 +1,5 @@
-//! `org.freedesktop.impl.portal.Settings`: apps ask whether the desktop is light or dark. Doma is always light.
+//! `org.freedesktop.impl.portal.Settings`: apps ask whether the desktop is light or dark, and which font and pointers it has.
+//! Doma is always light. What older apps read is the same, see `nix/modules/session.nix`.
 
 use std::collections::HashMap;
 
@@ -7,6 +8,9 @@ use zbus::{OwnedVariant, fdo};
 use super::{Portal, value};
 
 const APPEARANCE: &str = "org.freedesktop.appearance";
+/// Where apps made with GTK look, on every desktop.
+const INTERFACE: &str = "org.gnome.desktop.interface";
+const FRAMES: &str = "org.gnome.desktop.wm.preferences";
 
 /// 0 is no wish, 1 is dark, 2 is light.
 const LIGHT: u32 = 2;
@@ -23,10 +27,20 @@ impl Settings {
     }
 }
 
-fn all() -> [(&'static str, &'static str, OwnedVariant); 2] {
+fn all() -> [(&'static str, &'static str, OwnedVariant); 10] {
     [
         (APPEARANCE, "color-scheme", value(LIGHT)),
         (APPEARANCE, "contrast", value(USUAL)),
+        (INTERFACE, "color-scheme", value("prefer-light")),
+        // 9 points are 12 pixels.
+        (INTERFACE, "font-name", value("Tahoma 9")),
+        (INTERFACE, "document-font-name", value("Tahoma 9")),
+        (INTERFACE, "monospace-font-name", value("IBM Plex Mono 10")),
+        (INTERFACE, "cursor-theme", value("doma")),
+        (INTERFACE, "cursor-size", value(24)),
+        // As in a title bar of Doma, for apps that draw their own.
+        (FRAMES, "button-layout", value("icon:minimize,maximize,close")),
+        (FRAMES, "action-double-click-titlebar", value("toggle-maximize")),
     ]
 }
 

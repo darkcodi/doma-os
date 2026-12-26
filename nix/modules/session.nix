@@ -7,6 +7,7 @@
 }:
 let
   inherit (config.doma) package;
+  inherit (config.doma.build) dress;
   # A program of Doma that the message bus starts when somebody asks for it.
   onDemand = name: description: bus: {
     inherit description;
@@ -180,20 +181,72 @@ in
   };
   services.upower.enable = true;
   services.udisks2.enable = true;
-  programs.dconf.enable = true;
   # Voices to read texts out take 700 MB, and nothing in Doma speaks yet.
   services.speechd.enable = false;
+
+  # How other apps look: light, with the letters and pointers of Doma's own. They keep their inside, and what the owner sets
+  # for them goes first.
   fonts = {
     enableDefaultPackages = true;
     packages = [
+      dress
       pkgs.noto-fonts-cjk-sans
       pkgs.noto-fonts-color-emoji
     ];
     # One folder with all of them. Doma's own programs look there for letters that their fonts don't have.
     fontDir.enable = true;
+    fontconfig = {
+      defaultFonts.monospace = [ "IBM Plex Mono" ];
+      localConf = ''
+        <?xml version="1.0"?>
+        <!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+        <fontconfig>
+          <!-- The name that Qt has for the font of the desktop. Web pages say `sans-serif`, and are none of Doma's business. -->
+          <match target="pattern">
+            <test name="family"><string>Sans Serif</string></test>
+            <edit name="family" mode="prepend" binding="strong"><string>Tahoma</string></edit>
+          </match>
+          <!-- Small letters are pixel by pixel, as they are in the font. -->
+          <match target="font">
+            <test name="family"><string>Tahoma</string></test>
+            <test name="pixelsize" compare="more_eq"><double>10.5</double></test>
+            <test name="pixelsize" compare="less"><double>16.5</double></test>
+            <edit name="embeddedbitmap" mode="assign"><bool>true</bool></edit>
+            <edit name="antialias" mode="assign"><bool>false</bool></edit>
+          </match>
+        </fontconfig>
+      '';
+    };
   };
+  # Most apps ask the portal (services/portal/src/service/settings.rs), and older ones look in here.
+  programs.dconf = {
+    enable = true;
+    profiles.user.databases = [
+      {
+        settings."org/gnome/desktop/interface" = {
+          color-scheme = "prefer-light";
+          cursor-theme = "doma";
+          document-font-name = "Tahoma 9";
+          font-name = "Tahoma 9";
+          monospace-font-name = "IBM Plex Mono 10";
+        };
+      }
+    ];
+  };
+  environment.etc = lib.genAttrs [ "xdg/gtk-3.0/settings.ini" "xdg/gtk-4.0/settings.ini" ] (_: {
+    text = ''
+      [Settings]
+      gtk-font-name=Tahoma 9
+      gtk-cursor-theme-name=doma
+      gtk-application-prefer-dark-theme=false
+    '';
+  });
+
   # Older apps talk to an X server. This one is a client of Doma's compositor.
-  environment.systemPackages = [ pkgs.xwayland-satellite ];
+  environment.systemPackages = [
+    dress
+    pkgs.xwayland-satellite
+  ];
 
   # Opens apps such as htop in whichever terminal the owner has installed. Without any, it would do nothing and say
   # nothing. Doma has a sentence for that, but only if this program isn't there.
@@ -204,7 +257,7 @@ in
     fi
   '';
 
-  # File dialogs, screen sharing, and whether the desktop is dark or light. The package has a portal once it is written.
+  # File dialogs, screen sharing, and the settings of the desktop. The package has a portal once it is written.
   xdg.portal = lib.mkIf (builtins.pathExists ../../services/portal/data/doma.portal) {
     enable = true;
     extraPortals = [ package ];

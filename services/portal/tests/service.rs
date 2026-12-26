@@ -271,7 +271,7 @@ fn read<T: TryFrom<OwnedVariant>>(reply: &Reply, key: &str) -> T {
 }
 
 #[tokio::test]
-async fn the_desktop_is_light() {
+async fn the_desktop_is_light_and_has_a_font() {
     let desk = Desk::new(&["300x200"]).await;
     let settings = "org.freedesktop.impl.portal.Settings";
     let read = desk
@@ -294,12 +294,14 @@ async fn the_desktop_is_light() {
             PATH,
             Some(settings),
             "ReadAll",
-            &(vec!["org.freedesktop.*"],),
+            &(vec!["org.freedesktop.*", "org.gnome.desktop.interface"],),
         )
         .await
         .unwrap();
     let all: HashMap<String, HashMap<String, OwnedVariant>> = all.body().deserialize().unwrap();
     assert!(all["org.freedesktop.appearance"].contains_key("color-scheme"));
+    let font = &all["org.gnome.desktop.interface"]["font-name"];
+    assert_eq!(<&str>::try_from(&**font).unwrap(), "Tahoma 9");
 }
 
 #[tokio::test]

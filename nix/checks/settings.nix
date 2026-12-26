@@ -416,6 +416,20 @@ let
       ];
     };
 
+    # Other apps have the letters and the pointers of Doma's own.
+    other-apps-look-the-same = {
+      expr = [
+        (lib.elem plain.doma.build.dress plain.fonts.packages)
+        (lib.elem plain.doma.build.dress plain.environment.systemPackages)
+        (lib.hasInfix "gtk-font-name=Tahoma 9" plain.environment.etc."xdg/gtk-3.0/settings.ini".text)
+      ];
+      expected = [
+        true
+        true
+        true
+      ];
+    };
+
     # Units that a switch must leave alone, because it would cut off work or take the ground from under a session.
     a-switch-interrupts-nothing = {
       expr = lib.filterAttrs (_: restarts: restarts) (
@@ -507,7 +521,8 @@ let
         plain.doma.package
         plain.services.greetd.package
       ]
-      ++ plain.boot.plymouth.themePackages;
+      ++ plain.boot.plymouth.themePackages
+      ++ lib.filter (package: lib.getName package == "doma-dress") plain.fonts.packages;
       expected = finished;
     };
     # Doma's selection of firmware isn't there, so anything made from it would be made on every computer.

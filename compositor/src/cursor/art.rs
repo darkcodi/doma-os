@@ -1,7 +1,7 @@
 //! The pointers that are built in, pixel by pixel: white with a dark line around it, all in the same hand.
 //!
 //! They are drawn for a scale of 1. Larger ones follow the same steps with finer ones, so that slants stay smooth and straight
-//! lines sharp.
+//! lines sharp. `nix/pointers.py` reads this file, too, and makes a theme of it for apps that load the pictures themselves.
 
 use smithay::input::pointer::CursorIcon;
 
