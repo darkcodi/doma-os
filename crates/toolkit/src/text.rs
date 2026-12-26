@@ -361,6 +361,10 @@ impl TextEngine {
             StyleProperty::LineHeight(LineHeight::Absolute((style.line * scale).round() / scale)),
         ];
         let mut features = Vec::new();
+        if style.family == Family::Ui {
+            // No letters are joined, at any scale: in the bold font, the joined "fi" is as thin as in the other one.
+            features.push(FontFeature::new(Tag::new(b"liga"), 0));
+        }
         if style.even_digits {
             features.push(FontFeature::new(Tag::new(b"tnum"), 1));
         }
