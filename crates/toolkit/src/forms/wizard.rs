@@ -38,6 +38,42 @@ pub fn wizard(banner: View, page: View, foot: impl IntoIterator<Item = View>) ->
     .grow()
 }
 
+/// The first or the last page of a wizard, which has no [`banner`]: Doma's houses at the left, and the page in white beside
+/// them. It begins with its own title, in [`Type::Heading`].
+///
+/// ```
+/// use doma_toolkit::{Type, column, text, wizard_buttons, wizard_cover};
+/// wizard_cover(
+///     column([text("Install Doma").text(Type::Heading)]),
+///     wizard_buttons("installer", false, "Next >", true),
+/// );
+/// ```
+#[track_caller]
+pub fn wizard_cover(page: View, foot: impl IntoIterator<Item = View>) -> View {
+    let sizes = &Look::built_in().size.wizard;
+    let side = sizes.padding;
+    let houses = crate::column([
+        // The page has a title of its own, and nobody has to hear this one.
+        text("Doma").text(Type::Banner).role(crate::Role::None),
+        crate::spacer(),
+        icon("doma", sizes.houses).align_self(Align::Center),
+    ])
+    .paddings(side, side, side, side)
+    .width(sizes.side)
+    .rigid()
+    .surface(Part::WizardSide);
+    let page = page
+        .grow()
+        .paddings(side, side, side, side)
+        .surface(Part::WizardPage);
+    crate::column([
+        crate::row([houses, page]).align(Align::Stretch).grow(),
+        separator(),
+        buttons(foot).paddings(11.0, side, 12.0, side),
+    ])
+    .grow()
+}
+
 /// `<id>.back`, `<id>.next` and `<id>.cancel`. Back and Next stand close together. Return is Next and Esc is Cancel.
 ///
 /// On the last page `next` is what happens then, such as "Install" or "Finish".

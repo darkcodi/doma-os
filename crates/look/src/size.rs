@@ -131,7 +131,7 @@ sizes! {
     }
     /// Wizards.
     WizardSize {
-        banner: f32, side: f32, padding: f32, rule: f32, foot: f32,
+        banner: f32, side: f32, houses: f32, padding: f32, rule: f32, foot: f32,
     }
     /// Message boxes.
     MessageSize {

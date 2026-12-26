@@ -388,6 +388,12 @@ fill = "@doc"
 ink = "@ink"
 [surface.banner-rule]                                  # 4 px at the bottom of the banner
 fill = { right = [["@select", 0.0], ["@doc", 1.0]] }
+[surface.wizard-side]                                  # beside the first and the last page of a wizard, with the houses
+fill = { down = [["@title-from", 0.0], ["@desk", 1.0]] }
+ink = "@select-ink"
+[surface.wizard-page]
+fill = "@doc"
+ink = "@ink"
 
 # The taskbar
 [surface.taskbar]
@@ -672,7 +678,8 @@ tail = [14, 14]
 width = 320               # the most
 [size.wizard]
 banner = 96               # at the top
-side = 164                # at the left
+side = 164                # at the left of the first and the last page
+houses = 128              # the logo there
 padding = 16
 rule = 4
 foot = 47                 # the line and the buttons

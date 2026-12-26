@@ -30,7 +30,7 @@ pub use progress::{Progress, progress};
 pub use sheet::{sheet, sheet_buttons};
 pub use slider::{Slider, slider};
 pub use split::{Splitter, splitter, splitter_down};
-pub use wizard::{banner, tall_banner, wizard, wizard_buttons};
+pub use wizard::{banner, tall_banner, wizard, wizard_buttons, wizard_cover};
 
 use crate::controls::RichText;
 

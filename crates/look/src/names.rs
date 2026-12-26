@@ -183,6 +183,8 @@ names! {
         Place = "place",
         Banner = "banner",
         BannerRule = "banner-rule",
+        WizardSide = "wizard-side",
+        WizardPage = "wizard-page",
         Taskbar = "taskbar",
         Start = "start",
         Task = "task",
