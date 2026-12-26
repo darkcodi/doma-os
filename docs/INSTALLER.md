@@ -1,6 +1,6 @@
 # Installer
 
-There is no image to download yet. This page describes how Doma gets onto a USB drive and from there onto a computer.
+The first image is in [release 0.1.0](https://github.com/darkcodi/doma-os/releases/tag/v0.1.0). It hasn't been on a real computer yet. This page describes how Doma gets onto a USB drive and from there onto a computer.
 
 The same image does three things: it boots a live desktop, installs Doma, and carries a complete profile, so the new machine ends up with the desktop you exported.
 
@@ -23,7 +23,7 @@ Before building, Doma shows:
 
 ### Making the first image
 
-Until there is an official release, nobody has a running Doma to export from. The source makes an offline image as well, with Firefox and a terminal, for a new account:
+The image of a release comes from the source, without a running Doma to export from. It is an offline one, with Firefox and a terminal, for a new account:
 
 ```sh
 nix build .#image                                     # result/doma.iso
@@ -36,6 +36,8 @@ podman cp doma-nix:FOLDER/doma.iso .
 ```
 
 The profile for it is in `nix/starter`. Whoever changes `doma.toml` there also makes its checked form anew: `doma profile show --json --profile nix/starter`, sorted with `jq -S`.
+
+Before a release, `build` in there gets the number of its tag, and so does `version` in `Cargo.toml`. Doma only offers versions with a higher number than its own, so a wrong one would keep a computer from ever being updated.
 
 ### What goes along
 
@@ -59,13 +61,14 @@ The drive offers two choices, and the second is also inside the live desktop:
 
 ## Without a USB drive
 
-A computer that already runs another Linux can start a **Fully Offline** image from memory. An [app that does all of it](ROADMAP.md#m9-one-click-to-doma) comes later. Until then, copy `doma.iso` to that computer and type there:
+A computer that already runs another Linux can start a **Fully Offline** image from memory. An [app that does all of it](ROADMAP.md#m9-one-click-to-doma) comes later. Until then, put `doma.iso`, `doma.iso.sha256` and `try-doma.sh` from the release into one folder on that computer and type there:
 
 ```sh
-sudo mount -o ro,loop doma.iso /mnt
-sudo bash /mnt/start-from-linux.sh            # Try Doma
-sudo bash /mnt/start-from-linux.sh install    # Install Doma
+bash try-doma.sh            # Try Doma
+bash try-doma.sh install    # Install Doma
 ```
+
+It compares the image with its checksum and runs `start-from-linux.sh`, which is on the image. For an image of your own, `try-doma.sh` is in `nix/iso`.
 
 The other Linux loads the whole image into memory, closes all programs and hands the computer over, which Linux calls [kexec](https://man7.org/linux/man-pages/man8/kexec.8.html). From then on, Doma reads nothing from a disk. **Try Doma** leaves the disks alone, and a restart brings the other Linux back. The installer can erase the disk that the other Linux was on, with everything on it.
 

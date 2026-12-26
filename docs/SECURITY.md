@@ -130,4 +130,4 @@ Letting an agent control the live desktop is deferred.
 
 ## Reporting a problem
 
-There is no release to protect yet. If you see a hole in this design, open an issue. A private address for reports has to be on this page before the first release.
+Release 0.1.0 is for trying Doma out, and its repository is still private. If you see a hole in this design, open an issue. A private address for reports has to be on this page before the repository becomes public.

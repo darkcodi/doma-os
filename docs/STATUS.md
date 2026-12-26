@@ -2,7 +2,7 @@
 
 What works on 25 December 2026, what doesn't, and what only the owner can try. This page says only what somebody has seen running.
 
-**Doma runs in virtual machines, from the installer to the desktop. It has never started on a real computer.** There is no release.
+**Doma runs in virtual machines, from the installer to the desktop. It has never started on a real computer.** The first release is [0.1.0](https://github.com/darkcodi/doma-os/releases/tag/v0.1.0).
 
 ## What works
 
@@ -81,9 +81,9 @@ The first measurements, with a release build on a virtual screen of 5120 × 2160
 
 ## What is missing
 
-- **An official release.** Until there is one, every review says that Doma couldn't check the build.
+- **A public release.** The repository of 0.1.0 is private. Until that changes, every review says that Doma couldn't check the build, and Doma finds no newer version of itself.
 - **A real Git host.** Pushing and getting changes used local servers without a sign-in, and updates a made-up internet.
-- **Final images.** The offline one, with Firefox and full compression, has 1.9 GB and fits into a single file of a GitHub release. It hasn't been on a real computer yet.
+- **Final images.** The offline one, with Firefox and full compression, has 1.9 GB and is in the release. It hasn't been on a real computer yet.
 - **Other people's apps come at their versions.** Doma can't check whether that version of nixpkgs comes from NixOS, and the review says so.
 - **Previews:** the clipboard, sound, USB and graphics card weren't tried, and no app can be installed in one.
 - **Showing an agent one of your live windows.** An agent in its sandbox can't ask for one, so the time limit that [Security](SECURITY.md#showing-an-agent-one-live-window) promises isn't there either.

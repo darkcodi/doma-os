@@ -215,7 +215,7 @@ You find Doma on GitHub and click on the demo. A desktop opens in the browser ta
 5. The download from GitHub. The image fits into one file, which [has to be under 2 GiB](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases). It goes on after a break. A signature proves that the image is Doma's before any of it runs.
 6. The switch to Doma, [as the script on the image does it](INSTALLER.md#without-a-usb-drive).
 7. **Write to USB** in the same app, for computers with too little memory and as a way to repair one.
-8. The first official release, with a tag, so that a review can tell it from a fork. Its images have full compression. The ISO should stay under 2 GiB, so that it is one download for those who write their own drive. The owner makes the repository public and publishes the release.
+8. The first public release, with a tag, so that a review can tell it from a fork. Its images have full compression. The ISO should stay under 2 GiB, so that it is one download for those who write their own drive. [0.1.0](https://github.com/darkcodi/doma-os/releases/tag/v0.1.0) has the tag and such an ISO since 25 December 2026. What is left is the owner's: making the repository public.
 
 **Done when** the demo opens from the README in a browser tab, an app that somebody installed there is in the Doma that starts, a fresh Ubuntu and a fresh Fedora with 8 GB of memory get from a double-click to an installed Doma without a terminal, the app refuses an image that was changed, and the same works on the owner's ThinkPad.
 
