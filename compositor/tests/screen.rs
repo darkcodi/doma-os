@@ -299,7 +299,7 @@ impl Explorer {
     }
 
     fn home(&self) -> Node {
-        let mut root = control("window.files", "window", "Home", (0, 0, 400, 300), &[]);
+        let mut root = control("window.explorer", "window", "Home", (0, 0, 400, 300), &[]);
         let status = |id, value: String, y| Node {
             value: Some(value),
             ..control(id, "status", "", (220, y, 170, 20), &[])
@@ -399,7 +399,7 @@ impl Explorer {
     }
 
     fn sample(&self) -> Node {
-        let mut root = control("window.files", "window", "Sample", (0, 0, 200, 150), &[]);
+        let mut root = control("window.explorer", "window", "Sample", (0, 0, 200, 150), &[]);
         root.children = vec![
             control("", "folder", "Projects", (10, 10, 120, 20), &["click"]),
             control(

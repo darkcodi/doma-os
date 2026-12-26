@@ -711,9 +711,9 @@ mod tests {
         });
         assert!(is_different(&bench));
         bench.settle();
-        let rows = bench.page::<Shortcuts>().rows(bench.frame.desk());
+        let left = bench.page::<Shortcuts>().rows(bench.frame.desk());
         assert!(
-            !rows
+            !left
                 .iter()
                 .any(|row| row.keys == "Super+E" && !row.built_in)
         );

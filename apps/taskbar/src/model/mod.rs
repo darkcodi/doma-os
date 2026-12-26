@@ -828,7 +828,7 @@ impl Taskbar {
             default: true,
             ..button("alert.cancel", "Cancel", Act::Dismiss)
         };
-        let show = || button("alert.show-in-files", "Show in Explorer", Act::ShowFiles);
+        let show = || button("alert.show-in-explorer", "Show in Explorer", Act::ShowFiles);
         let go = |how: How| {
             let id = match how {
                 How::Restart => "alert.restart",

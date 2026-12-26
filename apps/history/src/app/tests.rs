@@ -116,7 +116,7 @@ fn a_restart_asks_first() {
     app.wait();
     picture(&mut app, "alert-restart");
     app.click("alert.restart-now");
-    app.wait_until("the list", |app| app.has("alert.show-in-files"));
+    app.wait_until("the list", |app| app.has("alert.show-in-explorer"));
     picture(&mut app, "alert-at-risk");
     // `Return` is the safe way out.
     app.press("Return");

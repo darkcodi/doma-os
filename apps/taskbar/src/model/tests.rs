@@ -153,7 +153,7 @@ fn the_menu_is_that_of_the_mock() {
     assert_eq!(
         [ids[0], ids[7], ids[11], ids[12], ids[13], ids[14]],
         [
-            "menu.files",
+            "menu.explorer",
             "menu.firefox",
             "menu.about",
             "menu.lock",
@@ -657,7 +657,7 @@ fn a_restart_shows_what_would_be_gone() {
     assert_eq!(
         buttons,
         [
-            ("alert.show-in-files", "Show in Explorer", false),
+            ("alert.show-in-explorer", "Show in Explorer", false),
             ("alert.shut-down", "Shut down", false),
             ("alert.cancel", "Cancel", true),
         ]

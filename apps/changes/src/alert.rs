@@ -233,7 +233,7 @@ mod tests {
         assert_eq!(main.len(), 1);
         assert_eq!(main[0].choice, Choice::Nothing);
         assert_eq!(
-            alert.choice("alert.show-in-files"),
+            alert.choice("alert.show-in-explorer"),
             Some(Choice::ShowInFiles)
         );
         assert_eq!(alert.choice("alert.restart"), Some(Choice::RestartKnowing));

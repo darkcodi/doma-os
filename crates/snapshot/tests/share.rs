@@ -2058,7 +2058,7 @@ open = "explorer"
         "ernel",
         "8080",
         "cache.example.org",
-        "Files",
+        "Explorer",
     ] {
         assert!(all.contains(part), "{part} is missing in:\n{all}");
     }

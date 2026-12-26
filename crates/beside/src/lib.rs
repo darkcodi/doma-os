@@ -79,10 +79,10 @@ mod tests {
     fn store() -> (tempfile::TempDir, PathBuf) {
         let folder = tempfile::tempdir().unwrap();
         let root = folder.path().canonicalize().unwrap();
-        for bin in ["files/bin", "one/bin", "two/bin", "system/sw"] {
+        for bin in ["explorer/bin", "one/bin", "two/bin", "system/sw"] {
             fs::create_dir_all(root.join(bin)).unwrap();
         }
-        fs::write(root.join("files/bin/doma-explorer"), "").unwrap();
+        fs::write(root.join("explorer/bin/doma-explorer"), "").unwrap();
         for build in ["one", "two"] {
             let build = root.join(build);
             fs::create_dir_all(build.join("share/doma")).unwrap();
@@ -108,7 +108,7 @@ mod tests {
     #[test]
     fn links_lead_through_the_build() {
         let (_folder, root) = store();
-        let real = root.join("files/bin/doma-explorer");
+        let real = root.join("explorer/bin/doma-explorer");
         let called = |name: &str, path: &str| {
             let name = match name.contains('/') {
                 true => root.join(name).into_os_string(),
@@ -125,7 +125,7 @@ mod tests {
         assert_eq!(called("system/sw/bin/doma-explorer", ""), two);
         assert_eq!(called("doma-explorer", "system/sw/bin"), two);
         // Started where it really is, or called something else.
-        assert_eq!(called("files/bin/doma-explorer", ""), None);
+        assert_eq!(called("explorer/bin/doma-explorer", ""), None);
         assert_eq!(called("doma-explorer", "nowhere"), None);
         assert_eq!(called("", "one/bin"), None);
     }
@@ -134,7 +134,7 @@ mod tests {
     fn a_name_that_leads_elsewhere_doesnt_count() {
         let (_folder, root) = store();
         fs::write(root.join("one/bin/other"), "").unwrap();
-        let real = root.join("files/bin/doma-explorer");
+        let real = root.join("explorer/bin/doma-explorer");
         assert_eq!(
             called_as(
                 root.join("one/bin/other").as_os_str(),

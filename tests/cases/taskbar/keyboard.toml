@@ -14,7 +14,7 @@ target = { window = "taskbar", id = "taskbar.start" }
 
 [[step]]
 do = "wait"
-target = { window = "taskbar", id = "menu.files" }
+target = { window = "taskbar", id = "menu.explorer" }
 timeout-ms = 10000
 
 [[step]]
@@ -23,7 +23,7 @@ keys = "Escape"
 
 [[step]]
 do = "wait"
-target = { window = "taskbar", id = "menu.files" }
+target = { window = "taskbar", id = "menu.explorer" }
 until = { gone = true }
 timeout-ms = 10000
 
@@ -34,7 +34,7 @@ target = { window = "taskbar", id = "taskbar.start" }
 
 [[step]]
 do = "wait"
-target = { window = "taskbar", id = "menu.files" }
+target = { window = "taskbar", id = "menu.explorer" }
 timeout-ms = 10000
 
 [[step]]

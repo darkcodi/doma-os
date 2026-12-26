@@ -87,7 +87,7 @@ fn start_fresh_is_one_click() {
     assert!(app.has_quit());
     assert_eq!(
         desktop.asked(),
-        ["create My desktop on desktop", "open files []"]
+        ["create My desktop on desktop", "open explorer []"]
     );
 }
 

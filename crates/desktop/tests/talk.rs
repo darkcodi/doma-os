@@ -75,7 +75,7 @@ fn a_program_answers_the_desktop() {
                     ClientEvent::Line(ToProgram::Describe { on }) => {
                         described = on;
                         let root = Node {
-                            id: "window.files".into(),
+                            id: "window.explorer".into(),
                             role: "window".into(),
                             name: "Home".into(),
                             ..Node::default()
