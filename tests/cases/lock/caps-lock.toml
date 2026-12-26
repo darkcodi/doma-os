@@ -3,6 +3,11 @@ title = "Caps Lock shows while a password is typed"
 fixture = "ana"
 
 [[step]]
+do = "wait"
+target = { window = "taskbar", id = "tray.volume" }
+timeout-ms = 20000
+
+[[step]]
 do = "press"
 keys = "Super+L"
 

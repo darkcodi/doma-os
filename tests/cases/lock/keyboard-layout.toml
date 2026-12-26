@@ -4,6 +4,11 @@ title = "The lock screen says which keyboard layout is in use, and changes it"
 fixture = "ana"
 
 [[step]]
+do = "wait"
+target = { window = "taskbar", id = "tray.volume" }
+timeout-ms = 20000
+
+[[step]]
 do = "press"
 keys = "Super+L"
 
