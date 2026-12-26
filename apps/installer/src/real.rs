@@ -61,6 +61,10 @@ impl Real {
 }
 
 fn trouble(error: real::Error) -> Trouble {
+    // For the log of the live system. Under **Show details**, the same is gone with the window.
+    if !error.details.is_empty() {
+        eprintln!("doma-installer: {}\n{}", error.message, error.details);
+    }
     Trouble {
         kind: match error.kind {
             real::Kind::Network => TroubleKind::Network,
