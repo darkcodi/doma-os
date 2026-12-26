@@ -1,4 +1,4 @@
-//! **Keep after reboot** and **Stop keeping**, as docs/ARCHITECTURE.md, docs/PROFILES.md and tests 2 and 15 in
+//! **Keep after restart** and **Stop keeping**, as docs/ARCHITECTURE.md, docs/PROFILES.md and tests 2 and 15 in
 //! docs/TESTING.md promise them.
 
 mod common;
@@ -29,7 +29,7 @@ fn kept_and_temporary() {
         assert_eq!(w.read("~/Sample/later"), "after it was kept");
         assert!(!w.exists("~/Scratch"));
         assert_eq!(w.list(), ["~/Sample"]);
-        // And again: the second reboot has nothing to do with the move any more.
+        // And again: the second restart has nothing to do with the move any more.
         w.reboot();
         assert_eq!(w.read("~/Sample/Projects/film.txt"), "scene 1");
         w.assert_tidy();
@@ -154,7 +154,7 @@ fn stop_keeping_clears_at_the_next_reboot() {
         let helper = w.helper();
         helper.stop_keeping(&w.person, &path("~/Sample")).unwrap();
         assert!(w.list().is_empty());
-        assert_eq!(w.read("~/Sample/b"), "b", "stays until the reboot");
+        assert_eq!(w.read("~/Sample/b"), "b", "stays until the restart");
         w.put("~/Sample/c", "c");
         w.reboot();
         assert!(!w.exists("~/Sample"));

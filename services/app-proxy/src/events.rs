@@ -513,7 +513,7 @@ impl App {
     /// Passes on a value unless the app has it already.
     ///
     /// A rebuilt object is told its scale again. GTK keeps some of those objects after it has freed what belongs to
-    /// them, and trips over an event that comes too late. Olo found this the hard way.
+    /// them, and trips over an event that comes too late.
     fn pass_if_new(&mut self, news: &News<'_>, place: fn(&mut Kind) -> Option<&mut Option<u32>>) {
         let value = news.word(0);
         if let Some(told) = self.kind(news.about).and_then(place)

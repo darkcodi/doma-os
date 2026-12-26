@@ -1,5 +1,5 @@
 # From switching the computer on to a folder that is still there tomorrow, as its owner does it: signing in on Doma's own
-# greeter, starting a first profile, and choosing Keep after reboot in Explorer. Every click comes from the mouse of the
+# greeter, starting a first profile, and choosing Keep after restart in Explorer. Every click comes from the mouse of the
 # machine, every letter from its keyboard, and the pictures are those of its display.
 {
   pkgs,
@@ -77,7 +77,7 @@
           shows("explorer", {"value": "temporary"}, id="explorer.persistence")
           photo("04-files")
 
-      with subtest("Keep after reboot in the menu keeps one of them"):
+      with subtest("Keep after restart in the menu keeps one of them"):
           click("explorer", which="right", role="folder", name="Sample")
           shows("explorer", id="explorer.keep-after-reboot")
           photo("05-keep-after-reboot")

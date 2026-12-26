@@ -194,7 +194,7 @@ impl Folders {
         Ok(self.run_long(&header, &emitter, work).await?)
     }
 
-    /// Takes the rule away. The folder stays until the next reboot.
+    /// Takes the rule away. The folder stays until the next restart.
     async fn stop_keeping(
         &self,
         path: String,

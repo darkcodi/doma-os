@@ -76,7 +76,7 @@ in
   # No option here may give it mounts of its own, such as `ProtectSystem=` or `PrivateTmp=`: nobody else would see the
   # folders it mounts. The program refuses to start then.
   systemd.services.doma-folder-helper = {
-    description = "Keeps folders after a reboot";
+    description = "Keeps folders after a restart";
     # A switch would interrupt a move. The next request starts the new one.
     restartIfChanged = false;
     serviceConfig = {

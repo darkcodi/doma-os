@@ -476,7 +476,7 @@ mod tests {
         assert_eq!(roots[0].until(7).to_string(), "2026-12-31T12:00:00Z");
         assert!(roots[0].is_due(0));
 
-        // A week later, without a reboot in between and after one.
+        // A week later, without a restart in between and after one.
         assert!(!f.list(&at("2026-12-31T11:59:00Z", "b", 167))[0].is_due(7));
         assert!(f.list(&at("2026-12-31T12:00:00Z", "b", 168))[0].is_due(7));
         assert!(!f.list(&at("2026-12-31T11:59:00Z", "c", 0))[0].is_due(7));

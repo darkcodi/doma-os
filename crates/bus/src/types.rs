@@ -101,7 +101,7 @@ pub struct Folder {
     pub state: FolderState,
     pub included: bool,
     pub encrypted: bool,
-    /// Stopped being kept: stays until the next reboot.
+    /// Stopped being kept: stays until the next restart.
     pub until_reboot: bool,
 }
 

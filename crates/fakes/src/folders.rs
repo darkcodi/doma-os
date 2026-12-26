@@ -56,7 +56,7 @@ struct List {
 /// Why a folder is kept.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Wish {
-    /// Somebody chose **Keep after reboot**.
+    /// Somebody chose **Keep after restart**.
     Click,
     /// It is in the list. The folder may not exist yet.
     Entry,

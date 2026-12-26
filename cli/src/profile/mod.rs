@@ -123,15 +123,15 @@ enum Command {
         #[arg(long, value_name = "FILE")]
         entry: Option<String>,
     },
-    /// Say whether a folder survives a reboot
+    /// Say whether a folder survives a restart
     Folder { path: String },
-    /// Keep a folder after every reboot
+    /// Keep a folder after every restart
     Keep {
         folder: String,
         #[command(flatten)]
         wait: Wait,
     },
-    /// Stop keeping a folder. It stays until the next reboot
+    /// Stop keeping a folder. It stays until the next restart
     StopKeeping { folder: String },
     /// Start a new profile
     Create {
@@ -533,7 +533,7 @@ async fn work(args: Args) -> Result<Said> {
             service.stop_keeping(&path).await?;
             let folder = way.folder(&path).await?;
             let text = match folder.until_reboot {
-                true => format!("{path} stays until the next reboot."),
+                true => format!("{path} stays until the next restart."),
                 false => format!("{path} isn't kept any more."),
             };
             Said::new(&folder, text)

@@ -1,4 +1,4 @@
-//! Which folders survive a reboot (docs/PROFILES.md, "Folders to keep").
+//! Which folders survive a restart (docs/PROFILES.md, "Folders to keep").
 //!
 //! Everything here works on names alone. Whether a folder exists, or is reached through a symbolic link, only the disk
 //! knows. The folder helper checks that when it opens the path, because the answer can change between a check and its use.
@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 const LONGEST_NAME: usize = 255;
 const LONGEST_PATH: usize = 4096;
 
-/// The profile repository. It survives every reboot, whatever the rules say.
+/// The profile repository. It survives every restart, whatever the rules say.
 const PROFILE: &str = "~/.config/doma";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

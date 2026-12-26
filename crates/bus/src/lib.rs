@@ -314,7 +314,7 @@ pub trait Folders {
     /// Moves a folder of the caller into persistent storage and mounts it in place. Returns when every file is safe.
     /// Progress arrives as a signal.
     fn keep(&self, path: &str) -> zbus::Result<()>;
-    /// Removes the rule from the helper's own list. The folder stays until the next reboot.
+    /// Removes the rule from the helper's own list. The folder stays until the next restart.
     fn stop_keeping(&self, path: &str) -> zbus::Result<()>;
     /// Replaces the helper's list with the one in the profile, after an edit by hand.
     fn set_list(&self, paths: &[&str]) -> zbus::Result<()>;

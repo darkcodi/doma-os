@@ -10,7 +10,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use tokio::signal::unix::{SignalKind, signal};
 
-/// Keeps folders after a reboot. Without options, answers on the system bus as os.doma.Folders.
+/// Keeps folders after a restart. Without options, answers on the system bus as os.doma.Folders.
 #[derive(Parser)]
 #[command(version)]
 struct Options {

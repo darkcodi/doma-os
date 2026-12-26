@@ -1,5 +1,5 @@
 //! Acceptance test 16 in docs/TESTING.md without a virtual machine: "Cut the power at every step of **Keep after
-//! reboot**. Every file is complete afterwards, in the kept folder or in the previous root."
+//! restart**. Every file is complete afterwards, in the kept folder or in the previous root."
 //!
 //! A second process does the work and kills itself at one step after the other. After that, either the computer starts
 //! again, or only the helper does. What this can't show is a disk that hasn't written everything yet. The order of
@@ -176,7 +176,7 @@ fn assert_complete(w: &World, expected: &BTreeMap<String, Seen>, what: &str) -> 
     let found = files(tree(&folder));
     assert_eq!(&found, expected, "{what}, kept: {kept}");
     w.assert_tidy();
-    // One more reboot changes nothing about that.
+    // One more restart changes nothing about that.
     if kept {
         w.reboot();
         assert_eq!(&files(tree(&w.at("~/Sample"))), expected, "{what}, later");
@@ -373,7 +373,7 @@ fn an_error_at_every_step() {
                 // Then nothing is left of the attempt.
                 w.assert_tidy();
             }
-            // Trying again works, without a reboot in between.
+            // Trying again works, without a restart in between.
             if at % 2 == 0 {
                 w.keep("~/Sample")
                     .unwrap_or_else(|e| panic!("{what}, again: {e}"));

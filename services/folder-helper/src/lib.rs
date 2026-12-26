@@ -1,6 +1,6 @@
-//! The folder helper: makes chosen folders survive a reboot, although every boot starts with an empty root.
+//! The folder helper: makes chosen folders survive a restart, although every boot starts with an empty root.
 //!
-//! It runs as root and has one job (docs/ARCHITECTURE.md, "What survives a reboot"):
+//! It runs as root and has one job (docs/ARCHITECTURE.md, "What survives a restart"):
 //!
 //! - **Keep** moves a folder into persistent storage and mounts it in its old place, without losing a file on the way.
 //! - **At boot**, before anyone signs in, it finishes moves that a power cut interrupted, mounts every kept folder, and

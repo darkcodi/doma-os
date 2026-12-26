@@ -1,4 +1,4 @@
-# Acceptance test 16 in docs/TESTING.md, "Power cut": the power fails at every step of **Keep after reboot**, and of what
+# Acceptance test 16 in docs/TESTING.md, "Power cut": the power fails at every step of **Keep after restart**, and of what
 # the folder helper does while the computer starts. After each cut, every file is complete, in the kept folder or in the
 # previous root, and nothing else has changed.
 #

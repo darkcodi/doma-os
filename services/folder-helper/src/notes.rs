@@ -54,7 +54,7 @@ pub struct Note {
     /// [`Kind::Keep`]: the ID of the root that has the original. After a power cut, it is one of the previous roots.
     /// [`Kind::Clear`]: the name of the previous root that gets the files.
     pub root: String,
-    /// The owner changed their mind after the copy was mounted. The folder stays until the next reboot.
+    /// The owner changed their mind after the copy was mounted. The folder stays until the next restart.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub stopped: bool,
     /// The folder is in the list that somebody edited, and nobody has clicked on anything. If it leaves the list again,

@@ -278,7 +278,7 @@ fn a_root_that_a_move_still_needs_is_not_erased() {
 
 #[test]
 fn included_files_come_along() {
-    // docs/PROFILES.md: "The file also survives every reboot", kept folder or not.
+    // docs/PROFILES.md: "The file also survives every restart", kept folder or not.
     world("included_files_come_along", |w| {
         w.put("~/test.txt", "1");
         w.put("~/Code/film/a", "a");

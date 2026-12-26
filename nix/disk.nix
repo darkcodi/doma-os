@@ -5,7 +5,7 @@ rec {
   # The name of the opened encrypted partition.
   opened = "/dev/mapper/doma";
 
-  # A subvolume for everything that has a life of its own (docs/ARCHITECTURE.md, "What survives a reboot").
+  # A subvolume for everything that has a life of its own (docs/ARCHITECTURE.md, "What survives a restart").
   subvolumes = {
     # Empty at every boot.
     root = {

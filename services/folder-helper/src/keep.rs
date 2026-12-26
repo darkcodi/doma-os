@@ -1,6 +1,6 @@
-//! **Keep after reboot**, **Stop keeping**, and the list as a whole.
+//! **Keep after restart**, **Stop keeping**, and the list as a whole.
 //!
-//! The steps are those in docs/ARCHITECTURE.md, "What survives a reboot":
+//! The steps are those in docs/ARCHITECTURE.md, "What survives a restart":
 //!
 //! 1. Write a note.
 //! 2. Copy, compare, and copy again whatever changed in the meantime.
@@ -37,7 +37,7 @@ const FILES: &str = "files";
 /// Why a folder is kept.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Wish {
-    /// Somebody chose **Keep after reboot** for a folder they see.
+    /// Somebody chose **Keep after restart** for a folder they see.
     Click,
     /// It is in the list that somebody edited. The folder may not exist yet.
     Entry,
@@ -201,7 +201,7 @@ impl Helper {
             Errno::NOTDIR => Error::refused(format!("{path} is a file. Only folders can be kept.")),
             Errno::LOOP => Error::refused(self.about_link(person, path)),
             Errno::XDEV => Error::refused(format!(
-                "{path} is on a drive of its own, so a reboot doesn't touch it."
+                "{path} is on a drive of its own, so a restart doesn't touch it."
             )),
             e => Error::failed(format!(
                 "{path} can't be opened: {}.",
@@ -754,7 +754,7 @@ impl Helper {
                 match self.go_on_with(&note, &moves) {
                     Ok(true) => tracing::info!("Finished keeping {}", note.path),
                     Ok(false) => {}
-                    Err(e) => tracing::warn!("{} waits for the next reboot: {e}", note.path),
+                    Err(e) => tracing::warn!("{} waits for the next restart: {e}", note.path),
                 }
             }
             Ok(())
@@ -999,7 +999,7 @@ fn not_yet(path: &HomePath) -> Error {
 
 fn until_reboot(path: &HomePath) -> Error {
     Error::refused(format!(
-        "{path} isn't kept. It stays as it is until the next reboot."
+        "{path} isn't kept. It stays as it is until the next restart."
     ))
 }
 

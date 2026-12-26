@@ -1,5 +1,5 @@
 //! Folders to keep. The folder helper moves the files, and the profile gets its rule once they are safe
-//! (docs/ARCHITECTURE.md, "What survives a reboot").
+//! (docs/ARCHITECTURE.md, "What survives a restart").
 
 use crate::error::{Failure, Result};
 use crate::jobs::{Handle, Order};
@@ -258,7 +258,7 @@ fn tell(job: &Handle, path: &str, phase: &str, done: u64, total: u64, detail: &s
     }
 }
 
-/// Takes the rule away. The folder stays until the next reboot.
+/// Takes the rule away. The folder stays until the next restart.
 pub async fn stop_keeping(service: &Arc<Service>, path: &str) -> Result<()> {
     let path = check_folder(path)?;
     let folder = path.clone();
@@ -390,7 +390,7 @@ fn wanted_covers(rules: &[String], folder: &str) -> bool {
     folder_state(rules, folder) != FolderState::Temporary
 }
 
-/// Included files outside of kept folders. They survive a reboot, too (docs/PROFILES.md, "How an included file
+/// Included files outside of kept folders. They survive a restart, too (docs/PROFILES.md, "How an included file
 /// behaves").
 fn carried(setup: &doma_profile::Setup) -> Vec<String> {
     let entries = setup.files.iter();
