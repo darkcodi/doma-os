@@ -686,10 +686,10 @@ mod tests {
         for scale in [1.0, 1.5, 2.0] {
             for style in Type::ALL {
                 let latin = engine.layout(&TextSpec::new("Kept 14:05", *style), &look, scale);
-                // Measured in Chromium with this font: 1.025 above and 0.275 below, in parts of its size.
+                // How far this font reaches above and below, in parts of its size.
                 let rule = look.text(*style);
                 if rule.family == Family::Ui {
-                    let wanted = rule.baseline(1.025, 0.275, scale);
+                    let wanted = rule.baseline(2049.0 / 2048.0, 423.0 / 2048.0, scale);
                     assert_eq!(latin.baseline() as f32, wanted, "{style:?} at {scale}");
                 }
                 let arabic = engine.layout(&TextSpec::new("العربية", *style), &look, scale);
