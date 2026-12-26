@@ -143,7 +143,7 @@ impl Explorer {
                     self.ask(Ask::PutBack(chosen));
                 }
             }
-            "explorer.properties" => self.show_properties_of_trash(),
+            "explorer.properties" => self.show_properties_of_trash(Some(key)),
             "trash.empty" | "trash.empty-all" => {
                 let Some(Ok(items)) = list.items.clone().filter(|_| list.count() > 0) else {
                     return;

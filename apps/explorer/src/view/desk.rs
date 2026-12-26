@@ -203,6 +203,8 @@ fn icon_view(one: &Thing_, at: usize, selection: &Selection, cx: &ViewCx) -> Vie
         temporary: one.temporary,
         dims: true,
     })
+    // In the middle, and if that is between two pixels, further right. The name as well.
+    .margins(0.0, 0.0, 0.0, 1.0)
     .selected(selected);
     let name = Name {
         text: one.name.clone(),
@@ -213,6 +215,7 @@ fn icon_view(one: &Thing_, at: usize, selection: &Selection, cx: &ViewCx) -> Vie
     let name = View::of("", Role::None, name)
         .surface(Part::DeskLabel)
         .paddings(0.0, beside, 1.0, beside)
+        .margins(0.0, 0.0, 0.0, 1.0)
         .selected(selected);
     column([picture, name])
         .align(Align::Center)

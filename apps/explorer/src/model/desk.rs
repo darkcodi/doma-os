@@ -209,11 +209,11 @@ impl Explorer {
     fn show_properties_of_fixed(&mut self, thing: &Thing) {
         match thing {
             Thing::Doma | Thing::Installer => self.ask(Ask::Settings("storage".into())),
-            Thing::Trash => self.show_properties_of_trash(),
-            Thing::Drive(id) => self.show_properties_of_drive(id),
+            Thing::Trash => self.show_properties_of_trash(None),
+            Thing::Drive(id) => self.show_properties_of_drive(None, id),
             Thing::Home | Thing::Projects => {
                 if let Some(path) = self.folder_of(thing) {
-                    self.show_properties_of(vec![One::folder(path)]);
+                    self.show_properties_of(None, vec![One::folder(path)]);
                 }
             }
         }

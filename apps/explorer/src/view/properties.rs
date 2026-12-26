@@ -46,24 +46,30 @@ pub fn sheet(files: &Explorer, properties: &Properties, cx: &ViewCx) -> View {
 }
 
 /// The icon of what the sheet is about.
-fn picture(files: &Explorer, properties: &Properties) -> View {
-    let (name, temporary) = match properties.all.as_slice() {
-        [one] => {
-            let (lasting, repo) = files.state(&one.path);
-            let name = match repo {
-                _ if one.folder => files.home().icon(&one.path),
-                Repo::Encrypted => crate::kinds::Kind::Key.icon(),
-                _ => one.kind.icon(),
-            };
-            (name, lasting.is_temporary())
+pub fn icon_of(files: &Explorer, properties: &Properties) -> &'static str {
+    let all = properties.all.as_slice();
+    match (&properties.of, all) {
+        (Of::Trash, _) => "trash",
+        (Of::Drive(id), _) => {
+            let drive = files.drives().iter().find(|drive| drive.id == *id);
+            drive.map_or("storage", |drive| drive.icon)
         }
-        all if all.iter().all(|one| one.folder) => ("folder", false),
-        _ => ("documents", false),
-    };
+        (Of::Files, [one]) if one.folder => files.home().icon(&one.path),
+        (Of::Files, [one]) => match files.state(&one.path).1 {
+            Repo::Encrypted => crate::kinds::Kind::Key.icon(),
+            _ => one.kind.icon(),
+        },
+        (Of::Files, all) if all.iter().all(|one| one.folder) => "folder",
+        (Of::Files, _) => "documents",
+    }
+}
+
+fn picture(files: &Explorer, properties: &Properties) -> View {
+    let one = properties.one();
     icon_as(Icon {
-        name: name.into(),
+        name: icon_of(files, properties).into(),
         size: 32.0,
-        temporary,
+        temporary: one.is_some_and(|one| files.state(&one.path).0.is_temporary()),
         dims: false,
     })
     .rigid()

@@ -196,10 +196,10 @@ impl Explorer {
         if all.is_empty() {
             all.push(One::folder(folder.path.clone()));
         }
-        self.show_properties_of(all);
+        self.show_properties_of(Some(key), all);
     }
 
-    pub(super) fn show_properties_of(&mut self, all: Vec<One>) {
+    pub(super) fn show_properties_of(&mut self, parent: Option<&str>, all: Vec<One>) {
         let names: Vec<String> = all.iter().map(|one| self.home.key(&one.path)).collect();
         let key = format!("properties:{}", names.join(":"));
         let turn = self.next + 1;
@@ -212,22 +212,22 @@ impl Explorer {
                 turn: turn + at as u64,
             })
             .collect();
-        self.show_sheet(key, Properties::new(Of::Files, all, turn), asks);
+        self.show_sheet(parent, key, Properties::new(Of::Files, all, turn), asks);
     }
 
     /// The sheet of what is selected in the computer, or of the place itself.
-    pub(super) fn show_properties_of_node(&mut self, node: &Node) {
+    pub(super) fn show_properties_of_node(&mut self, parent: Option<&str>, node: &Node) {
         match node {
-            Node::Drive(id) => self.show_properties_of_drive(id),
-            Node::Place(Place::Trash) => self.show_properties_of_trash(),
+            Node::Drive(id) => self.show_properties_of_drive(parent, id),
+            Node::Place(Place::Trash) => self.show_properties_of_trash(parent),
             Node::Place(Place::Folder(path)) => {
                 let drive = self
                     .drives
                     .iter()
                     .find(|drive| drive.mounted.as_ref() == Some(path));
                 match drive.map(|drive| drive.id.clone()) {
-                    Some(id) => self.show_properties_of_drive(&id),
-                    None => self.show_properties_of(vec![One::folder(path.clone())]),
+                    Some(id) => self.show_properties_of_drive(parent, &id),
+                    None => self.show_properties_of(parent, vec![One::folder(path.clone())]),
                 }
             }
             Node::Place(Place::Computer | Place::Cleared) => {
@@ -237,25 +237,28 @@ impl Explorer {
     }
 
     /// The sheet of a drive says how full it is.
-    pub fn show_properties_of_drive(&mut self, id: &str) {
+    pub(super) fn show_properties_of_drive(&mut self, parent: Option<&str>, id: &str) {
         let place = self.drives.iter().find(|drive| drive.id == id);
         let place = place.and_then(|drive| drive.mounted.clone());
         let turn = self.turn();
         self.show_sheet(
+            parent,
             format!("properties:drive:{id}"),
             Properties::new(Of::Drive(id.into()), Vec::new(), turn),
             place.map(|path| Ask::Space { path, turn }),
         );
     }
 
-    pub fn show_properties_of_trash(&mut self) {
+    pub(super) fn show_properties_of_trash(&mut self, parent: Option<&str>) {
         let turn = self.turn();
         let sheet = Properties::new(Of::Trash, Vec::new(), turn);
-        self.show_sheet("properties:trash".into(), sheet, [Ask::Trash]);
+        self.show_sheet(parent, "properties:trash".into(), sheet, [Ask::Trash]);
     }
 
+    /// A sheet stays in front of the window it was opened in, and goes with it.
     fn show_sheet(
         &mut self,
+        parent: Option<&str>,
         key: String,
         properties: Properties,
         asks: impl IntoIterator<Item = Ask>,
@@ -267,7 +270,7 @@ impl Explorer {
         asks.into_iter().for_each(|ask| self.ask(ask));
         self.windows.push(Window {
             key,
-            parent: None,
+            parent: parent.map(String::from),
             what: Show::Properties(Box::new(properties)),
         });
     }

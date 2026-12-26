@@ -616,8 +616,9 @@ impl<W: World> ExplorerApp<W> {
                 let [width, height] = properties::size(sheet);
                 WindowSpec {
                     size: Extent::Fixed(width, height),
-                    ..WindowSpec::dialog(key, title, String::new(), width)
+                    ..WindowSpec::dialog(key, title, parent.unwrap_or_default(), width)
                 }
+                .icon(properties::icon_of(&self.files, sheet))
             }
             // Nothing to ask so far, so there is no window either.
             Show::Include(include) if include.silent => return None,

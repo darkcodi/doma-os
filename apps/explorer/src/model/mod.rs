@@ -662,7 +662,7 @@ impl Explorer {
             ("trash.empty-all", _) => self.empty_trash(),
             ("explorer.properties", chosen) => {
                 let node = chosen.unwrap_or(Node::Place(Place::Computer));
-                self.show_properties_of_node(&node);
+                self.show_properties_of_node(Some(key), &node);
             }
             _ => {
                 self.click_frame(key, id);
