@@ -1,0 +1,6 @@
+#!/bin/sh
+# Stands in for `nix-store --query --referrers-closure`. Something else was made with the last path.
+here=$(cd "$(dirname "$0")/.." && pwd)
+for last; do :; done
+echo "$last"
+echo "$here/store/00000000000000000000000000000009-made-with-it"

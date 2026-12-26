@@ -9,6 +9,7 @@
 //! | [`flake`] | The small flake that Nix evaluates. Also for the profile service, the preview and the installer |
 //! | [`nix`] | Works out and builds a system, at low priority and with a memory limit |
 //! | `programs` | Where the finished programs of a fork are |
+//! | `finished` | Whether those that were downloaded are the ones that the source names |
 //! | [`machine`] | What a switch would do, without doing it |
 //! | [`generations`] | The versions on the disk |
 //! | `journal` | Which of them ran until when, and which didn't start |
@@ -18,6 +19,7 @@
 pub mod change;
 pub mod error;
 mod files;
+mod finished;
 pub mod flake;
 pub mod generations;
 pub mod helper;

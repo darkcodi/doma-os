@@ -7,7 +7,8 @@
 //!
 //! Nothing in such a cache is signed. Nix takes its word that a program is what its name says, and keeps it for everything
 //! else on the computer. For the system that will run here, that gives nothing away: whoever controls the repository also
-//! wrote the source of this system. For a preview it would, so only [`crate::helper`] can ask for it.
+//! wrote the source of this system. For a preview it would, so only [`crate::helper`] can ask for it. If the source says
+//! what its programs have to be, [`crate::finished`] compares them.
 
 use doma_profile::Origin;
 use doma_snapshot::{Build, Manifest};

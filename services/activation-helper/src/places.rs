@@ -26,7 +26,7 @@ pub struct Places {
     /// One folder for each signed-in user, named after the user ID.
     #[arg(long, global = true, default_value = "/run/user")]
     pub users: PathBuf,
-    /// The folder with the programs `nix` and `nix-env`.
+    /// The folder with the programs `nix`, `nix-env` and `nix-store`.
     #[arg(long, global = true, default_value = "/run/current-system/sw/bin")]
     pub nix: PathBuf,
     /// The folder with the programs `systemd-run` and `systemctl`.

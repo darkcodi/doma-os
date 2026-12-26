@@ -361,6 +361,115 @@ async fn finished_programs_come_from_the_repository_of_the_build() {
     );
 }
 
+/// What the source and Nix say about Doma's program. `store` is what the path in the store has.
+fn doma(computer: &Computer, listed: &str, store: &str) -> String {
+    let path = computer.path("store/00000000000000000000000000000008-doma-1.0");
+    let path = path.to_str().unwrap().to_owned();
+    computer.write(
+        "listed",
+        &format!(
+            r#"{{"needs":[{{"plan":"{path}.drv","path":"{path}"}}],"programs":{{{listed}}}}}"#
+        )
+        .replace("DOMA", &path),
+    );
+    computer.write("known", &format!(r#"{{"{path}":{store}}}"#));
+    path
+}
+
+const NAMED: &str = r#""DOMA":{"narHash":"sha256-right","narSize":1}"#;
+
+#[tokio::test]
+async fn a_swapped_program_is_refused_before_anything_is_made_with_it() {
+    let computer = Computer::started().await;
+    let swapped = r#"{"narHash":"sha256-swapped","ultimate":false}"#;
+    let path = doma(&computer, NAMED, swapped);
+    computer.write("runs", "");
+    let snapshot = computer.snapshot();
+    let (name, text) = error(computer.prepare(&snapshot).await);
+    assert_eq!(name, "BuildFailed");
+    assert!(
+        text.starts_with("This download isn't the program that Doma's source names: doma-1.0."),
+        "{text}"
+    );
+    assert!(text.ends_with("the next try downloads it again."), "{text}");
+    // Only Doma's own program was asked for. It is gone, with everything that was made with it.
+    let builds = computer.read("builds");
+    assert_eq!(builds.lines().count(), 1);
+    assert!(builds.trim_end().ends_with(&format!("{path}.drv^out")));
+    let deleted = computer.read("deleted");
+    let both = format!("{path} {}", path.replace("8-doma-1.0", "9-made-with-it"));
+    assert!(deleted.trim_end().ends_with(&both), "{deleted}");
+
+    // Something needs it, and it stays.
+    computer.write("in-use", "");
+    let (_, text) = error(computer.prepare(&snapshot).await);
+    assert!(text.contains("It couldn't be deleted"), "{text}");
+    assert!(text.ends_with("it is still alive."), "{text}");
+
+    // The next try gets the right one.
+    doma(&computer, NAMED, &swapped.replace("swapped", "right"));
+    computer.prepare(&snapshot).await.unwrap();
+}
+
+#[tokio::test]
+async fn whatever_else_a_cache_with_programs_brings_is_refused() {
+    let computer = Computer::started().await;
+    let right = r#"{"narHash":"sha256-right","ultimate":false}"#;
+    let path = doma(&computer, NAMED, right);
+    let other = path.replace("8-doma-1.0", "7-another-app");
+    computer.write(
+        "known",
+        &format!(r#"{{"{path}":{right},"{other}":{right}}}"#),
+    );
+    computer.write("runs", "");
+    computer.write("brings", &other);
+    let (_, text) = error(computer.prepare(&computer.snapshot()).await);
+    assert!(text.contains("names: another-app. "), "{text}");
+}
+
+#[tokio::test]
+async fn a_program_from_this_computer_can_be_another_one() {
+    let computer = Computer::started().await;
+    // Not every program is the same each time it is made.
+    let built_here = r#"{"narHash":"sha256-another","ultimate":true}"#;
+    let path = doma(&computer, NAMED, built_here);
+    computer.prepare(&computer.snapshot()).await.unwrap();
+    // One that came with the installation runs already.
+    doma(&computer, NAMED, r#"{"narHash":"sha256-another"}"#);
+    computer.write("runs", &format!("{path}\n"));
+    computer.rename_profile("Next");
+    computer.prepare(&computer.snapshot()).await.unwrap();
+    assert!(!computer.path("deleted").exists());
+}
+
+#[tokio::test]
+async fn programs_that_the_source_does_not_name_are_compiled() {
+    let computer = Computer::started().await;
+    let built_here = r#"{"narHash":"sha256-another","ultimate":true}"#;
+    doma(&computer, "", built_here);
+    let compiles = computer.pipe("compiles");
+    let mut progress = computer.proxy().await.receive_preparing().await.unwrap();
+    let snapshot = computer.snapshot();
+    let hears_it = async {
+        loop {
+            let signal = in_time(progress.next()).await.expect("it says so");
+            if signal.args().unwrap().text() == "Compiling Doma, which takes long" {
+                break tokio::fs::read(compiles).await.unwrap();
+            }
+        }
+    };
+    let (prepared, _) = tokio::join!(computer.prepare(&snapshot), hears_it);
+    prepared.unwrap();
+    // Nobody could tell a wrong one, so no cache with finished programs is asked for them.
+    let builds = computer.read("builds");
+    let builds: Vec<&str> = builds.lines().collect();
+    let caches = "--option substituters https://cache.nixos.org/ https://cache.example ";
+    assert!(
+        matches!(builds[..], [first, second] if first.contains(caches) && !second.contains("substituters")),
+        "{builds:?}"
+    );
+}
+
 #[tokio::test]
 async fn a_system_has_to_say_where_it_comes_from() {
     let computer = Computer::started().await;

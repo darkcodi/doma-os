@@ -8,13 +8,14 @@
 //! computer, and Nix copies such a folder into the store, where everyone can read it. As root that could be any folder.
 
 use crate::error::{Error, Result};
+use crate::finished::{Known, Listed, refusal};
 use crate::flake::{self, Flake, SYSTEM};
 use crate::places::{Places, Units};
 use crate::program::{Finished, Job, plain, set_slice};
 use crate::programs::{Programs, RELEASE};
 use serde::Deserialize;
 use serde_json::Value;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
@@ -50,7 +51,27 @@ pub struct Nix {
 
 /// What Nix will build, worked out from a flake.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Plan(PathBuf);
+pub struct Plan {
+    path: PathBuf,
+    /// Doma's own programs in it. `None` if the source says nothing about them, as in an older version, or in a fork that
+    /// offers none.
+    listed: Option<Listed>,
+}
+
+/// One run of `nix build`.
+#[derive(Default)]
+struct Order<'a> {
+    targets: Vec<OsString>,
+    options: Vec<OsString>,
+    /// Finished programs of a fork, besides those that this computer always asks for.
+    programs: Option<&'a Programs>,
+    keep_at: Option<&'a Path>,
+    /// Compiles what a cache with finished programs has, if that can't be reached.
+    or_compile: bool,
+}
+
+/// Shown for as long as Doma itself is compiled, because its finished programs aren't there.
+const COMPILING: &str = "Compiling Doma, which takes long";
 
 /// How far a build has got.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -94,7 +115,21 @@ impl Nix {
             ]
             .map(OsString::from),
         );
-        arguments.push(format!("{address}#{what}.drvPath").into());
+        // A whole system also says which of Doma's programs are in it, and what its source says about them.
+        let target = match what.split_once(".config.") {
+            Some((configuration, rest)) => {
+                arguments.push("--apply".into());
+                arguments.push(
+                    format!(
+                        "it: {{ plan = it.config.{rest}.drvPath; listed = it.config.doma.finished or null; }}"
+                    )
+                    .into(),
+                );
+                configuration.to_owned()
+            }
+            None => format!("{what}.drvPath"),
+        };
+        arguments.push(format!("{address}#{target}").into());
         let mut environment = self.environment();
         let mut limits = self.limits();
         if apart {
@@ -132,16 +167,33 @@ impl Nix {
                 last_error(&finished.messages)
             )));
         }
-        let plan: String = serde_json::from_slice(&finished.answer)
-            .map_err(|_| Error::build("Nix didn't say what this version leads to."))?;
-        let plan = self.places.in_store(Path::new(&plan))?;
-        if plan.extension().is_none_or(|end| end != "drv") {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Answer {
+            Package(PathBuf),
+            System {
+                plan: PathBuf,
+                listed: Option<Listed>,
+            },
+        }
+        let (plan, listed) = match serde_json::from_slice(&finished.answer) {
+            Ok(Answer::Package(plan)) => (plan, None),
+            Ok(Answer::System { plan, listed }) => (plan, listed),
+            Err(_) => {
+                return Err(Error::build("Nix didn't say what this version leads to."));
+            }
+        };
+        let path = self.places.in_store(&plan)?;
+        if path.extension().is_none_or(|end| end != "drv") {
             return Err(Error::build(format!(
                 "Nix answered with {}, which isn't a plan for a system.",
-                plan.display()
+                path.display()
             )));
         }
-        Ok(Plan(plan))
+        if let Some(listed) = &listed {
+            listed.check(&self.places)?;
+        }
+        Ok(Plan { path, listed })
     }
 
     /// Puts the source of a Doma build into the store, where the flake expects it.
@@ -184,16 +236,30 @@ impl Nix {
         plan: &Plan,
         programs: Option<&Programs>,
         keep_at: Option<&Path>,
-        progress: impl FnMut(Progress),
+        mut progress: impl FnMut(Progress),
     ) -> Result<PathBuf> {
-        let mut target = OsString::from(&plan.0);
+        // Before anything is made with them.
+        self.get_programs(plan, programs, true, &mut progress)
+            .await?;
+        let mut target = OsString::from(&plan.path);
         target.push("^out");
-        let answer = self.make(target, programs, keep_at, progress).await?;
-        let answer = answer.map_err(|why| {
-            Error::build(format!(
-                "This version couldn't be built. The running system is unchanged.\n\n{why}"
-            ))
-        })?;
+        let order = Order {
+            targets: vec![target],
+            programs,
+            keep_at,
+            or_compile: true,
+            ..Order::default()
+        };
+        let (finished, watch) = self.make(order, progress).await?;
+        if !finished.success {
+            return Err(couldnt_build(&watch.what_went_wrong(&finished)));
+        }
+        if let Some(listed) = &plan.listed
+            && let Err(error) = self.compare(listed, &watch.downloads, keep_at).await
+        {
+            return Err(error);
+        }
+        let answer = finished.answer;
 
         #[derive(Deserialize)]
         struct Built {
@@ -218,32 +284,207 @@ impl Nix {
         progress: impl FnMut(Progress),
     ) -> Result<PathBuf> {
         let path = self.places.in_store(path)?;
-        match self
-            .make(path.clone().into(), None, keep_at, progress)
-            .await?
-        {
-            Ok(_) => Ok(path),
-            Err(why) => Err(Error::build(why)),
+        let order = Order {
+            targets: vec![path.clone().into()],
+            keep_at,
+            or_compile: true,
+            ..Order::default()
+        };
+        let (finished, watch) = self.make(order, progress).await?;
+        match finished.success {
+            true => Ok(path),
+            false => Err(Error::build(watch.what_went_wrong(&finished))),
         }
     }
 
-    /// Runs `nix build`. Returns its answer, or why it failed.
+    /// Downloads Doma's own programs for a system, and never compiles them. Returns whether they are there now. If not,
+    /// [`build`](Nix::build) would compile Doma, and that is for the owner to decide.
+    ///
+    /// Without a word about them in the source, nobody can tell, and the answer is that they are there.
+    pub async fn download_programs(
+        &self,
+        plan: &Plan,
+        progress: impl FnMut(Progress),
+    ) -> Result<bool> {
+        self.get_programs(plan, None, false, progress).await
+    }
+
+    /// Gets Doma's own programs for a system, and compares them with what the source says.
+    async fn get_programs(
+        &self,
+        plan: &Plan,
+        programs: Option<&Programs>,
+        compile: bool,
+        mut progress: impl FnMut(Progress),
+    ) -> Result<bool> {
+        let Some(listed) = &plan.listed else {
+            return Ok(true);
+        };
+        let order = |options: Vec<OsString>| Order {
+            targets: listed.targets().collect(),
+            options,
+            programs: programs.filter(|_| listed.names_all()),
+            or_compile: compile,
+            ..Order::default()
+        };
+        let mut options = Vec::new();
+        if !listed.names_all() {
+            // Nobody could tell a wrong one, so they don't come from there at all.
+            options = ["--option".into(), "substituters".into()].into();
+            options.push(self.other_caches().await?.into());
+        }
+        if !compile {
+            // Otherwise the tools for compiling would be downloaded before anybody notices.
+            let look = [&options[..], &["--dry-run".into()]].concat();
+            let (finished, watch) = self.make(order(look), |_| {}).await?;
+            if !finished.success {
+                return Err(couldnt_build(&watch.what_went_wrong(&finished)));
+            }
+            if watch.would_build {
+                return Ok(false);
+            }
+            options.extend(["--max-jobs".into(), "0".into()]);
+        }
+        let progress = |now: Progress| {
+            // The system is still to come, so nobody knows how far all of it is.
+            progress(Progress {
+                text: match now.text.starts_with(BUILDING) {
+                    true => COMPILING.into(),
+                    false => now.text,
+                },
+                percent: None,
+            });
+        };
+        let (finished, watch) = self.make(order(options), progress).await?;
+        if !finished.success {
+            if !compile && watch.errors.iter().any(|error| error.contains("max-jobs")) {
+                return Ok(false);
+            }
+            return Err(couldnt_build(&watch.what_went_wrong(&finished)));
+        }
+        self.compare(listed, &watch.downloads, None).await?;
+        Ok(true)
+    }
+
+    /// The package caches of this computer without those with finished programs of Doma.
+    async fn other_caches(&self) -> Result<String> {
+        let finished = self
+            .ask("nix", common(&["config", "show", "substituters"]))
+            .await?;
+        if !finished.success {
+            return Err(Error::failed(format!(
+                "Nix didn't say which package caches it uses.\n\n{}",
+                last_error(&finished.messages)
+            )));
+        }
+        let all = String::from_utf8_lossy(&finished.answer);
+        let others = all
+            .split_whitespace()
+            .filter(|cache| !cache.contains(RELEASE));
+        Ok(others.collect::<Vec<_>>().join(" "))
+    }
+
+    /// Refuses downloaded programs that aren't what the source says, and takes them out of the store. `downloads` came from
+    /// a cache with finished programs just now. What the source names can also be there from an earlier attempt. `link` is
+    /// what keeps the result.
+    async fn compare(
+        &self,
+        listed: &Listed,
+        downloads: &BTreeSet<PathBuf>,
+        link: Option<&Path>,
+    ) -> Result<()> {
+        let mut paths: BTreeSet<&Path> = listed.paths().collect();
+        for path in downloads {
+            self.places.in_store(path)?;
+            paths.insert(path);
+        }
+        if paths.is_empty() {
+            return Ok(());
+        }
+        let mut arguments = common(&["path-info", "--json", "--json-format", "1"]);
+        arguments.extend(paths.into_iter().map(OsString::from));
+        let finished = self.ask("nix", arguments).await?;
+        let known = match finished.success {
+            true => serde_json::from_slice(&finished.answer).ok(),
+            false => None,
+        };
+        let known: BTreeMap<PathBuf, Option<Known>> = known.ok_or_else(|| {
+            Error::build(format!(
+                "Doma's programs couldn't be compared with what its source says, so nothing of them was started.\n\n{}",
+                last_error(&finished.messages)
+            ))
+        })?;
+        let mut wrong = listed.wrong(&known);
+        if wrong.is_empty() {
+            return Ok(());
+        }
+        // Whatever runs already has nothing left to gain. An installed computer has its first programs from the drive, and
+        // that doesn't say where they were built.
+        let mut arguments = common(&["path-info", "--recursive"]);
+        arguments.push(self.places.running.clone().into());
+        let running = self.ask("nix", arguments).await?;
+        let running = String::from_utf8_lossy(&running.answer).into_owned();
+        let running: BTreeSet<&Path> = running.lines().map(Path::new).collect();
+        wrong.retain(|path| !running.contains(path));
+        if wrong.is_empty() {
+            return Ok(());
+        }
+        if let Some(link) = link {
+            let _ = std::fs::remove_file(link);
+        }
+        let wrong: Vec<PathBuf> = wrong.into_iter().map(Path::to_owned).collect();
+        let left = self.delete(&wrong).await.err().map(|error| error.text);
+        Err(refusal(&wrong, left.as_deref()))
+    }
+
+    /// Takes paths out of the store, with everything that was made with them. Nix refuses that for whatever is in use.
+    async fn delete(&self, paths: &[PathBuf]) -> Result<()> {
+        let failed = |finished: &Finished| Error::failed(last_error(&finished.messages));
+        let mut arguments: Vec<OsString> = vec!["--query".into(), "--referrers-closure".into()];
+        arguments.extend(paths.iter().map(OsString::from));
+        let all = self.ask("nix-store", arguments).await?;
+        if !all.success {
+            return Err(failed(&all));
+        }
+        let mut arguments = common(&["store", "delete"]);
+        for path in String::from_utf8_lossy(&all.answer).lines() {
+            arguments.push(self.places.in_store(Path::new(path))?.into());
+        }
+        let deleted = self.ask("nix", arguments).await?;
+        match deleted.success {
+            true => Ok(()),
+            false => Err(failed(&deleted)),
+        }
+    }
+
+    /// Runs one of Nix's programs for a short answer.
+    async fn ask(&self, program: &str, arguments: Vec<OsString>) -> Result<Finished> {
+        let job = Job {
+            what: "ask",
+            program: self.places.nix.join(program),
+            arguments,
+            environment: self.environment(),
+            limits: self.limits(),
+        };
+        self.run(job, |_| {}).await
+    }
+
+    /// Runs `nix build`. Returns how it ended, and what happened meanwhile.
     async fn make(
         &self,
-        target: OsString,
-        programs: Option<&Programs>,
-        keep_at: Option<&Path>,
+        order: Order<'_>,
         mut progress: impl FnMut(Progress),
-    ) -> Result<std::result::Result<Vec<u8>, String>> {
+    ) -> Result<(Finished, Watch)> {
         let mut arguments = common(&["build", "--json", "--log-format", "internal-json"]);
-        match keep_at {
+        match order.keep_at {
             Some(link) => arguments.extend(["--out-link".into(), link.into()]),
             None => arguments.push("--no-link".into()),
         }
-        if let Some(programs) = programs {
+        if let Some(programs) = order.programs {
             arguments.extend(["--extra-substituters".into(), programs.addresses().into()]);
         }
-        arguments.push(target);
+        arguments.extend(order.options);
+        arguments.extend(order.targets);
         let mut once = async |arguments| {
             let job = Job {
                 what: "build",
@@ -264,14 +505,16 @@ impl Nix {
         // GitHub is in trouble, or has heard enough questions for now. Nix gives up then, although it could compile. With
         // `--fallback` it goes on. That isn't there from the start, because it counts for every cache: after a moment
         // without a network, a browser would be compiled as well.
-        if !finished.success && watch.errors.iter().any(|error| error.contains(RELEASE)) {
+        if order.or_compile
+            && !finished.success
+            && watch.errors.iter().any(|error| error.contains(RELEASE))
+        {
             arguments.insert(2, "--fallback".into());
+            let before = std::mem::take(&mut watch.downloads);
             (finished, watch) = once(arguments).await?;
+            watch.downloads.extend(before);
         }
-        Ok(match finished.success {
-            true => Ok(finished.answer),
-            false => Err(watch.what_went_wrong(&finished)),
-        })
+        Ok((finished, watch))
     }
 
     /// Frees the space of everything that no generation, no prepared system and no running program needs.
@@ -403,6 +646,12 @@ fn last_error(messages: &[String]) -> String {
         .to_owned()
 }
 
+fn couldnt_build(why: &str) -> Error {
+    Error::build(format!(
+        "This version couldn't be built. The running system is unchanged.\n\n{why}"
+    ))
+}
+
 /// Follows Nix's messages during a build. They are lines of JSON, one for each thing that starts, moves on or ends.
 /// Their numbers are the ones of Nix's `logging.hh`.
 #[derive(Default)]
@@ -414,7 +663,14 @@ struct Watch {
     errors: Vec<String>,
     /// The last lines that the builds wrote.
     log: VecDeque<String>,
+    /// What came from a cache with finished programs of Doma, where nothing is signed.
+    downloads: BTreeSet<PathBuf>,
+    /// Nix has listed something that no cache has.
+    would_build: bool,
 }
+
+/// How the text about a build begins.
+const BUILDING: &str = "Building ";
 
 const START_DOWNLOAD: u64 = 100;
 const START_BUILD: u64 = 105;
@@ -433,9 +689,18 @@ impl Watch {
         let before = (self.text.clone(), self.percent);
         match message["action"].as_str()? {
             "start" => match kind? {
-                START_BUILD => self.text = format!("Building {}", name_of(fields[0].as_str()?)?),
+                START_BUILD => {
+                    self.text = format!("{BUILDING}{}", name_of(fields[0].as_str()?)?);
+                }
                 START_DOWNLOAD => {
-                    self.text = format!("Downloading {}", name_of(fields[0].as_str()?)?);
+                    let path = fields[0].as_str()?;
+                    if fields[1]
+                        .as_str()
+                        .is_some_and(|from| from.contains(RELEASE))
+                    {
+                        self.downloads.insert(path.into());
+                    }
+                    self.text = format!("Downloading {}", name_of(path)?);
                 }
                 ALL_BUILDS | ALL_DOWNLOADS => {
                     self.counters.insert(number(&message["id"])?, (0, 0));
@@ -476,6 +741,11 @@ impl Watch {
                 if self.errors.len() < 20 {
                     self.errors.push(text.to_owned());
                 }
+            }
+            // The list below "these 3 derivations will be built:". Of what it downloads, Nix lists the results.
+            "msg" => {
+                let text = plain(message["msg"].as_str()?);
+                self.would_build |= text.starts_with("  /") && text.trim_end().ends_with(".drv");
             }
             _ => {}
         }

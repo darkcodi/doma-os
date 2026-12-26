@@ -43,7 +43,7 @@ impl Computer {
         for place in ["bin", "store", "profiles", "run/user/1000", "state"] {
             fs::create_dir_all(root.join(place)).unwrap();
         }
-        for program in ["nix", "nix-env", "systemctl"] {
+        for program in ["nix", "nix-env", "nix-store", "systemctl"] {
             fs::copy(here.join(program), root.join("bin").join(program)).unwrap();
         }
         for part in ["kernel-a", "kernel-b", "modules", "systemd"] {
