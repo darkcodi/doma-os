@@ -38,6 +38,9 @@
   # Everything that is needed to work out the next version without a network.
   system.extraDependencies = config.doma.sources;
 
-  # Pages about NixOS options would describe a file that doesn't exist here, and take a while to build.
-  documentation.nixos.enable = lib.mkDefault false;
+  # Manuals are on the web. The ones of NixOS would even describe files that don't exist here.
+  documentation.enable = lib.mkDefault false;
+
+  # The installer looks at the hardware itself. This one brings tools for a file system that Doma doesn't have.
+  system.tools.nixos-generate-config.enable = lib.mkDefault false;
 }

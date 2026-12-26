@@ -83,6 +83,7 @@ Nothing right now. New questions go here, with a recommendation and the mileston
 | The lightweight image keeps its download in the free space of the USB drive | [Installer](INSTALLER.md#building-the-images) |
 | An offline image also starts from memory, out of another Linux and without a USB drive | [Installer](INSTALLER.md#without-a-usb-drive) |
 | The clickable design is the demo in the browser, and says that it is one. Its **Install Doma** leads to the app, and what you set up there comes along | [Roadmap](ROADMAP.md#m9-one-click-to-doma) |
+| Doma's own image has Doma, Firefox, a terminal and the drivers. Printing and QEMU come over the network when they are wanted, and Doma's programs stay separate ones | [Installer](INSTALLER.md#building-the-images) |
 | Whoever has another Linux gets Doma with a small app that they download and open: no USB drive, no terminal. First as `.deb` and `.rpm`, and later maybe for Windows | [Roadmap](ROADMAP.md#m9-one-click-to-doma) |
 | A shared image may contain unfree software, after a warning that passing it on means redistributing it | [Installer](INSTALLER.md#making-an-image) |
 | Any Linux with Nix can be used to develop Doma. It is a workbench, not a supported platform | [Development](DEVELOPMENT.md#what-you-need) |
@@ -161,7 +162,7 @@ Both start with UEFI, and both have graphics with open drivers. [Some T460s mode
 
 Disk IDs and drivers are known only once the installer runs, so a few small parts of the system have to be built on the destination. Without a network, the tools to build them must be on the drive. The [installer test of nixpkgs](https://github.com/NixOS/nixpkgs/blob/master/nixos/tests/installer.nix) has the same problem and keeps a list of extra packages for it.
 
-Doma keeps machine-specific settings in as few parts as possible and puts the tools for those parts on the image. Acceptance test 8 shows whether the list is complete.
+Doma keeps machine-specific settings in as few parts as possible and puts the tools for those parts on the image. No compiler is among them, because whatever has to be compiled is the same on every computer. Acceptance test 8 shows whether the list is complete.
 
 ## Filled in by these docs
 

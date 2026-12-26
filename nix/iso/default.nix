@@ -50,10 +50,18 @@ let
   ];
   target = lib.head targets;
 
-  # What puts those parts together. Everything that one of them is built from is there with it.
+  # What puts those parts together. Everything that one of them is built from is there with it. Whatever takes a compiler
+  # is a package, and those are the same on every computer.
+  inputsOf =
+    thing:
+    lib.optionals (thing ? inputDerivation && !(thing.stdenv.hasCC or false)) (
+      [ thing.inputDerivation ]
+      # Folders of links, such as the one with all programs. `inputDerivation` doesn't see into their lists.
+      ++ lib.concatMap (one: one.paths or [ ]) (thing.chosenOutputs or [ ])
+    );
   toolsOf =
     system:
-    lib.concatMap (thing: lib.optional (thing ? inputDerivation) thing.inputDerivation) (
+    lib.concatMap inputsOf (
       [
         system.system.build.toplevel
         system.system.build.etc
@@ -68,9 +76,7 @@ let
         lib.filter (file: file.source or null != null) (lib.attrValues system.boot.initrd.systemd.contents)
       )
     )
-    ++ map (package: package.inputDerivation) (
-      lib.filter (package: package ? inputDerivation) system.boot.initrd.systemd.storePaths
-    );
+    ++ lib.concatMap inputsOf system.boot.initrd.systemd.storePaths;
 
   disko = import ./disko-tools.nix { inherit lib pkgs; } cfg.disko;
 
@@ -78,10 +84,8 @@ let
     map (system: system.system.build.toplevel) targets
     ++ lib.concatMap toolsOf targets
     ++ [
-      pkgs.stdenv
       pkgs.stdenvNoCC
       pkgs.makeWrapper
-      pkgs.makeBinaryWrapper
       pkgs.shellcheck-minimal
       # The boot menu is written with it, and so are its entries.
       pkgs.systemd
@@ -110,7 +114,7 @@ in
     };
     disko = lib.mkOption {
       type = lib.types.raw;
-      description = "The source of disko and its program.";
+      description = "disko: its source, its program and the packages it takes (`disko.nix`).";
     };
   };
 

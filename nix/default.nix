@@ -103,9 +103,10 @@ let
                 }
                 ++ modules
               )).config;
-            disko = {
+            disko = import ./iso/disko.nix {
               source = inputs.disko;
               program = inputs.disko.packages.${read.platform}.disko;
+              nixpkgs = inputs.nixpkgs.outPath;
             };
           };
         };

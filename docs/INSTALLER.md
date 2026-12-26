@@ -103,7 +103,13 @@ If your profile repository came along, or you installed from it, your secrets ar
 
 The [NixOS ISO builder](https://nix.dev/tutorials/nixos/building-bootable-iso-image.html) makes both images. [`isoImage.storeContents`](https://github.com/NixOS/nixpkgs/blob/master/nixos/modules/installer/cd-dvd/iso-image.nix) adds the target system, separate from the live environment.
 
-The fully offline image that the source makes, with Firefox, has 2.3 GB. About a fifth of that is firmware, although what no PC needs is left out. A lightweight image has about 2.0 GB, and the destination downloads 1 GB more. That was measured with a small desktop and fast compression.
+The fully offline image that the source makes, with Firefox, has 1.9 GB. That fits into a single file of a GitHub release, which has to be under 2 GiB. About a fifth of it is firmware. Some things are left out on purpose:
+
+- **Firmware that no PC loads:** for phones, data centers and TV cards, and versions for Wi-Fi from Intel that its driver passes over.
+- **What comes over the network when you want it:** printing, once you turn it on, and QEMU, with your first [preview](ARCHITECTURE.md#trying-another-desktop). An image of your own setup has printing on it if you use it.
+- **Manuals and a compiler.** Nothing gets compiled during an installation.
+
+A lightweight image had about 2.0 GB before all that was left out, and the destination downloaded 1 GB more. That was measured with a small desktop and fast compression.
 
 Three things are harder than they look:
 

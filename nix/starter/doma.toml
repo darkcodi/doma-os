@@ -7,9 +7,6 @@ build = "1.0"
 [software]
 apps = ["firefox", "foot"]
 
-[services]
-printing = true
-
 [keep]
 folders = [
   "~/Desktop",

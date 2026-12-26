@@ -38,7 +38,7 @@
   "schema": 1,
   "services": {
     "bluetooth": true,
-    "printing": true,
+    "printing": false,
     "remote-sign-in": false,
     "tailscale": false
   },
