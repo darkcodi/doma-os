@@ -200,7 +200,7 @@ Moving a display applies the new layout at once and starts a countdown. Without 
 
 ### Software
 
-Software offers everything in nixpkgs. Well-known apps come first, with a title and an icon.
+Software offers everything in nixpkgs. Well-known apps come first, with a title and an icon. **Everything** and **Installed** are two tabs.
 
 1. Find Blender and choose **Try**. It runs in a temporary session: it can open your files, but its own settings are thrown away when you close it. Your profile doesn't change.
 2. Choose **Install** to keep it. If you have several computers, Doma asks which ones should have it. All of them are ticked at first.
@@ -223,7 +223,7 @@ You can install an app on your laptop from your desktop. It arrives there once t
 
 ### Updates
 
-Updates checks for security fixes and tests new versions of what you have. If you don't like an update, the version before it is two clicks away in [History](#history). Computers that share a profile use the same versions, so an update on one reaches the others with their next **Get changes**.
+Updates checks for security fixes and tests new versions of what you have. A tick says that **Update** takes a new version. They are tested together, so they go in together. If you don't like an update, the version before it is two clicks away in [History](#history). Computers that share a profile use the same versions, so an update on one reaches the others with their next **Get changes**.
 
 Which new Doma is offered depends on [where yours comes from](SHARING.md#where-doma-comes-from). For a branch on GitHub, Updates says what was added: the title of the newest commit, and how many more there are.
 
