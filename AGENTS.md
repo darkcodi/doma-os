@@ -165,6 +165,8 @@ nix run .#vm                                          # A Doma computer to look 
 | --- | --- |
 | `nix/package.nix` | The programs and what is beside them |
 | `nix/modules` | What a profile becomes on NixOS |
+| `nix/programs.sh` | Packs the finished programs of a commit, so that nobody has to compile them. `--upload` adds them to the release `programs` on GitHub, which only the owner decides |
+| `nix/repository.nix` | The repository whose finished programs a computer trusts. A fork changes this line |
 | `nix/checks`, `nix/tests` | What `nix run .#check` runs. Each file in `nix/tests` is a VM test named `vm-<file>` |
 
 ## Several agents in one folder

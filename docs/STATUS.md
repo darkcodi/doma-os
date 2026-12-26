@@ -9,6 +9,7 @@ What works on 26 December 2026, what doesn't, and what only the owner can try. T
 - **The README's example.** Install an app, give it a shortcut, change the wallpaper, activate, commit and push. A second computer builds the same desktop from the commit. The app was a terminal, because Blender needs 4.8 GB.
 - **A clean start at every boot,** with kept folders that survive restarts and power cuts.
 - **Telling an official release from a fork.** The programs of 0.1.0 asked GitHub about it and called it official. They didn't fall for a profile with the same number and another commit.
+- **Choosing where Doma comes from** in About Doma: official releases, the main branch, a fork or a folder. Only stand-ins for GitHub and Nix have played the whole way through.
 - **History,** there and back while the desktop runs. A version that doesn't start gives way to the one before.
 - **Opening, trying, saving, using and sharing a profile,** as a file, folder, bundle, Git repository or link. **Try** boots a real second system.
 - **Two computers with one profile,** encrypted files, letting in a third computer, and the recovery key.
@@ -82,6 +83,7 @@ The first measurements, with a release build on a virtual screen of 5120 × 2160
 
 ## What is missing
 
+- **Finished programs to download.** Doma can use them, and packing them works (`nix/programs.sh`), but none are on GitHub yet. Until then, a computer compiles every new version of Doma by itself.
 - **A real Git host.** Pushing and getting changes used local servers without a sign-in. The search for updates has asked the real GitHub and NixOS once and found nothing newer, so installing an update was only tried with a made-up internet.
 - **Final images.** The offline one, with Firefox and full compression, has 1.9 GB and is in the release. Nobody has installed it on a real computer yet.
 - **The keys for play and pause** do nothing.

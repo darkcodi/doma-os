@@ -168,6 +168,8 @@ You can install an app on your laptop from your desktop. It arrives there once t
 
 Updates checks for security fixes and tests new versions of what you have. If you don't like an update, the version before it is two clicks away in [History](#history). Computers that share a profile use the same versions, so an update on one reaches the others with their next **Get changes**.
 
+Which new Doma is offered depends on [where yours comes from](SHARING.md#where-doma-comes-from). For a branch on GitHub, Updates says what was added: the title of the newest commit, and how many more there are.
+
 ### History
 
 History shows how your desktop got here. Every commit is a version. It shows its message, the computer it came from and what it changed, in plain words. Open History from the tray.
@@ -244,7 +246,7 @@ From here you review the diff, commit the changes you pick and push. **Show diff
 
 ### Share and About Doma
 
-**Share** hands over your setup and the files you included, as a Git repository, a bundle or a bootable image. **About Doma → Sources** shows which Doma build and which profile are running, and lets you change either one. [Sharing](SHARING.md) and [Installer](INSTALLER.md) describe both in full.
+**Share** hands over your setup and the files you included, as a Git repository, a bundle or a bootable image. **About Doma → Sources** shows which Doma build and which profile are running, says whether there is a newer Doma, and lets you change either one. [Sharing](SHARING.md) and [Installer](INSTALLER.md) describe both in full.
 
 A desktop you try runs in a window with a colored frame that says **Preview**, so nobody mistakes it for their own. While that window has the focus, the preview gets every key, `Super` included. The frame says how to get out.
 

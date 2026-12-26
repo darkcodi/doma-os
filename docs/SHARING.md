@@ -8,8 +8,26 @@ What you run is always a pair: a Doma build and a system profile. **About Doma �
 
 | Source | You can give it |
 | --- | --- |
-| Doma build | An official release, a fork URL with a branch or commit, or a local source folder including uncommitted edits |
+| Doma build | One of [five sources](#where-doma-comes-from) |
 | System profile | A single TOML file, a folder, a bundle, a Git repository, or an HTTPS link to a bundle, repository or entry file |
+
+### Where Doma comes from
+
+**Change…** beside **Doma build** offers these:
+
+| Choice | What you get | What Updates offers later |
+| --- | --- | --- |
+| **Official releases** | The newest finished version | The next one |
+| **Official, main branch** | What is being worked on, or another branch | What was added to the branch |
+| **Fork releases** | The newest finished version of a fork | The next one of the same fork |
+| **Fork, main branch** | The same for a fork, or another branch of it | What was added to the branch |
+| **Folder** | Doma's source on this computer, including uncommitted edits | Nothing |
+
+- **A fork is named as `owner/name`,** or by the address of its repository on any Git host.
+- **Choosing installs nothing.** Doma prepares the new version, and **Activate** puts it in place. The version before it stays in [History](DESIGN.md#history).
+- **Other versions…** goes to a certain release or commit. A commit stays as it is: nothing newer is offered until you choose a branch or the releases again.
+- **Versions for testers,** such as `1.1-rc1`, come only to people who already have one, or if there is no finished version at all.
+- **Your packages follow.** [flake.lock](ARCHITECTURE.md#versions-before-a-build) then names the commit you chose and the packages it was made with. If yours are newer, they stay.
 
 A profile remembers which build it was made with. When you open someone's profile, you can try it on your current build or boot the author's exact pairing.
 
@@ -31,7 +49,7 @@ A preview works like a real desktop. It has your internet connection, network, g
 
 Closing the preview discards everything you didn't save. If you made or changed files in it, Doma lists them first, so that you can take them with you. ([Proposed](DECISIONS.md#filled-in-by-these-docs))
 
-How long a preview takes to start depends on the build. An official release needs little more than downloads. A fork has to be compiled first. Your first preview also downloads the virtual machine, about 115 MB.
+How long a preview takes to start depends on the build. Whatever has [finished programs](ARCHITECTURE.md#finished-programs) needs little more than downloads. Anything else has to be compiled first, such as most forks. Your first preview also downloads the virtual machine, about 115 MB.
 
 ### 3. Save Profile As…
 

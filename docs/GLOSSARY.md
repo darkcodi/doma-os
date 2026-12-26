@@ -35,7 +35,7 @@ On screen, Doma calls a commit and the system built from it a **version**. Versi
 
 **Desktop environment.** Everything between the system and your apps: compositor, Deskbar, tray, greeter, lock screen, settings and core apps. Doma OS has one, its own.
 
-**Doma build.** A version of Doma itself: an official release, a fork or a local source folder.
+**Doma build.** A version of Doma itself: a release or a branch, from the official repository or a fork, or a local source folder.
 
 **Export.** What leaves your computer when you share: your setup and the files you included.
 

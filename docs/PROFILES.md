@@ -40,7 +40,7 @@ You install Blender, give it a shortcut and pick a wallpaper. This is the commit
 
 Three clicks, three small changes. The commit also adds the image file `assets/harbor.jpg`.
 
-- **`build`** names the Doma build the profile was made with: a release, or the address of a fork.
+- **`build`** names the Doma build the profile was made with: a release, or the address of a repository with a branch, release or commit, such as `https://github.com/mira/doma#main`.
 - **`apps`** lists packages by their name in nixpkgs. Blender's version isn't here. It follows from the locked package set, which only an update changes.
 - **`services`** are switches that the Doma build offers.
 

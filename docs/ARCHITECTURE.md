@@ -134,6 +134,19 @@ This has three effects worth protecting:
 
 Two programs can't read the profile directly. The greeter runs before anyone has signed in, so it shows a copy of your wallpaper from `/persistent`. The folder helper keeps a plain copy of the list of folders there. It can then mount them before you sign in, and after you go back to a version of Doma that can't read a newer profile.
 
+### Finished programs
+
+Compiling Doma takes a laptop a long time. A repository can therefore offer its programs ready-made, as the files of a release called `programs`. `nix/programs.sh` packs them.
+
+- **Nix asks cache.nixos.org first,** then that release. What neither of them has is compiled.
+- **They only fit the same packages.** After an update of nixpkgs they have to be packed again, or Doma is compiled.
+- **A fork's programs are only used for a system you chose to run,** see [Security](SECURITY.md#sensitive-settings).
+- **If GitHub can't be reached,** Doma's own builds go on without it after a while.
+
+### Versions before a build
+
+Before a build, the profile service makes `flake.lock` fit the Doma build that the profile names. Otherwise another release would be the old code with a new number. It leaves the file alone for a setup that was just reviewed, on the way through History, and for a folder.
+
 ## Going back and forth
 
 There are two ways back, for two situations:

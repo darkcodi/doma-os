@@ -67,6 +67,7 @@ Nothing right now. New questions go here, with a recommendation and the mileston
 | Everything can move to another computer, files and keys included | [Sharing](SHARING.md#moving-to-a-new-computer) |
 | Your profile repository is private. Shared versions go to a second, public repository | [Below](#where-published-profiles-live) |
 | Links are pinned. Following someone else's updates is opt-in | [Sharing](SHARING.md#links) |
+| Doma comes from one of five sources: official releases, the official main branch, the releases of a fork, a fork's main branch, or a folder | [Sharing](SHARING.md#where-doma-comes-from) |
 | One resolver makes the snapshot that is previewed, tested, activated and installed | [Architecture](ARCHITECTURE.md#one-resolver-one-snapshot) |
 | Secrets are encrypted with age and agenix, with a recovery key stored away from the devices | [Security](SECURITY.md#secrets) |
 | Doma signs in to your Git host with an SSH key it creates on each computer. Settings can change the key | [Design](DESIGN.md#settings) |
