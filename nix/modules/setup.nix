@@ -58,6 +58,8 @@ in
           inherit (prev) linux-firmware;
           inherit (config.boot.kernelPackages) kernel;
         };
+        # It has the same files in both, and cache.nixos.org has only this one.
+        microcode-amd = prev.microcode-amd.override { inherit (prev) linux-firmware; };
         # For TV cards.
         libreelec-dvb-firmware = final.runCommandLocal "no-firmware" { } "mkdir -p $out/lib/firmware";
       }
