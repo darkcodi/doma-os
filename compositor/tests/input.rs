@@ -619,7 +619,7 @@ fn a_title_bar_activates_and_moves_its_window() {
 }
 
 #[test]
-fn an_edge_resizes_and_a_maximized_window_stays_where_it_is() {
+fn an_edge_resizes_and_a_maximized_window_comes_off_with_its_size() {
     let session = Session::start("800x600");
     let mut app = with_titles(&session);
     session.inputs([motion(253.0, 150.0), press(LEFT), motion(283.0, 180.0)]);
@@ -634,8 +634,13 @@ fn an_edge_resizes_and_a_maximized_window_stays_where_it_is() {
     });
     app.roundtrip();
     session.inputs([motion(300.0, 10.0), press(LEFT), motion(400.0, 100.0)]);
+    app.until("it has its own size again", |app| {
+        app.size("Left") == (230, 200)
+    });
     session.input(release(LEFT));
-    assert_eq!(session.place("Left"), (0, 20, 800, 580));
+    app.roundtrip();
+    // The pointer is as far along the title as before: at 300 of 800, so at 86 of 230.
+    assert_eq!(session.place("Left"), (314, 110, 230, 200));
 }
 
 #[test]
