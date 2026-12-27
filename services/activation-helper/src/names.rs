@@ -65,8 +65,9 @@ pub struct Offers {
 struct Offer {
     number: u32,
     made: Timestamp,
-    /// Only for comparing it with the systems that are there. Nothing here opens it.
-    system: PathBuf,
+    /// Only for comparing it with the systems that are there. Nothing here opens it. Without one, the version counts that starts
+    /// by default.
+    system: Option<PathBuf>,
     name: String,
 }
 
@@ -75,10 +76,15 @@ impl Offers {
     pub fn new(places: &Places, here: u32, versions: Vec<(u32, i64, String, String)>) -> Offers {
         let mut offers: Vec<Offer> = Vec::new();
         for (number, made, system, name) in versions.into_iter().take(MOST) {
-            let (Ok(made), Ok(system)) = (
-                Timestamp::from_second(made),
-                places.in_store(Path::new(&system)),
-            ) else {
+            // That is the computer as it was left, with something that isn't a commit yet. On a visit, 0 isn't where the computer
+            // is but where **Return** leads.
+            let as_left = number == 0 && here == 0;
+            let system = match as_left {
+                true => None,
+                false => places.in_store(Path::new(&system)).ok(),
+            };
+            let made = Timestamp::from_second(made).ok();
+            let Some(made) = made.filter(|_| as_left || system.is_some()) else {
                 tracing::warn!("Number {number} for the menu isn't one.");
                 continue;
             };
@@ -114,13 +120,7 @@ impl Offers {
     /// The system that this number stands for. Nothing if that is whatever starts by default.
     pub fn system(&self, number: u32) -> Option<&Path> {
         let offer = self.versions.iter().find(|offer| offer.number == number)?;
-        (!self.is_as_left(offer)).then_some(&*offer.system)
-    }
-
-    /// Whether it is the computer as it was left, with something that isn't a commit yet. Then the default version counts,
-    /// whatever system was named. On a visit, 0 isn't where the computer is but where **Return** leads.
-    fn is_as_left(&self, offer: &Offer) -> bool {
-        offer.number == 0 && self.here == 0
+        offer.system.as_deref()
     }
 
     /// The lines for the menu. Which version has the system of a commit can change with every switch, so it is only looked up
@@ -137,10 +137,10 @@ impl Offers {
             _ = writeln!(list, "here {}", self.here);
         }
         for offer in &self.versions {
-            let version = match self.is_as_left(offer) {
-                true => generations::default(places)
+            let version = match &offer.system {
+                Some(system) => generations::with(all, journal, system),
+                None => generations::default(places)
                     .filter(|default| all.iter().any(|one| one.number == *default)),
-                false => generations::with(all, journal, &offer.system),
             };
             if let Some(version) = version {
                 let begin = format!("commit {} {version}", offer.number);
@@ -314,7 +314,7 @@ mod tests {
             &places,
             0,
             vec![
-                (0, 0, system.clone(), "x".into()),
+                (0, 0, "whatever".into(), "x".into()),
                 (3, 0, system, "y".into()),
             ],
         );

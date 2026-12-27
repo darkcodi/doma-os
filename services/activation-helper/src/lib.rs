@@ -13,7 +13,7 @@
 //! | [`machine`] | What a switch would do, without doing it |
 //! | [`initrd`] | Which parts of a version only show at the next start |
 //! | [`generations`] | The versions on the disk |
-//! | `journal` | Which of them ran until when, and which didn't start |
+//! | [`journal`] | Which of them ran until when, and which didn't start |
 //! | [`change`] | The switch itself, and the way back when it fails |
 //! | [`helper`] | The interface on the system bus |
 
@@ -25,7 +25,7 @@ pub mod flake;
 pub mod generations;
 pub mod helper;
 pub mod initrd;
-mod journal;
+pub mod journal;
 pub mod machine;
 pub mod names;
 mod nar;

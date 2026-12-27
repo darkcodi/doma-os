@@ -884,7 +884,6 @@ async fn the_menu_before_the_start_offers_commits_with_their_systems() {
     let (zero, first) = (system(1), system(2));
     let elsewhere = computer.path("store/00000000000000000000000000000009-nixos-system-gone");
     let commits: &[(u32, i64, &str, &str)] = &[
-        (0, 1_798_000_000, "whatever", "Not committed yet"),
         (57, 1_797_990_000, &first, "Add Blender"),
         (
             56,
@@ -909,7 +908,7 @@ async fn the_menu_before_the_start_offers_commits_with_their_systems() {
             "Not a system",
         ),
     ];
-    proxy.offer_versions(57, &commits[1..]).await.unwrap();
+    proxy.offer_versions(57, commits).await.unwrap();
     let list = computer.read("state/versions");
     let kinds: Vec<&str> = list
         .lines()
@@ -939,7 +938,7 @@ async fn the_menu_before_the_start_offers_commits_with_their_systems() {
     let left = ["here 0", "commit 0 3 Not committed yet"];
     let system = computer.versions().await[0].system.clone();
     let here = [
-        (0, 1_798_000_000, &*zero, "Not committed yet"),
+        (0, 1_798_000_000, "", "Not committed yet"),
         (58, 1_798_000_000, &*system, "Printing"),
     ];
     proxy.offer_versions(0, &here).await.unwrap();
@@ -960,7 +959,7 @@ async fn the_menu_before_the_start_offers_commits_with_their_systems() {
     proxy
         .offer_versions(
             56,
-            &[(0, 1_798_000_000, &first, "Not committed yet"), commits[2]],
+            &[(0, 1_798_000_000, &first, "Not committed yet"), commits[1]],
         )
         .await
         .unwrap();
