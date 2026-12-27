@@ -8,6 +8,7 @@ use super::open::{Opener, is_other_code, is_the_owners_own, names};
 use super::previews::{self, Previews};
 use super::share::Reviewed;
 use super::{Here, Work, git_host, nix, secrets};
+use crate::apps::{self, Exactly};
 use crate::builds;
 use crate::caller::Caller;
 use crate::jobs::{Handle, Order};
@@ -26,7 +27,7 @@ use doma_snapshot::{
 use doma_updates::updates::{self, Internet, World};
 use serde_json::{Value, json};
 use std::os::fd::OwnedFd;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -362,10 +363,16 @@ async fn build_and_switch(
     handle: &Handle,
 ) -> Result<Value> {
     let nothing = json!({"generation": null, "needs-restart": false});
+    let apps = service.setup()?.software.apps;
     let pending = service.apart(|service| builds::not_active(&service.places, &*service.loaded()?));
     // Whoever chooses a folder wants what is in it now, also if the build that runs came from there.
     if pending.await?.is_empty() && !from_folder {
-        // Only settings that the session reads itself. They are there already.
+        // Only settings that the session reads itself, and apps.
+        let system = &service.places.system;
+        let set =
+            apps::for_system(service, handle, system, &apps, Exactly::AllButTheBroken).await?;
+        let _turn = apps::turn(service).await;
+        apps::take(service, set.as_ref()).await?;
         return Ok(nothing);
     }
     if service.helper(doma_bus::ACTIVATION).await?.is_none() {
@@ -373,6 +380,8 @@ async fn build_and_switch(
         return Ok(nothing);
     }
     let (wanted, prepared) = builds::build_present(service, handle).await?;
+    let system = Path::new(&prepared.system);
+    let set = apps::for_system(service, handle, system, &apps, Exactly::AllButTheBroken).await?;
     handle
         .keeps_going("Doma is switching to the new version, and that can't be stopped halfway.")?;
     handle.say("Switching to the new version", None);
@@ -384,8 +393,15 @@ async fn build_and_switch(
         },
         hardware: Some(wanted.machine.hardware.clone()),
         from_folder,
+        needs: None,
     };
-    let switched = builds::switch(service, &prepared, &wanted.key, running).await?;
+    let next = builds::Next {
+        prepared: &prepared,
+        running,
+        set: set.as_ref(),
+        is_visit: false,
+    };
+    let switched = builds::switch(service, next).await?;
     Ok(switched.result())
 }
 

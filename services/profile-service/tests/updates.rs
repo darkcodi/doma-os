@@ -162,6 +162,7 @@ async fn nobody_waits_for_a_repository_that_doesnt_answer() {
 fn script(computer: &Computer, name: &str, text: &str) {
     let path = computer.outside("bin").join(name);
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let _ = std::fs::remove_file(&path);
     std::fs::write(&path, format!("#!/bin/sh\n{text}\n")).unwrap();
     std::fs::set_permissions(&path, PermissionsExt::from_mode(0o755)).unwrap();
 }
@@ -206,8 +207,6 @@ fn network(computer: &Computer) {
         self::script(computer, name, &script);
     }
 }
-
-const SYSTEM: &str = "/nix/store/2zwi6bgrgmvrb4z318v1xwxyv4rm8fl6-nixos-system";
 
 /// A fork with something new on its branch, and a Nix that writes down what it is asked. As long as the file `slow` is there,
 /// its downloads never end. Returns the older commit and the newer one.
@@ -256,12 +255,10 @@ fn fork(computer: &Computer) -> [String; 2] {
         "echo \"$*\" >> '{asked}'\n\
          case \"$*\" in\n\
          *prefetch*) echo '{pinned}';;\n\
-         eval*) echo '\"{SYSTEM}.drv\"';;\n\
-         *--dry-run*) echo '[]';;\n\
-         build*) if [ -e '{slow}' ]; then sleep 1000 & echo $! > '{begun}'; wait; fi\n\
-         echo '[{{\"outputs\":{{\"out\":\"{SYSTEM}\"}}}}]';;\n\
-         path-info*|store*) ;;\n\
-         *) echo \"error: not expected: $*\" >&2; exit 1;; esac",
+         build*nixos-system*) if [ -e '{slow}' ]; then case \"$*\" in *--dry-run*) ;;\n\
+         *) sleep 1000 & echo $! > '{begun}'; wait;; esac; fi;; esac\n\
+         case \"$*\" in *prefetch*) ;; *) exec '{others}' \"$@\";; esac",
+        others = at("nix/nix"),
         asked = at("asked"),
         slow = at("slow"),
         begun = at("begun"),
@@ -382,11 +379,13 @@ async fn new_versions_are_installed_with_one_request() {
             app: app.into(),
             computers: Computers::All,
         };
-        computer.apply(&[app("krita")]).await.unwrap();
+        // Krita doesn't wait for anything, so nobody has to know of it.
+        let apps = [app("bleachbit"), app("krita")];
+        computer.apply(&apps).await.unwrap();
         if meanwhile {
-            computer.apply(&[app("blender")]).await.unwrap();
+            computer.apply(&[app("steam")]).await.unwrap();
         }
-        let known = vec!["software.apps.krita".to_owned()];
+        let known = vec!["software.apps.bleachbit".to_owned()];
         let job = in_time(service.install_updates(known)).await.unwrap();
         let done = listener.end_of(&job).await;
         assert_eq!(
@@ -394,7 +393,8 @@ async fn new_versions_are_installed_with_one_request() {
             (JobState::Done, "update"),
             "{done:?}"
         );
-        assert_eq!(prompt.asked()[0].wants, "install new versions");
+        let asked = prompt.asked().pop().unwrap();
+        assert_eq!(asked.wants, "install new versions");
         let next = done.result.unwrap()["activate"].as_str().map(str::to_owned);
         assert_eq!(next.is_none(), meanwhile);
         match next {
@@ -405,10 +405,12 @@ async fn new_versions_are_installed_with_one_request() {
                     (JobState::Done, "activate"),
                     "{done:?}"
                 );
+                assert_eq!(computer.settled().await, ["firefox", "krita"]);
                 assert!(computer.status().await.pending.is_empty());
             }
             // It is ready, and waits for the owner.
             None => {
+                computer.settled().await;
                 let pending = computer.status().await.pending;
                 assert_eq!(pending.len(), 3, "{pending:?}");
                 assert!(pending.iter().all(|one| one.snapshot.is_some()));

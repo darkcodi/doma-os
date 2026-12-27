@@ -13,7 +13,7 @@ use doma_bus::types::Update;
 use doma_profile::{Change, Hardware, Profile};
 use doma_updates::catalog::make::{Listings, Maker, Package, read_packages};
 use doma_updates::catalog::{Catalog, FILE};
-use doma_updates::updates::trial::{Bench, link, note, try_out};
+use doma_updates::updates::trial::{Bench, link, link_to_apps, note, try_out};
 use doma_updates::updates::world::{Commit, Entry, Latest, Pinned, Release};
 use doma_updates::updates::{
     Error, Found, Inside, Internet, Lock, Now, Places, Quiet, Watch, World, builds_at, is_due,
@@ -1317,6 +1317,7 @@ struct Workshop {
 }
 
 const SYSTEM: &str = "2zwi6bgrgmvrb4z318v1xwxyv4rm8fl6-nixos-system-desktop";
+const SET: &str = "5zwi6bgrgmvrb4z318v1xwxyv4rm8fl6-doma-apps";
 
 fn script(path: &Path, text: &str) {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -1346,8 +1347,11 @@ impl Workshop {
                 r#"echo "$@" >> '{log}'
 [ -e '{broken}' ] && {{ echo "error: Package blender doesn't build" >&2; exit 1; }}
 case "$1" in
-  eval) echo "{{\"plan\":\"{store_text}/{SYSTEM}.drv\",\"listed\":$(cat '{listed}' 2>/dev/null || echo null)}}" ;;
+  eval)
+    set=null; [ ! -e '{store_text}/{SET}' ] || set='"{store_text}/{SET}.drv"'
+    echo "{{\"plan\":\"{store_text}/{SYSTEM}.drv\",\"listed\":$(cat '{listed}' 2>/dev/null || echo null),\"set\":$set}}" ;;
   build)
+    case "$*" in *--dry-run*) ;; *{SET}.drv^out) echo '[{{"outputs":{{"out":"{store_text}/{SET}"}}}}]'; exit ;; esac
     case "$*" in *--dry-run*) [ ! -e '{missing}' ] || cat '{missing}' >&2 ;; esac
     echo '[{{"outputs":{{"out":"{store_text}/{SYSTEM}"}}}}]' ;;
   path-info) case "$*" in
@@ -1387,6 +1391,22 @@ esac"#,
         }
     }
 
+    /// The new system and the running one leave these programs to a set of apps.
+    fn with_sets(new: &[(&str, &str)], old: &[(&str, &str)]) -> Workshop {
+        let workshop = Workshop::new(["exit 0"; 2], ["exit 0"; 2]);
+        let at = |name: &str| workshop.owner.folder.path().join(name);
+        for system in [at("store").join(SYSTEM), workshop.running.clone()] {
+            fs::remove_dir_all(system.join("sw/bin")).unwrap();
+        }
+        for (set, programs) in [(at("store").join(SET), new), (at("apps"), old)] {
+            fs::create_dir_all(set.join("bin")).unwrap();
+            for (name, does) in programs {
+                script(&set.join("bin").join(name), does);
+            }
+        }
+        workshop
+    }
+
     fn try_out(&self) -> (Found, Result<doma_updates::updates::trial::Tried, Error>) {
         self.try_with(false, &Quiet)
     }
@@ -1399,6 +1419,7 @@ esac"#,
         let mut found = self.owner.get(&Recorded::new()).unwrap();
         let (profile, state) = (self.owner.profile(), self.owner.places().state);
         let shipped = self.owner.places().shipped;
+        let apps = self.owner.folder.path().join("apps");
         let catalog = Catalog::newest(&shipped, &self.owner.places().cache).unwrap();
         let bench = Bench {
             nix: &self.nix,
@@ -1407,6 +1428,7 @@ esac"#,
             state: &state,
             ssh_key: None,
             running: &self.running,
+            apps: Some(&*apps).filter(|apps| apps.exists()),
             catalog: Some(&catalog),
         };
         // The service follows it as a job, on any of its threads.
@@ -1650,6 +1672,49 @@ fn versions_that_do_not_work_are_not_offered() {
 fn an_app_that_never_started_does_not_hold_up_the_others() {
     let (found, tried) =
         Workshop::new(["kill -SEGV $$", "exit 0"], ["kill -SEGV $$", "exit 0"]).try_out();
+    assert!(tried.is_ok());
+    assert_eq!(found.trouble(), None);
+}
+
+#[test]
+fn a_system_and_the_set_of_its_apps_are_tried_together() {
+    let both = [("firefox", "exit 0"), ("nvim", "exit 0")];
+    let workshop = Workshop::with_sets(&both, &both);
+    let (_, tried) = workshop.try_out();
+    let tried = tried.unwrap();
+    let set = tried.set.unwrap();
+    assert!(tried.system.ends_with(SYSTEM) && set.ends_with(SET));
+    let asked = workshop.asked();
+    let line = |part: &str| asked.lines().find(|line| line.contains(part)).unwrap();
+    // One question about the size, and one about what is inside.
+    let size = line("--dry-run");
+    assert!(size.contains(SYSTEM) && size.contains(SET), "{size}");
+    let inside = asked.lines().rfind(|line| line.starts_with("path-info"));
+    assert!(
+        inside
+            .unwrap()
+            .ends_with(&format!("{} {}", tried.system.display(), set.display()))
+    );
+    let state = workshop.owner.places().state;
+    let keeps = format!("--out-link {}", link_to_apps(&state).display());
+    assert!(line(&keeps).contains(SET));
+
+    // It crashes in there.
+    let crashes = [("firefox", "kill -SEGV $$"), ("nvim", "exit 0")];
+    let (found, _) = Workshop::with_sets(&crashes, &both).try_out();
+    let why = "The new Firefox doesn't start: it crashes at once.";
+    assert_eq!(found.trouble(), Some(why));
+}
+
+#[test]
+fn a_program_that_is_gone_is_no_success() {
+    let both = [("firefox", "exit 0"), ("nvim", "exit 0")];
+    let (found, tried) = Workshop::with_sets(&both[..1], &both).try_out();
+    assert!(matches!(tried, Err(Error::Refused(_))), "{tried:?}");
+    let why = "The new Neovim doesn't start: its program nvim isn't in it.";
+    assert_eq!(found.trouble(), Some(why));
+    // One that was never there, as with a font, or with a program that has another name.
+    let (found, tried) = Workshop::with_sets(&both[..1], &both[..1]).try_out();
     assert!(tried.is_ok());
     assert_eq!(found.trouble(), None);
 }

@@ -85,12 +85,15 @@ pub fn session_environment(places: &Places) -> Vec<(String, String)> {
     found
 }
 
+/// In a preview, for instance.
+pub fn not_here() -> Failure {
+    Failure::unavailable("Doma can't build anything on this computer, because Nix isn't there.")
+}
+
 /// Nix, as a program in the owner's session runs it.
 pub fn nix(places: &Places) -> Result<Nix> {
     let nix = folder_of(places, "nix", Some("DOMA_NIX"));
-    let nix = nix.ok_or_else(|| {
-        Failure::unavailable("Doma can't build anything on this computer, because Nix isn't there.")
-    })?;
+    let nix = nix.ok_or_else(not_here)?;
     let systemd = service_manager(places);
     let defaults = NixPlaces::default();
     Ok(Nix::new(NixPlaces {

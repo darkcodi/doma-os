@@ -1,10 +1,12 @@
 //! History: the timeline, and going to another version and back (docs/ARCHITECTURE.md, "Going back and forth").
 //!
-//! A visit moves the profile and the system together. The system is made ready first, while nothing has changed yet. If
-//! switching to it fails, the profile goes back as well.
+//! A visit moves the profile, the system and the apps together. The system and the apps are made ready first, while nothing has
+//! changed yet. If switching to them fails, the profile goes back as well.
 
+use crate::apps::{self, Exactly};
 use crate::builds::{
-    self, Running, Switched, Wanted, build_now, machine, present_key, running_generation, switch,
+    self, Keys, Next, Running, Switched, Systems, Wanted, build_now, machine, present_keys,
+    running_generation, switch,
 };
 use crate::caller::Caller;
 use crate::changes::gather;
@@ -12,19 +14,22 @@ use crate::error::{Failure, Result};
 use crate::jobs::{Handle, Order};
 use crate::places::{Places, write_whole};
 use crate::service::{Loaded, News, Now, Service, Writer};
+use crate::sets::{self, Set};
 use doma_activation_helper::machine::{
     Differs, compare as compare_systems, needs_restart as needs_restart_because,
 };
 use doma_bus::ActivationProxy;
-use doma_bus::types::{Generation, Reach, Version, Visit};
+use doma_bus::types::{Generation, Prepared, Reach, Version, Visit};
 use doma_profile::Profile;
+use doma_snapshot::Snapshot;
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex, PoisonError};
 
-/// For how many versions of the timeline somebody looks whether their system is still on the disk. Working that out
+/// For how many versions of the timeline somebody looks whether their system and their apps are still on the disk. Working that out
 /// means putting the version together with what is here today, which takes a moment for each.
 pub const LOOKED_AT: usize = 60;
 /// For so many of them, the timeline waits. The rest follows.
@@ -32,9 +37,17 @@ const AT_ONCE: usize = 8;
 
 const HALFWAY: &str = "Doma is going to the other version, and that can't be stopped halfway.";
 
-/// Which system a version leads to here, by the version and by the present system's key.
+/// What a version leads to here. What isn't a part of a version, such as the keyboard, is that of today.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Leads {
+    pub keys: Keys,
+    /// All apps of this computer.
+    pub apps: Vec<String>,
+}
+
+/// What versions lead to, by the version and by the present system's key. `None` for one that can't be used here.
 #[derive(Default)]
-pub struct Known(Mutex<HashMap<(String, String), Option<String>>>);
+pub struct Known(Mutex<HashMap<(String, String), Option<Leads>>>);
 
 // The timeline.
 
@@ -43,10 +56,8 @@ pub fn versions(service: &Arc<Service>, limit: u32) -> Result<Vec<Version>> {
     let Now::Good(loaded) = service.now() else {
         return Ok(versions);
     };
-    let present = present_key(service, &loaded)?;
-    let mut systems = builds::systems(&service.places);
-    systems.remove(&present);
-    if systems.is_empty() {
+    let present = Present::of(service, &loaded)?;
+    if present.systems.is_empty() && apps::needs(&service.places).is_none() {
         // No other version was ever built here.
         return Ok(versions);
     }
@@ -55,16 +66,16 @@ pub fn versions(service: &Arc<Service>, limit: u32) -> Result<Vec<Version>> {
         .filter(|version| version.reach == Reach::Build);
     let mut left = Vec::new();
     for (number, version) in to_build.take(LOOKED_AT).enumerate() {
-        let key = match service.known_systems.get(&version.id, &present) {
-            Some(key) => key,
-            None if number < AT_ONCE => find_out(service, &version.id, &present),
+        let leads = match service.known_systems.get(&version.id, &present.keys) {
+            Some(leads) => leads,
+            None if number < AT_ONCE => find_out(service, &version.id, &present.keys),
             None => {
                 left.push(version.id.clone());
                 continue;
             }
         };
-        if let Some(ready) = key.and_then(|key| systems.get(&key)) {
-            version.reach = reach(&service.places, ready);
+        if let Some(leads) = leads {
+            version.reach = present.reach(&service.places, &leads);
         }
     }
     if !left.is_empty() {
@@ -72,11 +83,11 @@ pub fn versions(service: &Arc<Service>, limit: u32) -> Result<Vec<Version>> {
         std::thread::spawn(move || {
             let mut found = left
                 .iter()
-                .filter_map(|id| find_out(&service, id, &present));
+                .filter_map(|id| find_out(&service, id, &present.keys));
             // Whoever shows the timeline then asks for it again. Looks through all of them in any case.
-            let news = found
-                .by_ref()
-                .fold(false, |news, key| news | systems.contains_key(&key));
+            let news = found.by_ref().fold(false, |news, leads| {
+                news | (present.reach(&service.places, &leads) != Reach::Build)
+            });
             if news {
                 service.tell(News::Status);
             }
@@ -86,30 +97,76 @@ pub fn versions(service: &Arc<Service>, limit: u32) -> Result<Vec<Version>> {
 }
 
 impl Known {
-    fn get(&self, version: &str, present: &str) -> Option<Option<String>> {
+    fn get(&self, version: &str, present: &Keys) -> Option<Option<Leads>> {
         let known = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         known
-            .get(&(version.to_owned(), present.to_owned()))
+            .get(&(version.to_owned(), present.apart.clone()))
             .cloned()
     }
 }
 
 /// The same as [`find_out`], if nobody has done it yet.
-pub fn system_of(service: &Service, version: &str, present: &str) -> Option<String> {
+pub fn leads_of(service: &Service, version: &str, present: &Keys) -> Option<Leads> {
     let known = service.known_systems.get(version, present);
     known.unwrap_or_else(|| find_out(service, version, present))
 }
 
-/// Which system a version leads to here. `None` if it can't be used here. Going there says why.
-fn find_out(service: &Service, version: &str, present: &str) -> Option<String> {
-    let key = lay_out(service, version).ok().map(|laid| laid.key);
+/// What a version leads to here. `None` if it can't be used here. Going there says why.
+fn find_out(service: &Service, version: &str, present: &Keys) -> Option<Leads> {
+    let leads = lay_out(service, version).ok().map(|laid| laid.leads());
     let mut known = service
         .known_systems
         .0
         .lock()
         .unwrap_or_else(PoisonError::into_inner);
-    known.insert((version.to_owned(), present.to_owned()), key.clone());
-    key
+    known.insert((version.to_owned(), present.apart.clone()), leads.clone());
+    leads
+}
+
+/// Everything that is on the disk by now, and what the present profile leads to.
+struct Present {
+    keys: Keys,
+    /// The running system is the one that the present profile leads to.
+    is_active: bool,
+    systems: Systems,
+}
+
+impl Present {
+    fn of(service: &Service, loaded: &Loaded) -> Result<Present> {
+        Ok(Present {
+            keys: present_keys(service, loaded)?,
+            is_active: builds::not_active(&service.places, loaded)?.is_empty(),
+            systems: builds::systems(&service.places),
+        })
+    }
+
+    /// How far away something is, if both its system and its apps are there.
+    fn reach(&self, places: &Places, leads: &Leads) -> Reach {
+        // The running one may have been built elsewhere, as by the installer.
+        let (system, reach) = if self.is_active && self.keys.is_same(&leads.keys, places) {
+            (&places.system, Reach::RightAway)
+        } else if let Some((_, ready)) = leads.keys.find(&self.systems) {
+            (&ready.system, reach(places, ready))
+        } else {
+            return Reach::Build;
+        };
+        // One without a maker has its apps in it.
+        let has_apps = sets::maker(system).is_none_or(|maker| {
+            sets::known(places, &maker, &leads.apps).is_some()
+                || sets::present(places).is_some_and(|set| {
+                    let needs = sets::needs(system);
+                    let mut apps = leads.apps.iter().filter(|app| !needs.has(app));
+                    let count = apps.clone().count();
+                    set.is_of(places, &maker)
+                        && set.apps.len() == count
+                        && apps.all(|app| set.apps.contains(app))
+                })
+        });
+        match has_apps {
+            true => reach,
+            false => Reach::Build,
+        }
+    }
 }
 
 /// How far away a system is that was built once.
@@ -145,11 +202,15 @@ pub fn compare(service: &Service, version: &str) -> Result<Visit> {
     }
     let mut visit = service.repository()?.compare(version)?;
     if visit.version.reach == Reach::Build
+        && let Now::Good(loaded) = service.now()
         && let Ok(laid) = lay_out(service, version)
-        && let Some(ready) = builds::systems(&service.places).get(&laid.key)
     {
-        visit.version.reach = reach(&service.places, ready);
-        if visit.version.reach == Reach::Restart {
+        let present = Present::of(service, &loaded)?;
+        let leads = laid.leads();
+        visit.version.reach = present.reach(&service.places, &leads);
+        if visit.version.reach == Reach::Restart
+            && let Some((_, ready)) = leads.keys.find(&present.systems)
+        {
             let reasons = builds::why_restart(&service.places, ready).unwrap_or_default();
             visit.restart = Some(needs_restart_because(&reasons, Differs::Different));
         }
@@ -230,7 +291,16 @@ fn git(service: &Service) -> Command {
 struct LaidOut {
     folder: tempfile::TempDir,
     loaded: Loaded,
-    key: String,
+    keys: Keys,
+}
+
+impl LaidOut {
+    fn leads(&self) -> Leads {
+        Leads {
+            keys: self.keys.clone(),
+            apps: self.loaded.setup.software.apps.clone(),
+        }
+    }
 }
 
 fn lay_out(service: &Service, version: &str) -> Result<LaidOut> {
@@ -241,7 +311,7 @@ fn lay_out(service: &Service, version: &str) -> Result<LaidOut> {
     service.repository()?.lay_out(version, folder.path())?;
     let profile = Profile::load(folder.path(), None)?;
     let loaded = Loaded::of(places, profile)?;
-    let key = builds::key(
+    let keys = builds::keys(
         places,
         folder.path(),
         &loaded.setup,
@@ -250,17 +320,27 @@ fn lay_out(service: &Service, version: &str) -> Result<LaidOut> {
     Ok(LaidOut {
         folder,
         loaded,
-        key,
+        keys,
     })
 }
 
-/// `visit.json`: the system that ran when the visit began. **Return** leads there, whatever wasn't active then.
+/// `visit.json`: the system that ran when the visit began, and the set of apps that counted. **Return** leads there, whatever
+/// wasn't active then.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-struct Origin {
-    generation: Option<u64>,
-    system: Option<PathBuf>,
-    running: Running,
+pub struct Origin {
+    pub generation: Option<u64>,
+    pub system: Option<PathBuf>,
+    pub running: Running,
+    /// The set behind the link.
+    #[serde(default)]
+    pub set: Option<PathBuf>,
+    /// The system that the visit leads to. It may still wait for a restart.
+    #[serde(default)]
+    pub to: Option<PathBuf>,
+    /// What a newer Doma has written.
+    #[serde(flatten)]
+    pub more: Map<String, Value>,
 }
 
 impl Origin {
@@ -268,12 +348,16 @@ impl Origin {
         places.state.join("visit.json")
     }
 
-    fn read(places: &Places) -> Option<Origin> {
+    pub fn read(places: &Places) -> Option<Origin> {
         let text = std::fs::read(Origin::path(places)).ok()?;
         serde_json::from_slice(&text).ok()
     }
 
-    fn forget(places: &Places) {
+    pub fn write(&self, places: &Places) -> Result<()> {
+        write_whole(&Origin::path(places), &serde_json::to_vec(self)?)
+    }
+
+    pub fn forget(places: &Places) {
         let _ = std::fs::remove_file(Origin::path(places));
     }
 }
@@ -336,33 +420,20 @@ async fn go(service: &Arc<Service>, job: &Handle, version: &str) -> Result<Switc
         };
         let ready = match same {
             true => None,
-            false => {
-                let frozen = {
-                    let laid = Arc::clone(&laid);
-                    service
-                        .apart(move |service| {
-                            let places = &service.places;
-                            Ok(Wanted {
-                                key: laid.key.clone(),
-                                snapshot: builds::freeze(
-                                    service,
-                                    laid.folder.path(),
-                                    &laid.loaded,
-                                )?,
-                                machine: machine(places, &laid.loaded),
-                            })
-                        })
-                        .await?
-                };
-                Some(build_now(service, job, &frozen).await?)
-            }
+            false => Some(make_ready(service, job, &laid).await?),
         };
+        let system = match &ready {
+            Some(prepared) => PathBuf::from(&prepared.system),
+            None => service.places.system.clone(),
+        };
+        let apps = &laid.loaded.setup.software.apps;
+        let set = apps::for_system(service, job, &system, apps, Exactly::These).await?;
         let origin = running_generation(service).await?;
         let running = origin.as_ref().map(|generation| generation.number);
         job.keeps_going(HALFWAY)?;
         let (id, there) = (version.to_owned(), Arc::clone(&laid));
         let before = service
-            .apart(move |service| put_there(service, &id, &there, origin))
+            .apart(move |service| put_there(service, &id, &there, origin, &system))
             .await?;
         let Some(before) = before else {
             job.can_be_cancelled();
@@ -372,7 +443,11 @@ async fn go(service: &Arc<Service>, job: &Handle, version: &str) -> Result<Switc
             if let Some(running) = running {
                 builds::stay_with(service, running).await?;
             }
-            return Ok(Switched::nothing());
+            let _turn = apps::turn(service).await;
+            return match apps::take(service, set.as_ref()).await {
+                Ok(()) => Ok(Switched::nothing()),
+                Err(failure) => Err(go_there_again(service, before, failure).await),
+            };
         };
         let running = {
             let laid = Arc::clone(&laid);
@@ -386,23 +461,63 @@ async fn go(service: &Arc<Service>, job: &Handle, version: &str) -> Result<Switc
             running.await?
         };
         job.say("Switching to this version", None);
-        return match switch(service, &prepared, &laid.key, running).await {
+        let next = Next {
+            prepared: &prepared,
+            running,
+            set: set.as_ref(),
+            is_visit: true,
+        };
+        return match switch(service, next).await {
             Ok(switched) => Ok(switched),
-            Err(failure) => {
-                let back = service
-                    .apart(move |service| take_back(service, before))
-                    .await;
-                if let Err(error) = back {
-                    tracing::error!("The profile can't go back: {error}");
-                }
-                Err(failure)
-            }
+            Err(failure) => Err(go_there_again(service, before, failure).await),
         };
     }
     Err(Failure::new(
         "keeps-changing",
         "Your profile keeps changing, so Doma can't go to another version. Try again when nothing writes to it.",
     ))
+}
+
+/// Makes the system of a version ready: the one that was built for it earlier, or else a new one.
+async fn make_ready(service: &Arc<Service>, job: &Handle, laid: &Arc<LaidOut>) -> Result<Prepared> {
+    let machine = machine(&service.places, &laid.loaded);
+    let known = {
+        let laid = Arc::clone(laid);
+        let find = service.apart(move |service| {
+            let places = &service.places;
+            let systems = builds::systems(places);
+            let known = laid.keys.find(&systems).map(|(_, ready)| ready.clone());
+            // Without its snapshot, nobody could ask for it.
+            let is_known = |ready: &builds::Ready| {
+                ready.is_there(places)
+                    && Snapshot::open(&places.snapshots(), &ready.snapshot).is_ok()
+            };
+            Ok(known.filter(is_known))
+        });
+        find.await?
+    };
+    if let Some(known) = known {
+        return builds::once_more(service, job, &known, &machine).await;
+    }
+    let laid = Arc::clone(laid);
+    let freeze = service.apart(move |service| {
+        Ok(Wanted {
+            keys: laid.keys.clone(),
+            snapshot: builds::freeze(service, laid.folder.path(), &laid.loaded)?,
+            machine,
+        })
+    });
+    let frozen = freeze.await?;
+    build_now(service, job, &frozen).await
+}
+
+/// After something went wrong: the profile goes back to where it was. Returns what went wrong.
+async fn go_there_again(service: &Arc<Service>, before: Before, failure: Failure) -> Failure {
+    let back = service.apart(move |service| take_back(service, before));
+    if let Err(error) = back.await {
+        tracing::error!("The profile can't go back: {error}");
+    }
+    failure
 }
 
 /// Whether the running system is the one that a profile leads to.
@@ -419,33 +534,48 @@ fn is_running(service: &Service, folder: &Path, loaded: &Loaded) -> Result<bool>
 /// Where the folder was before a step.
 struct Before {
     visiting: Option<String>,
+    /// Where that visit led to.
+    to: Option<PathBuf>,
 }
 
-/// Puts a version into the profile folder. `None` if it would lead to another system by now than the one that is ready.
+/// Puts a version into the profile folder. `system` is the one that is ready. `None` if the version would lead to another one
+/// by now, or to other apps.
 fn put_there(
     service: &Service,
     version: &str,
     laid: &LaidOut,
     generation: Option<Generation>,
+    system: &Path,
 ) -> Result<Option<Before>> {
     let writer = service.write()?;
     let places = &service.places;
     if let Now::Good(loaded) = service.now() {
         gather(&writer, &loaded)?;
     }
-    if lay_out(service, version)?.key != laid.key {
+    if lay_out(service, version)?.leads() != laid.leads() {
         return Ok(None);
     }
     let visiting = service.visiting()?.map(|version| version.id);
-    if visiting.is_none() {
-        let origin = Origin {
+    let known = Origin::read(places).filter(|_| visiting.is_some());
+    let was_going_to = known.as_ref().and_then(|origin| origin.to.clone());
+    let to = Some(system.canonicalize().unwrap_or_else(|_| system.to_owned()));
+    let origin = match known {
+        Some(origin) => Some(Origin { to, ..origin }),
+        None if visiting.is_none() => Some(Origin {
             running: Running::read(places, &*service.loaded()?)?,
             system: generation
                 .as_ref()
                 .map(|generation| generation.system.clone().into()),
             generation: generation.map(|generation| generation.number),
-        };
-        write_whole(&Origin::path(places), &serde_json::to_vec(&origin)?)?;
+            set: sets::present(places).map(|set| set.path),
+            to,
+            more: Map::new(),
+        }),
+        // Somebody has lost it. Return goes back with the profile alone.
+        None => None,
+    };
+    if let Some(origin) = origin {
+        origin.write(places)?;
     }
     let arrived = service.repository()?.visit(version);
     moved(&writer);
@@ -454,7 +584,10 @@ fn put_there(
         // It led to where the visit began.
         Origin::forget(places);
     }
-    Ok(Some(Before { visiting }))
+    Ok(Some(Before {
+        visiting,
+        to: was_going_to,
+    }))
 }
 
 /// The files in the profile folder are others now.
@@ -474,8 +607,12 @@ fn take_back(service: &Service, before: Before) -> Result<()> {
     };
     moved(&writer);
     back?;
+    let places = &service.places;
     if before.visiting.is_none() {
-        Origin::forget(&service.places);
+        Origin::forget(places);
+    } else if let Some(origin) = Origin::read(places) {
+        let to = before.to;
+        Origin { to, ..origin }.write(places)?;
     }
     Ok(())
 }
@@ -528,7 +665,15 @@ async fn go_back(service: &Arc<Service>, job: &Handle) -> Result<Switched> {
         return Ok(Switched::nothing());
     };
     let same = present.is_some_and(|present| present.leads_to(&origin.running));
+    // Nothing in here keeps it from being cleared away, but whoever clears away looks into `visit.json`.
+    let set = {
+        let set = origin.set.clone();
+        let find = service.apart(move |_| Ok(set.as_deref().and_then(Set::at)));
+        find.await?
+    };
+    let turn = apps::turn(service).await;
     let switched = match (same, origin.generation) {
+        // Without a helper, there is only one system.
         (_, None) => Switched::nothing(),
         (true, Some(running)) => {
             // The visited version may have needed a restart that never came. It mustn't start the next time.
@@ -540,6 +685,13 @@ async fn go_back(service: &Arc<Service>, job: &Handle) -> Result<Switched> {
             back_to(service, generation, &origin).await?
         }
     };
+    // With a restart, the apps wait as well. If the set is gone, whoever settles the apps makes it again.
+    if !switched.needs_restart
+        && let Err(failure) = apps::take(service, set.as_ref()).await
+    {
+        tracing::warn!("The apps are still those of the other version: {failure}");
+    }
+    drop(turn);
     service
         .apart(|service| {
             Origin::forget(&service.places);
@@ -565,8 +717,23 @@ async fn back_to(service: &Arc<Service>, generation: u64, origin: &Origin) -> Re
         .await?;
     let when = if needs_restart { "next-boot" } else { "now" };
     helper.go_to(generation, when).await?;
-    if !needs_restart {
-        let running = origin.running.clone();
+    let running = origin.running.clone();
+    if needs_restart {
+        let list: Vec<Generation> = serde_json::from_str(&helper.generations().await?)?;
+        let next = list.into_iter().find(|known| known.number == generation);
+        let note = service.apart(move |service| {
+            let Some(next) = next else { return Ok(()) };
+            let places = &service.places;
+            let present = Running::of(places, &places.profile, &*service.loaded()?);
+            let its = Running {
+                needs: sets::maker(Path::new(&next.system))
+                    .map(|_| sets::needs(Path::new(&next.system))),
+                ..running
+            };
+            builds::waits_again(service, &next, its.leads_to(&present))
+        });
+        note.await?;
+    } else {
         service
             .apart(move |service| running.write(&service.places))
             .await?;

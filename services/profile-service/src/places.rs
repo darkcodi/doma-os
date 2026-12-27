@@ -4,6 +4,9 @@ use crate::error::{Failure, Result};
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
 
+/// Has a folder for each user, in which that user can keep things in the Nix store. Doma's NixOS modules make the owner's.
+const APPS: &str = "/nix/var/nix/profiles/per-user";
+
 /// Folders and files that the service works with.
 #[derive(Debug, Clone)]
 pub struct Places {
@@ -21,6 +24,8 @@ pub struct Places {
     pub greeter: PathBuf,
     /// The programs of this Doma build, next to this one.
     pub programs: PathBuf,
+    /// The owner's links to sets of apps. See [`crate::sets`].
+    pub apps: PathBuf,
 }
 
 /// `/etc/doma/system.json`
@@ -49,14 +54,27 @@ impl Places {
         };
         let persistent = PathBuf::from(persistent.unwrap_or_else(|| "/persistent".into()));
         let program = doma_beside::program().map_err(Failure::io("/proc/self/exe"))?;
+        let state = or("DOMA_STATE", ".local/state/doma");
+        let owner = std::env::var_os("USER").filter(|name| !name.is_empty());
+        let owner = owner.or_else(|| home.file_name().map(ToOwned::to_owned));
+        let apps = match (
+            std::env::var_os("DOMA_SCREEN"),
+            std::env::var_os("DOMA_APPS"),
+        ) {
+            // The apps of the computer aren't those of a screen on it.
+            (Some(_), None) => state.join("apps"),
+            (Some(_), Some(folder)) => folder.into(),
+            (None, _) => Path::new(APPS).join(owner.unwrap_or_default()),
+        };
         Ok(Places {
             profile: or("DOMA_PROFILE", ".config/doma"),
-            state: or("DOMA_STATE", ".local/state/doma"),
+            state,
             home,
             system: "/run/current-system".into(),
             about: "/etc/doma/system.json".into(),
             greeter: persistent.join("doma/greeter"),
             programs: program.parent().unwrap_or(Path::new("/")).to_owned(),
+            apps,
         })
     }
 
@@ -169,6 +187,7 @@ mod tests {
             about: "/etc/doma/system.json".into(),
             greeter: "/persistent/doma/greeter".into(),
             programs: "/bin".into(),
+            apps: "/apps".into(),
         };
         assert_eq!(places.at_home("~/Sample"), Path::new("/home/amber/Sample"));
         assert_eq!(places.at_home("~/"), Path::new("/home/amber"));

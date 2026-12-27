@@ -49,6 +49,16 @@ impl Caller {
         held.map(|_| Program { pid, path })
     }
 
+    /// Whether nobody has to be asked. On a real bus, every message has a sender. Without one, this is the `doma` command, which
+    /// serves the profile to itself. There is no prompt that it could ask, and whoever runs it can edit the files anyway.
+    pub async fn is_trusted(&self, places: &Places) -> bool {
+        self.name.is_none()
+            || self
+                .program()
+                .await
+                .is_some_and(|program| is_ours(&places.programs, &program.path))
+    }
+
     /// Returns if the owner agrees: by the click in one of Doma's own apps, or in the prompt that this opens. `wants` is
     /// in plain words, such as "activate a new version".
     pub async fn confirm(
@@ -57,17 +67,10 @@ impl Caller {
         wants: &str,
         differences: Vec<Difference>,
     ) -> Result<()> {
-        // On a real bus, every message has a sender. Without one, this is the `doma` command, which serves the profile to
-        // itself. There is no prompt that it could ask, and whoever runs it can edit the files anyway.
-        if self.name.is_none() {
+        if self.is_trusted(places).await {
             return Ok(());
         }
         let program = self.program().await;
-        if let Some(program) = &program
-            && is_ours(&places.programs, &program.path)
-        {
-            return Ok(());
-        }
         let (pid, path) = program.map_or((0, "A program that has ended".into()), |program| {
             (program.pid, program.path.display().to_string())
         });

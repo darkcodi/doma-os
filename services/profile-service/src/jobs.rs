@@ -6,6 +6,7 @@ use doma_bus::types::{Job, JobState};
 use serde_json::Value;
 use std::collections::VecDeque;
 use std::future::Future;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 use tokio::sync::{Notify, watch};
@@ -22,6 +23,10 @@ pub struct Jobs {
     tell: Teller,
     /// One has ended.
     ended: Notify,
+    /// Something has begun, also what isn't a job.
+    began: Notify,
+    /// How much goes on that nobody has to see.
+    beside: AtomicUsize,
 }
 
 #[derive(Default)]
@@ -188,6 +193,7 @@ impl Handle {
 pub struct Order {
     kind: &'static str,
     about: String,
+    app: Option<String>,
     text: String,
     keeps_going: Option<&'static str>,
     then: Option<Box<dyn FnOnce() + Send>>,
@@ -199,6 +205,7 @@ impl Order {
         Order {
             kind,
             about: String::new(),
+            app: None,
             text: text.into(),
             keeps_going: None,
             then: None,
@@ -208,6 +215,12 @@ impl Order {
     /// Asking for the same again while it runs joins the running job.
     pub fn about(mut self, what: impl Into<String>) -> Order {
         self.about = what.into();
+        self
+    }
+
+    /// For the kind `apps`: the one that this is for.
+    pub fn app(mut self, app: Option<String>) -> Order {
+        self.app = app;
         self
     }
 
@@ -230,6 +243,8 @@ impl Jobs {
             list: Mutex::default(),
             tell,
             ended: Notify::new(),
+            began: Notify::new(),
+            beside: AtomicUsize::new(0),
         })
     }
 
@@ -258,7 +273,7 @@ impl Jobs {
                 job: Job {
                     id: id.clone(),
                     kind: order.kind.into(),
-                    about: None,
+                    about: order.app,
                     state: JobState::Running,
                     text: order.text,
                     percent: None,
@@ -275,6 +290,7 @@ impl Jobs {
             list.tidy();
             id
         };
+        self.began.notify_waiters();
         self.tell_now(&id);
         let handle = Handle {
             id: id.clone(),
@@ -365,6 +381,43 @@ impl Jobs {
             .any(|record| record.job.kind == kind && !ended(record.job.state))
     }
 
+    /// Whether this job hasn't ended yet.
+    pub fn goes_on(&self, id: &str) -> bool {
+        let list = self.list();
+        let found = list.jobs.iter().find(|record| record.job.id == id);
+        found.is_some_and(|record| !ended(record.job.state))
+    }
+
+    /// Whether a job of any of these kinds is going on, or any job at all if none is named.
+    pub fn is_any_running(&self, kinds: &[&str]) -> bool {
+        self.list().jobs.iter().any(|record| {
+            !ended(record.job.state) && (kinds.is_empty() || kinds.contains(&&*record.job.kind))
+        })
+    }
+
+    /// For work without a job, because nobody waits for it or has to see it. It counts as long as this is held.
+    pub fn beside(self: &Arc<Self>) -> Beside {
+        self.beside.fetch_add(1, Ordering::SeqCst);
+        self.began.notify_waiters();
+        Beside(Arc::clone(self))
+    }
+
+    /// Does something only as long as nothing else goes on: no job, and nothing [beside](Jobs::beside) them. `None` if there
+    /// was something, or if something has begun meanwhile. Then the work was dropped.
+    pub async fn unless_busy<T>(&self, work: impl Future<Output = T>) -> Option<T> {
+        let began = self.began.notified();
+        let mut began = std::pin::pin!(began);
+        began.as_mut().enable();
+        if self.beside.load(Ordering::SeqCst) > 0 || self.is_any_running(&[]) {
+            return None;
+        }
+        tokio::select! {
+            biased;
+            () = began => None,
+            done = work => Some(done),
+        }
+    }
+
     /// The ID of a job of this kind that is going on.
     pub fn running(&self, kind: &str) -> Option<String> {
         let list = self.list();
@@ -380,11 +433,7 @@ impl Jobs {
             let mut ended = std::pin::pin!(ended);
             // From here on it hears of every end, also of one before the first wait.
             ended.as_mut().enable();
-            let busy = self.list().jobs.iter().any(|record| {
-                !self::ended(record.job.state)
-                    && (kinds.is_empty() || kinds.contains(&&*record.job.kind))
-            });
-            if !busy {
+            if !self.is_any_running(kinds) {
                 return;
             }
             ended.await;
@@ -474,6 +523,15 @@ impl Jobs {
         if still {
             self.tell_now(id);
         }
+    }
+}
+
+/// Something goes on that isn't a job.
+pub struct Beside(Arc<Jobs>);
+
+impl Drop for Beside {
+    fn drop(&mut self) {
+        self.0.beside.fetch_sub(1, Ordering::SeqCst);
     }
 }
 
@@ -590,6 +648,25 @@ mod tests {
         assert_ne!(start("~/Sample"), start("~/Other"));
         assert!(jobs.is_running("keep"));
         assert!(!jobs.is_running("build"));
+    }
+
+    #[tokio::test]
+    async fn some_work_waits_until_nothing_goes_on() {
+        let (jobs, _news) = jobs();
+        assert_eq!(jobs.unless_busy(async { 1 }).await, Some(1));
+        let beside = jobs.beside();
+        assert_eq!(jobs.unless_busy(async { 1 }).await, None);
+        drop(beside);
+        // It is dropped as soon as something begins.
+        let work = jobs.unless_busy(std::future::pending::<()>());
+        let start = async {
+            tokio::task::yield_now().await;
+            jobs.start(Order::new("keep", ""), |_| std::future::pending())
+        };
+        let done =
+            tokio::time::timeout(Duration::from_secs(20), async { tokio::join!(work, start) });
+        assert_eq!(done.await.unwrap().0, None);
+        assert!(jobs.is_any_running(&["push", "keep"]) && !jobs.is_any_running(&["push"]));
     }
 
     #[tokio::test]

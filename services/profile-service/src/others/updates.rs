@@ -4,14 +4,15 @@
 //! The owner may be on the internet through a phone. So a look only asks what is new, and everything large waits for a click.
 
 use super::nix;
+use crate::apps::{self, Exactly};
 use crate::builds::{self, Running};
 use crate::caller::Caller;
 use crate::jobs::{Handle, Order};
 use crate::places::Places;
 use crate::service::{Loaded, News, Now, Service};
-use crate::{Failure, Result};
+use crate::{Failure, Result, sets};
 use doma_bus::types::{PendingState, Prepared, Updates};
-use doma_profile::is_official_build;
+use doma_profile::{Activation, Difference, is_official_build};
 use doma_snapshot::Snapshot;
 use doma_updates::Catalog;
 use doma_updates::updates::trial::{self, Bench};
@@ -99,7 +100,9 @@ impl Present {
 
     /// The same, and with a look into the running system. Without it, only apps are compared.
     fn with_the_system(service: &Service, nix: &Path) -> Result<Present> {
-        let running = updates::inside(nix, &service.places.system).unwrap_or_else(|error| {
+        let mut paths = vec![service.places.system.clone()];
+        paths.extend(sets::present(&service.places).map(|set| set.path));
+        let running = updates::inside(nix, &paths).unwrap_or_else(|error| {
             tracing::warn!("Nobody knows what the running system is made of: {error}");
             Inside::default()
         });
@@ -368,6 +371,7 @@ async fn test(
         .ok();
     let key = crate::places::git_key(places);
     let machine = builds::machine(places, &present.loaded);
+    let set = sets::present(places).map(|set| set.path);
     let bench = Bench {
         nix,
         profile: &places.profile,
@@ -375,6 +379,7 @@ async fn test(
         state: &places.state,
         ssh_key: key.exists().then_some(key.as_path()),
         running: &places.system,
+        apps: set.as_deref(),
         catalog: catalog.as_ref(),
     };
     tokio::select! {
@@ -395,7 +400,12 @@ pub async fn install(
     caller: &Caller,
     known: Vec<String>,
 ) -> Result<String> {
-    let waiting = |service: &Arc<Service>| builds::not_active(&service.places, &*service.loaded()?);
+    let waiting = |service: &Arc<Service>| {
+        let loaded = service.loaded()?;
+        let mut waiting = builds::not_active(&service.places, &loaded)?;
+        waiting.extend(apps::not_active(&service.places, &loaded));
+        Ok(waiting)
+    };
     let differences = service.apart(waiting).await?;
     caller
         .confirm(&service.places, "install new versions", differences)
@@ -461,8 +471,13 @@ async fn go_on(service: &Arc<Service>, known: &[String]) -> Option<String> {
     let pending = pending
         .inspect_err(|failure| tracing::warn!("The new versions wait for the owner: {failure}"))
         .ok()?;
-    let is_known = |key: &str| ["lock", "build"].contains(&key) || known.iter().any(|k| k == key);
-    if !pending.iter().all(|one| is_known(&one.difference.key)) {
+    // Apps don't wait for a click, and the rest takes effect together.
+    let is_known = |one: &Difference| {
+        one.activation == Activation::Live
+            || ["lock", "build"].contains(&&*one.key)
+            || known.contains(&one.key)
+    };
+    if !pending.iter().all(|one| is_known(&one.difference)) {
         return None;
     }
     let built = pending
@@ -535,8 +550,13 @@ async fn make_ready(
     let snapshot = snapshot.await?;
     let machine = builds::machine(&service.places, &*service.loaded()?);
     let prepared = builds::prepare(service, handle, &snapshot, &machine);
+    let prepared = handle.unless_cancelled(prepared).await?;
+    // It is on the disk since the trial, and stays there from now on.
+    let system = Path::new(&prepared.system);
+    let apps = &snapshot.setup.software.apps;
+    apps::for_system(service, handle, system, apps, Exactly::These).await?;
     Ok(Some(Ready {
-        prepared: handle.unless_cancelled(prepared).await?,
+        prepared,
         snapshot: snapshot.id,
     }))
 }

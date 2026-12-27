@@ -6,7 +6,7 @@ use doma_profile_service::error::{Failure, Result};
 use doma_profile_service::places::Places;
 use doma_profile_service::service::Service;
 use doma_profile_service::{
-    arrivals, builds, desktop, folders, included, names, others, upkeep, watch,
+    apps, arrivals, builds, desktop, folders, included, names, others, upkeep, watch,
 };
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -90,6 +90,7 @@ fn serve(line: Line) -> Result<()> {
         tokio::spawn(upkeep::follow(Arc::clone(&service)));
         tokio::spawn(others::updates::follow(Arc::clone(&service)));
         tokio::spawn(builds::follow(Arc::clone(&service)));
+        tokio::spawn(apps::follow(Arc::clone(&service)));
         tokio::spawn(names::follow(Arc::clone(&service)));
         let watching = tokio::spawn(watch::follow(Arc::clone(&service)));
         tokio::spawn(async move {

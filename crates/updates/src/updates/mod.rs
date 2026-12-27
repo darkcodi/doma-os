@@ -147,10 +147,10 @@ pub fn is_due(found: Option<&Found>, now: Timestamp) -> bool {
     })
 }
 
-/// Everything the system at this path needs: what [`Now::running`] is made from. `nix` is the program.
-pub fn inside(nix: &Path, system: &Path) -> Result<Inside, Error> {
+/// Everything that a system and the set of its apps need: what [`Now::running`] is made from. `nix` is the program.
+pub fn inside(nix: &Path, paths: &[PathBuf]) -> Result<Inside, Error> {
     let mut list = run::nix(nix, &["path-info", "--recursive"]);
-    list.arg(system);
+    list.args(paths);
     let list = run::run(list, "see what the system is made of", &Quiet)?;
     Ok(Inside::of(String::from_utf8_lossy(&list).lines()))
 }
@@ -204,7 +204,7 @@ pub fn look(
 
     if newer.is_none() && same_packages {
         // What was tried earlier is running by now, or was given up. Nix can clear it away.
-        let _ = std::fs::remove_file(trial::link(&places.state));
+        trial::forget(&places.state);
     } else {
         let mut list: Vec<Update> = newer.iter().map(Build::line).collect();
         if !same_packages && let Some(from) = present.packages() {

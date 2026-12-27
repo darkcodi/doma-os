@@ -4,6 +4,7 @@
 //! lead to, and makes it ready (docs/ARCHITECTURE.md, "What happens when you change something"). This module freezes the
 //! profile, asks for that, and remembers what is ready.
 
+use crate::apps::{self, Exactly};
 use crate::caller::Caller;
 use crate::changes::timestamp;
 use crate::error::{Failure, Result};
@@ -12,6 +13,7 @@ use crate::others::{self, secrets};
 use crate::own::running_hardware;
 use crate::places::{Places, boot, git_key, write_whole};
 use crate::service::{Loaded, News, Now, Service, this_computer};
+use crate::sets::{self, Set};
 use doma_activation_helper::flake::{Machine, Passwords};
 use doma_activation_helper::helper::prepared_id_with;
 use doma_activation_helper::initrd::{self, Part};
@@ -19,7 +21,8 @@ use doma_activation_helper::machine::{self as systems_here, Differs};
 use doma_bus::ActivationProxy;
 use doma_bus::types::{Generation, Pending, PendingState, Prepared};
 use doma_profile::{
-    Activation, Change, Computers, Difference, Format, Hardware, Kind, Schema, Setup, differences,
+    Activation, Change, Computers, Difference, Format, Hardware, Kind, NeedsSystem, Schema, Setup,
+    differences,
 };
 use doma_snapshot::{Computer, Options, Snapshot, Source, resolve_with};
 use futures_util::StreamExt;
@@ -63,7 +66,7 @@ struct Latest {
 /// The build of the present profile.
 #[derive(Debug, Clone)]
 struct GoingOn {
-    key: String,
+    keys: Keys,
     job: String,
     /// The job does nothing else. Others go on afterwards, such as **Use on This Machine**.
     alone: bool,
@@ -71,7 +74,7 @@ struct GoingOn {
 
 #[derive(Debug, Clone)]
 struct Failed {
-    key: String,
+    keys: Keys,
     error: String,
     log: Option<String>,
 }
@@ -87,10 +90,10 @@ impl Builds {
             .unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn begins(&self, key: &str, job: &str, alone: bool) {
+    fn begins(&self, keys: &Keys, job: &str, alone: bool) {
         let mut now = self.now();
         now.going_on = Some(GoingOn {
-            key: key.to_owned(),
+            keys: keys.clone(),
             job: job.to_owned(),
             alone,
         });
@@ -98,19 +101,19 @@ impl Builds {
     }
 
     /// The profile has changed because of the build itself.
-    fn is_about(&self, key: &str, job: &str) {
+    fn is_about(&self, keys: &Keys, job: &str) {
         if let Some(going) = self
             .now()
             .going_on
             .as_mut()
             .filter(|going| going.job == job)
         {
-            key.clone_into(&mut going.key);
+            keys.clone_into(&mut going.keys);
         }
     }
 
     /// Notes what Your changes shows from now on.
-    fn ended(&self, key: &str, job: &str, failure: Option<&Failure>) {
+    fn ended(&self, keys: &Keys, job: &str, failure: Option<&Failure>) {
         let mut now = self.now();
         // A newer build has taken over. What became of this one matters to nobody.
         if !now.going_on.as_ref().is_some_and(|going| going.job == job) {
@@ -122,7 +125,7 @@ impl Builds {
             .map(|failure| {
                 let (error, log) = split(&failure.text);
                 Failed {
-                    key: key.to_owned(),
+                    keys: keys.clone(),
                     error,
                     log,
                 }
@@ -148,6 +151,10 @@ pub struct Ready {
     /// The start of the computer in which it was made the next one to start.
     #[serde(default)]
     pub waits_since: Option<String>,
+    /// All apps of the profile when that happened, if a visit or a Return did it. The profile is there already, and its apps wait
+    /// together with the system.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub with_apps: Option<Vec<String>>,
     /// RFC 3339.
     pub made: String,
 }
@@ -161,12 +168,25 @@ impl Ready {
             needs_restart: prepared.needs_restart,
             reasons: prepared.reasons.clone(),
             waits_since: None,
+            with_apps: None,
             made: timestamp(),
         }
     }
+
+    /// Whether it starts next.
+    fn waits(&self) -> bool {
+        self.waits_since
+            .as_ref()
+            .is_some_and(|since| *since == boot())
+    }
+
+    /// Whether it is still there. On a virtual screen, no system is ever on a disk.
+    pub fn is_there(&self, places: &Places) -> bool {
+        self.system.exists() || !places.recorded("setup.json").exists()
+    }
 }
 
-type Systems = BTreeMap<String, Ready>;
+pub type Systems = BTreeMap<String, Ready>;
 
 fn systems_path(places: &Places) -> PathBuf {
     places.state.join("systems.json")
@@ -219,9 +239,45 @@ pub fn machine(places: &Places, loaded: &Loaded) -> Machine {
     }
 }
 
-/// A hash of everything in a profile that a build depends on. `folder` holds the profile or another version of it. Settings that the session reads itself aren't in
-/// it, so a new wallpaper leads to the same key.
-pub fn key(places: &Places, folder: &Path, setup: &Setup, machine: &Machine) -> Result<String> {
+/// Which system a profile leads to, as a hash of everything in it that a build depends on. Settings that the session reads
+/// itself aren't in it, so a new wallpaper leads to the same key.
+///
+/// Nobody knows before a build whether a system has all apps in it, as those from before the sets of apps. So there are two.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Keys {
+    /// With all apps, for a system that has them in it. It is the same as it was in Doma 0.2.1.
+    pub inside: String,
+    /// Without those that are in a set, for a system that leaves them there.
+    pub apart: String,
+}
+
+impl Keys {
+    /// The one under which a system is noted.
+    fn of_system(&self, system: &Path) -> &str {
+        match sets::maker(system) {
+            Some(_) => &self.apart,
+            None => &self.inside,
+        }
+    }
+
+    /// The system that was made ready for one of them.
+    pub fn find<'a>(&'a self, systems: &'a Systems) -> Option<(&'a str, &'a Ready)> {
+        let find = |key: &'a String| systems.get(key).map(|ready| (&**key, ready));
+        find(&self.apart).or_else(|| find(&self.inside))
+    }
+
+    /// Whether both lead to the same system, as far as that can be said before it is built: like the running one, it either has
+    /// its apps in it or not.
+    pub fn is_same(&self, other: &Keys, places: &Places) -> bool {
+        match apps::needs(places) {
+            Some(_) => self.apart == other.apart,
+            None => self.inside == other.inside,
+        }
+    }
+}
+
+/// The [`Keys`] of a profile. `folder` holds it, or another version of it.
+pub fn keys(places: &Places, folder: &Path, setup: &Setup, machine: &Machine) -> Result<Keys> {
     let all = serde_json::to_value(setup)?;
     let mut parts = BTreeMap::new();
     let mut files = BTreeMap::new();
@@ -245,13 +301,28 @@ pub fn key(places: &Places, folder: &Path, setup: &Setup, machine: &Machine) -> 
     }
     let machine: Value = serde_json::from_slice(&machine.to_json()?)?;
     let whole = json!({
-        "setup": parts,
+        "setup": {},
         "files": files,
         "lock": std::fs::read(folder.join("flake.lock")).ok().map(|lock| hash(&lock)),
         "local-build": others::local_build(places),
         "machine": machine,
     });
-    Ok(hash(&serde_json::to_vec(&whole)?))
+    let with = |apps: &[String], are_apart: bool| -> Result<String> {
+        let mut parts = parts.clone();
+        // The schema says that it needs no build, and that is right for most of them.
+        parts.insert("software.apps".into(), json!(apps));
+        let mut whole = whole.clone();
+        whole["setup"] = json!(parts);
+        if are_apart {
+            // Otherwise a profile without apps would have the same key twice.
+            whole["apps"] = json!("apart");
+        }
+        Ok(hash(&serde_json::to_vec(&whole)?))
+    };
+    Ok(Keys {
+        inside: with(&setup.software.apps, false)?,
+        apart: with(&setup.system_apps(NeedsSystem::own()), true)?,
+    })
 }
 
 /// The files that a setting names, such as certificates and passwords, by the hash of their content.
@@ -307,6 +378,9 @@ pub struct Running {
     /// Whether its Doma build came from a folder on this computer. No profile can say so.
     #[serde(default)]
     pub from_folder: bool,
+    /// Which apps are a part of it. `None`: all of them, or nobody has asked. The system itself says that.
+    #[serde(skip)]
+    pub needs: Option<NeedsSystem>,
 }
 
 impl Running {
@@ -314,9 +388,17 @@ impl Running {
         places.state.join("running.json")
     }
 
-    /// What the system itself says. Without NixOS underneath, as on a virtual screen, what was activated last. If
-    /// nothing ever was, the profile counts as active that is there now.
+    /// What the system itself says, with the apps that are there. Without NixOS underneath, as on a virtual screen, what was
+    /// activated last. If nothing ever was, the profile counts as active that is there now.
     pub fn read(places: &Places, loaded: &Loaded) -> Result<Running> {
+        let mut running = Running::read_system(places, loaded)?;
+        let apps = &mut running.setup.software.apps;
+        *apps = apps::running(places, apps);
+        running.needs = apps::needs(places);
+        Ok(running)
+    }
+
+    fn read_system(places: &Places, loaded: &Loaded) -> Result<Running> {
         let recorded = |name: &str| std::fs::read(places.recorded(name)).ok();
         if let Some(setup) = recorded("setup.json")
             && let Ok(setup) = serde_json::from_slice(&setup)
@@ -343,6 +425,7 @@ impl Running {
                 lock,
                 hardware,
                 from_folder: manifest["build"]["from"] == "folder",
+                needs: None,
             });
         }
         if let Ok(text) = std::fs::read(Running::path(places))
@@ -358,12 +441,22 @@ impl Running {
         Ok(running)
     }
 
+    /// Everything about settings that isn't the same in another system. Apps count only if they are a part of it.
+    fn differences(&self, wanted: &Running) -> Vec<Difference> {
+        let mut found = differences(&self.setup, &wanted.setup);
+        found.retain_mut(|difference| {
+            if let Some(app) = difference.key.strip_prefix("software.apps.") {
+                difference.activation = Activation::Rebuild;
+                return self.needs.as_ref().is_none_or(|needs| needs.has(app));
+            }
+            difference.activation >= Activation::Rebuild
+        });
+        found
+    }
+
     /// Whether nothing has to be built to get from this system to another one.
     pub fn leads_to(&self, wanted: &Running) -> bool {
-        let settings = differences(&self.setup, &wanted.setup);
-        settings
-            .iter()
-            .all(|difference| difference.activation < Activation::Rebuild)
+        self.differences(wanted).is_empty()
             && (wanted.lock.is_none() || self.lock == wanted.lock)
             && (self.hardware.is_none() || self.hardware == wanted.hardware)
             && self.from_folder == wanted.from_folder
@@ -378,6 +471,7 @@ impl Running {
             hardware: Some(machine(places, loaded).hardware),
             // A version from History has the build that it names.
             from_folder: folder == places.profile && others::local_build(places).is_some(),
+            needs: None,
         }
     }
 
@@ -386,7 +480,8 @@ impl Running {
     }
 }
 
-/// Everything in which the profile and the running system differ and that needs a build, in plain words.
+/// Everything in which the profile and the running system differ and that needs a build, in plain words. The apps that need
+/// none are in [`apps::not_active`].
 pub fn not_active(places: &Places, loaded: &Loaded) -> Result<Vec<Difference>> {
     let running = Running::read(places, loaded)?;
     let wanted = Running::of(places, &places.profile, loaded);
@@ -395,8 +490,7 @@ pub fn not_active(places: &Places, loaded: &Loaded) -> Result<Vec<Difference>> {
 
 /// Everything that a switch from one system to another would change.
 fn between(running: &Running, wanted: &Running) -> Vec<Difference> {
-    let mut found = differences(&running.setup, &wanted.setup);
-    found.retain(|difference| difference.activation >= Activation::Rebuild);
+    let mut found = running.differences(wanted);
     let mut also = |key: &str, text: &str, activation| {
         found.push(Difference {
             key: key.into(),
@@ -428,10 +522,10 @@ fn between(running: &Running, wanted: &Running) -> Vec<Difference> {
     found
 }
 
-/// The [`key`] of the system that the present profile leads to.
-pub fn present_key(service: &Service, loaded: &Loaded) -> Result<String> {
+/// The [`Keys`] of the system that the present profile leads to.
+pub fn present_keys(service: &Service, loaded: &Loaded) -> Result<Keys> {
     let places = &service.places;
-    key(
+    keys(
         places,
         &places.profile,
         &loaded.setup,
@@ -439,25 +533,33 @@ pub fn present_key(service: &Service, loaded: &Loaded) -> Result<String> {
     )
 }
 
-/// What isn't active yet, and how far it is.
+/// What isn't active yet, and how far it is: first what needs another system, then the apps that don't.
 pub fn pending(service: &Service, loaded: &Loaded) -> Result<Vec<Pending>> {
+    let mut pending = of_the_system(service, loaded)?;
+    let apps = apps::pending(service, loaded, &pending);
+    pending.extend(apps);
+    Ok(pending)
+}
+
+fn of_the_system(service: &Service, loaded: &Loaded) -> Result<Vec<Pending>> {
     let places = &service.places;
     let differences = not_active(places, loaded)?;
     if differences.is_empty() {
         return Ok(Vec::new());
     }
-    let key = present_key(service, loaded)?;
-    let ready = systems(places).remove(&key);
+    let keys = present_keys(service, loaded)?;
+    let ready = keys.find(&systems(places)).map(|(_, ready)| ready.clone());
     let now = service.builds.now();
-    let failed = now.failed.clone().filter(|failed| failed.key == key);
-    let state = if now.going_on.as_ref().is_some_and(|going| going.key == key) {
+    let is_it = |its: &Keys| its.is_same(&keys, places);
+    let failed = now.failed.clone().filter(|failed| is_it(&failed.keys));
+    let state = if now
+        .going_on
+        .as_ref()
+        .is_some_and(|going| is_it(&going.keys))
+    {
         PendingState::Building
     } else if let Some(ready) = &ready {
-        match ready
-            .waits_since
-            .as_ref()
-            .is_some_and(|since| *since == boot())
-        {
+        match ready.waits() {
             true => PendingState::NeedsRestart,
             false => PendingState::Built,
         }
@@ -565,7 +667,7 @@ pub fn at_the_next_start(service: &Arc<Service>) -> Vec<Pending> {
 
 /// The profile of this computer, frozen, and the key of the system it leads to.
 pub struct Wanted {
-    pub key: String,
+    pub keys: Keys,
     pub snapshot: Snapshot,
     pub machine: Machine,
 }
@@ -602,13 +704,13 @@ fn wanted(service: &Service) -> Result<Wanted> {
             continue;
         };
         let machine = machine(places, &loaded);
-        let before = key(places, &places.profile, &loaded.setup, &machine)?;
+        let before = keys(places, &places.profile, &loaded.setup, &machine)?;
         let snapshot = freeze(service, &places.profile, &loaded)?;
-        let after = key(places, &places.profile, &loaded.setup, &machine)?;
+        let after = keys(places, &places.profile, &loaded.setup, &machine)?;
         let same = matches!(service.now(), Now::Good(now) if now.setup == loaded.setup);
         if same && before == after {
             return Ok(Wanted {
-                key: after,
+                keys: after,
                 snapshot,
                 machine,
             });
@@ -622,44 +724,56 @@ fn wanted(service: &Service) -> Result<Wanted> {
 
 /// Builds what isn't active yet. Asking again while the same is being built joins that build. If the profile has changed
 /// since, the running build is stopped, because nobody wants its result any more. Returns the job.
+///
+/// Apps that need no build are on their way already. If some of them failed or were stopped, this tries them once more. If
+/// nothing else is missing, the job only waits for them.
 pub async fn build(service: &Arc<Service>) -> Result<String> {
-    let (loaded, key) = service
+    let (loaded, keys, differences) = service
         .apart(|service| {
             let loaded = service.loaded()?;
             if let Now::Broken { problems, .. } = service.now() {
                 return Err(problems.into());
             }
-            let key = present_key(service, &loaded)?;
-            Ok((loaded, key))
+            let keys = present_keys(service, &loaded)?;
+            let differences = not_active(&service.places, &loaded)?;
+            Ok((loaded, keys, differences))
         })
         .await?;
+    if differences.is_empty() {
+        if let Some(job) = apps::wait_for_all(service, &loaded).await? {
+            return Ok(job);
+        }
+    } else {
+        apps::ask(service);
+    }
     let old = service.builds.now().going_on.clone();
     if let Some(going) = old.filter(|going| going.alone) {
-        if going.key == key {
+        if going.keys.is_same(&keys, &service.places) {
             return Ok(going.job);
         }
         // It may have ended a moment ago, which is just as good.
         let _ = service.jobs.cancel(&going.job);
     }
-    let ready = systems(&service.places).remove(&key);
+    let systems = systems(&service.places);
+    let ready = keys.find(&systems).map(|(_, ready)| ready);
     if let Some(ready) = ready.filter(|ready| ready.system.exists()) {
         // Such as after an update, which was built before it got into the profile.
         let result = json!({"snapshot": ready.snapshot});
         return Ok(service.jobs.done("build", "Ready to activate", result));
     }
-    let text = match not_active(&service.places, &loaded)?.as_slice() {
+    let text = match differences.as_slice() {
         [] => "Building your system".to_owned(),
         [one] => format!("Building: {}", one.text),
         [one, more @ ..] => format!("Building: {} and {} more", one.text, more.len()),
     };
-    let (builder, its_key) = (Arc::clone(service), key.clone());
+    let (builder, its_keys) = (Arc::clone(service), keys.clone());
     let id = service
         .jobs
         .start(Order::new("build", text), |job| async move {
-            let done = build_as(&builder, &job, its_key, true).await;
+            let done = build_as(&builder, &job, its_keys, true).await;
             done.map(|(wanted, _)| json!({"snapshot": wanted.snapshot.id}))
         });
-    service.builds.begins(&key, &id, true);
+    service.builds.begins(&keys, &id, true);
     service.tell(News::Status);
     Ok(id)
 }
@@ -668,12 +782,12 @@ pub async fn build(service: &Arc<Service>) -> Result<String> {
 /// if it fails, the reason stays there with **Retry** and **Undo**. Builds exactly what the profile and its lock file say,
 /// because the owner may have reviewed that.
 pub async fn build_present(service: &Arc<Service>, job: &Handle) -> Result<(Wanted, Prepared)> {
-    let key = service
-        .apart(|service| present_key(service, &*service.loaded()?))
+    let keys = service
+        .apart(|service| present_keys(service, &*service.loaded()?))
         .await?;
-    service.builds.begins(&key, &job.id, false);
+    service.builds.begins(&keys, &job.id, false);
     service.tell(News::Status);
-    build_as(service, job, key, false).await
+    build_as(service, job, keys, false).await
 }
 
 /// Freezes the profile and makes its system ready, and notes how that ended. With `pin`, a lock file that is for another
@@ -681,15 +795,15 @@ pub async fn build_present(service: &Arc<Service>, job: &Handle) -> Result<(Want
 async fn build_as(
     service: &Arc<Service>,
     job: &Handle,
-    mut key: String,
+    mut keys: Keys,
     pin: bool,
 ) -> Result<(Wanted, Prepared)> {
     let work = async {
         if pin && others::updates::pin_build(service, job).await? {
-            key = service
-                .apart(|service| present_key(service, &*service.loaded()?))
+            keys = service
+                .apart(|service| present_keys(service, &*service.loaded()?))
                 .await?;
-            service.builds.is_about(&key, &job.id);
+            service.builds.is_about(&keys, &job.id);
             service.tell(News::Status);
         }
         let wanted = job
@@ -699,8 +813,10 @@ async fn build_as(
         Ok((wanted, prepared))
     };
     let done: Result<(Wanted, Prepared)> = work.await;
-    service.builds.ended(&key, &job.id, done.as_ref().err());
+    service.builds.ended(&keys, &job.id, done.as_ref().err());
     service.tell(News::Status);
+    // The next system may want its apps as well.
+    service.apps.matter.notify_one();
     done.map_err(|failure| Failure {
         text: split(&failure.text).0,
         ..failure
@@ -708,7 +824,7 @@ async fn build_as(
 }
 
 /// The sentence for the owner, and what Nix said.
-fn split(text: &str) -> (String, Option<String>) {
+pub(crate) fn split(text: &str) -> (String, Option<String>) {
     match text.split_once("\n\n") {
         Some((sentence, log)) => (sentence.to_owned(), Some(log.to_owned())),
         None => (text.to_owned(), None),
@@ -720,16 +836,34 @@ pub async fn build_now(service: &Arc<Service>, job: &Handle, wanted: &Wanted) ->
     let prepared = job
         .unless_cancelled(prepare(service, job, &wanted.snapshot, &wanted.machine))
         .await?;
-    let ready = Ready::of(&prepared);
-    let key = wanted.key.clone();
+    let (ready, keys) = (Ready::of(&prepared), wanted.keys.clone());
     service
-        .apart(move |service| {
-            remember(&service.places, |systems| {
-                systems.insert(key, ready);
-            })
-        })
+        .apart(move |service| note(&service.places, &keys, ready))
         .await?;
     Ok(prepared)
+}
+
+/// Notes a system that is ready.
+fn note(places: &Places, keys: &Keys, ready: Ready) -> Result<()> {
+    remember(places, |systems| {
+        systems.insert(keys.of_system(&ready.system).to_owned(), ready);
+    })
+}
+
+/// Makes a system ready that was built earlier, with the snapshot that it was built from. A new one would lead to another
+/// system, although nothing in it differs.
+pub async fn once_more(
+    service: &Arc<Service>,
+    job: &Handle,
+    ready: &Ready,
+    machine: &Machine,
+) -> Result<Prepared> {
+    let id = ready.snapshot.clone();
+    let snapshot = service
+        .apart(move |service| Ok(Snapshot::open(&service.places.snapshots(), &id)?))
+        .await?;
+    job.unless_cancelled(prepare(service, job, &snapshot, machine))
+        .await
 }
 
 fn no_helper() -> Failure {
@@ -738,13 +872,18 @@ fn no_helper() -> Failure {
     )
 }
 
-/// Notes that the system of a snapshot is ready, if it is the one that the present profile leads to.
+/// Notes that the system of a snapshot is ready, if it is the one that the present profile leads to. The profile can have other
+/// apps by now.
 pub fn is_ready(service: &Service, snapshot: &str, prepared: &Prepared) -> Result<()> {
-    let wanted = wanted(service)?;
-    if wanted.snapshot.id == snapshot {
-        remember(&service.places, |systems| {
-            systems.insert(wanted.key, Ready::of(prepared));
-        })?;
+    let places = &service.places;
+    let loaded = service.loaded()?;
+    let present = present_keys(service, &loaded)?;
+    let frozen = Snapshot::open(&places.snapshots(), snapshot)?;
+    let machine = machine(places, &loaded);
+    let its = keys(places, &frozen.folder, &frozen.setup, &machine)?;
+    let system = Path::new(&prepared.system);
+    if its.of_system(system) == present.of_system(system) {
+        note(places, &present, Ready::of(prepared))?;
     }
     Ok(())
 }
@@ -880,13 +1019,26 @@ impl Switched {
     }
 }
 
-/// Switches to a system that is ready, at once or with the next restart. `setup` is what it was made from.
-pub async fn switch(
-    service: &Arc<Service>,
-    prepared: &Prepared,
-    key: &str,
-    running: Running,
-) -> Result<Switched> {
+/// What a switch leads to.
+pub struct Next<'a> {
+    pub prepared: &'a Prepared,
+    /// What runs then.
+    pub running: Running,
+    /// The set of apps that goes with it. `None`: the one that is there.
+    pub set: Option<&'a Set>,
+    /// The profile is that of a visit. With a restart, its apps wait as well.
+    pub is_visit: bool,
+}
+
+/// Switches to a system that is ready, at once or with the next restart. Its apps follow at once, or before anybody signs in
+/// after the restart.
+pub async fn switch(service: &Arc<Service>, next: Next<'_>) -> Result<Switched> {
+    let Next {
+        prepared,
+        running,
+        set,
+        is_visit,
+    } = next;
     let bus = service
         .helper(doma_bus::ACTIVATION)
         .await?
@@ -897,7 +1049,16 @@ pub async fn switch(
     } else {
         "now"
     };
+    // An app that is on its way has to wait, or it would be made for the system from before.
+    let turn = apps::turn(service).await;
     helper.switch(&prepared.id, when).await?;
+    if !prepared.needs_restart
+        && let Err(failure) = apps::take(service, set).await
+    {
+        // The system is there. Its apps are as well, and only the link is missing.
+        tracing::warn!("The apps don't belong to the new system yet: {failure}");
+    }
+    drop(turn);
     let generations: Vec<Generation> = serde_json::from_str(&helper.generations().await?)?;
     let generation = generations
         .iter()
@@ -910,13 +1071,17 @@ pub async fn switch(
         generation: generation.map(|generation| generation.number),
         needs_restart: prepared.needs_restart,
     };
-    let (key, waits) = (key.to_owned(), prepared.needs_restart);
+    let waits = prepared.needs_restart;
+    let with_apps = is_visit.then(|| running.setup.software.apps.clone());
+    let system = PathBuf::from(&prepared.system);
     service
         .apart(move |service| {
             remember(&service.places, |systems| {
-                for (its, ready) in systems.iter_mut() {
+                for ready in systems.values_mut() {
                     // Only one of them starts next.
-                    ready.waits_since = (waits && *its == key).then(boot);
+                    let is_it = waits && ready.system == system;
+                    ready.waits_since = is_it.then(boot);
+                    ready.with_apps = with_apps.clone().filter(|_| is_it);
                 }
             })?;
             if !waits {
@@ -930,6 +1095,7 @@ pub async fn switch(
     }
     service.names_matter.notify_one();
     service.tell(News::Status);
+    service.apps.matter.notify_one();
     Ok(switched)
 }
 
@@ -952,18 +1118,69 @@ pub async fn stay_with(service: &Arc<Service>, running: u64) -> Result<()> {
             remember(&service.places, |systems| {
                 for ready in systems.values_mut() {
                     ready.waits_since = None;
+                    ready.with_apps = None;
                 }
             })
         })
-        .await
+        .await?;
+    service.apps.matter.notify_one();
+    Ok(())
+}
+
+/// Notes that a system starts next which ran here before, because of a Return. `leads_there` says whether the present profile
+/// leads to it. If not, something wasn't active when the visit began.
+pub fn waits_again(service: &Service, before: &Generation, leads_there: bool) -> Result<()> {
+    let loaded = service.loaded()?;
+    let places = &service.places;
+    let keys = present_keys(service, &loaded)?;
+    let system = PathBuf::from(&before.system);
+    let apps = loaded.setup.software.apps.clone();
+    remember(places, |systems| {
+        let mut known = systems.iter().filter(|(_, ready)| ready.system == system);
+        // It can be from the installer, which notes nothing here.
+        let key = match known.next() {
+            Some((key, _)) => key.clone(),
+            None if leads_there => keys.of_system(&system).to_owned(),
+            None => format!("generation-{}", before.number),
+        };
+        let ready = systems.entry(key.clone()).or_insert_with(|| Ready {
+            snapshot: before.snapshot.clone().unwrap_or_default(),
+            prepared: String::new(),
+            system,
+            needs_restart: true,
+            reasons: Vec::new(),
+            waits_since: None,
+            with_apps: None,
+            made: timestamp(),
+        });
+        ready.waits_since = Some(boot());
+        ready.with_apps = Some(apps);
+        for (_, ready) in systems.iter_mut().filter(|(its, _)| **its != key) {
+            ready.waits_since = None;
+            ready.with_apps = None;
+        }
+    })
+}
+
+/// All apps of the profile when a visit or a Return has brought a system that waits for a restart. `None` if there is none.
+pub fn apps_that_wait(places: &Places) -> Option<Vec<String>> {
+    let mut systems = systems(places).into_values().filter(Ready::waits);
+    systems.find_map(|ready| ready.with_apps)
+}
+
+/// The systems that may run next: the one that is ready for the present profile, and the one that waits for a restart.
+pub fn still_to_come(service: &Service, loaded: &Loaded) -> Result<Vec<PathBuf>> {
+    let keys = present_keys(service, loaded)?;
+    let systems = systems(&service.places);
+    let ready = keys.find(&systems).map(|(_, ready)| ready);
+    let waiting = systems.values().filter(|ready| ready.waits());
+    let next = ready.into_iter().chain(waiting);
+    Ok(next.map(|ready| ready.system.clone()).collect())
 }
 
 /// Whether another system starts next than the one that runs.
 fn one_waits(places: &Places) -> bool {
-    let now = boot();
-    systems(places)
-        .values()
-        .any(|ready| ready.waits_since.as_ref() == Some(&now))
+    systems(places).values().any(Ready::waits)
 }
 
 /// The system that runs now.
@@ -992,11 +1209,8 @@ pub async fn follow(service: Arc<Service>) {
 /// `last` is where the profile led at the last look. Returns where it leads now, if a version waits.
 ///
 /// Only a change of the profile takes a version back. The owner can also activate one that isn't in the profile.
-async fn take_back_what_waits(
-    service: &Arc<Service>,
-    last: Option<String>,
-) -> Result<Option<String>> {
-    let (key, taken_back) = service
+async fn take_back_what_waits(service: &Arc<Service>, last: Option<Keys>) -> Result<Option<Keys>> {
+    let (keys, taken_back) = service
         .apart(move |service| {
             let Now::Good(loaded) = service.now() else {
                 return Ok((last, false));
@@ -1004,19 +1218,19 @@ async fn take_back_what_waits(
             if !one_waits(&service.places) {
                 return Ok((None, false));
             }
-            let key = present_key(service, &loaded)?;
-            let changed = last.is_some_and(|last| last != key);
+            let keys = present_keys(service, &loaded)?;
+            let changed = last.is_some_and(|last| !last.is_same(&keys, &service.places));
             let taken_back = changed
                 && service.visiting()?.is_none()
                 && not_active(&service.places, &loaded)?.is_empty();
-            Ok((Some(key), taken_back))
+            Ok((Some(keys), taken_back))
         })
         .await?;
     if taken_back && let Some(running) = running_generation(service).await? {
         stay_with(service, running.number).await?;
         service.tell(News::Status);
     }
-    Ok(key)
+    Ok(keys)
 }
 
 /// Activates what was built from this snapshot. Returns the job.
@@ -1036,7 +1250,6 @@ pub async fn activate_as_agreed(service: &Arc<Service>, snapshot: &str) -> Resul
 
 /// From the running system to one that is built.
 struct Step {
-    key: String,
     frozen: Snapshot,
     machine: Machine,
     running: Running,
@@ -1053,22 +1266,22 @@ impl Step {
                     return Err(Failure::on_a_visit());
                 }
                 let places = &service.places;
-                let ready = systems(places)
-                    .into_iter()
-                    .find(|(_, ready)| ready.snapshot == id);
-                let (key, _) = ready.ok_or_else(|| {
-                    Failure::refused(
+                let systems = systems(places);
+                if !systems.values().any(|ready| ready.snapshot == id) {
+                    return Err(Failure::refused(
                         "This version isn't built yet. Build it first, and then activate it.",
-                    )
-                })?;
+                    ));
+                }
                 let loaded = service.loaded()?;
                 let machine = machine(places, &loaded);
-                let wanted = self::key(places, &places.profile, &loaded.setup, &machine)?;
                 let frozen = Snapshot::open(&places.snapshots(), &id)?;
+                let present = present_keys(service, &loaded)?;
+                let present = present.find(&systems).map(|(_, ready)| ready);
+                let is_wanted = present.is_some_and(|ready| ready.snapshot == id);
                 // The settings of the session may have moved on since the build. If anything else has, this is an older
                 // state of the profile, and Your changes shows the difference.
                 let running = Running {
-                    setup: match wanted == key {
+                    setup: match is_wanted {
                         true => loaded.setup.clone(),
                         false => frozen.setup.clone(),
                     },
@@ -1077,10 +1290,10 @@ impl Step {
                         .map(|lock| hash(&lock)),
                     hardware: Some(machine.hardware.clone()),
                     from_folder: frozen.manifest()?.build == doma_snapshot::Build::Folder,
+                    needs: None,
                 };
                 let changes = between(&Running::read(places, &loaded)?, &running);
                 Ok(Step {
-                    key,
                     frozen,
                     machine,
                     running,
@@ -1093,7 +1306,6 @@ impl Step {
     /// Returns the job.
     fn take(self, service: &Arc<Service>) -> String {
         let Step {
-            key,
             frozen,
             machine,
             running,
@@ -1105,11 +1317,22 @@ impl Step {
             // It is there already, unless somebody has cleaned up. The helper also looks again what a switch would do.
             let prepared = prepare(&service, &job, &frozen, &machine);
             let prepared = job.unless_cancelled(prepared).await?;
+            // The apps are those of today, also if the system is from last week.
+            let apps = service.loaded()?.setup.software.apps.clone();
+            let system = Path::new(&prepared.system);
+            let set = apps::for_system(&service, &job, system, &apps, Exactly::WhatIsThere);
+            let set = set.await?;
             job.keeps_going(
                 "Doma is switching to the new version, and that can't be stopped halfway.",
             )?;
             job.say("Switching to the new version", None);
-            let switched = switch(&service, &prepared, &key, running).await?;
+            let next = Next {
+                prepared: &prepared,
+                running,
+                set: set.as_ref(),
+                is_visit: false,
+            };
+            let switched = switch(&service, next).await?;
             Ok(switched.result())
         })
     }
@@ -1132,10 +1355,9 @@ pub fn back(service: &Service, loaded: &Loaded, key: &str) -> Result<Back> {
             "The change \"{key}\" isn't there any more. Look at your changes again."
         ))
     };
-    if !not_active(places, loaded)?
-        .iter()
-        .any(|difference| difference.key == key)
-    {
+    let mut waiting = not_active(places, loaded)?;
+    waiting.extend(apps::not_active(places, loaded));
+    if !waiting.iter().any(|difference| difference.key == key) {
         return Err(gone());
     }
     if key == "lock" {
@@ -1185,4 +1407,67 @@ pub fn back(service: &Service, loaded: &Loaded, key: &str) -> Result<Back> {
             None => Change::Unset { key, computers },
         },
     ]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What is ready by an older Doma stays ready, and an app that needs no build changes nothing about it.
+    #[test]
+    fn a_system_has_two_keys_and_one_is_that_of_older_versions() {
+        let folder = tempfile::tempdir().unwrap();
+        let at = |name: &str| folder.path().join(name);
+        let places = Places {
+            home: at("home"),
+            profile: at("profile"),
+            state: at("state"),
+            system: at("system"),
+            about: at("system.json"),
+            greeter: at("greeter"),
+            programs: at("bin"),
+            apps: at("apps"),
+        };
+        std::fs::create_dir(at("profile")).unwrap();
+        std::fs::write(at("profile/flake.lock"), "{}").unwrap();
+        let machine = Machine {
+            computer: "desktop".into(),
+            hardware: Hardware::default(),
+        };
+        let keys = |apps: &[&str]| {
+            let setup =
+                json!({"schema": 1, "name": "A", "build": "1.0", "software": {"apps": apps}});
+            let setup: Setup = serde_json::from_value(setup).unwrap();
+            keys(&places, &places.profile, &setup, &machine).unwrap()
+        };
+        let one = keys(&["steam", "krita"]);
+        // As Doma 0.2.1 put it together, with the apps where the names of the settings have them.
+        let setup: Setup =
+            serde_json::from_value(json!({"schema": 1, "name": "A", "build": "1.0"})).unwrap();
+        let all = serde_json::to_value(setup).unwrap();
+        let mut parts = BTreeMap::new();
+        for entry in &Schema::current().profile {
+            let mut names = entry.key.split('.');
+            let value = names.try_fold(&all, |value, name| value.get(name));
+            if let Some(value) = value.filter(|_| entry.activation >= Activation::Rebuild) {
+                parts.insert(entry.key.clone(), value.clone());
+            }
+        }
+        parts.insert("software.apps".into(), json!(["steam", "krita"]));
+        let machine: Value = serde_json::from_slice(&machine.to_json().unwrap()).unwrap();
+        let older = format!(
+            r#"{{"setup":{},"files":{{}},"lock":"{}","local-build":null,"machine":{machine}}}"#,
+            json!(parts),
+            hash(b"{}"),
+        );
+        assert_eq!(one.inside, hash(older.as_bytes()));
+
+        let other = keys(&["steam", "blender", "krita"]);
+        assert_ne!(one.inside, other.inside);
+        assert_eq!(one.apart, other.apart);
+        assert_ne!(one.apart, keys(&["krita"]).apart);
+        // Without any, a system that has its apps in it isn't one that leaves them out.
+        let none = keys(&[]);
+        assert_ne!(none.inside, none.apart);
+    }
 }

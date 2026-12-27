@@ -109,6 +109,7 @@ read word < '{}'
         system: at("system"),
         about: at("system.json"),
         greeter: at("greeter"),
+        apps: at("apps"),
         programs: at("build/bin"),
     };
     let runtime = tokio::runtime::Builder::new_current_thread()

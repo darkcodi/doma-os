@@ -1,17 +1,24 @@
 //! A computer in a temporary folder: a home folder, a message bus of its own, the real service, and stand-ins for the
-//! helpers and the confirmation prompt.
+//! helpers, the confirmation prompt and Nix.
+//!
+//! The running system is a folder in a store of its own, and so are the sets of apps that the stand-in for Nix makes. The first
+//! system says nothing about what it was made from, as on a virtual screen: the profile counts as active that is there at the
+//! first look. Those that the stand-in for the activation helper makes say everything.
 
 // Every test file uses another part of this.
 #![allow(dead_code)]
 
 use doma_bus::types::{Applied, Ask, Folder, Job, JobState};
 use doma_bus::{ProfileProxy, types};
-use doma_profile::{Change, Setup};
+use doma_profile::{Change, Profile, Setup};
 use futures_util::StreamExt;
+use sha2::{Digest, Sha256};
 use std::fs;
 use std::io::{BufRead, BufReader};
+use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::{Notify, mpsc};
@@ -43,8 +50,10 @@ pub struct Computer {
     bus: Child,
     address: String,
     service: Option<Child>,
-    /// The connection of the test. It has the name of no program, so the service asks before anything big.
+    /// The connection of the test. It is none of Doma's own programs, so the service asks before anything big.
     pub connection: zbus::Connection,
+    /// The owner agrees to everything, as long as no other [`Prompt`] is there.
+    agrees: zbus::Connection,
 }
 
 impl Drop for Computer {
@@ -56,22 +65,79 @@ impl Drop for Computer {
     }
 }
 
+/// Which apps are a part of a system.
+const NEEDS: &str = include_str!("../../../../crates/profile/src/needs-system.txt");
+
+/// The hash of a name in a store.
+fn hash(text: &str) -> String {
+    let hash = hex::encode(Sha256::digest(text));
+    hash[..32].replace('e', "f")
+}
+
+/// Puts a link in the place of another one, or of nothing.
+fn relink(to: &Path, link: &Path) {
+    let _ = fs::remove_file(link);
+    symlink(to, link).unwrap();
+}
+
+/// Which nixpkgs a profile or a snapshot names, for the stand-in for Nix.
+fn revision(folder: &Path) -> String {
+    let lock = fs::read(folder.join("flake.lock")).unwrap_or_default();
+    let lock: serde_json::Value = serde_json::from_slice(&lock).unwrap_or_default();
+    let revision = &lock["nodes"]["nixpkgs"]["locked"]["rev"];
+    revision.as_str().unwrap_or("none").to_owned()
+}
+
+/// Gives a system the file that makes sets for it.
+fn give_maker(root: &Path, system: &Path, revision: &str) -> PathBuf {
+    let revision = format!("{revision}\n");
+    let maker = format!("store/{}-make-apps.nix", hash(&revision));
+    let maker = root.join(maker);
+    fs::write(&maker, revision).unwrap();
+    relink(&maker, &system.join("doma/make-apps.nix"));
+    relink(
+        &root.join("nix/needs"),
+        &system.join("doma/needs-system.txt"),
+    );
+    maker
+}
+
 impl Computer {
     /// Without a profile, and without the service.
     pub async fn empty() -> Computer {
         let folder = tempfile::tempdir().unwrap();
         let root = folder.path();
-        for place in ["home/.config", "run", "system/doma"] {
+        let first = root.join(format!("store/{}-nixos-system-first", hash("first")));
+        for place in ["home/.config", "run", "bin", "apps/amber", "nix"] {
             fs::create_dir_all(root.join(place)).unwrap();
         }
+        for place in ["here", "fails", "lacks", "hold", "services", "kill"] {
+            fs::create_dir(root.join("nix").join(place)).unwrap();
+        }
+        fs::create_dir_all(first.join("doma")).unwrap();
+        symlink(&first, root.join("system")).unwrap();
+        fs::write(root.join("nix/needs"), NEEDS).unwrap();
+        // A test can put another one into `bin`, which leaves the rest to this one. `cp` writes them, because a program that this
+        // process has open for writing can't be started.
+        let nix = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/common/bin/nix");
+        for place in ["bin", "nix"] {
+            let mut copy = Command::new("cp");
+            let copied = copy.arg(&nix).arg(root.join(place)).status();
+            assert!(copied.unwrap().success());
+        }
+        // Until the first start of the service, nobody knows which one it is.
+        fs::write(first.join("doma/make-apps.nix"), "").unwrap();
         let (bus, address) = start_bus(root);
         let connection = connect(&address).await;
+        let agrees = connect(&address).await;
+        Prompt::new("yes").serve(&agrees).await;
         let computer = Computer {
             folder,
             bus,
             address,
             service: None,
             connection,
+            agrees,
         };
         computer.write(".local/state/doma/local.toml", "computer = \"desktop\"\n");
         computer
@@ -85,8 +151,150 @@ impl Computer {
         computer
     }
 
+    /// The running system is from before there were sets of apps. It has all of them in it.
+    pub fn is_older(&self) {
+        fs::remove_file(self.outside("system/doma/make-apps.nix")).unwrap();
+    }
+
+    /// At the first start, the apps of the profile are there, as after an installation.
+    fn install(&self) {
+        let maker = self.outside("system/doma/make-apps.nix");
+        if !fs::read(&maker).is_ok_and(|text| text.is_empty()) {
+            return;
+        }
+        let profile = Profile::load(&self.home(".config/doma"), None);
+        let known = profile.and_then(|profile| {
+            let known = profile.computers().contains(&"desktop".to_owned());
+            profile.setup(known.then_some("desktop"))
+        });
+        match known {
+            Ok(setup) => self.has_apps(&setup.software.apps),
+            Err(_) => drop(self.give_maker()),
+        }
+    }
+
+    fn give_maker(&self) -> PathBuf {
+        let system = self.outside("system").canonicalize().unwrap();
+        let revision = revision(&self.home(".config/doma"));
+        give_maker(self.folder.path(), &system, &revision)
+    }
+
+    /// Lets a set with these apps count, as whoever has installed the computer did.
+    pub fn has_apps(&self, apps: &[String]) {
+        let maker = self.give_maker();
+        self.make_set(&maker, apps);
+        let set = self.root_of(&maker, apps).canonicalize().unwrap();
+        relink(&set, &self.outside("apps/amber/profile"));
+        fs::remove_file(self.nix("calls")).unwrap();
+    }
+
+    /// The link that keeps a set.
+    pub fn root_of(&self, maker: &Path, apps: &[String]) -> PathBuf {
+        let key = doma_profile_service::sets::key(maker, apps);
+        self.outside("apps/amber/doma").join(key)
+    }
+
+    /// Has Nix make a set, as somebody else would.
+    pub fn make_set(&self, maker: &Path, apps: &[String]) {
+        let root = self.root_of(maker, apps);
+        fs::create_dir_all(root.parent().unwrap()).unwrap();
+        let nix = |arguments: &[&str]| {
+            let mut nix = Command::new(self.nix("nix"));
+            let output = nix.args(arguments).output().unwrap();
+            assert!(output.status.success(), "{output:?}");
+            output.stdout
+        };
+        let apps = serde_json::to_string(apps).unwrap();
+        let maker = maker.to_str().unwrap();
+        let plan = nix(&[
+            "eval", "--json", "--file", maker, "--argstr", "apps", &apps, "drvPath",
+        ]);
+        let plan: String = serde_json::from_slice(&plan).unwrap();
+        let root = root.to_str().unwrap();
+        nix(&[
+            "build",
+            "--json",
+            "--out-link",
+            root,
+            &format!("{plan}^out"),
+        ]);
+    }
+
+    /// The file that makes sets for the running system.
+    pub fn maker(&self) -> PathBuf {
+        let maker = self.outside("system/doma/make-apps.nix");
+        maker.canonicalize().unwrap()
+    }
+
+    /// The confirmation prompt isn't there any more.
+    pub async fn nobody_asks(&self) {
+        let name = doma_bus::CONFIRM.bus;
+        self.agrees.release_name(name).await.unwrap();
+    }
+
+    /// Something that the stand-in for Nix looks at.
+    pub fn nix(&self, name: &str) -> PathBuf {
+        self.outside("nix").join(name)
+    }
+
+    /// What the stand-in for Nix was asked since the last time that a test wanted to know.
+    pub fn asked_nix(&self) -> Vec<String> {
+        let calls = self.nix("calls");
+        let text = fs::read_to_string(&calls).unwrap_or_default();
+        let _ = fs::remove_file(calls);
+        text.lines().map(str::to_owned).collect()
+    }
+
+    /// The download of an app waits until the returned function is called.
+    pub fn hold(&self, app: &str) -> impl FnOnce() + use<> {
+        let pipe = self.nix("hold").join(app);
+        let made = Command::new("mkfifo").arg(&pipe).status().unwrap();
+        assert!(made.success());
+        move || {
+            fs::write(&pipe, "go on\n").unwrap();
+            fs::remove_file(pipe).unwrap();
+        }
+    }
+
+    /// The set that counts.
+    pub fn set(&self) -> PathBuf {
+        self.outside("apps/amber/profile").canonicalize().unwrap()
+    }
+
+    /// The apps that a session finds. Each of them really is in the folder that the link leads to.
+    pub fn apps(&self) -> Vec<String> {
+        let programs = fs::read_dir(self.outside("apps/amber/profile/bin"));
+        let programs = programs.into_iter().flatten();
+        let mut names: Vec<String> = programs
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    }
+
+    /// Waits until nothing is on its way any more, and returns the apps that a session finds.
+    pub async fn settled(&self) -> Vec<String> {
+        let is_on_its_way = |one: &types::Pending| one.state == types::PendingState::Building;
+        self.status_until(|status| !status.pending.iter().any(is_on_its_way))
+            .await;
+        self.apps()
+    }
+
+    /// Turns the computer off and on again: whatever starts by default runs then.
+    pub async fn restart(&mut self, helper: &Activation) {
+        self.stop().await;
+        helper.restart();
+        let systems = self.home(".local/state/doma/systems.json");
+        if let Ok(text) = fs::read_to_string(&systems) {
+            let boot = fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap();
+            fs::write(systems, text.replace(boot.trim(), "another-start")).unwrap();
+        }
+        self.start().await;
+    }
+
     /// Starts the real program and waits until it has its name.
     pub async fn start(&mut self) {
+        self.install();
         let name = doma_bus::PROFILE.bus;
         let bus = zbus::fdo::DBusProxy::new(&self.connection).await.unwrap();
         let mut owners = bus
@@ -121,6 +329,8 @@ impl Computer {
             .env("USER", "amber")
             .env("DOMA_SCREEN", "test")
             .env("DOMA_PERSISTENT", self.folder.path().join("persistent"))
+            .env("DOMA_STORE", self.outside("store"))
+            .env("DOMA_APPS", self.outside("apps/amber"))
             .env(
                 "DOMA_LOG",
                 std::env::var("DOMA_LOG").unwrap_or("warn".into()),
@@ -342,6 +552,16 @@ impl Listener {
         in_time(self.signals.recv()).await.unwrap()
     }
 
+    /// The same, whatever jobs say meanwhile.
+    pub async fn next_but_jobs(&mut self) -> Signal {
+        loop {
+            match self.next().await {
+                Signal::Job(_) => {}
+                signal => return signal,
+            }
+        }
+    }
+
     /// The next time that settings change.
     pub async fn changed(&mut self) -> Vec<String> {
         loop {
@@ -532,10 +752,19 @@ pub struct Activation {
     pub named: Arc<Notify>,
     prepared: Arc<Mutex<Vec<types::Prepared>>>,
     pub generations: Arc<Mutex<Vec<types::Generation>>>,
+    /// Where the systems are made.
+    root: Arc<Mutex<PathBuf>>,
+    /// What the next systems have in `sw`.
+    pub packages: Arc<Mutex<Option<PathBuf>>>,
+    /// The next systems are from a Doma that has the apps in them.
+    pub makes_older: Arc<Mutex<bool>>,
+    /// The number of the generation that starts by default.
+    default: Arc<Mutex<Option<u64>>>,
 }
 
 impl Activation {
     pub async fn on(&self, computer: &Computer) -> zbus::Connection {
+        *self.root.lock().unwrap() = computer.folder.path().to_owned();
         let connection = computer.other().await;
         let name = doma_bus::ACTIVATION;
         connection
@@ -549,6 +778,51 @@ impl Activation {
 
     pub fn calls(&self) -> Vec<String> {
         self.calls.lock().unwrap().clone()
+    }
+
+    /// Makes a system from a snapshot, as the Doma build in it would.
+    fn make(&self, id: &str, snapshot: &Path, hardware: &[u8]) -> PathBuf {
+        let root = self.root.lock().unwrap().clone();
+        let system = root.join(format!("store/{}-nixos-system-desktop", hash(id)));
+        if system.exists() {
+            return system;
+        }
+        let doma = system.join("doma");
+        fs::create_dir_all(&doma).unwrap();
+        for name in ["setup.json", "snapshot.json", "flake.lock"] {
+            if snapshot.join(name).exists() {
+                fs::copy(snapshot.join(name), doma.join(name)).unwrap();
+            }
+        }
+        fs::write(doma.join("hardware.json"), hardware).unwrap();
+        if !*self.makes_older.lock().unwrap() {
+            give_maker(&root, &system, &revision(snapshot));
+        }
+        if *self.needs_restart.lock().unwrap() {
+            fs::write(system.join("kernel"), id).unwrap();
+        }
+        if let Some(packages) = &*self.packages.lock().unwrap() {
+            symlink(packages, system.join("sw")).unwrap();
+        }
+        system
+    }
+
+    /// Lets a generation run.
+    fn run(&self, number: u64) {
+        let mut generations = self.generations.lock().unwrap();
+        for known in generations.iter_mut() {
+            known.current = known.number == number;
+            if known.current && Path::new(&known.system).exists() {
+                let link = self.root.lock().unwrap().join("system");
+                relink(Path::new(&known.system), &link);
+            }
+        }
+    }
+
+    fn restart(&self) {
+        if let Some(number) = *self.default.lock().unwrap() {
+            self.run(number);
+        }
     }
 }
 
@@ -579,7 +853,7 @@ impl Activation {
         let reasons = self.reasons.lock().unwrap().clone();
         let older = reasons.is_none();
         let prepared = types::Prepared {
-            system: format!("/nix/store/{id}-nixos-system"),
+            system: self.make(&id, &folder, &hardware).display().to_string(),
             id,
             snapshot,
             needs_restart: *self.needs_restart.lock().unwrap(),
@@ -624,22 +898,24 @@ impl Activation {
         if let Some(why) = self.switch_fails.lock().unwrap().take() {
             return Err(doma_bus::Error::Failed(why));
         }
-        let mut generations = self.generations.lock().unwrap();
-        for generation in generations.iter_mut() {
-            generation.current &= when != "now";
-        }
-        let number = generations.len() as u64 + 1;
-        generations.insert(
-            0,
-            types::Generation {
+        let number = {
+            let mut generations = self.generations.lock().unwrap();
+            let number = generations.len() as u64 + 1;
+            let generation = types::Generation {
                 number,
                 system: found.system,
                 snapshot: Some(found.snapshot),
                 time: "2026-12-24T14:05:00+01:00".into(),
-                current: when == "now",
+                current: false,
                 booted: false,
-            },
-        );
+            };
+            generations.insert(0, generation);
+            number
+        };
+        *self.default.lock().unwrap() = Some(number);
+        if when == "now" {
+            self.run(number);
+        }
         Ok(())
     }
 
@@ -661,8 +937,9 @@ impl Activation {
     async fn go_to(&self, generation: u64, when: String) {
         let call = format!("go to {generation} {when}");
         self.calls.lock().unwrap().push(call);
-        for known in self.generations.lock().unwrap().iter_mut() {
-            known.current = known.number == generation;
+        *self.default.lock().unwrap() = Some(generation);
+        if when == "now" {
+            self.run(generation);
         }
     }
 
@@ -675,6 +952,53 @@ impl Activation {
     ) -> zbus::Result<()>;
 }
 
+/// NetworkManager, as far as the service asks it.
+pub struct Network {
+    metered: Arc<AtomicU32>,
+    bus: zbus::Connection,
+}
+
+struct NetworkManager(Arc<AtomicU32>);
+
+#[zbus::interface(name = "org.freedesktop.NetworkManager")]
+impl NetworkManager {
+    #[zbus(property)]
+    fn metered(&self) -> u32 {
+        self.0.load(Ordering::Relaxed)
+    }
+}
+
+impl Network {
+    const NAME: &str = "org.freedesktop.NetworkManager";
+    const PLACE: &str = "/org/freedesktop/NetworkManager";
+
+    pub async fn on(computer: &Computer) -> Network {
+        let (metered, bus) = (Arc::new(AtomicU32::new(4)), computer.other().await);
+        let its = NetworkManager(Arc::clone(&metered));
+        bus.object_server().at(Self::PLACE, its).await.unwrap();
+        bus.request_name(Self::NAME).await.unwrap();
+        Network { metered, bus }
+    }
+
+    /// Whether every byte costs money, as far as anybody can tell.
+    pub fn costs(&self, money: bool) {
+        self.metered
+            .store(if money { 3 } else { 4 }, Ordering::Relaxed);
+    }
+
+    /// Tells everybody that there is a way to the internet.
+    pub async fn connected(&self) {
+        let told = self.bus.emit_signal(
+            None::<&str>,
+            Self::PLACE,
+            Self::NAME,
+            "StateChanged",
+            &70_u32,
+        );
+        told.await.unwrap();
+    }
+}
+
 /// The confirmation prompt, with an owner who has made up their mind.
 #[derive(Clone)]
 pub struct Prompt {
@@ -683,20 +1007,29 @@ pub struct Prompt {
 }
 
 impl Prompt {
-    pub async fn on(computer: &Computer, answer: &'static str) -> (Prompt, zbus::Connection) {
-        let prompt = Prompt {
+    fn new(answer: &'static str) -> Prompt {
+        Prompt {
             answer: Arc::new(Mutex::new(answer)),
             asked: Arc::default(),
-        };
+        }
+    }
+
+    pub async fn on(computer: &Computer, answer: &'static str) -> (Prompt, zbus::Connection) {
+        let prompt = Prompt::new(answer);
         let connection = computer.other().await;
-        let name = doma_bus::CONFIRM;
-        connection
-            .object_server()
-            .at(name.path, prompt.clone())
-            .await
-            .unwrap();
-        connection.request_name(name.bus).await.unwrap();
+        prompt.serve(&connection).await;
         (prompt, connection)
+    }
+
+    /// Takes the place of the one before.
+    async fn serve(&self, connection: &zbus::Connection) {
+        use zbus::fdo::RequestNameFlags;
+        let name = doma_bus::CONFIRM;
+        let server = connection.object_server();
+        server.at(name.path, self.clone()).await.unwrap();
+        let flags = RequestNameFlags::ALLOW_REPLACEMENT | RequestNameFlags::REPLACE_EXISTING;
+        let name = connection.request_name_with_flags(name.bus, flags);
+        name.await.unwrap();
     }
 
     pub fn asked(&self) -> Vec<Ask> {

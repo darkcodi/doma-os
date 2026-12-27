@@ -11,6 +11,7 @@
 //! | [`included`] | Copies of the owner's files in the repository |
 //! | [`changes`] | What isn't committed, pushed or active yet: Your changes, commits, pushes |
 //! | [`builds`] | Building and activating, with the activation helper |
+//! | [`apps`], [`sets`] | Apps that need no part of the system: getting them, and the sets of them on the disk |
 //! | [`visits`] | History: the timeline, going to a version and back |
 //! | [`names`] | What the menu before the start calls the versions |
 //! | [`arrivals`] | **Get changes** from the owner's other computers |
@@ -21,6 +22,7 @@
 //! computes for long goes through [`service::Service::apart`]. **Whoever changes something holds [`service::Writer`]**,
 //! so changes happen one after another, whoever asks for them.
 
+pub mod apps;
 pub mod arrivals;
 pub mod builds;
 pub mod bus;
@@ -37,6 +39,7 @@ pub mod others;
 pub mod own;
 pub mod places;
 pub mod service;
+pub mod sets;
 pub mod upkeep;
 pub mod visits;
 pub mod watch;

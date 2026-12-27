@@ -1,7 +1,9 @@
 //! **Get changes**: what the owner's other computers pushed (docs/ARCHITECTURE.md, "Getting changes from your other
 //! computers").
 
-use crate::builds::{self, Running, build_present, not_active, switch};
+use crate::apps::{self, Exactly};
+use crate::builds::{self, Next, Running, build_present, not_active, switch};
+use crate::caller::Caller;
 use crate::changes::{address, gather, look_now};
 use crate::error::{Failure, Result};
 use crate::included::{self, Seen, Waiting};
@@ -10,6 +12,7 @@ use crate::others::place::{Content, Home, Placed};
 use crate::others::{self, Here, secrets};
 use crate::places::Places;
 use crate::service::{News, Now, Service, Writer};
+use crate::sets;
 use doma_bus::types::{Answer, Incoming};
 use doma_history::{FileChange, Outcome, Place, Repository};
 use doma_secrets::Replace;
@@ -30,11 +33,21 @@ pub fn incoming(service: &Service) -> Result<Incoming> {
 }
 
 /// Puts what the last look has found together with what is here. Returns the job.
-pub async fn get_changes(service: &Arc<Service>, answers: &str) -> Result<String> {
+pub async fn get_changes(service: &Arc<Service>, caller: &Caller, answers: &str) -> Result<String> {
     let answers: Vec<Answer> = match answers.trim() {
         "" => Vec::new(),
         answers => serde_json::from_str(answers)?,
     };
+    if !caller.is_trusted(&service.places).await {
+        // If nobody can say what would arrive, nothing does, and the job says why.
+        let known = service.apart(|service| Ok(incoming(service).ok()));
+        let coming = known.await?.map(|incoming| incoming.differences);
+        let coming = apps::at_once(&service.places, coming.unwrap_or_default());
+        if !coming.is_empty() {
+            let wants = apps::in_the_question(&coming);
+            caller.confirm(&service.places, &wants, coming).await?;
+        }
+    }
     let service = Arc::clone(service);
     let order = Order::new("get-changes", "Getting changes from your other computers");
     // The same answers twice are one click. Others wait for their turn and find nothing new.
@@ -347,12 +360,16 @@ pub async fn follow(service: Arc<Service>) {
             Some(Ok(message)) = sleeps.next() => {
                 if message.body().deserialize::<bool>().is_ok_and(|begins| !begins) {
                     missed = look_quietly(&service).await;
+                    apps::network_changed(&service).await;
                 }
             }
             Some(Ok(message)) = networks.next() => {
                 // The number for a connection that reaches the internet.
-                if missed && message.body().deserialize::<u32>().is_ok_and(|state| state == 70) {
-                    missed = look_quietly(&service).await;
+                if message.body().deserialize::<u32>().is_ok_and(|state| state == 70) {
+                    if missed {
+                        missed = look_quietly(&service).await;
+                    }
+                    apps::network_changed(&service).await;
                 }
             }
             else => return,
@@ -441,6 +458,9 @@ async fn without_a_click(service: &Arc<Service>, job: &Handle) -> Result<Value> 
     if prepared.needs_restart {
         return Ok(result);
     }
+    let system = Path::new(&prepared.system);
+    let apps = service.loaded()?.setup.software.apps.clone();
+    let set = apps::for_system(service, job, system, &apps, Exactly::WhatIsThere).await?;
     job.keeps_going("Doma is switching to the new version, and that can't be stopped halfway.")?;
     let present = service
         .apart(|service| {
@@ -450,11 +470,18 @@ async fn without_a_click(service: &Arc<Service>, job: &Handle) -> Result<Value> 
         .await?;
     let built = Running {
         setup: wanted.snapshot.setup.clone(),
+        needs: sets::maker(system).map(|_| sets::needs(system)),
         ..present.clone()
     };
     // Somebody may have changed something while this was built. That waits for a click of its own.
     if built.leads_to(&present) {
-        switch(service, &prepared, &wanted.key, present).await?;
+        let next = Next {
+            prepared: &prepared,
+            running: present,
+            set: set.as_ref(),
+            is_visit: false,
+        };
+        switch(service, next).await?;
     }
     Ok(result)
 }

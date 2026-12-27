@@ -13,7 +13,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 /// The jobs that switch to another system. Their result has to be out before the window that waits for it starts again.
-const SWITCHING: &[&str] = &["activate", "visit", "use"];
+///
+/// `get-changes` does that without a click, if the owner wants it that way.
+pub const SWITCHING: &[&str] = &["activate", "visit", "use", "get-changes"];
 
 /// Returns once this service belongs to a build that no longer runs, and has nothing left to do.
 pub async fn follow(service: Arc<Service>) {
@@ -23,6 +25,8 @@ pub async fn follow(service: Arc<Service>) {
             Ok(None) => {}
             Ok(Some(build)) => {
                 if service.places.programs != build.join("bin") {
+                    // A large download would keep the next one waiting, and it can go on with it just as well.
+                    crate::apps::make_room(&service);
                     service.jobs.over(&[]).await;
                     tracing::info!("The next profile service takes over");
                     return;

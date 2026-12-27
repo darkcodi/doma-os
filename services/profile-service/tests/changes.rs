@@ -3,7 +3,7 @@
 mod common;
 
 use common::{Activation, Computer, PROFILE, Prompt, error, git, in_time};
-use doma_bus::types::{JobState, PendingState, Status, Version};
+use doma_bus::types::{JobState, Pending, PendingState, Status, Version};
 use doma_profile::{Change, Computers, Shortcut};
 use serde_json::json;
 use std::sync::Arc;
@@ -111,10 +111,12 @@ async fn three_clicks_are_three_changes_and_go_into_versions_one_by_one() {
             "Wallpaper: harbor.jpg"
         ]
     );
-    // Only the app needs a build.
-    assert_eq!(status.pending.len(), 1);
-    assert_eq!(status.pending[0].difference.key, "software.apps.blender");
-    assert_eq!(status.pending[0].state, PendingState::Waiting);
+    // Only the app isn't there at once, and nobody has to build it.
+    let waits = |one: &Pending| {
+        let key = &one.difference.key;
+        key == "software.apps.blender" && one.state == PendingState::Building
+    };
+    assert!(status.pending.iter().all(waits), "{:?}", status.pending);
 
     let profile = computer.proxy().await;
     let picture = &status.uncommitted[2];
@@ -322,7 +324,7 @@ async fn without_an_address_a_push_says_where_to_enter_one() {
 }
 
 #[tokio::test]
-async fn an_app_is_built_and_then_activated_after_a_click() {
+async fn an_app_with_a_part_of_the_system_is_built_and_then_activated_after_a_click() {
     let computer = committed(PROFILE).await;
     let helper = Activation::default();
     let _bus = helper.on(&computer).await;
@@ -330,11 +332,11 @@ async fn an_app_is_built_and_then_activated_after_a_click() {
     let profile = computer.proxy().await;
     let mut listener = computer.listen().await;
     computer.status().await;
-    computer.apply(&[add_app("blender")]).await.unwrap();
+    computer.apply(&[add_app("steam")]).await.unwrap();
 
     let job = in_time(profile.build()).await.unwrap();
     let said = listener.all_of(&job).await;
-    assert_eq!(said[0].text, "Building: Blender installed");
+    assert_eq!(said[0].text, "Building: Steam installed");
     let end = said.last().unwrap();
     assert_eq!(end.state, JobState::Done, "{end:?}");
     let snapshot = end.result.as_ref().unwrap()["snapshot"]
@@ -355,7 +357,7 @@ async fn an_app_is_built_and_then_activated_after_a_click() {
 
     assert_eq!(error(profile.activate("sha256-0").await).0, "Refused");
     assert_eq!(error(profile.activate(&snapshot).await).0, "Denied");
-    assert_eq!(prompt.asked()[0].differences[0].text, "Blender installed");
+    assert_eq!(prompt.asked()[0].differences[0].text, "Steam installed");
     assert_eq!(helper.calls(), ["prepare"]);
     *prompt.answer.lock().unwrap() = "yes";
     let job = in_time(profile.activate(&snapshot)).await.unwrap();
@@ -513,7 +515,7 @@ async fn a_failed_build_can_be_undone() {
     let mut listener = computer.listen().await;
     computer.status().await;
     computer
-        .apply(&[add_app("blender"), add_app("gimp")])
+        .apply(&[add_app("steam"), add_app("bleachbit")])
         .await
         .unwrap();
     let job = in_time(profile.build()).await.unwrap();
@@ -536,17 +538,19 @@ async fn a_failed_build_can_be_undone() {
     let change = status
         .uncommitted
         .iter()
-        .find(|c| c.difference.key == "software.apps.blender");
+        .find(|c| c.difference.key == "software.apps.steam");
     in_time(profile.undo(&change.unwrap().id)).await.unwrap();
     let apps = computer.setup().await.software.apps;
-    assert!(!apps.contains(&"blender".into()) && apps.contains(&"gimp".into()));
+    assert!(!apps.contains(&"steam".into()) && apps.contains(&"bleachbit".into()));
     assert_eq!(
         computer.status().await.pending[0].state,
         PendingState::Waiting
     );
     // By its key, although it is committed.
-    in_time(profile.commit("Gimp", &[])).await.unwrap();
-    in_time(profile.undo("software.apps.gimp")).await.unwrap();
+    in_time(profile.commit("BleachBit", &[])).await.unwrap();
+    in_time(profile.undo("software.apps.bleachbit"))
+        .await
+        .unwrap();
     assert_eq!(computer.doma_toml(), PROFILE);
     assert!(computer.status().await.pending.is_empty());
     assert_eq!(
@@ -620,7 +624,7 @@ async fn a_newer_build_replaces_the_running_one() {
     let profile = computer.proxy().await;
     let mut listener = computer.listen().await;
     computer.status().await;
-    computer.apply(&[add_app("blender")]).await.unwrap();
+    computer.apply(&[add_app("steam")]).await.unwrap();
     let first = in_time(profile.build()).await.unwrap();
     assert_eq!(
         in_time(profile.build()).await.unwrap(),
@@ -633,7 +637,10 @@ async fn a_newer_build_replaces_the_running_one() {
         PendingState::Building
     );
 
-    computer.apply(&[add_app("gimp")]).await.unwrap();
+    // An app that needs no build changes nothing about it.
+    computer.apply(&[add_app("krita")]).await.unwrap();
+    assert_eq!(in_time(profile.build()).await.unwrap(), first);
+    computer.apply(&[add_app("bleachbit")]).await.unwrap();
     let second = in_time(profile.build()).await.unwrap();
     assert_ne!(first, second);
     assert_eq!(listener.end_of(&first).await.state, JobState::Cancelled);
@@ -662,19 +669,37 @@ async fn without_the_helper_a_build_says_so() {
 
 #[tokio::test]
 async fn the_running_system_says_what_is_active() {
-    let mut computer = Computer::empty().await;
-    let setup = json!({"schema": 1, "name": "A", "build": "1.0", "software": {"apps": ["krita"]}});
-    std::fs::write(
-        computer.outside("system/doma/setup.json"),
-        setup.to_string(),
-    )
-    .unwrap();
-    computer.write(".config/doma/doma.toml", PROFILE);
-    computer.commit_by_hand();
-    computer.start().await;
-    let pending = computer.status().await.pending;
-    let texts: Vec<&str> = pending.iter().map(|p| &*p.difference.text).collect();
-    assert_eq!(texts, ["Firefox installed", "Krita removed"]);
+    for is_older in [false, true] {
+        let mut computer = Computer::empty().await;
+        let software = json!({"apps": ["krita", "steam"]});
+        let setup = json!({"schema": 1, "name": "A", "build": "1.0", "software": software});
+        std::fs::write(
+            computer.outside("system/doma/setup.json"),
+            setup.to_string(),
+        )
+        .unwrap();
+        computer.write(".config/doma/doma.toml", PROFILE);
+        computer.commit_by_hand();
+        if is_older {
+            computer.is_older();
+        }
+        computer.start().await;
+        let pending = computer.status().await.pending;
+        let texts: Vec<&str> = pending.iter().map(|p| &*p.difference.text).collect();
+        match is_older {
+            // What was wanted when the system was built says nothing about the apps of today.
+            false => assert_eq!(texts, ["Steam removed"]),
+            true => assert_eq!(
+                texts,
+                ["Firefox installed", "Krita removed", "Steam removed"]
+            ),
+        }
+        let waits = |one: &Pending| {
+            (one.state, one.difference.activation)
+                == (PendingState::Waiting, doma_profile::Activation::Rebuild)
+        };
+        assert!(pending.iter().all(waits), "{pending:?}");
+    }
 }
 
 #[tokio::test]
@@ -773,7 +798,7 @@ async fn a_kernel_that_was_taken_back_doesnt_start_the_next_time() {
     let (_prompt, _prompt_bus) = Prompt::on(&computer, "yes").await;
     let mut listener = computer.listen().await;
     computer.status().await;
-    computer.apply(&[add_app("blender")]).await.unwrap();
+    computer.apply(&[add_app("steam")]).await.unwrap();
     activate(&computer, &mut listener).await;
     let kernel = Change::Set {
         key: "system.kernel".into(),
@@ -823,7 +848,7 @@ async fn the_prompt_shows_what_a_built_version_changes_and_not_what_the_profile_
         value: json!([22]),
         computers: Computers::All,
     };
-    computer.apply(&[port, add_app("blender")]).await.unwrap();
+    computer.apply(&[port, add_app("steam")]).await.unwrap();
     let profile = computer.proxy().await;
     let job = in_time(profile.build()).await.unwrap();
     let end = listener.end_of(&job).await;
@@ -833,7 +858,7 @@ async fn the_prompt_shows_what_a_built_version_changes_and_not_what_the_profile_
         .changed()
         .await
         .iter()
-        .any(|key| key.contains("blender"))
+        .any(|key| key.contains("steam"))
     {}
 
     *prompt.answer.lock().unwrap() = "no";
@@ -843,7 +868,7 @@ async fn the_prompt_shows_what_a_built_version_changes_and_not_what_the_profile_
     let texts: Vec<&str> = asked.differences.iter().map(|d| d.text.as_str()).collect();
     assert_eq!(texts.len(), 2, "{texts:?}");
     assert!(asked.differences.iter().any(|d| d.sensitive), "{texts:?}");
-    assert!(texts.contains(&"Blender installed"), "{texts:?}");
+    assert!(texts.contains(&"Steam installed"), "{texts:?}");
 }
 
 #[tokio::test]

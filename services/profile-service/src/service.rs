@@ -1,5 +1,6 @@
 //! What every request shares: the last good state of the profile, one writer at a time, and what gets told.
 
+use crate::apps::Apps;
 use crate::builds::Builds;
 use crate::changes::Keeper;
 use crate::error::{Failure, Result};
@@ -80,6 +81,8 @@ pub struct Service {
     pub others: Others,
     /// The state of [`crate::builds`].
     pub builds: Builds,
+    /// The state of [`crate::apps`].
+    pub apps: Apps,
     /// Which system the versions in History lead to.
     pub known_systems: crate::visits::Known,
     /// The last answer about what isn't committed, pushed or active.
@@ -225,6 +228,7 @@ impl Service {
             jobs: Jobs::new(tell.clone()),
             others: Others::default(),
             builds: Builds::default(),
+            apps: Apps::default(),
             known_systems: crate::visits::Known::default(),
             keeper: Keeper::default(),
             tell,
@@ -552,8 +556,10 @@ impl Writer<'_> {
         };
         if news {
             service.files_changed.notify_one();
+            service.apps.matter.notify_one();
         }
         if !keys.is_empty() {
+            service.apps.wish_changed(&keys);
             if keys.iter().any(|key| {
                 ["profile", "keep", "files", "storage"]
                     .iter()
@@ -571,11 +577,14 @@ impl Writer<'_> {
     }
 }
 
-/// What the running system was built from.
-fn recorded(places: &Places) -> Option<Box<Setup>> {
+/// What the running system was built from, with the apps that are there.
+pub(crate) fn recorded(places: &Places) -> Option<Box<Setup>> {
     let text = std::fs::read(places.recorded("setup.json")).ok()?;
-    match serde_json::from_slice(&text) {
-        Ok(setup) => Some(Box::new(setup)),
+    match serde_json::from_slice::<Setup>(&text) {
+        Ok(mut setup) => {
+            setup.software.apps = crate::apps::running(places, &setup.software.apps);
+            Some(Box::new(setup))
+        }
         Err(error) => {
             tracing::warn!("The copy of the profile in the running system can't be read: {error}");
             None

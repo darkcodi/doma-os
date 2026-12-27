@@ -1,5 +1,6 @@
 //! The settings of the owner's computers: reading them, changing them, and which computer has what.
 
+use crate::apps;
 use crate::caller::Caller;
 use crate::error::{Failure, Result};
 use crate::layers::{self, Layered};
@@ -29,8 +30,8 @@ pub fn create(service: &Service, name: &str, computer: &str) -> Result<()> {
     let places = &service.places;
     let build = places.about().build.unwrap_or_else(|| RELEASE.into());
     let mut profile = Profile::create(&places.profile, name, &build)?;
-    if let Ok(text) = std::fs::read(places.recorded("setup.json"))
-        && let Ok(running) = serde_json::from_slice(&text)
+    if let Some(running) = crate::service::recorded(places)
+        && let Ok(running) = serde_json::to_value(running)
     {
         take_over(&mut profile, &running);
     }
@@ -59,8 +60,8 @@ pub fn create(service: &Service, name: &str, computer: &str) -> Result<()> {
     Ok(())
 }
 
-/// Writes into a new profile what the running system was built with: whose computer it is, its language and time zone, and
-/// the apps and services that came with it. Otherwise the next build would take all of that away, and the clock would be
+/// Writes into a new profile what is running: whose computer it is, its language and time zone, and the apps and services that
+/// came with it. Otherwise the next build would take all of that away, and the clock would be
 /// another one at once. What only the session reads, such as the wallpaper, begins with what Doma comes with.
 fn take_over(profile: &mut Profile, running: &Json) {
     let value = |setup: &Json, key: &str| {
@@ -76,9 +77,10 @@ fn take_over(profile: &mut Profile, running: &Json) {
         let Some(wanted) = value(running, &entry.key) else {
             continue;
         };
-        // The clock counts without a build, too.
-        let is_of_the_computer =
-            entry.activation >= Activation::Rebuild || entry.key.starts_with("system.");
+        // The clock and most apps count without a build, too.
+        let is_of_the_computer = entry.activation >= Activation::Rebuild
+            || entry.key.starts_with("system.")
+            || entry.key == "software.apps";
         if !is_of_the_computer || value(&fresh, &entry.key).as_ref() == Some(&wanted) {
             continue;
         }
@@ -131,7 +133,8 @@ pub fn problems(service: &Service) -> Result<Vec<Problem>> {
 /// What came of a wish.
 pub enum Outcome {
     Done(Applied),
-    /// The owner has to agree to these sensitive settings first. Nothing has changed.
+    /// The owner has to agree to these sensitive settings first, or to these apps, which nobody asks about later. Nothing has
+    /// changed.
     Ask(Vec<Difference>),
 }
 
@@ -140,14 +143,17 @@ pub enum Outcome {
 pub enum Agreed {
     /// The owner clicked, or the change comes from Doma itself.
     ToAll,
-    /// Only to changes with these sensitive settings.
+    /// Only to changes with these sensitive settings and apps.
     To(Vec<Difference>),
 }
 
 /// Changes the profile for a program on the bus. `changes` is a list of [`Change`].
 pub async fn apply(service: &Arc<Service>, caller: &Caller, changes: &str) -> Result<Applied> {
     let changes: Arc<Vec<Change>> = Arc::new(serde_json::from_str(changes)?);
-    let mut agreed = Agreed::To(Vec::new());
+    let mut agreed = match caller.is_trusted(&service.places).await {
+        true => Agreed::ToAll,
+        false => Agreed::To(Vec::new()),
+    };
     // Asked twice at most: if the profile changes while the prompt is open, the question may be another one.
     for _ in 0..3 {
         let (wish, to) = (Arc::clone(&changes), agreed.clone());
@@ -156,12 +162,15 @@ pub async fn apply(service: &Arc<Service>, caller: &Caller, changes: &str) -> Re
             .await?
         {
             Outcome::Done(applied) => return Ok(applied),
-            Outcome::Ask(sensitive) => {
-                let wants = "change sensitive settings";
+            Outcome::Ask(asks) => {
+                let wants = match asks.iter().any(|one| one.sensitive) {
+                    true => "change sensitive settings".into(),
+                    false => apps::in_the_question(&asks),
+                };
                 caller
-                    .confirm(&service.places, wants, sensitive.clone())
+                    .confirm(&service.places, &wants, asks.clone())
                     .await?;
-                agreed = Agreed::To(sensitive);
+                agreed = Agreed::To(asks);
             }
         }
     }
@@ -223,10 +232,15 @@ pub fn change(service: &Service, changes: &[Change], agreed: &Agreed) -> Result<
         // It may just have been renamed or removed.
         profile.computers().iter().any(|known| known == name)
     }))?;
+    if after.software.apps != before.setup.software.apps && apps::needs(places).is_none() {
+        // Here, all apps are a part of the system.
+        applied.activation = applied.activation.max(Activation::Rebuild);
+    }
     if let Agreed::To(agreed) = agreed {
-        let sensitive = sensitive(&before, &profile, changes, &after)?;
-        if sensitive.iter().any(|one| !agreed.contains(one)) {
-            return Ok(Outcome::Ask(sensitive));
+        let mut asks = sensitive(&before, &profile, changes, &after)?;
+        asks.extend(apps::at_once(places, differences(&before.setup, &after)));
+        if asks.iter().any(|one| !agreed.contains(one)) {
+            return Ok(Outcome::Ask(asks));
         }
     }
     let named = named_files(&before.profile, changes);

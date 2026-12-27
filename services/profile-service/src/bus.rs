@@ -136,8 +136,14 @@ impl Interface {
         json(self.apart(|service| arrivals::incoming(service)).await?)
     }
 
-    async fn get_changes(&self, answers: String) -> Result<String, Error> {
-        Ok(arrivals::get_changes(&self.service, &answers).await?)
+    async fn get_changes(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] bus: &zbus::Connection,
+        answers: String,
+    ) -> Result<String, Error> {
+        let caller = Caller::new(bus, &header);
+        Ok(arrivals::get_changes(&self.service, &caller, &answers).await?)
     }
 
     async fn versions(&self, limit: u32) -> Result<String, Error> {
@@ -203,9 +209,14 @@ impl Interface {
         Ok(builds::activate(&self.service, &caller, &snapshot).await?)
     }
 
-    async fn undo(&self, change: String) -> Result<(), Error> {
-        self.apart(move |service| changes::undo(service, &change))
-            .await
+    async fn undo(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] bus: &zbus::Connection,
+        change: String,
+    ) -> Result<(), Error> {
+        let caller = Caller::new(bus, &header);
+        Ok(changes::undo(&self.service, &caller, &change).await?)
     }
 
     async fn apps(&self) -> Result<String, Error> {

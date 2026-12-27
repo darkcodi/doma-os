@@ -68,6 +68,7 @@ async fn using_a_setup_takes_a_yes_and_ends_with_the_desktop_that_was_reviewed()
     let setup = computer.setup().await;
     assert_eq!(setup.software.apps, ["blender"]);
     assert!(setup.keep.folders.contains(&"~/Documents".to_owned()));
+    assert_eq!(computer.apps(), ["blender"], "they come with the system");
     let calls = helper.calls();
     assert!(
         calls.iter().any(|call| call.starts_with("switch")),
@@ -193,6 +194,8 @@ async fn a_setup_that_cant_be_built_says_so_in_the_tray() {
     let end = listener.end_of(&job).await;
     assert_eq!(end.state, JobState::Failed);
     assert_eq!(end.error.as_deref(), Some("Blender can't be built."));
+    // The apps need no system. They come although the rest has failed.
+    assert_eq!(computer.settled().await, ["blender"]);
     let pending = computer.status().await.pending;
     assert!(!pending.is_empty());
     for pending in &pending {

@@ -235,7 +235,7 @@ async fn files_arrive_in_the_home_folder_and_replace_nothing_unasked() {
 #[tokio::test]
 async fn what_arrives_is_built_and_waits_for_a_click() {
     let mut two = Two::with(PROFILE).await;
-    two.there("Krita", "firefox", "krita");
+    two.there("Krita and Steam", "\"firefox\"", "\"krita\", \"steam\"");
     two.computer.start().await;
     let helper = Activation::default();
     let _bus = helper.on(&two.computer).await;
@@ -247,7 +247,11 @@ async fn what_arrives_is_built_and_waits_for_a_click() {
         .computer
         .status_until(|status| status.pending.iter().any(|p| p.snapshot.is_some()))
         .await;
-    assert_eq!(status.pending.len(), 2);
+    // Only Steam needs a click.
+    let keys = status.pending.iter().filter(|one| one.snapshot.is_some());
+    let keys: Vec<&str> = keys.map(|one| &*one.difference.key).collect();
+    assert_eq!(keys, ["software.apps.steam"]);
+    assert_eq!(two.computer.settled().await, ["krita"]);
     assert_eq!(helper.calls(), ["prepare"]);
 }
 
@@ -274,7 +278,7 @@ async fn a_computer_that_does_it_alone_stops_only_for_questions_and_restarts() {
         let told = login.emit_signal(None::<&str>, path, interface, "PrepareForSleep", &false);
         told.await
     };
-    two.there("Krita", "firefox", "krita");
+    two.there("Krita and Steam", "\"firefox\"", "\"krita\", \"steam\"");
     let mut listener = two.computer.listen().await;
     wake().await.unwrap();
     let end = loop {
@@ -295,6 +299,7 @@ async fn a_computer_that_does_it_alone_stops_only_for_questions_and_restarts() {
             .apps
             .contains(&"krita".into())
     );
+    assert_eq!(two.computer.settled().await, ["krita"]);
     assert!(two.computer.status().await.pending.is_empty());
 
     // This one needs a restart, so it waits.
@@ -313,42 +318,24 @@ async fn a_computer_that_does_it_alone_stops_only_for_questions_and_restarts() {
     assert!(!helper.calls().iter().any(|call| call == "switch next-boot"));
 }
 
-/// NetworkManager, as far as the service asks it.
-struct Network(std::sync::Arc<std::sync::atomic::AtomicU32>);
-
-#[zbus::interface(name = "org.freedesktop.NetworkManager")]
-impl Network {
-    #[zbus(property)]
-    fn metered(&self) -> u32 {
-        self.0.load(std::sync::atomic::Ordering::Relaxed)
-    }
-}
-
 /// The owner may be on the internet through a phone (docs/DECISIONS.md).
 #[tokio::test]
 async fn where_every_byte_costs_nothing_is_asked_without_a_click() {
     let mut two = Two::with(PROFILE).await;
     two.there("Krita", "firefox", "krita");
-    let metered = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(3));
-    let network = two.computer.other().await;
-    let place = "/org/freedesktop/NetworkManager";
-    let its_place = network.object_server();
-    let stand_in = Network(std::sync::Arc::clone(&metered));
-    its_place.at(place, stand_in).await.unwrap();
-    let name = "org.freedesktop.NetworkManager";
-    network.request_name(name).await.unwrap();
+    let network = common::Network::on(&two.computer).await;
+    network.costs(true);
     two.computer.start().await;
-    let connected = || network.emit_signal(None::<&str>, place, name, "StateChanged", &70_u32);
     // By the time it answers, it follows the network.
     two.computer.status().await;
-    connected().await.unwrap();
+    network.connected().await;
     assert_eq!(two.computer.status().await.looked, None);
     // At home again. The first signal can come before the service listens.
-    metered.store(4, std::sync::atomic::Ordering::Relaxed);
+    network.costs(false);
     let service = two.computer.proxy().await;
     in_time(async {
         loop {
-            connected().await.unwrap();
+            network.connected().await;
             let status = in_time(service.status()).await.unwrap();
             let status: doma_bus::types::Status = serde_json::from_str(&status).unwrap();
             if status.looked.is_some() {

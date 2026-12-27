@@ -1,6 +1,6 @@
 //! Tries new versions out before they get into the profile. This downloads all of them, so it waits for the owner's click.
 //!
-//! The whole system is built, with the owner's setup and the hardware settings of this computer. So this finds a package that
+//! The whole system and the set of its apps are built, with the owner's setup and the hardware settings of this computer. So this finds a package that
 //! no longer builds, a setting that a new version doesn't know, and two parts that don't fit together. Then every app is
 //! started for a moment, apart from the owner's session and files. If one of them crashes at once, or misses a library,
 //! nothing changes.
@@ -36,6 +36,8 @@ pub struct Bench<'a> {
     pub ssh_key: Option<&'a Path>,
     /// The system that is running now.
     pub running: &'a Path,
+    /// The set of apps that counts now, if there is one.
+    pub apps: Option<&'a Path>,
     /// Knows which program starts an app.
     pub catalog: Option<&'a Catalog>,
 }
@@ -47,6 +49,8 @@ pub struct Tried {
     pub snapshot: String,
     /// The finished system in the store.
     pub system: PathBuf,
+    /// The set of its apps. `None` for a Doma build that puts all of them into the system.
+    pub set: Option<PathBuf>,
     pub inside: Inside,
     /// The apps of this computer.
     pub apps: Vec<String>,
@@ -55,6 +59,18 @@ pub struct Tried {
 /// The link that keeps Nix from clearing away what was tried, until the next look.
 pub fn link(state: &Path) -> PathBuf {
     state.join("tried-update")
+}
+
+/// The same for the set of its apps.
+pub fn link_to_apps(state: &Path) -> PathBuf {
+    state.join("tried-update-apps")
+}
+
+/// Nix can clear away what was tried.
+pub fn forget(state: &Path) {
+    for link in [link(state), link_to_apps(state)] {
+        let _ = std::fs::remove_file(link);
+    }
 }
 
 /// How far the download of everything is. Nix does it in several runs.
@@ -105,7 +121,8 @@ pub async fn try_out(
     let frozen = freeze(bench, proposal, &folder.0);
     let (snapshot, flake) = frozen.await?;
     stop(watch)?;
-    let plan = bench.nix.evaluate(&flake).await.map_err(of_nix)?;
+    let plan = bench.nix.evaluate_with_apps(&flake).await;
+    let plan = plan.map_err(of_nix)?;
     stop(watch)?;
     let mut downloading = Downloading {
         watch,
@@ -133,7 +150,24 @@ pub async fn try_out(
         .await
         .map_err(of_nix)?;
     stop(watch)?;
-    let (nix, built) = (bench.nix.places.nix.join("nix"), system.clone());
+    let set = match plan.set() {
+        Some(set) => {
+            downloading.next_run();
+            let keep_at = link_to_apps(bench.state);
+            let built = bench
+                .nix
+                .build_set(set, Some(&keep_at), |now| downloading.say(&now));
+            Some(built.await.map_err(of_nix)?)
+        }
+        None => None,
+    };
+    stop(watch)?;
+    let nix = bench.nix.places.nix.join("nix");
+    let new: Vec<PathBuf> = [Some(system.clone()), set.clone()]
+        .into_iter()
+        .flatten()
+        .collect();
+    let built = new.clone();
     let inside = tokio::task::spawn_blocking(move || inside(&nix, &built));
     let inside = inside
         .await
@@ -150,7 +184,7 @@ pub async fn try_out(
             &format!("Starting {title}"),
             Some((done * 100 / count) as u8),
         );
-        if let Some(why) = start(bench, &system, app).await {
+        if let Some(why) = start(bench, &new, app).await {
             return Err(Error::Refused(format!(
                 "The new {title} doesn't start: {why}"
             )));
@@ -159,13 +193,14 @@ pub async fn try_out(
     Ok(Tried {
         snapshot: snapshot.id,
         system,
+        set,
         inside,
         apps,
     })
 }
 
-/// Nix has refused the new versions, or couldn't get them.
-fn of_nix(error: doma_activation_helper::error::Error) -> Error {
+/// Nix has refused something, or couldn't get it.
+pub fn of_nix(error: doma_activation_helper::error::Error) -> Error {
     let text = error.to_string();
     let network = [
         "unable to download",
@@ -311,18 +346,37 @@ impl Drop for Folder {
     }
 }
 
-/// Starts an app from the new system. Returns why it doesn't start, unless the one that runs now has the same trouble.
-async fn start(bench: &Bench<'_>, system: &Path, app: &str) -> Option<String> {
-    let name = bench.catalog.and_then(|catalog| catalog.find(app)?.program);
-    let name = name.unwrap_or_else(|| app.rsplit('.').next().unwrap_or(app).to_owned());
-    let program = |system: &Path| system.join("sw/bin").join(&name);
-    // A font has nothing to start, and some packages call their program differently.
-    let new = tokio::fs::canonicalize(program(system)).await.ok()?;
+/// Starts an app from the new system or the set of its apps. Returns why it doesn't start, unless the one that is there now has
+/// the same trouble.
+async fn start(bench: &Bench<'_>, new: &[PathBuf], app: &str) -> Option<String> {
+    let known = bench.catalog.and_then(|catalog| catalog.find(app)?.program);
+    let name = known.unwrap_or_else(|| app.rsplit('.').next().unwrap_or(app).to_owned());
+    let mut now = vec![bench.running.to_owned()];
+    now.extend(bench.apps.map(Path::to_owned));
+    let old = program(&now, &name).await;
+    let Some(new) = program(new, &name).await else {
+        // A font has nothing to start, and some packages call their program differently. Then the present one has no such
+        // program either.
+        return old.map(|_| format!("its program {name} isn't in it."));
+    };
     let why = starts(bench, &new).await.err()?;
-    match tokio::fs::canonicalize(program(bench.running)).await {
-        Ok(old) if starts(bench, &old).await.is_err() => None,
+    match old {
+        Some(old) if starts(bench, &old).await.is_err() => None,
         _ => Some(why),
     }
+}
+
+/// A program in a system or in a set of apps, whichever has it.
+async fn program(places: &[PathBuf], name: &str) -> Option<PathBuf> {
+    for place in places {
+        for folder in ["bin", "sw/bin"] {
+            let program = place.join(folder).join(name);
+            if let Ok(program) = tokio::fs::canonicalize(program).await {
+                return Some(program);
+            }
+        }
+    }
+    None
 }
 
 /// Runs a program for a moment, without the owner's files, session and network. Whatever it says about its options is fine:

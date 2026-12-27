@@ -41,7 +41,7 @@ async fn start_fresh_makes_a_profile_for_this_computer() {
     std::fs::write(
         computer.outside("system/doma/setup.json"),
         r#"{"schema":1,"name":"Installed","build":"1.2","account":{"name":"amber","full-name":"Amber"},
-            "software":{"apps":["foot"]},"services":{"printing":true},"system":{"time-zone":"Europe/Lisbon","automatic-time":false},
+            "software":{"apps":["krita","steam"]},"services":{"printing":true},"system":{"time-zone":"Europe/Lisbon","automatic-time":false},
             "network":{"certificates":["assets/home.pem"]},"night-light":{"on":true}}"#,
     )
     .unwrap();
@@ -52,6 +52,8 @@ async fn start_fresh_makes_a_profile_for_this_computer() {
         r#"{"files":{"flake.lock":{"sha256":"0000"}}}"#,
     )
     .unwrap();
+    // Krita was there when the system was built, and foot is there now.
+    computer.has_apps(&["foot".into()]);
     computer.start().await;
     let profile = computer.proxy().await;
     assert_eq!(error(profile.setup().await).0, "NotFound");
@@ -74,7 +76,7 @@ async fn start_fresh_makes_a_profile_for_this_computer() {
     assert!(setup.keep.folders.contains(&"~/Documents".to_owned()));
     // The next build must not take away what the computer was installed with. Only what the session reads itself is new.
     assert_eq!(setup.account.unwrap().name, "amber");
-    assert_eq!(setup.software.apps, ["foot"]);
+    assert_eq!(setup.software.apps, ["foot", "steam"]);
     assert_eq!(setup.services.get("printing"), Some(&true));
     assert_eq!(setup.system.time_zone, "Europe/Lisbon");
     assert!(!setup.system.automatic_time);
@@ -123,7 +125,7 @@ async fn a_change_touches_one_line_and_names_its_keys() {
     assert_eq!(applied.files, ["doma.toml"]);
     assert_eq!(
         (applied.changed, applied.activation),
-        (true, Activation::Rebuild)
+        (true, Activation::Live)
     );
     let keys = listener.changed().await;
     assert_eq!(keys, ["software.apps.blender", "shortcut.Super+B"]);
@@ -375,7 +377,7 @@ async fn an_edit_by_hand_arrives_and_a_broken_one_waits() {
             .replace("firefox", "krita")
             .replace("[software]", "[sofware]"),
     );
-    assert_eq!(listener.next().await, Signal::Status);
+    assert_eq!(listener.next_but_jobs().await, Signal::Status);
     std::fs::rename(
         computer.home(".config/doma/new"),
         computer.home(".config/doma/doma.toml"),
@@ -384,7 +386,7 @@ async fn an_edit_by_hand_arrives_and_a_broken_one_waits() {
     let profile = computer.proxy().await;
     let mut problems = String::new();
     while !problems.contains("sofware") {
-        assert_eq!(listener.next().await, Signal::Status);
+        assert_eq!(listener.next_but_jobs().await, Signal::Status);
         problems = profile.problems().await.unwrap();
     }
     // The desktop goes on with what it had, and nobody overwrites the edit.
@@ -466,6 +468,7 @@ async fn something_sensitive_asks_the_owner_when_another_program_wants_it() {
         computers: Computers::All,
     };
     // Nobody can ask, so nothing happens.
+    computer.nobody_asks().await;
     assert_eq!(
         error(computer.apply(std::slice::from_ref(&run)).await).0,
         "Unavailable"
@@ -488,7 +491,10 @@ async fn something_sensitive_asks_the_owner_when_another_program_wants_it() {
     *prompt.answer.lock().unwrap() = "yes";
     assert!(computer.apply(&[run]).await.unwrap().changed);
     // Something harmless never asks.
-    computer.apply(&[add_app("blender")]).await.unwrap();
+    computer
+        .apply(&[set("night-light.on", json!(true))])
+        .await
+        .unwrap();
     assert_eq!(prompt.asked().len(), 2);
 }
 

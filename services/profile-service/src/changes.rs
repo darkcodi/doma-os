@@ -1,18 +1,21 @@
 //! What isn't committed, pushed or active yet: the four questions of Your changes, commits and pushes.
 
-use crate::arrivals;
 use crate::builds;
+use crate::caller::Caller;
 use crate::error::{Failure, Result};
 use crate::jobs::{Handle, Order};
 use crate::others;
+use crate::own::Agreed;
 use crate::places::{Places, write_whole};
 use crate::service::{Loaded, News, Now, Service, Writer};
 use crate::{
+    apps, arrivals,
     included::{self, Found, Stamp},
     others::git_host,
 };
 use doma_bus::types::{Status, Uncommitted};
 use doma_history::{Cancel, Pushed, Repository};
+use doma_profile::{Difference, differences};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -501,9 +504,34 @@ fn newest(service: &Service) -> Option<String> {
     })
 }
 
-/// Takes a change back out of the profile. `change` is the ID of an uncommitted change, or the key of a setting that
-/// isn't active yet and is committed already.
-pub fn undo(service: &Service, change: &str) -> Result<()> {
+/// Takes a change back out of the profile, for a program on the bus. `change` is the ID of an uncommitted change, or the key
+/// of a setting that isn't active yet and is committed already.
+pub async fn undo(service: &Arc<Service>, caller: &Caller, change: &str) -> Result<()> {
+    let mut agreed = match caller.is_trusted(&service.places).await {
+        true => Agreed::ToAll,
+        false => Agreed::To(Vec::new()),
+    };
+    // As in [`own::apply`](crate::own::apply), asked twice at most.
+    for _ in 0..3 {
+        let (change, to) = (change.to_owned(), agreed.clone());
+        let done = service.apart(move |service| take_back(service, &change, &to));
+        let Some(apps) = done.await? else {
+            return Ok(());
+        };
+        let wants = apps::in_the_question(&apps);
+        caller
+            .confirm(&service.places, &wants, apps.clone())
+            .await?;
+        agreed = Agreed::To(apps);
+    }
+    Err(Failure::new(
+        "changed",
+        "Your profile keeps changing while Doma asks you. Nothing was saved. Try again.",
+    ))
+}
+
+/// Returns the apps that the owner has to agree to first. Then nothing has changed.
+fn take_back(service: &Service, change: &str, agreed: &Agreed) -> Result<Option<Vec<Difference>>> {
     let writer = service.write()?;
     let loaded = writer.loaded()?;
     gather(&writer, &loaded)?;
@@ -517,6 +545,13 @@ pub fn undo(service: &Service, change: &str) -> Result<()> {
                 .iter()
                 .find(|known| known.difference.key == change)
         });
+    let key = found.map_or(change, |found| &found.difference.key);
+    let asks = apps::at_once(&service.places, the_other_way(&loaded, key, found));
+    if let Agreed::To(agreed) = agreed
+        && asks.iter().any(|one| !agreed.contains(one))
+    {
+        return Ok(Some(asks));
+    }
     if let Some(found) = found {
         match edited_file(found) {
             Some(path) => undo_file(&writer, &loaded, &repository, found, path)?,
@@ -524,13 +559,13 @@ pub fn undo(service: &Service, change: &str) -> Result<()> {
         }
         writer.reload();
         service.tell(News::Status);
-        return Ok(());
+        return Ok(None);
     }
     let changes = builds::back(service, &loaded, change)?;
     drop(writer);
     match changes {
         builds::Back::Changes(changes) => {
-            crate::own::change(service, &changes, &crate::own::Agreed::ToAll)?;
+            crate::own::change(service, &changes, &Agreed::ToAll)?;
         }
         builds::Back::Lock(lock) => {
             let writer = service.write()?;
@@ -539,7 +574,26 @@ pub fn undo(service: &Service, change: &str) -> Result<()> {
         }
     }
     service.tell(News::Status);
-    Ok(())
+    Ok(None)
+}
+
+/// What taking back a change of an app would do on this computer.
+fn the_other_way(loaded: &Loaded, key: &str, change: Option<&Uncommitted>) -> Vec<Difference> {
+    let Some(app) = key.strip_prefix("software.apps.") else {
+        return Vec::new();
+    };
+    let computers = change.map_or(&[][..], |change| &change.difference.computers);
+    if !computers.is_empty() && !computers.contains(&loaded.computer) {
+        return Vec::new();
+    }
+    let mut after = loaded.setup.clone();
+    let apps = &mut after.software.apps;
+    let count = apps.len();
+    apps.retain(|known| known != app);
+    if apps.len() == count {
+        apps.push(app.to_owned());
+    }
+    differences(&loaded.setup, &after)
 }
 
 /// The path of a file in the home folder, if a change is about its content and not about a line in the profile.

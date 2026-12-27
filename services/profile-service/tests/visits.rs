@@ -102,9 +102,9 @@ async fn there_and_back() {
         .await
         .unwrap();
     session.commit("Wallpaper").await;
-    session.computer.apply(&[add_app("blender")]).await.unwrap();
+    session.computer.apply(&[add_app("steam")]).await.unwrap();
     session.activate().await;
-    let with_blender = session.commit("Blender").await;
+    let with_steam = session.commit("Steam").await;
     std::fs::create_dir_all(session.computer.home("Sample")).unwrap();
     let keep = Change::Keep {
         folder: "~/Sample".into(),
@@ -125,8 +125,8 @@ async fn there_and_back() {
 
     let versions = session.versions().await;
     let messages: Vec<&str> = versions.iter().map(|version| &*version.message).collect();
-    assert_eq!(messages, ["Printing", "Blender", "Wallpaper", "Start"]);
-    // Blender's system is on the disk, the first one was never built by Doma.
+    assert_eq!(messages, ["Printing", "Steam", "Wallpaper", "Start"]);
+    // Steam's system is on the disk, the first one was never built by Doma.
     let reach: Vec<Reach> = versions.iter().map(|version| version.reach).collect();
     assert_eq!(reach[..2], [Reach::RightAway, Reach::RightAway]);
     assert_eq!(reach[3], Reach::Build);
@@ -134,7 +134,7 @@ async fn there_and_back() {
     let profile = session.computer.proxy().await;
     let visit: Visit = serde_json::from_str(&profile.compare(&first).await.unwrap()).unwrap();
     let keys: Vec<&str> = visit.differences.iter().map(|d| &*d.key).collect();
-    assert!(keys.contains(&"software.apps.blender") && !keys.iter().any(|k| k.starts_with("keep")));
+    assert!(keys.contains(&"software.apps.steam") && !keys.iter().any(|k| k.starts_with("keep")));
 
     let job = in_time(profile.visit(&first)).await.unwrap();
     let end = session.listener.end_of(&job).await;
@@ -157,7 +157,7 @@ async fn there_and_back() {
     assert!(error(refused).1.contains("older version"));
 
     // On to another one. Only its system has to be switched to.
-    let job = in_time(profile.visit(&with_blender)).await.unwrap();
+    let job = in_time(profile.visit(&with_steam)).await.unwrap();
     assert_eq!(session.listener.end_of(&job).await.state, JobState::Done);
     assert!(
         session
@@ -166,7 +166,7 @@ async fn there_and_back() {
             .await
             .software
             .apps
-            .contains(&"blender".into())
+            .contains(&"steam".into())
     );
 
     let job = in_time(profile.end_visit()).await.unwrap();
@@ -200,11 +200,11 @@ async fn return_doesnt_activate_what_wasnt_active() {
         .unwrap();
     let night = session.commit("Night light").await;
     let first = session.computer.git(&["rev-parse", "HEAD~1"]);
-    session.computer.apply(&[add_app("blender")]).await.unwrap();
+    session.computer.apply(&[add_app("steam")]).await.unwrap();
     let profile = session.computer.proxy().await;
     let job = in_time(profile.visit(&first)).await.unwrap();
     let end = session.listener.end_of(&job).await;
-    // Blender was never built, so the running system is that of the first version already.
+    // Steam was never built, so the running system is that of the first version already.
     assert_eq!(
         end.result,
         Some(json!({"generation": null, "needs-restart": false}))
@@ -221,9 +221,9 @@ async fn return_doesnt_activate_what_wasnt_active() {
 #[tokio::test]
 async fn a_version_that_never_got_its_restart_doesnt_start_after_the_return() {
     let mut session = Session::new().await;
-    session.computer.apply(&[add_app("blender")]).await.unwrap();
+    session.computer.apply(&[add_app("steam")]).await.unwrap();
     session.activate().await;
-    let blender = session.commit("Blender").await;
+    let steam = session.commit("Steam").await;
     session
         .computer
         .apply(&[set("night-light.on", json!(true))])
@@ -255,7 +255,7 @@ async fn a_version_that_never_got_its_restart_doesnt_start_after_the_return() {
     // A visit to a version that runs already does the same.
     let job = in_time(profile.visit(&first)).await;
     assert!(go(&mut session, job).await);
-    let job = in_time(profile.visit(&blender)).await;
+    let job = in_time(profile.visit(&steam)).await;
     assert!(!go(&mut session, job).await);
     assert_eq!(session.helper.calls().last().unwrap(), "go to 1 now");
     let calls = session.helper.calls().len();
@@ -268,9 +268,9 @@ async fn a_version_that_never_got_its_restart_doesnt_start_after_the_return() {
 async fn a_failed_switch_takes_the_profile_back() {
     let mut session = Session::new().await;
     let first = session.computer.git(&["rev-parse", "HEAD"]);
-    session.computer.apply(&[add_app("blender")]).await.unwrap();
+    session.computer.apply(&[add_app("steam")]).await.unwrap();
     session.activate().await;
-    session.commit("Blender").await;
+    session.commit("Steam").await;
     session
         .computer
         .apply(&[set("night-light.on", json!(true))])
@@ -409,16 +409,13 @@ async fn another_build_of_the_desktop_takes_over_and_this_service_makes_room() {
     let server = bus.object_server();
     server.at("/os/doma/Session", desktop).await.unwrap();
     bus.request_name("os.doma.Session").await.unwrap();
-    let packages = session.computer.outside("system/sw");
-    let has = |build: &std::path::Path| {
-        let _ = std::fs::remove_file(&packages);
-        std::os::unix::fs::symlink(build, &packages).unwrap();
-    };
+    let packages = std::sync::Arc::clone(&session.helper.packages);
+    let has = |build: &std::path::Path| *packages.lock().unwrap() = Some(build.to_owned());
 
     // The same desktop: only the system is another one.
     has(&builds[0]);
     session.activate().await;
-    session.computer.apply(&[add_app("gimp")]).await.unwrap();
+    session.computer.apply(&[add_app("steam")]).await.unwrap();
     // Another one. The answer for the window that waits for it comes first.
     has(&builds[1]);
     session.activate().await;
@@ -434,16 +431,22 @@ async fn another_build_of_the_desktop_takes_over_and_this_service_makes_room() {
 async fn the_menu_before_the_start_has_the_names_of_history() {
     let mut session = Session::new().await;
     // Activated first and committed later, as most people do it.
-    session.computer.apply(&[add_app("blender")]).await.unwrap();
+    session.computer.apply(&[add_app("steam")]).await.unwrap();
     session.activate().await;
-    session.commit("Add Blender\n\nFor the film").await;
-    session.names(&[(1, "Add Blender")]).await;
+    session.commit("Add Steam\n\nFor the film").await;
+    session.names(&[(1, "Add Steam")]).await;
 
     // The other way around.
-    session.computer.apply(&[add_app("gimp")]).await.unwrap();
-    session.commit("Add GIMP").await;
+    session
+        .computer
+        .apply(&[add_app("bleachbit")])
+        .await
+        .unwrap();
+    session.commit("Add BleachBit").await;
     session.activate().await;
-    session.names(&[(1, "Add Blender"), (2, "Add GIMP")]).await;
+    session
+        .names(&[(1, "Add Steam"), (2, "Add BleachBit")])
+        .await;
 
     // No other system, and no other name.
     session
@@ -452,14 +455,10 @@ async fn the_menu_before_the_start_has_the_names_of_history() {
         .await
         .unwrap();
     session.commit("Night light").await;
-    session
-        .computer
-        .apply(&[add_app("inkscape")])
-        .await
-        .unwrap();
+    session.computer.apply(&[add_app("gparted")]).await.unwrap();
     session.activate().await;
-    session.commit("Add Inkscape").await;
-    let all = [(1, "Add Blender"), (2, "Add GIMP"), (3, "Add Inkscape")];
+    session.commit("Add GParted").await;
+    let all = [(1, "Add Steam"), (2, "Add BleachBit"), (3, "Add GParted")];
     session.names(&all).await;
 }
 

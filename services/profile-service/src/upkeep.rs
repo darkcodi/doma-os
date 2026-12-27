@@ -3,12 +3,17 @@
 
 use crate::builds;
 use crate::error::{Failure, Result};
+use crate::others::nix;
 use crate::places::write_whole;
 use crate::service::{Loaded, Now, Service};
+use crate::sets;
+use crate::visits::Origin;
 use doma_bus::ActivationProxy;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 /// Snapshots that nobody has used for this long go away, unless a system on the disk was made from them.
@@ -96,7 +101,71 @@ fn write_for_all(path: &Path, bytes: &[u8]) -> Result<()> {
 
 // Clearing away.
 
-/// Removes versions of the system that are older than the owner wants to keep, and what they were made from.
+/// Sets have gone, and Nix hasn't cleared away what was in them.
+static LEFT_OVER: AtomicBool = AtomicBool::new(false);
+
+/// Lets go of the sets of apps that nothing needs any more, and has Nix clear away what is in no other.
+async fn clear_sets(service: &Arc<Service>, days: u32) -> Result<()> {
+    let old = service
+        .apart(move |service| old_sets(service, days))
+        .await?;
+    if !old.is_empty() {
+        // Whoever offers versions with these apps, such as the menu before the start, has to stop that here, before they go.
+        let count = old.len();
+        service
+            .apart(move |service| sets::let_go(&service.places, &old))
+            .await?;
+        tracing::info!("{count} old sets of apps are gone.");
+        LEFT_OVER.store(true, Ordering::SeqCst);
+    }
+    if !LEFT_OVER.load(Ordering::SeqCst) {
+        return Ok(());
+    }
+    let nix = nix::nix(&service.places)?;
+    // It takes away whatever nobody holds, and that can be what a job has just fetched. The next time is soon enough.
+    if let Some(cleared) = service.jobs.unless_busy(nix.clear_away()).await {
+        cleared?;
+        LEFT_OVER.store(false, Ordering::SeqCst);
+    }
+    Ok(())
+}
+
+/// The keys of sets that haven't counted for so many days, and that nothing leads to.
+fn old_sets(service: &Service, days: u32) -> Result<Vec<String>> {
+    let places = &service.places;
+    let mut rooted = sets::rooted(places);
+    let mut needed: BTreeSet<PathBuf> = BTreeSet::new();
+    let present = sets::present(places).map(|set| set.path);
+    needed.extend(present.clone());
+    needed.extend(Origin::read(places).and_then(|origin| origin.set));
+    // The one before the present one, as for systems.
+    let others = rooted
+        .iter()
+        .filter(|(_, set, _)| Some(set) != present.as_ref());
+    let last = others.max_by_key(|(_, _, used)| *used);
+    needed.extend(last.map(|(_, set, _)| set.clone()));
+    let mut keys = BTreeSet::new();
+    if let Ok(loaded) = service.loaded() {
+        let apps = [
+            Some(loaded.setup.software.apps.clone()),
+            builds::apps_that_wait(places),
+        ];
+        let mut systems = builds::still_to_come(service, &loaded)?;
+        systems.push(places.system.clone());
+        for maker in systems.iter().filter_map(|system| sets::maker(system)) {
+            keys.extend(apps.iter().flatten().map(|apps| sets::key(&maker, apps)));
+        }
+    }
+    let now = jiff::Timestamp::now();
+    rooted.retain(|(key, set, used)| {
+        let age = used.map(|used| now.as_second() - used.as_second());
+        let is_old = age.is_none_or(|age| age > i64::from(days) * 24 * 60 * 60);
+        is_old && !needed.contains(set) && !keys.contains(key)
+    });
+    Ok(rooted.into_iter().map(|(key, ..)| key).collect())
+}
+
+/// Removes versions of the system and sets of apps that are older than the owner wants to keep, and what they were made from.
 pub async fn tidy(service: &Arc<Service>) -> Result<()> {
     let days = service.loaded()?.setup.storage.versions_days;
     if let Some(bus) = service.helper(doma_bus::ACTIVATION).await? {
@@ -105,6 +174,9 @@ pub async fn tidy(service: &Arc<Service>) -> Result<()> {
         if removed > 0 {
             tracing::info!("{removed} old versions of the system are gone.");
         }
+    }
+    if let Err(failure) = clear_sets(service, days).await {
+        tracing::warn!("Old apps are still on the disk: {failure}");
     }
     service
         .apart(|service| {

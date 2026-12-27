@@ -68,6 +68,7 @@ impl Me {
             about: place.path("system.json"),
             greeter: place.path("greeter"),
             programs: place.path("build/bin"),
+            apps: place.path("apps"),
             home,
         };
         let own = "home/amber/.config/doma";

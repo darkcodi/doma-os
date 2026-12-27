@@ -7,7 +7,7 @@ use super::{nix, short};
 use crate::jobs::Handle;
 use crate::places::Places;
 use crate::service::Service;
-use crate::{Failure, Result};
+use crate::{Failure, Result, sets};
 use doma_bus::types::ImageFacts;
 use doma_installer::image::{Contents, finish};
 use doma_installer::{Job, Kind, Report};
@@ -64,20 +64,25 @@ const LIVE_SIZE: u64 = 500_000_000;
 /// The same before it is packed.
 const FIRST_DOWNLOAD: u64 = 1_500_000_000;
 
-/// What an offline image of the running system would have. Packed, a system takes about two fifths of its size.
+/// What an offline image of the running system and its apps would have. Packed, they take about two fifths of their size.
 fn like_this_system(places: &Places) -> Option<u64> {
     let nix = nix::nix(places).ok()?.places.nix.join("nix");
     let said = std::process::Command::new(nix)
         .args(["--extra-experimental-features", "nix-command"])
-        .args(["path-info", "--closure-size"])
+        // Each path once, whatever needs it.
+        .args(["path-info", "--recursive", "--size"])
         .arg(&places.system)
+        .args(sets::present(places).map(|set| set.path))
         .stdin(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .output()
         .ok()?;
     let said = String::from_utf8(said.stdout).ok()?;
-    let size: u64 = said.split_whitespace().last()?.parse().ok()?;
-    Some(size / 5 * 2 + LIVE_SIZE)
+    let sizes = said
+        .lines()
+        .filter_map(|line| line.split_whitespace().last()?.parse::<u64>().ok());
+    let size: u64 = sizes.sum();
+    (size > 0).then_some(size / 5 * 2 + LIVE_SIZE)
 }
 
 /// Where the last image from Nix stays, so that the next one is there sooner.

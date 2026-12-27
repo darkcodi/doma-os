@@ -1,0 +1,1413 @@
+//! The apps that need no part of the system: getting those that the profile names, and taking the others out
+//! (docs/ARCHITECTURE.md).
+//!
+//! Whoever installs an app, removes one, takes that back, edits the profile by hand or goes to another version only changes
+//! what is *wanted*. [`settle`] compares that with what is *there*, behind the link of [`crate::sets`], and does the rest. So
+//! there is one way to a set, however the wish came about, and a service that was killed goes on where it was.
+//!
+//! - **Each app that is missing has a job of its own.** A small one doesn't wait for a large one, and one that can't be had
+//!   keeps no other out. Each job makes the set of what is there and its app, and moves the link.
+//! - **A set belongs to a system.** It is always made by the maker of the system that it is for, so installing an app never
+//!   changes the version of another one. Every job that switches brings the set for the new system along, with
+//!   [`for_system`]. Meanwhile, nothing in here moves the link.
+//! - **Nothing repeats by itself.** What went wrong stays that way until the wish changes, somebody asks, or the service starts
+//!   again.
+
+use crate::builds;
+use crate::desktop::SWITCHING;
+use crate::error::{Failure, Result};
+use crate::jobs::{Handle, Order};
+use crate::others::nix;
+use crate::places::Places;
+use crate::service::{Loaded, News, Now, Service};
+use crate::sets::{self, Set};
+use doma_bus::types::{Pending, PendingState};
+use doma_profile::{Activation, Difference, NeedsSystem, Setup, app_title, differences};
+use doma_updates::updates::{Error as Trouble, trial};
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+use tokio::sync::{Notify, Semaphore, watch};
+
+/// More downloads at the same time only make each of them slower.
+const SIDE_BY_SIDE: usize = 3;
+
+/// How long the message bus and the service manager may take to read their files again.
+const OTHERS_READ: Duration = Duration::from_secs(10);
+
+/// What this module remembers while the service runs.
+pub struct Apps {
+    now: Mutex<State>,
+    /// Held by whoever moves the link, and as long as a switch to another system goes on.
+    turn: tokio::sync::Mutex<()>,
+    /// Working sets out takes a processor and a lot of memory, so that happens one after another.
+    working_out: tokio::sync::Mutex<()>,
+    downloads: Semaphore,
+    /// Rings when other apps may be wanted than there are.
+    pub(crate) matter: Notify,
+    /// Goes up with everything that [`State`] or one of the jobs says, for [`wait_for_all`].
+    steps: watch::Sender<u64>,
+}
+
+impl Default for Apps {
+    fn default() -> Apps {
+        Apps {
+            now: Mutex::default(),
+            turn: tokio::sync::Mutex::default(),
+            working_out: tokio::sync::Mutex::default(),
+            downloads: Semaphore::new(SIDE_BY_SIDE),
+            matter: Notify::new(),
+            steps: watch::Sender::new(0),
+        }
+    }
+}
+
+#[derive(Default)]
+struct State {
+    /// Somebody calls [`settle`] whenever it matters. A `doma` command that works without the service has nobody.
+    is_followed: bool,
+    /// The wishes that were there when the service started have been looked at. Nobody has clicked for them just now.
+    has_begun: bool,
+    /// The next service takes over, and does what is left.
+    is_over: bool,
+    going: Vec<Going>,
+    stuck: BTreeMap<String, Stuck>,
+    /// Apps that are on the disk as far as anybody knows, but couldn't be had together with others.
+    alone: BTreeSet<String>,
+    /// The maker and the wish for which not even a part of the set could be made.
+    given_up: Option<(PathBuf, BTreeSet<String>)>,
+    /// The key of the last set that was made for a system that is still to come. Whether it worked or not, once is enough.
+    ahead: Option<String>,
+    /// That one waits for a network that costs nothing.
+    ahead_waits: bool,
+}
+
+/// A job that is under way.
+#[derive(Debug, Clone, PartialEq)]
+struct Going {
+    job: String,
+    what: What,
+    /// Nobody wants it any more, so its end says nothing.
+    is_dropped: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum What {
+    /// Gets one app.
+    One(String),
+    /// Takes apps out, and brings back what is on the disk already.
+    Few { get: Vec<String>, out: Vec<String> },
+    /// Everything, for a system with another maker than the set has.
+    Whole(BTreeSet<String>),
+}
+
+/// Why nobody works on an app.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Stuck {
+    /// The owner has stopped it.
+    Stopped,
+    /// It would cost money, and nobody has clicked.
+    ForNetwork,
+    Failed(Reason),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Reason {
+    /// Of this system. Another one can have the app.
+    maker: PathBuf,
+    code: String,
+    error: String,
+    log: Option<String>,
+}
+
+impl Reason {
+    fn of(maker: &Path, failure: &Failure) -> Reason {
+        let (error, log) = builds::split(&failure.text);
+        Reason {
+            maker: maker.to_owned(),
+            code: failure.code.clone().into_owned(),
+            error,
+            log,
+        }
+    }
+
+    /// The nixpkgs of this system doesn't have the app at all (`nix/app-set/apps.nix`).
+    fn is_unknown_there(&self) -> bool {
+        self.error.contains("nixpkgs has no package named")
+    }
+}
+
+impl Apps {
+    fn now(&self) -> MutexGuard<'_, State> {
+        self.now.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn step(&self) {
+        self.steps.send_modify(|steps| *steps += 1);
+    }
+
+    /// The owner has changed something about these settings, by their dotted keys. What went wrong before says nothing about
+    /// the new wish.
+    pub(crate) fn wish_changed(&self, keys: &[String]) {
+        let mut now = self.now();
+        for key in keys {
+            if let Some(app) = key.strip_prefix("software.apps.") {
+                now.stuck.remove(app);
+            }
+        }
+    }
+
+    /// Notes how a job ended.
+    fn ended(&self, job: &Handle, maker: Option<&Path>, failure: Option<&Failure>) {
+        let mut now = self.now();
+        let Some(at) = now.going.iter().position(|going| going.job == job.id) else {
+            return;
+        };
+        let going = now.going.remove(at);
+        let (stuck, by_itself) = match (failure, maker) {
+            (Some(failure), _) if failure.is_cancelled() => (Stuck::Stopped, !job.stop.is_set()),
+            (Some(failure), Some(maker)) => (Stuck::Failed(Reason::of(maker, failure)), false),
+            _ => return,
+        };
+        if going.is_dropped || by_itself {
+            return;
+        }
+        match going.what {
+            What::One(app) => drop(now.stuck.insert(app, stuck)),
+            // One of those to bring back may be to blame. Each of them gets a job of its own now.
+            What::Few { get, .. } if !get.is_empty() && stuck != Stuck::Stopped => {
+                now.alone.extend(get);
+            }
+            What::Few { get, out } => {
+                for app in get.into_iter().chain(out) {
+                    now.stuck.insert(app, stuck.clone());
+                }
+            }
+            What::Whole(aim) => {
+                for app in &aim {
+                    now.stuck.entry(app.clone()).or_insert(stuck.clone());
+                }
+                now.given_up = maker.map(|maker| (maker.to_owned(), aim));
+            }
+        }
+    }
+}
+
+// What is wanted, and what is there.
+
+/// The apps of this computer that are links in a set.
+#[derive(Debug, Clone, PartialEq)]
+struct View {
+    /// `None` for a system that has the apps it was made with, and never others.
+    maker: Option<PathBuf>,
+    /// The apps of the profile that are a part of the system. The maker wants to know them as well.
+    in_system: Vec<String>,
+    wanted: BTreeSet<String>,
+    there: BTreeSet<String>,
+    /// The set behind the link.
+    set: Option<PathBuf>,
+    /// It is for the running system, or there is nothing in it that would have to be.
+    fits: bool,
+    /// Changes of these wait for the next start, together with the system.
+    held: BTreeSet<String>,
+}
+
+impl View {
+    /// `apps` are all that the profile names for this computer. `None` if the running system has no set: then all apps are a
+    /// part of it.
+    fn of(places: &Places, apps: &[String]) -> Option<View> {
+        let system = &places.system;
+        let maker = sets::maker(system).filter(|_| !sets::is_fixed(system));
+        if maker.is_none() && !sets::is_fixed(system) {
+            return None;
+        }
+        let needs = sets::needs(system);
+        let (in_system, wanted): (Vec<&String>, Vec<&String>) =
+            apps.iter().partition(|app| needs.has(app));
+        let wanted: BTreeSet<String> = wanted.into_iter().cloned().collect();
+        let set = sets::present(places);
+        let fits = match (&maker, &set) {
+            (Some(maker), Some(set)) => set.apps.is_empty() || set.is_of(places, maker),
+            _ => true,
+        };
+        let there = set.as_ref().map(|set| set.apps.clone()).unwrap_or_default();
+        let held = match builds::apps_that_wait(places) {
+            None => BTreeSet::new(),
+            // Whatever the owner has changed since then counts at once.
+            Some(then) => wanted
+                .symmetric_difference(&there)
+                .filter(|app| then.contains(app) == wanted.contains(*app))
+                .cloned()
+                .collect(),
+        };
+        Some(View {
+            in_system: in_system.into_iter().cloned().collect(),
+            set: set.map(|set| set.path),
+            maker,
+            wanted,
+            there,
+            fits,
+            held,
+        })
+    }
+
+    /// Of the present profile. `None` as well while nobody can read that. Then nothing is wanted, and everything stays.
+    fn now(service: &Service) -> Option<View> {
+        match service.now() {
+            Now::Good(loaded) => View::of(&service.places, &loaded.setup.software.apps),
+            _ => None,
+        }
+    }
+
+    /// Whether an app should be there by now.
+    fn aims_at(&self, app: &str) -> bool {
+        self.wanted.contains(app) != self.held.contains(app)
+    }
+
+    fn aim(&self) -> BTreeSet<String> {
+        let all = self.wanted.union(&self.there);
+        all.filter(|app| self.aims_at(app)).cloned().collect()
+    }
+
+    /// Whether an app is in a set for the running system.
+    fn has(&self, app: &str) -> bool {
+        self.fits && self.there.contains(app)
+    }
+
+    /// What is there and stays there.
+    fn stays(&self) -> BTreeSet<String> {
+        let there = self.there.iter().filter(|app| self.aims_at(app));
+        there.filter(|_| self.fits).cloned().collect()
+    }
+
+    /// What a maker wants to know for a set with these apps.
+    fn asked(&self, apps: &BTreeSet<String>) -> Vec<String> {
+        apps.iter().chain(&self.in_system).cloned().collect()
+    }
+
+    /// In words, as if it were the setup of a computer.
+    fn differences(&self, setup: &Setup) -> Vec<Difference> {
+        let with = |apps: &BTreeSet<String>| {
+            let mut setup = setup.clone();
+            setup.software.apps = apps.iter().cloned().collect();
+            setup
+        };
+        let mut found = differences(&with(&self.there), &with(&self.wanted));
+        for difference in &mut found {
+            difference.activation = Activation::Live;
+        }
+        found
+    }
+}
+
+/// All apps that are there: those of the system, which it has `recorded`, and those of the set.
+pub fn running(places: &Places, recorded: &[String]) -> Vec<String> {
+    let Some(needs) = needs(places) else {
+        return recorded.to_vec();
+    };
+    let own = recorded.iter().filter(|app| needs.has(app)).cloned();
+    let set = sets::present(places).map(|set| set.apps);
+    let all: BTreeSet<String> = own.chain(set.unwrap_or_default()).collect();
+    all.into_iter().collect()
+}
+
+/// Which apps are a part of the running system. `None`: all of them, because it is from before there were sets.
+pub fn needs(places: &Places) -> Option<NeedsSystem> {
+    let system = &places.system;
+    let has_sets = sets::is_fixed(system) || sets::maker(system).is_some();
+    has_sets.then(|| sets::needs(system))
+}
+
+/// Everything in which the wanted apps and those that are there differ, in plain words. Those that are a part of the system
+/// are in [`builds::not_active`].
+pub fn not_active(places: &Places, loaded: &Loaded) -> Vec<Difference> {
+    let view = View::of(places, &loaded.setup.software.apps);
+    view.map(|view| view.differences(&loaded.setup))
+        .unwrap_or_default()
+}
+
+/// The same, and how far each of them is. `system` is what waits for another system.
+pub fn pending(service: &Service, loaded: &Loaded, system: &[Pending]) -> Vec<Pending> {
+    let Some(view) = View::of(&service.places, &loaded.setup.software.apps) else {
+        return Vec::new();
+    };
+    let now = service.apps.now();
+    let with_system = system.first().map(|pending| match pending.state {
+        // It isn't built itself, and has nothing to activate.
+        PendingState::Built | PendingState::Failed => PendingState::Waiting,
+        state => state,
+    });
+    let found = view.differences(&loaded.setup).into_iter();
+    found
+        .map(|difference| {
+            let app = difference.key.trim_start_matches("software.apps.");
+            let (state, reason) = match now.stuck.get(app) {
+                _ if view.held.contains(app) => (PendingState::NeedsRestart, None),
+                _ if view.maker.is_none() => (PendingState::Failed, Some(never_here())),
+                Some(Stuck::Failed(reason)) => match with_system {
+                    // It comes with the next system.
+                    Some(state) if reason.is_unknown_there() => (state, None),
+                    _ => (PendingState::Failed, Some(reason.clone())),
+                },
+                Some(Stuck::Stopped | Stuck::ForNetwork) => (PendingState::Waiting, None),
+                None if now.is_followed => (PendingState::Building, None),
+                None => (PendingState::Waiting, None),
+            };
+            let (error, log) = reason.map(|reason| (reason.error, reason.log)).unzip();
+            Pending {
+                difference,
+                state,
+                snapshot: None,
+                error,
+                log: log.flatten(),
+            }
+        })
+        .collect()
+}
+
+/// In a preview, and in the live system of an image.
+fn never_here() -> Reason {
+    Reason::of(Path::new(""), &nix::not_here())
+}
+
+// Settling.
+
+/// Sees to it that the wanted apps are there. Never ends.
+pub async fn follow(service: Arc<Service>) {
+    service.apps.now().is_followed = true;
+    loop {
+        if let Err(failure) = settle(&service).await {
+            tracing::warn!("Nobody knows which apps are missing: {failure}");
+        }
+        service.apps.matter.notified().await;
+    }
+}
+
+/// What to do next about the difference.
+#[derive(Debug, Default, PartialEq)]
+struct Plan {
+    /// Jobs that nobody needs any more.
+    cancel: Vec<String>,
+    /// The whole wish is on the disk already.
+    set: Option<Set>,
+    begin: Vec<What>,
+}
+
+/// Compares what is wanted with what is there, and begins what is missing. Doesn't wait for that.
+async fn settle(service: &Arc<Service>) -> Result<()> {
+    let apps = &service.apps;
+    // They bring their own set along.
+    service.jobs.over(SWITCHING).await;
+    let without_a_click = !apps.now().has_begun;
+    let metered = without_a_click && service.is_metered().await;
+    let plan = service
+        .apart(move |service| {
+            service.apps.now().has_begun = true;
+            let Some(view) = View::now(service) else {
+                return Ok(None);
+            };
+            let places = &service.places;
+            let Some(maker) = view.maker.clone() else {
+                return Ok(None);
+            };
+            if let Err(failure) = sets::adopt(places, &maker) {
+                tracing::warn!("The apps of the installation may be cleared away: {failure}");
+            }
+            let lines = sets::lines(places);
+            let mut now = service.apps.now();
+            // One that broke has said nothing.
+            now.going.retain(|going| service.jobs.goes_on(&going.job));
+            let known = |apps: &BTreeSet<String>| sets::known(places, &maker, &view.asked(apps));
+            let is_here = |app: &str| sets::is_here(&lines, &maker, app);
+            let plan = now.plan(&view, &maker, metered, known, is_here);
+            Ok(Some(plan))
+        })
+        .await?;
+    let Some(plan) = plan else {
+        return Ok(());
+    };
+    for job in &plan.cancel {
+        let _ = service.jobs.cancel(job);
+    }
+    if let Some(set) = plan.set {
+        let turn = apps.turn.lock().await;
+        // Whatever switches has begun meanwhile knows better.
+        if !service.jobs.is_any_running(SWITCHING) {
+            move_to(service, &set).await?;
+        }
+        drop(turn);
+        apps.matter.notify_one();
+        return Ok(());
+    }
+    let is_busy = !plan.begin.is_empty();
+    for what in plan.begin {
+        begin(service, what);
+    }
+    apps.step();
+    if !is_busy && apps.now().going.is_empty() {
+        get_ahead(service).await?;
+    }
+    // Some may wait now, and nobody else would say so.
+    if metered {
+        service.tell(News::Status);
+    }
+    Ok(())
+}
+
+impl State {
+    /// `metered` says that every byte costs money, and that nobody has clicked. `known` finds a set that is on the disk, and
+    /// `is_here` an app.
+    fn plan(
+        &mut self,
+        view: &View,
+        maker: &Path,
+        metered: bool,
+        known: impl Fn(&BTreeSet<String>) -> Option<Set>,
+        is_here: impl Fn(&str) -> bool,
+    ) -> Plan {
+        if self.is_over {
+            return Plan::default();
+        }
+        let aim = view.aim();
+        // A wish that is fulfilled or gone has no history.
+        let is_open = |app: &String| match view.fits {
+            true => aim.contains(app) != view.there.contains(app),
+            false => aim.contains(app),
+        };
+        self.stuck.retain(|app, stuck| {
+            is_open(app) && !matches!(stuck, Stuck::Failed(reason) if reason.maker != maker)
+        });
+        self.alone.retain(is_open);
+        if self.given_up.as_ref() != Some(&(maker.to_owned(), aim.clone())) {
+            self.given_up = None;
+        }
+
+        // As far as it goes: without what is stuck, on its way in or out.
+        let all = aim.union(&view.there);
+        let reach: BTreeSet<String> = all
+            .filter(|app| match self.stuck.contains_key(*app) {
+                true => view.has(app),
+                false => aim.contains(*app),
+            })
+            .cloned()
+            .collect();
+        let mut plan = Plan::default();
+        for going in &mut self.going {
+            let is_needed = match &going.what {
+                What::One(app) => view.fits && reach.contains(app) && !view.has(app),
+                What::Few { .. } => view.fits,
+                What::Whole(of) => !view.fits && *of == aim,
+            };
+            if !is_needed && !going.is_dropped {
+                going.is_dropped = true;
+                plan.cancel.push(going.job.clone());
+            }
+        }
+        if view.fits && reach == view.there {
+            return plan;
+        }
+        if let Some(set) = known(&reach) {
+            plan.set = Some(set);
+            return plan;
+        }
+        let going: Vec<&What> = self
+            .going
+            .iter()
+            .filter(|going| !going.is_dropped)
+            .map(|going| &going.what)
+            .collect();
+        if !view.fits {
+            if self.given_up.is_some() || !going.is_empty() {
+                return plan;
+            }
+            if metered {
+                let missing = aim.iter().filter(|app| !view.there.contains(*app));
+                let missing: Vec<String> = missing.cloned().collect();
+                self.wait_for_network(missing);
+                self.given_up = Some((maker.to_owned(), aim));
+                return plan;
+            }
+            plan.begin.push(What::Whole(aim));
+            return plan;
+        }
+
+        let has_job = |app: &String| {
+            let mut going = going.iter();
+            going.any(|what| matches!(what, What::One(one) if one == app))
+        };
+        let missing = reach.iter().filter(|app| !view.has(app) && !has_job(app));
+        let (here, elsewhere): (Vec<String>, Vec<String>) = missing
+            .cloned()
+            .partition(|app| is_here(app) && !self.alone.contains(app));
+        let out: Vec<String> = view.there.difference(&reach).cloned().collect();
+        let is_busy = going.iter().any(|what| matches!(what, What::Few { .. }));
+        if !is_busy && !(here.is_empty() && out.is_empty()) {
+            plan.begin.push(What::Few { get: here, out });
+        }
+        if metered {
+            self.wait_for_network(elsewhere);
+        } else {
+            plan.begin.extend(elsewhere.into_iter().map(What::One));
+        }
+        plan
+    }
+
+    fn wait_for_network(&mut self, apps: Vec<String>) {
+        for app in apps {
+            self.stuck.insert(app, Stuck::ForNetwork);
+        }
+    }
+}
+
+/// Another network is there, or the computer has woken up. Whatever waited because of the money can go on, if this one costs
+/// nothing.
+pub async fn network_changed(service: &Arc<Service>) {
+    let waits = |now: &State| {
+        let mut stuck = now.stuck.values();
+        now.ahead_waits || stuck.any(|stuck| *stuck == Stuck::ForNetwork)
+    };
+    if !waits(&service.apps.now()) || service.is_metered().await {
+        return;
+    }
+    let mut now = service.apps.now();
+    now.stuck.retain(|_, stuck| *stuck != Stuck::ForNetwork);
+    now.given_up = None;
+    now.ahead_waits = false;
+    drop(now);
+    service.apps.matter.notify_one();
+    service.tell(News::Status);
+}
+
+/// `Taking Krita out`
+fn words(what: &What) -> String {
+    let title = |apps: &[String]| match apps {
+        [app] => app_title(app),
+        apps => format!("{} apps", apps.len()),
+    };
+    match what {
+        What::One(app) => format!("Getting {} ready", app_title(app)),
+        What::Few { get, out } if get.is_empty() => format!("Taking {} out", title(out)),
+        What::Few { get, out } if out.is_empty() => format!("Getting {} ready", title(get)),
+        What::Few { .. } | What::Whole(_) => "Getting your apps ready".into(),
+    }
+}
+
+fn begin(service: &Arc<Service>, what: What) {
+    let about = match &what {
+        What::One(app) => Some(app.clone()),
+        What::Few { get, out } => match (&get[..], &out[..]) {
+            ([app], []) | ([], [app]) => Some(app.clone()),
+            _ => None,
+        },
+        What::Whole(_) => None,
+    };
+    let order = Order::new("apps", words(&what)).app(about);
+    let (worker, task) = (Arc::clone(service), what.clone());
+    // The work looks at this first, so it finds itself in there.
+    let mut now = service.apps.now();
+    let job = service.jobs.start(order, |job| async move {
+        let service = worker;
+        let mut maker = None;
+        let done = match &task {
+            What::One(app) => get_one(&service, &job, app, &mut maker).await,
+            What::Few { get, .. } => exchange(&service, &job, get, &mut maker).await,
+            What::Whole(_) => get_all(&service, &job, &mut maker).await,
+        };
+        service
+            .apps
+            .ended(&job, maker.as_deref(), done.as_ref().err());
+        let done = match done {
+            // Nothing is wrong. It comes with the next system.
+            Err(failure) if is_newer(&service, &failure).await => Ok(Value::Null),
+            done => done,
+        };
+        service.apps.step();
+        service.tell(News::Status);
+        service.apps.matter.notify_one();
+        done.map_err(|failure| Failure {
+            text: builds::split(&failure.text).0,
+            ..failure
+        })
+    });
+    now.going.push(Going {
+        job,
+        what,
+        is_dropped: false,
+    });
+}
+
+/// Whether an app is only missing because the running system is older than the profile.
+async fn is_newer(service: &Arc<Service>, failure: &Failure) -> bool {
+    if !Reason::of(Path::new(""), failure).is_unknown_there() {
+        return false;
+    }
+    let waits = service.apart(|service| {
+        let waiting = builds::not_active(&service.places, &*service.loaded()?)?;
+        Ok(!waiting.is_empty())
+    });
+    waits.await.unwrap_or(false)
+}
+
+/// Looks at what is wanted and what is there, for a job. It ends if there is nothing left to do for it, such as when the
+/// owner doesn't want the app any more, or when another system runs by now.
+async fn look(service: &Arc<Service>, maker: &mut Option<PathBuf>) -> Result<(View, PathBuf)> {
+    let view = service.apart(|service| Ok(View::now(service))).await?;
+    let view = view.ok_or_else(Failure::cancelled)?;
+    let its = view.maker.clone().ok_or_else(Failure::cancelled)?;
+    *maker = Some(its.clone());
+    Ok((view, its))
+}
+
+async fn get_one(
+    service: &Arc<Service>,
+    job: &Handle,
+    app: &str,
+    maker: &mut Option<PathBuf>,
+) -> Result<Value> {
+    loop {
+        job.check()?;
+        let (view, maker) = look(service, maker).await?;
+        if view.has(app) {
+            return Ok(Value::Null);
+        }
+        if !view.fits || !view.aims_at(app) {
+            return Err(Failure::cancelled());
+        }
+        let mut apps = view.stays();
+        apps.insert(app.to_owned());
+        let set = make(service, job, &maker, &view.asked(&apps)).await?;
+        // If the link leads somewhere else by now, everything is on the disk, and the next round is a short one.
+        move_from(service, job, &view, &set).await?;
+    }
+}
+
+/// Takes out what isn't wanted any more, and brings these back.
+async fn exchange(
+    service: &Arc<Service>,
+    job: &Handle,
+    get: &[String],
+    maker: &mut Option<PathBuf>,
+) -> Result<Value> {
+    loop {
+        job.check()?;
+        let (view, maker) = look(service, maker).await?;
+        if !view.fits {
+            return Err(Failure::cancelled());
+        }
+        let mut apps = view.stays();
+        apps.extend(get.iter().filter(|app| view.aims_at(app)).cloned());
+        if apps == view.there {
+            return Ok(Value::Null);
+        }
+        let set = make(service, job, &maker, &view.asked(&apps)).await?;
+        move_from(service, job, &view, &set).await?;
+    }
+}
+
+/// Makes the whole set for the running system, because the one that is there is for another. If some apps can't be had, it
+/// goes on without them.
+async fn get_all(
+    service: &Arc<Service>,
+    job: &Handle,
+    maker: &mut Option<PathBuf>,
+) -> Result<Value> {
+    loop {
+        job.check()?;
+        let (view, maker) = look(service, maker).await?;
+        if view.fits {
+            return Ok(Value::Null);
+        }
+        let mut apps = view.aim();
+        apps.retain(|app| !service.apps.now().stuck.contains_key(app));
+        match make(service, job, &maker, &view.asked(&apps)).await {
+            Ok(set) => {
+                move_from(service, job, &view, &set).await?;
+            }
+            Err(failure) if somebody_is_to_blame(&failure) => {
+                let blamed = blame(service, job, &maker, &apps, &view.in_system).await?;
+                if blamed.is_empty() {
+                    return Err(failure);
+                }
+                let mut now = service.apps.now();
+                for (app, failure) in blamed {
+                    let reason = Reason::of(&maker, &failure);
+                    now.stuck.insert(app, Stuck::Failed(reason));
+                }
+            }
+            Err(failure) => return Err(failure),
+        }
+    }
+}
+
+/// Moves the link, if everything still is as it was in `view`. Waits for whoever switches to another system.
+async fn move_from(service: &Arc<Service>, job: &Handle, view: &View, set: &Set) -> Result<()> {
+    loop {
+        let others = async {
+            service.jobs.over(SWITCHING).await;
+            Ok(())
+        };
+        job.unless_cancelled(others).await?;
+        let _turn = service.apps.turn.lock().await;
+        if service.jobs.is_any_running(SWITCHING) {
+            continue;
+        }
+        job.check()?;
+        let now = service.apart(|service| Ok(View::now(service))).await?;
+        let is_the_same = now.is_some_and(|now| {
+            (&now.maker, &now.set) == (&view.maker, &view.set)
+                && set.apps.iter().all(|app| now.aims_at(app))
+        });
+        if is_the_same {
+            move_to(service, set).await?;
+        }
+        return Ok(());
+    }
+}
+
+/// Moves the link, and tells everybody who has to know. Only for whoever has the [turn](Apps::turn).
+async fn move_to(service: &Arc<Service>, set: &Set) -> Result<()> {
+    let to = set.clone();
+    let (before, moved) = service
+        .apart(move |service| {
+            let before = sets::present(&service.places);
+            let moved = sets::move_to(&service.places, &to)?;
+            Ok((before, moved))
+        })
+        .await?;
+    if !moved {
+        return Ok(());
+    }
+    if set.has_services() || before.is_some_and(|before| before.has_services()) {
+        let told = tokio::time::timeout(OTHERS_READ, tell_others(service)).await;
+        if let Ok(Err(error)) = told {
+            tracing::info!("Services of apps may only be found after the next sign-in: {error}");
+        }
+    }
+    // Whoever follows the versions of this computer finds here that the present one has all of its apps.
+    service.apps.step();
+    service.tell(News::Status);
+    Ok(())
+}
+
+/// The message bus and the owner's service manager read their files once, and not again when the link moves.
+async fn tell_others(service: &Service) -> Result<()> {
+    let bus = service.session_bus()?;
+    let names = zbus::fdo::DBusProxy::new(bus).await?;
+    names.reload_config().await.map_err(zbus::Error::from)?;
+    let name = "org.freedesktop.systemd1";
+    bus.call_method(
+        Some(name),
+        "/org/freedesktop/systemd1",
+        Some("org.freedesktop.systemd1.Manager"),
+        "Reload",
+        &(),
+    )
+    .await?;
+    Ok(())
+}
+
+// Making sets.
+
+/// Works a set out and puts it together, unless it is there. From then on, its root keeps it. `apps` are all of a profile.
+async fn make(service: &Arc<Service>, job: &Handle, maker: &Path, apps: &[String]) -> Result<Set> {
+    let (its_maker, its_apps) = (maker.to_owned(), apps.to_vec());
+    let find = service.apart(move |service| {
+        let places = &service.places;
+        let set = sets::known(places, &its_maker, &its_apps);
+        if set.is_none() {
+            sets::ready_for_roots(places)?;
+        }
+        Ok((set, sets::present(places)))
+    });
+    let (known, present) = find.await?;
+    if let Some(set) = known {
+        return Ok(set);
+    }
+    let nix = nix::nix(&service.places)?;
+    let plan = job.unless_cancelled(async {
+        let _one = service.apps.working_out.lock().await;
+        let present = present.as_ref().map(|set| &*set.path);
+        let plan = nix.work_out_set(maker, apps, present).await;
+        plan.map_err(in_words)
+    });
+    let plan = plan.await?;
+    let root = sets::root(&service.places, &sets::key(maker, apps));
+    let built = job.unless_cancelled(async {
+        let _place = service.apps.downloads.acquire().await;
+        let built = nix.build_set(&plan, Some(&root), |now| {
+            // How the links are put together matters to nobody.
+            if !now.text.contains(" doma-") {
+                job.say(now.text, now.percent);
+                service.apps.step();
+            }
+        });
+        built.await.map_err(in_words)
+    });
+    built.await?;
+    let (maker, apps) = (maker.to_owned(), apps.to_vec());
+    service
+        .apart(move |service| {
+            let set = Set::at(&root).ok_or_else(|| {
+                Failure::failed(
+                    "Nix has made something else than a set of apps. Nothing has changed.",
+                )
+            })?;
+            // The root is there, so without this the set is only cleared away at another time.
+            if let Err(failure) = sets::is_made(&service.places, &maker, &apps, &set) {
+                tracing::warn!("{failure}");
+            }
+            Ok(set)
+        })
+        .await
+}
+
+/// What Nix says, and what that means for the owner.
+fn in_words(error: doma_activation_helper::error::Error) -> Failure {
+    let text = error.to_string();
+    match trial::of_nix(error.clone()) {
+        Trouble::Offline(_) => Failure::new(
+            "not-reachable",
+            format!("The download broke off. What has arrived is kept.\n\n{text}"),
+        ),
+        Trouble::Full => Failure::new(
+            "disk-full",
+            format!("The disk is full. Make room, then try again.\n\n{text}"),
+        ),
+        _ => error.into(),
+    }
+}
+
+/// Whether a set can work without one of its apps. Without a network or room on the disk, none of them can be had.
+fn somebody_is_to_blame(failure: &Failure) -> bool {
+    failure.code == "build-failed"
+}
+
+/// Which of these apps can't be had, each by itself, and why.
+async fn blame(
+    service: &Arc<Service>,
+    job: &Handle,
+    maker: &Path,
+    apps: &BTreeSet<String>,
+    in_system: &[String],
+) -> Result<Vec<(String, Failure)>> {
+    let nix = nix::nix(&service.places)?;
+    let mut blamed = Vec::new();
+    let mut plans = Vec::new();
+    for app in apps {
+        let mut alone = in_system.to_vec();
+        alone.push(app.clone());
+        let plan = job.unless_cancelled(async {
+            let _one = service.apps.working_out.lock().await;
+            let plan = nix.work_out_set(maker, &alone, None).await;
+            plan.map_err(in_words)
+        });
+        match plan.await {
+            Ok(plan) => plans.push((app, plan)),
+            Err(failure) if somebody_is_to_blame(&failure) => blamed.push((app.clone(), failure)),
+            Err(failure) => return Err(failure),
+        }
+    }
+    if !blamed.is_empty() {
+        return Ok(blamed);
+    }
+    for (app, plan) in plans {
+        let built = job.unless_cancelled(async {
+            let _place = service.apps.downloads.acquire().await;
+            let built = nix.build_set(&plan, None, |now| job.say(now.text, now.percent));
+            built.await.map_err(in_words)
+        });
+        match built.await {
+            Ok(_) => {}
+            Err(failure) if somebody_is_to_blame(&failure) => blamed.push((app.clone(), failure)),
+            Err(failure) => return Err(failure),
+        }
+    }
+    Ok(blamed)
+}
+
+/// Which apps a system has to have when it takes over.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Exactly {
+    /// All that are named, as in a version from History.
+    These,
+    /// All that can be had, as in somebody else's setup. An app that is there now is never lost.
+    AllButTheBroken,
+    /// Those that are there now. The others don't hold it up, and come as soon as they can.
+    WhatIsThere,
+}
+
+/// The set of apps for a system that is about to take over, as a part of the job that switches to it. That comes before
+/// anything has changed, while the job can still be cancelled. `apps` are all of the profile.
+///
+/// `None` if the link can stay as it is: the system has its apps inside, or it goes with the set that is there.
+pub async fn for_system(
+    service: &Arc<Service>,
+    job: &Handle,
+    system: &Path,
+    apps: &[String],
+    exactly: Exactly,
+) -> Result<Option<Set>> {
+    let (its_system, its_apps) = (system.to_owned(), apps.to_vec());
+    let find = service.apart(move |service| {
+        let places = &service.places;
+        let Some(maker) = sets::maker(&its_system) else {
+            return Ok(None);
+        };
+        let known = sets::known(places, &maker, &its_apps);
+        let present = sets::present(places);
+        let fits = present
+            .as_ref()
+            .is_some_and(|set| set.is_of(places, &maker));
+        Ok(Some((maker, known, present, fits)))
+    });
+    let Some((maker, known, present, fits)) = find.await? else {
+        return Ok(None);
+    };
+    if known.is_some() {
+        return Ok(known);
+    }
+    if fits && exactly == Exactly::WhatIsThere {
+        return Ok(None);
+    }
+    let failure = match make(service, job, &maker, apps).await {
+        Err(failure) if exactly != Exactly::These && somebody_is_to_blame(&failure) => failure,
+        done => return done.map(Some),
+    };
+    let needs = sets::needs(system);
+    let (in_system, others): (Vec<String>, Vec<String>) =
+        apps.iter().cloned().partition(|app| needs.has(app));
+    let mut others: BTreeSet<String> = others.into_iter().collect();
+    let blamed = blame(service, job, &maker, &others, &in_system).await?;
+    if blamed.is_empty() {
+        return Err(failure);
+    }
+    for (app, failure) in blamed {
+        if present.as_ref().is_some_and(|set| set.apps.contains(&app)) {
+            // It would be gone, and nobody has asked for that.
+            return Err(failure);
+        }
+        tracing::warn!("The new system starts without {app}: {failure}");
+        others.remove(&app);
+    }
+    let apps: Vec<String> = others.into_iter().chain(in_system).collect();
+    make(service, job, &maker, &apps).await.map(Some)
+}
+
+/// Nobody else moves the link as long as this is held.
+pub async fn turn(service: &Arc<Service>) -> tokio::sync::MutexGuard<'_, ()> {
+    service.apps.turn.lock().await
+}
+
+/// After the system: lets its set count. Only for whoever has the [`turn`].
+pub async fn take(service: &Arc<Service>, set: Option<&Set>) -> Result<()> {
+    let moved = match set {
+        Some(set) => move_to(service, set).await,
+        None => Ok(()),
+    };
+    // Whatever is left to do, also if this didn't work.
+    service.apps.matter.notify_one();
+    moved
+}
+
+/// Makes the set for a system that is still to come: one that is built, or that waits for a restart. So its first moment has
+/// all apps. Nobody has asked for it, so nobody sees it, and it downloads nothing where that costs money.
+async fn get_ahead(service: &Arc<Service>) -> Result<()> {
+    let next = service
+        .apart(|service| {
+            let Now::Good(loaded) = service.now() else {
+                return Ok(None);
+            };
+            let places = &service.places;
+            let apps = loaded.setup.software.apps.clone();
+            let running = sets::maker(&places.system);
+            let systems = builds::still_to_come(service, &loaded)?.into_iter();
+            let mut makers = systems.filter_map(|system| sets::maker(&system));
+            let next = makers.find(|maker| {
+                Some(maker) != running.as_ref() && sets::known(places, maker, &apps).is_none()
+            });
+            Ok(next.map(|maker| (sets::key(&maker, &apps), maker, apps)))
+        })
+        .await?;
+    let Some((key, maker, apps)) = next else {
+        return Ok(());
+    };
+    if service.apps.now().ahead.as_ref() == Some(&key) {
+        return Ok(());
+    }
+    if service.is_metered().await {
+        service.apps.now().ahead_waits = true;
+        return Ok(());
+    }
+    service.apps.now().ahead = Some(key);
+    let service = Arc::clone(service);
+    tokio::spawn(async move {
+        let _beside = service.jobs.beside();
+        let nobody = Handle::nobodys(&service.jobs);
+        if let Err(failure) = make(&service, &nobody, &maker, &apps).await {
+            tracing::warn!("The apps for the next system aren't there yet: {failure}");
+        }
+        // There may be another one.
+        service.apps.matter.notify_one();
+    });
+    Ok(())
+}
+
+// Asked for.
+
+/// Which of these changes install or remove an app at once, on this computer. Whoever isn't trusted needs the owner's yes for
+/// them, because no **Activate** comes later that would ask.
+pub fn at_once(places: &Places, changes: Vec<Difference>) -> Vec<Difference> {
+    let Some(needs) = needs(places) else {
+        return Vec::new();
+    };
+    let is_one = |change: &Difference| {
+        let app = change.key.strip_prefix("software.apps.");
+        app.is_some_and(|app| !needs.has(app))
+    };
+    changes.into_iter().filter(is_one).collect()
+}
+
+/// What a program wants, for the question. `install Blender`
+pub fn in_the_question(changes: &[Difference]) -> String {
+    let verb = |change: &Difference| match change.text.ends_with(" removed") {
+        true => "remove",
+        false => "install",
+    };
+    match changes {
+        [one] => {
+            let app = one.key.trim_start_matches("software.apps.");
+            format!("{} {}", verb(one), app_title(app))
+        }
+        all if all.iter().all(|one| verb(one) == "install") => "install apps".into(),
+        all if all.iter().all(|one| verb(one) == "remove") => "remove apps".into(),
+        _ => "install and remove apps".into(),
+    }
+}
+
+/// Whatever failed or was stopped is tried once more, whatever it costs.
+pub fn ask(service: &Service) {
+    let mut now = service.apps.now();
+    now.stuck.clear();
+    now.alone.clear();
+    now.given_up = None;
+    now.ahead = None;
+    now.has_begun = true;
+    drop(now);
+    service.apps.matter.notify_one();
+}
+
+/// A job that ends when each missing app is there or has failed, or `None` if none is missing. For whoever asks for a build:
+/// an older window waits for that kind of job, and so does `doma profile build`.
+pub async fn wait_for_all(service: &Arc<Service>, loaded: &Arc<Loaded>) -> Result<Option<String>> {
+    let its = Arc::clone(loaded);
+    let missing = service
+        .apart(move |service| Ok(not_active(&service.places, &its)))
+        .await?;
+    let text = match &missing[..] {
+        [] => return Ok(None),
+        [one] => words(&What::One(
+            one.key.trim_start_matches("software.apps.").to_owned(),
+        )),
+        _ => "Getting your apps ready".into(),
+    };
+    ask(service);
+    let order = Order::new("build", text).about("apps");
+    let service = Arc::clone(service);
+    let id = Arc::clone(&service.jobs).start(order, |job| async move {
+        let waiting = wait(&service, &job);
+        let stopped = job.stop.set();
+        tokio::select! {
+            done = waiting => done,
+            () = stopped => {
+                // Whoever stops this one means the apps.
+                let going = service.apps.now().going.clone();
+                for going in going {
+                    let _ = service.jobs.cancel(&going.job);
+                }
+                Err(Failure::cancelled())
+            }
+        }
+    });
+    Ok(Some(id))
+}
+
+async fn wait(service: &Arc<Service>, job: &Handle) -> Result<Value> {
+    let mut steps = service.apps.steps.subscribe();
+    loop {
+        steps.borrow_and_update();
+        if service.apps.now().is_over {
+            return Err(Failure::cancelled());
+        }
+        if !service.apps.now().is_followed {
+            settle(service).await?;
+        }
+        let pending = service
+            .apart(|service| Ok(pending(service, &*service.loaded()?, &[])))
+            .await?;
+        let is_on_its_way = |one: &Pending| match one.state {
+            PendingState::Building => true,
+            // Nobody has looked yet.
+            PendingState::Waiting => {
+                let app = one.difference.key.trim_start_matches("software.apps.");
+                !service.apps.now().stuck.contains_key(app)
+            }
+            _ => false,
+        };
+        if !pending.iter().any(is_on_its_way) {
+            let failed = pending.iter().find(|one| one.state == PendingState::Failed);
+            if let Some(failed) = failed {
+                let app = failed.difference.key.trim_start_matches("software.apps.");
+                let code = match service.apps.now().stuck.get(app) {
+                    Some(Stuck::Failed(reason)) => reason.code.clone(),
+                    _ => "unavailable".into(),
+                };
+                return Err(Failure::new(code, failed.error.clone().unwrap_or_default()));
+            }
+            // Somebody has stopped the last one.
+            let is_stopped = |one: &Pending| one.state == PendingState::Waiting;
+            return match pending.iter().any(is_stopped) {
+                true => Err(Failure::cancelled()),
+                false => Ok(json!({"snapshot": null})),
+            };
+        }
+        let first = service
+            .apps
+            .now()
+            .going
+            .first()
+            .map(|going| going.job.clone());
+        if let Some(first) = first.and_then(|first| service.jobs.get(&first).ok()) {
+            job.say(first.text, first.percent);
+        }
+        let _ = steps.changed().await;
+    }
+}
+
+/// Ends everything in here, because another service takes over. That one finds what is still wanted.
+pub fn make_room(service: &Service) {
+    let mut now = service.apps.now();
+    now.is_over = true;
+    for going in &mut now.going {
+        going.is_dropped = true;
+    }
+    let going = now.going.clone();
+    drop(now);
+    for going in going {
+        let _ = service.jobs.cancel(&going.job);
+    }
+    service.apps.step();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MAKER: &str = "/nix/store/a-make-apps.nix";
+
+    fn names(apps: &[&str]) -> BTreeSet<String> {
+        apps.iter().map(|app| (*app).into()).collect()
+    }
+
+    fn view(wanted: &[&str], there: &[&str]) -> View {
+        View {
+            maker: Some(MAKER.into()),
+            in_system: vec!["steam".into()],
+            wanted: names(wanted),
+            there: names(there),
+            set: Some("/nix/store/b-doma-apps".into()),
+            fits: true,
+            held: BTreeSet::new(),
+        }
+    }
+
+    impl State {
+        /// With only these apps on the disk, and no other set.
+        fn next(&mut self, view: &View, here: &[&str]) -> Plan {
+            self.plan(
+                view,
+                Path::new(MAKER),
+                false,
+                |_| None,
+                |app| here.contains(&app),
+            )
+        }
+
+        fn begin(&mut self, job: &str, what: What) {
+            self.going.push(Going {
+                job: job.into(),
+                what,
+                is_dropped: false,
+            });
+        }
+    }
+
+    fn one(app: &str) -> What {
+        What::One(app.into())
+    }
+
+    fn few(get: &[&str], out: &[&str]) -> What {
+        let list = |apps: &[&str]| apps.iter().map(|app| (*app).into()).collect();
+        What::Few {
+            get: list(get),
+            out: list(out),
+        }
+    }
+
+    fn failed(why: &str) -> Stuck {
+        Stuck::Failed(Reason::of(
+            Path::new(MAKER),
+            &Failure::new("build-failed", why),
+        ))
+    }
+
+    #[test]
+    fn each_app_has_a_job_and_what_needs_no_download_goes_together() {
+        let mut state = State::default();
+        let there = view(&["a"], &["a"]);
+        assert_eq!(state.next(&there, &[]), Plan::default());
+
+        let wish = view(&["a", "b", "c", "d"], &["a", "x", "y"]);
+        let plan = state.next(&wish, &["d"]);
+        let all = [few(&["d"], &["x", "y"]), one("b"), one("c")];
+        assert_eq!(plan.begin, all);
+        for (at, what) in plan.begin.into_iter().enumerate() {
+            state.begin(&format!("job-{at}"), what);
+        }
+        assert_eq!(state.next(&wish, &["d"]), Plan::default(), "all are begun");
+        // One of them isn't wanted any more, and another one is.
+        let plan = state.next(&view(&["a", "c", "d", "e"], &["a", "x", "y"]), &["d"]);
+        assert_eq!(
+            (plan.cancel, plan.begin),
+            (vec!["job-1".into()], vec![one("e")])
+        );
+    }
+
+    #[test]
+    fn a_failure_stays_as_long_as_the_wish() {
+        let mut state = State::default();
+        state.stuck.insert("b".into(), failed("boom"));
+        let wish = view(&["a", "b"], &["a"]);
+        assert_eq!(state.next(&wish, &[]), Plan::default());
+        // Others don't care.
+        let more = view(&["a", "b", "c"], &["a"]);
+        assert_eq!(state.next(&more, &[]).begin, [one("c")]);
+        assert_eq!(state.next(&view(&["a"], &["a"]), &[]), Plan::default());
+        assert_eq!(state.next(&wish, &[]).begin, [one("b")], "a new wish");
+
+        // Another system can have it.
+        state.stuck.insert("b".into(), failed("boom"));
+        let other = Path::new("/nix/store/c-make-apps.nix");
+        let plan = state.plan(&wish, other, false, |_| None, |_| false);
+        assert_eq!(plan.begin, [one("b")]);
+
+        // One that couldn't be taken out stays, and is no reason to do nothing else.
+        let mut state = State::default();
+        state.stuck.insert("x".into(), failed("boom"));
+        let wish = view(&["a", "b"], &["a", "x"]);
+        assert_eq!(state.next(&wish, &[]).begin, [one("b")]);
+    }
+
+    #[test]
+    fn a_set_for_another_system_is_made_anew_as_a_whole() {
+        let mut state = State::default();
+        let mut wish = view(&["a", "b"], &["a"]);
+        wish.fits = false;
+        state.begin("job-1", one("b"));
+        let plan = state.next(&wish, &["b"]);
+        let whole = What::Whole(names(&["a", "b"]));
+        assert_eq!(
+            (plan.cancel, &plan.begin),
+            (vec!["job-1".into()], &vec![whole.clone()])
+        );
+        state.begin("job-2", whole);
+        assert_eq!(state.next(&wish, &[]), Plan::default());
+        // It ends without anything, as without a network.
+        state.going.clear();
+        state.given_up = Some((MAKER.into(), names(&["a", "b"])));
+        assert_eq!(state.next(&wish, &[]), Plan::default());
+        wish.wanted = names(&["a", "c"]);
+        let plan = state.next(&wish, &[]);
+        assert_eq!(plan.begin, [What::Whole(names(&["a", "c"]))]);
+        // Nothing in there has to be for this system.
+        assert_eq!(state.next(&view(&["a"], &[]), &[]).begin, [one("a")]);
+    }
+
+    #[test]
+    fn a_known_set_needs_no_job() {
+        let mut state = State::default();
+        state.stuck.insert("c".into(), failed("boom"));
+        let set = Set::default();
+        let wish = view(&["a", "b", "c"], &["a", "x"]);
+        let known = |apps: &BTreeSet<String>| (*apps == names(&["a", "b"])).then(|| set.clone());
+        let plan = state.plan(&wish, Path::new(MAKER), true, known, |_| false);
+        assert_eq!((plan.set, plan.begin), (Some(set.clone()), Vec::new()));
+    }
+
+    #[test]
+    fn what_waits_for_the_next_start_stays_until_then() {
+        // A Return has brought back a profile with a and b, and the computer still runs a version with x.
+        let mut wish = view(&["a", "b"], &["a", "x"]);
+        wish.held = names(&["b", "x"]);
+        assert_eq!(wish.aim(), names(&["a", "x"]));
+        let mut state = State::default();
+        assert_eq!(state.next(&wish, &["b"]), Plan::default());
+        // Whatever the owner does after that counts at once.
+        wish.wanted.insert("c".into());
+        assert_eq!(state.next(&wish, &[]).begin, [one("c")]);
+    }
+
+    #[test]
+    fn nothing_is_downloaded_for_money_without_a_click() {
+        let mut state = State::default();
+        let wish = view(&["a", "b", "c"], &["x"]);
+        let maker = Path::new(MAKER);
+        let plan = state.plan(&wish, maker, true, |_| None, |app| app == "c");
+        assert_eq!(plan.begin, [few(&["c"], &["x"])]);
+        assert_eq!(state.stuck.get("a"), Some(&Stuck::ForNetwork));
+        assert!(!state.stuck.contains_key("c"));
+        let mut state = State::default();
+        let mut other = wish;
+        other.fits = false;
+        let plan = state.plan(&other, maker, true, |_| None, |_| false);
+        assert_eq!(plan, Plan::default());
+        assert!(state.given_up.is_some());
+    }
+
+    #[test]
+    fn a_job_says_what_it_does() {
+        assert_eq!(words(&one("blender")), "Getting Blender ready");
+        assert_eq!(words(&few(&["krita"], &[])), "Getting Krita ready");
+        assert_eq!(words(&few(&[], &["krita"])), "Taking Krita out");
+        assert_eq!(words(&few(&[], &["krita", "gimp"])), "Taking 2 apps out");
+        assert_eq!(
+            words(&few(&["krita"], &["gimp"])),
+            "Getting your apps ready"
+        );
+    }
+
+    #[test]
+    fn a_question_says_what_a_program_wants() {
+        let change = |app: &str, did: &str| Difference {
+            key: format!("software.apps.{app}"),
+            text: format!("{} {did}", app_title(app)),
+            activation: Activation::Live,
+            sensitive: false,
+            computers: Vec::new(),
+        };
+        let (blender, krita) = (change("blender", "installed"), change("krita", "removed"));
+        assert_eq!(
+            in_the_question(std::slice::from_ref(&blender)),
+            "install Blender"
+        );
+        assert_eq!(
+            in_the_question(std::slice::from_ref(&krita)),
+            "remove Krita"
+        );
+        assert_eq!(
+            in_the_question(&[blender, krita]),
+            "install and remove apps"
+        );
+    }
+}

@@ -1,0 +1,132 @@
+#!/bin/sh
+# Stands in for Nix, for sets of apps and for the systems that they belong to. It puts real folders of links into a store
+# beside it. What the test wants is in `nix/`:
+#
+#   calls            what was asked: `eval` and `build` with the apps, `gc`
+#   here/APP         this app is on the disk
+#   offline, full    nothing can be downloaded, or there is no room for it
+#   fails/APP        this app can't be built. The text is what Nix says
+#   lacks/APP        nixpkgs has no such app. With a revision in it, only that nixpkgs
+#   hold/APP         a pipe. The download waits until somebody writes to it
+#   services/APP     this app answers to a name on the bus
+#   kill/STEP        ends the program that asked, just after `eval`, `build`, or `link`
+here=$(cd "$(dirname "$0")/.." && pwd)
+nix=$here/nix
+says() { jq -cn --arg text "error: $1" '{action: "msg", level: 0, msg: $text}' | sed 's/^/@nix /' >&2; }
+hash() { sha256sum | cut -c1-32 | tr e f; }
+log() { echo "$*" >>"$nix/calls"; }
+# As if the power had failed for whoever asked.
+killed() { [ ! -e "$nix/kill/$1" ] || { rm "$nix/kill/$1"; kill -KILL "$PPID"; exit 1; }; }
+
+# The plan for a set: what is in it, and nothing about who asked. Prints its place.
+plan_of() { # REVISION APPS
+    set=$(jq -cn --arg revision "$1" --argjson apps "$2" --rawfile needs "$nix/needs" '
+        ($needs | split("\n")) as $needs
+        | ($apps | unique | map(select(IN($needs[])))) as $in
+        | {revision: $revision, apps: ($apps | unique - $in), "in-system": $in}')
+    plan=$here/store/$(echo "$set" | hash)-doma-apps.drv
+    echo "$set" >"$plan"
+    echo "$plan"
+}
+
+revision_of() { jq -r '.nodes.nixpkgs.locked.rev // "none"' "$1" 2>/dev/null || echo none; }
+
+for last; do :; done
+case "$1 $2 $*" in
+"eval --json "*" --file "*)
+    while [ "$1" != --file ]; do shift; done
+    revision=$(cat "$2")
+    apps=$5
+    log "eval $(echo "$apps" | jq -r 'join(" ")')"
+    for app in $(echo "$apps" | jq -r '.[]'); do
+        [ -e "$nix/lacks/$app" ] || continue
+        grep -q . "$nix/lacks/$app" && ! grep -qx "$revision" "$nix/lacks/$app" && continue
+        echo "error: software.apps: nixpkgs has no package named \"$app\"." >&2
+        exit 1
+    done
+    printf '"%s"' "$(plan_of "$revision" "$apps")"
+    killed eval
+    ;;
+"eval --json "*" path:"*)
+    flake=${last#path:}
+    flake=${flake%%#*}
+    revision=$(revision_of "$flake/flake.lock")
+    log "eval system $revision"
+    plan=$here/store/$(cat "$flake/setup.json" "$flake/flake.lock" 2>/dev/null | hash)-nixos-system-tried.drv
+    echo "$revision" >"$plan"
+    jq -cn --arg plan "$plan" --arg set "$(plan_of "$revision" "$(jq -c .software.apps "$flake/setup.json")")" \
+        '{plan: $plan, listed: null, set: $set}'
+    ;;
+"build --json "*--dry-run*) echo '[]' ;;
+"build --json "*-doma-apps.drv^out)
+    plan=${last%^out}
+    set=${plan%.drv}
+    apps=$(jq -r '.apps[]' "$plan")
+    # shellcheck disable=SC2086
+    log "build" $apps
+    for app in $apps; do
+        [ ! -e "$nix/here/$app" ] || continue
+        if [ -e "$nix/offline" ]; then
+            says "unable to download 'https://cache.nixos.org/$app.narinfo': Could not resolve host: cache.nixos.org"
+            exit 1
+        fi
+        if [ -e "$nix/full" ]; then
+            says "writing to file: No space left on device"
+            exit 1
+        fi
+        echo "@nix {\"action\":\"start\",\"fields\":[\"$here/store/00000000000000000000000000000000-$app-1.0\",\"https://cache.nixos.org\",\"local\"],\"id\":5,\"type\":100}" >&2
+        [ ! -e "$nix/hold/$app" ] || read -r _ <"$nix/hold/$app"
+        if [ -e "$nix/fails/$app" ]; then
+            says "$(cat "$nix/fails/$app")"
+            exit 1
+        fi
+        touch "$nix/here/$app"
+    done
+    if [ ! -e "$set" ]; then
+        draft=$(mktemp -d "$here/store/.draft-XXXXXX")
+        mkdir -p "$draft/doma" "$draft/bin" "$draft/share/applications"
+        jq -c 'del(.revision)' "$plan" >"$draft/doma/apps.json"
+        revision=$(jq -r .revision "$plan")
+        for app in $apps; do
+            echo "$app of $revision" >"$draft/bin/$app"
+            echo "[Desktop Entry]" >"$draft/share/applications/$app.desktop"
+            [ ! -e "$nix/services/$app" ] || {
+                mkdir -p "$draft/share/dbus-1/services"
+                echo "[D-BUS Service]" >"$draft/share/dbus-1/services/$app.service"
+            }
+        done
+        chmod 755 "$draft"
+        mv -T "$draft" "$set" 2>/dev/null || rm -r "$draft"
+    fi
+    killed build
+    while [ $# -gt 0 ]; do
+        [ "$1" != --out-link ] || ln -sfn "$set" "$2"
+        shift
+    done
+    printf '[{"drvPath":"%s","outputs":{"out":"%s"}}]' "$plan" "$set"
+    killed link
+    ;;
+"build --json "*-nixos-system-tried.drv^out)
+    plan=${last%^out}
+    system=${plan%.drv}
+    log "build system"
+    revision=$(cat "$plan")
+    maker=$here/store/$(echo "$revision" | hash)-make-apps.nix
+    echo "$revision" >"$maker"
+    mkdir -p "$system/doma"
+    ln -sfn "$maker" "$system/doma/make-apps.nix"
+    ln -sfn "$nix/needs" "$system/doma/needs-system.txt"
+    while [ $# -gt 0 ]; do
+        [ "$1" != --out-link ] || ln -sfn "$system" "$2"
+        shift
+    done
+    printf '[{"drvPath":"%s","outputs":{"out":"%s"}}]' "$plan" "$system"
+    ;;
+"config show "*) echo "https://cache.nixos.org/" ;;
+"store gc "*) log gc ;;
+"path-info "* | "store "*) ;;
+*)
+    echo "error: not expected: $*" >&2
+    exit 1
+    ;;
+esac

@@ -27,7 +27,7 @@ pub mod drives;
 pub mod file_versions;
 pub mod git_host;
 mod image;
-mod nix;
+pub(crate) mod nix;
 pub mod open;
 pub mod place;
 pub mod previews;

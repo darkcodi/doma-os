@@ -64,6 +64,7 @@ impl Computer {
             about: folder.path().join("system.json"),
             greeter: folder.path().join("greeter"),
             programs: folder.path().join("build/bin"),
+            apps: folder.path().join("apps"),
         };
         for (path, text) in files {
             write(places.profile.join(path), text);
