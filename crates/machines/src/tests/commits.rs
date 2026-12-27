@@ -172,11 +172,12 @@ pub fn test() {
     assert_ne!(two, one);
     has(true, HARBOR, true);
     machine().log(&machine().succeed(format!("cat {CONF}")));
-    let three = ["Remote sign-in", "Harbor", "Terminal"];
-    menu_offers("Remote sign-in", &three);
+    // The last one is that of the profile itself, as it was before.
+    let versions = ["Remote sign-in", "Harbor", "Terminal", "Start"];
+    menu_offers("Remote sign-in", &versions);
     let (_, lines) = offered();
     let generations: Vec<u32> = lines.iter().map(|line| line.generation).collect();
-    assert_eq!(generations, [2, 1, 1]);
+    assert_eq!(generations, [2, 1, 1, 1]);
 
     subtest("The second one: the system before the service, with the app and the wallpaper");
     let profile = amber("cat .config/doma/doma.toml");
@@ -190,14 +191,14 @@ pub fn test() {
     photo("02-on-the-second");
 
     subtest("The first one, from there. It has the same system, and another wallpaper");
-    menu_offers("Harbor", &three);
+    menu_offers("Harbor", &versions);
     choose("Terminal", "03-the-first");
     assert_eq!(running(), one);
     before_the_sign_in(true);
     sign_in();
     has(true, LAKE, false);
     assert_eq!(visiting().as_deref(), Some("Terminal"));
-    menu_offers("Terminal", &three);
+    menu_offers("Terminal", &versions);
 
     subtest("A start without a choice leads to where the computer was left");
     start_without_a_choice();
@@ -218,13 +219,17 @@ pub fn test() {
     assert_eq!(running(), two);
     comes_back_to(&two);
     assert_eq!(amber("cat .config/doma/doma.toml"), profile);
-    menu_offers("Remote sign-in", &three);
+    menu_offers("Remote sign-in", &versions);
 
-    subtest("The third one, from the first");
-    choose("Terminal", "04-the-first-again");
+    subtest("The one before all of them, without the app, and the third one from there");
+    choose("Start", "04-before-all-of-them");
+    assert_eq!(running(), one);
+    before_the_sign_in(false);
     sign_in();
+    has(false, LAKE, false);
+    assert_eq!(visiting().as_deref(), Some("Start"));
     comes_back_to(&one);
-    menu_offers("Terminal", &three);
+    menu_offers("Start", &versions);
     choose("Remote sign-in", "05-the-third");
     assert_eq!(running(), two);
     before_the_sign_in(true);
@@ -241,7 +246,7 @@ pub fn test() {
     click("software", id("alert.remove"));
     has_program("foot", false, APP);
     close("software", id("software.search"));
-    let with_changes = [&[NOT_COMMITTED], &three[..]].concat();
+    let with_changes = [&[NOT_COMMITTED], &versions[..]].concat();
     menu_offers(NOT_COMMITTED, &with_changes);
     let changed = amber("cat .config/doma/doma.toml");
     choose("Terminal", "06-not-committed-yet");
@@ -273,7 +278,7 @@ pub fn test() {
     commit("Bluetooth");
     let bad = running();
     assert_ne!(bad, two);
-    let all = [&["Bluetooth"], &three[..]].concat();
+    let all = [&["Bluetooth"], &versions[..]].concat();
     menu_offers("Bluetooth", &all);
     let newer = amber("cat .config/doma/doma.toml");
     machine().succeed("sync");
