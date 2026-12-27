@@ -7,7 +7,7 @@ use crate::logo::{Logo, PANES};
 use crate::pen::{BOLD, PLAIN, Pen, Style, Way};
 use crate::{Everywhere, Result};
 
-const BANNER: (i32, i32) = (396, 91);
+pub(crate) const BANNER: (i32, i32) = (396, 91);
 /// Where the houses are in the banner, and how large.
 const HOUSES: (i32, i32, i32) = (9, 16, 64);
 const WIDTH: i32 = 404;
@@ -113,7 +113,7 @@ pub fn draw(assets: &Path, script: &Path, out: &Path) -> Result {
 }
 
 /// The ground, the houses and the name, in front of a sky.
-fn banner(pen: &mut Pen, ground: Option<&str>, houses: &str, ink: &str) {
+pub(crate) fn banner(pen: &mut Pen, ground: Option<&str>, houses: &str, ink: &str) {
     if let Some(ground) = ground {
         pen.shape(&format!(
             r#"<path d="M0 66C40 57 90 54 150 60S300 74 396 63V92H0Z" fill="{ground}"/>"#
@@ -132,7 +132,7 @@ fn banner(pen: &mut Pen, ground: Option<&str>, houses: &str, ink: &str) {
     );
 }
 
-fn night(pen: &mut Pen) {
+pub(crate) fn night(pen: &mut Pen) {
     pen.fade(
         [0, 0, BANNER.0, BANNER.1],
         &["#040917", "#0a1a44", "#1d3f7c"],

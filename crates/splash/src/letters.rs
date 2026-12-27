@@ -198,6 +198,72 @@ impl Letters {
         }
         writeln!(bdf, "ENDCHAR")
     }
+
+    /// Every letter that a name of a version can have, for a program that can't read fonts (`crates/boot-menu`): the units
+    /// of the font and the number of letters, and then for each its code, its width in units and in pixels, its rows of
+    /// dark pixels in the size `size`, and its outline in half units. Numbers have their smallest byte first.
+    pub fn packed(&self, size: u32) -> Vec<u8> {
+        let characters = ('\u{20}'..'\u{530}').chain('\u{2010}'..'\u{2040}');
+        let there: Vec<(char, GlyphId)> = characters
+            .filter(|character| !character.is_control())
+            .filter_map(|character| Some((character, self.0.charmap().map_unicode(character)?)))
+            .collect();
+        let mut packed = self.0.units_per_em().to_le_bytes().to_vec();
+        packed.extend((there.len() as u16).to_le_bytes());
+        let outlines = self.0.outline_glyphs();
+        for (character, glyph) in there {
+            let Letter { advance, runs } = self.letter(character, size);
+            packed.extend(u32::from(character).to_le_bytes());
+            let units = self.0.glyph_metrics().h_advance(glyph);
+            packed.extend((units as u16).to_le_bytes());
+            packed.extend([advance as u8, runs.len() as u8]);
+            for Run { x, y, length } in runs {
+                packed.extend([x as i8 as u8, y as i8 as u8, length as u8]);
+            }
+            let mut shape = Shape::default();
+            if let Some(glyph) = outlines.get(glyph) {
+                glyph
+                    .draw(&DrawOptions::default(), DrawMemory::Scratch, &mut shape)
+                    .expect("a letter that can be drawn");
+            }
+            packed.extend((shape.0.len() as u16).to_le_bytes());
+            packed.extend(shape.0);
+        }
+        packed
+    }
+}
+
+/// The outline of a letter: what comes next, and then its points.
+#[derive(Default)]
+struct Shape(Vec<u8>);
+
+impl Shape {
+    fn add(&mut self, kind: u8, points: &[f32]) {
+        self.0.push(kind);
+        for point in points {
+            self.0.extend(((point * 2.0).round() as i16).to_le_bytes());
+        }
+    }
+}
+
+impl PathSink for Shape {
+    fn move_to(&mut self, x: f32, y: f32) {
+        self.add(0, &[x, y]);
+    }
+
+    fn line_to(&mut self, x: f32, y: f32) {
+        self.add(1, &[x, y]);
+    }
+
+    fn quad_to(&mut self, cx: f32, cy: f32, x: f32, y: f32) {
+        self.add(2, &[cx, cy, x, y]);
+    }
+
+    fn curve_to(&mut self, _: f32, _: f32, _: f32, _: f32, _: f32, _: f32) {
+        unreachable!("a font of the kind TrueType has no such curves");
+    }
+
+    fn close(&mut self) {}
 }
 
 /// Writes down the outlines of letters, which are upside down in a font.

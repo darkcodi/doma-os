@@ -196,8 +196,7 @@ impl<'a> Pen<'a> {
         self.add(format_args!(r#"<path fill="{color}" d="{path}"/>"#));
     }
 
-    /// As a PNG file.
-    pub fn save(self, to: &Path) -> Result {
+    pub fn picture(self) -> Result<Pixmap> {
         let (width, height, inside) = (self.width, self.height, self.svg);
         let svg = format!(
             r#"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}">{inside}</svg>"#
@@ -207,6 +206,12 @@ impl<'a> Pen<'a> {
         let mut picture =
             Pixmap::new(width as u32, height as u32).ok_or("a picture without pixels")?;
         resvg::render(&tree, Transform::default(), &mut picture.as_mut());
+        Ok(picture)
+    }
+
+    /// As a PNG file.
+    pub fn save(self, to: &Path) -> Result {
+        let picture = self.picture()?;
         if let Some(folder) = to.parent() {
             std::fs::create_dir_all(folder)?;
         }
