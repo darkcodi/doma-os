@@ -142,10 +142,10 @@ impl State {
             .is_some_and(|(surface, _)| !self.has_room(surface, true))
         {
             let to = self.seat.pointer_location() + delta;
-            return match crate::thirdparty::hold_pointer(self, to) {
-                Some(to) => self.pointer_moved_to(to, time),
-                None => {}
-            };
+            if let Some(to) = crate::thirdparty::hold_pointer(self, to) {
+                self.pointer_moved_to(to, time);
+            }
+            return;
         }
         pointer.relative_motion(
             self,

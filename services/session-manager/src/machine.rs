@@ -879,7 +879,7 @@ impl Machine {
             }
             Request::Open { app, files, token } => self.open(app, files, token, ticket),
             Request::End { pid } => {
-                self.end(pid);
+                self.end(pid, now);
                 self.answer(ticket, Ok(Answer::Done));
             }
             Request::Lock => match self.may_lock() {
@@ -905,18 +905,15 @@ impl Machine {
     }
 
     /// One of Doma's own apps would come back if it was just killed, as after a crash. Its parts do come back.
-    fn end(&mut self, pid: u32) {
-        let mut slots = self.slots.iter_mut();
-        let own = slots.find(|slot| slot.state.run().is_some_and(|run| run.pid == Some(pid)));
-        let Some(slot) = own else {
+    fn end(&mut self, pid: u32, now: Instant) {
+        let is_it = |slot: &Slot| slot.state.run().is_some_and(|run| run.pid == Some(pid));
+        let Some(i) = self.slots.iter().position(is_it) else {
             return self.effects.push(Effect::End { pid });
         };
-        if slot.part.role == Role::App {
-            slot.open = false;
+        if self.slots[i].part.role == Role::App {
+            self.slots[i].open = false;
         }
-        if let Some(run) = slot.state.run() {
-            self.signal(run, Signal::Kill);
-        }
+        self.kill(i, None, now);
     }
 
     fn restart(&mut self, name: &str, ticket: Ticket) -> Result<(), Refusal> {
