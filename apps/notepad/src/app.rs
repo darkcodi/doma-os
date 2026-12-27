@@ -83,6 +83,8 @@ pub(crate) enum Asking {
     Letter(char),
     NotText,
     GoTo(f64),
+    /// The disk doesn’t take the text, and why.
+    CantSave(String),
     /// What went wrong, and why.
     Trouble(String, String),
 }
@@ -116,6 +118,8 @@ pub(crate) struct Doc {
     /// It can only be read.
     pub fixed: bool,
     no_text: bool,
+    /// The file belongs to somebody else, or nobody may write it.
+    pub guarded: bool,
     pub saving: bool,
     /// A dialog for files is open.
     picking: bool,
@@ -152,6 +156,7 @@ impl Doc {
             asking: None,
             fixed: false,
             no_text: false,
+            guarded: false,
             saving: false,
             picking: false,
             closes: false,
@@ -424,6 +429,7 @@ impl Notepad {
         doc.saved = Some((doc.paper.state(), doc.format.clone()));
         doc.fixed = !opened.is_text || !opened.is_exact;
         doc.no_text = !opened.is_text;
+        doc.guarded = !opened.is_writable;
         doc.paper.fix(doc.fixed);
         doc.asking = (!opened.is_text).then_some(Asking::NotText);
         doc.stage = if opened.is_text {
@@ -495,22 +501,11 @@ impl Notepad {
             Ok(stamp) => stamp,
             Err(why) => {
                 doc.closes = doc.closes && matches!(why, Refused::Changed | Refused::Letter(_));
-                let name = written
-                    .file
-                    .file_name()
-                    .unwrap_or_default()
-                    .to_string_lossy()
-                    .into_owned();
                 doc.seen = Stamp::of(&written.file);
                 doc.asking = Some(match why {
                     Refused::Changed => Asking::Overwrite,
                     Refused::Letter(letter) => Asking::Letter(letter),
-                    Refused::Disk(why) => Asking::Trouble(
-                        format!("“{name}” can’t be saved."),
-                        format!(
-                            "{why} What was in the file before is still there. You can save your text somewhere else."
-                        ),
-                    ),
+                    Refused::Disk(why) => Asking::CantSave(why),
                 });
                 return;
             }
@@ -526,6 +521,7 @@ impl Notepad {
         }
         (doc.format, doc.stamp) = (written.format, Some(stamp));
         doc.file = Some(written.file);
+        doc.guarded = false;
         let closes = std::mem::take(&mut doc.closes);
         if !doc.is_changed() {
             doc.let_draft_go(&self.drafts);

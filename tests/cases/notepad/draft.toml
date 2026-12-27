@@ -69,4 +69,4 @@ timeout-ms = 20000
 [[expect]]
 do = "check"
 target = { window = "notepad", id = "notepad.status" }
-is = { name = "Not saved" }
+until = { name = "Not saved" }

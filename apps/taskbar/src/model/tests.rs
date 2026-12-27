@@ -172,6 +172,7 @@ fn the_menu_is_that_of_the_mock() {
             "Doma Update",
             "Event Viewer",
             "History",
+            "Notepad",
             "Search",
             "Share",
             "Software",

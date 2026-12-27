@@ -97,6 +97,7 @@ impl Notepad {
             _ if doc.saving => "Saving",
             _ if doc.fixed => "Can only be read",
             _ if doc.is_changed() => "Not saved",
+            _ if doc.guarded => "Write-protected",
             _ => "",
         };
         let (line, column) = doc.paper.place();
@@ -209,6 +210,11 @@ impl Notepad {
                 format!("“{name}” isn’t a text."),
                 "Notepad can show what is in it, but you can’t change it here.",
                 vec![choice("show", "Show"), cancel().on_return()],
+            ),
+            Asking::CantSave(why) => ask(
+                format!("“{name}” can’t be saved."),
+                &format!("{why} What was in the file before is still there."),
+                vec![choice("elsewhere", "Save as").on_return(), cancel()],
             ),
             Asking::Trouble(what, why) => alert(
                 "notepad.asks",

@@ -186,6 +186,7 @@ fn a_file_that_may_not_be_changed_stays() {
         return;
     }
     let mut app = desk.start(&[&file]);
+    assert_eq!(says(&app, "notepad.status"), "Write-protected");
     app.type_text("6 ");
     app.press("Alt+S");
     app.wait();
@@ -194,7 +195,7 @@ fn a_file_that_may_not_be_changed_stays() {
         "“notes.txt” can’t be saved."
     );
     assert!(says(&app, "notepad.asks.more").starts_with("You aren’t allowed to do that."));
-    app.press("Return");
+    app.press("Escape");
     assert_eq!(fs::read(&file).unwrap(), b"eggs");
     assert_eq!(text(&app), "6 eggs");
     assert_eq!(desk.names(), ["notes.txt"]);

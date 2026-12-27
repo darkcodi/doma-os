@@ -62,7 +62,7 @@ keys = "Alt+S"
 
 [[step]]
 do = "wait"
-target = { window = "chooser", id = "chooser.name" }
+target = { window = "portal", id = "chooser.name" }
 until = { focused = true }
 timeout-ms = 20000
 
@@ -76,12 +76,12 @@ text = "shopping list.txt"
 
 [[step]]
 do = "click"
-target = { window = "chooser", id = "chooser.accept" }
+target = { window = "portal", id = "chooser.accept" }
 
 [[step]]
 do = "wait"
-target = { window = "notepad", id = "notepad.status" }
-until = { name = "" }
+target = { window = "notepad", id = "notepad.text" }
+until = { name = "shopping list.txt" }
 timeout-ms = 20000
 
 [[step]]
@@ -108,5 +108,5 @@ keys = "Return"
 
 [[expect]]
 do = "file"
-path = "~/shopping list.txt"
+path = "~/Documents/shopping list.txt"
 contains = "bread, 6 eggs and milk"
