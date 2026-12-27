@@ -156,7 +156,7 @@ pub async fn follow(service: Arc<Service>) {
 }
 
 async fn look_if_due(service: &Arc<Service>) -> Result<()> {
-    if service.is_metered().await {
+    if service.is_metered().await || service.jobs.is_running("update") {
         // The owner can still click.
         return Ok(());
     }
@@ -341,10 +341,7 @@ pub async fn take(service: &Arc<Service>) -> Result<String> {
     let order = Order::new("update", "Getting the new versions").about("update");
     let service = Arc::clone(service);
     Ok(Arc::clone(&service.jobs).start(order, |handle| async move {
-        let mut found = handle
-            .unless_cancelled(service.apart(wanted))
-            .await?;
-        let mut ready = None;
+        let mut found = handle.unless_cancelled(service.apart(wanted)).await?;
         if found.needs_test() {
             let nix = nix::nix(&service.places)?;
             let present;
@@ -359,7 +356,7 @@ pub async fn take(service: &Arc<Service>) -> Result<String> {
             }
             service.tell(News::Status);
             match result {
-                Ok(tried) => ready = make_ready(&service, &tried, &present, &handle).await?,
+                Ok(_) => {}
                 Err(Error::Refused(why)) => {
                     let text = format!("The new versions don't work together yet. {why}");
                     return Err(Failure::new("not-together", text));
@@ -367,8 +364,13 @@ pub async fn take(service: &Arc<Service>) -> Result<String> {
                 Err(error) => return Err(error.into()),
             }
         }
+        let ready = match found.snapshot() {
+            Some(snapshot) => make_ready(&service, snapshot, &handle).await?,
+            None => None,
+        };
         handle.keeps_going("Doma is writing the new versions into your profile.")?;
-        let files = service.apart(move |service| write(service, ready)).await?;
+        let writing = service.apart(move |service| write(service, &found, ready));
+        let files = writing.await?;
         // The lock file isn't one of the files that make up the setup, so nobody else would say so.
         service.tell(News::Status);
         Ok::<Value, Failure>(json!({"files": files}))
@@ -422,21 +424,20 @@ struct Ready {
 /// before it, it can still be stopped. `None` without a helper, because then nothing can be activated anyway.
 async fn make_ready(
     service: &Arc<Service>,
-    tried: &trial::Tried,
-    present: &Present,
+    snapshot: &str,
     handle: &Handle,
 ) -> Result<Option<Ready>> {
     if service.helper(doma_bus::ACTIVATION).await?.is_none() {
         return Ok(None);
     }
     handle.say("Getting ready to activate them", None);
-    let snapshot = tried.snapshot.clone();
+    let snapshot = snapshot.to_owned();
     let snapshot = service.apart(move |service| {
         let store = service.places.snapshots();
         Ok(Snapshot::open(&store, &snapshot)?)
     });
     let snapshot = snapshot.await?;
-    let machine = builds::machine(&service.places, &present.loaded);
+    let machine = builds::machine(&service.places, &*service.loaded()?);
     let prepared = builds::prepare(service, handle, &snapshot, &machine);
     Ok(Some(Ready {
         prepared: handle.unless_cancelled(prepared).await?,
@@ -445,11 +446,10 @@ async fn make_ready(
 }
 
 /// Writes the tested versions into the profile. Returns the files that have changed.
-fn write(service: &Arc<Service>, ready: Option<Ready>) -> Result<Vec<String>> {
+fn write(service: &Arc<Service>, found: &Found, ready: Option<Ready>) -> Result<Vec<String>> {
     let writer = service.write()?;
     writer.loaded()?;
     let present = Present::of(service)?;
-    let found = Found::load(&folders(&service.places)).ok_or(Error::Changed)?;
     let proposal = found.proposal(present.build(), present.lock.as_deref())?;
     let files = proposal.write(&service.places.profile)?;
     writer.reload();

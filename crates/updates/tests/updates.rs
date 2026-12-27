@@ -477,7 +477,7 @@ fn what_was_tried_out_is_not_tried_out_again() {
     let world = Recorded::new();
     let mut found = owner.get(&world).unwrap();
     assert!(found.needs_test());
-    found.passed();
+    found.passed("sha256-1");
     found.save(&owner.places()).unwrap();
     // Nix has cleared it away, so nobody knows whether it still works.
     assert!(owner.look(&world).unwrap().needs_test());
@@ -524,7 +524,7 @@ fn only_what_has_passed_its_test_is_taken() {
     let shown = found.shown("1.0", lock.as_deref());
     assert_eq!(shown.trouble.as_deref(), Some("Blender couldn't be built."));
 
-    found.passed();
+    found.passed("sha256-1");
     assert!(!found.needs_test());
     let shown = found.shown("1.0", lock.as_deref());
     assert_eq!(shown.checked.as_deref(), Some("2026-12-24T12:30:00Z"));
@@ -625,7 +625,7 @@ fn the_size_of_the_download_is_said_before() {
 fn taking_an_update_is_an_ordinary_change() {
     let owner = Owner::new();
     let mut found = owner.get(&Recorded::with_release()).unwrap();
-    found.passed();
+    found.passed("sha256-1");
     found.save(&owner.places()).unwrap();
     // The service can have been restarted in the meantime.
     let found = Found::load(&owner.places()).unwrap();
@@ -672,7 +672,7 @@ fn taking_an_update_is_an_ordinary_change() {
 fn an_update_of_packages_alone_is_two_lines() {
     let owner = Owner::new();
     let mut found = owner.get(&Recorded::new()).unwrap();
-    found.passed();
+    found.passed("sha256-1");
     let before = owner.lock().unwrap();
     let proposal = found.proposal("1.0", Some(&before)).unwrap();
     assert_eq!(proposal.build, None);
@@ -695,7 +695,7 @@ fn an_update_of_packages_alone_is_two_lines() {
 fn what_was_found_says_nothing_about_another_profile() {
     let owner = Owner::new();
     let mut found = owner.get(&Recorded::new()).unwrap();
-    found.passed();
+    found.passed("sha256-1");
     // Get changes has brought other versions in the meantime.
     let (original, locked) = doma(FORK, Some("1.0"), "darkcodi");
     let other = Lock::of_build(&own_lock(OLD, OLD_TIME), original, locked)
@@ -860,7 +860,7 @@ fn lists_are_read_once_and_become_the_catalog() {
         "Software shows what the owner has"
     );
 
-    found.passed();
+    found.passed("sha256-1");
     let proposal = found.proposal("1.0", owner.lock().as_deref()).unwrap();
     proposal.write(&owner.profile()).unwrap();
     settle(&proposal.lock, &owner.places()).unwrap();
@@ -890,7 +890,7 @@ fn a_fork_moves_with_its_branch() {
             (update.from.as_str(), update.to.as_str()),
             ("1010101", "2222222")
         );
-        found.passed();
+        found.passed("sha256-1");
         let proposal = found.proposal(build, owner.lock().as_deref()).unwrap();
         assert_eq!(proposal.build, None, "the address stays");
         let new = Lock::parse(&proposal.lock).unwrap().build().unwrap();
@@ -951,7 +951,7 @@ fn a_release_of_a_fork_is_followed_by_its_next_release() {
     let mut found = owner.get_as(build, &world).unwrap();
     let update = one(&found.list, "doma");
     assert_eq!((update.from.as_str(), update.to.as_str()), ("1.0", "1.0.1"));
-    found.passed();
+    found.passed("sha256-1");
     let proposal = found.proposal(build, owner.lock().as_deref()).unwrap();
     proposal.write(&owner.profile()).unwrap();
     let written = fs::read_to_string(owner.profile().join("doma.toml")).unwrap();
@@ -977,7 +977,7 @@ fn only_a_release_of_the_official_repository_is_official() {
     let branch = "https://github.com/darkcodi/doma-os#main";
     let mut found = owner.get_as(branch, &world).unwrap();
     assert_eq!(one(&found.list, "doma").to, "2222222");
-    found.passed();
+    found.passed("sha256-1");
     let proposal = found.proposal(branch, owner.lock().as_deref()).unwrap();
     assert_eq!(proposal.build, None);
     for build in [
@@ -1077,7 +1077,7 @@ fn a_profile_without_a_lock_file_uses_what_its_doma_was_made_with() {
     fs::remove_file(owner.profile().join("flake.lock")).unwrap();
     let mut found = owner.get(&Recorded::new()).unwrap();
     assert!(names(&found.list).contains(&"firefox"));
-    found.passed();
+    found.passed("sha256-1");
     assert!(found.proposal("1.0", None).is_ok());
 
     fs::write(owner.profile().join("flake.lock"), "<<<<<<< ours").unwrap();

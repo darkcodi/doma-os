@@ -35,6 +35,8 @@ pub struct Found {
     pub list: Vec<Update>,
     /// The new versions were built and started together.
     tested: bool,
+    /// The snapshot that this was done with. The profile leads to the same one afterwards.
+    snapshot: Option<String>,
     /// Why they didn't work.
     trouble: Option<String>,
     /// They weren't tried out, because that would compile Doma.
@@ -177,6 +179,7 @@ impl Found {
             known.text = doma.text;
         }
         self.tested = before.tested && is_there;
+        self.snapshot.clone_from(&before.snapshot);
         if !self.tested {
             self.list
                 .iter_mut()
@@ -221,9 +224,15 @@ impl Found {
         shown
     }
 
-    /// Notes that the new versions were built and started together on this computer.
-    pub fn passed(&mut self) {
+    /// The one that was tried out, if it has passed.
+    pub fn snapshot(&self) -> Option<&str> {
+        self.snapshot.as_deref().filter(|_| self.tested)
+    }
+
+    /// Notes that the new versions were built and started together on this computer, from this snapshot.
+    pub fn passed(&mut self, snapshot: &str) {
         self.tested = true;
+        self.snapshot = Some(snapshot.into());
         self.trouble = None;
         self.compiles = false;
         for update in &mut self.list {

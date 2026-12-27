@@ -448,7 +448,7 @@ fn judge(status: ExitStatus, said: &str) -> Result<(), String> {
 /// Keeps the result of a test in what was found, for the owner to see.
 pub fn note(found: &mut super::Found, result: &Result<Tried, Error>) {
     match result {
-        Ok(_) => found.passed(),
+        Ok(tried) => found.passed(&tried.snapshot),
         Err(Error::Refused(why)) => found.failed(why),
         Err(Error::Unfinished) => found.unfinished(),
         // Nothing is known about versions that couldn't be tried, or if the owner has stopped it.
