@@ -45,6 +45,7 @@ pub struct Window {
     /// `explorer`, or the app ID of a third-party app.
     pub app: String,
     pub title: String,
+    pub pid: Option<u32>,
     /// Without its frame.
     pub area: Area,
     pub active: bool,
@@ -54,6 +55,8 @@ pub struct Window {
     pub parent: Option<u64>,
     /// It wants to be looked at, and hasn't been yet.
     pub attention: bool,
+    /// Its app doesn't answer.
+    pub silent: bool,
     /// The name of an icon that it has instead of the one of its app.
     pub icon: Option<String>,
 }
@@ -152,7 +155,11 @@ impl Windows {
                 WindowRow {
                     number,
                     id: window.id,
-                    title: title(&window.title, &app.name),
+                    title: match window.silent {
+                        // As its own title says it.
+                        true => format!("{} (Not responding)", title(&window.title, &app.name)),
+                        false => title(&window.title, &app.name),
+                    },
                     app: app.name,
                     icon: own.map_or(app.icon, Icon::look),
                     front: front == Some(window.id),

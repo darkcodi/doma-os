@@ -3,8 +3,8 @@
 //! `DOMA_PICTURES=folder cargo test -p doma-tasks --test window` writes a picture of every page.
 
 use doma_desktop::{LockState, ToCompositor, ToProgram, WindowAction};
+use doma_processes::Reader;
 use doma_processes::fake::{self, Made};
-use doma_processes::{Asked, Reader};
 use doma_screens::protocol::Window;
 use doma_tasks::app::{APP, MAIN, Msg, TaskManager, Whom};
 use doma_tasks::outside::Outside;
@@ -101,10 +101,15 @@ impl Outside for Pretended {
         });
     }
 
-    fn end(&mut self, whom: Vec<Whom>, asked: Asked, cx: &mut Cx<Msg>) {
+    fn end_app(&mut self, whom: Whom, cx: &mut Cx<Msg>) {
+        self.0
+            .did(format!("end the app {} {}", whom.key.0, whom.name));
+        cx.work(|| Msg::Done(Ok(())));
+    }
+
+    fn end(&mut self, whom: Vec<Whom>, cx: &mut Cx<Msg>) {
         for one in whom {
-            self.0
-                .did(format!("end {} {} {asked:?}", one.key.0, one.name));
+            self.0.did(format!("end {} {}", one.key.0, one.name));
             std::fs::remove_dir_all(self.0.at().join(one.key.0.to_string())).unwrap();
         }
         cx.work(|| Msg::Done(Ok(())));
@@ -190,7 +195,7 @@ fn an_app_is_asked_to_close_and_ended_if_it_stays() {
     // The window that somebody came from is chosen already.
     app.click("tasks.end-task");
     assert_eq!(sent(&mut app), [(1, WindowAction::Close)]);
-    pass(&mut app, 6);
+    pass(&mut app, 7);
     assert_eq!(
         app.node("end.question").name,
         "Firefox hasn't closed yet. End it now?"
@@ -198,7 +203,7 @@ fn an_app_is_asked_to_close_and_ended_if_it_stays() {
     picture(&mut app, "question");
     app.click("end.now");
     app.wait();
-    assert_eq!(laptop.done(), ["end 4123 firefox First"]);
+    assert_eq!(laptop.done(), ["end the app 4123 firefox"]);
 
     // One that has closed, or has a question of its own, is left alone.
     app.click("tasks.task.2");
@@ -211,7 +216,7 @@ fn an_app_is_asked_to_close_and_ended_if_it_stays() {
         ..window(4, "explorer", "Save?", 2980)
     };
     app.from_desktop(&ToProgram::WindowChanged { window: asks });
-    pass(&mut app, 6);
+    pass(&mut app, 7);
     assert!(!app.has("end.question"));
     app.click("tasks.switch");
     assert_eq!(sent(&mut app).last(), Some(&(3, WindowAction::Activate)));
@@ -255,11 +260,7 @@ fn processes_are_sorted_by_what_they_use_and_end_after_a_question() {
     );
     app.click("end.now");
     app.wait();
-    let ended = [
-        "end 6460 rustc First",
-        "end 6402 cargo First",
-        "end 5540 bash First",
-    ];
+    let ended = ["end 6460 rustc", "end 6402 cargo", "end 5540 bash"];
     assert_eq!(laptop.done(), ended);
 
     // Nothing is forbidden, but it says what will happen.
@@ -277,7 +278,7 @@ fn processes_are_sorted_by_what_they_use_and_end_after_a_question() {
     picture(&mut app, "question-doma");
     app.click("end.now");
     app.wait();
-    assert_eq!(laptop.done(), ["end 2411 doma-compositor First"]);
+    assert_eq!(laptop.done(), ["end 2411 doma-compositor"]);
 }
 
 #[test]
@@ -364,4 +365,36 @@ fn the_rest_of_the_window() {
     app.restart();
     app.wait();
     assert!(app.has("tasks.processes"), "the page is there again");
+}
+
+#[test]
+fn an_app_that_doesnt_answer_ends_with_two_clicks() {
+    let (laptop, mut app) = started();
+    let stuck = |silent| Window {
+        silent,
+        ..window(2, "terminal", "doma: bash", 5532)
+    };
+    let changed = |silent| ToProgram::WindowChanged {
+        window: stuck(silent),
+    };
+    app.from_desktop(&changed(true));
+    let list = app.node("tasks.applications");
+    let rows = list.children.iter().map(|row| row.id.as_str());
+    let first = rows.clone().find(|id| id.starts_with("tasks.task."));
+    assert_eq!(first, Some("tasks.task.2"), "it is at the top");
+    picture(&mut app, "not-responding");
+    sent(&mut app);
+    // Nobody has to choose it first.
+    app.click("tasks.end-task");
+    assert_eq!(
+        app.node("end.question").name,
+        "Terminal isn't responding. End it now?"
+    );
+    app.click("end.now");
+    app.wait();
+    assert_eq!(laptop.done(), ["end the app 5532 doma-terminal"]);
+    assert_eq!(sent(&mut app), [], "asking it to close would be useless");
+    app.click("tasks.processes-tab");
+    assert!(app.has("tasks.process.5532"));
+    app.from_desktop(&changed(false));
 }

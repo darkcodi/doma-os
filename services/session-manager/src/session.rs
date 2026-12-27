@@ -1115,6 +1115,7 @@ impl Session {
         match effect {
             Effect::Start(start) => self.start(start),
             Effect::Signal { instance, signal } => self.signal(instance, signal),
+            Effect::End { pid } => process::signal(pid, Signal::Kill),
             Effect::Cover { instance } => {
                 let request = self.next_request;
                 self.next_request += 1;

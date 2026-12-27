@@ -45,6 +45,8 @@ pub enum News {
     Windows(Vec<Window>),
     Window(Window),
     WindowClosed(u64),
+    /// Somebody wants to close this window, but its app doesn't answer.
+    WantsEnd(u64),
     /// Somebody asked for the taskbar itself, with a shortcut. It takes the keyboard, or gives it back.
     Called,
     /// A key with a picture was pressed, such as the ones for the volume.
@@ -132,6 +134,8 @@ pub enum Order {
         files: Vec<String>,
     },
     Window(u64, WindowUse),
+    /// Ends the app of a window that doesn't answer, by the number of its process.
+    End(u32),
     /// The menu of a window, at the pointer.
     WindowMenu(u64),
     /// Minimizes all windows, or brings them back.
@@ -258,6 +262,8 @@ pub enum Act {
     /// Its button **OK**.
     NameDone,
     RemoveFolder(String),
+    /// Ends the app that doesn't answer.
+    EndSilent,
     Dismiss,
     Item(String, ItemUse),
     /// Unfolds a notification in the list, or folds it again.
@@ -361,6 +367,8 @@ enum Asking {
     /// The change to make once the version is kept, and what that version is called.
     Visit(Wish, String),
     Folder(Naming),
+    /// The app of this window doesn't answer. Whether to end it.
+    Silent(u64),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -739,12 +747,23 @@ impl Taskbar {
                 // An app that was installed since the last look, or its icon beside the Start menu would come much later.
                 let is_new = self.windows.get(window.id).is_none();
                 let is_unknown = is_new && self.apps.find(&window.app).is_none();
+                if !window.silent {
+                    self.has_answered(window.id);
+                }
                 self.windows.change(window);
                 if is_unknown {
                     return self.one(Order::ReadApps);
                 }
             }
-            News::WindowClosed(id) => self.windows.close(id),
+            News::WindowClosed(id) => {
+                self.has_answered(id);
+                self.windows.close(id);
+            }
+            News::WantsEnd(id) => {
+                if self.asking.is_none() {
+                    self.asking = Some(Asking::Silent(id));
+                }
+            }
             News::Key(key) => return self.key(key),
             News::Called => {
                 self.by_key = !self.by_key;
@@ -882,6 +901,13 @@ impl Taskbar {
         }
     }
 
+    /// The question about this window is over, because its app answers again or has gone.
+    fn has_answered(&mut self, id: u64) {
+        if matches!(self.asking, Some(Asking::Silent(asked)) if asked == id) {
+            self.asking = None;
+        }
+    }
+
     /// Sends an order that the dialog before a restart waits for.
     fn look_after(&mut self, order: Order) -> Vec<Sent> {
         let sent = self.send(order);
@@ -897,6 +923,7 @@ impl Taskbar {
         Some(match order {
             Order::Open { app, .. } => format!("{} didn't open", self.apps.name_of(app)),
             Order::Lock => "The screen isn't locked".into(),
+            Order::End(_) => "The app is still there".into(),
             Order::Ssh(_) => "The terminal didn't open".into(),
             Order::System(Wish::Tailscale(true)) => "Tailscale didn't connect".into(),
             Order::System(Wish::Tailscale(false)) => "Tailscale didn't disconnect".into(),
@@ -1053,6 +1080,13 @@ impl Taskbar {
                 };
                 self.look_after(order)
             }
+            Act::EndSilent => {
+                let Some(Asking::Silent(id)) = self.asking.take() else {
+                    return Vec::new();
+                };
+                let pid = self.windows.get(id).and_then(|window| window.pid);
+                pid.map_or_else(Vec::new, |pid| self.one(Order::End(pid)))
+            }
             Act::KeepVersion => match self.asking.take() {
                 Some(Asking::Visit(wish, _)) => {
                     let sent = self.send(Order::KeepVersion);
@@ -1182,7 +1216,9 @@ impl Taskbar {
         if key == Key::Power {
             // A second press asks nothing new, and answers nothing.
             return match self.asking {
-                None | Some(Asking::Visit(..) | Asking::Folder(_)) => self.act(Act::AskToLeave),
+                None | Some(Asking::Visit(..) | Asking::Folder(_) | Asking::Silent(_)) => {
+                    self.act(Act::AskToLeave)
+                }
                 Some(_) => Vec::new(),
             };
         }
@@ -1424,6 +1460,26 @@ impl Taskbar {
                     vec![],
                 )
             },
+            Asking::Silent(id) => {
+                let window = self.windows.get(*id)?;
+                let name = self.apps.of_window(&window.app).name;
+                Question {
+                    icon: "warning",
+                    title: "Not responding".into(),
+                    text: format!("{name} isn't responding. End it now?"),
+                    more: vec![
+                        "What isn't saved there is lost. If you wait, it may still come back."
+                            .into(),
+                    ],
+                    buttons: vec![
+                        Button {
+                            default: true,
+                            ..button("alert.end", "End now", Act::EndSilent)
+                        },
+                        button("alert.cancel", "Cancel", Act::Dismiss),
+                    ],
+                }
+            }
             Asking::Visit(_, version) => Question {
                 icon: "history",
                 title: "Keep this version?".into(),

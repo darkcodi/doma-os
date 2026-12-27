@@ -79,12 +79,13 @@ pub fn kind(process: &Process) -> Kind {
     }
 }
 
-/// A question before something ends: what is asked, what will happen, and what the button says.
+/// A question before something ends: what is asked, and what will happen.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Question {
     pub asks: String,
     pub more: String,
-    pub button: &'static str,
+    /// `Return` says yes. Not where that would hurt more than one program.
+    pub default: bool,
 }
 
 /// Before a process ends, with everything that it has started if `count` is more than 1.
@@ -107,7 +108,7 @@ pub fn process(process: &Process, count: usize) -> Question {
     Question {
         asks,
         more: more.into(),
-        button: "End now",
+        default: kind(process) == Kind::Own,
     }
 }
 
@@ -118,12 +119,21 @@ fn others(count: usize) -> String {
     }
 }
 
+/// Before an app ends that doesn't answer. The taskbar asks the same when somebody closes such a window.
+pub fn silent(app: &str) -> Question {
+    Question {
+        asks: format!("{app} isn't responding. End it now?"),
+        more: "What isn't saved there is lost. If you wait, it may still come back.".into(),
+        default: true,
+    }
+}
+
 /// Before the app behind a window ends that was asked to close, and hasn't.
 pub fn still_open(app: &str) -> Question {
     Question {
         asks: format!("{app} hasn't closed yet. End it now?"),
         more: "It may still be saving something. What isn't saved is lost if you end it.".into(),
-        button: "End now",
+        default: true,
     }
 }
 
@@ -186,6 +196,7 @@ impl From<&Process> for Whom {
             key: process.key(),
             name: process.name.to_string(),
             user: process.user,
+            is_doma_app: process.name.starts_with("doma-") && kind(process) == Kind::Own,
         }
     }
 }

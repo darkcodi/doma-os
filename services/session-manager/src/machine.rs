@@ -135,6 +135,10 @@ pub enum Request {
         files: Vec<String>,
         token: String,
     },
+    /// End the app with this process at once, and don't start it again.
+    End {
+        pid: u32,
+    },
     Lock,
     Leave {
         how: How,
@@ -192,6 +196,10 @@ pub enum Effect {
     Signal {
         instance: Instance,
         signal: Signal,
+    },
+    /// End an app that isn't a part of this session, at once.
+    End {
+        pid: u32,
     },
     /// Tell the compositor to cover the session.
     Cover {
@@ -870,6 +878,10 @@ impl Machine {
                 }
             }
             Request::Open { app, files, token } => self.open(app, files, token, ticket),
+            Request::End { pid } => {
+                self.end(pid);
+                self.answer(ticket, Ok(Answer::Done));
+            }
             Request::Lock => match self.may_lock() {
                 Ok(()) => self.cover(Some(Waiter::Caller(ticket)), now),
                 Err(refusal) => self.answer(ticket, Err(refusal)),
@@ -889,6 +901,21 @@ impl Machine {
                     });
                 }
             },
+        }
+    }
+
+    /// One of Doma's own apps would come back if it was just killed, as after a crash. Its parts do come back.
+    fn end(&mut self, pid: u32) {
+        let mut slots = self.slots.iter_mut();
+        let own = slots.find(|slot| slot.state.run().is_some_and(|run| run.pid == Some(pid)));
+        let Some(slot) = own else {
+            return self.effects.push(Effect::End { pid });
+        };
+        if slot.part.role == Role::App {
+            slot.open = false;
+        }
+        if let Some(run) = slot.state.run() {
+            self.signal(run, Signal::Kill);
         }
     }
 

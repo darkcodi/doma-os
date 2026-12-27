@@ -144,8 +144,12 @@ fn applications(app: &TaskManager, cx: &ViewCx) -> View {
             let (window, installed) = &tasks[at];
             let title = words::title(window, &installed.name);
             let name = named_with(app.icon(&installed.icon, 16.0), title.as_str()).cut_end();
+            let state = match window.silent {
+                true => text("Not responding").ink(Paint::No),
+                false => text("Running"),
+            };
             columns
-                .row(cx, [name, text("Running")])
+                .row(cx, [name, state])
                 .id(format!("tasks.task.{}", window.id))
                 .name(title)
                 .with_menu()
@@ -382,7 +386,7 @@ pub fn question(question: &Question) -> View {
         question.asks.as_str(),
         question.more.as_str(),
         [
-            button("end.now", question.button),
+            button("end.now", "End now").when(question.default, View::on_return),
             button("end.cancel", "Cancel").on_escape(),
         ],
     )

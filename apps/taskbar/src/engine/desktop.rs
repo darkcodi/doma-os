@@ -35,6 +35,7 @@ pub fn news(line: &ToProgram) -> Option<News> {
         ToProgram::Windows { list } => News::Windows(list.iter().map(window).collect()),
         ToProgram::WindowChanged { window: changed } => News::Window(window(changed)),
         ToProgram::WindowClosed { id } => News::WindowClosed(*id),
+        ToProgram::WantsEnd { id } => News::WantsEnd(*id),
         ToProgram::Displays { list, .. } => News::Desktop(desktop(list)),
         _ => return None,
     })
@@ -46,12 +47,14 @@ fn window(window: &protocol::Window) -> Window {
         id: window.id,
         app: window.app.clone(),
         title: window.title.clone(),
+        pid: window.pid,
         area: Area::new(area.x, area.y, area.width, area.height),
         active: window.active,
         minimized: window.minimized,
         maximized: window.maximized,
         parent: window.parent,
         attention: window.attention,
+        silent: window.silent,
         icon: window.icon.clone(),
     }
 }

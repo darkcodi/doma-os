@@ -315,6 +315,10 @@ pub async fn lock(bus: &Connection) -> Result<(), Refusal> {
     session(bus).await?.lock().await.map_err(why)
 }
 
+pub async fn end(bus: &Connection, pid: u32) -> Result<(), Refusal> {
+    session(bus).await?.end(pid).await.map_err(why)
+}
+
 pub async fn leave(bus: &Connection, how: &str) -> Result<(), Refusal> {
     session(bus).await?.leave(how).await.map_err(why)
 }

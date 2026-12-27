@@ -1,0 +1,95 @@
+# docs/DESIGN.md, "An app that doesn't answer": its window says so, closing it leads to a question, and Task Manager ends it with
+# two clicks. The app is frozen with Task Manager itself, which can stop a process for a while.
+schema = 1
+title = "A frozen app says that it isn't responding, and ends with two clicks"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["calculator"]
+wait-ready = true
+
+[[step]]
+do = "press"
+keys = "Ctrl+Shift+Escape"
+
+[[step]]
+do = "wait"
+target = { window = "tasks", id = "tasks.processes-tab" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "tasks", id = "tasks.processes-tab" }
+
+[[step]]
+do = "wait"
+target = { window = "tasks", name = "doma-calculator", role = "list-item" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { window = "tasks", name = "doma-calculator", role = "list-item" }
+button = "right"
+
+[[step]]
+do = "wait"
+target = { id = "tasks.hold" }
+timeout-ms = 5000
+
+[[step]]
+do = "click"
+target = { id = "tasks.hold" }
+
+[[step]]
+do = "wait"
+target = { window = "tasks", name = "Stopped" }
+timeout-ms = 10000
+
+# Nobody knows yet that it doesn't answer. It is asked to close, and is late.
+[[step]]
+do = "click"
+target = { window = "tasks", id = "tasks.applications-tab" }
+
+[[step]]
+do = "click"
+target = { window = "tasks", name = "Calculator", role = "list-item" }
+
+[[step]]
+do = "click"
+target = { window = "tasks", id = "tasks.end-task" }
+
+[[step]]
+do = "wait"
+target = { id = "alert.question", name = "Calculator isn't responding. End it now?" }
+timeout-ms = 15000
+
+[[step]]
+do = "click"
+target = { id = "alert.cancel" }
+
+[[expect]]
+do = "wait"
+target = { window = "tasks", name = "Not responding" }
+timeout-ms = 5000
+
+# From now on, two clicks are enough.
+[[expect]]
+do = "click"
+target = { window = "tasks", id = "tasks.end-task" }
+
+[[expect]]
+do = "click"
+target = { id = "end.now" }
+
+[[expect]]
+do = "wait"
+target = { window = "tasks", name = "Calculator", role = "list-item" }
+until = { gone = true }
+timeout-ms = 10000
+
+# And Doma doesn't start it again.
+[[expect]]
+do = "settle"
+quiet-ms = 100
+timeout-ms = 10000

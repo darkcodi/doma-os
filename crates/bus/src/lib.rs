@@ -274,6 +274,9 @@ pub trait Session {
     fn restart(&self, part: &str) -> zbus::Result<()>;
     /// Starts an app, or shows it if it is running, with files to open. Returns its process ID.
     fn open(&self, app: &str, files: &[&str], token: &str) -> zbus::Result<u32>;
+    /// Ends the app that this process belongs to, at once and without asking it. One of Doma's own isn't started again. For an app
+    /// that doesn't answer.
+    fn end(&self, pid: u32) -> zbus::Result<()>;
     /// Replaces the whole desktop with the build at this store path, windows staying open.
     fn replace(&self, build: &str) -> zbus::Result<()>;
     fn lock(&self) -> zbus::Result<()>;

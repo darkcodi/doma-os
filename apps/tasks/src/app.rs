@@ -4,7 +4,7 @@ use crate::history::{History, used};
 use crate::outside::{self, Here, Outside};
 use crate::{sheet, view, words};
 use doma_desktop::{LockState, ToCompositor, ToProgram, Topic, WindowAction};
-use doma_processes::{Asked, Look, Process, Thread, shares};
+use doma_processes::{Look, Process, Thread, shares};
 use doma_screens::protocol::Window;
 use doma_taskbar::model::apps::{App as Installed, Catalog, Icon};
 use doma_taskbar::pictures::Pictures;
@@ -25,7 +25,8 @@ pub(crate) const TROUBLE: &str = "trouble";
 pub(crate) const NEW: &str = "new-task";
 
 /// How long an app may take to close before somebody is asked whether to end it.
-const CLOSES_WITHIN: Duration = Duration::from_secs(5);
+/// If it doesn't even answer, the compositor notices after five, and then the taskbar asks.
+const CLOSES_WITHIN: Duration = Duration::from_secs(6);
 
 /// A process, so that it can't be mistaken for a later one with its number.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,6 +34,8 @@ pub struct Whom {
     pub key: (i32, u64),
     pub name: String,
     pub user: u32,
+    /// One of Doma's own apps, which the session manager would start again if it was just killed.
+    pub is_doma_app: bool,
 }
 
 pub enum Msg {
@@ -110,7 +113,8 @@ pub(crate) struct Sheet {
 pub(crate) struct Ending {
     pub question: words::Question,
     whom: Vec<Whom>,
-    asked: Asked,
+    /// The app behind a window. It was asked to close already, or can't hear that.
+    is_app: bool,
 }
 
 /// What is there again after a restart.
@@ -140,8 +144,9 @@ pub struct TaskManager {
     turn: u64,
     pub(crate) speed: Speed,
     pub(crate) tab: Tab,
-    /// The chosen window. Until somebody chooses one, it is the one that they came from.
+    /// The window that somebody has chosen, and the one that they came from. See [`TaskManager::task`].
     task: Option<u64>,
+    from: Option<u64>,
     pub(crate) process: Option<(i32, u64)>,
     /// Those of the system show as well.
     pub(crate) system: bool,
@@ -179,6 +184,7 @@ impl TaskManager {
             speed: saved.speed,
             tab: saved.tab,
             task: None,
+            from: None,
             process: None,
             system: saved.system,
             applications: view::applications_columns().restored(&saved.applications),
@@ -298,17 +304,19 @@ impl TaskManager {
         if backwards {
             tasks.reverse();
         }
+        // Whoever comes because of one that is stuck finds it at the top.
+        tasks.sort_by_key(|(window, _)| !window.silent);
         tasks
     }
 
     /// The window that is chosen, or that somebody most likely means.
     pub(crate) fn task(&self) -> Option<&Window> {
         let tasks = self.tasks();
-        let chosen = tasks
-            .iter()
-            .find(|(window, _)| Some(window.id) == self.task);
-        let first = || tasks.first();
-        chosen.or_else(first).map(|(window, _)| *window)
+        let of = |id: Option<u64>| tasks.iter().find(|(window, _)| Some(window.id) == id);
+        let silent = || tasks.iter().find(|(window, _)| window.silent);
+        let found = of(self.task).or_else(silent);
+        let found = found.or_else(|| of(self.from)).or_else(|| tasks.first());
+        found.map(|(window, _)| *window)
     }
 
     /// The processes that the list shows, in its order.
@@ -347,9 +355,16 @@ impl TaskManager {
     pub(crate) fn state(&self, process: &Process) -> &'static str {
         match process.state {
             _ if process.is_held() => "Stopped",
+            _ if self.is_silent(process) => "Not responding",
             'Z' => "Ended",
             _ => "",
         }
+    }
+
+    /// Whether it has a window and doesn't answer.
+    fn is_silent(&self, process: &Process) -> bool {
+        let mut windows = self.windows.iter();
+        windows.any(|window| window.silent && window.pid == Some(process.pid as u32))
     }
 
     /// How busy all processors together are, from 0 to 1. `None` until there were two looks.
@@ -425,31 +440,39 @@ impl TaskManager {
         cx.desktop(ToCompositor::Window { id: window, action });
     }
 
-    /// Asks the app to close its window. If it hasn't after a while, somebody is asked.
+    /// Asks the app to close its window. If it hasn't after a while, or if it doesn't answer anyway, somebody is asked.
     fn end_task(&mut self, cx: &mut Cx<Msg>) {
-        if let Some(id) = self.task().map(|window| window.id) {
-            self.act(id, WindowAction::Close, cx);
-            cx.after(CLOSES_WITHIN, Msg::Closing(id));
+        let Some((id, silent)) = self.task().map(|window| (window.id, window.silent)) else {
+            return;
+        };
+        if silent {
+            return self.ask_about_app(id, words::silent);
         }
+        self.act(id, WindowAction::Close, cx);
+        cx.after(CLOSES_WITHIN, Msg::Closing(id));
     }
 
     fn closing(&mut self, id: u64) {
+        let is_silent = |window: &Window| window.id == id && window.silent;
+        // The app has a question of its own, or the taskbar asks already.
+        let is_asked = |window: &Window| window.parent == Some(id) || is_silent(window);
+        if !self.windows.iter().any(is_asked) {
+            self.ask_about_app(id, words::still_open);
+        }
+    }
+
+    /// Whether to end the app behind a window.
+    fn ask_about_app(&mut self, id: u64, question: fn(&str) -> words::Question) {
         let Some(window) = self.windows.iter().find(|window| window.id == id) else {
             return;
         };
-        // The app has a question of its own.
-        if self.windows.iter().any(|other| other.parent == Some(id)) {
-            return;
-        }
         let name = self.catalog.of_window(&window.app).name;
-        let process = window
-            .pid
-            .and_then(|pid| self.look.as_ref()?.get(pid as i32));
-        if let Some(process) = process {
+        let pid = window.pid;
+        if let Some(process) = pid.and_then(|pid| self.look.as_ref()?.get(pid as i32)) {
             self.ending = Some(Ending {
-                question: words::still_open(&name),
+                question: question(&name),
                 whom: vec![Whom::from(process)],
-                asked: Asked::First,
+                is_app: true,
             });
         }
     }
@@ -470,7 +493,7 @@ impl TaskManager {
         self.ending = Some(Ending {
             question: words::process(process, whom.len()),
             whom,
-            asked: Asked::First,
+            is_app: false,
         });
     }
 
@@ -519,8 +542,14 @@ impl TaskManager {
     fn question_event(&mut self, event: &Event, cx: &mut Cx<Msg>) {
         match (event.id.as_str(), &event.what) {
             ("end.now", What::Activate) => {
-                if let Some(Ending { whom, asked, .. }) = self.ending.take() {
-                    self.outside.end(whom, asked, cx);
+                let Some(Ending { whom, is_app, .. }) = self.ending.take() else {
+                    return;
+                };
+                match is_app {
+                    true => whom
+                        .into_iter()
+                        .for_each(|app| self.outside.end_app(app, cx)),
+                    false => self.outside.end(whom, cx),
                 }
             }
             ("end.cancel", What::Activate) | (_, What::Close | What::Cancel) => self.ending = None,
@@ -726,9 +755,8 @@ impl App for TaskManager {
                 let active = list
                     .iter()
                     .find(|window| window.active && window.app != APP.id);
-                self.task = self
-                    .task
-                    .or(active.map(|window| window.parent.unwrap_or(window.id)));
+                let from = active.map(|window| window.parent.unwrap_or(window.id));
+                self.from = self.from.or(from);
                 self.read_pictures(cx);
             }
             ToProgram::WindowChanged { window } => {

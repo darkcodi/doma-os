@@ -21,8 +21,11 @@ pub trait Outside: 'static {
     fn look(&mut self, cx: &mut Cx<Msg>);
     /// Tells [`Msg::Details`] about one process.
     fn details(&mut self, whom: Whom, cx: &mut Cx<Msg>);
-    /// Ends these, in this order, and tells [`Msg::Done`].
-    fn end(&mut self, whom: Vec<Whom>, asked: Asked, cx: &mut Cx<Msg>);
+    /// Ends the app behind a window at once, and tells [`Msg::Done`]. The session manager does it, so that one of Doma's own apps
+    /// doesn't come back.
+    fn end_app(&mut self, whom: Whom, cx: &mut Cx<Msg>);
+    /// Ends these, in this order. Each has three seconds to do it by itself. Tells [`Msg::Done`].
+    fn end(&mut self, whom: Vec<Whom>, cx: &mut Cx<Msg>);
     /// Stops a process where it is, or lets it go on. Tells [`Msg::Done`].
     fn hold(&mut self, whom: Whom, on: bool, cx: &mut Cx<Msg>);
     /// Opens an app with these files. Tells [`Msg::Done`].
@@ -55,8 +58,12 @@ impl Outside for Here {
         });
     }
 
-    fn end(&mut self, whom: Vec<Whom>, asked: Asked, cx: &mut Cx<Msg>) {
-        cx.work(move || Msg::Done(end_all(&whom, asked)));
+    fn end(&mut self, whom: Vec<Whom>, cx: &mut Cx<Msg>) {
+        cx.spawn(async move { Msg::Done(end_each(whom).await) });
+    }
+
+    fn end_app(&mut self, whom: Whom, cx: &mut Cx<Msg>) {
+        cx.spawn(async move { Msg::Done(end_app(whom).await) });
     }
 
     fn hold(&mut self, whom: Whom, on: bool, cx: &mut Cx<Msg>) {
@@ -104,6 +111,44 @@ pub async fn open(app: String, files: Vec<String>, token: String) -> Result<(), 
             Err("The part of Doma that starts apps doesn't answer. Try again in a moment.".into())
         }
     }
+}
+
+async fn end_each(whom: Vec<Whom>) -> Result<(), String> {
+    let (apps, others): (Vec<Whom>, Vec<Whom>) = whom.into_iter().partition(|one| one.is_doma_app);
+    for app in apps {
+        let key = app.key;
+        let asked = move || Held::new(key.0, key.1)?.map_or(Ok(true), |held| held.ask());
+        let has_ended = tokio::task::spawn_blocking(asked).await;
+        if !matches!(has_ended, Ok(Ok(true))) {
+            end_app(app).await?;
+        }
+    }
+    blocking(others, Asked::First).await
+}
+
+async fn end_app(whom: Whom) -> Result<(), String> {
+    let (pid, start) = whom.key;
+    // Somebody may have looked at the question for a long time.
+    if Reader::default()
+        .process(pid)
+        .is_none_or(|process| process.start != start)
+    {
+        return Ok(());
+    }
+    let ended = async {
+        let bus = zbus::Connection::session().await?;
+        SessionProxy::new(&bus).await?.end(pid as u32).await
+    };
+    if let Ok(Ok(())) = tokio::time::timeout(SOON, ended).await {
+        return Ok(());
+    }
+    // Then without it.
+    blocking(vec![whom], Asked::No).await
+}
+
+async fn blocking(whom: Vec<Whom>, asked: Asked) -> Result<(), String> {
+    let work = tokio::task::spawn_blocking(move || end_all(&whom, asked));
+    work.await.unwrap_or_else(|error| Err(error.to_string()))
 }
 
 /// Everything of somebody else goes to root together, so that `sudo` asks at most once, if it asks at all.

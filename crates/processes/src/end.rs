@@ -83,20 +83,23 @@ impl Held {
         self.send(if on { Signal::STOP } else { Signal::CONT })
     }
 
+    /// Asks it to end, and waits up to three seconds for that. `false` if it is still there.
+    pub fn ask(&self) -> io::Result<bool> {
+        if self.has_ended() || !self.send(Signal::TERM)? {
+            return Ok(true);
+        }
+        // One that is held can't hear it.
+        self.hold(false)?;
+        Ok(self.ends_within(PATIENCE))
+    }
+
     /// Waits up to three seconds.
     pub fn end(&self, asked: Asked) -> io::Result<Ended> {
         if self.has_ended() {
             return Ok(Ended::Before);
         }
-        if asked == Asked::First {
-            if !self.send(Signal::TERM)? {
-                return Ok(Ended::Before);
-            }
-            // One that is held can't hear it.
-            self.hold(false)?;
-            if self.ends_within(PATIENCE) {
-                return Ok(Ended::ByItself);
-            }
+        if asked == Asked::First && self.ask()? {
+            return Ok(Ended::ByItself);
         }
         match self.send(Signal::KILL)? {
             true => Ok(Ended::Killed),

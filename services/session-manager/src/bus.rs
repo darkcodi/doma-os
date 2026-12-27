@@ -161,6 +161,10 @@ impl Session {
         self.ask(request, &header).await.map(pid)
     }
 
+    async fn end(&self, pid: u32, #[zbus(header)] header: Header<'_>) -> Result<(), Error> {
+        self.ask(Request::End { pid }, &header).await.map(drop)
+    }
+
     async fn replace(
         &self,
         build: String,

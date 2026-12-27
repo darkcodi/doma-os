@@ -1537,3 +1537,38 @@ fn tailscale_says_what_is_missing_and_settings_does_it() {
     let (_, order) = one(bar.choose(&Menu::Tailscale, "tray.tailscale.settings"));
     assert!(matches!(order, Order::Open { files, .. } if files == ["doma:settings/tailscale"]));
 }
+
+#[test]
+fn an_app_that_doesnt_answer_is_ended_after_a_question() {
+    let mut bar = bar();
+    let stuck = |silent| Window {
+        silent,
+        pid: Some(4123),
+        title: "Tram timetable".into(),
+        app: "org.mozilla.firefox".into(),
+        ..Window {
+            id: 7,
+            ..Window::default()
+        }
+    };
+    bar.hear(News::Window(stuck(true)));
+    let rows = bar.rows();
+    let row = rows.iter().find(|row| row.id == 7).unwrap();
+    assert_eq!(row.title, "Tram timetable (Not responding)");
+    assert_eq!(bar.question(), None, "nobody wants to close it");
+
+    bar.hear(News::WantsEnd(7));
+    let question = bar.question().unwrap();
+    assert_eq!(question.text, "Firefox isn't responding. End it now?");
+    // It has come back, so there is nothing to ask any more.
+    bar.hear(News::Window(stuck(false)));
+    assert_eq!(bar.question(), None);
+
+    bar.hear(News::Window(stuck(true)));
+    bar.hear(News::WantsEnd(7));
+    bar.act(Act::Dismiss);
+    assert_eq!(bar.question(), None);
+    bar.hear(News::WantsEnd(7));
+    assert_eq!(one(bar.act(Act::EndSilent)).1, Order::End(4123));
+    assert_eq!(bar.question(), None);
+}

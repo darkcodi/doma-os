@@ -504,6 +504,23 @@ fn a_closed_app_stays_closed_and_a_crashed_one_comes_back() {
 }
 
 #[test]
+fn an_app_that_somebody_ends_stays_closed() {
+    let mut world = World::new(desktop("a"));
+    let ticket = world.open("explorer");
+    let Ok(Answer::Pid(pid)) = world.answers[&ticket] else {
+        panic!("it isn't open");
+    };
+    let ticket = world.ask(Request::End { pid });
+    assert!(world.done(ticket));
+    assert!(world.signals(Signal::Kill) > 0);
+    world.pass(STEADY);
+    assert!(!world.runs("explorer"));
+    // It can be opened again.
+    world.open("explorer");
+    assert!(world.runs("explorer"));
+}
+
+#[test]
 fn restarting_waits_for_the_new_process() {
     let mut world = World::new(desktop("a"));
     let before = world.instance("taskbar");

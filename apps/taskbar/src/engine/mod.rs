@@ -195,6 +195,7 @@ impl Hands {
                     .map_err(|_| refusal("If there is none on this computer, Software has some."))
             }
             Order::Lock => services::lock(self.bus()?).await.map(done),
+            Order::End(pid) => services::end(self.bus()?, pid).await.map(done),
             Order::AtRisk => services::at_risk(self.bus()?).await.map(Reply::AtRisk),
             Order::Keep(folders) => {
                 let keep = |folder| Change::Keep {
