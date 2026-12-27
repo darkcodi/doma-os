@@ -9,9 +9,10 @@ use super::{
 use crate::fake::{Script, Stage};
 use crate::{Error, Result};
 use jiff::Timestamp;
+use rustix::fs::inotify::{self, CreateFlags, WatchFlags};
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 use tokio::sync::{Notify, watch};
 
@@ -38,10 +39,13 @@ struct World {
     stuck: Vec<(String, Vec<u8>)>,
     /// The state from before the service stopped.
     before: Option<TailscaleState>,
+    /// See [`FakeTailscale::following`].
+    folder: Option<PathBuf>,
 }
 
 const PAGE: &str = "https://login.tailscale.com/a/1f0e2d3c4b5a";
 const NETWORK: &str = "olive-heron.ts.net";
+const ARRIVES: &str = "arrives";
 
 /// Everything that is there once Ana has signed in.
 fn signed_in(before: &TailscaleState) -> TailscaleState {
@@ -150,6 +154,74 @@ impl FakeTailscale {
             stage: Stage::new(state),
             world: Mutex::default(),
             arrived: Notify::new(),
+        }
+    }
+
+    /// The network of a virtual screen, the same for all of its programs. Ana is connected as long as there is a folder
+    /// `arrives` in this one, and Tailscale is off without it. A file that is moved into `arrives` comes from another device.
+    /// What is sent to the device `desktop` is in `sent/desktop`.
+    pub fn following(folder: impl Into<PathBuf>) -> std::io::Result<Arc<FakeTailscale>> {
+        let folder = folder.into();
+        std::fs::create_dir_all(&folder)?;
+        let watched = inotify::init(CreateFlags::CLOEXEC)?;
+        let flags = WatchFlags::CREATE | WatchFlags::DELETE | WatchFlags::MOVE;
+        inotify::add_watch(&watched, &folder, flags | WatchFlags::ONLYDIR)?;
+        let tailscale = Arc::new(FakeTailscale::absent());
+        tailscale.world().folder = Some(folder.clone());
+        let look = move |tailscale: &FakeTailscale, watched: &std::os::fd::OwnedFd| {
+            let arrives = folder.join(ARRIVES);
+            let flags = WatchFlags::CLOSE_WRITE | WatchFlags::MOVED_TO | WatchFlags::ONLYDIR;
+            let there = inotify::add_watch(watched, &arrives, flags).is_ok();
+            if there != tailscale.stage.state.borrow().available {
+                tailscale.change(|state| {
+                    *state = match there {
+                        true => signed_in(&signed_out()),
+                        false => TailscaleState::default(),
+                    };
+                });
+            }
+            tailscale.arrived.notify_one();
+        };
+        look(&tailscale, &watched);
+        let follower = Arc::downgrade(&tailscale);
+        std::thread::Builder::new()
+            .name("fake-tailscale".into())
+            .spawn(move || {
+                let mut buffer = [std::mem::MaybeUninit::uninit(); 4096];
+                let mut reader = inotify::Reader::new(&watched, &mut buffer);
+                while reader.next().is_ok() {
+                    let Some(tailscale) = follower.upgrade() else {
+                        return;
+                    };
+                    look(&tailscale, &watched);
+                }
+            })?;
+        Ok(tailscale)
+    }
+
+    /// Takes what has arrived in the folder. Only the program that receives does that.
+    fn collect(&self) {
+        let mut world = self.world();
+        let Some(folder) = world.folder.clone() else {
+            return;
+        };
+        let there = std::fs::read_dir(folder.join(ARRIVES));
+        let mut files: Vec<PathBuf> = there
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .collect();
+        files.sort();
+        for file in files {
+            // One without anything in it is still being written.
+            let content = std::fs::read(&file).unwrap_or_default();
+            if !content.is_empty() && std::fs::remove_file(&file).is_ok() {
+                let name = file.file_name().unwrap_or_default().to_string_lossy();
+                let stuck = std::mem::take(&mut world.stuck);
+                world.waiting.extend(stuck);
+                world.waiting.push_back((name.into_owned(), content));
+            }
         }
     }
 
@@ -395,13 +467,24 @@ impl Tailscale for FakeTailscale {
             return Err(takes_no_files(device));
         }
         let size = sendable(file)?;
+        let folder = self.world().folder.clone();
+        if let Some(folder) = folder {
+            let there = folder.join("sent").join(&device.name);
+            std::fs::create_dir_all(&there)
+                .and_then(|()| std::fs::copy(file, there.join(&*name)))
+                .map_err(|e| Error::Failed(format!("{name} can't be sent: {e}")))?;
+        }
         self.world().sent.push((id.into(), name.into_owned()));
         sent.send_replace(size);
         Ok(())
     }
 
     async fn receive(&self, folder: &Path) -> Result<PathBuf> {
-        while self.world().waiting.is_empty() {
+        loop {
+            self.collect();
+            if !self.world().waiting.is_empty() {
+                break;
+            }
             self.arrived.notified().await;
         }
         let allowed = self.stage.turn("receive".into()).await;
@@ -419,5 +502,50 @@ impl Tailscale for FakeTailscale {
             self.world().stuck.push((name, content));
         }
         put
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Explorer sends and the taskbar receives, and a test looks at both with nothing but files.
+    #[tokio::test]
+    async fn the_programs_of_a_virtual_screen_share_one_network() {
+        let folder = tempfile::tempdir().unwrap();
+        let place = |name: &str| folder.path().join(name);
+        let [explorer, taskbar] =
+            [0, 1].map(|_| FakeTailscale::following(place("tailscale")).unwrap());
+        assert!(!explorer.state().borrow().available);
+        std::fs::create_dir(place("tailscale/arrives")).unwrap();
+        let wait = Duration::from_secs(10);
+        for one in [&explorer, &taskbar] {
+            let mut state = one.state();
+            let on = state.wait_for(|state| state.status == Status::On);
+            tokio::time::timeout(wait, on).await.unwrap().unwrap();
+        }
+
+        std::fs::write(place("notes.txt"), "Hello").unwrap();
+        let (sent, heard) = watch::channel(0);
+        let file = place("notes.txt");
+        let sending = explorer.send("n-desktop", &file, &sent);
+        sending.await.unwrap();
+        assert_eq!(*heard.borrow(), 5);
+        let there = std::fs::read_to_string(place("tailscale/sent/desktop/notes.txt"));
+        assert_eq!(there.unwrap(), "Hello");
+
+        let received = async {
+            let moves = async {
+                std::fs::rename(place("notes.txt"), place("tailscale/arrives/notes.txt")).unwrap();
+            };
+            tokio::join!(taskbar.receive(folder.path()), moves).0
+        };
+        let received = tokio::time::timeout(wait, received).await.unwrap();
+        assert_eq!(received.unwrap(), place("notes.txt"));
+
+        std::fs::remove_dir(place("tailscale/arrives")).unwrap();
+        let mut state = explorer.state();
+        let off = state.wait_for(|state| !state.available);
+        tokio::time::timeout(wait, off).await.unwrap().unwrap();
     }
 }
