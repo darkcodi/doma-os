@@ -594,6 +594,8 @@ impl State {
 /// Another network is there, or the computer has woken up. Whatever waited because of the money can go on, if this one costs
 /// nothing.
 pub async fn network_changed(service: &Arc<Service>) {
+    service.notes.network_changed();
+    service.start.network.notify_one();
     let waits = |now: &State| {
         let mut stuck = now.stuck.values();
         now.ahead_waits || stuck.any(|stuck| *stuck == Stuck::ForNetwork)
@@ -1048,6 +1050,13 @@ pub async fn for_system(
     make(service, job, &maker, &apps, Line::Goes)
         .await
         .map(Some)
+}
+
+/// The set for a version that isn't the present one, so that somebody can choose it before the next start. Nobody waits for it, and
+/// nobody sees it. `apps` are all of that version.
+pub async fn for_later(service: &Arc<Service>, maker: &Path, apps: &[String]) -> Result<Set> {
+    let nobody = Handle::nobodys(&service.jobs);
+    make(service, &nobody, maker, apps, Line::Stands).await
 }
 
 /// Nobody else moves the link as long as this is held.

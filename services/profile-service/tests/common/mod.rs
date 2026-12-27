@@ -321,6 +321,35 @@ impl Computer {
         self.start().await;
     }
 
+    /// The same with the menu before the start and with what runs before anybody can sign in. `system` is the generation that
+    /// starts, if it isn't the usual one, and `number` the version that somebody has chosen.
+    pub async fn starts_with(
+        &mut self,
+        helper: &Activation,
+        system: Option<u64>,
+        number: Option<u32>,
+    ) {
+        self.stop().await;
+        helper.starts(system);
+        let boot = fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap();
+        for name in ["systems.json", "arrival.json", "versions.json"] {
+            let file = self.home(".local/state/doma").join(name);
+            if let Ok(text) = fs::read_to_string(&file) {
+                fs::write(file, text.replace(boot.trim(), "another-start")).unwrap();
+            }
+        }
+        let firmware = self.outside("efivars");
+        let _ = fs::remove_dir_all(&firmware);
+        fs::create_dir(&firmware).unwrap();
+        if let Some(number) = number {
+            let name = "DomaVersion-6f0e5b1c-5a0d-4f6b-9d1e-3c2b7a8e4d10";
+            let bytes = [&[6, 0, 0, 0], number.to_string().as_bytes()].concat();
+            fs::write(firmware.join(name), bytes).unwrap();
+        }
+        assert!(self.command().arg("arrive").status().unwrap().success());
+        self.start().await;
+    }
+
     /// Starts the real program and waits until it has its name.
     pub async fn start(&mut self) {
         self.install();
@@ -785,6 +814,10 @@ pub struct Activation {
     /// What the versions are called, as it was said last, and a ring for each time.
     pub names: Arc<Mutex<Vec<(u64, String)>>>,
     pub named: Arc<Notify>,
+    /// What the menu before the start has to offer, each time that it was said, and which sets had a root at that moment.
+    pub offers: Arc<Mutex<Vec<Offered>>>,
+    pub offered: Arc<Notify>,
+    pub offers_fail: Arc<Mutex<bool>>,
     prepared: Arc<Mutex<Vec<types::Prepared>>>,
     pub generations: Arc<Mutex<Vec<types::Generation>>>,
     /// Where the systems are made.
@@ -797,7 +830,59 @@ pub struct Activation {
     default: Arc<Mutex<Option<u64>>>,
 }
 
+/// `OfferVersions`: `here`, and number, name and system of each version.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Offered {
+    pub here: u32,
+    pub versions: Vec<(u32, String, String)>,
+    pub roots: usize,
+}
+
 impl Activation {
+    /// The names of the versions that the menu has, each with its number, and the number that a start without a choice leads to.
+    pub fn menu(&self) -> (u32, Vec<(u32, String)>) {
+        let offers = self.offers.lock().unwrap();
+        let Some(last) = offers.last() else {
+            return (0, Vec::new());
+        };
+        let versions = last.versions.iter();
+        let versions = versions.map(|(number, name, _)| (*number, name.clone()));
+        (last.here, versions.collect())
+    }
+
+    /// Waits until the menu has heard something once more.
+    pub async fn hears_more_than(&self, times: usize) {
+        in_time(async {
+            while self.offers.lock().unwrap().len() <= times {
+                self.offered.notified().await;
+            }
+        })
+        .await;
+    }
+
+    /// Waits until the menu has just that.
+    pub async fn menu_is(&self, here: u32, versions: &[(u32, &str)]) {
+        let is_it = || {
+            let (now, list) = self.menu();
+            now == here
+                && list
+                    .iter()
+                    .map(|(number, name)| (*number, &**name))
+                    .eq(versions.iter().copied())
+        };
+        let heard = async {
+            while !is_it() {
+                self.offered.notified().await;
+            }
+        };
+        let done = tokio::time::timeout(Duration::from_secs(20), heard).await;
+        assert!(
+            done.is_ok(),
+            "{:?} instead of {here}, {versions:?}",
+            self.menu()
+        );
+    }
+
     pub async fn on(&self, computer: &Computer) -> zbus::Connection {
         *self.root.lock().unwrap() = computer.folder.path().to_owned();
         let connection = computer.other().await;
@@ -852,6 +937,35 @@ impl Activation {
                 relink(Path::new(&known.system), &link);
             }
         }
+    }
+
+    /// The links beside the system profile, as NixOS has them.
+    fn starts_next(&self, number: u64) {
+        *self.default.lock().unwrap() = Some(number);
+        let profiles = self.root.lock().unwrap().join("profiles");
+        fs::create_dir_all(&profiles).unwrap();
+        for known in &*self.generations.lock().unwrap() {
+            let link = profiles.join(format!("system-{}-link", known.number));
+            relink(Path::new(&known.system), &link);
+        }
+        relink(
+            Path::new(&format!("system-{number}-link")),
+            &profiles.join("system"),
+        );
+    }
+
+    /// The computer was started with this one, and runs it.
+    pub fn runs(&self, number: u64) {
+        self.starts(Some(number));
+    }
+
+    /// Whatever starts by default, or this one because somebody has chosen it, runs after another start.
+    fn starts(&self, number: Option<u64>) {
+        let number = number.or(*self.default.lock().unwrap()).unwrap();
+        self.run(number);
+        let root = self.root.lock().unwrap().clone();
+        let booted = root.join("system").canonicalize().unwrap();
+        relink(&booted, &root.join("booted-system"));
     }
 
     fn restart(&self) {
@@ -947,7 +1061,7 @@ impl Activation {
             generations.insert(0, generation);
             number
         };
-        *self.default.lock().unwrap() = Some(number);
+        self.starts_next(number);
         if when == "now" {
             self.run(number);
         }
@@ -969,10 +1083,32 @@ impl Activation {
         self.named.notify_one();
     }
 
+    async fn offer_versions(
+        &self,
+        here: u32,
+        versions: Vec<(u32, i64, String, String)>,
+    ) -> Result<(), doma_bus::Error> {
+        if *self.offers_fail.lock().unwrap() {
+            return Err(doma_bus::Error::Failed("The disk is full.".into()));
+        }
+        let roots = self.root.lock().unwrap().join("apps/amber/doma");
+        let offered = Offered {
+            here,
+            versions: versions
+                .into_iter()
+                .map(|(number, _, system, name)| (number, name, system))
+                .collect(),
+            roots: fs::read_dir(roots).map_or(0, Iterator::count),
+        };
+        self.offers.lock().unwrap().push(offered);
+        self.offered.notify_one();
+        Ok(())
+    }
+
     async fn go_to(&self, generation: u64, when: String) {
         let call = format!("go to {generation} {when}");
         self.calls.lock().unwrap().push(call);
-        *self.default.lock().unwrap() = Some(generation);
+        self.starts_next(generation);
         if when == "now" {
             self.run(generation);
         }

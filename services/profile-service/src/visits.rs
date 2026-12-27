@@ -35,7 +35,8 @@ pub const LOOKED_AT: usize = 60;
 /// For so many of them, the timeline waits. The rest follows.
 const AT_ONCE: usize = 8;
 
-const HALFWAY: &str = "Doma is going to the other version, and that can't be stopped halfway.";
+pub(crate) const HALFWAY: &str =
+    "Doma is going to the other version, and that can't be stopped halfway.";
 
 /// What a version leads to here. What isn't a part of a version, such as the keyboard, is that of today.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -399,7 +400,8 @@ pub fn first_line(message: &str) -> &str {
     message.lines().next().unwrap_or_default()
 }
 
-async fn go(service: &Arc<Service>, job: &Handle, version: &str) -> Result<Switched> {
+/// Goes there as a part of a job. The system and the apps are made ready first.
+pub(crate) async fn go(service: &Arc<Service>, job: &Handle, version: &str) -> Result<Switched> {
     // The profile can change while its system is built. Then the version has to be put together again.
     for _ in 0..3 {
         let id = version.to_owned();

@@ -83,6 +83,10 @@ pub struct Service {
     pub builds: Builds,
     /// The state of [`crate::apps`].
     pub apps: Apps,
+    /// The state of [`crate::notes`].
+    pub notes: crate::notes::State,
+    /// The state of [`crate::start`].
+    pub start: crate::start::State,
     /// Which system the versions in History lead to.
     pub known_systems: crate::visits::Known,
     /// The last answer about what isn't committed, pushed or active.
@@ -229,6 +233,8 @@ impl Service {
             others: Others::default(),
             builds: Builds::default(),
             apps: Apps::default(),
+            notes: crate::notes::State::default(),
+            start: crate::start::State::default(),
             known_systems: crate::visits::Known::default(),
             keeper: Keeper::default(),
             tell,
@@ -359,7 +365,8 @@ impl Service {
         let repository = Arc::new(Repository::open(
             &self.places.profile,
             doma_history::Options {
-                computer: computer.or_else(|| loaded.map(|loaded| loaded.computer.clone())),
+                // Also if the profile can't be read. Its versions have files for this computer all the same.
+                computer: computer.or_else(|| Some(this_computer(&self.places))),
                 author,
                 home: Some(self.places.home.clone()),
                 key,
@@ -397,12 +404,14 @@ impl Service {
         if matches!(news, News::Status) {
             self.keeper.is_stale();
             self.system_matters.notify_one();
+            self.notes.matter.notify_one();
         }
         self.tell.send(news);
     }
 
     /// Tells what somebody has just found out, so nobody has to look again.
     pub(crate) fn tell_quietly(&self, news: News) {
+        self.notes.matter.notify_one();
         self.tell.send(news);
     }
 
@@ -555,6 +564,7 @@ impl Writer<'_> {
             (_, Now::Broken { .. }) => (Vec::new(), true),
         };
         if news {
+            service.start.is_over();
             service.files_changed.notify_one();
             service.apps.matter.notify_one();
         }

@@ -229,7 +229,7 @@ fn compute(service: &Arc<Service>) -> Result<(Status, bool)> {
     if matches!(now, Now::Nothing) {
         return Ok((status, false));
     }
-    let mut notices = Vec::new();
+    let mut notices = Vec::from_iter(service.start.problem());
     let mut busy = false;
     match &now {
         Now::Broken { problems, last, .. } => {

@@ -1,12 +1,12 @@
 //! `doma-profile-service`: serves `os.doma.Profile1` for the whole session.
 
-use clap::Parser;
+use clap::{Parser, Subcommand};
 use doma_profile_service::bus::{Interface, speak};
 use doma_profile_service::error::{Failure, Result};
-use doma_profile_service::places::Places;
+use doma_profile_service::places::{Places, boot};
 use doma_profile_service::service::Service;
 use doma_profile_service::{
-    apps, arrivals, builds, desktop, folders, included, names, others, upkeep, watch,
+    apps, arrivals, builds, desktop, folders, included, names, notes, others, start, upkeep, watch,
 };
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -26,6 +26,15 @@ struct Line {
     /// The file that says who owns this computer.
     #[arg(long, default_value = "/etc/doma/system.json")]
     about: PathBuf,
+    #[command(subcommand)]
+    instead: Option<Instead>,
+}
+
+/// Something else than serving the session.
+#[derive(Subcommand)]
+enum Instead {
+    /// Before anybody can sign in: goes to the version that somebody has chosen in the menu before the start.
+    Arrive,
 }
 
 fn main() -> ExitCode {
@@ -51,6 +60,10 @@ fn serve(line: Line) -> Result<()> {
         about: line.about,
         ..here
     };
+    if let Some(Instead::Arrive) = line.instead {
+        start::arrive(&places, &boot(), start::PATIENCE);
+        return Ok(());
+    }
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -92,6 +105,8 @@ fn serve(line: Line) -> Result<()> {
         tokio::spawn(builds::follow(Arc::clone(&service)));
         tokio::spawn(apps::follow(Arc::clone(&service)));
         tokio::spawn(names::follow(Arc::clone(&service)));
+        tokio::spawn(notes::follow(Arc::clone(&service)));
+        tokio::spawn(start::follow(Arc::clone(&service)));
         let watching = tokio::spawn(watch::follow(Arc::clone(&service)));
         tokio::spawn(async move {
             if let Ok(Err(failure)) = watching.await {

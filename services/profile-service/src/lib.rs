@@ -14,6 +14,8 @@
 //! | [`apps`], [`sets`] | Apps that need no part of the system: getting them, and the sets of them on the disk |
 //! | [`visits`] | History: the timeline, going to a version and back |
 //! | [`names`] | What the menu before the start calls the versions |
+//! | [`notes`] | Which system and which apps each version had, and which versions that menu offers |
+//! | [`start`] | Before anybody can sign in: going to the version that was chosen in that menu |
 //! | [`arrivals`] | **Get changes** from the owner's other computers |
 //! | [`upkeep`] | What the greeter knows, and clearing old versions away |
 //! | [`others`] | Everything with other people and computers: open, try, use, share, secrets, updates |
@@ -35,11 +37,13 @@ pub mod included;
 pub mod jobs;
 pub mod layers;
 pub mod names;
+pub mod notes;
 pub mod others;
 pub mod own;
 pub mod places;
 pub mod service;
 pub mod sets;
+pub mod start;
 pub mod upkeep;
 pub mod visits;
 pub mod watch;

@@ -3,6 +3,7 @@
 
 use crate::builds;
 use crate::error::{Failure, Result};
+use crate::notes;
 use crate::others::nix;
 use crate::places::write_whole;
 use crate::service::{Loaded, Now, Service};
@@ -110,7 +111,8 @@ async fn clear_sets(service: &Arc<Service>, days: u32) -> Result<()> {
         .apart(move |service| old_sets(service, days))
         .await?;
     if !old.is_empty() {
-        // Whoever offers versions with these apps, such as the menu before the start, has to stop that here, before they go.
+        // The menu before the start doesn't offer versions with these apps any more. Only then they go.
+        notes::forget_sets(service, &old).await?;
         let count = old.len();
         service
             .apart(move |service| sets::let_go(&service.places, &old))
