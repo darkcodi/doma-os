@@ -58,7 +58,8 @@ fn there_is_an_icon_for_everything_the_apps_show() {
         back forward up folders copy move delete undo views cut paste new-folder save \
         refresh show-desktop get push diff commit go eject \
         tray-wifi-0 tray-wifi-1 tray-wifi-2 tray-wifi-3 tray-wifi-none tray-wifi-connecting badge-no-internet \
-        tray-wired tray-wired-off tray-bluetooth tray-muted tray-volume tray-volume-low tray-sun tray-moon \
+        tray-wired tray-wired-off tray-bluetooth tray-muted tray-volume-1 tray-volume-2 tray-volume-3 \
+        tray-sun-1 tray-sun-2 tray-sun-3 tray-moon-1 tray-moon-2 tray-moon-3 \
         tray-battery tray-battery-high tray-battery-half tray-battery-low \
         tray-battery-empty tray-battery-charging tray-changes tray-screen tray-tailscale tailscale badge-exit badge-problem";
     let missing: Vec<_> = wanted

@@ -515,6 +515,16 @@ impl Sign {
     }
 }
 
+/// The drawing for a volume or a brightness: the first up to a third, the last above two thirds. GNOME counts the waves of its
+/// speaker like this, too.
+fn in_thirds(percent: u8, icons: [&'static str; 3]) -> &'static str {
+    match percent {
+        0..=33 => icons[0],
+        34..=66 => icons[1],
+        _ => icons[2],
+    }
+}
+
 /// The signs in the order of the mock. The battery isn't in it, and comes last.
 pub fn signs(system: &System) -> Vec<Sign> {
     let sign = Sign::new;
@@ -592,10 +602,8 @@ pub fn signs(system: &System) -> Vec<Sign> {
     }
     if let Some(sound) = &system.sound {
         let icon = match sound.volume {
-            _ if sound.muted => "tray-muted",
-            0 => "tray-muted",
-            1..=33 => "tray-volume-low",
-            _ => "tray-volume",
+            volume if sound.muted || volume == 0 => "tray-muted",
+            volume => in_thirds(volume, ["tray-volume-1", "tray-volume-2", "tray-volume-3"]),
         };
         let value = if sound.muted {
             "Off".into()
@@ -609,14 +617,18 @@ pub fn signs(system: &System) -> Vec<Sign> {
     }
     let night = system.night.unwrap_or(Night::Off);
     if let Some(percent) = system.brightness {
-        // One sign for the light of the screen.
-        let (icon, value) = match night {
-            Night::Off => ("tray-sun", format!("{percent}%")),
+        // One sign for the light of the screen: a sun with more and longer rays, or a fuller moon, the brighter it is.
+        let (icons, value) = match night {
+            Night::Off => (
+                ["tray-sun-1", "tray-sun-2", "tray-sun-3"],
+                format!("{percent}%"),
+            ),
             night => (
-                "tray-moon",
+                ["tray-moon-1", "tray-moon-2", "tray-moon-3"],
                 format!("{percent}%, night light {}", super::uncapital(night.name())),
             ),
         };
+        let icon = in_thirds(percent, icons);
         signs.push(Sign {
             opens: Opens::Slider,
             ..sign("tray.night-light", icon, "Brightness", value)
@@ -625,7 +637,7 @@ pub fn signs(system: &System) -> Vec<Sign> {
         let value = night.name().to_owned();
         signs.push(Sign {
             on: night != Night::Off,
-            ..sign("tray.night-light", "tray-moon", "Night light", value)
+            ..sign("tray.night-light", "tray-moon-2", "Night light", value)
         });
     }
     if let Some(battery) = &system.battery {
@@ -731,8 +743,8 @@ mod tests {
             [
                 "tray-wifi-3 Atelier true",
                 "tray-bluetooth Off false",
-                "tray-volume 62% true",
-                "tray-moon Warm true",
+                "tray-volume-2 62% true",
+                "tray-moon-2 Warm true",
                 "tray-battery-empty 8% true",
             ]
         );
@@ -790,6 +802,47 @@ mod tests {
         assert_eq!(
             look(false, Use::No, 3, Internet::Yes),
             "tray-wifi-3 grey: Off"
+        );
+    }
+
+    #[test]
+    fn volume_and_brightness_change_their_signs_twice_on_the_way_up() {
+        let steps = |system: &dyn Fn(u8) -> System| {
+            let mut steps: Vec<(u8, String)> = Vec::new();
+            for percent in 0..=100 {
+                let icon = signs(&system(percent)).remove(0).icon;
+                if steps.last().is_none_or(|(_, last)| *last != icon) {
+                    steps.push((percent, icon));
+                }
+            }
+            let steps = steps.iter().map(|(from, icon)| format!("{from} {icon}"));
+            steps.collect::<Vec<_>>().join(", ")
+        };
+        let volume = |volume| System {
+            sound: Some(Sound {
+                volume,
+                ..Sound::default()
+            }),
+            ..System::default()
+        };
+        assert_eq!(
+            steps(&volume),
+            "0 tray-muted, 1 tray-volume-1, 34 tray-volume-2, 67 tray-volume-3"
+        );
+        let light = |night| {
+            move |percent| System {
+                brightness: Some(percent),
+                night: Some(night),
+                ..System::default()
+            }
+        };
+        assert_eq!(
+            steps(&light(Night::Off)),
+            "0 tray-sun-1, 34 tray-sun-2, 67 tray-sun-3"
+        );
+        assert_eq!(
+            steps(&light(Night::Warm)),
+            "0 tray-moon-1, 34 tray-moon-2, 67 tray-moon-3"
         );
     }
 

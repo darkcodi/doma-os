@@ -474,9 +474,9 @@ fn a_laptop_has_the_brightness_above_the_night_light() {
         sign.map(|sign| format!("{} {} {}", sign.icon, sign.name, sign.value))
     };
     bar.hear(News::Night(Night::Off));
-    assert_eq!(sign(&bar).unwrap(), "tray-moon Night light Off");
+    assert_eq!(sign(&bar).unwrap(), "tray-moon-2 Night light Off");
     bar.hear(News::Brightness(Some(80)));
-    assert_eq!(sign(&bar).unwrap(), "tray-sun Brightness 80%");
+    assert_eq!(sign(&bar).unwrap(), "tray-sun-3 Brightness 80%");
     assert_eq!(
         lines(&bar.menu(&Menu::Night)),
         [
@@ -493,7 +493,7 @@ fn a_laptop_has_the_brightness_above_the_night_light() {
     bar.hear(News::Night(Night::Warm));
     assert_eq!(
         sign(&bar).unwrap(),
-        "tray-moon Brightness 80%, night light warm"
+        "tray-moon-3 Brightness 80%, night light warm"
     );
     // Two sliders at once don't get in each other's way.
     let (light, _) = one(bar.act(Act::Wish(Wish::Brightness(50))));

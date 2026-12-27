@@ -372,15 +372,17 @@ impl Shown<'_> {
     /// The slider alone, while a key moves it.
     pub fn level(&self, entries: impl Iterator<Item = Entry>, cx: &ViewCx) -> View {
         let size = &cx.look().size;
+        let signs = self.model.signs();
         let sliders = entries.filter_map(|entry| match entry.kind {
             Sort::Slider(value, silent) => {
+                // The same drawing as in the tray.
                 let sign = match entry.id.as_str() {
-                    "tray.brightness.level" => "tray-sun",
-                    _ if silent || value == 0 => "tray-muted",
-                    _ => "tray-volume",
+                    "tray.brightness.level" => "tray.night-light",
+                    _ => "tray.volume",
                 };
+                let sign = signs.iter().find(|one| one.id == sign)?;
                 let line = [
-                    icon(sign, size.icon_small),
+                    icon(sign.icon.as_str(), size.icon_small),
                     slider_of(&entry, value).grow(),
                     text(says(value, silent))
                         .text(Type::Number)

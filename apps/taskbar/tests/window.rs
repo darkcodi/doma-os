@@ -949,6 +949,35 @@ fn the_brightness_follows_the_hand_and_the_wheel() {
 }
 
 #[test]
+fn the_slider_of_a_key_has_the_sign_that_is_in_the_tray() {
+    // The left end of what a key shows, where the sign is.
+    let sign = |percent: u8, brightness: bool| {
+        let mut desk = laptop();
+        desk.hear(News::Night(Night::Off));
+        desk.hear(News::Brightness(Some(percent)));
+        desk.hear(News::Sound(Some(Sound {
+            volume: percent,
+            ..Sound::default()
+        })));
+        let key = if brightness {
+            Key::Darker
+        } else {
+            Key::Quieter
+        };
+        desk.hear(News::Key(key));
+        let picture = desk.app.picture();
+        let left = |row: &[[u8; 4]]| row[..30].to_vec();
+        let rows = picture.pixels.chunks(picture.width as usize);
+        rows.map(left).collect::<Vec<_>>()
+    };
+    for brightness in [true, false] {
+        let [low, half, high] = [30, 60, 100].map(|percent| sign(percent, brightness));
+        assert!(low != half && half != high && low != high);
+        assert!(high == sign(90, brightness), "only the sign is compared");
+    }
+}
+
+#[test]
 fn a_key_shows_the_slider_that_it_moves_for_a_moment() {
     let mut desk = laptop();
     desk.hear(News::Night(Night::Off));
