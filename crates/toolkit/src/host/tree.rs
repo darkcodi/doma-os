@@ -184,6 +184,13 @@ impl Host {
         list
     }
 
+    /// Whether the app would rather open this window a moment later.
+    #[cfg_attr(not(feature = "shell"), allow(dead_code))]
+    pub(crate) fn not_yet(&self, id: WinId) -> bool {
+        self.win(id)
+            .is_some_and(|win| self.app.not_yet(&win.spec.key))
+    }
+
     /// Uses a command of the menu bar while the menu is closed, or one of [`App::more_commands`](crate::App::more_commands).
     fn use_command(&mut self, win: usize, id: &str) -> Option<Result<(), Refusal>> {
         fn find<'a>(items: &'a [MenuItem], id: &str) -> Option<&'a MenuItem> {

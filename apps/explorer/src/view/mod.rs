@@ -47,6 +47,8 @@ pub enum Msg {
     /// A wallpaper is ready for this window.
     #[doc(hidden)]
     Painted(String, Wanted, Option<Arc<Picture>>),
+    /// The desktop opens now, with or without its wallpaper.
+    LateEnough,
     /// Nobody has typed for a moment.
     Typed(u64),
     /// A small picture of a file is ready.
@@ -191,10 +193,14 @@ pub struct ExplorerApp<W: World> {
     looks: u64,
     /// The names of all displays that are on. The icons are on the first one.
     displays: Vec<String>,
+    /// The desktop has waited for its wallpaper.
+    is_late: bool,
 }
 
 /// The argument that makes Explorer show the desktop.
 pub const DESKTOP: &str = "--desktop";
+/// How long the desktop waits for its wallpaper when it starts. Making one takes a fraction of a second.
+const WALLPAPER_WITHIN: Duration = Duration::from_secs(3);
 
 #[derive(Debug, Clone, Default)]
 struct Lead {
@@ -226,6 +232,7 @@ impl<W: World> ExplorerApp<W> {
             by_tree: false,
             looks: 0,
             displays: Vec::new(),
+            is_late: false,
         };
         if start.args.is_empty() && !again {
             app.files.open_named("~");
@@ -233,6 +240,7 @@ impl<W: World> ExplorerApp<W> {
         for name in &start.args {
             if name == DESKTOP {
                 app.files.show_desk();
+                cx.after(WALLPAPER_WITHIN, Msg::LateEnough);
                 cx.desktop(ToCompositor::Watch {
                     what: vec![Topic::Displays],
                 });
@@ -927,6 +935,7 @@ impl<W: World> App for ExplorerApp<W> {
                 Call::Open(names) => names.iter().for_each(|name| self.files.open_named(name)),
                 Call::Show(names) => names.iter().for_each(|name| self.files.show_named(name)),
             },
+            Msg::LateEnough => self.is_late = true,
             Msg::Typed(typing) if typing == self.typing => self.typed.clear(),
             Msg::Typed(_) => {}
         }
@@ -946,6 +955,14 @@ impl<W: World> App for ExplorerApp<W> {
                 .collect();
             self.walls.keep(&keys);
         }
+    }
+
+    /// The desktop comes with its wallpaper. Until then there is the picture of the sign-in.
+    fn not_yet(&self, window: &str) -> bool {
+        let window = self.key_of(window);
+        let is_desktop = window == DESK || window.starts_with(desk::OTHER);
+        let is_unknown = self.files.wallpaper().is_none() || self.walls.is_painting(window);
+        is_desktop && is_unknown && !self.is_late
     }
 
     fn row_of(&self, window: &str, list: &str, name: &str) -> Option<usize> {

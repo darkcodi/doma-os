@@ -39,6 +39,8 @@ struct Wall {
     shown: Option<Arc<Picture>>,
     /// The file that `shown` comes from, as in the profile.
     file: Option<String>,
+    /// The first one is there, or there is none.
+    is_done: bool,
 }
 
 impl Walls {
@@ -63,6 +65,7 @@ impl Walls {
         if before.is_none_or(|wall| wall.wanted != wanted) {
             let shown = before.and_then(|wall| wall.shown.clone());
             let file = before.and_then(|wall| wall.file.clone());
+            let before_is_done = before.is_some_and(|wall| wall.is_done);
             let (folder, sender) = (self.folder.clone(), self.sender.clone());
             let (key, order) = (window.to_owned(), wanted.clone());
             let thread = std::thread::Builder::new().name("wallpaper".into());
@@ -80,6 +83,7 @@ impl Walls {
                     wanted,
                     shown,
                     file,
+                    is_done: before_is_done,
                 },
             );
         }
@@ -93,7 +97,16 @@ impl Walls {
         {
             wall.file = picture.is_some().then(|| order.picture.file.clone());
             wall.shown = picture;
+            wall.is_done = true;
         }
+    }
+
+    /// Whether the first picture of a window is still being made.
+    pub fn is_painting(&self, window: &str) -> bool {
+        self.walls
+            .borrow()
+            .get(window)
+            .is_some_and(|wall| !wall.is_done)
     }
 
     /// The file of the picture that shows in this window. Nothing for the plain desk.

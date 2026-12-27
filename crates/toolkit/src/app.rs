@@ -86,6 +86,13 @@ pub trait App: Sized + 'static {
         Vec::new()
     }
 
+    /// Whether a window isn't worth looking at yet, because the most important thing in it comes in a moment. Then it opens
+    /// with that and not without. The app has to change its mind by itself, also if that never comes.
+    fn not_yet(&self, window: &str) -> bool {
+        let _ = window;
+        false
+    }
+
     /// The row of a list that has this name, so that a test can find one that is scrolled out of sight.
     fn row_of(&self, window: &str, list: &str, name: &str) -> Option<usize> {
         let _ = (window, list, name);

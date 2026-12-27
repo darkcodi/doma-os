@@ -644,6 +644,9 @@ impl Shell {
             return false;
         }
         self.host.build(id);
+        if self.shown[at].buffers.is_none() && self.host.not_yet(id) {
+            return false;
+        }
         if self.finds_place(at) {
             return false;
         }

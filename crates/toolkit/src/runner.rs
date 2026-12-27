@@ -63,6 +63,7 @@ pub(crate) trait AnyApp {
     fn view(&self, window: &str, cx: &ViewCx) -> View;
     fn menu(&self, window: &str, id: &str) -> Vec<MenuItem>;
     fn more_commands(&self, window: &str) -> Vec<Menu>;
+    fn not_yet(&self, window: &str) -> bool;
     fn row_of(&self, window: &str, list: &str, name: &str) -> Option<usize>;
     fn stays(&self) -> bool;
     fn save(&self) -> Value;
@@ -178,6 +179,10 @@ impl<A: App> AnyApp for Runner<A> {
 
     fn more_commands(&self, window: &str) -> Vec<Menu> {
         self.app.more_commands(window)
+    }
+
+    fn not_yet(&self, window: &str) -> bool {
+        self.app.not_yet(window)
     }
 
     fn row_of(&self, window: &str, list: &str, name: &str) -> Option<usize> {
