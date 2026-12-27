@@ -48,7 +48,7 @@ sizes! {
         wizard: WizardSize, message: MessageSize, taskbar: TaskbarSize, desk: DeskSize, search: SearchSize,
         software: SoftwareSize, changes: ChangesSize, history: HistorySize, diff: DiffSize, terminal: TerminalSize, settings: SettingsSize,
         panel: PanelSize, sheets: SheetsSize, sign_in: SignInSize, calculator: CalculatorSize, open: OpenSize,
-        system: SystemSize, devices: DevicesSize,
+        system: SystemSize, devices: DevicesSize, minesweeper: MinesweeperSize,
     }
     /// System Properties.
     SystemSize { picture: f32, left: f32, above: f32, indent: f32, icon: f32, what: f32, line: f32, lines: f32 }
@@ -202,6 +202,11 @@ sizes! {
     /// Device Manager.
     DevicesSize {
         sum: f32, label: f32, fact: f32,
+    }
+    /// Minesweeper.
+    MinesweeperSize {
+        field: f32, around: f32, above: [f32; 2], digit: [f32; 2], line: f32, face: f32,
+        number: f32, custom: f32, best: f32, time: [f32; 2], name: f32,
     }
     /// The size of a new window, without its frame.
     OpenSize {

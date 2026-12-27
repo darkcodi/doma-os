@@ -64,7 +64,7 @@ fn there_is_an_icon_for_everything_the_apps_show() {
         tray-sun-1 tray-sun-2 tray-sun-3 tray-moon-1 tray-moon-2 tray-moon-3 \
         tray-battery tray-battery-high tray-battery-half tray-battery-low \
         tray-battery-empty tray-battery-charging tray-changes tray-screen tray-tailscale tailscale badge-exit badge-problem badge-warning badge-off \
-        badge-link badge-link-beside properties scan";
+        badge-link badge-link-beside properties scan minesweeper";
     let missing: Vec<_> = wanted
         .split_whitespace()
         .filter(|name| !there.contains(name))

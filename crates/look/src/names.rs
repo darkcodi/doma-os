@@ -111,6 +111,16 @@ names! {
         Found = "found",
         FoundNow = "found-now",
         FoundInk = "found-ink",
+        Mines1 = "mines-1",
+        Mines2 = "mines-2",
+        Mines3 = "mines-3",
+        Mines4 = "mines-4",
+        Mines5 = "mines-5",
+        Mines6 = "mines-6",
+        Mines7 = "mines-7",
+        Mines8 = "mines-8",
+        MinesLit = "mines-lit",
+        MinesUnlit = "mines-unlit",
     }
 }
 
@@ -231,6 +241,11 @@ names! {
         Strip = "strip",
         KeyNumber = "key-number",
         KeyOperation = "key-operation",
+        MinesField = "mines-field",
+        MinesOpen = "mines-open",
+        MinesHit = "mines-hit",
+        MinesHollow = "mines-hollow",
+        MinesCounter = "mines-counter",
     }
 }
 

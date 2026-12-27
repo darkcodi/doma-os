@@ -106,6 +106,18 @@ found = "#ffe58a"
 found-now = "#f0b429"
 found-ink = "#000000"
 
+# Minesweeper: the numbers from 1 to 8, and the digits of the two counters with the parts of them that are dark
+mines-1 = "#0000ff"
+mines-2 = "#008000"
+mines-3 = "#ff0000"
+mines-4 = "#000080"
+mines-5 = "#800000"
+mines-6 = "#008080"
+mines-7 = "#000000"
+mines-8 = "#808080"
+mines-lit = "#ff0000"
+mines-unlit = "#380000"
+
 # ---------------------------------------------------------------- type
 
 [font]
@@ -492,6 +504,25 @@ ink = "@link"
 [surface.key-operation]                                # and red for what is done with it
 like = "button"
 ink = "@no"
+[surface.mines-field]                                  # Minesweeper: a closed field, twice as high as a tool
+border = { start = "@light", end = "@shadow" }
+fill = "@face"
+inner = { start = "@light", end = "@shadow" }
+focus = { dots = { color = "@ink", inset = 2 } }
+[surface.mines-open]
+border = { start = "@shadow" }
+fill = "@face"
+focus = { dots = { color = "@ink", inset = 2 } }
+[surface.mines-hit]                                    # the mine that ended the game
+like = "mines-open"
+fill = "#ff0000"
+[surface.mines-hollow]                                 # around the board, and around what is above it
+border = { start = "@shadow", end = "@light" }
+fill = "@face"
+inner = { start = "@shadow", end = "@light" }
+[surface.mines-counter]
+border = { start = "@shadow", end = "@light" }
+fill = "@ink"
 [surface.strip]                                        # what must be known before the rest of a window, below its tools
 border = { bottom = "@shadow" }
 fill = "@tip"
@@ -859,6 +890,19 @@ display = 23
 sign = 26                 # the field that says that something is in the memory
 above = 9                 # from the display to the keys
 padding = 11
+
+[size.minesweeper]
+field = 16
+around = 6                # around the board, and between it and what is above it
+above = [4, 5]            # around the counters: above and below, left and right
+digit = [13, 23]          # of a counter, with the gap to the next one
+line = 3                  # how thick its lines are
+face = 26                 # the button that begins a new game
+number = 52               # a field for a number, in the dialog for a board of your own
+custom = 268
+best = 330
+time = [92, 88]           # the first two columns of the best times
+name = 330
 
 [size.sign-in]            # signing in, and the lock screen
 window = [396, 252]       # without its frame

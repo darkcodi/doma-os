@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
+<defs><radialGradient id="minesweeper-48-1" cx="0.34" cy="0.3" r="0.78"><stop stop-color="#93A0AD"/><stop offset="0.3" stop-color="#525E6A"/><stop offset="0.7" stop-color="#2A323A"/><stop offset="1" stop-color="#14191E"/></radialGradient><linearGradient id="minesweeper-48-2" x1="0" y1="0" x2="48" y2="48" gradientUnits="userSpaceOnUse"><stop offset="0.1" stop-color="#8A96A2"/><stop offset="0.55" stop-color="#46505A"/><stop offset="0.9" stop-color="#262D34"/></linearGradient></defs>
+<g fill="url(#minesweeper-48-2)" stroke="#0A0D10">
+<rect x="21.5" y="1.5" width="5" height="12.6" rx="1.12" transform="rotate(0 24 24)"/>
+<rect x="21.75" y="3" width="4.5" height="11.1" rx="1.01" transform="rotate(45 24 24)"/>
+<rect x="21.5" y="1.5" width="5" height="12.6" rx="1.12" transform="rotate(90 24 24)"/>
+<rect x="21.75" y="3" width="4.5" height="11.1" rx="1.01" transform="rotate(135 24 24)"/>
+<rect x="21.5" y="1.5" width="5" height="12.6" rx="1.12" transform="rotate(180 24 24)"/>
+<rect x="21.75" y="3" width="4.5" height="11.1" rx="1.01" transform="rotate(225 24 24)"/>
+<rect x="21.5" y="1.5" width="5" height="12.6" rx="1.12" transform="rotate(270 24 24)"/>
+<rect x="21.75" y="3" width="4.5" height="11.1" rx="1.01" transform="rotate(315 24 24)"/>
+</g>
+<circle cx="24" cy="24" r="14.4" fill="url(#minesweeper-48-1)" stroke="#0A0D10"/>
+<path d="M12.77 25.44A11.52 11.52 0 0 1 25.44 12.77" fill="none" stroke="#C9D3DC" stroke-opacity="0.65" stroke-linecap="round" stroke-width="1.5"/>
+<ellipse cx="18.82" cy="18.53" rx="3.74" ry="2.74" transform="rotate(-45 18.82 18.53)" fill="#FFFFFF"/>
+<path d="M34.37 28.32A11.23 11.23 0 0 1 28.32 34.37" fill="none" stroke="#6E7B88" stroke-opacity="0.7" stroke-linecap="round" stroke-width="1.5"/>
+</svg>
