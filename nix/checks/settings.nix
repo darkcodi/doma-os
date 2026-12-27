@@ -166,6 +166,10 @@ let
             "steam"
             "hello"
             "bitwarden-desktop"
+            # What it needs comes along with it, and is in another package.
+            "kdePackages.partitionmanager"
+            # The old name of `thunar`.
+            "xfce.thunar"
           ];
         };
       in
@@ -174,6 +178,8 @@ let
           in-the-system = lib.subtractLists (names config) [
             "steam"
             "bitwarden-desktop"
+            "partitionmanager"
+            "thunar"
           ];
           steam = [
             plain.programs.steam.enable
@@ -192,7 +198,9 @@ let
             apps = [ "hello" ];
             in-system = [
               "bitwarden-desktop"
+              "kdePackages.partitionmanager"
               "steam"
+              "xfce.thunar"
             ];
           };
           in-the-set = 1;

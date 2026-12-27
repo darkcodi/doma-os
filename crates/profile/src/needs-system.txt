@@ -83,6 +83,7 @@ gdm
 geoclue2
 geoclue2-with-demo-agent
 gnome-applets
+gnome-boxes
 gnome-control-center
 gnome-initial-setup
 gnome-multi-writer
@@ -118,6 +119,7 @@ kdePackages.kpmcore
 kdePackages.ktexteditor
 kdePackages.kwalletmanager
 kdePackages.libksysguard
+kdePackages.partitionmanager
 kdePackages.plasma-disks
 kdePackages.plasma-firewall
 kdePackages.plasma-login-manager
@@ -154,6 +156,7 @@ lomiri.lomiri
 lomiri.lomiri-download-manager
 lomiri.lomiri-schemas
 lomiri.lomiri-telephony-service
+lomiri.telephony-service
 luckybackup
 lxqt.liblxqt
 lxqt.lxqt-admin
@@ -166,6 +169,13 @@ mate-power-manager
 mate-settings-daemon
 mate-system-monitor
 mate-tweak
+mate.mate-applets
+mate.mate-control-center
+mate.mate-panel-with-applets
+mate.mate-power-manager
+mate.mate-settings-daemon
+mate.mate-system-monitor
+mate.mate-tweak
 mcontrolcenter
 meson
 miktex
@@ -270,6 +280,7 @@ udisks
 udisks2
 upower
 usbguard
+virt-viewer
 warpinator
 watt
 waydroid
@@ -279,7 +290,13 @@ woeusb-ng
 wpa_supplicant
 xf86-video-intel
 xf86videointel
+xfce.mousepad
+xfce.thunar
+xfce.thunar-unwrapped
+xfce.xfce4-power-manager
+xfce.xfce4-session
 xfce4-power-manager
 xfce4-session
+xorg.xf86videointel
 xpra
 zoneminder
