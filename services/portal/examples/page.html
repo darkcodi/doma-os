@@ -1,0 +1,17 @@
+<!doctype html>
+<!-- What a page asks a desktop for by itself, without a script. `page.rs` serves it. The colors are how a test finds a place. -->
+<meta charset="utf-8" /><title>Page</title>
+<style>
+  body { margin: 0; font: 16px sans-serif }
+  @media (prefers-color-scheme: light) { body { background-image: url(light) } }
+  @media (prefers-color-scheme: dark) { body { background-image: url(dark) } }
+  input, button, a { position: absolute; left: 20px; box-sizing: border-box; width: 300px; height: 40px; border: 0 }
+</style>
+<form action="typed" method="post" enctype="multipart/form-data">
+  <input name="text" style="top: 20px; background: #f1d3a1" />
+</form>
+<form action="chosen" method="post" enctype="multipart/form-data">
+  <input name="file" type="file" style="top: 80px; background: #a1f1d3" />
+  <button style="top: 140px; background: #d3a1f1">Send</button>
+</form>
+<a href="answer" download style="top: 200px; background: #a1d3f1">Download</a>

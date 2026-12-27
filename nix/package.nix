@@ -418,8 +418,26 @@ let
           for name in ask-screen fill-folder look-at; do ln -s doma-inside $out/bin/$name; done
         '';
       };
+  # A page for a browser, and an app that asks to see a window, both for `nix/tests/third-party.nix`. They use nothing of Doma,
+  # so all of its crates are empty here.
+  page-and-call = craneLib.buildPackage (
+    common
+    // {
+      pname = "doma-page-and-call";
+      src = sourceWith [ ../services/portal/examples ] [ ];
+      cargoArtifacts = devDeps;
+      env.CARGO_PROFILE = "dev";
+      cargoExtraArgs = "--locked --workspace --example page --example call";
+      doCheck = false;
+      doNotPostBuildInstallCargoBinaries = true;
+      installPhaseCommand = ''
+        install -Dt $out/bin target/debug/examples/{page,call}
+      '';
+    }
+  );
+
   # Doma for a test, and what the test needs beside it.
-  forTests = kind: parts: whole kind parts // { inherit inside; };
+  forTests = kind: parts: whole kind parts // { inherit inside page-and-call; };
 
   # What the programs look for at run time by a name and not by a path.
   opened = lib.makeLibraryPath [
