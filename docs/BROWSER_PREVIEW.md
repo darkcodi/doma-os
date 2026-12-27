@@ -2,7 +2,7 @@
 
 An experiment: someone clicks your link and your desktop opens in a browser tab, with nothing to install. If they like it, they import the profile into Doma.
 
-This page is about the real Doma in a tab. The demo that comes first, in [M9](ROADMAP.md#m9-one-click-to-doma), is the clickable design.
+This page is about the real Doma in a tab. The demo that comes first, in [M9](ROADMAP.md#m9-one-click-to-doma), is a picture of the desktop that clicks.
 
 Nothing in the [roadmap](ROADMAP.md) depends on this. It can start once profiles can be shared, after [M6](ROADMAP.md#m6-a-desktop-from-a-link).
 

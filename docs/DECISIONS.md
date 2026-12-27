@@ -97,7 +97,7 @@ Nothing right now. New questions go here, with a recommendation and the mileston
 | The offline image carries the tools to build the last parts | [Below](#building-on-the-spot-offline) |
 | The lightweight image keeps its download in the free space of the USB drive | [Installer](INSTALLER.md#building-the-images) |
 | An offline image also starts from memory, out of another Linux and without a USB drive | [Installer](INSTALLER.md#without-a-usb-drive) |
-| The clickable design is the demo in the browser, and says that it is one. Its **Install Doma** leads to the app, and what you set up there comes along | [Roadmap](ROADMAP.md#m9-one-click-to-doma) |
+| The demo in the browser is a picture of the desktop that clicks, and says that it is one. Its **Install Doma** leads to the app, and what you set up there comes along | [Roadmap](ROADMAP.md#m9-one-click-to-doma) |
 | Doma's own image has Doma, Firefox, a terminal and the drivers. Printing and QEMU come over the network when they are wanted, and Doma's programs stay separate ones | [Installer](INSTALLER.md#building-the-images) |
 | Whoever has another Linux gets Doma with a small app that they download and open: no USB drive, no terminal. First as `.deb` and `.rpm`, and later maybe for Windows | [Roadmap](ROADMAP.md#m9-one-click-to-doma) |
 | A shared image may contain unfree software, after a warning that passing it on means redistributing it | [Installer](INSTALLER.md#making-an-image) |
