@@ -277,6 +277,7 @@ const APPS: &[(&str, &str)] = &[
 const OWN: &[(&str, &str)] = &[
     ("about", "System Properties"),
     ("calculator", "Calculator"),
+    ("paint", "Paint"),
     ("changes", "Your changes"),
     ("devices", "Device Manager"),
     ("events", "Event Viewer"),

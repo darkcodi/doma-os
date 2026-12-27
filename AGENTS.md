@@ -140,6 +140,7 @@ What an app decides is in its library and is tested without a window. How it loo
 | `apps/minesweeper` | `doma-minesweeper` | Minesweeper, as in Windows 2000. Its rules are in `src/game.rs`, without a window. `--seed 1` always gives the same board |
 | `apps/solitaire` | `doma-solitaire` | Solitaire, as in Windows 2000. Its rules are in `src/game.rs`, without a window. `--seed 62` always gives the same cards, and `--play` does moves first. The courts and backs are drawings in `assets`, and `src/faces.rs` puts each card together |
 | `apps/notepad` | `doma-notepad` | Notepad: a text in a window. `src/lib.rs` says what each file does. The text itself is `Paper` in `crates/toolkit/src/text_input`, which stays quick with 100 MB |
+| `apps/paint` | `doma-paint` | Paint, as in Windows 2000. `src/lib.rs` has a map of it. `examples/measure.rs` counts the work of its frames on a picture of 3840 x 2160 |
 | `apps/terminal` | `doma-terminal` | Terminal: a shell in a window. `src/lib.rs` says what each file does. What `vim`, `htop` and others have written is in `tests/recordings` |
 | `apps/devices` | `doma-devices` | Device Manager: every device with its driver, and what is wrong with it. `crates/hardware` finds that out |
 | `apps/events` | `doma-events` | Event Viewer: the journal, line by line. `src/lib.rs` says what each file does. On a virtual screen it shows a made-up journal |

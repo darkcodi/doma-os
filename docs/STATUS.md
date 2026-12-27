@@ -20,6 +20,7 @@ Profiles from before go on working. Old names in shortcuts, such as `open = "fil
 | The ThinkPad: letters, icons and edges at its scale, the unlock screen, the keys with a picture | Letters are made of whole pixels only at a whole-numbered scale, and a virtual screen shows no real display |
 | System Properties and Device Manager on a real computer | Both windows were only opened on virtual screens, Device Manager with a made-up ThinkPad. Without its window, the list was read on one real PC, and came out right as far as one can tell. Nobody has seen what a real laptop says about its fingerprint reader, batteries and ports, whether a device that is plugged in shows by itself, or `Super+Pause` on a real keyboard |
 | Event Viewer on a real computer | The window was seen on virtual screens with a made-up journal. Nobody has looked at what months of a real laptop look like in it, or tried how long a search takes there |
+| Paint on a real computer | It was only used on virtual screens, with made-up movements of the pointer. Nobody has drawn with a real mouse or touchpad, pressed a real `Print`, or pasted a picture from it into Firefox |
 | An update from 0.1.0 to this version while windows are open | The compositor and the bar have other names for some parts |
 
 ## What works

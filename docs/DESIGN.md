@@ -90,7 +90,7 @@ In this sketch, `(t)` stands for the small clock on the icon of a temporary item
 | `Super+E` | Open Explorer |
 | `Super+Pause` | Open System Properties |
 | `Super+L` | Lock |
-| `Print` | Take a picture of the screen, into Pictures |
+| `Print` | Take a picture of the screen, into Pictures. A click on the balloon that says so opens it in [Paint](#paint) |
 
 Your own shortcuts come first, and Control Panel can turn off any of these.
 
@@ -586,6 +586,46 @@ The Notepad of Windows 2000, for a shopping list, a letter that nobody has to pr
 - **Few things to choose,** and all of them are in the menu **View**: whether long lines are wrapped, letters of one width, their size, and the status bar.
 
 The keys are those of the menus, with `Alt`. The same letters work with `Ctrl`, because many hands know them from other systems. The cursor doesn't blink, so nothing wakes up at rest. Doma has no printing yet, so Notepad doesn't offer it.
+
+### Paint
+
+Paint of Windows 2000, in the Start menu under **Programs**, **System apps**. It is made for one thing first: **press `Print`, draw a red circle around what matters, and send it.**
+
+1. `Print` takes the picture and says so in a balloon.
+2. A click on the balloon, or on its button **Edit**, opens the picture in Paint. All of it shows, and the red ellipse is chosen already, with a line that is wide enough for this picture. Whoever marks something with another tool or color finds that one there the next time.
+3. One pull draws the ellipse.
+4. `Ctrl+C` copies the whole picture, or what is selected, for Firefox and any other app.
+
+**Crop** (`Ctrl+Shift+X`) leaves only what was selected before. `Ctrl+V` in a new picture makes it exactly as large as what is pasted.
+
+```text
+┌──────────────────────────────────────────────────────────────┐
+│ Screen 2026-12-27 10.41.07.png - Paint                 _ □ × │
+├──────────────────────────────────────────────────────────────┤
+│ File  Edit  View  Image  Colors  Help                        │
+│ ┌──┬──┐ ┌──────────────────────────────────────────────────┐ │
+│ │  │  │ │                                                  │ │
+│ │ 16  │ │                                                  │ │
+│ │tools│ │        the picture, with grips to make it larger │ │
+│ │  │  │ │                                                  │ │
+│ ├──┴──┤ │                                                  │ │
+│ │sizes│ │                                                  │ │
+│ └─────┘ └──────────────────────────────────────────────────┘ │
+│ [■□] ■■■■■■■■■■■■■■  two rows of colors                       │
+│ Pull an ellipse. Shift makes a circle.  │ 512, 300 │ 1920 × 1080 │
+└──────────────────────────────────────────────────────────────┘
+```
+
+- **The tools are the sixteen of Windows 2000:** free-form select, select, eraser, fill, pick color, magnifier, pencil, brush, spray can, text, line, curve, rectangle, polygon, ellipse and rounded rectangle. What can be set for one is below them. The left button draws with the one color and the right button with the other. `Shift` keeps lines straight and makes circles and squares.
+- **The pencil draws pixels, everything else is smooth.** A jagged ellipse on a picture of a screen looks like a mistake, and a pencil with soft edges is no pencil. Boxes are sharp anyway, because they lie on whole pixels. The bucket fills up to a smooth line without leaving a pale rim.
+- **A quick circle is round,** also when the touchpad says only ten times where the finger is: the line goes through all those places in a curve.
+- **Undo goes back through everything** as long as there is memory for it, 256 MB, and not only three steps.
+- **100% is one pixel of the picture for one of the display,** whatever its scale is, so that a picture of the screen looks like the screen. A larger one is opened so that all of it shows. `Ctrl` with the wheel comes closer to what is below the pointer.
+- **Files are never lost.** Paint opens and writes PNG, JPEG and BMP. The new file is written beside the old one and takes its place when it is complete. Closing asks whether to save. What is transparent stays so in a PNG, and Paint says before that the others can't keep it. A picture with more than 80 million pixels isn't opened, and Paint says so.
+- **What was copied stays on the clipboard** after the window is closed, until something else is copied.
+- **It remembers** the tools with their sizes, and the colors. A double-click on one of the 28 changes it.
+
+Left out on purpose: layers, filters, slanting, printing, and setting a wallpaper, which Control Panel does. Text has the two weights of Doma's own font. Picture Viewer stays the app that a double-click on a picture opens. Paint is under **Open with**.
 
 ### Terminal
 

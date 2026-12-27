@@ -79,6 +79,10 @@ debug = "line-tables-only"
 opt-level = 1
 debug = false
 
+# It goes over millions of pixels, and its tests over many pictures.
+[profile.dev.package.doma-paint]
+opt-level = 1
+
 [profile.release]
 lto = "thin"
 codegen-units = 4

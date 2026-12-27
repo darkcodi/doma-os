@@ -173,6 +173,7 @@ fn the_menu_is_that_of_the_mock() {
             "Event Viewer",
             "History",
             "Notepad",
+            "Paint",
             "Search",
             "Share",
             "Software",

@@ -1562,6 +1562,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "doma-paint"
+version = "0.1.0"
+dependencies = [
+ "doma-beside",
+ "doma-bus",
+ "doma-look",
+ "doma-toolkit",
+ "image",
+ "kurbo",
+ "parley",
+ "rustix 1.1.7",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tracing",
+ "zbus",
+]
+
+[[package]]
 name = "doma-platform"
 version = "0.2.0"
 dependencies = [

@@ -45,6 +45,7 @@ const OWN_APPS: &[(&str, &str)] = &[
     ("about", "System Properties"),
     ("calculator", "Calculator"),
     ("notepad", "Notepad"),
+    ("paint", "Paint"),
     ("terminal", "Terminal"),
     ("devices", "Device Manager"),
     ("minesweeper", "Minesweeper"),

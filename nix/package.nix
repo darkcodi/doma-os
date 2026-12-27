@@ -306,6 +306,7 @@ let
       cp ${../crates/profile/tests/data/schema.json} $out/share/doma/schema.json
       cp ${../apps/terminal/data/terminal.desktop} $out/share/applications/terminal.desktop
       cp ${../apps/notepad/data/notepad.desktop} $out/share/applications/notepad.desktop
+      cp ${../apps/paint/data/paint.desktop} $out/share/applications/paint.desktop
       cp ${pkgs.writeText "os.doma.conf" policy} $out/share/dbus-1/system.d/os.doma.conf
     ''
     + lib.optionalString (builtins.pathExists ../services/portal/data/doma.portal) ''
