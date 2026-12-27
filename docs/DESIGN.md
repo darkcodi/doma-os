@@ -97,6 +97,16 @@ Your own shortcuts come first, and Control Panel can turn off any of these.
 
 Doma asks apps that draw their own title bar to hide it. An app that doesn't listen shows both.
 
+### An app that doesn't answer
+
+After a click or a key, Doma asks the app of that window for a sign of life. **If there is none within five seconds, the title says so: "Letter - Text Editor (Not responding)",** in the taskbar, too. If the app answers after all, the title is as before.
+
+**Closing such a window leads to a question:** *Text Editor isn't responding. End it now?* **End now** ends the app at once, and what isn't saved there is lost. **Cancel** waits. The question goes away by itself if the app comes back. Nothing is ever ended without that question.
+
+A frozen app stays connected, however long somebody moves the pointer over it. Doma holds back moves, clicks and keys that would only fill up its line.
+
+Older apps, which come through the X server, never say so. What stands between them and Doma answers for them.
+
 ### Keys with a picture
 
 Keys do what their picture shows, on a laptop as on any other keyboard. They work in an app that fills the screen and while a menu is open.
@@ -547,7 +557,7 @@ Task Manager shows what runs and what it uses, and ends what doesn't end by itse
 | Processes | Every program with its number, its share of all processors, the time that it had of them, and its memory. A click on a column sorts by it. **View** adds threads and users |
 | Performance | How busy each processor was, in green, with the part of the kernel in red. The memory. And **Waiting for**: how much of the last ten seconds some program had to wait, because there wasn't enough for all |
 
-**End task** asks the app to close its window, as its close button does. If the window is still there after five seconds and the app hasn't asked anything itself, Task Manager asks whether to end it.
+**End task** asks the app to close its window, as its close button does. If the window is still there after six seconds and the app hasn't asked anything itself, Task Manager asks whether to end it. An app that [doesn't answer](#an-app-that-doesnt-answer) stands at the top in red, is chosen already, and that question comes at once.
 
 **End process** asks first and says what that means: what isn't saved is lost, there is no sound for a second, or you will be signed out. **Nothing is forbidden,** also not for Doma's own parts and those of the system. The program then has three seconds to end by itself. A right-click also offers to end everything that a program has started, to stop it for now, and its **Properties**: where it is, who started it, its threads and its open files.
 
