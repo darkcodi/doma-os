@@ -147,6 +147,14 @@ impl State {
         }
     }
 
+    /// A shortcut was pressed. If it locks, that happens before the next key is looked at. The session manager is told as
+    /// always, and finds it done.
+    pub(crate) fn lock_if_it_does(&mut self, shortcut: &str) {
+        if self.desktop.lines.locks(shortcut) {
+            self.lock_session();
+        }
+    }
+
     /// Nobody is there, and it is time for the picture.
     pub(super) fn show_picture(&mut self) {
         if self.desktop.lock.state == LockState::Open {

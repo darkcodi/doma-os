@@ -358,6 +358,8 @@ fn some_lines_are_only_for_the_session_manager() {
             "night-light",
             "set-keyboard",
             "touchpad",
+            "away",
+            "keep-awake",
         ];
         assert_eq!(read.is_for_session(), starred.contains(&&*kind), "{line}");
     }

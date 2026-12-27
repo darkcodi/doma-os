@@ -324,7 +324,10 @@ impl State {
 
     fn run_shortcut(&mut self, found: Match) {
         match found {
-            Match::Set(id) => self.tell(Notice::Shortcut(id)),
+            Match::Set(id) => {
+                self.lock_if_it_does(&id);
+                self.tell(Notice::Shortcut(id));
+            }
             Match::BuiltIn(BuiltIn::Windows) => {
                 self.dismiss_popups();
                 self.close_window_menu();

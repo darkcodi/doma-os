@@ -65,7 +65,7 @@ Right after starting the compositor, the session manager connects to `doma/deskt
 | --- | --- |
 | `{"type":"hello","version":1,"app":"session","build":"…"}` | |
 | `{"type":"watch","what":["lock","shortcuts"]}` | Send the present `lock` state at once, then every change |
-| `{"type":"set-shortcuts","list":[{"id":"Super+B","keys":"Super+B"}]}` * | Replaces the list |
+| `{"type":"set-shortcuts","list":[{"id":"Super+B","keys":"Super+B"}]}` * | Replaces the list. With `"locks":true`, the compositor also covers the session at once when it is pressed, so that nothing typed after it gets anywhere else |
 | `{"type":"set-displays","request":2,"displays":[{"name":"…"}]}` * | Puts the displays where the profile has them. A list of `doma_profile::Display`, also of some that aren't plugged in, which the compositor remembers. Sent after every start, unless the profile has none |
 | `{"type":"night-light","warmth":3400}` * | Colors all displays as warm as this, in kelvin. Without `warmth`, they are as usual. The session manager knows the times and sends this when one has come |
 | `{"type":"set-keyboard","layouts":"us,de","variants":"intl,"}` * | The owner has changed the layouts. Written as in `--keyboard` and `--keyboard-variant`. If one doesn't exist, everything stays as it was |

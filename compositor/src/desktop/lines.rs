@@ -54,6 +54,8 @@ pub(super) struct Lines {
     /// When `Super` was tapped before anybody listened.
     tapped: Option<Instant>,
     frames: Vec<FrameWish>,
+    /// The shortcuts that lock the session, by their ID.
+    locks: BTreeSet<String>,
     /// What those who watch windows know.
     windows: BTreeMap<u64, Window>,
     /// Something may be different from that.
@@ -118,6 +120,11 @@ impl Lines {
 
     pub fn set_session(&mut self, pid: u32) {
         self.session = pid;
+    }
+
+    /// Whether this shortcut locks the session.
+    pub fn locks(&self, shortcut: &str) -> bool {
+        self.locks.contains(shortcut)
     }
 
     pub fn server(&mut self) -> Option<&mut Server> {
@@ -445,6 +452,8 @@ impl State {
                 }
             }
             ToCompositor::SetShortcuts { list } => {
+                let locks = list.iter().filter(|shortcut| shortcut.locks);
+                lines.locks = locks.map(|shortcut| shortcut.id.clone()).collect();
                 let list = list
                     .into_iter()
                     .map(|shortcut| (shortcut.id, shortcut.keys));

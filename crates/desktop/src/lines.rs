@@ -537,6 +537,10 @@ pub enum WindowAction {
 pub struct Shortcut {
     pub id: String,
     pub keys: String,
+    /// The compositor locks the session itself when these are pressed, before it does anything else. So no letter that follows
+    /// at once gets anywhere else.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub locks: bool,
 }
 
 /// What the compositor shows.

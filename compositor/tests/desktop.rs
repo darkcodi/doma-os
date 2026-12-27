@@ -863,6 +863,45 @@ mod nobody {
         assert!(!was_touched(&mut app));
     }
 
+    /// All in one moment, as on a computer that is busy.
+    #[test]
+    fn what_follows_the_shortcut_for_locking_is_part_of_the_password() {
+        let (session, mut app, mut desk) = alone([0, 0, 0, 0]);
+        desk.client.send(&ToCompositor::SetShortcuts {
+            list: vec![Shortcut {
+                id: "Super+B".into(),
+                keys: "Super+B".into(),
+                locks: true,
+            }],
+        });
+        desk.sync();
+        session.call(|state| {
+            for (key, pressed) in [
+                (keys::SUPER, true),
+                (keys::B, true),
+                (keys::B, false),
+                (keys::SUPER, false),
+                (keys::A, true),
+                (keys::A, false),
+            ] {
+                state.input(if pressed { key_down(key) } else { key_up(key) });
+            }
+        });
+        desk.sync();
+        assert_eq!(last_state(&mut desk), Covered);
+        assert!(desk.lines.contains(&ToProgram::Shortcut {
+            id: "Super+B".into()
+        }));
+        let mut lock = Part::connect(&session.shell_socket());
+        lock.lock_and_cover(2, WHITE);
+        lock.until("the letter is there", |lock| {
+            lock.saw(&Seen::Key(keys::A, true))
+        });
+        app.roundtrip();
+        assert_eq!(app.count(|seen| *seen == Seen::Key(keys::A, true)), 0);
+        assert_eq!(app.count(|seen| *seen == Seen::Key(keys::B, true)), 0);
+    }
+
     /// Whenever the program that draws the picture dies, the session is covered, and a password is asked for if it is time.
     #[test]
     fn a_crash_of_the_picture_never_opens_the_session() {
@@ -1586,6 +1625,7 @@ mod lines {
             list: vec![Shortcut {
                 id: "b".into(),
                 keys: "Super+B".into(),
+                locks: false,
             }],
         });
         desk.watch(&[Topic::Shortcuts, Topic::Lock]);
@@ -1619,6 +1659,7 @@ mod lines {
                 .map(|(id, keys)| Shortcut {
                     id: id.into(),
                     keys: keys.into(),
+                    locks: false,
                 })
                 .into(),
         });

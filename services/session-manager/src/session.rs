@@ -1774,9 +1774,10 @@ impl Session {
                 .setup
                 .shortcuts
                 .iter()
-                .map(|(keys, _)| Keys {
+                .map(|(keys, action)| Keys {
                     id: keys.clone(),
                     keys: keys.clone(),
+                    locks: *action == Action::Do("lock".into()) && self.machine.can_lock(),
                 })
                 .collect();
             link.send(&ToCompositor::SetShortcuts { list });

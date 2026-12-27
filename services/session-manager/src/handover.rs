@@ -99,6 +99,9 @@ pub enum ToCompositor {
 pub struct Keys {
     pub id: String,
     pub keys: String,
+    /// The compositor locks at once when they are pressed, and tells afterwards.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub locks: bool,
 }
 
 /// Lines from the compositor on `desktop.sock`, as far as the session manager reads them.
@@ -185,7 +188,8 @@ mod tests {
             line(ToCompositor::SetShortcuts {
                 list: vec![Keys {
                     id: "Super+B".into(),
-                    keys: "Super+B".into()
+                    keys: "Super+B".into(),
+                    locks: false,
                 }]
             }),
             r#"{"type":"set-shortcuts","list":[{"id":"Super+B","keys":"Super+B"}]}"#
