@@ -3,16 +3,17 @@
 use crate::card::{Attempt, PATIENCE};
 use crate::checker::{Check, Program};
 use crate::clock::{self, Clock, until_next_minute};
-use crate::cover::{Dialog, Words, cover, cover_with, version};
+use crate::cover::{Dialog, Words, cover, cover_with, ground, version};
 use crate::field::{edit, fixed_field};
 use crate::known::{self, Known};
 use crate::layouts::Layouts;
 use crate::lock::{Do, Lock};
 use crate::person::{Person, System, computer, state_folder};
 use crate::power::{self, About, Leave};
+use crate::scene::scene;
 use crate::sleep;
 use crate::talk::Say;
-use doma_desktop::ToCompositor;
+use doma_desktop::{LockState, ToCompositor, ToProgram, Topic};
 use doma_toolkit::{App, AppInfo, Cx, Event, Key, Kind, View, ViewCx, What, WindowSpec};
 use std::cell::RefCell;
 use std::time::Duration;
@@ -91,6 +92,11 @@ pub struct LockScreen {
     asking: Option<About>,
     /// When the computer woke up for the last time.
     woke: Option<jiff::ZonedDateTime>,
+    /// What the compositor says about the session. `None` until it has said something.
+    state: Option<LockState>,
+    /// Nobody is there: the picture lies over everything, and the displays may be off.
+    picture: bool,
+    displays_off: bool,
 }
 
 impl LockScreen {
@@ -107,8 +113,14 @@ impl LockScreen {
             open: false,
             asking: None,
             woke: None,
+            state: None,
+            picture: false,
+            displays_off: false,
         };
         screen.look_at_the_clock(cx);
+        cx.desktop(ToCompositor::Watch {
+            what: vec![Topic::Lock, Topic::Away],
+        });
         if start.hears_system {
             cx.listen(|tell| sleep::listen(move |sleep| tell.send(Msg::Sleep(sleep))));
             cx.listen(|tell| clock::listen(move || tell.send(Msg::Zone)));
@@ -119,7 +131,21 @@ impl LockScreen {
     fn look_at_the_clock(&mut self, cx: &mut Cx<Msg>) {
         self.clock = Clock::at(cx.now());
         self.minute = self.minute.wrapping_add(1);
-        cx.after(until_next_minute(cx.now()), Msg::Minute(self.minute));
+        // A clock that nobody can see stands still.
+        if !self.displays_off {
+            cx.after(until_next_minute(cx.now()), Msg::Minute(self.minute));
+        }
+    }
+
+    /// What lies over the dialog. It is there all the same and takes letters: whoever types the password at once, without
+    /// looking, has typed it.
+    fn over_the_dialog(&self) -> Option<View> {
+        match self.state {
+            // Showing the dialog for a moment, and then the picture, would look like a mistake.
+            None => Some(ground()),
+            Some(LockState::Picture) => Some(scene(WORDS, &self.clock)),
+            Some(_) => self.picture.then(|| scene(WORDS, &self.clock)),
+        }
     }
 
     fn follow(&mut self, next: Vec<Do>, cx: &mut Cx<Msg>) {
@@ -184,9 +210,10 @@ impl App for LockScreen {
     fn view(&self, window: &str, cx: &ViewCx) -> View {
         // Until a display has got the keyboard, any of them could.
         let has_keyboard = self.active.as_deref().is_none_or(|active| active == window);
+        let over = self.over_the_dialog();
         if let Some(about) = self.asking.filter(|_| has_keyboard) {
             let question = power::question(WORDS, about, cx);
-            return cover_with(WORDS, [question]);
+            return cover_with(WORDS, std::iter::once(question).chain(over));
         }
         let card = &self.lock.card;
         let layouts = Layouts::of(cx);
@@ -203,7 +230,23 @@ impl App for LockScreen {
             layouts: &layouts,
             more: vec![],
         });
-        cover(WORDS, dialog, cx)
+        cover(WORDS, dialog, over, cx)
+    }
+
+    fn desktop(&mut self, line: &ToProgram, cx: &mut Cx<Msg>) {
+        match line {
+            ToProgram::Lock { state } => self.state = Some(*state),
+            ToProgram::Away {
+                picture,
+                displays_off,
+            } => {
+                self.picture = *picture;
+                if std::mem::replace(&mut self.displays_off, *displays_off) && !displays_off {
+                    self.look_at_the_clock(cx);
+                }
+            }
+            _ => {}
+        }
     }
 
     fn event(&mut self, event: Event, cx: &mut Cx<Msg>) {
@@ -262,7 +305,9 @@ impl App for LockScreen {
                 let next = self.lock.took_too_long(turn);
                 self.follow(next, cx);
             }
-            Msg::Minute(minute) if minute == self.minute => self.look_at_the_clock(cx),
+            Msg::Minute(minute) if minute == self.minute && !self.displays_off => {
+                self.look_at_the_clock(cx);
+            }
             Msg::Minute(_) => {}
             Msg::Zone => self.look_at_the_clock(cx),
             Msg::Sleep(sleep::Sleep::Coming) => {

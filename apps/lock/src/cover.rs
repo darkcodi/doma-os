@@ -59,20 +59,24 @@ pub struct Dialog<'a> {
     pub more: Vec<View>,
 }
 
-/// A whole display. Only the one with the keyboard has the dialog, or it would seem to be on all of them.
-pub fn cover(words: Words, dialog: Option<Dialog>, cx: &ViewCx) -> View {
+/// A whole display. Only the one with the keyboard has the dialog, or it would seem to be on all of them. `over` hides it.
+pub fn cover(words: Words, dialog: Option<Dialog>, over: Option<View>, cx: &ViewCx) -> View {
     let dialog = dialog.into_iter().flat_map(|dialog| dialog.view(cx));
-    cover_with(words, dialog)
+    cover_with(words, dialog.chain(over))
 }
 
 /// A display with something else on it.
 pub fn cover_with(words: Words, what: impl IntoIterator<Item = View>) -> View {
-    let ground = View::of("", Kit::Image, Ground).pinned(0, 0, 0, 0);
-    stack(std::iter::once(ground).chain(what))
+    stack(std::iter::once(ground()).chain(what))
         .id(words.id("cover"))
         .role(Kit::Pane)
         .name(words.title)
         .size(Len::Part(1.0), Len::Part(1.0))
+}
+
+/// A display with nothing on it.
+pub fn ground() -> View {
+    View::of("", Kit::Image, Ground).pinned(0, 0, 0, 0)
 }
 
 /// The blue of the desktop.

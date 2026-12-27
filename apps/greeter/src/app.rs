@@ -248,7 +248,7 @@ impl App for GreeterScreen {
                 leave("greeter.shut-down", "Shut down"),
             ],
         });
-        cover(WORDS, dialog, cx)
+        cover(WORDS, dialog, None, cx)
     }
 
     fn event(&mut self, event: Event, cx: &mut Cx<Msg>) {

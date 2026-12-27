@@ -205,7 +205,8 @@ pub enum Kind {
     /// for with the key `<key>@<display>`.
     ///
     /// The session is unlocked when [`App::windows`] stops listing it, and never in another way: not by
-    /// [`Cx::quit`], not by a signal and not by a crash. A program that can't lock ends with an error.
+    /// [`Cx::quit`], not by a signal and not by a crash. A program that can't lock ends with an error. The compositor can also
+    /// end the lock by itself, and then the program ends, too.
     Lock,
 }
 

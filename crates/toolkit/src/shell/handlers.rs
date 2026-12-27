@@ -342,7 +342,14 @@ impl LayerShellHandler for Shell {
 impl SessionLockHandler for Shell {
     fn locked(&mut self, _: &Connection, _: &QueueHandle<Self>, _: SessionLock) {}
 
-    fn finished(&mut self, _: &Connection, _: &QueueHandle<Self>, _: SessionLock) {
+    fn finished(&mut self, _: &Connection, _: &QueueHandle<Self>, lock: SessionLock) {
+        if lock.is_locked() {
+            // It showed the picture that comes when nobody is there, and somebody came. The desktop has opened the session by
+            // itself, and there is nothing left to do.
+            tracing::info!("the desktop ended the lock");
+            self.exit = Some(0);
+            return;
+        }
         // Somebody else holds the lock, or this program isn't allowed to have it. It must not look as if it were
         // locked, and it must not open anything either.
         self.fail("The desktop refused to be locked by this program.");

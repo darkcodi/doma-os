@@ -1,5 +1,6 @@
 //! The lock screen as somebody in front of it sees it: keys, clicks and words. Its checker is `fake-checker`.
 
+use doma_desktop::{LockState, ToProgram};
 use doma_lock::app::{INFO, LockScreen, Msg, Start};
 use doma_lock::card::{CHECKING, TOO_LONG, WRONG};
 use doma_lock::checker::Program;
@@ -21,6 +22,12 @@ struct Screen {
 
 impl Screen {
     fn with(keyboard: &[&str], checker: Result<Program, String>) -> Screen {
+        let mut screen = Screen::before_it_knows(keyboard, checker);
+        screen.says(LockState::Locked);
+        screen
+    }
+
+    fn before_it_knows(keyboard: &[&str], checker: Result<Program, String>) -> Screen {
         let sender = Rc::new(RefCell::new(None));
         let give = sender.clone();
         let app = Harness::new(INFO, move |_, cx| {
@@ -68,6 +75,18 @@ impl Screen {
     fn send(&mut self, message: Msg) {
         self.sender.borrow().as_ref().unwrap().send(message);
         self.app.settle();
+    }
+
+    /// The compositor says what it shows.
+    fn says(&mut self, state: LockState) {
+        self.app.from_desktop(&ToProgram::Lock { state });
+    }
+
+    fn nobody_is_there(&mut self, picture: bool, displays_off: bool) {
+        self.app.from_desktop(&ToProgram::Away {
+            picture,
+            displays_off,
+        });
     }
 
     fn is_open(&self) -> bool {
@@ -290,6 +309,54 @@ fn the_layout_goes_on_to_the_next_one() {
     assert!(screen.app.node("lock.password").focused);
 }
 
+#[test]
+fn while_nobody_is_there_the_picture_lies_over_the_dialog() {
+    let mut screen = Screen::new();
+    assert!(!screen.app.has("lock.picture"));
+    let dialog = screen.app.picture_of(WINDOW);
+    screen.nobody_is_there(true, false);
+    assert_eq!(screen.app.node("lock.picture").name, "14:05");
+    let picture = screen.app.picture_of(WINDOW);
+    assert_ne!(picture, dialog);
+    // Whoever types blind has typed the password.
+    screen.enter("amber");
+    screen
+        .app
+        .wait_until("the session opens", |app| app.windows().is_empty());
+
+    // Before a password is needed it looks the same, and it doesn't open by itself.
+    let mut screen = Screen::new();
+    screen.says(LockState::Picture);
+    assert_eq!(screen.app.picture_of(WINDOW), picture);
+    screen.says(LockState::Covered);
+    assert_eq!(screen.app.picture_of(WINDOW), dialog);
+    assert!(!screen.is_open());
+}
+
+/// The dialog for a moment, and then the picture, would look like a mistake.
+#[test]
+fn before_it_knows_what_to_show_it_is_only_blue() {
+    let mut screen = Screen::new();
+    screen.says(LockState::Picture);
+    let mut early = Screen::before_it_knows(&["English (US)"], Ok(fake()));
+    assert!(!early.app.has("lock.picture"));
+    let blue = early.app.picture_of(WINDOW);
+    early.says(LockState::Locked);
+    assert_ne!(early.app.picture_of(WINDOW), blue);
+}
+
+#[test]
+fn a_clock_that_nobody_sees_stands_still() {
+    let mut screen = Screen::new();
+    screen.nobody_is_there(true, true);
+    screen.app.pass(Duration::from_secs(60 * 10));
+    assert_eq!(screen.app.node("lock.picture").name, "14:05");
+    screen.nobody_is_there(false, false);
+    assert_eq!(screen.app.node("lock.clock").name, "14:15");
+    screen.app.pass(Duration::from_secs(61));
+    assert_eq!(screen.app.node("lock.clock").name, "14:16");
+}
+
 /// Pictures to look at: `DOMA_PICTURES=folder cargo test -p doma-lock --test screen pictures`.
 #[test]
 fn pictures() {
@@ -302,6 +369,9 @@ fn pictures() {
         screen.app.save_picture(path).unwrap();
     };
     save(&mut screen, "empty");
+    screen.nobody_is_there(true, false);
+    save(&mut screen, "picture");
+    screen.nobody_is_there(false, false);
     screen.app.type_text("late");
     screen.app.set_keyboard(true, 1);
     save(&mut screen, "typed");

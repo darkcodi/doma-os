@@ -11,6 +11,8 @@ pub struct Clock {
     pub time: String,
     /// `Thursday, 24 December`
     pub date: String,
+    /// The minutes since midnight, for a picture that looks different in the evening.
+    pub minutes: u16,
 }
 
 impl Clock {
@@ -18,6 +20,8 @@ impl Clock {
         Clock {
             time: now.strftime("%H:%M").to_string(),
             date: now.strftime("%A, %-d %B").to_string(),
+            minutes: 60 * u16::from(now.hour().unsigned_abs())
+                + u16::from(now.minute().unsigned_abs()),
         }
     }
 }

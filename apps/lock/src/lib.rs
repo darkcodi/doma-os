@@ -6,6 +6,7 @@
 //! | [`lock`] | The lock screen around it: when the session may open, and when not |
 //! | [`app`] | Carries out what [`lock`] decides, and shows it |
 //! | [`cover`], [`field`] | What it looks like. The greeter looks the same |
+//! | [`scene`] | The picture that covers all of it while nobody is there |
 //! | [`checker`] | Runs `doma-check-password`, the only program here that talks to PAM |
 //! | [`talk`] | The lines between that program and this one |
 //! | [`known`] | What Doma keeps for the time before anybody has signed in: who can sign in |
@@ -27,6 +28,7 @@ pub mod layouts;
 pub mod lock;
 pub mod person;
 pub mod power;
+pub mod scene;
 pub mod secret;
 pub mod sleep;
 pub mod talk;

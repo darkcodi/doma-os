@@ -20,8 +20,8 @@ pub use bars::{
     Tool, address_bar, field_box, menu_bar_with_logo, status_bar, tool, tool_bar, tool_line,
 };
 pub use button::{Button, button, icon_button};
-pub(crate) use image::whole_in;
 pub use graph::{gauge, graph};
+pub(crate) use image::whole_in;
 pub use image::{Fit, Glyph, Icon, Image, glyph, icon, icon_as, image, link_arrow, link_icon};
 pub use label::{Label, RichText, label, paragraph, rich, text};
 pub(crate) use menu::menu_view;
