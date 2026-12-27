@@ -255,7 +255,7 @@ impl Terminal {
                     ],
                 )
             }
-            Asking::Paste(text) => {
+            Asking::Paste(_, text) => {
                 let count = text.trim_end_matches('\n').lines().count();
                 let question = match count {
                     1 => "Paste this line?".to_string(),
@@ -469,9 +469,9 @@ impl Terminal {
                 other => self.asking = other,
             },
             "terminal.asks-paste.confirm" => {
-                if let Some(Asking::Paste(text)) = self.asking.take() {
-                    if let Some(tab) = self.tab() {
-                        tab.paste(&text);
+                if let Some(Asking::Paste(number, text)) = self.asking.take() {
+                    if let Some(at) = self.place(number) {
+                        self.tabs[at].paste(&text);
                     }
                     self.typed(cx);
                 }
@@ -521,7 +521,7 @@ impl App for Terminal {
             let title = match asking {
                 Asking::Close(Some(_), _) => "Close tab",
                 Asking::Close(None, _) => "Close window",
-                Asking::Paste(_) => "Paste",
+                Asking::Paste(..) => "Paste",
             };
             windows.push(WindowSpec::dialog("asks", title, MAIN, sizes.width + 60.0));
         }

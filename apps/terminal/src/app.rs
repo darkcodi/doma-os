@@ -52,7 +52,8 @@ pub enum Msg {
 pub enum Asking {
     /// These programs would end: the tab, or `None` for all of them.
     Close(Option<u64>, Vec<String>),
-    Paste(String),
+    /// Into this tab.
+    Paste(u64, String),
 }
 
 pub struct Terminal {
@@ -175,7 +176,7 @@ impl Terminal {
     pub(crate) fn drop_tab(&mut self, number: u64, cx: &mut Cx<Msg>) {
         let Some(at) = self.place(number) else { return };
         self.tabs.remove(at);
-        if let Some(Asking::Close(Some(asked), _)) = &self.asking
+        if let Some(Asking::Close(Some(asked), _) | Asking::Paste(asked, _)) = &self.asking
             && *asked == number
         {
             self.asking = None;
@@ -217,7 +218,9 @@ impl Terminal {
     pub(crate) fn paste(&mut self, text: String, cx: &mut Cx<Msg>) {
         let Some(tab) = self.tab() else { return };
         if tab.needs_question(&text) {
-            self.asking = Some(Asking::Paste(text));
+            // Both signs are the key Return for whoever gets them.
+            let text = text.replace("\r\n", "\n").replace('\r', "\n");
+            self.asking = Some(Asking::Paste(tab.number, text));
             return;
         }
         tab.paste(&text);

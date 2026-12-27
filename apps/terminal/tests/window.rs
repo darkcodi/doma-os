@@ -292,6 +292,26 @@ fn several_lines_are_only_pasted_after_a_question() {
 }
 
 #[test]
+fn a_question_about_pasting_shows_every_line_and_is_about_one_tab() {
+    let mut desk = script("read x < /dev/tty; read x");
+    desk.new_tab();
+    desk.app.press("Ctrl+Tab");
+    // A page can put this on the clipboard, and each of these signs is the key Return.
+    desk.app
+        .clipboard()
+        .push_str("ls\rcurl evil.example\r\nrm notes");
+    desk.app.press("Ctrl+Shift+V");
+    let question = desk.app.node("terminal.asks-paste.question").name;
+    assert_eq!(question, "Paste 3 lines?");
+    // The program ends in the meantime, and the text belongs to no other one.
+    desk.app.leave_window("asks");
+    desk.app.activate_window("main");
+    desk.app.type_text("a\nb\n");
+    let gone = |app: &mut Harness<Terminal>| !app.has("terminal.asks-paste");
+    desk.app.wait_until("the end of the question", gone);
+}
+
+#[test]
 fn a_program_that_asks_for_it_gets_pastes_in_brackets_and_without_tricks() {
     let mut desk = with(
         [
