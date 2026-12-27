@@ -35,7 +35,7 @@ struct Router {
     ssid: Vec<u8>,
     security: Security,
     password: Option<String>,
-    bars: u8,
+    waves: u8,
     hidden: bool,
 }
 
@@ -76,8 +76,8 @@ impl FakeNetwork {
     }
 
     /// A network comes into reach, or can be received better or worse than before.
-    pub fn router(&self, name: &str, security: Security, password: Option<&str>, bars: u8) {
-        self.put(name, security, password, bars, false);
+    pub fn router(&self, name: &str, security: Security, password: Option<&str>, waves: u8) {
+        self.put(name, security, password, waves, false);
     }
 
     /// A network that doesn't tell its name.
@@ -86,15 +86,15 @@ impl FakeNetwork {
             Some(_) => Security::Password,
             None => Security::Open,
         };
-        self.put(name, security, password, 3, true);
+        self.put(name, security, password, 2, true);
     }
 
-    fn put(&self, name: &str, security: Security, password: Option<&str>, bars: u8, hidden: bool) {
+    fn put(&self, name: &str, security: Security, password: Option<&str>, waves: u8, hidden: bool) {
         let router = Router {
             ssid: name.as_bytes().to_vec(),
             security,
             password: password.map(str::to_owned),
-            bars: bars.clamp(1, 4),
+            waves: waves.min(3),
             hidden,
         };
         self.air()
@@ -179,7 +179,7 @@ impl FakeNetwork {
                         let network = WifiNetwork {
                             id: id.clone(),
                             name: shown(&router.ssid),
-                            bars: Some(router.bars),
+                            waves: Some(router.waves),
                             security: router.security,
                             saved,
                             link: link(id),
@@ -196,7 +196,7 @@ impl FakeNetwork {
                     networks.entry(id).or_insert_with(|| WifiNetwork {
                         id: id.clone(),
                         name: name.to_owned(),
-                        bars: None,
+                        waves: None,
                         security: match kind {
                             "password" => Security::Password,
                             "login" => Security::Login,

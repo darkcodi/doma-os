@@ -2,7 +2,7 @@
 
 use super::{
     Details as InUse, Link, Network, NetworkState, Online, Security, Through, Wifi, WifiNetwork,
-    Wired, bars, check_password, id, shown, sort,
+    Wired, check_password, id, shown, sort, waves,
 };
 use crate::client::{Client, Fault, PATIENCE, shows};
 use crate::follow::{Details, Following, Listener, Plan, Source, part};
@@ -114,7 +114,10 @@ struct News(watch::Sender<NetworkState>);
 
 impl Listener for News {
     fn update(&mut self, mirror: Option<&Mirror>) {
-        let mut now = mirror.map(read).unwrap_or_default();
+        let mut now = match mirror {
+            Some(mirror) => read(mirror, &self.0.borrow()),
+            None => NetworkState::default(),
+        };
         self.0.send_if_modified(|state| {
             steady(state, &mut now);
             let changed = *state != now;
@@ -225,7 +228,8 @@ fn network_in_use(mirror: &Mirror, device: Object<'_>) -> Option<(String, Link)>
     Some((id(&ssid, security), link))
 }
 
-fn read(mirror: &Mirror) -> NetworkState {
+/// `before` is what was shown until now.
+fn read(mirror: &Mirror, before: &NetworkState) -> NetworkState {
     let manager = mirror.object(ROOT);
     let online = match (
         manager.number(MANAGER, "State"),
@@ -264,36 +268,41 @@ fn read(mirror: &Mirror) -> NetworkState {
         wifi: has_wifi.then(|| Wifi {
             on: manager.flag(MANAGER, "WirelessEnabled"),
             blocked: !manager.flag(MANAGER, "WirelessHardwareEnabled"),
-            networks: networks(mirror),
+            networks: networks(mirror, before),
         }),
         wired,
     }
 }
 
-fn networks(mirror: &Mirror) -> Vec<WifiNetwork> {
+fn networks(mirror: &Mirror, before: &NetworkState) -> Vec<WifiNetwork> {
     let mut networks: BTreeMap<String, WifiNetwork> = BTreeMap::new();
-    let mut add = |ssid: &[u8], security: Security, bars: Option<u8>, saved: bool| {
+    // Of the best access point of each network, in percent.
+    let mut strengths: BTreeMap<String, u64> = BTreeMap::new();
+    let mut add = |ssid: &[u8], security: Security, strength: Option<u64>, saved: bool| {
         // An access point can keep its name to itself. There is nothing to show then.
         if ssid.iter().all(|byte| *byte == 0) {
             return;
         }
         let id = id(ssid, security);
+        if let Some(strength) = strength {
+            let best = strengths.entry(id.clone()).or_default();
+            *best = strength.max(*best);
+        }
         let network = networks.entry(id.clone()).or_insert_with(|| WifiNetwork {
             id,
             name: shown(ssid),
-            bars: None,
+            waves: None,
             security,
             saved: false,
             link: Link::Off,
             details: None,
         });
-        network.bars = network.bars.max(bars);
         network.saved |= saved;
     };
     for point in mirror.with(ACCESS_POINT) {
         if let Some(ssid) = point.bytes(ACCESS_POINT, "Ssid") {
             let strength = point.number(ACCESS_POINT, "Strength").unwrap_or(0);
-            add(&ssid, protection(point), Some(bars(strength)), false);
+            add(&ssid, protection(point), Some(strength), false);
         }
     }
     for saved in mirror.with(SAVED) {
@@ -307,6 +316,18 @@ fn networks(mirror: &Mirror) -> Vec<WifiNetwork> {
         {
             network.link = link;
             network.details = (link == Link::On).then(|| details(mirror, device));
+            // A network can have several access points, and another one may be closer than the one in use.
+            if let Some(point) = device.link(WIRELESS, "ActiveAccessPoint")
+                && let Some(strength) = mirror.object(point).number(ACCESS_POINT, "Strength")
+            {
+                strengths.insert(id, strength);
+            }
+        }
+    }
+    for (id, strength) in strengths {
+        let shown = before.network(&id).and_then(|network| network.waves);
+        if let Some(network) = networks.get_mut(&id) {
+            network.waves = Some(waves(strength, shown));
         }
     }
     let mut networks: Vec<WifiNetwork> = networks.into_values().collect();

@@ -96,7 +96,7 @@ pub struct Glyph {
     pub off: bool,
 }
 
-/// A drawing in the color of text, at the size it was made for, such as `glyph("signal-3")`.
+/// A drawing in the color of text, at the size it was made for, such as `glyph("check")`.
 #[track_caller]
 pub fn glyph(name: impl Into<String>) -> View {
     View::of(

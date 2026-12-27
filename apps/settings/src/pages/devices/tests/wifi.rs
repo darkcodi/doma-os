@@ -23,12 +23,12 @@ struct System {
     heard: Vec<&'static str>,
 }
 
-fn network(name: &str, bars: u8, lock: Lock) -> Network {
+fn network(name: &str, waves: u8, lock: Lock) -> Network {
     Network {
         id: format!("{lock:?}:{name}"),
         name: name.into(),
         listed_as: Some(name.into()),
-        bars,
+        waves,
         lock,
         saved: false,
         in_range: true,
@@ -51,11 +51,11 @@ impl System {
     /// The networks of the mock.
     fn new() -> Self {
         let mut networks = vec![
-            network("Printer-7F20", 1, Lock::Open),
-            network("Lindqvist", 2, Lock::Password),
-            network("Atelier Guests", 4, Lock::Password),
-            network("Harbor Cafe", 2, Lock::Open),
-            network("Atelier", 4, Lock::Password),
+            network("Printer-7F20", 0, Lock::Open),
+            network("Lindqvist", 1, Lock::Password),
+            network("Atelier Guests", 3, Lock::Password),
+            network("Harbor Cafe", 1, Lock::Open),
+            network("Atelier", 3, Lock::Password),
         ];
         networks[4].saved = true;
         networks[4].link = connected();
@@ -669,6 +669,12 @@ fn saved_networks_out_of_range_come_last_and_can_be_forgotten() {
     system.seen.networks.insert(0, far);
     let mut page = page(&mut system);
     assert_eq!(rows(&page)[5], ("Grandma".into(), "Out of range"));
+    // The strongest has all waves, the weakest only the dot, and one without a signal has no sign.
+    let Body::Rows(list) = page.body() else {
+        panic!("rows")
+    };
+    let waves: Vec<_> = list.iter().map(|row| row.waves).collect();
+    assert_eq!(waves, [Some(3), Some(3), Some(1), Some(1), Some(0), None]);
     pick(&mut page, "Grandma");
     assert_eq!(
         buttons(&page),
@@ -682,7 +688,7 @@ fn networks_that_want_a_user_name_ask_for_it() {
     system
         .seen
         .networks
-        .push(network("eduroam", 3, Lock::Account));
+        .push(network("eduroam", 2, Lock::Account));
     system.right.insert("eduroam".into(), "analytical".into());
     let mut page = page(&mut system);
     pick(&mut page, "eduroam");
@@ -725,9 +731,9 @@ fn a_network_that_hides_its_name_is_joined_by_typing_it() {
 fn names_that_look_alike_get_ids_of_their_own() {
     let mut system = System::new();
     system.seen.networks = vec![
-        network("Café", 1, Lock::Open),
-        network("Cafè", 4, Lock::Open),
-        network("a\nb", 2, Lock::Open),
+        network("Café", 0, Lock::Open),
+        network("Cafè", 3, Lock::Open),
+        network("a\nb", 1, Lock::Open),
     ];
     let page = page(&mut system);
     let Body::Rows(rows) = page.body() else {
@@ -778,7 +784,7 @@ fn a_network_of_this_computer_alone_is_changed_only_here() {
 #[test]
 fn an_open_network_that_borrows_a_name_is_another_one() {
     let mut system = System::new();
-    system.seen.networks.push(network("Atelier", 4, Lock::Open));
+    system.seen.networks.push(network("Atelier", 3, Lock::Open));
     let mut page = page(&mut system);
     let Body::Rows(rows) = page.body() else {
         panic!("rows")

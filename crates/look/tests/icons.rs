@@ -57,8 +57,9 @@ fn there_is_an_icon_for_everything_the_apps_show() {
         steam chromium krita kdenlive vscodium godot freecad keepassxc telegram mpv calibre \
         back forward up folders copy move delete undo views cut paste new-folder save \
         refresh show-desktop get push diff commit go eject \
-        tray-wifi tray-wifi-weak tray-wifi-off tray-wired tray-wired-off tray-bluetooth tray-volume tray-volume-low \
-        tray-muted tray-moon tray-sun tray-battery tray-battery-high tray-battery-half tray-battery-low \
+        tray-wifi-0 tray-wifi-1 tray-wifi-2 tray-wifi-3 tray-wifi-none tray-wifi-connecting badge-no-internet \
+        tray-wired tray-wired-off tray-bluetooth tray-muted tray-volume tray-volume-low tray-sun tray-moon \
+        tray-battery tray-battery-high tray-battery-half tray-battery-low \
         tray-battery-empty tray-battery-charging tray-changes tray-screen tray-tailscale tailscale badge-exit badge-problem";
     let missing: Vec<_> = wanted
         .split_whitespace()
@@ -89,7 +90,7 @@ fn every_icon_can_be_drawn_at_every_size() {
                 assert_eq!((picture.width, picture.height), (pixels, pixels));
                 let covered = covered(&picture);
                 assert!(
-                    (0.05..=1.0).contains(&covered),
+                    (0.04..=1.0).contains(&covered),
                     "{name} at {size} × {scale}: {covered}"
                 );
                 // The colors are never brighter than the opacity they were multiplied with.
@@ -116,7 +117,7 @@ fn an_unknown_icon_is_an_unknown_file() {
 #[test]
 fn small_icons_are_made_of_whole_pixels() {
     let mut icons = icons();
-    for name in ["folder", "text", "doma", "back", "tray-wifi"] {
+    for name in ["folder", "text", "doma", "back", "tray-wifi-3"] {
         for state in STATES {
             let picture = icons.icon(name, 16.0, 1.0, state);
             let sharp = picture.pixels.iter().all(|p| matches!(p[3], 0 | 255));

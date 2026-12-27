@@ -129,10 +129,11 @@ impl Desk {
             name: name.into(),
             used,
             ready,
-            bars: 3,
+            waves: 3,
         };
         desk.hear(News::Network(Some(Network {
             wired: false,
+            internet: Internet::Yes,
             wifi: Some(Wifi {
                 on: true,
                 networks: vec![

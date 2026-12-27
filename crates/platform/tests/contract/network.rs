@@ -14,7 +14,7 @@ use zbus::{OwnedObjectPath, OwnedVariant, Variant};
 #[async_trait::async_trait]
 trait World: Sync {
     fn network(&self) -> &dyn Network;
-    async fn router(&self, name: &str, security: Security, password: Option<&str>, bars: u8);
+    async fn router(&self, name: &str, security: Security, password: Option<&str>, waves: u8);
     async fn hidden_router(&self, name: &str, password: Option<&str>);
     async fn router_gone(&self, id: &str);
     async fn plug(&self, cable: bool);
@@ -53,12 +53,12 @@ contract!(
 
 async fn lists_networks_in_a_steady_order(world: &dyn World) {
     let mut state = world.network().state();
-    world.router("zebra", Security::Open, None, 4).await;
+    world.router("zebra", Security::Open, None, 3).await;
     world
-        .router("Home", Security::Password, Some("correct horse"), 2)
+        .router("Home", Security::Password, Some("correct horse"), 1)
         .await;
-    world.router("Campus", Security::Login, None, 1).await;
-    world.router("Home", Security::Open, None, 4).await;
+    world.router("Campus", Security::Login, None, 0).await;
+    world.router("Home", Security::Open, None, 3).await;
     let now = until(&mut state, |s| {
         s.wifi.as_ref().is_some_and(|w| w.networks.len() == 4)
     })
@@ -69,15 +69,15 @@ async fn lists_networks_in_a_steady_order(world: &dyn World) {
         .unwrap()
         .networks
         .iter()
-        .map(|n| (n.name.as_str(), n.bars, n.security, n.saved))
+        .map(|n| (n.name.as_str(), n.waves, n.security, n.saved))
         .collect();
     assert_eq!(
         list,
         [
-            ("Campus", Some(1), Security::Login, false),
-            ("Home", Some(4), Security::Open, false),
-            ("Home", Some(2), Security::Password, false),
-            ("zebra", Some(4), Security::Open, false),
+            ("Campus", Some(0), Security::Login, false),
+            ("Home", Some(3), Security::Open, false),
+            ("Home", Some(1), Security::Password, false),
+            ("zebra", Some(3), Security::Open, false),
         ]
     );
     assert_eq!(
@@ -91,7 +91,7 @@ async fn lists_networks_in_a_steady_order(world: &dyn World) {
 async fn ignores_a_password_where_none_is_needed(world: &dyn World) {
     let network = world.network();
     let mut state = network.state();
-    world.router("Cafe", Security::Open, None, 3).await;
+    world.router("Cafe", Security::Open, None, 2).await;
     until(&mut state, |s| s.network("open:Cafe").is_some()).await;
     // For a new network and for one that is known already.
     for _ in 0..2 {
@@ -105,8 +105,8 @@ async fn ignores_a_password_where_none_is_needed(world: &dyn World) {
 
 async fn joins_an_open_network(world: &dyn World) {
     let mut state = world.network().state();
-    world.router("Aaa", Security::Open, None, 4).await;
-    world.router("Cafe", Security::Open, None, 1).await;
+    world.router("Aaa", Security::Open, None, 3).await;
+    world.router("Cafe", Security::Open, None, 0).await;
     until(&mut state, |s| s.network("open:Cafe").is_some()).await;
     world.network().join("open:Cafe", None).await.unwrap();
     // The state is never behind an answer.
@@ -135,7 +135,7 @@ async fn asks_for_a_password_until_it_is_right(world: &dyn World) {
     let (network, id) = (world.network(), "password:Home");
     let mut state = network.state();
     world
-        .router("Home", Security::Password, Some("correct horse"), 3)
+        .router("Home", Security::Password, Some("correct horse"), 2)
         .await;
     until(&mut state, |s| s.network(id).is_some()).await;
 
@@ -177,7 +177,7 @@ async fn refuses_a_password_that_no_network_can_have(world: &dyn World) {
     let id = "password:Home";
     let mut state = world.network().state();
     world
-        .router("Home", Security::Password, Some("correct horse"), 3)
+        .router("Home", Security::Password, Some("correct horse"), 2)
         .await;
     until(&mut state, |s| s.network(id).is_some()).await;
     let short = world.network().join(id, Some("short")).await;
@@ -193,7 +193,7 @@ async fn replaces_a_password_that_became_wrong(world: &dyn World) {
     let (network, id) = (world.network(), "password:Home");
     let mut state = network.state();
     world
-        .router("Home", Security::Password, Some("correct horse"), 3)
+        .router("Home", Security::Password, Some("correct horse"), 2)
         .await;
     until(&mut state, |s| s.network(id).is_some()).await;
     network.join(id, Some("correct horse")).await.unwrap();
@@ -206,7 +206,7 @@ async fn replaces_a_password_that_became_wrong(world: &dyn World) {
 
     // Somebody changes it on the router.
     world
-        .router("Home", Security::Password, Some("battery staple"), 3)
+        .router("Home", Security::Password, Some("battery staple"), 2)
         .await;
     let old = network.join(id, None).await;
     assert!(matches!(old, Err(Error::WrongPassword(_))), "{old:?}");
@@ -227,7 +227,7 @@ async fn forgets_a_network(world: &dyn World) {
     let (network, id) = (world.network(), "password:Home");
     let mut state = network.state();
     world
-        .router("Home", Security::Password, Some("correct horse"), 3)
+        .router("Home", Security::Password, Some("correct horse"), 2)
         .await;
     until(&mut state, |s| s.network(id).is_some()).await;
     network.join(id, Some("correct horse")).await.unwrap();
@@ -237,7 +237,7 @@ async fn forgets_a_network(world: &dyn World) {
     world.router_gone(id).await;
     until(&mut state, |s| {
         s.network(id)
-            .is_some_and(|n| n.bars.is_none() && n.link == Link::Off)
+            .is_some_and(|n| n.waves.is_none() && n.link == Link::Off)
     })
     .await;
     network.forget(id).await.unwrap();
@@ -265,7 +265,7 @@ async fn joins_a_network_that_hides_its_name(world: &dyn World) {
 
 async fn joins_a_network_with_personal_logins(world: &dyn World) {
     let mut state = world.network().state();
-    world.router("Campus", Security::Login, None, 3).await;
+    world.router("Campus", Security::Login, None, 2).await;
     until(&mut state, |s| s.network("login:Campus").is_some()).await;
     for password in [None, Some("correct horse")] {
         let answer = world.network().join("login:Campus", password).await;
@@ -311,7 +311,7 @@ async fn follows_the_cable(world: &dyn World) {
 
 async fn turns_wifi_off_and_on(world: &dyn World) {
     let mut state = world.network().state();
-    world.router("Cafe", Security::Open, None, 3).await;
+    world.router("Cafe", Security::Open, None, 2).await;
     until(&mut state, |s| s.network("open:Cafe").is_some()).await;
     world.network().set_wifi(false).await.unwrap();
     assert!(!state.borrow().wifi.as_ref().unwrap().on);
@@ -343,7 +343,7 @@ async fn says_when_a_switch_has_turned_wifi_off(world: &dyn World) {
 async fn a_refusal_changes_nothing(world: &dyn World) {
     let network = world.network();
     let mut state = network.state();
-    world.router("Cafe", Security::Open, None, 3).await;
+    world.router("Cafe", Security::Open, None, 2).await;
     let before = until(&mut state, |s| s.network("open:Cafe").is_some()).await;
     world.deny();
     let answer = network.join("open:Cafe", None).await;
@@ -359,14 +359,14 @@ async fn a_refusal_changes_nothing(world: &dyn World) {
 async fn a_late_answer_blocks_nothing_else(world: &dyn World) {
     let network = world.network();
     let mut state = network.state();
-    world.router("Cafe", Security::Open, None, 3).await;
+    world.router("Cafe", Security::Open, None, 2).await;
     until(&mut state, |s| s.network("open:Cafe").is_some()).await;
     let gate = world.hold();
     let join = network.join("open:Cafe", None);
     tokio::pin!(join);
     let others = async {
         // The state goes on, and so do other requests.
-        world.router("Library", Security::Open, None, 2).await;
+        world.router("Library", Security::Open, None, 1).await;
         until(&mut state, |s| s.network("open:Library").is_some()).await;
         world.plug(true).await;
         until(&mut state, |s| s.wired[0].link == Link::On).await;
@@ -395,7 +395,7 @@ async fn gives_up_on_an_answer_that_never_comes(world: &dyn World) {
 async fn says_when_the_network_goes_away_while_joining(world: &dyn World) {
     let network = world.network();
     let mut state = network.state();
-    world.router("Bus", Security::Open, None, 1).await;
+    world.router("Bus", Security::Open, None, 0).await;
     until(&mut state, |s| s.network("open:Bus").is_some()).await;
     let gate = world.hold();
     let gone = async {
@@ -417,7 +417,7 @@ async fn says_when_the_network_goes_away_while_joining(world: &dyn World) {
 async fn survives_the_loss_of_the_wifi_device(world: &dyn World) {
     let network = world.network();
     let mut state = network.state();
-    world.router("Cafe", Security::Open, None, 3).await;
+    world.router("Cafe", Security::Open, None, 2).await;
     until(&mut state, |s| s.network("open:Cafe").is_some()).await;
     network.join("open:Cafe", None).await.unwrap();
     world.lose_wifi().await;
@@ -439,7 +439,7 @@ async fn survives_the_loss_of_the_wifi_device(world: &dyn World) {
 async fn survives_the_end_of_the_service(world: &dyn World) {
     let network = world.network();
     let mut state = network.state();
-    world.router("Cafe", Security::Open, None, 3).await;
+    world.router("Cafe", Security::Open, None, 2).await;
     until(&mut state, |s| s.network("open:Cafe").is_some()).await;
     world.stop().await;
     let now = until(&mut state, |s| !s.available).await;
@@ -462,11 +462,11 @@ async fn survives_the_end_of_the_service(world: &dyn World) {
 
 async fn does_not_wake_anybody_for_nothing(world: &dyn World) {
     let mut state = world.network().state();
-    world.router("Cafe", Security::Open, None, 3).await;
+    world.router("Cafe", Security::Open, None, 2).await;
     until(&mut state, |s| s.network("open:Cafe").is_some()).await;
-    // The same number of bars, whatever the exact strength is now.
-    world.router("Cafe", Security::Open, None, 3).await;
-    world.router("Library", Security::Open, None, 3).await;
+    // The same number of waves, whatever the exact strength is now.
+    world.router("Cafe", Security::Open, None, 2).await;
+    world.router("Library", Security::Open, None, 2).await;
     tokio::time::timeout(crate::DEADLINE, state.changed())
         .await
         .unwrap()
@@ -494,8 +494,8 @@ impl World for Fake {
     fn network(&self) -> &dyn Network {
         &self.0
     }
-    async fn router(&self, name: &str, security: Security, password: Option<&str>, bars: u8) {
-        self.0.router(name, security, password, bars);
+    async fn router(&self, name: &str, security: Security, password: Option<&str>, waves: u8) {
+        self.0.router(name, security, password, waves);
     }
     async fn hidden_router(&self, name: &str, password: Option<&str>) {
         self.0.hidden_router(name, password);
@@ -897,7 +897,7 @@ impl Real {
         name: &str,
         security: Security,
         password: Option<&str>,
-        bars: u8,
+        waves: u8,
         hidden: bool,
     ) {
         let kind = match security {
@@ -921,12 +921,12 @@ impl Real {
             air.routers.insert(id.clone(), router);
             (at, old.is_some())
         };
-        // Never exactly at the border between two bars, and never the same twice.
-        let strength = (bars - 1) * 25 + 5 + (at.len() % 5) as u8;
+        // Never exactly at the border between two steps, and never the same twice.
+        let strength = [20, 44, 55, 75][usize::from(waves)] + (at.len() % 3) as u8;
         match known {
             true => {
                 self.mock
-                    .set(&at, POINT, "Strength", (strength + 7).into())
+                    .set(&at, POINT, "Strength", (strength + 5).into())
                     .await
             }
             false => point(&self.mock, &at, name.as_bytes(), &id, hidden, strength).await,
@@ -939,15 +939,15 @@ impl World for Real {
     fn network(&self) -> &dyn Network {
         &self.network
     }
-    async fn router(&self, name: &str, security: Security, password: Option<&str>, bars: u8) {
-        self.put(name, security, password, bars, false).await;
+    async fn router(&self, name: &str, security: Security, password: Option<&str>, waves: u8) {
+        self.put(name, security, password, waves, false).await;
     }
     async fn hidden_router(&self, name: &str, password: Option<&str>) {
         let security = match password {
             Some(_) => Security::Password,
             None => Security::Open,
         };
-        self.put(name, security, password, 3, true).await;
+        self.put(name, security, password, 2, true).await;
     }
     async fn router_gone(&self, id: &str) {
         let router = self.air.lock().unwrap().routers.remove(id);
@@ -1036,13 +1036,13 @@ fn signal_strength(strength: u8) -> Variant<'static> {
 async fn a_slow_service_shows_up_late() {
     crate::soon(async {
         let real = Real::new().await;
-        real.put("Cafe", Security::Open, None, 3, false).await;
+        real.put("Cafe", Security::Open, None, 2, false).await;
         let gate = real.mock.hold_reads();
         let network = NetworkManager::with_patience(&real.bus.connect().await, SHORT).await;
         let mut state = network.state();
         assert_eq!(*state.borrow(), NetworkState::default());
         // What happens in the meantime isn't lost, and isn't undone by the late answer.
-        real.put("Library", Security::Open, None, 3, false).await;
+        real.put("Library", Security::Open, None, 2, false).await;
         real.router_gone("open:Cafe").await;
         gate.open();
         let now = until(&mut state, |s| s.available).await;
@@ -1072,7 +1072,7 @@ async fn a_service_that_starts_later_is_found() {
 async fn others_cannot_pretend_to_be_the_service() {
     crate::soon(async {
         let real = Real::new().await;
-        real.put("Cafe", Security::Open, None, 1, false).await;
+        real.put("Cafe", Security::Open, None, 0, false).await;
         let mut state = real.network.state();
         until(&mut state, |s| s.network("open:Cafe").is_some()).await;
         let at = real.air.lock().unwrap().routers["open:Cafe"].0.clone();
@@ -1091,9 +1091,31 @@ async fn others_cannot_pretend_to_be_the_service() {
             )
             .await
             .unwrap();
-        real.put("Library", Security::Open, None, 2, false).await;
+        real.put("Library", Security::Open, None, 1, false).await;
         let now = until(&mut state, |s| s.network("open:Library").is_some()).await;
-        assert_eq!(now.network("open:Cafe").unwrap().bars, Some(1));
+        assert_eq!(now.network("open:Cafe").unwrap().waves, Some(0));
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn the_network_in_use_has_the_strength_of_the_access_point_in_use() {
+    crate::soon(async {
+        let real = Real::new().await;
+        real.put("Cafe", Security::Open, None, 1, false).await;
+        let near = format!("{ROOT}/AccessPoint/near");
+        point(&real.mock, &near, b"Cafe", "open:Cafe", false, 90).await;
+        let mut state = real.network.state();
+        let waves = |s: &NetworkState| s.network("open:Cafe").and_then(|n| n.waves);
+        // Joining it leads to the best one.
+        until(&mut state, |s| waves(s) == Some(3)).await;
+        real.network.join("open:Cafe", None).await.unwrap();
+        let far = real.air.lock().unwrap().routers["open:Cafe"].0.clone();
+        let used = Variant::from(zbus::ObjectPath::try_from(far.as_str()).unwrap());
+        real.mock
+            .set(RADIO, WIRELESS, "ActiveAccessPoint", used)
+            .await;
+        until(&mut state, |s| waves(s) == Some(1)).await;
     })
     .await;
 }
@@ -1133,7 +1155,7 @@ async fn odd_data_does_no_harm() {
                 &("nonsense", 7u32),
             )
             .await;
-        real.put("Cafe", Security::Open, None, 2, false).await;
+        real.put("Cafe", Security::Open, None, 1, false).await;
         let now = until(&mut state, |s| s.network("open:Cafe").is_some()).await;
         assert_eq!(now.wifi.unwrap().networks.len(), 1);
     })
@@ -1144,7 +1166,7 @@ async fn odd_data_does_no_harm() {
 async fn the_speed_only_follows_larger_changes() {
     crate::soon(async {
         let real = Real::new().await;
-        real.put("Cafe", Security::Open, None, 3, false).await;
+        real.put("Cafe", Security::Open, None, 2, false).await;
         let mut state = real.network.state();
         until(&mut state, |s| s.network("open:Cafe").is_some()).await;
         real.network.join("open:Cafe", None).await.unwrap();

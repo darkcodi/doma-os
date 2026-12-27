@@ -80,8 +80,9 @@ pub struct WifiNetwork {
     pub id: String,
     /// What it calls itself. Anybody can choose any name.
     pub name: String,
-    /// How well it can be received, 1 to 4. `None` if it isn't in reach.
-    pub bars: Option<u8>,
+    /// How well it can be received, 0 to 3: the waves above the dot of its sign. `None` if it isn't in reach. For the network
+    /// in use it is about the access point in use, and for all others about their strongest one.
+    pub waves: Option<u8>,
     pub security: Security,
     /// This computer can join it without asking for anything.
     pub saved: bool,
@@ -189,14 +190,38 @@ fn id(ssid: &[u8], security: Security) -> String {
     }
 }
 
-/// Strength in percent as 1 to 4 bars. Few steps, so that a small change doesn't redraw anything.
-fn bars(strength: u64) -> u8 {
-    match strength {
-        75.. => 4,
-        50.. => 3,
-        25.. => 2,
-        _ => 1,
-    }
+/// From how many percent on there are one, two and three waves. Below that there is only the dot.
+///
+/// | Waves | Network in use | Other networks | Android |
+/// | --- | --- | --- | --- |
+/// | 1 | 43%, -77 dBm | 43%, -74 dBm | -77 dBm |
+/// | 2 | 54%, -66 dBm | 54%, -68 dBm | -66 dBm |
+/// | 3 | 65%, -55 dBm | 65%, -61 dBm | -55 dBm |
+///
+/// Of the large systems, only Android says in dBm where its steps are (`config_wifiRssiLevelThresholds`). GNOME and KDE count in
+/// NetworkManager's percent, which is what Doma gets, too, and NetworkManager has two ways to make it from dBm:
+///
+/// - For the network in use, every six seconds: `100 - 70 * (-20 - dBm) / 70` between -90 and -20 dBm, so 120 + dBm
+///   (`nl80211_xbm_to_percent`).
+/// - For every network, after a scan: `100 - 100 * (-40 - dBm) / 60` between -100 and -40 dBm
+///   (`nm_wifi_utils_level_to_quality`).
+///
+/// These percents are Android's steps for the network in use, because its sign is always on screen. Both ways agree at -70 dBm,
+/// so for the others the steps are close to that.
+const WAVES: [u64; 3] = [43, 54, 65];
+
+/// How many percent a network has to fall below a step to lose its wave. After every scan the network in use gets its percent
+/// the other way for a few seconds, and without this its sign would flicker.
+const SLACK: u64 = 7;
+
+/// Strength in percent as 0 to 3 waves. `before` is how many there are now. Few steps, so that a small change doesn't redraw
+/// anything.
+fn waves(strength: u64, before: Option<u8>) -> u8 {
+    let shown = |(wave, from): &(u8, u64)| match before {
+        Some(before) if before >= *wave => strength + SLACK >= *from,
+        _ => strength >= *from,
+    };
+    (1..).zip(WAVES).take_while(shown).count() as u8
 }
 
 /// In the order that [`Wifi::networks`] promises.
@@ -204,7 +229,7 @@ fn sort(networks: &mut [WifiNetwork]) {
     networks.sort_by_cached_key(|network| {
         (
             network.link == Link::Off,
-            network.bars.is_none(),
+            network.waves.is_none(),
             network.name.to_lowercase(),
             network.id.clone(),
         )
@@ -227,6 +252,36 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_better_signal_has_more_waves() {
+        let all = [0, 42, 43, 53, 54, 64, 65, 100].map(|strength| waves(strength, None));
+        assert_eq!(all, [0, 0, 1, 1, 2, 2, 3, 3]);
+        // A wave that is there stays a little longer.
+        assert_eq!([58, 57].map(|strength| waves(strength, Some(3))), [3, 2]);
+        assert_eq!([36, 35].map(|strength| waves(strength, Some(1))), [1, 0]);
+        assert_eq!(waves(0, Some(3)), 0);
+    }
+
+    #[test]
+    fn a_scan_does_not_make_the_sign_flicker() {
+        // What NetworkManager's two functions make of the same signal.
+        let in_use = |dbm: i32| {
+            let dbm = dbm.clamp(-90, -20) as f32;
+            (100.0 - 70.0 * ((-20.0 - dbm) / 70.0)) as u64
+        };
+        let scanned = |dbm: i32| {
+            let below = f64::from((dbm.clamp(-100, -40) + 40).abs());
+            100 - (100.0 * below / 60.0) as u64
+        };
+        for dbm in -100..=-20 {
+            let first = waves(in_use(dbm), None);
+            let settled = waves(scanned(dbm), Some(first));
+            for strength in [in_use(dbm), scanned(dbm)] {
+                assert_eq!(waves(strength, Some(settled)), settled, "at {dbm} dBm");
+            }
+        }
+    }
+
+    #[test]
     fn networks_that_only_look_alike_have_different_ids() {
         let all = [
             id(b"Home", Security::Password),
@@ -238,7 +293,7 @@ mod tests {
         let network = |id: &String| WifiNetwork {
             id: id.clone(),
             name: String::new(),
-            bars: None,
+            waves: None,
             security: Security::Open,
             saved: false,
             link: Link::Off,

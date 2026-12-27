@@ -42,8 +42,8 @@ pub struct Network {
     pub name: String,
     /// Its name in the profile. `None` if it can't be written there, because it isn't text.
     pub listed_as: Option<String>,
-    /// 0 to 4.
-    pub bars: u8,
+    /// 0 to 3.
+    pub waves: u8,
     pub lock: Lock,
     /// The system remembers how to connect.
     pub saved: bool,
@@ -130,7 +130,8 @@ pub struct Row {
     /// The control ID.
     pub id: String,
     pub name: String,
-    pub bars: u8,
+    /// 0 to 3. `None` if it isn't in range, or while Wi-Fi is off.
+    pub waves: Option<u8>,
     pub status: &'static str,
     pub selected: bool,
 }
@@ -441,7 +442,7 @@ impl Wifi {
             && let Some(gone) = self.network(picked)
         {
             let gone = Network {
-                bars: 0,
+                waves: 0,
                 in_range: false,
                 link: Link::None,
                 ..gone.clone()
@@ -600,7 +601,7 @@ impl Wifi {
             Some(Row {
                 id: ids.get(id.as_str())?.clone(),
                 name: plain(&network.name),
-                bars: network.bars.min(4),
+                waves: (network.in_range && self.is_on()).then_some(network.waves.min(3)),
                 status: self.status(network),
                 selected: selected == Some(id.as_str()),
             })

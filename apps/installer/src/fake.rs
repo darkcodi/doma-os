@@ -539,11 +539,11 @@ pub fn plan(disk: &Disk, encrypted: bool) -> Plan {
 /// The networks in reach, as in the design. Nobody is connected yet.
 pub fn networks() -> FakeNetwork {
     let network = FakeNetwork::new();
-    network.router("Atelier", Security::Password, Some(WIFI_PASSWORD), 4);
-    network.router("Atelier Guests", Security::Password, Some("welcome-in"), 4);
-    network.router("Harbor Cafe", Security::Open, None, 2);
-    network.router("Lindqvist", Security::Password, Some("not-for-you"), 2);
-    network.router("Printer-7F20", Security::Open, None, 1);
+    network.router("Atelier", Security::Password, Some(WIFI_PASSWORD), 3);
+    network.router("Atelier Guests", Security::Password, Some("welcome-in"), 2);
+    network.router("Harbor Cafe", Security::Open, None, 1);
+    network.router("Lindqvist", Security::Password, Some("not-for-you"), 1);
+    network.router("Printer-7F20", Security::Open, None, 0);
     network
 }
 

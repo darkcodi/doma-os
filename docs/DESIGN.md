@@ -104,7 +104,8 @@ Doma asks apps that draw their own title bar to hide it. An app that doesn't lis
 | Sign | A click opens |
 | --- | --- |
 | A page with a pencil and a number | [Your changes](#your-changes). The number is how many aren't committed |
-| Network, Bluetooth | A menu with the networks or devices, to change over to another one |
+| Network | A menu with the networks, to change over to another one. For Wi-Fi it is a dot, and the better the signal, the more waves are above it: none to three. All of it is grey while Wi-Fi is off, and only the waves while it connects. A red cross says that there is no connection, and a red mark that the connection doesn't lead to the internet |
+| Bluetooth | A menu with the devices, to change over to another one |
 | Globe with a house | [Tailscale](#tailscale), while it is on: whether this computer is connected, the devices that are online, and the exit node. A green arrow on it says that everything goes to the internet through another device, and a red mark that something is wrong |
 | Volume | A small panel with the slider |
 | Sun or moon | A small panel with the brightness and the night light. It is a moon while the night light is on |

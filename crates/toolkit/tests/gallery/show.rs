@@ -134,7 +134,7 @@ impl Gallery {
             temporary: true,
             dims: false,
         }))
-        .children(["signal-1", "signal-2", "signal-3", "signal-4"].map(glyph));
+        .children(["check", "right"].map(glyph));
         let keys = row([
             key_caps("Super+B", "+"),
             key_caps("Alt+O", ""),

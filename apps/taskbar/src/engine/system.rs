@@ -7,7 +7,9 @@ use doma_platform::backlight::{Backlight, BacklightState, FakeBacklight, SystemB
 use doma_platform::bluetooth::{
     BlueZ, Bluetooth, BluetoothState, FakeBluetooth, FakeDevice, Radio, Sort,
 };
-use doma_platform::network::{FakeNetwork, Link, Network, NetworkManager, NetworkState, Security};
+use doma_platform::network::{
+    FakeNetwork, Link, Network, NetworkManager, NetworkState, Online, Security,
+};
 use doma_platform::power::{Charge, FakePower, Power, PowerState, UPower};
 use doma_platform::region::{FakeRegion, Region, SystemRegion};
 use doma_platform::sound::{self, FakeSound, PipeWire, Sound, SoundDevice, SoundState};
@@ -58,9 +60,9 @@ impl System {
     /// The computer in the approved design, for virtual screens. Nothing of the real one is touched.
     pub async fn pretend() -> System {
         let network = FakeNetwork::new();
-        network.router("Atelier", Security::Password, Some("teapot-robot"), 4);
-        network.router("Atelier Guests", Security::Password, Some("lighthouse"), 3);
-        network.router("Harbor Cafe", Security::Open, None, 2);
+        network.router("Atelier", Security::Password, Some("teapot-robot"), 3);
+        network.router("Atelier Guests", Security::Password, Some("lighthouse"), 2);
+        network.router("Harbor Cafe", Security::Open, None, 1);
         let home = network.state().borrow().wifi.as_ref().and_then(|wifi| {
             let mut all = wifi.networks.iter();
             Some(all.find(|network| network.name == "Atelier")?.id.clone())
@@ -240,19 +242,25 @@ fn link(link: Link) -> Use {
 fn network(state: &NetworkState) -> Option<tray::Network> {
     state.available.then(|| tray::Network {
         wired: state.wired.iter().any(|wired| wired.link == Link::On),
+        internet: match state.online {
+            Online::Local => tray::Internet::No,
+            Online::SignIn => tray::Internet::SignIn,
+            // Without a connection there is nothing to say about it.
+            Online::Yes | Online::No | Online::Connecting => tray::Internet::Yes,
+        },
         wifi: state.wifi.as_ref().map(|wifi| tray::Wifi {
             on: wifi.on,
             networks: wifi
                 .networks
                 .iter()
                 // Settings has the ones that are known and far away, too.
-                .filter(|network| network.bars.is_some() || network.link != Link::Off)
+                .filter(|network| network.waves.is_some() || network.link != Link::Off)
                 .map(|network| tray::Wireless {
                     id: network.id.clone(),
                     name: network.name.clone(),
                     used: link(network.link),
                     ready: network.saved || network.security == Security::Open,
-                    bars: network.bars.unwrap_or(0),
+                    waves: network.waves.unwrap_or(0),
                 })
                 .collect(),
         }),
@@ -421,6 +429,23 @@ mod tests {
         assert_eq!(brightness(&system.light.state().borrow()), Some(60));
         system.make(Wish::Brightness(40)).await.unwrap();
         assert_eq!(brightness(&system.light.state().borrow()), Some(40));
+    }
+
+    #[test]
+    fn a_connection_can_end_before_the_internet() {
+        let mut state = NetworkState {
+            available: true,
+            ..NetworkState::default()
+        };
+        for (online, internet) in [
+            (Online::Yes, tray::Internet::Yes),
+            (Online::Local, tray::Internet::No),
+            (Online::SignIn, tray::Internet::SignIn),
+            (Online::No, tray::Internet::Yes),
+        ] {
+            state.online = online;
+            assert_eq!(network(&state).unwrap().internet, internet);
+        }
     }
 
     #[test]

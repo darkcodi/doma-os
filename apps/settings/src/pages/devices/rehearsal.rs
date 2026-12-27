@@ -25,18 +25,18 @@ impl Rehearsal {
     pub async fn network(&self) -> Arc<FakeNetwork> {
         let network = self.network.get_or_init(|| async {
             let network = FakeNetwork::new();
-            for (name, password, bars) in [
-                ("Atelier", Some("in the drawer"), 4),
-                ("Atelier Guests", Some("welcome in"), 4),
-                ("Harbor Cafe", None, 2),
-                ("Lindqvist", Some("the neighbour's own"), 2),
-                ("Printer-7F20", None, 1),
+            for (name, password, waves) in [
+                ("Atelier", Some("in the drawer"), 3),
+                ("Atelier Guests", Some("welcome in"), 2),
+                ("Harbor Cafe", None, 1),
+                ("Lindqvist", Some("the neighbour's own"), 1),
+                ("Printer-7F20", None, 0),
             ] {
                 let security = match password {
                     Some(_) => Security::Password,
                     None => Security::Open,
                 };
-                network.router(name, security, password, bars);
+                network.router(name, security, password, waves);
             }
             let joined = network.join("password:Atelier", Some("in the drawer"));
             if let Err(error) = joined.await {

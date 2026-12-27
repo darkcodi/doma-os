@@ -422,11 +422,10 @@ fn network(model: &Model, tables: &Tables, cx: &ViewCx) -> Parts {
                         (_, Security::Password) => "Needs a password",
                         (_, Security::Login) => "Needs a name and a password",
                     };
-                    let bars = glyph(format!("signal-{}", wifi.bars.unwrap_or(0).min(4)));
-                    let cells = [
-                        named_with(sign(Some(bars)), wifi.name.as_str()),
-                        text(state),
-                    ];
+                    let waves = wifi
+                        .waves
+                        .map(|waves| icon(format!("tray-wifi-{}", waves.min(3)), 16.0));
+                    let cells = [named_with(sign(waves), wifi.name.as_str()), text(state)];
                     tables
                         .get(ids::NETWORK_LIST)
                         .row(cx, cells)

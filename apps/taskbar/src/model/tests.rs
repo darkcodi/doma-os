@@ -2,7 +2,9 @@
 
 use super::apps::{App, Icon};
 use super::menu::Kind;
-use super::tray::{Device, Exit, ItemEntry, Link, Output, Peer, Picture, Use, Wifi, Wireless};
+use super::tray::{
+    Device, Exit, Internet, ItemEntry, Link, Output, Peer, Picture, Use, Wifi, Wireless,
+};
 use super::*;
 use doma_bus::types::{MissedButton, Reach, Version};
 
@@ -26,7 +28,7 @@ fn bar() -> Taskbar {
         name: name.into(),
         used,
         ready,
-        bars: 3,
+        waves: 3,
     };
     let device = |name: &str, used| Device {
         id: format!("dev/{name}"),
@@ -51,6 +53,7 @@ fn bar() -> Taskbar {
         News::Night(Night::Warm),
         News::Network(Some(Network {
             wired: false,
+            internet: Internet::Yes,
             wifi: Some(Wifi {
                 on: true,
                 networks: vec![
@@ -274,7 +277,7 @@ fn a_button_has_the_menu_of_its_window() {
 #[test]
 fn wifi_is_off_at_once_and_comes_back_if_it_is_refused() {
     let mut bar = bar();
-    let on = |bar: &Taskbar| bar.signs()[0].icon == "tray-wifi";
+    let on = |bar: &Taskbar| bar.signs()[0].on;
     let (ticket, order) = one(bar.choose(&Menu::Wifi, "tray.wifi.on"));
     assert_eq!(order, Order::System(Wish::Wifi(false)));
     assert!(!on(&bar), "before anyone has answered");
@@ -301,7 +304,7 @@ fn a_change_stays_when_its_answer_comes_before_the_news() {
     let mut bar = bar();
     let (ticket, _) = one(bar.act(Act::Wish(Wish::Wifi(false))));
     bar.hear(News::Answer(ticket, Ok(Reply::Done)));
-    assert!(bar.signs()[0].icon != "tray-wifi", "nothing flickers back");
+    assert!(!bar.signs()[0].on, "nothing flickers back");
 }
 
 #[test]

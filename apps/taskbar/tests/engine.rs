@@ -561,7 +561,7 @@ async fn networks_come_from_the_adapter_and_a_wrong_password_is_told() {
     let mut running = Running::start(Some(&bus)).await;
     running
         .network
-        .router("Harbor Cafe", Security::Open, None, 3);
+        .router("Harbor Cafe", Security::Open, None, 2);
     let has = |bar: &Taskbar| {
         bar.menu(&Menu::Wifi)
             .iter()

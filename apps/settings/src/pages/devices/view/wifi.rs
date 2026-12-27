@@ -2,7 +2,7 @@
 
 use doma_toolkit::{
     Column, Columns, Event, Kit, List, Paint, Part, Selection, Type, Value, View, ViewCx, What,
-    button, check_box, column, form, glyph, group, label, line, named_with, note, paragraph,
+    button, check_box, column, form, group, label, line, named, named_with, note, paragraph,
     password_field, row, switch, text, text_field,
 };
 
@@ -153,11 +153,12 @@ fn networks(rows: &[Row], dimmed: bool, cx: &ViewCx) -> View {
         .columns(&columns)
         .show(cx, |at| {
             let network = &rows[at];
-            let bars = row([glyph(format!("signal-{}", network.bars))]).width(16.0);
-            let cells = [
-                named_with(bars, network.name.as_str()).cut_end(),
-                text(network.status),
-            ];
+            // The same sign as in the tray. Its place is there without a signal, too, so that the names are below each other.
+            let name = match network.waves {
+                Some(waves) => named(format!("tray-wifi-{waves}"), network.name.as_str(), false),
+                None => named_with(View::new().width(16.0), network.name.as_str()),
+            };
+            let cells = [name.cut_end(), text(network.status)];
             columns
                 .row(cx, cells)
                 .id(network.id.as_str())

@@ -174,10 +174,10 @@ pub fn good(ask: &Ask) -> Answer {
 #[allow(dead_code)]
 pub fn network(online: bool) -> News {
     use doma_platform::network::{Link, NetworkState, Online, Security, Wifi, WifiNetwork};
-    let wifi = |name: &str, bars, security| WifiNetwork {
+    let wifi = |name: &str, waves, security| WifiNetwork {
         id: format!("id:{name}"),
         name: name.into(),
-        bars: Some(bars),
+        waves: Some(waves),
         security,
         saved: false,
         link: if online && name == "Atelier" {
@@ -188,9 +188,9 @@ pub fn network(online: bool) -> News {
         details: None,
     };
     let networks = vec![
-        wifi("Atelier", 4, Security::Password),
-        wifi("Harbor Cafe", 2, Security::Open),
-        wifi("University", 3, Security::Login),
+        wifi("Atelier", 3, Security::Password),
+        wifi("Harbor Cafe", 1, Security::Open),
+        wifi("University", 2, Security::Login),
     ];
     News::Network(Box::new(NetworkState {
         available: true,

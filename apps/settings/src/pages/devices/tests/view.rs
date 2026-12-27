@@ -299,7 +299,7 @@ fn wifi_off_dims_the_list_and_long_names_are_cut() {
     let air = settings.computer.network.clone();
     for n in 0..30 {
         let name = format!("{n:02} The network of number {n}");
-        air.router(&name, Security::Password, Some("long enough"), 1 + n % 4);
+        air.router(&name, Security::Password, Some("long enough"), n % 4);
     }
     settings.until("more networks", "settings.wifi.networks", |node| {
         node.rows > 10

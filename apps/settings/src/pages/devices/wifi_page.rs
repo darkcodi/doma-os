@@ -337,8 +337,8 @@ pub(super) fn seen(state: NetworkState) -> Option<Seen> {
         listed_as: network.exact_name().map(str::to_owned),
         id: network.id,
         name: network.name,
-        bars: network.bars.unwrap_or(0),
-        in_range: network.bars.is_some(),
+        waves: network.waves.unwrap_or(0),
+        in_range: network.waves.is_some(),
         lock: match network.security {
             Security::Open => Lock::Open,
             Security::Password => Lock::Password,

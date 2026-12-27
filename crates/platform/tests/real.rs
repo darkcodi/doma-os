@@ -81,7 +81,7 @@ async fn wifi() -> Option<NetworkManager> {
     let look = async {
         while ![HOME, GUEST, THREE, MUTE].iter().all(|id| {
             let state = state.borrow_and_update();
-            state.network(id).is_some_and(|n| n.bars.is_some())
+            state.network(id).is_some_and(|n| n.waves.is_some())
         }) {
             // NetworkManager may be busy with its own first look around.
             let _ = network.scan().await;

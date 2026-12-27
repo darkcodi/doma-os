@@ -22,8 +22,19 @@ pub struct System {
 pub struct Network {
     /// Connected by cable.
     pub wired: bool,
+    pub internet: Internet,
     /// `None`: this computer has no Wi-Fi.
     pub wifi: Option<Wifi>,
+}
+
+/// Whether the connection leads to the internet, as far as the computer knows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Internet {
+    #[default]
+    Yes,
+    /// A web page wants a sign-in first, as in a hotel.
+    SignIn,
+    No,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -41,8 +52,8 @@ pub struct Wireless {
     pub used: Use,
     /// Its password is stored, or it doesn't need one.
     pub ready: bool,
-    /// 0 to 4 bars.
-    pub bars: u8,
+    /// 0 to 3 waves above the dot, by how well it can be received.
+    pub waves: u8,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -515,17 +526,31 @@ pub fn signs(system: &System) -> Vec<Sign> {
                 let value = match used {
                     _ if !wifi.on => "Off".into(),
                     Some(n) if n.used == Use::Connecting => format!("Connecting to {}", n.name),
-                    Some(n) => n.name.clone(),
+                    Some(n) => match network.internet {
+                        Internet::Yes => n.name.clone(),
+                        Internet::SignIn => format!("{}, wants a sign-in", n.name),
+                        Internet::No => format!("{}, no internet", n.name),
+                    },
                     None if network.wired => "Connected by cable".into(),
                     None => "Not connected".into(),
                 };
                 let icon = match used {
-                    None if wifi.on && network.wired => "tray-wired",
-                    Some(used) if wifi.on && used.used == Use::Yes && used.bars > 1 => "tray-wifi",
-                    Some(_) if wifi.on => "tray-wifi-weak",
-                    _ => "tray-wifi-off",
+                    // Grey as a whole, as Bluetooth is.
+                    _ if !wifi.on => "tray-wifi-3",
+                    None if network.wired => "tray-wired",
+                    None => "tray-wifi-none",
+                    Some(used) if used.used == Use::Connecting => "tray-wifi-connecting",
+                    Some(used) => ["tray-wifi-0", "tray-wifi-1", "tray-wifi-2", "tray-wifi-3"]
+                        [usize::from(used.waves.min(3))],
                 };
-                signs.push(sign("tray.wifi", icon, "Wi-Fi", value));
+                let stuck = wifi.on
+                    && used.is_some_and(|used| used.used == Use::Yes)
+                    && network.internet != Internet::Yes;
+                signs.push(Sign {
+                    on: wifi.on,
+                    badge: stuck.then_some("badge-no-internet"),
+                    ..sign("tray.wifi", icon, "Wi-Fi", value)
+                });
             }
             None => {
                 let (icon, value) = match network.wired {
@@ -655,7 +680,7 @@ mod tests {
         let wired = System {
             network: Some(Network {
                 wired: true,
-                wifi: None,
+                ..Network::default()
             }),
             ..System::default()
         };
@@ -671,7 +696,6 @@ mod tests {
     fn a_sign_is_grey_while_its_thing_is_off() {
         let system = System {
             network: Some(Network {
-                wired: false,
                 wifi: Some(Wifi {
                     on: true,
                     networks: vec![Wireless {
@@ -679,9 +703,10 @@ mod tests {
                         name: "Atelier".into(),
                         used: Use::Yes,
                         ready: true,
-                        bars: 4,
+                        waves: 3,
                     }],
                 }),
+                ..Network::default()
             }),
             bluetooth: Some(Bluetooth::default()),
             sound: Some(Sound {
@@ -704,12 +729,67 @@ mod tests {
         assert_eq!(
             all,
             [
-                "tray-wifi Atelier true",
+                "tray-wifi-3 Atelier true",
                 "tray-bluetooth Off false",
                 "tray-volume 62% true",
                 "tray-moon Warm true",
                 "tray-battery-empty 8% true",
             ]
+        );
+    }
+
+    #[test]
+    fn the_sign_of_wifi_shows_how_well_it_works() {
+        let look = |on: bool, used: Use, waves: u8, internet: Internet| {
+            let network = Wireless {
+                name: "Atelier".into(),
+                used,
+                waves,
+                ..Wireless::default()
+            };
+            let network = Network {
+                internet,
+                wifi: Some(Wifi {
+                    on,
+                    networks: vec![network],
+                }),
+                ..Network::default()
+            };
+            let system = System {
+                network: Some(network),
+                ..System::default()
+            };
+            let sign = signs(&system).remove(0);
+            let badge = sign.badge.map(|badge| format!(" {badge}"));
+            let grey = if sign.on { "" } else { " grey" };
+            let badge = badge.unwrap_or_default();
+            format!("{}{badge}{grey}: {}", sign.icon, sign.value)
+        };
+        for waves in 0..=3 {
+            assert_eq!(
+                look(true, Use::Yes, waves, Internet::Yes),
+                format!("tray-wifi-{waves}: Atelier")
+            );
+        }
+        assert_eq!(
+            look(true, Use::Yes, 1, Internet::No),
+            "tray-wifi-1 badge-no-internet: Atelier, no internet"
+        );
+        assert_eq!(
+            look(true, Use::Yes, 3, Internet::SignIn),
+            "tray-wifi-3 badge-no-internet: Atelier, wants a sign-in"
+        );
+        assert_eq!(
+            look(true, Use::Connecting, 3, Internet::No),
+            "tray-wifi-connecting: Connecting to Atelier"
+        );
+        assert_eq!(
+            look(true, Use::No, 3, Internet::Yes),
+            "tray-wifi-none: Not connected"
+        );
+        assert_eq!(
+            look(false, Use::No, 3, Internet::Yes),
+            "tray-wifi-3 grey: Off"
         );
     }
 
