@@ -598,10 +598,7 @@ fn a_wrong_address_gets_the_right_answer() {
         assert_eq!(text, format!("{name} can't be opened."));
         assert_eq!(more, "There is no such folder or file.");
     }
-    for (address, scheme) in [
-        ("smb://server/share", "smb"),
-        ("https://example.org", "https"),
-    ] {
+    for (address, scheme) in [("smb://server/share", "smb"), ("ftp://server/file", "ftp")] {
         let (text, more) = says(address);
         assert_eq!(text, format!("{address} can't be opened."));
         let why = format!("Explorer doesn't open addresses that begin with {scheme}://.");
