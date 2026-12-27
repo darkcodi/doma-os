@@ -249,7 +249,7 @@ impl Looking {
 fn sources() -> Vec<Source> {
     let found = crate::screen::Screen::connect().and_then(|mut screen| screen.sources());
     let mut sources = found.unwrap_or_else(|why| {
-        eprintln!("doma-portal: nothing can be shared: {why}");
+        tracing::error!("nothing can be shared: {why}");
         Vec::new()
     });
     sources.retain(|source| source.kind == Kind::Screen || source.detail != APP.id);
@@ -261,12 +261,12 @@ pub fn run() -> std::process::ExitCode {
     let request = match super::read_request(std::io::stdin()) {
         Ok(request) => request,
         Err(why) => {
-            eprintln!("doma-portal: {why}");
+            tracing::error!("{why}");
             return std::process::ExitCode::from(2);
         }
     };
     let Some(home) = std::env::var_os("HOME").map(Home::new) else {
-        eprintln!("doma-portal: there is no home folder");
+        tracing::error!("there is no home folder");
         return std::process::ExitCode::from(2);
     };
     let decision = Decision::default();

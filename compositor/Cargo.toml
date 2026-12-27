@@ -17,6 +17,7 @@ clap.workspace = true
 # Only for tables of any length, which `drm` can't make.
 drm-ffi = "0.9"
 doma-desktop.workspace = true
+doma-log.workspace = true
 doma-look.workspace = true
 doma-pointers.workspace = true
 doma-profile.workspace = true

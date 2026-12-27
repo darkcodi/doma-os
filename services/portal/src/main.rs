@@ -33,18 +33,11 @@ fn main() -> ExitCode {
         }
         None => {}
     }
-    let level = tracing_subscriber::EnvFilter::try_from_env("DOMA_LOG");
-    tracing_subscriber::fmt()
-        .with_env_filter(level.unwrap_or_else(|_| "info".into()))
-        .with_writer(std::io::stderr)
-        // The system's log adds its own time and has no colors.
-        .without_time()
-        .with_ansi(false)
-        .init();
+    doma_log::start("info");
     match serve() {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("{error}");
+            tracing::error!("{error}");
             ExitCode::FAILURE
         }
     }

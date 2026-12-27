@@ -14,6 +14,7 @@ publish = false
 doma-beside = { path = "crates/beside" }
 doma-bus = { path = "crates/bus" }
 doma-desktop = { path = "crates/desktop" }
+doma-log = { path = "crates/log" }
 doma-look = { path = "crates/look" }
 doma-switches = { path = "crates/switches" }
 doma-toolkit = { path = "crates/toolkit" }
@@ -53,7 +54,7 @@ tokio = { version = "1.55", features = ["rt", "macros", "net", "process", "signa
 toml = "1.2"
 toml_edit = "0.25"
 tracing = "0.1"
-tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+tracing-subscriber = { version = "0.3", default-features = false, features = ["ansi", "fmt", "std"] }
 walkdir = "2"
 wayland-client = "0.31"
 wayland-protocols = { version = "0.32", features = ["client", "staging", "unstable"] }

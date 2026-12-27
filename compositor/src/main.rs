@@ -2,7 +2,7 @@
 
 use std::{
     fs::File,
-    io::{IsTerminal, Write},
+    io::Write,
     os::fd::{OwnedFd, RawFd},
     path::PathBuf,
     process::ExitCode,
@@ -145,6 +145,7 @@ impl Arguments {
 
 fn main() -> ExitCode {
     let arguments = Arguments::parse();
+    doma_log::start("info,smithay=warn");
     let ready = match arguments.ready_fd.map(take_writer).transpose() {
         Ok(ready) => ready.map(File::from),
         Err(error) => return fail(&error, None),
@@ -153,13 +154,6 @@ fn main() -> ExitCode {
         Ok(options) => options,
         Err(error) => return fail(&error, ready),
     };
-    let filter = tracing_subscriber::EnvFilter::try_from_env("DOMA_LOG")
-        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info,smithay=warn"));
-    tracing_subscriber::fmt()
-        .with_env_filter(filter)
-        .with_ansi(std::io::stderr().is_terminal())
-        .with_writer(std::io::stderr)
-        .init();
 
     let mut compositor = match start(options) {
         Ok(compositor) => compositor,
@@ -194,7 +188,7 @@ fn start(options: Options) -> Result<Compositor, StartError> {
 }
 
 fn fail(error: &dyn std::error::Error, ready: Option<File>) -> ExitCode {
-    eprintln!("{error}");
+    tracing::error!("{error}");
     if let Some(ready) = ready {
         say(ready, &serde_json::json!({ "failed": error.to_string() }));
     }
@@ -204,6 +198,6 @@ fn fail(error: &dyn std::error::Error, ready: Option<File>) -> ExitCode {
 /// The one line that the session manager waits for.
 fn say(mut ready: File, line: &serde_json::Value) {
     if let Err(error) = writeln!(ready, "{line}") {
-        eprintln!("The session manager didn't get the news: {error}");
+        tracing::error!("The session manager didn't get the news: {error}");
     }
 }

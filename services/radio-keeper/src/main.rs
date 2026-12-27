@@ -19,13 +19,7 @@ struct Options {
 
 fn main() -> ExitCode {
     let options = Options::parse();
-    tracing_subscriber::fmt()
-        // The journal has the time already.
-        .without_time()
-        .with_target(false)
-        .with_ansi(false)
-        .with_writer(std::io::stderr)
-        .init();
+    doma_log::start("info");
     match run(&options) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {

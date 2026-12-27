@@ -25,6 +25,7 @@ const SOON: Duration = Duration::from_millis(500);
 const SIGN_IN: &str = "greetd.service";
 
 fn main() -> ExitCode {
+    doma_log::start("info");
     let steps = std::env::args_os()
         .nth(1)
         .ok_or("Which steps are known?".to_owned());
@@ -36,7 +37,7 @@ fn main() -> ExitCode {
     match done {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("Nobody hears what the start waits for: {e}.");
+            tracing::error!("Nobody hears what the start waits for: {e}.");
             ExitCode::FAILURE
         }
     }
@@ -81,6 +82,6 @@ fn tell(words: &str) {
         .and_then(|address| UnixStream::connect_addr(&address))
         .and_then(|mut plymouth| plymouth.write_all(&message));
     if let Err(e) = told {
-        eprintln!("Plymouth doesn't listen: {e}.");
+        tracing::error!("Plymouth doesn't listen: {e}.");
     }
 }

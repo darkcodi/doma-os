@@ -151,7 +151,7 @@ impl Files {
             let mut memory = Memory::load(&file);
             memory.used(&app, folder.as_deref(), look);
             if let Err(error) = memory.save(&file) {
-                eprintln!("doma-portal: {} can't be written: {error}", file.display());
+                tracing::error!("{} can't be written: {error}", file.display());
             }
         });
     }

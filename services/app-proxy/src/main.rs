@@ -1,7 +1,7 @@
 //! The program itself. The session manager starts it with the socket that apps connect to.
 
 use std::fs::File;
-use std::io::{IsTerminal, Write};
+use std::io::Write;
 use std::mem::MaybeUninit;
 use std::os::fd::{BorrowedFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -34,19 +34,13 @@ struct Arguments {
 
 fn main() -> ExitCode {
     let arguments = Arguments::parse();
-    let filter = tracing_subscriber::EnvFilter::try_from_env("DOMA_LOG")
-        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
-    tracing_subscriber::fmt()
-        .with_env_filter(filter)
-        .with_ansi(std::io::stderr().is_terminal())
-        .with_writer(std::io::stderr)
-        .init();
+    doma_log::start("info");
 
     let error = match serve(&arguments) {
         Ok(()) => return ExitCode::SUCCESS,
         Err(error) => error,
     };
-    eprintln!("{error:#}");
+    tracing::error!("{error:#}");
     ExitCode::FAILURE
 }
 

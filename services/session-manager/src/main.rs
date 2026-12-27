@@ -84,14 +84,7 @@ fn main() -> ExitCode {
     if was_in_journal && arguments.answer_fd.is_none() || on_a_covered_terminal(&arguments) {
         journal::take_over("doma-session-manager");
     }
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_env("DOMA_LOG")
-                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
-        )
-        .with_writer(std::io::stderr)
-        .with_target(false)
-        .init();
+    doma_log::start("info");
     let result = match (notes, arguments.answer_fd) {
         (Some(notes), Some(number)) => take("--answer-fd", Some(number))
             .and_then(|fd| successor::answer(notes, fd.context("Nobody asks.")?)),

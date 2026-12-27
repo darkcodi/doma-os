@@ -525,7 +525,7 @@ impl Shell {
 
     /// Something the program can't do without is missing.
     pub(super) fn fail(&mut self, why: &str) {
-        eprintln!("{}: {why}", self.host.info.name);
+        tracing::error!("{why}");
         self.exit = Some(1);
     }
 

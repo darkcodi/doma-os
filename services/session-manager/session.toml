@@ -115,6 +115,10 @@ name = "minesweeper"
 program = "doma-minesweeper"
 
 [[app]]
+name = "events"
+program = "doma-events"
+
+[[app]]
 name = "installer"
 program = "doma-installer"
 

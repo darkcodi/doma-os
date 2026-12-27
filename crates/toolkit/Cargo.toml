@@ -17,6 +17,7 @@ shell = ["dep:rustix", "dep:smithay-client-toolkit", "dep:calloop", "dep:wayland
 
 [dependencies]
 doma-desktop.workspace = true
+doma-log.workspace = true
 doma-look.workspace = true
 doma-screens.workspace = true
 

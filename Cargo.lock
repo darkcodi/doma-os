@@ -906,6 +906,7 @@ dependencies = [
  "base64 0.22.1",
  "clap",
  "doma-bus",
+ "doma-log",
  "doma-profile",
  "doma-snapshot",
  "futures-util",
@@ -920,7 +921,6 @@ dependencies = [
  "thiserror 2.0.24",
  "tokio",
  "tracing",
- "tracing-subscriber",
  "zbus",
 ]
 
@@ -930,12 +930,12 @@ version = "0.2.0"
 dependencies = [
  "anyhow",
  "clap",
+ "doma-log",
  "libc",
  "rustix 1.1.7",
  "serde_json",
  "tempfile",
  "tracing",
- "tracing-subscriber",
  "wayland-backend",
  "wayland-client",
  "wayland-protocols",
@@ -1014,6 +1014,7 @@ dependencies = [
  "doma-beside",
  "doma-bus",
  "doma-dev",
+ "doma-log",
  "doma-profile",
  "doma-profile-service",
  "doma-screens",
@@ -1029,7 +1030,6 @@ dependencies = [
  "tokio",
  "toml 1.2.3+spec-1.1.0",
  "tracing",
- "tracing-subscriber",
  "zbus",
 ]
 
@@ -1042,6 +1042,7 @@ dependencies = [
  "clap",
  "doma-app-proxy",
  "doma-desktop",
+ "doma-log",
  "doma-look",
  "doma-pointers",
  "doma-profile",
@@ -1190,10 +1191,10 @@ name = "doma-firefox-look"
 version = "0.2.0"
 dependencies = [
  "clap",
+ "doma-log",
  "rustix 1.1.7",
  "tempfile",
  "tracing",
- "tracing-subscriber",
 ]
 
 [[package]]
@@ -1202,6 +1203,7 @@ version = "0.2.0"
 dependencies = [
  "clap",
  "doma-bus",
+ "doma-log",
  "futures-util",
  "jiff",
  "libc",
@@ -1211,7 +1213,6 @@ dependencies = [
  "tempfile",
  "tokio",
  "tracing",
- "tracing-subscriber",
  "zbus",
 ]
 
@@ -1353,6 +1354,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "doma-log"
+version = "0.1.0"
+dependencies = [
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "doma-login-service"
 version = "0.2.0"
 
@@ -1466,6 +1475,7 @@ dependencies = [
  "doma-compositor",
  "doma-desktop",
  "doma-explorer",
+ "doma-log",
  "doma-look",
  "doma-profile",
  "doma-screens",
@@ -1481,7 +1491,6 @@ dependencies = [
  "thiserror 2.0.24",
  "tokio",
  "tracing",
- "tracing-subscriber",
  "wayland-client",
  "wayland-protocols",
  "zbus",
@@ -1527,6 +1536,7 @@ dependencies = [
  "doma-bus",
  "doma-history",
  "doma-installer",
+ "doma-log",
  "doma-preview",
  "doma-profile",
  "doma-secrets",
@@ -1543,7 +1553,6 @@ dependencies = [
  "tokio",
  "toml 1.2.3+spec-1.1.0",
  "tracing",
- "tracing-subscriber",
  "walkdir",
  "zbus",
  "zeroize",
@@ -1554,12 +1563,12 @@ name = "doma-radio-keeper"
 version = "0.2.0"
 dependencies = [
  "clap",
+ "doma-log",
  "doma-switches",
  "rustix 1.1.7",
  "tempfile",
  "tokio",
  "tracing",
- "tracing-subscriber",
  "zbus",
 ]
 
@@ -1644,6 +1653,7 @@ dependencies = [
  "clap",
  "doma-beside",
  "doma-bus",
+ "doma-log",
  "doma-platform",
  "futures-util",
  "jiff",
@@ -1655,7 +1665,6 @@ dependencies = [
  "tokio",
  "toml 1.2.3+spec-1.1.0",
  "tracing",
- "tracing-subscriber",
  "zbus",
 ]
 
@@ -1774,8 +1783,10 @@ dependencies = [
 name = "doma-start-words"
 version = "0.2.0"
 dependencies = [
+ "doma-log",
  "serde",
  "toml 1.2.3+spec-1.1.0",
+ "tracing",
 ]
 
 [[package]]
@@ -1839,6 +1850,7 @@ dependencies = [
  "calloop",
  "calloop-wayland-source",
  "doma-desktop",
+ "doma-log",
  "doma-look",
  "doma-screens",
  "image",
@@ -3375,15 +3387,6 @@ name = "log"
 version = "0.4.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
-
-[[package]]
-name = "matchers"
-version = "0.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d1525a2a28c7f4fa0fc98bb91ae755d1e2d1505079e05539e35bc876b5d65ae9"
-dependencies = [
- "regex-automata",
-]
 
 [[package]]
 name = "mcf"
@@ -5277,20 +5280,6 @@ name = "tracing-core"
 version = "0.1.37"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "35ce68ad442924d0ecb5b35745e9f6c4acff2825ebb76cfccafacef9eed5315f"
-dependencies = [
- "valuable",
-]
-
-[[package]]
-name = "tracing-log"
-version = "0.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ee855f1f400bd0e5c02d150ae5de3840039a3f54b025156404e34c23c03f47c3"
-dependencies = [
- "log",
- "once_cell",
- "tracing-core",
-]
 
 [[package]]
 name = "tracing-subscriber"
@@ -5298,16 +5287,10 @@ version = "0.3.24"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9e98ad6ef3fc67ef03a0d0907ced80cb96de58862a9bcca4cb7b97405178c213"
 dependencies = [
- "matchers",
  "nu-ansi-term",
- "once_cell",
- "regex-automata",
  "sharded-slab",
- "smallvec",
  "thread_local",
- "tracing",
  "tracing-core",
- "tracing-log",
 ]
 
 [[package]]
@@ -5582,12 +5565,6 @@ dependencies = [
  "serde_core",
  "wasm-bindgen",
 ]
-
-[[package]]
-name = "valuable"
-version = "0.1.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ba73ea9cf16a25df0c8caa16c51acb937d5712a8429db78a3ee29d5dcacd3a65"
 
 [[package]]
 name = "vello_common"

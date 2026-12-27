@@ -70,14 +70,7 @@ struct To {
 
 fn main() -> ExitCode {
     let line = Line::parse();
-    let level = tracing_subscriber::EnvFilter::try_from_default_env();
-    tracing_subscriber::fmt()
-        .with_env_filter(level.unwrap_or_else(|_| "info".into()))
-        .with_writer(std::io::stderr)
-        // The system's log adds its own time and has no colors.
-        .without_time()
-        .with_ansi(false)
-        .init();
+    doma_log::start("info");
     let done = match line.change {
         Some(change) => carry_out(&line.places, change),
         None => serve(line),
@@ -85,7 +78,7 @@ fn main() -> ExitCode {
     match done {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("{error}");
+            tracing::error!("{error}");
             ExitCode::FAILURE
         }
     }

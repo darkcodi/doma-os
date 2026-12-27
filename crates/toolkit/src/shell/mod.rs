@@ -118,6 +118,7 @@ impl Problem {
 /// }
 /// ```
 pub fn run<A: App>(info: AppInfo, make: impl FnOnce(Start, &mut Cx<A::Msg>) -> A) -> ExitCode {
+    doma_log::start(doma_log::APPS);
     run_with(info, make, |_| Ok(()))
 }
 
@@ -155,7 +156,7 @@ fn run_with<A: App>(
                 match shell.go_on(info.id) {
                     Ok(next) => shell = next,
                     Err(problem) => {
-                        eprintln!("{}: {problem}", info.name);
+                        tracing::error!("{problem}");
                         return problem.code();
                     }
                 }
@@ -163,7 +164,7 @@ fn run_with<A: App>(
             shell.end()
         }
         Err(problem) => {
-            eprintln!("{}: {problem}", info.name);
+            tracing::error!("{problem}");
             problem.code()
         }
     }
@@ -266,7 +267,7 @@ fn start<A: App>(
                     if watch.changed()
                         && let Err(problem) = shell.host.reload_look()
                     {
-                        eprintln!("The look stays as it was. {problem}");
+                        tracing::error!("The look stays as it was. {problem}");
                     }
                     Ok(PostAction::Continue)
                 })

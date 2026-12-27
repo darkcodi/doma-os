@@ -14,7 +14,7 @@ workspace = true
 clap.workspace = true
 rustix.workspace = true
 tracing.workspace = true
-tracing-subscriber.workspace = true
+doma-log.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

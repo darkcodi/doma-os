@@ -33,7 +33,7 @@ manager = [
   "dep:tokio",
   "dep:toml",
   "dep:tracing",
-  "dep:tracing-subscriber",
+  "dep:doma-log",
   "dep:zbus",
 ]
 
@@ -52,7 +52,7 @@ serde_json.workspace = true
 tokio = { workspace = true, optional = true }
 toml = { workspace = true, optional = true }
 tracing = { workspace = true, optional = true }
-tracing-subscriber = { workspace = true, optional = true }
+doma-log = { workspace = true, optional = true }
 zbus = { workspace = true, optional = true }
 
 [dev-dependencies]

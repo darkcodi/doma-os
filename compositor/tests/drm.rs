@@ -59,7 +59,7 @@ fn session(change: impl FnOnce(&mut Options)) -> Option<Session> {
         return None;
     }
     let _ = tracing_subscriber::fmt()
-        .with_env_filter("info,smithay=warn")
+        .with_max_level(tracing::Level::INFO)
         .with_ansi(false)
         .with_writer(|| Log)
         .try_init();

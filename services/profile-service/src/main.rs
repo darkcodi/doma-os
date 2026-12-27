@@ -30,20 +30,11 @@ struct Line {
 
 fn main() -> ExitCode {
     let line = Line::parse();
-    let level = tracing_subscriber::EnvFilter::try_from_env("DOMA_LOG");
-    tracing_subscriber::fmt()
-        .with_env_filter(level.unwrap_or_else(|_| "info".into()))
-        .with_writer(std::io::stderr)
-        // The session's log adds its own time and has no colors.
-        .without_time()
-        .with_ansi(false)
-        // If the log can't be written, on a full disk for example, the service goes on without it.
-        .log_internal_errors(false)
-        .init();
+    doma_log::start("info");
     match serve(line) {
         Ok(()) => ExitCode::SUCCESS,
         Err(failure) => {
-            eprintln!("{failure}");
+            tracing::error!("{failure}");
             ExitCode::FAILURE
         }
     }
