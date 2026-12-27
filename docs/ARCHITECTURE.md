@@ -80,6 +80,10 @@ Third-party apps run through Wayland and XWayland. Browsers, editors and chat ap
 | Somewhere to store passwords | A [Secret Service](https://specifications.freedesktop.org/secret-service/latest/). [oo7](https://github.com/linux-credentials/oo7) provides one without GNOME or KDE. Doma uses it [on trial](DECISIONS.md#to-evaluate) |
 | An input method, for languages such as Japanese | The Wayland protocols that existing input methods use |
 
+**Firefox looks like Doma,** with nothing but what Firefox has for that: a policy that sets preferences and shows the menu bar, and two style sheets, for its window and for its own pages. `nix/firefox` makes them. Whenever Firefox makes a profile, `doma-firefox-look` puts links to the sheets into the folder `chrome` in it. Firefox itself isn't changed, so any version of it works. A part that a newer version calls something else looks like Mozilla's again, and `vm-firefox` says which.
+
+What you set goes first: preferences in Firefox, `programs.firefox` in Nix code of your own, and a `userChrome.css` or `userContent.css` that you put into a profile. To have Firefox as Mozilla draws it, choose another theme under **Extensions and Themes**, such as Light. An empty `userChrome.css` in `chrome` takes away only the edges and pictures of the window. If you just delete a link, it comes back.
+
 Apps made for one particular desktop, such as GNOME's or KDE's own, get no special support. If they run, good.
 
 Other panels, launchers and lock screens can't plug in. Doma's own parts talk to the compositor through a private interface, which can change whenever both sides do.
