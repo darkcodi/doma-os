@@ -138,7 +138,7 @@ The list of shortcuts in Control Panel has only keys without a picture. Any of t
 **Programs has folders,** and each opens beside the one before, by pointing at it or with the arrow keys. Doma sorts the apps by itself:
 
 - **System apps** has all of Doma's own but its games.
-- **Accessories, Development, Games, Graphics, Internet, Office** and **Sound and video** have the others, by what they say about themselves. If there is only one app for a folder, it stands below the folders instead. **Games** is always there, because Minesweeper is in it.
+- **Accessories, Development, Games, Graphics, Internet, Office** and **Sound and video** have the others, by what they say about themselves. If there is only one app for a folder, it stands below the folders instead. **Games** is always there, because Minesweeper and Solitaire are in it.
 - More than fit on the display are in parts by letter, such as **A – G**.
 
 **Folders of your own.** Right-click an app there and choose **Move to**, then a folder, **Programs** for none, or **New folder…**. A folder can be in another one. **Let Doma decide** puts the app back where it was. A right-click on a folder of yours has **Rename…** and **Remove folder**, which keeps the apps. All of that is part of your [profile](PROFILES.md#the-start-menu), so your other computers have the same menu.
@@ -559,6 +559,19 @@ The game of Windows 2000, in the Start menu under **Programs**, **Games**. The w
 - **With the keyboard,** the arrows go from field to field, the space bar opens one or what is around a number, and `F` or `Ctrl+Space` marks. `F2` begins a new game. Every field has a name and says what it shows.
 - **It remembers** the size, the best time of each level with a name, and whether there are question marks. That is part of Doma's state on this computer and survives a restart, but it isn't in the profile.
 - **It makes no sound.** While nobody can see the window, the time goes on without waking up the computer.
+
+### Solitaire
+
+The game of Windows 2000, in the Start menu under **Programs**, **Games**: a green table with the pack, the open cards beside it, four places for the suits and seven piles.
+
+- **The cards are the main thing to look at.** One has 88 × 124 units and whole pixels at every scale, 132 × 186 at 150%. All of them are Doma's own drawings, in the colors of the logo: the jacks hold tools to build a house, the queens flowers, the kings a sword, a scepter, an axe and a key. **Deck…** has eight backs, among them the houses, the lake and a cat in its window.
+- **A long pile gets closer together.** Of an open card, 27 units show below the next one, its number and its suit. That becomes less until only its number shows, in 17 units. So the longest pile there can be fits into the smallest window. In a wider window, there is more room between the piles.
+- **The mouse** drags one card or several, and what is below them shows where they would land. Any other place gives them back. A double-click sends a card to its suit, and a right-click all that can go. A click turns over a closed card, as it did then.
+- **With the keyboard,** the arrows go from card to card, further up in a pile to take more of them. The space bar draws, turns over, takes and puts down, `Esc` puts back, and `Return` sends a card to its suit. `F2` deals.
+- **Points and time are the old ones.** **Options…** has one card or three, **Standard**, **Vegas** or **None**, a timed game and the status bar. The rules for them are in `apps/solitaire/src/game.rs`, with where they come from. The time begins with the first move.
+- **Undo goes back to the deal,** step by step. It was a single step then.
+- **After a win, the cards jump** from their places, the kings first, and bounce over the table. Each one leaves its trail, until a click ends it or all are gone. Only what moves is drawn.
+- **It remembers** the game, the deck and the options, also after a restart. That is part of Doma's state on this computer and not of the profile. While nobody can see the window, the time goes on without waking up the computer.
 
 ### Notepad
 

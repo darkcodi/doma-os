@@ -1894,6 +1894,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "doma-solitaire"
+version = "0.2.0"
+dependencies = [
+ "doma-bus",
+ "doma-toolkit",
+ "jiff",
+ "serde",
+ "serde_json",
+ "tracing",
+ "zbus",
+]
+
+[[package]]
 name = "doma-splash"
 version = "0.2.0"
 dependencies = [

@@ -1,0 +1,177 @@
+# docs/DESIGN.md, "Solitaire": it is among the games in the Start menu. The mouse takes cards, only the right places keep them, and
+# Undo goes back to the deal. The game is there again the next time.
+schema = 1
+title = "Solitaire opens from the Start menu, and a few cards are moved with the mouse"
+fixture = "studio"
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "taskbar.start" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "taskbar.start" }
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "menu.apps" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "menu.apps" }
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "menu.folder.Games" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "menu.folder.Games" }
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "menu.system.solitaire" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "menu.system.solitaire" }
+
+[[step]]
+do = "wait"
+target = { window = "solitaire", id = "solitaire.pack" }
+until = { value = "24 cards" }
+timeout-ms = 20000
+
+# Before the first move, the clock waits, and nothing happens.
+[[step]]
+do = "settle"
+quiet-ms = 3000
+timeout-ms = 30000
+
+[[step]]
+do = "stats"
+for-ms = 4000
+program = "solitaire"
+frames = 0
+wakeups = 0
+
+[[step]]
+do = "press"
+keys = "Alt+W"
+
+[[step]]
+do = "wait"
+target = { window = "solitaire", id = "solitaire.pack" }
+until = { gone = true }
+timeout-ms = 10000
+
+# This number always gives the same cards.
+[[step]]
+do = "run"
+command = ["solitaire", "--seed", "62"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { window = "solitaire", id = "solitaire.card.3-of-spades" }
+timeout-ms = 20000
+
+# A red four would be the right place, and a red nine isn't.
+[[step]]
+do = "drag"
+from = { window = "solitaire", id = "solitaire.card.3-of-spades" }
+to = { window = "solitaire", id = "solitaire.card.9-of-diamonds" }
+
+[[step]]
+do = "wait"
+target = { window = "solitaire", id = "solitaire.pile.4" }
+until = { value = "4 cards" }
+timeout-ms = 10000
+
+[[step]]
+do = "drag"
+from = { window = "solitaire", id = "solitaire.card.3-of-spades" }
+to = { window = "solitaire", id = "solitaire.card.4-of-diamonds" }
+
+[[step]]
+do = "wait"
+target = { window = "solitaire", id = "solitaire.pile.3" }
+until = { value = "4 cards" }
+timeout-ms = 10000
+
+# The closed card below it is turned over.
+[[step]]
+do = "click"
+target = { window = "solitaire", id = "solitaire.closed.4.3" }
+
+[[step]]
+do = "wait"
+target = { window = "solitaire", id = "solitaire.score" }
+until = { name = "Score: 5" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { window = "solitaire", id = "solitaire.pack" }
+
+[[step]]
+do = "wait"
+target = { window = "solitaire", id = "solitaire.pack" }
+until = { value = "21 cards" }
+timeout-ms = 10000
+
+# With another start, it is the same game, and it can still be undone.
+[[step]]
+do = "press"
+keys = "Alt+W"
+
+[[step]]
+do = "wait"
+target = { window = "solitaire", id = "solitaire.pack" }
+until = { gone = true }
+timeout-ms = 10000
+
+[[step]]
+do = "run"
+command = ["solitaire"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { window = "solitaire", id = "solitaire.pack" }
+until = { value = "21 cards" }
+timeout-ms = 20000
+
+[[step]]
+do = "wait"
+target = { window = "solitaire", id = "solitaire.score" }
+until = { name = "Score: 5" }
+timeout-ms = 10000
+
+[[step]]
+do = "press"
+keys = "Ctrl+Z"
+
+[[step]]
+do = "press"
+keys = "Ctrl+Z"
+
+[[step]]
+do = "press"
+keys = "Ctrl+Z"
+
+[[expect]]
+do = "wait"
+target = { window = "solitaire", id = "solitaire.pile.4" }
+until = { value = "4 cards" }
+timeout-ms = 10000
+
+[[expect]]
+do = "wait"
+target = { window = "solitaire", id = "solitaire.score" }
+until = { name = "Score: 0" }
+timeout-ms = 10000

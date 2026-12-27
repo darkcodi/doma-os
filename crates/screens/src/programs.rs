@@ -34,6 +34,7 @@ pub const OWN_APPS: &[&str] = &[
     "settings",
     "share",
     "software",
+    "solitaire",
     "changes",
     "updates",
     "welcome",

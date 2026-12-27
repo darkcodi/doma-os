@@ -123,6 +123,10 @@ name = "notepad"
 program = "doma-notepad"
 
 [[app]]
+name = "solitaire"
+program = "doma-solitaire"
+
+[[app]]
 name = "installer"
 program = "doma-installer"
 

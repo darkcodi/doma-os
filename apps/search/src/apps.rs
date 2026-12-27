@@ -118,6 +118,12 @@ const OWN: &[(&str, &str, &str, &[&str])] = &[
         &["drivers", "hardware", "firmware", "devmgmt", "devmgmt.msc"],
     ),
     (
+        "solitaire",
+        "Solitaire",
+        "solitaire",
+        &["game", "cards", "klondike", "patience", "sol"],
+    ),
+    (
         "minesweeper",
         "Minesweeper",
         "minesweeper",

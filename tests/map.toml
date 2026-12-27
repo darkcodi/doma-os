@@ -36,6 +36,7 @@ taskbar = [
   "doma-settings",
 ]
 minesweeper = ["doma-minesweeper", "doma-taskbar"]
+solitaire = ["doma-solitaire", "doma-taskbar"]
 devices = ["doma-devices", "doma-about", "doma-search", "doma-settings", "doma-taskbar"]
 events = ["doma-events", "doma-search", "doma-settings", "doma-taskbar"]
 explorer = ["doma-taskbar", "doma-explorer", "doma-notifications"]

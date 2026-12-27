@@ -1,0 +1,77 @@
+# docs/DESIGN.md, "Solitaire": after the last card the cards jump from their places and leave trails, until a click ends it.
+schema = 1
+title = "The cards of Solitaire jump after a win, until a click ends it"
+fixture = "studio"
+
+# A game that is won, but for its last move.
+[[step]]
+do = "run"
+command = ["solitaire", "--seed", "62", "--play", "p4-p3 t4 p6-p2 t6 d d o-p7 d d o-p4 o-p5 d d o-p3 o-p6 o-s1 o-p6 p5-p6*2 t5 p5-p2 t5 p5-p4 t5 p3-p5*3 t3 p5-p4*4 t5 d p5-p6 p7-p6*2 t7 p4-p7*7 t4 p2-p5*3 t2 p1-p2 o-p6 o-p1 p6-p1*9 t6 p4-s1 t4 o-p2 p7-p2*8 t7 d p4-s2 p7-s2 t7 o-p1 r d d d d o-s2 o-s3 p2-s3 p1-s3 p6-s3 t6 p6-s4 t6 o-s4 p7-s3 t7 p2-s4 p1-s2 d p7-s2 t7 p7-s1 t7 p2-p7*9 p7-s1 p1-s1 p1-s2 p3-s2 t3 o-s2 o-s2 o-s2 o-s4 p7-s4 o-s4 o-s3 p7-s1 p1-s1 p7-s4 p7-s1 p1-s4 p1-s1 p7-s4 p6-p1 t6 r d o-s3 o-p2 o-s1 p6-s3 p1-s3 p7-s3 p7-s2 p3-p7 d p5-s3 p5-s2 p1-s4 p7-s4 p7-s3 p1-s1 p1-s4 p2-s4 p7-s2 p5-s3 o-s1"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { window = "solitaire", id = "solitaire.card.king-of-diamonds" }
+timeout-ms = 20000
+
+[[step]]
+do = "drag"
+from = { window = "solitaire", id = "solitaire.card.king-of-diamonds" }
+to = { window = "solitaire", id = "solitaire.card.queen-of-diamonds" }
+
+[[step]]
+do = "wait"
+target = { window = "solitaire", id = "solitaire.table" }
+until = { value = "The cards jump" }
+timeout-ms = 10000
+
+# They go on by themselves, and take little of the processor.
+[[step]]
+do = "stats"
+for-ms = 5000
+program = "solitaire"
+cpu-ms = 2500.0
+
+[[step]]
+do = "wait"
+target = { window = "solitaire", id = "solitaire.table" }
+until = { value = "The cards jump" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { window = "solitaire", id = "solitaire.table" }
+
+[[step]]
+do = "wait"
+target = { window = "solitaire", id = "again.deal" }
+timeout-ms = 10000
+
+# Then nothing moves any more.
+[[step]]
+do = "settle"
+quiet-ms = 3000
+timeout-ms = 30000
+
+[[step]]
+do = "stats"
+for-ms = 4000
+program = "solitaire"
+frames = 0
+wakeups = 0
+
+[[step]]
+do = "click"
+target = { window = "solitaire", id = "again.deal" }
+
+[[expect]]
+do = "wait"
+target = { window = "solitaire", id = "solitaire.pile.7" }
+until = { value = "7 cards" }
+timeout-ms = 10000
+
+[[expect]]
+do = "wait"
+target = { window = "solitaire", id = "solitaire.table" }
+until = { value = "Running" }
+timeout-ms = 10000
