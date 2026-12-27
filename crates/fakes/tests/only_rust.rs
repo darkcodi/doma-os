@@ -7,10 +7,6 @@ use std::path::Path;
 use std::process::Command;
 use std::{fs, iter};
 
-/// The approved design was a page that clicks, and a picture was made from it. Somebody takes the scripts out of these two folders.
-/// **Delete this list and its one use then.**
-const STILL_THERE: [&str; 2] = ["design/", "crates/toolkit/tests/mock/"];
-
 /// The only JavaScript that stays: one rule, because polkit reads its rules in no other language. The file says why the rule has
 /// to be there.
 const POLKIT: &str = "nix/modules/session.nix";
@@ -26,7 +22,7 @@ const ENDINGS: [&str; 10] = [
 fn there_is_only_rust() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut names = files(&root);
-    names.retain(|name| name != HERE && !STILL_THERE.iter().any(|folder| name.starts_with(folder)));
+    names.retain(|name| name != HERE);
     assert!(names.iter().any(|name| name == "Cargo.toml"), "{names:?}");
     let mut found = Vec::new();
     for name in &names {
