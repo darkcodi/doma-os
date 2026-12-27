@@ -84,8 +84,13 @@ struct Set {
     from: f32,
 }
 
-/// The large and the small icons, and between and above them the logo, which has more in it the larger it is.
-const SETS: [Set; 5] = [
+/// The large and the small icons, and between and above them the logo, which has more in it the larger it is. The largest is the
+/// computer with the logo on its screen, for System Properties.
+const SETS: [Set; 6] = [
+    Set {
+        folder: "icons/112",
+        from: 112.0,
+    },
     Set {
         folder: "icons/64",
         from: 64.0,
@@ -107,8 +112,8 @@ const SETS: [Set; 5] = [
         from: 0.0,
     },
 ];
-const LARGE: usize = 2;
-const SMALL: usize = 4;
+const LARGE: usize = 3;
+const SMALL: usize = 5;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 struct Key {

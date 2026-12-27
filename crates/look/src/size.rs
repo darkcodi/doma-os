@@ -48,7 +48,10 @@ sizes! {
         wizard: WizardSize, message: MessageSize, taskbar: TaskbarSize, desk: DeskSize, search: SearchSize,
         software: SoftwareSize, changes: ChangesSize, history: HistorySize, diff: DiffSize, terminal: TerminalSize, settings: SettingsSize,
         panel: PanelSize, sheets: SheetsSize, sign_in: SignInSize, calculator: CalculatorSize, open: OpenSize,
+        system: SystemSize,
     }
+    /// System Properties.
+    SystemSize { picture: f32, left: f32, above: f32, indent: f32, icon: f32, what: f32, line: f32, lines: f32 }
     /// Everything around what an app shows.
     WindowSize {
         frame: f32, title: f32, title_below: f32, title_left: f32, title_gap: f32, title_right: f32, button: [f32; 2],
@@ -199,7 +202,8 @@ sizes! {
     /// The size of a new window, without its frame.
     OpenSize {
         explorer: [f32; 2], properties: [f32; 2], software: [f32; 2], control_panel: [f32; 2], history: [f32; 2],
-        changes: [f32; 2], diff: [f32; 2], updates: [f32; 2], share: [f32; 2], about: [f32; 2], origin: [f32; 2],
+        changes: [f32; 2], diff: [f32; 2], updates: [f32; 2], share: [f32; 2], about: [f32; 2], system: [f32; 2],
+        origin: [f32; 2],
         preview: [f32; 2],
         welcome: [f32; 2], install: [f32; 2], get_changes: [f32; 2],
         source: [f32; 2], include: [f32; 2],

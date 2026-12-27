@@ -50,6 +50,7 @@ fn there_is_an_icon_for_everything_the_apps_show() {
         disk-image code web bundle calendar mail \
         usb sd-card disc drive disk storage laptop display displays phone tablet headphones speaker sound microphone \
         keyboard mouse gamepad printer print camera battery network internet maintenance computers \
+        processor memory graphics \
         doma about app apps recent window preview software settings history updates share changes search installer \
         wifi bluetooth time appearance shortcuts services git person lock shutdown restart sleep sign-out cleared package \
         info question warning warn error notifications sum \
@@ -249,4 +250,24 @@ fn wallpapers_fill_any_screen() {
     }
     assert!(PLACE.wallpaper("nothing", 100, 100).is_none());
     assert!(PLACE.wallpaper("harbor", 0, 100).is_none());
+}
+
+/// The computer in System Properties. Its case is made of straight lines, and none of them is a mixture of two pixels.
+#[test]
+fn the_large_computer_is_sharp_at_every_scale() {
+    let mut icons = icons();
+    for scale in [1.0, 1.25, 1.5, 2.0] {
+        let picture = icons.icon("computer", 112.0, scale, NORMAL);
+        assert_eq!(picture.width, (112.0 * scale) as u32);
+        let line: BTreeSet<[u8; 4]> = (0..picture.width)
+            .map(|x| picture.pixel(x, picture.height / 3))
+            .filter(|p| p[0] == 0x1f && p[3] == 255)
+            .collect();
+        assert_eq!(line, [[0x1f, 0x1d, 0x17, 255]].into(), "{scale}");
+        let (left, top) = ((6.0 * scale) as u32, (4.0 * scale) as u32);
+        let above = picture.pixel(left + 20, top - 1);
+        assert_eq!(above, [0; 4], "nothing is above the case at {scale}");
+        let edge = picture.pixel(left + 20, top + 1 - (scale == 1.0) as u32);
+        assert_eq!(edge[3], 255, "{scale}");
+    }
 }

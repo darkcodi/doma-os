@@ -16,6 +16,7 @@ fn main() {
         "icons/32",
         "icons/48",
         "icons/64",
+        "icons/112",
         "wallpapers",
     ] {
         drawings.extend(files(&assets.join(folder), "svg"));

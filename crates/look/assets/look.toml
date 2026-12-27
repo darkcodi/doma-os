@@ -620,6 +620,16 @@ bottom = 12
 above = 7                 # room for the title, which sits on the line
 title-left = 8
 title-padding = 3
+[size.system]             # System Properties
+picture = 112             # the computer
+left = 158                # the half that it stands in
+above = 30
+indent = 14               # below "System:"
+icon = 28                 # the first column of what is built in
+what = 76                 # and the second
+line = 20
+lines = 12                # as many fit without a scroll bar
+
 [size.sheet]              # a property sheet
 tab-least = 34            # tabs of what is open get narrower if there are many
 tab-most = 160
@@ -867,6 +877,7 @@ diff = [560, 420]
 updates = [520, 380]
 share = [500, 424]
 about = [472, 369]
+system = [476, 384]        # System Properties
 origin = [470, 420]       # Doma build
 preview = [900, 590]
 welcome = [495, 236]
