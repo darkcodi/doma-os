@@ -351,6 +351,11 @@ impl Session {
         news
     }
 
+    /// There was a rest from the news of this tab. True if there are some more already.
+    pub fn listen(&self) -> bool {
+        self.ear.listen()
+    }
+
     /// Nobody sees this tab, but its name does. So the next output is news again, although nobody has looked at the last one.
     pub fn look_from_behind(&self) {
         self.ear.looked();

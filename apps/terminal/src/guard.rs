@@ -3,6 +3,7 @@
 use alacritty_terminal::{
     Term,
     event::EventListener,
+    grid::Dimensions,
     vte::ansi::{
         Attr, CharsetIndex, ClearMode, CursorShape, CursorStyle, Handler, Hyperlink, KeyboardModes,
         KeyboardModesApplyBehavior, LineClearMode, Mode, ModifyOtherKeys, PrivateMode, Rgb,
@@ -18,13 +19,21 @@ pub struct Guard<'a, T> {
     term: &'a mut Term<T>,
     /// A letter has arrived, or a sequence for colors has ended.
     pub has_arrived: bool,
+    /// So many letters may still come, and which one was the last.
+    letters: usize,
+    last: char,
 }
 
 impl<'a, T: EventListener> Guard<'a, T> {
-    pub fn new(term: &'a mut Term<T>) -> Guard<'a, T> {
+    /// For the next so many bytes. Each can be a letter, and eight of them can ask for the last one 65,535 times more. Nobody
+    /// needs that for more than the whole screen, and a file full of it would keep the computer busy for hours.
+    pub fn new(term: &'a mut Term<T>, bytes: usize) -> Guard<'a, T> {
+        let letters = bytes + (2 * term.columns() * term.screen_lines()).max(4096);
         Guard {
             term,
             has_arrived: false,
+            letters,
+            last: '\0',
         }
     }
 }
@@ -40,6 +49,11 @@ impl<T: EventListener> Handler for Guard<'_, T> {
     #[inline]
     fn input(&mut self, sign: char) {
         self.has_arrived = true;
+        if self.letters == 0 && sign == self.last {
+            return;
+        }
+        self.letters = self.letters.saturating_sub(1);
+        self.last = sign;
         self.term.input(sign);
     }
 
@@ -50,8 +64,10 @@ impl<T: EventListener> Handler for Guard<'_, T> {
     }
 
     fn set_hyperlink(&mut self, link: Option<Hyperlink>) {
-        self.term
-            .set_hyperlink(link.filter(|link| link.uri.len() <= LONGEST_LINK));
+        let is_short = |link: &Hyperlink| {
+            link.uri.len() + link.id.as_ref().map_or(0, String::len) <= LONGEST_LINK
+        };
+        self.term.set_hyperlink(link.filter(is_short));
     }
 
     fn set_title(&mut self, title: Option<String>) {

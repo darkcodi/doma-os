@@ -26,6 +26,9 @@ pub struct Reader {
 /// For less than this, the way around isn't worth it.
 const SHORTEST_RUN: usize = 8;
 
+/// A picture that is longer shows before it is finished. All of it arrives at once in the end, and takes its time.
+const LONGEST_PICTURE: usize = 128 * 1024;
+
 fn is_letter(byte: &u8) -> bool {
     matches!(byte, 0x20..=0x7e)
 }
@@ -38,6 +41,9 @@ impl Reader {
             is_free,
         } = self;
         endless.pass(bytes, |bytes| pass(parser, is_free, bytes, term));
+        if self.held_back() > LONGEST_PICTURE {
+            self.stop_waiting(term);
+        }
     }
 
     /// A program has begun a picture that nobody should see before it is finished. It has until then.
@@ -48,7 +54,8 @@ impl Reader {
     /// It took too long.
     pub fn stop_waiting<T: EventListener>(&mut self, term: &mut Term<T>) {
         self.is_free = false;
-        self.parser.stop_sync(&mut Guard::new(term));
+        let held_back = self.held_back();
+        self.parser.stop_sync(&mut Guard::new(term, held_back));
     }
 
     /// How much of the unfinished picture there is.
@@ -82,20 +89,21 @@ fn pass<T: EventListener>(
         };
         let (line, more) = rest.split_at(part);
         rest = more;
+        let bytes = line.len() + parser.sync_bytes_count();
         let plain = |byte: &u8| is_letter(byte) || matches!(byte, 0x07..=0x0a | b'\r');
         if *is_free && line.iter().all(plain) {
-            parser.advance(&mut Guard::new(term), line);
+            parser.advance(&mut Guard::new(term, bytes), line);
             continue;
         }
         // If the last letter arrives as a letter, or as the end of a sequence for colors, then nothing is left open.
         let last = line.iter().rposition(is_letter).unwrap_or(0);
-        parser.advance(&mut Guard::new(term), &line[..last]);
-        let mut guard = Guard::new(term);
+        parser.advance(&mut Guard::new(term, bytes), &line[..last]);
+        let mut guard = Guard::new(term, bytes);
         parser.advance(&mut guard, &line[last..=last]);
         *is_free = guard.has_arrived && is_letter(&line[last]);
         let after = &line[last + 1..];
         *is_free &= after.iter().all(plain);
-        parser.advance(&mut Guard::new(term), after);
+        parser.advance(&mut Guard::new(term, bytes), after);
     }
 }
 

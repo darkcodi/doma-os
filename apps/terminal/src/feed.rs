@@ -4,13 +4,14 @@
 use std::{
     collections::VecDeque,
     io,
+    ops::Range,
     os::fd::{AsFd, OwnedFd},
     sync::{
         Arc, Mutex, PoisonError,
         atomic::{AtomicBool, Ordering},
         mpsc::{Receiver, Sender as Queue, channel},
     },
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use alacritty_terminal::{
@@ -99,9 +100,20 @@ impl Ear {
         self.0.told_output.store(false, Ordering::Release);
     }
 
+    /// What has happened. The window hears of more once it [listens](Ear::listen) again.
     pub fn take_news(&self) -> News {
-        self.0.told_news.store(false, Ordering::Release);
         std::mem::take(&mut lock(&self.0.news))
+    }
+
+    /// The window has had a rest from this tab. True if there is something new already, and otherwise it hears of the next
+    /// news at once. A program can change its title a million times in a second.
+    pub fn listen(&self) -> bool {
+        let news = lock(&self.0.news);
+        let has_more = *news != News::default();
+        if !has_more {
+            self.0.told_news.store(false, Ordering::Release);
+        }
+        has_more
     }
 
     fn output(&self) {
@@ -115,6 +127,12 @@ impl Ear {
         if !self.0.told_news.swap(true, Ordering::AcqRel) {
             (self.0.call)(Call::News);
         }
+    }
+
+    /// The program has ended. Nobody waits for that.
+    fn end(&self, code: Option<i32>) {
+        lock(&self.0.news).ended = Some(code);
+        (self.0.call)(Call::News);
     }
 }
 
@@ -197,6 +215,8 @@ struct Feed {
     /// What the program hasn't read yet.
     typed: VecDeque<u8>,
     read: Vec<u8>,
+    /// The part of it that isn't on the screen yet.
+    left: Range<usize>,
     /// Nobody has the terminal open any more, but the program goes on.
     is_left: bool,
 }
@@ -206,6 +226,9 @@ const MOST_ANSWERS: usize = 64 * 1024;
 
 /// As much as is taken in before anybody else gets a turn: the window, which wants to draw, and what was typed.
 const AT_ONCE: usize = 64 * 1024;
+/// Eight bytes can ask for 65,535 letters, so what counts is how long it takes. The clock is looked at after so many bytes.
+const LONGEST: Duration = Duration::from_millis(8);
+const PART: usize = 1024;
 
 pub fn start(
     shell: Shell,
@@ -227,6 +250,7 @@ pub fn start(
         bell: bell.clone(),
         typed: VecDeque::new(),
         read: vec![0; AT_ONCE],
+        left: 0..0,
         is_left: false,
     };
     std::thread::Builder::new()
@@ -257,13 +281,10 @@ impl Feed {
             }
             if ready.ended {
                 // What it wrote at the very end is still on its way. Others in there may go on writing for ever.
-                for _ in 0..64 {
-                    if !self.take_in() {
-                        break;
-                    }
-                }
+                let until = Instant::now() + Duration::from_secs(1);
+                while self.take_in() && Instant::now() < until {}
                 let code = self.shell.code();
-                self.ear.news(|news| news.ended = Some(code));
+                self.ear.end(code);
                 return;
             }
         }
@@ -272,7 +293,10 @@ impl Feed {
     /// Sleeps until there is something to do.
     fn wait(&mut self) -> Option<Ready> {
         let until = self.reader.waits_until();
-        let left = until.map(|until| until.saturating_duration_since(Instant::now()));
+        let left = match self.left.is_empty() {
+            true => until.map(|until| until.saturating_duration_since(Instant::now())),
+            false => Some(Duration::ZERO),
+        };
         let left = left.and_then(|left| Timespec::try_from(left).ok());
         let wanted = match self.typed.is_empty() {
             true => PollFlags::IN,
@@ -285,7 +309,7 @@ impl Feed {
         ];
         let count = if self.is_left { 2 } else { 3 };
         match poll(&mut fds[..count], left.as_ref()) {
-            Ok(0) => {
+            Ok(0) if self.left.is_empty() => {
                 // A program began a picture and didn't finish it in time.
                 self.reader.stop_waiting(&mut self.term.lock());
                 self.ear.output();
@@ -296,7 +320,7 @@ impl Feed {
         }
         let terminal = fds[2].revents();
         let ready = Ready {
-            output: terminal.contains(PollFlags::IN),
+            output: terminal.contains(PollFlags::IN) || !self.left.is_empty(),
             ended: fds[1].revents().contains(PollFlags::IN),
         };
         self.is_left |= terminal.contains(PollFlags::HUP) && !ready.output;
@@ -306,10 +330,10 @@ impl Feed {
         Some(ready)
     }
 
-    /// Reads what is there. False if that was nothing.
+    /// Reads what is there, as far as there is time. False if that was nothing.
     fn take_in(&mut self) -> bool {
         let mut count = 0;
-        while count < self.read.len() {
+        while self.left.is_empty() && count < self.read.len() {
             match rustix::io::read(&self.shell.terminal, &mut self.read[count..]) {
                 Ok(0) => break,
                 Ok(more) => count += more,
@@ -318,12 +342,21 @@ impl Feed {
                 Err(_) => break,
             }
         }
-        if count == 0 {
+        if self.left.is_empty() {
+            self.left = 0..count;
+        }
+        if self.left.is_empty() {
             return false;
         }
+        let from = self.left.start;
         let answers = {
             let mut term = self.term.lock();
-            self.reader.read(&self.read[..count], &mut term);
+            let start = Instant::now();
+            while !self.left.is_empty() && start.elapsed() < LONGEST {
+                let to = (self.left.start + PART).min(self.left.end);
+                self.reader.read(&self.read[self.left.start..to], &mut term);
+                self.left.start = to;
+            }
             self.answers(&term)
         };
         if self.typed.len() < MOST_ANSWERS {
@@ -331,7 +364,7 @@ impl Feed {
         }
         self.write();
         // Not for a picture that a program hasn't finished.
-        if self.reader.held_back() < count {
+        if self.reader.held_back() < self.left.start - from {
             self.ear.output();
         }
         true
@@ -376,8 +409,6 @@ struct Ready {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
     use alacritty_terminal::{
         grid::Dimensions,
         index::{Column, Line as Row, Point},
@@ -462,6 +493,44 @@ mod tests {
         bench.line.write("\x03");
         assert_eq!(bench.end().0, Some(3));
         assert!(bench.screen().contains("caught"));
+    }
+
+    #[test]
+    fn a_few_bytes_that_ask_for_a_lot_leave_time_for_the_window() {
+        // 13 billion letters, from less than a megabyte.
+        let bench = Bench::new(
+            "trap 'exit 3' INT; echo begin; yes \"$(printf 'a\\033[65535bb\\033[65535b')\" | head -n 50000; read x",
+        );
+        while !bench.screen().contains("aaaa") {
+            bench.calls.recv_timeout(Duration::from_secs(20)).unwrap();
+            bench.ear.looked();
+        }
+        for _ in 0..5 {
+            let start = Instant::now();
+            drop(bench.term.lock());
+            let waited = start.elapsed();
+            assert!(waited < Duration::from_secs(2), "{waited:?} for one look");
+        }
+        bench.line.write("\x03");
+        assert_eq!(bench.end().0, Some(3));
+    }
+
+    #[test]
+    fn news_wait_until_the_window_listens_again() {
+        let calls = Arc::new(Mutex::new(0));
+        let heard = calls.clone();
+        let ear = Ear::new(move |_| *heard.lock().unwrap() += 1);
+        let ring = || ear.send_event(Event::Bell);
+        ring();
+        assert!(ear.take_news().bell);
+        ring();
+        ring();
+        assert_eq!(*calls.lock().unwrap(), 1);
+        assert!(ear.listen(), "it rang in between");
+        assert!(ear.take_news().bell);
+        assert!(!ear.listen());
+        ring();
+        assert_eq!(*calls.lock().unwrap(), 2);
     }
 
     #[test]

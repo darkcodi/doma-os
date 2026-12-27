@@ -7,6 +7,7 @@ use doma_toolkit::*;
 use crate::{
     app::{Asking, FIND, MAIN, Msg, SCREEN, TABS, Terminal},
     colors::Ground,
+    feed::Call,
     find::Search,
     links::{self, Target},
     open::Wish,
@@ -624,6 +625,12 @@ impl App for Terminal {
     fn message(&mut self, message: Msg, cx: &mut Cx<Msg>) {
         match message {
             Msg::Call(number, call) => self.called(number, call, cx),
+            Msg::Listen(number) => {
+                let tab = self.place(number).map(|at| &self.tabs[at]);
+                if tab.is_some_and(|tab| tab.listen()) {
+                    self.called(number, Call::News, cx);
+                }
+            }
             Msg::LookInside(number) => {
                 self.looking.retain(|own| *own != number);
                 match self.place(number) {

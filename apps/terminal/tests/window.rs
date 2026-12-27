@@ -525,6 +525,28 @@ fn a_bell_in_the_background_marks_its_tab() {
 }
 
 #[test]
+fn a_flood_of_bells_and_titles_is_news_a_few_times_a_second() {
+    let mut desk = script(
+        "mkfifo go; read x < go; for i in $(seq 3000); do printf \"\\\\007\\\\033]0;title $i\\\\007\"; done; echo over; read x",
+    );
+    let go = desk.folder.path().join("Projects/go");
+    desk.app.wait_until("the script", |_| go.exists());
+    desk.new_tab();
+    std::fs::write(&go, "\n").unwrap();
+    let before = desk.app.counts().views;
+    desk.app.wait_until("a title", |app| {
+        app.node("terminal.tab.1").name.starts_with("title")
+    });
+    desk.app.wait_until("the last title", |app| {
+        app.pass(Duration::from_secs(1));
+        app.node("terminal.tab.1").name == "title 3000"
+    });
+    assert_eq!(desk.app.rings, 1);
+    let views = desk.app.counts().views - before;
+    assert!(views < 100, "{views} for 6000 pieces of news");
+}
+
+#[test]
 fn an_input_method_writes_whole_words() {
     let mut desk = with(vec!["cat".into()]);
     desk.app

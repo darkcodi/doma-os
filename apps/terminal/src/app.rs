@@ -29,11 +29,16 @@ pub const FIND: &str = "terminal.find";
 const BLINK: Duration = Duration::from_millis(530);
 /// After as many it stops, which is ten seconds after something has happened last. Each one wakes up the computer.
 const MOST_BLINKS: u32 = 19;
+/// Between the news of a tab. A program can ring or change its title without an end, and each time is work for the taskbar,
+/// too.
+const REST: Duration = Duration::from_millis(100);
 /// After something was written, the name of the tab is looked up once, and not for each line.
 const SOON: Duration = Duration::from_millis(250);
 
 pub enum Msg {
     Call(u64, Call),
+    /// The rest after the last news of a tab is over.
+    Listen(u64),
     /// Time to look what runs in a tab.
     LookInside(u64),
     Blink,
@@ -309,12 +314,13 @@ impl Terminal {
             }
             return;
         }
+        cx.after(REST, Msg::Listen(number));
         let tab = self.tabs[at].clone();
         let news = tab.news();
         if news.bell {
             let seen = at == self.front && self.active;
-            tab.rang.set(!seen);
-            if !seen {
+            // Once is enough until somebody looks.
+            if !tab.rang.replace(!seen) && !seen {
                 cx.ring(MAIN);
             }
         }

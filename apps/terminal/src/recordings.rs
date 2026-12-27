@@ -239,6 +239,31 @@ fn letters_with_thousands_of_accents_stay_small() {
 
 /// `cargo test -p doma-terminal --release -- --ignored --nocapture speed`
 #[test]
+fn a_letter_repeats_as_often_as_there_is_room() {
+    let mut screen = Screen::new();
+    screen.write(b"-\x1b[79b=\x1b[9b\r\n");
+    assert_eq!(
+        screen.look(),
+        format!("{}\n{}", "-".repeat(80), "=".repeat(10))
+    );
+    // 130 million letters from 16 kilobytes, and what comes after them is still there.
+    for picture in [&b""[..], b"\x1b[?2026h"] {
+        let mut screen = Screen::new();
+        screen.write(picture);
+        screen.write(&b"\x1b[65535b".repeat(2000));
+        screen.write(b"a");
+        screen.write(&b"\x1b[65535b".repeat(2000));
+        screen.write(b"\x1b[?2026l\r\nthe end");
+        assert!(screen.look().ends_with("a\nthe end"));
+        assert!(screen.term.history_size() < 1000);
+    }
+    // Real letters are never too many.
+    let mut screen = Screen::new();
+    screen.write(&b"a".repeat(80 * 1000));
+    assert_eq!(screen.term.history_size(), 1000 - 24);
+}
+
+#[test]
 #[ignore = "measures, and proves nothing"]
 fn speed_of_reading() {
     let line = "The quick brown fox jumps over the lazy dog, and 0123456789 more words follow it to the end.\r\n";
@@ -253,7 +278,7 @@ fn speed_of_reading() {
             for part in text.as_bytes().chunks(4096) {
                 match is_short {
                     true => screen.write(part),
-                    false => parser.advance(&mut Guard::new(&mut screen.term), part),
+                    false => parser.advance(&mut Guard::new(&mut screen.term, part.len()), part),
                 }
             }
             let speed = text.len() as f64 / 1e6 / start.elapsed().as_secs_f64();
@@ -308,7 +333,8 @@ fn the_short_way_leads_to_the_same_cells() {
             let cut = dice.roll(text.len() + 1);
             for part in [&text[..cut], &text[cut..]] {
                 short.write(part);
-                parser.advance(&mut Guard::new(&mut long.term), part);
+                let bytes = part.len() + parser.sync_bytes_count();
+                parser.advance(&mut Guard::new(&mut long.term, bytes), part);
             }
             let same = everything(&short.term) == everything(&long.term);
             assert!(same, "round {round}: {:?}", String::from_utf8_lossy(&text));
