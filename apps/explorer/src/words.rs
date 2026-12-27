@@ -31,6 +31,17 @@ pub fn items(count: u64) -> String {
     counted(count, "item", "items")
 }
 
+/// `3 items selected, 48 KB`. Without the size if nobody knows it, as for folders.
+pub fn selected(sizes: impl IntoIterator<Item = Option<u64>>) -> Option<String> {
+    let sizes: Vec<Option<u64>> = sizes.into_iter().collect();
+    let count = Some(sizes.len() as u64).filter(|count| *count > 0)?;
+    let selected = format!("{} selected", items(count));
+    Some(match sizes.into_iter().sum::<Option<u64>>() {
+        Some(bytes) => format!("{selected}, {}", size(bytes)),
+        None => selected,
+    })
+}
+
 pub fn counted(count: u64, one: &str, many: &str) -> String {
     format!("{} {}", number(count), if count == 1 { one } else { many })
 }
@@ -242,6 +253,10 @@ mod tests {
         assert_eq!(names(&["a", "b", "c", "d"]), "a, b, c and d");
         assert_eq!(names(&["a", "b", "c", "d", "e"]), "a, b, c and 2 more");
         assert_eq!(items(3204), "3,204 items");
+        assert_eq!(selected([]), None);
+        let some = |sizes: &[Option<u64>]| selected(sizes.iter().copied()).unwrap();
+        assert_eq!(some(&[Some(3_000)]), "1 item selected, 3 KB");
+        assert_eq!(some(&[Some(3_000), None]), "2 items selected");
         assert_eq!(number(1_000_000), "1,000,000");
     }
 }

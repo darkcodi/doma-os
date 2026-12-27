@@ -499,6 +499,32 @@ fn properties_say_which_app_opens_a_file() {
 }
 
 #[test]
+fn the_bar_at_the_bottom_says_how_much_is_selected() {
+    let mut s = home("selected");
+    let status = |s: &Screen| s.app.node("explorer.status").name;
+    // The tree is where the words about the selection would be.
+    s.click("explorer.folders");
+    assert_eq!(status(&s), "13 items (4 temporary)");
+    s.app.click("explorer.item.studio-notes.txt");
+    assert_eq!(status(&s), "1 item selected, 3 KB");
+    let with = |s: &mut Screen, item| s.app.click_with(item, MouseButton::Left, Mods::CTRL);
+    with(&mut s, "explorer.item.shopping.txt");
+    assert_eq!(status(&s), "2 items selected, 4 KB");
+    s.look("two");
+    with(&mut s, "explorer.item.Scratch");
+    assert_eq!(
+        status(&s),
+        "3 items selected",
+        "nobody has added up the folder"
+    );
+    s.press("Delete");
+    s.click("explorer.tree.:trash");
+    assert_eq!(status(&s), "3 items");
+    s.app.click("trash.item.0");
+    assert!(status(&s).starts_with("1 item selected"));
+}
+
+#[test]
 fn the_keyboard_picks_single_files() {
     let mut s = home("single");
     let chosen = |s: &Screen| {

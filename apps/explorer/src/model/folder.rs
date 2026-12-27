@@ -316,8 +316,12 @@ impl Folder {
         }
     }
 
-    /// The left end of the status bar: `13 items (4 temporary)`.
+    /// The left end of the status bar: `13 items (4 temporary)`, or `3 items selected, 48 KB`.
     pub fn status(&self) -> String {
+        let size = |entry: &Entry| (!entry.folder && !entry.broken).then_some(entry.size);
+        if let Some(selected) = words::selected(self.chosen().into_iter().map(size)) {
+            return selected;
+        }
         match (&self.reading, self.temporary()) {
             (Reading::Early | Reading::Slow | Reading::Failed(_), _) if self.items.is_empty() => {
                 String::new()

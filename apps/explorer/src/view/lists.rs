@@ -1,6 +1,7 @@
 //! What is in the computer, in the Trash, and in what was cleared away.
 
 use super::folder::{LIST, icon_of};
+use crate::disk::trash::Trashed;
 use crate::home::shown;
 use crate::kinds::{Kind, kind_of};
 use crate::model::{COMPUTER, ClearedList, Explorer, Node, Place, TrashList};
@@ -59,11 +60,9 @@ pub fn computer(files: &Explorer, rows: &BTreeSet<usize>, cx: &ViewCx) -> Parts 
             vec![name, paragraph(what)]
         }
     };
-    (
-        about,
-        or_note(list, "", None),
-        words::items(all.len() as u64),
-    )
+    let status = words::selected(rows.iter().filter(|row| **row < all.len()).map(|_| None));
+    let status = status.unwrap_or_else(|| words::items(all.len() as u64));
+    (about, or_note(list, "", None), status)
 }
 
 pub fn trash(files: &Explorer, list: &TrashList, cx: &ViewCx) -> Parts {
@@ -126,7 +125,10 @@ pub fn trash(files: &Explorer, list: &TrashList, cx: &ViewCx) -> Parts {
         }
         about.push(link("trash.empty", "Empty the Trash"));
     }
-    let status = label_count(list.count(), &list.items);
+    let size = |one: &Trashed| (!one.folder).then_some(one.size);
+    let chosen = list.selected.iter().filter_map(|at| items.get(*at));
+    let status = words::selected(chosen.map(size));
+    let status = status.unwrap_or_else(|| label_count(list.count(), &list.items));
     (about, or_note(rows, "trash.note", note), status)
 }
 
@@ -196,6 +198,8 @@ pub fn cleared(files: &Explorer, list: &ClearedList, cx: &ViewCx) -> Parts {
     }
     about.push(link("cleared.settings", "How long they stay…"));
     let count = list.items.as_ref().and_then(|items| items.as_ref().ok());
-    let status = label_count(count.map_or(0, Vec::len), &list.items);
+    let chosen = list.selected.iter().filter_map(|at| items.get(*at));
+    let status = words::selected(chosen.map(|one| Some(one.size)));
+    let status = status.unwrap_or_else(|| label_count(count.map_or(0, Vec::len), &list.items));
     (about, or_note(rows, "cleared.note", note), status)
 }
