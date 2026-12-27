@@ -6,7 +6,7 @@ use crate::model::apps::Icon;
 use crate::model::changes::Saying;
 use crate::model::menu::{Entry, Kind as Sort, Menu as Which};
 use crate::model::tray::{DARKEST, Picture as ItemPicture, Wish};
-use crate::model::{Act, How, ItemUse, News, Reply, Sent, Taskbar};
+use crate::model::{Act, How, ItemUse, News, Order, Reply, Sent, Taskbar};
 use crate::pictures::{self, Pictures};
 use crate::view::{Shown, place_of};
 use doma_desktop::ToProgram;
@@ -263,6 +263,11 @@ impl Bar {
 
     fn send(&mut self, sent: Vec<Sent>, cx: &mut Cx<Msg>) {
         for sent in sent {
+            if let Order::Copy(text) = sent.order {
+                cx.copy(text);
+                self.model.hear(News::Answer(sent.ticket, Ok(Reply::Done)));
+                continue;
+            }
             match desktop::line(&sent.order) {
                 Some(line) => {
                     cx.desktop(line);

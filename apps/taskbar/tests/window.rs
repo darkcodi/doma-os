@@ -1197,3 +1197,37 @@ fn nothing_covers_the_sign_that_somebody_is_watching() {
     desk.hear(News::Sharing(Vec::new()));
     assert_eq!(layer(&desk), Layer::Top);
 }
+
+#[test]
+fn a_name_from_tailscale_is_copied_in_the_tray() {
+    let mut desk = Desk::new();
+    let device = |name: &str| Peer {
+        name: name.into(),
+        full_name: format!("{name}.olive-heron.ts.net"),
+        address: "100.92.14.2".into(),
+        ssh: Some(name.into()),
+    };
+    desk.hear(News::Tailscale(Some(Tailscale {
+        link: Link::On,
+        devices: vec![device("desktop"), device("harbor")],
+        exits: vec![("n-harbor".into(), "harbor".into())],
+        exit: Some(Exit {
+            id: "n-harbor".into(),
+            name: "harbor".into(),
+            works: true,
+        }),
+    })));
+    desk.save("tailscale");
+    assert_eq!(
+        desk.app.node("tray.tailscale").value.as_deref(),
+        Some("Internet through harbor")
+    );
+    desk.app.click("tray.tailscale");
+    desk.save("tailscale-menu");
+    desk.app.click("tray.tailscale.device.desktop");
+    desk.save("tailscale-device");
+    desk.app.click("tray.tailscale.device.desktop.copy-name");
+    assert_eq!(desk.app.clipboard(), "desktop.olive-heron.ts.net");
+    // The window does that itself.
+    assert_eq!(desk.orders(), []);
+}

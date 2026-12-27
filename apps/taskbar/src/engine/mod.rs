@@ -134,7 +134,7 @@ fn deadline(order: &Order) -> Duration {
         Order::AtRisk => 5,
         Order::Open { .. } | Order::Leave { .. } | Order::KeepVersion => 30,
         // Joining a network and pairing have deadlines of their own, and those are shorter.
-        Order::System(Wish::Join(_) | Wish::Device { .. }) => 120,
+        Order::System(Wish::Join(_) | Wish::Device { .. } | Wish::Tailscale(_)) => 120,
         _ => 15,
     })
 }
@@ -179,10 +179,17 @@ impl Hands {
         let done = |()| Reply::Done;
         match order {
             // See `desktop::line`: the window has the connection to the compositor.
-            Order::Window(..) | Order::WindowMenu(_) | Order::ToggleDesktop => {
+            Order::Window(..) | Order::WindowMenu(_) | Order::ToggleDesktop | Order::Copy(_) => {
                 Err(refusal("The compositor isn't there."))
             }
             Order::Open { app, files } => services::open(self.bus()?, &app, &files).await.map(done),
+            Order::Ssh(target) => {
+                let (app, words) = doma_platform::tailscale::ssh(&target);
+                let opened = services::open(self.bus()?, app, &words).await;
+                opened
+                    .map(done)
+                    .map_err(|_| refusal("If there is none on this computer, Software has some."))
+            }
             Order::Lock => services::lock(self.bus()?).await.map(done),
             Order::AtRisk => services::at_risk(self.bus()?).await.map(Reply::AtRisk),
             Order::Leave { how, anyway } => {

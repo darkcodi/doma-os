@@ -1,9 +1,10 @@
 //! The taskbar.
 
 use doma_taskbar::app::{APP, Bar, Msg, Orders};
-use doma_taskbar::engine::{self, System};
+use doma_taskbar::engine::{self, System, received};
 use doma_taskbar::installed::Places;
 use doma_toolkit::Cx;
+use std::path::PathBuf;
 use std::sync::Arc;
 use tokio::sync::mpsc;
 
@@ -21,16 +22,25 @@ fn begin(items: Vec<String>, cx: &mut Cx<Msg>) -> Orders {
             .await
             .inspect_err(|e| tracing::error!("there is no session bus, so little works: {e}"))
             .ok();
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        let receiver = session_bus
+            .clone()
+            .zip(home.filter(|home| home.is_absolute()));
         let system = async move {
-            if on_a_virtual_screen {
-                return Some(System::pretend().await);
+            let system = match on_a_virtual_screen {
+                true => System::pretend().await,
+                false => System::real()
+                    .await
+                    .inspect_err(|e| {
+                        tracing::error!("there is no system bus, so the tray is empty: {e}")
+                    })
+                    .ok()?,
+            };
+            if let Some((bus, home)) = receiver {
+                let downloads = home.join("Downloads");
+                tokio::spawn(received::follow(bus, system.tailscale.clone(), downloads));
             }
-            System::real()
-                .await
-                .inspect_err(|e| {
-                    tracing::error!("there is no system bus, so the tray is empty: {e}")
-                })
-                .ok()
+            Some(system)
         };
         let setup = engine::Setup {
             session_bus,

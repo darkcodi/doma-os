@@ -11,6 +11,8 @@ use doma_platform::network::{FakeNetwork, Link, Network, NetworkManager, Network
 use doma_platform::power::{Charge, FakePower, Power, PowerState, UPower};
 use doma_platform::region::{FakeRegion, Region, SystemRegion};
 use doma_platform::sound::{self, FakeSound, PipeWire, Sound, SoundDevice, SoundState};
+use doma_platform::tailscale::{self, FakeTailscale, Tailscale, TailscaleState, Tailscaled};
+use std::path::PathBuf;
 use std::sync::Arc;
 use tokio::sync::watch;
 use tokio::task::JoinSet;
@@ -24,6 +26,7 @@ pub struct System {
     pub power: Arc<dyn Power>,
     pub region: Arc<dyn Region>,
     pub light: Arc<dyn Backlight>,
+    pub tailscale: Arc<dyn Tailscale>,
 }
 
 impl System {
@@ -33,12 +36,13 @@ impl System {
         // One that is slow doesn't make the others wait.
         let region = SystemRegion::start(&bus);
         let session = std::env::var("XDG_SESSION_ID").ok();
-        let (network, bluetooth, sound, power, light) = tokio::join!(
+        let (network, bluetooth, sound, power, light, tailscale) = tokio::join!(
             NetworkManager::start(&bus),
             BlueZ::start(&bus),
             PipeWire::start(),
             UPower::start(&bus),
             SystemBacklight::start(&bus, session.as_deref()),
+            Tailscaled::start(&bus),
         );
         Ok(System {
             network: Arc::new(network),
@@ -47,6 +51,7 @@ impl System {
             power: Arc::new(power),
             region: Arc::new(region),
             light: Arc::new(light),
+            tailscale: Arc::new(tailscale),
         })
     }
 
@@ -112,6 +117,7 @@ impl System {
             region: Arc::new(FakeRegion::new()),
             // The design has the menu for one in its scene `laptop`.
             light: Arc::new(FakeBacklight::without_screens()),
+            tailscale: pretended_tailscale(),
         }
     }
 
@@ -122,6 +128,9 @@ impl System {
         }));
         tasks.spawn(watch(self.bluetooth.state(), tell.clone(), |state| {
             News::Bluetooth(bluetooth(state))
+        }));
+        tasks.spawn(watch(self.tailscale.state(), tell.clone(), |state| {
+            News::Tailscale(tailscale(state))
         }));
         tasks.spawn(watch(self.sound.state(), tell.clone(), |state| {
             News::Sound(speakers(state))
@@ -176,6 +185,8 @@ impl System {
                 result
             }
             Wish::Output(id) => self.sound.choose(&id).await,
+            Wish::Tailscale(on) => self.tailscale.set_connected(on).await,
+            Wish::Exit(id) => self.tailscale.set_exit(id.as_deref()).await,
             // The profile service does this one.
             Wish::Night(_) => return Err(refusal("Night light belongs to the profile.")),
         };
@@ -189,6 +200,14 @@ impl System {
             .await
             .map_err(|e| refusal(e.to_string()))
     }
+}
+
+/// The network that all programs of a virtual screen share. It is off without its folder.
+fn pretended_tailscale() -> Arc<FakeTailscale> {
+    let folder = std::env::var_os("DOMA_PERSISTENT").map(PathBuf::from);
+    folder
+        .and_then(|folder| FakeTailscale::following(folder.join("tailscale")).ok())
+        .unwrap_or_else(|| Arc::new(FakeTailscale::absent()))
 }
 
 /// Tells only what looks different.
@@ -258,6 +277,43 @@ fn bluetooth(state: &BluetoothState) -> Option<tray::Bluetooth> {
                 battery: device.battery,
             })
             .collect(),
+    })
+}
+
+fn tailscale(state: &TailscaleState) -> Option<tray::Tailscale> {
+    let address = |device: &tailscale::Device| device.address.map(|address| address.to_string());
+    let online = state.devices.iter().filter(|device| device.online);
+    state.available.then(|| tray::Tailscale {
+        link: match state.status {
+            tailscale::Status::SignedOut => tray::Link::SignedOut,
+            tailscale::Status::SigningIn { .. } => tray::Link::SigningIn,
+            tailscale::Status::Approval => tray::Link::Approval,
+            tailscale::Status::Expired => tray::Link::Expired,
+            tailscale::Status::Off => tray::Link::Off,
+            tailscale::Status::Connecting => tray::Link::Connecting,
+            tailscale::Status::On => tray::Link::On,
+        },
+        devices: online
+            .clone()
+            .map(|device| tray::Peer {
+                name: device.name.clone(),
+                full_name: match state.names {
+                    true => device.full_name.clone(),
+                    false => String::new(),
+                },
+                address: address(device).unwrap_or_default(),
+                ssh: (device.sort != tailscale::Sort::Phone).then(|| state.reach(device)),
+            })
+            .collect(),
+        exits: online
+            .filter(|device| device.exit)
+            .map(|device| (device.id.clone(), device.name.clone()))
+            .collect(),
+        exit: state.exit.as_ref().map(|exit| tray::Exit {
+            id: exit.id.clone(),
+            name: exit.name.clone(),
+            works: exit.works,
+        }),
     })
 }
 

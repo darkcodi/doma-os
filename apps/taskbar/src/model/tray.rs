@@ -9,6 +9,8 @@ use std::sync::Arc;
 pub struct System {
     pub network: Option<Network>,
     pub bluetooth: Option<Bluetooth>,
+    /// The private network. `None` while it is off.
+    pub tailscale: Option<Tailscale>,
     pub sound: Option<Sound>,
     pub battery: Option<Battery>,
     pub night: Option<Night>,
@@ -64,6 +66,82 @@ pub struct Device {
     pub name: String,
     pub used: Use,
     pub battery: Option<u8>,
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Tailscale {
+    pub link: Link,
+    /// The other devices that are online.
+    pub devices: Vec<Peer>,
+    /// Whatever offers itself as an exit node: what to ask for, and its name.
+    pub exits: Vec<(String, String)>,
+    /// The device through which everything goes to the internet.
+    pub exit: Option<Exit>,
+}
+
+/// How far this computer is on its way into the private network.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Link {
+    #[default]
+    SignedOut,
+    /// For the person at the browser.
+    SigningIn,
+    /// For an admin of the network.
+    Approval,
+    Expired,
+    Off,
+    Connecting,
+    On,
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Peer {
+    pub name: String,
+    /// Such as `desktop.olive-heron.ts.net`.
+    pub full_name: String,
+    pub address: String,
+    /// What SSH should connect to. `None` if there is nothing to sign in to, as on a phone.
+    pub ssh: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Exit {
+    pub id: String,
+    pub name: String,
+    /// If not, nothing reaches the internet.
+    pub works: bool,
+}
+
+impl Tailscale {
+    /// In one line.
+    pub fn words(&self) -> String {
+        let words = match (self.link, &self.exit) {
+            (Link::SignedOut, _) => "Nobody has signed in",
+            (Link::SigningIn, _) => "Waiting for your browser",
+            (Link::Approval, _) => "Waiting for approval",
+            (Link::Expired, _) => "Your sign-in has run out",
+            (Link::Off, _) => "Not connected",
+            (Link::Connecting, _) => "Connecting",
+            (Link::On, None) => "Connected",
+            (Link::On, Some(exit)) if exit.works => {
+                return format!("Internet through {}", exit.name);
+            }
+            (Link::On, Some(exit)) => {
+                return format!("No internet, because {} can't be reached", exit.name);
+            }
+        };
+        words.into()
+    }
+
+    /// A small sign on the icon: everything goes through another device, or something is wrong.
+    fn badge(&self) -> Option<&'static str> {
+        match (self.link, &self.exit) {
+            (Link::Expired, _) => Some("badge-problem"),
+            (Link::On, Some(exit)) if exit.works => Some("badge-exit"),
+            (Link::On, Some(_)) => Some("badge-problem"),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -273,6 +351,10 @@ pub enum Wish {
     Brightness(u8),
     Output(String),
     Night(Night),
+    /// Connects to the private network, or disconnects.
+    Tailscale(bool),
+    /// Sends everything to the internet through this device, or through none.
+    Exit(Option<String>),
 }
 
 impl Wish {
@@ -347,6 +429,28 @@ impl Wish {
                 }
             }
             Wish::Night(night) => system.night = Some(*night),
+            Wish::Tailscale(on) => {
+                if let Some(tailscale) = &mut system.tailscale {
+                    tailscale.link = match (on, done) {
+                        (false, _) => Link::Off,
+                        (true, false) => Link::Connecting,
+                        (true, true) => Link::On,
+                    };
+                }
+            }
+            Wish::Exit(id) => {
+                if let Some(tailscale) = &mut system.tailscale {
+                    let chosen = tailscale
+                        .exits
+                        .iter()
+                        .find(|(one, _)| Some(one) == id.as_ref());
+                    tailscale.exit = chosen.map(|(id, name)| Exit {
+                        id: id.clone(),
+                        name: name.clone(),
+                        works: true,
+                    });
+                }
+            }
         }
     }
 }
@@ -367,6 +471,8 @@ pub struct Sign {
     pub on: bool,
     /// How far something is that goes on right now, in percent.
     pub percent: Option<u8>,
+    /// A smaller icon on it.
+    pub badge: Option<&'static str>,
     pub opens: Opens,
 }
 
@@ -392,6 +498,7 @@ impl Sign {
             value,
             on: true,
             percent: None,
+            badge: None,
             opens: Opens::Menu,
         }
     }
@@ -428,6 +535,18 @@ pub fn signs(system: &System) -> Vec<Sign> {
                 signs.push(sign("tray.wifi", icon, "Network", value.into()));
             }
         }
+    }
+    if let Some(tailscale) = &system.tailscale {
+        signs.push(Sign {
+            on: tailscale.link == Link::On,
+            badge: tailscale.badge(),
+            ..sign(
+                "tray.tailscale",
+                "tray-tailscale",
+                "Tailscale",
+                tailscale.words(),
+            )
+        });
     }
     if let Some(bluetooth) = &system.bluetooth {
         let used: Vec<&str> = bluetooth
@@ -503,6 +622,18 @@ pub fn signs(system: &System) -> Vec<Sign> {
     signs
 }
 
+/// Puts what the sign of Tailscale says onto the one for the network, which stands before it.
+pub fn without_tailscale(signs: &mut Vec<Sign>) {
+    let Some(at) = signs.iter().position(|sign| sign.id == "tray.tailscale") else {
+        return;
+    };
+    let tailscale = signs.remove(at);
+    if let Some(network) = signs.iter_mut().find(|sign| sign.id == "tray.wifi") {
+        network.hint = format!("{}\n{}", network.hint, tailscale.hint);
+        network.badge = tailscale.badge;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -570,6 +701,7 @@ mod tests {
                 ..Sound::default()
             }),
             night: Some(Night::Warm),
+            tailscale: None,
             brightness: None,
             battery: Some(Battery {
                 percent: 8,

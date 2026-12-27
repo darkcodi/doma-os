@@ -11,6 +11,7 @@ use doma_platform::network::{FakeNetwork, Security};
 use doma_platform::power::FakePower;
 use doma_platform::region::FakeRegion;
 use doma_platform::sound::FakeSound;
+use doma_platform::tailscale::FakeTailscale;
 use doma_profile::{Activation, Difference};
 use doma_taskbar::engine::{self, System};
 use doma_taskbar::installed::Places;
@@ -54,6 +55,7 @@ impl Running {
                 power: Arc::new(FakePower::new()),
                 region: Arc::new(FakeRegion::new()),
                 light: Arc::new(FakeBacklight::new()),
+                tailscale: Arc::new(FakeTailscale::absent()),
             }))),
             places: Places::from_environment(|_| None),
             items: vec![],

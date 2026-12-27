@@ -2,9 +2,10 @@
 
 use super::apps::{App, Catalog, Icon};
 use super::clock::{self, Month};
-use super::tray::{ItemEntry, Night, Use, Wish};
+use super::tray::{ItemEntry, Link, Night, Tailscale, Use, Wish};
 use super::{Act, ItemUse, Recent, Taskbar};
 use doma_bus::types::{Missed, Shared};
+use doma_look::TailscaleLook;
 
 /// Which menu.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -15,6 +16,8 @@ pub enum Menu {
     More(usize),
     Wifi,
     Bluetooth,
+    /// The private network.
+    Tailscale,
     Volume,
     Night,
     Battery,
@@ -170,7 +173,15 @@ impl Taskbar {
     pub fn menu(&self, menu: &Menu) -> Vec<Entry> {
         match menu {
             Menu::Doma => self.doma(),
-            Menu::Wifi => self.wifi(),
+            Menu::Wifi => match self.tailscale_look {
+                TailscaleLook::List => self.wifi(),
+                TailscaleLook::Places => {
+                    let mut entries = self.wifi();
+                    entries.extend(self.tailscale_part());
+                    entries
+                }
+            },
+            Menu::Tailscale => self.tailscale(),
             Menu::Bluetooth => self.bluetooth(),
             Menu::Volume => self.volume(),
             Menu::Night => self.night(),
@@ -369,6 +380,50 @@ impl Taskbar {
         entries
     }
 
+    /// What a click on the sign of the private network opens.
+    fn tailscale(&self) -> Vec<Entry> {
+        let Some(tailscale) = self.system().tailscale else {
+            return vec![Entry::note("Tailscale isn't running.")];
+        };
+        let mut entries = tailscale_link(&tailscale, "Tailscale");
+        if tailscale.link == Link::On {
+            entries.extend([Entry::separator(), Entry::only(Kind::Heading, "Online")]);
+            entries.extend(online(&tailscale));
+        }
+        if has_exits(&tailscale) {
+            entries.extend([Entry::separator(), Entry::only(Kind::Heading, "Exit node")]);
+            entries.extend(exits(&tailscale));
+        }
+        entries.extend([Entry::separator(), tailscale_settings()]);
+        entries
+    }
+
+    /// The same as a part of the menu for the network, which has less room.
+    fn tailscale_part(&self) -> Vec<Entry> {
+        let Some(tailscale) = self.system().tailscale else {
+            return Vec::new();
+        };
+        let mut entries = vec![Entry::separator(), Entry::only(Kind::Heading, "Tailscale")];
+        entries.extend(tailscale_link(&tailscale, "Connected"));
+        let submenu = |id: &str, text: &str, children| Entry {
+            icon: None,
+            ..Entry::submenu(id, text, "", children)
+        };
+        if tailscale.link == Link::On {
+            let devices = online(&tailscale);
+            entries.push(submenu("tray.tailscale.devices", "Devices", devices));
+        }
+        if has_exits(&tailscale) {
+            entries.push(submenu(
+                "tray.tailscale.exits",
+                "Exit node",
+                exits(&tailscale),
+            ));
+        }
+        entries.push(tailscale_settings());
+        entries
+    }
+
     fn volume(&self) -> Vec<Entry> {
         let Some(sound) = self.system().sound else {
             return vec![Entry::note("Sound isn't running.")];
@@ -529,6 +584,99 @@ impl Taskbar {
         ));
         entries
     }
+}
+
+fn tailscale_settings() -> Entry {
+    Entry::new(
+        "tray.tailscale.settings",
+        "Tailscale settings…",
+        Act::Settings("tailscale".into()),
+    )
+}
+
+/// Whether this computer is connected, or what is missing for that.
+fn tailscale_link(tailscale: &Tailscale, switch: &str) -> Vec<Entry> {
+    let settings = |text: &str| {
+        Entry::new(
+            "tray.tailscale.sign-in",
+            text,
+            Act::Settings("tailscale".into()),
+        )
+    };
+    let on = matches!(tailscale.link, Link::On | Link::Connecting);
+    let mut entries = match tailscale.link {
+        Link::On | Link::Connecting | Link::Off => vec![
+            Entry::new("tray.tailscale.on", switch, Act::Wish(Wish::Tailscale(!on)))
+                .kind(Kind::Check(on)),
+        ],
+        Link::SignedOut => vec![settings("Sign in…")],
+        Link::Expired => vec![Entry::note(tailscale.words()), settings("Sign in again…")],
+        Link::SigningIn | Link::Approval => vec![Entry::note(tailscale.words())],
+    };
+    let broken = tailscale.exit.as_ref().is_some_and(|exit| !exit.works);
+    if tailscale.link == Link::On && broken {
+        entries.push(Entry::note(tailscale.words()));
+    }
+    entries
+}
+
+/// The devices that are online, each with a menu of what can be done with it.
+fn online(tailscale: &Tailscale) -> Vec<Entry> {
+    if tailscale.devices.is_empty() {
+        return vec![Entry::note("No other device")];
+    }
+    let devices = tailscale.devices.iter().take(MOST_LINES).map(|device| {
+        let id = format!("tray.tailscale.device.{}", device.name);
+        let copy = |what: &str, text: &str, value: &str| {
+            Entry::new(format!("{id}.{what}"), text, Act::Copy(value.into()))
+                .enabled(!value.is_empty())
+        };
+        let name = match device.full_name.as_str() {
+            "" => &device.name,
+            whole => whole,
+        };
+        let mut children = vec![
+            copy("copy-name", "Copy name", name),
+            copy("copy-address", "Copy address", &device.address),
+        ];
+        if let Some(target) = &device.ssh {
+            children.push(Entry::new(
+                format!("{id}.ssh"),
+                "Open a terminal with SSH",
+                Act::Ssh(target.clone()),
+            ));
+        }
+        Entry {
+            icon: None,
+            ..Entry::submenu(&id, &device.name, "", children)
+        }
+    });
+    devices.collect()
+}
+
+fn has_exits(tailscale: &Tailscale) -> bool {
+    tailscale.link == Link::On && (!tailscale.exits.is_empty() || tailscale.exit.is_some())
+}
+
+/// None, and every device that offers itself.
+fn exits(tailscale: &Tailscale) -> Vec<Entry> {
+    let used = tailscale.exit.as_ref();
+    let entry = |id: &str, text: &str, wish: Option<String>| {
+        let chosen = used.map(|exit| &exit.id) == wish.as_ref();
+        Entry::new(
+            format!("tray.tailscale.exit.{id}"),
+            text,
+            Act::Wish(Wish::Exit(wish)),
+        )
+        .kind(Kind::Radio(chosen))
+    };
+    let mut entries = vec![entry("none", "None", None)];
+    let offers = tailscale.exits.iter().take(MOST_LINES);
+    entries.extend(offers.map(|(id, name)| entry(name, name, Some(id.clone()))));
+    if let Some(exit) = used.filter(|exit| !tailscale.exits.iter().any(|(id, _)| *id == exit.id)) {
+        entries.push(entry(&exit.name, &exit.name, Some(exit.id.clone())));
+    }
+    entries
 }
 
 /// The files that were opened last, the latest first.

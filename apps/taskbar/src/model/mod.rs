@@ -18,14 +18,15 @@ mod tests;
 use apps::Catalog;
 use changes::{Changes, Known, Saying};
 use doma_bus::types::{Job, JobState, Missed, Shared, Status};
+use doma_look::TailscaleLook;
 use doma_profile::Change;
 use jiff::ZonedDateTime;
 use menu::{Entry, Menu};
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
 use tray::{
-    Battery, Bluetooth, Item, ItemStatus, Key, Network, Night, Opens, Sign, Sound, System, Wish,
-    next_brightness,
+    Battery, Bluetooth, Item, ItemStatus, Key, Network, Night, Opens, Sign, Sound, System,
+    Tailscale, Wish, next_brightness,
 };
 use windows::{Area, Window, WindowRow, Windows};
 
@@ -62,6 +63,7 @@ pub enum News {
 
     Network(Option<Network>),
     Bluetooth(Option<Bluetooth>),
+    Tailscale(Option<Tailscale>),
     Sound(Option<Sound>),
     Battery(Option<Battery>),
     Brightness(Option<u8>),
@@ -129,6 +131,10 @@ pub enum Order {
     Apply(Vec<Change>),
     /// Makes the version that is being looked at the current one.
     KeepVersion,
+    /// Puts text on the clipboard.
+    Copy(String),
+    /// Opens a terminal with SSH on a device of the private network.
+    Ssh(String),
     /// Changes something about the computer. Never `Wish::Night`, which is in the profile.
     System(Wish),
     /// Looks for networks, because someone wants to see them.
@@ -215,6 +221,8 @@ pub enum Act {
     LeaveAnyway(How),
     /// From that dialog.
     ShowFiles,
+    Copy(String),
+    Ssh(String),
     KeepVersion,
     Dismiss,
     Item(String, ItemUse),
@@ -335,6 +343,7 @@ pub struct Taskbar {
     waiting: BTreeMap<Ticket, Order>,
     /// What to do once an order is done.
     then: BTreeMap<Ticket, Wish>,
+    pub tailscale_look: TailscaleLook,
 }
 
 impl Taskbar {
@@ -360,6 +369,7 @@ impl Taskbar {
             ticket: 0,
             waiting: BTreeMap::new(),
             then: BTreeMap::new(),
+            tailscale_look: TailscaleLook::chosen(),
         }
     }
 
@@ -391,6 +401,9 @@ impl Taskbar {
     pub fn signs(&self) -> Vec<Sign> {
         let mut signs = Vec::from_iter(self.changes_sign());
         signs.extend(tray::signs(&self.system()));
+        if self.tailscale_look == TailscaleLook::Places {
+            tray::without_tailscale(&mut signs);
+        }
         signs.extend(self.missed_sign());
         signs
     }
@@ -655,6 +668,7 @@ impl Taskbar {
             }
             News::Network(network) => self.system.network = network,
             News::Bluetooth(bluetooth) => self.system.bluetooth = bluetooth,
+            News::Tailscale(tailscale) => self.system.tailscale = tailscale,
             News::Sound(sound) => self.system.sound = sound,
             News::Battery(battery) => self.system.battery = battery,
             News::Brightness(brightness) => self.system.brightness = brightness,
@@ -741,6 +755,10 @@ impl Taskbar {
         Some(match order {
             Order::Open { app, .. } => format!("{} didn't open", self.apps.name_of(app)),
             Order::Lock => "The screen isn't locked".into(),
+            Order::Ssh(_) => "The terminal didn't open".into(),
+            Order::System(Wish::Tailscale(true)) => "Tailscale didn't connect".into(),
+            Order::System(Wish::Tailscale(false)) => "Tailscale didn't disconnect".into(),
+            Order::System(Wish::Exit(_)) => "The exit node didn't change".into(),
             Order::Apply(_) => "Night light didn't change".into(),
             Order::KeepVersion => "This version wasn't kept".into(),
             Order::System(Wish::Wifi(on)) => {
@@ -785,6 +803,7 @@ impl Taskbar {
             Order::Window(..)
             | Order::WindowMenu(_)
             | Order::ToggleDesktop
+            | Order::Copy(_)
             | Order::System(Wish::Night(_))
             | Order::AtRisk
             | Order::Leave { .. }
@@ -839,6 +858,8 @@ impl Taskbar {
             }),
             Act::Wish(wish) => self.wish(wish),
             Act::Lock => self.one(Order::Lock),
+            Act::Copy(text) => self.one(Order::Copy(text)),
+            Act::Ssh(target) => self.one(Order::Ssh(target)),
             Act::StopSharing(id) => self.one(Order::StopSharing(id)),
             Act::AskToLeave => {
                 let sent = self.send(Order::AtRisk);
@@ -1014,6 +1035,7 @@ impl Taskbar {
             "taskbar.start" => Menu::Doma,
             "tray.wifi" => Menu::Wifi,
             "tray.bluetooth" => Menu::Bluetooth,
+            "tray.tailscale" => Menu::Tailscale,
             "tray.volume" => Menu::Volume,
             "tray.night-light" => Menu::Night,
             "tray.battery" => Menu::Battery,

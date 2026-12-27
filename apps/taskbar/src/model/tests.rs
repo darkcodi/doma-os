@@ -2,7 +2,7 @@
 
 use super::apps::{App, Icon};
 use super::menu::Kind;
-use super::tray::{Device, ItemEntry, Output, Picture, Use, Wifi, Wireless};
+use super::tray::{Device, Exit, ItemEntry, Link, Output, Peer, Picture, Use, Wifi, Wireless};
 use super::*;
 use doma_bus::types::{MissedButton, Reach, Version};
 
@@ -1119,4 +1119,163 @@ fn a_missed_notification_has_the_icon_of_its_app() {
             Icon::look("app")
         ]
     );
+}
+
+/// Connected, with a computer, a phone, and a server that offers itself as an exit node.
+fn tailscale() -> Tailscale {
+    let device = |name: &str, last: u8, ssh: bool| Peer {
+        name: name.into(),
+        full_name: format!("{name}.olive-heron.ts.net"),
+        address: format!("100.92.14.{last}"),
+        ssh: ssh.then(|| format!("{name}.olive-heron.ts.net")),
+    };
+    Tailscale {
+        link: Link::On,
+        devices: vec![
+            device("desktop", 2, true),
+            device("harbor", 5, true),
+            device("pixel", 4, false),
+        ],
+        exits: vec![("n-harbor".into(), "harbor".into())],
+        exit: None,
+    }
+}
+
+fn with_tailscale(look: TailscaleLook) -> Taskbar {
+    let mut bar = bar();
+    bar.tailscale_look = look;
+    bar.hear(News::Tailscale(Some(tailscale())));
+    bar
+}
+
+fn sign(bar: &Taskbar, id: &str) -> Option<Sign> {
+    bar.signs().into_iter().find(|sign| sign.id == id)
+}
+
+#[test]
+fn tailscale_has_a_sign_with_the_devices_and_the_exit_node() {
+    let mut bar = with_tailscale(TailscaleLook::List);
+    assert_eq!(
+        lines(&bar.menu(&Menu::Tailscale)),
+        [
+            "[x] Tailscale",
+            "-",
+            "(Online)",
+            "desktop",
+            "harbor",
+            "pixel",
+            "-",
+            "(Exit node)",
+            "[x] None",
+            "harbor",
+            "-",
+            "Tailscale settings…",
+        ]
+    );
+    let choose = |bar: &mut Taskbar, id: &str| one(bar.choose(&Menu::Tailscale, id));
+    let (_, order) = choose(&mut bar, "tray.tailscale.device.desktop.copy-address");
+    assert_eq!(order, Order::Copy("100.92.14.2".into()));
+    let (_, order) = choose(&mut bar, "tray.tailscale.device.pixel.copy-name");
+    assert_eq!(order, Order::Copy("pixel.olive-heron.ts.net".into()));
+    let (_, order) = choose(&mut bar, "tray.tailscale.device.desktop.ssh");
+    assert_eq!(order, Order::Ssh("desktop.olive-heron.ts.net".into()));
+    let entries = bar.menu(&Menu::Tailscale);
+    assert!(Entry::find(&entries, "tray.tailscale.device.pixel.ssh").is_none());
+
+    let shown = |bar: &Taskbar| {
+        let sign = sign(bar, "tray.tailscale").unwrap();
+        (sign.value, sign.on, sign.badge)
+    };
+    assert_eq!(shown(&bar), ("Connected".into(), true, None));
+    let (ticket, order) = choose(&mut bar, "tray.tailscale.exit.harbor");
+    assert_eq!(order, Order::System(Wish::Exit(Some("n-harbor".into()))));
+    let through = ("Internet through harbor".into(), true, Some("badge-exit"));
+    assert_eq!(shown(&bar), through, "before anyone has answered");
+    bar.hear(News::Answer(ticket, Ok(Reply::Done)));
+    assert_eq!(shown(&bar), through);
+    // It is switched off, and its device goes offline.
+    bar.hear(News::Tailscale(Some(Tailscale {
+        exits: vec![],
+        exit: Some(Exit {
+            id: "n-harbor".into(),
+            name: "harbor".into(),
+            works: false,
+        }),
+        ..tailscale()
+    })));
+    let (words, _, badge) = shown(&bar);
+    assert_eq!(words, "No internet, because harbor can't be reached");
+    assert_eq!(badge, Some("badge-problem"));
+    let (_, order) = choose(&mut bar, "tray.tailscale.exit.none");
+    assert_eq!(order, Order::System(Wish::Exit(None)));
+
+    let (ticket, order) = choose(&mut bar, "tray.tailscale.on");
+    assert_eq!(order, Order::System(Wish::Tailscale(false)));
+    assert_eq!(shown(&bar), ("Not connected".into(), false, None));
+    let (_, order) = one(bar.hear(News::Answer(ticket, no("It didn't answer."))));
+    assert_eq!(
+        order,
+        Order::Tell {
+            title: "Tailscale didn't disconnect".into(),
+            text: "It didn't answer.".into()
+        }
+    );
+    bar.hear(News::Tailscale(None));
+    assert!(sign(&bar, "tray.tailscale").is_none());
+}
+
+#[test]
+fn tailscale_says_what_is_missing_and_settings_does_it() {
+    let mut bar = with_tailscale(TailscaleLook::List);
+    for (link, expected) in [
+        (Link::SignedOut, vec!["Sign in…"]),
+        (Link::SigningIn, vec!["(Waiting for your browser)"]),
+        (Link::Approval, vec!["(Waiting for approval)"]),
+        (
+            Link::Expired,
+            vec!["(Your sign-in has run out)", "Sign in again…"],
+        ),
+        (Link::Off, vec!["Tailscale"]),
+    ] {
+        bar.hear(News::Tailscale(Some(Tailscale {
+            link,
+            ..Tailscale::default()
+        })));
+        let entries = lines(&bar.menu(&Menu::Tailscale));
+        assert_eq!(entries[..expected.len()], expected, "{link:?}");
+        assert_eq!(entries[expected.len()..], ["-", "Tailscale settings…"]);
+        assert!(!sign(&bar, "tray.tailscale").unwrap().on);
+    }
+    let (_, order) = one(bar.choose(&Menu::Tailscale, "tray.tailscale.settings"));
+    assert!(matches!(order, Order::Open { files, .. } if files == ["doma:settings/tailscale"]));
+}
+
+#[test]
+fn tailscale_can_be_a_part_of_the_menu_for_the_network() {
+    let mut bar = with_tailscale(TailscaleLook::Places);
+    assert!(sign(&bar, "tray.tailscale").is_none());
+    let entries = bar.menu(&Menu::Wifi);
+    assert_eq!(
+        lines(&entries)[6..],
+        [
+            "Wi-Fi settings…",
+            "-",
+            "(Tailscale)",
+            "[x] Connected",
+            "Devices",
+            "Exit node",
+            "Tailscale settings…",
+        ]
+    );
+    let devices = Entry::find(&entries, "tray.tailscale.devices").unwrap();
+    assert_eq!(lines(&devices.children), ["desktop", "harbor", "pixel"]);
+    bar.choose(&Menu::Wifi, "tray.tailscale.exit.harbor");
+    let network = sign(&bar, "tray.wifi").unwrap();
+    assert_eq!(network.badge, Some("badge-exit"));
+    assert_eq!(
+        network.hint,
+        "Wi-Fi: Atelier\nTailscale: Internet through harbor"
+    );
+    bar.hear(News::Tailscale(None));
+    assert_eq!(lines(&bar.menu(&Menu::Wifi)).len(), 7);
 }

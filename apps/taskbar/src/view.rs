@@ -260,6 +260,13 @@ impl Shown<'_> {
     fn sign(&self, sign: &Sign, cx: &ViewCx) -> View {
         let sizes = &cx.look().size.taskbar;
         let drawing = icon(sign.icon.as_str(), cx.look().size.icon_small).disabled(!sign.on);
+        let badge = sign
+            .badge
+            .map(|badge| icon(badge, cx.look().size.icon_small));
+        let drawing = match badge {
+            Some(badge) => stack([drawing]).children([badge.at(0.0, 0.0)]).rigid(),
+            None => drawing,
+        };
         let mut parts = vec![drawing];
         if let Some(percent) = sign.percent {
             let bar = View::of("", Role::None, Progress(percent));
