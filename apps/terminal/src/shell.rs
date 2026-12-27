@@ -176,6 +176,10 @@ impl Shell {
 impl Drop for Shell {
     /// As when a window closes: everybody in there hears of it, and nobody is left behind as a zombie.
     fn drop(&mut self) {
+        // Whoever stays in spite of that writes to nobody, and is told so. Otherwise it would wait for ever.
+        if let Ok(nothing) = fs::File::open("/dev/null") {
+            self.terminal = nothing.into();
+        }
         if matches!(self.child.try_wait(), Ok(Some(_))) {
             return;
         }

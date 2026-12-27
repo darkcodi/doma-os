@@ -543,6 +543,24 @@ mod tests {
     }
 
     #[test]
+    fn a_program_that_stays_after_its_tab_hears_that_nobody_reads() {
+        let folder = tempfile::tempdir().unwrap();
+        let end = folder.path().join("end");
+        let bench = Bench::new(&format!(
+            "trap '' HUP; mkfifo {0}; echo begin; while seq 100000; do :; done 2>/dev/null; echo end > {0}",
+            end.display()
+        ));
+        while !bench.screen().contains("begin") && !bench.screen().contains("99") {
+            bench.calls.recv_timeout(Duration::from_secs(20)).unwrap();
+            bench.ear.looked();
+        }
+        drop(bench.line);
+        let (sender, said) = channel();
+        std::thread::spawn(move || sender.send(std::fs::read_to_string(end).unwrap()));
+        assert_eq!(said.recv_timeout(Duration::from_secs(20)).unwrap(), "end\n");
+    }
+
+    #[test]
     fn a_program_that_leaves_its_terminal_can_still_end() {
         let bench = Bench::new("exec <&- >&- 2>&-; sleep 0.1; exit 4");
         assert_eq!(bench.end().0, Some(4));
