@@ -129,14 +129,25 @@ pub struct Changes {
     discarding: Vec<String>,
     /// The change that is being undone was discarded, and has no failed build.
     discards: bool,
-    /// Build once it is discarded, such as when an app goes again. Not if something else waits for a build: when that
+    /// Build once it is discarded, such as when a service goes off again. Not if something else waits for a build: when that
     /// begins is up to the owner.
     build_next: bool,
+    /// A click asks for the apps of the set that nobody works on.
+    trying: Option<Trying>,
     diff: Option<Diff>,
     merge: Option<Merge>,
     alert: Option<Alert>,
     /// Asked as soon as it is known what a restart would erase.
     question: Option<Alert>,
+}
+
+/// The status can be from before the click, and then it says how things were.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Trying {
+    /// The service hasn't answered yet.
+    Asked,
+    /// The next status knows about it.
+    Answered,
 }
 
 const REST_AFTER: Duration = Duration::from_secs(60);
@@ -214,7 +225,14 @@ impl Changes {
         match action {
             Action::GetChanges => self.get_changes(&mut asks),
             Action::Build => {
-                if !self.service.busy(|call| *call == Call::Build) {
+                // An app of the set can fail while a build goes on that has nothing to do with it.
+                let mut pending = self.pending().iter();
+                let app_rests =
+                    pending.any(|p| p.app_of_the_set().is_some() && shown::rests(p.state));
+                if app_rests && self.trying.is_none()
+                    || !self.service.busy(|call| *call == Call::Build)
+                {
+                    self.trying = Some(Trying::Asked);
                     asks.push(self.service.call(Call::Build));
                 }
             }
@@ -299,6 +317,10 @@ impl Changes {
         };
         for (call, result) in self.service.hear(heard, &mut asks) {
             self.done(call, result, now, &mut asks);
+        }
+        if self.trying == Some(Trying::Asked) && !self.service.asking(|call| *call == Call::Build) {
+            self.trying = Some(Trying::Answered);
+            self.refresh(&mut asks);
         }
         match signal {
             Some(Signal::Status) => {
@@ -719,8 +741,7 @@ impl Changes {
         if let Some(first) = ids.pop() {
             self.discarding = ids;
             self.discards = true;
-            let mut pending = self.pending().iter();
-            self.build_next = !pending.any(|pending| pending.state == PendingState::Waiting);
+            self.build_next = !self.pending().iter().any(waits_for_build);
             asks.push(self.service.call(Call::Undo(first)));
         }
     }
@@ -934,9 +955,11 @@ impl Changes {
                 if !status.incoming.is_empty() {
                     self.look_trouble = None;
                 }
-                let waits = |p: &Pending| p.state == PendingState::Waiting;
-                let build = status.pending.iter().any(waits);
+                let build = status.pending.iter().any(waits_for_build);
                 self.status = Some(*status);
+                if !self.again && self.trying == Some(Trying::Answered) {
+                    self.trying = None;
+                }
                 if !self.old && std::mem::take(&mut self.build_next) && build {
                     asks.push(self.service.call(Call::Build));
                 }
@@ -1084,6 +1107,11 @@ impl Changes {
             Err(failure) => self.failed("Push", &failure, asks),
         }
     }
+}
+
+/// The service gets an app of the set by itself, or has a reason not to.
+fn waits_for_build(pending: &Pending) -> bool {
+    pending.state == PendingState::Waiting && pending.app_of_the_set().is_none()
 }
 
 /// What the owner should know about changes that have just come: what another computer stopped keeping, what the next restart

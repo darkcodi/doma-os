@@ -10,8 +10,8 @@ use doma_bus::types::{
     Status, Uncommitted, Version, Visit,
 };
 use doma_profile::{
-    Activation, Difference, Fit, Git, Setup, Setups, Shortcut, Wallpaper, app_title, differences,
-    differences_everywhere,
+    Activation, Difference, Fit, Git, Setup, Setups, Shortcut, Wallpaper, activation_of, app_title,
+    differences, differences_everywhere,
 };
 use jiff::ZonedDateTime;
 use serde_json::json;
@@ -35,6 +35,8 @@ enum Effect {
     Push,
     Look,
     Build,
+    /// Gets an app of the set, or takes it out.
+    App(String),
     Activate,
     Visit(String),
     EndVisit,
@@ -62,7 +64,7 @@ pub struct World {
     pub notice: Option<String>,
     pub at_risk: Vec<String>,
     pub open_to_strangers: bool,
-    /// The next build fails like this.
+    /// The next build or download fails like this.
     pub breaks: Option<(String, String)>,
     /// Calls that fail the next time, whatever they carry.
     pub refuse: Vec<(Call, Failure)>,
@@ -258,7 +260,8 @@ impl World {
         }
     }
 
-    /// The scene of the design: Blender is built, three changes aren't committed, and thinkpad has news.
+    /// The scene of the design: Steam is built, three changes aren't committed, and thinkpad has news. Blender was installed
+    /// last, and is there already.
     pub fn studio() -> World {
         World::studio_at(&noon())
     }
@@ -270,7 +273,7 @@ impl World {
             s.shortcuts.push(shortcut("Super+B", "blender"));
             s.appearance.wallpaper = wallpaper("harbor");
         });
-        world.wait_for("software.apps.blender", PendingState::Built);
+        world.pending.push(steam());
         world.news();
         world.found = true;
         world
@@ -325,23 +328,73 @@ impl World {
         self.signals.push_back(Signal::Status);
     }
 
-    /// Puts one of the uncommitted changes on the list of what isn't active yet.
+    /// Puts one of the uncommitted changes on the list of what isn't active yet, or says another state of what is there. An
+    /// app of the set that is on its way has a job.
     pub fn wait_for(&mut self, key: &str, state: PendingState) {
-        let Some(difference) = self
-            .changes()
-            .into_iter()
-            .find(|difference| difference.key == key)
-        else {
+        let there = self
+            .pending
+            .iter()
+            .map(|pending| pending.difference.clone());
+        let mut all = there.chain(self.changes());
+        let Some(difference) = all.find(|difference| difference.key == key) else {
             return;
         };
         self.pending.retain(|pending| pending.difference.key != key);
-        self.pending.push(Pending {
+        let pending = Pending {
             difference,
             state,
             snapshot: (state == PendingState::Built).then(|| "sha256-studio".into()),
             error: None,
             log: None,
-        });
+        };
+        let app = pending.app_of_the_set().map(str::to_owned);
+        self.pending.push(pending);
+        if let Some(app) = app.filter(|_| state == PendingState::Building) {
+            self.get(&app);
+        }
+    }
+
+    /// Begins the job for an app of the set, which is on the list already.
+    fn get(&mut self, app: &str) {
+        let removed = |pending: &&Pending| pending.difference.text.contains(" removed");
+        let mut pending = self.pending.iter();
+        let pending = pending.find(|pending| pending.app_of_the_set() == Some(app));
+        let text = match pending.filter(removed) {
+            Some(_) => format!("Taking {} out", app_title(app)),
+            None => format!("Getting {} ready", app_title(app)),
+        };
+        let effect = Effect::App(app.into());
+        self.begin("apps", Some(app.into()), &text, effect);
+    }
+
+    fn give_up(&mut self, app: &str) {
+        let mut jobs = self.jobs.values();
+        let job = jobs.find(|job| job.about.as_deref() == Some(app) && is_running(job));
+        if let Some(id) = job.map(|job| job.id.clone()) {
+            self.cancel(&id);
+        }
+    }
+
+    fn cancel(&mut self, id: &str) {
+        self.under_way.retain(|(job, _)| job != id);
+        let Some(job) = self.jobs.get_mut(id) else {
+            return;
+        };
+        job.state = JobState::Cancelled;
+        self.signals.push_back(Signal::Job(Box::new(job.clone())));
+        let app = job.about.clone();
+        let mut pending = self.pending.iter_mut();
+        let pending = pending.find(|p| app.is_some() && p.app_of_the_set() == app.as_deref());
+        if let Some(pending) = pending {
+            pending.state = PendingState::Waiting;
+        }
+        self.signals.push_back(Signal::Status);
+    }
+
+    /// What needs the system. All of it is built together.
+    fn of_the_system(&mut self) -> impl Iterator<Item = &mut Pending> {
+        let pending = self.pending.iter_mut();
+        pending.filter(|pending| pending.app_of_the_set().is_none())
     }
 
     fn head(&self) -> &Made {
@@ -451,12 +504,16 @@ impl World {
     }
 
     fn start(&mut self, kind: &str, text: &str, effect: Effect) -> Result<Reply, Failure> {
+        Ok(Reply::Started(self.begin(kind, None, text, effect)))
+    }
+
+    fn begin(&mut self, kind: &str, about: Option<String>, text: &str, effect: Effect) -> String {
         self.last_job += 1;
         let id = format!("job-{}", self.last_job);
         let job = Job {
             id: id.clone(),
             kind: kind.into(),
-            about: None,
+            about,
             state: JobState::Running,
             text: text.into(),
             percent: Some(0),
@@ -466,8 +523,8 @@ impl World {
         };
         self.jobs.insert(id.clone(), job.clone());
         self.under_way.push_back((id.clone(), effect));
-        self.signals.push_back(Signal::Job(job));
-        Ok(Reply::Started(id))
+        self.signals.push_back(Signal::Job(Box::new(job)));
+        id
     }
 
     /// Answers a call, as the real service would.
@@ -586,21 +643,32 @@ impl World {
                 carry_all(&old, &mut self.work, &key);
                 let known = self.pending.len();
                 self.pending.retain(|pending| pending.difference.key != key);
-                // An app that runs already goes only with a build.
-                if self.pending.len() == known && key.starts_with("software.apps.") {
-                    self.pending.push(Pending {
-                        difference: Difference {
-                            text: "An app removed".into(),
-                            key,
-                            activation: Activation::Rebuild,
-                            sensitive: false,
-                            computers: Vec::new(),
-                        },
-                        state: PendingState::Waiting,
-                        snapshot: None,
-                        error: None,
-                        log: None,
-                    });
+                if let Some(app) = key.strip_prefix("software.apps.").map(str::to_owned) {
+                    self.give_up(&app);
+                    // One that is there already goes again: out of the set at once, and out of the system with a build.
+                    let is_there = self.pending.len() == known;
+                    let of_the_set = activation_of(&key) == Some(Activation::Live);
+                    if is_there {
+                        self.pending.push(Pending {
+                            difference: Difference {
+                                text: format!("{} removed", app_title(&app)),
+                                activation: activation_of(&key).unwrap_or(Activation::Rebuild),
+                                key,
+                                sensitive: false,
+                                computers: Vec::new(),
+                            },
+                            state: match of_the_set {
+                                true => PendingState::Building,
+                                false => PendingState::Waiting,
+                            },
+                            snapshot: None,
+                            error: None,
+                            log: None,
+                        });
+                    }
+                    if is_there && of_the_set {
+                        self.get(&app);
+                    }
                 }
                 self.signals.push_back(Signal::Status);
                 Ok(Reply::Nothing)
@@ -608,9 +676,17 @@ impl World {
             Call::Push => self.start("push", "Pushing", Effect::Push),
             Call::Look => self.start("look", "Looking", Effect::Look),
             Call::Build => {
+                let mut apps = Vec::new();
                 for pending in &mut self.pending {
+                    let app = pending.app_of_the_set();
+                    let app = app.filter(|_| pending.state != PendingState::Building);
+                    apps.extend(app.map(str::to_owned));
                     (pending.state, pending.error, pending.log) =
                         (PendingState::Building, None, None);
+                }
+                // They are first, so the build ends when all of it is there.
+                for app in apps {
+                    self.get(&app);
                 }
                 self.signals.push_back(Signal::Status);
                 self.start("build", "Building", Effect::Build)
@@ -679,15 +755,11 @@ impl World {
                 error: None,
             })),
             Call::Job(id) => match self.jobs.get(id) {
-                Some(job) => Ok(Reply::Job(job.clone())),
+                Some(job) => Ok(Reply::Job(Box::new(job.clone()))),
                 None => Err(Failure::new(Code::NotFound, "There is no such job.")),
             },
             Call::Cancel(id) => {
-                self.under_way.retain(|(job, _)| job != id);
-                if let Some(job) = self.jobs.get_mut(id) {
-                    job.state = JobState::Cancelled;
-                    self.signals.push_back(Signal::Job(job.clone()));
-                }
+                self.cancel(id);
                 Ok(Reply::Nothing)
             }
             Call::AtRisk => Ok(Reply::Paths(self.at_risk.clone())),
@@ -763,7 +835,7 @@ impl World {
         if halfway {
             if let Some(job) = self.jobs.get_mut(&id) {
                 job.percent = Some(50);
-                self.signals.push_back(Signal::Job(job.clone()));
+                self.signals.push_back(Signal::Job(Box::new(job.clone())));
             }
             return true;
         }
@@ -785,16 +857,29 @@ impl World {
                 self.looked = Some(self.now.timestamp().to_string());
                 result = json!({ "versions": self.remote.len() });
             }
+            Effect::App(app) => match self.breaks.take() {
+                Some((error, log)) => {
+                    let mut pending = self.pending.iter_mut();
+                    if let Some(pending) = pending.find(|p| p.app_of_the_set() == Some(&app)) {
+                        pending.state = PendingState::Failed;
+                        (pending.error, pending.log) = (Some(error.clone()), Some(log));
+                    }
+                    failure = Some(("failed", error));
+                }
+                None => self
+                    .pending
+                    .retain(|pending| pending.app_of_the_set() != Some(&app)),
+            },
             Effect::Build => match self.breaks.take() {
                 Some((error, log)) => {
-                    for pending in &mut self.pending {
+                    for pending in self.of_the_system() {
                         (pending.state, pending.snapshot) = (PendingState::Failed, None);
                         (pending.error, pending.log) = (Some(error.clone()), Some(log.clone()));
                     }
                     failure = Some(("build-failed", error));
                 }
                 None => {
-                    for pending in &mut self.pending {
+                    for pending in self.of_the_system() {
                         pending.state = PendingState::Built;
                         pending.snapshot = Some("sha256-studio".into());
                     }
@@ -805,11 +890,12 @@ impl World {
                     .pending
                     .iter()
                     .any(|p| p.difference.activation == Activation::Reboot);
-                for pending in &mut self.pending {
+                for pending in self.of_the_system() {
                     pending.state = PendingState::NeedsRestart;
                 }
                 if !restart {
-                    self.pending.clear();
+                    self.pending
+                        .retain(|pending| pending.app_of_the_set().is_some());
                 }
                 result = json!({ "generation": 13, "needs-restart": restart });
             }
@@ -855,7 +941,7 @@ impl World {
                 (job.state, job.result) = (JobState::Failed, None);
                 (job.code, job.error) = (Some(code.into()), Some(text));
             }
-            self.signals.push_back(Signal::Job(job.clone()));
+            self.signals.push_back(Signal::Job(Box::new(job.clone())));
         }
         self.signals.push_back(Signal::Status);
         true
@@ -886,23 +972,45 @@ impl World {
         self.work = there.setups;
     }
 
-    /// Everything that thinkpad installed has to be built here.
+    /// What thinkpad installed comes by itself.
     fn wait_for_apps(&mut self) {
         let news = Pending {
             difference: Difference {
                 key: "software.apps.thunderbird".into(),
                 text: "Thunderbird installed".into(),
-                activation: Activation::Rebuild,
+                activation: Activation::Live,
                 sensitive: false,
                 computers: Vec::new(),
             },
-            state: PendingState::Built,
-            snapshot: Some("sha256-news".into()),
+            state: PendingState::Building,
+            snapshot: None,
             error: None,
             log: None,
         };
         self.pending.push(news);
+        self.get("thunderbird");
     }
+}
+
+/// An app of the last version that needs a part of the system.
+fn steam() -> Pending {
+    Pending {
+        difference: Difference {
+            key: "software.apps.steam".into(),
+            text: "Steam installed".into(),
+            activation: Activation::Rebuild,
+            sensitive: false,
+            computers: Vec::new(),
+        },
+        state: PendingState::Built,
+        snapshot: Some("sha256-studio".into()),
+        error: None,
+        log: None,
+    }
+}
+
+fn is_running(job: &Job) -> bool {
+    job.state == JobState::Running
 }
 
 fn carry_new(remote: &[Made], setups: &mut Setups) {

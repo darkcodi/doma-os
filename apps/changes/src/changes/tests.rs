@@ -41,17 +41,18 @@ fn it_shows_the_design() {
         ("New from thinkpad", "2 versions, pushed yesterday")
     );
     assert!(shown.new.enabled);
-    let blender = &shown.waiting[0];
+    let steam = &shown.waiting[0];
     assert_eq!(
-        (blender.name.as_str(), blender.state.as_str(), blender.tone),
-        ("Blender", "Built", Tone::Good)
+        (steam.name.as_str(), steam.state.as_str(), steam.tone),
+        ("Steam", "Built", Tone::Good)
     );
-    assert_eq!(blender.app.as_deref(), Some("blender"));
-    assert_eq!(blender.buttons.len(), 1);
+    assert_eq!(steam.app.as_deref(), Some("steam"));
+    assert_eq!(steam.buttons.len(), 1);
     assert_eq!(
-        (blender.buttons[0].id.as_str(), blender.buttons[0].label),
+        (steam.buttons[0].id.as_str(), steam.buttons[0].label),
         ("changes.activate", "Activate")
     );
+    assert_eq!(shown.waiting.len(), 1, "Blender is there already");
     assert_eq!(
         texts(&shown.changes),
         [
@@ -324,7 +325,7 @@ fn an_edit_during_a_status_call_isnt_missed() {
 fn a_build_goes_from_waiting_to_active() {
     let mut world = World::studio();
     world.remote.clear();
-    world.wait_for("software.apps.blender", PendingState::Waiting);
+    world.wait_for("software.apps.steam", PendingState::Waiting);
     let (mut bench, mut changes) = open(world);
     let row = |bench: &Bench, changes: &Changes| shown(bench, changes).waiting[0].clone();
     assert_eq!(row(&bench, &changes).state, "Not built yet");
@@ -357,20 +358,130 @@ fn a_build_goes_from_waiting_to_active() {
 #[test]
 fn several_changes_have_one_button() {
     let mut world = World::studio();
-    world.edit_all(|setup| setup.software.apps.push("gimp".into()));
-    world.wait_for("software.apps.gimp", PendingState::Built);
+    world.edit_all(|setup| setup.software.apps.push("bleachbit".into()));
+    world.wait_for("software.apps.bleachbit", PendingState::Built);
     let (bench, changes) = open(world);
     let waiting = shown(&bench, &changes).waiting;
     let buttons: Vec<usize> = waiting.iter().map(|row| row.buttons.len()).collect();
     assert_eq!(buttons, [1, 0], "where it shows, however long the list is");
-    assert_eq!(waiting[1].name, "GIMP");
+    assert_eq!(waiting[1].app.as_deref(), Some("bleachbit"));
+}
+
+/// `Krita: Downloading 50`, with the buttons behind it.
+fn rows(bench: &Bench, changes: &Changes) -> Vec<String> {
+    let row = |row: &Waiting| {
+        let percent = row.percent.map(|percent| format!(" {percent}"));
+        let labels = row
+            .buttons
+            .iter()
+            .map(|button| format!(" [{}]", button.label));
+        let text = row.error.as_ref().unwrap_or(&row.state);
+        let buttons: String = labels.collect();
+        format!(
+            "{}: {text}{}{buttons}",
+            row.name,
+            percent.unwrap_or_default()
+        )
+    };
+    shown(bench, changes).waiting.iter().map(row).collect()
+}
+
+#[test]
+fn an_app_of_the_set_is_on_its_way_by_itself() {
+    let mut world = World::studio();
+    world.remote.clear();
+    world.edit_all(|setup| setup.software.apps.retain(|app| app != "firefox"));
+    world.wait_for("software.apps.blender", PendingState::Building);
+    world.wait_for("software.apps.firefox", PendingState::Building);
+    let mut bench = Bench::new(world);
+    let (mut changes, asks) = Changes::start(Saved::default());
+    bench.take(asks);
+    bench.quiet(&mut changes);
+    // One job after the other, so that each row has only its own.
+    bench.world.step();
+    bench.quiet(&mut changes);
+    assert_eq!(
+        rows(&bench, &changes),
+        [
+            "Steam: Built [Activate]",
+            "Blender: Downloading 50",
+            "Firefox: Being removed 0"
+        ]
+    );
+    bench.world.step();
+    bench.quiet(&mut changes);
+    assert_eq!(
+        rows(&bench, &changes),
+        ["Steam: Built [Activate]", "Firefox: Being removed 0"]
+    );
+    // What was built goes on without waiting for them, and they without waiting for that.
+    let asks = changes.act(Action::Activate, &bench.world.now);
+    bench.take(asks);
+    bench.quiet(&mut changes);
+    assert_eq!(
+        rows(&bench, &changes),
+        ["Steam: Activating 0", "Firefox: Being removed 0"]
+    );
+    bench.finish(&mut changes);
+    assert_eq!(rows(&bench, &changes), [""; 0]);
+    assert_eq!(count_of(&bench, |call| *call == Call::Build), 0);
+}
+
+#[test]
+fn an_app_that_cant_be_had_is_tried_again_beside_a_build() {
+    let mut world = World::studio();
+    world.remote.clear();
+    let error = "The download broke off. Nothing has changed, and what has arrived is kept.";
+    world.breaks = Some((error.into(), String::new()));
+    world.wait_for("software.apps.blender", PendingState::Building);
+    let (mut bench, mut changes) = open(world);
+    let failed = format!("Blender: {error} [Undo] [Retry]");
+    assert_eq!(
+        rows(&bench, &changes),
+        ["Steam: Built [Activate]".to_owned(), failed.clone()]
+    );
+
+    // Something is built. That takes long, and has nothing to do with it.
+    bench
+        .world
+        .wait_for("software.apps.steam", PendingState::Building);
+    bench.world.signals.push_back(Signal::Status);
+    bench.quiet(&mut changes);
+    assert_eq!(rows(&bench, &changes)[0], failed);
+    assert_eq!(rows(&bench, &changes)[1], "Steam: Building");
+
+    let asks = changes.act(Action::Build, &bench.world.now);
+    assert!(changes.act(Action::Build, &bench.world.now).is_empty());
+    let trying = rows(&bench, &changes);
+    assert_eq!(trying[0], "Blender: Downloading", "at once");
+    bench.world.breaks = Some((error.into(), String::new()));
+    bench.take(asks);
+    bench.quiet(&mut changes);
+    assert_eq!(rows(&bench, &changes)[0], "Blender: Downloading 0");
+    // It fails once more, while the build that began with the same click goes on.
+    (0..2).for_each(|_| assert!(bench.world.step()));
+    bench.quiet(&mut changes);
+    assert!(!bench.world.is_idle());
+    assert_eq!(rows(&bench, &changes)[0], failed);
+}
+
+#[test]
+fn an_app_that_nobody_works_on_waits_for_a_click() {
+    let mut world = World::studio();
+    world.remote.clear();
+    world.pending.clear();
+    world.wait_for("software.apps.blender", PendingState::Waiting);
+    let (mut bench, mut changes) = open(world);
+    assert_eq!(rows(&bench, &changes), ["Blender: Waiting [Build]"]);
+    act(&mut bench, &mut changes, Action::Build);
+    assert_eq!(rows(&bench, &changes), [""; 0]);
 }
 
 #[test]
 fn a_failed_build_says_why_and_offers_retry_and_undo() {
     let mut world = World::studio();
     world.breaks = Some((
-        "Blender needs more space on the disk.".into(),
+        "Steam needs more space on the disk.".into(),
         "error: no space left\n".into(),
     ));
     let (mut bench, mut changes) = open(world);
@@ -378,7 +489,7 @@ fn a_failed_build_says_why_and_offers_retry_and_undo() {
     let row = shown(&bench, &changes).waiting[0].clone();
     assert_eq!(
         row.error.as_deref(),
-        Some("Blender needs more space on the disk.")
+        Some("Steam needs more space on the disk.")
     );
     assert_eq!(row.tone, Tone::Bad);
     assert_eq!(
@@ -390,7 +501,7 @@ fn a_failed_build_says_why_and_offers_retry_and_undo() {
     assert_eq!(labels, ["Show details", "Undo", "Retry"]);
     act(&mut bench, &mut changes, row.buttons[0].action.clone());
     let details = (
-        "Blender installed on desktop".to_owned(),
+        "Steam installed".to_owned(),
         "error: no space left".to_owned(),
     );
     assert_eq!(changes.details_shown(), Some(details));
@@ -408,9 +519,10 @@ fn a_failed_build_says_why_and_offers_retry_and_undo() {
 #[test]
 fn undo_takes_the_change_out_of_the_profile() {
     let mut world = World::studio();
-    world.breaks = Some(("It doesn't build.".into(), String::new()));
+    world.pending.clear();
+    world.breaks = Some(("There is no such app.".into(), String::new()));
+    world.wait_for("software.apps.blender", PendingState::Building);
     let (mut bench, mut changes) = open(world);
-    act(&mut bench, &mut changes, Action::Build);
     let row = shown(&bench, &changes).waiting[0].clone();
     assert_eq!(row.buttons[0].label, "Undo", "there are no details to show");
     act(&mut bench, &mut changes, row.buttons[0].action.clone());
@@ -424,31 +536,45 @@ fn undo_takes_the_change_out_of_the_profile() {
 
 #[test]
 fn discarding_builds_only_what_it_causes_itself() {
-    let blender = |changes: &Changes| {
+    let discard = |bench: &mut Bench, changes: &mut Changes, app: &str| {
+        let key = format!("software.apps.{app}");
         let mut all = changes.uncommitted().iter();
-        let change = all.find(|change| change.difference.key == "software.apps.blender");
-        change.unwrap().id.clone()
-    };
-    let discard = |bench: &mut Bench, changes: &mut Changes| {
-        let id = blender(changes);
+        let change = all.find(|change| change.difference.key == key);
+        let id = change.unwrap().id.clone();
         act(bench, changes, Action::Discard(vec![id]));
         let question = changes.alert().unwrap().buttons[0].choice.clone();
         act(bench, changes, Action::Choose(question));
     };
     // It is active, so it has to go from the system, too.
-    let mut world = World::studio();
-    world.pending.clear();
+    let studio = || {
+        let mut world = World::studio();
+        world.pending.clear();
+        world.edit_all(|setup| setup.software.apps.push("steam".into()));
+        world
+    };
+    let (mut bench, mut changes) = open(studio());
+    discard(&mut bench, &mut changes, "steam");
+    assert_eq!(count_of(&bench, |call| *call == Call::Build), 1);
+
+    // An app of the set goes by itself.
+    let (mut bench, mut changes) = open(studio());
+    discard(&mut bench, &mut changes, "blender");
+    assert_eq!(count_of(&bench, |call| *call == Call::Build), 0);
+    assert!(shown(&bench, &changes).waiting.is_empty());
+
+    // Another one that waits has a reason, and is none to build nothing.
+    let mut world = studio();
+    world.wait_for("software.apps.blender", PendingState::Waiting);
     let (mut bench, mut changes) = open(world);
-    discard(&mut bench, &mut changes);
+    discard(&mut bench, &mut changes, "steam");
     assert_eq!(count_of(&bench, |call| *call == Call::Build), 1);
 
     // Something else waits, and nobody has asked for that yet.
-    let mut world = World::studio();
-    world.pending.clear();
+    let mut world = studio();
     world.edit_all(|setup| setup.system.kernel = doma_profile::Kernel::Latest);
     world.wait_for("system.kernel", PendingState::Waiting);
     let (mut bench, mut changes) = open(world);
-    discard(&mut bench, &mut changes);
+    discard(&mut bench, &mut changes, "steam");
     assert_eq!(count_of(&bench, |call| *call == Call::Build), 0);
 }
 
@@ -634,10 +760,7 @@ fn getting_changes_asks_and_takes_the_answers() {
             ("merge.theirs", "Warmer", "thinkpad", false)
         ]
     );
-    assert_eq!(
-        merge.note,
-        "Your own changes stay. Thunderbird waits in Your changes until you activate it."
-    );
+    assert_eq!(merge.note, "Your own changes stay.");
     assert!(merge.can_take);
 
     act(
@@ -650,7 +773,8 @@ fn getting_changes_asks_and_takes_the_answers() {
     assert_eq!(bench.world.work.common.night_light.warmth, 2700);
     let shown = shown(&bench, &changes);
     assert_eq!(shown.new.text, "Checked just now");
-    assert!(shown.waiting.iter().any(|row| row.name == "Thunderbird"));
+    // Thunderbird has come by itself.
+    assert_eq!(rows(&bench, &changes), ["Steam: Built [Activate]"]);
     assert_eq!(
         shown.changes.len(),
         3,

@@ -98,7 +98,7 @@ impl Link {
                     Some(_) = status.next() => Signal::Status,
                     Some(_) = setup.next() => Signal::Setup,
                     Some(job) = jobs.next() => match job.args().map(|args| read(args.job())) {
-                        Ok(Ok(job)) => Signal::Job(job),
+                        Ok(Ok(job)) => Signal::Job(Box::new(job)),
                         _ => continue,
                     },
                     Some(owner) = owner.next() => match owner {
@@ -157,7 +157,7 @@ impl Lines {
             Call::Visit(version) => Reply::Started(profile.visit(&version).await.map_err(failure)?),
             Call::EndVisit => Reply::Started(profile.end_visit().await.map_err(failure)?),
             Call::KeepVersion => Reply::Text(profile.keep_version().await.map_err(failure)?),
-            Call::Job(id) => Reply::Job(json(profile.job(&id).await)?),
+            Call::Job(id) => Reply::Job(Box::new(json(profile.job(&id).await)?)),
             Call::Cancel(id) => {
                 profile.cancel(&id).await.map_err(failure)?;
                 Reply::Nothing

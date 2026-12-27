@@ -1,7 +1,7 @@
 //! What going to a version does, as one sentence: *Going there removes Blender and its shortcut.*
 
 use doma_changes::words::{and, inside, plain};
-use doma_profile::{Activation, Difference, Shortcut, app_title};
+use doma_profile::{Difference, Shortcut, app_title};
 
 /// How many things the sentence names before it only counts.
 const NAMED: usize = 6;
@@ -172,13 +172,6 @@ pub fn older(apps: &[String]) -> Option<String> {
         true => format!("{names} would become older, and may not open its newer data."),
         false => format!("{names} would become older, and may not open their newer data."),
     })
-}
-
-/// Whether anything here has to be built or fetched.
-pub fn needs_build(differences: &[Difference]) -> bool {
-    differences
-        .iter()
-        .any(|difference| difference.activation >= Activation::Rebuild)
 }
 
 #[cfg(test)]

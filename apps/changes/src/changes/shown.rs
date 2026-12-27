@@ -344,10 +344,17 @@ impl Changes {
         let ready = self.reachable();
         let activating = self.activating();
         let asked = self.service.busy(|call| *call == Call::Build);
-        let building = asked || pending.iter().any(|p| p.state == PendingState::Building);
+        // Only what needs the system is built together. Each app of the set is on its way by itself.
+        let of_the_system = |p: &Pending| p.app_of_the_set().is_none();
+        let mut together = pending.iter().filter(|p| of_the_system(p));
+        let building = asked || together.any(|p| p.state == PendingState::Building);
         let build = self.service.under_way("build");
-        // One click activates all that is built and builds all that waits. So the button is there once, at the last one.
-        let first = |state: PendingState| pending.iter().position(|p| p.state == state);
+        // One click activates all that is built and builds all that waits. So the button is there once, at the first one that
+        // it does something for.
+        let first = |state: PendingState| {
+            let is_busy = |p: &Pending| building && rests(state) && of_the_system(p);
+            pending.iter().position(|p| p.state == state && !is_busy(p))
+        };
 
         let row = |(at, pending): (usize, &Pending)| {
             let key = pending.difference.key.clone();
@@ -368,8 +375,29 @@ impl Changes {
                 label,
                 action,
             };
+            if let Some(app) = pending.app_of_the_set() {
+                let is_asked = self.trying.is_some() && rests(pending.state);
+                if is_asked || pending.state == PendingState::Building {
+                    row.state = "Downloading".into();
+                    if let Some((name, _)) = pending.difference.text.split_once(" removed") {
+                        (row.name, row.state) = (name.into(), "Being removed".into());
+                    }
+                    let job = self.service.about_app(app);
+                    row.percent = job.and_then(|job| job.percent);
+                    return row;
+                }
+            }
             match pending.state {
-                PendingState::Failed if building => row.state = "Waiting".into(),
+                PendingState::Waiting if pending.app_of_the_set().is_some() => {
+                    row.state = "Waiting".into();
+                    if here(PendingState::Waiting) {
+                        row.buttons
+                            .push(button("changes.build", "Build", Action::Build));
+                    }
+                }
+                PendingState::Failed if building && of_the_system(pending) => {
+                    row.state = "Waiting".into();
+                }
                 PendingState::Waiting | PendingState::Building if building => {
                     row.state = "Building".into();
                     row.percent = build.and_then(|job| job.percent);
@@ -558,6 +586,11 @@ impl Changes {
     }
 }
 
+/// Nobody works on it, and a click can change that.
+pub(super) fn rests(state: PendingState) -> bool {
+    matches!(state, PendingState::Waiting | PendingState::Failed)
+}
+
 /// The end of a change's control ID. The design calls them `app-blender` and `cut-Super-B`.
 fn control_name(key: &str) -> String {
     const NAMES: &[(&str, &str)] = &[
@@ -649,7 +682,7 @@ fn named(setting: &str) -> String {
     }
 }
 
-/// `Your own changes stay. Thunderbird waits in Your changes until you activate it.`
+/// `Your own changes stay. Steam waits in Your changes until you activate it.` Most apps are there by themselves.
 fn your_own_stay(incoming: &Incoming) -> String {
     let build: Vec<String> = incoming
         .differences
@@ -672,5 +705,37 @@ fn your_own_stay(incoming: &Incoming) -> String {
             format!("{stay} {a} and {b} wait in Your changes until you activate them.")
         }
         _ => format!("{stay} What has to be built waits in Your changes until you activate it."),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use doma_profile::{Difference, activation_of};
+
+    #[test]
+    fn only_what_needs_the_system_waits_after_get_changes() {
+        let note = |apps: &[&str]| {
+            let differences = apps.iter().map(|app| {
+                let key = format!("software.apps.{app}");
+                Difference {
+                    text: format!("{} installed", doma_profile::app_title(app)),
+                    activation: activation_of(&key).unwrap(),
+                    key,
+                    sensitive: false,
+                    computers: Vec::new(),
+                }
+            });
+            your_own_stay(&Incoming {
+                versions: Vec::new(),
+                differences: differences.collect(),
+                questions: Vec::new(),
+            })
+        };
+        assert_eq!(note(&["thunderbird"]), "Your own changes stay.");
+        assert_eq!(
+            note(&["thunderbird", "steam"]),
+            "Your own changes stay. Steam waits in Your changes until you activate it."
+        );
     }
 }

@@ -57,7 +57,7 @@ pub enum Reply {
     Paths(Vec<String>),
     /// The work goes on as a job with this ID.
     Started(String),
-    Job(Job),
+    Job(Box<Job>),
     /// A job that [`Reply::Started`] announced is done, with its result.
     Finished(Option<Value>),
     Status(Box<Status>),
@@ -117,7 +117,7 @@ pub enum Signal {
     Status,
     /// Settings that need no build have changed.
     Setup,
-    Job(Job),
+    Job(Box<Job>),
     /// The service stopped. Nothing it was asked will be answered.
     Gone,
     /// It is there, for the first time or again.
@@ -186,6 +186,21 @@ impl Service {
         jobs.max_by_key(|job| number(&job.id))
     }
 
+    /// The job that gets this app of the set or takes it out. The newest one.
+    pub fn about_app(&self, app: &str) -> Option<&Job> {
+        let jobs = self
+            .jobs
+            .values()
+            .filter(|job| job.kind == "apps" && !ended(job));
+        let jobs = jobs.filter(|job| job.about.as_deref() == Some(app));
+        jobs.max_by_key(|job| number(&job.id))
+    }
+
+    /// Whether a call like this has no answer yet. With one, its job may go on for long.
+    pub fn asking(&self, like: impl Fn(&Call) -> bool) -> bool {
+        self.waiting.values().any(like)
+    }
+
     /// Takes in what was heard. Returns the calls that are done now, with how they went. A call that turned into a job
     /// is done when the job is.
     pub fn hear(
@@ -200,7 +215,7 @@ impl Service {
                     return Vec::new();
                 };
                 match (call, answer) {
-                    (Call::Job(id), Ok(Reply::Job(job))) if job.id == id => self.moved(job),
+                    (Call::Job(id), Ok(Reply::Job(job))) if job.id == id => self.moved(*job),
                     // Too old to be remembered. It ended, and nobody can say how.
                     (Call::Job(id), Err(failure)) => self.ended(&id, Err(failure)),
                     (Call::Job(_), Ok(_)) => Vec::new(),
@@ -216,7 +231,7 @@ impl Service {
                     (call, answer) => vec![(call, answer)],
                 }
             }
-            Heard::Signal(Signal::Job(job)) => self.moved(job),
+            Heard::Signal(Signal::Job(job)) => self.moved(*job),
             Heard::Signal(Signal::Gone) => {
                 self.jobs.clear();
                 let waiting = std::mem::take(&mut self.waiting).into_values();
@@ -368,7 +383,7 @@ mod tests {
 
         let mut asks = Vec::new();
         let done = service.hear(
-            Heard::Signal(Signal::Job(job("job-1", JobState::Failed))),
+            Heard::Signal(Signal::Job(job("job-1", JobState::Failed).into())),
             &mut asks,
         );
         assert!(matches!(&done[..], [(Call::Push, Err(f))] if f.code == Code::NeedsChanges));
@@ -383,7 +398,7 @@ mod tests {
         assert!(
             service
                 .hear(
-                    Heard::Signal(Signal::Job(job("job-1", JobState::Done))),
+                    Heard::Signal(Signal::Job(job("job-1", JobState::Done).into())),
                     &mut asks
                 )
                 .is_empty()
@@ -401,14 +416,14 @@ mod tests {
             panic!("{asks:?}");
         };
         service.hear(
-            Heard::Signal(Signal::Job(job("job-1", JobState::Done))),
+            Heard::Signal(Signal::Job(job("job-1", JobState::Done).into())),
             &mut Vec::new(),
         );
         assert_eq!(
             answer(
                 &mut service,
                 *late,
-                Reply::Job(job("job-1", JobState::Running))
+                Reply::Job(job("job-1", JobState::Running).into())
             )
             .1,
             0
@@ -437,7 +452,7 @@ mod tests {
         let mut service = Service::default();
         for id in ["job-9", "job-10"] {
             service.hear(
-                Heard::Signal(Signal::Job(job(id, JobState::Running))),
+                Heard::Signal(Signal::Job(job(id, JobState::Running).into())),
                 &mut Vec::new(),
             );
         }
@@ -452,7 +467,7 @@ mod tests {
         let mut service = Service::default();
         for i in 0..500 {
             let done = job(&format!("job-{i}"), JobState::Done);
-            service.hear(Heard::Signal(Signal::Job(done)), &mut Vec::new());
+            service.hear(Heard::Signal(Signal::Job(done.into())), &mut Vec::new());
         }
         assert_eq!(service.jobs.len(), REMEMBERED);
     }

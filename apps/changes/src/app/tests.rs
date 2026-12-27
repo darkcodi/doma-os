@@ -151,18 +151,18 @@ fn a_build_fails_and_works_the_second_time() {
         .map(|at| format!("building step {at} of a very long log with long lines in it\n"))
         .collect();
     world.breaks = Some((
-        "Blender couldn't be built, because the disk is full. Free some space, then try again."
+        "Steam couldn't be built, because the disk is full. Free some space, then try again."
             .into(),
         log,
     ));
-    world.wait_for("software.apps.blender", PendingState::Waiting);
+    world.wait_for("software.apps.steam", PendingState::Waiting);
     let stage = Stage::new(world);
     let mut app = open(&stage);
     app.click("changes.build");
     app.wait_until("the failure", |app| app.has("changes.retry"));
     app.wait();
     picture(&mut app, "changes-failed");
-    app.click("changes.details.software-apps-blender");
+    app.click("changes.details.software-apps-steam");
     assert_eq!(windows(&app), ["main", "details"]);
     picture(&mut app, "changes-failed-details");
     app.press("Escape");
@@ -234,26 +234,54 @@ fn a_part_that_shows_at_the_next_start_is_there_with_the_restart() {
 #[test]
 fn a_build_shows_how_far_it_is() {
     let mut world = World::studio();
-    world.wait_for("software.apps.blender", PendingState::Waiting);
+    world.wait_for("software.apps.steam", PendingState::Waiting);
     let stage = Stage::still(world);
     let mut app = open(&stage);
     app.click("changes.build");
     app.wait_until("the build", |app| {
-        app.has("changes.progress.software-apps-blender")
+        app.has("changes.progress.software-apps-steam")
     });
     // The look when the window opened comes first: both halves of it, and then the first half of the build.
     stage
         .world
         .with(|world| (0..3).for_each(|_| assert!(world.step())));
     app.wait_until("half of it", |app| {
-        app.has("changes.progress.software-apps-blender")
+        app.has("changes.progress.software-apps-steam")
             && app
-                .node("changes.progress.software-apps-blender")
+                .node("changes.progress.software-apps-steam")
                 .value
                 .as_deref()
                 == Some("50")
     });
     picture(&mut app, "changes-building");
+}
+
+#[test]
+fn an_app_on_its_way_shows_how_far_it_is_and_then_is_active() {
+    let mut world = World::studio();
+    world.pending.clear();
+    world.wait_for("software.apps.blender", PendingState::Building);
+    let stage = Stage::still(world);
+    let mut app = open(&stage);
+    let (state, bar) = (
+        "changes.state.software-apps-blender",
+        "changes.progress.software-apps-blender",
+    );
+    assert_eq!(app.node(state).name, "Downloading");
+    assert_eq!(
+        app.node("changes.status").name,
+        "1 change is not active yet."
+    );
+    stage.world.with(|world| assert!(world.step()));
+    app.wait_until("half of it", |app| {
+        app.has(bar) && app.node(bar).value.as_deref() == Some("50")
+    });
+    assert!(!app.has("changes.activate") && !app.has("changes.build"));
+    picture(&mut app, "changes-on-its-way");
+    stage.world.with(|world| assert!(world.step()));
+    app.wait_until("the app", |app| {
+        app.has("changes.waiting") && app.node("changes.waiting").name == "Everything is active."
+    });
 }
 
 #[test]
@@ -315,7 +343,7 @@ fn very_much_of_everything_still_fits() {
         let app = format!("{long}{at}");
         world.edit_all(|setup| setup.software.apps.push(app.clone()));
         if at < 30 {
-            world.wait_for(&format!("software.apps.{app}"), PendingState::Built);
+            world.wait_for(&format!("software.apps.{app}"), PendingState::Waiting);
         }
     }
     for at in 0..12 {
@@ -371,10 +399,11 @@ fn a_small_window_and_long_words_leave_everything_in_reach() {
         long evening, with darktable, OBS Studio and so on, and nobody will ever read it to the end"
         .into();
     world.wait_for("software.apps.blender", PendingState::Failed);
-    let mut another = world.pending[0].clone();
+    let mut another = world.pending[1].clone();
     another.difference.key = "software.apps.krita".into();
     another.difference.text = "Krita installed".into();
     world.pending.push(another);
+    world.pending.remove(0);
     for pending in &mut world.pending {
         pending.error =
             Some("This version couldn't be built. The running system is unchanged.".into());
@@ -496,6 +525,7 @@ fn long_bad_news_fit_into_a_small_window() {
     };
     let failed = |world: &mut World| {
         let text = "This version couldn't be built. The running system is unchanged. ".repeat(5);
+        world.pending.clear();
         world.wait_for("software.apps.blender", PendingState::Failed);
         world.pending[0].error = Some(text);
         world.pending[0].log = Some("error: builder failed".into());
