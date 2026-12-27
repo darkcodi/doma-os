@@ -1,6 +1,6 @@
 //! What the compositor is started with. `main.rs` reads it from the command line, tests build it by hand.
 
-use std::{os::fd::OwnedFd, path::PathBuf};
+use std::{os::fd::OwnedFd, path::PathBuf, time::Duration};
 
 use doma_screens::protocol::Display;
 
@@ -132,6 +132,9 @@ pub struct Options {
     pub satellite: Option<PathBuf>,
     /// This process is the app proxy, whatever its program is called. For tests, which run the proxy themselves.
     pub app_proxy: Option<i32>,
+    /// How long a display may show the picture of whoever had it before, while the parts of the desktop start
+    /// (`compositor/src/whole.rs`).
+    pub whole_within: Duration,
 }
 
 /// The color of the desktop. It is there from the first moment, so that nothing flashes between the unlock screen, the sign-in and
@@ -164,6 +167,7 @@ impl Default for Options {
             state: None,
             satellite: None,
             app_proxy: None,
+            whole_within: Duration::ZERO,
         }
     }
 }

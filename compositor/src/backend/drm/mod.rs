@@ -12,9 +12,9 @@
 //! | The lid closes | The laptop's panel goes off if there is another display |
 //!
 //! The rest is in the files of this folder: [`layout`] decides which displays are on and in which mode, [`card`] talks to one
-//! graphics card, [`way`] has the two ways to draw, [`names`] knows what a display is called, [`light`] makes it warmer, and
-//! [`rhythm`] knows when pictures come. Everything that decides something is plain code with tests. What talks to the kernel is
-//! tested in a virtual machine.
+//! graphics card, [`way`] has the two ways to draw, [`names`] knows what a display is called, [`light`] makes it warmer,
+//! [`rhythm`] knows when pictures come, and `stay` keeps a display from going dark between two programs. Everything that decides
+//! something is plain code with tests. What talks to the kernel is tested in a virtual machine.
 //!
 //! **Never start it on the owner's computer**, because it would take over the displays.
 
@@ -23,6 +23,7 @@ pub mod layout;
 pub mod light;
 pub mod names;
 pub mod rhythm;
+mod stay;
 mod way;
 
 use std::{
@@ -401,6 +402,7 @@ impl<W: Way> Drm<W> {
 
         drm.scan(state);
         drm.arrange(state, How::Somehow)?;
+        state.wait_for_whole_pictures();
         if let Some(output) = state.displays.outputs().next() {
             // Not in a corner, where nobody finds it.
             let area = geometry(output).to_f64();
@@ -478,9 +480,16 @@ impl<W: Way> Drm<W> {
         }
         let plugged = self.plugged();
         let wanted = self.wish.resolve(&plugged, self.lid_closed, self.dark);
-        let result = self
-            .targets(&wanted, how)
-            .and_then(|targets| self.apply(targets, how));
+        let result = self.targets(&wanted, how).and_then(|targets| {
+            for (index, card) in self.cards.iter_mut().enumerate() {
+                let mut pipes = vec![None; card.heads.len()];
+                for target in targets.iter().filter(|target| target.card == index) {
+                    pipes[target.head] = target.wanted.as_ref().map(|(_, pipe)| *pipe);
+                }
+                card.go_on(&pipes);
+            }
+            self.apply(targets, how)
+        });
         self.tell(state);
         result
     }
@@ -505,7 +514,8 @@ impl<W: Way> Drm<W> {
                     .iter()
                     .map(|(place, _)| {
                         let head = &card.heads[*place];
-                        (head.pipes.clone(), head.lit.as_ref().map(|lit| lit.crtc))
+                        let now = head.lit.as_ref().map(|lit| lit.crtc);
+                        (head.pipes.clone(), now.or(head.found))
                     })
                     .collect();
                 if let Some(pipes) = layout::share_pipes(&possible) {
@@ -898,7 +908,9 @@ fn shown<W: Way>(
     };
     lit.held = None;
     lit.rhythm.shown(time);
-    if let Err(error) = lit.surface.frame_submitted() {
+    if let Some(surface) = &mut lit.surface
+        && let Err(error) = surface.frame_submitted()
+    {
         tracing::warn!("A picture didn't make it to {}: {error}", output.name());
     }
     let output = output.clone();
@@ -1059,6 +1071,7 @@ impl<W: Way> Backend for Drm<W> {
         }
         let shown = lit
             .surface
+            .as_ref()?
             .with_compositor(|compositor| compositor.surface().plane_info().formats.clone());
         Some(super::Gpu {
             device: card.node.dev_id(),
@@ -1083,9 +1096,8 @@ impl<W: Way> Backend for Drm<W> {
 
     fn stop(&mut self, _: &mut State) {
         self.libinput.suspend();
-        // Nobody has to turn the displays off one by one. Whoever comes next sets them up anyway.
         for card in &mut self.cards {
-            card.manager.pause();
+            card.leave();
         }
     }
 }

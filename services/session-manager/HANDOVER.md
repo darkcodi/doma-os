@@ -73,6 +73,7 @@ Right after starting the compositor, the session manager connects to `doma/deskt
 | `{"type":"lock","request":3}` * | Cover every display at once, without waiting for a lock screen. Answer with a `lock` line, also if the session was covered already. `done` is welcome and not needed |
 | `{"type":"lock-screen","pid":4711}` * | This process is the lock screen. Let no other one lock or unlock |
 | `{"type":"token","request":5,"app":"blender"}` * | `done` with `{"token":"…"}` |
+| `{"type":"stay"}` * | The session ends. Every display keeps the picture that it has now, whatever its programs do, unless the session is covered. It also stays when the compositor has ended, until the next program has a picture of its own |
 
 For a shortcut that does something to a window, the session manager opens a second connection. It asks for the `windows`, answers with `{"type":"window","id":7,"do":"close"}` and is gone. So it needn't follow every change of a title.
 

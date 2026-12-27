@@ -1253,6 +1253,10 @@ impl Session {
             Effect::Notice { title, text } => self.notify(title, text),
             Effect::Ending => {
                 self.tell(Tell::Going);
+                // Before the first part goes, so that nobody sees the desktop fall apart.
+                if let Some((_, link)) = &self.link {
+                    link.send(&ToCompositor::Stay);
+                }
                 for pid in self.launched.keys() {
                     process::signal_group(*pid, Signal::Terminate);
                 }

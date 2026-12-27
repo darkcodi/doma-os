@@ -898,6 +898,11 @@ async fn signing_out_stops_everything_in_order_and_leaves_nothing() {
             .unwrap_or_else(|| panic!("{who} wasn't asked to stop"))
     };
     assert!(at("explorer") < at("compositor") && at("taskbar") < at("compositor"));
+    // Nobody sees how the parts go one by one.
+    let stays = rest
+        .iter()
+        .position(|h| h.who == "compositor" && h.what == "stay");
+    assert!(stays.is_some_and(|stays| stays < at("compositor")));
     assert!(at("compositor") < at("profile-service"));
     let stopped = rest.iter().find(|h| h.who == "systemd" && h.what == "stop");
     assert_eq!(stopped.unwrap().data, "doma-session.target");

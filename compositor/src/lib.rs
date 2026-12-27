@@ -115,5 +115,6 @@ pub mod sockets;
 pub mod state;
 pub mod steady;
 pub mod thirdparty;
+mod whole;
 pub mod windows;
 pub mod wm;

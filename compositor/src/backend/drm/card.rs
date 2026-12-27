@@ -2,6 +2,7 @@
 
 use smithay::{
     backend::{
+        allocator::Fourcc,
         drm::{
             DrmDevice, DrmError, DrmEvent, DrmNode,
             compositor::{FrameError, FrameFlags, PrimaryPlaneElement, RenderFrameError},
@@ -12,7 +13,7 @@ use smithay::{
     output::{Output, PhysicalProperties},
     reexports::{
         calloop::RegistrationToken,
-        drm::control::{Device as _, ModeFlags, ModeTypeFlags, connector, crtc},
+        drm::control::{self, Device as _, ModeFlags, ModeTypeFlags, connector, crtc},
     },
 };
 use smithay_drm_extras::drm_scanner::ConnectorScanner;
@@ -22,6 +23,7 @@ use super::{
     light,
     names::{Identity, identify},
     rhythm::Rhythm,
+    stay,
     way::{Manager, Opened, Surface, Way},
 };
 use crate::{
@@ -44,6 +46,8 @@ pub(super) struct Card<W: Way> {
     pub manager: Manager<W>,
     connectors: ConnectorScanner,
     pub events: RegistrationToken,
+    /// Nothing on it was changed yet.
+    is_new: bool,
 }
 
 /// A display that is plugged in, on or off.
@@ -58,6 +62,8 @@ pub(super) struct Head<W: Way> {
     subpixel: smithay::output::Subpixel,
     /// The pipes it can use.
     pub pipes: Vec<crtc::Handle>,
+    /// The pipe that shows the picture of whoever had this display before, as long as that goes on.
+    pub found: Option<crtc::Handle>,
     pub lit: Option<Lit<W>>,
     /// What apps know it as. It stays while a layout is tried and taken back, so that they notice nothing.
     pub output: Option<Output>,
@@ -67,7 +73,8 @@ pub(super) struct Head<W: Way> {
 
 /// A display that shows pictures.
 pub(super) struct Lit<W: Way> {
-    pub surface: Surface<W>,
+    /// `None` as long as the display shows the picture of whoever had it before. The first own one makes it.
+    pub surface: Option<Surface<W>>,
     pub crtc: crtc::Handle,
     pub placed: Placed,
     /// Only counts what changed.
@@ -142,7 +149,7 @@ pub(super) fn nothing() -> Drawing {
 }
 
 impl<W: Way> Card<W> {
-    /// Takes over a card and turns off whatever it shows.
+    /// Takes over a card. Whatever it shows stays for now, see [`Card::go_on`].
     pub fn new(
         state: &State,
         engine: &mut W::Engine,
@@ -155,7 +162,7 @@ impl<W: Way> Card<W> {
             BackendError::Draw(format!("A graphics card can't be used: {error}"))
         };
         let (device, notifier) =
-            DrmDevice::new(opened.fd.clone(), true).map_err(|error| failed(&error))?;
+            DrmDevice::new(opened.fd.clone(), false).map_err(|error| failed(&error))?;
         let manager = W::manage(engine, opened, device, others)?;
         let events = state
             .loop_handle
@@ -168,6 +175,7 @@ impl<W: Way> Card<W> {
             manager,
             connectors: ConnectorScanner::new(),
             events,
+            is_new: true,
         })
     }
 
@@ -214,7 +222,49 @@ impl<W: Way> Card<W> {
             let place = |head: &Head<W>| (!head.plugged.built_in, u32::from(head.connector));
             place(one).cmp(&place(other))
         });
+        if self.is_new {
+            let shown = stay::shown(self.manager.device());
+            for head in &mut self.heads {
+                let same = |(connector, _): &&(_, _)| *connector == head.connector;
+                head.found = shown.iter().find(same).map(|(_, pipe)| *pipe);
+            }
+        }
         gone
+    }
+
+    /// Before anything is changed for the first time: `wanted` has the pipe for each of [`Card::heads`]. Displays that stay on
+    /// theirs go on showing what they show. If anything else would have to change, all of them start from nothing, because the
+    /// kernel takes no pipe that another display still has.
+    pub fn go_on(&mut self, wanted: &[Option<crtc::Handle>]) {
+        if !std::mem::take(&mut self.is_new) {
+            return;
+        }
+        let device = self.manager.device();
+        let stays = |(connector, pipe): &(connector::Handle, crtc::Handle)| {
+            let mut heads = self.heads.iter().zip(wanted);
+            heads.any(|(head, wanted)| head.connector == *connector && *wanted == Some(*pipe))
+        };
+        let result = match stay::shown(device).iter().all(stays) {
+            true => stay::only_pictures(device),
+            false => Err(std::io::Error::other("they are connected in another way")),
+        };
+        if let Err(why) = result {
+            tracing::info!("The displays are set up from nothing: {why}");
+            for head in &mut self.heads {
+                head.found = None;
+            }
+            if let Err(error) = self.manager.device_mut().reset_state() {
+                tracing::warn!("A graphics card doesn't forget what it showed: {error}");
+            }
+        }
+    }
+
+    /// This program ends. The displays keep their pictures until somebody else has another one.
+    pub fn leave(&mut self) {
+        if self.manager.device().is_active() {
+            stay::leave(self.manager.device());
+        }
+        self.manager.pause();
     }
 
     /// Puts a display into a mode, or turns it off. The compositor isn't told yet.
@@ -228,8 +278,9 @@ impl<W: Way> Card<W> {
         let Some(head) = self.heads.get_mut(index) else {
             return Ok(());
         };
+        let device = self.manager.device();
         let Some((placed, crtc)) = wanted else {
-            head.lit = None;
+            head.darken(device);
             return Ok(());
         };
         let Some(mode) = head.modes.get(placed.mode).copied() else {
@@ -239,7 +290,7 @@ impl<W: Way> Card<W> {
             )));
         };
         if head.lit.as_ref().is_some_and(|lit| lit.crtc != crtc) {
-            head.lit = None;
+            head.darken(device);
         }
         let output = head.output.get_or_insert_with(|| {
             let (width, height) = head.plugged.size;
@@ -255,52 +306,48 @@ impl<W: Way> Card<W> {
             )
         });
 
+        // Not yet, if the display goes on as it is.
+        let mut is_same = head.found.take() == Some(crtc) && stay::has_mode(device, crtc, &mode);
         if let Some(lit) = &mut head.lit {
-            if lit.placed.mode != placed.mode {
-                let format = lit.surface.format();
-                let mut renderer = W::renderer(engine, self.render, format)?;
+            if lit.placed.mode != placed.mode
+                && let Some(surface) = &mut lit.surface
+            {
+                let mut renderer = W::renderer(engine, self.render, surface.format())?;
                 let renderer: &mut W::Renderer<'_> =
                     std::borrow::BorrowMut::borrow_mut(&mut renderer);
                 let elements = DrmOutputRenderElements::<_, Element<W::Renderer<'_>>>::new();
-                lit.surface
+                surface
                     .use_mode(mode, renderer, &elements)
                     .map_err(|error| BackendError::Draw(error.to_string()))?;
                 configure(output, &placed.display);
                 // Before it can fail, because the display is in this mode from here on, and has to be taken out of it.
                 lit.placed = placed;
                 // Now, and not with the next picture, so that a layout that doesn't work can be taken back.
-                commit::<W>(&mut lit.surface, renderer)?;
-            } else {
+                commit::<W>(surface, renderer)?;
+                return Ok(());
+            }
+            is_same |= lit.placed.mode == placed.mode;
+            if is_same {
                 configure(output, &placed.display);
                 lit.placed = placed;
+                return Ok(());
             }
-            return Ok(());
         }
 
         configure(output, &placed.display);
         if let Some(mode) = output.current_mode() {
             output.set_preferred(mode);
         }
-        let mut renderer = W::renderer(
-            engine,
-            self.render,
-            smithay::backend::allocator::Fourcc::Argb8888,
-        )?;
-        let renderer: &mut W::Renderer<'_> = std::borrow::BorrowMut::borrow_mut(&mut renderer);
-        let elements = DrmOutputRenderElements::<_, Element<W::Renderer<'_>>>::new();
-        let surface = self
-            .manager
-            .lock()
-            .initialize_output(
-                crtc,
-                mode,
-                &[head.connector],
-                &*output,
-                None,
-                renderer,
-                &elements,
-            )
-            .map_err(|error| BackendError::Draw(error.to_string()))?;
+        let surface = if is_same {
+            None
+        } else {
+            let mut renderer = W::renderer(engine, self.render, Fourcc::Argb8888)?;
+            let renderer: &mut W::Renderer<'_> = std::borrow::BorrowMut::borrow_mut(&mut renderer);
+            let nothing = Vec::<Element<W::Renderer<'_>>>::new();
+            let on = (head.connector, crtc, mode);
+            let manager = &mut self.manager;
+            Some(begin::<W>(manager, renderer, on, output, nothing, desk())?)
+        };
         head.lit = Some(Lit {
             surface,
             crtc,
@@ -322,23 +369,50 @@ impl<W: Way> Card<W> {
         output: &Output,
     ) -> Result<Drawing, BackendError> {
         let gone = || BackendError::Gone(output.name());
-        let lit = self
+        let head = self
             .heads
             .iter_mut()
             .find(|head| head.output.as_ref() == Some(output))
-            .and_then(|head| head.lit.as_mut())
             .ok_or_else(gone)?;
-        let mut renderer = W::renderer(engine, self.render, lit.surface.format())?;
+        let lit = head.lit.as_mut().ok_or_else(gone)?;
+        if !state.may_replace(output, lit.surface.is_some()) {
+            return Ok(nothing());
+        }
+        let view = crate::scene::View::of(output);
+        let format = lit
+            .surface
+            .as_ref()
+            .map_or(Fourcc::Argb8888, Surface::<W>::format);
+        let mut renderer = W::renderer(engine, self.render, format)?;
         let renderer: &mut W::Renderer<'_> = std::borrow::BorrowMut::borrow_mut(&mut renderer);
-        let elements: Vec<Element<W::Renderer<'_>>> =
-            state.elements(renderer, &crate::scene::View::of(output));
+        let surface = match &mut lit.surface {
+            Some(surface) => surface,
+            none => {
+                let mode = head.modes[lit.placed.mode];
+                let on = (head.connector, lit.crtc, mode);
+                let manager = &mut self.manager;
+                let mut first = |manager: &mut Manager<W>| {
+                    let elements = state.elements(renderer, &view);
+                    let behind = state.backdrop();
+                    begin::<W>(manager, renderer, on, output, elements, behind)
+                };
+                let surface = first(manager).or_else(|error| {
+                    tracing::info!("The displays are set up from nothing: {error}");
+                    let reset = manager.device_mut().reset_state();
+                    reset.map_err(|error| BackendError::Draw(error.to_string()))?;
+                    first(manager)
+                })?;
+                none.insert(surface)
+            }
+        };
+        let elements: Vec<Element<W::Renderer<'_>>> = state.elements(renderer, &view);
         let pointer = match W::FLAGS.contains(FrameFlags::ALLOW_CURSOR_PLANE_SCANOUT) {
             true => Pointer::Apart,
             false => Pointer::InPicture,
         };
         let elements = lit.tracker.steady.place(elements, output, pointer);
         let behind = state.backdrop();
-        match frame::<W>(lit, renderer, &elements, behind) {
+        match frame::<W>(surface, &mut lit.tracker, renderer, &elements, behind) {
             Ok(drawing) => Ok(drawing),
             Err(Failure::Away) => Ok(nothing()),
             Err(Failure::Confused(why)) => {
@@ -348,7 +422,7 @@ impl<W: Way> Card<W> {
                     .device_mut()
                     .reset_state()
                     .map_err(|error| BackendError::Draw(error.to_string()))?;
-                match frame::<W>(lit, renderer, &elements, behind) {
+                match frame::<W>(surface, &mut lit.tracker, renderer, &elements, behind) {
                     Ok(drawing) => Ok(drawing),
                     Err(Failure::Away) => Ok(nothing()),
                     Err(failure) => Err(failure.into()),
@@ -374,14 +448,37 @@ impl<W: Way> Card<W> {
     }
 }
 
+/// Makes a display show the first picture of this program. Whoever leaves that to Smithay gets a black one first.
+fn begin<'a, W: Way>(
+    manager: &mut Manager<W>,
+    renderer: &mut W::Renderer<'a>,
+    (connector, crtc, mode): (connector::Handle, crtc::Handle, control::Mode),
+    output: &Output,
+    elements: Vec<Element<W::Renderer<'a>>>,
+    behind: Color32F,
+) -> Result<Surface<W>, BackendError> {
+    let mut first = DrmOutputRenderElements::new();
+    first.add_output(&crtc, behind, elements);
+    manager
+        .lock()
+        .initialize_output(crtc, mode, &[connector], output, None, renderer, &first)
+        .map_err(|error| BackendError::Draw(error.to_string()))
+}
+
+/// The color of the desktop, for a display that has nothing else yet.
+fn desk() -> Color32F {
+    let [red, green, blue] = crate::options::desk();
+    Color32F::new(red, green, blue, 1.0)
+}
+
 fn frame<'a, W: Way>(
-    lit: &mut Lit<W>,
+    surface: &mut Surface<W>,
+    tracker: &mut Tracker,
     renderer: &mut W::Renderer<'a>,
     elements: &[Element<W::Renderer<'a>>],
     behind: Color32F,
 ) -> Result<Drawing, Failure> {
-    let result = lit
-        .surface
+    let result = surface
         .render_frame(renderer, elements, behind, W::FLAGS)
         .map_err(from_render)?;
     if result.is_empty {
@@ -397,7 +494,7 @@ fn frame<'a, W: Way>(
         tracing::debug!("A picture may show before it is done: {error}");
     }
     let damaged = result
-        .damage_from_age(&mut lit.tracker.damage, 1, [])
+        .damage_from_age(&mut tracker.damage, 1, [])
         .ok()
         .and_then(|(damage, _)| damage)
         .map_or(0, |damage| {
@@ -409,7 +506,7 @@ fn frame<'a, W: Way>(
     let states = result.states.clone();
     // It holds the picture, which has to be free before it can be sent.
     drop(result);
-    lit.surface.queue_frame(()).map_err(from_frame)?;
+    surface.queue_frame(()).map_err(from_frame)?;
     Ok(Drawing {
         states,
         damaged: Some(damaged),
@@ -422,10 +519,8 @@ fn commit<W: Way>(
     renderer: &mut W::Renderer<'_>,
 ) -> Result<(), BackendError> {
     let nothing: &[Element<W::Renderer<'_>>] = &[];
-    let [red, green, blue] = crate::options::desk();
-    let desk = Color32F::new(red, green, blue, 1.0);
     let result = surface
-        .render_frame(renderer, nothing, desk, FrameFlags::empty())
+        .render_frame(renderer, nothing, desk(), FrameFlags::empty())
         .map_err(from_render)?;
     if let PrimaryPlaneElement::Swapchain(element) = &result.primary_element {
         let _ = element.sync.wait();
@@ -438,6 +533,16 @@ fn commit<W: Way>(
 }
 
 impl<W: Way> Head<W> {
+    /// Turns it off, also if this program hasn't shown anything on it yet.
+    fn darken(&mut self, device: &DrmDevice) {
+        if let Some(lit) = self.lit.take()
+            && lit.surface.is_none()
+            && let Err(error) = device.set_crtc(lit.crtc, None, (0, 0), &[], None)
+        {
+            tracing::warn!("{} doesn't go off: {error}", self.identity.name);
+        }
+    }
+
     /// `None` for a headset, which an app drives by itself.
     fn new(device: &DrmDevice, info: &connector::Info) -> Option<Self> {
         let connector = info.handle();
@@ -492,6 +597,7 @@ impl<W: Way> Head<W> {
             modes,
             subpixel: info.subpixel().into(),
             pipes,
+            found: None,
             lit: None,
             output: None,
             told: None,

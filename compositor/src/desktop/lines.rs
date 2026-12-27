@@ -466,6 +466,7 @@ impl State {
                 self.desktop.lines.answer(id, request, Ok(()));
             }
             ToCompositor::LockScreen { pid } => self.name_lock_screen(pid),
+            ToCompositor::Stay => self.keep_pictures(),
         }
     }
 

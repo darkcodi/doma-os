@@ -31,6 +31,7 @@ use crate::{
     screen,
     seat::{NoSuchLayout, Seat},
     thirdparty,
+    whole::Whole,
     windows::Windows,
 };
 
@@ -85,6 +86,8 @@ pub struct State {
     pub part_socket: Option<OsString>,
     /// Nobody has signed in yet: no shortcuts, and no apps.
     pub(crate) greeter: bool,
+    /// Which pictures may replace the ones that are on the displays.
+    pub(crate) whole: Whole,
     /// See [`Options::app_proxy`].
     pub(crate) app_proxy: Option<i32>,
     pub(crate) left: clients::Left,
@@ -136,6 +139,7 @@ impl State {
             app_socket: None,
             part_socket: None,
             greeter: options.greeter,
+            whole: Whole::new(options.whole_within),
             app_proxy: options.app_proxy,
             left: clients::Left::default(),
             listeners: Vec::new(),

@@ -6,6 +6,7 @@ use std::{
     os::fd::{OwnedFd, RawFd},
     path::PathBuf,
     process::ExitCode,
+    time::Duration,
 };
 
 use clap::Parser;
@@ -136,6 +137,7 @@ impl Arguments {
             state: self.state,
             satellite: Some(self.satellite).filter(|program| program.as_os_str() != "off"),
             app_proxy: None,
+            whole_within: Duration::from_secs(5),
             ..Options::default()
         })
     }

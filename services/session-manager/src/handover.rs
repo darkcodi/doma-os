@@ -58,6 +58,8 @@ pub enum ToCompositor {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         on: Option<bool>,
     },
+    /// The session ends: every display keeps the picture that it has.
+    Stay,
     /// Cover every display now, without waiting for a lock screen.
     Lock { request: u64 },
     /// The process that may lock and unlock.

@@ -109,6 +109,9 @@ pub enum ToCompositor {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         on: Option<bool>,
     },
+    /// Every display keeps the picture that it has now, until whoever comes next has one of its own. The session is about to end,
+    /// and nobody has to see how its parts go one by one. Only from the session manager.
+    Stay,
 
     /// A line from a newer program.
     #[serde(other, skip_serializing)]
@@ -142,6 +145,7 @@ impl ToCompositor {
             | ToCompositor::NightLight { .. }
             | ToCompositor::SetKeyboard { .. }
             | ToCompositor::Touchpad { .. }
+            | ToCompositor::Stay
             | ToCompositor::Unknown => None,
         }
     }
@@ -159,6 +163,7 @@ impl ToCompositor {
                 | ToCompositor::NightLight { .. }
                 | ToCompositor::SetKeyboard { .. }
                 | ToCompositor::Touchpad { .. }
+                | ToCompositor::Stay
         )
     }
 }

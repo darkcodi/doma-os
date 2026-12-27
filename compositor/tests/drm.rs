@@ -493,6 +493,41 @@ fn a_layout_that_nobody_confirms_goes_back() {
     assert_eq!(displays(&session), before);
 }
 
+/// The greeter goes and the session comes. In between, nobody draws.
+#[test]
+#[ignore = "takes over the displays"]
+fn no_display_goes_dark_between_two_programs() {
+    let ground = |color: [u8; 4]| {
+        let [red, green, blue, _] = color.map(|part| f32::from(part) / 255.0);
+        move |options: &mut Options| {
+            options.backdrop = [red, green, blue];
+            options.whole_within = Duration::from_secs(2);
+        }
+    };
+    // Somebody has to keep the card open, or the kernel shows its console (`nix/modules/splash.nix`).
+    let _open = std::fs::File::open("/dev/dri/renderD128");
+    let Some(first) = session(ground(RED)) else {
+        return;
+    };
+    let is =
+        |color| move |photo: &Photo| photo.pixel(5, 5) == color && photo.pixel(900, 700) == color;
+    Photo::until(0, "the first one shows its ground", is(RED));
+    drop(first);
+    let photo = Photo::take(0);
+    assert_eq!(photo.pixel(900, 700), RED, "its picture went with it");
+
+    let begin = Instant::now();
+    let second = session(ground(GREEN)).unwrap();
+    // Nothing of its desktop is there, so it waits. That it waits for a while only is what the next picture shows.
+    let photo = Photo::take(0);
+    if begin.elapsed() < Duration::from_secs(2) {
+        assert_eq!(photo.pixel(900, 700), RED, "it shows an empty desktop");
+    }
+    Photo::until(0, "the second one shows what it has", is(GREEN));
+    assert_eq!(written("The displays are set up from nothing"), 0);
+    drop(second);
+}
+
 #[test]
 #[ignore = "takes over the displays"]
 fn another_console_and_back() {

@@ -60,6 +60,11 @@ impl State {
             .cloned()
     }
 
+    /// Whether a part of the desktop has something to show.
+    pub(crate) fn has_picture(&self, surface: &WlSurface) -> bool {
+        self.desktop.layers.shown.contains(surface)
+    }
+
     pub(crate) fn layer_of(&self, surface: &WlSurface) -> Option<(Output, LayerSurface)> {
         self.displays.outputs().find_map(|output| {
             let map = layer_map_for_output(output);
