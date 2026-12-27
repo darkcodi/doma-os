@@ -221,6 +221,8 @@ struct Was {
 struct Lead {
     lead: Option<OsString>,
     anchor: Option<OsString>,
+    /// What was selected then.
+    chosen: HashSet<OsString>,
 }
 
 impl<W: World> ExplorerApp<W> {
@@ -372,10 +374,12 @@ impl<W: World> ExplorerApp<W> {
 
     /// The selected rows of a folder, as the toolkit counts them.
     fn selection(&self, window: &str, folder: &Folder) -> Selection {
-        let lead = self.leads.get(window).cloned().unwrap_or_default();
+        let none = Lead::default();
+        let lead = self.leads.get(window).unwrap_or(&none);
         let mut selection = Selection::none();
         let mut rows = Vec::new();
-        for (at, name) in self.names(window, folder).iter().enumerate() {
+        let names = self.names(window, folder);
+        for (at, name) in names.iter().enumerate() {
             let fixed = window == DESK
                 && name
                     .to_str()
@@ -390,8 +394,15 @@ impl<W: World> ExplorerApp<W> {
                 selection.anchor = Some(at);
             }
         }
+        // With `Ctrl`, the keyboard goes through what isn't selected.
+        let same = rows.len() == lead.chosen.len()
+            && rows.iter().all(|at| lead.chosen.contains(&names[*at]));
         let (lead, anchor) = (selection.lead, selection.anchor);
         let mut selection: Selection = rows.into_iter().collect();
+        if same && lead.is_some() {
+            (selection.lead, selection.anchor) = (lead, anchor);
+            return selection;
+        }
         // Something that was selected by a new name or a new file is where the keyboard goes on.
         selection.lead = lead
             .filter(|lead| selection.contains(*lead))
@@ -490,11 +501,12 @@ impl<W: World> ExplorerApp<W> {
         };
         let names = self.names(window, folder);
         let name = |row: Option<usize>| row.and_then(|row| names.get(row).cloned());
+        let chosen: Vec<OsString> = selection.rows().filter_map(|row| name(Some(row))).collect();
         let lead = Lead {
             lead: name(selection.lead),
             anchor: name(selection.anchor),
+            chosen: chosen.iter().cloned().collect(),
         };
-        let chosen: Vec<OsString> = selection.rows().filter_map(|row| name(Some(row))).collect();
         self.leads.insert(window.to_owned(), lead);
         self.files.select(window, chosen);
     }

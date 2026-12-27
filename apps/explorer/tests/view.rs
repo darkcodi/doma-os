@@ -499,6 +499,36 @@ fn properties_say_which_app_opens_a_file() {
 }
 
 #[test]
+fn the_keyboard_picks_single_files() {
+    let mut s = home("single");
+    let chosen = |s: &Screen| {
+        let list = s.app.node("explorer.list").children;
+        let chosen = list.into_iter().filter(|item| item.selected);
+        chosen.map(|item| item.name).collect::<Vec<_>>()
+    };
+    for shape in ["large-icons", "details"] {
+        s.press("Escape");
+        let window = s.app.windows()[0].key.clone();
+        let view = format!("explorer.view.{shape}");
+        s.app.invoke(&window, &view, "click", None).unwrap();
+        s.press("Home");
+        for _ in 0..2 {
+            s.press(if shape == "details" {
+                "Ctrl+Down"
+            } else {
+                "Ctrl+Right"
+            });
+        }
+        assert_eq!(chosen(&s), ["Builds"], "only the dotted line has moved");
+        s.press("Ctrl+Space");
+        assert_eq!(chosen(&s), ["Builds", "Documents"]);
+        // Without `Ctrl` it goes on from there.
+        s.press(if shape == "details" { "Down" } else { "Right" });
+        assert_eq!(chosen(&s), ["Downloads"]);
+    }
+}
+
+#[test]
 fn the_menu_of_a_file_opens_by_keyboard() {
     let mut s = home("menu-key");
     s.app.type_text("scr");
