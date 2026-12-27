@@ -1,0 +1,21 @@
+[package]
+name = "doma-processes"
+description = "What runs on this computer and what it uses, and how a program is ended"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# A made-up /proc for tests.
+fake = []
+
+[dependencies]
+rustix = { workspace = true, features = ["param"] }
+
+[dev-dependencies]
+tempfile.workspace = true
