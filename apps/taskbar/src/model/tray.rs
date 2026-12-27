@@ -622,18 +622,6 @@ pub fn signs(system: &System) -> Vec<Sign> {
     signs
 }
 
-/// Puts what the sign of Tailscale says onto the one for the network, which stands before it.
-pub fn without_tailscale(signs: &mut Vec<Sign>) {
-    let Some(at) = signs.iter().position(|sign| sign.id == "tray.tailscale") else {
-        return;
-    };
-    let tailscale = signs.remove(at);
-    if let Some(network) = signs.iter_mut().find(|sign| sign.id == "tray.wifi") {
-        network.hint = format!("{}\n{}", network.hint, tailscale.hint);
-        network.badge = tailscale.badge;
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

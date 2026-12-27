@@ -5,7 +5,6 @@ use super::clock::{self, Month};
 use super::tray::{ItemEntry, Link, Night, Tailscale, Use, Wish};
 use super::{Act, ItemUse, Recent, Taskbar};
 use doma_bus::types::{Missed, Shared};
-use doma_look::TailscaleLook;
 
 /// Which menu.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -173,14 +172,7 @@ impl Taskbar {
     pub fn menu(&self, menu: &Menu) -> Vec<Entry> {
         match menu {
             Menu::Doma => self.doma(),
-            Menu::Wifi => match self.tailscale_look {
-                TailscaleLook::List => self.wifi(),
-                TailscaleLook::Places => {
-                    let mut entries = self.wifi();
-                    entries.extend(self.tailscale_part());
-                    entries
-                }
-            },
+            Menu::Wifi => self.wifi(),
             Menu::Tailscale => self.tailscale(),
             Menu::Bluetooth => self.bluetooth(),
             Menu::Volume => self.volume(),
@@ -385,7 +377,7 @@ impl Taskbar {
         let Some(tailscale) = self.system().tailscale else {
             return vec![Entry::note("Tailscale isn't running.")];
         };
-        let mut entries = tailscale_link(&tailscale, "Tailscale");
+        let mut entries = tailscale_link(&tailscale);
         if tailscale.link == Link::On {
             entries.extend([Entry::separator(), Entry::only(Kind::Heading, "Online")]);
             entries.extend(online(&tailscale));
@@ -395,32 +387,6 @@ impl Taskbar {
             entries.extend(exits(&tailscale));
         }
         entries.extend([Entry::separator(), tailscale_settings()]);
-        entries
-    }
-
-    /// The same as a part of the menu for the network, which has less room.
-    fn tailscale_part(&self) -> Vec<Entry> {
-        let Some(tailscale) = self.system().tailscale else {
-            return Vec::new();
-        };
-        let mut entries = vec![Entry::separator(), Entry::only(Kind::Heading, "Tailscale")];
-        entries.extend(tailscale_link(&tailscale, "Connected"));
-        let submenu = |id: &str, text: &str, children| Entry {
-            icon: None,
-            ..Entry::submenu(id, text, "", children)
-        };
-        if tailscale.link == Link::On {
-            let devices = online(&tailscale);
-            entries.push(submenu("tray.tailscale.devices", "Devices", devices));
-        }
-        if has_exits(&tailscale) {
-            entries.push(submenu(
-                "tray.tailscale.exits",
-                "Exit node",
-                exits(&tailscale),
-            ));
-        }
-        entries.push(tailscale_settings());
         entries
     }
 
@@ -595,7 +561,7 @@ fn tailscale_settings() -> Entry {
 }
 
 /// Whether this computer is connected, or what is missing for that.
-fn tailscale_link(tailscale: &Tailscale, switch: &str) -> Vec<Entry> {
+fn tailscale_link(tailscale: &Tailscale) -> Vec<Entry> {
     let settings = |text: &str| {
         Entry::new(
             "tray.tailscale.sign-in",
@@ -606,8 +572,12 @@ fn tailscale_link(tailscale: &Tailscale, switch: &str) -> Vec<Entry> {
     let on = matches!(tailscale.link, Link::On | Link::Connecting);
     let mut entries = match tailscale.link {
         Link::On | Link::Connecting | Link::Off => vec![
-            Entry::new("tray.tailscale.on", switch, Act::Wish(Wish::Tailscale(!on)))
-                .kind(Kind::Check(on)),
+            Entry::new(
+                "tray.tailscale.on",
+                "Tailscale",
+                Act::Wish(Wish::Tailscale(!on)),
+            )
+            .kind(Kind::Check(on)),
         ],
         Link::SignedOut => vec![settings("Sign in…")],
         Link::Expired => vec![Entry::note(tailscale.words()), settings("Sign in again…")],

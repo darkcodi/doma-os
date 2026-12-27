@@ -1,31 +1,27 @@
-//! Tailscale in the two looks that the owner chooses from. What both have is here.
+//! The page Tailscale: what there is to do before the devices show, and what a click does. The devices are in [`places`].
 
-mod list;
 mod places;
 
 use super::parts;
 use crate::desk::Desk;
 use crate::page::Cx;
 use crate::pages::tailscale::{
-    AGAIN, CHANGES, CONNECT, COPY_ADDRESS, COPY_NAME, COPY_PAGE, DEVICES, DISCONNECT, EXIT,
-    INCOMING, INCOMING_KEY, LOCAL, Msg, OFFER, OPEN_PAGE, OWN_SERVER, QUESTION, SERVER, SIGN_IN,
+    AGAIN, CHANGES, CONNECT, COPY_ADDRESS, COPY_NAME, COPY_PAGE, DEVICES, DISCONNECT, INCOMING,
+    INCOMING_KEY, LOCAL, Msg, NO_EXIT, OFFER, OPEN_PAGE, OWN_SERVER, QUESTION, SERVER, SIGN_IN,
     SIGN_OUT, SSH, Scene, TURN_ON, Tailscale, USE_EXIT,
 };
 use doma_bus::types::PendingState;
-use doma_look::TailscaleLook;
 use doma_toolkit::{
-    Align, Event, Justify, MenuItem, Value, View, ViewCx, What, alert, button, check_box, column,
-    label, link, note, paragraph, row, text, text_field,
+    Align, Event, MenuItem, Value, View, ViewCx, What, alert, button, check_box, column, label,
+    link, note, paragraph, row, text, text_field,
 };
 
 pub fn view(page: &Tailscale, desk: &Desk, cx: &ViewCx) -> View {
     let scene = page.scene(desk);
-    let main = match (before(page, &scene), page.look) {
-        (Some(before), TailscaleLook::List) => list::before(before),
-        (Some(before), TailscaleLook::Places) => places::before(before),
-        (None, TailscaleLook::List) => return list::view(page, &scene, desk, cx),
-        (None, TailscaleLook::Places) => return places::view(page, &scene, desk, cx),
+    let Some(before) = before(page, &scene) else {
+        return places::view(page, &scene, desk, cx);
     };
+    let main = places::before(before);
     column([main].into_iter().chain(problems(page, desk)))
 }
 
@@ -46,8 +42,6 @@ struct Before {
     buttons: Vec<View>,
     /// For whoever runs a server of their own.
     server: Option<View>,
-    /// Nothing is on yet.
-    pale: bool,
 }
 
 /// `None` once there is a network to show.
@@ -111,7 +105,6 @@ fn before(page: &Tailscale, scene: &Scene) -> Option<Before> {
         words,
         buttons,
         server: matches!(scene, Scene::SignedOut).then(|| server(page)),
-        pale: matches!(scene, Scene::TurnedOff | Scene::Loading),
     })
 }
 
@@ -319,20 +312,11 @@ pub fn event(page: &mut Tailscale, event: &Event, desk: &Desk, cx: &mut Cx<Msg>)
         (COPY_ADDRESS, What::Activate) => page.copy_address(desk, cx),
         (SSH, What::Activate) => page.ssh(desk, cx),
         (USE_EXIT, What::Activate) => page.toggle_exit(desk, cx),
-        (EXIT, What::Change(Value::Choice(at))) => {
-            if let Some(choice) = page.exits().into_iter().nth(*at) {
-                page.set_exit(choice.key, cx);
-            }
-        }
+        (NO_EXIT, What::Activate) => page.set_exit(None, cx),
         (LOCAL, What::Change(Value::Bool(on))) => page.set_local_network(*on, cx),
         (OFFER, What::Change(Value::Bool(on))) => page.set_offer(*on, cx),
         (INCOMING, What::Change(Value::Bool(on))) => page.set_incoming(*on, desk, cx),
         ("settings.same-as-others", What::Activate) => page.scope.same_as_others(desk, cx),
         _ => {}
     }
-}
-
-/// Buttons side by side, from the left.
-fn beside(buttons: impl IntoIterator<Item = View>) -> View {
-    row(buttons).gap(6.0).justify(Justify::Start).rigid()
 }

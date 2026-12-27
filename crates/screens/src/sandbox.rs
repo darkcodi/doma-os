@@ -216,7 +216,6 @@ pub(crate) fn clean_environment(programs: &[PathBuf]) -> Vec<(String, String)> {
         "RUST_BACKTRACE",
         "DOMA_LOG",
         "LIBGL_ALWAYS_SOFTWARE",
-        "DOMA_TAILSCALE_LOOK",
     ] {
         if let Ok(value) = std::env::var(name) {
             environment.push((name.into(), value));

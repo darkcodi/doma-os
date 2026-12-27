@@ -2179,7 +2179,6 @@ const INHERITED: &[&str] = &[
     "DOMA_PERSISTENT",
     "DOMA_PICTURES",
     "DOMA_SEED",
-    "DOMA_TAILSCALE_LOOK",
     "FONTCONFIG_FILE",
     "LANG",
     "LANGUAGE",

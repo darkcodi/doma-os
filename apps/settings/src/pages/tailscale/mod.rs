@@ -14,7 +14,6 @@ use crate::service::Fault;
 use crate::view;
 use crate::words;
 use doma_bus::types::PendingState;
-use doma_look::TailscaleLook;
 use doma_platform::tailscale::{Device, Offer, Sort, Status, TailscaleState};
 use doma_profile::Change;
 use doma_toolkit::{Event, MenuItem, Selection, View, ViewCx, WindowSpec};
@@ -36,9 +35,10 @@ pub const DEVICES: &str = "settings.tailscale.devices";
 pub const COPY_NAME: &str = "settings.tailscale.copy-name";
 pub const COPY_ADDRESS: &str = "settings.tailscale.copy-address";
 pub const SSH: &str = "settings.tailscale.ssh";
-pub const EXIT: &str = "settings.tailscale.exit-node";
-/// The same with a click on the device itself.
+/// Uses the chosen device as an exit node, or stops that.
 pub const USE_EXIT: &str = "settings.tailscale.use-exit-node";
+/// Stops using one that isn't in the network any more.
+pub const NO_EXIT: &str = "settings.tailscale.no-exit-node";
 pub const LOCAL: &str = "settings.tailscale.local-network";
 pub const OFFER: &str = "settings.tailscale.offer";
 pub const INCOMING: &str = "settings.tailscale.incoming";
@@ -123,15 +123,7 @@ pub struct Row {
     pub ssh: bool,
 }
 
-/// One of the devices to choose as an exit node.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ExitChoice {
-    pub key: Option<String>,
-    pub words: String,
-}
-
 pub struct Tailscale {
-    pub look: TailscaleLook,
     pub scope: Scope,
     system: Arc<dyn System>,
     network: Option<Network>,
@@ -154,7 +146,6 @@ pub struct Tailscale {
 impl Tailscale {
     pub fn new(system: Arc<dyn System>) -> Tailscale {
         Tailscale {
-            look: TailscaleLook::chosen(),
             scope: Scope::of_one(INCOMING_KEY),
             system,
             network: None,
@@ -292,29 +283,11 @@ impl Tailscale {
         self.seen.status == Status::On && self.seen.devices.is_empty()
     }
 
-    /// None, and every device that offers itself. The one in use is among them, even if it is gone.
-    pub fn exits(&self) -> Vec<ExitChoice> {
-        let mut choices = vec![ExitChoice {
-            key: None,
-            words: "None".into(),
-        }];
-        let offers = self.seen.devices.iter().filter(|device| device.exit);
-        choices.extend(offers.map(|device| ExitChoice {
-            key: Some(device.id.clone()),
-            words: match device.online {
-                true => device.name.clone(),
-                false => format!("{} (offline)", device.name),
-            },
-        }));
-        if let Some(exit) = &self.seen.exit
-            && !choices.iter().any(|one| one.key.as_ref() == Some(&exit.id))
-        {
-            choices.push(ExitChoice {
-                key: Some(exit.id.clone()),
-                words: exit.name.clone(),
-            });
-        }
-        choices
+    /// The exit node in use, if it isn't in the network any more.
+    pub fn lost_exit(&self) -> Option<&str> {
+        let exit = self.seen.exit.as_ref()?;
+        let there = self.seen.devices.iter().any(|device| device.id == exit.id);
+        (!there && self.exit().is_some()).then_some(exit.name.as_str())
     }
 
     /// The exit node that was chosen, also while that is still on its way.
@@ -722,9 +695,7 @@ impl Page for Tailscale {
         );
         let id = match place {
             "devices" | "exit-node" | "offer" | "incoming" if whole => match place {
-                "devices" => DEVICES,
-                "exit-node" if self.look == TailscaleLook::List => EXIT,
-                "exit-node" => DEVICES,
+                "devices" | "exit-node" => DEVICES,
                 "offer" => OFFER,
                 _ => INCOMING,
             },

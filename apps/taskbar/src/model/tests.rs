@@ -1141,9 +1141,8 @@ fn tailscale() -> Tailscale {
     }
 }
 
-fn with_tailscale(look: TailscaleLook) -> Taskbar {
+fn with_tailscale() -> Taskbar {
     let mut bar = bar();
-    bar.tailscale_look = look;
     bar.hear(News::Tailscale(Some(tailscale())));
     bar
 }
@@ -1154,7 +1153,7 @@ fn sign(bar: &Taskbar, id: &str) -> Option<Sign> {
 
 #[test]
 fn tailscale_has_a_sign_with_the_devices_and_the_exit_node() {
-    let mut bar = with_tailscale(TailscaleLook::List);
+    let mut bar = with_tailscale();
     assert_eq!(
         lines(&bar.menu(&Menu::Tailscale)),
         [
@@ -1226,7 +1225,7 @@ fn tailscale_has_a_sign_with_the_devices_and_the_exit_node() {
 
 #[test]
 fn tailscale_says_what_is_missing_and_settings_does_it() {
-    let mut bar = with_tailscale(TailscaleLook::List);
+    let mut bar = with_tailscale();
     for (link, expected) in [
         (Link::SignedOut, vec!["Sign in…"]),
         (Link::SigningIn, vec!["(Waiting for your browser)"]),
@@ -1248,34 +1247,4 @@ fn tailscale_says_what_is_missing_and_settings_does_it() {
     }
     let (_, order) = one(bar.choose(&Menu::Tailscale, "tray.tailscale.settings"));
     assert!(matches!(order, Order::Open { files, .. } if files == ["doma:settings/tailscale"]));
-}
-
-#[test]
-fn tailscale_can_be_a_part_of_the_menu_for_the_network() {
-    let mut bar = with_tailscale(TailscaleLook::Places);
-    assert!(sign(&bar, "tray.tailscale").is_none());
-    let entries = bar.menu(&Menu::Wifi);
-    assert_eq!(
-        lines(&entries)[6..],
-        [
-            "Wi-Fi settings…",
-            "-",
-            "(Tailscale)",
-            "[x] Connected",
-            "Devices",
-            "Exit node",
-            "Tailscale settings…",
-        ]
-    );
-    let devices = Entry::find(&entries, "tray.tailscale.devices").unwrap();
-    assert_eq!(lines(&devices.children), ["desktop", "harbor", "pixel"]);
-    bar.choose(&Menu::Wifi, "tray.tailscale.exit.harbor");
-    let network = sign(&bar, "tray.wifi").unwrap();
-    assert_eq!(network.badge, Some("badge-exit"));
-    assert_eq!(
-        network.hint,
-        "Wi-Fi: Atelier\nTailscale: Internet through harbor"
-    );
-    bar.hear(News::Tailscale(None));
-    assert_eq!(lines(&bar.menu(&Menu::Wifi)).len(), 7);
 }

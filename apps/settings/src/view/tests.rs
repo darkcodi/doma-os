@@ -15,7 +15,7 @@ use crate::service::{Fault, News};
 use crate::testing::{Fake, NOW, PROFILE};
 use crate::words::Clock;
 use doma_bus::types::{Asking, Cleared, Repository, Uncommitted};
-use doma_look::{LookPlace, TailscaleLook};
+use doma_look::LookPlace;
 use doma_platform::region::{FakeRegion, Region as _};
 use doma_platform::tailscale::{Exit, FakeTailscale, Status, Tailscale as _, TailscaleState};
 use doma_profile::{Activation, Difference};
@@ -60,10 +60,10 @@ impl Screen {
 
     /// Opens Settings at a page, and waits until everything has been answered.
     fn at(fake: Fake, page: &str) -> Screen {
-        Screen::with(fake, page, FakeTailscale::new(), TailscaleLook::List)
+        Screen::with(fake, page, FakeTailscale::new())
     }
 
-    fn with(fake: Fake, page: &str, tailscale: FakeTailscale, look: TailscaleLook) -> Screen {
+    fn with(fake: Fake, page: &str, tailscale: FakeTailscale) -> Screen {
         let home = home();
         let computer = Computer {
             tailscale: Arc::new(tailscale),
@@ -85,8 +85,7 @@ impl Screen {
             let gallery = Arc::new(gallery::Look(LookPlace::built_in()));
             let mut pages: Vec<Box<dyn AnyPage>> =
                 vec![Box::new(Other("wifi")), Box::new(Other("bluetooth"))];
-            let mut tailscale = Tailscale::new(system.clone());
-            tailscale.look = look;
+            let tailscale = Tailscale::new(system.clone());
             pages.push(Box::new(tailscale));
             pages.push(Box::new(Other("displays")));
             pages.push(Box::new(DateAndTime::new(system.clone())));
@@ -1001,14 +1000,11 @@ fn date_and_time_fits_into_every_window() {
 }
 
 /// The page Tailscale, and whether it is on in the profile.
-fn tailscale(tailscale: FakeTailscale, look: TailscaleLook, on: bool) -> Screen {
+fn tailscale(tailscale: FakeTailscale, on: bool) -> Screen {
     let profile = PROFILE.replace("[services]\n", &format!("[services]\ntailscale = {on}\n"));
     let fake = Fake::with(&profile, &["desktop", "thinkpad"]);
-    Screen::with(fake, "doma:settings/tailscale", tailscale, look)
+    Screen::with(fake, "doma:settings/tailscale", tailscale)
 }
-
-const LOOKS: [(TailscaleLook, &str); 2] =
-    [(TailscaleLook::List, "a"), (TailscaleLook::Places, "b")];
 
 #[test]
 fn tailscale_is_complete_in_every_state() {
@@ -1026,131 +1022,128 @@ fn tailscale_is_complete_in_every_state() {
         error: None,
         log: None,
     };
-    for (look, name) in LOOKS {
-        let with = |state: &str| {
-            let network = match state {
-                "off" | "not-active" | "silent" => FakeTailscale::absent(),
-                "signed-out" | "own-server" | "browser" | "approval" => FakeTailscale::signed_out(),
-                _ => FakeTailscale::new(),
-            };
-            let change = |change: fn(&mut TailscaleState)| network.change(change);
-            match state {
-                "approval" => change(|state| state.status = Status::Approval),
-                "expired" => network.expire(),
-                "disconnected" => change(|state| state.status = Status::Off),
-                "alone" => change(|state| state.devices.clear()),
-                "exit-gone" => network.online("n-harbor", false),
-                _ => {}
-            }
-            tailscale(network, look, state != "off")
+    let with = |state: &str| {
+        let network = match state {
+            "off" | "not-active" | "silent" => FakeTailscale::absent(),
+            "signed-out" | "own-server" | "browser" | "approval" => FakeTailscale::signed_out(),
+            _ => FakeTailscale::new(),
         };
-        for state in [
-            "connected",
-            "off",
-            "not-active",
-            "silent",
-            "signed-out",
-            "own-server",
-            "browser",
-            "approval",
-            "expired",
-            "disconnected",
-            "alone",
-            "exit",
-            "exit-gone",
-        ] {
-            let mut screen = with(state);
-            match state {
-                "not-active" => {
-                    screen.fake.world().status.pending = vec![pending(PendingState::Built)];
-                    screen.fake.tell(News::Status);
-                    screen.app.wait();
-                }
-                "silent" => screen.app.pass(Duration::from_secs(11)),
-                "own-server" => screen.click("settings.tailscale.own-server"),
-                "browser" => screen.click("settings.tailscale.sign-in"),
-                "exit" | "exit-gone" => {
-                    let tailscale = screen.tailscale.clone();
-                    tailscale.change(|state| {
-                        state.exit = Some(Exit {
-                            id: "n-harbor".into(),
-                            name: "harbor".into(),
-                            works: false,
-                        });
-                    });
-                    screen.app.wait();
-                    screen.click("settings.tailscale.device.harbor");
-                }
-                _ => {}
-            }
-            // Each picture also looks for mistakes in the layout, in the usual and the smallest window.
-            screen.picture(&format!("tailscale-{name}-{state}"));
+        let change = |change: fn(&mut TailscaleState)| network.change(change);
+        match state {
+            "approval" => change(|state| state.status = Status::Approval),
+            "expired" => network.expire(),
+            "disconnected" => change(|state| state.status = Status::Off),
+            "alone" => change(|state| state.devices.clear()),
+            "exit-gone" => network.online("n-harbor", false),
+            _ => {}
         }
+        tailscale(network, state != "off")
+    };
+    for state in [
+        "connected",
+        "off",
+        "not-active",
+        "silent",
+        "signed-out",
+        "own-server",
+        "browser",
+        "approval",
+        "expired",
+        "disconnected",
+        "alone",
+        "exit",
+        "exit-gone",
+    ] {
+        let mut screen = with(state);
+        match state {
+            "not-active" => {
+                screen.fake.world().status.pending = vec![pending(PendingState::Built)];
+                screen.fake.tell(News::Status);
+                screen.app.wait();
+            }
+            "silent" => screen.app.pass(Duration::from_secs(11)),
+            "own-server" => screen.click("settings.tailscale.own-server"),
+            "browser" => screen.click("settings.tailscale.sign-in"),
+            "exit" | "exit-gone" => {
+                let tailscale = screen.tailscale.clone();
+                tailscale.change(|state| {
+                    state.exit = Some(Exit {
+                        id: "n-harbor".into(),
+                        name: "harbor".into(),
+                        works: false,
+                    });
+                });
+                screen.app.wait();
+                screen.click("settings.tailscale.device.harbor");
+            }
+            _ => {}
+        }
+        // Each picture also looks for mistakes in the layout, in the usual and the smallest window.
+        screen.picture(&format!("tailscale-{state}"));
     }
 }
 
 #[test]
 fn tailscale_from_signing_in_to_signing_out() {
-    for (look, _) in LOOKS {
-        let mut screen = tailscale(FakeTailscale::signed_out(), look, true);
-        screen.press("Tab");
-        assert!(screen.app.node("settings.tailscale.sign-in").focused);
-        screen.press("Return");
-        assert_eq!(screen.kept.lock().unwrap().pages.len(), 1);
-        let address = screen.value("settings.tailscale.page");
-        assert!(address.starts_with("https://"), "{address}");
-        screen.click("settings.tailscale.copy-page");
-        assert_eq!(*screen.app.clipboard(), address);
-        screen.tailscale.signed_in();
-        screen.app.wait_until("the devices", |app| {
-            app.has("settings.tailscale.device.desktop")
-        });
+    let mut screen = tailscale(FakeTailscale::signed_out(), true);
+    screen.press("Tab");
+    assert!(screen.app.node("settings.tailscale.sign-in").focused);
+    screen.press("Return");
+    assert_eq!(screen.kept.lock().unwrap().pages.len(), 1);
+    let address = screen.value("settings.tailscale.page");
+    assert!(address.starts_with("https://"), "{address}");
+    screen.click("settings.tailscale.copy-page");
+    assert_eq!(*screen.app.clipboard(), address);
+    screen.tailscale.signed_in();
+    screen.app.wait_until("the devices", |app| {
+        app.has("settings.tailscale.device.desktop")
+    });
 
-        screen.click("settings.tailscale.disconnect");
-        assert!(!screen.app.has("settings.tailscale.device.desktop"));
-        screen.click("settings.tailscale.connect");
-        screen.click("settings.tailscale.sign-out");
-        screen.app.settle();
-        // Whoever only presses Return stays.
-        screen.press("Return");
-        assert!(screen.app.has("settings.tailscale.device.desktop"));
-        screen.click("settings.tailscale.sign-out");
-        screen.click("settings.tailscale.question.yes");
-        assert!(screen.app.has("settings.tailscale.sign-in"));
-    }
+    screen.click("settings.tailscale.disconnect");
+    assert!(!screen.app.has("settings.tailscale.device.desktop"));
+    screen.click("settings.tailscale.connect");
+    screen.click("settings.tailscale.sign-out");
+    screen.app.settle();
+    // Whoever only presses Return stays.
+    screen.press("Return");
+    assert!(screen.app.has("settings.tailscale.device.desktop"));
+    screen.click("settings.tailscale.sign-out");
+    screen.click("settings.tailscale.question.yes");
+    assert!(screen.app.has("settings.tailscale.sign-in"));
 }
 
 #[test]
 fn a_device_of_tailscale_with_the_keyboard_and_with_a_right_click() {
-    for (look, _) in LOOKS {
-        let mut screen = tailscale(FakeTailscale::new(), look, true);
-        screen.click("settings.tailscale.device.desktop");
-        screen.press("Return");
-        assert_eq!(screen.fake.sent("open").len(), 1, "a terminal");
-        screen.press("Right");
-        screen.press("Down");
-        let harbor = "settings.tailscale.device.harbor";
-        screen.app.right_click(harbor);
-        screen.click("settings.tailscale.copy-address.menu");
-        assert_eq!(screen.app.clipboard(), "100.92.14.5");
-        screen.app.right_click(harbor);
-        screen.click("settings.tailscale.use-exit-node.menu");
-        let used = |screen: &Screen| screen.tailscale.state().borrow().exit.clone();
-        assert_eq!(used(&screen).unwrap().name, "harbor");
-        assert!(screen.app.node("settings.tailscale.offer").disabled);
-        match look {
-            TailscaleLook::List => {
-                screen.choose(
-                    "settings.tailscale.exit-node",
-                    "settings.tailscale.exit-node.none",
-                );
-            }
-            TailscaleLook::Places => screen.click("settings.tailscale.use-exit-node"),
-        }
-        assert_eq!(used(&screen), None);
-        screen.click("settings.tailscale.incoming");
-        assert!(screen.profile().contains("tailscale-incoming = false"));
-    }
+    let mut screen = tailscale(FakeTailscale::new(), true);
+    screen.click("settings.tailscale.device.desktop");
+    screen.press("Return");
+    assert_eq!(screen.fake.sent("open").len(), 1, "a terminal");
+    screen.press("Right");
+    screen.press("Down");
+    let harbor = "settings.tailscale.device.harbor";
+    screen.app.right_click(harbor);
+    screen.click("settings.tailscale.copy-address.menu");
+    assert_eq!(screen.app.clipboard(), "100.92.14.5");
+    screen.app.right_click(harbor);
+    screen.click("settings.tailscale.use-exit-node.menu");
+    let used = |screen: &Screen| screen.tailscale.state().borrow().exit.clone();
+    assert_eq!(used(&screen).unwrap().name, "harbor");
+    assert!(screen.app.node("settings.tailscale.offer").disabled);
+    screen.click("settings.tailscale.use-exit-node");
+    assert_eq!(used(&screen), None);
+    // One that leaves the network has no icon any more, but still a way out.
+    screen.app.right_click(harbor);
+    screen.click("settings.tailscale.use-exit-node.menu");
+    let gone = |state: &mut TailscaleState| state.devices.retain(|one| one.name != "harbor");
+    screen.tailscale.change(gone);
+    screen.app.wait_until("the way out", |app| {
+        app.has("settings.tailscale.no-exit-node")
+    });
+    screen.picture("tailscale-exit-lost");
+    screen.click("settings.tailscale.no-exit-node");
+    assert_eq!(used(&screen), None);
+    screen.click("settings.tailscale.incoming");
+    assert!(screen.profile().contains("tailscale-incoming = false"));
 }
 
 #[test]

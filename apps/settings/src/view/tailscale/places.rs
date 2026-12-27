@@ -1,11 +1,11 @@
-//! The look "places": the devices as large icons in a white area, and the chosen one beside them, as in My Network Places.
+//! The devices as large icons in a white area, and the chosen one beside them, as in My Network Places.
 
 use super::{
     Before, alone, incoming, incoming_more, local_network, main_button, no_devices, offer, problems,
 };
 use crate::desk::Desk;
 use crate::pages::tailscale::{
-    COPY_ADDRESS, COPY_NAME, DEVICES, Row, SIGN_OUT, SSH, Scene, Tailscale, USE_EXIT,
+    COPY_ADDRESS, COPY_NAME, DEVICES, NO_EXIT, Row, SIGN_OUT, SSH, Scene, Tailscale, USE_EXIT,
 };
 use crate::view::parts;
 use doma_toolkit::{
@@ -183,8 +183,14 @@ fn pane(page: &Tailscale, desk: &Desk) -> View {
 fn options(page: &Tailscale, desk: &Desk) -> View {
     let local = page.exit().is_some().then(|| local_network(page));
     let scope = parts::scope("tailscale", &page.scope, desk);
-    let inside = local
+    // Its icon is gone, and with it the link that stops using it.
+    let lost = page.lost_exit().map(|name| {
+        let stop = link(NO_EXIT, format!("Stop using {name} as exit node"));
+        row([stop])
+    });
+    let inside = lost
         .into_iter()
+        .chain(local)
         .chain([offer(page), incoming(page, desk), incoming_more()])
         .chain(scope);
     group("settings.tailscale.access", "This computer", inside).gap(6.0)

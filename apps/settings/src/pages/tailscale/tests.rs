@@ -217,14 +217,6 @@ async fn names_and_addresses_are_copied_and_ssh_gets_a_terminal() {
 #[tokio::test]
 async fn an_exit_node_is_used_and_says_when_it_is_gone() {
     let (mut bench, computer) = bench(FakeTailscale::new(), true);
-    let words = |bench: &Bench| -> Vec<String> {
-        page(bench)
-            .exits()
-            .into_iter()
-            .map(|one| one.words)
-            .collect()
-    };
-    assert_eq!(words(&bench), ["None", "harbor"]);
     choose(&mut bench, "harbor");
     act(&mut bench, |page, desk, cx| page.toggle_exit(desk, cx));
     assert_eq!(page(&bench).exit(), Some("n-harbor"));
@@ -232,7 +224,7 @@ async fn an_exit_node_is_used_and_says_when_it_is_gone() {
     assert!(page(&bench).local_network());
     computer.tailscale.online("n-harbor", false);
     bench.settle();
-    assert_eq!(words(&bench), ["None", "harbor (offline)"]);
+    assert_eq!(page(&bench).lost_exit(), None);
     assert_eq!(
         problems(&bench),
         "harbor is offline, so nothing reaches the internet. Choose another one, or none."
@@ -241,10 +233,11 @@ async fn an_exit_node_is_used_and_says_when_it_is_gone() {
         .tailscale
         .change(|state| state.devices.retain(|device| device.id != "n-harbor"));
     bench.settle();
-    assert_eq!(words(&bench), ["None", "harbor"]);
+    assert_eq!(page(&bench).lost_exit(), Some("harbor"));
     assert!(problems(&bench).starts_with("harbor isn't in the network any more"));
     act(&mut bench, |page, _, cx| page.set_exit(None, cx));
     assert_eq!((page(&bench).exit(), problems(&bench).as_str()), (None, ""));
+    assert_eq!(page(&bench).lost_exit(), None);
 
     act(&mut bench, |page, _, cx| page.set_offer(true, cx));
     assert!(page(&bench).offers());

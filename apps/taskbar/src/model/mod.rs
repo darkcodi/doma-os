@@ -18,7 +18,6 @@ mod tests;
 use apps::Catalog;
 use changes::{Changes, Known, Saying};
 use doma_bus::types::{Job, JobState, Missed, Shared, Status};
-use doma_look::TailscaleLook;
 use doma_profile::Change;
 use jiff::ZonedDateTime;
 use menu::{Entry, Menu};
@@ -343,7 +342,6 @@ pub struct Taskbar {
     waiting: BTreeMap<Ticket, Order>,
     /// What to do once an order is done.
     then: BTreeMap<Ticket, Wish>,
-    pub tailscale_look: TailscaleLook,
 }
 
 impl Taskbar {
@@ -369,7 +367,6 @@ impl Taskbar {
             ticket: 0,
             waiting: BTreeMap::new(),
             then: BTreeMap::new(),
-            tailscale_look: TailscaleLook::chosen(),
         }
     }
 
@@ -401,9 +398,6 @@ impl Taskbar {
     pub fn signs(&self) -> Vec<Sign> {
         let mut signs = Vec::from_iter(self.changes_sign());
         signs.extend(tray::signs(&self.system()));
-        if self.tailscale_look == TailscaleLook::Places {
-            tray::without_tailscale(&mut signs);
-        }
         signs.extend(self.missed_sign());
         signs
     }
