@@ -564,7 +564,8 @@ fn a_session_that_ends_before_it_is_ready_says_why() {
 #[test]
 fn a_session_without_room_for_its_sockets_is_refused() {
     let place = Place::new();
-    let deep = place.folder.path().join("x".repeat(60));
+    // Too long wherever the folder for temporary files is.
+    let deep = place.folder.path().join("x".repeat(100));
     let screens = doma_screens::Screens::at(place.folder.path().join("r"), deep);
     let mut create = place.create("session", "temporary-home");
     create.compositor.session = true;
