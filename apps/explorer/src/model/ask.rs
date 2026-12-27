@@ -225,6 +225,8 @@ impl std::fmt::Debug for Password {
 pub enum NotOpened {
     /// No app on this computer opens files like this.
     NoApp(Kind),
+    /// It is a link, and what it leads to isn't there.
+    Link(PathBuf),
     Because(Sentence),
 }
 
@@ -233,6 +235,8 @@ pub enum NotOpened {
 pub enum Astray {
     /// Nothing has this name.
     Nothing,
+    /// It is a link, and what it leads to isn't there.
+    Link(PathBuf),
     Because(Sentence),
 }
 

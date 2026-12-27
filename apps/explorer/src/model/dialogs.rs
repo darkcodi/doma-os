@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::kinds::Kind;
+use std::path::Component;
 
 /// What a button in a message leads to.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -14,6 +15,7 @@ pub(super) enum Then {
     /// Into the repository, encrypted, or out of it.
     SetFiles(Vec<PathBuf>, bool),
     Software(Option<String>),
+    Trash(Vec<PathBuf>),
     /// Exactly these, and nothing that came in since the question.
     Erase(Vec<Trashed>),
     EraseCleared(Vec<String>),
@@ -149,6 +151,7 @@ impl Explorer {
                 self.set_files(&paths, include, include.then_some(true));
             }
             Then::Software(app) => self.ask(Ask::Software(app)),
+            Then::Trash(paths) => self.throw_away(parent.as_deref(), paths),
             Then::Erase(items) => self.erase(items),
             Then::EraseCleared(ids) => self.ask(Ask::EraseCleared(ids)),
         }
@@ -166,16 +169,46 @@ impl Explorer {
         self.windows.retain(|window| !about(window));
     }
 
+    /// A link was opened, and what it leads to isn't there.
+    pub(super) fn leads_nowhere(&mut self, link: &Path, to: &Path) {
+        // A short way starts where the link is.
+        let mut there = PathBuf::new();
+        for part in link.parent().unwrap_or(link).join(to).components() {
+            match part {
+                Component::ParentDir => {
+                    there.pop();
+                }
+                part => there.push(part),
+            }
+        }
+        let name = name_of(link);
+        self.alert(
+            None,
+            Alert {
+                title: name.clone(),
+                icon: "warn",
+                text: format!("What {name} leads to isn't there."),
+                more: format!(
+                    "It is a link to {}, and nothing is there now.",
+                    crate::home::shown(there.as_os_str())
+                ),
+                buttons: vec![
+                    AlertButton::plain("Delete the link", Then::Trash(vec![link.to_owned()])),
+                    AlertButton::main("Cancel", Then::Nothing),
+                ],
+            },
+        );
+    }
+
     pub(super) fn not_opened(&mut self, path: &Path, why: NotOpened) {
         let name = name_of(path);
-        let NotOpened::NoApp(kind) = why else {
-            let NotOpened::Because(why) = why else { return };
-            self.sorry(
-                &name.clone(),
-                format!("{name} can't be opened."),
-                &sentence(&why),
-            );
-            return;
+        let kind = match why {
+            NotOpened::NoApp(kind) => kind,
+            NotOpened::Link(to) => return self.leads_nowhere(path, &to),
+            NotOpened::Because(why) => {
+                let text = format!("{name} can't be opened.");
+                return self.sorry(&name, text, &sentence(&why));
+            }
         };
         let app = match kind {
             Kind::Model => Some(("Blender", "blender")),

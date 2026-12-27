@@ -5,7 +5,7 @@
 
 use super::apps::Apps;
 use super::{send, versions};
-use crate::disk::drives::Drive;
+use crate::disk::{self, drives::Drive};
 use crate::home::{Home, name_of};
 use crate::model::{Ask, Moving, News, NotOpened, Sent};
 use doma_bus::{FoldersProxy, ProfileProxy, SessionProxy, types};
@@ -407,6 +407,10 @@ impl Services {
     }
 
     async fn open_file(&self, path: &Path) -> Result<(), NotOpened> {
+        let file = path.to_owned();
+        if let Some(to) = self.apps_look(move |_| disk::leads_nowhere(&file)).await {
+            return Err(NotOpened::Link(to));
+        }
         let file = path.to_owned();
         let app = self.apps_look(move |apps| apps.for_file(&file)).await;
         let name = name_of(path);

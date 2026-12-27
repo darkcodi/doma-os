@@ -200,8 +200,9 @@ impl Hands {
             Ask::Follow(link) => Box::new(move |tell| {
                 let to = fs::canonicalize(&link)
                     .and_then(|path| Ok((path.clone(), fs::metadata(&path)?.is_dir())))
-                    .map_err(|e| match e.kind() {
-                        ErrorKind::NotFound => Astray::Nothing,
+                    .map_err(|e| match (disk::leads_nowhere(&link), e.kind()) {
+                        (Some(to), _) => Astray::Link(to),
+                        (None, ErrorKind::NotFound) => Astray::Nothing,
                         _ => Astray::Because(Trouble::from(e).0),
                     });
                 tell(News::Followed { link, to });

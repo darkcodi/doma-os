@@ -5,7 +5,9 @@ mod common;
 
 use common::*;
 use doma_bus::types::JobState;
-use doma_explorer::model::{Ask, Device, Item, Moving, News, Place, Reading, Sent, Show, View};
+use doma_explorer::model::{
+    Ask, Device, Item, Moving, News, NotOpened, Place, Reading, Sent, Show, View,
+};
 use doma_profile::{Change, Computers};
 use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
@@ -1675,6 +1677,43 @@ fn no_app_for_a_file_leads_to_software() {
 }
 
 // Earlier versions and Cleared away.
+
+#[test]
+fn a_link_to_nowhere_says_so_and_can_be_deleted() {
+    let mut s = Stage::new(&["old.txt", "Scratch/"]);
+    let link = |s: &Stage, to: &str, name: &str| symlink(to, s.path(name)).unwrap();
+    link(&s, "../old.txt", "~/Scratch/notes");
+    link(&s, "nowhere", "~/Scratch/folder");
+    fs::remove_file(s.path("~/old.txt")).unwrap();
+    s.open("~/Scratch");
+    s.open_in("~/Scratch", "notes");
+    assert_eq!(s.sent, [], "no app is asked for");
+    let (text, more) = s.message().unwrap();
+    assert_eq!(text, "What notes leads to isn't there.");
+    let old = s.path("~/old.txt");
+    assert_eq!(
+        more,
+        format!(
+            "It is a link to {}, and nothing is there now.",
+            old.display()
+        )
+    );
+    let key = s.last().key.clone();
+    s.click(&key, "alert.delete-the-link");
+    assert!(!s.exists("~/Scratch/notes") && s.exists("~/Scratch/folder"));
+    s.click("~/Scratch", "explorer.undo");
+    assert!(s.exists("~/Scratch/notes"));
+
+    // By its address, and if it was fine a moment ago.
+    s.open("~/Scratch/folder");
+    assert_eq!(s.message().unwrap().0, "What folder leads to isn't there.");
+    let key = s.last().key.clone();
+    s.files.close(&key);
+    let result = Err(NotOpened::Link("nowhere".into()));
+    let path = s.path("~/Scratch/folder");
+    s.hears(News::Opened { path, result });
+    assert_eq!(s.message().unwrap().0, "What folder leads to isn't there.");
+}
 
 #[test]
 fn cleared_files_can_come_back_or_go_for_good() {

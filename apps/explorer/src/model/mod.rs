@@ -538,7 +538,7 @@ impl Explorer {
         let Some(folder) = self.folder(key) else {
             return;
         };
-        let chosen: Vec<(PathBuf, bool, bool)> = folder
+        let chosen: Vec<(PathBuf, bool, bool, Option<PathBuf>)> = folder
             .chosen()
             .iter()
             .map(|entry| {
@@ -546,12 +546,17 @@ impl Explorer {
                     folder.path.join(&entry.name),
                     entry.folder,
                     entry.link.is_some(),
+                    entry.link.clone().filter(|_| entry.broken),
                 )
             })
             .collect();
         // A folder opens in the same window, and several open in windows of their own.
         let here = key != DESK && chosen.len() == 1;
-        for (path, is_folder, is_link) in chosen {
+        for (path, is_folder, is_link, nowhere) in chosen {
+            if let Some(to) = nowhere {
+                self.leads_nowhere(&path, &to);
+                continue;
+            }
             match (is_folder, is_link) {
                 (true, false) if here => self.go(key, Place::Folder(path)),
                 (true, false) => self.open_folder(&path),
@@ -984,6 +989,7 @@ impl Explorer {
                 Err(why) => {
                     let text = format!("{} can't be opened.", name_of(&link));
                     let more = match why {
+                        Astray::Link(to) => return self.leads_nowhere(&link, &to),
                         Astray::Nothing => "There is no such folder or file.".into(),
                         Astray::Because(why) => sentence(&why),
                     };

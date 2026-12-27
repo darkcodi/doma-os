@@ -112,6 +112,15 @@ pub fn look(path: &Path) -> Result<Stat, Errno> {
     rustix::fs::statat(CWD, path, AtFlags::SYMLINK_NOFOLLOW)
 }
 
+/// Where a link leads if nothing is there.
+pub fn leads_nowhere(link: &Path) -> Option<PathBuf> {
+    let to = fs::read_link(link).ok()?;
+    let gone = [Errno::NOENT, Errno::NOTDIR, Errno::LOOP];
+    let is_gone = |e: Errno| gone.contains(&e);
+    let nothing = rustix::fs::stat(link).is_err_and(is_gone);
+    nothing.then_some(to)
+}
+
 pub fn exists(path: &Path) -> bool {
     look(path).is_ok()
 }
