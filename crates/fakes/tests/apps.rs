@@ -198,3 +198,25 @@ async fn nix_does_nothing_else_on_a_screen() {
     assert_eq!(last["arguments"][1][0][3], "Krita");
     assert_eq!(error(proxy.go_to(9, "now").await).0, "NotFound");
 }
+
+#[tokio::test]
+async fn an_app_can_be_held_back_until_somebody_lets_it_go() {
+    let screen = begun().await;
+    screen.wish("takes-ms = 0\n[app.krita]\nwaits = true");
+    let nix = nix(&screen);
+    let root = screen.path("apps/root");
+    let (maker, apps) = (maker(&screen), strings(&["krita"]));
+    let plan = nix.work_out_set(&maker, &apps, None).await.unwrap();
+    let mut percents = Vec::new();
+    let set = nix.build_set(&plan, Some(&root), |now| {
+        percents.extend(now.percent);
+        // It is nearly there, and doesn't get further by itself.
+        if now.percent == Some(80) {
+            assert!(!root.exists());
+            screen.wish("takes-ms = 0");
+        }
+    });
+    in_time(set).await.unwrap();
+    assert_eq!(percents, [0, 20, 40, 60, 80, 100]);
+    assert_eq!(names(root.join("bin")), ["krita"]);
+}

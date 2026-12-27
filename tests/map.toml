@@ -49,10 +49,10 @@ installer = ["doma-installer-app"]
 lock = ["doma-explorer", "doma-lock"]
 notifications = ["doma-taskbar", "doma-notifications"]
 portal = ["doma-explorer", "doma-portal"]
-search = ["doma-explorer", "doma-search", "doma-settings", "doma-software"]
+search = ["doma-explorer", "doma-search", "doma-settings", "doma-software", "doma-taskbar"]
 settings = ["doma-taskbar", "doma-settings"]
 share = ["doma-share"]
-software = ["doma-software", "doma-updates"]
+software = ["doma-software", "doma-taskbar", "doma-updates"]
 story = [
   "doma-taskbar",
   "doma-explorer",

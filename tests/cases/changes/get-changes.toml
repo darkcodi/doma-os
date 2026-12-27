@@ -8,8 +8,14 @@ fixture = "changes"
 do = "run"
 command = [
   "bash", "-c",
-  "doma profile set git.private \"$(git -C ~/.config/doma config --get remote.origin.url)\" && doma profile set night-light.warmth 4000 && bash ~/thinkpad.sh",
+  "doma profile set git.private \"$(git -C ~/.config/doma config --get remote.origin.url)\" && doma profile set night-light.warmth 4000 && bash ~/thinkpad.sh && touch ~/pushed",
 ]
+
+[[step]]
+do = "file"
+path = "~/pushed"
+exists = true
+timeout-ms = 30000
 
 [[step]]
 do = "run"
@@ -68,3 +74,10 @@ do = "profile"
 key = "software.apps"
 is = ["thunderbird", "firefox"]
 timeout-ms = 10000
+
+# Thunderbird comes by itself, and there is nothing to activate.
+[[expect]]
+do = "wait"
+target = { id = "changes.waiting" }
+until = { name = "Everything is active." }
+timeout-ms = 20000

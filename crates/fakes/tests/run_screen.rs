@@ -172,8 +172,9 @@ fn a_session_runs_until_somebody_stops_it() {
 #[test]
 fn a_command_runs_in_the_session_and_ends_it() {
     let stage = Stage::new(MANAGER);
-    let show = "echo $WAYLAND_DISPLAY $DBUS_SESSION_BUS_ADDRESS $DOMA_SCREEN_SOCKET; ls ~; command -v doma-fake; exit 7";
-    let mut script = stage.start(&["--fixture", "similar-name", "--", "sh", "-c", show]);
+    let show = "echo $WAYLAND_DISPLAY $DBUS_SESSION_BUS_ADDRESS $DOMA_SCREEN_SOCKET; ls ~; command -v doma-fake; \
+                ls $DOMA_APPS/profile/share/applications; exit 7";
+    let mut script = stage.start(&["--fixture", "changes", "--", "sh", "-c", show]);
     let mut text = String::new();
     script
         .0
@@ -190,11 +191,13 @@ fn a_command_runs_in_the_session_and_ends_it() {
     );
     let lines: Vec<_> = text.lines().collect();
     assert_eq!(lines[0], "wayland-doma-0 unix:path=/nowhere /screen.sock");
-    assert_eq!(lines[1..3], ["Samp", "Sample"]);
+    assert_eq!(lines[1..3], ["Documents", "thinkpad.sh"]);
     assert_eq!(
         Path::new(lines[3]),
         stage.path("stage/bin/doma-fake").canonicalize().unwrap()
     );
+    // The apps of its profile are there from the start.
+    assert_eq!(lines[4..], ["firefox.desktop"]);
     stage.check_empty();
 }
 

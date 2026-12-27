@@ -137,7 +137,8 @@ impl Store {
 
     /// Where an app is that belongs to the nixpkgs of a plan. It is on the disk if there is something.
     pub fn app(&self, plan: &Plan, app: &str) -> PathBuf {
-        let last = app.rsplit('.').next().unwrap_or(app);
+        let last = app.rsplit('.').next().filter(|last| app::is_plain(last));
+        let last = last.unwrap_or("app");
         self.place(&format!("{}\n{app}", plan.maker), &format!("{last}-1.0"))
     }
 

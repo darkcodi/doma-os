@@ -1,0 +1,127 @@
+# docs/DESIGN.md, "History": a version with other apps is there right away, because the system stays the same. Return brings the
+# apps of today back, and nothing is built on the way.
+schema = 1
+title = "An earlier version has its own apps at once, and Return brings the others back"
+fixture = "changes"
+
+[[step]]
+do = "run"
+command = ["bash", "-c", "doma profile add software.apps krita && doma profile build && doma profile commit -m 'Krita'"]
+
+[[step]]
+do = "run"
+command = ["history"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { id = "history.version.0" }
+until = { name = "Krita" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "history.version.1" }
+
+[[step]]
+do = "wait"
+target = { id = "history.go" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "wait"
+target = { id = "history.version.1" }
+until = { value = "Right away" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "history.go" }
+
+[[step]]
+do = "wait"
+target = { id = "history.visiting" }
+until = { value = "Start" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "taskbar.start" }
+
+[[step]]
+do = "wait"
+target = { id = "menu.apps" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { id = "menu.apps" }
+
+[[step]]
+do = "wait"
+target = { id = "menu.firefox" }
+timeout-ms = 10000
+
+[[step]]
+do = "wait"
+target = { id = "menu.krita" }
+until = { gone = true }
+timeout-ms = 10000
+
+[[step]]
+do = "press"
+keys = "Escape"
+
+[[step]]
+do = "press"
+keys = "Escape"
+
+[[step]]
+do = "wait"
+target = { id = "history.return" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "history.return" }
+
+[[step]]
+do = "wait"
+target = { id = "history.visiting" }
+until = { gone = true }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "taskbar.start" }
+
+[[step]]
+do = "wait"
+target = { id = "menu.apps" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { id = "menu.apps" }
+
+[[step]]
+do = "wait"
+target = { id = "menu.krita" }
+timeout-ms = 10000
+
+[[step]]
+do = "run"
+command = ["bash", "-c", "grep -c '\"call\":\"Prepare\"' ~/.local/state/doma/fake-calls.jsonl > ~/builds; true"]
+
+[[expect]]
+do = "file"
+path = "~/builds"
+text = "0\n"
+timeout-ms = 10000
+
+[[expect]]
+do = "profile"
+key = "software.apps"
+is = ["firefox", "krita"]
