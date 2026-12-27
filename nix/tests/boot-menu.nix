@@ -13,6 +13,9 @@ let
     environment.systemPackages = [ pkgs.efibootmgr ];
     # The driver of the test wants to see every message of the kernel. Whoever sits here doesn't.
     boot.consoleLogLevel = pkgs.lib.mkForce 3;
+    # As the installer does it for a real display. Otherwise Plymouth waits eight seconds for one, and a virtual machine on a
+    # busy computer needs longer.
+    boot.initrd.kernelModules = [ "bochs" ];
   };
   # What the installer leaves on a real computer. The disk of a test was made without a firmware.
   installed = {
