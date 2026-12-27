@@ -205,7 +205,7 @@ A `[[shortcut]]` has `keys` and one thing to do:
 | `run` | Runs a shell command | `run = "notify-send Tea"` |
 | `do` | Does something with the desktop itself | `do = "maximize-window"` |
 
-Doma's own apps are `explorer`, `changes`, `settings`, `software`, `updates`, `history`, `search`, `share`, `about`, `devices`, `events`, `calculator`, `minesweeper`, `solitaire`, `notepad`, `paint` and `terminal`. `about` is System Properties, `devices` is Device Manager, and `events` is Event Viewer. With `do`, a shortcut can `lock`, take a `screenshot`, `close-window`, `next-window`, `minimize-window` and `maximize-window`. The value `nothing` turns off a shortcut that Doma has [from the start](DESIGN.md#windows).
+Doma's own apps are `explorer`, `changes`, `settings`, `software`, `updates`, `history`, `search`, `share`, `about`, `devices`, `events`, `calculator`, `minesweeper`, `solitaire`, `notepad`, `paint`, `terminal` and `viewer`. `about` is System Properties, `viewer` is Picture Viewer, `devices` is Device Manager, and `events` is Event Viewer. With `do`, a shortcut can `lock`, take a `screenshot`, `close-window`, `next-window`, `minimize-window` and `maximize-window`. The value `nothing` turns off a shortcut that Doma has [from the start](DESIGN.md#windows).
 
 **Older profiles go on working.** Doma reads some names from before 26 December 2026 and never writes them:
 

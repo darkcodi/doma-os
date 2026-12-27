@@ -51,6 +51,7 @@ const OWN_APPS: &[(&str, &str)] = &[
     ("minesweeper", "Minesweeper"),
     ("events", "Event Viewer"),
     ("solitaire", "Solitaire"),
+    ("viewer", "Picture Viewer"),
 ];
 
 /// What Doma itself can do. The words are the ones in the list, and the menu of a new shortcut has them too.

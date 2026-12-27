@@ -67,6 +67,15 @@ Six things have to be right from the first control, because they are hard to add
 
 Text, layout, drawing and the Wayland protocol come from [existing Rust libraries](DECISIONS.md#what-the-toolkit-is-built-from). Doma writes the controls and the look.
 
+## Pictures
+
+Everything that shows a picture from a file asks [`crates/pictures`](../crates/pictures). It starts [`doma-picture-reader`](../services/picture-reader), a new process for each picture, which [has no rights](SECURITY.md#pictures-from-strangers). The pixels come back in memory that both share, so that nothing is copied, and what decoding took goes back to the system with the process.
+
+- **Small pictures are made from as little as possible.** Cameras and phones put a small one into each photo. If that is too small, a JPEG is decoded at an eighth, a quarter or half of its size. Only what shows is read, and nothing is kept on the disk ([why](DECISIONS.md#pictures)).
+- **Large pictures begin at a part of their size.** Picture Viewer reads up to 12 million pixels first, and more once somebody looks closer. The next picture is read ahead of time.
+- **The formats** come from Rust libraries: [`image`](https://github.com/image-rs/image) for most, [`resvg`](https://github.com/linebender/resvg) for SVG, [`jxl-oxide`](https://github.com/tirr-c/jxl-oxide) for JPEG XL, [`rav1d`](https://github.com/memorysafety/rav1d) for AVIF and [`heifer`](https://github.com/HarpeLm/Heifer) for HEIC. Every picture ends up upright, in sRGB and with eight bits.
+- **HEIC can be left out.** `doma.heic = false;` in Nix code of your own builds the reader without it.
+
 ## Third-party apps
 
 Third-party apps run through Wayland and XWayland. Browsers, editors and chat apps expect a few things from any desktop, and Doma provides them. ([Proposed](DECISIONS.md#filled-in-by-these-docs))
@@ -380,7 +389,7 @@ The NixOS and Home Manager modules come with the Doma build and never from a pro
 The three kinds of code stay in separate crates: profile logic, apps, and adapters to the system. Rules such as folder inheritance can then be tested without a compositor or a running service. ([Proposed](DECISIONS.md#filled-in-by-these-docs) layout)
 
 ```text
-apps/           one crate each: explorer, taskbar, changes, settings, software, updates, history, search, about, devices, events, calculator, minesweeper, solitaire, notepad, paint, terminal, greeter, lock, welcome
+apps/           one crate each: explorer, taskbar, changes, settings, software, updates, history, search, about, devices, events, calculator, minesweeper, solitaire, notepad, paint, terminal, viewer, greeter, lock, welcome
 cli/            the doma command
 compositor/     windows, input, displays, and the nested and headless modes
 crates/

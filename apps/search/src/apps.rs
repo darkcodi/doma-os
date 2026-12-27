@@ -103,13 +103,26 @@ const OWN: &[(&str, &str, &str, &[&str])] = &[
         "paint",
         "Paint",
         "paint",
-        &["draw", "drawing", "picture", "crop", "screenshot", "mspaint"],
+        &[
+            "draw",
+            "drawing",
+            "picture",
+            "crop",
+            "screenshot",
+            "mspaint",
+        ],
     ),
     (
         "notepad",
         "Notepad",
         "editor",
         &["text editor", "write", "notes", "wordpad"],
+    ),
+    (
+        "viewer",
+        "Picture Viewer",
+        "viewer",
+        &["photo", "image", "slide show", "gallery"],
     ),
     (
         "terminal",

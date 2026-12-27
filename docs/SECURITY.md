@@ -74,6 +74,18 @@ A build isn't official because it is called `1.0`: GitHub also hands out the com
 
 Opening isn't trusting yet. Images from a profile are therefore decoded in a process that can't reach your files. (Proposed, too)
 
+### Pictures from strangers
+
+Most pictures come from somebody else: from the web, a chat or a USB drive. A file can be made to take over the program that decodes it, and Explorer looks into every picture of a folder as soon as you open it.
+
+So nothing in Doma looks into a picture on its own account. A program without rights does, `doma-picture-reader`, with a new process for each picture:
+
+- **It gets the open file and a piece of memory to write to, and no name.** Before it looks at the first byte, it gives up everything else for good. From then on, the kernel refuses to open files, to connect, to start programs and to look at other processes (seccomp).
+- **It has limits** for memory and time. If it breaks them or crashes, the picture counts as damaged, and Explorer goes on.
+- **Its answer isn't trusted either.** The app checks that it holds as many pixels as it says.
+
+Thumbnails, the pane in Explorer, Picture Viewer, wallpapers and Control Panel all read pictures this way. The picture of a shared desktop in System Properties has a cage of its own, with the same rules. The icons of apps are read by the desktop itself, because installing an app means trusting it. Paint reads its PNG, JPEG and BMP files itself, and only those that somebody opens in it.
+
 ### Finished programs
 
 Doma's programs come from [two entries](ARCHITECTURE.md#finished-programs) on the Releases page of the repository that the source comes from. They aren't signed. Instead, `nix/programs.json` in the source has the hash of each, and the source is chosen by its commit.

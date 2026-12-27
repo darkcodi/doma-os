@@ -2373,7 +2373,9 @@ async fn start_bus(
         .cloned()
         .unwrap_or_else(|| "/usr/local/share:/usr/share".into());
     let installed = folder.join("system/sw/share");
-    let folders = std::iter::once(installed).chain(std::env::split_paths(&shared));
+    // Doma's own are among them there: which files the viewer and Notepad open.
+    let own = [installed, build.join("share")];
+    let folders = own.into_iter().chain(std::env::split_paths(&shared));
     let folders = std::env::join_paths(folders)
         .context("The folder of a virtual screen has to have an ordinary name.")?;
     environment.insert("XDG_DATA_DIRS".into(), folders);

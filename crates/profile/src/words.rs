@@ -292,6 +292,7 @@ const OWN: &[(&str, &str)] = &[
     ("solitaire", "Solitaire"),
     ("terminal", "Terminal"),
     ("updates", "Doma Update"),
+    ("viewer", "Picture Viewer"),
 ];
 
 fn own_title(name: &str) -> Option<&'static str> {

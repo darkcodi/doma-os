@@ -174,6 +174,7 @@ fn the_menu_is_that_of_the_mock() {
             "History",
             "Notepad",
             "Paint",
+            "Picture Viewer",
             "Search",
             "Share",
             "Software",

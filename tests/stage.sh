@@ -123,7 +123,7 @@ ln -s look/wallpapers "$new/share/doma/wallpapers"
 cp services/session-manager/session.toml "$new/share/doma/session.toml"
 cp crates/profile/tests/data/schema.json "$new/share/doma/schema.json"
 mkdir -p "$new/share/applications"
-cp apps/terminal/data/terminal.desktop apps/notepad/data/notepad.desktop apps/paint/data/paint.desktop "$new/share/applications/"
+cp apps/terminal/data/terminal.desktop apps/notepad/data/notepad.desktop apps/paint/data/paint.desktop apps/viewer/data/viewer.desktop "$new/share/applications/"
 if [ -f services/portal/data/doma.portal ]; then
   mkdir -p "$new/share/xdg-desktop-portal/portals"
   cp services/portal/data/doma.portal "$new/share/xdg-desktop-portal/portals/"

@@ -40,7 +40,7 @@ pub enum Kind {
 }
 
 /// Doma's own apps: short name, name and icon.
-const OWN: [(&str, &str, &str); 20] = [
+const OWN: [(&str, &str, &str); 21] = [
     ("explorer", "Doma Explorer", "explorer"),
     ("software", "Software", "software"),
     ("settings", "Control Panel", "settings"),
@@ -52,6 +52,7 @@ const OWN: [(&str, &str, &str); 20] = [
     ("notepad", "Notepad", "editor"),
     ("paint", "Paint", "paint"),
     ("terminal", "Terminal", "terminal"),
+    ("viewer", "Picture Viewer", "viewer"),
     ("about", "System Properties", "computer"),
     ("changes", "Your changes", "changes"),
     ("devices", "Device Manager", "devices"),

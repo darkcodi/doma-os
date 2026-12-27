@@ -81,6 +81,7 @@ cargo fmt -p doma-explorer
 | `crates/bus` | `doma-bus` | The D-Bus interfaces and what travels over them | None of its own. The services test it |
 | `crates/desktop` | `doma-desktop` | The lines on `desktop.sock`, between the compositor and Doma's programs | Every line there and back, and a stand-in for the compositor |
 | `crates/screens` | `doma-screens` | Virtual screens, cases, fixtures and replays | Against `doma-fake-screen`, which stands in for the compositor |
+| `crates/pictures` | `doma-pictures` | Asks for pictures from files, small or whole, still or moving, and checks what comes back. Never decode one in an app: `services/picture-reader` does that without rights | Answers that lie. `services/picture-reader` tests the rest |
 | `crates/beside` | `doma-beside` | Finds the build that a program belongs to. In a build, `bin` has links, and each program is in a folder of its own | Made-up builds |
 | `crates/numbers` | `doma-numbers` | Exact numbers for Search and Calculator: how people write them, rounding and roots | Its own |
 | `crates/log` | `doma-log` | What every program of Doma writes about itself: each calls `doma_log::start`, or the toolkit does. In the journal, each line has its level in front | Its own |
@@ -108,6 +109,7 @@ cargo fmt -p doma-explorer
 | `services/activation-helper` | `doma-activation-helper` | Root. Prepares and switches systems | Stand-ins for Nix, systemd and NixOS |
 | `services/folder-helper` | `doma-folder-helper` | Root. Keeps folders across restarts | Real mounts in a user namespace, and a stop at every step. Takes about three minutes |
 | `services/radio-keeper` | `doma-radio-keeper` | Root. Remembers which radios are off, and turns them off again at the next start. Takes no requests | A made-up kernel, NetworkManager and BlueZ. `vm-radios` tries the real ones |
+| `services/picture-reader` | `doma-picture-reader` | Decodes one picture without any rights, and ends. Knows all formats. Its feature `heic` can be left out | Every format, broken files, and breaking out of its cage. `testing` lets the tests of other packages read pictures. `vm-pictures` tries it on NixOS |
 | `services/firefox-look` | `doma-firefox-look` | Links Doma's two style sheets into every profile of Firefox, and ends. What somebody has put there stays | The real program on made-up home folders. `vm-firefox` looks at a real Firefox |
 | `services/start-words` | `doma-start-words` | Root. Says what the start of the computer waits for, if that takes long and `nix/splash/steps.toml` has no words for it | Made-up units. `vm-start` has a slow one |
 | `services/app-proxy` | `doma-app-proxy` | Keeps third-party apps connected while the compositor is replaced | A scripted compositor and app |
@@ -144,6 +146,7 @@ What an app decides is in its library and is tested without a window. How it loo
 | `apps/terminal` | `doma-terminal` | Terminal: a shell in a window. `src/lib.rs` says what each file does. What `vim`, `htop` and others have written is in `tests/recordings` |
 | `apps/devices` | `doma-devices` | Device Manager: every device with its driver, and what is wrong with it. `crates/hardware` finds that out |
 | `apps/events` | `doma-events` | Event Viewer: the journal, line by line. `src/lib.rs` says what each file does. On a virtual screen it shows a made-up journal |
+| `apps/viewer` | `doma-viewer` | Picture Viewer: one picture and a row of buttons. `src/lib.rs` says what each file does |
 | `apps/taskbar`, `apps/search`, `apps/notifications` | `doma-taskbar`, `doma-search`, `doma-notifications` | Parts of the desktop that are always there: the bar with the main menu and the tray, Search, and the balloons |
 | `apps/confirm` | `doma-confirm` | Asks when a program from outside Doma wants a change |
 | `apps/greeter`, `apps/lock` | `doma-greeter`, `doma-lock` | Signing in and unlocking. They share the card with the password |

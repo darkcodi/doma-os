@@ -1,0 +1,31 @@
+[package]
+name = "doma-viewer"
+description = "Picture Viewer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+name = "doma_viewer"
+
+[dependencies]
+doma-bus.workspace = true
+# Explorer says in which order the pictures of a folder come, and puts them into the Trash.
+doma-explorer = { path = "../explorer" }
+doma-pictures.workspace = true
+doma-profile.workspace = true
+doma-toolkit.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+zbus.workspace = true
+
+[dev-dependencies]
+doma-picture-reader.workspace = true
+image.workspace = true
+tempfile.workspace = true

@@ -174,6 +174,7 @@ pub fn open_app(name: &str) {
         "calculator",
         "notepad",
         "terminal",
+        "viewer",
     ];
     if own.contains(&name) {
         click("taskbar", id("menu.folder.System apps"));

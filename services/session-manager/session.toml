@@ -111,6 +111,10 @@ name = "paint"
 program = "doma-paint"
 
 [[app]]
+name = "viewer"
+program = "doma-viewer"
+
+[[app]]
 name = "devices"
 program = "doma-devices"
 

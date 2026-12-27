@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Picture Viewer
+Comment=Look at pictures
+Icon=viewer
+Exec=doma-viewer %F
+StartupWMClass=viewer
+Categories=Graphics;Viewer;
+Keywords=photo;image;slide show;gallery;
+MimeType=image/jpeg;image/png;image/apng;image/gif;image/webp;image/bmp;image/x-ms-bmp;image/tiff;image/vnd.microsoft.icon;image/x-icon;image/svg+xml;image/svg+xml-compressed;image/avif;image/heic;image/heif;image/jxl;

@@ -38,6 +38,7 @@ pub const OWN_APPS: &[&str] = &[
     "solitaire",
     "changes",
     "updates",
+    "viewer",
     "welcome",
 ];
 

@@ -23,6 +23,7 @@ Support for other desktops, for apps that need one of them, or for other distrib
 - Every fact has one home. Link to it from elsewhere.
 - Use the words in the [glossary](GLOSSARY.md). If you need a new one, add it there.
 - Say what Doma does, in short sentences. Mark anything not agreed yet as proposed, and list it in [Decisions](DECISIONS.md).
+- Keep to libraries whose licenses fit the MIT License. [HEIC](DECISIONS.md#pictures) is the one format with patents, and a build can be without it.
 - If you change what the README promises, check that the [roadmap](ROADMAP.md#where-each-promise-is-kept) still has a milestone and a test for it.
 
 ## Changing the code

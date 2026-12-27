@@ -1,0 +1,101 @@
+# docs/DESIGN.md, "Picture Viewer": a double-click in Explorer opens a picture, the others of its folder are one key away, and
+# at rest nothing happens. Another process reads the pictures, so this also says that everybody finds it.
+schema = 1
+title = "Pictures open from Explorer, one leads to the next, and one goes to the Trash"
+fixture = "pictures"
+
+[[step]]
+do = "run"
+command = ["explorer", "~/Pictures"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { window = "explorer", id = "explorer.item.1 sea.svg" }
+timeout-ms = 20000
+
+[[step]]
+do = "open"
+target = { window = "explorer", id = "explorer.item.1 sea.svg" }
+
+[[step]]
+do = "wait"
+target = { window = "viewer", id = "viewer.picture" }
+until = { value = "320x200 100% 1/3" }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Ctrl+R"
+
+[[step]]
+do = "wait"
+target = { window = "viewer", id = "viewer.picture" }
+until = { value = "320x200 100% 1/3 turned right" }
+timeout-ms = 10000
+
+# Then nothing happens any more.
+[[step]]
+do = "settle"
+quiet-ms = 3000
+timeout-ms = 30000
+
+[[step]]
+do = "stats"
+for-ms = 5000
+program = "viewer"
+frames = 0
+wakeups = 0
+
+[[step]]
+do = "click"
+target = { window = "viewer", id = "viewer.next" }
+
+[[step]]
+do = "wait"
+target = { window = "viewer", id = "viewer.picture" }
+until = { value = "100x240 100% 2/3" }
+timeout-ms = 10000
+
+[[step]]
+do = "press"
+keys = "Delete"
+
+# What comes after it isn't one.
+[[step]]
+do = "wait"
+target = { window = "viewer", id = "viewer.problem" }
+until = { name = "Doma can't show this kind of picture yet." }
+timeout-ms = 10000
+
+[[expect]]
+do = "wait"
+target = { window = "explorer", id = "explorer.item.2 tower.svg" }
+until = { gone = true }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { window = "viewer", id = "viewer.slide-show" }
+
+[[step]]
+do = "wait"
+target = { window = "viewer", id = "viewer.next" }
+until = { gone = true }
+timeout-ms = 10000
+
+# It covers everything, goes on by itself, and Esc leads back.
+[[step]]
+do = "wait"
+target = { window = "viewer", id = "viewer.picture" }
+until = { value = "320x200 100% 1/2 turned right" }
+timeout-ms = 15000
+
+[[step]]
+do = "press"
+keys = "Escape"
+
+[[expect]]
+do = "wait"
+target = { window = "viewer", id = "viewer.next" }
+timeout-ms = 10000

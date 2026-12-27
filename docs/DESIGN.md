@@ -182,7 +182,9 @@ An app has the menus **File**, **Edit**, **View**, **Tools** and **Help**, as fa
 
 ### Explorer
 
-**Doma Explorer** is its whole name, in the Start menu, in Search and wherever programs are listed. In a sentence, Explorer is enough. It shows your folders in one window, and a double-click opens a folder in the same one. **Back**, **Forward** and **Up** lead through them, and the address says where you are. **Open in new window** is there for when you need two, and so is the middle button of the mouse on a folder, in the tree and on the desktop as well. The buttons at the side of a mouse go back and forward, here and in Control Panel. Not in History, where Back changes the whole desktop. The view is large icons, small icons, a list or details. At the left is text about what you selected, or the tree of all folders.
+**Doma Explorer** is its whole name, in the Start menu, in Search and wherever programs are listed. In a sentence, Explorer is enough. It shows your folders in one window, and a double-click opens a folder in the same one. **Back**, **Forward** and **Up** lead through them, and the address says where you are. **Open in new window** is there for when you need two, and so is the middle button of the mouse on a folder, in the tree and on the desktop as well. The buttons at the side of a mouse go back and forward, here and in Control Panel. Not in History, where Back changes the whole desktop. The view is thumbnails, large icons, small icons, a list or details. At the left is text about what you selected, or the tree of all folders.
+
+**Pictures show themselves.** In thumbnails, each is up to 96 pixels wide or high in a thin frame, as in Windows XP, and folders and other files have their icon in the same frame. Large icons show small pictures, too. Select a picture, and the pane at the left shows it larger. The folder Pictures and the folders in it open as thumbnails until you choose another view there, and any other folder opens with large icons.
 
 **Kept or temporary.** Everything that Doma erases at the next restart has a small clock on its icon. Everything else is kept and has no mark. All of it stands in one list, in one order. Text says the same: at the left about what you selected, in the status bar as a number, and in the details as **Kept** or **Erased**, below **After restart**.
 
@@ -626,6 +628,19 @@ Paint of Windows 2000, in the Start menu under **Programs**, **System apps**. It
 - **It remembers** the tools with their sizes, and the colors. A double-click on one of the 28 changes it.
 
 Left out on purpose: layers, filters, slanting, printing, and setting a wallpaper, which Control Panel does. Text has the two weights of Doma's own font. Picture Viewer stays the app that a double-click on a picture opens. Paint is under **Open with**.
+
+### Picture Viewer
+
+A double-click on a picture in Explorer opens it here. It is the Picture and Fax Viewer of Windows XP: the picture, and one row of buttons below it. There is no menu bar and no library, and nothing is changed or saved unless you say so.
+
+- **The other pictures of the folder are one key away,** with the arrow keys or the first two buttons, in the order in which Explorer shows them. After the last comes the first. If you select several pictures in Explorer and open them, only those are there.
+- **It opens with all of the picture.** The wheel, two fingers that move apart, `+` and `-` make it larger or smaller, at the pointer. Then the mouse or two fingers move it. **Actual size** and a double-click show one pixel of the picture on one of the display.
+- **Slide show** covers the display and goes on every five seconds, and the display stays on meanwhile. `F11` is the same without going on by itself. `Esc` leads back.
+- **A turn is for looking,** and it is remembered until the viewer closes. **Save turned** in the right-click menu writes it into the file, for JPEG photos. It only changes the note that says how the camera was held, so the photo loses nothing.
+- **Delete** moves the picture to the Trash and shows the next one.
+- **The right-click menu** also has **Copy**, **Open with**, **Set as wallpaper**, **Open its folder** and **Properties**.
+
+It shows JPEG, PNG, GIF and WebP, also those that move, BMP, TIFF, ICO, SVG, AVIF, HEIC and JPEG XL. Of the others, such as the raw files of cameras, it says that Doma can't show this kind of picture yet. Printing isn't there, because Doma itself has nothing that prints. PDFs and films open in other apps.
 
 ### Terminal
 
