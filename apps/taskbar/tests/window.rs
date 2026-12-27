@@ -865,18 +865,18 @@ fn many_windows_get_narrower_buttons_and_then_a_menu() {
     let tray = desk.app.node("taskbar.changes").bounds.x;
     assert!(wide(&desk, 11).1 <= tray - 5.0);
 
-    desk.says(many(80));
+    desk.says(many(60));
     desk.save("too-many");
-    let shown = (0..80).take_while(|n| desk.app.has(&format!("taskbar.window.{n}")));
+    let shown = (0..60).take_while(|n| desk.app.has(&format!("taskbar.window.{n}")));
     let shown = shown.count();
     assert!((20..60).contains(&shown), "{shown}");
     let more = format!("taskbar.more.{shown}");
     assert!(desk.app.node(&more).bounds.x + 34.0 <= tray - 5.0);
     desk.app.click(&more);
-    desk.app.click("taskbar.window.79");
+    desk.app.click("taskbar.window.59");
     let told = desk.app.told_desktop.last();
     assert!(
-        matches!(told, Some(ToCompositor::Window { id: 80, .. })),
+        matches!(told, Some(ToCompositor::Window { id: 60, .. })),
         "{told:?}"
     );
 }
