@@ -170,10 +170,12 @@ impl Wm {
         let Some(Drag { window, before, .. }) = self.drag.take() else {
             return;
         };
+        // Its app may have made a dialog of it meanwhile, or given it a fixed size.
+        let maximized = before.maximized && self.can_maximize(window);
         if let Some(window) = self.windows.get_mut(&window) {
             window.spot = before.spot;
             window.centered = before.centered;
-            window.maximized = before.maximized;
+            window.maximized = maximized;
             window.hold_right = before.hold_right;
             window.hold_bottom = before.hold_bottom;
         }

@@ -594,6 +594,17 @@ fn a_maximized_window_that_is_dragged_gets_its_size_back_below_the_pointer() {
     desk.turn();
     assert_eq!(desk.content(a), before);
 
+    // A dialog can't be maximized, also not by going back.
+    let b = desk.open("b");
+    desk.wm.set_maximized(b, true);
+    desk.turn();
+    assert!(desk.wm.begin_move(b, from));
+    desk.wm.set_parent(b, Some(a));
+    desk.wm.cancel_drag();
+    desk.turn();
+    assert!(!desk.info(b).maximized);
+    desk.wm.close(b);
+
     // It stays where it was let go, and opens there the next time.
     desk.wm.set_maximized(a, true);
     desk.turn();
