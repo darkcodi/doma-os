@@ -23,6 +23,8 @@ use zbus::{Connection, MatchRule, MessageStream, OwnedVariant, Variant};
 
 const PATH: &str = "/org/freedesktop/Notifications";
 const INTERFACE: &str = "org.freedesktop.Notifications";
+/// The hint with an address such as `doma:explorer/show/~/Downloads/notes.txt`: a click leads there.
+const ADDRESS: &str = "x-doma-address";
 /// How long an app may take to open.
 const PATIENCE: Duration = Duration::from_secs(20);
 
@@ -195,6 +197,7 @@ impl Standard {
             sender: header.sender().map(|s| s.to_string()).unwrap_or_default(),
             app: known.as_ref().map_or(app_name, |app| app.name.clone()),
             entry: known.map(|app| app.id).or(entry),
+            address: hints.text(ADDRESS),
             replaces: replaces_id,
             title: summary,
             text: body,
@@ -398,11 +401,12 @@ impl Service {
                         Err(e) => Err(e),
                     }
                 }
-                Effect::Open(app) => {
+                Effect::Open { app, files } => {
                     let (connection, app, token) =
                         (self.connection.clone(), app.clone(), token.to_owned());
+                    let files = files.clone();
                     tokio::spawn(async move {
-                        if let Err(e) = open(&connection, &app, &token).await {
+                        if let Err(e) = open(&connection, &app, &files, &token).await {
                             tracing::warn!("{app} can't be opened: {e}");
                         }
                     });
@@ -453,10 +457,16 @@ impl Service {
     }
 }
 
-async fn open(connection: &Connection, app: &str, token: &str) -> Result<(), String> {
+async fn open(
+    connection: &Connection,
+    app: &str,
+    files: &[String],
+    token: &str,
+) -> Result<(), String> {
+    let files: Vec<&str> = files.iter().map(String::as_str).collect();
     let work = async {
         let session = SessionProxy::new(connection).await?;
-        session.open(app, &[], token).await
+        session.open(app, &files, token).await
     };
     match tokio::time::timeout(PATIENCE, work).await {
         Ok(Ok(_)) => Ok(()),

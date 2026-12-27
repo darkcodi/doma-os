@@ -29,6 +29,9 @@ pub struct Asked {
     pub app: String,
     /// Its short name or the ID of its desktop file.
     pub entry: Option<String>,
+    /// Where a click leads if the app does nothing on one: `doma:explorer/show/~/Downloads/notes.txt`. That works after the
+    /// app has ended, too.
+    pub address: Option<String>,
     /// The number of the notification that this one takes the place of, or 0.
     pub replaces: u32,
     pub title: String,
@@ -88,6 +91,8 @@ pub struct Notice {
     sender: String,
     pub app: String,
     pub entry: Option<String>,
+    /// See [`Asked::address`].
+    address: Option<String>,
     pub title: String,
     pub text: Vec<Span>,
     /// Without `default`.
@@ -106,7 +111,7 @@ pub struct Notice {
 impl Notice {
     /// A click on it leads somewhere.
     pub fn opens(&self) -> bool {
-        self.default || self.entry.is_some()
+        self.default || self.address.is_some() || self.entry.is_some()
     }
 
     /// Its app is gone, or was told that this is over. Nobody hears a button any more.
@@ -175,8 +180,8 @@ pub enum Effect {
         id: u32,
         key: String,
     },
-    /// Shows the app that a notification came from.
-    Open(String),
+    /// Shows the app that a notification came from, or an address in one of Doma's.
+    Open { app: String, files: Vec<String> },
     /// The list of missed ones is different.
     Missed,
 }
@@ -527,6 +532,7 @@ impl Notices {
             sender: notice.sender.clone(),
             app: notice.app.clone(),
             entry: notice.entry.clone(),
+            address: notice.address.clone(),
             title: notice.title.clone(),
             text: markup::plain(&notice.text),
             buttons: notice.buttons.clone(),
@@ -564,6 +570,7 @@ impl Notices {
                 sender: saved.sender,
                 app: saved.app,
                 entry: saved.entry,
+                address: saved.address,
                 title: saved.title,
                 text: vec![Span {
                     text: saved.text,
@@ -613,13 +620,24 @@ fn answer(notice: &Notice, key: &str) -> Vec<Effect> {
             key: key.to_owned(),
         })
     } else {
+        let address = notice.address.as_deref();
+        let led = address.and_then(|address| Some((app_of(address)?, vec![address.into()])));
         // The app itself is the best answer for one that says nothing more.
-        notice.entry.clone().map(Effect::Open)
+        let app = || Some((notice.entry.clone()?, Vec::new()));
+        led.or_else(app)
+            .map(|(app, files)| Effect::Open { app, files })
     };
     first
         .into_iter()
         .chain(closed(notice, Reason::Dismissed))
         .collect()
+}
+
+/// `explorer` for `doma:explorer/show/~/Downloads/notes.txt`.
+fn app_of(address: &str) -> Option<String> {
+    let (app, _) = address.strip_prefix("doma:")?.split_once('/')?;
+    let is_name = !app.is_empty() && app.chars().all(|c| c.is_ascii_lowercase() || c == '-');
+    is_name.then(|| app.to_owned())
 }
 
 /// Cuts everything to a size that fits, and leaves out what isn't text.
@@ -663,6 +681,9 @@ fn check(asked: Asked, id: u32, time: String) -> Notice {
             .picture
             .unwrap_or_else(|| Picture::Icon(Icon::look("app"))),
         entry,
+        address: asked
+            .address
+            .filter(|address| address.len() <= 5000 && app_of(address).is_some()),
         timeout: asked.timeout,
         time,
     }
@@ -684,6 +705,7 @@ struct SavedNotice {
     sender: String,
     app: String,
     entry: Option<String>,
+    address: Option<String>,
     title: String,
     text: String,
     buttons: Vec<Button>,
@@ -710,6 +732,13 @@ mod tests {
             title: title.into(),
             timeout: -1,
             ..Asked::default()
+        }
+    }
+
+    fn open(app: &str, files: &[&str]) -> Effect {
+        Effect::Open {
+            app: app.into(),
+            files: files.iter().map(|file| (*file).to_owned()).collect(),
         }
     }
 
@@ -984,12 +1013,24 @@ mod tests {
         });
         assert_eq!(
             desk.notices.choose(id, ""),
-            [
-                Effect::Open("thunderbird".into()),
-                over(id, Reason::Dismissed)
-            ],
+            [open("thunderbird", &[]), over(id, Reason::Dismissed)],
             "without anything better, the app itself"
         );
+        let address = "doma:explorer/show/~/Downloads/a b.txt";
+        for (address, leads) in [
+            (address, Some(open("explorer", &[address]))),
+            ("https://example.org/", None),
+            ("doma:../bash/x", None),
+        ] {
+            let id = desk.notify(Asked {
+                address: Some(address.into()),
+                ..asked("e")
+            });
+            assert_eq!(desk.notices.shown().unwrap().opens(), leads.is_some());
+            // Whoever sent it may be gone.
+            desk.notices.left(":1.5");
+            assert_eq!(desk.notices.choose(id, ""), Vec::from_iter(leads));
+        }
         let id = desk.notify(asked("d"));
         assert_eq!(desk.notices.dismiss(id), [over(id, Reason::Dismissed)]);
         assert!(desk.missed().is_empty());
@@ -1051,7 +1092,7 @@ mod tests {
         desk.notices.left(":1.5");
         assert!(desk.notices.senders().is_empty());
         assert!(desk.notices.shown().unwrap().buttons.is_empty());
-        assert_eq!(desk.notices.choose(id, ""), [Effect::Open("chat".into())]);
+        assert_eq!(desk.notices.choose(id, ""), [open("chat", &[])]);
     }
 
     #[test]

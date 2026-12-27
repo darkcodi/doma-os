@@ -5,6 +5,7 @@
 
 mod clock;
 pub mod desktop;
+pub mod received;
 mod services;
 mod system;
 
