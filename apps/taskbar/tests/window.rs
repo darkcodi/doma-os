@@ -1495,3 +1495,42 @@ fn a_name_from_tailscale_is_copied_in_the_tray() {
     // The window does that itself.
     assert_eq!(desk.orders(), []);
 }
+
+#[test]
+fn ctrl_alt_del_opens_a_box_in_front_of_everything() {
+    let mut desk = Desk::new();
+    let open = |desk: &mut Desk| desk.hear(News::Key(Key::Box));
+    open(&mut desk);
+    desk.save("box");
+    // `Return` leads to Task Manager, which is what somebody needs when nothing answers.
+    desk.app.press("Return");
+    let tasks = Order::Open {
+        app: "tasks".into(),
+        files: vec![],
+    };
+    assert_eq!(desk.orders(), [tasks]);
+    assert!(!desk.app.has("box.lock"));
+
+    open(&mut desk);
+    desk.app.click("box.lock");
+    assert_eq!(desk.orders(), [Order::Lock]);
+    open(&mut desk);
+    desk.app.press("Escape");
+    assert_eq!(desk.orders(), []);
+    open(&mut desk);
+    desk.app.click("box.sign-out");
+    desk.save("box-sign-out");
+    desk.app.click("alert.cancel");
+    assert_eq!(desk.orders(), []);
+    assert_eq!(desk.app.windows().len(), 1);
+}
+
+#[test]
+fn the_other_mouse_button_on_the_empty_taskbar_opens_its_menu() {
+    let mut desk = Desk::new();
+    desk.app.right_click("taskbar");
+    desk.save("taskbar-menu");
+    assert_eq!(desk.app.open_menu().len(), 4);
+    desk.app.click("menu.show-desktop");
+    assert_eq!(desk.orders(), [Order::ToggleDesktop]);
+}

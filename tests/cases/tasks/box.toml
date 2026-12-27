@@ -1,0 +1,75 @@
+# docs/DESIGN.md, "Ctrl+Alt+Del": a small box in front of everything, which leads to Task Manager also when nothing else works.
+# And the menu of the empty taskbar.
+schema = 1
+title = "Ctrl+Alt+Del opens a box that leads to Task Manager, and the empty taskbar has a menu"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["calculator"]
+wait-ready = true
+
+[[step]]
+do = "press"
+keys = "Ctrl+Alt+Delete"
+
+[[step]]
+do = "wait"
+target = { id = "box.lock" }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Escape"
+
+[[step]]
+do = "wait"
+target = { id = "box.lock" }
+until = { gone = true }
+timeout-ms = 10000
+
+# Signing out asks first.
+[[step]]
+do = "press"
+keys = "Ctrl+Alt+Delete"
+
+[[step]]
+do = "wait"
+target = { id = "box.sign-out" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { id = "box.sign-out" }
+
+[[step]]
+do = "wait"
+target = { id = "alert.question", name = "Sign out now?" }
+timeout-ms = 10000
+
+[[step]]
+do = "press"
+keys = "Escape"
+
+[[step]]
+do = "press"
+keys = "Ctrl+Alt+Delete"
+
+[[step]]
+do = "wait"
+target = { id = "box.tasks" }
+timeout-ms = 10000
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[expect]]
+do = "wait"
+target = { window = "tasks", name = "Calculator", role = "list-item" }
+timeout-ms = 20000
+
+[[expect]]
+do = "check"
+target = { id = "box.tasks" }
+until = { gone = true }

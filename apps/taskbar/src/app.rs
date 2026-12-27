@@ -29,6 +29,8 @@ const BAR: &str = "taskbar";
 /// The button with the Start menu.
 const START: &str = "taskbar.start";
 const QUESTION: &str = "question";
+/// Behind `Ctrl+Alt+Del`.
+const BOX: &str = "box";
 /// The dialog before the computer goes off.
 const LEAVING: &str = "leaving";
 /// The dialog that asks for the name of a folder.
@@ -689,6 +691,7 @@ impl App for Bar {
                 && self.model.question().is_none()
                 && self.model.leaving().is_none()
                 && self.model.naming().is_none()
+                && !self.model.has_box()
             {
                 BarKeyboard::Exclusive
             } else {
@@ -741,6 +744,9 @@ impl App for Bar {
             };
             windows.push(WindowSpec::alert(FOLDER, title, "").icon("programs"));
         }
+        if self.model.has_box() {
+            windows.push(WindowSpec::alert(BOX, "Doma OS", "").icon("doma"));
+        }
         if let Some(question) = self.model.question() {
             windows.push(WindowSpec::alert(QUESTION, question.title, "").icon(question.icon));
         }
@@ -761,6 +767,7 @@ impl App for Bar {
         match (window, &self.popup, self.model.question()) {
             (BAR, ..) => shown.bar(cx),
             (QUESTION, _, Some(question)) => shown.question(&question),
+            (BOX, ..) => shown.box_of_five(),
             (LEAVING, ..) => match self.model.leaving() {
                 Some(leaving) => shown.leaving(leaving),
                 None => View::new(),
@@ -809,6 +816,19 @@ impl App for Bar {
                     _ => None,
                 };
                 if let Some(act) = act {
+                    self.act(act, cx);
+                }
+            }
+            BOX => {
+                let acts = match (event.what, event.id.as_str()) {
+                    (What::Activate, "box.lock") => vec![Act::Dismiss, Act::Lock],
+                    (What::Activate, "box.sign-out") => vec![Act::AskToSignOut],
+                    (What::Activate, "box.shut-down") => vec![Act::AskToLeave],
+                    (What::Activate, "box.tasks") => vec![Act::Dismiss, Act::Open("tasks".into())],
+                    (What::Activate, "box.cancel") | (What::Close, _) => vec![Act::Dismiss],
+                    _ => Vec::new(),
+                };
+                for act in acts {
                     self.act(act, cx);
                 }
             }

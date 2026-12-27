@@ -380,6 +380,7 @@ pub fn readable(descriptor: impl AsFd, until: Instant) -> bool {
 /// Keys of an American keyboard, as in `linux/input-event-codes.h`.
 pub mod keys {
     pub const ESC: u32 = 1;
+    pub const DELETE: u32 = 111;
     pub const TAB: u32 = 15;
     pub const CTRL: u32 = 29;
     pub const A: u32 = 30;

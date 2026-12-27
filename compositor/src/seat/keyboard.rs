@@ -472,16 +472,24 @@ fn console(modifiers: &ModifiersState, key: &KeysymHandle<'_>) -> Option<i32> {
         .map(|number| number as i32)
 }
 
-/// `Ctrl+Shift+Esc`. Task Manager has to open also when a window gets every other key, such as a game that hangs. Behind a lock
-/// screen it does nothing.
+/// `Ctrl+Shift+Esc` and `Ctrl+Alt+Del`. Task Manager and the box that leads to it have to open also when a window gets every other
+/// key, such as a game that hangs. Behind a lock screen they do nothing.
 fn is_a_way_out(modifiers: &ModifiersState, symbol: Keysym) -> bool {
     let held = Held::from(modifiers);
-    let both = Held {
+    let ctrl = Held {
         ctrl: true,
-        shift: true,
         ..Held::default()
     };
-    held == both && symbol == Keysym::Escape
+    match symbol {
+        Keysym::Escape => {
+            held == Held {
+                shift: true,
+                ..ctrl
+            }
+        }
+        Keysym::Delete => held == Held { alt: true, ..ctrl },
+        _ => false,
+    }
 }
 
 /// The symbols that are named `XF86…` in xkb.

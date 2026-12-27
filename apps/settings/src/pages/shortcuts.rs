@@ -19,6 +19,11 @@ const BUILT_IN: &[(&str, &[&str], &str)] = &[
     ("Super+E", &["Super+E"], "Opens Explorer"),
     ("Super+Pause", &["Super+Pause"], "Opens System Properties"),
     (
+        "Ctrl+Alt+Del",
+        &["Ctrl+Alt+Delete"],
+        "Lock, sign out, shut down or open Task Manager",
+    ),
+    (
         "Ctrl+Shift+Esc",
         &["Ctrl+Shift+Escape"],
         "Opens Task Manager",
@@ -376,6 +381,7 @@ fn in_use(setup: &Setup, keys: &str) -> Option<String> {
     let does = match keys {
         "Super+E" => "opens Explorer",
         "Super+Pause" => "opens System Properties",
+        "Ctrl+Alt+Delete" => "opens a box with Lock, Sign out and Task Manager",
         "Ctrl+Shift+Escape" => "opens Task Manager",
         "Super+L" => "locks the screen",
         "Super+D" => "shows the desktop",
@@ -559,6 +565,10 @@ mod tests {
                 ("Super+Return", "Opens Software"),
                 ("Super", "Open the Start menu"),
                 ("Super+Pause", "Opens System Properties"),
+                (
+                    "Ctrl+Alt+Del",
+                    "Lock, sign out, shut down or open Task Manager"
+                ),
                 ("Ctrl+Shift+Esc", "Opens Task Manager"),
                 ("Super+L", "Lock the screen"),
                 ("Super+D", "Show the desktop"),

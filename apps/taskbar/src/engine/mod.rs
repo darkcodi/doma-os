@@ -212,6 +212,8 @@ impl Hands {
                     (How::Restart, true) => "restart-anyway",
                     (How::ShutDown, false) => "shut-down",
                     (How::ShutDown, true) => "shut-down-anyway",
+                    (How::SignOut, false) => "sign-out",
+                    (How::SignOut, true) => "sign-out-anyway",
                 };
                 // From then on, the display keeps the picture that it has, and that should be the one that says so.
                 tokio::time::sleep(SHOWN_WITHIN).await;

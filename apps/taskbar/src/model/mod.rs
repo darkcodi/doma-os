@@ -190,6 +190,8 @@ pub enum WindowUse {
 pub enum How {
     Restart,
     ShutDown,
+    /// Only from the box behind `Ctrl+Alt+Del`.
+    SignOut,
 }
 
 impl How {
@@ -200,6 +202,7 @@ impl How {
         match self {
             How::Restart => "Restart",
             How::ShutDown => "Shut down",
+            How::SignOut => "Sign out",
         }
     }
 }
@@ -236,6 +239,9 @@ pub enum Act {
     ToggleDesktop,
     Wish(Wish),
     Lock,
+    /// The box behind `Ctrl+Alt+Del`.
+    OpenBox,
+    AskToSignOut,
     /// The dialog that asks what the computer should do.
     AskToLeave,
     /// Another choice in it.
@@ -369,6 +375,9 @@ enum Asking {
     Folder(Naming),
     /// The app of this window doesn't answer. Whether to end it.
     Silent(u64),
+    /// `Ctrl+Alt+Del`: the few things that somebody may need when nothing else works.
+    Box,
+    SignOut,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -1039,6 +1048,14 @@ impl Taskbar {
             Act::Copy(text) => self.one(Order::Copy(text)),
             Act::Ssh(target) => self.one(Order::Ssh(target)),
             Act::StopSharing(id) => self.one(Order::StopSharing(id)),
+            Act::OpenBox => {
+                self.asking = Some(Asking::Box);
+                Vec::new()
+            }
+            Act::AskToSignOut => {
+                self.asking = Some(Asking::SignOut);
+                Vec::new()
+            }
             Act::AskToLeave => {
                 let sent = self.send(Order::AtRisk);
                 self.asking = Some(Asking::Leaving(Leaving {
@@ -1164,7 +1181,7 @@ impl Taskbar {
             Key::Wifi => (wifi, Shows::Wifi),
             Key::Bluetooth => (bluetooth, Shows::Bluetooth),
             Key::Radios => (wifi || bluetooth, Shows::Radios),
-            Key::Missed | Key::Power => return None,
+            Key::Missed | Key::Power | Key::Box => return None,
         };
         there.then_some(shows)
     }
@@ -1216,10 +1233,20 @@ impl Taskbar {
         if key == Key::Power {
             // A second press asks nothing new, and answers nothing.
             return match self.asking {
-                None | Some(Asking::Visit(..) | Asking::Folder(_) | Asking::Silent(_)) => {
-                    self.act(Act::AskToLeave)
-                }
-                Some(_) => Vec::new(),
+                Some(
+                    Asking::Leaving(_)
+                    | Asking::Busy(..)
+                    | Asking::CantLeave(..)
+                    | Asking::Going(_),
+                ) => Vec::new(),
+                _ => self.act(Act::AskToLeave),
+            };
+        }
+        if key == Key::Box {
+            // Nothing takes the place of the question that somebody is about to answer.
+            return match self.asking {
+                Some(Asking::Going(_)) => Vec::new(),
+                _ => self.act(Act::OpenBox),
             };
         }
         let system = self.system();
@@ -1246,7 +1273,8 @@ impl Taskbar {
             | Key::Bluetooth
             | Key::Radios
             | Key::Missed
-            | Key::Power => None,
+            | Key::Power
+            | Key::Box => None,
         };
         match wish {
             // There is no such thing here, or nothing to change.
@@ -1352,6 +1380,7 @@ impl Taskbar {
             "tray.battery" => Menu::Battery,
             "tray.sharing" => Menu::Sharing,
             "taskbar.clock" => Menu::AboutClock,
+            "taskbar" => Menu::Bar,
             "taskbar.missed" => Menu::Missed,
             _ => {
                 if let Some(shown) = control.strip_prefix("taskbar.more.") {
@@ -1377,6 +1406,11 @@ impl Taskbar {
             Some(Asking::Leaving(leaving)) => Some(leaving),
             _ => None,
         }
+    }
+
+    /// Whether the box behind `Ctrl+Alt+Del` is open.
+    pub fn has_box(&self) -> bool {
+        self.asking == Some(Asking::Box)
     }
 
     /// The dialog that asks for the name of a folder, while it is open.
@@ -1415,6 +1449,7 @@ impl Taskbar {
             let id = match how {
                 How::Restart => "alert.restart",
                 How::ShutDown => "alert.shut-down",
+                How::SignOut => "alert.sign-out",
             };
             button(id, how.words(), Act::LeaveAnyway(how))
         };
@@ -1426,7 +1461,7 @@ impl Taskbar {
             buttons,
         };
         Some(match self.asking.as_ref()? {
-            Asking::Leaving(_) | Asking::Folder(_) => return None,
+            Asking::Leaving(_) | Asking::Folder(_) | Asking::Box => return None,
             Asking::Busy(how, text) => question(
                 *how,
                 text,
@@ -1455,10 +1490,24 @@ impl Taskbar {
                     match how {
                         How::Restart => "Restarting",
                         How::ShutDown => "Shutting down",
+                        How::SignOut => "Signing out",
                     },
                     vec!["Saving your settings and closing your programs.".into()],
                     vec![],
                 )
+            },
+            Asking::SignOut => Question {
+                icon: "shutdown",
+                title: "Sign out".into(),
+                text: "Sign out now?".into(),
+                more: vec!["This closes all your programs. What isn't saved in them is lost.".into()],
+                buttons: vec![
+                    Button {
+                        default: true,
+                        ..button("alert.sign-out", "Sign out", Act::LeaveAnyway(How::SignOut))
+                    },
+                    button("alert.cancel", "Cancel", Act::Dismiss),
+                ],
             },
             Asking::Silent(id) => {
                 let window = self.windows.get(*id)?;

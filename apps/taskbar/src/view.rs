@@ -85,6 +85,8 @@ impl Shown<'_> {
             .id("taskbar")
             .role(Kit::Pane)
             .name("Taskbar")
+            // Where it is empty.
+            .with_menu()
             .surface(Part::Taskbar)
             .paddings(sizes.top, sizes.side, 0.0, sizes.side)
     }
@@ -575,6 +577,35 @@ impl Shown<'_> {
         )
     }
 
+    /// What `Ctrl+Alt+Del` opens, as it was in Windows 2000.
+    pub fn box_of_five(&self) -> View {
+        // All of them equally wide, whatever is written on them.
+        let third = Track::Share(1.0, 0.0.into());
+        let above = row([
+            icon("doma", 32.0).rigid(),
+            paragraph("If an app doesn't respond, Task Manager can end it.").grow(),
+        ]);
+        column([
+            above.gap(14.0).align(Align::Center),
+            separator(),
+            grid(
+                [third; 3],
+                [
+                    button("box.lock", "Lock"),
+                    button("box.sign-out", "Sign out…"),
+                    button("box.shut-down", "Shut down…"),
+                    button("box.tasks", "Task Manager")
+                        .on_return()
+                        .first_focus(),
+                    button("box.cancel", "Cancel").on_escape(),
+                ],
+            )
+            .gap(6.0),
+        ])
+        .gap(10.0)
+        .padding(12.0)
+    }
+
     /// Asks what the computer should do, and says what that would erase.
     pub fn leaving(&self, leaving: &Leaving) -> View {
         let chosen = How::ALL.iter().position(|how| *how == leaving.how);
@@ -582,12 +613,14 @@ impl Shown<'_> {
             let id = match how {
                 How::Restart => "alert.restart",
                 How::ShutDown => "alert.shut-down",
+                How::SignOut => "alert.sign-out",
             };
             Choice::new(how.words()).id(id)
         });
         let does = match leaving.how {
             How::Restart => "Closes all programs, and starts the computer again.",
             How::ShutDown => "Closes all programs, and turns the computer off.",
+            How::SignOut => "Closes all programs.",
         };
         let mut lines = vec![
             text("What do you want the computer to do?"),

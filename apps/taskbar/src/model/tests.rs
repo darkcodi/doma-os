@@ -1572,3 +1572,50 @@ fn an_app_that_doesnt_answer_is_ended_after_a_question() {
     assert_eq!(one(bar.act(Act::EndSilent)).1, Order::End(4123));
     assert_eq!(bar.question(), None);
 }
+
+#[test]
+fn ctrl_alt_del_opens_a_box_and_signing_out_asks_first() {
+    let mut bar = bar();
+    assert!(
+        bar.hear(News::Key(Key::named("ctrl-alt-del").unwrap()))
+            .is_empty()
+    );
+    assert!(bar.has_box());
+    // Shutting down has the question of the Start menu.
+    let (_, order) = one(bar.act(Act::AskToLeave));
+    assert_eq!(order, Order::AtRisk);
+    assert!(!bar.has_box() && bar.leaving().is_some());
+    // The box comes instead of any other question. The person can take that back.
+    bar.hear(News::Key(Key::Box));
+    assert!(bar.has_box());
+
+    bar.act(Act::AskToSignOut);
+    assert_eq!(bar.question().unwrap().text, "Sign out now?");
+    let (_, order) = one(bar.act(Act::LeaveAnyway(How::SignOut)));
+    assert_eq!(
+        order,
+        Order::Leave {
+            how: How::SignOut,
+            anyway: false
+        }
+    );
+    // From here on, nothing helps any more.
+    bar.hear(News::Key(Key::Box));
+    assert!(!bar.has_box());
+}
+
+#[test]
+fn the_empty_taskbar_has_a_menu() {
+    let bar = bar();
+    let menu = bar.menu_of("taskbar").unwrap();
+    let ids: Vec<String> = bar.menu(&menu).into_iter().map(|entry| entry.id).collect();
+    let ids: Vec<&str> = ids
+        .iter()
+        .map(String::as_str)
+        .filter(|id| !id.is_empty())
+        .collect();
+    assert_eq!(
+        ids,
+        ["menu.tasks", "menu.show-desktop", "taskbar.clock.adjust"]
+    );
+}

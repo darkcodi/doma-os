@@ -1993,8 +1993,8 @@ impl Session {
                 self.power_button();
                 return;
             }
-            // The taskbar has the list of what was missed.
-            "notifications" => {
+            // The taskbar has the list of what was missed, and the box with what helps when nothing else works.
+            "notifications" | "ctrl-alt-del" => {
                 self.tell_taskbar(what.to_owned());
                 return;
             }

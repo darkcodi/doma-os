@@ -747,7 +747,11 @@ fn gestures_reach_the_window_under_the_pointer() {
 fn a_preview_gets_every_key_until_somebody_wants_out() {
     let session = Session::start("400x300");
     session.call(|state| {
-        let keys = [("files", "Super+B"), ("tasks", "Ctrl+Shift+Esc")];
+        let keys = [
+            ("files", "Super+B"),
+            ("tasks", "Ctrl+Shift+Escape"),
+            ("box", "Ctrl+Alt+Delete"),
+        ];
         let keys = keys.map(|(id, keys)| (id.to_owned(), keys.to_owned()));
         let problems = state.seat.shortcuts.set(keys.to_vec());
         assert!(problems.is_empty());
@@ -778,6 +782,17 @@ fn a_preview_gets_every_key_until_somebody_wants_out() {
     ]);
     session.until("Task Manager is wanted", |notice| {
         *notice == Notice::Shortcut("tasks".into())
+    });
+    session.inputs([
+        key_down(keys::CTRL),
+        key_down(keys::ALT),
+        key_down(keys::DELETE),
+        key_up(keys::DELETE),
+        key_up(keys::ALT),
+        key_up(keys::CTRL),
+    ]);
+    session.until("the box is wanted", |notice| {
+        *notice == Notice::Shortcut("box".into())
     });
 
     session.inputs([

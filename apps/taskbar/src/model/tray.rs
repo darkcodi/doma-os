@@ -340,6 +340,8 @@ pub enum Key {
     Missed,
     /// Asks what the computer should do.
     Power,
+    /// `Ctrl+Alt+Del`: a box with what helps when nothing else works.
+    Box,
 }
 
 /// What shows for a moment after a key was pressed whose work can't be seen otherwise.
@@ -377,6 +379,7 @@ impl Key {
             "touchpad-off" => Key::Touchpad(false),
             "notifications" => Key::Missed,
             "power-button" => Key::Power,
+            "ctrl-alt-del" => Key::Box,
             _ => return None,
         })
     }

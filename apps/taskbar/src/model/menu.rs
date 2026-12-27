@@ -28,6 +28,8 @@ pub enum Menu {
     Clock,
     /// What the other mouse button opens there.
     AboutClock,
+    /// What it opens where the taskbar is empty.
+    Bar,
     Missed,
     /// Of a third-party icon, by its key.
     Item(String),
@@ -199,6 +201,14 @@ impl Taskbar {
                 adjust_clock(),
             ],
             Menu::AboutClock => vec![adjust_clock()],
+            Menu::Bar => vec![
+                Entry::new("menu.tasks", "Task Manager", Act::Open("tasks".into()))
+                    .icon(Icon::look("tasks")),
+                Entry::new("menu.show-desktop", "Show the desktop", Act::ToggleDesktop)
+                    .icon(Icon::look("show-desktop")),
+                Entry::separator(),
+                adjust_clock(),
+            ],
             Menu::Missed => self.missed_menu(),
             Menu::More(shown) => self.more_windows(*shown),
             Menu::Item(key) => self

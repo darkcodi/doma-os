@@ -36,6 +36,8 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("Super+L", "lock"),
     ("Print", "screenshot"),
     ("XF86PowerOff", "power-button"),
+    // The compositor lets it through to nobody else, like the one for Task Manager below.
+    ("Ctrl+Alt+Delete", "ctrl-alt-del"),
     ("XF86AudioRaiseVolume", "volume-up"),
     ("XF86AudioLowerVolume", "volume-down"),
     ("XF86AudioMute", "mute"),
@@ -381,6 +383,10 @@ mod tests {
         assert_eq!(does(&without, "Super+Q"), Action::Do("close-window".into()));
         assert_eq!(does(&without, "Super+E"), Action::Open("explorer".into()));
         assert_eq!(does(&without, "Super+Pause"), Action::Open("about".into()));
+        assert_eq!(
+            does(&without, "Ctrl+Alt+Delete"),
+            Action::Do("ctrl-alt-del".into())
+        );
         assert_eq!(
             does(&without, "Ctrl+Shift+Escape"),
             Action::Open("tasks".into())
