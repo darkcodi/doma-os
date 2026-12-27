@@ -105,6 +105,125 @@ async fn whatever_was_answered_survives_a_kill() {
     computer.git(&["fsck", "--strict"]);
 }
 
+/// The link always leads to one whole set, and whoever starts next does what is left.
+#[tokio::test]
+async fn a_kill_leaves_the_old_apps_or_the_new_ones() {
+    let mut session = committed().await;
+    let computer = &mut session;
+    let mut apps = vec!["firefox".to_owned()];
+    let is_whole = |computer: &Computer| -> Vec<String> {
+        let set = computer.set();
+        let list = std::fs::read(set.join("doma/apps.json")).unwrap();
+        let list: serde_json::Value = serde_json::from_slice(&list).unwrap();
+        let there = computer.apps();
+        assert_eq!(list["apps"], serde_json::json!(there));
+        let mut roots = std::fs::read_dir(computer.outside("apps/amber/doma")).unwrap();
+        let is_root =
+            |root: std::fs::DirEntry| root.path().canonicalize().is_ok_and(|to| to == set);
+        assert!(roots.any(|root| is_root(root.unwrap())), "nothing keeps it");
+        there
+    };
+    // After each of Nix's own steps, and then at moments around the one when the link moves.
+    let steps = ["eval", "build", "link"].map(Some);
+    let steps = steps.into_iter().chain([None; 9]);
+    for (round, step) in steps.enumerate() {
+        let app = format!("app-{round:02}");
+        if let Some(step) = step {
+            std::fs::write(computer.nix("kill").join(step), "").unwrap();
+        }
+        let old = apps.clone();
+        // Every other round takes the app from before out as well.
+        let mut changes = vec![add_app(&app)];
+        if step.is_none()
+            && round % 2 == 1
+            && let Some(gone) = (apps.len() > 2).then(|| apps.remove(0))
+        {
+            changes.push(Change::RemoveApp {
+                app: gone,
+                computers: Computers::All,
+            });
+        }
+        apps.push(app);
+        apps.sort();
+        let set = computer.set();
+        // It can be gone before it has answered.
+        let answered = computer.apply(&changes).await;
+        assert!(answered.is_ok() || step.is_some(), "{answered:?}");
+        if step.is_some() {
+            computer.dies().await;
+            assert_eq!(is_whole(computer), old, "{round}: nothing has moved");
+        } else {
+            let link = computer.outside("apps/amber");
+            tokio::task::spawn_blocking(move || {
+                let moves = || {
+                    std::fs::read_link(link.join("profile")).unwrap() != set
+                        || link.join(".profile-new").symlink_metadata().is_ok()
+                };
+                kill_when(moves, (round as u64 % 5) * 2);
+            })
+            .await
+            .unwrap();
+            computer.stop().await;
+            is_whole(computer);
+        }
+        computer.start().await;
+        let is_right = |_: &doma_bus::types::Status| computer.apps() == apps;
+        computer.status_until(is_right).await;
+        assert!(computer.status().await.pending.is_empty(), "{round}");
+        is_whole(computer);
+    }
+}
+
+/// The same between a system and its set.
+#[tokio::test]
+async fn a_kill_during_a_switch_leaves_no_app_on_a_system_that_isnt_its_own() {
+    let mut computer = Computer::empty().await;
+    computer.write(".config/doma/doma.toml", PROFILE);
+    computer.write(".config/doma/flake.lock", common::lock('1'));
+    computer.commit_by_hand();
+    let helper = Activation::default();
+    let _bus = helper.on(&computer).await;
+    computer.start().await;
+    computer.status().await;
+    let mut halfway = 0;
+    for round in 0..10 {
+        let revision = if round % 2 == 0 { '2' } else { '1' };
+        computer.write(".config/doma/flake.lock", common::lock(revision));
+        let mut listener = computer.listen().await;
+        computer
+            .status_until(|status| !status.pending.is_empty())
+            .await;
+        let service = computer.proxy().await;
+        let job = in_time(service.build()).await.unwrap();
+        let built = listener.end_of(&job).await;
+        let snapshot = built.result.unwrap()["snapshot"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let system = computer.outside("system");
+        let before = system.canonicalize().unwrap();
+        in_time(service.activate(&snapshot)).await.unwrap();
+        tokio::task::spawn_blocking(move || {
+            kill_when(
+                || system.canonicalize().is_ok_and(|now| now != before),
+                round / 2,
+            );
+        })
+        .await
+        .unwrap();
+        computer.stop().await;
+        let has = |computer: &Computer| {
+            let text = std::fs::read_to_string(computer.set().join("bin/firefox")).unwrap();
+            text.trim().ends_with(revision)
+        };
+        halfway += usize::from(!has(&computer));
+        computer.start().await;
+        computer.status_until(|_| has(&computer)).await;
+        assert!(computer.status().await.pending.is_empty(), "{round}");
+    }
+    assert!(halfway > 0, "none of the kills came in between");
+}
+
 const MIRA: &str =
     "schema = 1\nname = \"Mira's studio\"\nbuild = \"1.0\"\n[software]\napps = [\"blender\"]\n";
 

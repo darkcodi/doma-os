@@ -483,3 +483,65 @@ async fn another_release_brings_its_own_code() {
         assert_eq!(listener.end_of(&job).await.state, JobState::Done);
     }
 }
+
+/// An update takes minutes, and an app that comes in the meantime doesn't make it old.
+#[tokio::test]
+async fn an_app_that_is_installed_during_an_update_holds_nothing_up() {
+    let mut computer = Computer::empty().await;
+    let [first, _] = fork(&computer);
+    let build = "https://git.example.org/mira/doma#main";
+    let profile = common::PROFILE.replace("\"1.0\"", &format!("{build:?}"));
+    computer.write(".config/doma/doma.toml", &profile);
+    let mut old: Value = serde_json::from_str(&lock(&first)).unwrap();
+    old["nodes"]["doma"]["original"] =
+        json!({"type": "git", "url": "https://git.example.org/mira/doma", "ref": "main"});
+    old["nodes"]["nixpkgs"] =
+        serde_json::from_str::<Value>(&lock(REVISIONS[0])).unwrap()["nodes"]["nixpkgs"].clone();
+    computer.write(".config/doma/flake.lock", old.to_string());
+    computer.start().await;
+    let helper = Activation::default();
+    let _helper = helper.on(&computer).await;
+    let service = computer.proxy().await;
+    let mut listener = computer.listen().await;
+    computer.status().await;
+    let job = in_time(service.look_for_updates()).await.unwrap();
+    assert_eq!(listener.end_of(&job).await.state, JobState::Done);
+
+    std::fs::write(computer.outside("slow"), "").unwrap();
+    let begun = computer.outside("begun");
+    let made = std::process::Command::new("mkfifo").arg(&begun).status();
+    assert!(made.unwrap().success());
+    let job = in_time(service.update()).await.unwrap();
+    let sleeper = tokio::task::spawn_blocking(move || std::fs::read_to_string(begun).unwrap());
+    let sleeper = in_time(sleeper).await.unwrap();
+    let app = Change::AddApp {
+        app: "krita".into(),
+        computers: Computers::All,
+    };
+    computer.apply(&[app]).await.unwrap();
+    assert_eq!(computer.settled().await, ["firefox", "krita"]);
+    // The download is over.
+    std::fs::remove_file(computer.outside("slow")).unwrap();
+    let ended = std::process::Command::new("kill")
+        .arg(sleeper.trim())
+        .status();
+    assert!(ended.unwrap().success());
+    let done = listener.end_of(&job).await;
+    assert_eq!(done.state, JobState::Done, "{done:?}");
+    // It was tried out without Krita, and is ready with it.
+    let status = computer.status().await;
+    let ready: Vec<&str> = status
+        .pending
+        .iter()
+        .filter(|one| one.state == doma_bus::types::PendingState::Built)
+        .map(|one| &*one.difference.key)
+        .collect();
+    assert_eq!(ready, ["lock"], "{:?}", status.pending);
+    let snapshot = status.pending[0].snapshot.clone().unwrap();
+    let job = in_time(service.activate(&snapshot)).await.unwrap();
+    let done = listener.end_of(&job).await;
+    assert_eq!(done.state, JobState::Done, "{done:?}");
+    assert_eq!(computer.settled().await, ["firefox", "krita"]);
+    assert!(computer.status().await.pending.is_empty());
+    assert_eq!(helper.calls(), ["prepare", "prepare", "switch now"]);
+}

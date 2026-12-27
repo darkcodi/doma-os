@@ -11,8 +11,8 @@ use crate::jobs::{Handle, Order};
 use crate::places::Places;
 use crate::service::{Loaded, News, Now, Service};
 use crate::{Failure, Result, sets};
-use doma_bus::types::{PendingState, Prepared, Updates};
-use doma_profile::{Activation, Difference, is_official_build};
+use doma_bus::types::{Pending, PendingState, Prepared, Updates};
+use doma_profile::is_official_build;
 use doma_snapshot::Snapshot;
 use doma_updates::Catalog;
 use doma_updates::updates::trial::{self, Bench};
@@ -472,12 +472,11 @@ async fn go_on(service: &Arc<Service>, known: &[String]) -> Option<String> {
         .inspect_err(|failure| tracing::warn!("The new versions wait for the owner: {failure}"))
         .ok()?;
     // Apps don't wait for a click, and the rest takes effect together.
-    let is_known = |one: &Difference| {
-        one.activation == Activation::Live
-            || ["lock", "build"].contains(&&*one.key)
-            || known.contains(&one.key)
+    let is_known = |one: &Pending| {
+        let key = &one.difference.key;
+        one.app_of_the_set().is_some() || ["lock", "build"].contains(&&**key) || known.contains(key)
     };
-    if !pending.iter().all(|one| is_known(&one.difference)) {
+    if !pending.iter().all(is_known) {
         return None;
     }
     let built = pending

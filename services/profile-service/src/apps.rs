@@ -869,11 +869,13 @@ fn in_words(error: doma_activation_helper::error::Error) -> Failure {
     match trial::of_nix(error.clone()) {
         Trouble::Offline(_) => Failure::new(
             "not-reachable",
-            format!("The download broke off. What has arrived is kept.\n\n{text}"),
+            format!(
+                "The download broke off. Nothing has changed, and what has arrived is kept.\n\n{text}"
+            ),
         ),
         Trouble::Full => Failure::new(
             "disk-full",
-            format!("The disk is full. Make room, then try again.\n\n{text}"),
+            format!("The disk is full. Nothing has changed.\n\n{text}"),
         ),
         _ => error.into(),
     }
@@ -1113,6 +1115,8 @@ pub async fn wait_for_all(service: &Arc<Service>, loaded: &Arc<Loaded>) -> Resul
         _ => "Getting your apps ready".into(),
     };
     ask(service);
+    // The first answer after this has them on their way.
+    service.tell(News::Status);
     let order = Order::new("build", text).about("apps");
     let service = Arc::clone(service);
     let id = Arc::clone(&service.jobs).start(order, |job| async move {

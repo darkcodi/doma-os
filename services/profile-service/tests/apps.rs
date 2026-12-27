@@ -4,7 +4,7 @@ mod common;
 
 use common::{
     Activation, Computer, Listener, Network, PROFILE, Prompt, Signal, error, git, in_time,
-    kill_when,
+    kill_when, lock,
 };
 use doma_bus::types::{Job, JobState, Pending, PendingState, Reach, Status, Version};
 use doma_profile::{Activation as Takes, Change, Computers};
@@ -357,28 +357,6 @@ async fn has_apps_of(computer: &Computer, revision: char, apps: &[&str]) {
     };
     computer.status_until(is_there).await;
     assert!(computer.status().await.pending.is_empty());
-}
-
-/// A `flake.lock` that names this nixpkgs.
-fn lock(revision: char) -> String {
-    let revision = revision.to_string().repeat(40);
-    let input = |owner: &str, repo: &str| {
-        json!({
-            "original": {"type": "github", "owner": owner, "repo": repo},
-            "locked": {
-                "type": "github", "owner": owner, "repo": repo, "rev": revision,
-                "narHash": "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
-            },
-        })
-    };
-    let mut doma = input("darkcodi", "doma-os");
-    doma["inputs"] = json!({"nixpkgs": "nixpkgs"});
-    let nodes = json!({
-        "doma": doma,
-        "nixpkgs": input("NixOS", "nixpkgs"),
-        "root": {"inputs": {"doma": "doma"}},
-    });
-    json!({"nodes": nodes, "root": "root", "version": 7}).to_string()
 }
 
 const LOCK: &str = ".config/doma/flake.lock";

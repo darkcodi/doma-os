@@ -88,6 +88,28 @@ fn revision(folder: &Path) -> String {
     revision.as_str().unwrap_or("none").to_owned()
 }
 
+/// A `flake.lock` that names this nixpkgs.
+pub fn lock(revision: char) -> String {
+    let revision = revision.to_string().repeat(40);
+    let input = |owner: &str, repo: &str| {
+        serde_json::json!({
+            "original": {"type": "github", "owner": owner, "repo": repo},
+            "locked": {
+                "type": "github", "owner": owner, "repo": repo, "rev": revision,
+                "narHash": "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+            },
+        })
+    };
+    let mut doma = input("darkcodi", "doma-os");
+    doma["inputs"] = serde_json::json!({"nixpkgs": "nixpkgs"});
+    let nodes = serde_json::json!({
+        "doma": doma,
+        "nixpkgs": input("NixOS", "nixpkgs"),
+        "root": {"inputs": {"doma": "doma"}},
+    });
+    serde_json::json!({"nodes": nodes, "root": "root", "version": 7}).to_string()
+}
+
 /// Gives a system the file that makes sets for it.
 fn give_maker(root: &Path, system: &Path, revision: &str) -> PathBuf {
     let revision = format!("{revision}\n");
@@ -351,6 +373,12 @@ impl Computer {
             .await
             .unwrap()
             .unwrap()
+    }
+
+    /// Waits until somebody has killed the service.
+    pub async fn dies(&mut self) {
+        use std::os::unix::process::ExitStatusExt;
+        assert_eq!(self.ends().await.signal(), Some(9));
     }
 
     pub async fn stop(&mut self) {
