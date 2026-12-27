@@ -3,7 +3,7 @@
 use accesskit::Role as Kit;
 
 use crate::{
-    control::{Control, Input, InputCx, MeasureCx, Space, click},
+    control::{Control, Input, InputCx, MeasureCx, Refusal, Space, click},
     draw::DrawCx,
     event::{Key, Value, What},
     geometry::{Point, Rect, Size},
@@ -52,6 +52,7 @@ pub fn tabs<C: Into<Choice>>(
             before: next(count - 1),
             after: next(1),
             beside_front: at == chosen + 1,
+            open: None,
         };
         View::of(ids[at].as_str(), Kit::Tab, tab)
             .name(page.text.as_str())
@@ -73,6 +74,67 @@ pub fn tabs<C: Into<Choice>>(
         .name(pages.get(chosen).map_or("", |page| page.text.as_str()))
         .grow();
     page.control = Some(std::rc::Rc::new(PageBox));
+    crate::column([strip, page]).min_height(0.0).grow()
+}
+
+/// A thing that is open behind a tab, such as a shell. See [`open_tabs`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct OpenTab {
+    pub id: String,
+    pub text: String,
+    /// Something happened in there that nobody has seen.
+    pub marked: bool,
+}
+
+/// Pages that the person opens and closes. They look like [`tabs`], and there is no room around the page. All tabs are
+/// equally wide, and get narrower if there are many.
+///
+/// Tells the app with this ID: [`What::Change`] with [`Value::Choice`] for the one that should be in front, [`What::Part`]
+/// for one to close, by its box or the middle button, and [`What::Move`] when one is pulled to another place.
+#[track_caller]
+pub fn open_tabs(
+    id: impl Into<String>,
+    chosen: usize,
+    tabs: impl IntoIterator<Item = OpenTab>,
+    page: View,
+) -> View {
+    let id = id.into();
+    let tabs: Vec<OpenTab> = tabs.into_iter().collect();
+    let count = tabs.len().max(1);
+    let next = |at: usize| (at, tabs[at].id.clone());
+    let titles = tabs.iter().enumerate().map(|(at, tab)| {
+        let page = PageTab {
+            strip: id.clone(),
+            at,
+            front: at == chosen,
+            before: next((at + count - 1) % count),
+            after: next((at + 1) % count),
+            beside_front: at == chosen + 1,
+            open: Some(tab.marked),
+        };
+        View::of(tab.id.as_str(), Kit::Tab, page)
+            .name(tab.text.as_str())
+            .value(if tab.marked { "marked" } else { "" })
+            .tooltip(tab.text.as_str())
+            .selected(at == chosen)
+    });
+    let mut strip = crate::row(titles)
+        .align(Align::Start)
+        .id(id.as_str())
+        .role(Kit::TabList)
+        // The one in front is higher and wider than the others, and lies on them.
+        .on_purpose(Flaw::Covered)
+        .on_purpose(Flaw::Crooked)
+        .on_purpose(Flaw::Ragged);
+    strip.control = Some(std::rc::Rc::new(TabStrip));
+    // The last one is wider, too, when it is in front.
+    strip.lay.padding[1] = Some(Len::Px(Look::built_in().size.sheet.tab_front));
+    let page = crate::column([page.grow()])
+        .id(format!("{id}.page"))
+        .role(Kit::TabPanel)
+        .name(tabs.get(chosen).map_or("", |tab| tab.text.as_str()))
+        .min_height(0.0)
+        .grow();
     crate::column([strip, page]).min_height(0.0).grow()
 }
 
@@ -134,9 +196,98 @@ struct PageTab {
     after: (usize, String),
     /// The one in front covers the first pixels of it.
     beside_front: bool,
+    /// It can be closed and moved, and may be marked.
+    open: Option<bool>,
+}
+
+/// While the button is held on a tab.
+#[derive(Default)]
+struct Pulled {
+    held: bool,
+    /// The pointer is on the box that closes it.
+    on_box: bool,
+    pressed_box: bool,
 }
 
 impl PageTab {
+    /// The box that closes it, from its corner.
+    fn close_box(&self, size: Size, px: impl Fn(f32) -> i32, look: &Look) -> Option<Rect> {
+        self.open?;
+        let sizes = &look.size.sheet;
+        // The name goes first if there is no room for both. The one in front can always be closed.
+        if !self.front && size.width < px(sizes.tab_least * 1.7) {
+            return None;
+        }
+        let side = px(sizes.tab_close);
+        let more = if self.front { sizes.tab_front } else { 0.0 };
+        let right = size.width - px(sizes.tab_padding / 2.0 + more);
+        // In the middle of what all tabs have above the page.
+        let high = px(sizes.tab + if self.front { sizes.tab_front } else { 0.0 });
+        Some(Rect::new(
+            right - side,
+            (high - side) / 2 + px(1.0),
+            side,
+            side,
+        ))
+    }
+
+    /// What a tab of something open does with the pointer. `None` if that is as for every tab.
+    fn pull(&self, input: &Input, cx: &mut InputCx) -> Option<bool> {
+        let size = cx.rect().size();
+        let look = cx.look().clone();
+        let place = self.close_box(size, |length| cx.px(length), &look)?;
+        match input {
+            Input::Press {
+                button: crate::MouseButton::Left,
+                at,
+                ..
+            } => {
+                let on_box = place.contains(*at);
+                let pulled = cx.state::<Pulled>();
+                (pulled.held, pulled.pressed_box) = (!on_box, on_box);
+                on_box.then_some(true)
+            }
+            Input::Press {
+                button: crate::MouseButton::Middle,
+                ..
+            } => {
+                cx.tell_for(self.strip.clone(), What::Part(self.at));
+                Some(true)
+            }
+            Input::Move { at } => {
+                let pulled = cx.state::<Pulled>();
+                pulled.on_box = place.contains(*at);
+                // Past its own edge, it changes places with the one there. The pointer is over it again then.
+                let to = match at.x {
+                    x if x < 0 => self.at.checked_sub(1),
+                    x if x > size.width => Some(self.at + 1),
+                    _ => None,
+                };
+                if let Some(to) = to.filter(|_| pulled.held) {
+                    let from = self.at;
+                    cx.tell_for(self.strip.clone(), What::Move { from, to });
+                }
+                Some(true)
+            }
+            Input::Leave => {
+                cx.state::<Pulled>().on_box = false;
+                Some(true)
+            }
+            Input::Release { at, .. } => {
+                let pulled = std::mem::take(cx.state::<Pulled>());
+                if pulled.pressed_box && place.contains(*at) {
+                    cx.tell_for(self.strip.clone(), What::Part(self.at));
+                }
+                Some(true)
+            }
+            Input::Lost => {
+                *cx.state::<Pulled>() = Pulled::default();
+                Some(true)
+            }
+            _ => None,
+        }
+    }
+
     fn choose(&self, at: usize, cx: &mut InputCx) {
         if !(self.front && at == self.at) {
             cx.tell_for(self.strip.clone(), What::Change(Value::Choice(at)));
@@ -158,7 +309,10 @@ impl Control for PageTab {
             }),
             padding: [None, side, None, side],
             margin: [px(sizes.tab_front - more), px(-more), None, px(-more)],
-            shrink: Some(0.0),
+            shrink: Some(if self.open.is_some() { 1.0 } else { 0.0 }),
+            // All of what is open is equally wide, so that the boxes stay where they are.
+            width: self.open.and(px(sizes.tab_most + 2.0 * more)),
+            min_width: self.open.and(px(sizes.tab_least)),
             ..Lay::default()
         }
     }
@@ -212,8 +366,27 @@ impl Control for PageTab {
             dark,
         );
         let name = cx.view().name.clone();
-        let words = cx.lay_out_as(&TextSpec::new(name, Type::Body));
-        let at = Point::new(cx.inner().x, top + cx.px(2.0));
+        let mut at = Point::new(cx.inner().x, top + cx.px(2.0));
+        let mut spec = TextSpec::new(name, Type::Body);
+        let place = self.close_box(rect.size(), |length| cx.px(length), look);
+        if let Some(place) = place.map(|place| place.translate(rect.x, rect.y)) {
+            let pulled = cx.state::<Pulled>();
+            let (over, down) = (pulled.on_box, pulled.pressed_box && pulled.on_box);
+            if over {
+                let state = if down { State::Pressed } else { State::Hover };
+                cx.surface_as(Part::Tool, state, place);
+            }
+            let by = if down { line } else { 0 };
+            cx.small_cross(place.translate(by, by), cx.color(Paint::Ink));
+            if self.open == Some(true) {
+                let side = cx.px(look.size.sheet.tab_mark - 5.0);
+                let y = at.y + (cx.lay_out("x").size().height - side) / 2;
+                cx.fill(Rect::new(at.x, y, side, side), cx.color(Paint::Version));
+                at.x += cx.px(look.size.sheet.tab_mark);
+            }
+            spec = spec.within((place.x - cx.px(3.0) - at.x).max(0));
+        }
+        let words = cx.lay_out_as(&spec);
         cx.text(&words, at);
         if cx.mood().shows_focus {
             let size = words.size();
@@ -227,7 +400,22 @@ impl Control for PageTab {
         false
     }
 
+    fn actions(&self) -> &'static [&'static str] {
+        if self.open.is_some() { &["close"] } else { &[] }
+    }
+
+    fn act(&self, action: &str, _: Option<&str>, cx: &mut InputCx) -> Result<(), Refusal> {
+        if action != "close" || self.open.is_none() {
+            return Err(Refusal::unsupported(action));
+        }
+        cx.tell_for(self.strip.clone(), What::Part(self.at));
+        Ok(())
+    }
+
     fn input(&self, input: &Input, cx: &mut InputCx) -> bool {
+        if let Some(taken) = self.pull(input, cx) {
+            return taken;
+        }
         if let Input::Key(press) = input
             && press.mods.is_none()
         {

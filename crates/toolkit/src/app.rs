@@ -853,6 +853,7 @@ pub(crate) enum Wish<M> {
     },
     Copy(Carried),
     OfferMarked(String),
+    Ring(String),
     PasteFiles {
         window: String,
     },
@@ -961,6 +962,11 @@ impl<M: Send + 'static> Cx<'_, M> {
     /// Puts files or something else on the clipboard, such as [`Carried::taken`].
     pub fn copy_as(&mut self, carried: Carried) {
         self.wishes.push(Wish::Copy(carried));
+    }
+
+    /// Something in this window wants to be seen. The taskbar marks it unless somebody is using it, and nothing makes a sound.
+    pub fn ring(&mut self, window: impl Into<String>) {
+        self.wishes.push(Wish::Ring(window.into()));
     }
 
     /// Offers what was just selected to the middle button, here and in other programs. The clipboard stays as it is.

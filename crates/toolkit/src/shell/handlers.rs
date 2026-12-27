@@ -70,6 +70,7 @@ use wayland_protocols::{
             zxdg_imported_v2::{self, ZxdgImportedV2},
             zxdg_importer_v2::{self, ZxdgImporterV2},
         },
+        system_bell::v1::client::xdg_system_bell_v1::{self, XdgSystemBellV1},
         toplevel_icon::v1::client::{
             xdg_toplevel_icon_manager_v1::{self, XdgToplevelIconManagerV1},
             xdg_toplevel_icon_v1::{self, XdgToplevelIconV1},
@@ -575,6 +576,7 @@ silent! {
     XdgToplevelIconV1 => xdg_toplevel_icon_v1::Event,
     XdgWmDialogV1 => xdg_wm_dialog_v1::Event,
     XdgDialogV1 => xdg_dialog_v1::Event,
+    XdgSystemBellV1 => xdg_system_bell_v1::Event,
     ZwpPointerGesturesV1 => zwp_pointer_gestures_v1::Event,
     ZwpKeyboardShortcutsInhibitManagerV1 => zwp_keyboard_shortcuts_inhibit_manager_v1::Event,
     ZwpKeyboardShortcutsInhibitorV1 => zwp_keyboard_shortcuts_inhibitor_v1::Event,

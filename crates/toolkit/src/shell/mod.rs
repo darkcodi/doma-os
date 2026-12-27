@@ -60,6 +60,7 @@ use wayland_protocols::{
     xdg::{
         dialog::v1::client::xdg_wm_dialog_v1::XdgWmDialogV1,
         foreign::zv2::client::zxdg_importer_v2::ZxdgImporterV2,
+        system_bell::v1::client::xdg_system_bell_v1::XdgSystemBellV1,
         toplevel_icon::v1::client::xdg_toplevel_icon_manager_v1::XdgToplevelIconManagerV1,
         toplevel_tag::v1::client::xdg_toplevel_tag_manager_v1::XdgToplevelTagManagerV1,
     },
@@ -193,6 +194,7 @@ pub(crate) struct Shell {
     importer: Option<ZxdgImporterV2>,
     inhibit: Option<ZwpKeyboardShortcutsInhibitManagerV1>,
     gestures: Option<ZwpPointerGesturesV1>,
+    bell: Option<XdgSystemBellV1>,
 
     host: Host,
     shown: Vec<Shown>,
@@ -339,6 +341,7 @@ fn show_on(
         inhibit: globals.bind(&qh, 1..=1, ()).ok(),
         // Older ones don't know of fingers that rest.
         gestures: globals.bind(&qh, 3..=3, ()).ok(),
+        bell: globals.bind(&qh, 1..=1, ()).ok(),
         host,
         shown: Vec::new(),
         seat: None,
@@ -477,6 +480,11 @@ impl Shell {
             Request::Cursor(id, cursor) => self.set_cursor(id, cursor),
             Request::Copy(carried) => self.copy(carried),
             Request::OfferMarked(text) => self.offer_marked(text),
+            Request::Ring(id) => {
+                if let (Some(bell), Some(at)) = (&self.bell, self.shown(id)) {
+                    bell.ring(Some(&self.shown[at].surface));
+                }
+            }
             Request::PasteMarked => self.paste_marked(),
             Request::PasteFiles => self.paste_files(),
             Request::Paste => self.paste(),

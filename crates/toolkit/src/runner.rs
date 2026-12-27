@@ -25,6 +25,7 @@ pub(crate) enum Wanted {
     },
     Copy(Carried),
     OfferMarked(String),
+    Ring(String),
     PasteFiles {
         window: String,
     },
@@ -146,6 +147,7 @@ impl<A: App> Runner<A> {
                 }
                 Wish::Copy(carried) => Wanted::Copy(carried),
                 Wish::OfferMarked(text) => Wanted::OfferMarked(text),
+                Wish::Ring(window) => Wanted::Ring(window),
                 Wish::PasteFiles { window } => Wanted::PasteFiles { window },
                 Wish::Paste { window, id } => Wanted::Paste { window, id },
                 Wish::Focus { window, id } => Wanted::Focus { window, id },

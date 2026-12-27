@@ -188,7 +188,7 @@ mod view;
 pub use accesskit::Role as Kit;
 pub use app::*;
 pub use art::resize;
-pub use cells::{Cell, CellForm, CellRow, CellSize, Cells};
+pub use cells::{Cell, CellForm, CellRow, CellSize, Cells, text_of};
 pub use collections::*;
 pub use control::*;
 pub use controls::*;

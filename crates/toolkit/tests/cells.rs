@@ -54,7 +54,9 @@ impl App for Grid {
             ground: WHITE,
             over: Vec::new(),
         };
-        column([View::of("cells.grid", Kit::Terminal, cells).name("Grid")])
+        column([View::of("cells.grid", Kit::Terminal, cells)
+            .name("Grid")
+            .value(text_of(&self.rows))])
     }
 
     fn event(&mut self, event: Event, _: &mut Cx<()>) {

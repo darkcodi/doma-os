@@ -57,6 +57,8 @@ pub(crate) enum Request {
     Copy(Carried),
     /// Something was selected, for the middle button.
     OfferMarked(String),
+    /// This window wants to be seen.
+    Ring(WinId),
     /// Answer with [`Host::pasted_marked`].
     PasteMarked,
     /// Answer with [`Host::pasted_files`].
@@ -539,6 +541,11 @@ impl Host {
                 Wanted::After { time, token } => self.alarm(time, Alarm::App(token)),
                 Wanted::Copy(carried) => self.requests.push(Request::Copy(carried)),
                 Wanted::OfferMarked(text) => self.requests.push(Request::OfferMarked(text)),
+                Wanted::Ring(window) => {
+                    if let Some(at) = self.with_key(&window) {
+                        self.requests.push(Request::Ring(self.wins[at].id));
+                    }
+                }
                 Wanted::PasteFiles { window } => {
                     if let Some(at) = self.with_key(&window) {
                         self.pasting_files.push(self.wins[at].id);

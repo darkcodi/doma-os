@@ -385,6 +385,15 @@ impl Host {
             return;
         }
         for element in chain {
+            let line = self.wins[win].elements[element].view.scroll;
+            let dy = match line.and_then(|scroll| scroll.line) {
+                // One notch of a wheel is three lines, whatever their height. Fingers go as far as they go.
+                Some(line) if self.wins[win].fingers.is_none() => {
+                    let notch = px(self.look.size.row * 3.0, self.wins[win].scale);
+                    (f64::from(dy) / f64::from(notch) * 3.0).round() as i32 * line
+                }
+                _ => dy,
+            };
             if self.scroll_by(win, element, dx, dy) {
                 let own = &mut self.wins[win];
                 if let Some(fingers) = &mut own.fingers {
@@ -404,14 +413,6 @@ impl Host {
         let own = &self.wins[win].elements[element];
         let (Some(scrolled), Some(scroll)) = (own.scroll, own.view.scroll) else {
             return false;
-        };
-        let dy = match scroll.line {
-            // One notch of a wheel is three lines, whatever their height. Fingers go as far as they go.
-            Some(line) if self.wins[win].fingers.is_none() => {
-                let notch = px(self.look.size.row * 3.0, self.wins[win].scale);
-                (f64::from(dy) / f64::from(notch) * 3.0).round() as i32 * line
-            }
-            _ => dy,
         };
         // A wheel also turns what only goes to the right.
         let dx = if scroll.down || dx != 0 { dx } else { dy };

@@ -60,6 +60,49 @@ storage-temporary = "#c8372d"
 storage-cleared = "#8fa3b8"
 storage-free = "#ffffff"
 
+# The 16 colors that programs in Terminal can ask for. There are two of each, because a program can't know what is behind its
+# words: one that can be read on white, and one that can be read on black. The first ones are also what goes behind words
+on-light-black = "#000000"
+on-light-red = "#a0140a"
+on-light-green = "#0a6b0a"
+on-light-yellow = "#7a5200"
+on-light-blue = "#0a246a"
+on-light-magenta = "#7d1a6b"
+on-light-cyan = "#00646e"
+on-light-white = "#5a5a5a"
+on-light-bright-black = "#6e6e6e"
+on-light-bright-red = "#c8372d"
+on-light-bright-green = "#1a7f1a"
+on-light-bright-yellow = "#8f6400"
+on-light-bright-blue = "#2f62b8"
+on-light-bright-magenta = "#a0408c"
+on-light-bright-cyan = "#0f7a86"
+on-light-bright-white = "#404040"
+on-dark-black = "#000000"
+on-dark-red = "#d8483c"
+on-dark-green = "#2ea02e"
+on-dark-yellow = "#b89000"
+on-dark-blue = "#5a8ae0"
+on-dark-magenta = "#c060b0"
+on-dark-cyan = "#2f9fa8"
+on-dark-white = "#c0c0c0"
+on-dark-bright-black = "#808080"
+on-dark-bright-red = "#ff7a6a"
+on-dark-bright-green = "#60d860"
+on-dark-bright-yellow = "#f0d050"
+on-dark-bright-blue = "#8cb8ff"
+on-dark-bright-magenta = "#e88cd8"
+on-dark-bright-cyan = "#60d8e0"
+on-dark-bright-white = "#ffffff"
+
+# What was searched for in Terminal, and the one of them that shows
+behind-green = "#0a8a0a"   # grounds that programs put black on as often as white
+behind-yellow = "#9a7000"
+behind-cyan = "#008585"
+found = "#ffe58a"
+found-now = "#f0b429"
+found-ink = "#000000"
+
 # ---------------------------------------------------------------- type
 
 [font]
@@ -575,6 +618,10 @@ above = 7                 # room for the title, which sits on the line
 title-left = 8
 title-padding = 3
 [size.sheet]              # a property sheet
+tab-least = 34            # tabs of what is open get narrower if there are many
+tab-most = 160
+tab-close = 13            # the box that closes one
+tab-mark = 11             # the sign that something happened in there, and the room behind it
 tab = 20
 tab-padding = 9
 tab-front = 2             # the front one is this much higher and wider on each side

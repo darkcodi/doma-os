@@ -25,7 +25,7 @@ pub use drop_down::{Choice, DropDown, drop_down};
 pub use empty::{empty, problem};
 pub use form::{Form, GroupBox, facts, form, group, heading, line};
 pub use frame::framed;
-pub use pages::tabs;
+pub use pages::{OpenTab, open_tabs, tabs};
 pub use progress::{Progress, progress};
 pub use sheet::{sheet, sheet_buttons};
 pub use slider::{Slider, slider};

@@ -41,6 +41,8 @@ pub struct Harness<A: App> {
     clipboard: String,
     /// What is selected, for the middle button.
     marked: Option<String>,
+    /// How often a window wanted to be seen.
+    pub rings: u32,
     /// Files on it, in all their forms.
     files: Option<Carried>,
     /// What the app told the compositor.
@@ -169,6 +171,7 @@ impl<A: App> Harness<A> {
             bell,
             clipboard: String::new(),
             marked: None,
+            rings: 0,
             files: None,
             told_desktop: Vec::new(),
             clicks: 0,
@@ -352,6 +355,7 @@ impl<A: App> Harness<A> {
                 self.host.pasted(&text);
             }
             Request::OfferMarked(text) => self.marked = Some(text),
+            Request::Ring(_) => self.rings += 1,
             Request::PasteMarked => {
                 let text = self.marked.clone();
                 self.host.pasted_marked(text.as_deref());

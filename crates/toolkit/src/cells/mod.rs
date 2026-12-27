@@ -211,14 +211,15 @@ impl Control for Cells {
             cx.fill(over.translate(rect.x + self.left, rect.y), *color);
         }
     }
+}
 
-    fn value(&self) -> Option<String> {
-        let mut text = String::new();
-        for row in &self.rows {
-            text.push_str(&row.text());
-            text.push('\n');
-        }
-        text.truncate(text.trim_end().len());
-        Some(text)
+/// What these rows say, a line for each, for whoever reads the window without seeing it.
+pub fn text_of(rows: &[Arc<CellRow>]) -> String {
+    let mut text = String::new();
+    for row in rows {
+        text.push_str(&row.text());
+        text.push('\n');
     }
+    text.truncate(text.trim_end().len());
+    text
 }

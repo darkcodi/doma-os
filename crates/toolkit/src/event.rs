@@ -44,6 +44,8 @@ pub enum What {
     Hover(bool),
     /// A column header was clicked, or a similar numbered part of a control.
     Part(usize),
+    /// Something in a row of them should be at another place, such as an open tab.
+    Move { from: usize, to: usize },
     /// The columns of a list should become these: another width, or another order. Put them into your state, and sort
     /// the rows if [`Columns::sort`] is different.
     Columns(Columns),
