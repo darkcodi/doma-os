@@ -110,6 +110,8 @@ Doma asks apps that draw their own title bar to hide it. An app that doesn't lis
 | Bell | Notifications that you missed |
 | Signs of third-party apps | Whatever the app has there |
 
+A right-click on the clock has **Adjust date and time**, which opens that page of [Settings](#settings).
+
 **Balloons.** A notification, of Doma or of any other app, is a pale yellow balloon above the tray. There is one at a time, and the next one follows. What you missed is behind the bell. That there are changes to commit is said once, and then the number in the tray is enough.
 
 ## Search
@@ -189,6 +191,7 @@ A change counts for all your [computers](PROFILES.md#several-computers), unless 
 | --- | --- |
 | Wi-Fi, Bluetooth | Networks and devices, and whether a password is included in your repository, where it is always encrypted |
 | Displays | Layout, resolution and night light. After how long displays switch off and the session locks when nobody is there: 10 and 15 minutes at first, and each can be turned off |
+| Date and time | The time zone, by the name of a city, a country or an abbreviation such as PST. Whether the time comes from the internet, which is on at first. When it is off, you set the date and the time yourself |
 | Appearance | The wallpaper: one of Doma's pictures, or one of yours |
 | Shortcuts | Which keys open or do what |
 | Services | Switches for what runs in the background, such as printing |

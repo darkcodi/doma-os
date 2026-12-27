@@ -1,9 +1,10 @@
-//! What these pages need from the rest of the computer, beside the profile that all pages share.
+//! What these pages and Date and time need from the rest of the computer, beside the profile that all pages share.
 
 use std::sync::Arc;
 
 use doma_platform::bluetooth::Bluetooth;
 use doma_platform::network::Network;
+use doma_platform::region::Region;
 use doma_profile::Display;
 use zeroize::Zeroizing;
 
@@ -16,6 +17,9 @@ pub trait System: Send + Sync + 'static {
     fn network(&self) -> Answer<Arc<dyn Network>>;
 
     fn bluetooth(&self) -> Answer<Arc<dyn Bluetooth>>;
+
+    /// The clock and its time zone.
+    fn region(&self) -> Answer<Arc<dyn Region>>;
 
     /// A new connection to the compositor.
     fn screens(&self) -> Answer<Arc<dyn Screens>>;

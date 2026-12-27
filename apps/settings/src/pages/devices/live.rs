@@ -9,6 +9,7 @@ use doma_bus::ProfileProxy;
 use doma_bus::types::Access;
 use doma_platform::bluetooth::{BlueZ, Bluetooth};
 use doma_platform::network::{Network, NetworkManager};
+use doma_platform::region::{Region, SystemRegion};
 use doma_profile::Display;
 use tokio::sync::OnceCell;
 use zbus::Connection;
@@ -32,8 +33,8 @@ pub struct Live {
 }
 
 impl Live {
-    /// A virtual screen never touches the radios of the computer it runs on. It gets networks and devices that exist only in
-    /// memory.
+    /// A virtual screen never touches the radios and the clock of the computer it runs on. It gets networks and devices that
+    /// exist only in memory.
     pub fn new() -> Live {
         let on_a_screen = std::env::var_os("DOMA_SCREEN").is_some();
         Live {
@@ -77,6 +78,17 @@ impl System for Live {
             }
             let machine = live.machine().await?;
             Ok(Arc::new(BlueZ::start(&machine).await) as Arc<dyn Bluetooth>)
+        })
+    }
+
+    fn region(&self) -> Answer<Arc<dyn Region>> {
+        let live = self.clone();
+        Box::pin(async move {
+            if let Some(rehearsal) = &live.rehearsal {
+                return Ok(rehearsal.region() as Arc<dyn Region>);
+            }
+            let machine = live.machine().await?;
+            Ok(Arc::new(SystemRegion::start(&machine)) as Arc<dyn Region>)
         })
     }
 

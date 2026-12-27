@@ -23,7 +23,11 @@ impl Clock {
     }
 
     pub fn now(&self) -> ZonedDateTime {
-        self.fixed.clone().unwrap_or_else(ZonedDateTime::now)
+        self.fixed.clone().unwrap_or_else(doma_toolkit::local_time)
+    }
+
+    pub fn stands_still(&self) -> bool {
+        self.fixed.is_some()
     }
 }
 
@@ -66,27 +70,36 @@ pub fn day(time: &str, now: &ZonedDateTime) -> Option<String> {
     })
 }
 
+pub const MONTHS: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
+
+pub fn month(day: Date) -> &'static str {
+    MONTHS[(day.month() as usize - 1) % 12]
+}
+
 fn date(day: Date, today: Date) -> String {
-    const MONTHS: [&str; 12] = [
-        "January",
-        "February",
-        "March",
-        "April",
-        "May",
-        "June",
-        "July",
-        "August",
-        "September",
-        "October",
-        "November",
-        "December",
-    ];
-    let month = MONTHS[(day.month() as usize - 1) % 12];
     if day.year() == today.year() {
-        format!("{} {month}", day.day())
+        format!("{} {}", day.day(), month(day))
     } else {
-        format!("{} {month} {}", day.day(), day.year())
+        whole_date(day)
     }
+}
+
+/// `24 December 2026`, whatever year it is.
+pub fn whole_date(day: Date) -> String {
+    format!("{} {} {}", day.day(), month(day), day.year())
 }
 
 /// `1 KB`, `154 MB`, `1.9 GB`: as disks are sold, in thousands.

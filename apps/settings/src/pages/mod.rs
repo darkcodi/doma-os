@@ -8,6 +8,7 @@ pub mod scope;
 pub mod services;
 pub mod shortcuts;
 pub mod storage;
+pub mod time;
 
 use crate::folders::Folders;
 use crate::page::AnyPage;

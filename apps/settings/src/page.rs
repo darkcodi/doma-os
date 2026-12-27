@@ -161,6 +161,8 @@ pub enum Wish<M> {
     Focus { window: String, id: String },
     /// Opens the menu of a control in the window of Settings.
     Menu(String),
+    /// Scrolls a list in the window of Settings until this row shows.
+    Reveal { list: String, row: usize },
 }
 
 /// What a page can ask for while it handles something.
@@ -263,6 +265,11 @@ impl<M: Send + 'static> Cx<M> {
         self.wishes.push(Wish::Menu(id.into()));
     }
 
+    pub fn reveal(&mut self, list: impl Into<String>, row: usize) {
+        let list = list.into();
+        self.wishes.push(Wish::Reveal { list, row });
+    }
+
     /// Any wish, as it is.
     pub fn wish(&mut self, wish: Wish<M>) {
         self.wishes.push(wish);
@@ -304,6 +311,7 @@ impl<M: Send + 'static> Cx<M> {
                 Wish::Copy(text) => Wish::Copy(text),
                 Wish::Focus { window, id } => Wish::Focus { window, id },
                 Wish::Menu(id) => Wish::Menu(id),
+                Wish::Reveal { list, row } => Wish::Reveal { list, row },
             });
         }
         result

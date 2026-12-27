@@ -51,7 +51,7 @@ fn there_is_an_icon_for_everything_the_apps_show() {
         usb sd-card disc drive disk storage laptop display displays phone tablet headphones speaker sound microphone \
         keyboard mouse gamepad printer print camera battery network computers \
         doma about app apps recent window preview software settings history updates share changes search installer \
-        wifi bluetooth appearance shortcuts services git person lock shutdown restart sleep sign-out cleared package \
+        wifi bluetooth time appearance shortcuts services git person lock shutdown restart sleep sign-out cleared package \
         info question warning warn error notifications sum \
         browser firefox terminal editor viewer blender gimp libreoffice vlc obs thunderbird inkscape audacity signal \
         steam chromium krita kdenlive vscodium godot freecad keepassxc telegram mpv calibre \

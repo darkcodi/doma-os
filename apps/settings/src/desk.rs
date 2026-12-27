@@ -188,6 +188,11 @@ impl Desk {
         self.clock.now()
     }
 
+    /// On a virtual screen, the time doesn't go on.
+    pub fn time_stands_still(&self) -> bool {
+        self.clock.stands_still()
+    }
+
     /// The name of this computer.
     pub fn here(&self) -> Option<&str> {
         self.status.computer.as_deref()

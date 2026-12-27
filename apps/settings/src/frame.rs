@@ -79,7 +79,10 @@ impl Frame {
         if !self.turn_to(page, cx) {
             return;
         }
-        let Some(place) = place else { return };
+        // Not where it was the last time: that may be something that this page doesn't have now.
+        let Some(place) = place else {
+            return cx.focus("settings.pages");
+        };
         let mut found = None;
         self.with_page(cx, |page, desk, cx| found = page.go_to(place, desk, cx));
         if let Some(id) = found {

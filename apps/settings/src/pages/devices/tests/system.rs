@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use doma_platform::bluetooth::{Bluetooth, FakeBluetooth};
 use doma_platform::network::{FakeNetwork, Network};
+use doma_platform::region::{FakeRegion, Region};
 use doma_profile::Display;
 use zeroize::Zeroizing;
 
@@ -18,6 +19,7 @@ use crate::service::{Answer, Fault};
 pub struct Computer {
     pub network: Arc<FakeNetwork>,
     pub bluetooth: Arc<FakeBluetooth>,
+    pub region: Arc<FakeRegion>,
     /// `None` until a test starts one.
     pub desktop: Option<Arc<Desktop>>,
     /// Instead of the desktop: screens without a socket.
@@ -73,6 +75,11 @@ impl System for Computer {
     fn bluetooth(&self) -> Answer<Arc<dyn Bluetooth>> {
         let bluetooth = self.bluetooth.clone();
         Box::pin(async move { Ok(bluetooth as Arc<dyn Bluetooth>) })
+    }
+
+    fn region(&self) -> Answer<Arc<dyn Region>> {
+        let region = self.region.clone();
+        self.answer(|_| region as Arc<dyn Region>)
     }
 
     fn screens(&self) -> Answer<Arc<dyn Screens>> {

@@ -8,6 +8,7 @@ pub const PAGES: &[(&str, &str)] = &[
     ("wifi", "Wi-Fi"),
     ("bluetooth", "Bluetooth"),
     ("displays", "Displays"),
+    ("time", "Date and time"),
     ("appearance", "Appearance"),
     ("shortcuts", "Shortcuts"),
     ("services", "Services"),
@@ -84,6 +85,24 @@ pub const PLACES: &[Place] = &[
         "night-light",
         "Night light",
         &["warm", "blue light", "evening"],
+    ),
+    place(
+        "time",
+        "",
+        "Date and time",
+        &["clock", "time", "date", "time zone", "timezone"],
+    ),
+    place(
+        "time",
+        "zone",
+        "Time zone",
+        &["timezone", "clock", "city", "country", "utc", "travel"],
+    ),
+    place(
+        "time",
+        "automatic",
+        "Set the time from the internet",
+        &["clock", "automatic", "ntp", "wrong time"],
     ),
     place("appearance", "", "Appearance", &["look", "desktop"]),
     place(

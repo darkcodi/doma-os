@@ -25,4 +25,4 @@ pub use doma_platform::bluetooth::Radio;
 pub use request::{Body, Button, Failure, Known, Password, Switch, Ticket};
 
 #[cfg(test)]
-mod tests;
+pub mod tests;

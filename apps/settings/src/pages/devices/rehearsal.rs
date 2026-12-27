@@ -1,10 +1,11 @@
-//! The surroundings of the approved mock, for virtual screens: networks and devices that exist only in memory.
+//! The surroundings of the approved mock, for virtual screens: networks, devices and a clock that exist only in memory.
 
 use std::sync::Arc;
 
 use doma_platform::bluetooth::{Ask, Bluetooth as _, FakeBluetooth, FakeDevice, Sort};
 use doma_platform::network::{FakeNetwork, Network as _, Security};
-use tokio::sync::OnceCell;
+use doma_platform::region::{FakeRegion, Region, RegionState};
+use tokio::sync::{OnceCell, watch};
 
 #[derive(Default)]
 pub struct Rehearsal {
@@ -49,6 +50,46 @@ impl Rehearsal {
             Arc::new(bluetooth)
         });
         bluetooth.await.clone()
+    }
+
+    pub fn region(&self) -> Arc<PretendedRegion> {
+        Arc::new(PretendedRegion {
+            region: FakeRegion::new(),
+            state: watch::Sender::default(),
+        })
+    }
+}
+
+/// A clock that nobody follows. The session manager of a virtual screen only pretends to change the one it has, and that is in
+/// its own memory. So this one doesn't say what it is set to, and the page goes by the profile.
+pub struct PretendedRegion {
+    region: FakeRegion,
+    state: watch::Sender<RegionState>,
+}
+
+#[async_trait::async_trait]
+impl Region for PretendedRegion {
+    fn state(&self) -> watch::Receiver<RegionState> {
+        self.state.subscribe()
+    }
+
+    /// Those of the computer that the screen is on, and not the five of the fake.
+    async fn time_zones(&self) -> doma_platform::Result<Vec<String>> {
+        Ok(crate::pages::time::zones::names_here())
+    }
+
+    async fn set_time_zone(&self, _: &str) -> doma_platform::Result<()> {
+        Ok(())
+    }
+
+    async fn set_automatic(&self, on: bool) -> doma_platform::Result<()> {
+        self.region.set_automatic(on).await
+    }
+
+    async fn set_time(&self, to: jiff::Timestamp) -> doma_platform::Result<()> {
+        // The page only asks for it while the profile says so.
+        self.region.set_automatic(false).await?;
+        self.region.set_time(to).await
     }
 }
 

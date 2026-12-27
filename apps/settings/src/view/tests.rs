@@ -7,12 +7,15 @@ use crate::desk::Desk;
 use crate::folders::Folders;
 use crate::gallery;
 use crate::page::{AnyPage, Cx, Page};
+use crate::pages::devices::tests::system::Computer;
 use crate::pages::of_the_profile;
+use crate::pages::time::DateAndTime;
 use crate::service::{Fault, News};
 use crate::testing::{Fake, NOW, PROFILE};
 use crate::words::Clock;
 use doma_bus::types::{Asking, Cleared, Repository, Uncommitted};
 use doma_look::LookPlace;
+use doma_platform::region::{FakeRegion, Region as _};
 use doma_profile::{Activation, Difference};
 use doma_screens::protocol::Node;
 use doma_toolkit::{Harness, View, ViewCx, column, text};
@@ -41,6 +44,8 @@ struct Screen {
     app: Harness<Settings>,
     fake: Fake,
     home: TempDir,
+    /// The clock of the computer.
+    region: Arc<FakeRegion>,
 }
 
 impl Screen {
@@ -51,6 +56,9 @@ impl Screen {
     /// Opens Settings at a page, and waits until everything has been answered.
     fn at(fake: Fake, page: &str) -> Screen {
         let home = home();
+        let computer = Computer::default();
+        let region = computer.region.clone();
+        let system = Arc::new(computer);
         // Doma's own pictures come from the look. The profile starts without any.
         let folders = Folders {
             home: home.path().into(),
@@ -67,6 +75,7 @@ impl Screen {
                 Box::new(Other("bluetooth")),
                 Box::new(Other("displays")),
             ];
+            pages.push(Box::new(DateAndTime::new(system.clone())));
             pages.extend(of_the_profile(&folders, gallery));
             Settings::new(
                 Arc::new(service.clone()),
@@ -79,7 +88,12 @@ impl Screen {
         if !page.is_empty() {
             app.wait();
         }
-        Screen { app, fake, home }
+        Screen {
+            app,
+            fake,
+            home,
+            region,
+        }
     }
 
     fn click(&mut self, id: &str) {
@@ -155,10 +169,11 @@ fn home() -> TempDir {
     home
 }
 
-const PAGES: [&str; 9] = [
+const PAGES: [&str; 10] = [
     "wifi",
     "bluetooth",
     "displays",
+    "time",
     "appearance",
     "shortcuts",
     "services",
@@ -760,7 +775,7 @@ fn very_long_things_stay_in_their_places() {
 #[test]
 fn a_small_and_a_large_window_and_small_pixels() {
     let mut screen = Screen::at(Fake::new(), "doma:settings/appearance");
-    screen.app.resize("main", 560.0, 420.0);
+    screen.app.resize("main", 560.0, 436.0);
     for page in &PAGES[3..] {
         screen.click(&format!("settings.page.{page}"));
         screen.picture(&format!("small-{page}"));
@@ -800,4 +815,170 @@ fn at_rest_nothing_is_drawn() {
     screen.app.wait();
     screen.app.settle();
     assert_eq!(screen.app.counts().frames, before, "nothing is different");
+}
+
+/// The five time zones of the pretended computer.
+fn time() -> Screen {
+    let mut screen = Screen::at(Fake::new(), "doma:settings/time");
+    screen
+        .app
+        .wait_until("the time zones", |app| app.has("settings.time.zone"));
+    screen
+}
+
+impl Screen {
+    /// Not from the internet any more, and the computer has followed.
+    fn by_hand(&mut self) {
+        self.click("settings.time.automatic");
+        assert!(self.profile().contains("automatic-time = false"));
+        self.set_automatic(false);
+    }
+
+    /// What the session manager does.
+    fn set_automatic(&mut self, on: bool) {
+        let done = tokio::runtime::Builder::new_current_thread().build();
+        let region = self.region.clone();
+        done.unwrap().block_on(region.set_automatic(on)).unwrap();
+        let role = if on { "label" } else { "text-input" };
+        self.app.wait_until("the page to follow", |app| {
+            app.node("settings.time.clock").role == role
+        });
+    }
+
+    fn clock_was_set(&self) -> Vec<String> {
+        let calls = self.region.script().calls();
+        let set = calls.iter().filter_map(|c| c.strip_prefix("set-time "));
+        set.map(str::to_owned).collect()
+    }
+}
+
+#[test]
+fn a_time_zone_is_found_and_counts_with_return() {
+    let mut screen = time();
+    assert!(screen.app.node("settings.pages").focused);
+    screen.press("Tab");
+    screen.click("settings.time.find");
+    screen.app.type_text("new y");
+    screen.app.settle();
+    assert!(screen.app.has("settings.time.zone.America/New_York"));
+    assert!(!screen.app.has("settings.time.zone.Asia/Tokyo"));
+    screen.press("Return");
+    assert!(
+        screen
+            .profile()
+            .contains(r#"time-zone = "America/New_York""#)
+    );
+    let row = screen.app.node("settings.time.zone.America/New_York");
+    assert!(row.selected);
+    assert!(
+        screen
+            .name("settings.time.zone-now")
+            .starts_with("New York, ")
+    );
+    assert_eq!(screen.value("settings.time.clock"), "08:05");
+    screen.press("Escape");
+    assert_eq!(screen.value("settings.time.find"), "");
+    screen.press("Down");
+    assert!(screen.app.node("settings.time.zone").focused);
+    // From the field into the list, where nothing is chosen yet.
+    screen.fill("settings.time.find", "berl");
+    screen.press("Down");
+    screen.press("Return");
+    assert_eq!(screen.value("settings.time.clock"), "14:05");
+    screen.click("settings.time.find");
+    screen.press("Escape");
+    screen.click("settings.time.zone.Asia/Tokyo");
+    assert_eq!(screen.value("settings.time.clock"), "22:05");
+    assert!(screen.fake.sent("build").is_empty());
+    screen.fill("settings.time.find", "atlantis");
+    assert_eq!(
+        screen.name("settings.time.nothing"),
+        "Nothing is called “atlantis”"
+    );
+    screen.picture("time-nothing");
+}
+
+#[test]
+fn the_clock_is_set_by_hand_with_the_keyboard() {
+    let mut screen = time();
+    screen.fill("settings.time.find", "berlin");
+    screen.press("Return");
+    screen.press("Escape");
+    screen.by_hand();
+    screen.fill("settings.time.clock", "noon");
+    screen.press("Return");
+    assert_eq!(
+        screen.name("settings.time.clock-problem"),
+        "Write it like 14:05"
+    );
+    screen.picture("time-wrong");
+    screen.press("Escape");
+    assert_eq!(screen.value("settings.time.clock"), "14:05");
+    screen.fill("settings.time.clock", "9");
+    // The keyboard goes elsewhere, which is as good as Return.
+    screen.press("Tab");
+    assert_eq!(screen.clock_was_set(), ["2026-12-24T08:00:00Z"]);
+    // Summer time, in the list too.
+    screen.choose("settings.time.month", "settings.time.month.july");
+    screen.click("settings.time.day.2026-07-03");
+    assert_eq!(screen.clock_was_set()[1..], ["2026-07-03T07:00:00Z"]);
+    screen.app.wait_until("the difference of that day", |app| {
+        let berlin = app.node("settings.time.zone.Europe/Berlin").value;
+        berlin.as_deref() == Some("UTC+2")
+    });
+    screen.set_automatic(true);
+    assert!(screen.app.node("settings.time.day.2026-07-03").disabled);
+}
+
+#[test]
+fn a_day_in_the_calendar_and_the_round_clock() {
+    let mut screen = time();
+    screen.fill("settings.time.find", "berlin");
+    screen.press("Return");
+    screen.press("Escape");
+    screen.picture("time");
+    assert!(screen.app.node("settings.time.day.2026-12-25").disabled);
+    screen.by_hand();
+    screen.picture("time-by-hand");
+    screen.click("settings.time.day.2026-12-25");
+    assert_eq!(screen.clock_was_set(), ["2026-12-25T13:05:00Z"]);
+    assert!(screen.app.node("settings.time.day.2026-12-25").selected);
+    screen.press("PageDown");
+    screen.press("Right");
+    assert!(screen.app.node("settings.time.day.2027-01-26").focused);
+    assert_eq!(screen.value("settings.time.month"), "January");
+    screen.picture("time-january");
+    assert_eq!(screen.clock_was_set().len(), 1);
+    screen.press("Space");
+    assert_eq!(screen.clock_was_set()[1..], ["2027-01-26T13:05:00Z"]);
+    screen.choose("settings.time.month", "settings.time.month.march");
+    assert!(screen.app.has("settings.time.day.2027-03-31"));
+    screen.fill("settings.time.clock", "18:20");
+    screen.press("Return");
+    assert_eq!(screen.clock_was_set()[2..], ["2027-01-26T17:20:00Z"]);
+    assert_eq!(screen.name("settings.time.dial"), "18:20");
+}
+
+#[test]
+fn date_and_time_fits_into_every_window() {
+    let mut screen = time();
+    screen.fill("settings.time.find", "berlin");
+    screen.press("Return");
+    screen.press("Escape");
+    screen.by_hand();
+    for (name, size, scale) in [
+        ("usual", (632.0, 436.0), 1.0),
+        ("small", (560.0, 436.0), 1.0),
+        ("small-sharp", (560.0, 436.0), 1.5),
+        ("sharp", (632.0, 436.0), 1.5),
+    ] {
+        screen.app.set_scale(scale);
+        screen.app.resize("main", size.0, size.1);
+        screen.picture(&format!("time-{name}"));
+        // Nothing is pushed below the edge, and the list still shows a few cities.
+        let last = screen.app.node("settings.scope.time").bounds;
+        let list = screen.app.node("settings.time.zone").bounds;
+        assert!(last.y + last.height <= 416.0, "{name}: {last:?}");
+        assert!(list.height >= 93.0, "{name}: {list:?}");
+    }
 }

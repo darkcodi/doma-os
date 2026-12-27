@@ -63,6 +63,7 @@ impl Settings {
                 Wish::Copy(text) => cx.copy(text),
                 Wish::Focus { window, id } => cx.focus(window, id),
                 Wish::Menu(id) => cx.open_menu(WINDOW, id),
+                Wish::Reveal { list, row } => cx.reveal(WINDOW, list, row),
                 // The frame does these itself.
                 Wish::Apply(..) | Wish::Open { .. } | Wish::Report(_) => {}
             }

@@ -573,6 +573,8 @@ pub struct Bench {
     pub copied: Vec<String>,
     /// The control that got the focus last.
     pub focused: Option<String>,
+    /// The row that a list was scrolled to last.
+    pub revealed: Option<usize>,
 }
 
 impl Bench {
@@ -595,6 +597,7 @@ impl Bench {
             timers: Vec::new(),
             copied: Vec::new(),
             focused: None,
+            revealed: None,
         };
         let args: Vec<String> = args.iter().map(|arg| arg.to_string()).collect();
         bench.act(|frame, cx| frame.start(saved, &args, cx));
@@ -634,6 +637,7 @@ impl Bench {
                 Wish::After(wait, message) => self.timers.push((wait, message)),
                 Wish::Copy(text) => self.copied.push(text),
                 Wish::Focus { id, .. } => self.focused = Some(id),
+                Wish::Reveal { row, .. } => self.revealed = Some(row),
                 Wish::Menu(_) => {}
                 Wish::Apply(..) | Wish::Open { .. } | Wish::Report(_) => {
                     unreachable!("the frame does these itself")

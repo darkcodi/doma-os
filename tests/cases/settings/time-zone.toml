@@ -1,0 +1,48 @@
+# docs/DESIGN.md, "Settings": a time zone is found by its city, counts at once and is part of the profile.
+schema = 1
+title = "Another time zone counts at once"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["settings", "doma:settings/time/zone"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { id = "settings.time.zone" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "wait"
+target = { id = "settings.time.find" }
+until = { focused = true }
+timeout-ms = 20000
+
+[[step]]
+do = "type"
+text = "los"
+
+[[step]]
+do = "click"
+target = { id = "settings.time.zone.America/Los_Angeles" }
+
+[[step]]
+do = "wait"
+target = { id = "settings.time.zone.America/Los_Angeles" }
+until = { checked = true }
+timeout-ms = 20000
+
+# It is 14:05 with UTC+1, where the screen stands still.
+[[expect]]
+do = "wait"
+target = { id = "settings.time.clock" }
+until = { value = "05:05" }
+timeout-ms = 20000
+
+[[expect]]
+do = "profile"
+key = "system.time-zone"
+is = "America/Los_Angeles"
+timeout-ms = 20000

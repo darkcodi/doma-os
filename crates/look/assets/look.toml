@@ -741,6 +741,8 @@ preview = [160, 100]      # the glass of the small screen that shows the wallpap
 desk-plan = 146
 pie = [160, 82]           # what takes up the disk, seen from above and in front
 pie-height = 12
+dial = 104                # the round clock, across
+day = 16                  # a week in the calendar, from top to bottom
 
 [size.sign-in]            # signing in, and the lock screen
 window = [396, 252]       # without its frame
@@ -757,7 +759,7 @@ button = 80
 explorer = [744, 413]
 properties = [404, 417]
 software = [722, 519]
-settings = [632, 397]
+settings = [632, 436]     # as high as ten pages
 history = [552, 403]
 changes = [440, 303]
 diff = [560, 420]

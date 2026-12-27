@@ -6,7 +6,7 @@ use doma_settings::bus::Bus;
 use doma_settings::folders::Folders;
 use doma_settings::gallery;
 use doma_settings::page::AnyPage;
-use doma_settings::pages::{devices, of_the_profile};
+use doma_settings::pages::{devices, of_the_profile, time};
 use doma_settings::words::Clock;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -18,7 +18,8 @@ fn main() -> ExitCode {
         let mut pages: Vec<Box<dyn AnyPage>> = vec![
             Box::new(devices::wifi_page::WifiPage::new(system.clone())),
             Box::new(devices::bluetooth_page::BluetoothPage::new(system.clone())),
-            Box::new(devices::displays_page::DisplaysPage::new(system)),
+            Box::new(devices::displays_page::DisplaysPage::new(system.clone())),
+            Box::new(time::DateAndTime::new(system)),
         ];
         pages.extend(of_the_profile(&Folders::from_env(), gallery));
         Settings::new(Arc::new(Bus::new()), Clock::from_env(), pages, start, cx)
