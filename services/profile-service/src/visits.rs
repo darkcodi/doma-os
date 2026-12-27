@@ -559,6 +559,7 @@ fn put_there(
     }
     let visiting = service.visiting()?.map(|version| version.id);
     let known = Origin::read(places).filter(|_| visiting.is_some());
+    let before = known.clone();
     let was_going_to = known.as_ref().and_then(|origin| origin.to.clone());
     let to = Some(system.canonicalize().unwrap_or_else(|_| system.to_owned()));
     let origin = match known {
@@ -581,7 +582,17 @@ fn put_there(
     }
     let arrived = service.repository()?.visit(version);
     moved(&writer);
-    arrived?;
+    if let Err(failure) = arrived {
+        // The start of the computer looks at where a visit leads, and this one has never begun.
+        if let Some(before) = before {
+            if let Err(failure) = before.write(places) {
+                tracing::warn!("The next start may end this visit: {failure}");
+            }
+        } else if visiting.is_none() {
+            Origin::forget(places);
+        }
+        return Err(failure.into());
+    }
     if service.visiting()?.is_none() {
         // It led to where the visit began.
         Origin::forget(places);

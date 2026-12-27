@@ -815,6 +815,40 @@ async fn a_return_that_needs_a_restart_keeps_the_apps_back() {
     has_apps_of(&session.computer, '2', &["gimp", "krita"]).await;
 }
 
+/// The start of the computer looks at where a visit leads.
+#[tokio::test]
+async fn a_visit_that_cant_begin_leaves_the_one_from_before() {
+    let mut session = Session::with(|computer| computer.write(LOCK, lock('1'))).await;
+    let first = session.computer.git(&["rev-parse", "HEAD"]);
+    let mut versions = Vec::new();
+    for (revision, message) in [('2', "Two"), ('3', "Three")] {
+        update(&mut session, revision).await;
+        session.activate().await;
+        versions.push(session.commit(message).await);
+    }
+    let refs = session.computer.home(".config/doma/.git/refs/doma");
+    fs::create_dir_all(refs.join("visit")).unwrap();
+    let allow = |allowed: bool| {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = if allowed { 0o755 } else { 0o555 };
+        fs::set_permissions(refs.join("visit"), fs::Permissions::from_mode(mode)).unwrap();
+    };
+    let origin = session.computer.home(".local/state/doma/visit.json");
+    allow(false);
+    let end = session.visit(&versions[0]).await;
+    assert_eq!(end.state, JobState::Failed, "{end:?}");
+    assert!(!origin.exists());
+    allow(true);
+    let end = session.visit(&versions[0]).await;
+    assert_eq!(end.state, JobState::Done, "{end:?}");
+    let before = fs::read_to_string(&origin).unwrap();
+    allow(false);
+    let end = session.visit(&first).await;
+    assert_eq!(end.state, JobState::Failed, "{end:?}");
+    allow(true);
+    assert_eq!(fs::read_to_string(&origin).unwrap(), before);
+}
+
 /// Where the service would note the system of the present profile.
 fn keys(computer: &Computer) -> Keys {
     let places = Places {
