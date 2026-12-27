@@ -671,6 +671,7 @@ async fn watch_profile(bus: Connection, news: mpsc::UnboundedSender<News>) {
                 "shortcut",
                 "display",
                 "night-light",
+                "open-with",
                 "system.keyboard",
                 "system.time-zone",
                 "system.automatic-time",

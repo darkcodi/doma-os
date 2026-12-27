@@ -12,14 +12,19 @@ pub const MAIL: &str = "x-scheme-handler/mailto";
 /// programs and people write the second. Every folder for settings can have both.
 pub const LISTS: [&str; 2] = ["doma-mimeapps.list", "mimeapps.list"];
 
-/// Doma's own apps for files, where nobody has chosen another one. They come before the apps that only say that they can.
-/// One that isn't installed is left out.
-const OWN: [(&str, &str); 2] = [("text/", "editor"), ("image/", "viewer")];
+/// The usual app for a kind of file, where nobody has chosen another one. One line for each kind, or for a whole group of
+/// them, and the first line that fits counts. An app that isn't installed is passed over, and without a line, it is the
+/// first app that says it can.
+const USUAL: &[(&str, Option<&str>)] = &[
+    // For a browser, whichever there is.
+    ("text/html", None),
+    ("text/", Some("notepad")),
+    ("image/", Some("viewer")),
+];
 
-/// The ID of Doma's own app for files of this kind, whether it is installed or not.
-pub fn own(kind: &str) -> Option<&'static str> {
-    let own = OWN.iter().find(|(group, _)| kind.starts_with(group))?;
-    Some(own.1)
+/// The ID of the usual app for files of this kind, whether it is installed or not.
+pub fn usual(kind: &str) -> Option<&'static str> {
+    USUAL.iter().find(|(group, _)| kind.starts_with(group))?.1
 }
 
 /// The ID of the app: the one that somebody has chosen, or else the first that is installed. Reads a few files.
@@ -154,6 +159,14 @@ mod tests {
         let list = "[Default Applications]\nx-scheme-handler/https=firefox.desktop\n";
         std::fs::write(at("config/doma-mimeapps.list"), list).unwrap();
         assert_eq!(find_in(WEB, &settings, &apps).as_deref(), Some("firefox"));
+    }
+
+    #[test]
+    fn a_web_page_is_no_text_for_the_editor() {
+        assert_eq!(usual("text/plain"), usual("text/markdown"));
+        assert_eq!(usual("text/html"), None);
+        assert!(usual("image/png").is_some());
+        assert_eq!(usual("application/pdf"), None);
     }
 
     #[test]
