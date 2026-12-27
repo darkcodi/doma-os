@@ -257,6 +257,8 @@ struct Session {
     /// Keeps logind from acting on the power button, for as long as the compositor can say that it was pressed.
     button: Option<OwnedFd>,
     power_button_ends: bool,
+    /// `DOMA_AWAY=never`: nothing happens by itself, however long nobody is there. For tests of whole systems.
+    never_away: bool,
     /// When the computer woke up for the last time.
     woke: Option<Instant>,
     view: Arc<Mutex<View>>,
@@ -497,6 +499,7 @@ async fn session(
         }));
     }
 
+    let never_away = get("DOMA_AWAY").is_some_and(|when| when == "never");
     let askers = Askers::new(before.awake, {
         let news = news.clone();
         move || drop(news.send(News::Askers))
@@ -575,6 +578,7 @@ async fn session(
         // Otherwise it is held once the compositor is there.
         button,
         power_button_ends: options.power_button_ends,
+        never_away,
         woke: None,
         view,
         say,
@@ -1814,7 +1818,8 @@ impl Session {
         };
         // The session in a window belongs to somebody who is busy with another desktop, a preview to somebody who doesn't know
         // its password, and before the sign-in there is nothing to lock.
-        if matches!(self.mode, Mode::Window | Mode::Greeter) || self.power_button_ends {
+        let is_guest = matches!(self.mode, Mode::Window | Mode::Greeter) || self.power_button_ends;
+        if is_guest || self.never_away {
             away = Away::default();
         }
         if !self.machine.can_lock() {
