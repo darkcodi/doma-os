@@ -3,7 +3,7 @@
 use crate::disk::read::Entry;
 use crate::home::Home;
 use crate::kinds::Kind;
-use crate::model::{Explorer, Folder, Place, Reading, Rename, Row, Sort, View as Shape};
+use crate::model::{COLUMNS, Explorer, Folder, Place, Reading, Rename, Row, Sort, View as Shape};
 use crate::words::Now;
 use doma_toolkit::*;
 use std::time::{Duration, SystemTime};
@@ -235,13 +235,18 @@ impl Drawing<'_> {
                 if self.folder.finding.is_some() {
                     cells.push(text(row.place.as_str()));
                 }
-                cells.extend([
-                    text(row.size.as_str()),
-                    text(entry.kind.words()),
-                    text(row.changed.as_str()),
-                    after,
-                    text(row.repo),
-                ]);
+                let mut after = Some(after);
+                let shown = self.files.habits().columns_shown();
+                cells.extend(shown.map(|column| match column.sort {
+                    Sort::Name => View::new(),
+                    Sort::Size => text(row.size.as_str()),
+                    Sort::Items => text(row.items.as_str()),
+                    Sort::Type => text(entry.kind.words()),
+                    Sort::Changed => text(row.changed.as_str()),
+                    Sort::Created => text(row.created.as_str()),
+                    Sort::AfterRestart => after.take().unwrap_or_default(),
+                    Sort::Repository => text(row.repo),
+                }));
                 item(columns.row(cx, cells), &row)
             })
     }
@@ -264,22 +269,17 @@ fn columns(files: &Explorer, folder: &Folder) -> Columns {
     if folder.finding.is_some() {
         all.push(Column::new("place", "In folder", 120.0).unsorted());
     }
-    all.extend([
-        Column::new("size", "Size", 64.0).right(),
-        Column::new("type", "Type", 72.0),
-        Column::new("changed", "Changed", 120.0),
-        Column::new("after-restart", "After restart", 88.0),
-        Column::new("repository", "Repository", 80.0),
-    ]);
-    let columns = Columns::new(all).restored(&files.habits().columns);
-    let sort = match folder.look.sort {
-        Sort::Name => "name",
-        Sort::Size => "size",
-        Sort::Type => "type",
-        Sort::Changed => "changed",
-        Sort::AfterRestart => "after-restart",
-        Sort::Repository => "repository",
-    };
+    all.extend(files.habits().columns_shown().map(|column| {
+        let new = Column::new(column.id, column.title, column.width);
+        if column.right { new.right() } else { new }
+    }));
+    let columns = Columns::new(all)
+        .restored(&files.habits().columns)
+        .with_names_menu();
+    let sort = COLUMNS
+        .iter()
+        .find(|column| column.sort == folder.look.sort);
+    let sort = sort.map_or("name", |column| column.id);
     match folder.look.backwards {
         true => columns.sorted_backwards_by(sort),
         false => columns.sorted_by(sort),
@@ -288,14 +288,8 @@ fn columns(files: &Explorer, folder: &Folder) -> Columns {
 
 /// Which order a column stands for.
 pub fn sort_of(column: &str) -> Sort {
-    match column {
-        "size" => Sort::Size,
-        "type" => Sort::Type,
-        "changed" => Sort::Changed,
-        "after-restart" => Sort::AfterRestart,
-        "repository" => Sort::Repository,
-        _ => Sort::Name,
-    }
+    let column = COLUMNS.iter().find(|known| known.id == column);
+    column.map_or(Sort::Name, |column| column.sort)
 }
 
 /// The clock of the large icons by itself, beside the first line of its words.

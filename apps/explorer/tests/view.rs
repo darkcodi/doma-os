@@ -1342,3 +1342,43 @@ fn a_mouse_has_more_than_two_buttons() {
     s.app.wait();
     assert_eq!(titles(&s), ["Music", "Music"]);
 }
+
+#[test]
+fn a_right_click_on_the_columns_says_which_of_them_show() {
+    let mut s = home("columns");
+    s.click("explorer.views");
+    s.click("explorer.view.details");
+    s.app.right_click("explorer.list.columns");
+    s.look("menu");
+    let ticked = |s: &Screen| -> Vec<String> {
+        let items = s.app.open_menu().into_iter();
+        let ticked = items.filter(|item| item.checked == Some(true));
+        ticked.map(|item| item.text).collect()
+    };
+    let usual = [
+        "Name",
+        "Size",
+        "Type",
+        "Changed",
+        "After restart",
+        "Repository",
+    ];
+    assert_eq!(ticked(&s), usual);
+    s.click("explorer.column.name");
+    s.click("explorer.column.repository");
+    s.app.right_click("explorer.list.columns");
+    s.click("explorer.column.created");
+    s.app.wait();
+    assert!(!s.app.has("explorer.list.column.repository"));
+    s.app.click("explorer.list.column.created");
+    s.look("created");
+    // It is remembered, and counts for the next window as well.
+    let saved = s.app.saved()["app"]["habits"]["columns-chosen"].clone();
+    assert_eq!(
+        saved,
+        serde_json::json!({ "created": true, "repository": false })
+    );
+    s.app.right_click("explorer.list.columns");
+    s.click("explorer.column.repository");
+    assert!(s.app.has("explorer.list.column.repository"));
+}

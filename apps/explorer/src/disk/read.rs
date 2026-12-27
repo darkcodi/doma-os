@@ -2,7 +2,7 @@
 
 use super::{Stop, Trouble, is_unfinished};
 use crate::kinds::{self, Kind};
-use rustix::fs::{AtFlags, FileType, Mode, OFlags, Stat};
+use rustix::fs::{AtFlags, FileType, Mode, OFlags, Statx, StatxFlags};
 use std::ffi::{OsStr, OsString};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
@@ -24,6 +24,8 @@ pub struct Entry {
     pub items: Option<u64>,
     /// Seconds since 1970.
     pub changed: i64,
+    /// The same. Not every disk remembers it.
+    pub created: Option<i64>,
 }
 
 impl Entry {
@@ -56,13 +58,17 @@ pub fn read(folder: &Path, stop: &Stop) -> Result<Vec<Entry>, Trouble> {
         if name == "." || name == ".." || is_unfinished(name) {
             continue;
         }
-        let Ok(stat) = rustix::fs::statat(&dir, entry.file_name(), AtFlags::SYMLINK_NOFOLLOW)
-        else {
+        // With the day it was made, which costs nothing more this way.
+        let look = |how| {
+            let all = StatxFlags::BASIC_STATS | StatxFlags::BTIME;
+            rustix::fs::statx(&dir, entry.file_name(), how, all)
+        };
+        let Ok(stat) = look(AtFlags::SYMLINK_NOFOLLOW) else {
             continue;
         };
-        entries.push(match FileType::from_raw_mode(stat.st_mode) {
+        entries.push(match type_of(&stat) {
             FileType::Symlink => {
-                let target = rustix::fs::statat(&dir, entry.file_name(), AtFlags::empty());
+                let target = look(AtFlags::empty());
                 let link = rustix::fs::readlinkat(&dir, entry.file_name(), Vec::new())
                     .map(|link| PathBuf::from(OsStr::from_bytes(link.to_bytes())))
                     .unwrap_or_default();
@@ -142,11 +148,16 @@ pub fn free(folder: &Path) -> Option<u64> {
     Some(space.f_bavail * space.f_frsize)
 }
 
-fn entry_of(name: &OsStr, stat: &Stat, link: Option<PathBuf>) -> Entry {
-    let folder = super::is_folder(stat);
+fn type_of(stat: &Statx) -> FileType {
+    FileType::from_raw_mode(stat.stx_mode.into())
+}
+
+fn entry_of(name: &OsStr, stat: &Statx, link: Option<PathBuf>) -> Entry {
+    let folder = type_of(stat) == FileType::Directory;
     // Everybody may run a link that leads nowhere, but it is no program.
-    let link_itself = FileType::from_raw_mode(stat.st_mode) == FileType::Symlink;
-    let runs = !link_itself && stat.st_mode & 0o111 != 0;
+    let link_itself = type_of(stat) == FileType::Symlink;
+    let runs = !link_itself && stat.stx_mode & 0o111 != 0;
+    let knows_age = stat.stx_mask & StatxFlags::BTIME.bits() != 0;
     Entry {
         name: name.to_owned(),
         kind: if folder {
@@ -157,9 +168,10 @@ fn entry_of(name: &OsStr, stat: &Stat, link: Option<PathBuf>) -> Entry {
         folder,
         link,
         broken: false,
-        size: stat.st_size.try_into().unwrap_or(0),
+        size: stat.stx_size,
         items: None,
-        changed: stat.st_mtime,
+        changed: stat.stx_mtime.tv_sec,
+        created: knows_age.then_some(stat.stx_btime.tv_sec),
     }
 }
 

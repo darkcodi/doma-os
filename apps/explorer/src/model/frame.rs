@@ -85,6 +85,9 @@ pub struct Habits {
     /// The widths of the columns, as the toolkit writes them.
     #[serde(skip_serializing_if = "serde_json::Value::is_null")]
     pub columns: serde_json::Value,
+    /// Which columns show, by their names, where that isn't as usual.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub columns_chosen: BTreeMap<String, bool>,
 }
 
 impl Explorer {

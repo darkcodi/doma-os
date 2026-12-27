@@ -6,6 +6,7 @@
 
 mod ask;
 mod choose;
+mod columns;
 mod desk;
 mod dialogs;
 mod folder;
@@ -23,6 +24,7 @@ mod work;
 
 pub use ask::*;
 pub use choose::Choose;
+pub use columns::{COLUMNS, ColumnOf};
 pub use desk::{DESK, Fixed, Thing};
 pub use dialogs::{Alert, AlertButton, Rename, Unlock};
 pub use folder::{
@@ -814,6 +816,8 @@ impl Explorer {
                     self.send_chosen(key, device);
                 } else if let Some(app) = id.strip_prefix("explorer.open-with.app.") {
                     self.open_chosen_with(key, app);
+                } else if let Some(column) = id.strip_prefix("explorer.column.") {
+                    self.switch_column(column);
                 } else {
                     tracing::warn!("Nobody knows the control {id}.");
                 }
@@ -982,7 +986,7 @@ impl Explorer {
                         }
                     }
                 }
-                self.arrange_if(|look| look.sort == Sort::Size);
+                self.arrange_if(|look| matches!(look.sort, Sort::Size | Sort::Items));
             }
             News::Free { folder, bytes } => {
                 let there: Vec<String> = self

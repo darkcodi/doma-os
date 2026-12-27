@@ -56,6 +56,7 @@ fn entry(name: &str) -> Entry {
         size: name.len() as u64 * 1000,
         items: None,
         changed: 1_798_000_000 + name.len() as i64,
+        created: None,
     }
 }
 

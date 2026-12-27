@@ -1,0 +1,46 @@
+# docs/DESIGN.md, "Explorer": the columns of the details can be hidden, and Created is one more.
+schema = 1
+title = "A right-click on the names of the columns says which of them show"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["explorer", "~/Projects"]
+wait-ready = true
+
+[[step]]
+do = "click"
+target = { id = "explorer.views" }
+
+[[step]]
+do = "click"
+target = { id = "explorer.view.details" }
+
+[[step]]
+do = "click"
+target = { id = "explorer.list.column.size" }
+button = "right"
+
+[[step]]
+do = "click"
+target = { id = "explorer.column.created" }
+
+[[step]]
+do = "wait"
+target = { id = "explorer.list.column.created" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { id = "explorer.list.column.size" }
+button = "right"
+
+[[step]]
+do = "click"
+target = { id = "explorer.column.size" }
+
+[[expect]]
+do = "wait"
+target = { id = "explorer.list.column.size" }
+until = { gone = true }
+timeout-ms = 10000

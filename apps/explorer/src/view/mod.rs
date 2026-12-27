@@ -36,6 +36,9 @@ pub const APP: AppInfo = AppInfo {
     name: "Explorer",
 };
 
+/// The names of the columns, all together.
+const NAMES: &str = "explorer.list.columns";
+
 /// How long typed letters belong to the same name.
 const TYPING: Duration = Duration::from_millis(900);
 
@@ -803,6 +806,7 @@ impl<W: World> App for ExplorerApp<W> {
             ("explorer.address.drop", _) => self.files.addresses(window),
             (id, _) if id.starts_with(TREE) => self.files.tree_menu(window),
             ("explorer.views", Some(folder)) => self.files.views(folder),
+            (id, Some(_)) if id == NAMES => self.files.columns_menu(),
             (_, _) if window == DESK => self.files.desk_menu(),
             (_, None) => self.files.place_menu(window),
             (_, Some(folder)) if folder.chosen().is_empty() => self.files.ground_menu(folder),

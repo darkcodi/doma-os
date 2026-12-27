@@ -51,6 +51,9 @@ pub enum Sort {
     Size,
     Type,
     Changed,
+    Created,
+    /// How many things are in a folder.
+    Items,
     /// Also what a newer version may have written that this one doesn't know.
     #[default]
     #[serde(other)]
@@ -93,6 +96,8 @@ pub struct Row {
     /// How many things are in a folder.
     pub items: String,
     pub changed: String,
+    /// Empty where the disk doesn't know.
+    pub created: String,
     pub selected: bool,
     /// Waits to be moved to another folder.
     pub cut: bool,
@@ -267,6 +272,8 @@ impl Folder {
                 Sort::Size => x.size.cmp(&y.size),
                 Sort::Type => x.kind.words().cmp(y.kind.words()),
                 Sort::Changed => x.changed.cmp(&y.changed),
+                Sort::Created => x.created.cmp(&y.created),
+                Sort::Items => x.items.cmp(&y.items),
             };
             let by = by.then_with(|| natural(&x.shown_name(), &y.shown_name()));
             let by = if self.look.backwards {
@@ -314,6 +321,9 @@ impl Folder {
                 _ => String::new(),
             },
             changed: around.now.moment(entry.changed),
+            created: entry
+                .created
+                .map_or_else(String::new, |at| around.now.moment(at)),
             selected: self.selected.contains(&entry.name),
             cut: (around.cut)(&path),
             link: entry.link.is_some(),
