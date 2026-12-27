@@ -5,7 +5,7 @@ mod common;
 
 use common::*;
 use doma_bus::types::JobState;
-use doma_explorer::model::{Ask, Moving, News, Place, Reading, Show, View};
+use doma_explorer::model::{Ask, Device, Item, Moving, News, Place, Reading, Sent, Show, View};
 use doma_profile::{Change, Computers};
 use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
@@ -1496,4 +1496,92 @@ fn other_parts_of_doma_open_lists_and_show_files() {
     let keys: Vec<&str> = s.files.windows().iter().map(|w| w.key.as_str()).collect();
     assert_eq!(keys, ["cleared", "~"]);
     assert_eq!(s.folder("~").chosen().len(), 1);
+}
+
+fn device(name: &str) -> Device {
+    Device {
+        id: format!("n-{name}"),
+        name: name.into(),
+        icon: "computer",
+    }
+}
+
+#[test]
+fn files_are_sent_to_another_device() {
+    let mut s = Stage::new(&["a.txt", "b.txt", "Stuff/"]);
+    let home = s.open("~");
+    // Without Tailscale, nothing of it shows.
+    assert_eq!(s.item(&home, "a.txt", "explorer.send-to"), None);
+    s.hears(News::Devices(Some(Vec::new())));
+    let inside = |item: Option<Item>| -> Vec<(String, bool)> {
+        let inside = item.unwrap().inside.into_iter();
+        inside.map(|item| (item.text, item.off)).collect()
+    };
+    let nobody = ("None of your other devices is online".to_owned(), true);
+    assert_eq!(inside(s.item(&home, "a.txt", "explorer.send-to")), [nobody]);
+    s.hears(News::Devices(Some(vec![
+        device("desktop"),
+        device("macbook"),
+    ])));
+    let both = [("desktop".to_owned(), false), ("macbook".to_owned(), false)];
+    assert_eq!(inside(s.item(&home, "a.txt", "explorer.send-to")), both);
+    assert_eq!(inside(s.command(&home, "explorer.send-to")), both);
+    let folder = ("Folders can't be sent, only files".to_owned(), true);
+    assert_eq!(inside(s.item(&home, "Stuff", "explorer.send-to")), [folder]);
+
+    s.select(&home, &["a.txt", "b.txt"]);
+    s.click(&home, "explorer.send-to.n-macbook");
+    let Some(Ask::Send {
+        work,
+        device,
+        files,
+    }) = s.sent.pop()
+    else {
+        panic!("nothing was sent");
+    };
+    assert_eq!(device, "n-macbook");
+    assert_eq!(files, [s.path("~/a.txt"), s.path("~/b.txt")]);
+
+    // A window shows once it takes a while, and stops it.
+    s.time_passes();
+    let window = s.last().key.clone();
+    assert_eq!(s.title(&window), "Send 2 items to macbook");
+    s.click(&window, "work.stop");
+    s.click(&window, "work.stop");
+    assert_eq!(s.sent, [Ask::StopSending(work)]);
+    let done = Sent {
+        stopped: true,
+        ..Sent::default()
+    };
+    s.hears(News::Sent { work, done });
+    assert!(!s.is_open(&window) && !s.files.is_busy());
+    assert_eq!(s.message(), None);
+}
+
+#[test]
+fn a_file_that_was_not_sent_is_said() {
+    let mut s = Stage::new(&["a.txt", "b.txt"]);
+    let home = s.open("~");
+    s.hears(News::Devices(Some(vec![device("macbook")])));
+    s.select(&home, &["a.txt", "b.txt"]);
+    s.click(&home, "explorer.send-to.n-macbook");
+    let Some(Ask::Send { work, files, .. }) = s.sent.pop() else {
+        panic!("nothing was sent");
+    };
+    let why = || "macbook is offline.".to_owned();
+    let done = Sent {
+        left: files.into_iter().map(|file| (file, why())).collect(),
+        stopped: false,
+    };
+    s.hears(News::Sent { work, done });
+    let text = "a.txt and b.txt weren't sent to macbook.".to_owned();
+    assert_eq!(s.message(), Some((text, why())));
+
+    // The end of Explorer cuts it off, and the next one says so.
+    s.select(&home, &["b.txt"]);
+    s.click(&home, "explorer.send-to.n-macbook");
+    let s = s.restart();
+    let (text, more) = s.message().unwrap();
+    assert_eq!(text, "b.txt wasn't sent to macbook.");
+    assert!(more.contains("Send what is missing once more"), "{more}");
 }

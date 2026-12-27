@@ -69,6 +69,13 @@ pub enum Ask {
         all: bool,
     },
     Stop(u64),
+    /// Sends files to another device of the private network. Shows progress and can be stopped, too.
+    Send {
+        work: u64,
+        device: String,
+        files: Vec<PathBuf>,
+    },
+    StopSending(u64),
     /// Removes half copies that were left behind when Explorer ended: this one, and those directly in the folder.
     CleanUp {
         into: Option<PathBuf>,
@@ -287,6 +294,14 @@ pub enum News {
         done: Outcome,
     },
 
+    /// The devices that take files now. `None` if this computer isn't connected to any.
+    Devices(Option<Vec<Device>>),
+    /// The end of [`Ask::Send`].
+    Sent {
+        work: u64,
+        done: Sent,
+    },
+
     Trash(Result<Vec<Trashed>, Sentence>),
     PutBack(Vec<(Trashed, Result<PathBuf, Sentence>)>),
     Erased(Result<(), Sentence>),
@@ -379,6 +394,22 @@ pub enum News {
     },
 
     Time(u64),
+}
+
+/// Another device in the private network, for **Send to**.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Device {
+    pub id: String,
+    pub name: String,
+    pub icon: &'static str,
+}
+
+/// What came out of sending files.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Sent {
+    /// Files that didn't get there, and why.
+    pub left: Vec<(PathBuf, Sentence)>,
+    pub stopped: bool,
 }
 
 /// What came out of a transfer.

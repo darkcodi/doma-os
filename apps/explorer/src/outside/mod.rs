@@ -3,6 +3,7 @@
 pub mod apps;
 pub mod bus;
 mod hands;
+pub mod send;
 mod versions;
 
 pub use hands::{Hands, Work};

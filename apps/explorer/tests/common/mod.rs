@@ -36,6 +36,8 @@ pub struct Service {
     pub uncommitted: Vec<String>,
     pub versions: Vec<Version>,
     pub cleared: Vec<Cleared>,
+    /// The work that sends files to another device.
+    pub sending: Option<u64>,
     jobs: u32,
 }
 
@@ -52,6 +54,7 @@ impl Service {
             uncommitted: Vec::new(),
             versions: Vec::new(),
             cleared: Vec::new(),
+            sending: None,
             jobs: 0,
         }
     }
@@ -251,6 +254,10 @@ impl Service {
             Ask::EraseCleared(ids) => {
                 self.cleared.retain(|item| !ids.contains(&item.id));
                 vec![News::ErasedCleared(or(refused))]
+            }
+            Ask::Send { work, .. } => {
+                self.sending = Some(work);
+                Vec::new()
             }
             _ => Vec::new(),
         }

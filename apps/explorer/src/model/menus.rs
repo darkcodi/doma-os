@@ -59,7 +59,7 @@ impl Item {
         self
     }
 
-    fn with_icon(mut self, icon: &'static str) -> Self {
+    pub(super) fn with_icon(mut self, icon: &'static str) -> Self {
         self.icon = Some(icon);
         self
     }
@@ -291,6 +291,9 @@ impl Explorer {
                 Item::new("explorer.earlier-versions", "Earlier versions…", "")
                     .only_if(chosen.len() == 1 && included),
             );
+        }
+        if let Some(send) = self.send_item(&chosen) {
+            items.extend([Item::line(), send]);
         }
         items.extend([
             Item::line(),

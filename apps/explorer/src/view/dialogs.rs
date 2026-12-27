@@ -163,6 +163,7 @@ fn unlock_view(unlock: &Unlock, _: &ViewCx) -> View {
 fn on_its_way(work: &Work) -> View {
     let to = match work.kind {
         WorkKind::Trash => "trash",
+        WorkKind::Send => work.device.icon,
         WorkKind::Copy | WorkKind::Move => "folder",
     };
     const WAY: f32 = 236.0;
@@ -180,6 +181,7 @@ fn progress(work: &Work, _: &ViewCx) -> View {
         WorkKind::Trash => "Moving to the Trash",
         WorkKind::Copy => "Copying",
         WorkKind::Move => "Moving",
+        WorkKind::Send => "Sending",
     };
     column([
         row([on_its_way(work)]).margins(0.0, 0.0, 6.0, 0.0),
@@ -203,6 +205,7 @@ fn question(work: &Work, cx: &ViewCx) -> View {
     let doing = match work.kind {
         WorkKind::Copy => "copied",
         WorkKind::Move | WorkKind::Trash => "moved",
+        WorkKind::Send => "sent",
     };
     let (bold, more, buttons) = match &work.question {
         Some(Question::Taken {

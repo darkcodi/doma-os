@@ -6,8 +6,9 @@ mod common;
 
 use common::Service;
 use doma_explorer::disk::drives::Drive;
+use doma_explorer::disk::transfer::Progress;
 use doma_explorer::home::Home;
-use doma_explorer::model::{Ask, Moving, News};
+use doma_explorer::model::{Ask, Device, Moving, News, Sent};
 use doma_explorer::outside::{Hands, Work, apps::Apps};
 use doma_explorer::view::{APP, ExplorerApp, Msg, World};
 use doma_toolkit::*;
@@ -750,6 +751,50 @@ fn a_file_that_is_there_already() {
     s.app.click("question.keep-both");
     s.app.wait();
     assert!(s.home.join("Scratch/shopping 2.txt").exists());
+}
+
+#[test]
+fn a_file_is_sent_to_another_device() {
+    let mut s = home("send");
+    let device = |id: &str, name: &str, icon| Device {
+        id: id.into(),
+        name: name.into(),
+        icon,
+    };
+    s.hears(News::Devices(Some(vec![
+        device("n-desktop", "desktop", "computer"),
+        device("n-pixel", "pixel", "phone"),
+    ])));
+    s.app.right_click("explorer.item.shopping.txt");
+    s.app.hover("explorer.send-to");
+    s.app.wait_until("the devices are there", |app| {
+        app.has("explorer.send-to.n-pixel")
+    });
+    s.look("devices");
+    s.click("explorer.send-to.n-pixel");
+    let work = s.service().sending.expect("nothing was sent");
+    let progress = Progress {
+        files: 1,
+        bytes: 40_000_000,
+        bytes_done: 10_000_000,
+        name: "shopping.txt".into(),
+        ..Progress::default()
+    };
+    s.hears(News::Progress { work, progress });
+    // It takes longer than a moment.
+    s.app.pass(Duration::from_millis(500));
+    let amount = "0 of 1 file, 10 MB of 40 MB";
+    assert_eq!(s.app.node("work.amount").name, amount);
+    s.look("progress");
+    let done = Sent {
+        left: vec![(s.home.join("shopping.txt"), "pixel is offline.".into())],
+        stopped: false,
+    };
+    s.hears(News::Sent { work, done });
+    assert!(!s.app.has("work.progress"));
+    let text = "shopping.txt wasn't sent to pixel.";
+    assert_eq!(s.app.node("alert.text").name, text);
+    s.look("offline");
 }
 
 #[test]

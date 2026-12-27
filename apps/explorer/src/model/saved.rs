@@ -150,6 +150,7 @@ impl Explorer {
                     names: work.names.clone(),
                     into: match work.kind {
                         WorkKind::Trash => String::new(),
+                        WorkKind::Send => work.device.name.clone(),
                         WorkKind::Copy | WorkKind::Move => self.home.key(&work.into),
                     },
                     unfinished: work
@@ -212,6 +213,9 @@ impl Explorer {
 
     /// Explorer ended in the middle of something. Half a file isn't worth its room, and nobody should take the rest for all.
     fn was_cut_off(&mut self, work: &SavedWork) {
+        if work.kind == WorkKind::Send {
+            return self.sending_was_cut_off(&work.names, &work.into);
+        }
         let long = |path: &str| {
             Some(path)
                 .filter(|path| !path.is_empty())
@@ -225,7 +229,7 @@ impl Explorer {
         };
         let (does, done) = match work.kind {
             WorkKind::Copy => ("Copy", "copied"),
-            WorkKind::Move | WorkKind::Trash => ("Move", "moved"),
+            WorkKind::Move | WorkKind::Trash | WorkKind::Send => ("Move", "moved"),
         };
         let text = match work.names.as_slice() {
             [one] => format!("{one} wasn't {done} to {place}."),
@@ -233,7 +237,7 @@ impl Explorer {
         };
         let rest = match work.kind {
             WorkKind::Copy => "The originals are as they were. Copy what is missing once more.",
-            WorkKind::Move | WorkKind::Trash => {
+            WorkKind::Move | WorkKind::Trash | WorkKind::Send => {
                 "What isn't there yet is still where it was. Move it once more."
             }
         };

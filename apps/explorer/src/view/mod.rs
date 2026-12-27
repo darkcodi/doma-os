@@ -108,6 +108,18 @@ impl World for RealWorld {
             cx.spawn(async move { Msg::Ended(Some(services.setup(late).await)) });
             return;
         }
+        if let Ask::Send {
+            work,
+            device,
+            files,
+        } = ask
+        {
+            let sender = cx.sender();
+            let tell = move |news| sender.send(Msg::News(news));
+            let sending = services.send(work, device, files, tell);
+            cx.spawn(async move { Msg::Ended(Some(sending.await)) });
+            return;
+        }
         cx.spawn(async move { Msg::Ended(services.answer(ask).await) });
     }
 

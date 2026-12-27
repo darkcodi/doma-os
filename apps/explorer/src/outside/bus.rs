@@ -4,20 +4,22 @@
 //! can be. If it ends, its requests fail and [`News::Service`] says so.
 
 use super::apps::Apps;
-use super::versions;
+use super::{send, versions};
 use crate::disk::drives::Drive;
 use crate::home::{Home, name_of};
-use crate::model::{Ask, Moving, News, NotOpened};
+use crate::model::{Ask, Moving, News, NotOpened, Sent};
 use doma_bus::{FoldersProxy, ProfileProxy, SessionProxy, types};
 use doma_platform::drives::{Access, Drives, DrivesState, FakeDrives, Sort, UDisks};
+use doma_platform::tailscale::{FakeTailscale, Tailscale};
 use doma_profile::Setup;
 use futures_util::StreamExt;
 use serde::de::DeserializeOwned;
+use std::collections::HashMap;
 use std::future::Future;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
-use tokio::sync::OnceCell;
+use tokio::sync::{OnceCell, oneshot};
 use zbus::Connection;
 
 /// For answers that need no work.
@@ -32,6 +34,9 @@ pub struct Services {
     session: OnceCell<Connection>,
     system: OnceCell<Connection>,
     drives: OnceCell<Arc<dyn Drives>>,
+    tailscale: OnceCell<Arc<dyn Tailscale>>,
+    /// Stops what is being sent, by the number of the work.
+    sending: Mutex<HashMap<u64, oneshot::Sender<()>>>,
 }
 
 /// What the profile service does, as the end of "the part of Doma that …".
@@ -47,6 +52,8 @@ impl Services {
             session: OnceCell::new(),
             system: OnceCell::new(),
             drives: OnceCell::new(),
+            tailscale: OnceCell::new(),
+            sending: Mutex::default(),
         }
     }
 
@@ -88,6 +95,53 @@ impl Services {
                 Ok(Arc::new(UDisks::start(bus).await) as Arc<dyn Drives>)
             })
             .await
+    }
+
+    /// The private network. A virtual screen has the folder `$DOMA_PERSISTENT/tailscale` for it, and never the real one.
+    async fn tailscale(&self) -> Said<&Arc<dyn Tailscale>> {
+        self.tailscale
+            .get_or_try_init(|| async {
+                if std::env::var_os("DOMA_SCREEN").is_some() {
+                    let place = std::env::var_os("DOMA_PERSISTENT").map(PathBuf::from);
+                    let network = place.map(|p| FakeTailscale::following(p.join("tailscale")));
+                    return Ok(match network {
+                        Some(Ok(network)) => network as Arc<dyn Tailscale>,
+                        _ => Arc::new(FakeTailscale::absent()),
+                    });
+                }
+                Err("the real one is missing".to_owned())
+            })
+            .await
+    }
+
+    fn sending(&self) -> MutexGuard<'_, HashMap<u64, oneshot::Sender<()>>> {
+        self.sending.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Sends files to another device. From the first moment on, [`Ask::StopSending`] finds the work.
+    pub fn send(
+        self: Arc<Self>,
+        work: u64,
+        device: String,
+        files: Vec<PathBuf>,
+        tell: impl Fn(News) + Send + Sync + 'static,
+    ) -> impl Future<Output = News> + Send {
+        let (stop, stopped) = oneshot::channel();
+        self.sending().insert(work, stop);
+        async move {
+            let done = match self.tailscale().await {
+                Ok(tailscale) => {
+                    let progress = |progress| tell(News::Progress { work, progress });
+                    send::send(&**tailscale, &device, files, stopped, progress).await
+                }
+                Err(why) => Sent {
+                    left: files.into_iter().map(|file| (file, why.clone())).collect(),
+                    stopped: false,
+                },
+            };
+            self.sending().remove(&work);
+            News::Sent { work, done }
+        }
     }
 
     /// The profile. Without it, nobody knows what is kept, so the answer counts whenever it comes: `late` hears it if the
@@ -257,6 +311,12 @@ impl Services {
                 };
                 News::Unlocked { drive, result }
             }
+            Ask::StopSending(work) => {
+                if let Some(stop) = self.sending().remove(&work) {
+                    let _ = stop.send(());
+                }
+                return None;
+            }
             Ask::Eject(drive) => {
                 let result = match self.drives().await {
                     Ok(drives) => drives.eject(&drive).await.map_err(|e| e.to_string()),
@@ -371,7 +431,8 @@ impl Services {
         tokio::join!(
             self.listen_to_profile(tell.clone()),
             self.listen_to_folders(tell.clone()),
-            self.listen_to_drives(tell)
+            self.listen_to_drives(tell.clone()),
+            self.listen_to_devices(tell)
         );
     }
 
@@ -425,6 +486,25 @@ impl Services {
         loop {
             let now = volumes(&state.borrow_and_update());
             tell(News::Drives(now));
+            if state.changed().await.is_err() {
+                return;
+            }
+        }
+    }
+
+    async fn listen_to_devices(&self, tell: impl Fn(News)) {
+        let Ok(tailscale) = self.tailscale().await else {
+            return;
+        };
+        let mut state = tailscale.state();
+        let mut last = None;
+        loop {
+            // Much of the network changes without a difference for the menu.
+            let now = send::devices(&state.borrow_and_update());
+            if now != last {
+                last.clone_from(&now);
+                tell(News::Devices(now));
+            }
             if state.changed().await.is_err() {
                 return;
             }

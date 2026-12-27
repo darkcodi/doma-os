@@ -17,6 +17,8 @@ pub enum WorkKind {
     Copy,
     Move,
     Trash,
+    /// To another device of the private network.
+    Send,
 }
 
 /// Something that copies or moves files right now.
@@ -27,6 +29,8 @@ pub struct Job {
     pub names: Vec<String>,
     /// The folder it goes to.
     pub into: PathBuf,
+    /// The device it goes to, if it is sent.
+    pub device: Device,
     pub progress: Progress,
     pub question: Option<Question>,
     /// Whether one answer can count for more than one file.
@@ -37,12 +41,12 @@ pub struct Job {
     pub hidden: bool,
     pub stopping: bool,
     /// It has taken long enough for a window, but a question is open. The progress shows once that is answered.
-    late: bool,
+    pub(super) late: bool,
     /// The window it began in.
-    parent: Option<String>,
+    pub(super) parent: Option<String>,
     /// A kept folder that gets another place, from and to.
-    relocates: bool,
-    whence: Whence,
+    pub(super) relocates: bool,
+    pub(super) whence: Whence,
 }
 
 /// Why files are copied or moved.
@@ -63,6 +67,7 @@ impl Job {
             WorkKind::Copy => format!("Copy {what}"),
             WorkKind::Move => format!("Move {what}"),
             WorkKind::Trash => format!("Move {what} to the Trash"),
+            WorkKind::Send => format!("Send {what} to {}", self.device.name),
         }
     }
 
@@ -109,6 +114,31 @@ impl Job {
         (u128::from(done.min(all)) * 100)
             .checked_div(u128::from(all))
             .unwrap_or(0) as u8
+    }
+}
+
+impl Default for Job {
+    /// Work that has just begun, and doesn't know yet how much there is to do.
+    fn default() -> Self {
+        Job {
+            kind: WorkKind::default(),
+            names: Vec::new(),
+            into: PathBuf::new(),
+            device: Device::default(),
+            progress: Progress {
+                counting: true,
+                ..Progress::default()
+            },
+            question: None,
+            several: false,
+            for_all: false,
+            hidden: false,
+            stopping: false,
+            late: false,
+            parent: None,
+            relocates: false,
+            whence: Whence::Here,
+        }
     }
 }
 
@@ -479,26 +509,17 @@ impl Explorer {
                 kind,
                 names: order.items.iter().map(|(path, _)| name_of(path)).collect(),
                 into: order.into.clone(),
-                progress: Progress {
-                    counting: true,
-                    ..Progress::default()
-                },
-                question: None,
-                several: false,
-                for_all: false,
-                hidden: false,
-                stopping: false,
-                late: false,
                 parent: key.map(String::from),
                 relocates: order.hold,
                 whence,
+                ..Job::default()
             },
         );
         self.ask(Ask::Transfer { work, order });
         self.wait_for(work);
     }
 
-    fn wait_for(&mut self, work: u64) {
+    pub(super) fn wait_for(&mut self, work: u64) {
         let token = self.turn();
         self.waits.insert(token, Wait::Work(work));
         self.ask(Ask::Wait {
@@ -544,10 +565,14 @@ impl Explorer {
             && !work.stopping
         {
             work.stopping = true;
+            let kind = work.kind;
             if work.question.is_some() {
                 self.answer(id, Answer::Stop);
             }
-            self.ask(Ask::Stop(id));
+            self.ask(match kind {
+                WorkKind::Send => Ask::StopSending(id),
+                _ => Ask::Stop(id),
+            });
         }
     }
 
@@ -670,6 +695,8 @@ impl Explorer {
                 }
                 debug_assert!(!work.relocates || self.relocations.iter().all(|r| r.work != id));
             }
+            // That ends with `has_sent`.
+            WorkKind::Send => return,
         }
         if work.whence == Whence::Clipboard {
             self.clip = None;
@@ -683,7 +710,7 @@ impl Explorer {
                 // A kept folder isn't there yet, and what was merged can't be told apart any more.
                 WorkKind::Move if done.held || !done.merged.is_empty() => Done::Moved(Vec::new()),
                 WorkKind::Move => Done::Moved(done.landed.clone()),
-                WorkKind::Trash => {
+                WorkKind::Trash | WorkKind::Send => {
                     Done::Trashed(done.landed.iter().map(|(_, to)| to.clone()).collect())
                 }
             });
@@ -757,20 +784,9 @@ impl Explorer {
             Job {
                 kind: WorkKind::Trash,
                 names: paths.iter().map(|path| name_of(path)).collect(),
-                into: PathBuf::new(),
-                progress: Progress {
-                    counting: true,
-                    ..Progress::default()
-                },
-                question: None,
-                several: false,
-                for_all: false,
-                hidden: false,
-                stopping: false,
-                late: false,
                 parent: key.map(String::from),
-                relocates: false,
                 whence,
+                ..Job::default()
             },
         );
         self.ask(Ask::ToTrash { work, items });

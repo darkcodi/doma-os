@@ -16,6 +16,7 @@ mod menus;
 mod properties;
 mod repo;
 mod saved;
+mod send;
 mod undo;
 mod work;
 
@@ -133,6 +134,8 @@ pub struct Explorer {
     others_clip: bool,
     looks: saved::Looks,
     drives: Vec<Drive>,
+    /// Who takes files, for **Send to**. `None` if this computer isn't connected to other devices.
+    devices: Option<Vec<Device>>,
     trash: Option<Vec<Trashed>>,
     desk: desk::Desk,
     /// As the profile says. `None` until somebody knows.
@@ -184,6 +187,7 @@ impl Explorer {
             others_clip: false,
             looks: saved::Looks::default(),
             drives: Vec::new(),
+            devices: None,
             trash: None,
             desk: desk::Desk::default(),
             wallpaper: None,
@@ -740,7 +744,10 @@ impl Explorer {
             "explorer.include-in-repo" => self.switch_include(key),
             "explorer.encrypted" => self.switch_encrypted(key),
             "explorer.earlier-versions" => self.show_earlier(key),
-            _ => tracing::warn!("Nobody knows the control {id}."),
+            _ => match id.strip_prefix("explorer.send-to.") {
+                Some(device) => self.send_chosen(key, device),
+                None => tracing::warn!("Nobody knows the control {id}."),
+            },
         }
     }
 
@@ -978,6 +985,8 @@ impl Explorer {
             News::Progress { work, progress } => self.progressed(work, progress),
             News::Question { work, question } => self.asked(work, question),
             News::Transferred { work, done } => self.transferred(work, done),
+            News::Devices(devices) => self.devices = devices,
+            News::Sent { work, done } => self.has_sent(work, done),
             News::Trash(result) => self.has_read_trash(result),
             News::PutBack(results) => self.has_put_back(results),
             News::Erased(result) => {
