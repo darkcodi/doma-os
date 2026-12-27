@@ -1187,11 +1187,10 @@ fn a_new_system_may_have_new_apps() {
             result: None,
         }))
     };
-    assert!(bar.hear(job("activate", JobState::Running)).is_empty());
-    assert_eq!(
-        one(bar.hear(job("activate", JobState::Done))).1,
-        Order::ReadApps
-    );
+    for kind in ["activate", "apps"] {
+        assert!(bar.hear(job(kind, JobState::Running)).is_empty());
+        assert_eq!(one(bar.hear(job(kind, JobState::Done))).1, Order::ReadApps);
+    }
     assert!(bar.hear(job("push", JobState::Done)).is_empty());
 }
 

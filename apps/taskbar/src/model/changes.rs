@@ -2,6 +2,8 @@
 
 use super::apps::Catalog;
 use doma_bus::types::{Job, JobState, Pending, PendingState, Status};
+use doma_profile::app_title;
+use std::collections::BTreeMap;
 
 /// How the second line reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -128,6 +130,8 @@ pub struct Known {
     pub gone: bool,
     /// The build that is running.
     pub build: Option<Job>,
+    /// The jobs that get apps of the set or take them out, by their IDs, until they end.
+    pub apps: BTreeMap<String, Job>,
     /// The job that puts another version in place, by its ID.
     pub switching: Option<String>,
 }
@@ -141,6 +145,13 @@ impl Known {
                 _ if self.switching.as_ref() == Some(&job.id) => self.switching = None,
                 _ => {}
             }
+            return;
+        }
+        if job.kind == "apps" {
+            match job.state {
+                JobState::Running | JobState::Waiting => self.apps.insert(job.id.clone(), job),
+                _ => self.apps.remove(&job.id),
+            };
             return;
         }
         if job.kind != "build" {
@@ -201,8 +212,11 @@ impl Known {
         if let Some(notice) = &status.notice {
             return line(super::plain(notice, 300), Tone::Bad, None);
         }
-        let building = in_state(PendingState::Building);
-        if self.build.is_some() || !building.is_empty() {
+        // The apps of the set come by themselves, and the rest is built together.
+        let building = in_state(PendingState::Building).into_iter();
+        let (coming, building): (Vec<&Pending>, Vec<&Pending>) =
+            building.partition(|pending| pending.app_of_the_set().is_some());
+        if !building.is_empty() || (self.build.is_some() && coming.is_empty()) {
             let text = match (building.as_slice(), &self.build) {
                 ([one], _) if app(one).is_some() => format!("Building {}", name(one, apps)),
                 ([], Some(job)) if !job.text.trim().is_empty() => super::plain(&job.text, 100),
@@ -210,6 +224,25 @@ impl Known {
                 (several, _) => format!("Building {} changes", several.len()),
             };
             let percent = self.build.as_ref().and_then(|job| job.percent);
+            return line(text, Tone::Plain, Some(percent.unwrap_or(0).min(100)));
+        }
+        // Another version has other apps, and brings them along.
+        if self.switching.is_none()
+            && let Some(first) = coming.first()
+        {
+            let job = |pending: &Pending| {
+                let app = pending.app_of_the_set();
+                self.apps.values().find(|job| job.about.as_deref() == app)
+            };
+            // One of several, and not one that only stands in line.
+            let one = coming.iter().find(|one| job(one).is_some());
+            let one = one.unwrap_or(first);
+            let name = name(one, apps);
+            let text = match one.difference.text.ends_with("removed") {
+                true => format!("Taking {name} out"),
+                false => format!("Getting {name} ready"),
+            };
+            let percent = job(one).and_then(|job| job.percent);
             return line(text, Tone::Plain, Some(percent.unwrap_or(0).min(100)));
         }
         match in_state(PendingState::Failed).as_slice() {
@@ -262,10 +295,11 @@ fn app(pending: &Pending) -> Option<&str> {
     pending.difference.key.strip_prefix("software.apps.")
 }
 
+/// What it calls itself, or what the profile calls it while it isn't there yet.
 fn name(pending: &Pending, apps: &Catalog) -> String {
-    app(pending)
-        .map(|app| apps.name_of(app))
-        .unwrap_or_default()
+    let app = app(pending).unwrap_or_default();
+    let known = apps.find(app).map(|app| app.name);
+    known.unwrap_or_else(|| super::plain(&app_title(app), 100))
 }
 
 #[cfg(test)]
@@ -400,6 +434,81 @@ mod tests {
         );
     }
 
+    /// An app of the set.
+    fn coming(app: &str, what: &str, state: PendingState) -> Pending {
+        let mut pending = pending(&format!("software.apps.{app}"), what, state);
+        pending.difference.activation = Activation::Live;
+        pending
+    }
+
+    #[test]
+    fn an_app_on_its_way_shows_how_far_it_is_itself() {
+        let mut known = known(Status {
+            pending: vec![
+                coming("blender", "Blender installed", PendingState::Building),
+                coming("gimp", "GIMP installed", PendingState::Building),
+                coming("krita", "Krita removed", PendingState::Building),
+            ],
+            ..Status::default()
+        });
+        let about = |id: &str, app: &str, state, percent| Job {
+            kind: "apps".into(),
+            about: Some(app.into()),
+            ..job(id, state, percent)
+        };
+        let bar = |known: &Known| match known.say(&Catalog::default()) {
+            Changes::Here {
+                line: Some(line), ..
+            } => (line.text, line.tone, line.percent),
+            other => panic!("{other:?}"),
+        };
+        let blender = "Getting Blender ready".to_owned();
+        assert_eq!(bar(&known), (blender, Tone::Plain, Some(0)));
+        // GIMP comes first, and the build of something else has another number. It isn't over before the apps are there.
+        known.job(job("job-1", JobState::Running, Some(90)));
+        known.job(about("job-2", "gimp", JobState::Running, Some(40)));
+        let gimp = "Getting GIMP ready".to_owned();
+        assert_eq!(bar(&known), (gimp, Tone::Plain, Some(40)));
+        known.job(about("job-2", "gimp", JobState::Done, None));
+        known.job(job("job-1", JobState::Done, None));
+        assert!(known.apps.is_empty());
+        let pending = &mut known.status.as_mut().unwrap().pending;
+        pending.drain(..2);
+        let krita = "Taking Krita out".to_owned();
+        assert_eq!(bar(&known), (krita, Tone::Plain, Some(0)));
+        // Nothing is left to do for the owner once it is over.
+        known.status.as_mut().unwrap().pending.clear();
+        assert_eq!(line(&known), None);
+    }
+
+    #[test]
+    fn what_is_built_and_what_cant_be_had_shows_beside_apps() {
+        let steam = |state| pending("software.apps.steam", "Steam installed", state);
+        let blender = |state| coming("blender", "Blender installed", state);
+        let say = |pending: Vec<Pending>| {
+            let status = Status {
+                pending,
+                ..Status::default()
+            };
+            line(&known(status)).map(|(text, _)| text)
+        };
+        use PendingState::{Building, Built, Failed, Waiting};
+        let says = |text: &str| Some(text.to_owned());
+        assert_eq!(
+            say(vec![blender(Building), steam(Building)]),
+            says("Building Steam")
+        );
+        assert_eq!(
+            say(vec![blender(Building), steam(Built)]),
+            says("Getting Blender ready")
+        );
+        assert_eq!(
+            say(vec![blender(Failed), steam(Built)]),
+            says("Blender wasn't built")
+        );
+        assert_eq!(say(vec![blender(Waiting)]), None);
+    }
+
     #[test]
     fn an_older_build_that_ends_late_changes_nothing() {
         let mut known = known(Status::default());
@@ -487,5 +596,11 @@ mod tests {
         assert_eq!(line(&known), None);
         known.job(visit("1", JobState::Failed));
         assert!(line(&known).is_some());
+
+        let blender = coming("blender", "Blender removed", PendingState::Building);
+        known.status.as_mut().unwrap().pending = vec![blender];
+        assert!(line(&known).is_some());
+        known.job(visit("2", JobState::Running));
+        assert_eq!(line(&known), None);
     }
 }

@@ -4,7 +4,7 @@ use doma_bus::types::{
     Job, JobState, Missed, Pending, PendingState, Reach, Status, Uncommitted, Version,
 };
 use doma_desktop::{ToCompositor, ToProgram, WindowAction};
-use doma_profile::{Activation, Difference, Display};
+use doma_profile::{Activation, Difference, Display, activation_of, app_title};
 use doma_screens::protocol::{Rect, Window};
 use doma_taskbar::app::{APP, Bar, Msg};
 use doma_taskbar::model::apps::{App as Installed, Catalog, Icon, Kind};
@@ -274,7 +274,7 @@ fn difference(key: &str, text: &str) -> Difference {
     Difference {
         key: key.into(),
         text: text.into(),
-        activation: Activation::Rebuild,
+        activation: activation_of(key).unwrap_or(Activation::Rebuild),
         sensitive: false,
         computers: vec![],
     }
@@ -294,9 +294,10 @@ fn changes(count: usize) -> Status {
     }
 }
 
-fn blender(state: PendingState) -> Vec<Pending> {
+fn installed(app: &str, state: PendingState) -> Vec<Pending> {
+    let text = format!("{} installed", app_title(app));
     vec![Pending {
-        difference: difference("software.apps.blender", "Blender installed"),
+        difference: difference(&format!("software.apps.{app}"), &text),
         state,
         snapshot: None,
         error: None,
@@ -307,10 +308,10 @@ fn blender(state: PendingState) -> Vec<Pending> {
 fn job(percent: u8) -> Job {
     Job {
         id: "job-1".into(),
-        kind: "build".into(),
-        about: None,
+        kind: "apps".into(),
+        about: Some("blender".into()),
         state: JobState::Running,
-        text: "Building Blender".into(),
+        text: "Downloading blender-5.1".into(),
         percent: Some(percent),
         error: None,
         code: None,
@@ -331,10 +332,10 @@ fn the_sign_for_changes_is_there_while_there_is_something_to_do() {
     assert!(there(&desk));
 
     let mut status = changes(1);
-    status.pending = blender(PendingState::Building);
+    status.pending = installed("blender", PendingState::Building);
     desk.hear(News::Status(Box::new(status.clone())));
     desk.hear(News::Job(Box::new(job(40))));
-    desk.save("changes-building");
+    desk.save("changes-on-their-way");
     assert_eq!(desk.app.node("taskbar.changes").name, "1 change");
 
     status = Status {
@@ -421,16 +422,16 @@ fn balloons_come_one_at_a_time_and_not_to_someone_who_is_looking() {
     desk.app.pass(Duration::from_secs(20));
 
     let mut status = changes(2);
-    status.pending = blender(PendingState::Built);
+    status.pending = installed("steam", PendingState::Built);
     desk.hear(News::Status(Box::new(status.clone())));
     desk.app.pass(Duration::from_secs(5));
-    assert_eq!(desk.app.node(BALLOON).name, "Blender is built");
+    assert_eq!(desk.app.node(BALLOON).name, "Steam is built");
     desk.app.pass(Duration::from_secs(20));
 
     let mut own = window(9, "changes", "Your changes", (0.0, 0.0, 9.0, 9.0));
     own.active = true;
     desk.says(ToProgram::WindowChanged { window: own });
-    status.pending = blender(PendingState::Failed);
+    status.pending = installed("steam", PendingState::Failed);
     desk.hear(News::Status(Box::new(status)));
     desk.app.pass(Duration::from_secs(5));
     assert!(!desk.app.has(BALLOON));

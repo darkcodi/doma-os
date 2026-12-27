@@ -789,11 +789,15 @@ impl Taskbar {
                 self.known.gone = false;
             }
             News::Job(job) => {
-                // Another system is in place, and it may have other apps.
-                let new_system = job.state == JobState::Done
-                    && matches!(job.kind.as_str(), "activate" | "visit");
+                // Another system is in place, or another set of apps. Such a job can fail for one app after it has changed
+                // something for others.
+                let new_apps = match job.kind.as_str() {
+                    "activate" | "visit" => job.state == JobState::Done,
+                    "apps" => !matches!(job.state, JobState::Running | JobState::Waiting),
+                    _ => false,
+                };
                 self.known.job(*job);
-                if new_system {
+                if new_apps {
                     return self.one(Order::ReadApps);
                 }
             }
