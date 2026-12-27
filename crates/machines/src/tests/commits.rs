@@ -11,6 +11,8 @@ const CONF: &str = "/boot/EFI/doma/menu.conf";
 const HARBOR: &str = "doma:harbor";
 /// The picture that comes with Doma.
 const LAKE: &str = "doma:lake";
+/// The line for the computer as it was left, if that is no version.
+const NOT_COMMITTED: &str = "Not committed yet";
 
 /// A line of the menu.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,6 +28,11 @@ fn offered() -> (u32, Vec<Line>) {
     let line = Regex::new(r"(?m)^commit (\d+) (\d+) \S+ \S+ ?(.*)$").expect("a mistake");
     let lines = line.captures_iter(&conf).map(|line| {
         let [number, generation, name] = line.extract().1;
+        // As the menu calls it.
+        let name = match name {
+            "" if number == "0" => NOT_COMMITTED,
+            name => name,
+        };
         Line {
             number: number.parse().expect("a number"),
             generation: generation.parse().expect("a number"),
@@ -234,8 +241,8 @@ pub fn test() {
     click("software", id("alert.remove"));
     has_program("foot", false, APP);
     close("software", id("software.search"));
-    let with_changes = [&["Not committed yet"], &three[..]].concat();
-    menu_offers("Not committed yet", &with_changes);
+    let with_changes = [&[NOT_COMMITTED], &three[..]].concat();
+    menu_offers(NOT_COMMITTED, &with_changes);
     let changed = amber("cat .config/doma/doma.toml");
     choose("Terminal", "06-not-committed-yet");
     before_the_sign_in(true);
@@ -243,7 +250,7 @@ pub fn test() {
     has(true, LAKE, false);
     comes_back_to(&one);
     menu_offers("Terminal", &with_changes);
-    choose("Not committed yet", "07-back-to-the-changes");
+    choose(NOT_COMMITTED, "07-back-to-the-changes");
     assert_eq!(running(), two);
     before_the_sign_in(false);
     sign_in();
@@ -289,5 +296,6 @@ pub fn test() {
         .map(|entry| entry["difference"]["key"].clone())
         .collect();
     assert_eq!(keys, ["services.bluetooth"]);
-    menu_offers("Not committed yet", &all);
+    // The next start would try nothing else. The menu knows that this system has no tries left.
+    menu_offers("Bluetooth", &all);
 }
