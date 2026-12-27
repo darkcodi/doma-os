@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use zbus::{Connection, Variant, proxy};
 
@@ -19,6 +20,9 @@ trait UserManager {
     ) -> zbus::Result<()>;
 }
 
+/// How long systemd may take to answer.
+const SOON: Duration = Duration::from_secs(5);
+
 /// How much of the processors a group gets when others want them, too.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Priority {
@@ -34,10 +38,14 @@ pub async fn set(bus: &Connection, unit: &str, priority: Priority) -> zbus::Resu
         Priority::Low => 0,
         Priority::Usual => u64::MAX,
     };
-    let systemd = UserManagerProxy::new(bus).await?;
-    // Only until the unit ends, so nothing of it is ever on the disk.
-    let weight = [("CPUWeight", Variant::from(weight))];
-    systemd.set_unit_properties(unit, true, &weight).await
+    let set = async {
+        let systemd = UserManagerProxy::new(bus).await?;
+        // Only until the unit ends, so nothing of it is ever on the disk.
+        let weight = [("CPUWeight", Variant::from(weight))];
+        systemd.set_unit_properties(unit, true, &weight).await
+    };
+    let set = tokio::time::timeout(SOON, set).await;
+    set.unwrap_or_else(|_| Err(zbus::Error::Failure("systemd doesn't answer".into())))
 }
 
 /// Where the groups of apps are. `None` if systemd isn't in charge of this session, as on a virtual screen. Then the apps that
@@ -60,29 +68,91 @@ pub async fn place(bus: &Connection) -> Option<PathBuf> {
 /// Every process of an app, and the unit that it is in.
 pub fn processes(place: &Path) -> Vec<(i32, String)> {
     let mut found = Vec::new();
-    walk(place, None, &mut found);
+    for (unit, folder) in units(place) {
+        let mut pids = Vec::new();
+        processes_in(&folder, &mut pids);
+        found.extend(pids.into_iter().map(|pid| (pid, unit.clone())));
+    }
     found
 }
 
-/// Below a unit, a service can have more groups of its own.
-fn walk(folder: &Path, unit: Option<&str>, found: &mut Vec<(i32, String)>) {
-    if let Some(unit) = unit {
-        let pids = fs::read_to_string(folder.join("cgroup.procs")).unwrap_or_default();
-        let pids = pids.lines().filter_map(|line| line.parse().ok());
-        found.extend(pids.map(|pid| (pid, unit.to_owned())));
+/// A service can have more groups of its own.
+fn processes_in(folder: &Path, found: &mut Vec<i32>) {
+    let pids = fs::read_to_string(folder.join("cgroup.procs")).unwrap_or_default();
+    found.extend(pids.lines().filter_map(|line| line.parse::<i32>().ok()));
+    for (_, folder) in folders(folder) {
+        processes_in(&folder, found);
     }
-    for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
-        if !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
-            continue;
-        }
-        let name = entry.file_name().to_string_lossy().into_owned();
-        let is_unit = name.ends_with(".scope") || name.ends_with(".service");
-        match unit {
-            None if is_unit && !is_ours(&name) => walk(&entry.path(), Some(&name), found),
-            None if is_unit => {}
-            unit => walk(&entry.path(), unit, found),
+}
+
+/// The units of apps, and where the kernel has their groups.
+fn units(place: &Path) -> Vec<(String, PathBuf)> {
+    let mut found = Vec::new();
+    for (name, folder) in folders(place) {
+        match name.ends_with(".scope") || name.ends_with(".service") {
+            true if is_ours(&name) => {}
+            true => found.push((name, folder)),
+            false => found.extend(units(&folder)),
         }
     }
+    found
+}
+
+fn folders(folder: &Path) -> impl Iterator<Item = (String, PathBuf)> {
+    let entries = fs::read_dir(folder).into_iter().flatten().flatten();
+    entries
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+        .map(|entry| {
+            (
+                entry.file_name().to_string_lossy().into_owned(),
+                entry.path(),
+            )
+        })
+}
+
+/// Whether the kernel lets everything else go before this unit. `None` once the unit has gone.
+pub fn is_low(place: &Path, unit: &str) -> Option<bool> {
+    let (_, folder) = units(place).into_iter().find(|(name, _)| name == unit)?;
+    let idle = fs::read_to_string(folder.join("cpu.idle")).ok()?;
+    Some(idle.trim() == "1")
+}
+
+/// Whether nobody has given this unit a priority of its own, in its file for example. Only then "as before" means the usual one.
+pub fn is_usual(place: &Path, unit: &str) -> bool {
+    let found = units(place).into_iter().find(|(name, _)| name == unit);
+    found.is_some_and(|(_, folder)| {
+        let read = |name| fs::read_to_string(folder.join(name)).unwrap_or_default();
+        read("cpu.idle").trim() == "0" && read("cpu.weight").trim() == "100"
+    })
+}
+
+/// Apps of the session manager's that have a low priority. Nobody but the watcher does that to them.
+pub fn low_ones(place: &Path) -> Vec<String> {
+    let all = units(place).into_iter().map(|(unit, _)| unit);
+    let ours = all.filter(|unit| unit.starts_with("app-doma-"));
+    ours.filter(|unit| is_low(place, unit) == Some(true))
+        .collect()
+}
+
+/// How much memory each unit holds for itself, in bytes. What the kernel has compressed counts as well, or an app that has grown
+/// for days would look small. Files that it has read don't, because the kernel takes those back at once.
+pub fn held(place: &Path) -> Vec<(String, u64)> {
+    let of = |folder: &Path| {
+        let stat = fs::read_to_string(folder.join("memory.stat")).unwrap_or_default();
+        let number = |name: &str| {
+            let mut lines = stat.lines().filter_map(|line| line.split_once(' '));
+            let found = lines.find(|(key, _)| *key == name);
+            found.and_then(|(_, number)| number.parse::<u64>().ok())
+        };
+        let swapped = fs::read_to_string(folder.join("memory.swap.current")).ok();
+        let swapped = swapped.and_then(|text| text.trim().parse::<u64>().ok());
+        [number("anon"), number("shmem"), swapped]
+            .into_iter()
+            .flatten()
+            .sum()
+    };
+    let all = units(place).into_iter();
+    all.map(|(unit, folder)| (unit, of(&folder))).collect()
 }
 
 /// A service of Doma's own, which the session manager looks after.
@@ -132,6 +202,39 @@ mod tests {
         ] {
             assert_eq!(app_of(unit), app);
         }
+    }
+
+    #[test]
+    fn what_is_compressed_still_belongs_to_an_app() {
+        let folder = tempfile::tempdir().unwrap();
+        let group = folder.path().join("app-doma-firefox-41.scope");
+        fs::create_dir_all(&group).unwrap();
+        let stat = "anon 300\nfile 5000\nkernel 7\nshmem 20\nanon_thp 9\n";
+        fs::write(group.join("memory.stat"), stat).unwrap();
+        fs::write(group.join("memory.swap.current"), "1000\n").unwrap();
+        let firefox = "app-doma-firefox-41.scope";
+        assert_eq!(held(folder.path()), [(firefox.to_owned(), 1320)]);
+
+        for (idle, low) in [("0\n", false), ("1\n", true)] {
+            fs::write(group.join("cpu.idle"), idle).unwrap();
+            assert_eq!(is_low(folder.path(), firefox), Some(low));
+        }
+        assert_eq!(is_low(folder.path(), "app-doma-gone-1.scope"), None);
+        assert_eq!(low_ones(folder.path()), [firefox]);
+
+        // Somebody wants this one to be slow, and that one fast.
+        for (name, idle, weight, usual) in [
+            ("syncthing.service", "1\n", "1\n", false),
+            ("game.service", "0\n", "500\n", false),
+            ("app-doma-calm-1.scope", "0\n", "100\n", true),
+        ] {
+            let group = folder.path().join(name);
+            fs::create_dir_all(&group).unwrap();
+            fs::write(group.join("cpu.idle"), idle).unwrap();
+            fs::write(group.join("cpu.weight"), weight).unwrap();
+            assert_eq!(is_usual(folder.path(), name), usual, "{name}");
+        }
+        assert_eq!(low_ones(folder.path()), [firefox]);
     }
 
     #[test]

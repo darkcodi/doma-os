@@ -87,6 +87,7 @@ struct Did {
     waits: f64,
     /// Bytes for each second.
     moved: Option<f64>,
+    /// The busiest one was running or waiting for a processor at both looks.
     runs: bool,
 }
 
@@ -95,13 +96,10 @@ impl Did {
         let time = now.at.saturating_duration_since(before.at).as_secs_f64();
         let of = |thread: &Thread| {
             let before = before.thread(thread.id);
+            let runs = thread.runs && before.is_some_and(|before| before.runs);
             let (used, waits) = before.map_or((0, 0), |thread| (thread.used, thread.waits));
             let used = thread.used.saturating_sub(used) as f64 / 1e9 / time;
-            (
-                used,
-                thread.waits.saturating_sub(waits) as f64 / time,
-                thread.runs,
-            )
+            (used, thread.waits.saturating_sub(waits) as f64 / time, runs)
         };
         let mut all: Vec<_> = now.threads.iter().map(of).collect();
         all.sort_by(|a, b| b.0.total_cmp(&a.0));
@@ -118,12 +116,15 @@ impl Did {
         }
     }
 
-    /// One thread runs in circles: it has a processor for itself, never waits, reads and writes nothing. Whoever calculates
-    /// something large uses more than one processor, or gets its data from somewhere.
+    /// One thread runs in circles: it never waits for anything but a processor, and reads and writes nothing. Whoever calculates
+    /// something large does so on more than one processor, or gets its data from somewhere.
+    ///
+    /// How much of a processor it gets says little. On a computer that has much to do, it has to share.
     fn runs_in_circles(&self) -> bool {
-        self.busiest >= 0.9
-            && self.others <= 0.25
-            && self.waits <= 2.0
+        let never_waits = self.waits == 0.0 && self.runs && self.busiest >= 0.05;
+        let hardly_waits = self.waits <= 2.0 && self.busiest >= 0.9;
+        (never_waits || hardly_waits)
+            && self.others <= 0.25 * self.busiest
             && self.moved.is_some_and(|moved| moved <= 4096.0)
     }
 }
@@ -171,6 +172,7 @@ impl Case {
     pub fn look(&mut self, look: Look, window: Window, in_front: bool) -> Verdict {
         let did = Did::between(&self.last, &look);
         if !did.runs_in_circles() {
+            tracing::debug!("it is fine: {did:?}");
             return Verdict::Fine;
         }
         let busy = look.at.saturating_duration_since(self.since);
@@ -285,6 +287,16 @@ mod tests {
         assert_eq!(stuck.ends(Window::Silent, true), (Verdict::Stuck, 90));
     }
 
+    /// There it does the most harm.
+    #[test]
+    fn it_is_stuck_too_where_others_want_the_processor() {
+        for share in [0.89, 0.5, 0.1] {
+            let stuck = Made::new(&[(share, 0.0), (0.0, 0.1)], 0.0);
+            assert_eq!(stuck.ends(Window::Silent, false).0, Verdict::Stuck);
+            assert_eq!(stuck.ends(Window::Answers, false).0, Verdict::Fine);
+        }
+    }
+
     #[test]
     fn whoever_answers_is_never_stuck() {
         let busy = Made::new(&[(1.0, 0.0)], 0.0);
@@ -314,8 +326,12 @@ mod tests {
             ("a compiler", Made::new(&[(0.98, 1.0)], 300e3)),
             ("a player", Made::new(&[(0.06, 90.0)], 90e3)),
             (
-                "one that has to share its processor",
-                Made::new(&[(0.5, 0.0)], 0.0),
+                "one that sleeps half of the time",
+                Made::new(&[(0.5, 1.0)], 0.0),
+            ),
+            (
+                "a render on a computer that has much to do",
+                Made::new(&[(0.1, 0.0); 8], 0.0),
             ),
         ] {
             for window in [Window::None, Window::Silent] {

@@ -43,7 +43,7 @@ Two things in Doma look at what other programs do, and neither may cost anything
 | 60 seconds at rest | 0 wakeups, 0.000 ms of a processor |
 | Its memory | 7 MB, of which 0.7 MB are its own |
 | Programs that start | One look at the groups of apps, half a minute after the first. More starts in between cost nothing |
-| An app that is busy for a minute without a pause | A closer look every 15 seconds, for about half a minute. After that, it is trusted for ten minutes of processor time |
+| An app that has had a processor for a minute, and at least a quarter of one all that time | A closer look every 15 seconds, for about half a minute. After that, it is trusted for ten minutes of processor time |
 | Something stuck | One look a minute, until it isn't |
 
 **Task Manager** reads everything once a second, but only while somebody can see it. A minimized window and one behind a locked screen read nothing, and the case `tasks.end` counts 0 frames and 0 wakeups for it.

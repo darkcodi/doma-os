@@ -570,9 +570,9 @@ The numbers change once a second. **View**, **Update speed** changes that. **Whi
 
 An app that hangs often keeps a processor busy, and everything else gets slower and warmer. **Doma notices, lets everything else go first, and says so in a balloon.** It never ends anything by itself.
 
-Doma looks closer once an app has used a whole processor for a minute. It is **stuck** if one of its threads runs in circles: it never pauses, reads and writes nothing, and its window doesn't answer for the time it takes to be sure, about a minute and a half in all. Something without a window, such as a page inside of a browser, gets ten minutes.
+Doma looks closer once an app has had a processor for a minute. It is **stuck** if one of its threads runs in circles: it never pauses, however little others leave it, reads and writes nothing, and its window doesn't answer for the time it takes to be sure, about a minute and a half in all. Something without a window, such as a page inside of a browser, gets ten minutes.
 
-Then everything else goes first. The app still gets what nobody else wants, so on a computer that has nothing else to do it is as fast as before. **The priority is as before** as soon as the app answers, does something else, or is used by you, and also when you say so.
+Then everything else goes first. The app still gets what nobody else wants, so on a computer that has nothing else to do it is as fast as before. **The priority is as before** as soon as the app answers, does something else, or is used by you, and also when you say so. Doma asks the kernel whether that has worked, and tries until it has. That also counts for a watcher that was cut off: the next one puts back what it finds. An app that somebody has given a priority of its own keeps it.
 
 **Problems** in Task Manager shows each sign in words, and what Doma did when. **Never for Firefox** leaves an app alone for good. If **Lower the priority of what is stuck** is off, Doma only says what it sees. The list goes back a week.
 
@@ -583,7 +583,7 @@ Then everything else goes first. The app still gets what nobody else wants, so o
 - builds, everything with sound, and whatever uses more than one processor or reads and writes
 - Doma's own apps. If one of them doesn't answer, [its window says so](#an-app-that-doesnt-answer)
 
-When the memory runs short, a balloon says which app holds the most of it. Nothing else happens then.
+When the memory runs short, a balloon says which app holds the most of it, with what is compressed. Nothing else happens then.
 
 ### Ctrl+Alt+Del
 

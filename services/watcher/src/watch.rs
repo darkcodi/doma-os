@@ -46,6 +46,11 @@ const TRUSTED: u32 = 10;
 /// Memory that runs short is only worth a balloon this often.
 const REMINDS: Duration = Duration::from_secs(600);
 
+/// So long it may take from systemd's answer until the kernel knows a priority.
+const AT_ONCE: Duration = Duration::from_secs(1);
+/// If a priority hasn't come back, the next try is this much later.
+const AGAIN: Duration = Duration::from_secs(3);
+
 /// What somebody asks for over the bus.
 #[derive(Debug)]
 pub enum Wish {
@@ -140,6 +145,8 @@ pub struct Watcher {
     settle: Option<Instant>,
     /// Memory isn't worth a word before then, and nobody listens.
     reminded: Option<Instant>,
+    /// Units that have to get their priority back, and when to try that again.
+    owed: HashMap<String, Instant>,
     /// Balloons that are open.
     balloons: BTreeSet<u32>,
 }
@@ -164,6 +171,7 @@ pub async fn run(pace: Pace, end: impl Future<Output = ()>) -> zbus::Result<()> 
         desktop: None,
         settle: None,
         reminded: None,
+        owed: HashMap::new(),
         balloons: BTreeSet::new(),
     };
     watcher.put_back_what_was_left().await;
@@ -215,6 +223,11 @@ pub async fn run(pace: Pace, end: impl Future<Output = ()>) -> zbus::Result<()> 
         }
     }
     watcher.put_all_back(Deed::BackAtEnd).await;
+    // The next one does what is left, but that may be after the next sign-in.
+    if !watcher.owed.is_empty() {
+        tokio::time::sleep(AGAIN).await;
+        watcher.pay().await;
+    }
     Ok(())
 }
 
@@ -254,7 +267,9 @@ async fn readable(desktop: &Option<Desktop>) {
 impl Watcher {
     fn due(&self) -> Option<Instant> {
         let suspects = self.suspects.values().map(|suspect| suspect.next);
-        suspects.chain(self.settle).chain(self.reminded).min()
+        let owed = self.owed.values().copied();
+        let others = self.settle.into_iter().chain(self.reminded).chain(owed);
+        suspects.chain(others).min()
     }
 
     /// Gives every process of every app a timer, unless it has one.
@@ -286,8 +301,13 @@ impl Watcher {
         let Some(watched) = self.watched.get(&pid) else {
             return;
         };
-        let (since, took) = (watched.since, watched.since.elapsed());
-        let in_one_go = took.as_secs_f64() * 0.75 <= watched.budget.as_secs_f64();
+        let (mut since, took) = (watched.since, watched.since.elapsed());
+        let share = watched.budget.as_secs_f64() / took.as_secs_f64();
+        // It may have had pauses, or others wanted the processor, too. Only a closer look can tell, and counts from now on.
+        if share < 0.75 {
+            since = Instant::now();
+        }
+        let in_one_go = share >= 0.25;
         let unit = watched.unit.clone();
         let process = self.reader.process(pid).filter(|_| in_one_go);
         let process = process.filter(|process| {
@@ -443,6 +463,7 @@ impl Watcher {
             self.watch_all();
         }
         self.reminded = self.reminded.filter(|at| *at > now);
+        self.pay().await;
         let due = self
             .suspects
             .iter()
@@ -483,6 +504,9 @@ impl Watcher {
             suspect.next = Instant::now() + 4 * judge::EVERY;
             if suspect.case.has_calmed_down(look) {
                 self.acquit(pid, id, Deed::BackByItself).await;
+            } else {
+                // The compositor may have been replaced. Without one, nobody would hear that the app answers again.
+                self.connect();
             }
             return;
         }
@@ -593,29 +617,72 @@ impl Watcher {
     // ---- Priorities ----
 
     async fn lower(&mut self, unit: &str) -> bool {
-        // Written down first. If this program is cut off now, the next one puts it back.
-        self.state.low.push(unit.to_owned());
-        self.state.save();
+        let is_known = self.state.low.iter().any(|low| low == unit);
+        if !is_known {
+            let place = self.place.as_ref();
+            if !place.is_some_and(|place| groups::is_usual(place, unit)) {
+                tracing::info!("{unit} has a priority of its own, and keeps it");
+                return false;
+            }
+            // Written down first. If this program is cut off now, the next one puts it back.
+            self.state.low.push(unit.to_owned());
+            self.state.save();
+        }
+        self.owed.remove(unit);
         let set = groups::set(&self.bus, unit, Priority::Low).await;
         if let Err(e) = &set {
             tracing::warn!("the priority of {unit} stays: {e}");
-            self.state.low.retain(|low| low != unit);
+            // Nobody knows whether it has come through.
+            self.owe(unit);
         }
         set.is_ok()
     }
 
+    /// Gives a unit its priority back, unless somebody else in it is stuck.
     async fn raise(&mut self, unit: &str) {
-        // Two processes of one app can be stuck.
-        let low = &mut self.state.low;
-        let Some(at) = low.iter().position(|low| low == unit) else {
+        let others = self.suspects.values();
+        let is_needed = |other: &Suspect| other.noticed.is_some() && other.unit == unit;
+        if !self.state.low.iter().any(|low| low == unit) || others.into_iter().any(is_needed) {
             return;
-        };
-        low.swap_remove(at);
-        if !low.iter().any(|low| low == unit)
-            && let Err(e) = groups::set(&self.bus, unit, Priority::Usual).await
-        {
-            // Usually because the app has ended, and its unit with it.
-            tracing::debug!("{unit} can't get its priority back: {e}");
+        }
+        self.owe(unit);
+        self.pay().await;
+    }
+
+    /// From now on, this unit has to get its priority back.
+    fn owe(&mut self, unit: &str) {
+        self.owed.insert(unit.to_owned(), Instant::now());
+    }
+
+    /// Gives units their priority back, until the kernel says that they have it. No app stays slow because systemd was busy.
+    async fn pay(&mut self) {
+        let now = Instant::now();
+        let due = self.owed.iter().filter(|(_, at)| **at <= now);
+        for unit in due.map(|(unit, _)| unit.clone()).collect::<Vec<_>>() {
+            if let Err(e) = groups::set(&self.bus, &unit, Priority::Usual).await {
+                // Usually because the app has ended, and its unit with it.
+                tracing::debug!("{unit} can't get its priority back: {e}");
+            }
+            // systemd does it a moment after it has answered.
+            let since = Instant::now();
+            loop {
+                let is_low = self
+                    .place
+                    .as_ref()
+                    .and_then(|place| groups::is_low(place, &unit));
+                if is_low != Some(true) {
+                    self.owed.remove(&unit);
+                    self.state.low.retain(|low| *low != unit);
+                    self.state.save();
+                    break;
+                }
+                if since.elapsed() >= AT_ONCE {
+                    tracing::warn!("{unit} still has a low priority. It gets another try");
+                    self.owed.insert(unit.clone(), Instant::now() + AGAIN);
+                    break;
+                }
+                tokio::time::sleep(AT_ONCE / 20).await;
+            }
         }
     }
 
@@ -630,10 +697,9 @@ impl Watcher {
             if was_low || matches!(why, Deed::Gone | Deed::BackByItself) {
                 noticed.did.push(did(why));
             }
-            if was_low {
-                self.raise(&suspect.unit).await;
-            }
         }
+        // Whatever the list says.
+        self.raise(&suspect.unit).await;
         self.trust(pid, TRUSTED);
         if self.suspects.is_empty() {
             self.desktop = None;
@@ -651,9 +717,13 @@ impl Watcher {
 
     /// Those of a watcher that was cut off.
     async fn put_back_what_was_left(&mut self) {
-        for unit in self.state.low.clone() {
-            self.raise(&unit).await;
+        let mut left = self.state.low.clone();
+        // And those of which nobody has written anything down, on a full disk for example.
+        left.extend(self.place.iter().flat_map(|place| groups::low_ones(place)));
+        for unit in left {
+            self.owe(&unit);
         }
+        self.pay().await;
         for noticed in &mut self.state.watched.noticed {
             if std::mem::take(&mut noticed.lowered) {
                 noticed.did.push(did(Deed::BackAtEnd));
@@ -673,24 +743,21 @@ impl Watcher {
         };
         let look = self.reader.look();
         let (all, free) = (look.computer.memory, look.computer.free);
+        tracing::debug!("programs wait for memory: {free} of {all} bytes are free");
         if free > all / 10 {
             return;
         }
-        let mut held: HashMap<String, (u64, i32, u64)> = HashMap::new();
-        for (pid, unit) in groups::processes(&place) {
-            let Some(process) = look.get(pid) else {
-                continue;
-            };
-            let held = held.entry(unit).or_insert((0, pid, 0));
-            held.0 += process.memory;
-            if process.memory > held.2 {
-                (held.1, held.2) = (pid, process.memory);
-            }
-        }
-        let most = held.into_iter().max_by_key(|(_, held)| held.0);
-        let Some((unit, (bytes, pid, _))) = most.filter(|(_, held)| held.0 > all / 4) else {
+        let most = groups::held(&place)
+            .into_iter()
+            .max_by_key(|(_, held)| *held);
+        let Some((unit, bytes)) = most.filter(|(_, held)| *held > all / 4) else {
             return;
         };
+        // The largest of its processes, to name one.
+        let own = groups::processes(&place).into_iter();
+        let own = own.filter(|(_, other)| *other == unit);
+        let largest = own.max_by_key(|(pid, _)| look.get(*pid).map_or(0, |process| process.memory));
+        let Some((pid, _)) = largest else { return };
         let app = groups::app_of(&unit).to_owned();
         let Some(process) = look.get(pid) else { return };
         if self.state.watched.left_alone.contains_key(&app) {
@@ -734,7 +801,14 @@ impl Watcher {
                     self.put_all_back(Deed::BackAsked).await;
                 }
             }
-            Wish::PutBack(id) => self.pardon(|_, noticed| noticed == id).await,
+            Wish::PutBack(id) => {
+                // The whole app gets it back, whoever else in it is stuck.
+                let mut all = self.suspects.values();
+                let unit = all.find(|suspect| suspect.noticed == Some(id));
+                if let Some(unit) = unit.map(|suspect| suspect.unit.clone()) {
+                    self.pardon(|other, _| other == unit).await;
+                }
+            }
             Wish::LeaveAlone { app, name, on } => {
                 let left_alone = &mut self.state.watched.left_alone;
                 if on {

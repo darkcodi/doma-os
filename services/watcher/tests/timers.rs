@@ -1,7 +1,7 @@
 //! The kernel's timers on processor time. A program of its own, because the signal of a timer would end a test that has threads
 //! which don't hold it back.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use doma_watcher::timers::{Alarms, Timer, hold_signal};
 
@@ -18,8 +18,11 @@ fn main() {
         let timer = Timer::new(pid, Duration::from_millis(50)).unwrap();
         let quiet = tokio::time::timeout(Duration::from_millis(100), alarms.next()).await;
         assert!(quiet.is_err(), "nobody has used a processor");
-        let start = Instant::now();
-        while start.elapsed() < Duration::from_millis(60) {
+        // Time on a processor. On a computer that has much to do, that is less than what a clock says.
+        let used = || rustix::time::clock_gettime(rustix::time::ClockId::ProcessCPUTime);
+        let nanos = |time: rustix::time::Timespec| time.tv_sec * 1_000_000_000 + time.tv_nsec;
+        let start = nanos(used());
+        while nanos(used()) - start < 60_000_000 {
             std::hint::spin_loop();
         }
         let told = tokio::time::timeout(Duration::from_secs(10), alarms.next()).await;
