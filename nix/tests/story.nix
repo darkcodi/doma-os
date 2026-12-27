@@ -222,7 +222,8 @@ in
           assert commit_id == amber("git -C .config/doma rev-parse HEAD").strip()
           assert git_host("log -1 --format=%s main") == MESSAGE
           changed = git_host("show --format= --name-only main").split()
-          assert set(changed) == {"doma.toml", WALLPAPER}, changed
+          # The wallpaper is one of Doma's own, so no picture comes along.
+          assert set(changed) == {"doma.toml"}, changed
           lines = [line for line in git_host("show --format= --unified=0 main -- doma.toml").splitlines() if line[0] in "+-"]
           print("\n".join(lines))
           for line in ['"foot"', 'keys = "Super+B"', f'"{WALLPAPER}"']:
