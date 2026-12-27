@@ -2,15 +2,13 @@
 //! somebody chooses a version, nobody does, a version doesn't start, and it is turned off again. And everything that can go
 //! wrong with it on the way. Whatever happens, the computer starts by itself.
 
+use doma_machines::menu::*;
 use doma_machines::updates::*;
 use doma_machines::*;
 use std::thread::sleep;
 
 /// A panel as in many laptops.
 const DISPLAY: &str = "-device VGA,edid=on,xres=1920,yres=1080";
-const DESK: Color = [0x3a, 0x6e, 0xa5];
-const FACE: Color = [0xd4, 0xd0, 0xc8];
-const BLACK: Color = [0; 3];
 const MENU: &str = "/boot/EFI/doma/menu.efi";
 
 /// What the versions are called in History, and when each was made.
@@ -23,63 +21,10 @@ const NAMES: [(&str, &str); 6] = [
     ("Remote sign-in", "2026-12-26 14:05"),
 ];
 
-/// What is on the display, by a few places that only one of them has in this color. The menu is only known at 150%.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Shows {
-    /// The dialog with the houses at night.
-    Houses,
-    /// The same at 100%, as the splash has it.
-    SmallHouses,
-    /// The menu, below the houses.
-    Menu,
-    /// White or grey letters on black.
-    Text,
-    Black,
-    Other,
-}
-
-fn display(picture: &Picture) -> Shows {
-    if (picture.width, picture.height) != (1920, 1080) {
-        return Shows::Other;
-    }
-    let at = |x, y| picture.at(x, y);
-    let ground = (at(4, 1000), at(1915, 1000));
-    match (at(670, 740), at(670, 890)) {
-        _ if ground == (BLACK, BLACK) => match picture.colors().len() {
-            1 => Shows::Black,
-            _ => Shows::Text,
-        },
-        _ if ground != (DESK, DESK) => Shows::Other,
-        (_, FACE) => Shows::Menu,
-        (FACE, _) => Shows::Houses,
-        _ if at(770, 660) == FACE => Shows::SmallHouses,
-        _ => Shows::Other,
-    }
-}
-
-fn wait_for(wanted: Shows) {
-    let mut last = None;
-    wait_until(PATIENCE, &format!("{wanted:?} doesn't show"), || {
-        let Some(picture) = machine().try_pixels() else {
-            return false;
-        };
-        let now = display(&picture);
-        if Some(now) != last {
-            machine().log(&format!("the display shows {now:?}, {picture:?}"));
-            last = Some(now);
-        }
-        now == wanted
-    });
-}
-
-/// The last picture stays until the firmware begins, and it can be the one that a test waits for.
-fn restart() {
-    machine().send_command("sync; systemctl --no-block reboot");
-    wait_until(PATIENCE, "the computer doesn't restart", || {
-        let picture = machine().try_pixels();
-        picture.is_some_and(|picture| matches!(display(&picture), Shows::Black | Shows::Text))
-    });
-}
+/// The dialog with the houses, the menu below them, and the dialog as the splash has it.
+const HOUSES: Shows = Shows::Houses(150);
+const MENU_OPEN: Shows = Shows::Menu(150);
+const SMALL_HOUSES: Shows = Shows::Houses(100);
 
 /// Waits until the computer can be used, and says which version it is.
 fn runs() -> u32 {
@@ -129,19 +74,6 @@ fn prove_all() {
     );
 }
 
-/// Keeps a picture, once the firmware has drawn all of it.
-fn settled(name: &str) {
-    let mut before = machine().pixels();
-    wait_until(PATIENCE, "the picture doesn't come to rest", || {
-        sleep(Duration::from_millis(100));
-        let now = machine().pixels();
-        let rests = now == before;
-        before = now;
-        rests
-    });
-    machine().save(&before, name);
-}
-
 /// Everything that shows until the dialog goes, each picture once.
 fn film() -> Vec<Picture> {
     let begin = Instant::now();
@@ -157,7 +89,7 @@ fn film() -> Vec<Picture> {
         if houses && shows == Shows::Black && pictures.iter().any(is_plymouth) {
             break;
         }
-        houses |= shows == Shows::SmallHouses;
+        houses |= shows == SMALL_HOUSES;
         if pictures.last() != Some(&now) {
             let seconds = begin.elapsed().as_secs_f32();
             machine().log(&format!("{seconds:6.2} s: {shows:?}, {now:?}"));
@@ -177,7 +109,7 @@ const DIALOG: [usize; 4] = [758, 401, 404, 279];
 
 /// Only this one names the keyboard, on a small sign in the color of a title bar.
 fn is_plymouth(picture: &Picture) -> bool {
-    display(picture) == Shows::SmallHouses
+    display(picture) == SMALL_HOUSES
         && picture.at(DIALOG[0] + 21, DIALOG[1] + 244) == [0x0a, 0x24, 0x6a]
 }
 
@@ -228,7 +160,7 @@ pub fn test() {
 
     subtest("What shows today: the menu of systemd-boot");
     machine().succeed("bootctl set-timeout-oneshot 60");
-    restart();
+    restart_into_the_firmware();
     wait_for(Shows::Text);
     sleep(Duration::from_secs(2));
     machine().screenshot("menu-today");
@@ -243,7 +175,7 @@ pub fn test() {
     let with_menu = [&["Doma".to_owned()], &list_before[..]].concat();
     assert_eq!(firmware(), with_menu);
     assert_eq!(of_others(), others_before);
-    restart();
+    restart_into_the_firmware();
     assert_eq!(runs(), 6);
     assert_eq!(began_with(), "Doma");
 
@@ -268,22 +200,26 @@ pub fn test() {
     let conf = machine().succeed("cat /boot/EFI/doma/menu.conf");
     machine().log(&conf);
     let ours = |line: &str| {
-        ["wait ", "scale ", "version "]
+        ["wait ", "scale ", "version ", "here ", "commit "]
             .iter()
             .any(|word| line.starts_with(word))
             || line.is_empty()
     };
     assert!(conf.lines().all(ours), "{conf}");
-    let owner = machine().succeed("cat /etc/hostname") + "\namber";
-    for private in owner.split_whitespace() {
-        assert!(!conf.contains(private), "{private} is in {conf}");
-        machine().fail(format!("grep --word-regexp {private} /boot/EFI/doma/state"));
-    }
+    let owner = machine().succeed("cat /etc/hostname") + "\namber\n/nix/store";
+    let nothing_private = || {
+        for private in owner.split_whitespace() {
+            for file in ["menu.conf", "state"] {
+                machine().fail(format!("grep -a {private} /boot/EFI/doma/{file}"));
+            }
+        }
+    };
+    nothing_private();
 
     subtest("Without a key, the newest version starts, and the picture stays");
     // As large as Plymouth has it, which only asks the display.
     machine().succeed("sed -i '/^scale /d' /boot/EFI/doma/menu.conf");
-    restart();
+    restart_into_the_firmware();
     let pictures = film();
     assert_eq!(runs(), 6);
     let now = state();
@@ -291,7 +227,7 @@ pub fn test() {
     machine().log(&format!("the menu says: {now}"));
     let first = pictures
         .iter()
-        .position(|picture| display(picture) == Shows::SmallHouses);
+        .position(|picture| display(picture) == SMALL_HOUSES);
     let splash = pictures.iter().position(is_plymouth);
     let (first, splash) = (first.expect("no menu"), splash.expect("no splash"));
     let away = far(&head(&pictures[first]), &head(&pictures[splash]));
@@ -301,7 +237,7 @@ pub fn test() {
     );
     let between = pictures[first..splash]
         .iter()
-        .filter(|picture| display(picture) != Shows::SmallHouses);
+        .filter(|picture| display(picture) != SMALL_HOUSES);
     log(&format!(
         "{} other pictures between the menu and the splash",
         between.count()
@@ -318,11 +254,11 @@ pub fn test() {
     subtest("Space opens it");
     // With its size again.
     install_menu();
-    restart();
-    wait_for(Shows::Houses);
+    restart_into_the_firmware();
+    wait_for(HOUSES);
     settled("menu-quiet");
     machine().send_key("spc");
-    wait_for(Shows::Menu);
+    wait_for(MENU_OPEN);
     settled("menu");
 
     subtest("The oldest version starts, and only this one time");
@@ -335,20 +271,104 @@ pub fn test() {
     assert_eq!(runs(), 1);
     assert_eq!(running(), good);
     nothing_is_left();
-    restart();
+    restart_into_the_firmware();
     assert_eq!(runs(), 6);
     assert_eq!(running(), newer);
 
     subtest("Back to a version that doesn't know the menu, as from History, and forward again");
     go_to(1, "next-boot");
-    restart();
+    restart_into_the_firmware();
     // Versions 1, 3 and 5 are the same system, and NixOS takes the last of them.
     assert_eq!((runs(), running()), (5, good.clone()));
     assert_eq!(began_with(), "Doma");
     go_to(6, "next-boot");
-    restart();
+    restart_into_the_firmware();
     assert_eq!((runs(), running()), (6, newer.clone()));
     assert_eq!(firmware(), with_menu);
+
+    subtest("Each commit is a line of the menu, with the version that has its system");
+    // Versions 1, 3 and 5 are one system, and 2, 4 and 6 the other one.
+    let offer = |here: u32, commits: &[(u32, &str, &str)]| {
+        let mut words = vec![here.to_string(), commits.len().to_string()];
+        for (number, system, name) in commits {
+            let made = 1_798_300_000 + i64::from(*number) * 3600;
+            let texts = [*system, *name].map(String::from);
+            words.extend([number.to_string(), made.to_string()]);
+            words.extend(texts);
+        }
+        let words: Vec<&str> = words.iter().map(String::as_str).collect();
+        activation("OfferVersions", "ua(uxss)", &words);
+        // The path of a unit tells the menu.
+        let last = commits.last().expect("no commits").0;
+        let line = format!("grep '^commit {last} ' /boot/EFI/doma/menu.conf");
+        machine().wait_until_succeeds_within(line, PATIENCE);
+        machine().succeed("cat /boot/EFI/doma/menu.conf")
+    };
+    let commits = [
+        (58, &*newer, "Remote sign-in"),
+        (57, &*newer, "Warmer night light"),
+        (56, &*good, "Add Blender"),
+        (55, &*good, "Harbor"),
+    ];
+    let conf = offer(58, &commits);
+    machine().log(&conf);
+    assert!(conf.lines().all(ours), "{conf}");
+    nothing_private();
+    let lines =
+        Regex::new(r"(?m)^commit (\d+) (\d+) \d{4}-\d\d-\d\d \d\d:\d\d (.*)$").expect("a mistake");
+    let found: Vec<(&str, &str, &str)> = lines
+        .captures_iter(&conf)
+        .map(|line| line.extract().1.into())
+        .collect();
+    let expected = [
+        ("58", "6", "Remote sign-in"),
+        ("57", "6", "Warmer night light"),
+        ("56", "5", "Add Blender"),
+        ("55", "5", "Harbor"),
+    ];
+    assert_eq!(found, expected);
+    assert!(conf.lines().any(|line| line == "here 58"), "{conf}");
+
+    subtest(
+        "Without a choice, the computer starts where it was left, and nobody hears of a choice",
+    );
+    restart_into_the_firmware();
+    assert_eq!((runs(), chosen_commit()), (6, None));
+    assert!(state().contains("commit 58"), "{}", state());
+
+    // From the top, where the computer was left.
+    let choose = |down: usize, picture: &str| {
+        restart_into_the_firmware();
+        wait_for(HOUSES);
+        machine().send_key("spc");
+        wait_for(MENU_OPEN);
+        for _ in 0..down {
+            machine().send_key("down");
+        }
+        sleep(Duration::from_secs(1));
+        machine().screenshot(picture);
+        machine().send_key("ret");
+        (runs(), chosen_commit())
+    };
+
+    subtest("A choice leads to the system of that commit, and says which of its commits it was");
+    assert_eq!(choose(1, "menu-commit-57"), (6, Some("57".into())));
+    assert!(state().contains("commit 57"), "{}", state());
+    nothing_is_left();
+    assert_eq!(choose(2, "menu-commit-56"), (5, Some("56".into())));
+    assert_eq!(running(), good);
+    nothing_is_left();
+    nothing_private();
+    restart_into_the_firmware();
+    assert_eq!((runs(), chosen_commit()), (6, None), "only this one time");
+
+    subtest("Changes that aren't committed are a line of their own, at the top");
+    let with_changes = [&[(0, &*newer, "Not committed yet")], &commits[..]].concat();
+    let conf = offer(0, &with_changes);
+    assert!(conf.lines().any(|line| line == "here 0"), "{conf}");
+    assert_eq!(choose(1, "menu-not-committed"), (6, Some("58".into())));
+    assert_eq!(choose(0, "menu-started-last"), (6, Some("0".into())));
+    offer(58, &commits);
 
     subtest(
         "A version without a greeter has its three tries behind the menu, too, and then gives way",
@@ -356,11 +376,11 @@ pub fn test() {
     install(&bad);
     let others: Vec<(u32, &str)> = (1..7).map(|number| (number, "")).collect();
     tries_are(&[&others[..], &[(7, "+3")]].concat());
-    restart();
+    restart_into_the_firmware();
     for (counter, picture) in [("+2-1", ""), ("+1-2", "menu-again"), ("+0-3", "")] {
         if !picture.is_empty() {
             // After a start that failed, it opens by itself, and goes on by itself.
-            wait_for(Shows::Menu);
+            wait_for(MENU_OPEN);
             settled(picture);
         }
         machine().reconnect();
@@ -368,14 +388,14 @@ pub fn test() {
         tries_are(&[&others[..], &[(7, counter)]].concat());
         machine().wait_for_console_text("The greeter didn't start with this version", PATIENCE);
     }
-    wait_for(Shows::Menu);
+    wait_for(MENU_OPEN);
     settled("menu-trouble");
     machine().reconnect();
     started_after(3);
     assert_eq!(running(), newer);
     tries_are(&[&others[..], &[(7, "+0-3")]].concat());
     // It has been said once, and that version isn't chosen again.
-    restart();
+    restart_into_the_firmware();
     assert_eq!(runs(), 6);
 
     subtest("A version whose kernel is broken gives way, too");
@@ -383,7 +403,7 @@ pub fn test() {
         "head --bytes=1M /dev/urandom > /boot/EFI/nixos/broken.efi && cd /boot/loader/entries && sed -e 's/Generation 6/Generation 8/' -e 's#^linux .*#linux /EFI/nixos/broken.efi#' \
          \"$(grep -l 'Generation 6 ' *.conf)\" > nixos-broken+1.conf",
     );
-    restart();
+    restart_into_the_firmware();
     machine().reconnect();
     started_after(0);
     assert_eq!(running(), newer);
@@ -400,7 +420,7 @@ pub fn test() {
         "rm /boot/EFI/doma/menu.conf".into(),
     ] {
         machine().succeed(&breaks);
-        restart();
+        restart_into_the_firmware();
         assert_eq!(runs(), 6, "after {breaks}");
         install_menu();
     }
@@ -408,11 +428,11 @@ pub fn test() {
     subtest("A menu that ends in the middle hands over to systemd-boot at once");
     machine().succeed(&install_breakable);
     machine().succeed("echo panic > /boot/EFI/doma/trouble");
-    restart();
+    restart_into_the_firmware();
     assert_eq!(runs(), 6);
     assert_eq!(began_with(), "Doma");
     assert!(state().starts_with("stuck 1"), "{}", state());
-    restart();
+    restart_into_the_firmware();
     assert_eq!(runs(), 6);
     assert!(state().starts_with("stuck 1 rested"), "{}", state());
 
@@ -421,7 +441,7 @@ pub fn test() {
     );
     machine().succeed(format!("echo hang > /boot/EFI/doma/trouble; truncate --size=0 /boot/EFI/doma/state; {install_breakable}"));
     for stuck in ["stuck 1 rested", "stuck 2", "stuck 2"] {
-        restart();
+        restart_into_the_firmware();
         let begin = Instant::now();
         assert_eq!(runs(), 6);
         machine().log(&format!(
@@ -435,7 +455,7 @@ pub fn test() {
         "Once the processor stops, somebody has to switch the computer off, and then it starts",
     );
     machine().succeed(format!("echo crash > /boot/EFI/doma/trouble; truncate --size=0 /boot/EFI/doma/state; {install_breakable}"));
-    restart();
+    restart_into_the_firmware();
     sleep(Duration::from_secs(30));
     machine().crash();
     machine().start_and_let_it_restart();
@@ -445,8 +465,8 @@ pub fn test() {
     subtest("Another menu is back at once");
     machine().succeed("rm /boot/EFI/doma/trouble");
     install_menu();
-    restart();
-    wait_for(Shows::Houses);
+    restart_into_the_firmware();
+    wait_for(HOUSES);
     assert_eq!(runs(), 6);
     assert!(state().starts_with("stuck 0"), "{}", state());
 
@@ -466,8 +486,8 @@ pub fn test() {
         fact("install").split(' ').next_back().unwrap()
     ));
     machine().fail("ls /boot/EFI/doma/*.new");
-    restart();
-    wait_for(Shows::Houses);
+    restart_into_the_firmware();
+    wait_for(HOUSES);
     assert_eq!(runs(), 6);
     machine().succeed("rm /boot/filler");
 
@@ -504,13 +524,13 @@ pub fn test() {
     machine().succeed(
         "order=$(efibootmgr | sed -n 's/^BootOrder: //p') && own=${order%%,*} && efibootmgr --quiet --bootorder \"${order#*,},$own\"",
     );
-    restart();
+    restart_into_the_firmware();
     assert_eq!(runs(), 6);
     assert_eq!(began_with(), "Linux Boot Manager");
     machine().succeed(
         "for one in $(efibootmgr | grep -iE 'doma|systemd-boot' | sed 's/^Boot\\(....\\).*/\\1/'); do efibootmgr --quiet --delete-bootnum --bootnum $one; done",
     );
-    restart();
+    restart_into_the_firmware();
     assert_eq!(runs(), 6);
     assert!(
         !firmware()
@@ -533,7 +553,7 @@ pub fn test() {
     let names =
         machine().succeed("find /boot -iname '*doma*'; efibootmgr | grep -i 'doma' || true");
     assert_eq!(names.trim(), "");
-    restart();
+    restart_into_the_firmware();
     runs();
     assert_eq!(running(), fact("off"));
     assert_eq!(began_with(), "Linux Boot Manager");

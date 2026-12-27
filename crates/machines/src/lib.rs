@@ -14,9 +14,10 @@
 //! | [`film`] | What the display showed, and for how long |
 //! | [`versions`] | Building versions and going from one to another, on a computer from `installed.nix` |
 //! | [`updates`] | Versions that are on the disk already, on the computer in `updates.nix` |
+//! | [`menu`] | Doma's menu with the versions, before the start |
 //! | [`installer`] | Clicks through the installer |
 //!
-//! `use doma_machines::*;` brings everything but the last two and `film`.
+//! `use doma_machines::*;` brings everything but the last three and `film`.
 
 pub mod boots;
 pub mod film;
@@ -25,6 +26,7 @@ pub mod installer;
 mod keys;
 mod lines;
 mod machine;
+pub mod menu;
 mod network;
 mod picture;
 mod run;

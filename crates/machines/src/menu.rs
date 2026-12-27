@@ -1,0 +1,136 @@
+//! Doma's menu with the versions, which shows before any system runs (`crates/boot-menu`). All that there is of it for a test is
+//! a picture, and the only thing that it hears is the keyboard.
+
+use crate::boots::PATIENCE;
+use crate::picture::{Color, Picture};
+use crate::run::{machine, wait_until};
+use std::thread::sleep;
+use std::time::Duration;
+
+const DESK: Color = [0x3a, 0x6e, 0xa5];
+const FACE: Color = [0xd4, 0xd0, 0xc8];
+const BLACK: Color = [0; 3];
+
+/// What is on the display, by a few places that only one of them has in this color. The size is in hundredths.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shows {
+    /// The dialog with the houses at night. The splash has the same.
+    Houses(usize),
+    /// The menu, below the houses.
+    Menu(usize),
+    /// White or grey letters on black.
+    Text,
+    Black,
+    Other,
+}
+
+pub fn display(picture: &Picture) -> Shows {
+    let (width, height) = (picture.width, picture.height);
+    if width < 1280 || height < 800 {
+        return Shows::Other;
+    }
+    let low = height - 80;
+    let ground = (picture.at(4, low), picture.at(width - 5, low));
+    if ground == (BLACK, BLACK) {
+        return match picture.colors().len() {
+            1 => Shows::Black,
+            _ => Shows::Text,
+        };
+    }
+    if ground != (DESK, DESK) {
+        return Shows::Other;
+    }
+    // Two places at the left edge: near the end of the dialog, and near that of the menu, which begins at the same height.
+    for size in [150, 100] {
+        let left = (width - 404 * size / 100).div_ceil(2);
+        let top = (height - 279 * size / 100).div_ceil(2);
+        let at = |down: usize| picture.at(left + 9 * size / 100, top + down * size / 100);
+        match (at(259), at(372)) {
+            (_, FACE) => return Shows::Menu(size),
+            (FACE, _) => return Shows::Houses(size),
+            _ => {}
+        }
+    }
+    Shows::Other
+}
+
+/// Waits until this is on the display.
+pub fn wait_for(wanted: Shows) {
+    let mut last = None;
+    wait_until(PATIENCE, &format!("{wanted:?} doesn't show"), || {
+        let Some(picture) = machine().try_pixels() else {
+            return false;
+        };
+        let now = display(&picture);
+        if Some(now) != last {
+            machine().log(&format!("the display shows {now:?}, {picture:?}"));
+            last = Some(now);
+        }
+        now == wanted
+    });
+}
+
+/// Restarts, up to the moment in which the firmware begins. The last picture stays until then, and it can be the one that a
+/// test waits for.
+pub fn restart_into_the_firmware() {
+    machine().send_command("sync; systemctl --no-block reboot");
+    wait_until(PATIENCE, "the computer doesn't restart", || {
+        let picture = machine().try_pixels();
+        picture.is_some_and(|picture| matches!(display(&picture), Shows::Black | Shows::Text))
+    });
+}
+
+/// Keeps a picture, once the firmware has drawn all of it.
+pub fn settled(name: &str) {
+    let mut before = machine().pixels();
+    wait_until(PATIENCE, "the picture doesn't come to rest", || {
+        sleep(Duration::from_millis(100));
+        let now = machine().pixels();
+        let rests = now == before;
+        before = now;
+        rests
+    });
+    machine().save(&before, name);
+}
+
+/// The number of the commit that somebody has chosen in the menu before this start, for the system.
+pub fn chosen_commit() -> Option<String> {
+    let variable = "/sys/firmware/efi/efivars/DomaVersion-6f0e5b1c-5a0d-4f6b-9d1e-3c2b7a8e4d10";
+    let said = machine().succeed(format!(
+        "[ ! -e {variable} ] || {{ echo is; tail -c +5 {variable}; }}"
+    ));
+    said.strip_prefix("is\n").map(|number| number.trim().into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A display with a dialog of this height in it, at this size.
+    fn with_a_dialog(width: usize, height: usize, tall: usize, size: usize) -> Picture {
+        let left = (width - 404 * size / 100).div_ceil(2);
+        let top = (height - 279 * size / 100).div_ceil(2);
+        let (across, down) = (left..left + 404 * size / 100, top..top + tall * size / 100);
+        let bytes = (0..width * height).flat_map(|place| {
+            match across.contains(&(place % width)) && down.contains(&(place / width)) {
+                true => FACE,
+                false => DESK,
+            }
+        });
+        Picture {
+            width,
+            height,
+            bytes: bytes.collect(),
+        }
+    }
+
+    #[test]
+    fn the_menu_is_known_on_a_small_and_on_a_large_display() {
+        for (width, height, size) in [(1280, 800, 100), (1920, 1080, 100), (1920, 1080, 150)] {
+            let shows = |tall| display(&with_a_dialog(width, height, tall, size));
+            assert_eq!(shows(279), Shows::Houses(size));
+            assert_eq!(shows(379), Shows::Menu(size));
+            assert_eq!(shows(0), Shows::Other);
+        }
+    }
+}
