@@ -119,7 +119,11 @@ pub fn notice(
                 scroll(format!("notifications.text.{}", notice.id), text).height(room)
             }
             Fold { open: true, .. } => text,
-            _ => column([text]).max_height(most(look)).clip(),
+            // It ends after a whole line, and the button below it says that there is more.
+            _ => column([text])
+                .max_height(most(look))
+                .clip()
+                .on_purpose(Flaw::Cut),
         };
         lines.push(text.margins(1.0, 0.0, 0.0, 0.0));
     }
