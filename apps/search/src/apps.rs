@@ -82,6 +82,12 @@ const OWN: &[(&str, &str, &str, &[&str])] = &[
         "calculator",
         &["math", "sum", "percent"],
     ),
+    (
+        "terminal",
+        "Terminal",
+        "terminal",
+        &["console", "command prompt", "command line", "cmd", "shell"],
+    ),
 ];
 
 /// Windows of Doma that nobody opens by name.

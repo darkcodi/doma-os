@@ -65,6 +65,8 @@ let
       outputHashes = {
         "git+https://github.com/Smithay/smithay?rev=907cdaa774f9d7d62a2767a4de98bd4c6780df12#907cdaa774f9d7d62a2767a4de98bd4c6780df12" =
           "sha256-r05waY/EGFVaO0FqpAT/jG3G5wmS128uG9dH94JM+uo=";
+        "git+https://github.com/alacritty/alacritty?rev=407c3980a89f5e938d0bc3facfa2222fe0af2a79#407c3980a89f5e938d0bc3facfa2222fe0af2a79" =
+          "sha256-mE/BQTku6Em4cT046VcPsDs8QvoY9eygBD5lxhCDLPw=";
       };
     };
     nativeBuildInputs = [
@@ -297,11 +299,12 @@ let
   # What is beside the programs. The same in every build, so changing one of these files compiles nothing.
   share = pkgs.runCommand "doma-share" { } (
     ''
-      mkdir -p $out/share/doma $out/share/dbus-1/{services,system-services,system.d}
+      mkdir -p $out/share/{applications,doma} $out/share/dbus-1/{services,system-services,system.d}
       cp -r ${../crates/look/assets} $out/share/doma/look
       ln -s look/wallpapers $out/share/doma/wallpapers
       cp ${../services/session-manager/session.toml} $out/share/doma/session.toml
       cp ${../crates/profile/tests/data/schema.json} $out/share/doma/schema.json
+      cp ${../apps/terminal/data/terminal.desktop} $out/share/applications/terminal.desktop
       cp ${pkgs.writeText "os.doma.conf" policy} $out/share/dbus-1/system.d/os.doma.conf
     ''
     + lib.optionalString (builtins.pathExists ../services/portal/data/doma.portal) ''

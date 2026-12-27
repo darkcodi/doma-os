@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Terminal
+Comment=Work with commands
+Icon=utilities-terminal
+Exec=doma-terminal %f
+StartupWMClass=terminal
+Categories=System;TerminalEmulator;
+Keywords=console;command prompt;cmd;shell;
+X-TerminalArgExec=-e
+X-TerminalArgDir=--folder=

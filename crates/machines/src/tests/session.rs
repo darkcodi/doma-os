@@ -30,10 +30,10 @@ pub fn test() {
     let (status, said) = check_password("ember");
     assert!(status != 0 && said == "denied", "{status}: {said}");
 
-    subtest("An app for a terminal finds the one that is installed");
+    subtest("An app for a terminal opens in Doma's own, also if another one is there");
     machine().succeed("test -x /run/current-system/sw/bin/xdg-terminal-exec");
     let command = machine().succeed(as_owner("xdg-terminal-exec --print-cmd=' ' true"));
-    assert!(command.contains("foot"), "{command}");
+    assert!(command.contains("doma-terminal"), "{command}");
 
     machine().succeed("systemctl start user@1000.service");
 

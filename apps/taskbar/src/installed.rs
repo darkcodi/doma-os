@@ -301,7 +301,6 @@ impl Entry {
                 "Categories" => {
                     entry.kind = value.split(';').find_map(|name| match name {
                         "WebBrowser" => Some(Kind::Browser),
-                        "TerminalEmulator" => Some(Kind::Terminal),
                         _ => None,
                     });
                 }

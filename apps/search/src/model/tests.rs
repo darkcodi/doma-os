@@ -395,6 +395,17 @@ fn calc_leads_to_the_calculator() {
 }
 
 #[test]
+fn people_find_the_terminal_by_the_names_it_has_elsewhere() {
+    let mut desktop = Desktop::new();
+    for words in ["terminal", "console", "command prompt", "cmd", "shell"] {
+        desktop.search_for(words);
+        assert_eq!(desktop.rows()[0], "Terminal | Apps", "{words}");
+    }
+    desktop.press("Return");
+    assert_eq!(desktop.done, [opened("terminal", &[], "Terminal")]);
+}
+
+#[test]
 fn apps_and_settings_wait_for_nobody() {
     let mut desktop = Desktop::new();
     desktop.manner = Manner::Silent;
@@ -578,7 +589,7 @@ fn an_empty_desktop_is_enough() {
     let mut model = Model::new(None, Notation::Point);
     model.handle(Input::Toggle, NOW);
     let names: Vec<&str> = model.rows().iter().map(|r| r.name.as_str()).collect();
-    assert_eq!(names, ["Explorer", "Software", "Control Panel"]);
+    assert_eq!(names, ["Explorer", "Terminal", "Software", "Control Panel"]);
     model.handle(Input::Type("wall".into()), NOW);
     assert_eq!(model.rows()[0].kind, Kind::Setting);
 }

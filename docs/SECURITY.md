@@ -38,6 +38,7 @@ The numbers refer to the [acceptance tests](TESTING.md#acceptance-tests).
 | A harmless-looking profile opens a back door | The review puts [sensitive settings](#sensitive-settings) first | 19 |
 | An agent reads or disturbs your session | Each agent has a separate compositor, home, clipboard and bus | 1 |
 | A shared window shows more than you meant | One window, read-only, never a sign-in prompt or the lock screen | 4 |
+| A file or another computer writes something into [Terminal](DESIGN.md#terminal) that should run a command, read the clipboard or lead to a false address | Nothing that a program writes is taken for something typed, but the answers that terminals give. The clipboard is only ever written to. A link opens with `Ctrl` and a click, and shows its true address before | |
 | The lock screen crashes, or an update replaces it, and the session shows | The compositor keeps the session covered, and a new compositor starts locked | 21, 23 |
 | Someone steals the computer | The disk is [encrypted](INSTALLER.md#installing), unless you turned that off | |
 | Strangers can read your private repository | Doma checks before the first push, and warns you. Secrets in it are encrypted | 30 |

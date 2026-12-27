@@ -18,6 +18,7 @@ use std::process::{Child, Command, Stdio};
 pub const OWN_APPS: &[&str] = &[
     "about",
     "calculator",
+    "terminal",
     "confirm",
     "taskbar",
     "explorer",

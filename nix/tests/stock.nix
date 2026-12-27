@@ -27,7 +27,6 @@
       # The apps of nix/starter, as its owner gets them: without settings of a test.
       environment.systemPackages = [
         pkgs.firefox
-        pkgs.foot
       ];
     };
 }

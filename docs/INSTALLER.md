@@ -23,7 +23,7 @@ Before building, Doma shows:
 
 ### Making the first image
 
-The image of a release comes from the source, without a running Doma to export from. It is an offline one, with Firefox and a terminal, for a new account:
+The image of a release comes from the source, without a running Doma to export from. It is an offline one, with Firefox, for a new account:
 
 ```sh
 nix build .#image                                     # result/doma.iso

@@ -2218,7 +2218,12 @@ impl Session {
 
     fn places(&self) -> Places {
         let get = |name: &str| self.base.get(OsStr::new(name)).cloned();
-        Places::from_environment(get, &self.home)
+        let mut places = Places::from_environment(get, &self.home);
+        // Terminal comes with the build and starts as any other app, also where no system has installed it.
+        let build = &self.machine.plan().build;
+        places.data.push(build.join("share"));
+        places.programs.push(build.join("bin"));
+        places
     }
 
     /// Where programs start.

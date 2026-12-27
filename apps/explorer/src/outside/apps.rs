@@ -116,14 +116,6 @@ impl Apps {
         None
     }
 
-    /// An app that shows a terminal.
-    pub fn terminal(&self) -> Option<App> {
-        // `for_mime` knows nothing about these, but their desktop files say what they are.
-        self.installed()
-            .into_values()
-            .find(|app| app.mimes.iter().any(|mime| mime == TERMINAL))
-    }
-
     /// The lists of choices, the most important first.
     fn lists(&self) -> Vec<String> {
         let places = self
@@ -171,9 +163,6 @@ impl Apps {
     }
 }
 
-/// Stands in for a MIME type: this app is a terminal.
-const TERMINAL: &str = "x-doma/terminal";
-
 fn parse(id: &str, text: &str) -> App {
     let mut app = App {
         id: id.into(),
@@ -194,9 +183,6 @@ fn parse(id: &str, text: &str) -> App {
         match key.trim() {
             "Name" => app.name = value.into(),
             "MimeType" => app.mimes.extend(list().map(String::from)),
-            "Categories" if list().any(|part| part == "TerminalEmulator") => {
-                app.mimes.push(TERMINAL.into())
-            }
             "NoDisplay" => app.hidden = value == "true",
             "Terminal" => app.terminal = value == "true",
             // Written over an app of the system to remove it.
@@ -284,7 +270,7 @@ mod tests {
         assert_eq!(name("text/plain").as_deref(), Some("Pad"));
         assert_eq!(name("application/toml").as_deref(), Some("Pad"));
         assert_eq!(name("image/png"), None);
-        assert_eq!(apps.terminal().unwrap().id, "kde-term");
+        assert_eq!(apps.installed()["kde-term"].name, "Term");
         let scene = dir.path().join("robot");
         fs::write(&scene, "BLENDER-v500").unwrap();
         assert_eq!(apps.for_file(&scene).unwrap().id, "blender");

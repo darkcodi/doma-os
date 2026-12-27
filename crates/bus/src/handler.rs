@@ -10,6 +10,30 @@ pub const MAIL: &str = "x-scheme-handler/mailto";
 
 /// The ID of the app: the one that somebody has chosen, or else the first that is installed. Reads a few files.
 pub fn find(kind: &str) -> Option<String> {
+    let (settings, apps) = folders();
+    find_in(kind, &settings, &apps)
+}
+
+/// The ID of the app that shows a terminal. It is Doma's own, unless the person names another one in `xdg-terminals.list`.
+/// `xdg-terminal-exec` reads the same file.
+pub fn terminal() -> String {
+    let (settings, apps) = folders();
+    terminal_in(&settings, &apps).unwrap_or_else(|| "terminal".into())
+}
+
+fn terminal_in(settings: &[PathBuf], apps: &[PathBuf]) -> Option<String> {
+    let own = std::fs::read_to_string(settings.first()?.join("xdg-terminals.list")).ok()?;
+    // Other lines are comments, or say something about apps that aren't named.
+    let ids = own.lines().map(str::trim);
+    let ids = ids.filter(|line| line.starts_with(|sign: char| sign.is_alphanumeric()));
+    let mut ids = ids.map(|line| line.split(':').next().unwrap_or(line));
+    let is_there = |id: &&str| apps.iter().any(|folder| folder.join(id).is_file());
+    let id = ids.find(is_there)?;
+    Some(id.trim_end_matches(".desktop").to_owned())
+}
+
+/// Where people choose apps, and where apps are.
+fn folders() -> (Vec<PathBuf>, Vec<PathBuf>) {
     let list = |name: &str, usual: &str| -> Vec<PathBuf> {
         let folders = std::env::var_os(name).filter(|folders| !folders.is_empty());
         std::env::split_paths(&folders.unwrap_or_else(|| usual.into())).collect()
@@ -22,8 +46,8 @@ pub fn find(kind: &str) -> Option<String> {
     settings.extend(list("XDG_CONFIG_DIRS", "/etc/xdg"));
     let mut apps = vec![own("XDG_DATA_HOME", ".local/share")];
     apps.extend(list("XDG_DATA_DIRS", "/run/current-system/sw/share"));
-    let apps: Vec<PathBuf> = apps.iter().map(|data| data.join("applications")).collect();
-    find_in(kind, &settings, &apps)
+    let apps = apps.iter().map(|data| data.join("applications")).collect();
+    (settings, apps)
 }
 
 fn find_in(kind: &str, settings: &[PathBuf], apps: &[PathBuf]) -> Option<String> {
@@ -110,5 +134,18 @@ mod tests {
         let list = "[Default Applications]\nx-scheme-handler/https=gone.desktop;zen.desktop\n";
         std::fs::write(at("config/mimeapps.list"), list).unwrap();
         assert_eq!(find_in(WEB, &settings, &apps).as_deref(), Some("zen"));
+    }
+
+    #[test]
+    fn another_terminal_is_a_choice() {
+        let folder = tempfile::tempdir().unwrap();
+        let at = |name: &str| folder.path().join(name);
+        std::fs::create_dir(at("apps")).unwrap();
+        let (settings, apps) = ([at("")], [at("apps")]);
+        assert_eq!(terminal_in(&settings, &apps), None);
+        std::fs::write(at("apps/kitty.desktop"), "").unwrap();
+        let list = "# mine\n/execarg_default:x\ngone.desktop\nkitty.desktop:new\n";
+        std::fs::write(at("xdg-terminals.list"), list).unwrap();
+        assert_eq!(terminal_in(&settings, &apps).as_deref(), Some("kitty"));
     }
 }

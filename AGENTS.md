@@ -127,6 +127,7 @@ What an app decides is in its library and is tested without a window. How it loo
 | `apps/history` | `doma-history-app` | Going back and forth between versions |
 | `apps/share`, `apps/about` | `doma-share`, `doma-about` | Handing over a setup; the Doma build and profile that are running |
 | `apps/calculator` | `doma-calculator` | Calculator, as in Windows 2000. Its cases are in `src/model/tests.rs` |
+| `apps/terminal` | `doma-terminal` | Terminal: a shell in a window. `src/lib.rs` says what each file does. What `vim`, `htop` and others have written is in `tests/recordings` |
 | `apps/taskbar`, `apps/search`, `apps/notifications` | `doma-taskbar`, `doma-search`, `doma-notifications` | Parts of the desktop that are always there: the bar with the main menu and the tray, Search, and the balloons |
 | `apps/confirm` | `doma-confirm` | Asks when a program from outside Doma wants a change |
 | `apps/greeter`, `apps/lock` | `doma-greeter`, `doma-lock` | Signing in and unlocking. They share the card with the password |

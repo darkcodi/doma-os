@@ -79,6 +79,15 @@ pub fn order(arguments: impl IntoIterator<Item = String>) -> Result<Order, Strin
     Ok(order)
 }
 
+impl Order {
+    /// Whoever starts it in a folder wants to work there, as Explorer does. The session starts all others at home.
+    pub fn or_in(mut self, folder: std::io::Result<PathBuf>) -> Order {
+        let own = folder.ok().filter(|folder| folder.parent().is_some());
+        self.folder = self.folder.or(own);
+        self
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

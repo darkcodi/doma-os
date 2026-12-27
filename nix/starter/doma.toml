@@ -5,7 +5,7 @@ name = "Doma"
 build = "0.1.0"
 
 [software]
-apps = ["firefox", "foot"]
+apps = ["firefox"]
 
 [keep]
 folders = [

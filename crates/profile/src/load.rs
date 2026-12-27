@@ -50,6 +50,7 @@ const OWN_APPS: &[&str] = &[
     "share",
     "about",
     "calculator",
+    "terminal",
 ];
 
 /// All files of a profile, checked, with their comments and spacing.

@@ -423,6 +423,21 @@ The calculator of Windows 2000 in its standard view, in the main menu under **Ap
 - **Every button has its key,** which presses it visibly: the digits and signs, also on the number pad without Num Lock, `Enter` for **=**, `Esc` for **C**, `Delete` for **CE**, `F9` for **+/-**, `R` for **1/x**, `@` for **sqrt**, and `Ctrl` with `L`, `R`, `M` and `P` for the memory. The tooltips say so.
 - **It remembers** whether digits stand in groups, and nothing else.
 
+### Terminal
+
+A shell in a window, for people who work with commands every day and for those who paste one once a year. It is in the main menu under **Apps**, beside it as a small icon, and Search finds it as *console* and *cmd*, too. Explorer opens it in the present folder, and apps that need a terminal open in it.
+
+- **It is calm.** Black on white, as every other window, or light on black. There is a menu bar, the text and nothing else. Tabs show once there are two.
+- **A tab is called after what runs in it,** and otherwise after its folder. A new one begins in the folder of the present one. One where something rang has a mark, and so has the button in the taskbar. Nothing makes a sound.
+- **It asks before something is lost.** Closing a tab or a window in which a program runs says which one. At an empty prompt, it just closes. Pasting several lines asks first if the program would run each of them at once.
+- **A program that fails can still be read.** If Terminal was opened for one program and that ends with an error, the window stays until you press `Return`.
+- **Links show where they lead.** With `Ctrl`, a click opens an address or a file, and the pointer shows the true address before that. Only web pages, mail and files open, a file never runs, and words that look like another address than the one behind them are no link.
+- **What a program writes is never trusted.** It can put something on the clipboard and never read it, and nothing that it writes runs a command.
+- **The keys are those of other terminals.** `Ctrl+Shift` goes with the letters that people know from other apps: `C`, `V`, `F`, `T`, `W`. `Ctrl+C` stops the program, as always. `Alt` with a letter belongs to the program, so the menus open with `Alt` alone. With `Shift`, the mouse selects also where a program wants it for itself, and with `Alt` it selects a block.
+- **Five settings,** under **View > Settings**: the colors, the size of the letters, the shape of the cursor, whether it blinks, and how many lines stay. They belong to the person and not to the profile. A cursor that blinks stops after ten seconds without anything new, because each blink wakes up the computer.
+
+Whoever likes another terminal better installs it and names its desktop file in `~/.config/xdg-terminals.list`. Explorer and apps use that one then.
+
 ### Unlocking the disk
 
 If the disk is encrypted, Doma asks for its passphrase before anything else runs. The screen is the blue of the desktop, with a dialog at the place where you sign in a moment later. In its banner it is night, and the three houses of the logo are dark. A light goes on with each letter you type. The right passphrase brings the day, and a thin line moves until Doma has started.

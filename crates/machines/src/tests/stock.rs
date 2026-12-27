@@ -61,8 +61,8 @@ fn use_the_apps() {
     machine().wait_for_file(FIREFOX, PATIENCE);
     // It writes some of its files only after a while.
     sleep(Duration::from_secs(10));
-    open_app("foot");
-    wait_for_window("foot");
+    open_app("terminal");
+    wait_for_window("terminal");
     machine().send_chars("less /etc/os-release\n");
     sleep(Duration::from_secs(1));
     machine().send_chars("qexit\n");

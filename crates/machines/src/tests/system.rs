@@ -93,8 +93,9 @@ pub fn test() {
     ));
     machine().succeed(format!("{user} start pipewire.service"));
 
-    subtest("Without a terminal, no program claims to open one");
-    machine().fail("test -e /run/current-system/sw/bin/xdg-terminal-exec");
+    subtest("There is a terminal without installing one");
+    machine().succeed("test -x /run/current-system/sw/bin/doma-terminal");
+    machine().succeed("test -e /run/current-system/sw/share/applications/terminal.desktop");
 
     subtest("Apps can store passwords, and signing in opens the place for them");
     machine().succeed(format!(

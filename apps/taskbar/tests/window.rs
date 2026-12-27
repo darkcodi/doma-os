@@ -40,10 +40,6 @@ fn catalog() -> Catalog {
             ..app("firefox", "Firefox")
         },
         app("blender", "Blender"),
-        Installed {
-            kind: Some(Kind::Terminal),
-            ..app("terminal", "Terminal")
-        },
         app("editor", "Text Editor"),
         Installed {
             hidden: true,

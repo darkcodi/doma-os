@@ -1,0 +1,198 @@
+# docs/DESIGN.md, "Terminal": it is among the apps in the main menu, a command answers, everything can be copied and found, and it
+# asks before several lines are pasted and before something that runs is closed.
+schema = 1
+title = "A command runs in Terminal, its output is copied and found, and closing asks"
+fixture = "studio"
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "taskbar.start" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "taskbar.start" }
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "menu.apps" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "menu.apps" }
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "menu.terminal" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "menu.terminal" }
+
+[[step]]
+do = "wait"
+target = { window = "terminal", id = "terminal.screen" }
+until = { focused = true }
+timeout-ms = 20000
+
+# A shell that is the same on every computer.
+[[step]]
+do = "type"
+text = "exec env PS1='$ ' ENV= HISTFILE= sh -i"
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[step]]
+do = "type"
+text = "clear"
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[step]]
+do = "wait"
+target = { window = "terminal", id = "terminal.screen" }
+until = { value = "$" }
+timeout-ms = 20000
+
+[[step]]
+do = "type"
+text = "seq 3"
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[step]]
+do = "wait"
+target = { window = "terminal", id = "terminal.screen" }
+until = { value = "$ seq 3\n1\n2\n3\n$" }
+timeout-ms = 10000
+
+[[step]]
+do = "press"
+keys = "Ctrl+Shift+F"
+
+[[step]]
+do = "type"
+text = "4"
+
+[[step]]
+do = "wait"
+target = { window = "terminal", id = "terminal.find.said" }
+until = { name = "Not found:" }
+timeout-ms = 10000
+
+[[step]]
+do = "press"
+keys = "BackSpace"
+
+[[step]]
+do = "type"
+text = "2"
+
+[[step]]
+do = "wait"
+target = { window = "terminal", id = "terminal.find.said" }
+until = { name = "Find:" }
+timeout-ms = 10000
+
+[[step]]
+do = "press"
+keys = "Escape"
+
+[[step]]
+do = "wait"
+target = { window = "terminal", id = "terminal.screen" }
+until = { focused = true }
+timeout-ms = 10000
+
+[[step]]
+do = "press"
+keys = "Ctrl+Shift+A"
+
+[[step]]
+do = "press"
+keys = "Ctrl+Shift+C"
+
+[[step]]
+do = "type"
+text = "clear; cat"
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[step]]
+do = "wait"
+target = { window = "terminal", id = "terminal.screen" }
+until = { value = "" }
+timeout-ms = 10000
+
+[[step]]
+do = "press"
+keys = "Ctrl+Shift+V"
+
+[[step]]
+do = "wait"
+target = { window = "terminal", id = "terminal.asks-paste.question" }
+until = { name = "Paste 5 lines?" }
+timeout-ms = 10000
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[step]]
+do = "wait"
+target = { window = "terminal", id = "terminal.screen" }
+until = { value = "$ seq 3\n1\n2\n3\n$$ seq 3\n1\n2\n3" }
+timeout-ms = 10000
+
+[[step]]
+do = "press"
+keys = "Ctrl+Shift+Q"
+
+[[step]]
+do = "wait"
+target = { window = "terminal", id = "terminal.asks-close.more" }
+until = { name = "“cat” is still running. It ends, and what isn’t saved in there is lost." }
+timeout-ms = 10000
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[step]]
+do = "wait"
+target = { window = "terminal", id = "terminal.screen" }
+until = { gone = true }
+timeout-ms = 10000
+
+# At rest, nothing happens.
+[[step]]
+do = "run"
+command = ["terminal"]
+
+[[step]]
+do = "wait"
+target = { window = "terminal", id = "terminal.screen" }
+until = { focused = true }
+timeout-ms = 20000
+
+[[step]]
+do = "settle"
+quiet-ms = 3000
+timeout-ms = 30000
+
+[[expect]]
+do = "stats"
+for-ms = 5000
+program = "terminal"
+frames = 0
+wakeups = 0

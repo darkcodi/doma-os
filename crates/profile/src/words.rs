@@ -284,6 +284,7 @@ const OWN: &[(&str, &str)] = &[
     ("settings", "Control Panel"),
     ("share", "Share"),
     ("software", "Software"),
+    ("terminal", "Terminal"),
     ("updates", "Updates"),
 ];
 

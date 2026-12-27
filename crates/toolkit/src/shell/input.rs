@@ -465,6 +465,7 @@ pub(super) fn translate(event: &KeyEvent, mods: Mods, repeat: bool) -> KeyPress 
             latin: letter,
             repeat,
             code: Some(event.raw_code),
+            real: None,
         };
     }
     let symbol = event.keysym;

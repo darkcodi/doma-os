@@ -34,11 +34,10 @@ pub struct App {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Browser,
-    Terminal,
 }
 
 /// Doma's own apps: short name, name and icon.
-const OWN: [(&str, &str, &str); 13] = [
+const OWN: [(&str, &str, &str); 14] = [
     ("explorer", "Explorer", "explorer"),
     ("software", "Software", "software"),
     ("settings", "Control Panel", "settings"),
@@ -47,6 +46,7 @@ const OWN: [(&str, &str, &str); 13] = [
     ("updates", "Updates", "updates"),
     ("share", "Share", "share"),
     ("calculator", "Calculator", "calculator"),
+    ("terminal", "Terminal", "terminal"),
     ("about", "About Doma", "doma"),
     ("changes", "Your changes", "changes"),
     ("welcome", "Welcome to Doma", "doma"),
@@ -54,7 +54,7 @@ const OWN: [(&str, &str, &str); 13] = [
     ("installer", "Install Doma", "installer"),
 ];
 /// Those that have no line of their own in the main menu, and stand below the installed ones.
-const AMONG_APPS: [&str; 3] = ["calculator", "changes", "share"];
+const AMONG_APPS: [&str; 4] = ["calculator", "terminal", "changes", "share"];
 
 /// Every app that can be opened.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -96,24 +96,17 @@ impl Catalog {
 
     /// What a small icon beside the main menu opens: Explorer, a browser and a terminal.
     pub fn quick(&self) -> Vec<App> {
-        // By its name if it is the usual one, and otherwise by what it says it is.
-        let of = |kind: Kind, usual: &str| {
-            let named = self.installed().find(|app| app.id.contains(usual));
-            let same = || self.installed().find(|app| app.kind == Some(kind));
-            named.or_else(same).cloned()
-        };
-        let browser = of(Kind::Browser, "firefox").map(|app| App {
+        // Firefox if it is there, and otherwise the first that says it is one.
+        let usual = self.installed().find(|app| app.id.contains("firefox"));
+        let same = || self.installed().find(|app| app.kind == Some(Kind::Browser));
+        let browser = usual.or_else(same).cloned().map(|app| App {
             icon: Icon::look("browser"),
-            ..app
-        });
-        let terminal = of(Kind::Terminal, "foot").map(|app| App {
-            icon: Icon::look("terminal"),
             ..app
         });
         Catalog::own("explorer")
             .into_iter()
             .chain(browser)
-            .chain(terminal)
+            .chain(Catalog::own("terminal"))
             .collect()
     }
 
@@ -246,12 +239,11 @@ mod tests {
         let ids = |catalog: &Catalog| -> Vec<String> {
             catalog.quick().into_iter().map(|app| app.id).collect()
         };
-        assert_eq!(ids(&Catalog::default()), ["explorer"]);
+        assert_eq!(ids(&Catalog::default()), ["explorer", "terminal"]);
         let all = Catalog::new(vec![
             of("chromium", Kind::Browser),
             of("org.mozilla.firefox", Kind::Browser),
-            of("kitty", Kind::Terminal),
         ]);
-        assert_eq!(ids(&all), ["explorer", "org.mozilla.firefox", "kitty"]);
+        assert_eq!(ids(&all), ["explorer", "org.mozilla.firefox", "terminal"]);
     }
 }

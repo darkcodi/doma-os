@@ -330,11 +330,9 @@ impl Services {
                 News::Opened { path, result }
             }
             Ask::Terminal(folder) => {
-                let result = match self.apps_look(|apps| apps.terminal()).await {
-                    Some(app) => self.start(&app.id, &[text(&folder)]).await,
-                    None => Err("no terminal is installed. You find one in Software".into()),
-                };
-                failed("A terminal", result)?
+                let app = tokio::task::spawn_blocking(doma_bus::handler::terminal).await;
+                let app = app.unwrap_or_else(|_| "terminal".into());
+                failed("Terminal", self.start(&app, &[text(&folder)]).await)?
             }
             Ask::Software(app) => {
                 let address: Vec<String> = app
