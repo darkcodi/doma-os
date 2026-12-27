@@ -5,6 +5,9 @@ use super::*;
 use serde::{Deserialize, Serialize};
 use std::sync::LazyLock;
 
+/// The place with Home, the drives and the Trash in it.
+pub const COMPUTER: &str = "My Computer";
+
 /// Steps back that a window remembers.
 const MOST_STEPS: usize = 50;
 
@@ -117,7 +120,7 @@ impl Explorer {
     /// The name of a place, for the title of a window. A drive has the one its owner gave it.
     pub fn name_of_place(&self, place: &Place) -> String {
         match place {
-            Place::Computer => "Doma".into(),
+            Place::Computer => COMPUTER.into(),
             Place::Trash => "Trash".into(),
             Place::Cleared => "Cleared away".into(),
             Place::Folder(folder) => {
@@ -440,7 +443,13 @@ impl Explorer {
         let known = [Place::Computer, Place::Trash, Place::Cleared]
             .into_iter()
             .chain([Place::Folder(self.home.path().to_owned())])
-            .find(|place| self.name_of_place(place).eq_ignore_ascii_case(typed));
+            .find(|place| self.name_of_place(place).eq_ignore_ascii_case(typed))
+            // What it was called at first.
+            .or_else(|| {
+                typed
+                    .eq_ignore_ascii_case("Doma")
+                    .then_some(Place::Computer)
+            });
         let path = typed
             .starts_with("file://")
             .then(|| from_address(typed))

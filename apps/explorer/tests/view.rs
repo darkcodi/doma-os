@@ -320,7 +320,7 @@ fn every_place_has_the_same_window() {
     s.look("projects");
     s.click("explorer.up");
     s.click("explorer.up");
-    assert_eq!(s.app.windows()[0].title, "Doma");
+    assert_eq!(s.app.windows()[0].title, "My Computer");
     s.look("computer");
     // The arrow beside Back shows the way.
     s.app.point_at("explorer.back", 0.95, 0.5);

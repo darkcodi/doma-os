@@ -25,6 +25,16 @@ pub struct Thing_ {
     file: bool,
 }
 
+impl Thing_ {
+    /// The end of its ID: the name, or the first one that **My Computer** had.
+    fn id(&self) -> &str {
+        match self.key.as_str() {
+            "/Doma" => "Doma",
+            _ => &self.name,
+        }
+    }
+}
+
 /// Everything on the desktop, in the order of the keyboard: what is always there first, then the files.
 fn all(files: &Explorer, folder: &Folder) -> Vec<Thing_> {
     let fixed = files.fixed().into_iter().map(|fixed| Thing_ {
@@ -248,7 +258,7 @@ fn icon_view(
         .align(Align::Center)
         .gap(sizes.label_gap)
         .width(sizes.cell[0])
-        .id(format!("desktop.item.{}", one.name))
+        .id(format!("desktop.item.{}", one.id()))
         .role(if one.folder { Role::Folder } else { Role::File })
         .name(one.name.as_str())
         .selected(selected)

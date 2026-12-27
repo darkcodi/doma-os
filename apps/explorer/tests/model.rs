@@ -52,7 +52,12 @@ fn a_doma_that_runs_from_a_drive_has_the_installer_on_its_desktop() {
         projects: false,
         installer: true,
     });
-    assert_eq!(names(&s), ["Doma", "Home", "Install Doma", "Trash"]);
+    assert_eq!(names(&s), ["My Computer", "Home", "Install Doma", "Trash"]);
+    assert_eq!(
+        s.files.fixed()[0].key(),
+        "/Doma",
+        "it stays where it was put"
+    );
     s.hold(|ask| *ask == Ask::Installer);
     s.files.open("desktop", "/Install Doma".as_ref());
     assert_eq!(s.files.asks(), [Ask::Installer]);
@@ -193,7 +198,7 @@ fn one_window_goes_from_folder_to_folder_and_back() {
     assert_eq!((s.title("~").as_str(), names(&s).len()), ("Home", 0));
     // Above Home is the computer, with the Trash in it.
     s.click("~", "explorer.up");
-    assert_eq!(s.title("~"), "Doma");
+    assert_eq!(s.title("~"), "My Computer");
     s.select("~", &["1"]);
     s.click("~", "explorer.open");
     assert_eq!(s.title("~"), "Trash");
@@ -202,6 +207,13 @@ fn one_window_goes_from_folder_to_folder_and_back() {
     s.files.typed("~", "explorer.address", "~/Projects/film");
     s.click("~", "explorer.address.go");
     assert_eq!(s.title("~"), "film");
+    // By its name, and by the one that it had first.
+    for name in ["my computer", "Doma"] {
+        s.files.typed("~", "explorer.address", name);
+        s.click("~", "explorer.address.go");
+        assert_eq!(s.title("~"), "My Computer");
+        s.click("~", "explorer.back");
+    }
     s.files.typed("~", "explorer.address", "~/nowhere");
     s.click("~", "explorer.address.go");
     assert_eq!(s.message().unwrap().0, "nowhere can't be opened.");
@@ -1399,7 +1411,7 @@ fn a_window_leaves_a_drive_that_is_taken_out() {
     });
     assert_eq!(s.message().unwrap().0, "Don't take STICK out yet.");
     s.hears(News::Drives(Vec::new()));
-    assert_eq!(s.title("doma"), "Doma", "the drive is gone");
+    assert_eq!(s.title("doma"), "My Computer", "the drive is gone");
 }
 
 #[test]

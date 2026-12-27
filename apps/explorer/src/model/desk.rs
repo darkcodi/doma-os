@@ -11,7 +11,7 @@ pub const DESK: &str = "desktop";
 /// Something on the desktop that isn't in `~/Desktop`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Thing {
-    /// The computer itself, with everything that is in it.
+    /// **My Computer**, with everything that is in it.
     Doma,
     Home,
     /// `~/Projects`, if there is one.
@@ -35,6 +35,8 @@ impl Fixed {
     pub fn key(&self) -> String {
         match &self.thing {
             Thing::Drive(id) => format!("/drive/{id}"),
+            // Where somebody has put it is saved below the name that it had first.
+            Thing::Doma => "/Doma".into(),
             _ => format!("/{}", self.name),
         }
     }
@@ -84,7 +86,7 @@ impl Explorer {
             thing,
         };
         let mut all = vec![
-            one("Doma", "computer", Thing::Doma),
+            one(COMPUTER, "computer", Thing::Doma),
             one("Home", "home", Thing::Home),
         ];
         if self.desk.installer {

@@ -2,7 +2,7 @@
 
 use crate::disk::transfer::Question;
 use crate::home::name_of;
-use crate::model::{Alert, Explorer, Include, Show, Unlock, Window, Work, WorkKind};
+use crate::model::{Alert, COMPUTER, Explorer, Include, Show, Unlock, Window, Work, WorkKind};
 use crate::words::{self, Now};
 use doma_toolkit::*;
 
@@ -216,7 +216,7 @@ fn question(work: &Work, cx: &ViewCx) -> View {
         }) => {
             let place = into
                 .file_name()
-                .map_or_else(|| "Doma".into(), crate::home::shown);
+                .map_or_else(|| COMPUTER.into(), crate::home::shown);
             let both = new.folder && old.folder;
             let bold = format!(
                 "There is a {}{name} in {place} already.",

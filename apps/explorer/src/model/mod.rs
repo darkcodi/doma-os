@@ -25,7 +25,7 @@ pub use choose::Choose;
 pub use desk::{DESK, Fixed, Thing};
 pub use dialogs::{Alert, AlertButton, Rename, Unlock};
 pub use folder::{Around, Folder, Look, Persistence, Reading, Row, Sort, View, natural};
-pub use frame::{Frame, Habits, Node, Place, Search, Step};
+pub use frame::{COMPUTER, Frame, Habits, Node, Place, Search, Step};
 pub use keep::{Keeping, Phase};
 pub use lists::{ClearedList, TrashList};
 pub use menus::{Item, Menu};

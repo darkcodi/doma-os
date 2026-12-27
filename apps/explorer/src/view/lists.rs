@@ -3,7 +3,7 @@
 use super::folder::{LIST, icon_of};
 use crate::home::shown;
 use crate::kinds::{Kind, kind_of};
-use crate::model::{ClearedList, Explorer, Node, Place, TrashList};
+use crate::model::{COMPUTER, ClearedList, Explorer, Node, Place, TrashList};
 use crate::words::{self, Now};
 use doma_toolkit::*;
 use std::collections::BTreeSet;
@@ -33,7 +33,7 @@ fn or_note(list: View, id: &str, words: Option<&str>) -> View {
 pub fn computer(files: &Explorer, rows: &BTreeSet<usize>, cx: &ViewCx) -> Parts {
     let all = files.in_computer();
     let list = Icons::new(LIST, all.len())
-        .name("Doma")
+        .name(COMPUTER)
         .selection(&selection(rows))
         .show(cx, |at| {
             let node = &all[at];
