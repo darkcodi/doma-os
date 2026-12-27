@@ -44,6 +44,9 @@ pub fn bytes(
         MouseButton::Left => 0,
         MouseButton::Middle => 1,
         MouseButton::Right => 2,
+        // As xterm says it.
+        MouseButton::Back => 128,
+        MouseButton::Forward => 129,
     };
     let own = match did {
         Did::Press(own) | Did::LetGo(own) => button(own),

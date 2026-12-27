@@ -101,6 +101,9 @@ pub enum Button {
     Left,
     Right,
     Middle,
+    /// At the side of a mouse.
+    Back,
+    Forward,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

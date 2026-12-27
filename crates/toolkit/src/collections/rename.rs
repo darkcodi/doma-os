@@ -23,13 +23,15 @@ const LEAST: f32 = 40.0;
 /// text, and give it the keyboard with [`Cx::focus`](crate::Cx::focus). The name without its ending is selected.
 ///
 /// The app hears [`What::Change`] as from any field, [`What::Submit`] for `Return` and when the keyboard goes elsewhere,
-/// for example with a click beside it, and [`What::Cancel`] for `Esc`. Then stop showing it, and give the keyboard back
+/// for example with a click beside it, [`What::Cancel`] for `Esc`, and [`What::Key`] for `Tab`, which is a good way to the
+/// name of the next file. Then stop showing it, and give the keyboard back
 /// to the list. A name that is taken: keep showing it, with [`View::invalid`] before [`in_place`].
 #[track_caller]
 pub fn rename_field(id: impl Into<String>, text: impl Into<Words>, cx: &ViewCx) -> View {
     let text = text.into();
     let stem = stem(&text);
-    in_place(text_field(id, text).name("New name").select(0..stem), cx)
+    let field = text_field(id, text).name("New name").select(0..stem);
+    in_place(field.tells_tab(), cx)
 }
 
 /// Makes a field ready to stand in a row: as low as the row, and done as soon as the keyboard goes elsewhere.

@@ -16,7 +16,7 @@ use smithay::{
 
 use super::keys::{self, Stroke};
 use crate::{
-    seat::{Input as Real, LEFT, MIDDLE, RIGHT},
+    seat::{BACK, FORWARD, Input as Real, LEFT, MIDDLE, RIGHT},
     state::State,
 };
 
@@ -228,5 +228,7 @@ fn code(button: Button) -> u32 {
         Button::Left => LEFT,
         Button::Right => RIGHT,
         Button::Middle => MIDDLE,
+        Button::Back => BACK,
+        Button::Forward => FORWARD,
     }
 }

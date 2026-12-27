@@ -703,6 +703,9 @@ fn to_button(code: u32) -> Option<MouseButton> {
         0x110 => Some(MouseButton::Left),
         0x111 => Some(MouseButton::Right),
         0x112 => Some(MouseButton::Middle),
+        // What mice call their buttons at the side differs, and other programs take both for the same.
+        0x113 | 0x116 => Some(MouseButton::Back),
+        0x114 | 0x115 => Some(MouseButton::Forward),
         _ => None,
     }
 }

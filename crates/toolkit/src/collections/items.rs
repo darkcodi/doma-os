@@ -272,6 +272,7 @@ impl Items {
                 }
             }
             MouseButton::Left => self.select(item, mods, cx),
+            MouseButton::Middle => cx.tell(What::OpenBeside(item)),
             MouseButton::Right if !self.selection.contains(item) => {
                 self.select(item, Mods::NONE, cx);
             }

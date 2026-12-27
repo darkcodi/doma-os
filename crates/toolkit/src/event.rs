@@ -26,12 +26,16 @@ pub enum What {
     Activate,
     /// The row with this number was opened: by double-click or `Return`. A control that isn't a list says 0.
     Open(usize),
+    /// The middle button was used on the row with this number. If it is a place, it opens in a window of its own.
+    OpenBeside(usize),
     /// The selection of a list should become this one. Put it into your state, or the list doesn't change.
     Select(Selection),
     /// A check box, field, slider or choice should become this. Put it into your state.
     Change(Value),
     /// `Return` in a field.
     Submit,
+    /// `Tab` in a field with a list [below it](crate::View::guesses). The field should say what this item stands for.
+    Complete(String),
     /// `Esc`, with no menu open and nobody else interested.
     Cancel,
     /// A key that nothing in the window wanted.
@@ -457,6 +461,23 @@ pub enum MouseButton {
     Left,
     Right,
     Middle,
+    /// At the side of a mouse, for the way back. No control sees it, see [`MouseButton::keys`].
+    Back,
+    /// The other one there.
+    Forward,
+}
+
+impl MouseButton {
+    /// The keys that a button at the side of a mouse stands for: `Alt+Left` and `Alt+Right`. So every app that has **Back** in its
+    /// menus, or on a tool with these keys, has it on the mouse as well. Other apps never hear of the button.
+    pub fn keys(self) -> Option<KeyPress> {
+        let key = match self {
+            MouseButton::Back => Key::Left,
+            MouseButton::Forward => Key::Right,
+            _ => return None,
+        };
+        Some(KeyPress::new(key, Mods::ALT))
+    }
 }
 
 #[cfg(test)]

@@ -23,6 +23,11 @@ pub use number::Number;
 
 use crate::{control::InputCx, geometry::Rect};
 
+/// The app is about to complete what was typed in the field with this key.
+pub(crate) fn will_complete(memory: &mut crate::memory::Memory, key: u64) {
+    memory.state::<edit::Edit>(key).completes = true;
+}
+
 /// Scrolls a text of many lines until the cursor shows. A field of one line does that when it is drawn.
 fn keep_in_view(edit: &edit::Edit, caret: Rect, rules: edit::Rules, cx: &mut InputCx) {
     let Some(scrolled) = cx.scrolled.filter(|_| rules.lines) else {

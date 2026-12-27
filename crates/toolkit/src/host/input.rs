@@ -216,6 +216,13 @@ impl Host {
         self.stop_gliding(id);
         self.hide_tip();
         let Some(mut win) = self.at(id) else { return };
+        if let Some(keys) = button.keys() {
+            self.close_menus();
+            if let Some(win) = self.at(id).filter(|_| self.drag.is_none()) {
+                self.use_shortcut(win, &keys);
+            }
+            return;
+        }
         let Some(at) = self.wins[win].pointer else {
             return;
         };
@@ -240,6 +247,9 @@ impl Host {
             button,
             count,
         });
+        self.stop_helping();
+        let Some(now) = self.at(id) else { return };
+        win = now;
         let mut chain = self.chain_at(win, at);
         if self.menus_open() {
             // The titles of a menu bar and the button of an open menu decide themselves.
@@ -308,6 +318,9 @@ impl Host {
     }
 
     pub fn pointer_released(&mut self, id: WinId, button: MouseButton) {
+        if button.keys().is_some() {
+            return;
+        }
         if self.drag.is_some() {
             self.drop_here();
             return;
@@ -958,7 +971,11 @@ impl Host {
             }
             return;
         }
-        if self.menus_open() {
+        if self.menus.first().is_some_and(|menu| menu.helps.is_some()) {
+            if self.help_key(press) {
+                return;
+            }
+        } else if self.menus_open() {
             self.menu_key(press);
             return;
         }

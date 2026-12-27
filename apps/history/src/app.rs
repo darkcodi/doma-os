@@ -53,9 +53,11 @@ impl History {
         let mut parts = vec![tool_bar([
             tool("history.back", "back")
                 .words("Back")
+                .shortcut("Alt+Left")
                 .enabled(shown.can_go_back),
             tool("history.forward", "forward")
                 .words("Forward")
+                .shortcut("Alt+Right")
                 .enabled(shown.can_go_forward),
             tool_line(),
             tool("history.show-diff", "diff")

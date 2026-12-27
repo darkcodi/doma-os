@@ -122,6 +122,8 @@ pub struct Columns {
     widths: Vec<f32>,
     /// How wide the list is, if that is known. Then a column can't push others out of it.
     room: Option<f32>,
+    /// A right-click on the names opens a menu.
+    menu: bool,
 }
 
 impl Columns {
@@ -132,6 +134,13 @@ impl Columns {
             list,
             ..Columns::default()
         }
+    }
+
+    /// A right-click on the names opens a menu of their own, to choose which of them show. [`App::menu`](crate::App::menu) says
+    /// what is in it, for the ID `<list>.columns`.
+    pub fn with_names_menu(mut self) -> Columns {
+        self.menu = true;
+        self
     }
 
     /// The order a list has in the beginning. A sign beside the name of the column shows it.
@@ -389,6 +398,7 @@ impl Columns {
         let mut header = row(cells).surface(Part::Header).role(Kit::Row);
         header.id = format!("{list}.columns");
         header.name = "Columns".into();
+        header.has_menu = self.menu;
         header.lay.min_width = self.wide().map(Len::Px);
         // The strips where lines are taken reach beyond their cells. That is no reason to scroll.
         header.lay.clip = true;

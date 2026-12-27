@@ -60,6 +60,8 @@ pub(super) struct Edit {
     away: bool,
     /// It had the keyboard before.
     visited: bool,
+    /// What the app shows next completes what was typed, so whoever types goes on behind it.
+    pub completes: bool,
 }
 
 /// What lines were made for: the version of the text, where something unfinished is in it, how it is written, and the
@@ -90,8 +92,24 @@ const ALL: &str = "text.select-all";
 const DOT: &str = "•";
 
 impl Edit {
+    /// The same, and what was selected at first is so again as soon as the app shows other words: they are about something else.
+    pub fn follow_first(
+        &mut self,
+        shown: &Words,
+        settled: bool,
+        rules: Rules,
+        first: Option<&Range<usize>>,
+    ) {
+        let before = self.version;
+        self.follow(shown, settled, rules);
+        if let Some(first) = first.filter(|_| self.version != before) {
+            self.select(self.fit(first.start), self.fit(first.end));
+        }
+    }
+
     /// Takes over what the app shows. `settled` means that the app has seen every change that was made here.
     pub fn follow(&mut self, shown: &Words, settled: bool, rules: Rules) {
+        let completes = std::mem::take(&mut self.completes);
         if **shown == *self.text {
             self.seen = Some(shown.clone());
             return;
@@ -108,10 +126,10 @@ impl Edit {
         self.text = shown.to_string();
         self.history.forget();
         self.version += 1;
-        if rules.whole {
+        if rules.whole && !completes {
             self.select(0, self.text.len());
             self.fresh = true;
-        } else if at_end {
+        } else if at_end || completes {
             self.select(self.text.len(), self.text.len());
         } else {
             let (anchor, head) = (self.fit(self.anchor), self.fit(self.head.index));
@@ -433,7 +451,7 @@ pub(super) fn input(
     tell: impl FnOnce(&str, &mut InputCx),
 ) -> bool {
     let mut edit = std::mem::take(cx.state::<Edit>());
-    edit.follow(shown, false, rules);
+    edit.follow_first(shown, false, rules, first);
     let before = edit.text.clone();
     let taken = handle(&mut edit, rules, hand, first, input, cx);
     if edit.text != before {

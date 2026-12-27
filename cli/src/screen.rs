@@ -93,6 +93,9 @@ enum MouseButton {
     Left,
     Right,
     Middle,
+    /// At the side of a mouse, as Forward
+    Back,
+    Forward,
 }
 
 #[derive(Debug, Subcommand)]
@@ -579,6 +582,8 @@ pub fn run(args: Args) -> Result<Said> {
                     MouseButton::Left => Button::Left,
                     MouseButton::Right => Button::Right,
                     MouseButton::Middle => Button::Middle,
+                    MouseButton::Back => Button::Back,
+                    MouseButton::Forward => Button::Forward,
                 },
                 count,
                 held,

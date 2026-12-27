@@ -71,6 +71,8 @@ impl Host {
                 from_app,
                 list,
                 at_pointer: matches!(place, MenuPlace::At(_)),
+                by_key: false,
+                helps: None,
                 more: false,
                 trail: Vec::new(),
             },
@@ -148,6 +150,130 @@ impl Host {
 
     pub fn close_menus(&mut self) {
         self.close_menus_from(0);
+    }
+
+    // The list below a field that somebody types in.
+
+    /// Whether this window is such a list. It never holds the keyboard.
+    pub fn only_helps(&self, id: WinId) -> bool {
+        let menu = self.menus.first();
+        menu.is_some_and(|menu| menu.win == id && menu.helps.is_some())
+    }
+
+    /// Something was typed, so the app may know what fits. What was marked before is about other words.
+    pub(super) fn has_typed(&mut self, win: usize, field: &str) {
+        let own = &self.wins[win];
+        let focus = own.focus.and_then(|key| own.element(key));
+        let helps = focus.is_some_and(|focus| {
+            let view = &own.elements[focus].view;
+            let control = view.control.as_ref();
+            let control =
+                control.and_then(|c| c.as_any().downcast_ref::<crate::text_input::Field>());
+            view.id == field && control.is_some_and(|control| control.guesses)
+        });
+        if !helps {
+            return;
+        }
+        self.typing = Some((own.id, field.to_owned()));
+        if self.menus.first().is_some_and(|menu| menu.helps.is_some()) {
+            self.mark_by_key(0, None);
+        }
+    }
+
+    /// Nobody types there any more, or wants no help.
+    pub(super) fn stop_helping(&mut self) {
+        self.typing = None;
+        if self.menus.first().is_some_and(|menu| menu.helps.is_some()) {
+            self.close_menus();
+        }
+    }
+
+    /// Opens the list if something fits what is being typed. While it is open, [`Host::refresh_menus`] keeps it up to date.
+    pub(super) fn help_typing(&mut self) {
+        let Some((id, field)) = self.typing.clone() else {
+            return;
+        };
+        let Some(win) = self.at(id) else {
+            return self.stop_helping();
+        };
+        let own = &self.wins[win];
+        let focus = own.focus.and_then(|key| own.element(key));
+        let Some(focus) = focus.filter(|at| own.elements[*at].view.id == field && own.active)
+        else {
+            return self.stop_helping();
+        };
+        if self.menus_open() {
+            return;
+        }
+        let owner_id = format!("{field}.guess");
+        let items = self.app.menu(&own.spec.key, &owner_id);
+        // The list is as wide as the whole field, with its icon and its arrow.
+        let Some(whole) = own.elements[focus].parent.filter(|_| !items.is_empty()) else {
+            return;
+        };
+        let (anchor, owner_key) = (own.elements[whole].rect, own.elements[whole].key);
+        self.add_menu(
+            win,
+            anchor,
+            OpenMenu {
+                win: 0,
+                items,
+                hot: None,
+                reveal: None,
+                owner: id,
+                owner_key,
+                owner_id,
+                from_app: true,
+                list: true,
+                at_pointer: false,
+                by_key: false,
+                helps: Some(field),
+                more: false,
+                trail: Vec::new(),
+            },
+        );
+    }
+
+    /// A key while the list is open. False if it is for the field.
+    pub(super) fn help_key(&mut self, press: &KeyPress) -> bool {
+        let menu = &self.menus[0];
+        let (owner, Some(field)) = (menu.owner, menu.helps.clone()) else {
+            return false;
+        };
+        // What lies under a pointer that nobody moves isn't chosen.
+        let marked = menu.hot.filter(|_| menu.by_key);
+        match press.key {
+            _ if !press.mods.is_none() => false,
+            Key::Up | Key::Down => {
+                self.menu_key(press);
+                true
+            }
+            Key::Escape => {
+                self.stop_helping();
+                true
+            }
+            Key::Return => {
+                let used = marked.filter(|_| !press.repeat);
+                if let Some(item) = used {
+                    self.choose(0, item);
+                }
+                self.stop_helping();
+                used.is_some()
+            }
+            Key::Tab => {
+                let first = menu.items.iter().position(MenuItem::can_be_chosen);
+                let item = marked.or(first).map(|item| menu.items[item].id.clone());
+                if let (Some(item), Some(win)) = (item, self.at(owner)) {
+                    self.mark_by_key(0, None);
+                    if let Some(key) = self.wins[win].focus {
+                        crate::text_input::will_complete(&mut self.wins[win].memory, key);
+                    }
+                    self.tell(win, &field, "", What::Complete(item));
+                }
+                true
+            }
+            _ => false,
+        }
     }
 
     /// Closes the menu at this depth and all that hang on it, the innermost first.
@@ -233,6 +359,7 @@ impl Host {
     }
 
     fn set_hot(&mut self, depth: usize, hot: Option<usize>) {
+        self.menus[depth].by_key = false;
         if self.menus[depth].hot != hot {
             self.menus[depth].hot = hot;
             let win = self.menus[depth].win;
@@ -246,6 +373,7 @@ impl Host {
     fn mark_by_key(&mut self, depth: usize, hot: Option<usize>) {
         self.menus[depth].reveal = hot;
         self.set_hot(depth, hot);
+        self.menus[depth].by_key = hot.is_some();
     }
 
     pub(super) fn menu_moved(&mut self, depth: usize, at: Point) {
@@ -403,6 +531,8 @@ impl Host {
                 from_app: false,
                 list: false,
                 at_pointer: false,
+                by_key: false,
+                helps: None,
                 more,
                 trail: Vec::new(),
             },

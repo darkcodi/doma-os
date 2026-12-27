@@ -40,6 +40,8 @@ pub struct Field {
     pub number: Option<Number>,
     /// Whether the app hears that the keyboard went elsewhere.
     pub tells_leave: bool,
+    pub tells_tab: bool,
+    pub guesses: bool,
 }
 
 /// What a field is for.
@@ -179,6 +181,19 @@ impl View {
         self.with_control::<Field>(|field| field.tells_leave = true)
     }
 
+    /// `Tab` and `Shift+Tab` in this field come to the app as [`What::Key`](crate::What::Key), instead of going on to the next
+    /// control. For a field that is one of many in a list, such as a name.
+    pub fn tells_tab(self) -> View {
+        self.with_control::<Field>(|field| field.tells_tab = true)
+    }
+
+    /// While somebody types in this field, a list below it helps. [`App::menu`](crate::App::menu) says what is in it, for the ID
+    /// `<id>.guess`, and is asked again whenever the app has changed. The field keeps the keyboard: the arrow keys choose,
+    /// `Return` uses what is chosen, and `Tab` tells [`What::Complete`](crate::What::Complete). `Esc` closes the list.
+    pub fn guesses(self) -> View {
+        self.with_control::<Field>(|field| field.guesses = true)
+    }
+
     /// The text of a field can be selected and copied, not changed.
     pub fn read_only(self) -> View {
         self.with_control::<Field>(|field| field.fixed = true)
@@ -252,7 +267,7 @@ impl Control for Field {
             Some(number) if cx.mood().focused && number.leaves(&edit.text) && edit.was_used() => {
                 edit.stay(&self.text);
             }
-            _ => edit.follow(&self.text, true, rules),
+            _ => edit.follow_first(&self.text, true, rules, self.select.as_ref()),
         }
         let refused = self.number.is_some_and(|number| number.refuses(&edit.text));
         let wide = cx.px(1.0);
@@ -292,6 +307,14 @@ impl Control for Field {
     fn input(&self, input: &Input, cx: &mut InputCx) -> bool {
         if self.tells_leave && matches!(input, Input::Blur) {
             cx.tell(crate::What::Leave);
+        }
+        if self.tells_tab
+            && let Input::Key(press) = input
+            && press.key == crate::Key::Tab
+            && (press.mods.is_none() || press.mods == crate::Mods::SHIFT)
+        {
+            cx.tell(crate::What::Key(press.clone()));
+            return true;
         }
         let hand = self.hand(cx.text_style);
         if let Input::Press { button, .. } = input {

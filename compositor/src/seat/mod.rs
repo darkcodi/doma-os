@@ -52,6 +52,8 @@ use shortcuts::{Shortcuts, Tap};
 pub const LEFT: u32 = 0x110;
 pub const RIGHT: u32 = 0x111;
 pub const MIDDLE: u32 = 0x112;
+pub const BACK: u32 = 0x113;
+pub const FORWARD: u32 = 0x114;
 
 /// Something a person did.
 #[derive(Debug, Clone)]

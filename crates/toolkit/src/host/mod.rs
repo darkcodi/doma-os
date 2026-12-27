@@ -233,6 +233,10 @@ pub(crate) struct OpenMenu {
     pub list: bool,
     /// It opened where the pointer was, and not at a button that would close it again.
     pub at_pointer: bool,
+    /// A key has marked `hot`, and not a pointer that may only lie there.
+    pub by_key: bool,
+    /// It helps somebody who types in this field, which keeps the keyboard.
+    pub helps: Option<String>,
     /// A right-click on a line of the menu above opened it: these are the line's `more`, and not its `children`.
     pub more: bool,
     /// The way of the pointer in here, a few pixels from place to place, the latest last.
@@ -305,6 +309,8 @@ pub(crate) struct Host {
     pub wins: Vec<Win>,
     menus: Vec<OpenMenu>,
     tip: Option<tips::Tip>,
+    /// The window and the field in which somebody types, if a list below it can help.
+    typing: Option<(WinId, String)>,
     alarms: Vec<(Instant, Alarm)>,
     requests: Vec<Request>,
     next_id: WinId,
@@ -375,6 +381,7 @@ impl Host {
             wins: Vec::new(),
             menus: Vec::new(),
             tip: None,
+            typing: None,
             alarms: Vec::new(),
             requests: Vec::new(),
             next_id: 1,
@@ -498,6 +505,7 @@ impl Host {
                 win.mark = Mark::State;
             }
             self.refresh_menus();
+            self.help_typing();
         }
     }
 
@@ -536,6 +544,9 @@ impl Host {
             what,
         };
         tracing::trace!(?event);
+        if matches!(event.what, What::Change(crate::Value::Text(_))) {
+            self.has_typed(at, id);
+        }
         let time = self.clock.time();
         let wanted = self.app.event(event, time);
         self.changed();

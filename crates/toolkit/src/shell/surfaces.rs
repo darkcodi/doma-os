@@ -296,7 +296,8 @@ impl Shell {
             Role::Popup(_) => parent.grabs,
             _ => parent.grabs || self.by_person,
         };
-        let grabs = grabs && !matches!(win.content, Content::Tip(_));
+        let helps = matches!(win.content, Content::Tip(_)) || self.host.only_helps(id);
+        let grabs = grabs && !helps;
         match &self.seat {
             // The compositor keeps the number of a tap on `Super` to itself. It only asks who has the keyboard.
             Some(seat) if grabs => {

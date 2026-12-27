@@ -282,7 +282,8 @@ impl Pane {
                 true
             }
             // The menu opens.
-            MouseButton::Right => false,
+            // The others never come here.
+            MouseButton::Right | MouseButton::Back | MouseButton::Forward => false,
         }
     }
 

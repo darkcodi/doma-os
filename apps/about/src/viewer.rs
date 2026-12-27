@@ -317,6 +317,8 @@ fn button_code(button: MouseButton) -> u32 {
         MouseButton::Left => 0x110,
         MouseButton::Right => 0x111,
         MouseButton::Middle => 0x112,
+        MouseButton::Back => 0x113,
+        MouseButton::Forward => 0x114,
     }
 }
 
