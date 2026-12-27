@@ -627,7 +627,7 @@ fn computer(model: &Model, app: &Selection, cx: &ViewCx) -> Parts {
                 on,
             ));
         }
-        // A few fit. With more, only this part scrolls.
+        // As high as its lines. A few fit, and with more, only this part scrolls.
         let list =
             radios("installer.computer.which", "Computer", choices).paddings(6.0, 8.0, 0.0, 8.0);
         parts.push(
@@ -635,6 +635,7 @@ fn computer(model: &Model, app: &Selection, cx: &ViewCx) -> Parts {
                 .surface(Part::Sunk)
                 .bar_when_needed()
                 .max_height(154.0)
+                .share(0.0)
                 .rigid(),
         );
     }
