@@ -30,6 +30,7 @@ mod retry;
 mod root_reset;
 mod session;
 mod sign_in;
+mod stock;
 mod story;
 mod switch;
 mod system;
@@ -60,6 +61,7 @@ pub const ALL: &[(&str, fn())] = tests! {
     root_reset
     session
     sign_in
+    stock
     story
     switch
     system
