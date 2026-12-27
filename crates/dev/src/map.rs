@@ -204,6 +204,18 @@ pub(crate) fn case_in(case: &str, name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::Path;
+
+    /// A name that is there twice, or a folder that isn't there any more, would only be seen by `doma dev check`.
+    #[test]
+    fn the_map_of_this_repository_can_be_read() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let map = Map::read(&std::fs::read_to_string(root.join(MAP)).unwrap()).unwrap();
+        for name in map.uses.keys().filter(|name| *name != EVERY) {
+            let folder = name.split('.').next().unwrap();
+            assert!(root.join(&map.cases.folder).join(folder).is_dir(), "{name}");
+        }
+    }
 
     #[test]
     fn stars_stop_at_folders_unless_there_are_two() {
