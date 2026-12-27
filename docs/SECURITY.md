@@ -40,11 +40,21 @@ The numbers refer to the [acceptance tests](TESTING.md#acceptance-tests).
 | A shared window shows more than you meant | One window, read-only, never a sign-in prompt or the lock screen | 4 |
 | A file or another computer writes something into [Terminal](DESIGN.md#terminal) that should run a command, read the clipboard or lead to a false address | Nothing that a program writes is taken for something typed, but the answers that terminals give. The clipboard is only ever written to. A link opens with `Ctrl` and a click, and shows its true address before | |
 | The lock screen crashes, or an update replaces it, and the session shows | The compositor keeps the session covered, and a new compositor starts locked | 21, 23 |
-| Someone steals the computer | The disk is [encrypted](INSTALLER.md#installing), unless you turned that off | |
+| Someone steals the computer | The disk is [encrypted](INSTALLER.md#installing), unless you turned that off. A few names [can be read](#what-anybody-can-read) all the same | |
 | Strangers can read your private repository | Doma checks before the first push, and warns you. Secrets in it are encrypted | 30 |
 | A stranger's computer asks for your secrets | You compare a short code on both screens before you choose **Allow** | 30 |
 
 Names can be private too. A list of apps or a folder called `~/Projects/secret-client` says something about you. The review shows every name that goes along, and a folder of your own is only named if you included it without encryption.
+
+### What anybody can read
+
+A computer has to start before anybody can type the passphrase. So one small partition of the disk isn't encrypted: `/boot`, with the kernel and with what the [menu before the start](DESIGN.md#before-the-start) shows. Whoever has the computer in their hands can read it, without the passphrase and without you.
+
+- **The names of your versions are there,** as in [History](DESIGN.md#history): what you wrote when you committed, such as *Add Blender*, with the day and the time. That goes for every version that is still on the disk. The owner decided it on 27 December 2026. If a name says more than others should know, choose other words when you commit.
+- **The computer's name is there, too,** because NixOS writes it into the name of every system. The menu doesn't use it.
+- **Nothing else that is yours.** The menu gets a number, a time and a name for each version, and how large it has to draw. Your name, your files, your repository and your list of apps are on the encrypted part.
+
+The names come from a repository that others may have written to. So they are cleaned and shortened twice, before they are written there and before they are drawn. They are only ever drawn: which versions there are and which one starts, the menu knows from systemd-boot's own files.
 
 ## Sensitive settings
 

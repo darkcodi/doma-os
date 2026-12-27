@@ -126,6 +126,7 @@ On the [PC and the ThinkPad](DECISIONS.md#the-first-computers). The installer er
 6. Speed: frame times, input delay and power. A virtual screen can't show them.
 7. Test 1: work on the desktop while two agents run.
 8. Push to your own Git host, and get the changes on the other computer.
+9. The [menu before the start](ARCHITECTURE.md#how-a-computer-starts) on real firmware. Only a virtual machine has shown it, with every kind of trouble (`vm-boot-menu`). Look whether the picture fills the panel, whether `Space` opens it, and whether **Linux Boot Manager** is still in the `F12` menu.
 
 ## What the owner has to decide
 

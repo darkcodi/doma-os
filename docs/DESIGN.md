@@ -485,6 +485,16 @@ A shell in a window, for people who work with commands every day and for those w
 
 Whoever likes another terminal better installs it and names its desktop file in `~/.config/xdg-terminals.list`. Explorer and apps use that one then.
 
+### Before the start
+
+When the computer is turned on, a quiet picture shows for one second: the dialog of the unlock screen with the three houses at night, **Starting Doma**, and **Press Space for other versions.** Then Doma starts. The unlock screen has the same dialog at the same place and in the same size, so nothing jumps.
+
+`Space` opens the versions, below the houses. Each has its name from [History](#history), its day and its time. The third column says **Started last**, **New**, **Didn’t start yet** or **Didn’t start**. A version without a commit is called **Version 12**. The arrow keys choose, `Return` starts, and `Esc` goes on as if nobody had come. **Other systems** leads to the plain list of systemd-boot, and **Firmware settings** to those of the computer.
+
+If the last start went wrong, the menu opens by itself and says so: *“System update” didn’t start.* After ten seconds it goes on by itself with the version that systemd-boot would take, so nobody has to be there. A version that didn’t start stays in the list, and only starts if somebody chooses it.
+
+There are no pointer and no other languages before the start, and letters of scripts such as Japanese are missing. Three dots stand for a word that can't be shown.
+
 ### Unlocking the disk
 
 If the disk is encrypted, Doma asks for its passphrase before anything else runs. The screen is the blue of the desktop, with a dialog at the place where you sign in a moment later. In its banner it is night, and the three houses of the logo are dark. A light goes on with each letter you type. The right passphrase brings the day, and a thin line moves until Doma has started.

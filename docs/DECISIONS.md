@@ -88,6 +88,9 @@ Nothing right now. New questions go here, with a recommendation and the mileston
 | Earlier versions stay on the disk for 7 days, and Control Panel can change that | [Design](DESIGN.md#control-panel) |
 | Going to an earlier version never asks for a password | [Security](SECURITY.md#no-passwords-after-sign-in) |
 | When a new version fails to boot several times, Doma goes back by itself | [Architecture](ARCHITECTURE.md#when-something-fails) |
+| **A quiet picture shows for one second when the computer is turned on, and `Space` opens a menu with the versions.** The owner chose it on 27 December 2026 out of three proposals. The others were a window at every start, and one that fills the screen | [Design](DESIGN.md#before-the-start) |
+| Doma's menu stands before systemd-boot and decides nothing. systemd-boot still starts every version, counts its tries and is the way out | [Architecture](ARCHITECTURE.md#how-a-computer-starts) |
+| **The menu shows the names of the versions,** although the partition with them isn't encrypted. Nothing else that is private may be there. The owner decided it on 27 December 2026 | [Security](SECURITY.md#what-anybody-can-read) |
 | Software offers every package in nixpkgs, by its name there, with well-known apps first | [Design](DESIGN.md#software) |
 
 ### Sharing and trust

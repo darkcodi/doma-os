@@ -256,6 +256,32 @@ The session manager and the proxy hold the session together, but an update repla
 
 If the running session manager is too old for this, or the new one can't go on, the old one stays until you sign in again. The desktop is replaced all the same, and **Your changes** says that something is left: *The rest of the Doma update* starts when you sign in again.
 
+## How a computer starts
+
+| Step | What runs | If it doesn't work |
+| --- | --- | --- |
+| 1 | The firmware of the computer. It has a list of what it can start | It takes the next one on its list |
+| 2 | [Doma's menu](DESIGN.md#before-the-start), `EFI/doma/menu.efi`. It shows a picture for one second, and the versions if somebody presses `Space` | The firmware goes on with systemd-boot, which comes right after it on the list |
+| 3 | systemd-boot. It starts the version that was chosen or the newest one, and counts the starts of a new one | The next version, see [When something fails](#when-something-fails) |
+| 4 | The kernel, and the [unlock screen](DESIGN.md#unlocking-the-disk) | |
+
+**Doma's menu decides nothing.** It tells systemd-boot which version somebody has chosen, for this one start, and systemd-boot does the rest as it does without the menu. The menu loads systemd-boot before it draws anything, so there is always something to hand over to.
+
+**A menu that is broken can't keep a computer from starting.** Before it draws, it writes a note, and takes it back once it got through. If it hangs, the computer restarts by itself after 30 seconds, and that start goes without the menu. It may try once more after that. If it gets stuck again, it stays away until another version of the menu is installed. Only if the processor itself stops, somebody has to hold the power button.
+
+**Every activation brings the menu up to date,** with `nix/boot-menu/install.sh`. It replaces a file whole or not at all, and writes the firmware's list last. If the partition is full or the power fails, the menu from before stays. systemd-boot, its entry on the list and `EFI/BOOT`, where every firmware looks, are never touched. A menu that couldn't be installed doesn't stop an update.
+
+**What the versions are called** comes from History. The profile service tells it to the activation helper after a commit and after an activation. The helper writes `/var/lib/doma/activation/versions`, and a small service takes that to the partition, which [isn't encrypted](SECURITY.md#what-anybody-can-read).
+
+### If something is wrong with the menu
+
+- **Go past it once:** turn the computer on, open the boot menu of the firmware (`F12` on a ThinkPad) and choose **Linux Boot Manager**. That is systemd-boot with its plain list of all versions. **Doma** on the same list is the menu.
+- **From within the menu,** **Other systems** leads to the same plain list.
+- **Turn it off right now, without a build:** `efibootmgr` in Terminal lists the entries. If Doma's is `Boot0005`, `sudo efibootmgr --inactive --bootnum 0005` turns it off, and updates leave it like that. `--active` turns it on again.
+- **Turn it off for good:** `doma.bootMenu.enable = false` in a Doma build of your own. The next activation takes away its files and its entry, and nothing else. A profile can't do that, because it [has no NixOS options](DECISIONS.md#no-code-in-a-profile).
+
+The live system of an image and the installer don't have the menu.
+
 ## What survives a restart
 
 Doma starts every boot with a clean root filesystem.
@@ -265,7 +291,7 @@ Doma starts every boot with a clean root filesystem.
 | `/` | No | Everything that isn't listed below |
 | `/nix` | Yes | Packages and system generations |
 | `/persistent` | Yes | Kept folders, the profile repository, and system state such as the machine ID, logs, the time zone, network connections and the sign-ins of services like Tailscale |
-| `/boot` | Yes | Kernels and boot entries |
+| `/boot` | Yes | Kernels, boot entries and the menu. [Not encrypted](SECURITY.md#what-anybody-can-read) |
 
 [Impermanence](https://github.com/nix-community/impermanence) connects the system state in `/persistent` to its usual place, and the folder helper does the same for the folders in your profile. The profile repository is always kept. [Profiles](PROFILES.md#what-is-kept-without-an-entry) lists what else is kept, and which files right in Home the folder helper brings over.
 
