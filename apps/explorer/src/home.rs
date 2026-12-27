@@ -26,6 +26,11 @@ impl Home {
         path.starts_with(&self.0)
     }
 
+    /// Pictures, and every folder in it.
+    pub fn is_picture_folder(&self, folder: &Path) -> bool {
+        folder.starts_with(self.0.join("Pictures"))
+    }
+
     /// `~/Projects/film`, or `~/` for the home folder itself. `None` outside of it, and for a name that isn't text: no
     /// profile can hold that.
     pub fn short(&self, path: &Path) -> Option<String> {

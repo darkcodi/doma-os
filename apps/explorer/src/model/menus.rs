@@ -194,12 +194,13 @@ impl Explorer {
         .collect()
     }
 
-    /// The four ways to show a folder, also behind the last tool.
+    /// The five ways to show a folder, also behind the last tool.
     pub fn views(&self, folder: &Folder) -> Vec<Item> {
         let one = |id: &str, text: &str, view| {
             Item::new(format!("explorer.view.{id}"), text, "").dot(folder.look.view == view)
         };
         vec![
+            one("thumbnails", "Thumbnails", View::Thumbnails),
             one("large-icons", "Large icons", View::LargeIcons),
             one("small-icons", "Small icons", View::SmallIcons),
             one("list", "List", View::List),

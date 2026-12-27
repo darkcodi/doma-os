@@ -10,12 +10,13 @@ use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{OsStr, OsString};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// The ways to show what is in a folder.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum View {
+    Thumbnails,
     SmallIcons,
     List,
     Details,
@@ -39,6 +40,37 @@ pub struct Look {
     /// Where icons were put by hand, by name.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub places: BTreeMap<String, (i32, i32)>,
+}
+
+impl Look {
+    /// How a folder looks before anybody has changed that: Pictures and what is in it as thumbnails, and any other with large
+    /// icons.
+    pub fn first(home: &Home, folder: &Path) -> Look {
+        let view = match home.is_picture_folder(folder) {
+            true => View::Thumbnails,
+            false => View::default(),
+        };
+        Look {
+            view,
+            ..Look::default()
+        }
+    }
+
+    /// Which of two comes first. `by_rules` is what the profile says about them, if that is what they are sorted by.
+    pub fn compare(&self, x: &Entry, y: &Entry, by_rules: Ordering) -> Ordering {
+        let by = match self.sort {
+            Sort::Name | Sort::AfterRestart | Sort::Repository => by_rules,
+            Sort::Size if x.folder && y.folder => x.items.cmp(&y.items),
+            Sort::Size => x.size.cmp(&y.size),
+            Sort::Type => x.kind.words().cmp(y.kind.words()),
+            Sort::Changed => x.changed.cmp(&y.changed),
+            Sort::Created => x.created.cmp(&y.created),
+            Sort::Items => x.items.cmp(&y.items),
+        };
+        let by = by.then_with(|| natural(&x.shown_name(), &y.shown_name()));
+        let by = if self.backwards { by.reverse() } else { by };
+        y.folder.cmp(&x.folder).then(by)
+    }
 }
 
 /// What a list is ordered by. Folders come first in any case.
@@ -264,24 +296,12 @@ impl Folder {
             .collect();
         order.sort_by(|a, b| {
             let (x, y) = (&self.entries[*a], &self.entries[*b]);
-            let by = match self.look.sort {
-                Sort::Name => Ordering::Equal,
+            let by_rules = match self.look.sort {
                 Sort::AfterRestart => lasting_rank(&states[*a].0).cmp(&lasting_rank(&states[*b].0)),
                 Sort::Repository => repo_rank(states[*a].1).cmp(&repo_rank(states[*b].1)),
-                Sort::Size if x.folder && y.folder => x.items.cmp(&y.items),
-                Sort::Size => x.size.cmp(&y.size),
-                Sort::Type => x.kind.words().cmp(y.kind.words()),
-                Sort::Changed => x.changed.cmp(&y.changed),
-                Sort::Created => x.created.cmp(&y.created),
-                Sort::Items => x.items.cmp(&y.items),
+                _ => Ordering::Equal,
             };
-            let by = by.then_with(|| natural(&x.shown_name(), &y.shown_name()));
-            let by = if self.look.backwards {
-                by.reverse()
-            } else {
-                by
-            };
-            y.folder.cmp(&x.folder).then(by)
+            self.look.compare(x, y, by_rules)
         });
         self.items = order;
     }

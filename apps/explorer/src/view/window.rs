@@ -90,7 +90,7 @@ pub fn window(files: &Explorer, shown: &Window, extra: &Extra, cx: &ViewCx) -> V
                 renaming: frame.renaming.as_ref(),
                 small: extra.small,
             };
-            let about = folder::about(files, open, cx);
+            let about = folder::about(files, open, extra.small, cx);
             (about, drawing.view(cx), open.status())
         }
         Show::Computer(rows) => lists::computer(files, rows, cx),

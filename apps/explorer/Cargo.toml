@@ -19,6 +19,7 @@ doma-beside.workspace = true
 doma-bus.workspace = true
 doma-desktop.workspace = true
 doma-look.workspace = true
+doma-pictures.workspace = true
 doma-platform.workspace = true
 doma-profile.workspace = true
 # Its library knows which apps are installed and how their pictures are read.
@@ -35,4 +36,5 @@ tracing.workspace = true
 zbus.workspace = true
 
 [dev-dependencies]
+doma-picture-reader.workspace = true
 tempfile.workspace = true

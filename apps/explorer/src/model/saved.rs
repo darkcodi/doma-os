@@ -100,6 +100,15 @@ impl Looks {
     }
 }
 
+impl Saved {
+    /// How Explorer shows this folder, for a program that goes through what is in it, as Picture Viewer does.
+    pub fn look_of(&self, home: &Home, folder: &Path) -> Look {
+        let key = home.key(folder);
+        let known = self.folders.iter().find(|saved| saved.folder == key);
+        known.map_or_else(|| Look::first(home, folder), |saved| saved.look.clone())
+    }
+}
+
 impl Explorer {
     /// What has to survive a restart of Explorer. `boot` names the boot, because some of it is over with the next one.
     pub fn save(&self, boot: &str) -> Saved {

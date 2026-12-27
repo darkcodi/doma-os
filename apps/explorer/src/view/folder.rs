@@ -6,6 +6,7 @@ use crate::kinds::Kind;
 use crate::model::{COLUMNS, Explorer, Folder, Place, Reading, Rename, Row, Sort, View as Shape};
 use crate::words::Now;
 use doma_toolkit::*;
+use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 /// The ID of the files in a window, however they show.
@@ -107,6 +108,7 @@ impl Drawing<'_> {
         let now = Now(cx.now().clone());
         let view = match self.folder.look.view {
             Shape::Details => self.details(&now, cx),
+            Shape::Thumbnails => self.icons(IconView::Thumbnails, &now, cx),
             Shape::LargeIcons => self.icons(IconView::Large, &now, cx),
             Shape::SmallIcons => self.icons(IconView::Small, &now, cx),
             Shape::List => self.icons(IconView::List, &now, cx),
@@ -168,6 +170,7 @@ impl Drawing<'_> {
                 return View::new();
             };
             let cell = match view {
+                IconView::Thumbnails => self.framed(entry, &row, cx),
                 IconView::Large => self.cell(entry, &row, cx),
                 IconView::Small | IconView::List => self.named(entry, &row, cx),
             };
@@ -184,31 +187,44 @@ impl Drawing<'_> {
             temporary: row_.temporary,
             dims: true,
         };
-        let shown = match row_.kind {
-            Kind::Image => {
-                let path = self.folder.path.join(&entry.name);
-                let changed = Duration::from_secs(entry.changed.try_into().unwrap_or(0));
-                let changed = SystemTime::UNIX_EPOCH + changed;
-                match self.small.get(cx, &path, changed, size) {
-                    Some(small) => {
-                        let clock = row_
-                            .temporary
-                            .then(|| icon("badge-clock", size).at(0.0, 0.0));
-                        let arrow = row_.link.then(|| link_arrow(size, row_.temporary));
-                        stack([thumbnail(Some(small), icon_)])
-                            .children(clock)
-                            .children(arrow)
-                    }
-                    None => picture(icon_, row_.link),
-                }
+        let shown = match self.small(entry, row_.kind, size, cx) {
+            Some(small) => {
+                let clock = row_
+                    .temporary
+                    .then(|| icon("badge-clock", size).at(0.0, 0.0));
+                let arrow = row_.link.then(|| link_arrow(size, row_.temporary));
+                stack([thumbnail(Some(small), icon_)])
+                    .children(clock)
+                    .children(arrow)
             }
-            _ => picture(icon_, row_.link),
+            None => picture(icon_, row_.link),
         };
         let cell = match self.field(entry, cx) {
             Some(field) => renamed_cell(shown, field, cx),
             None => picture_cell(shown, &row_.name, cx),
         };
         cell.when(row_.cut || row_.broken, View::soft)
+    }
+
+    /// The picture in a frame, or the icon of what isn't one.
+    fn framed(&self, entry: &Entry, row_: &Row, cx: &ViewCx) -> View {
+        let icon = Icon {
+            name: icon_for(self.files.home(), self.folder, entry, row_.kind).into(),
+            size: cx.look().size.cells.mounted_icon,
+            temporary: row_.temporary,
+            dims: true,
+        };
+        let picture = self.small(entry, row_.kind, cx.look().size.cells.thumbnail, cx);
+        let cell = match self.field(entry, cx) {
+            Some(field) => renamed_thumbnail(picture, icon, row_.link, field, cx),
+            None => thumbnail_cell(picture, icon, row_.link, &row_.name, cx),
+        };
+        cell.when(row_.cut || row_.broken, View::soft)
+    }
+
+    /// The small picture of a file, once it is there.
+    fn small(&self, entry: &Entry, kind: Kind, size: f32, cx: &ViewCx) -> Option<Arc<Picture>> {
+        small_of(self.small, self.folder, entry, kind, size, cx)
     }
 
     fn details(&self, now: &Now, cx: &ViewCx) -> View {
@@ -300,8 +316,28 @@ fn clock() -> View {
         .rigid()
 }
 
+/// The small picture of a file, once it is there. Asking for it is what loads it.
+fn small_of(
+    small: &Thumbnails,
+    folder: &Folder,
+    entry: &Entry,
+    kind: Kind,
+    size: f32,
+    cx: &ViewCx,
+) -> Option<Arc<Picture>> {
+    if kind != Kind::Image {
+        return None;
+    }
+    let changed = Duration::from_secs(entry.changed.try_into().unwrap_or(0));
+    let changed = SystemTime::UNIX_EPOCH + changed;
+    small.get(cx, &folder.path.join(&entry.name), changed, size)
+}
+
+/// How large the picture of a selected picture is in the side pane.
+const PREVIEW: f32 = 144.0;
+
 /// What the pane says about the selection, and what can be done about it.
-pub fn about(files: &Explorer, folder: &Folder, cx: &ViewCx) -> Vec<View> {
+pub fn about(files: &Explorer, folder: &Folder, small: &Thumbnails, cx: &ViewCx) -> Vec<View> {
     let chosen = folder.chosen();
     let mut lines = Vec::new();
     // It says the same as the row, so it is no second thing by that name.
@@ -337,6 +373,16 @@ pub fn about(files: &Explorer, folder: &Folder, cx: &ViewCx) -> Vec<View> {
             }
             lines.push(gap(16.0));
         }
+    }
+    // Of several, the first picture there is.
+    let shown = chosen.iter().find(|entry| entry.kind == Kind::Image);
+    if let Some(picture) = shown.and_then(|one| small_of(small, folder, one, one.kind, PREVIEW, cx))
+    {
+        let logical = |px: u32| px as f32 / cx.scale();
+        let (width, height) = (logical(picture.width), logical(picture.height));
+        let picture = image(picture, Fit::Whole).size(width, height).rigid();
+        lines.push(picture.id("explorer.preview").name("Preview"));
+        lines.push(gap(16.0));
     }
     let kept = files.persistence(folder);
     let words = paragraph(kept.words)

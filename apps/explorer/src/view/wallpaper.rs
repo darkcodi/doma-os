@@ -8,7 +8,7 @@ use doma_look::{Look, LookPlace, Paint, Picture};
 use doma_profile::{Fit, Wallpaper, from_doma};
 use doma_toolkit::Sender;
 use image::imageops::{self, FilterType};
-use image::{ImageReader, Limits, Rgba, RgbaImage};
+use image::{Rgba, RgbaImage};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -16,7 +16,8 @@ use std::sync::Arc;
 
 /// No display has more pixels to a side.
 const WIDEST: u32 = 32_768;
-const MOST_MEMORY: u64 = 512 * 1024 * 1024;
+/// As many as a display of 8K has. A larger picture is halved.
+const MOST_PIXELS: u64 = 34_000_000;
 
 /// What a display shows, and how large.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -148,14 +149,13 @@ fn draw(wanted: &Wanted, folder: &Path) -> Option<Picture> {
     Some(to_picture(&picture))
 }
 
-fn read(file: &Path) -> image::ImageResult<RgbaImage> {
-    let mut limits = Limits::default();
-    limits.max_image_width = Some(WIDEST);
-    limits.max_image_height = Some(WIDEST);
-    limits.max_alloc = Some(MOST_MEMORY);
-    let mut reader = ImageReader::open(file)?.with_guessed_format()?;
-    reader.limits(limits);
-    Ok(reader.decode()?.into_rgba8())
+/// Of any kind that Doma can show. Where it is clear, it is black.
+fn read(file: &Path) -> Result<RgbaImage, doma_pictures::Problem> {
+    let shown = doma_pictures::whole(file, MOST_PIXELS)?;
+    let first = shown.levels[0];
+    let pixels = shown.pixels(&first).iter();
+    let solid = pixels.flat_map(|[r, g, b, _]| [*r, *g, *b, 255]).collect();
+    RgbaImage::from_raw(first.width, first.height, solid).ok_or(doma_pictures::Problem::Damaged)
 }
 
 fn arrange(image: RgbaImage, fit: Fit, width: u32, height: u32, desk: Rgba<u8>) -> RgbaImage {
@@ -242,8 +242,15 @@ mod tests {
         );
     }
 
+    /// What reads the pictures of this test, started by it.
+    #[test]
+    fn reads_pictures() {
+        doma_picture_reader::testing::reader();
+    }
+
     #[test]
     fn a_file_that_is_no_picture_leaves_the_color_of_the_desk() {
+        doma_picture_reader::testing::read_here("view::wallpaper::tests::reads_pictures");
         let folder = tempfile::tempdir().unwrap();
         std::fs::write(folder.path().join("a.png"), "not a picture").unwrap();
         let wanted = Wanted {

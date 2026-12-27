@@ -825,6 +825,7 @@ impl Explorer {
                     folder.select(all);
                 }
             }
+            "explorer.view.thumbnails" => self.relook(key, |look| look.view = View::Thumbnails),
             "explorer.view.large-icons" => self.relook(key, |look| look.view = View::LargeIcons),
             "explorer.view.small-icons" => self.relook(key, |look| look.view = View::SmallIcons),
             "explorer.view.list" => self.relook(key, |look| look.view = View::List),

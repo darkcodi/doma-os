@@ -1990,3 +1990,28 @@ fn the_properties_of_this_computer_are_system_properties() {
     s.files.click(&key, "explorer.properties");
     assert_eq!(s.files.asks(), [Ask::About]);
 }
+
+#[test]
+fn pictures_open_as_thumbnails_until_somebody_chooses_another_view() {
+    let mut s = home();
+    fs::create_dir_all(s.path("~/Pictures/Summer")).unwrap();
+    s.open("~");
+    let view = |s: &Stage| s.folder("~").look.view;
+    assert_eq!(view(&s), View::LargeIcons);
+    s.open_in("~", "Pictures");
+    assert_eq!(view(&s), View::Thumbnails);
+    s.open_in("~", "Summer");
+    assert_eq!(view(&s), View::Thumbnails);
+    // It doesn't come along to other folders.
+    s.files.typed("~", "explorer.address", "~/Projects");
+    s.click("~", "explorer.address.go");
+    assert_eq!(view(&s), View::LargeIcons);
+    s.files.typed("~", "explorer.address", "~/Pictures");
+    s.click("~", "explorer.address.go");
+    s.click("~", "explorer.view.details");
+    s.open_in("~", "Summer");
+    assert_eq!(view(&s), View::Details, "as the one before");
+    let mut s = s.restart();
+    let pictures = s.open("~/Pictures");
+    assert_eq!(s.folder(&pictures).look.view, View::Details);
+}

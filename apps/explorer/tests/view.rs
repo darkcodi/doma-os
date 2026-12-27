@@ -1505,3 +1505,54 @@ fn a_list_below_the_address_helps_and_leaves_the_keyboard_alone() {
         (0, "Home")
     );
 }
+
+/// What reads the pictures of these tests, started by them.
+#[test]
+fn reads_pictures() {
+    doma_picture_reader::testing::reader();
+}
+
+#[test]
+fn pictures_show_themselves_in_frames_and_in_the_pane() {
+    doma_picture_reader::testing::read_here("reads_pictures");
+    let data: Data = &[
+        ("Pictures/notes.txt", 10, "01 10:00"),
+        ("Pictures/broken.jpg", 10, "01 10:00"),
+        ("Pictures/Summer/", 0, "01 10:00"),
+    ];
+    let mut s = screen("thumbnails", data, &["~/Pictures"], |_| {});
+    let draw = |name: &str, width, height| {
+        let picture = image::RgbImage::from_fn(width, height, |x, y| {
+            image::Rgb([
+                (x * 200 / width) as u8 + 40,
+                (y * 200 / height) as u8 + 40,
+                140,
+            ])
+        });
+        picture.save(s.home.join("Pictures").join(name)).unwrap();
+    };
+    draw("wide.png", 900, 300);
+    draw("upright.jpg", 400, 700);
+    draw("tiny.png", 20, 16);
+    s.app
+        .wait_until("they show", |app| app.has("explorer.item.wide.png"));
+    s.app.wait();
+    let view = s.app.node("explorer.item.wide.png").bounds;
+    assert_eq!(view.width, 106.0, "the frame, whatever is in it");
+    s.look("all");
+    s.click("explorer.item.wide.png");
+    let preview = s.app.node("explorer.preview").bounds;
+    assert_eq!((preview.width, preview.height), (144.0, 48.0));
+    // Of several, the first picture. A broken one has none, and that is all that happens.
+    s.click("explorer.item.broken.jpg");
+    assert!(!s.app.has("explorer.preview"));
+    fs::remove_file(s.home.join("Pictures/broken.jpg")).unwrap();
+    s.app
+        .wait_until("it is gone", |app| !app.has("explorer.item.broken.jpg"));
+    s.press("Ctrl+A");
+    assert!(s.app.has("explorer.preview"));
+    s.look("chosen");
+    s.app.set_scale(1.5);
+    s.app.wait();
+    s.look("large");
+}

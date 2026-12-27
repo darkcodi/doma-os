@@ -361,11 +361,25 @@ impl Explorer {
         let turn = self.turn();
         let what = match &place {
             Place::Folder(path) => {
-                let look = self.looks.of(&self.home.key(path)).unwrap_or_else(|| Look {
-                    // A folder that nobody has changed looks like the one before.
-                    view: look.as_ref().map(|look| look.view).unwrap_or_default(),
-                    hidden: look.is_some_and(|look| look.hidden),
-                    ..Look::default()
+                let look = self.looks.of(&self.home.key(path)).unwrap_or_else(|| {
+                    let before = self.folder(key).map(|folder| folder.path.clone());
+                    let first = Look::first(&self.home, path);
+                    // A folder that nobody has changed looks like the one before. Only the way into Pictures and out of it
+                    // begins anew.
+                    let is_picture_folder = self.home.is_picture_folder(path);
+                    let goes_on = |look: &&Look| match &before {
+                        Some(before) => self.home.is_picture_folder(before) == is_picture_folder,
+                        // A new window.
+                        None => !is_picture_folder && look.view != View::Thumbnails,
+                    };
+                    Look {
+                        view: look
+                            .as_ref()
+                            .filter(goes_on)
+                            .map_or(first.view, |look| look.view),
+                        hidden: look.is_some_and(|look| look.hidden),
+                        ..first
+                    }
                 });
                 let mut folder =
                     Folder::new(path.clone(), look, turn, self.rules.as_ref(), &self.home);
