@@ -53,6 +53,7 @@ fn there_is_an_icon_for_everything_the_apps_show() {
         doma about app apps recent window preview software settings history updates share changes search installer \
         wifi bluetooth time appearance shortcuts services git person lock shutdown restart sleep sign-out cleared package \
         info question warning warn error notifications sum \
+        devices graphics network-card controller system-device processor webcam fingerprint smart-card port unknown-device \
         browser firefox terminal editor viewer blender gimp libreoffice vlc obs thunderbird inkscape audacity signal \
         steam chromium krita kdenlive vscodium godot freecad keepassxc telegram mpv calibre \
         back forward up folders copy move delete undo views cut paste new-folder save \
@@ -61,7 +62,8 @@ fn there_is_an_icon_for_everything_the_apps_show() {
         tray-wired tray-wired-off tray-bluetooth tray-muted tray-volume-1 tray-volume-2 tray-volume-3 \
         tray-sun-1 tray-sun-2 tray-sun-3 tray-moon-1 tray-moon-2 tray-moon-3 \
         tray-battery tray-battery-high tray-battery-half tray-battery-low \
-        tray-battery-empty tray-battery-charging tray-changes tray-screen tray-tailscale tailscale badge-exit badge-problem";
+        tray-battery-empty tray-battery-charging tray-changes tray-screen tray-tailscale tailscale badge-exit badge-problem badge-warning badge-off \
+        properties scan";
     let missing: Vec<_> = wanted
         .split_whitespace()
         .filter(|name| !there.contains(name))

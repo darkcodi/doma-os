@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+<defs><linearGradient id="processor-32-g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8FDC93"/><stop offset="0.5" stop-color="#3E9B46"/><stop offset="1" stop-color="#2A7A34"/></linearGradient><linearGradient id="processor-32-ge" x1="0" y1="0" x2="1" y2="1"><stop offset="0.46" stop-color="#1F6B2A"/><stop offset="0.54" stop-color="#0B2E12"/></linearGradient><linearGradient id="processor-32-c" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="0.5" stop-color="#D5DFE8"/><stop offset="1" stop-color="#8FA3B8"/></linearGradient><linearGradient id="processor-32-ce" x1="0" y1="0" x2="1" y2="1"><stop offset="0.46" stop-color="#7F93B5"/><stop offset="0.54" stop-color="#26313F"/></linearGradient></defs>
+<path d="M7 1h2v3h-2zM11 1h2v3h-2zM15 1h2v3h-2zM19 1h2v3h-2zM23 1h2v3h-2zM1 7h3v2h-3zM1 11h3v2h-3zM1 15h3v2h-3zM1 19h3v2h-3zM1 23h3v2h-3z" fill="#F0B429"/>
+<path d="M7 28h2v3h-2zM11 28h2v3h-2zM15 28h2v3h-2zM19 28h2v3h-2zM23 28h2v3h-2zM28 7h3v2h-3zM28 11h3v2h-3zM28 15h3v2h-3zM28 19h3v2h-3zM28 23h3v2h-3z" fill="#9A6A08"/>
+<path d="M3.5 3.5H28.5V28.5H3.5Z" fill="url(#processor-32-g)" stroke="url(#processor-32-ge)"/>
+<path d="M4.5 28V4.5H28" fill="none" stroke="#C2F0C1"/>
+<path d="M8.5 8.5H23.5V23.5H8.5Z" fill="url(#processor-32-c)" stroke="url(#processor-32-ce)"/>
+<path d="M9.5 23V9.5H23" fill="none" stroke="#FFFFFF"/>
+<path d="M12 13h8v1h-8zM12 16h8v1h-8zM12 19h5v1h-5z" fill="#5F738B"/>
+<path d="M5.5 23.5V26.5H8.5Z" fill="#F0B429"/>
+</svg>

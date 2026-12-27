@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+<defs><linearGradient id="badge-warning-32-b" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFF3B0"/><stop offset="0.5" stop-color="#F0B429"/><stop offset="1" stop-color="#D08F14"/></linearGradient></defs>
+<circle cx="7.5" cy="24.5" r="6.5" fill="url(#badge-warning-32-b)" stroke="#6A4704"/>
+<path d="M6.5 20h2v6h-2zM6.5 27h2v2h-2z" fill="#000000"/>
+</svg>

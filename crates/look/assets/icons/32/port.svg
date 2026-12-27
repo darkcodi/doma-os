@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+<defs><linearGradient id="port-32-b" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="0.5" stop-color="#C3D0DD"/><stop offset="1" stop-color="#7F92A8"/></linearGradient><linearGradient id="port-32-be" x1="0" y1="0" x2="1" y2="1"><stop offset="0.46" stop-color="#5A6E86"/><stop offset="0.54" stop-color="#141C28"/></linearGradient><linearGradient id="port-32-f" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5AA0E8"/><stop offset="0.5" stop-color="#2F62B8"/><stop offset="1" stop-color="#17397E"/></linearGradient></defs>
+<path d="M1.5 7.5H30.5L27.5 24.5H4.5Z" fill="url(#port-32-b)" stroke="url(#port-32-be)" stroke-linejoin="round"/>
+<path d="M2.5 8.5H29" fill="none" stroke="#FFFFFF"/>
+<path d="M5.5 10.5H26.5L24.5 21.5H7.5Z" fill="url(#port-32-f)" stroke="#0A246A" stroke-linejoin="round"/>
+<path d="M8 13h2v2h-2zM12 13h2v2h-2zM16 13h2v2h-2zM20 13h2v2h-2zM24 13h1v2h-1zM10 17h2v2h-2zM14 17h2v2h-2zM18 17h2v2h-2zM22 17h2v2h-2z" fill="#0A1430"/>
+<path d="M8 13h1v1h-1zM12 13h1v1h-1zM16 13h1v1h-1zM20 13h1v1h-1zM10 17h1v1h-1zM14 17h1v1h-1zM18 17h1v1h-1zM22 17h1v1h-1z" fill="#FFF3B0"/>
+</svg>
