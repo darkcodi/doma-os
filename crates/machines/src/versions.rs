@@ -251,9 +251,11 @@ pub fn write_apps(apps: &[&str]) {
     assert_eq!(list.find_iter(&profile).count(), 1, "{profile}");
     let changed = list.replace(&profile, format!("\napps = {}", Value::from(apps)));
     machine().write_file("/tmp/doma.toml", changed.as_bytes());
-    amber(
-        "cp /tmp/doma.toml new && sync new && mv new .config/doma/doma.toml && sync .config/doma",
-    );
+    // The draft is on the disk of the profile, or the last step would be a copy and not a move.
+    let (profile, draft) = (".config/doma", ".config/doma/.git/draft");
+    amber(format!(
+        "cp /tmp/doma.toml {draft} && sync {draft} && mv {draft} {profile}/doma.toml && sync {profile}"
+    ));
 }
 
 /// A page of Control Panel, by its name there. The address leads to it from wherever that window is.
