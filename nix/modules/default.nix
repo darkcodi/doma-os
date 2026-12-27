@@ -20,6 +20,7 @@
     inputs.home-manager.nixosModules.home-manager
     inputs.impermanence.nixosModules.impermanence
     ./boot.nix
+    ./boot-menu.nix
     ./clipboard.nix
     ./clock.nix
     ./firefox.nix

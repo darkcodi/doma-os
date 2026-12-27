@@ -199,6 +199,7 @@ in
     build.programs
     // {
       inherit (build) doma doma-quick doma-system;
+      boot-menu = build.bootMenu.program;
       default = build.doma;
       deps-release = build.releaseDeps;
       deps-dev = build.devDeps;

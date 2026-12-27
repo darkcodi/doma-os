@@ -342,13 +342,12 @@ let
     </busconfig>
   '';
 
-  # A program that draws what Nix puts beside the others, such as the pictures for the start of a computer. It uses no other
-  # crate of the workspace. Its build sees its own source and the versions of what it uses, and not the whole lock file.
-  # Otherwise a new dependency of any app would make the pictures anew, and with them what every computer starts with.
-  drawing =
-    pname:
+  # The source of crates that make something for the start of a computer, and the versions of what they use. They use no other
+  # crate of the workspace. A build of them sees nothing else, and not the whole lock file either. Otherwise a new dependency
+  # of any app would make the pictures anew, and with them what every computer starts with.
+  alone =
+    names: more:
     let
-      inherit (members.${pname}) folder;
       # `name`, or `name version` where the lock file has several.
       locked =
         wanted:
@@ -365,19 +364,61 @@ let
       cargoLock = lock // {
         package = map ({ package, ... }: package) (
           lib.genericClosure {
-            startSet = locked pname;
+            startSet = lib.concatMap locked names;
             operator = { package, ... }: lib.concatMap locked package.dependencies or [ ];
           }
         );
       };
-      uses = members.${pname}.manifest.dependencies // members.${pname}.manifest.dev-dependencies or { };
+      uses = lib.mergeAttrsList (
+        lib.concatMap (
+          name:
+          let
+            inherit (members.${name}) manifest;
+          in
+          [
+            manifest.dependencies or { }
+            manifest.build-dependencies or { }
+            manifest.dev-dependencies or { }
+          ]
+        ) names
+      );
       workspace = craneLib.writeTOML "Cargo.toml" {
         workspace = manifest.workspace // {
-          members = [ "crates/*" ];
+          members = map (name: "crates/${baseNameOf members.${name}.folder}") names;
           dependencies = lib.intersectAttrs uses manifest.workspace.dependencies;
         };
         profile.release = manifest.profile.release;
       };
+    in
+    {
+      source = pkgs.runCommand "source" { } ''
+        mkdir -p $out
+        cp -r --no-preserve=mode ${
+          source (
+            files.unions (
+              more
+              ++ map (
+                name:
+                let
+                  inherit (members.${name}) folder;
+                in
+                files.difference folder (files.maybeMissing (folder + "/tests"))
+              ) names
+            )
+          )
+        }/. $out
+        cp ${workspace} $out/Cargo.toml
+        cp ${craneLib.writeTOML "Cargo.lock" cargoLock} $out/Cargo.lock
+      '';
+      vendored = craneLib.vendorCargoDeps { cargoLockParsed = cargoLock; };
+    };
+
+  # A program that draws what Nix puts beside the others, such as the pictures for the start of a computer.
+  drawing =
+    pname:
+    let
+      inherit (members.${pname}) folder;
+      inherit (alone [ pname ] [ ]) source vendored;
     in
     craneLib.buildPackage {
       inherit pname;
@@ -385,18 +426,8 @@ let
       # Crane takes the description from there. Without this it would read that in `src`, and whoever works out a system would have
       # to build something first. A computer without a network can't.
       cargoTomlContents = builtins.readFile (folder + "/Cargo.toml");
-      src = pkgs.runCommand "source" { } ''
-        mkdir -p $out/crates
-        cp -r ${
-          files.toSource {
-            root = folder;
-            fileset = files.difference folder (files.maybeMissing (folder + "/tests"));
-          }
-        } $out/crates/${pname}
-        cp ${workspace} $out/Cargo.toml
-        cp ${craneLib.writeTOML "Cargo.lock" cargoLock} $out/Cargo.lock
-      '';
-      cargoVendorDir = craneLib.vendorCargoDeps { cargoLockParsed = cargoLock; };
+      src = source;
+      cargoVendorDir = vendored;
       cargoArtifacts = null;
       # Not `--locked`: Cargo leaves out what only other crates want of the same packages. It has nothing else to take.
       cargoExtraArgs = "--offline";
@@ -406,6 +437,28 @@ let
         mainProgram = pname;
       };
     };
+
+  # The menu with the versions, before one of them starts.
+  bootMenu = pkgs.callPackage ./boot-menu {
+    inherit rust craneLib;
+    inherit
+      (alone
+        [ "doma-boot-menu" "doma-splash" ]
+        [
+          ../crates/look/assets/look.toml
+          ../crates/look/assets/fonts/tahoma.ttf
+          ../crates/look/assets/fonts/tahomabd.ttf
+          ../crates/look/assets/icons/16/warning.svg
+          ../crates/look/assets/icons/32/doma.svg
+          ../crates/look/assets/icons/64/doma.svg
+        ]
+      )
+      source
+      vendored
+      ;
+    inherit (common) version;
+    meta = about;
+  };
 
   # What tests have inside of their virtual machines (`nix/tests/lib/default.nix`).
   inside =
@@ -611,6 +664,7 @@ in
     devDeps
     testTools
     doma
+    bootMenu
     splash
     dress
     ;
