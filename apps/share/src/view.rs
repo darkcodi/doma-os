@@ -212,6 +212,12 @@ fn what_page(share: &Share, at: Option<usize>, cx: &ViewCx) -> View {
     }
     let other = share.form().carries_extra();
     let other = other.then(|| button(ids::OTHER_FILES, "Other files…"));
+    // A single line beside the button is as high as it, so that the words of both stand on one line.
+    let high = match other.is_some() && notes.len() == 1 {
+        true => cx.look().size.control,
+        false => 0.0,
+    };
+    let notes = notes.into_iter().map(|note| note.min_height(high));
     let below = row([column(notes).grow()])
         .children(other)
         .align(Align::Start)
@@ -340,6 +346,8 @@ fn drives_page(
                         .grow(),
                     text(detail).rigid(),
                 ])
+                // The words of a round choice stand at its lower edge, on one line with those beside it.
+                .align(Align::End)
             }),
         )
         .gap(3.0)
@@ -425,7 +433,7 @@ fn going_page(share: &Share) -> View {
                         "Copy Link"
                     };
                     let copy = button(ids::COPY_LINK, words).enabled(share.link().is_some());
-                    page.push(row([text("Link:"), field.grow(), copy]).gap(8.0));
+                    page.push(row([text("Link:").rigid(), field.grow(), copy]).gap(8.0));
                 }
             }
             let top = banner("share", title, more);
@@ -671,7 +679,7 @@ fn other_files(files: &OtherFiles, cancel: View, cx: &ViewCx) -> View {
         row([
             icon(file_icon(path), 16.0),
             text(plain(crate::words::place(path))).cut_middle().grow(),
-            link(format!("{}{path}", ids::REMOVE), "Take out"),
+            link(format!("{}{path}", ids::REMOVE), "Take out").align_self(Align::Center),
         ])
         .gap(5.0)
         .height(cx.look().size.row)

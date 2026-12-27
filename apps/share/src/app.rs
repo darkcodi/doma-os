@@ -152,8 +152,9 @@ impl App for ShareApp {
 
     fn windows(&self) -> Vec<WindowSpec> {
         let [width, height] = Look::built_in().size.open.share;
+        // The first page needs that height, with a gap above its box.
         let mut windows =
-            vec![WindowSpec::new(MAIN, "Share", width, height).min_size(460.0, 360.0)];
+            vec![WindowSpec::new(MAIN, "Share", width, height).min_size(460.0, 410.0)];
         if let Some(question) = self.share.question() {
             windows.push(view::question_window(QUESTION, question, MAIN));
         }

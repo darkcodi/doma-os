@@ -222,7 +222,9 @@ pub fn chooser_view(chooser: &Chooser, cx: &ViewCx) -> View {
         "" => "Everything on this computer",
         folder => place(folder),
     };
-    let words = |words: &str| text(words).width(LABELS).rigid();
+    // As high as the field, so that the words of both stand on one line.
+    let high = cx.look().size.field.height;
+    let words = |words: &str| text(words).size(LABELS, high).rigid();
     let top = row([
         words(if is_new { "Save in:" } else { "Look in:" }),
         field_box(
