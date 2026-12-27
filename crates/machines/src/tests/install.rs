@@ -118,12 +118,14 @@ pub fn test() {
         "Install Doma"
     );
     subtest("It has started with the menu, which has the name of this version by now");
+    machine().log(&machine().succeed(
+        "ls -l /boot/EFI /boot/EFI/doma /tmp; efibootmgr; cat /boot/EFI/doma/menu.conf || true",
+    ));
     assert_eq!(began_with(), "Doma");
     machine().wait_until_succeeds_within(
         "grep -E '^version 1 .* Install Doma$' /boot/EFI/doma/menu.conf",
         PATIENCE,
     );
-    machine().log(&machine().succeed("cat /boot/EFI/doma/menu.conf; efibootmgr"));
     let failed = machine().succeed("systemctl list-units --failed --no-legend --plain");
     assert_eq!(failed.trim(), "");
 }

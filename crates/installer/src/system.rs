@@ -268,6 +268,9 @@ pub(crate) fn install(places: &Places, system: &str, supply: &Supply, job: &Job)
                 );
             } else if line.starts_with("installing the boot loader") {
                 job.at("Writing the boot menu", Some(100));
+            } else {
+                // For the journal. A boot menu that only half works doesn't stop an installation, and nobody would know why.
+                eprintln!("nixos-install: {line}");
             }
         })?;
     Ok(())
