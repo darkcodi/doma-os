@@ -44,14 +44,21 @@ pub fn named(name: &str) -> Target {
     Target::new("name", name.into())
 }
 
+/// The window itself, also of a third-party app, which describes nothing.
+pub fn whole_window() -> Target {
+    Target {
+        find: Map::new(),
+        until: Map::new(),
+        user: "amber".into(),
+        patience: SOON,
+    }
+}
+
 impl Target {
     fn new(key: &str, value: String) -> Target {
-        Target {
-            find: Map::from_iter([(key.into(), value.into())]),
-            until: Map::new(),
-            user: "amber".into(),
-            patience: SOON,
-        }
+        let mut target = whole_window();
+        target.find.insert(key.into(), value.into());
+        target
     }
 
     /// Narrows it down: only the one with this name.
