@@ -225,7 +225,7 @@ impl Replay {
             .map_err(|e| refuse(e.to_string()))?;
         let text = fs::read(into.join(RECORD)).map_err(|_| {
             refuse(
-                "This bundle holds a desktop and not a failed test. Open it with About Doma."
+                "This bundle holds a desktop and not a failed test. Open it with System Properties."
                     .into(),
             )
         })?;

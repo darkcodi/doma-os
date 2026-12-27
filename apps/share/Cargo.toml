@@ -11,7 +11,7 @@ publish.workspace = true
 workspace = true
 
 [features]
-# A stand-in for Doma's service, for tests of this app and of About Doma.
+# A stand-in for Doma's service, for tests of this app and of System Properties.
 fake = []
 
 [dependencies]

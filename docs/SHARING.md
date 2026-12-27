@@ -4,7 +4,7 @@ How a working setup gets from one person to another: open it, try it, keep your 
 
 ## Two choices
 
-What you run is always a pair: a Doma build and a system profile. **About Doma → Sources** shows both, with their running revisions, and lets you change one without the other.
+What you run is always a pair: a Doma build and a system profile. **System Properties** shows both, with their running revisions, and lets you change one without the other: the build under **Updates**, and the profile under **Advanced**.
 
 | Source | You can give it |
 | --- | --- |
@@ -13,7 +13,7 @@ What you run is always a pair: a Doma build and a system profile. **About Doma �
 
 ### Where Doma comes from
 
-**Change…** beside **Doma build** offers these:
+**Change…** under **Where Doma comes from** offers these:
 
 | Choice | What you get | What Updates offers later |
 | --- | --- | --- |

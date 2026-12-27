@@ -141,7 +141,7 @@ pub const ITEMS: &[Item] = &[
         &["disk cleanup", "space"],
     ),
     item(
-        ("system", "System", "computer"),
+        ("system", "System Properties", "computer"),
         Opens::App("about"),
         "What this computer is, and which build of Doma and which profile are running.",
         &["about doma", "version", "hardware", "memory"],

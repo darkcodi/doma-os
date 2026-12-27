@@ -100,7 +100,7 @@ impl System {
     }
 
     /// The number of the release, such as `1.0`. A build of somebody else has none, and where it comes from is nothing for a
-    /// screen that everybody can read. **About Doma** says it.
+    /// screen that everybody can read. **System Properties** has it.
     pub fn release(&self) -> Option<&str> {
         let build = self.build.as_deref()?;
         doma_profile::is_official_build(build).then_some(build)

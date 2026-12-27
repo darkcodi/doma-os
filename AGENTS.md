@@ -128,7 +128,8 @@ What an app decides is in its library and is tested without a window. How it loo
 | `apps/software`, `apps/updates` | `doma-software`, `doma-updates-app` | Apps to install, and newer versions |
 | `apps/changes` | `doma-changes` | Your changes: activate, commit, push, get |
 | `apps/history` | `doma-history-app` | Going back and forth between versions |
-| `apps/share`, `apps/about` | `doma-share`, `doma-about` | Handing over a setup; the Doma build and profile that are running |
+| `apps/share` | `doma-share` | Handing over a setup |
+| `apps/about` | `doma-about` | System Properties: what this computer is, which Doma build and profile run, and the way to somebody else's desktop. `src/sheet.rs` has the tabs. It was called About Doma, and `about` is still its name in profiles and on the bus |
 | `apps/calculator` | `doma-calculator` | Calculator, as in Windows 2000. Its cases are in `src/model/tests.rs` |
 | `apps/terminal` | `doma-terminal` | Terminal: a shell in a window. `src/lib.rs` says what each file does. What `vim`, `htop` and others have written is in `tests/recordings` |
 | `apps/devices` | `doma-devices` | Device Manager: every device with its driver, and what is wrong with it. `crates/hardware` finds that out |

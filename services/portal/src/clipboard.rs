@@ -4,7 +4,7 @@
 //! text itself goes across when somebody pastes it.
 //!
 //! ```text
-//! an app ◄── ext_data_control ──► this program ◄── the port com.redhat.spice.0 ──► QEMU ◄──► About Doma's window
+//! an app ◄── ext_data_control ──► this program ◄── the port com.redhat.spice.0 ──► QEMU ◄──► the window of a preview
 //! ```
 
 use std::{

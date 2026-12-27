@@ -569,7 +569,7 @@ impl Menu {
         }
     }
 
-    /// The menu "Help", the last one in a menu bar. Its item is `<app>.about`, and the app opens About Doma for it.
+    /// The menu "Help", the last one in a menu bar. Its item is `<app>.about`, and the app opens System Properties for it.
     ///
     /// ```
     /// # use doma_toolkit::{Menu, MenuItem, menu_bar};

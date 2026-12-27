@@ -39,6 +39,8 @@ On screen, Doma calls a commit and the system built from it a **version**. Versi
 
 **Desktop environment.** Everything between the system and your apps: compositor, taskbar, greeter, lock screen, settings and core apps. Doma OS has one, its own.
 
+**Device Manager.** The tree of everything that is built into the computer or plugged into it, with drivers and problems. Its program is `doma-devices`.
+
 **Doma build.** A version of Doma itself: a release or a branch, from the official repository or a fork, or a local source folder.
 
 **Explorer.** Doma's app for files and folders.
@@ -88,6 +90,8 @@ On screen, Doma calls a commit and the system built from it a **version**. Versi
 **Setup.** The part of a profile that you can share: apps, services, shortcuts and settings.
 
 **Start menu.** The menu behind the Start button. `Super` opens it, too. The code also calls it the Start menu.
+
+**System Properties.** What this computer is, and which Doma and which profile run on it. It was called About Doma, so its program, its name on the bus and in shortcuts, and its cases are called `about`. Its addresses begin with `doma:system`.
 
 **Taskbar.** The bar at the bottom of the screen: the Start button, a button for every open window, and the tray.
 

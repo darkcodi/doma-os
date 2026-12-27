@@ -322,7 +322,7 @@ mod tests {
         ]);
         let all = lines(&arrange(&catalog, &Places::new()));
         assert_eq!(all[..2], [": Firefox, Maxima", "Games: chess, Steam"]);
-        assert!(all[2].starts_with("System apps: About Doma, "), "{all:?}");
+        assert!(all[2].starts_with("System apps: Calculator, "), "{all:?}");
         assert_eq!(all.len(), 3);
     }
 

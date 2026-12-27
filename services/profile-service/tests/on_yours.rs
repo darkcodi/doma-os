@@ -210,7 +210,7 @@ fn a_release_replaces_another_release() {
     let theirs = me.theirs("theirs", "0.9", &lock(official("0.9"), THEIRS));
     let first = me.open(&theirs, None);
     assert_eq!(me.runs(&me.snapshot(&first)), THEIRS);
-    // As the review in About Doma does it, which knows only the snapshot.
+    // As the review in System Properties does it, which knows only the snapshot.
     let opened = me.open(Path::new(&first.snapshot), Some("1.0"));
     assert_eq!(opened.build, "1.0");
     me.all_run(&opened, RELEASED);

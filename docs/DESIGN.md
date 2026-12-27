@@ -88,6 +88,7 @@ In this sketch, `(t)` stands for the small clock on the icon of a temporary item
 | `Super+D` | Show the desktop, and bring the windows back |
 | `Super` | Open the Start menu |
 | `Super+E` | Open Explorer |
+| `Super+Pause` | Open System Properties |
 | `Super+L` | Lock |
 | `Print` | Take a picture of the screen, into Pictures |
 
@@ -132,7 +133,7 @@ The list of shortcuts in Control Panel has only keys without a picture. Any of t
 
 ## The taskbar
 
-**The Start button** opens the Start menu. It is that of Windows 2000, with large icons and "Doma OS" reading upwards on a band from black to blue: Software and Updates at the top, then **Programs** with all apps, **Documents** with the files used last, Control Panel, Search and About Doma, then **Lock** and **Shut down**. Explorer, a browser and Terminal are right beside the button. Whoever would rather type than look taps `Super` and types: the first letter turns the menu into [Search](#search).
+**The Start button** opens the Start menu. It is that of Windows 2000, with large icons and "Doma OS" reading upwards on a band from black to blue: Software and Updates at the top, then **Programs** with all apps, **Documents** with the files used last, Control Panel, Search and System Properties, then **Lock** and **Shut down**. Explorer, a browser and Terminal are right beside the button. Whoever would rather type than look taps `Super` and types: the first letter turns the menu into [Search](#search).
 
 **Programs has folders,** and each opens beside the one before, by pointing at it or with the arrow keys. Doma sorts the apps by itself:
 
@@ -177,7 +178,7 @@ Search opens in the corner where the Start menu was. The best match is large and
 
 ## The apps
 
-An app has the menus **File**, **Edit**, **View**, **Tools** and **Help**, as far as they make sense for it. **Help** has **About Doma**. What you need often is in a tool bar as well, and a status bar at the bottom says the rest.
+An app has the menus **File**, **Edit**, **View**, **Tools** and **Help**, as far as they make sense for it. **Help** has **About Doma**, which opens [System Properties](#system-properties). What you need often is in a tool bar as well, and a status bar at the bottom says the rest.
 
 ### Explorer
 
@@ -265,7 +266,7 @@ Whoever has used Windows XP knows their way around: categories first, all icons 
 - **Classic View** shows all icons at once, by name. A double-click opens one. **Switch to Classic View** and the way back are at the left, and Control Panel opens the next time as you left it.
 - **Each page has a window of its own,** like the properties of a file: as large as it needs to be, and with tabs if there is much on it. Several can be open at once. The tray and Search open only the page, without Control Panel.
 - **A change takes effect at once.** So there is no **OK** and no **Apply**, only **Close**. `Esc` closes the window too, unless there is something typed that it can take back. At the lower left, the window says how many changes aren't committed, and leads to them.
-- **What is an app of its own** and still belongs here has an icon, too: Software, Updates, History, Your changes, Share and About Doma.
+- **What is an app of its own** and still belongs here has an icon, too: Software, Updates, History, Your changes, Share, System Properties and Device Manager.
 - **Search** in the tool bar finds pages and places on them, also by the names that they had in Windows XP. *Add or remove programs* finds Software.
 
 A change counts for all your [computers](PROFILES.md#several-computers), unless you choose **Only on this computer**. The setting then says so, and **Same as the others** takes it back. Displays always belong to one computer. With a single computer, none of this appears.
@@ -331,7 +332,7 @@ You can install an app on your laptop from your desktop. It arrives there once t
 
 ### Updates
 
-Updates finds security fixes and new versions of what you have. **Check now** says after a few seconds what is new, and so does the check that Doma makes once a day. A check only asks. It downloads nothing but the answer, because you may be on the internet through your phone. If it is known how much an update would download, Updates and About Doma say it below the title: *The download is about 130 MB.* If nobody can know it, they say nothing about it.
+Updates finds security fixes and new versions of what you have. **Check now** says after a few seconds what is new, and so does the check that Doma makes once a day. A check only asks. It downloads nothing but the answer, because you may be on the internet through your phone. If it is known how much an update would download, Updates and System Properties say it below the title: *The download is about 130 MB.* If nobody can know it, they say nothing about it.
 
 **Update** does the rest: it downloads the new versions, builds them, tries them out on this computer and takes them into your profile. The window shows how far that is, such as *Downloading, 52 MB of 130 MB*, and you can go on working. Then you choose **Activate**. If the new versions don't work together, the window says why, nothing has changed, and **Update** tries it again.
 
@@ -341,9 +342,9 @@ New versions are tested together, so they go in together. That is what the ticks
 
 Which new Doma is offered depends on [where yours comes from](SHARING.md#where-doma-comes-from). For a branch on GitHub, Updates says what was added: the title of the newest commit, and how many more there are.
 
-Some updates need a restart, such as a new kernel. Updates, About Doma, Software and Your changes say so before you choose **Activate**, and why. Such an update changes nothing until you restart. All others are active at once.
+Some updates need a restart, such as a new kernel. Updates, System Properties, Software and Your changes say so before you choose **Activate**, and why. Such an update changes nothing until you restart. All others are active at once.
 
-If nobody has uploaded [the finished programs](ARCHITECTURE.md#finished-programs) of a newer Doma, **Update** ends soon, and Updates and About Doma say: *There are newer changes, but their finished programs aren't there yet.* You can wait, or choose **Update** once more and let your computer compile Doma, which takes long.
+If nobody has uploaded [the finished programs](ARCHITECTURE.md#finished-programs) of a newer Doma, **Update** ends soon, and Updates and System Properties say: *There are newer changes, but their finished programs aren't there yet.* You can wait, or choose **Update** once more and let your computer compile Doma, which takes long.
 
 ### History
 
@@ -417,9 +418,25 @@ From here you review the diff, commit the changes you pick and push. A right-cli
 └──────────────────────────────────────────────────────────────┘
 ```
 
+### System Properties
+
+System Properties says what this computer is and what runs on it. It is a sheet with tabs, as in Windows 2000, and no other window is about Doma itself. A right-click on **My Computer** and **Properties** opens it, and so do `Super+Pause`, the Start menu, Control Panel, and **Help > About Doma** in every app.
+
+| Tab | What is there |
+| --- | --- |
+| General | The version of Doma, its commit and the NixOS below it. Whose computer this is. Its model, processor, memory and graphics, and since when it has been running. If there is a newer Doma, it says so, and a click leads to **Updates** |
+| Computer name | The name in your profile and the one on the network. **Change…** opens that page of Control Panel |
+| Hardware | What is built in: disks and what is free on them, displays, network, sound, and how much a battery still holds of what it held when it was new. **Device Manager…** shows the rest |
+| Updates | [Where Doma comes from](SHARING.md#where-doma-comes-from), and what is newer |
+| Advanced | The version of your profile that runs, **Open someone's desktop…** and **Share…** |
+
+A line that nobody knows anything for isn't there. All of this is read once, when the window opens.
+
 ### Device Manager
 
 Device Manager shows what is built into this computer and plugged into it, as a tree: batteries, cameras, displays, network adapters and so on, each group closed. **What has a problem has a yellow mark with an exclamation mark, and its group is open.** The status bar says how many devices have one. A radio that is switched off has a red cross, and is no problem. Under **View**, the same devices can stand below what they are plugged into.
+
+It opens from **Hardware** in System Properties, from the Start menu under **Programs**, **System apps**, from Control Panel, and from Search, which finds it as *drivers* and *devmgmt*, too.
 
 A double-click opens the properties of a device. **General** says what it is, who made it, where it is, and in plain words how it is: *This device is working properly.* If something is wrong, it says what, and what helps:
 
@@ -436,9 +453,9 @@ A double-click opens the properties of a device. **General** says what it is, wh
 
 A device that is plugged in shows by itself, and at rest the window does nothing. It reads what everybody may read: the files of the kernel, what udev, UDisks and NetworkManager know, and the kernel's messages in the journal. It changes nothing. Wi-Fi and Bluetooth are switched in Control Panel.
 
-### Share and About Doma
+### Share
 
-**Share** is a wizard that hands over your setup and the files you included, as a Git repository, a bundle or a bootable image. It asks how, shows everything that goes along, and ends with the link or the file. **About Doma → Sources** shows which Doma build and which profile are running, says whether there is a newer Doma, and lets you change either one. [Sharing](SHARING.md) and [Installer](INSTALLER.md) describe both in full.
+**Share** is a wizard that hands over your setup and the files you included, as a Git repository, a bundle or a bootable image. It asks how, shows everything that goes along, and ends with the link or the file. **Open someone's desktop…** in [System Properties](#system-properties) is the way in the other direction. [Sharing](SHARING.md) and [Installer](INSTALLER.md) describe both in full.
 
 A desktop you try runs in a window with a plum title that says **Preview**, so nobody mistakes it for their own. While that window has the focus, the preview gets every key, `Super` included. The window says how to get out.
 

@@ -355,7 +355,7 @@ async fn a_check_only_asks_and_an_update_can_be_stopped() {
     assert_eq!(helper.calls(), ["prepare"]);
 }
 
-/// **Change…** and **Other versions…** in About Doma only name another build. The lock file says which code it is, so it
+/// **Change…** and **Other versions…** in System Properties only name another build. The lock file says which code it is, so it
 /// has to follow. Otherwise the old code would run under the new name.
 #[tokio::test]
 async fn another_release_brings_its_own_code() {

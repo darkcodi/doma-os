@@ -18,6 +18,7 @@ Profiles from before go on working. Old names in shortcuts, such as `open = "fil
 | Tests 2, 3, 4, 7, 14, 21, 22 and 23 [below](#the-acceptance-tests) | They click in windows that are new, or replace the desktop while it runs |
 | Tests 24, 25 and 26, and the memory | Every window is drawn in another way, so the numbers can be different |
 | The ThinkPad: letters, icons and edges at its scale, the unlock screen, the keys with a picture | Letters are made of whole pixels only at a whole-numbered scale, and a virtual screen shows no real display |
+| System Properties and Device Manager on a real computer | Both windows were only opened on virtual screens, Device Manager with a made-up ThinkPad. Without its window, the list was read on one real PC, and came out right as far as one can tell. Nobody has seen what a real laptop says about its fingerprint reader, batteries and ports, whether a device that is plugged in shows by itself, or `Super+Pause` on a real keyboard |
 | An update from 0.1.0 to this version while windows are open | The compositor and the bar have other names for some parts |
 
 ## What works
@@ -25,7 +26,7 @@ Profiles from before go on working. Old names in shortcuts, such as `open = "fil
 - **The README's example.** Install an app, give it a shortcut, change the wallpaper, activate, commit and push. A second computer builds the same desktop from the commit. The app was a terminal, because Blender needs 4.8 GB.
 - **A clean start at every boot,** with kept folders that survive restarts and power cuts.
 - **Telling an official release from a fork.** The programs of 0.1.0 asked GitHub about it and called it official. They didn't fall for a profile with the same number and another commit.
-- **Choosing where Doma comes from** in About Doma: official releases, the main branch, a fork or a folder. On 26 December the ThinkPad went from 0.1.0 to the main branch that way, with finished programs from GitHub.
+- **Choosing where Doma comes from** in System Properties: official releases, the main branch, a fork or a folder. On 26 December the ThinkPad went from 0.1.0 to the main branch that way, with finished programs from GitHub.
 - **History,** there and back while the desktop runs. A version that doesn't start gives way to the one before.
 - **Opening, trying, saving, using and sharing a profile,** as a file, folder, bundle, Git repository or link. **Try** boots a real second system.
 - **Two computers with one profile,** encrypted files, letting in a third computer, and the recovery key.

@@ -162,7 +162,7 @@ A milestone is done when its checks pass. Numbers refer to the [acceptance tests
 
 **Goal:** someone else can open your desktop.
 
-1. **About Doma → Sources**: open a file, folder, bundle, repository or link, pinned to a snapshot. `doma test` opens links too.
+1. **System Properties → Advanced**: open a file, folder, bundle, repository or link, pinned to a snapshot. `doma test` opens links too.
 2. **Include in repository**, in Explorer and with `doma include`.
 3. **Try**, in a VM, with everything a preview [can reach](SECURITY.md#what-each-step-can-reach).
 4. **Save Profile As…**

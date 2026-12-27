@@ -187,7 +187,7 @@ async fn read(
             // As [`sources`] calls it, for whoever puts a desktop together with the build that runs here.
             Some(build) if build == LOCAL => Some(local_build(here.places).ok_or_else(|| {
                 Failure::not_found(
-                    "Nothing says any more which folder your Doma was built from. Choose it again in About Doma.",
+                    "Nothing says any more which folder your Doma was built from. Choose it again in System Properties.",
                 )
             })?),
             Some(build) if build.starts_with("~/") => {

@@ -163,7 +163,7 @@ impl Lock {
             problems.push(problem(
                 "other-build",
                 format!(
-                    "this file is for Doma {other}, and not for Doma {version}. To change the build, choose it in About Doma, which also replaces this file."
+                    "this file is for Doma {other}, and not for Doma {version}. To change the build, choose it in System Properties, which also replaces this file."
                 ),
             ));
         }

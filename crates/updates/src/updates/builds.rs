@@ -1,4 +1,4 @@
-//! What a repository offers as a Doma build, for the choice in About Doma.
+//! What a repository offers as a Doma build, for the choice in System Properties.
 
 use super::world::{Entry, Latest, is_commit};
 use super::{Error, Tag, Watch, World, order, origin, releases};

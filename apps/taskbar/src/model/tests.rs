@@ -162,14 +162,15 @@ fn the_menu_is_that_of_the_mock() {
     assert_eq!(
         lines(&programs[0].children),
         [
-            "About Doma",
             "Calculator",
             "Control Panel",
+            "Device Manager",
             "Explorer",
             "History",
             "Search",
             "Share",
             "Software",
+            "System Properties",
             "Terminal",
             "Updates",
             "Your changes",

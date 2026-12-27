@@ -123,7 +123,8 @@ fn a_fork_that_is_called_like_a_release_isnt_one() {
     assert_eq!(desk.about.build().0, "Doma 1.0, not an official release");
     assert_eq!(desk.about.version(), desk.about.build().0);
     assert_eq!(
-        desk.about.commit(&at("2026-12-27T12:00:00+01:00[Europe/Berlin]")),
+        desk.about
+            .commit(&at("2026-12-27T12:00:00+01:00[Europe/Berlin]")),
         "2222222"
     );
 }

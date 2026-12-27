@@ -732,7 +732,7 @@ fn a_single_file_is_saved_without_its_neighbors() {
     }
 }
 
-/// "Run it on yours", in the review of About Doma: it knows the snapshot and nothing else.
+/// "Run it on yours", in the review of System Properties: it knows the snapshot and nothing else.
 #[test]
 fn what_is_open_can_change_its_build_until_somebody_changes_its_file() {
     let me = mine();
@@ -1479,7 +1479,7 @@ fn a_build_is_official_only_after_somebody_has_checked_it() {
     assert!(!fork.official_build);
     assert_eq!(fork.unchecked, None);
     assert!(first(&fork).contains("not an official release"));
-    // Written down, because About Doma has to know it when the build runs.
+    // Written down, because System Properties has to know it when the build runs.
     let other = read(me.places.state.join("other-code"));
     assert_eq!(other.lines().count(), 1);
 }

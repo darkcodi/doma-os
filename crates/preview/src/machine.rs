@@ -40,7 +40,7 @@ pub enum Graphics {
     Auto,
     /// This one, such as `/dev/dri/renderD129`. If it can't be used, everything is drawn in software, too.
     Card(PathBuf),
-    /// Slower, and every window can show it. The default until the window of About Doma can take buffers from a card.
+    /// Slower, and every window can show it. The default until the window of System Properties can take buffers from a card.
     #[default]
     Software,
 }

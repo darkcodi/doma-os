@@ -130,7 +130,9 @@ impl App for CalculatorApp {
             Msg::Up(press) if press == self.presses => self.down = None,
             Msg::Up(_) => {}
             Msg::AboutOpened(Ok(_)) => {}
-            Msg::AboutOpened(Err(error)) => tracing::warn!("About Doma can't be opened: {error}"),
+            Msg::AboutOpened(Err(error)) => {
+                tracing::warn!("System Properties can't be opened: {error}")
+            }
         }
     }
 

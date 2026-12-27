@@ -1,4 +1,4 @@
-//! Who gets the keys while a preview has the focus (docs/DESIGN.md, "Share and About Doma").
+//! Who gets the keys while a preview has the focus (docs/DESIGN.md, "Share").
 //!
 //! Every key goes to the preview, `Super` included. The way out is `Ctrl + Alt`, pressed and released without another key
 //! in between, so that `Ctrl + Alt + T` still works inside. A key that is down when the preview loses the keyboard is

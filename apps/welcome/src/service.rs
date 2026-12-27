@@ -15,7 +15,7 @@ pub type Answer = Pin<Box<dyn Future<Output = Result<(), Trouble>> + Send>>;
 /// Creating a profile writes a few files and commits them.
 const PATIENCE: Duration = Duration::from_secs(30);
 
-/// What **Open a profile…** opens: the page of About Doma that takes an address. It shows what is in a profile, and changes
+/// What **Open a profile…** opens: the page of System Properties that takes an address. It shows what is in a profile, and changes
 /// nothing before the owner has seen it.
 pub const OPEN_PROFILE: (&str, &[&str]) = ("about", &["doma:sources?open="]);
 

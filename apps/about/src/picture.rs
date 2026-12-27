@@ -2,8 +2,8 @@
 //! settings"). Opening a profile isn't trusting its author yet, and a picture can be made to take over its decoder.
 //!
 //! ```text
-//! About Doma                                   the same program, started again
-//! ──────────                                   ────────────────────────────────
+//! System Properties                            the same program, started again
+//! ─────────────────                            ────────────────────────────────
 //! opens the file          ──── stdin ────▶     gives up everything but reading, writing and memory
 //! checks size and length  ◀─── stdout ───      decodes, scales down, writes plain pixels
 //! ```
@@ -57,7 +57,7 @@ pub fn of_doma(name: &str, width: u32, height: u32) -> io::Result<Pixels> {
     })
 }
 
-/// Decodes a picture so that it fits into this size, in a process of `program`, which is About Doma. Blocks until it is
+/// Decodes a picture so that it fits into this size, in a process of `program`, which is System Properties. Blocks until it is
 /// there. The error is for the log: on screen, the picture is just missing.
 pub fn decode(program: &Path, file: &Path, width: u32, height: u32) -> io::Result<Pixels> {
     decode_with(Command::new(program).arg(DECODE), file, width, height)

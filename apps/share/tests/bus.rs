@@ -1,4 +1,4 @@
-//! The questions of Share and About Doma over a real bus of their own.
+//! The questions of Share and System Properties over a real bus of their own.
 
 use doma_bus::types::{JobState, ShareRequest};
 use doma_share::ask::{Answer, Ask, Code, Failure, News, Passphrase};

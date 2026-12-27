@@ -17,7 +17,7 @@ fn a_doma_folder(computer: &Computer) {
     );
 }
 
-/// **Change…** beside "Doma build" in About Doma, with a folder.
+/// **Change…** beside "Doma build" in System Properties, with a folder.
 #[tokio::test]
 async fn a_build_from_a_folder_is_built_and_activated() {
     let computer = Computer::with(MINE).await;

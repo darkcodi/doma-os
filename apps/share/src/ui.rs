@@ -1,4 +1,4 @@
-//! The pieces that the windows of Share and About Doma have in common.
+//! The pieces that the windows of Share and System Properties have in common.
 
 use crate::ask::Load;
 use crate::chooser::{self, Chooser, What as Choosing};

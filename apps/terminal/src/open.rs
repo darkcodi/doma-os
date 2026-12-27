@@ -15,7 +15,7 @@ use zbus::Connection;
 pub enum Wish {
     /// An address, or a file by its whole path. The token lets what opens come to the front.
     Open { target: String, token: String },
-    /// The window About Doma.
+    /// The window System Properties.
     About,
     /// Another window of Terminal, in this folder.
     Window(Option<PathBuf>),

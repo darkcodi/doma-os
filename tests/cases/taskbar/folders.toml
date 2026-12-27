@@ -77,7 +77,7 @@ do = "wait"
 target = { window = "taskbar", id = "menu.system.explorer" }
 timeout-ms = 10000
 
-# About Doma, Calculator, Control Panel, Explorer.
+# Calculator, Control Panel, Device Manager, Explorer.
 [[step]]
 do = "press"
 keys = "Down"

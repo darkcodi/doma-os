@@ -422,7 +422,7 @@ enum Told {
     Copied(Vec<String>),
 }
 
-/// The smallest window that can show a preview. The real one is a part of About Doma.
+/// The smallest window that can show a preview. The real one is a part of System Properties.
 struct Window {
     machine: zbus::Connection,
     _pictures: zbus::Connection,
