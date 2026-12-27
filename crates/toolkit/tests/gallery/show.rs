@@ -84,7 +84,7 @@ impl Gallery {
                 "Apps",
                 [
                     MenuItem::new("gallery.explorer", "Explorer").icon("explorer"),
-                    MenuItem::new("gallery.settings", "Settings").icon("settings"),
+                    MenuItem::new("gallery.settings", "Control Panel").icon("settings"),
                     MenuItem::new("gallery.software", "Software").icon("software"),
                 ],
             ),

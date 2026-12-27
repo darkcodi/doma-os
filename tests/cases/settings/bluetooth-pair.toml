@@ -1,4 +1,4 @@
-# docs/DESIGN.md, "Settings": devices. Both sides show the same code.
+# docs/DESIGN.md, "Control Panel": devices. Both sides show the same code.
 schema = 1
 title = "A phone is paired after its code was compared"
 fixture = "studio"

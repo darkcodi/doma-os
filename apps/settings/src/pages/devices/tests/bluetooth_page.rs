@@ -121,7 +121,7 @@ async fn leaving_the_page_stops_looking_and_pairing() {
     let mut bench = bench(&computer);
     act(&mut bench, Bluetooth::add);
     act(&mut bench, Bluetooth::pair);
-    bench.act(|frame, _| frame.close());
+    bench.act(|frame, _| frame.end());
     bench.settle();
     assert!(!is_looking(&computer));
     assert_eq!(bench.running(), 0);

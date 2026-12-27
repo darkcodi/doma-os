@@ -93,11 +93,6 @@ fn access() -> Value {
     profile_service("Access")
 }
 
-fn settings_page(page: &str) {
-    open_app("settings");
-    click("settings", id(format!("settings.page.{page}")));
-}
-
 /// Everything that can be read in a window, from top to bottom.
 fn words_in(window: &str) -> Vec<String> {
     fn read(node: &Value, found: &mut Vec<String>) {
@@ -163,7 +158,7 @@ pub fn test() {
     assert_eq!(status["unpushed"], json!([]), "{status}");
 
     subtest("The desktop gets a recovery key, so that it can keep secrets");
-    settings_page("computers");
+    open_page("Computers");
     click("settings", id("settings.computer.recovery-key"));
     click("settings", id("settings.recovery.next"));
     shows(
@@ -201,13 +196,13 @@ pub fn test() {
     save_and_push("The thinkpad");
 
     subtest("The desktop shows the code of the thinkpad, and Allow lets it in");
-    settings_page("computers");
+    open_page("Computers");
     let own = shows("settings", id("settings.computer.own-code"));
     let code = text(&own["value"]);
     photo("02-thinkpad-asks");
     at(&desktop);
     get_changes(&[]);
-    settings_page("computers");
+    open_page("Computers");
     assert_eq!(
         shows("settings", id("settings.computer.code"))["value"],
         code
@@ -396,7 +391,7 @@ pub fn test() {
     subtest("The thinkpad compares the code and allows it");
     at(&thinkpad);
     get_changes(&[]);
-    settings_page("computers");
+    open_page("Computers");
     assert_eq!(
         shows("settings", id("settings.computer.code"))["value"],
         code
@@ -411,7 +406,7 @@ pub fn test() {
     subtest("The desktop removes the third computer, which can't read what is written after that");
     at(&desktop);
     get_changes(&[]);
-    settings_page("computers");
+    open_page("Computers");
     click("settings", id("settings.computer.attic"));
     click("settings", id("settings.computer.remove"));
     photo("05-remove-a-computer");
@@ -430,7 +425,7 @@ pub fn test() {
 
     subtest("The recovery key opens the secrets without another computer");
     at(&attic);
-    settings_page("computers");
+    open_page("Computers");
     click("settings", id("settings.computer.recovery-key"));
     shows(
         "settings",

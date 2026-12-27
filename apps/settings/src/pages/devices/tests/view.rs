@@ -12,7 +12,7 @@ use doma_toolkit::{Harness, MouseButton};
 use tokio::sync::watch;
 
 use super::system::Computer;
-use crate::app::{APP, Settings as Window};
+use crate::app::{APP, ControlPanel};
 use crate::page::AnyPage;
 use crate::pages::devices::Known;
 use crate::pages::devices::bluetooth_page::BluetoothPage;
@@ -143,15 +143,15 @@ struct Shown {
     rows: usize,
 }
 
-struct Settings {
-    app: Harness<Window>,
+struct Sheet {
+    app: Harness<ControlPanel>,
     computer: Computer,
     service: Fake,
     desk: Arc<Desk>,
 }
 
-impl Settings {
-    fn open(page: &'static str) -> Settings {
+impl Sheet {
+    fn open(page: &'static str) -> Sheet {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .build()
             .expect("a runtime");
@@ -167,7 +167,7 @@ impl Settings {
                 Box::new(DisplaysPage::new(system.clone())),
             ];
             start.args = vec![format!("doma:settings/{page}")];
-            Window::new(
+            ControlPanel::new(
                 Arc::new(services.clone()),
                 Clock::fixed(NOW),
                 pages,
@@ -175,7 +175,7 @@ impl Settings {
                 cx,
             )
         });
-        Settings {
+        Sheet {
             app,
             computer,
             service,
@@ -207,6 +207,9 @@ impl Settings {
         }
         let window = self.app.active_window().to_owned();
         let (forgotten, _) = self.app.repaint(&window);
+        // The laptop of 1920 × 1080 has this much room at 200%, between the taskbar and the title.
+        let (_, height) = self.app.size_of(&window);
+        assert!(height <= 473.0, "{name} is {height} high");
         assert_eq!(forgotten, 0, "{name}: something changed and wasn't drawn");
     }
 
@@ -219,20 +222,20 @@ impl Settings {
 /// The tray leads here when a network needs a password.
 #[test]
 fn an_address_leads_to_the_password_of_a_network() {
-    let mut settings = Settings::open("wifi/network/Lindqvist%20%C3%B6");
+    let mut settings = Sheet::open("wifi/network/Lindqvist%20%C3%B6");
     settings.until("the networks", "settings.wifi.network.atelier", |_| true);
     assert!(
         !settings.app.has("settings.wifi.password"),
         "nobody has that name"
     );
-    let mut settings = Settings::open("wifi/network/%4Cindqvist");
+    let mut settings = Sheet::open("wifi/network/%4Cindqvist");
     settings.until("the field", "settings.wifi.password", |_| true);
     assert!(settings.app.node("settings.wifi.password").focused);
 }
 
 #[test]
 fn connects_to_a_network_by_mouse_and_keyboard() {
-    let mut settings = Settings::open("wifi");
+    let mut settings = Sheet::open("wifi");
     settings.picture("wifi-1-opening");
     settings.until("the networks", "settings.wifi.network.atelier", |_| true);
     settings.picture("wifi-2-connected");
@@ -277,7 +280,7 @@ fn connects_to_a_network_by_mouse_and_keyboard() {
 
 #[test]
 fn includes_a_password() {
-    let mut settings = Settings::open("wifi");
+    let mut settings = Sheet::open("wifi");
     let include = "settings.wifi.password-in-repo";
     settings.until("the tick box", include, |node| node.checked == Some(false));
     settings.app.click(include);
@@ -293,7 +296,7 @@ fn includes_a_password() {
 
 #[test]
 fn includes_the_password_of_a_network_that_is_somewhere_else() {
-    let mut settings = Settings::open("wifi");
+    let mut settings = Sheet::open("wifi");
     let far = "settings.wifi.network.summer-house";
     settings.until("the networks", far, |node| {
         node.value.as_deref() == Some("Saved")
@@ -322,11 +325,11 @@ fn includes_the_password_of_a_network_that_is_somewhere_else() {
 #[test]
 fn the_list_moves_only_when_nobody_is_there() {
     use doma_platform::network::Security;
-    let mut settings = Settings::open("wifi");
+    let mut settings = Sheet::open("wifi");
     let list = "settings.wifi.networks";
     settings.until("the networks", "settings.wifi.network.train", |_| true);
     let air = settings.computer.network.clone();
-    let rows = |settings: &Settings| {
+    let rows = |settings: &Sheet| {
         let groups = settings.app.node(list).children.into_iter();
         let rows = groups.flat_map(|group| group.children);
         rows.map(|row| row.name).collect::<Vec<String>>()
@@ -372,7 +375,7 @@ fn the_list_moves_only_when_nobody_is_there() {
 #[test]
 fn wifi_off_dims_the_list_and_long_names_are_cut() {
     use doma_platform::network::Security;
-    let mut settings = Settings::open("wifi");
+    let mut settings = Sheet::open("wifi");
     let air = settings.computer.network.clone();
     for n in 0..30 {
         let name = format!("{n:02} The network of number {n}");
@@ -402,7 +405,7 @@ fn wifi_off_dims_the_list_and_long_names_are_cut() {
 
 #[test]
 fn pairs_a_device() {
-    let mut settings = Settings::open("bluetooth");
+    let mut settings = Sheet::open("bluetooth");
     settings.until("the devices", "settings.bluetooth.device.0", |_| true);
     settings.picture("bluetooth-1-devices");
     settings.app.click("settings.bluetooth.add");
@@ -423,11 +426,10 @@ fn pairs_a_device() {
 }
 
 #[test]
-fn a_narrow_window_has_room_for_a_list_and_a_warning() {
+fn there_is_room_for_a_list_and_a_warning() {
     use doma_platform::bluetooth::{FakeDevice, Sort};
     use doma_platform::network::Security;
-    let mut settings = Settings::open("wifi");
-    settings.app.resize("main", 560.0, 476.0);
+    let mut settings = Sheet::open("wifi");
     for n in 0..3 {
         let air = &settings.computer.network;
         air.router(&format!("Boat {n}"), Security::Open, None, 1);
@@ -437,13 +439,12 @@ fn a_narrow_window_has_room_for_a_list_and_a_warning() {
     settings.until("the last network", "settings.wifi.network.boat-2", |_| true);
     settings.app.click(include);
     settings.until("the way out", "settings.wifi.recovery-key", |_| true);
-    let height = |settings: &Settings, id: &str| settings.app.node(id).bounds.height;
+    let height = |settings: &Sheet, id: &str| settings.app.node(id).bounds.height;
     let networks = height(&settings, "settings.wifi.networks");
-    assert!(networks >= 6.0 * 18.0 + 23.0, "{networks}");
+    assert!(networks >= 4.0 * 18.0 + 23.0, "{networks}");
     settings.picture("wifi-10-no-recovery-key");
 
-    let mut settings = Settings::open("bluetooth");
-    settings.app.resize("main", 560.0, 476.0);
+    let mut settings = Sheet::open("bluetooth");
     for n in 0..3 {
         settings.computer.bluetooth.device(FakeDevice {
             address: format!("5{n}"),
@@ -461,23 +462,48 @@ fn a_narrow_window_has_room_for_a_list_and_a_warning() {
     settings.app.click("settings.bluetooth.pair");
     let trouble = "settings.bluetooth.pair-trouble";
     settings.until("a sentence", trouble, |_| true);
-    let devices = height(&settings, "settings.bluetooth.devices");
-    assert!(devices >= 3.0 * 26.0 + 2.0, "{devices}");
     settings.picture("bluetooth-5-trouble");
-    // As small as it gets, both lists still have something to choose.
-    settings.app.resize("main", 560.0, 397.0);
-    settings.app.wait();
+    // Both lists still have something to choose.
     let (header, row) = (19.0 + 1.0 + 4.0, 18.0);
     let devices = height(&settings, "settings.bluetooth.devices");
     assert!(devices >= header + row, "{devices}");
     let near = height(&settings, "settings.bluetooth.near");
     assert!(near >= header + 2.0 * row, "{near}");
-    settings.picture("bluetooth-6-smallest");
+}
+
+#[test]
+fn long_names_stay_in_their_places() {
+    use doma_platform::bluetooth::{FakeDevice, Sort};
+    use doma_platform::network::Security;
+    let mut settings = Sheet::open("wifi");
+    // As long as a name can be, and with wide letters.
+    let name = "WWW Museum of the Moon and Waves";
+    let air = &settings.computer.network;
+    air.router(name, Security::Password, Some("moon and waves"), 4);
+    let row = "settings.wifi.network.www-museum-of-the-moon-and-waves";
+    settings.until("the network", row, |_| true);
+    settings.app.click(row);
+    settings.until("the field", "settings.wifi.password", |_| true);
+    settings.picture("wifi-14-long");
+
+    let mut settings = Sheet::open("bluetooth");
+    settings.computer.bluetooth.device(FakeDevice {
+        address: "77".into(),
+        name: "The headphones of somebody who gives everything a name that never ends ".repeat(3),
+        sort: Sort::Other,
+        battery: None,
+        ask: None,
+        code: String::new(),
+    });
+    settings.until("the devices", "settings.bluetooth.device.2", |_| true);
+    settings.app.click("settings.bluetooth.add");
+    settings.until("devices nearby", "settings.bluetooth.near.1", |_| true);
+    settings.picture("bluetooth-6-long");
 }
 
 #[test]
 fn drags_a_screen_and_keeps_the_layout() {
-    let mut settings = Settings::open("displays");
+    let mut settings = Sheet::open("displays");
     settings.picture("displays-0-opening");
     let screen = "settings.displays.screen.1";
     settings.until("the screens", screen, |_| true);
@@ -515,13 +541,13 @@ fn drags_a_screen_and_keeps_the_layout() {
             .file("hosts/desktop/hardware.toml")
             .contains("Studio 27")
     });
-    settings.app.activate_window(crate::page::WINDOW);
+    settings.app.activate_window("displays");
     settings.picture("displays-4-kept");
 }
 
 #[test]
 fn changes_a_screen_by_keyboard_and_goes_back() {
-    let mut settings = Settings::open("displays");
+    let mut settings = Sheet::open("displays");
     settings.until("the menus", "settings.displays.scale", |node| {
         node.value.as_deref() == Some("100%")
     });
@@ -543,7 +569,7 @@ fn changes_a_screen_by_keyboard_and_goes_back() {
     assert_eq!(settings.desk.screens()[0].display.scale, 1.0);
 
     // With the arrow keys, the screen goes to the other side.
-    settings.app.activate_window(crate::page::WINDOW);
+    settings.app.activate_window("displays");
     settings.app.click("settings.displays.screen.2");
     settings.app.press("Left");
     let desk = settings.desk.clone();
@@ -554,7 +580,7 @@ fn changes_a_screen_by_keyboard_and_goes_back() {
 
 #[test]
 fn night_light_is_chosen() {
-    let mut settings = Settings::open("displays");
+    let mut settings = Sheet::open("displays/night-light");
     let warmer = "settings.night-light.warmer";
     settings.until("the choices", warmer, |node| !node.disabled);
     settings.app.click(warmer);
@@ -567,7 +593,7 @@ fn night_light_is_chosen() {
 
 #[test]
 fn night_light_can_be_different_here() {
-    let mut settings = Settings::open("displays");
+    let mut settings = Sheet::open("displays/night-light");
     let warmer = "settings.night-light.warmer";
     settings.until("the choices", warmer, |node| !node.disabled);
     settings.app.click("settings.scope.night-light");
@@ -586,11 +612,11 @@ fn night_light_can_be_different_here() {
 }
 
 #[test]
-fn the_screens_stay_in_the_middle_of_windows_of_every_size() {
-    let mut settings = Settings::open("displays");
+fn the_screens_stand_in_the_middle_at_every_scale() {
+    let mut settings = Sheet::open("displays");
     settings.until("the screens", "settings.displays.screen.2", |_| true);
-    for (width, height) in [(560.0, 420.0), (632.0, 475.0), (1200.0, 800.0)] {
-        settings.app.resize("main", width, height);
+    for scale in [1.0, 1.25, 1.5, 2.0] {
+        settings.app.set_scale(scale);
         settings.app.wait();
         let bounds = |id: &str| settings.app.node(id).bounds;
         let plane = bounds("settings.displays.plane");
@@ -600,14 +626,7 @@ fn the_screens_stay_in_the_middle_of_windows_of_every_size() {
         );
         let left = first.x - plane.x;
         let right = plane.x + plane.width - (second.x + second.width);
-        assert!(
-            (left - right).abs() <= 3.0,
-            "{left} and {right}, {width} wide"
-        );
-        let night = bounds("settings.night-light.box");
-        assert!(night.y + night.height < f64::from(height), "{height} high");
+        assert!((left - right).abs() <= 3.0, "{left} and {right} at {scale}");
+        settings.picture(&format!("displays-6-{scale}"));
     }
-    settings.picture("displays-6-large");
-    settings.app.resize("main", 560.0, 420.0);
-    settings.picture("displays-7-small");
 }

@@ -6,8 +6,7 @@ use crate::pages::storage::{Msg, Stays, Storage};
 use crate::words;
 use doma_toolkit::{
     Align, Choice, Event, Justify, List, Paint, Part, Role, Selection, Track, Type, Value, View,
-    ViewCx, What, button, column, drop_down, group, heading, icon, label, named, pie, row, swatch,
-    text,
+    ViewCx, What, button, column, drop_down, heading, icon, label, named, pie, row, swatch, text,
 };
 
 const TEMPORARY: &str = "settings.storage.temporary";
@@ -18,7 +17,10 @@ const LET_GO: &str = "settings.storage.let-go";
 /// The list of what is gone after the next restart is never lower than this.
 const LEAST: f32 = 58.0;
 
-pub fn view(page: &Storage, desk: &Desk, cx: &ViewCx) -> View {
+pub fn view(page: &Storage, tab: usize, desk: &Desk, cx: &ViewCx) -> View {
+    if tab == 1 {
+        return stays(page, desk);
+    }
     let sizes = page.parts();
     let free = page.space().map(|space| space.free);
     let parts = [
@@ -73,6 +75,11 @@ pub fn view(page: &Storage, desk: &Desk, cx: &ViewCx) -> View {
     )
     .min_height(0.0)
     .grow();
+    column([above, gone])
+}
+
+/// How long earlier versions and temporary files stay.
+fn stays(page: &Storage, desk: &Desk) -> View {
     let away = row([
         days(page, CLEARED, Stays::Cleared, desk),
         button("settings.storage.show-cleared", "Show them…"),
@@ -91,15 +98,7 @@ pub fn view(page: &Storage, desk: &Desk, cx: &ViewCx) -> View {
     let always = parts::words("", "The version before the current one always stays.")
         .soft()
         .margins(8.0, 0.0, 0.0, 0.0);
-    column([
-        above,
-        gone,
-        group(
-            "settings.storage.stays",
-            "How long things stay",
-            [stays, always],
-        ),
-    ])
+    column([stays, always])
 }
 
 fn key(id: &str, paint: Paint, name: &str, size: Option<u64>) -> View {

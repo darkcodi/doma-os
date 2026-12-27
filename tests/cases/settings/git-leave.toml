@@ -1,4 +1,4 @@
-# docs/DESIGN.md, "Settings": an address counts as soon as the keyboard leaves its field, not only with Return.
+# docs/DESIGN.md, "Control Panel": an address counts as soon as the keyboard leaves its field, not only with Return.
 schema = 1
 title = "An address without Return"
 fixture = "studio"

@@ -40,5 +40,5 @@ timeout-ms = 20000
 
 [[expect]]
 do = "wait"
-target = { window = "settings", id = "settings.page.displays" }
+target = { window = "settings", id = "settings.night-light.off" }
 timeout-ms = 20000

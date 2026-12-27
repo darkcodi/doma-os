@@ -480,8 +480,7 @@ impl Page for Git {
                         field.problem = Some(fault.text.clone());
                         // On another page, nobody sees the field.
                         if !self.in_view {
-                            let text =
-                                format!("The address on the page Git isn't saved. {}", fault.text);
+                            let text = format!("The address in Git isn't saved. {}", fault.text);
                             cx.report(Fault { text, ..fault });
                         }
                     }
@@ -522,6 +521,11 @@ impl Page for Git {
         let typed = |name: &str| saved[name].as_str().map(str::to_owned);
         self.private.typed = typed("private");
         self.public.typed = typed("public");
+    }
+
+    fn takes_back(&self, id: &str, _: &Desk) -> bool {
+        let which = view::git::which(id);
+        which.is_some_and(|which| self.of(which).typed.is_some())
     }
 
     fn view(&self, desk: &Desk, cx: &ViewCx) -> View {
@@ -567,6 +571,10 @@ mod tests {
         let mut bench = Bench::new(fake, vec![Box::new(Git::new(folders))]);
         bench.settle();
         (bench, home)
+    }
+
+    fn is_open(bench: &Bench) -> bool {
+        bench.frame.shown().any(|page| page == "git")
     }
 
     fn page(bench: &Bench) -> &Git {
@@ -921,32 +929,18 @@ mod tests {
     }
 
     #[test]
-    fn turning_the_page_or_closing_saves_what_was_typed() {
-        for closes in [false, true] {
-            let (bench, _home) = bench(Fake::new());
-            let folders = page(&bench).folders.clone();
-            let pages: Vec<Box<dyn crate::page::AnyPage>> = vec![
-                Box::new(Git::new(folders)),
-                Box::new(crate::pages::services::Services::new()),
-            ];
-            let mut bench = Bench::new(Fake::new(), pages);
-            bench.settle();
-            bench.fake.hold("apply");
-            bench.on::<Git>(|page, desk, _| page.edit(Which::Private, NEW, desk));
-            bench.act(|frame, cx| match closes {
-                true => frame.close_wanted(cx),
-                false => {
-                    frame.turn_to("services", cx);
-                }
-            });
-            bench.settle();
-            // The window waits until it is written.
-            assert!(!bench.frame.is_closed());
-            bench.fake.release("apply");
-            bench.settle();
-            assert!(bench.fake.file("doma.toml").contains(NEW));
-            assert_eq!(bench.frame.is_closed(), closes);
-        }
+    fn closing_saves_what_was_typed() {
+        let (mut bench, _home) = bench(Fake::new());
+        bench.fake.hold("apply");
+        bench.on::<Git>(|page, desk, _| page.edit(Which::Private, NEW, desk));
+        bench.act(|frame, cx| frame.close_wanted("git", cx));
+        bench.settle();
+        // The window waits until it is written.
+        assert!(is_open(&bench));
+        bench.fake.release("apply");
+        bench.settle();
+        assert!(bench.fake.file("doma.toml").contains(NEW));
+        assert!(!is_open(&bench));
     }
 
     #[test]
@@ -954,40 +948,43 @@ mod tests {
         let (mut bench, _home) = bench(Fake::new());
         bench.fake.refuse("apply", "\"codeberg\" isn't an address.");
         bench.on::<Git>(|page, desk, _| page.edit(Which::Private, "codeberg", desk));
-        bench.act(|frame, cx| frame.close_wanted(cx));
+        bench.act(|frame, cx| frame.close_wanted("git", cx));
         bench.settle();
-        assert!(!bench.frame.is_closed());
+        assert!(is_open(&bench));
         assert_eq!(standing(&bench, Which::Private).0, Tone::Warning);
         // Nobody has to mend it. A profile service that says nothing doesn't keep the window either.
         bench.fake.hold("apply");
-        bench.act(|frame, cx| frame.close_wanted(cx));
+        bench.act(|frame, cx| frame.close_wanted("git", cx));
         bench.settle();
-        assert!(!bench.frame.is_closed());
-        bench.act(|frame, cx| frame.close_wanted(cx));
-        assert!(bench.frame.is_closed());
+        assert!(is_open(&bench));
+        bench.act(|frame, cx| frame.close_wanted("git", cx));
+        assert!(!is_open(&bench));
     }
 
     #[test]
-    fn a_refusal_after_turning_the_page_shows_there() {
-        let (bench, home) = bench(Fake::new());
-        let folders = page(&bench).folders.clone();
+    fn a_refusal_after_closing_in_a_hurry_shows_in_another_window() {
+        let (bench, _home) = bench(Fake::new());
         let pages: Vec<Box<dyn crate::page::AnyPage>> = vec![
-            Box::new(Git::new(folders)),
+            Box::new(Git::new(page(&bench).folders.clone())),
             Box::new(crate::pages::services::Services::new()),
         ];
         let mut bench = Bench::new(Fake::new(), pages);
         bench.settle();
+        bench.fake.hold("apply");
         bench.fake.refuse("apply", "\"codeberg\" isn't an address.");
         bench.on::<Git>(|page, desk, _| page.edit(Which::Private, "codeberg", desk));
         bench.act(|frame, cx| {
-            frame.turn_to("services", cx);
+            frame.show("services", cx);
+            frame.close_wanted("git", cx);
+            frame.close_wanted("git", cx);
         });
+        assert!(!is_open(&bench));
+        bench.fake.release("apply");
         bench.settle();
         assert_eq!(
             bench.frame.desk().trouble().unwrap().text,
-            "The address on the page Git isn't saved. \"codeberg\" isn't an address."
+            "The address in Git isn't saved. \"codeberg\" isn't an address."
         );
-        drop(home);
     }
 
     #[test]

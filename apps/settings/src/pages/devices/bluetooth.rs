@@ -91,12 +91,12 @@ pub struct Near {
     pub buttons: Vec<Button>,
 }
 
-/// What stays when Settings closes.
+/// What stays when Control Panel closes.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default)]
 pub struct Saved {
     pub selected: Option<String>,
-    /// When each device was last connected, as far as Settings has seen it: address and date. Bluetooth itself doesn't
+    /// When each device was last connected, as far as Control Panel has seen it: address and date. Bluetooth itself doesn't
     /// remember.
     pub last_seen: BTreeMap<String, jiff::civil::Date>,
 }

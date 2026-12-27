@@ -1,7 +1,7 @@
 //! An update from start to end, the way its owner does it: Updates looks for new versions and says in plain words what they
 //! change, and nothing else happens until the click on Update. That downloads them, builds the whole system with them and
 //! starts what is in it. Stop ends it, and everything is as before. Then Update again, Activate, and the version before is in
-//! History. At the end, versions that are older than Settings says go away, but never the way back.
+//! History. At the end, versions that are older than Control Panel says go away, but never the way back.
 //!
 //! Only the internet is made up, see `nix/tests/lib/internet.nix`. Everything on Doma's side is what runs on every computer.
 
@@ -46,15 +46,14 @@ pub fn test() {
     subtest("A desktop with one version in History");
     start_fresh();
     assert_eq!(pending(), [""; 0]);
-    open_app("settings");
-    click("settings", id("settings.page.appearance"));
+    open_page("Appearance");
     click("settings", id("settings.wallpaper.harbor"));
     shows(
         "settings",
         id("settings.wallpaper.harbor").is("checked", true),
     );
     commit("Harbor");
-    close("settings", id("settings.page.appearance"));
+    close_page();
     assert_eq!((running(), foot()), (first.clone(), old_foot.clone()));
 
     subtest("A check finds the new version, says what it changes, and downloads nothing but that");
@@ -184,11 +183,10 @@ pub fn test() {
     close("history", id("history.version.0"));
 
     subtest("Another version, and a restart into it");
-    open_app("settings");
-    click("settings", id("settings.page.services"));
+    open_page("Services");
     click("settings", id("settings.service.ssh"));
     shows("settings", id("settings.service.ssh").is("checked", true));
-    close("settings", id("settings.service.ssh"));
+    close_page();
     activate();
     commit("Remote sign-in");
     machine().succeed("sync");
@@ -199,17 +197,19 @@ pub fn test() {
     marked_good(last);
     assert_eq!(foot(), new_foot);
 
-    subtest("Old versions go after the days in Settings, but never this one or the one before");
+    subtest(
+        "Old versions go after the days in Control Panel, but never this one or the one before",
+    );
     let before = generations();
     assert!(
         before[&last] == (true, true) && before.len() >= 3,
         "{before:?}"
     );
     machine().succeed("systemctl stop systemd-timesyncd.service; date --set '+3 days'");
-    open_app("settings");
-    click("settings", id("settings.page.storage"));
+    open_page("Storage");
     // Seven days aren't over yet.
     assert_eq!(generations(), before);
+    click("settings", id("settings.sheet.1"));
     click("settings", id("settings.storage.versions"));
     photo("08-days");
     click("settings", id("settings.storage.versions.1"));

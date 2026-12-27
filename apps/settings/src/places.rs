@@ -1,4 +1,4 @@
-//! Every place in Settings that Search can find, and the addresses that lead there.
+//! Every place in Control Panel that Search can find, and the addresses that lead there.
 //!
 //! An address is `doma:settings/<page>` or `doma:settings/<page>/<place>`. The place is the last part of the ID of a
 //! control on that page.
@@ -222,7 +222,7 @@ pub const PLACES: &[Place] = &[
 ];
 
 /// Takes an address apart: the page, and the place on it. Also reads the ID of a control, `settings.storage.cleared`,
-/// and the bare name of a page. `None` if it isn't about Settings.
+/// and the bare name of a page. `None` if it isn't about Control Panel.
 pub fn read(address: &str) -> Option<(String, Option<String>)> {
     let rest = if let Some(rest) = address.strip_prefix("doma:settings") {
         rest.strip_prefix('/').or(rest.is_empty().then_some(""))?

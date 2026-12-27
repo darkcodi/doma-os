@@ -201,7 +201,7 @@ async fn nothing_goes_on_out_of_sight() {
     let mut bench = bench(&computer).await;
     bench.settle();
     let running = bench.running();
-    bench.act(|frame, _| frame.close());
+    bench.act(|frame, _| frame.end());
     bench.settle();
     assert!(bench.running() < running);
     assert_eq!(bench.running(), 0);

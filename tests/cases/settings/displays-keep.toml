@@ -1,4 +1,4 @@
-# docs/DESIGN.md, "Settings": moving a display applies the new layout at once and starts a countdown. It is written once
+# docs/DESIGN.md, "Control Panel": moving a display applies the new layout at once and starts a countdown. It is written once
 # the owner has said yes.
 schema = 1
 title = "A display that was dragged stays after a yes"

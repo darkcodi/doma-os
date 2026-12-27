@@ -633,6 +633,10 @@ impl Page for Computers {
         self.name = saved["name"].as_str().map(str::to_owned);
     }
 
+    fn takes_back(&self, id: &str, _: &Desk) -> bool {
+        id == view::computers::NAME && self.name.is_some()
+    }
+
     fn view(&self, desk: &Desk, cx: &ViewCx) -> View {
         view::computers::view(self, desk, cx)
     }

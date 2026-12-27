@@ -53,7 +53,7 @@ pane-top = "#cfdff4"      # the side pane begins with this and becomes white
 version = "#f0b429"       # what isn't committed yet, on the line of History
 version-edge = "#9a6a08"
 
-# What takes up the disk, in Settings
+# What takes up the disk, in Control Panel
 storage-apps = "#2f62b8"
 storage-kept = "#f0b429"
 storage-temporary = "#c8372d"
@@ -102,7 +102,7 @@ heading = { size = 18, line = 22, weight = 700 }                    # the name o
 banner = { size = 34, line = 38, weight = 700 }                     # "Doma" when signing in
 stripe = { size = 16.2, line = 22, weight = 700 }                   # reads upwards beside the main menu. The size isn't whole, so that the letters are smooth
 stripe-version = { size = 16.2, line = 22, weight = 400 }
-screen-number = { size = 28, line = 30, weight = 700 }              # on the displays in Settings
+screen-number = { size = 28, line = 30, weight = 700 }              # on the displays in Control Panel
 screen-name = { size = 12, line = 14, weight = 400 }
 mono = { family = "mono", size = 13, line = 17, weight = 400 }
 diff = { family = "mono", size = 12, line = 16, weight = 400 }
@@ -427,7 +427,7 @@ like = "diff"
 fill = "#fbe1dc"
 [surface.picture]                                      # a picture inside a window
 like = "sunk"
-[surface.preview]                                      # the small screen in Settings, below its wallpaper
+[surface.preview]                                      # the small screen in Control Panel, below its wallpaper
 fill = "@desk"
 [surface.desk-plan]                                    # where the displays stand
 like = "sunk"
@@ -732,9 +732,6 @@ file = [2, 6]             # above and below, left and right
 context = 3               # unchanged lines around a change
 
 [size.settings]
-pages = 138               # the list on the left
-page-row = 39
-pages-gap = 12
 padding = [8, 8]          # above and below, left and right
 gap = 15                  # between two boxes
 label = 76
@@ -745,6 +742,33 @@ pie = [160, 82]           # what takes up the disk, seen from above and in front
 pie-height = 12
 dial = 104                # the round clock, across
 day = 16                  # a week in the calendar, from top to bottom
+
+[size.panel]              # Control Panel
+least = [404, 200]        # its smallest window
+pane-least = 560          # a narrower one has no pane
+also-least = 340          # a lower one has no "See also"
+category = 48             # the icon of a category
+icon-gap = 11             # from it to the words
+cells = [16, 17]          # between two categories: across, down
+body = [13, 16, 16, 18]   # around them
+below-heading = 14
+task = 5                  # between two links
+item = 158                # an icon with its name beside, in a category
+sheet = [36, 90]          # what the window of a page has around it: across, down
+address = 200             # the first column of what was found
+
+[size.sheets]             # the pages of Control Panel, without what is around them
+wifi = [452, 383]
+bluetooth = [452, 340]
+tailscale = [466, 340]
+displays = [440, 296]
+time = [452, 252]
+appearance = [440, 372]
+shortcuts = [466, 316]
+services = [452, 250]
+storage = [466, 340]
+computers = [452, 372]
+git = [452, 308]
 
 [size.sign-in]            # signing in, and the lock screen
 window = [396, 252]       # without its frame
@@ -761,7 +785,7 @@ button = 80
 explorer = [744, 413]
 properties = [404, 417]
 software = [722, 519]
-settings = [632, 475]     # as high as eleven pages
+control-panel = [752, 413] # as high as Explorer, with six icons in a row
 history = [552, 403]
 changes = [440, 303]
 diff = [560, 420]

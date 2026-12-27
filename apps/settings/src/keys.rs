@@ -1,4 +1,4 @@
-//! SSH keys, as far as Settings has to know them: what to call one.
+//! SSH keys, as far as Control Panel has to know them: what to call one.
 
 use base64::Engine;
 use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD};

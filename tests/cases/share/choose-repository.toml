@@ -1,4 +1,4 @@
-# docs/DESIGN.md, "Settings", page Git: the address of the public repository is there.
+# docs/DESIGN.md, "Control Panel", page Git: the address of the public repository is there.
 schema = 1
 title = "Without a public repository, Share leads to the page where it is chosen"
 fixture = "friend"

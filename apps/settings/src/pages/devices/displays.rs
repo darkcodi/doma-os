@@ -1,6 +1,6 @@
 //! The page Displays: screens that are dragged to where they stand, how each of them shows its picture, and night light.
 //!
-//! Every new layout is on trial first. The compositor shows it at once, counts down and goes back by itself, even if Settings
+//! Every new layout is on trial first. The compositor shows it at once, counts down and goes back by itself, even if Control Panel
 //! has crashed by then. The page only says so, and writes the layout to the profile after the owner has seen it and said yes.
 
 use std::cell::Cell;
@@ -191,7 +191,7 @@ pub struct Trouble {
     pub save: bool,
 }
 
-/// What stays when Settings closes.
+/// What stays when Control Panel closes.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default)]
 pub struct Saved {

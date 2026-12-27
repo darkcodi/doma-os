@@ -420,7 +420,7 @@ impl App for Office {
             MenuItem::line(),
             big("explorer", "Explorer", "explorer"),
             big("software", "Software", "software"),
-            big("settings", "Settings", "settings"),
+            big("settings", "Control Panel", "settings"),
             MenuItem::line(),
             big("lock", "Lock", "lock"),
             big("shutdown", "Shut down…", "shutdown"),

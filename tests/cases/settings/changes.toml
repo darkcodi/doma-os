@@ -1,6 +1,6 @@
-# docs/DESIGN.md, "Settings": the status bar says how many changes aren't committed, and leads to them.
+# docs/DESIGN.md, "Control Panel": the window of a page says how many changes aren't committed, and leads to them.
 schema = 1
-title = "From the status bar of Settings to what isn't committed"
+title = "From Control Panel to what isn't committed"
 fixture = "studio"
 
 [[step]]

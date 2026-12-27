@@ -166,10 +166,9 @@ pub fn test() {
         );
     }
 
-    subtest("Settings and the tray show what Tailscale says");
+    subtest("Control Panel and the tray show what Tailscale says");
     at(&desktop);
-    open_app("settings");
-    click("settings", id("settings.page.tailscale"));
+    open_page("Tailscale");
     let device = id("settings.tailscale.device.thinkpad");
     shows("settings", device.is("value", "Online"));
     shows("taskbar", id("tray.tailscale").is("value", "Connected"));

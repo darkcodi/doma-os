@@ -1,4 +1,4 @@
-//! Fakes that answer late, refuse or vanish, and a bench that runs Settings against them without a window.
+//! Fakes that answer late, refuse or vanish, and a bench that runs Control Panel against them without a window.
 
 use crate::frame::{Frame, Msg};
 use crate::page::{AnyPage, Cx, Page, Sender, Wish, Work};
@@ -561,7 +561,7 @@ impl Wake for Flag {
     }
 }
 
-/// Settings without a window. Whatever is asked for runs when [`Bench::settle`] is called, on the thread of the test and
+/// Control Panel without a window. Whatever is asked for runs when [`Bench::settle`] is called, on the thread of the test and
 /// without a clock, so a test is never early or late.
 pub struct Bench {
     pub frame: Frame,
@@ -578,7 +578,7 @@ pub struct Bench {
 }
 
 impl Bench {
-    /// Settings with only these pages. Nothing has been answered yet.
+    /// Control Panel with only these pages. Nothing has been answered yet.
     pub fn new(fake: Fake, pages: Vec<Box<dyn AnyPage>>) -> Bench {
         Bench::start(fake, pages, None, &[])
     }
@@ -600,7 +600,14 @@ impl Bench {
             revealed: None,
         };
         let args: Vec<String> = args.iter().map(|arg| arg.to_string()).collect();
-        bench.act(|frame, cx| frame.start(saved, &args, cx));
+        let first = bench.frame.keys().next().expect("a page");
+        bench.act(|frame, cx| {
+            frame.start(saved, cx);
+            frame.open(&args, cx);
+            if frame.shown().next().is_none() {
+                frame.show(first, cx);
+            }
+        });
         bench
     }
 
@@ -638,7 +645,7 @@ impl Bench {
                 Wish::Copy(text) => self.copied.push(text),
                 Wish::Focus { id, .. } => self.focused = Some(id),
                 Wish::Reveal { row, .. } => self.revealed = Some(row),
-                Wish::Menu(_) => {}
+                Wish::Menu { .. } => {}
                 Wish::Apply(..) | Wish::Open { .. } | Wish::Report(_) => {
                     unreachable!("the frame does these itself")
                 }

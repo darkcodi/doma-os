@@ -30,7 +30,7 @@ impl Scope {
         }
     }
 
-    /// For a page with many settings. The choice is about the next changes, and starts with all computers whenever Settings
+    /// For a page with many settings. The choice is about the next changes, and starts with all computers whenever Control Panel
     /// opens: one shortcut that is only here says nothing about the next one. Each setting that is only here says so itself.
     pub fn of_many(section: &'static str) -> Scope {
         Scope {
@@ -112,7 +112,7 @@ impl Scope {
         cx.apply(changes.collect());
     }
 
-    /// Settings closes.
+    /// The window of the page closes.
     pub fn close(&mut self) {
         if self.many {
             self.here = false;

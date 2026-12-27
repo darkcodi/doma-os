@@ -1,11 +1,11 @@
-//! The window without its picture: the list of pages, the one that is open, and the profile they share.
+//! The pages, each in a window of its own, and the profile they share. Without their pictures.
 
 use crate::desk::{self, Desk};
 use crate::page::{AnyMessage, AnyPage, Cx, Page, WINDOW, Wish};
 use crate::places;
 use crate::service::{Fault, Service};
 use crate::words::Clock;
-use doma_toolkit::{Event, View, ViewCx, WindowSpec};
+use doma_toolkit::{Event, Kind, View, ViewCx, WindowSpec};
 use serde_json::{Map, Value, json};
 use std::sync::Arc;
 use std::time::Duration;
@@ -16,113 +16,119 @@ pub enum Msg {
     Page(&'static str, AnyMessage),
     /// Another app was asked to open something.
     Opened(Result<(), Fault>),
-    /// The window has waited long enough for its last changes.
-    CloseNow,
+    /// A window has waited long enough for its last changes.
+    CloseNow(u64),
 }
 
-/// How long the window stays for its last changes. Usually they are written before anybody sees that it waits.
+/// How long a window stays for its last changes. Usually they are written before anybody sees that it waits.
 const LAST_CHANGES: Duration = Duration::from_secs(5);
 
 pub struct Frame {
     desk: Desk,
     pages: Vec<Box<dyn AnyPage>>,
-    at: usize,
-    /// The window should close once its last changes are written. How many had been refused before.
-    closing: Option<u64>,
-    closed: bool,
+    /// The pages with a window. The one that somebody asked for last is at the end.
+    shown: Vec<usize>,
+    /// Pages whose window should close once the last changes are written.
+    closing: Vec<Closing>,
+    closings: u64,
+    ended: bool,
+}
+
+struct Closing {
+    page: usize,
+    /// How many changes had been refused before.
+    refused: u64,
+    number: u64,
 }
 
 impl Frame {
-    /// `pages` in the order of the list. There has to be at least one.
     pub fn new(service: Arc<dyn Service>, clock: Clock, pages: Vec<Box<dyn AnyPage>>) -> Frame {
-        assert!(!pages.is_empty(), "Settings needs a page");
         Frame {
             desk: Desk::new(service, clock),
             pages,
-            at: 0,
-            closing: None,
-            closed: false,
+            shown: Vec::new(),
+            closing: Vec::new(),
+            closings: 0,
+            ended: false,
         }
     }
 
-    /// Starts from what was saved, and goes to the place that somebody asked for. Asks for the profile, and shows the
-    /// page without waiting for it.
-    pub fn start(&mut self, saved: Option<&Value>, args: &[String], cx: &mut Cx<Msg>) {
-        if let Some(saved) = saved {
-            self.desk.expect(&saved["computers"]);
-            for page in &mut self.pages {
-                if let Some(saved) = saved.get("pages").and_then(|pages| pages.get(page.key())) {
-                    page.restore(saved);
-                }
-            }
-            let open = saved.get("page").and_then(Value::as_str);
-            if let Some(at) = open.and_then(|open| self.find(open)) {
-                self.at = at;
+    /// Starts from what was saved, with the windows that were open. Asks for the profile, and waits for nothing.
+    pub fn start(&mut self, saved: Option<&Value>, cx: &mut Cx<Msg>) {
+        let saved = saved.unwrap_or(&Value::Null);
+        self.desk.expect(&saved["computers"]);
+        for page in &mut self.pages {
+            if let Some(saved) = saved["pages"].get(page.key()) {
+                page.restore(saved);
             }
         }
         cx.within(Msg::Desk, |cx| self.desk.start(cx));
-        self.with_page(cx, |page, desk, cx| page.show(desk, cx));
-        self.open(args, cx);
+        let shown = saved["shown"].as_array().into_iter().flatten();
+        for page in shown.filter_map(Value::as_str) {
+            self.show(page, cx);
+        }
     }
 
-    /// Goes to each of these addresses, such as `doma:settings/storage/cleared`. The last one wins. What isn't an
-    /// address of Settings is ignored.
+    /// Goes to each of these addresses, such as `doma:settings/storage/cleared`. What isn't an address of a page is
+    /// ignored.
     pub fn open(&mut self, addresses: &[String], cx: &mut Cx<Msg>) {
         for address in addresses {
             if let Some((page, place)) = places::read(address) {
-                self.go_to(&page, place.as_deref(), cx);
+                self.show(&page, cx);
+                if let Some(place) = place {
+                    self.go_to(&page, &place, cx);
+                }
             }
         }
     }
 
-    fn go_to(&mut self, page: &str, place: Option<&str>, cx: &mut Cx<Msg>) {
-        if !self.turn_to(page, cx) {
-            return;
-        }
-        // Not where it was the last time: that may be something that this page doesn't have now.
-        let Some(place) = place else {
-            return cx.focus("settings.pages");
-        };
-        let mut found = None;
-        self.with_page(cx, |page, desk, cx| found = page.go_to(place, desk, cx));
-        if let Some(id) = found {
-            cx.focus(id);
-        }
-    }
-
-    /// Turns to a page. Returns whether there is one with this key.
-    pub fn turn_to(&mut self, key: &str, cx: &mut Cx<Msg>) -> bool {
+    /// Opens the window of a page, if it isn't open yet. Returns whether there is one with this key.
+    pub fn show(&mut self, key: &str, cx: &mut Cx<Msg>) -> bool {
         let Some(at) = self.find(key) else {
             return false;
         };
-        if at != self.at {
-            self.with_page(cx, |page, desk, cx| page.leave(desk, cx));
-            self.pages[self.at].hide();
-            self.at = at;
-            // It was about something on the other page.
-            if self.desk.setup().is_some() {
-                self.desk.dismiss_trouble();
-            }
-            self.with_page(cx, |page, desk, cx| page.show(desk, cx));
+        // Somebody wants it again.
+        self.closing.retain(|closing| closing.page != at);
+        let is_new = !self.shown.contains(&at);
+        self.shown.retain(|shown| *shown != at);
+        self.shown.push(at);
+        if is_new {
+            self.with(at, cx, |page, desk, cx| page.show(desk, cx));
         }
         true
+    }
+
+    /// Gives the keyboard to a place on a page that shows.
+    pub fn go_to(&mut self, key: &str, place: &str, cx: &mut Cx<Msg>) {
+        let Some(at) = self.find(key) else { return };
+        let mut found = None;
+        self.with(at, cx, |page, desk, cx| found = page.go_to(place, desk, cx));
+        if let Some(id) = found {
+            cx.focus_in(self.pages[at].key(), id);
+        }
     }
 
     fn find(&self, key: &str) -> Option<usize> {
         self.pages.iter().position(|page| page.key() == key)
     }
 
-    /// The key of the page in view.
-    pub fn current(&self) -> &'static str {
-        self.pages[self.at].key()
-    }
-
-    pub fn current_page(&self) -> &dyn AnyPage {
-        &*self.pages[self.at]
+    /// The keys of the pages that show. The one that somebody asked for last is at the end.
+    pub fn shown(&self) -> impl DoubleEndedIterator<Item = &'static str> + '_ {
+        self.shown.iter().map(|at| self.pages[*at].key())
     }
 
     pub fn keys(&self) -> impl Iterator<Item = &'static str> + '_ {
         self.pages.iter().map(|page| page.key())
+    }
+
+    /// The page with this key.
+    pub fn page_named(&self, key: &str) -> Option<&dyn AnyPage> {
+        self.find(key).map(|at| &*self.pages[at])
+    }
+
+    /// The page that a window belongs to: its own, or another one that the page has opened.
+    pub fn page_in(&self, window: &str) -> Option<&dyn AnyPage> {
+        self.page_named(window.split('.').next()?)
     }
 
     pub fn desk(&self) -> &Desk {
@@ -132,12 +138,12 @@ impl Frame {
     /// Does something with the profile itself: answer its question, or try again.
     pub fn with_desk(&mut self, cx: &mut Cx<Msg>, run: impl FnOnce(&mut Desk, &mut Cx<desk::Msg>)) {
         cx.within(Msg::Desk, |cx| run(&mut self.desk, cx));
-        self.tell_page(cx);
+        self.tell_pages(cx);
     }
 
     /// Opens another app, or shows it.
-    pub fn open_app(&mut self, app: &str, cx: &mut Cx<Msg>) {
-        let answer = self.desk.service().open(app.to_owned(), Vec::new());
+    pub fn open_app(&mut self, app: &str, files: Vec<String>, cx: &mut Cx<Msg>) {
+        let answer = self.desk.service().open(app.to_owned(), files);
         cx.ask(async move { Msg::Opened(answer.await) });
     }
 
@@ -167,15 +173,6 @@ impl Frame {
         }
     }
 
-    /// Does something on the page in view.
-    pub fn with_page(
-        &mut self,
-        cx: &mut Cx<Msg>,
-        run: impl FnOnce(&mut dyn AnyPage, &Desk, &mut Cx<AnyMessage>),
-    ) {
-        self.with(self.at, cx, run)
-    }
-
     fn with(
         &mut self,
         at: usize,
@@ -189,12 +186,14 @@ impl Frame {
             move |message| Msg::Page(key, message),
             |cx| run(&mut **page, &self.desk, cx),
         );
-        self.carry_out(inner.into_wishes(), cx);
+        self.carry_out(at, inner.into_wishes(), cx);
     }
 
     /// Does what concerns the profile or another app, and passes on the rest.
-    fn carry_out(&mut self, wishes: Vec<Wish<Msg>>, cx: &mut Cx<Msg>) {
+    fn carry_out(&mut self, at: usize, wishes: Vec<Wish<Msg>>, cx: &mut Cx<Msg>) {
         let mut applied = false;
+        let own = self.pages[at].key();
+        let real = |window: String| if window == WINDOW { own.into() } else { window };
         for wish in wishes {
             match wish {
                 Wish::Apply(changes, tell) => {
@@ -206,56 +205,73 @@ impl Frame {
                     cx.ask(async move { Msg::Opened(answer.await) });
                 }
                 Wish::Report(fault) => self.desk.report(fault),
+                Wish::Focus { window, id } => cx.focus_in(real(window), id),
+                Wish::Menu { window, id } => cx.wish(Wish::Menu {
+                    window: real(window),
+                    id,
+                }),
+                Wish::Reveal { window, list, row } => cx.wish(Wish::Reveal {
+                    window: real(window),
+                    list,
+                    row,
+                }),
                 other => cx.wish(other),
             }
         }
         // The page sees its own click in the profile right away.
         if applied {
-            self.tell_page(cx);
+            self.tell_pages(cx);
         }
     }
 
-    /// Tells the page in view that the profile is different.
-    fn tell_page(&mut self, cx: &mut Cx<Msg>) {
-        self.with_page(cx, tell);
+    /// Tells the pages that show that the profile is different.
+    fn tell_pages(&mut self, cx: &mut Cx<Msg>) {
+        for at in self.shown.clone() {
+            self.with(at, cx, tell);
+        }
     }
 
-    /// The windows that pages have open besides the one of Settings.
+    /// The windows that pages have open besides their own.
     pub fn windows(&self) -> Vec<WindowSpec> {
-        let open = |at: &usize| *at == self.at || self.pages[*at].keeps_windows();
-        (0..self.pages.len())
-            .filter(open)
-            .flat_map(|at| self.pages[at].windows(&self.desk))
-            .collect()
+        let mut all = Vec::new();
+        for at in &self.shown {
+            let page = &self.pages[*at];
+            all.extend(page.windows(&self.desk).into_iter().map(|mut spec| {
+                if let Kind::Dialog { parent } | Kind::Popup { parent, .. } = &mut spec.kind
+                    && parent == WINDOW
+                {
+                    *parent = page.key().into();
+                }
+                spec
+            }));
+        }
+        all
     }
 
-    /// The page that a window belongs to, by the beginning of its key.
-    fn owner(&self, window: &str) -> usize {
-        let key = window.split('.').next().unwrap_or_default();
-        self.find(key).unwrap_or(self.at)
-    }
-
+    /// What a window shows that a page has opened.
     pub fn window_view(&self, window: &str, cx: &ViewCx) -> View {
-        self.pages[self.owner(window)].window_view(window, &self.desk, cx)
+        match self.page_in(window) {
+            Some(page) => page.window_view(window, &self.desk, cx),
+            None => View::new(),
+        }
     }
 
-    /// A control was used: one of the page in view, or one in a window that belongs to a page.
+    /// A control was used: one of a page, or one in a window that it has opened.
     pub fn event(&mut self, event: &Event, cx: &mut Cx<Msg>) {
-        let at = match event.window.as_str() {
-            WINDOW => self.at,
-            window => self.owner(window),
-        };
-        self.with(at, cx, |page, desk, cx| page.event(event, desk, cx));
+        let key = event.window.split('.').next().unwrap_or_default();
+        if let Some(at) = self.find(key) {
+            self.with(at, cx, |page, desk, cx| page.event(event, desk, cx));
+        }
     }
 
     pub fn message(&mut self, message: Msg, cx: &mut Cx<Msg>) {
-        if self.closed {
+        if self.ended {
             return;
         }
         match message {
             Msg::Desk(message) => {
                 if cx.within(Msg::Desk, |cx| self.desk.message(message, cx)) {
-                    self.tell_page(cx);
+                    self.tell_pages(cx);
                 }
             }
             Msg::Page(key, message) => {
@@ -265,57 +281,75 @@ impl Frame {
             }
             Msg::Opened(Ok(())) => {}
             Msg::Opened(Err(fault)) => self.desk.report(fault),
-            Msg::CloseNow => {
-                if self.closing.is_some() {
-                    self.close();
+            Msg::CloseNow(number) => {
+                let late = self.closing.iter().find(|one| one.number == number);
+                if let Some(page) = late.map(|one| one.page) {
+                    self.hide(page);
                 }
             }
         }
         self.close_if_done();
     }
 
-    /// The person wants the window closed. What was typed is saved first, and what was clicked is written, so the window can
-    /// stay for a moment. It stays open if that doesn't work, or if there is a question to answer. Asked a second time, it
-    /// closes whatever happens. [`Frame::is_closed`] says when it has.
-    pub fn close_wanted(&mut self, cx: &mut Cx<Msg>) {
-        if self.closing.is_some() {
-            return self.close();
+    /// The person wants the window of a page closed. What was typed is saved first, and what was clicked is written, so the
+    /// window can stay for a moment. It stays open if that doesn't work, or if there is a question to answer. Asked a second
+    /// time, it closes whatever happens. [`Frame::shown`] says when it has.
+    pub fn close_wanted(&mut self, key: &str, cx: &mut Cx<Msg>) {
+        let Some(at) = self.find(key).filter(|at| self.shown.contains(at)) else {
+            return;
+        };
+        if self.closing.iter().any(|closing| closing.page == at) {
+            return self.hide(at);
+        }
+        if self.pages[at].waits_for_answer() {
+            return;
         }
         let refused = self.desk.refusals();
-        self.with_page(cx, |page, desk, cx| page.leave(desk, cx));
+        self.with(at, cx, |page, desk, cx| page.leave(desk, cx));
         if self.desk.keep_first().is_some() {
             return;
         }
-        self.closing = Some(refused);
-        cx.after(LAST_CHANGES, Msg::CloseNow);
+        self.closings += 1;
+        self.closing.push(Closing {
+            page: at,
+            refused,
+            number: self.closings,
+        });
+        cx.after(LAST_CHANGES, Msg::CloseNow(self.closings));
         self.close_if_done();
     }
 
     fn close_if_done(&mut self) {
-        if let Some(refused) = self.closing
-            && !self.closed
-            && !self.desk.is_busy()
-        {
-            match self.desk.refusals() == refused {
-                true => self.close(),
-                // The window says what didn't work.
-                false => self.closing = None,
+        if self.closing.is_empty() || self.desk.is_busy() {
+            return;
+        }
+        let refused = self.desk.refusals();
+        for closing in std::mem::take(&mut self.closing) {
+            // Otherwise the window says what didn't work.
+            if closing.refused == refused {
+                self.hide(closing.page);
             }
         }
     }
 
-    pub fn is_closed(&self) -> bool {
-        self.closed
+    /// The window of a page closes. Nothing goes on out of sight.
+    fn hide(&mut self, at: usize) {
+        self.closing.retain(|closing| closing.page != at);
+        self.shown.retain(|shown| *shown != at);
+        self.pages[at].hide();
+        // It was about something on this page.
+        if self.desk.setup().is_some() {
+            self.desk.dismiss_trouble();
+        }
     }
 
-    /// The window closes. Nothing goes on out of sight.
-    pub fn close(&mut self) {
-        self.pages[self.at].hide();
-        for page in &mut self.pages {
-            page.close();
+    /// The last window has closed.
+    pub fn end(&mut self) {
+        for at in std::mem::take(&mut self.shown) {
+            self.pages[at].hide();
         }
         self.desk.stop();
-        self.closed = true;
+        self.ended = true;
     }
 
     pub fn save(&self) -> Value {
@@ -325,7 +359,8 @@ impl Frame {
             .map(|page| (page.key().to_owned(), page.save()))
             .filter(|(_, saved)| !saved.is_null())
             .collect();
-        json!({ "page": self.current(), "pages": pages, "computers": self.desk.known_computers() })
+        let shown: Vec<&str> = self.shown().collect();
+        json!({ "shown": shown, "pages": pages, "computers": self.desk.known_computers() })
     }
 }
 

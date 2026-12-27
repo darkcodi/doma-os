@@ -11,7 +11,7 @@ use doma_toolkit::{
 use zeroize::Zeroizing;
 
 const LIST: &str = "settings.computers";
-const NAME: &str = "settings.computer.name";
+pub const NAME: &str = "settings.computer.name";
 const TYPED: &str = "settings.recovery.typed";
 const ROW: f32 = 40.0;
 /// Room for this many computers, however much stands below.
@@ -159,7 +159,8 @@ fn all_exposed(gone: &Exposed) -> View {
 /// This computer wants to be let in by another one.
 fn waiting(page: &Computers) -> Option<View> {
     let code = page.waiting_with()?;
-    let more = "Choose Allow in Settings on another of your computers. It shows this code too.";
+    let more =
+        "Choose Allow in Control Panel on another of your computers. It shows this code too.";
     let code = label("settings.computer.own-code", code)
         .text(Type::Title)
         .value(code)

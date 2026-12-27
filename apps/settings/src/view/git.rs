@@ -89,6 +89,15 @@ fn address(page: &Git, which: Which, desk: &Desk, cx: &ViewCx) -> View {
     )
 }
 
+/// The address that a field is for.
+pub fn which(id: &str) -> Option<Which> {
+    match id {
+        PRIVATE => Some(Which::Private),
+        PUBLIC => Some(Which::Public),
+        _ => None,
+    }
+}
+
 pub fn event(page: &mut Git, event: &Event, desk: &Desk, cx: &mut Cx<Msg>) {
     if event.window == CHOOSER {
         if event.id == "settings.git.doma-key" && event.what == What::Activate {
@@ -102,12 +111,7 @@ pub fn event(page: &mut Git, event: &Event, desk: &Desk, cx: &mut Cx<Msg>) {
         }
         return;
     }
-    let which = match event.id.as_str() {
-        PRIVATE => Some(Which::Private),
-        PUBLIC => Some(Which::Public),
-        _ => None,
-    };
-    match (which, event.id.as_str(), &event.what) {
+    match (which(&event.id), event.id.as_str(), &event.what) {
         (Some(which), _, What::Change(Value::Text(text))) => page.edit(which, text.as_str(), desk),
         (Some(which), _, What::Submit | What::Leave) => page.commit(which, desk, cx),
         (Some(which), _, What::Cancel) => page.undo(which),

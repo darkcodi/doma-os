@@ -12,7 +12,7 @@ use zeroize::Zeroizing;
 use super::screens::Screens;
 use crate::service::Answer;
 
-/// Finds the services behind the pages. Each one starts when its page is opened for the first time, so that Settings opens at
+/// Finds the services behind the pages. Each one starts when its page is opened for the first time, so that Control Panel opens at
 /// once and nothing runs that nobody looks at. Every call returns at once.
 pub trait System: Send + Sync + 'static {
     fn network(&self) -> Answer<Arc<dyn Network>>;

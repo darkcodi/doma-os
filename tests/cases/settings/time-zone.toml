@@ -1,4 +1,4 @@
-# docs/DESIGN.md, "Settings": a time zone is found by its city, counts at once and is part of the profile.
+# docs/DESIGN.md, "Control Panel": a time zone is found by its city, counts at once and is part of the profile.
 schema = 1
 title = "Another time zone counts at once"
 fixture = "studio"
@@ -33,6 +33,10 @@ do = "wait"
 target = { id = "settings.time.zone.America/Los_Angeles" }
 until = { checked = true }
 timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "settings.sheet.0" }
 
 # It is 14:05 with UTC+1, where the screen stands still.
 [[expect]]

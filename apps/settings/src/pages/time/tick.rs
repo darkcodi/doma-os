@@ -12,7 +12,7 @@ use tokio::io::unix::AsyncFd;
 /// Tells at the beginning of every minute, until it is dropped.
 pub async fn minutes(tell: impl Fn()) {
     if let Err(e) = ring(&tell, next_minute).await {
-        tracing::error!("the time in Settings stands still, because there is no timer: {e}");
+        tracing::error!("the time in Control Panel stands still, because there is no timer: {e}");
     }
 }
 

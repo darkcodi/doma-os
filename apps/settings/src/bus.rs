@@ -152,7 +152,7 @@ fn json<T: DeserializeOwned>(text: String) -> Result<T, Fault> {
         // Two builds that are too far apart. Nobody can do anything about the details.
         tracing::error!("The profile service said something that can't be read: {error}");
         Fault::new(
-            "Settings and the rest of Doma come from different versions. Sign out and in again.",
+            "Control Panel and the rest of Doma come from different versions. Sign out and in again.",
         )
     })
 }

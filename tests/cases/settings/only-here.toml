@@ -1,4 +1,4 @@
-# docs/DESIGN.md, "Settings": Only on this computer, and Same as the others takes it back.
+# docs/DESIGN.md, "Control Panel": Only on this computer, and Same as the others takes it back.
 schema = 1
 title = "A wallpaper only for this computer, and back"
 fixture = "studio"

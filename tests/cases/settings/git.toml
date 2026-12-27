@@ -1,4 +1,4 @@
-# docs/DESIGN.md, "Settings": the addresses of both repositories. A typo stays in the field, with the reason below it.
+# docs/DESIGN.md, "Control Panel": the addresses of both repositories. A typo stays in the field, with the reason below it.
 schema = 1
 title = "The addresses of the repositories"
 fixture = "studio"

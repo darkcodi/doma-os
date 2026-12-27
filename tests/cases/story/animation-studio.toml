@@ -124,7 +124,7 @@ target = { id = "changes.waiting" }
 until = { name = "Everything is active." }
 timeout-ms = 30000
 
-# Now Blender is in the menu, and Settings is there for a shortcut.
+# Now Blender is in the menu, and Control Panel is there for a shortcut.
 [[step]]
 do = "click"
 target = { id = "taskbar.start" }
@@ -149,8 +149,12 @@ target = { id = "menu.settings" }
 
 [[step]]
 do = "wait"
-target = { id = "settings.page.shortcuts" }
+target = { id = "settings.category.devices" }
 timeout-ms = 30000
+
+[[step]]
+do = "click"
+target = { id = "settings.category.devices" }
 
 [[step]]
 do = "click"
@@ -235,7 +239,19 @@ timeout-ms = 10000
 # The wallpaper.
 [[step]]
 do = "click"
-target = { id = "settings.page.appearance" }
+target = { id = "settings.sheet.close" }
+
+[[step]]
+do = "click"
+target = { id = "settings.up" }
+
+[[step]]
+do = "click"
+target = { id = "settings.category.appearance" }
+
+[[step]]
+do = "click"
+target = { id = "settings.task.0" }
 
 [[step]]
 do = "wait"

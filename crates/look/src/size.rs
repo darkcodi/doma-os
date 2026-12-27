@@ -47,7 +47,7 @@ sizes! {
         switcher: SwitcherSize,
         wizard: WizardSize, message: MessageSize, taskbar: TaskbarSize, desk: DeskSize, search: SearchSize,
         software: SoftwareSize, changes: ChangesSize, history: HistorySize, diff: DiffSize, settings: SettingsSize,
-        sign_in: SignInSize, open: OpenSize,
+        panel: PanelSize, sheets: SheetsSize, sign_in: SignInSize, open: OpenSize,
     }
     /// Everything around what an app shows.
     WindowSize {
@@ -167,10 +167,21 @@ sizes! {
     DiffSize {
         left: f32, right: f32, file: [f32; 2], context: f32,
     }
-    /// Settings.
+    /// Control Panel.
     SettingsSize {
-        pages: f32, page_row: f32, pages_gap: f32, padding: [f32; 2], gap: f32, label: f32, label_gap: [f32; 2],
+        padding: [f32; 2], gap: f32, label: f32, label_gap: [f32; 2],
         preview: [f32; 2], desk_plan: f32, pie: [f32; 2], pie_height: f32, dial: f32, day: f32,
+    }
+    /// Control Panel.
+    PanelSize {
+        least: [f32; 2], pane_least: f32, also_least: f32, category: f32, icon_gap: f32, cells: [f32; 2], body: [f32; 4], below_heading: f32, task: f32, item: f32,
+        sheet: [f32; 2], address: f32,
+    }
+    /// The pages of Control Panel in windows of their own.
+    SheetsSize {
+        wifi: [f32; 2], bluetooth: [f32; 2], tailscale: [f32; 2], displays: [f32; 2], time: [f32; 2],
+        appearance: [f32; 2], shortcuts: [f32; 2], services: [f32; 2], storage: [f32; 2], computers: [f32; 2],
+        git: [f32; 2],
     }
     /// Signing in and the lock screen.
     SignInSize {
@@ -178,7 +189,7 @@ sizes! {
     }
     /// The size of a new window, without its frame.
     OpenSize {
-        explorer: [f32; 2], properties: [f32; 2], software: [f32; 2], settings: [f32; 2], history: [f32; 2],
+        explorer: [f32; 2], properties: [f32; 2], software: [f32; 2], control_panel: [f32; 2], history: [f32; 2],
         changes: [f32; 2], diff: [f32; 2], updates: [f32; 2], share: [f32; 2], about: [f32; 2], origin: [f32; 2],
         preview: [f32; 2],
         welcome: [f32; 2], install: [f32; 2], get_changes: [f32; 2],

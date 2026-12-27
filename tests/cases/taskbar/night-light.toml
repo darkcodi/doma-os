@@ -1,4 +1,4 @@
-# The menu of a sign in the tray changes the same setting as Settings does, so it is part of the profile.
+# The menu of a sign in the tray changes the same setting as Control Panel does, so it is part of the profile.
 schema = 1
 title = "The tray makes the light warmer"
 fixture = "studio"

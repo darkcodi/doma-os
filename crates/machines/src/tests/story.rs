@@ -15,10 +15,9 @@ fn git_host(command: &str) -> String {
     printed.trim().into()
 }
 
-/// Copy in Settings, and what people do then on the page of their Git host.
+/// Copy in Control Panel, and what people do then on the page of their Git host.
 fn show_git_host_the_key() {
-    open_app("settings");
-    click("settings", id("settings.page.git"));
+    open_page("Git");
     // Doma makes one when it is needed for the first time.
     click("settings", id("settings.git.copy-key"));
     shows("settings", id("settings.git.copy-key").is("name", "Copied"));
@@ -90,7 +89,7 @@ pub fn test() {
         PATIENCE,
     );
     photo("02-repository");
-    close("settings", id("settings.git.private"));
+    close_page();
     commit("Connect my repository");
 
     subtest("Install an app from Software, and watch it being built");
@@ -129,8 +128,7 @@ pub fn test() {
     menu_has("foot", true);
 
     subtest("Give it Super + B, and press that");
-    open_app("settings");
-    click("settings", id("settings.page.shortcuts"));
+    open_page("Shortcuts");
     click("settings", id("settings.shortcut.add"));
     shows("settings", id("settings.shortcut.keys").is("focused", true));
     press("meta_l-b");
@@ -149,7 +147,8 @@ pub fn test() {
     machine().send_chars("exit\n");
 
     subtest("Change the wallpaper");
-    click("settings", id("settings.page.appearance"));
+    close_page();
+    open_page("Appearance");
     click("settings", id("settings.wallpaper.harbor"));
     shows(
         "settings",
@@ -157,7 +156,7 @@ pub fn test() {
     );
     wallpaper_is(WALLPAPER);
     photo("08-wallpaper");
-    close("settings", id("settings.page.appearance"));
+    close_page();
 
     subtest("Review three changes, commit them together and push");
     click("taskbar", id("taskbar.changes"));
@@ -253,7 +252,7 @@ pub fn test() {
     shows("welcome", id("welcome.open-profile"));
     menu_has("foot", false);
     show_git_host_the_key();
-    close("settings", id("settings.git.copy-key"));
+    close_page();
 
     subtest("Open the repository, and read what it would change");
     click("welcome", id("welcome.open-profile"));

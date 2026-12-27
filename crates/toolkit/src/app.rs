@@ -395,7 +395,7 @@ impl MenuItem {
     ///         .icon("apps")
     ///         .big(),
     ///     MenuItem::line(),
-    ///     MenuItem::new("menu.settings", "Settings").icon("settings").big(),
+    ///     MenuItem::new("menu.settings", "Control Panel").icon("settings").big(),
     /// ];
     /// ```
     pub fn stripe(name: impl Into<String>, version: impl Into<String>) -> MenuItem {

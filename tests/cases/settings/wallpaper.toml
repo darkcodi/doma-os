@@ -1,4 +1,4 @@
-# docs/DESIGN.md, "Settings": the wallpaper changes with a click, without a build. The lines in the profile are those of
+# docs/DESIGN.md, "Control Panel": the wallpaper changes with a click, without a build. The lines in the profile are those of
 # docs/PROFILES.md, "An example".
 schema = 1
 title = "A click on a picture makes it the wallpaper"

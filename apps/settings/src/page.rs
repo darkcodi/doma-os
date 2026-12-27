@@ -1,4 +1,4 @@
-//! What a page of Settings is: its state, what it does with it, and what that looks like.
+//! What a page of Control Panel is: its state, what it does with it, and what that looks like.
 //!
 //! A page never waits. A click calls one of its own methods, and that method puts work into a [`Cx`]: a question to a
 //! program, a change of the profile, a moment to wait for. The answer comes back as a message. Between the two the
@@ -35,22 +35,19 @@ pub trait Page: 'static {
     /// The page's name in control IDs and addresses: `wifi` in `settings.page.wifi` and `doma:settings/wifi`.
     fn key(&self) -> &'static str;
 
-    /// The page comes into view. The time to ask for what it shows, and to start watching.
+    /// The window of the page opens. The time to ask for what it shows, and to start watching.
     fn show(&mut self, desk: &Desk, cx: &mut Cx<Self::Msg>);
 
-    /// Another page is about to take its place, or the window is about to close. The moment to save what was typed and has no
-    /// button of its own. [`Page::hide`] comes next. If the change is refused while the window closes, it stays open.
+    /// The window is about to close. The moment to save what was typed and has no button of its own. If the change is
+    /// refused, the window stays open. Otherwise [`Page::hide`] comes next.
     fn leave(&mut self, _desk: &Desk, _cx: &mut Cx<Self::Msg>) {}
 
-    /// The window closes. Called for every page, also those out of sight.
-    fn close(&mut self) {}
-
-    /// Another page takes its place, or the window closes. A page out of sight does nothing: stop watching here, by
-    /// dropping what [`Cx::watch`] returned.
+    /// The window has closed. A page out of sight does nothing: stop watching here, by dropping what [`Cx::watch`]
+    /// returned. When the window opens again, it is a new one.
     fn hide(&mut self) {}
 
-    /// The profile, or what is known about the computers, is different now. Only called for the page in view: one that
-    /// comes into view later gets [`Page::show`].
+    /// The profile, or what is known about the computers, is different now. Only called while the window of the page
+    /// is open. Later, it gets [`Page::show`].
     fn desk_changed(&mut self, _desk: &Desk, _cx: &mut Cx<Self::Msg>) {}
 
     /// Work has something to say. It can be late: the page may have moved on since it asked.
@@ -63,7 +60,7 @@ pub trait Page: 'static {
         None
     }
 
-    /// What should still be there after Settings has started again, such as a form that is half filled in. Never a
+    /// What should still be there after Control Panel has started again, such as a form that is half filled in. Never a
     /// password.
     fn save(&self) -> Value {
         Value::Null
@@ -74,13 +71,34 @@ pub trait Page: 'static {
 
     // What it looks like.
 
-    /// What the page shows, right of the list of pages. The frame puts it into a column with the paddings and the gap
-    /// of the design (`size.settings`), so this is a [`column`](doma_toolkit::column) of the page's parts.
+    /// Whether `Esc` takes something back in this field, which happens with [`What::Cancel`](doma_toolkit::What::Cancel).
+    /// Otherwise `Esc` closes the window.
+    fn takes_back(&self, _id: &str, _desk: &Desk) -> bool {
+        false
+    }
+
+    /// The names of its tabs. A page with one tab needs no name for it.
+    fn tabs(&self, _desk: &Desk) -> &'static [&'static str] {
+        &["General"]
+    }
+
+    /// The tab with a place for [`Page::go_to`].
+    fn tab_of(&self, _place: &str, _desk: &Desk) -> usize {
+        0
+    }
+
+    /// What the page shows. The window puts it onto a tab, with the paddings and the gap of the design (`size.settings`),
+    /// so this is a [`column`](doma_toolkit::column) of the page's parts.
     fn view(&self, _desk: &Desk, _cx: &ViewCx) -> View {
         View::new()
     }
 
-    /// One of the page's controls was used, in the window of Settings or in one of the page's own.
+    /// The same for a page with several tabs.
+    fn view_of(&self, _tab: usize, desk: &Desk, cx: &ViewCx) -> View {
+        self.view(desk, cx)
+    }
+
+    /// One of the page's controls was used, in its window or in another one that it has opened.
     fn event(&mut self, _event: &Event, _desk: &Desk, _cx: &mut Cx<Self::Msg>) {}
 
     /// The menu of a control made with [`View::with_menu`] or of a drop-down.
@@ -88,15 +106,14 @@ pub trait Page: 'static {
         Vec::new()
     }
 
-    /// Windows of its own, such as a question. Their keys begin with the key of the page, `displays.layout`, and
-    /// [`WINDOW`] is their parent. They close with the window of Settings, and when another page is chosen, unless
-    /// [`Page::keeps_windows`].
+    /// Windows that it opens itself, such as a question. Their keys begin with the key of the page, `displays.layout`, and
+    /// [`WINDOW`] is their parent. They close with the window of the page.
     fn windows(&self, _desk: &Desk) -> Vec<WindowSpec> {
         Vec::new()
     }
 
-    /// Whether its windows stay when another page comes into view.
-    fn keeps_windows(&self) -> bool {
+    /// Whether its window can't close now, because something that it has asked needs an answer first.
+    fn waits_for_answer(&self) -> bool {
         false
     }
 
@@ -111,8 +128,8 @@ pub trait Page: 'static {
     }
 }
 
-/// The key of the window of Settings.
-pub const WINDOW: &str = "main";
+/// What a page calls its own window, as the parent of another one. The frame puts the key of the page there.
+pub const WINDOW: &str = "page";
 
 /// Where answers go. It can be cloned and moved into other threads.
 pub struct Sender<M>(Arc<dyn Fn(M) + Send + Sync>);
@@ -159,10 +176,14 @@ pub enum Wish<M> {
     Copy(String),
     /// Gives a control the keyboard focus, and brings it into sight.
     Focus { window: String, id: String },
-    /// Opens the menu of a control in the window of Settings.
-    Menu(String),
-    /// Scrolls a list in the window of Settings until this row shows.
-    Reveal { list: String, row: usize },
+    /// Opens the menu of a control.
+    Menu { window: String, id: String },
+    /// Scrolls a list until this row shows.
+    Reveal {
+        window: String,
+        list: String,
+        row: usize,
+    },
 }
 
 /// What a page can ask for while it handles something.
@@ -262,12 +283,22 @@ impl<M: Send + 'static> Cx<M> {
     }
 
     pub fn open_menu(&mut self, id: impl Into<String>) {
-        self.wishes.push(Wish::Menu(id.into()));
+        self.wishes.push(Wish::Menu {
+            window: WINDOW.into(),
+            id: id.into(),
+        });
     }
 
     pub fn reveal(&mut self, list: impl Into<String>, row: usize) {
-        let list = list.into();
-        self.wishes.push(Wish::Reveal { list, row });
+        self.reveal_in(WINDOW, list, row);
+    }
+
+    pub fn reveal_in(&mut self, window: impl Into<String>, list: impl Into<String>, row: usize) {
+        self.wishes.push(Wish::Reveal {
+            window: window.into(),
+            list: list.into(),
+            row,
+        });
     }
 
     /// Any wish, as it is.
@@ -310,8 +341,8 @@ impl<M: Send + 'static> Cx<M> {
                 Wish::Report(fault) => Wish::Report(fault),
                 Wish::Copy(text) => Wish::Copy(text),
                 Wish::Focus { window, id } => Wish::Focus { window, id },
-                Wish::Menu(id) => Wish::Menu(id),
-                Wish::Reveal { list, row } => Wish::Reveal { list, row },
+                Wish::Menu { window, id } => Wish::Menu { window, id },
+                Wish::Reveal { window, list, row } => Wish::Reveal { window, list, row },
             });
         }
         result
@@ -356,18 +387,20 @@ pub trait AnyPage: 'static {
     fn key(&self) -> &'static str;
     fn show(&mut self, desk: &Desk, cx: &mut Cx<AnyMessage>);
     fn leave(&mut self, desk: &Desk, cx: &mut Cx<AnyMessage>);
-    fn close(&mut self);
     fn hide(&mut self);
     fn desk_changed(&mut self, desk: &Desk, cx: &mut Cx<AnyMessage>);
     fn message(&mut self, message: AnyMessage, desk: &Desk, cx: &mut Cx<AnyMessage>);
     fn go_to(&mut self, place: &str, desk: &Desk, cx: &mut Cx<AnyMessage>) -> Option<String>;
     fn save(&self) -> Value;
     fn restore(&mut self, saved: &Value);
-    fn view(&self, desk: &Desk, cx: &ViewCx) -> View;
+    fn takes_back(&self, id: &str, desk: &Desk) -> bool;
+    fn tabs(&self, desk: &Desk) -> &'static [&'static str];
+    fn tab_of(&self, place: &str, desk: &Desk) -> usize;
+    fn view_of(&self, tab: usize, desk: &Desk, cx: &ViewCx) -> View;
     fn event(&mut self, event: &Event, desk: &Desk, cx: &mut Cx<AnyMessage>);
     fn menu(&self, id: &str, desk: &Desk) -> Vec<MenuItem>;
     fn windows(&self, desk: &Desk) -> Vec<WindowSpec>;
-    fn keeps_windows(&self) -> bool;
+    fn waits_for_answer(&self) -> bool;
     fn window_view(&self, window: &str, desk: &Desk, cx: &ViewCx) -> View;
     fn row_of(&self, list: &str, name: &str, desk: &Desk) -> Option<usize>;
     fn as_any(&self) -> &dyn Any;
@@ -389,10 +422,6 @@ impl<P: Page> AnyPage for P {
 
     fn leave(&mut self, desk: &Desk, cx: &mut Cx<AnyMessage>) {
         cx.within(boxed, |cx| Page::leave(self, desk, cx))
-    }
-
-    fn close(&mut self) {
-        Page::close(self)
     }
 
     fn hide(&mut self) {
@@ -421,8 +450,20 @@ impl<P: Page> AnyPage for P {
         Page::restore(self, saved)
     }
 
-    fn view(&self, desk: &Desk, cx: &ViewCx) -> View {
-        Page::view(self, desk, cx)
+    fn takes_back(&self, id: &str, desk: &Desk) -> bool {
+        Page::takes_back(self, id, desk)
+    }
+
+    fn tabs(&self, desk: &Desk) -> &'static [&'static str] {
+        Page::tabs(self, desk)
+    }
+
+    fn tab_of(&self, place: &str, desk: &Desk) -> usize {
+        Page::tab_of(self, place, desk)
+    }
+
+    fn view_of(&self, tab: usize, desk: &Desk, cx: &ViewCx) -> View {
+        Page::view_of(self, tab, desk, cx)
     }
 
     fn event(&mut self, event: &Event, desk: &Desk, cx: &mut Cx<AnyMessage>) {
@@ -437,8 +478,8 @@ impl<P: Page> AnyPage for P {
         Page::windows(self, desk)
     }
 
-    fn keeps_windows(&self) -> bool {
-        Page::keeps_windows(self)
+    fn waits_for_answer(&self) -> bool {
+        Page::waits_for_answer(self)
     }
 
     fn window_view(&self, window: &str, desk: &Desk, cx: &ViewCx) -> View {

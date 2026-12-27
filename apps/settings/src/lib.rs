@@ -1,8 +1,8 @@
-//! Settings, page by page.
+//! Control Panel. In the code, on the bus and in addresses it is called `settings`, as it was for people before.
 //!
-//! [`frame`] is the window: the list of pages, and the one that is open. Each page is a [`page::Page`] in [`pages`],
-//! and all of them share the profile through the [`desk::Desk`]. [`app`] shows them with Doma's toolkit, and [`view`]
-//! has what the pages look like.
+//! [`app`] has its windows, with Doma's toolkit. [`panel`] is what is in the first one: the categories, the icons, and where
+//! one is. Each of the [`pages`] is a [`page::Page`] with a window of its own. [`frame`] holds the pages that are open, and all
+//! of them share the profile through the [`desk::Desk`]. What everything looks like is in [`view`].
 
 pub mod app;
 pub mod bus;
@@ -15,6 +15,7 @@ pub mod gallery;
 pub mod keys;
 pub mod page;
 pub mod pages;
+pub mod panel;
 pub mod places;
 pub mod service;
 #[cfg(test)]

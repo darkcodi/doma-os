@@ -159,8 +159,7 @@ pub fn test() {
     machine().wait_until_succeeds_within("grep -x unsaved /home/amber/typed", PATIENCE);
 
     subtest("A layout that nobody confirms goes back");
-    open_app("settings");
-    click("settings", id("settings.page.displays"));
+    open_page("Displays");
     let scale = || id("settings.displays.scale");
     shows("settings", scale().is("value", "100%"));
     click("settings", scale());

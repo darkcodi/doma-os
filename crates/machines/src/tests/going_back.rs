@@ -34,15 +34,14 @@ pub fn test() {
 
     subtest("The first version: a wallpaper");
     start_fresh();
-    open_app("settings");
-    click("settings", id("settings.page.appearance"));
+    open_page("Appearance");
     click("settings", id("settings.wallpaper.harbor"));
     shows(
         "settings",
         id("settings.wallpaper.harbor").is("checked", true),
     );
     commit("Harbor");
-    close("settings", id("settings.page.appearance"));
+    close_page();
     let one = running();
 
     subtest("The second one: an app");
@@ -59,11 +58,10 @@ pub fn test() {
     assert_ne!(two, one);
 
     subtest("The third one: a service, and a folder that is kept");
-    open_app("settings");
-    click("settings", id("settings.page.services"));
+    open_page("Services");
     click("settings", id("settings.service.ssh"));
     shows("settings", id("settings.service.ssh").is("checked", true));
-    close("settings", id("settings.service.ssh"));
+    close_page();
     activate();
     fill("/home/amber/Sample", "Sample");
     right_click("explorer", role("folder").name("Sample"));
@@ -78,14 +76,14 @@ pub fn test() {
     has(true, true, false);
 
     subtest("One more setting, which isn't committed");
-    open_app("settings");
-    click("settings", id("settings.page.displays"));
+    open_page("Displays");
+    click("settings", id("settings.sheet.1"));
     click("settings", id("settings.night-light.warm"));
     shows(
         "settings",
         id("settings.night-light.warm").is("checked", true),
     );
-    close("settings", id("settings.night-light.warm"));
+    close_page();
     has(true, true, true);
     let before = amber("cat .config/doma/doma.toml");
     // Somebody works in the kept folder the whole time, and would notice if it went away for a moment.

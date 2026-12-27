@@ -285,8 +285,16 @@ impl Page for Storage {
             .then(|| format!("settings.storage.{place}"))
     }
 
-    fn view(&self, desk: &Desk, cx: &ViewCx) -> View {
-        view::storage::view(self, desk, cx)
+    fn tabs(&self, _: &Desk) -> &'static [&'static str] {
+        &["Disk", "How long things stay"]
+    }
+
+    fn tab_of(&self, place: &str, _: &Desk) -> usize {
+        usize::from(matches!(place, "versions" | "cleared" | "show-cleared"))
+    }
+
+    fn view_of(&self, tab: usize, desk: &Desk, cx: &ViewCx) -> View {
+        view::storage::view(self, tab, desk, cx)
     }
 
     fn row_of(&self, list: &str, name: &str, _: &Desk) -> Option<usize> {
@@ -404,7 +412,7 @@ mod tests {
     #[test]
     fn a_page_out_of_sight_doesnt_count() {
         let (mut bench, _home) = bench(Fake::new());
-        bench.act(|frame, _| frame.close());
+        bench.act(|frame, _| frame.end());
         bench.settle();
         assert!(page(&bench).temporary().is_none());
         assert!(!page(&bench).is_counting());

@@ -3,12 +3,42 @@
 use crate::desk::{Desk, Reach};
 use crate::pages::git::Tone;
 use crate::pages::scope::Scope;
+use crate::service::FaultKind;
 use doma_toolkit::{
-    Align, Choice, Paint, Track, Value, View, What, drop_down, form, label, line, link, row, text,
+    Align, Choice, Paint, Track, Value, View, What, button, drop_down, form, label, line, link,
+    row, text,
 };
 
 /// What a setting says of itself that isn't the same on the owner's other computers.
 pub const ONLY_HERE: &str = "Only on this computer";
+
+/// The link to the window with the changes.
+pub const CHANGES: &str = "settings.changes";
+/// The button beside what didn't work.
+pub const TRY_AGAIN: &str = "settings.try-again";
+
+/// How many changes aren't in a commit, with the way to them. `None` if there are none, or if nobody knows yet.
+pub fn uncommitted(desk: &Desk) -> Option<View> {
+    let words = match desk.uncommitted()? {
+        0 => return None,
+        1 => "1 change is not committed".into(),
+        n => format!("{n} changes are not committed"),
+    };
+    Some(link(CHANGES, words).align_self(Align::Center))
+}
+
+/// The line that says what didn't work.
+pub fn trouble(desk: &Desk) -> Option<View> {
+    let trouble = desk.trouble()?;
+    let again = trouble.kind == FaultKind::Gone || desk.setup().is_none();
+    let again = again.then(|| button(TRY_AGAIN, "Try again"));
+    let line = row([warning("settings.trouble", &trouble.text).grow()]
+        .into_iter()
+        .chain(again))
+    .gap(9.0)
+    .rigid();
+    Some(line)
+}
 
 /// Labels that line up with their controls. The words are `width` wide.
 pub fn labeled<'a>(width: Track, lines: impl IntoIterator<Item = (&'a str, View)>) -> View {

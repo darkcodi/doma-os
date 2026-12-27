@@ -613,8 +613,24 @@ impl Page for DateAndTime {
         Some(id.into())
     }
 
-    fn view(&self, desk: &Desk, cx: &ViewCx) -> View {
-        view::time::view(self, desk, cx)
+    fn takes_back(&self, id: &str, _: &Desk) -> bool {
+        match id {
+            FIND => !self.find.is_empty(),
+            CLOCK => self.clock.typed.is_some(),
+            _ => false,
+        }
+    }
+
+    fn tabs(&self, _: &Desk) -> &'static [&'static str] {
+        &["Date and time", "Time zone"]
+    }
+
+    fn tab_of(&self, place: &str, _: &Desk) -> usize {
+        usize::from(matches!(place, "zone" | "find"))
+    }
+
+    fn view_of(&self, tab: usize, desk: &Desk, cx: &ViewCx) -> View {
+        view::time::view(self, tab, desk, cx)
     }
 
     fn event(&mut self, event: &Event, desk: &Desk, cx: &mut Cx<Msg>) {

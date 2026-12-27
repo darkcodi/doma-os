@@ -1,4 +1,4 @@
-# docs/DESIGN.md, "Settings": how long things stay. The page also names what is gone after the next restart.
+# docs/DESIGN.md, "Control Panel": how long things stay. The page also names what is gone after the next restart.
 schema = 1
 title = "Storage names what is temporary and keeps earlier versions longer"
 fixture = "studio"
@@ -51,6 +51,10 @@ target = { id = "settings.storage.let-go" }
 do = "wait"
 target = { id = "settings.storage.nothing", name = "Nothing that you would miss" }
 timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "settings.sheet.1" }
 
 [[step]]
 do = "click"

@@ -318,12 +318,13 @@ async fn the_compositor_can_stop() {
 }
 
 #[tokio::test]
-async fn a_trial_goes_on_while_another_page_is_open_and_nothing_after_it() {
+async fn the_window_stays_during_a_trial_and_nothing_goes_on_after_it() {
     let (mut bench, desktop, _) = start().await;
     act(&mut bench, drag);
     until(&mut bench, &desktop, |page| page.countdown().is_some()).await;
-    bench.act(|frame, cx| frame.with_page(cx, |page, _, _| page.hide()));
+    bench.act(|frame, cx| frame.close_wanted("displays", cx));
     bench.settle();
+    assert_eq!(bench.frame.shown().next(), Some("displays"));
     bench.pass();
     assert_eq!(
         model(&bench).countdown().expect("a countdown").text,
@@ -331,6 +332,9 @@ async fn a_trial_goes_on_while_another_page_is_open_and_nothing_after_it() {
     );
     desktop.time_is_up();
     until(&mut bench, &desktop, |page| page.countdown().is_none()).await;
+    bench.act(|frame, cx| frame.close_wanted("displays", cx));
+    bench.settle();
+    assert_eq!(bench.frame.shown().next(), None);
     assert_eq!(bench.running(), 1, "only the profile is still followed");
 }
 

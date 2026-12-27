@@ -1,4 +1,4 @@
-# docs/DESIGN.md, "Settings": signing out of the private network and in again. A virtual screen has a network as long as there
+# docs/DESIGN.md, "Control Panel": signing out of the private network and in again. A virtual screen has a network as long as there
 # is the folder $DOMA_PERSISTENT/tailscale/arrives, and the pretended person signs in when the page opens a second time.
 schema = 1
 title = "Signing in to Tailscale shows the devices, and one of them becomes the exit node"

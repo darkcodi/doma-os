@@ -179,7 +179,7 @@ fn a_menu_is_as_wide_as_its_drop_down() {
     assert!(menu.width + 10.0 >= own.width, "{menu:?} {own:?}");
 }
 
-/// More choices than a display is high, as with the apps for a shortcut in Settings.
+/// More choices than a display is high, as with the apps for a shortcut in Control Panel.
 struct Many(usize);
 
 impl App for Many {
@@ -364,16 +364,6 @@ fn tabs_change_the_page_by_pointer_and_keyboard() {
             "forms.tabs Change(Choice(0))"
         ]
     );
-}
-
-#[test]
-fn the_list_of_pages_is_a_list() {
-    let (mut app, _) = page();
-    app.activate_window("arranged");
-    app.click("forms.page.displays");
-    assert!(app.node("forms.page.displays").selected);
-    app.press("Up");
-    assert!(app.node("forms.page.bluetooth").selected);
 }
 
 #[test]

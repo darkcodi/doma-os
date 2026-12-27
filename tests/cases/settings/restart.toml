@@ -1,6 +1,6 @@
 # docs/ARCHITECTURE.md, "Replacing the desktop in place": an app stops, starts again and shows the same.
 schema = 1
-title = "A half-filled form survives a restart"
+title = "A half-filled form of Control Panel survives a restart"
 fixture = "studio"
 
 # Opened from the menu, because only what the session started can be started again by it.
@@ -19,8 +19,12 @@ target = { id = "menu.settings" }
 
 [[step]]
 do = "wait"
-target = { id = "settings.page.shortcuts" }
+target = { id = "settings.category.devices" }
 timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "settings.category.devices" }
 
 [[step]]
 do = "click"

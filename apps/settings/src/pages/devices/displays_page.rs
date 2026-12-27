@@ -247,8 +247,16 @@ impl Page for DisplaysPage {
             .then(|| format!("settings.displays.{place}"))
     }
 
-    fn view(&self, desk: &Desk, cx: &ViewCx) -> View {
-        view::displays::view(self, desk, cx)
+    fn tabs(&self, _: &Desk) -> &'static [&'static str] {
+        &["Screens", "Night light"]
+    }
+
+    fn tab_of(&self, place: &str, _: &Desk) -> usize {
+        usize::from(place.starts_with("night-light"))
+    }
+
+    fn view_of(&self, tab: usize, desk: &Desk, cx: &ViewCx) -> View {
+        view::displays::view(self, tab, desk, cx)
     }
 
     fn event(&mut self, event: &Event, desk: &Desk, cx: &mut Cx<Msg>) {
@@ -263,9 +271,9 @@ impl Page for DisplaysPage {
         view::displays::windows(self)
     }
 
-    /// A layout on trial is about the whole desk, whatever page is open.
-    fn keeps_windows(&self) -> bool {
-        true
+    /// Without an answer, nobody knows whether the layout stays.
+    fn waits_for_answer(&self) -> bool {
+        self.model.countdown().is_some()
     }
 
     fn window_view(&self, _: &str, _: &Desk, _: &ViewCx) -> View {

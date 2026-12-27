@@ -182,7 +182,7 @@ pub struct Details {
     pub buttons: Vec<Button>,
 }
 
-/// What stays when Settings closes.
+/// What stays when Control Panel closes.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default)]
 pub struct Saved {
@@ -839,7 +839,7 @@ impl Wifi {
             details.user = Some(self.user.clone());
             details.password = true;
             details.text = Some(
-                "Settings can't check that this network is the real one. A copy of it could learn your password.",
+                "Doma can't check that this network is the real one. A copy of it could learn your password.",
             );
             let typed = !self.user.is_empty() && !self.password.is_empty();
             details.buttons.push(connect.when(can_connect && typed));

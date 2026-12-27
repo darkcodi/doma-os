@@ -42,12 +42,12 @@ pub struct Compositor {
 }
 
 impl Compositor {
-    /// Connects to the desktop that Settings runs in.
+    /// Connects to the desktop that Control Panel runs in.
     pub fn connect() -> Result<Arc<dyn Screens>, Fault> {
         match Client::connect(APP, BUILD) {
             Ok(Some(client)) => Compositor::start(client),
             Ok(None) => Err(Fault::new(
-                "Settings runs on another desktop, which looks after the screens itself.",
+                "Control Panel runs on another desktop, which looks after the screens itself.",
             )),
             Err(_) => Err(gone()),
         }

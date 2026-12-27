@@ -324,7 +324,7 @@ impl App for States {
                 .big(),
             MenuItem::line(),
             big("explorer", "Explorer"),
-            big("settings", "Settings"),
+            big("settings", "Control Panel"),
             MenuItem::line(),
             big("lock", "Lock"),
         ]

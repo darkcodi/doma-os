@@ -16,7 +16,7 @@ use crate::{
 /// The number of every window on trial. No real one gets that far.
 const TRIAL: WinId = WinId::MAX;
 
-/// What Settings offers for a display. Only the largest ones have more, and nothing is rounded there that isn't here.
+/// What Control Panel offers for a display. Only the largest ones have more, and nothing is rounded there that isn't here.
 const SCALES: [f32; 4] = [1.0, 1.25, 1.5, 2.0];
 
 impl Host {

@@ -1,6 +1,6 @@
-# Everything works by keyboard: through the list of pages, on to the page, and to a switch.
+# Everything on a page works by keyboard: from one switch to the next.
 schema = 1
-title = "Settings without a mouse"
+title = "Control Panel without a mouse"
 fixture = "studio"
 
 [[step]]

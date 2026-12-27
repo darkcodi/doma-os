@@ -22,11 +22,15 @@ const WALK: &str = "settings.time.zones";
 const OFFSET: f32 = 66.0;
 const HOURS: f32 = 58.0;
 
-pub fn view(page: &DateAndTime, desk: &Desk, cx: &ViewCx) -> View {
+pub fn view(page: &DateAndTime, tab: usize, desk: &Desk, cx: &ViewCx) -> View {
     let problem = page.problem(desk);
     let problem = problem.map(|words| parts::warning("settings.time.problem", &words).rigid());
+    let content = match tab {
+        0 => properties::view(page, desk, cx),
+        _ => zones(page, desk, cx),
+    };
     column(
-        [properties::view(page, desk, cx), zones(page, desk, cx)]
+        [content]
             .into_iter()
             .chain(problem)
             .chain(parts::scope("time", &page.scope, desk)),

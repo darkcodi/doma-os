@@ -461,7 +461,7 @@ fn keys_text(names: &[String]) -> String {
     names.join("+")
 }
 
-/// Keys as words, as in menus and Settings: `key_caps("Super+B")`. `between` stands between them, such as ` + `.
+/// Keys as words, as in menus and Control Panel: `key_caps("Super+B")`. `between` stands between them, such as ` + `.
 #[track_caller]
 pub fn key_caps(keys: &str, between: &str) -> View {
     let between = if between.is_empty() { "+" } else { between };

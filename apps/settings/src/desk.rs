@@ -1,4 +1,4 @@
-//! The profile as Settings shows it: what the profile service says, with every click on top that it hasn't confirmed
+//! The profile as Control Panel shows it: what the profile service says, with every click on top that it hasn't confirmed
 //! yet. So a click shows at once, and a click that is refused takes itself back.
 
 use crate::page::{Cx, Latest, Sender, Watch};
@@ -253,7 +253,7 @@ impl Desk {
         self.refused = Some(fault);
     }
 
-    /// How many changes didn't work since Settings started.
+    /// How many changes didn't work since Control Panel started.
     pub fn refusals(&self) -> u64 {
         self.refusals
     }
@@ -924,7 +924,7 @@ mod tests {
     fn closing_stops_listening() {
         let mut bench = ready();
         assert_eq!(bench.running(), 1);
-        bench.act(|frame, _| frame.close());
+        bench.act(|frame, _| frame.end());
         bench.settle();
         assert_eq!(bench.running(), 0);
     }

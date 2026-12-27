@@ -18,7 +18,6 @@ pub struct Forms {
     pub done: f64,
     pub question: bool,
     pub trial: Option<Countdown>,
-    pub page: usize,
     pub tab: usize,
     pub side: f32,
     /// The parent window of the dialogs.
@@ -44,7 +43,6 @@ impl Forms {
             done: 0.42,
             question: false,
             trial: None,
-            page: 0,
             tab: 0,
             side: 140.0,
             window,
@@ -144,23 +142,8 @@ impl Forms {
         .paddings(12.0, 14.0, 12.0, 14.0)
     }
 
-    /// Pages, tabs, a bar that divides, and places with nothing to show.
-    pub fn arranged(&self, cx: &ViewCx) -> View {
-        let list = pages(
-            "forms.pages",
-            "Pages",
-            self.page,
-            [
-                Choice::new("Wi-Fi").id("forms.page.wifi").icon("wifi"),
-                Choice::new("Bluetooth")
-                    .id("forms.page.bluetooth")
-                    .icon("bluetooth"),
-                Choice::new("Displays")
-                    .id("forms.page.displays")
-                    .icon("displays"),
-            ],
-            cx,
-        );
+    /// Tabs, a bar that divides, and places with nothing to show.
+    pub fn arranged(&self) -> View {
         let sunk = |view: View| view.surface(Part::Sunk);
         let divided = row([
             sunk(empty(
@@ -187,21 +170,18 @@ impl Forms {
         } else {
             column([text("The second page")]).padding(10.0)
         };
-        row([
-            list,
-            tabs(
-                "forms.tabs",
-                self.tab,
-                [
-                    "First".into(),
-                    "Second".into(),
-                    Choice::new("Off").disabled(true),
-                    "Last".into(),
-                ],
-                page,
-            )
-            .margins(9.0, 9.0, 9.0, 9.0),
-        ])
+        row([tabs(
+            "forms.tabs",
+            self.tab,
+            [
+                "First".into(),
+                "Second".into(),
+                Choice::new("Off").disabled(true),
+                "Last".into(),
+            ],
+            page,
+        )
+        .margins(9.0, 9.0, 9.0, 9.0)])
         .align(Align::Stretch)
     }
 
@@ -254,7 +234,6 @@ impl Forms {
             ("forms.app", What::Change(Value::Choice(at))) => self.app = Some(*at),
             ("forms.volume", What::Change(Value::Number(to))) => self.volume = *to,
             ("forms.speed", What::Change(Value::Number(to))) => self.speed = *to,
-            ("forms.pages", What::Select(rows)) => self.page = rows.single().unwrap_or(self.page),
             ("forms.tabs", What::Change(Value::Choice(at))) => self.tab = *at,
             ("forms.split", What::Change(Value::Number(width))) => self.side = *width as f32,
             ("forms.ask", What::Activate) => self.question = true,
@@ -300,9 +279,9 @@ impl App for Forms {
         windows
     }
 
-    fn view(&self, window: &str, cx: &ViewCx) -> View {
+    fn view(&self, window: &str, _: &ViewCx) -> View {
         match window {
-            "arranged" => self.arranged(cx),
+            "arranged" => self.arranged(),
             _ => self.dialog(window).unwrap_or_else(|| self.page()),
         }
     }

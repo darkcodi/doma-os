@@ -25,7 +25,7 @@ use crate::service::{Answer, Fault, FaultKind};
 /// A profile service that says nothing for this long won't. Encrypting for many computers takes a moment.
 const PATIENCE: Duration = Duration::from_secs(60);
 
-/// The computer that Settings runs on.
+/// The computer that Control Panel runs on.
 #[derive(Clone, Default)]
 pub struct Live {
     /// Opened when somebody first needs them.
@@ -158,7 +158,7 @@ impl System for Live {
         patiently(async move {
             let displays = live.profile().await?.displays().await.map_err(fault)?;
             serde_json::from_str(&displays).map_err(|_| {
-                Fault::new("The profile service gave an answer that Settings can't read.")
+                Fault::new("The profile service gave an answer that Control Panel can't read.")
             })
         })
     }

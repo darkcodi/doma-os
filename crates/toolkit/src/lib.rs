@@ -110,7 +110,7 @@
 //! | Things to use | [`button`], [`icon_button`], [`link`], [`check_box`], [`drop_down`], [`text_field`]. Any box with [`View::clickable`], [`View::draggable`] or [`View::with_menu`] |
 //! | Items | [`List`] with [`Columns`], [`Icons`], [`tree_rows`], and [`named`] for the icon and name of one |
 //! | Beside items | [`side_pane`], [`folder_pane`], [`splitter`] |
-//! | Forms | [`group`], [`form`], [`facts`], [`tabs`], [`pages`] |
+//! | Forms | [`group`], [`form`], [`facts`], [`tabs`] |
 //! | Whole dialogs | [`sheet`], [`alert`], [`dialog`], [`wizard`], and [`framed`] where the compositor draws no frame |
 //! | Balloons | [`balloon`], [`balloon_with`] |
 //! | Windows, dialogs, popups, parts of the desktop | [`WindowSpec`] |

@@ -16,10 +16,13 @@ use doma_toolkit::{
     link, note, paragraph, row, text, text_field,
 };
 
-pub fn view(page: &Tailscale, desk: &Desk, cx: &ViewCx) -> View {
+pub fn view(page: &Tailscale, tab: usize, desk: &Desk, cx: &ViewCx) -> View {
     let scene = page.scene(desk);
     let Some(before) = before(page, &scene) else {
-        return places::view(page, &scene, desk, cx);
+        return match tab {
+            0 => places::view(page, &scene, desk, cx),
+            _ => places::this_computer(page, desk),
+        };
     };
     let main = places::before(before);
     column([main].into_iter().chain(problems(page, desk)))

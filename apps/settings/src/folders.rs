@@ -1,4 +1,4 @@
-//! Where Settings finds files.
+//! Where Control Panel finds files.
 
 use std::path::{Path, PathBuf};
 

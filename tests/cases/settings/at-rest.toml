@@ -1,12 +1,21 @@
-# docs/TESTING.md, test 24, for one window of Settings.
+# docs/TESTING.md, test 24, for Control Panel with several pages open.
 schema = 1
-title = "Settings at rest draws nothing"
+title = "Control Panel at rest draws nothing"
 fixture = "studio"
 
 [[step]]
 do = "run"
-command = ["settings", "doma:settings/services"]
+command = ["settings"]
 wait-ready = true
+
+[[step]]
+do = "run"
+command = ["settings", "doma:settings/time", "doma:settings/wifi", "doma:settings/storage", "doma:settings/services"]
+
+[[step]]
+do = "wait"
+target = { id = "settings.service.printing" }
+timeout-ms = 20000
 
 # Where the window is and what it shows is written down a few seconds after it opened. That is not rest yet.
 [[step]]

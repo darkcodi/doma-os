@@ -1,6 +1,6 @@
-# docs/DESIGN.md, "Search": a result leads to the right place in Settings, also when its window is open already.
+# docs/DESIGN.md, "Search": a result leads to the right place in Control Panel, also when its window is open already.
 schema = 1
-title = "A second start turns the open window to the right place"
+title = "A second start opens the window of the right page"
 fixture = "studio"
 
 [[step]]
@@ -10,20 +10,25 @@ wait-ready = true
 
 [[step]]
 do = "wait"
-target = { id = "settings.wallpaper.lake" }
+target = { window = "settings", id = "settings.wallpaper.lake" }
 timeout-ms = 20000
 
 [[step]]
 do = "run"
 command = ["settings", "doma:settings/services/ssh"]
 
-[[expect]]
+[[step]]
 do = "wait"
-target = { id = "settings.service.ssh" }
+target = { window = "settings", id = "settings.service.ssh" }
 until = { focused = true }
 timeout-ms = 20000
 
+# The other one is still behind it.
+[[step]]
+do = "click"
+target = { id = "settings.sheet.close" }
+
 [[expect]]
-do = "check"
-target = { id = "settings.wallpaper.lake" }
-until = { gone = true }
+do = "wait"
+target = { window = "settings", id = "settings.wallpaper.lake" }
+timeout-ms = 20000

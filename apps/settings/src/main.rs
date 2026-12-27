@@ -1,7 +1,7 @@
-//! Settings, page by page.
+//! Control Panel.
 
 use doma_look::LookPlace;
-use doma_settings::app::{APP, Settings};
+use doma_settings::app::{APP, ControlPanel};
 use doma_settings::bus::Bus;
 use doma_settings::folders::Folders;
 use doma_settings::gallery;
@@ -23,6 +23,6 @@ fn main() -> ExitCode {
             Box::new(time::DateAndTime::new(system)),
         ];
         pages.extend(of_the_profile(&Folders::from_env(), gallery));
-        Settings::new(Arc::new(Bus::new()), Clock::from_env(), pages, start, cx)
+        ControlPanel::new(Arc::new(Bus::new()), Clock::from_env(), pages, start, cx)
     })
 }

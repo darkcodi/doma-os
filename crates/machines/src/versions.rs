@@ -142,6 +142,20 @@ pub fn open_app(name: &str) {
     click("taskbar", id(format!("menu.{name}")));
 }
 
+/// A page of Control Panel, by its name there. The address leads to it from wherever that window is.
+pub fn open_page(name: &str) {
+    open_app("settings");
+    write_into("settings", id("settings.address"), name);
+    machine().send_chars("\n");
+    shows("settings", id("settings.sheet.close"));
+}
+
+/// Closes the window of a page, and Control Panel behind it.
+pub fn close_page() {
+    click("settings", id("settings.sheet.close"));
+    close("settings", id("settings.address"));
+}
+
 /// Your changes, with everything in it.
 pub fn commit(message: &str) {
     click("taskbar", id("taskbar.changes"));

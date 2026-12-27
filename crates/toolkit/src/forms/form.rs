@@ -86,7 +86,7 @@ impl Control for GroupBox {
 /// The columns of a [`form`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct Form {
-    /// How wide the labels are. `None` is the width that all pages of Settings have in common.
+    /// How wide the labels are. `None` is the width that all pages of Control Panel have in common.
     pub labels: Option<Track>,
 }
 

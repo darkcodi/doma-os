@@ -36,8 +36,8 @@ fn act(bench: &mut Bench, run: impl FnOnce(&mut Tailscale, &Desk, &mut Cx<Msg>))
 }
 
 fn choose(bench: &mut Bench, name: &str) {
-    let row = bench.frame.current_page();
-    let at = row.row_of(DEVICES, name, bench.frame.desk());
+    let page = bench.frame.page_named("tailscale").expect("the page");
+    let at = page.row_of(DEVICES, name, bench.frame.desk());
     act(bench, |page, desk, _| page.choose(at.expect(name), desk));
 }
 

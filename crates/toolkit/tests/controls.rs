@@ -527,7 +527,7 @@ fn typing_in_the_main_menu_goes_to_the_app() {
         fn menu(&self, _: &str, _: &str) -> Vec<MenuItem> {
             vec![
                 MenuItem::stripe("Doma", "1.0"),
-                MenuItem::new("bar.settings", "Settings")
+                MenuItem::new("bar.settings", "Control Panel")
                     .icon("settings")
                     .big(),
             ]

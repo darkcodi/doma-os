@@ -1,4 +1,4 @@
-//! What Settings asks of Doma's other programs. The real thing talks over the bus, see [`crate::bus`].
+//! What Control Panel asks of Doma's other programs. The real thing talks over the bus, see [`crate::bus`].
 
 use crate::page::Sender;
 use doma_bus::types::{
@@ -72,7 +72,7 @@ pub enum News {
     Back,
 }
 
-/// Programs that Settings talks to. Every call returns at once.
+/// Programs that Control Panel talks to. Every call returns at once.
 pub trait Service: Send + Sync + 'static {
     /// The setup of this computer, everything put together.
     fn setup(&self) -> Answer<Setup>;

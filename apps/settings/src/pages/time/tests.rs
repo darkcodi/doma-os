@@ -204,7 +204,7 @@ fn a_laptop_on_a_trip_has_a_zone_of_its_own() {
     let file = |test: &Test, name: &str| test.bench.fake.file(name);
     assert!(file(&test, "hosts/desktop/doma.toml").contains("Asia/Tokyo"));
     assert!(file(&test, "doma.toml").contains("Europe/Berlin"));
-    // It says so also after Settings was closed.
+    // It says so also after Control Panel was closed.
     let reach = |test: &Test| test.see(|page, desk| page.scope.reach(desk));
     assert_eq!(reach(&test), Reach::Here);
     test.on(|page, desk, cx| page.same_as_others(desk, cx));

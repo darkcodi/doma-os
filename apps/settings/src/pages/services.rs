@@ -150,7 +150,7 @@ impl Page for Services {
         there.then(|| format!("settings.service.{place}"))
     }
 
-    fn close(&mut self) {
+    fn hide(&mut self) {
         self.scope.close();
     }
 
@@ -260,8 +260,8 @@ mod tests {
                 .file("hosts/desktop/doma.toml")
                 .contains("printing = false")
         );
-        // After Settings was closed, the switch still says so, because the profile does. The next change is for all again.
-        bench.act(|frame, _| frame.close());
+        // After Control Panel was closed, the switch still says so, because the profile does. The next change is for all again.
+        bench.act(|frame, _| frame.end());
         let saved = bench.frame.save();
         let mut again = Bench::start(
             bench.fake.clone(),

@@ -91,6 +91,16 @@ pub enum Scene {
     Connected,
 }
 
+impl Scene {
+    /// Whether there is a network to show.
+    pub fn is_whole(&self) -> bool {
+        matches!(
+            self,
+            Scene::Connected | Scene::Connecting | Scene::Disconnected
+        )
+    }
+}
+
 /// What was asked for last and isn't done yet.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Doing {
@@ -720,10 +730,7 @@ impl Page for Tailscale {
 
     fn go_to(&mut self, place: &str, desk: &Desk, _: &mut Cx<Msg>) -> Option<String> {
         let scene = self.scene(desk);
-        let whole = matches!(
-            scene,
-            Scene::Connected | Scene::Connecting | Scene::Disconnected
-        );
+        let whole = scene.is_whole();
         let id = match place {
             "devices" | "exit-node" | "offer" | "incoming" if whole => match place {
                 "devices" | "exit-node" => DEVICES,
@@ -741,8 +748,21 @@ impl Page for Tailscale {
         Some(id.into())
     }
 
-    fn view(&self, desk: &Desk, cx: &ViewCx) -> View {
-        view::tailscale::view(self, desk, cx)
+    fn tabs(&self, desk: &Desk) -> &'static [&'static str] {
+        match self.scene(desk).is_whole() {
+            true => &["Devices", "This computer"],
+            // There is something to do before that shows.
+            false => &["General"],
+        }
+    }
+
+    fn tab_of(&self, place: &str, desk: &Desk) -> usize {
+        let is_here = matches!(place, "offer" | "incoming");
+        usize::from(is_here && self.scene(desk).is_whole())
+    }
+
+    fn view_of(&self, tab: usize, desk: &Desk, cx: &ViewCx) -> View {
+        view::tailscale::view(self, tab, desk, cx)
     }
 
     fn event(&mut self, event: &Event, desk: &Desk, cx: &mut Cx<Msg>) {

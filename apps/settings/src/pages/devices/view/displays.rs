@@ -17,21 +17,25 @@ use crate::view::parts::{self, warning};
 /// The key of the window **New display layout**.
 pub const LAYOUT: &str = "displays.layout";
 
-/// What the settings below the picture of the desk take, with the distances between them and the strip at the bottom.
-const BELOW: f32 = 234.0;
-/// What the choice between all computers and this one takes, if there are several.
-const SCOPE: f32 = 28.0;
 /// How wide the menus are: the first in a line, the second, and the one with the hours.
 const FIRST: f32 = 130.0;
 const SECOND: f32 = 84.0;
 const HOURS: f32 = 168.0;
-/// The picture is never smaller than this.
-const LEAST_PLANE: f32 = 120.0;
-
-pub(crate) fn view(page: &DisplaysPage, desk: &Desk, cx: &ViewCx) -> View {
+pub(crate) fn view(page: &DisplaysPage, tab: usize, desk: &Desk, cx: &ViewCx) -> View {
     let model = &page.model;
-    let scope = parts::scope("night-light", &page.scope, desk);
-    let plane = plane(cx, if scope.is_some() { SCOPE } else { 0.0 });
+    let trouble = model.trouble().map(|trouble| {
+        let mut line = vec![warning(displays::TROUBLE, &trouble.text).grow()];
+        if trouble.save {
+            line.push(button(displays::SAVE, "Save it"));
+        }
+        row(line).gap(8.0)
+    });
+    if tab == 1 {
+        let scope = parts::scope("night-light", &page.scope, desk);
+        return column([night(model, scope)].into_iter().chain(trouble));
+    }
+    let sizes = &cx.look().size;
+    let plane = (sizes.sheets.displays[0], sizes.settings.desk_plan);
     // Without the edge, which has two lines on each side.
     model.set_plane(f64::from(plane.0) - 4.0, f64::from(plane.1) - 4.0);
     let screens = match model.words() {
@@ -52,35 +56,16 @@ pub(crate) fn view(page: &DisplaysPage, desk: &Desk, cx: &ViewCx) -> View {
                 .clip()
         }
     };
-    let trouble = model.trouble().map(|trouble| {
-        let mut line = vec![warning(displays::TROUBLE, &trouble.text).grow()];
-        if trouble.save {
-            line.push(button(displays::SAVE, "Save it"));
-        }
-        row(line).gap(8.0)
-    });
     let content = [
         Some(screens.height(plane.1).rigid()),
         trouble,
         model.details().map(box_of),
-        Some(night(model, scope)),
         Some(column([
             paragraph("Drag a screen to where it stands on your desk."),
             paragraph("Displays are only set for this computer."),
         ])),
     ];
     column(content.into_iter().flatten())
-}
-
-/// How large the picture of the desk is. It fills the page, and gives way where the rest needs the room.
-fn plane(cx: &ViewCx, scope: f32) -> (f32, f32) {
-    let sizes = &cx.look().size.settings;
-    let window = cx.window_size();
-    let beside = sizes.pages + sizes.pages_gap + 2.0 * sizes.padding[1];
-    (
-        (window.0 - beside).max(LEAST_PLANE),
-        (window.1 - BELOW - scope).clamp(LEAST_PLANE, sizes.desk_plan),
-    )
 }
 
 fn screen(screen: &Picture) -> View {

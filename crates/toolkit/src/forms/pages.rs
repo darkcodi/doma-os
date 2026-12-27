@@ -1,14 +1,11 @@
-//! Several pages in one window: a list of them at the side, as in Settings, or tabs above.
+//! Several pages in one window, behind tabs.
 
 use accesskit::Role as Kit;
 
 use crate::{
-    app::ViewCx,
-    collections::{List, item_name},
     control::{Control, Input, InputCx, MeasureCx, Space, click},
-    controls::icon,
     draw::DrawCx,
-    event::{Key, Selection, Value, What},
+    event::{Key, Value, What},
     geometry::{Point, Rect, Size},
     look::{Look, Paint, Part, State, Type},
     review::Flaw,
@@ -18,62 +15,6 @@ use crate::{
 };
 
 use super::Choice;
-
-/// The list of pages at the left side of a window, as in Settings. Tells the app [`What::Select`] with the ID of the
-/// list, as every list does.
-///
-/// ```
-/// # use doma_toolkit::*;
-/// # fn view(page: usize, cx: &ViewCx) -> View {
-/// row([
-///     pages("settings.pages", "Pages", page, [
-///         Choice::new("Wi-Fi").id("settings.page.wifi").icon("wifi"),
-///         Choice::new("Bluetooth").id("settings.page.bluetooth").icon("bluetooth"),
-///     ], cx),
-///     column([text("The page")]).grow(),
-/// ]).align(Align::Stretch)
-/// # }
-/// ```
-#[track_caller]
-pub fn pages<C: Into<Choice>>(
-    id: impl Into<String>,
-    name: impl Into<String>,
-    chosen: usize,
-    pages: impl IntoIterator<Item = C>,
-    cx: &ViewCx,
-) -> View {
-    let id = id.into();
-    let pages: Vec<Choice> = pages.into_iter().map(Into::into).collect();
-    let look = cx.look();
-    let sizes = &look.size.settings;
-    let mut view = List::new(id.as_str(), pages.len())
-        .name(name)
-        .selection(&Selection::one(chosen))
-        .row_height(sizes.page_row)
-        .only_chooses()
-        .show(cx, |at| {
-            let page = &pages[at];
-            let picture = page
-                .icon
-                .as_ref()
-                .map(|name| icon(name.as_str(), look.size.icon));
-            crate::row(picture.into_iter().chain([item_name(page.text.as_str())]))
-                .gap(5.0)
-                .paddings(0.0, 0.0, 0.0, 6.0)
-                .id(page.id.clone().unwrap_or_else(|| format!("{id}.{at}")))
-                .name(page.text.as_str())
-                .disabled(page.disabled)
-        })
-        .surface(Part::Sunk)
-        .width(sizes.pages)
-        .share(0.0)
-        .rigid();
-    // They all fit, so there is no scroll bar.
-    if let Some(scroll) = &mut view.scroll {
-        scroll.down = false;
-    }
-    view
-}
 
 /// Pages behind tabs. Tells the app [`What::Change`] with [`Value::Choice`] and this ID. The page has 12 px of room
 /// around it.

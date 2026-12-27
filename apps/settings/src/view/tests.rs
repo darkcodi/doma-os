@@ -1,8 +1,9 @@
-//! Clicks and types through the window, with a profile service that is a fake.
+//! Clicks and types through the windows of the pages, with a profile service that is a fake. What is around the pages is in
+//! `panel_tests.rs`.
 //!
 //! With `DOMA_PICTURES=<folder>`, every state that is worth a look is written there as a picture.
 
-use crate::app::{APP, Settings};
+use crate::app::{APP, ControlPanel, MAIN};
 use crate::desk::Desk;
 use crate::folders::Folders;
 use crate::gallery;
@@ -30,7 +31,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tempfile::TempDir;
 
-/// Stands in for a page of somebody else, so that the list is as long as the real one.
+/// Stands in for a page of somebody else, so that none is missing.
 struct Other(&'static str);
 
 impl Page for Other {
@@ -45,9 +46,9 @@ impl Page for Other {
     }
 }
 
-struct Screen {
-    app: Harness<Settings>,
-    fake: Fake,
+pub(super) struct Screen {
+    pub app: Harness<ControlPanel>,
+    pub fake: Fake,
     home: TempDir,
     /// The clock of the computer.
     region: Arc<FakeRegion>,
@@ -56,13 +57,14 @@ struct Screen {
 }
 
 impl Screen {
-    fn new(fake: Fake) -> Screen {
+    /// Opens Control Panel itself.
+    pub fn new(fake: Fake) -> Screen {
         Screen::at(fake, "")
     }
 
-    /// Opens Settings at a page, and waits until everything has been answered.
-    fn at(fake: Fake, page: &str) -> Screen {
-        Screen::with(fake, page, FakeTailscale::new())
+    /// Opens only the page with this address, and waits until everything has been answered.
+    pub fn at(fake: Fake, address: &str) -> Screen {
+        Screen::with(fake, address, FakeTailscale::new())
     }
 
     fn with(fake: Fake, page: &str, tailscale: FakeTailscale) -> Screen {
@@ -92,7 +94,7 @@ impl Screen {
             pages.push(Box::new(Other("displays")));
             pages.push(Box::new(DateAndTime::new(system.clone())));
             pages.extend(of_the_profile(&folders, gallery));
-            Settings::new(
+            ControlPanel::new(
                 Arc::new(service.clone()),
                 Clock::fixed(NOW),
                 pages,
@@ -113,9 +115,18 @@ impl Screen {
         }
     }
 
-    fn click(&mut self, id: &str) {
+    pub fn click(&mut self, id: &str) {
         self.app.click(id);
         self.app.wait();
+    }
+
+    /// Opens a page as a person does, with its icon in Control Panel.
+    pub fn go(&mut self, page: &str) {
+        self.app.activate_window(MAIN);
+        if !self.app.has("settings.pages") {
+            self.app.click("settings.view.classic");
+        }
+        self.app.double_click(&format!("settings.page.{page}"));
     }
 
     /// Chooses a line in a drop-down.
@@ -125,13 +136,13 @@ impl Screen {
         self.app.wait();
     }
 
-    fn press(&mut self, keys: &str) {
+    pub fn press(&mut self, keys: &str) {
         self.app.press(keys);
         self.app.wait();
     }
 
     /// Replaces what is in a field.
-    fn fill(&mut self, id: &str, text: &str) {
+    pub fn fill(&mut self, id: &str, text: &str) {
         self.app.click(id);
         self.app.press("Ctrl+A");
         self.app.type_text(text);
@@ -142,8 +153,13 @@ impl Screen {
         self.app.node(id).name
     }
 
-    fn value(&self, id: &str) -> String {
+    pub fn value(&self, id: &str) -> String {
         self.app.node(id).value.unwrap_or_default()
+    }
+
+    /// The apps that were opened, with what they should show.
+    pub fn opened(&self) -> Vec<String> {
+        self.fake.sent("open")
     }
 
     fn profile(&self) -> String {
@@ -151,10 +167,13 @@ impl Screen {
     }
 
     /// Checks that nothing was forgotten to be drawn, and keeps a picture if somebody wants to look.
-    fn picture(&mut self, name: &str) {
+    pub fn picture(&mut self, name: &str) {
         let window = self.app.active_window().to_owned();
         let (_, largest) = self.app.repaint(&window);
         assert!(largest <= 2, "{name} is out of date by {largest}");
+        // The laptop of 1920 × 1080 has this much room at 200%, between the taskbar and the title.
+        let (_, height) = self.app.size_of(&window);
+        assert!(height <= 473.0, "{name} is {height} high");
         if let Some(folder) = std::env::var_os("DOMA_PICTURES") {
             let path = PathBuf::from(folder).join(format!("{name}.png"));
             self.app.save_picture(path).unwrap();
@@ -162,7 +181,7 @@ impl Screen {
     }
 }
 
-/// The home folder of the mock, as far as Settings looks into it.
+/// The home folder of the mock, as far as Control Panel looks into it.
 fn home() -> TempDir {
     let home = tempfile::tempdir().unwrap();
     let write = |path: &str, bytes: usize| {
@@ -186,11 +205,9 @@ fn home() -> TempDir {
     home
 }
 
-const PAGES: [&str; 11] = [
-    "wifi",
-    "bluetooth",
+/// The pages that aren't somebody else's in here.
+const PAGES: [&str; 8] = [
     "tailscale",
-    "displays",
     "time",
     "appearance",
     "shortcuts",
@@ -199,23 +216,6 @@ const PAGES: [&str; 11] = [
     "computers",
     "git",
 ];
-
-#[test]
-fn every_page_opens_with_a_click_and_with_the_keyboard() {
-    let mut screen = Screen::new(Fake::new());
-    for page in PAGES {
-        screen.click(&format!("settings.page.{page}"));
-        assert!(screen.app.node(&format!("settings.page.{page}")).selected);
-        screen.picture(page);
-    }
-    screen.press("Up");
-    assert!(screen.app.node("settings.page.computers").selected);
-    screen.press("Home");
-    assert!(screen.app.node("settings.page.wifi").selected);
-    screen.press("S");
-    screen.press("Alt+W");
-    assert!(screen.app.has_quit());
-}
 
 #[test]
 fn what_isnt_committed_is_a_click_away() {
@@ -233,7 +233,7 @@ fn what_isnt_committed_is_a_click_away() {
         when: None,
     };
     let mut screen = Screen::at(fake, "doma:settings/displays");
-    assert_eq!(screen.name("settings.committed"), "Everything is committed");
+    assert!(!screen.app.has("settings.changes"));
     screen.fake.world().status.uncommitted = vec![change("1"), change("2")];
     screen.fake.tell(News::Status);
     screen.app.wait();
@@ -252,8 +252,8 @@ fn nothing_waits_for_the_profile() {
     fake.hold("setup");
     fake.hold("status");
     let mut screen = Screen::new(fake);
-    for page in &PAGES[4..] {
-        screen.app.click(&format!("settings.page.{page}"));
+    for page in PAGES {
+        screen.go(page);
         screen.picture(&format!("waiting-{page}"));
         assert!(!screen.app.has("settings.trouble"));
     }
@@ -331,9 +331,11 @@ fn only_on_this_computer_says_so_and_can_be_taken_back() {
 #[test]
 fn with_one_computer_nothing_asks_where_a_setting_belongs() {
     let one = Fake::with(PROFILE, &["desktop"]);
-    let mut screen = Screen::at(one, "doma:settings/appearance");
+    let mut screen = Screen::new(one);
+    screen.go("appearance");
     assert!(!screen.app.has("settings.scope.wall"));
-    screen.click("settings.page.computers");
+    screen.go("computers");
+    screen.app.wait();
     assert!(!screen.app.has("settings.computer.auto-get"));
     screen.picture("one-computer");
 }
@@ -360,7 +362,7 @@ fn a_picture_of_ones_own() {
     screen.click("settings.chooser.item.family.jpg");
     screen.picture("choose-a-picture");
     screen.press("Return");
-    assert_eq!(screen.app.active_window(), "main");
+    assert_eq!(screen.app.active_window(), "appearance");
     assert!(screen.profile().contains("assets/family.jpg"));
     assert_eq!(
         screen.app.node("settings.wallpaper.family").checked,
@@ -372,7 +374,7 @@ fn a_picture_of_ones_own() {
     screen.picture("five-pictures");
     screen.click("settings.wallpaper.choose");
     screen.press("Escape");
-    assert_eq!(screen.app.active_window(), "main");
+    assert_eq!(screen.app.active_window(), "appearance");
 }
 
 #[test]
@@ -467,13 +469,14 @@ fn storage_shows_what_wont_last() {
     );
     assert!(!screen.app.has("settings.storage.temporary.Documents"));
     assert_eq!(screen.name("settings.storage.size.away"), "1.2 MB");
+    screen
+        .app
+        .double_click("settings.storage.temporary.Scratch");
+    screen.click("settings.sheet.1");
     screen.choose("settings.storage.versions", "settings.storage.versions.30");
     assert_eq!(screen.value("settings.storage.versions"), "30 days");
     assert!(screen.profile().contains("versions-days = 30"));
     screen.picture("storage-30");
-    screen
-        .app
-        .double_click("settings.storage.temporary.Scratch");
     screen.click("settings.storage.show-cleared");
     assert_eq!(
         screen.fake.sent("open"),
@@ -572,7 +575,7 @@ fn the_recovery_key_is_written_down_and_typed_back() {
     assert_eq!(screen.name("settings.recovery.step"), "Done.");
     assert_eq!(screen.fake.sent("set_recovery_key"), [words]);
     screen.press("Return");
-    assert_eq!(screen.app.active_window(), "main");
+    assert_eq!(screen.app.active_window(), "computers");
 }
 
 #[test]
@@ -633,8 +636,8 @@ fn an_address_is_saved_when_the_keyboard_leaves_the_field() {
     type Leaves = fn(&mut Screen);
     let ways: [Leaves; 3] = [
         |screen| screen.press("Tab"),
-        |screen| screen.click("settings.page.services"),
-        |screen| screen.app.close("main"),
+        |screen| screen.click("settings.sheet.close"),
+        |screen| screen.app.close("git"),
     ];
     for leaves in ways {
         let mut screen = Screen::at(Fake::new(), "doma:settings/git");
@@ -651,13 +654,15 @@ fn an_address_is_saved_when_the_keyboard_leaves_the_field() {
 #[test]
 fn the_window_closes_at_once_if_nothing_is_open() {
     let mut screen = Screen::at(Fake::new(), "doma:settings/git");
-    screen.app.close("main");
+    screen.app.close("git");
     assert!(screen.app.has_quit());
 }
 
 #[test]
 fn what_is_only_here_says_so_in_its_line() {
-    let mut screen = Screen::at(Fake::new(), "doma:settings/services");
+    let mut screen = Screen::new(Fake::new());
+    screen.go("services");
+    screen.app.wait();
     screen.choose("settings.scope.svc", "settings.scope.here");
     screen.click("settings.service.ssh");
     screen.choose("settings.scope.svc", "settings.scope.all");
@@ -669,7 +674,8 @@ fn what_is_only_here_says_so_in_its_line() {
     assert!(!screen.app.has("settings.service.tailscale.only-here"));
     assert!(screen.profile().contains("tailscale = true"));
     screen.picture("services-only-here");
-    screen.click("settings.page.shortcuts");
+    screen.go("shortcuts");
+    screen.app.wait();
     screen.choose("settings.scope.cut", "settings.scope.here");
     screen.click("settings.shortcut.0");
     screen.click("settings.shortcut.remove");
@@ -725,7 +731,7 @@ fn a_change_during_a_visit_asks_first() {
     );
     screen.click("settings.service.printing");
     screen.press("Return");
-    assert_eq!(screen.app.active_window(), "main");
+    assert_eq!(screen.app.active_window(), "services");
     assert_eq!(
         screen.app.node("settings.service.printing").checked,
         Some(false)
@@ -771,7 +777,7 @@ fn very_long_things_stay_in_their_places() {
         key.made_by_doma = false;
         key.path = format!("~/.ssh/{}", "a-key-with-a-long-name-".repeat(6));
     }
-    let mut screen = Screen::at(fake, "doma:settings/shortcuts");
+    let mut screen = Screen::new(fake);
     fs::write(
         screen
             .home
@@ -780,38 +786,27 @@ fn very_long_things_stay_in_their_places() {
         "x",
     )
     .unwrap();
-    screen.picture("long-shortcuts");
-    screen.click("settings.page.computers");
-    screen.click(&format!("settings.computer.{long}"));
-    screen.picture("long-computers");
-    screen.click("settings.page.git");
-    screen.picture("long-git");
-    screen.click("settings.page.storage");
-    screen.picture("long-storage");
+    for page in ["shortcuts", "computers", "git", "storage"] {
+        screen.go(page);
+        screen.app.wait();
+        if page == "computers" {
+            screen.click(&format!("settings.computer.{long}"));
+        }
+        // Each picture also looks for mistakes in the layout, at every scale.
+        screen.picture(&format!("long-{page}"));
+    }
 }
 
 #[test]
-fn a_small_and_a_large_window_and_small_pixels() {
-    let mut screen = Screen::at(Fake::new(), "doma:settings/appearance");
-    screen.app.resize("main", 560.0, 475.0);
-    for page in &PAGES[4..] {
-        screen.click(&format!("settings.page.{page}"));
-        screen.picture(&format!("small-{page}"));
+fn a_page_moves_to_a_display_with_small_pixels() {
+    let mut screen = Screen::new(Fake::new());
+    for page in PAGES {
+        screen.app.set_scale(1.0);
+        screen.go(page);
+        screen.app.wait();
+        screen.app.set_scale(1.5);
+        screen.picture(&format!("sharp-{page}"));
     }
-    screen.app.resize("main", 1000.0, 700.0);
-    for page in &PAGES[4..] {
-        screen.click(&format!("settings.page.{page}"));
-        screen.picture(&format!("large-{page}"));
-    }
-    screen.app.resize("main", 630.0, 476.0);
-    // Moved to another display while a page is open that never asks how large the window is, and while one is that does.
-    screen.app.set_scale(1.5);
-    screen.click("settings.page.appearance");
-    assert!(screen.app.node("settings.page.appearance").selected);
-    screen.picture("sharp-appearance");
-    screen.app.set_scale(1.0);
-    screen.click("settings.page.computers");
-    assert!(screen.app.node("settings.page.computers").selected);
 }
 
 #[test]
@@ -820,7 +815,6 @@ fn a_restart_brings_back_the_page_and_the_form() {
     screen.app.type_text("Super+B");
     screen.app.restart();
     screen.app.wait();
-    assert!(screen.app.node("settings.page.shortcuts").selected);
     assert_eq!(screen.value("settings.shortcut.keys"), "Super+B");
 }
 
@@ -836,11 +830,20 @@ fn at_rest_nothing_is_drawn() {
 }
 
 /// The five time zones of the pretended computer.
-fn time() -> Screen {
-    let mut screen = Screen::at(Fake::new(), "doma:settings/time");
+fn time_zones() -> Screen {
+    let mut screen = Screen::at(Fake::new(), "doma:settings/time/zone");
     screen
         .app
         .wait_until("the time zones", |app| app.has("settings.time.zone"));
+    screen
+}
+
+/// The clock, in Berlin.
+fn time() -> Screen {
+    let mut screen = time_zones();
+    screen.fill("settings.time.find", "berlin");
+    screen.press("Return");
+    screen.click("settings.sheet.0");
     screen
 }
 
@@ -863,6 +866,14 @@ impl Screen {
         });
     }
 
+    /// What the clock says, on the other tab.
+    fn clock(&mut self) -> String {
+        self.click("settings.sheet.0");
+        let time = self.value("settings.time.clock");
+        self.click("settings.sheet.1");
+        time
+    }
+
     fn clock_was_set(&self) -> Vec<String> {
         let calls = self.region.script().calls();
         let set = calls.iter().filter_map(|c| c.strip_prefix("set-time "));
@@ -872,10 +883,8 @@ impl Screen {
 
 #[test]
 fn a_time_zone_is_found_and_counts_with_return() {
-    let mut screen = time();
-    assert!(screen.app.node("settings.pages").focused);
-    screen.press("Tab");
-    screen.click("settings.time.find");
+    let mut screen = time_zones();
+    assert!(screen.app.node("settings.time.find").focused);
     screen.app.type_text("new y");
     screen.app.settle();
     assert!(screen.app.has("settings.time.zone.America/New_York"));
@@ -893,20 +902,21 @@ fn a_time_zone_is_found_and_counts_with_return() {
             .name("settings.time.zone-now")
             .starts_with("New York, ")
     );
-    assert_eq!(screen.value("settings.time.clock"), "08:05");
     screen.press("Escape");
     assert_eq!(screen.value("settings.time.find"), "");
+    assert_eq!(screen.clock(), "08:05");
+    screen.click("settings.time.find");
     screen.press("Down");
     assert!(screen.app.node("settings.time.zone").focused);
     // From the field into the list, where nothing is chosen yet.
     screen.fill("settings.time.find", "berl");
     screen.press("Down");
     screen.press("Return");
-    assert_eq!(screen.value("settings.time.clock"), "14:05");
+    assert_eq!(screen.clock(), "14:05");
     screen.click("settings.time.find");
     screen.press("Escape");
     screen.click("settings.time.zone.Asia/Tokyo");
-    assert_eq!(screen.value("settings.time.clock"), "22:05");
+    assert_eq!(screen.clock(), "22:05");
     assert!(screen.fake.sent("build").is_empty());
     screen.fill("settings.time.find", "atlantis");
     assert_eq!(
@@ -919,9 +929,6 @@ fn a_time_zone_is_found_and_counts_with_return() {
 #[test]
 fn the_clock_is_set_by_hand_with_the_keyboard() {
     let mut screen = time();
-    screen.fill("settings.time.find", "berlin");
-    screen.press("Return");
-    screen.press("Escape");
     screen.by_hand();
     screen.fill("settings.time.clock", "noon");
     screen.press("Return");
@@ -940,10 +947,12 @@ fn the_clock_is_set_by_hand_with_the_keyboard() {
     screen.choose("settings.time.month", "settings.time.month.july");
     screen.click("settings.time.day.2026-07-03");
     assert_eq!(screen.clock_was_set()[1..], ["2026-07-03T07:00:00Z"]);
+    screen.click("settings.sheet.1");
     screen.app.wait_until("the difference of that day", |app| {
         let berlin = app.node("settings.time.zone.Europe/Berlin").value;
         berlin.as_deref() == Some("UTC+2")
     });
+    screen.click("settings.sheet.0");
     screen.set_automatic(true);
     assert!(screen.app.node("settings.time.day.2026-07-03").disabled);
 }
@@ -951,9 +960,6 @@ fn the_clock_is_set_by_hand_with_the_keyboard() {
 #[test]
 fn a_day_in_the_calendar_and_the_round_clock() {
     let mut screen = time();
-    screen.fill("settings.time.find", "berlin");
-    screen.press("Return");
-    screen.press("Escape");
     screen.picture("time");
     assert!(screen.app.node("settings.time.day.2026-12-25").disabled);
     screen.by_hand();
@@ -978,26 +984,13 @@ fn a_day_in_the_calendar_and_the_round_clock() {
 }
 
 #[test]
-fn date_and_time_fits_into_every_window() {
-    let mut screen = time();
-    screen.fill("settings.time.find", "berlin");
-    screen.press("Return");
-    screen.press("Escape");
-    screen.by_hand();
-    for (name, size, scale) in [
-        ("usual", (632.0, 475.0), 1.0),
-        ("small", (560.0, 475.0), 1.0),
-        ("small-sharp", (560.0, 475.0), 1.5),
-        ("sharp", (632.0, 475.0), 1.5),
-    ] {
+fn the_list_of_time_zones_has_room_at_every_scale() {
+    let mut screen = time_zones();
+    for scale in [1.0, 1.25, 1.5, 2.0] {
         screen.app.set_scale(scale);
-        screen.app.resize("main", size.0, size.1);
-        screen.picture(&format!("time-{name}"));
-        // Nothing is pushed below the edge, and the list still shows a few cities.
-        let last = screen.app.node("settings.scope.time").bounds;
+        screen.picture(&format!("time-zones-{scale}"));
         let list = screen.app.node("settings.time.zone").bounds;
-        assert!(last.y + last.height <= 455.0, "{name}: {last:?}");
-        assert!(list.height >= 93.0, "{name}: {list:?}");
+        assert!(list.height >= 140.0, "{scale}: {list:?}");
     }
 }
 
@@ -1037,6 +1030,14 @@ fn tailscale_is_complete_in_every_state() {
             "disconnected" => change(|state| state.status = Status::Off),
             "alone" => change(|state| state.devices.clear()),
             "exit-gone" => network.online("n-harbor", false),
+            "long" => change(|state| {
+                for device in &mut state.devices {
+                    device.name = format!(
+                        "{}-with-a-name-that-goes-on-and-on-and-on-and-on",
+                        device.name
+                    );
+                }
+            }),
             _ => {}
         }
         tailscale(network, state != "off")
@@ -1057,6 +1058,7 @@ fn tailscale_is_complete_in_every_state() {
         "exit-gone",
         "offer",
         "offer-for-nobody",
+        "long",
     ] {
         let mut screen = with(state);
         match state {
@@ -1067,9 +1069,17 @@ fn tailscale_is_complete_in_every_state() {
             }
             "silent" => screen.app.pass(Duration::from_secs(11)),
             "own-server" => screen.click("settings.tailscale.own-server"),
+            "long" => {
+                let id = "settings.tailscale.device.harbor-with-a-name-that-goes-on-and-on-and-on-and-on";
+                screen.click(id);
+            }
             "browser" => screen.click("settings.tailscale.sign-in"),
-            "offer" => screen.click("settings.tailscale.offer"),
+            "offer" => {
+                screen.click("settings.sheet.1");
+                screen.click("settings.tailscale.offer");
+            }
             "offer-for-nobody" => {
+                screen.click("settings.sheet.1");
                 screen.tailscale.change(|state| {
                     state.offer = Offer::Yes;
                     state.incoming = false;
@@ -1090,7 +1100,7 @@ fn tailscale_is_complete_in_every_state() {
             }
             _ => {}
         }
-        // Each picture also looks for mistakes in the layout, in the usual and the smallest window.
+        // Each picture also looks for mistakes in the layout, at every scale.
         screen.picture(&format!("tailscale-{state}"));
     }
 }
@@ -1098,8 +1108,7 @@ fn tailscale_is_complete_in_every_state() {
 #[test]
 fn tailscale_from_signing_in_to_signing_out() {
     let mut screen = tailscale(FakeTailscale::signed_out(), true);
-    // The keyboard is at the list of pages, which leaves the key to the button with the dark frame.
-    assert!(screen.app.node("settings.pages").focused);
+    // The button with the dark frame gets the key.
     screen.press("Return");
     assert_eq!(screen.kept.lock().unwrap().pages.len(), 1);
     let address = screen.value("settings.tailscale.page");
@@ -1116,6 +1125,7 @@ fn tailscale_from_signing_in_to_signing_out() {
     assert!(screen.app.node("settings.tailscale.connect").focused);
     screen.press("Space");
     assert!(screen.app.node("settings.tailscale.disconnect").focused);
+    screen.click("settings.sheet.1");
     screen.click("settings.tailscale.offer");
     screen.click("settings.tailscale.offer.allow");
     let pages = screen.kept.lock().unwrap().pages.clone();
@@ -1123,6 +1133,7 @@ fn tailscale_from_signing_in_to_signing_out() {
         pages.last().unwrap(),
         "https://login.tailscale.com/admin/machines"
     );
+    screen.click("settings.sheet.0");
     screen.click("settings.tailscale.sign-out");
     screen.app.settle();
     // Whoever only presses Return stays.
@@ -1149,7 +1160,9 @@ fn a_device_of_tailscale_with_the_keyboard_and_with_a_right_click() {
     screen.click("settings.tailscale.use-exit-node.menu");
     let used = |screen: &Screen| screen.tailscale.state().borrow().exit.clone();
     assert_eq!(used(&screen).unwrap().name, "harbor");
+    screen.click("settings.sheet.1");
     assert!(screen.app.node("settings.tailscale.offer").disabled);
+    screen.click("settings.sheet.0");
     screen.click("settings.tailscale.use-exit-node");
     assert_eq!(used(&screen), None);
     // One that leaves the network has no icon any more, but still a way out.
@@ -1163,6 +1176,7 @@ fn a_device_of_tailscale_with_the_keyboard_and_with_a_right_click() {
     screen.picture("tailscale-exit-lost");
     screen.click("settings.tailscale.no-exit-node");
     assert_eq!(used(&screen), None);
+    screen.click("settings.sheet.1");
     screen.click("settings.tailscale.incoming");
     assert!(screen.profile().contains("tailscale-incoming = false"));
 }

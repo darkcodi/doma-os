@@ -1,0 +1,59 @@
+# docs/DESIGN.md, "Control Panel": categories lead to tasks, the icons are behind them, and each page has a window of its own.
+schema = 1
+title = "Control Panel from a category to a page, and to all icons"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["settings"]
+wait-ready = true
+
+[[step]]
+do = "click"
+target = { id = "settings.category.time" }
+
+[[step]]
+do = "click"
+target = { name = "Choose another time zone", role = "link" }
+
+[[step]]
+do = "wait"
+target = { id = "settings.time.find" }
+until = { focused = true }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Escape"
+
+[[step]]
+do = "click"
+target = { id = "settings.view.classic" }
+
+[[step]]
+do = "open"
+target = { id = "settings.page.git" }
+
+[[step]]
+do = "wait"
+target = { id = "settings.git.private" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "settings.sheet.close" }
+
+[[step]]
+do = "press"
+keys = "Super+Q"
+
+# The next time, it still shows the icons.
+[[step]]
+do = "run"
+command = ["settings"]
+wait-ready = true
+
+[[expect]]
+do = "check"
+target = { id = "settings.page.wifi" }
+until = { disabled = false }

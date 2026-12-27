@@ -9,8 +9,8 @@ use crate::pages::tailscale::{
 };
 use crate::view::parts;
 use doma_toolkit::{
-    Align, Icon, Icons, Part, View, ViewCx, column, gap, group, icon, icon_as, label, link,
-    paragraph, picture_cell, row, side_pane, stack,
+    Align, Icon, Icons, Part, View, ViewCx, column, gap, icon, icon_as, label, link, paragraph,
+    picture_cell, row, side_pane, stack,
 };
 
 /// How wide the pane with the chosen device is.
@@ -22,13 +22,20 @@ pub fn view(page: &Tailscale, scene: &Scene, desk: &Desk, cx: &ViewCx) -> View {
         _ => column([no_devices(scene)]).padding(14.0).min_height(0.0),
     };
     let area = area(pane(page, desk), right);
+    let local = page.exit().is_some().then(|| local_network(page));
+    // Its icon is gone, and with it the link that stops using it.
+    let lost = page.lost_exit().map(|name| {
+        let stop = link(NO_EXIT, format!("Stop using {name} as exit node"));
+        row([stop])
+    });
     column(
         [head(page, scene)]
             .into_iter()
             .chain(problems(page, desk))
             .chain([area])
             .chain(alone(page))
-            .chain([options(page, desk)]),
+            .chain(lost)
+            .chain(local),
     )
 }
 
@@ -185,18 +192,14 @@ fn pane(page: &Tailscale, desk: &Desk) -> View {
     )
 }
 
-fn options(page: &Tailscale, desk: &Desk) -> View {
-    let local = page.exit().is_some().then(|| local_network(page));
+/// What this computer is for the others.
+pub fn this_computer(page: &Tailscale, desk: &Desk) -> View {
+    let choices = [offer(page), incoming(page, desk), incoming_more()];
     let scope = parts::scope("tailscale", &page.scope, desk);
-    // Its icon is gone, and with it the link that stops using it.
-    let lost = page.lost_exit().map(|name| {
-        let stop = link(NO_EXIT, format!("Stop using {name} as exit node"));
-        row([stop])
-    });
-    let inside = lost
-        .into_iter()
-        .chain(local)
-        .chain([offer(page), incoming(page, desk), incoming_more()])
-        .chain(scope);
-    group("settings.tailscale.access", "This computer", inside).gap(6.0)
+    column(
+        [column(choices).gap(8.0)]
+            .into_iter()
+            .chain(problems(page, desk))
+            .chain(scope),
+    )
 }

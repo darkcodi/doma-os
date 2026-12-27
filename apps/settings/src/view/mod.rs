@@ -4,6 +4,9 @@ pub mod appearance;
 pub mod chooser;
 pub mod computers;
 pub mod git;
+pub mod panel;
+#[cfg(test)]
+mod panel_tests;
 pub mod parts;
 pub mod services;
 pub mod shortcuts;

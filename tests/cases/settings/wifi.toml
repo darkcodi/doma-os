@@ -1,4 +1,4 @@
-# docs/DESIGN.md, "Settings": networks. A wrong password can be mended.
+# docs/DESIGN.md, "Control Panel": networks. A wrong password can be mended.
 schema = 1
 title = "A network with a password is joined at the second attempt"
 fixture = "studio"

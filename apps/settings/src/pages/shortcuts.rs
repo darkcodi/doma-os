@@ -31,7 +31,7 @@ const BUILT_IN: &[(&str, &[&str], &str)] = &[
 /// Doma's own apps that a shortcut can open, by the names that the profile has for them.
 const OWN_APPS: &[(&str, &str)] = &[
     ("explorer", "Explorer"),
-    ("settings", "Settings"),
+    ("settings", "Control Panel"),
     ("software", "Software"),
     ("updates", "Updates"),
     ("history", "History"),
@@ -424,7 +424,7 @@ impl Page for Shortcuts {
         })
     }
 
-    fn close(&mut self) {
+    fn hide(&mut self) {
         self.scope.close();
     }
 
@@ -448,6 +448,10 @@ impl Page for Shortcuts {
             does: new.get("does").and_then(Value::as_str).map(Does::from_id),
             problem: None,
         });
+    }
+
+    fn takes_back(&self, _: &str, _: &Desk) -> bool {
+        self.form.is_some()
     }
 
     fn view(&self, desk: &Desk, cx: &ViewCx) -> View {
@@ -667,8 +671,8 @@ mod tests {
         assert!(!bench.fake.file("doma.toml").contains("Super+B"));
         assert_eq!(only_here(&bench), ["Super+B"]);
 
-        // The person closes Settings and opens it again.
-        bench.act(|frame, _| frame.close());
+        // The person closes Control Panel and opens it again.
+        bench.act(|frame, _| frame.end());
         let saved = bench.frame.save();
         let mut again = Bench::start(
             bench.fake.clone(),
@@ -774,7 +778,7 @@ mod tests {
         let bench = bench();
         let choices = bench.page::<Shortcuts>().choices(bench.frame.desk());
         let names: Vec<String> = choices.iter().map(Does::name).collect();
-        assert_eq!(names[..3], ["Firefox", "Explorer", "Settings"]);
+        assert_eq!(names[..3], ["Firefox", "Explorer", "Control Panel"]);
         assert!(names.contains(&"Lock the screen".to_string()));
         for does in choices {
             assert_eq!(Does::from_id(&does.id()), does);
