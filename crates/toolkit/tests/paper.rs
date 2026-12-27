@@ -316,3 +316,29 @@ fn how_long_it_takes() {
         println!("{name}: {}", times.join(", "));
     }
 }
+
+fn dark(picture: &Picture, x: u32, y: u32) -> bool {
+    let at = (y * picture.width + x) as usize * 4;
+    picture.bytes()[at] < 128
+}
+
+#[test]
+fn short_words_from_right_to_left_show_at_the_right() {
+    let ink = |text: &str| {
+        let paper = Rc::new(Paper::new(text));
+        let picture = desk("", Some(&paper), true).picture();
+        let mut ink = Vec::new();
+        for y in 5..20 {
+            ink.extend((5..275).filter(|x| dark(&picture, *x, y)));
+        }
+        ink
+    };
+    for text in ["שלום", "سلام"] {
+        let ink = ink(text);
+        assert!(
+            !ink.is_empty() && ink.iter().all(|x| *x > 150),
+            "{text}: {ink:?}"
+        );
+    }
+    assert!(ink("abc").iter().all(|x| *x < 60));
+}

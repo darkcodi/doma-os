@@ -492,6 +492,9 @@ impl TextEngine {
                 .width
                 .filter(|_| !one_line && spec.align != TextAlign::Start && layout.len() > 1);
             let width = room.map_or(width, |room| width.max(room as f32));
+            // What is written from the right stands at the right end of the room, however short it is.
+            let from_right = spec.width.filter(|_| !one_line && layout.is_rtl());
+            let width = from_right.map_or(width, |room| width.max(room as f32));
             let size = Size::new(width as i32, layout.height().round() as i32);
             let own = layout.first_baseline().map(|own| own.round() as i32);
             Laid {
