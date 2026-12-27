@@ -120,6 +120,18 @@ Three programs run as root: one switches to an approved system, one mounts kept 
 
 The app proxy runs as you. It passes on everything that third-party apps show and receive, so it talks to nothing but those apps and the compositor.
 
+## The private network
+
+Tailscale is off until the owner turns it on. After that:
+
+- **Only the owner decides.** Signing in and out, connecting, choosing an exit node and sending files need no password, because NixOS makes the owner Tailscale's operator (`nix/modules/setup.nix`). Every other account on the computer can only look, as with Tailscale anywhere else. A sign-out makes Tailscale forget who its operator is, so Doma has that set again right after it.
+- **Your other devices can connect to this computer,** if a program here listens and the rules of your network allow it. The list of open ports in the profile **doesn't** hold them back, because Tailscale lets its own connections in before NixOS looks at them. The switch for incoming connections does. If it is off, nothing gets in, not even remote sign-in. Files that somebody sends you still arrive.
+- **Files land in Downloads** and never replace one that is there. Tailscale lets only your own devices send them, unless the rules of your network allow more. Doma opens none of them.
+- **As an exit node,** this computer passes on what other devices send to the internet, if you offer that and an admin of the network allows it. For anybody else, such as a stranger in the same Wi-Fi, it passes on nothing.
+- **Names come from the network.** Other people choose the names of their devices and files, so Doma shows them without characters that could hide something, and never takes a path from them.
+
+The sign-in stays with Tailscale in `/var/lib/tailscale`, which only root can read. It isn't in the profile, and in no share.
+
 ## Agents and tests
 
 Each agent task runs in a sandbox together with its test processes. It gets its own home folder, compositor, message bus, clipboard, browser profile and input devices. It can't reach the host's input devices, session sockets or credentials, and Git metadata is managed from outside.

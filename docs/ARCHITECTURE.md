@@ -49,7 +49,7 @@ Three pieces run as root. Each has one job and no interface of its own.
 
 Doma has its own compositor, session manager, greeter, lock screen, taskbar, notifications and core apps, all written in Rust. The compositor is built on [Smithay](https://github.com/Smithay/smithay), and the interface is drawn with [a toolkit of Doma's own](#the-toolkit).
 
-Underneath, Doma puts an interface on services NixOS already has: NetworkManager for Wi-Fi, BlueZ for Bluetooth, PipeWire for sound, logind for sessions and sleep, polkit for authorization. The pieces talk to each other over D-Bus. ([Proposed](DECISIONS.md#filled-in-by-these-docs))
+Underneath, Doma puts an interface on services NixOS already has: NetworkManager for Wi-Fi, BlueZ for Bluetooth, PipeWire for sound, logind for sessions and sleep, polkit for authorization, and tailscaled for the private network of Tailscale. The pieces talk to each other over D-Bus. ([Proposed](DECISIONS.md#filled-in-by-these-docs))
 
 ## The toolkit
 
@@ -323,7 +323,7 @@ crates/
   profile/      read, check and edit profiles
   snapshot/     turn a source into a snapshot
   toolkit/      controls, layout and the look, shared by every app
-  platform/     adapters for networking, Bluetooth, sound, sessions and Nix
+  platform/     adapters for networking, Bluetooth, sound, sessions, Tailscale and Nix
   screens/      virtual screens, control tree and replays
 design/         the approved design, as a picture that clicks
 docs/

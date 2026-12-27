@@ -81,7 +81,7 @@ cargo fmt -p doma-explorer
 | `crates/splash` | `doma-splash` | Draws the screen for the passphrase of the disk and the boot menu of an image, while Doma is built. In no system. `nix/splash` has the script that puts the pictures together | Draws all of them |
 | `crates/small-vm` | `doma-small-vm` | Runs the tests that need real drivers and services in a virtual machine with this computer's kernel, without Nix: `displays` for the compositor, `services` for `doma-platform`. `src/main.rs` says how | Those tests |
 | `crates/toolkit` | `doma-toolkit` | Controls, layout, text and windows for every app | Without a display. `crates/toolkit-tests` (`doma-toolkit-tests`) tries it in the real compositor |
-| `crates/platform` | `doma-platform` | Wi-Fi, Bluetooth, sound, power, drives, sign-out | One contract for the stand-in and for a mock of the real service |
+| `crates/platform` | `doma-platform` | Wi-Fi, Bluetooth, sound, power, drives, sign-out, Tailscale | One contract for the stand-in and for a mock of the real service |
 | `crates/updates` | `doma-updates` | The app catalog and newer versions | Recorded package lists of nixpkgs. Add `--features make` to test how the catalog is made, too |
 | `crates/preview` | `doma-preview` | Boots somebody's desktop in a virtual machine | With a stand-in for QEMU |
 | `crates/installer` | `doma-installer` | Checks, partitions and installs | On files instead of disks |
