@@ -24,7 +24,6 @@ mod edges;
 mod icons;
 pub mod menu;
 mod pen;
-mod signs;
 mod style;
 pub mod switch;
 

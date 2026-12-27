@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use accesskit::Role as Kit;
 
-use super::{icon, paragraph, signs, text};
+use super::{icon, paragraph, text};
 use crate::{
     control::{Control, Cursor, Input, InputCx, MeasureCx, Space, click},
     draw::DrawCx,
@@ -200,8 +200,7 @@ impl Control for Shut {
 
     fn draw(&self, cx: &mut DrawCx) {
         let (rect, ink) = (cx.rect(), cx.ink());
-        let at = Point::new(rect.x + cx.px(5.0), rect.y + cx.px(4.0));
-        cx.pixels(signs::SHUT, at, ink);
+        cx.small_cross(rect, ink);
     }
 
     fn input(&self, input: &Input, cx: &mut InputCx) -> bool {

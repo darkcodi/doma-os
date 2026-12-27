@@ -19,7 +19,7 @@ night = "#0b1626"         # around the houses until the disk is open, see nix/sp
 # Text
 ink = "#000000"
 ink-soft = "#404040"      # a line that explains
-ink-off = "#808080"       # what can't be used now, with a white copy one pixel below. Also "Kept" in a list
+ink-off = "#808080"       # what can't be used now. Words have a white copy one pixel below, title buttons don't. Also "Kept" in a list
 ink-hint = "#6e6e6e"      # what an empty field asks for
 ink-desk = "#ffffff"      # on the desktop
 link = "#0033cc"

@@ -1,6 +1,6 @@
 //! How the taskbar looks. Every size and color comes from the look, and every word from the model.
 
-use crate::controls::{Drawing, Face, Knob, Mark, Marked, Place, Progress};
+use crate::controls::{Cross, Drawing, Face, Knob, Mark, Marked, Place, Progress};
 use crate::model::apps::Icon;
 use crate::model::changes::Saying;
 use crate::model::clock::{Month, WEEKDAYS};
@@ -599,8 +599,7 @@ impl Shown<'_> {
 
 /// A small x that closes something.
 pub fn cross(id: &str, name: &str) -> View {
-    row([View::of("", Role::None, Mark(signs::SHUT))])
-        .justify(Justify::Center)
+    row([View::of("", Role::None, Cross).size(16.0, 14.0)])
         .size(16.0, 14.0)
         .rigid()
         .surface(Part::Quick)

@@ -4,10 +4,9 @@ use accesskit::Role as Kit;
 
 use crate::{
     control::{Control, Input, InputCx, click},
-    controls::{icon, signs, text},
+    controls::{icon, signs::TitleSign, text},
     draw::DrawCx,
     event::What,
-    geometry::Point,
     look::{Look, Paint, Part, State, Type},
     style::{Align, Flow, Lay, Len},
     view::View,
@@ -102,10 +101,9 @@ impl Control for Close {
 
     fn draw(&self, cx: &mut DrawCx) {
         let (rect, ink) = (cx.rect(), cx.color(Paint::Mark));
-        let (left, top) = (cx.px(4.0), cx.px(3.0));
-        let down = if cx.mood().pressed { cx.px(1.0) } else { 0 };
-        let at = Point::new(rect.x + left + down, rect.y + top + down);
-        cx.pixels(signs::CLOSE, at, ink);
+        let mut ops = Vec::new();
+        TitleSign::Close.draw(rect, cx.scale(), cx.mood().pressed, ink, &mut ops);
+        ops.into_iter().for_each(|op| cx.push(op));
     }
 
     fn input(&self, input: &Input, cx: &mut InputCx) -> bool {

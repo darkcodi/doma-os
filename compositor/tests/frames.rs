@@ -261,7 +261,7 @@ fn a_preview_is_plum() {
     assert_eq!(picture.pixel(x + 395, y + 5), Some([0xc9, 0x83, 0xae, 255]));
 }
 
-/// Between whole scales, lines and signs still end on whole pixels.
+/// Between whole scales, lines still end on whole pixels.
 #[test]
 fn every_scale_has_sharp_lines() {
     for scale in ["1.25", "1.5", "1.75", "2"] {
@@ -284,6 +284,64 @@ fn every_scale_has_sharp_lines() {
             [WHITE, face, gray(0x80), gray(0x40), GROUND],
             "{scale}"
         );
+    }
+}
+
+/// The colors on each button of a title, without the lines around it. The window is at 40, 59 and 300 wide.
+fn signs(picture: &Picture, scale: f64) -> [Vec<[u8; 4]>; 3] {
+    let edge = |logical: f64| (logical * scale).round() as u32;
+    let (left, top, line) = (edge(340.0) - edge(52.0), edge(40.0), scale.round() as u32);
+    [0.0, 16.0, 34.0].map(|button| {
+        let (from, to) = (left + edge(button), left + edge(button + 16.0));
+        (top + edge(2.0) + line..top + edge(16.0) - 2 * line)
+            .flat_map(|y| (from + line..to - 2 * line).map(move |x| (x, y)))
+            .filter_map(|(x, y)| picture.pixel(x, y))
+            .collect()
+    })
+}
+
+/// Nothing but its color changes when a window can't be maximized. A light copy of the sign, as words have it, would be a second
+/// square inside of the first.
+#[test]
+fn a_button_that_is_off_has_the_same_sign_in_grey() {
+    for scale in ["1", "1.25", "1.5", "2"] {
+        let factor: f64 = scale.parse().expect("a number");
+        let show = |fixed: bool| {
+            let desk = Desk::new(&format!("900x700*{scale}"));
+            let mut app = desk.session.app();
+            app.prepare_window("One", (300, 200), WHITE);
+            if fixed {
+                app.toplevel("One").set_min_size(300, 200);
+                app.toplevel("One").set_max_size(300, 200);
+            }
+            app.show_window("One");
+            app.roundtrip();
+            desk.session.put("One", 40, 59);
+            let picture = desk.session.picture("HEADLESS-1");
+            keep(&picture, &format!("signs-{scale}-{fixed}"));
+            let (x, y) = desk.middle("One", ".close", "");
+            desk.session.inputs([motion(x, y), press(LEFT)]);
+            keep(
+                &desk.session.picture("HEADLESS-1"),
+                &format!("signs-{scale}-{fixed}-held"),
+            );
+            signs(&picture, factor)
+        };
+        let ([minimize, on, close], [_, off, _]) = (show(false), show(true));
+        let (face, ink) = ([0xd4, 0xd0, 0xc8, 255], [0x80, 0x80, 0x80, 255]);
+        let grey: Vec<_> = on
+            .iter()
+            .map(|pixel| if *pixel == BLACK { ink } else { *pixel })
+            .collect();
+        assert!(off == grey, "{scale}: it isn't the same sign");
+        // The straight lines of the signs are sharp.
+        for sharp in [minimize, on] {
+            let mut colors = sharp;
+            colors.sort_unstable();
+            colors.dedup();
+            assert_eq!(colors, [BLACK, face], "{scale}");
+        }
+        assert!(close.contains(&BLACK), "{scale}");
     }
 }
 

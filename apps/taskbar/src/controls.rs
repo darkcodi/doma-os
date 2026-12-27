@@ -308,7 +308,18 @@ impl Control for Marked {
     }
 }
 
-/// A sign of the design in the color of the text beside it: a tick, a dot, or the cross that closes something.
+/// The x that closes something, in the color of the text beside it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Cross;
+
+impl Control for Cross {
+    fn draw(&self, cx: &mut DrawCx) {
+        let (place, ink) = (cx.rect(), cx.ink());
+        cx.small_cross(place, ink);
+    }
+}
+
+/// A sign of the design in the color of the text beside it: a tick or a dot.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Mark(pub signs::Sign);
 

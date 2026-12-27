@@ -1,12 +1,11 @@
 //! What is in the title of a window, and where: the icon, the words and the buttons.
 
 use doma_look::{Paint, Part, Picture, State};
-use doma_toolkit::{Op, Point, Rect, Size, TextSpec, px, surface};
+use doma_toolkit::{Op, Point, Rect, Size, TextSpec, px, signs::TitleSign, surface};
 use std::sync::Arc;
 
 use super::{
     pen::Pen,
-    signs,
     style::{Sizes, Style},
 };
 use crate::wm;
@@ -83,24 +82,21 @@ impl Buttons {
                 edge(size.button_top + size.button.1),
             );
             let down = pressed == Some(button);
-            let line = px(1.0, scale);
             let state = if down { State::Pressed } else { State::Rest };
             let ground = style.look.surface(Part::TitleButton, state);
             surface(ground, area, scale, &mut ops);
             let sign = match button {
-                Button::Minimize => signs::MINIMIZE,
-                Button::Maximize if self.maximized => signs::RESTORE,
-                Button::Maximize => signs::MAXIMIZE,
-                Button::Close => signs::CLOSE,
+                Button::Minimize => TitleSign::Minimize,
+                Button::Maximize if self.maximized => TitleSign::Restore,
+                Button::Maximize => TitleSign::Maximize,
+                Button::Close => TitleSign::Close,
             };
-            let moved = |by: i32| (area.x + by, area.y + by);
-            if self.is_off(button) {
-                sign.draw(moved(line), scale, style.color(Paint::Light), &mut ops);
-                sign.draw(moved(0), scale, style.color(Paint::InkOff), &mut ops);
-            } else {
-                let by = if down { line } else { 0 };
-                sign.draw(moved(by), scale, style.color(Paint::Mark), &mut ops);
-            }
+            // Without the light copy that words have: inside of the empty square it would be a second one.
+            let ink = match self.is_off(button) {
+                true => Paint::InkOff,
+                false => Paint::Mark,
+            };
+            sign.draw(area, scale, down, style.color(ink), &mut ops);
         }
         (Size::new(edge(whole), edge(size.title)), ops)
     }

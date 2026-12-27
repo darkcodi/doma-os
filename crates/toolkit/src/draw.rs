@@ -15,6 +15,7 @@ use vello_cpu::kurbo::{BezPath, Shape};
 use crate::{
     art::Art,
     control::{MeasureCx, middle, px},
+    controls::signs,
     geometry::{Point, Rect, Region},
     layout::Scrolled,
     look::{Color, IconState, Light, Look, Paint, Part, Picture, State, Type},
@@ -384,8 +385,17 @@ impl DrawCx<'_> {
 
     /// Pixel by pixel, as the signs of the design are drawn: a string for each row, and a letter for each color. `c` is
     /// `ink`, `#` the color of marks, `g` shadow, `d` dark, `w` light, `f` face and `n` the selection. Anything else stays empty.
-    /// Its corner is at `at`, and a pixel becomes as large as the scale is.
+    /// Its corner is at `at`, and a pixel becomes as large as the scale is. Triangles, ticks and dots become smooth instead.
     pub fn pixels(&mut self, rows: &[&str], at: Point, ink: Color) {
+        if self.scale != 1.0
+            && let Some(path) = signs::outline(rows, at, self.scale)
+        {
+            let ink = match rows[0].contains('n') {
+                true => self.look.color(Paint::Select),
+                false => ink,
+            };
+            return self.shape(path, ink);
+        }
         let one = |at: usize| (at as f32 * self.scale).round() as i32;
         let mut ops = Vec::new();
         for (y, row) in rows.iter().enumerate() {
@@ -417,6 +427,12 @@ impl DrawCx<'_> {
             }
         }
         self.ops.append(&mut ops);
+    }
+
+    /// A small x in the middle of a place, for what closes a pane or a balloon.
+    pub fn small_cross(&mut self, place: Rect, ink: Color) {
+        let size = (self.px(6.0), self.scale.ceil() as i32);
+        signs::cross(place, size, self.scale, false, ink, &mut self.ops);
     }
 
     /// Lays a text out in the style of this place, on one line.
