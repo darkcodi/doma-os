@@ -72,18 +72,19 @@ target = { window = "minesweeper", id = "minesweeper.face" }
 until = { value = "running" }
 timeout-ms = 10000
 
-# A click on the button of the window in front minimizes it. The second that had begun still ends.
+# A click on the button of the window in front minimizes it. The clock would wake it five times.
 [[step]]
 do = "click"
 target = { window = "taskbar", id = "taskbar.window.0" }
 
+# What had begun ends first.
 [[step]]
 do = "stats"
-for-ms = 2000
+for-ms = 5000
 
 [[expect]]
 do = "stats"
-for-ms = 4000
+for-ms = 5000
 program = "minesweeper"
 frames = 0
 wakeups = 0
@@ -115,12 +116,6 @@ count = 2
 
 [[step]]
 do = "wait"
-target = { window = "minesweeper", id = "minesweeper.face" }
-until = { value = "won" }
-timeout-ms = 10000
-
-[[step]]
-do = "wait"
 target = { id = "fastest.name" }
 until = { focused = true }
 timeout-ms = 10000
@@ -145,6 +140,12 @@ timeout-ms = 10000
 [[step]]
 do = "press"
 keys = "Return"
+
+[[step]]
+do = "wait"
+target = { window = "minesweeper", id = "minesweeper.face" }
+until = { value = "won" }
+timeout-ms = 10000
 
 # Then nothing happens any more.
 [[step]]
@@ -174,6 +175,15 @@ timeout-ms = 10000
 do = "run"
 command = ["minesweeper"]
 wait-ready = true
+
+[[step]]
+do = "click"
+target = { window = "minesweeper", id = "minesweeper.menu.game" }
+
+[[step]]
+do = "wait"
+target = { window = "minesweeper", id = "minesweeper.show-best-times" }
+timeout-ms = 10000
 
 [[step]]
 do = "click"

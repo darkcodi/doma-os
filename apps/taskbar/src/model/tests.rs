@@ -1253,7 +1253,7 @@ fn an_app_goes_into_a_folder_that_its_owner_makes() {
             .is_empty()
     );
     assert!(bar.question().is_none());
-    assert_eq!(bar.naming().unwrap().others, ["System apps"]);
+    assert_eq!(bar.naming().unwrap().others, ["Games", "System apps"]);
     assert!(bar.act(Act::NameDone).is_empty(), "it has no name yet");
     bar.act(Act::Name("Work".into()));
     let sent = bar.act(Act::NameDone);
