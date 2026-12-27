@@ -581,23 +581,41 @@ let
         (lib.elem plain.doma.build.dress plain.fonts.packages)
         (lib.elem plain.doma.build.dress plain.environment.systemPackages)
         (lib.hasInfix "gtk-font-name=Tahoma 9" plain.environment.etc."xdg/gtk-3.0/settings.ini".text)
-        (map
-          (
-            name:
-            (builtins.fromJSON plain.environment.etc."firefox/policies/policies.json".text)
-            .policies.Preferences.${name}
-          )
-          [
-            "browser.tabs.inTitlebar"
-            "ui.-moz-dialog"
-          ]
-        )
       ];
       expected = [
         true
         true
         true
-        [
+      ];
+    };
+
+    # Firefox too, whichever package it is from. The sheets are where the links in its profiles lead.
+    firefox-looks-like-doma = {
+      expr =
+        let
+          inherit (plain.environment) etc;
+          inherit (builtins.fromJSON etc."firefox/policies/policies.json".text) policies;
+          inherit (plain.systemd) user;
+        in
+        {
+          inherit (policies) DisplayMenuBar;
+          preferences = map (name: policies.Preferences.${name}) [
+            "browser.tabs.inTitlebar"
+            "ui.-moz-dialog"
+            "toolkit.legacyUserProfileCustomizations.stylesheets"
+          ];
+          sheets = map (name: lib.hasInfix "--doma-face: " etc."firefox/doma/${name}.css".text) [
+            "userChrome"
+            "userContent"
+          ];
+          started = map (unit: lib.elem "doma-session.target" unit.wantedBy) [
+            user.paths.doma-firefox-look
+            user.services.doma-firefox-look
+          ];
+        };
+      expected = {
+        DisplayMenuBar = "default-on";
+        preferences = [
           {
             Status = "default";
             Type = "number";
@@ -608,8 +626,59 @@ let
             Type = "string";
             Value = (fromTOML (builtins.readFile ../../crates/look/assets/look.toml)).color.face;
           }
-        ]
-      ];
+          {
+            Status = "default";
+            Type = "boolean";
+            Value = true;
+          }
+        ];
+        sheets = [
+          true
+          true
+        ];
+        started = [
+          true
+          true
+        ];
+      };
+    };
+    # With NixOS's own module for it, what the owner says there goes first.
+    firefox-looks-as-the-owner-says = {
+      expr =
+        let
+          own = configWith {
+            more.programs.firefox = {
+              enable = true;
+              preferences."browser.uidensity" = 0;
+              policies = {
+                DisplayMenuBar = "never";
+                Homepage.StartPage = "none";
+                Preferences."ui.panelAnimations".Value = 1;
+              };
+            };
+          };
+          inherit (own.programs.firefox) policies;
+        in
+        {
+          inherit (policies) DisableAppUpdate DisplayMenuBar Homepage;
+          preferences = map (name: policies.Preferences.${name}.Value) [
+            "browser.uidensity"
+            "ui.panelAnimations"
+            "ui.tooltipRadius"
+          ];
+          is-from-nixos = own.environment.etc."firefox/policies/policies.json".text == null;
+        };
+      expected = {
+        DisableAppUpdate = true;
+        DisplayMenuBar = "never";
+        Homepage.StartPage = "none";
+        preferences = [
+          0
+          1
+          0
+        ];
+        is-from-nixos = true;
+      };
     };
 
     # Units that a switch must leave alone, because it would cut off work or take the ground from under a session.

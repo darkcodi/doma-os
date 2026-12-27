@@ -22,6 +22,7 @@
     ./boot.nix
     ./clipboard.nix
     ./clock.nix
+    ./firefox.nix
     ./hardware.nix
     ./helpers.nix
     ./home.nix

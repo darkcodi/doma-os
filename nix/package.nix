@@ -646,6 +646,7 @@ in
         program:
         lib.elem program.package [
           "doma-activation-helper"
+          "doma-firefox-look"
           "doma-folder-helper"
           "doma-radio-keeper"
           "doma-session-manager"

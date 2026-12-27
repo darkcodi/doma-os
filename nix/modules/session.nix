@@ -246,27 +246,15 @@ in
       }
     ];
   };
-  environment.etc =
-    lib.genAttrs [ "xdg/gtk-3.0/settings.ini" "xdg/gtk-4.0/settings.ini" ] (_: {
-      text = ''
-        [Settings]
-        gtk-font-name=Tahoma 9
-        gtk-cursor-theme-name=doma
-        gtk-application-prefer-dark-theme=false
-        gtk-decoration-layout=:
-      '';
-    })
-    // {
-      # Every Firefox reads this, whichever package it is from. What the owner sets in Firefox goes first.
-      "firefox/policies/policies.json" = lib.mkIf (!config.programs.firefox.enable) {
-        text = builtins.toJSON {
-          policies = {
-            DisableAppUpdate = true;
-            Preferences = (import ../firefox { inherit lib; }).preferences;
-          };
-        };
-      };
-    };
+  environment.etc = lib.genAttrs [ "xdg/gtk-3.0/settings.ini" "xdg/gtk-4.0/settings.ini" ] (_: {
+    text = ''
+      [Settings]
+      gtk-font-name=Tahoma 9
+      gtk-cursor-theme-name=doma
+      gtk-application-prefer-dark-theme=false
+      gtk-decoration-layout=:
+    '';
+  });
 
   # Older apps talk to an X server. This one is a client of Doma's compositor.
   environment.systemPackages = [
