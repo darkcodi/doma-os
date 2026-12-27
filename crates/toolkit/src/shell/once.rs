@@ -23,11 +23,23 @@ type Files = Vec<String>;
 /// main window comes to the front, and [`App::called`] says what to open. If that raises another window, the main one stays
 /// where it is.
 pub fn run_once<A: App>(info: AppInfo, make: impl FnOnce(Start, &mut Cx<A::Msg>) -> A) -> ExitCode {
+    run_once_with(info, std::env::args().skip(1).collect(), make)
+}
+
+/// The same with other words than those after the program's name, such as names of files that mean the same in every folder.
+pub fn run_once_with<A: App>(
+    info: AppInfo,
+    files: Vec<String>,
+    make: impl FnOnce(Start, &mut Cx<A::Msg>) -> A,
+) -> ExitCode {
     doma_log::start(doma_log::APPS);
-    let files: Files = std::env::args().skip(1).collect();
     if hand_over(info.id, &files) {
         return ExitCode::SUCCESS;
     }
+    let make = |mut start: Start, cx: &mut Cx<A::Msg>| {
+        start.args = files;
+        make(start, cx)
+    };
     super::run_with(info, make, |events| serve(info.id, events))
 }
 

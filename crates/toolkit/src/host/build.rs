@@ -132,6 +132,7 @@ impl Host {
                     told: RefCell::default(),
                     made: (win.id, self.counts.views),
                     trial: win.trial,
+                    tools: RefCell::new((&mut self.texts, &mut self.art)),
                 };
                 let view = self.app.view(&win.spec.key, &cx);
                 (view, cx.told.into_inner())
@@ -163,6 +164,9 @@ impl Host {
         win.elements = elements;
         win.tree_changed = true;
         for element in &win.elements {
+            if let Some(to) = element.view.scroll.and_then(|scroll| scroll.to_across) {
+                win.memory.state::<ScrollPos>(element.key).x = f64::from(to) / f64::from(win.scale);
+            }
             if let Some(to) = element.view.scroll.and_then(|scroll| scroll.to) {
                 // Not kept for the next start: the app knows it.
                 win.memory.state::<ScrollPos>(element.key).y = f64::from(to) / f64::from(win.scale);

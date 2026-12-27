@@ -73,7 +73,7 @@ use crate::{
     paint::Painter,
 };
 
-pub use once::run_once;
+pub use once::{run_once, run_once_with};
 use surfaces::Shown;
 
 /// Why an app can't start or go on.

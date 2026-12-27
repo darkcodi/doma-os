@@ -11,6 +11,8 @@ pub(super) struct Step {
     pub added: String,
     /// The selection before it, as anchor and cursor.
     pub before: (usize, usize),
+    /// The number of the text after it, see [`History::state`].
+    pub state: u64,
 }
 
 /// What kind of change it was. Letters typed one after the other are one step.
@@ -30,10 +32,21 @@ pub(super) struct History {
     redo: Vec<Step>,
     /// The next change of this kind belongs to the last step.
     open: Option<Kind>,
+    /// Counts changes, and gives each state of the text a number.
+    count: u64,
+    /// The number of the text before the first step.
+    first: u64,
 }
 
 impl History {
-    pub fn add(&mut self, step: Step, kind: Kind) {
+    /// The same number means the same text. It is another one after a change, and the old one after `Undo`.
+    pub fn state(&self) -> u64 {
+        self.undo.last().map_or(self.first, |step| step.state)
+    }
+
+    pub fn add(&mut self, mut step: Step, kind: Kind) {
+        self.count += 1;
+        step.state = self.count;
         self.redo.clear();
         let goes_on = self.open == Some(kind);
         self.open = Some(kind);
@@ -41,10 +54,11 @@ impl History {
             && let Some(last) = self.undo.last_mut()
             && join(last, &step, kind)
         {
+            last.state = step.state;
             return;
         }
         if self.undo.len() == MOST {
-            self.undo.remove(0);
+            self.first = self.undo.remove(0).state;
         }
         self.undo.push(step);
     }
@@ -70,12 +84,20 @@ impl History {
         Some(step)
     }
 
+    pub fn can_redo(&self) -> bool {
+        !self.redo.is_empty()
+    }
+
     pub fn can_undo(&self) -> bool {
         !self.undo.is_empty()
     }
 
     pub fn forget(&mut self) {
-        *self = History::default();
+        *self = History {
+            count: self.count + 1,
+            first: self.count + 1,
+            ..History::default()
+        };
     }
 }
 

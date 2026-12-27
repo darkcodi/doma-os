@@ -7,7 +7,7 @@ use std::{borrow::Cow, ops::Range, rc::Rc, time::Duration};
 
 use super::{
     history::{History, Kind, Step},
-    sheet::{Hand, Page, Sheet, Spot, To},
+    sheet::{Hand, Lines, Page, Sheet, Spot, To, Written},
 };
 use crate::{
     app::MenuItem,
@@ -28,26 +28,81 @@ pub(super) struct Rules {
     pub lines: bool,
     /// It is mostly replaced as a whole, as an address is.
     pub whole: bool,
+    /// `Tab` is a letter, and doesn't lead to the next control.
+    pub tabs: bool,
+}
+
+/// A text that can be edited: that of a field, or a [`Book`](super::book::Book).
+pub(super) trait Text: Default {
+    fn len(&self) -> usize;
+    fn piece(&self, range: Range<usize>) -> Cow<'_, str>;
+    fn change(&mut self, range: Range<usize>, with: &str);
+    /// The nearest place at or before this one that is between two letters.
+    fn fit(&self, index: usize) -> usize;
+    /// Calls `ask` with the lines of what shows.
+    fn with_lines<R>(
+        edit: &mut Edit<Self>,
+        rules: Rules,
+        hand: Hand,
+        cx: &mut MeasureCx,
+        ask: impl FnOnce(&dyn Lines, &mut MeasureCx) -> R,
+    ) -> R;
+}
+
+impl Text for String {
+    fn len(&self) -> usize {
+        self.as_str().len()
+    }
+
+    fn piece(&self, range: Range<usize>) -> Cow<'_, str> {
+        Cow::Borrowed(&self[range])
+    }
+
+    fn change(&mut self, range: Range<usize>, with: &str) {
+        self.replace_range(range, with);
+    }
+
+    fn fit(&self, index: usize) -> usize {
+        self.floor_char_boundary(index)
+    }
+
+    fn with_lines<R>(
+        edit: &mut Edit,
+        rules: Rules,
+        hand: Hand,
+        cx: &mut MeasureCx,
+        ask: impl FnOnce(&dyn Lines, &mut MeasureCx) -> R,
+    ) -> R {
+        let sheet = edit.sheet(rules, hand, cx);
+        let shown = edit.shown(rules);
+        ask(
+            &Written {
+                text: &shown,
+                sheet: &sheet,
+            },
+            cx,
+        )
+    }
 }
 
 /// What a field remembers.
 #[derive(Debug, Default)]
-pub(super) struct Edit {
+pub(super) struct Edit<T = String> {
     /// It got the keyboard or something new to show, and nobody has clicked or typed in it since.
     pub fresh: bool,
-    pub text: String,
+    pub text: T,
     /// What the app showed last.
     seen: Option<Words>,
     pub anchor: usize,
     pub head: Spot,
     /// Where `Up` and `Down` are going, from the left.
     goal: Option<i32>,
-    history: History,
+    pub history: History,
     /// What an input method shows before it is final, and the cursor in it.
     pub preedit: Option<(String, Option<(usize, usize)>)>,
     /// Counts changes of what shows, so that lines are only made anew when needed.
-    version: u64,
-    sheet: Option<(Written, Rc<Sheet>)>,
+    pub version: u64,
+    sheet: Option<(Made, Rc<Sheet>)>,
     /// Where the text begins, in pixels from the control's corner, and the part of the control it shows in.
     pub origin: Point,
     pub port: Rect,
@@ -66,7 +121,7 @@ pub(super) struct Edit {
 
 /// What lines were made for: the version of the text, where something unfinished is in it, how it is written, and the
 /// bits of the scale.
-type Written = (u64, Option<usize>, Hand, u32);
+type Made = (u64, Option<usize>, Hand, u32);
 
 /// A press that selects as long as it is held.
 #[derive(Debug, Clone)]
@@ -142,24 +197,9 @@ impl Edit {
         self.seen = Some(shown.clone());
     }
 
-    /// The nearest place before this one that is between two letters.
-    fn fit(&self, index: usize) -> usize {
-        self.text.floor_char_boundary(index)
-    }
-
     /// Whether a person ever changed something here.
     pub fn was_used(&self) -> bool {
         self.seen.is_some()
-    }
-
-    pub fn select(&mut self, anchor: usize, head: usize) {
-        self.anchor = anchor;
-        self.head = Spot::at(head);
-        self.goal = None;
-    }
-
-    pub fn selected(&self) -> Range<usize> {
-        self.anchor.min(self.head.index)..self.anchor.max(self.head.index)
     }
 
     /// What is written in the field, with dots for a password and with what the input method has so far.
@@ -179,10 +219,41 @@ impl Edit {
         }
     }
 
+    /// The lines of what shows, from the last time if nothing changed.
+    pub fn sheet(&mut self, rules: Rules, hand: Hand, cx: &mut MeasureCx) -> Rc<Sheet> {
+        let unfinished = self.preedit.is_some().then_some(self.head.index);
+        let written = (self.version, unfinished, hand, cx.scale().to_bits());
+        if let Some((own, sheet)) = &self.sheet
+            && *own == written
+        {
+            return sheet.clone();
+        }
+        let sheet = Rc::new(Sheet::make(&self.shown(rules), hand, cx));
+        self.sheet = Some((written, sheet.clone()));
+        sheet
+    }
+}
+
+impl<T: Text> Edit<T> {
+    /// The nearest place before this one that is between two letters.
+    pub fn fit(&self, index: usize) -> usize {
+        self.text.fit(index)
+    }
+
+    pub fn select(&mut self, anchor: usize, head: usize) {
+        self.anchor = anchor;
+        self.head = Spot::at(head);
+        self.goal = None;
+    }
+
+    pub fn selected(&self) -> Range<usize> {
+        self.anchor.min(self.head.index)..self.anchor.max(self.head.index)
+    }
+
     /// From a place in the text to the same place in what shows.
     pub fn to_shown(&self, spot: Spot, rules: Rules) -> Spot {
         let index = if rules.secret {
-            self.text[..spot.index].chars().count() * DOT.len()
+            self.text.piece(0..spot.index).chars().count() * DOT.len()
         } else if let Some((preedit, _)) = self
             .preedit
             .as_ref()
@@ -198,10 +269,9 @@ impl Edit {
     fn of_shown(&self, spot: Spot, rules: Rules) -> Spot {
         let index = if rules.secret {
             let letters = spot.index / DOT.len();
-            self.text
-                .char_indices()
-                .nth(letters)
-                .map_or(self.text.len(), |(at, _)| at)
+            let text = self.text.piece(0..self.text.len());
+            let at = text.char_indices().nth(letters).map(|(at, _)| at);
+            at.unwrap_or(text.len())
         } else if let Some((preedit, _)) = &self.preedit {
             let from = self.head.index;
             if spot.index <= from {
@@ -225,37 +295,29 @@ impl Edit {
         spot
     }
 
+    /// The selected part of what shows.
+    pub fn selected_shown(&self, rules: Rules) -> Range<usize> {
+        let range = self.selected();
+        let start = self.to_shown(Spot::at(range.start), rules).index;
+        start..self.to_shown(Spot::at(range.end), rules).index
+    }
+
+    pub fn is_dragging(&self) -> bool {
+        self.drag.is_some()
+    }
+
     /// The part of what shows that isn't final yet.
     pub fn unfinished(&self, rules: Rules) -> Option<Range<usize>> {
         let (preedit, _) = self.preedit.as_ref().filter(|_| !rules.secret)?;
         Some(self.head.index..self.head.index + preedit.len())
     }
 
-    /// The lines of what shows, from the last time if nothing changed.
-    pub fn sheet(&mut self, rules: Rules, hand: Hand, cx: &mut MeasureCx) -> Rc<Sheet> {
-        let unfinished = self.preedit.is_some().then_some(self.head.index);
-        let written = (self.version, unfinished, hand, cx.scale().to_bits());
-        if let Some((own, sheet)) = &self.sheet
-            && *own == written
-        {
-            return sheet.clone();
-        }
-        let sheet = Rc::new(Sheet::make(&self.shown(rules), hand, cx));
-        self.sheet = Some((written, sheet.clone()));
-        sheet
-    }
-
     /// The cursor, in pixels from the corner of the text.
     pub fn caret(&mut self, rules: Rules, hand: Hand, cx: &mut MeasureCx) -> Rect {
-        let sheet = self.sheet(rules, hand, cx);
-        let shown = self.shown(rules);
-        Page {
-            text: &shown,
-            sheet: &sheet,
-            hand,
-            cx,
-        }
-        .caret(self.caret_spot(rules))
+        let spot = self.caret_spot(rules);
+        T::with_lines(self, rules, hand, cx, |lines, cx| {
+            Page { lines, hand, cx }.caret(spot)
+        })
     }
 
     /// Asks a question about places in what shows, and translates the answer.
@@ -266,18 +328,10 @@ impl Edit {
         cx: &mut MeasureCx,
         ask: impl FnOnce(&mut Page, Spot) -> Spot,
     ) -> Spot {
-        let sheet = self.sheet(rules, hand, cx);
-        let shown = self.shown(rules);
         let from = self.to_shown(self.head, rules);
-        let found = ask(
-            &mut Page {
-                text: &shown,
-                sheet: &sheet,
-                hand,
-                cx,
-            },
-            from,
-        );
+        let found = T::with_lines(self, rules, hand, cx, |lines, cx| {
+            ask(&mut Page { lines, hand, cx }, from)
+        });
         self.of_shown(found, rules)
     }
 
@@ -285,12 +339,13 @@ impl Edit {
     pub fn replace(&mut self, range: Range<usize>, with: &str, kind: Kind, rules: Rules) {
         let step = Step {
             at: range.start,
-            removed: self.text[range.clone()].to_string(),
+            removed: self.text.piece(range.clone()).into_owned(),
             added: with.to_string(),
             before: (self.anchor, self.head.index),
+            state: 0,
         };
         let end = range.start + with.len();
-        self.text.replace_range(range, with);
+        self.text.change(range, with);
         self.version += 1;
         self.select(end, end);
         // Nobody should find a password in a list of steps.
@@ -318,7 +373,7 @@ impl Edit {
         }
     }
 
-    fn step_back(&mut self, redo: bool) -> bool {
+    pub fn step_back(&mut self, redo: bool) -> bool {
         let step = if redo {
             self.history.redo()
         } else {
@@ -330,7 +385,7 @@ impl Edit {
         } else {
             (&step.added, &step.removed)
         };
-        self.text.replace_range(step.at..step.at + old.len(), new);
+        self.text.change(step.at..step.at + old.len(), new);
         self.version += 1;
         if redo {
             let end = step.at + new.len();
@@ -353,7 +408,7 @@ impl Edit {
     }
 
     /// Makes what an input method has so far a part of the text, where it is. True if there was something.
-    fn finish(&mut self, rules: Rules) -> bool {
+    pub fn finish(&mut self, rules: Rules) -> bool {
         let Some((unfinished, _)) = self.preedit.take() else {
             return false;
         };
@@ -365,7 +420,7 @@ impl Edit {
 
 /// What a key does in a text.
 #[derive(Debug, Clone, PartialEq)]
-enum Deed {
+pub(super) enum Deed {
     Go(To),
     Up,
     Down,
@@ -412,6 +467,7 @@ fn deed(press: &KeyPress, rules: Rules) -> Option<Deed> {
         Key::Backspace => Deed::Erase(if word { To::WordLeft } else { To::Left }),
         Key::Delete => Deed::Erase(if word { To::WordRight } else { To::Right }),
         Key::Return if rules.lines && !rules.fixed && plain => Deed::Insert("\n".into()),
+        Key::Tab if rules.tabs && plain && !mods.shift => Deed::Insert("\t".into()),
         Key::Tab if rules.lines && !rules.fixed && word => Deed::Insert("\t".into()),
         _ if word => return command(press),
         _ => Deed::Insert(press.text.clone()?),
@@ -467,7 +523,7 @@ pub(super) fn input(
             Input::Key(_) | Input::Paste(_) | Input::Commit { .. } | Input::Preedit { .. }
         ) || edit.drag.is_some()
         {
-            super::keep_in_view(&edit, caret, rules, cx);
+            super::keep_in_view(edit.port, caret, rules, cx);
         }
         if !rules.fixed {
             let (around, at) = if rules.secret {
@@ -487,8 +543,8 @@ pub(super) fn input(
     taken
 }
 
-fn handle(
-    edit: &mut Edit,
+pub(super) fn handle<T: Text>(
+    edit: &mut Edit<T>,
     rules: Rules,
     hand: Hand,
     first: Option<&Range<usize>>,
@@ -634,7 +690,13 @@ fn handle(
     }
 }
 
-fn near(edit: &mut Edit, rules: Rules, hand: Hand, at: Point, cx: &mut InputCx) -> Spot {
+fn near<T: Text>(
+    edit: &mut Edit<T>,
+    rules: Rules,
+    hand: Hand,
+    at: Point,
+    cx: &mut InputCx,
+) -> Spot {
     let (x, y) = (at.x - edit.origin.x, at.y - edit.origin.y);
     edit.ask(rules, hand, &mut cx.measure(), |page, _| page.near(x, y))
 }
@@ -657,7 +719,7 @@ fn beyond(port: Rect, at: Point, far: i32) -> Point {
 }
 
 /// Selects from where the button was pressed to the place where the pointer is.
-fn select_to(edit: &mut Edit, rules: Rules, hand: Hand, at: Point, cx: &mut InputCx) {
+fn select_to<T: Text>(edit: &mut Edit<T>, rules: Rules, hand: Hand, at: Point, cx: &mut InputCx) {
     let Some(Drag { from, grain, .. }) = edit.drag.clone() else {
         return;
     };
@@ -673,8 +735,8 @@ fn select_to(edit: &mut Edit, rules: Rules, hand: Hand, at: Point, cx: &mut Inpu
 }
 
 /// The letters, word or line at a point, for a click, a double-click and a triple one.
-fn grain(
-    edit: &mut Edit,
+fn grain<T: Text>(
+    edit: &mut Edit<T>,
     rules: Rules,
     hand: Hand,
     at: Point,
@@ -685,30 +747,32 @@ fn grain(
     match count {
         1 => spot.index..spot.index,
         2 if !rules.secret => {
-            let sheet = edit.sheet(rules, hand, &mut cx.measure());
-            let shown = edit.shown(rules);
-            Page {
-                text: &shown,
-                sheet: &sheet,
-                hand,
-                cx: &mut cx.measure(),
-            }
-            .word(at.x - edit.origin.x, at.y - edit.origin.y)
+            let (x, y) = (at.x - edit.origin.x, at.y - edit.origin.y);
+            T::with_lines(edit, rules, hand, &mut cx.measure(), |lines, cx| {
+                Page { lines, hand, cx }.word(x, y)
+            })
         }
-        _ if rules.lines => {
-            let sheet = edit.sheet(rules, hand, &mut cx.measure());
-            let line = sheet.line_of(spot.index);
-            let end = sheet
-                .lines
-                .get(line + 1)
-                .map_or(edit.text.len(), |next| next.range.start);
-            sheet.lines[line].range.start..end
-        }
+        _ if rules.lines => T::with_lines(edit, rules, hand, &mut cx.measure(), |lines, _| {
+            let line = lines.line_of(spot.index);
+            let end = if line + 1 < lines.count() {
+                lines.line(line + 1).range.start
+            } else {
+                lines.end()
+            };
+            lines.line(line).range.start..end
+        }),
         _ => 0..edit.text.len(),
     }
 }
 
-fn press(edit: &mut Edit, rules: Rules, hand: Hand, at: Point, count: u32, cx: &mut InputCx) {
+fn press<T: Text>(
+    edit: &mut Edit<T>,
+    rules: Rules,
+    hand: Hand,
+    at: Point,
+    count: u32,
+    cx: &mut InputCx,
+) {
     edit.history.pause();
     let spot = near(edit, rules, hand, at, cx);
     if count == 1 && cx.mods().shift {
@@ -730,8 +794,8 @@ fn press(edit: &mut Edit, rules: Rules, hand: Hand, at: Point, count: u32, cx: &
     edit.drag = Some(Drag { from, grain, at });
 }
 
-fn act(
-    edit: &mut Edit,
+pub(super) fn act<T: Text>(
+    edit: &mut Edit<T>,
     rules: Rules,
     hand: Hand,
     deed: Deed,
@@ -820,9 +884,9 @@ fn act(
         }
         // With nothing selected, the app may have something of its own to copy.
         Deed::Cut | Deed::Copy if selected.is_empty() || rules.secret => return false,
-        Deed::Copy => cx.copy(&edit.text[selected]),
+        Deed::Copy => cx.copy(edit.text.piece(selected).into_owned()),
         Deed::Cut => {
-            cx.copy(&edit.text[selected.clone()]);
+            cx.copy(edit.text.piece(selected.clone()).into_owned());
             edit.replace(selected, "", Kind::Other, rules);
         }
         Deed::Paste => cx.paste(),
@@ -832,7 +896,7 @@ fn act(
     true
 }
 
-fn put(edit: &mut Edit, spot: Spot, extend: bool) {
+pub(super) fn put<T: Text>(edit: &mut Edit<T>, spot: Spot, extend: bool) {
     edit.head = spot;
     edit.goal = None;
     if !extend {
@@ -840,12 +904,12 @@ fn put(edit: &mut Edit, spot: Spot, extend: bool) {
     }
 }
 
-fn menu(edit: &Edit, rules: Rules) -> Vec<MenuItem> {
+pub(super) fn menu<T: Text>(edit: &Edit<T>, rules: Rules) -> Vec<MenuItem> {
     let nothing = edit.selected().is_empty() || rules.secret;
     let copy = MenuItem::new(COPY, "Copy").keys("Alt+C").disabled(nothing);
     let all = MenuItem::new(ALL, "Select all")
         .keys("Alt+A")
-        .disabled(edit.text.is_empty());
+        .disabled(edit.text.len() == 0);
     if rules.fixed {
         return vec![copy, MenuItem::line(), all];
     }

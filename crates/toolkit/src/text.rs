@@ -83,6 +83,8 @@ pub struct Span {
 pub struct TextSpec {
     pub text: Arc<str>,
     pub style: Type,
+    /// How large the letters are, in logical pixels, if not as large as the style has them. The lines grow with them.
+    pub letters: Option<u16>,
     pub spans: Vec<Span>,
     pub overflow: Overflow,
     pub align: TextAlign,
@@ -96,11 +98,17 @@ impl TextSpec {
         TextSpec {
             text: text.into(),
             style,
+            letters: None,
             spans: Vec::new(),
             overflow: Overflow::Ellipsis,
             align: TextAlign::Start,
             width: None,
         }
+    }
+
+    /// The style, with letters of the size that was asked for.
+    fn styled(&self, look: &Look) -> TextStyle {
+        resized(look.text(self.style), self.letters)
     }
 
     pub fn within(mut self, width: i32) -> TextSpec {
@@ -112,6 +120,18 @@ impl TextSpec {
         self.width = Some(width);
         self.overflow = Overflow::Wrap;
         self
+    }
+}
+
+/// A style of the look with letters of another size.
+pub(crate) fn resized(style: TextStyle, letters: Option<u16>) -> TextStyle {
+    let Some(letters) = letters.map(f32::from) else {
+        return style;
+    };
+    TextStyle {
+        size: letters,
+        line: (style.line * letters / style.size).round(),
+        ..style
     }
 }
 
@@ -252,7 +272,7 @@ pub struct TextEngine {
     /// The family that stands in for a font at one size, with letters that are whole pixels wide.
     fitted: HashMap<(String, Fit, u16), Option<String>>,
     /// How far below the top of its line a style stands at a scale, for the font of the interface.
-    baselines: HashMap<(Type, u32), i32>,
+    baselines: HashMap<(Type, Option<u16>, u32), i32>,
     fallbacks: Fallbacks,
     cache: HashMap<u64, Remembered>,
     pub(crate) cells: CellLetters,
@@ -369,11 +389,10 @@ impl TextEngine {
     /// What Parley needs to know for a named style at this scale. For controls that edit text with Parley themselves.
     pub fn properties(
         &mut self,
-        style: Type,
+        style: TextStyle,
         look: &Look,
         scale: f32,
     ) -> Vec<StyleProperty<'static, Ink>> {
-        let style = look.text(style);
         let family = match style.family {
             Family::Ui => &look.font.ui,
             Family::Mono => &look.font.mono,
@@ -445,9 +464,9 @@ impl TextEngine {
 
     fn lay_out(&mut self, spec: &TextSpec, look: &Look, scale: f32, key: u64) -> Laid {
         let one_line = !spec.overflow.wraps();
-        let baseline = self.baseline(spec.style, look, scale);
+        let baseline = self.baseline(spec, look, scale);
         let whole = self.build(&spec.text, &spec.spans, spec, look, scale);
-        let style = look.text(spec.style);
+        let style = spec.styled(look);
         let snap = scale < FREE_FROM || self.pixel_family(&style, look, scale).is_some();
         let done = |mut layout: parley::Layout<Ink>, cut: bool| {
             // Fitted letters add up to whole pixels but for tiny errors, which are no reason for another line.
@@ -540,19 +559,23 @@ impl TextEngine {
     }
 
     /// Where text of this style stands. Another font in the text doesn't move it.
-    fn baseline(&mut self, style: Type, look: &Look, scale: f32) -> i32 {
-        let key = (style, scale.to_bits());
+    fn baseline(&mut self, spec: &TextSpec, look: &Look, scale: f32) -> i32 {
+        let key = (spec.style, spec.letters, scale.to_bits());
         if let Some(known) = self.baselines.get(&key) {
             return *known;
         }
-        let mut sample = self.build("x", &[], &TextSpec::new("x", style), look, scale);
+        let plain = TextSpec {
+            letters: spec.letters,
+            ..TextSpec::new("x", spec.style)
+        };
+        let mut sample = self.build("x", &[], &plain, look, scale);
         sample.break_all_lines(None);
         let line = sample.lines().next();
         let run = line.and_then(|line| line.runs().next());
         let baseline = run.map_or(0, |run| {
             let (metrics, size) = (run.font_metrics(), run.font_size());
             let (ascent, descent) = (metrics.ascent / size, metrics.descent / size);
-            look.text(style).baseline(ascent, descent, scale) as i32
+            spec.styled(look).baseline(ascent, descent, scale) as i32
         });
         self.baselines.insert(key, baseline);
         baseline
@@ -610,13 +633,13 @@ impl TextEngine {
         look: &Look,
         scale: f32,
     ) -> parley::Layout<Ink> {
-        let defaults = self.properties(spec.style, look, scale);
+        let defaults = self.properties(spec.styled(look), look, scale);
         let own: Vec<_> = spans
             .iter()
             .map(|span| {
                 let mut own = span
                     .style
-                    .map(|style| self.properties(style, look, scale))
+                    .map(|style| self.properties(look.text(style), look, scale))
                     .unwrap_or_default();
                 own.push(StyleProperty::Brush(span.ink));
                 own.push(StyleProperty::Underline(span.underline));

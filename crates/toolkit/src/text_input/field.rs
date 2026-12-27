@@ -9,7 +9,7 @@ use super::{
     keys,
     number::{self, Number},
     paint::{self, Ground},
-    sheet::Hand,
+    sheet::{Hand, Written},
 };
 use crate::{
     control::{Control, Cursor, Input, InputCx, MeasureCx, Refusal, Space, middle},
@@ -214,12 +214,14 @@ impl Field {
             fixed: self.fixed,
             lines: false,
             whole: self.whole,
+            tabs: false,
         }
     }
 
     fn hand(&self, style: crate::look::Type) -> Hand {
         Hand {
             style,
+            letters: None,
             wrap: None,
             diff: false,
         }
@@ -290,8 +292,19 @@ impl Control for Field {
         let corner = cx.rect().origin();
         edit.origin = Point::new(port.x - edit.scroll - corner.x, top - corner.y);
         edit.port = port.translate(-corner.x, -corner.y);
+        let shown = edit.shown(rules);
+        let lines = Written {
+            text: &shown,
+            sheet: &sheet,
+        };
         let ground = Ground {
-            text: &edit.shown(rules),
+            selected: if cx.mood().focused {
+                edit.selected_shown(rules)
+            } else {
+                0..0
+            },
+            unfinished: edit.unfinished(rules),
+            origin: edit.origin,
             hint: &self.hint,
             invalid: self.invalid || refused,
             ink: refused.then_some(Paint::Warn),
@@ -299,8 +312,10 @@ impl Control for Field {
             port: Rect::from_edges(port.x - wide, port.y, port.right() + wide, port.bottom()),
             rules,
             hand,
+            width: sheet.width,
+            diff: None,
         };
-        paint::text(&edit, &sheet, caret, ground, cx);
+        paint::text(&lines, caret, ground, cx);
         *cx.state::<Edit>() = edit;
     }
 

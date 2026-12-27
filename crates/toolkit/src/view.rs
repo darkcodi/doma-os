@@ -62,6 +62,8 @@ pub struct Scroll {
     ///
     /// [`ViewCx::scroll_place`]: crate::ViewCx::scroll_place
     pub to: Option<i32>,
+    /// The same from the left.
+    pub to_across: Option<i32>,
     /// How high a line is, in physical pixels, for content that should begin with a whole one after each step of the wheel
     /// or the arrows.
     pub line: Option<i32>,

@@ -3,8 +3,8 @@
 use std::ops::Range;
 
 use super::{
-    edit::{Edit, Rules},
-    sheet::{Hand, Line, Page, Sheet, Spot, lay_out},
+    edit::Rules,
+    sheet::{Hand, Line, Lines, Page, Written, lay_out},
 };
 use crate::{
     draw::DrawCx,
@@ -15,7 +15,11 @@ use crate::{
 
 /// What a text is drawn on.
 pub(super) struct Ground<'a> {
-    pub text: &'a str,
+    /// The selected part of what shows, and the part that an input method hasn't finished.
+    pub selected: Range<usize>,
+    pub unfinished: Option<Range<usize>>,
+    /// Where the text begins, in pixels from the control's corner.
+    pub origin: Point,
     /// Stands there while there is no text.
     pub hint: &'a str,
     pub invalid: bool,
@@ -25,24 +29,31 @@ pub(super) struct Ground<'a> {
     pub port: Rect,
     pub rules: Rules,
     pub hand: Hand,
+    /// The boxes of a diff are this wide at least.
+    pub width: i32,
+    pub diff: Option<Written<'a>>,
 }
 
 /// `caret` is measured from the corner of the text.
-pub(super) fn text(edit: &Edit, sheet: &Sheet, caret: Rect, ground: Ground, cx: &mut DrawCx) {
+pub(super) fn text(lines: &dyn Lines, caret: Rect, ground: Ground, cx: &mut DrawCx) {
     let Ground {
-        text,
+        selected,
+        unfinished,
+        origin,
         hint,
         invalid,
         ink,
         port,
         rules,
         hand,
+        width,
+        diff,
     } = ground;
     cx.clip(port);
     let mood = cx.mood();
     let corner = cx.rect().origin();
-    let from = Point::new(corner.x + edit.origin.x, corner.y + edit.origin.y);
-    if text.is_empty() && !hint.is_empty() {
+    let from = Point::new(corner.x + origin.x, corner.y + origin.y);
+    if lines.end() == 0 && !hint.is_empty() {
         let spec = TextSpec::new(hint, hand.style).within((port.width - cx.px(2.0)).max(0));
         let words = cx.lay_out_as(&spec);
         let ink = cx.color(if mood.disabled {
@@ -57,27 +68,18 @@ pub(super) fn text(edit: &Edit, sheet: &Sheet, caret: Rect, ground: Ground, cx: 
         Some(ink) => cx.color(ink),
         None => cx.ink(),
     };
-    let selected = {
-        let range = edit.selected();
-        let start = edit.to_shown(Spot::at(range.start), rules).index;
-        let end = edit.to_shown(Spot::at(range.end), rules).index;
-        if mood.focused { start..end } else { 0..0 }
-    };
-    let unfinished = edit.unfinished(rules);
-    let first = sheet.line_at(port.y - from.y);
-    for at in first..sheet.lines.len() {
-        let line = &sheet.lines[at];
+    for at in lines.line_at(port.y - from.y)..lines.count() {
+        let line = lines.line(at);
         let top = from.y + line.top;
         if top >= port.bottom() {
             break;
         }
         if let Some(part) = line.part {
-            let wide = sheet.width.max(port.right() - from.x);
+            let wide = width.max(port.right() - from.x);
             cx.surface_as(part, State::Rest, Rect::new(from.x, top, wide, line.height));
         }
         let marks = Page {
-            text,
-            sheet,
+            lines,
             hand,
             cx: &mut cx.measure(),
         }
@@ -86,7 +88,7 @@ pub(super) fn text(edit: &Edit, sheet: &Sheet, caret: Rect, ground: Ground, cx: 
         for mark in marks {
             cx.fill(mark.translate(from.x, from.y), color);
         }
-        let words = &text[line.range.clone()];
+        let words = lines.words(at);
         if words.is_empty() {
             continue;
         }
@@ -114,8 +116,8 @@ pub(super) fn text(edit: &Edit, sheet: &Sheet, caret: Rect, ground: Ground, cx: 
         let (left, above) = line.inset;
         cx.text_in(&words, Point::new(from.x + left, top + above), ink);
     }
-    if hand.diff {
-        pin_file(sheet, text, from, port, cx);
+    if let Some(diff) = diff {
+        pin_file(diff, from, port, cx);
     }
     if mood.focused && !rules.fixed && selected.is_empty() {
         let color = cx.color(if invalid { Paint::No } else { Paint::Ink });
@@ -124,7 +126,8 @@ pub(super) fn text(edit: &Edit, sheet: &Sheet, caret: Rect, ground: Ground, cx: 
 }
 
 /// The name of the file whose lines show stays at the top, until the next one pushes it away.
-fn pin_file(sheet: &Sheet, text: &str, from: Point, port: Rect, cx: &mut DrawCx) {
+fn pin_file(diff: Written, from: Point, port: Rect, cx: &mut DrawCx) {
+    let Written { text, sheet } = diff;
     let is_file = |line: &&Line| line.part == Some(Part::DiffFile);
     let first = sheet.line_at(port.y - from.y);
     let Some(file) = sheet.lines[..=first].iter().rfind(is_file) else {

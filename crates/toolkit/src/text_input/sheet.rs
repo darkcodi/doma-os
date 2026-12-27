@@ -18,6 +18,8 @@ use crate::{
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct Hand {
     pub style: Type,
+    /// The size of the letters in logical pixels, if it isn't that of the style.
+    pub letters: Option<u16>,
     /// Lines are broken at this width, in pixels.
     pub wrap: Option<i32>,
     /// Whether the text is a diff, whose lines have a box behind them.
@@ -34,6 +36,58 @@ pub(super) struct Line {
     /// The box behind it, and the room inside of it: left and top.
     pub part: Option<Part>,
     pub inset: (i32, i32),
+}
+
+/// Lines, wherever they are kept.
+pub(super) trait Lines {
+    fn count(&self) -> usize;
+    fn line(&self, at: usize) -> Line;
+    /// What is written in a line, without the line break.
+    fn words(&self, at: usize) -> &str;
+    /// The line this byte is in.
+    fn line_of(&self, index: usize) -> usize;
+    /// The line at this height, or the nearest one.
+    fn line_at(&self, y: i32) -> usize;
+    /// Where the text ends, in bytes.
+    fn end(&self) -> usize;
+    fn height(&self) -> i32;
+}
+
+/// A text and its lines.
+#[derive(Clone, Copy)]
+pub(super) struct Written<'a> {
+    pub text: &'a str,
+    pub sheet: &'a Sheet,
+}
+
+impl Lines for Written<'_> {
+    fn count(&self) -> usize {
+        self.sheet.lines.len()
+    }
+
+    fn line(&self, at: usize) -> Line {
+        self.sheet.lines[at].clone()
+    }
+
+    fn words(&self, at: usize) -> &str {
+        &self.text[self.sheet.lines[at].range.clone()]
+    }
+
+    fn line_of(&self, index: usize) -> usize {
+        self.sheet.line_of(index)
+    }
+
+    fn line_at(&self, y: i32) -> usize {
+        self.sheet.line_at(y)
+    }
+
+    fn end(&self) -> usize {
+        self.text.len()
+    }
+
+    fn height(&self) -> i32 {
+        self.sheet.height
+    }
 }
 
 /// All lines of a text for one width and scale.
@@ -199,6 +253,7 @@ pub(super) fn sheet_of(text: &Words, hand: Hand, cx: &mut MeasureCx) -> Rc<Sheet
 /// One line with its letters in place.
 pub(super) fn lay_out(text: &str, hand: Hand, spans: Vec<Span>, cx: &mut MeasureCx) -> TextLayout {
     cx.text(&TextSpec {
+        letters: hand.letters,
         spans,
         overflow: if hand.wrap.is_some() {
             Overflow::Wrap
@@ -212,8 +267,7 @@ pub(super) fn lay_out(text: &str, hand: Hand, spans: Vec<Span>, cx: &mut Measure
 
 /// A text with its lines, to find places in it.
 pub(super) struct Page<'a, 'b> {
-    pub text: &'a str,
-    pub sheet: &'a Sheet,
+    pub lines: &'a dyn Lines,
     pub hand: Hand,
     pub cx: &'a mut MeasureCx<'b>,
 }
@@ -233,14 +287,13 @@ pub(super) enum To {
 
 impl Page<'_, '_> {
     fn layout(&mut self, line: usize) -> TextLayout {
-        let range = self.sheet.lines[line].range.clone();
-        lay_out(&self.text[range], self.hand, Vec::new(), self.cx)
+        lay_out(self.lines.words(line), self.hand, Vec::new(), self.cx)
     }
 
     /// The line, its letters, and the place in it.
     fn find(&mut self, spot: Spot) -> (usize, TextLayout, Cursor) {
-        let at = self.sheet.line_of(spot.index);
-        let range = self.sheet.lines[at].range.clone();
+        let at = self.lines.line_of(spot.index);
+        let range = self.lines.line(at).range;
         let layout = self.layout(at);
         let affinity = if spot.upstream {
             Affinity::Upstream
@@ -253,7 +306,7 @@ impl Page<'_, '_> {
     }
 
     fn spot(&self, line: usize, cursor: Cursor) -> Spot {
-        let range = &self.sheet.lines[line].range;
+        let range = self.lines.line(line).range;
         Spot {
             index: (range.start + cursor.index()).min(range.end),
             upstream: cursor.affinity() == Affinity::Upstream,
@@ -265,11 +318,11 @@ impl Page<'_, '_> {
             return Spot::at(0);
         }
         if to == To::End {
-            return Spot::at(self.text.len());
+            return Spot::at(self.lines.end());
         }
         let (line, layout, cursor) = self.find(from);
         let letters = layout.parley();
-        let range = self.sheet.lines[line].range.clone();
+        let range = self.lines.line(line).range;
         let next = match to {
             To::Left => cursor.previous_visual(letters),
             To::Right => cursor.next_visual(letters),
@@ -281,12 +334,18 @@ impl Page<'_, '_> {
         let stuck = next.index() == cursor.index();
         match to {
             To::Left | To::WordLeft if stuck && line > 0 => {
-                Spot::at(self.sheet.lines[line - 1].range.end)
+                let before = self.lines.line(line - 1).range.end;
+                if before == range.start {
+                    // No line break is between them: the line was too long for one piece.
+                    Spot::at(self.neighbor(Spot::at(before), false))
+                } else {
+                    Spot::at(before)
+                }
             }
             To::Right | To::WordRight
-                if (stuck || range.is_empty()) && line + 1 < self.sheet.lines.len() =>
+                if (stuck || range.is_empty()) && line + 1 < self.lines.count() =>
             {
-                Spot::at(self.sheet.lines[line + 1].range.start)
+                Spot::at(self.lines.line(line + 1).range.start)
             }
             _ => self.spot(line, next),
         }
@@ -295,14 +354,14 @@ impl Page<'_, '_> {
     /// The letter before or after a place, as one step of the cursor in reading order.
     pub fn neighbor(&mut self, from: Spot, forward: bool) -> usize {
         let (line, layout, _) = self.find(from);
-        let range = self.sheet.lines[line].range.clone();
+        let range = self.lines.line(line).range;
         if forward {
             if from.index >= range.end {
-                return self
-                    .sheet
-                    .lines
-                    .get(line + 1)
-                    .map_or(from.index, |next| next.range.start);
+                return if line + 1 < self.lines.count() {
+                    self.lines.line(line + 1).range.start
+                } else {
+                    from.index
+                };
             }
             let cursor = Cursor::from_byte_index(
                 layout.parley(),
@@ -315,21 +374,28 @@ impl Page<'_, '_> {
         if from.index <= range.start {
             return match line {
                 0 => 0,
-                _ => self.sheet.lines[line - 1].range.end,
+                _ => {
+                    let before = self.lines.line(line - 1).range;
+                    let last = self.lines.words(line - 1).chars().next_back();
+                    // Without a line break between them, it is the last letter there.
+                    match last {
+                        Some(last) if before.end == range.start => before.end - last.len_utf8(),
+                        _ => before.end,
+                    }
+                }
             };
         }
         // `Backspace` takes back one character, not everything that was put on top of a letter.
-        self.text[..from.index]
-            .char_indices()
-            .next_back()
-            .map_or(0, |(at, _)| at)
+        let before = &self.lines.words(line)[..from.index - range.start];
+        let last = before.chars().next_back().map_or(0, char::len_utf8);
+        from.index - last
     }
 
     /// The cursor, in pixels from the corner of the text.
     pub fn caret(&mut self, spot: Spot) -> Rect {
         let wide = self.cx.px(1.0);
         let (line, layout, cursor) = self.find(spot);
-        let place = &self.sheet.lines[line];
+        let place = self.lines.line(line);
         let (left, top) = place.inset;
         let place_top = place.top + top;
         let bounds = cursor.geometry(layout.parley(), wide as f32);
@@ -344,16 +410,16 @@ impl Page<'_, '_> {
     /// The place nearest to a point, in pixels from the corner of the text.
     pub fn near(&mut self, x: i32, y: i32) -> Spot {
         let (line, layout, inside) = self.at_height(y);
-        let left = self.sheet.lines[line].inset.0;
+        let left = self.lines.line(line).inset.0;
         let cursor = Cursor::from_point(layout.parley(), (x - left) as f32, inside);
         self.spot(line, cursor)
     }
 
     /// The line at a height or the nearest one, its letters, and how far down in them the height is.
     fn at_height(&mut self, y: i32) -> (usize, TextLayout, f32) {
-        let line = self.sheet.line_at(y.max(0));
+        let line = self.lines.line_at(y.max(0));
         let layout = self.layout(line);
-        let place = &self.sheet.lines[line];
+        let place = self.lines.line(line);
         let most = (layout.size().height - 1).max(0);
         let inside = (y - place.top - place.inset.1).clamp(0, most);
         (line, layout, inside as f32)
@@ -366,8 +432,8 @@ impl Page<'_, '_> {
         let y = middle + dy;
         if y < 0 {
             Spot::at(0)
-        } else if y >= self.sheet.height {
-            Spot::at(self.text.len())
+        } else if y >= self.lines.height() {
+            Spot::at(self.lines.end())
         } else {
             self.near(x, y)
         }
@@ -376,7 +442,7 @@ impl Page<'_, '_> {
     /// The word at a point, in pixels from the corner of the text.
     pub fn word(&mut self, x: i32, y: i32) -> Range<usize> {
         let (line, layout, inside) = self.at_height(y);
-        let place = &self.sheet.lines[line];
+        let place = self.lines.line(line);
         let range = place.range.clone();
         // The middle of the pixel: its edge can belong to the letter before.
         let across = (x - place.inset.0) as f32 + 0.5;
@@ -387,7 +453,7 @@ impl Page<'_, '_> {
 
     /// The boxes behind the selected part of one line, in pixels from the corner of the text.
     pub fn marks(&mut self, line: usize, selected: &Range<usize>) -> Vec<Rect> {
-        let place = self.sheet.lines[line].clone();
+        let place = self.lines.line(line);
         let range = place.range.clone();
         if selected.end < range.start || selected.start > range.end || selected.is_empty() {
             return Vec::new();
@@ -413,7 +479,10 @@ impl Page<'_, '_> {
             }));
         }
         // The line break is selected too.
-        if selected.end > range.end && line + 1 < self.sheet.lines.len() {
+        if selected.end > range.end
+            && line + 1 < self.lines.count()
+            && self.lines.line(line + 1).range.start > range.end
+        {
             let end = self.caret(Spot::at(range.end));
             marks.push(Rect::new(end.x, end.y, self.cx.px(4.0), end.height));
         }

@@ -25,6 +25,7 @@ accesskit = "0.25.2"
 bytemuck = "1.25"
 image.workspace = true
 jiff.workspace = true
+memchr = "2"
 parley = { version = "0.14", default-features = false, features = ["std", "bytemuck"] }
 serde.workspace = true
 serde_json.workspace = true
@@ -48,4 +49,5 @@ zbus = { workspace = true, optional = true }
 
 [dev-dependencies]
 accesskit_consumer = "0.39.3"
+proptest = "1"
 tempfile.workspace = true

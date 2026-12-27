@@ -6,7 +6,7 @@ use super::{
     edit::{self, Edit, Rules},
     field::describe,
     paint::{self, Ground},
-    sheet::{Hand, sheet_of},
+    sheet::{Hand, Written, sheet_of},
 };
 use crate::{
     control::{Control, Cursor, Input, InputCx, MeasureCx, Refusal, Room, Space},
@@ -144,12 +144,14 @@ impl LongText {
             fixed: self.fixed,
             lines: true,
             whole: false,
+            tabs: false,
         }
     }
 
     fn hand(&self, style: Type, width: i32) -> Hand {
         Hand {
             style,
+            letters: None,
             wrap: self.wrap.then_some(width.max(1)),
             diff: self.diff,
         }
@@ -242,16 +244,29 @@ impl Control for LongText {
         );
         edit.port = port.translate(-corner.x, -corner.y);
         edit.width = port.width - side * 2;
+        let shown = edit.shown(rules);
+        let lines = Written {
+            text: &shown,
+            sheet: &sheet,
+        };
         let ground = Ground {
-            text: &edit.shown(rules),
+            selected: if cx.mood().focused {
+                edit.selected_shown(rules)
+            } else {
+                0..0
+            },
+            unfinished: edit.unfinished(rules),
+            origin: edit.origin,
             hint: &self.hint,
             invalid: self.invalid,
             ink: None,
             port,
             rules,
             hand,
+            width: sheet.width,
+            diff: self.diff.then_some(lines),
         };
-        paint::text(&edit, &sheet, caret, ground, cx);
+        paint::text(&lines, caret, ground, cx);
         *cx.state::<Edit>() = edit;
     }
 

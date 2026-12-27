@@ -16,11 +16,14 @@ use doma_desktop::{ToCompositor, ToProgram, WindowAction};
 use serde_json::Value;
 
 use crate::{
+    art::Art,
     collections::Carried,
+    control::MeasureCx,
     event::{Event, Shortcut},
     geometry::{Point, Size},
-    look::{Look, Picture},
+    look::{Look, Picture, Type},
     style::Len,
+    text::TextEngine,
     view::{View, parse},
 };
 
@@ -601,6 +604,7 @@ pub struct ViewCx<'a> {
     /// The window, and a number that is higher for each view.
     pub(crate) made: (crate::host::WinId, u64),
     pub(crate) trial: bool,
+    pub(crate) tools: RefCell<(&'a mut TextEngine, &'a mut Art)>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -637,6 +641,18 @@ impl ViewCx<'_> {
     /// Sizes, colors and text styles of the design.
     pub fn look(&self) -> &Look {
         self.look
+    }
+
+    /// Lays words out, for a view that depends on how large they are.
+    pub(crate) fn measure<R>(&self, work: impl FnOnce(&mut MeasureCx) -> R) -> R {
+        let (texts, art) = &mut *self.tools.borrow_mut();
+        work(&mut MeasureCx {
+            look: self.look,
+            texts,
+            art,
+            scale: self.scale,
+            text_style: Type::default(),
+        })
     }
 
     /// The size of the window in logical pixels. A view that asks is made again when the size changes.

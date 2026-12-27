@@ -185,6 +185,7 @@ impl View {
 impl Label {
     fn spec(&self, view: &View, style: Type, width: Option<i32>) -> TextSpec {
         TextSpec {
+            letters: None,
             text: Arc::from(view.name.as_str()),
             style,
             spans: self.spans.clone(),
