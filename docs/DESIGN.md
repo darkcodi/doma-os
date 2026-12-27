@@ -163,6 +163,10 @@ If a file looks like it holds keys or passwords, Doma suggests encrypting it. If
 
 You have the last word, even about your SSH keys.
 
+**Send to.** If this computer is connected to [Tailscale](#tailscale), the menu of a file has **Send to** with your other devices that are online. Several files can go at once, with the same progress as copying. Tailscale only sends files, so for a folder the menu says that. If something didn't arrive, a message says what and why.
+
+Files from your other devices land in Downloads. A balloon says so, and a click on it shows the file. Nothing there is ever replaced: the second `notes.txt` is called `notes 2.txt`. Tailscale doesn't tell which device a file came from, so Doma can't say it either.
+
 **Properties** has all of it on one sheet, with a line below each check box that says what it does. Its second tab, **Earlier versions**, lists the versions of an included file, each with its date, its computer and the message of its commit. You can look at one, copy it or put it back.
 
 ```text
@@ -210,10 +214,10 @@ Moving a display applies the new layout at once and starts a countdown. Without 
 
 The page has one thing to do at a time: **Turn on**, **Your changes** until that is active, **Sign in…**, and then the devices.
 
-- **Signing in** happens in the browser, and the page goes on by itself when it is done. Its address is on the page, too, so that a phone will do. **Use a server of your own** is for whoever runs one, such as Headscale. If an admin has to let the computer in, or the sign-in has run out, the page says so.
+- **Signing in** happens in the browser, and the page goes on by itself when it is done. Its address is on the page, too, so that a phone will do. **Use a server of your own** is for whoever runs one, such as Headscale. It is there while the page waits for the browser, too, and leads back to Tailscale's own server. If an admin has to let the computer in, or the sign-in has run out, the page says so.
 - **This computer** is at the top, with its name in the network, who has signed in, and **Disconnect** or **Connect**. That keeps the sign-in. **Sign out…** asks first, because what was chosen here is forgotten.
 - **The devices** have a name, an address, and when they were last seen. Whose they are shows only if there are some of other people. Those that are offline are pale. **Copy name**, **Copy address** and **Open a terminal with SSH** are buttons and in the right-click menu, and a double-click opens the terminal.
-- **The exit node** is the device through which everything goes to the internet, or **None**. If it goes offline, nothing reaches the internet, and the page says that. Printers and others in the local network can stay reachable meanwhile. This computer can offer itself as one, but not while it uses another.
+- **The exit node** is the device through which everything goes to the internet, or **None**. If it goes offline, nothing reaches the internet, and the page says that. Printers and others in the local network can stay reachable meanwhile. This computer can offer itself as one, but not while it uses another. An admin of the network has to allow that first, and those words lead to the page of Tailscale for it.
 - **Let the other devices connect to this computer** is part of the profile, as is the switch that turns Tailscale on. Everything else stays with Tailscale on this computer, and so does the sign-in.
 
 ### Software
