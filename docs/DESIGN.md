@@ -104,7 +104,7 @@ Doma asks apps that draw their own title bar to hide it. An app that doesn't lis
 | Sign | A click opens |
 | --- | --- |
 | A page with a pencil and a number | [Your changes](#your-changes). The number is how many aren't committed |
-| Network | A menu with the networks, to change over to another one. For Wi-Fi it is a dot, and the better the signal, the more waves are above it: none to three. All of it is grey while Wi-Fi is off, and only the waves while it connects. A red cross says that there is no connection, and a red mark that the connection doesn't lead to the internet |
+| Network | A menu with the [networks](#networks), to change over to another one. For Wi-Fi it is a dot, and the better the signal, the more waves are above it: none to three. All of it is grey while Wi-Fi is off, and only the waves while it connects. A red cross says that there is no connection, and a red mark that the connection doesn't lead to the internet |
 | Bluetooth | A menu with the devices, to change over to another one |
 | Globe with a house | [Tailscale](#tailscale), while it is on: whether this computer is connected, the devices that are online, and the exit node. A green arrow on it says that everything goes to the internet through another device, and a red mark that something is wrong |
 | Volume | A small panel with the slider. The speaker has one, two or three waves, one for each third, and a red cross while it is silent |
@@ -196,7 +196,7 @@ A change counts for all your [computers](PROFILES.md#several-computers), unless 
 
 | Page | What you set |
 | --- | --- |
-| Wi-Fi, Bluetooth | Networks and devices, and whether a password is included in your repository, where it is always encrypted |
+| Wi-Fi, Bluetooth | [Networks](#networks) and devices, and whether a password is included in your repository, where it is always encrypted |
 | Tailscale | The [private network](#tailscale) of your computers and phones: signing in, its devices, and the way to the internet through one of them |
 | Displays | Layout, resolution and night light. After how long displays switch off and the session locks when nobody is there: 10 and 15 minutes at first, and each can be turned off |
 | Date and time | The time zone, by the name of a city, a country or an abbreviation such as PST. Whether the time comes from the internet, which is on at first. When it is off, you set the date and the time yourself |
@@ -210,6 +210,16 @@ A change counts for all your [computers](PROFILES.md#several-computers), unless 
 The pages are in a list at the left, each with its icon. A change takes effect at once, so there is no **OK**. The status bar says how many changes aren't committed.
 
 Moving a display applies the new layout at once and starts a countdown. Without a confirmation, the previous layout returns, so a layout you can't see is never a trap.
+
+#### Networks
+
+The menu in the tray and the page Wi-Fi have one order. The network in use comes first, always, also while it is still connecting. Then come the others in range, the strongest first. What counts is the number of waves, not the percent, and of two networks with as many waves, the one that was found first stays first.
+
+**Nobody hits another network because the list has moved.** In the open menu, and in Settings while the pointer or the keyboard is in the list, no network changes its place. One that vanishes turns gray and stays. A new one goes where it moves nothing: at the end of the list in Settings, and right below the network in use in the menu, because that grows upwards. The next time the menu opens, and as soon as nobody is in the list, everything is in its order again.
+
+At the right end of each line, a small lock says that a network needs a password or a sign-in, and beside it is the signal. A tick is before the network in use.
+
+Below **Not in range**, the page Wi-Fi has the other networks that this computer remembers, by their names. All of them can be forgotten there, and **Include the password in my repository** works for each one that has a password, connected or not. A password that only the repository has is there, too, so that it can be taken out again. The menu in the tray leaves these networks out.
 
 #### Tailscale
 
