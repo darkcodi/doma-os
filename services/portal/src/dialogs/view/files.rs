@@ -371,9 +371,10 @@ impl Files {
             _ => "Save in:",
         };
         row([
+            // As high as the drop-down, so that the words of both stand on one line.
             text(words)
                 .text_right()
-                .width(PLACE[0] + 4.0)
+                .size(PLACE[0] + 4.0, Look::built_in().size.field.height)
                 .margins(0.0, 4.0, 0.0, 0.0)
                 .rigid(),
             drop_down(ids::FOLDER, Some(open), names)
