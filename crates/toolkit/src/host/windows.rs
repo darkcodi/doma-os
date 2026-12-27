@@ -3,6 +3,8 @@
 use doma_desktop::{ToCompositor, ToProgram};
 
 use super::{Host, Request};
+#[cfg(feature = "shell")]
+use crate::runner::Wanted;
 use crate::{app::MenuItem, event::What};
 
 impl Host {
@@ -14,13 +16,18 @@ impl Host {
         self.grant(wanted);
     }
 
-    /// Another program wants this opened, or nothing but the app itself.
+    /// Another program wants this opened, or nothing but the app itself. Returns whether the app brings a window to the
+    /// front by itself.
     #[cfg(feature = "shell")]
-    pub fn called(&mut self, files: Vec<String>) {
+    pub fn called(&mut self, files: Vec<String>) -> bool {
         let time = self.clock.time();
         let wanted = self.app.called(files, time);
+        let raises = wanted
+            .iter()
+            .any(|wanted| matches!(wanted, Wanted::Window { .. }));
         self.changed();
         self.grant(wanted);
+        raises
     }
 
     /// The app says something to the compositor.

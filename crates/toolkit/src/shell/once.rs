@@ -20,7 +20,8 @@ const INTERFACE: &str = "org.freedesktop.Application";
 type Files = Vec<String>;
 
 /// Like [`run`](crate::run), for an app that runs once in a session: a second start hands over to the first one, whose
-/// main window comes to the front, and [`App::called`] says what to open.
+/// main window comes to the front, and [`App::called`] says what to open. If that raises another window, the main one stays
+/// where it is.
 pub fn run_once<A: App>(info: AppInfo, make: impl FnOnce(Start, &mut Cx<A::Msg>) -> A) -> ExitCode {
     let files: Files = std::env::args().skip(1).collect();
     if hand_over(info.id, &files) {
@@ -111,7 +112,10 @@ fn serve(app: &'static str, events: &LoopHandle<'static, Shell>) -> Result<(), S
 impl Shell {
     /// Somebody has started this app again, or wants something opened in it.
     fn called(&mut self, files: Files) {
-        self.host.called(files);
+        if self.host.called(files) {
+            // Another window of the app is what was wanted.
+            return;
+        }
         // Dialogs come along with the window they belong to.
         if let Some(main) = self.shown.first().map(|shown| shown.id) {
             self.act_on(main, WindowAction::Activate);
