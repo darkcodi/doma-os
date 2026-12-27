@@ -103,6 +103,10 @@ name = "about"
 program = "doma-about"
 
 [[app]]
+name = "calculator"
+program = "doma-calculator"
+
+[[app]]
 name = "installer"
 program = "doma-installer"
 

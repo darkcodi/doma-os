@@ -23,6 +23,7 @@ reload = ["sh", "-c", "for build in $CARGO_TARGET_DIR/stages/*/; do cp -r crates
   "doma-cli",
 ]
 about = ["doma-about", "doma-explorer"]
+calculator = ["doma-calculator", "doma-taskbar"]
 confirm = ["doma-confirm"]
 taskbar = ["doma-taskbar", "doma-explorer", "doma-notifications", "doma-changes"]
 explorer = ["doma-taskbar", "doma-explorer", "doma-notifications"]

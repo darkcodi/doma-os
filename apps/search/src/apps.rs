@@ -76,6 +76,12 @@ const OWN: &[(&str, &str, &str, &[&str])] = &[
         "doma",
         &["sources", "version", "build"],
     ),
+    (
+        "calculator",
+        "Calculator",
+        "calculator",
+        &["math", "sum", "percent"],
+    ),
 ];
 
 /// Windows of Doma that nobody opens by name.

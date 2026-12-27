@@ -378,6 +378,15 @@ From here you review the diff, commit the changes you pick and push. A right-cli
 
 A desktop you try runs in a window with a plum title that says **Preview**, so nobody mistakes it for their own. While that window has the focus, the preview gets every key, `Super` included. The window says how to get out.
 
+### Calculator
+
+The calculator of Windows 2000 in its standard view, in the main menu under **Apps**. It is small on purpose: no scientific view, no units. Search has [the units](#search).
+
+- **It works as people know it.** It goes from left to right, so 2 + 3 × 4 is 20. **=** again repeats the last operation, and **%** is a part of the first number: 200 + 10 % is 220.
+- **It is exact.** 0.1 + 0.2 is 0.3, and a third times three is one. Up to 32 digits show. What can't be calculated is said in words, such as *Cannot divide by zero*, and **C** goes on.
+- **Every button has its key,** which presses it visibly: the digits and signs, also on the number pad without Num Lock, `Enter` for **=**, `Esc` for **C**, `Delete` for **CE**, `F9` for **+/-**, `R` for **1/x**, `@` for **sqrt**, and `Ctrl` with `L`, `R`, `M` and `P` for the memory. The tooltips say so.
+- **It remembers** whether digits stand in groups, and nothing else.
+
 ### Unlocking the disk
 
 If the disk is encrypted, Doma asks for its passphrase before anything else runs. The screen is the blue of the desktop, with a dialog at the place where you sign in a moment later. In its banner it is night, and the three houses of the logo are dark. A light goes on with each letter you type. The right passphrase brings the day, and a thin line moves until Doma has started.

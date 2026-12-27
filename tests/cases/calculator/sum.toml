@@ -1,0 +1,104 @@
+# docs/DESIGN.md, "Calculator": it is among the apps in the main menu, works by click and by keyboard, and what it shows can be
+# copied.
+schema = 1
+title = "Calculator opens from the main menu, calculates and copies"
+fixture = "studio"
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "taskbar.start" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "taskbar.start" }
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "menu.apps" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "menu.apps" }
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "menu.calculator" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "menu.calculator" }
+
+[[step]]
+do = "wait"
+target = { window = "calculator", id = "calculator.display" }
+until = { value = "0" }
+timeout-ms = 20000
+
+# From left to right, as in the original.
+[[step]]
+do = "type"
+text = "2+3*4="
+
+[[step]]
+do = "wait"
+target = { window = "calculator", id = "calculator.display" }
+until = { value = "20" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { window = "calculator", id = "calculator.divide" }
+
+[[step]]
+do = "click"
+target = { window = "calculator", id = "calculator.8" }
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[step]]
+do = "wait"
+target = { window = "calculator", id = "calculator.display" }
+until = { value = "2.5" }
+timeout-ms = 10000
+
+[[step]]
+do = "press"
+keys = "Ctrl+C"
+
+[[step]]
+do = "press"
+keys = "Escape"
+
+[[step]]
+do = "wait"
+target = { window = "calculator", id = "calculator.display" }
+until = { value = "0" }
+timeout-ms = 10000
+
+[[step]]
+do = "press"
+keys = "Ctrl+V"
+
+[[expect]]
+do = "wait"
+target = { window = "calculator", id = "calculator.display" }
+until = { value = "2.5" }
+timeout-ms = 10000
+
+# Then nothing happens any more.
+[[step]]
+do = "settle"
+quiet-ms = 3000
+timeout-ms = 30000
+
+[[expect]]
+do = "stats"
+for-ms = 5000
+program = "calculator"
+frames = 0
+wakeups = 0

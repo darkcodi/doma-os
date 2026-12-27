@@ -438,6 +438,12 @@ fill = "@desk"
 inner = { start = "#7fa6cc", end = "#2c5b8c" }
 ink = "@ink-desk"
 selected = { border = "@light", inner = "@light" }
+[surface.key-number]                                   # the keys of Calculator: blue for what makes a number
+like = "button"
+ink = "@link"
+[surface.key-operation]                                # and red for what is done with it
+like = "button"
+ink = "@no"
 [surface.strip]                                        # what must be known before the rest of a window, below its tools
 border = { bottom = "@shadow" }
 fill = "@tip"
@@ -769,6 +775,15 @@ services = [452, 250]
 storage = [466, 340]
 computers = [452, 372]
 git = [452, 308]
+
+[size.calculator]
+key = [41, 29]            # wide enough that the longest number fits into the display
+gap = 6                   # between two keys
+beside-memory = 14        # between the memory keys and the others
+display = 23
+sign = 26                 # the field that says that something is in the memory
+above = 9                 # from the display to the keys
+padding = 11
 
 [size.sign-in]            # signing in, and the lock screen
 window = [396, 252]       # without its frame

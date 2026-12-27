@@ -38,6 +38,7 @@ const OWN_APPS: &[(&str, &str)] = &[
     ("search", "Search"),
     ("share", "Share"),
     ("about", "About Doma"),
+    ("calculator", "Calculator"),
 ];
 
 /// What Doma itself can do. The words are the ones in the list, and the menu of a new shortcut has them too.

@@ -47,7 +47,7 @@ sizes! {
         switcher: SwitcherSize,
         wizard: WizardSize, message: MessageSize, taskbar: TaskbarSize, desk: DeskSize, search: SearchSize,
         software: SoftwareSize, changes: ChangesSize, history: HistorySize, diff: DiffSize, settings: SettingsSize,
-        panel: PanelSize, sheets: SheetsSize, sign_in: SignInSize, open: OpenSize,
+        panel: PanelSize, sheets: SheetsSize, sign_in: SignInSize, calculator: CalculatorSize, open: OpenSize,
     }
     /// Everything around what an app shows.
     WindowSize {
@@ -186,6 +186,10 @@ sizes! {
     /// Signing in and the lock screen.
     SignInSize {
         window: [f32; 2], banner: f32, padding: [f32; 4], label: f32, line_gap: f32, language: [f32; 2], button: f32,
+    }
+    /// Calculator.
+    CalculatorSize {
+        key: [f32; 2], gap: f32, beside_memory: f32, display: f32, sign: f32, above: f32, padding: f32,
     }
     /// The size of a new window, without its frame.
     OpenSize {

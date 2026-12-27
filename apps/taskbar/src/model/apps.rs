@@ -38,7 +38,7 @@ pub enum Kind {
 }
 
 /// Doma's own apps: short name, name and icon.
-const OWN: [(&str, &str, &str); 12] = [
+const OWN: [(&str, &str, &str); 13] = [
     ("explorer", "Explorer", "explorer"),
     ("software", "Software", "software"),
     ("settings", "Control Panel", "settings"),
@@ -46,6 +46,7 @@ const OWN: [(&str, &str, &str); 12] = [
     ("history", "History", "history"),
     ("updates", "Updates", "updates"),
     ("share", "Share", "share"),
+    ("calculator", "Calculator", "calculator"),
     ("about", "About Doma", "doma"),
     ("changes", "Your changes", "changes"),
     ("welcome", "Welcome to Doma", "doma"),
@@ -53,7 +54,7 @@ const OWN: [(&str, &str, &str); 12] = [
     ("installer", "Install Doma", "installer"),
 ];
 /// Those that have no line of their own in the main menu, and stand below the installed ones.
-const AMONG_APPS: [&str; 2] = ["changes", "share"];
+const AMONG_APPS: [&str; 3] = ["calculator", "changes", "share"];
 
 /// Every app that can be opened.
 #[derive(Debug, Clone, PartialEq, Default)]

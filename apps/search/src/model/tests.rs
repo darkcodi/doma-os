@@ -386,6 +386,15 @@ fn it_learns() {
 // ---- Others are slow, refuse or vanish ----
 
 #[test]
+fn calc_leads_to_the_calculator() {
+    let mut desktop = Desktop::new();
+    desktop.search_for("calc");
+    assert_eq!(desktop.rows()[0], "Calculator | Apps");
+    desktop.press("Return");
+    assert_eq!(desktop.done, [opened("calculator", &[], "Calculator")]);
+}
+
+#[test]
 fn apps_and_settings_wait_for_nobody() {
     let mut desktop = Desktop::new();
     desktop.manner = Manner::Silent;

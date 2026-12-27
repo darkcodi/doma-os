@@ -40,7 +40,16 @@ const MOST_PROBLEMS: usize = 1000;
 const MOST_GUESSES: usize = 100;
 /// Doma's own apps, which every computer has.
 const OWN_APPS: &[&str] = &[
-    "explorer", "settings", "software", "updates", "changes", "history", "search", "share", "about",
+    "explorer",
+    "settings",
+    "software",
+    "updates",
+    "changes",
+    "history",
+    "search",
+    "share",
+    "about",
+    "calculator",
 ];
 
 /// All files of a profile, checked, with their comments and spacing.

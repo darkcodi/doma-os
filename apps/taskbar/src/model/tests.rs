@@ -161,6 +161,7 @@ fn the_menu_is_that_of_the_mock() {
             "Terminal",
             "Text Editor",
             "-",
+            "Calculator",
             "Your changes",
             "Share"
         ]
@@ -180,7 +181,10 @@ fn the_menu_is_that_of_the_mock() {
 #[test]
 fn without_installed_apps_the_menu_has_no_empty_part() {
     let entries = Taskbar::new(now()).menu(&Menu::Doma);
-    assert_eq!(lines(&entries[0].children), ["Your changes", "Share"]);
+    assert_eq!(
+        lines(&entries[0].children),
+        ["Calculator", "Your changes", "Share"]
+    );
 }
 
 #[test]
@@ -1194,12 +1198,12 @@ fn more_apps_than_fit_are_in_menus_of_their_own() {
         kind: None,
     };
     let count = |bar: &Taskbar| bar.menu(&Menu::Doma)[0].children.len();
-    // Below them are a line and two of Doma's own.
+    // Below them are a line and three of Doma's own.
     bar.hear(News::Apps(Catalog::new((0..30).map(app).collect())));
     bar.hear(News::Desktop(Area::new(0.0, 0.0, 1440.0, 900.0)));
-    assert_eq!(count(&bar), 30 + 3);
+    assert_eq!(count(&bar), 30 + 4);
     bar.hear(News::Desktop(Area::new(0.0, 0.0, 1280.0, 600.0)));
-    assert_eq!(count(&bar), 2 + 3);
+    assert_eq!(count(&bar), 2 + 4);
     bar.hear(News::Apps(Catalog::new((0..60).map(app).collect())));
     let menu = bar.menu(&Menu::Doma);
     let parts: Vec<_> = menu[0]

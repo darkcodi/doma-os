@@ -917,6 +917,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "doma-calculator"
+version = "0.1.0"
+dependencies = [
+ "doma-bus",
+ "doma-numbers",
+ "doma-toolkit",
+ "num-rational",
+ "num-traits",
+ "serde",
+ "serde_json",
+ "tracing",
+ "zbus",
+]
+
+[[package]]
 name = "doma-changes"
 version = "0.1.0"
 dependencies = [

@@ -254,8 +254,9 @@ impl Taskbar {
             _ => 900.0,
         };
         // The bar, the line above Doma's own apps, these apps and the edges of the menu.
-        const REST: f64 = 30.0 + 9.0 + 2.0 * 20.0 + 6.0;
-        ((height - REST) / 20.0).max(4.0) as usize
+        const REST: f64 = 30.0 + 9.0 + 6.0;
+        let lines = (height - REST) / 20.0 - Catalog::small().count() as f64;
+        lines.max(4.0) as usize
     }
 
     fn more_windows(&self, shown: usize) -> Vec<Entry> {

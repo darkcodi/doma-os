@@ -187,6 +187,8 @@ names! {
         Screen = "screen",
         Warning = "warning",
         Strip = "strip",
+        KeyNumber = "key-number",
+        KeyOperation = "key-operation",
     }
 }
 
