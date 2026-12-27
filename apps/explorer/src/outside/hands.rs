@@ -208,12 +208,17 @@ impl Hands {
                 tell(News::Followed { link, to });
             }),
             Ask::NewFolder(folder) => Box::new(move |tell| {
-                // The desktop is there before its folder is.
-                if folder == hands.home.path().join("Desktop") {
-                    let _ = std::fs::create_dir(&folder);
-                }
+                hands.make_desktop(&folder);
                 tell(News::NewFolder(disk::new_folder(&folder).map_err(|e| e.0)));
             }),
+            Ask::NewFile(folder) => Box::new(move |tell| {
+                hands.make_desktop(&folder);
+                tell(News::NewFile(disk::new_file(&folder).map_err(|e| e.0)));
+            }),
+            Ask::EraseFiles { work, items } => {
+                let (stop, _) = hands.begin(work);
+                Box::new(move |tell| hands.erase(work, items, &stop, tell))
+            }
             Ask::Rename { from, to } => Box::new(move |tell| {
                 if disk::mounts_at(&from).is_empty() {
                     let result = disk::rename(&from, &to).map_err(|e| e.0);
@@ -345,6 +350,38 @@ impl Inner {
             },
         );
         (stop, heard)
+    }
+
+    /// The desktop is there before its folder is.
+    fn make_desktop(&self, folder: &Path) {
+        if folder == self.home.path().join("Desktop") {
+            let _ = fs::create_dir(folder);
+        }
+    }
+
+    fn erase(
+        &self,
+        work: u64,
+        items: Vec<(PathBuf, Vec<PathBuf>)>,
+        stop: &Stop,
+        tell: &dyn Fn(News),
+    ) {
+        let mut done = Outcome::default();
+        for (path, kept) in items {
+            match disk::erase::erase(&path, &kept, stop) {
+                Ok(left) => {
+                    done.leftovers.extend(left);
+                    done.landed.push((path, PathBuf::new()));
+                }
+                Err(_) if stop.is_set() => {
+                    done.stopped = true;
+                    break;
+                }
+                Err(why) => done.notes.push((path, why.0)),
+            }
+        }
+        self.is_over(work);
+        tell(News::Transferred { work, done });
     }
 
     fn is_over(&self, work: u64) {

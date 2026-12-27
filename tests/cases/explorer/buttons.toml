@@ -1,0 +1,104 @@
+# docs/DESIGN.md, "Explorer": what the other buttons of a mouse do, a new file, and erasing for good.
+schema = 1
+title = "The middle button opens another window, the side buttons go back and forward, and a new file can be erased for good"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["explorer", "~/Projects"]
+wait-ready = true
+
+[[step]]
+do = "click"
+target = { window = "explorer", role = "folder", name = "film" }
+button = "middle"
+
+[[step]]
+do = "wait"
+target = { window = "explorer", role = "file", name = "script.txt" }
+timeout-ms = 10000
+
+[[step]]
+do = "press"
+keys = "Alt+F4"
+
+[[step]]
+do = "wait"
+target = { window = "explorer", role = "folder", name = "film" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { id = "explorer.up" }
+
+[[step]]
+do = "wait"
+target = { window = "explorer", role = "folder", name = "Scratch" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { id = "explorer.status" }
+button = "back"
+
+[[step]]
+do = "wait"
+target = { window = "explorer", role = "folder", name = "film" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { id = "explorer.status" }
+button = "forward"
+
+[[step]]
+do = "wait"
+target = { window = "explorer", role = "folder", name = "Scratch" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { window = "explorer", id = "explorer.menu.file" }
+
+[[step]]
+do = "click"
+target = { window = "explorer", id = "explorer.new-file" }
+
+[[step]]
+do = "wait"
+target = { id = "explorer.rename.name" }
+until = { focused = true }
+timeout-ms = 10000
+
+[[step]]
+do = "type"
+text = "Plans"
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[step]]
+do = "wait"
+target = { window = "explorer", role = "file", name = "Plans.txt" }
+timeout-ms = 10000
+
+[[step]]
+do = "press"
+keys = "Shift+Delete"
+
+[[step]]
+do = "click"
+target = { id = "alert.erase" }
+
+[[expect]]
+do = "file"
+path = "~/Plans.txt"
+exists = false
+timeout-ms = 10000
+
+[[expect]]
+do = "file"
+path = "~/.local/share/Trash/files/Plans.txt"
+exists = false
+timeout-ms = 10000

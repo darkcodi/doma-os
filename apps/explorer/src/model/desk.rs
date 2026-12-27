@@ -272,6 +272,7 @@ impl Explorer {
             self.undo_item(""),
             Item::line(),
             Item::new("explorer.new-folder", "New folder", ""),
+            Item::new("explorer.new-file", "New text file", ""),
             Item::new("explorer.open-in-terminal", "Open in Terminal", ""),
             Item::line(),
             Item::new("desktop.wallpaper", "Change the wallpaper…", ""),

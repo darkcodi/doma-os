@@ -731,6 +731,7 @@ impl<W: World> ExplorerApp<W> {
         let plain = press.mods.is_none();
         match press.key {
             Key::Delete if plain => self.files.click(window, "explorer.move-to-trash"),
+            Key::Delete if press.mods == Mods::SHIFT => self.files.click(window, "explorer.erase"),
             Key::F(2) if plain => self.files.click(window, "explorer.rename"),
             Key::F(3) if plain => self.click(shown, "explorer.search", cx),
             Key::Char('f') if press.mods == Mods::CTRL => self.click(shown, "explorer.search", cx),
@@ -894,6 +895,27 @@ impl<W: World> App for ExplorerApp<W> {
                 if let Some(found) = typed.pick(&now, names.len(), |at| names[at].as_str()) {
                     self.select(window, &found);
                     cx.reveal(window, id, found.lead.unwrap_or(0));
+                }
+            }
+            What::OpenBeside(row) if id == TREE => {
+                let (rows, _) = window::tree_nodes(&self.files, window);
+                if let Some(node) = rows.get(row) {
+                    self.files.open_node_beside(window, node);
+                }
+            }
+            What::OpenBeside(row) => {
+                let window = window.to_owned();
+                let names = self.files.folder(&window);
+                let name =
+                    names.and_then(|folder| self.names(&window, folder).into_iter().nth(row));
+                match (name, self.files.place(&window)) {
+                    (Some(name), _) => self.files.open_beside(&window, &name),
+                    (None, Some(Place::Computer)) => {
+                        if let Some(node) = self.files.in_computer().get(row) {
+                            self.files.open_node_beside(&window, node);
+                        }
+                    }
+                    _ => {}
                 }
             }
             What::Open(row) if id == TREE => {

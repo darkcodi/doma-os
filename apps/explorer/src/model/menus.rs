@@ -84,6 +84,7 @@ impl Explorer {
         match folder {
             Some(folder) => {
                 file.push(Item::new("explorer.new-folder", "New folder", "Alt+N"));
+                file.push(Item::new("explorer.new-file", "New text file", ""));
                 file.push(Item::line());
                 file.extend(match some {
                     true => with_keys(self.context_menu(key, folder)),
@@ -371,6 +372,7 @@ impl Explorer {
             self.undo_item(""),
             Item::line(),
             Item::new("explorer.new-folder", "New folder", ""),
+            Item::new("explorer.new-file", "New text file", ""),
             Item::new("explorer.open-in-terminal", "Open in Terminal", ""),
             Item::line(),
             Item::new("explorer.properties", "Properties", ""),

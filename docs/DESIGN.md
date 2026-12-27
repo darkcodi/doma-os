@@ -182,7 +182,7 @@ An app has the menus **File**, **Edit**, **View**, **Tools** and **Help**, as fa
 
 ### Explorer
 
-Explorer shows your folders in one window, and a double-click opens a folder in the same one. **Back**, **Forward** and **Up** lead through them, and the address says where you are. **Open in new window** is there for when you need two. The view is large icons, small icons, a list or details. At the left is text about what you selected, or the tree of all folders.
+Explorer shows your folders in one window, and a double-click opens a folder in the same one. **Back**, **Forward** and **Up** lead through them, and the address says where you are. **Open in new window** is there for when you need two, and so is the middle button of the mouse on a folder, in the tree and on the desktop as well. The buttons at the side of a mouse go back and forward, here, in Control Panel and in History. The view is large icons, small icons, a list or details. At the left is text about what you selected, or the tree of all folders.
 
 **Kept or temporary.** Everything that Doma erases at the next restart has a small clock on its icon. Everything else is kept and has no mark. All of it stands in one list, in one order. Text says the same: at the left about what you selected, in the status bar as a number, and in the details as **Kept** or **Erased**, below **After restart**.
 
@@ -211,6 +211,10 @@ A folder that is already kept with its parent doesn't get a second rule. Its tic
 If a file looks like it holds keys or passwords, Doma suggests encrypting it. If you have several computers, Doma asks which ones should have the file, as it does for an app. In the details, the column **Repository** says **Included** or **Encrypted** next to such files. [Profiles](PROFILES.md#files-in-your-repository) says more, and has the commands for a terminal.
 
 You have the last word, even about your SSH keys.
+
+**New text file** is beside **New folder**, and its name can be typed at once.
+
+**Deleting** puts files into the Trash. `Shift+Delete` erases them for good, after a question that says how many they are. It never goes on to another drive that is open in the folder.
 
 **Undo** takes back the last step: a new name, a move, a copy, a new folder, or what went to the Trash or came out of it. What was replaced comes back from the Trash. Some steps can't be taken back, such as merging two folders. The menu says so then, as in **Can't undo merging**, and never offers the step before, which was about something else.
 

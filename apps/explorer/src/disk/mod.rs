@@ -6,6 +6,7 @@
 
 pub mod back;
 pub mod drives;
+pub mod erase;
 pub mod inspect;
 pub mod read;
 pub mod transfer;
@@ -223,6 +224,18 @@ pub fn new_folder(folder: &Path) -> Result<PathBuf, Trouble> {
     }
 }
 
+/// Makes an empty `New text file.txt`, with a number if there is one.
+pub fn new_file(folder: &Path) -> Result<PathBuf, Trouble> {
+    loop {
+        let path = folder.join(free_name(folder, OsStr::new("New text file.txt")));
+        match fs::File::create_new(&path) {
+            Ok(_) => return Ok(path),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e.into()),
+        }
+    }
+}
+
 /// Gives something another name in the same folder.
 pub fn rename(from: &Path, to: &Path) -> Result<(), Trouble> {
     rename_new(from, to).map_err(Trouble::from)
@@ -364,6 +377,9 @@ mod tests {
             })
             .collect();
         assert_eq!(names, ["New folder", "New folder 2", "New folder 3"]);
+        let file = || new_file(dir.path()).unwrap();
+        assert!(file().ends_with("New text file.txt"));
+        assert!(file().ends_with("New text file 2.txt"));
     }
 
     #[test]

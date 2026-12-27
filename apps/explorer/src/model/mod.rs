@@ -107,8 +107,8 @@ pub struct Explorer {
     /// Which window goes to a link or a drive that is being opened.
     wanted_in: HashMap<PathBuf, String>,
     undo: undo::Undo,
-    /// The window that asked for a new folder, and the folder once it is there. Its name can be typed at once.
-    new_folder: Option<(String, PathBuf)>,
+    /// The window that asked for a new folder or file, and where it is once it is there. Its name can be typed at once.
+    new_item: Option<(String, PathBuf)>,
     /// `None` until the profile has been read, or if it can't be.
     rules: Option<Rules>,
     /// Why nobody knows what is kept.
@@ -176,7 +176,7 @@ impl Explorer {
             branches: BTreeMap::new(),
             wanted_in: HashMap::new(),
             undo: undo::Undo::default(),
-            new_folder: None,
+            new_item: None,
             rules: None,
             unknown: None,
             computers: Vec::new(),
@@ -571,6 +571,42 @@ impl Explorer {
         }
     }
 
+    /// The middle button on something: a folder opens in a window of its own, and nothing else happens.
+    pub fn open_beside(&mut self, key: &str, name: &OsStr) {
+        let fixed = self.fixed().into_iter();
+        let mut fixed = fixed.filter(|fixed| key == DESK && name == fixed.key().as_str());
+        if let Some(fixed) = fixed.next() {
+            match (self.folder_of(&fixed.thing), fixed.thing) {
+                (Some(folder), _) => self.new_window(Place::Folder(folder), None),
+                (None, Thing::Doma) => self.new_window(Place::Computer, None),
+                (None, Thing::Trash) => self.new_window(Place::Trash, None),
+                (None, Thing::Drive(id)) => self.open_drive(&id),
+                (None, _) => {}
+            }
+            return;
+        }
+        let entry = self.folder(key).and_then(|folder| {
+            let entry = folder.entry(name).filter(|entry| entry.folder)?;
+            Some((folder.path.join(name), entry.link.is_some()))
+        });
+        match entry {
+            Some((link, true)) => self.ask(Ask::Follow(link)),
+            Some((path, false)) => {
+                let like = Some(key).filter(|key| *key != DESK);
+                self.new_window(Place::Folder(path), like);
+            }
+            None => {}
+        }
+    }
+
+    /// The same in the tree and in the computer.
+    pub fn open_node_beside(&mut self, key: &str, node: &Node) {
+        match node {
+            Node::Place(place) => self.new_window(place.clone(), Some(key)),
+            Node::Drive(id) => self.open_drive(id),
+        }
+    }
+
     /// The selected folders open in windows of their own. Without one, the place of the window does.
     fn open_in_new_window(&mut self, key: &str) {
         let mut wanted: Vec<Place> = match self.window(key).map(|window| &window.what) {
@@ -720,10 +756,13 @@ impl Explorer {
             return;
         }
         match id {
-            "explorer.new-folder" => {
+            "explorer.new-folder" | "explorer.new-file" => {
                 if let Some(folder) = self.folder(key).map(|folder| folder.path.clone()) {
-                    self.new_folder = Some((key.to_owned(), PathBuf::new()));
-                    self.ask(Ask::NewFolder(folder));
+                    self.new_item = Some((key.to_owned(), PathBuf::new()));
+                    self.ask(match id {
+                        "explorer.new-file" => Ask::NewFile(folder),
+                        _ => Ask::NewFolder(folder),
+                    });
                 }
             }
             "explorer.open" => self.open_chosen(key),
@@ -737,6 +776,7 @@ impl Explorer {
             "explorer.rename" => self.start_rename(key),
             "explorer.duplicate" => self.duplicate(key),
             "explorer.move-to-trash" | "explorer.delete" => self.trash_chosen(key),
+            "explorer.erase" => self.ask_to_erase(key),
             "explorer.copy-to" | "explorer.copy-to-folder" => self.choose_folder(key, true),
             "explorer.move-to" | "explorer.move-to-folder" => self.choose_folder(key, false),
             "explorer.properties" => self.show_properties(key),
@@ -997,16 +1037,18 @@ impl Explorer {
                 }
             },
             News::NewFolder(result) => match result {
-                Ok(path) => {
-                    self.did(undo::Done::NewFolder(path.clone()));
-                    if let Some((_, new)) = &mut self.new_folder {
-                        new.clone_from(&path);
-                    }
-                    self.appears(&path);
-                }
+                Ok(path) => self.is_new(undo::Done::NewFolder(path.clone()), path),
                 Err(why) => self.sorry(
                     "New folder",
                     "There is no new folder.".into(),
+                    &sentence(&why),
+                ),
+            },
+            News::NewFile(result) => match result {
+                Ok(path) => self.is_new(undo::Done::NewFile(path.clone()), path),
+                Err(why) => self.sorry(
+                    "New text file",
+                    "There is no new file.".into(),
                     &sentence(&why),
                 ),
             },
@@ -1280,21 +1322,29 @@ impl Explorer {
         if read {
             self.count(path);
             self.look_for_lapsing(path);
-            self.name_new_folder();
+            self.name_new_item();
         }
         if again {
             self.read_again(path);
         }
     }
 
-    /// A new folder shows, so its name turns into a field.
-    fn name_new_folder(&mut self) {
-        let Some((key, new)) = &self.new_folder else {
+    fn is_new(&mut self, done: undo::Done, path: PathBuf) {
+        self.did(done);
+        self.appears(&path);
+        if let Some((_, new)) = &mut self.new_item {
+            *new = path;
+        }
+    }
+
+    /// A new folder or file shows, so its name turns into a field.
+    fn name_new_item(&mut self) {
+        let Some((key, new)) = &self.new_item else {
             return;
         };
         if self.chosen(key).as_slice() == std::slice::from_ref(new) {
             let key = key.clone();
-            self.new_folder = None;
+            self.new_item = None;
             self.start_rename(&key);
         }
     }

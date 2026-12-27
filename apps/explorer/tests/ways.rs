@@ -1,0 +1,70 @@
+//! The small things of everyday work: several names at once, new files, erasing for good, windows beside each other, and an
+//! address that helps.
+
+mod common;
+
+use common::Stage;
+use doma_explorer::model::{Node, Place};
+use std::ffi::OsStr;
+
+#[test]
+fn a_new_text_file_can_be_named_at_once_and_taken_back() {
+    let mut s = Stage::new(&["a.txt"]);
+    s.open("~");
+    s.click("~", "explorer.new-file");
+    assert_eq!(s.text("~/New text file.txt"), "");
+    let rename = s.files.renaming("~").expect("its name is a field").clone();
+    assert_eq!(rename.name, "New text file.txt");
+    s.files.typed("~", "explorer.rename.name", "Shopping.txt");
+    s.files.end_rename("~", true);
+    s.settle();
+    assert_eq!(s.names("~"), ["a.txt", "Shopping.txt"]);
+    s.click("~", "explorer.undo");
+    assert_eq!(
+        s.command("~", "explorer.undo-last").unwrap().text,
+        "Undo new text file"
+    );
+    s.click("~", "explorer.undo");
+    assert_eq!(s.names("~"), ["a.txt"]);
+}
+
+#[test]
+fn erasing_for_good_asks_first_and_leaves_nothing_in_the_trash() {
+    let mut s = Stage::with(&["a.txt", "b.txt", "Kept/x", "c.txt"], |service| {
+        service.keeps(&["~/Kept"]);
+    });
+    s.open("~");
+    s.select("~", &["Kept", "a.txt", "b.txt"]);
+    s.click("~", "explorer.erase");
+    let (text, more) = s.message().unwrap();
+    assert_eq!(text, "Erase these 3 items for good?");
+    assert_eq!(
+        more,
+        "They don't go to the Trash, and Undo can't bring them back."
+    );
+    let question = s.last().key.clone();
+    s.click(&question, "alert.cancel");
+    assert_eq!(s.names("~"), ["Kept", "a.txt", "b.txt", "c.txt"]);
+    s.click("~", "explorer.erase");
+    let question = s.last().key.clone();
+    s.click(&question, "alert.erase");
+    assert_eq!(s.names("~"), ["c.txt"]);
+    assert!(!s.exists("~/.local/share/Trash/files/a.txt"));
+    // What was kept there isn't any more, or an empty folder would come back.
+    assert!(s.service.kept().is_empty());
+    let undo = s.command("~", "explorer.undo-last").unwrap();
+    assert_eq!((undo.text.as_str(), undo.off), ("Can't undo erasing", true));
+}
+
+#[test]
+fn the_middle_button_opens_a_folder_in_a_window_of_its_own() {
+    let mut s = Stage::new(&["Music/a", "notes.txt"]);
+    s.open("~");
+    s.files.open_beside("~", OsStr::new("Music"));
+    s.files.open_beside("~", OsStr::new("notes.txt"));
+    let music = Node::Place(Place::Folder(s.path("~/Music")));
+    s.files.open_node_beside("~", &music);
+    s.settle();
+    let titles = s.files.windows().iter().map(|window| s.files.title(window));
+    assert_eq!(titles.collect::<Vec<_>>(), ["Home", "Music", "Music"]);
+}

@@ -19,6 +19,7 @@ pub(super) enum Then {
     /// Exactly these, and nothing that came in since the question.
     Erase(Vec<Trashed>),
     EraseCleared(Vec<String>),
+    EraseFiles(Vec<PathBuf>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -154,6 +155,7 @@ impl Explorer {
             Then::Trash(paths) => self.throw_away(parent.as_deref(), paths),
             Then::Erase(items) => self.erase(items),
             Then::EraseCleared(ids) => self.ask(Ask::EraseCleared(ids)),
+            Then::EraseFiles(paths) => self.erase_files(parent.as_deref(), paths),
         }
     }
 

@@ -20,6 +20,8 @@ pub enum WorkKind {
     Trash,
     /// To another device of the private network.
     Send,
+    /// For good.
+    Erase,
 }
 
 /// Something that copies or moves files right now.
@@ -73,6 +75,7 @@ impl Job {
             WorkKind::Move => format!("Move {what}"),
             WorkKind::Trash => format!("Move {what} to the Trash"),
             WorkKind::Send => format!("Send {what} to {}", self.device.name),
+            WorkKind::Erase => format!("Erase {what}"),
         }
     }
 
@@ -694,8 +697,11 @@ impl Explorer {
             };
             return any.then_some(Done::Final("Can't undo merging"));
         }
-        if work.kind == WorkKind::Trash {
-            return Some(Done::Trashed(done.trashed.clone()));
+        match work.kind {
+            WorkKind::Trash => return Some(Done::Trashed(done.trashed.clone())),
+            // What was stopped may have erased a part.
+            WorkKind::Erase => return Some(Done::Final(super::undo::ERASING)),
+            _ => {}
         }
         let (from, to) = done.landed.first()?;
         // It is kept at its new place first, and what it leaves behind goes with the next restart.
@@ -763,6 +769,14 @@ impl Explorer {
                 }
                 debug_assert!(!work.relocates || self.relocations.iter().all(|r| r.work != id));
             }
+            WorkKind::Erase => {
+                for (path, _) in &done.landed {
+                    if let Some(above) = path.parent() {
+                        self.leave_folders_in(path, &Place::Folder(above.to_owned()));
+                    }
+                    self.entries_leave(path);
+                }
+            }
             // That ends with `has_sent`.
             WorkKind::Send => return,
         }
@@ -787,7 +801,7 @@ impl Explorer {
             .iter()
             .filter_map(|(from, _)| from.parent().map(Path::to_owned))
             .collect();
-        if work.kind != WorkKind::Trash {
+        if !matches!(work.kind, WorkKind::Trash | WorkKind::Erase) {
             let new: Vec<PathBuf> = done
                 .landed
                 .iter()
@@ -828,6 +842,65 @@ impl Explorer {
             }
             self.alert(work.parent.as_deref(), Alert::note(title, text, more));
         }
+    }
+
+    // For good.
+
+    /// Asks before something goes that nothing brings back.
+    pub(super) fn ask_to_erase(&mut self, key: &str) {
+        let paths = self.chosen(key);
+        let (these, more) = match paths.as_slice() {
+            [] => return,
+            [one] => (
+                name_of(one),
+                "It doesn't go to the Trash, and Undo can't bring it back.",
+            ),
+            many => (
+                format!("these {}", words::items(many.len() as u64)),
+                "They don't go to the Trash, and Undo can't bring them back.",
+            ),
+        };
+        self.alert(
+            Some(key).filter(|key| *key != DESK),
+            Alert {
+                title: "Erase".into(),
+                icon: "warn",
+                text: format!("Erase {these} for good?"),
+                more: more.into(),
+                buttons: vec![
+                    AlertButton::main("Cancel", Then::Nothing),
+                    AlertButton::plain("Erase", Then::EraseFiles(paths)),
+                ],
+            },
+        );
+    }
+
+    pub(super) fn erase_files(&mut self, key: Option<&str>, paths: Vec<PathBuf>) {
+        // What isn't kept any more is still mounted until the next restart.
+        let kept = |path: &PathBuf| -> Vec<PathBuf> {
+            let rules = self.rules.as_ref().zip(self.home.short(path));
+            let kept = rules.map(|(rules, short)| rules.kept_at(&short));
+            let all = kept
+                .into_iter()
+                .flatten()
+                .chain(self.lapsing.iter().cloned());
+            let all = all.filter_map(|short| self.home.long(&short));
+            all.filter(|folder| is_in(folder, path)).collect()
+        };
+        let items = paths.iter().map(|path| (path.clone(), kept(path)));
+        let items = items.collect();
+        let work = self.turn();
+        self.works.insert(
+            work,
+            Job {
+                kind: WorkKind::Erase,
+                names: paths.iter().map(|path| name_of(path)).collect(),
+                parent: key.map(String::from),
+                ..Job::default()
+            },
+        );
+        self.ask(Ask::EraseFiles { work, items });
+        self.wait_for(work);
     }
 
     // The Trash.

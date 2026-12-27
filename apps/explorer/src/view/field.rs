@@ -123,6 +123,7 @@ impl Field {
                 }
             }
             (Some(item), MouseButton::Left) => self.select(item, mods, cx),
+            (Some(item), MouseButton::Middle) => cx.tell(What::OpenBeside(item)),
             (Some(item), MouseButton::Right) if !self.selection.contains(item) => {
                 self.select(item, Mods::NONE, cx);
             }

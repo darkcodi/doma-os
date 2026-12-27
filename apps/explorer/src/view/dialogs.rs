@@ -222,6 +222,7 @@ fn unlock_view(unlock: &Unlock, _: &ViewCx) -> View {
 fn on_its_way(work: &Work) -> View {
     let to = match work.kind {
         WorkKind::Trash => "trash",
+        WorkKind::Erase => "delete",
         WorkKind::Send => work.device.icon,
         WorkKind::Copy | WorkKind::Move => "folder",
     };
@@ -238,6 +239,7 @@ fn on_its_way(work: &Work) -> View {
 fn progress(work: &Work, _: &ViewCx) -> View {
     let name = match work.kind {
         WorkKind::Trash => "Moving to the Trash",
+        WorkKind::Erase => "Erasing",
         WorkKind::Copy => "Copying",
         WorkKind::Move => "Moving",
         WorkKind::Send => "Sending",
@@ -268,6 +270,7 @@ fn question(work: &Work, cx: &ViewCx) -> View {
         WorkKind::Copy => "copied",
         WorkKind::Move | WorkKind::Trash => "moved",
         WorkKind::Send => "sent",
+        WorkKind::Erase => "erased",
     };
     let (bold, more, buttons) = match &work.question {
         Some(Question::Taken {

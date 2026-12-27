@@ -25,6 +25,7 @@ pub(super) enum Done {
     Moved(Vec<Placed>),
     Copied(Vec<Placed>),
     NewFolder(PathBuf),
+    NewFile(PathBuf),
     Trashed(Vec<Trashed>),
     /// Out of the Trash, and where it is now.
     PutBack(Vec<PathBuf>),
@@ -62,7 +63,7 @@ impl Explorer {
             Done::Moved(files) | Done::Copied(files) => files.is_empty(),
             Done::Trashed(files) => files.is_empty(),
             Done::PutBack(files) => files.is_empty(),
-            Done::Renamed { .. } | Done::NewFolder(_) | Done::Final(_) => false,
+            Done::Renamed { .. } | Done::NewFolder(_) | Done::NewFile(_) | Done::Final(_) => false,
         };
         if empty {
             return;
@@ -118,6 +119,10 @@ impl Explorer {
             Done::Copied(files) => self.take_back(WorkKind::Trash, files, words, key),
             Done::NewFolder(folder) => {
                 let new = Placed::new(folder, Some(Like::Empty));
+                self.take_back(WorkKind::Trash, vec![new], words, key);
+            }
+            Done::NewFile(file) => {
+                let new = Placed::new(file, None);
                 self.take_back(WorkKind::Trash, vec![new], words, key);
             }
             Done::PutBack(files) => {
@@ -242,6 +247,7 @@ impl Done {
             Done::Moved(_) => "Undo move",
             Done::Copied(_) => "Undo copy",
             Done::NewFolder(_) => NEW_FOLDER,
+            Done::NewFile(_) => "Undo new text file",
             Done::Trashed(_) => "Undo delete",
             Done::PutBack(_) => "Undo put back",
             Done::Final(why) => why,

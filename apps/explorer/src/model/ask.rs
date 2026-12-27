@@ -48,6 +48,8 @@ pub enum Ask {
     /// Where a link leads.
     Follow(PathBuf),
     NewFolder(PathBuf),
+    /// Makes an empty text file in this folder.
+    NewFile(PathBuf),
     Rename {
         from: PathBuf,
         to: PathBuf,
@@ -65,6 +67,11 @@ pub enum Ask {
     TakeBack {
         work: u64,
         things: Vec<Thing>,
+    },
+    /// Erases these for good. With each of them the folders at or in it that Doma keeps, and may empty.
+    EraseFiles {
+        work: u64,
+        items: Vec<(PathBuf, Vec<PathBuf>)>,
     },
     /// Removes the originals that a transfer has held back.
     Finish(u64),
@@ -299,6 +306,7 @@ pub enum News {
         installer: bool,
     },
     NewFolder(Result<PathBuf, Sentence>),
+    NewFile(Result<PathBuf, Sentence>),
     Renamed {
         from: PathBuf,
         to: PathBuf,

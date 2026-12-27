@@ -1229,6 +1229,7 @@ fn the_desktop_looks_like_the_mock() {
             "Undo",
             "",
             "New folder",
+            "New text file",
             "Open in Terminal",
             "",
             "Change the wallpaper…",
@@ -1317,4 +1318,27 @@ fn at_rest_nothing_is_drawn() {
     s.app.pass(Duration::from_secs(60));
     s.app.wait();
     assert_eq!(s.app.counts().frames, before.frames);
+}
+
+#[test]
+fn a_mouse_has_more_than_two_buttons() {
+    let mut s = home("buttons");
+    s.app
+        .click_with("explorer.item.Music", MouseButton::Middle, Mods::NONE);
+    s.app.wait();
+    let titles = |s: &Screen| -> Vec<String> {
+        let windows = s.app.windows();
+        windows.iter().map(|window| window.title.clone()).collect()
+    };
+    assert_eq!(titles(&s), ["Home", "Music"]);
+    s.app.activate_window("~");
+    s.app.double_click("explorer.item.Music");
+    s.app.wait();
+    s.app.press_button(MouseButton::Back);
+    s.app.release_button(MouseButton::Back);
+    s.app.wait();
+    assert_eq!(titles(&s), ["Home", "Music"]);
+    s.app.press_button(MouseButton::Forward);
+    s.app.wait();
+    assert_eq!(titles(&s), ["Music", "Music"]);
 }
