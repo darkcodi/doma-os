@@ -9,14 +9,13 @@
 {
   name = "doma-firefox";
   test = "firefox";
-  # Every color of Doma, and one that only its picture for Reload has.
-  facts = (lib.importTOML ../../crates/look/assets/look.toml).color // {
-    reload = lib.head (
-      builtins.match ".*fill=\"(#[0-9A-F]{6})\".*" (
-        lib.readFile ../../crates/look/assets/icons/16/refresh.svg
-      )
+  # Every color of Doma, and the icons that the test looks for.
+  facts =
+    (lib.importTOML ../../crates/look/assets/look.toml).color
+    // lib.genAttrs' [ "back" "menu" "new-tab" "refresh" ] (
+      name:
+      lib.nameValuePair "icon-${name}" (lib.readFile (../../crates/look/assets/icons/16 + "/${name}.svg"))
     );
-  };
   nodes.machine =
     { lib, ... }:
     {

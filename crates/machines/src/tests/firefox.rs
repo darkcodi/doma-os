@@ -17,11 +17,33 @@ const SERVICE: &str = "systemctl --user show -P ActiveState doma-firefox-look";
 /// How long a part has to get its look once the page is there.
 const A_WHILE: Duration = Duration::from_secs(20);
 
-/// A color from `look.toml`, or that of the picture for Reload.
+/// A color from `look.toml`.
 fn doma(name: &str) -> [u8; 3] {
-    let text = fact(name);
+    color(&fact(name))
+}
+
+fn color(text: &str) -> [u8; 3] {
     let digits = |at: usize| u8::from_str_radix(&text[at..at + 2], 16).expect("two digits");
     [digits(1), digits(3), digits(5)]
+}
+
+/// The places and colors of an icon's pixels. Its file has a row of boxes for each color.
+fn icon(name: &str) -> BTreeMap<(usize, usize), [u8; 3]> {
+    let paths = Regex::new(r#"<path fill="(#\w{6})" d="([^"]+)""#).expect("it is right");
+    let boxes = Regex::new(r"M(\d+) (\d+)h(\d+)v(\d+)").expect("it is right");
+    let mut pixels = BTreeMap::new();
+    for path in paths.captures_iter(&fact(&format!("icon-{name}"))) {
+        for part in boxes.captures_iter(&path[2]) {
+            let [x, y, width, height] = [1, 2, 3, 4].map(|at| part[at].parse().expect("a number"));
+            for (x, y) in
+                (x..x + width).flat_map(|x: usize| (y..y + height).map(move |y: usize| (x, y)))
+            {
+                pixels.insert((x, y), color(&path[1]));
+            }
+        }
+    }
+    assert!(pixels.len() > 20, "nobody can read the icon {name}");
+    pixels
 }
 
 // --- What is in a picture
@@ -56,11 +78,54 @@ fn has_raised_edge(picture: &Picture, height: usize) -> bool {
     })
 }
 
+/// Whether this icon of Doma is anywhere, pixel by pixel.
+fn has_icon(picture: &Picture, name: &str) -> bool {
+    let icon = icon(name);
+    let (width, height) = (
+        picture.width.saturating_sub(16),
+        picture.height.saturating_sub(16),
+    );
+    let mut places = (0..=height).flat_map(|top| (0..=width).map(move |left| (left, top)));
+    places.any(|(left, top)| {
+        icon.iter()
+            .all(|((x, y), color)| picture.at(left + x, top + y) == *color)
+    })
+}
+
+/// Whether a line is selected: a bar that is as high as one.
+fn has_selection(picture: &Picture) -> bool {
+    let is_selected = |y: &usize| in_row(picture, *y, doma("select")) > 80;
+    (0..picture.height).filter(is_selected).count() >= 12
+}
+
+/// Nobody takes these bars for those of a normal window: they are mostly in other colors than Doma's grey, as Firefox draws them,
+/// or a large part is purple.
+fn is_private(bars: &Picture, normal: &Picture) -> bool {
+    let face = |picture: &Picture| share(picture, doma("face"));
+    let is_drawn = share(bars, doma("doc")) < 0.5;
+    is_drawn && face(bars) < face(normal) / 2.0 || purple(bars) > purple(normal) + 0.1
+}
+
+/// How much is of any purple, light or dark: more blue than red, and more red than green.
+fn purple(picture: &Picture) -> f64 {
+    let is_purple = |[red, green, blue]: &[u8; 3]| {
+        *blue > red.saturating_add(30) && *red > green.saturating_add(8)
+    };
+    picture.pixels().filter(is_purple).count() as f64 / (picture.width * picture.height) as f64
+}
+
 // --- Firefox
 
+fn all_windows() -> Vec<Value> {
+    let mut all = windows();
+    all.retain(|window| text(&window["app"]).contains("firefox"));
+    all
+}
+
+/// The one in front.
 fn window() -> Option<Value> {
-    let is_firefox = |window: &Value| text(&window["app"]).contains("firefox");
-    windows().into_iter().find(is_firefox)
+    let mut all = all_windows().into_iter();
+    all.find(|window| window["active"] == true)
 }
 
 /// What is inside of its window right now.
@@ -125,36 +190,37 @@ const BARS: &[Part] = &[
     ("the edge of the address field", |bars| {
         sunk_field(bars).is_some()
     }),
-    ("the picture for Reload", |bars| {
-        bars.pixels().filter(|one| *one == doma("reload")).count() > 8
-    }),
+    ("the icon for Reload", |bars| has_icon(bars, "refresh")),
+    ("the icon for a new tab", |bars| has_icon(bars, "new-tab")),
+    ("the icon for Firefox's menu", |bars| has_icon(bars, "menu")),
 ];
 
-/// Of the whole window, with an open menu and one of its lines marked.
-const MENU: &[Part] = &[
-    ("the ground and the edge of a menu", |inside| {
-        has_raised_edge(inside, 100)
-    }),
-    ("the marked line in a menu", |inside| {
-        let is_marked = |y: &usize| in_row(inside, *y, doma("select")) > 80;
-        (0..inside.height).filter(is_marked).count() >= 12
-    }),
-];
+/// Of the whole window with an open menu, and then with one of its lines marked.
+const MENU: &[Part] = &[("the ground and the edge of a menu", |inside| {
+    has_raised_edge(inside, 100)
+})];
+const MARKED: &[Part] = &[("the marked line in a menu", has_selection)];
 
 /// Of what is below the bars.
-const SETTINGS: &[Part] = &[("the ground of its settings", |page| {
-    share(page, doma("face")) > 0.6
-})];
+const SETTINGS: &[Part] = &[
+    ("the ground of its settings", |page| {
+        share(page, doma("face")) > 0.6
+    }),
+    ("the chosen page in its settings", has_selection),
+];
+
+fn others(parts: &[Part], picture: &Picture) -> Vec<&'static str> {
+    let others = parts
+        .iter()
+        .filter(|(_, is_like_doma)| !is_like_doma(picture));
+    others.map(|(name, _)| *name).collect()
+}
 
 /// Waits until all of them do. Returns the names of those that never did.
 fn like_mozilla(parts: &[Part], look: impl Fn() -> Picture) -> Vec<&'static str> {
     let begin = Instant::now();
     loop {
-        let picture = look();
-        let others = parts
-            .iter()
-            .filter(|(_, is_like_doma)| !is_like_doma(&picture));
-        let others: Vec<_> = others.map(|(name, _)| *name).collect();
+        let others = others(parts, &look());
         if others.is_empty() || begin.elapsed() > A_WHILE {
             return others;
         }
@@ -175,18 +241,32 @@ fn looks_like_doma(photos: &str) {
 
     // The menu bar is there, too, or nothing would open.
     press("alt-f");
-    press("down");
     others.extend(like_mozilla(MENU, inside));
+    press("down");
+    others.extend(like_mozilla(MARKED, inside));
     photo(&format!("{photos}-menu"));
     press("esc");
     press("esc");
+    wait_until(SOON, "the menu is still open", || {
+        !has_raised_edge(&inside(), 100)
+    });
 
+    let before = bars(height);
     press("ctrl-l");
+    // The address is marked. What comes earlier than that gets lost.
+    wait_until(SOON, "nobody can type an address", || {
+        bars(height) != before
+    });
     machine().send_chars("about:preferences\n");
     wait_until(PATIENCE, "Firefox doesn't show its settings", || {
         let inside = inside();
         in_row(&inside, inside.height - 1, GREEN) == 0
     });
+    // There is something to go back to now.
+    others.extend(like_mozilla(
+        &[("the icon for Back", |bars| has_icon(bars, "back"))],
+        || bars(height),
+    ));
     others.extend(like_mozilla(SETTINGS, || {
         let inside = inside();
         inside.part(0, height, inside.width, inside.height - height)
@@ -224,6 +304,22 @@ pub fn test() {
     subtest("So does the next one");
     quit();
     looks_like_doma("02-again");
+
+    subtest("A private window looks like no other");
+    let height = open();
+    let normal = bars(height);
+    press("ctrl-shift-p");
+    wait_until(SOON, "there is no private window", || {
+        all_windows().len() == 2 && window().is_some()
+    });
+    wait_until(A_WHILE, "a private window looks like a normal one", || {
+        is_private(&bars(height), &normal)
+    });
+    photo("03-private");
+    press("ctrl-shift-w");
+    wait_until(SOON, "the private window is still open", || {
+        all_windows().len() == 1 && window().is_some()
+    });
     quit();
 
     subtest("A style sheet of the person stays, and Firefox has its colors");
@@ -239,7 +335,13 @@ pub fn test() {
         "Firefox doesn't have the color of the person",
         || share(&bars(height), PINK) > 0.05,
     );
-    photo("03-own");
+    // Without Doma's, only the grey is left, which comes from the preferences. So everything above does notice.
+    let others = others(BARS, &bars(height));
+    assert_eq!(
+        others,
+        BARS[1..].iter().map(|(name, _)| *name).collect::<Vec<_>>()
+    );
+    photo("04-own");
     quit();
     assert_eq!(amber(format!("cat {own}/userChrome.css")).trim(), sheet);
 
