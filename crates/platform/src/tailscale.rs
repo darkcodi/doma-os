@@ -316,27 +316,39 @@ fn sendable(file: &Path) -> Result<u64> {
     }
 }
 
-/// Where a file is until all of it has come. Explorer hides what begins like this (`UNFINISHED` in `apps/explorer/src/disk`).
+/// Explorer never shows what begins like this (`UNFINISHED` in `apps/explorer/src/disk`).
+const UNFINISHED: &str = ".doma-unfinished-";
+/// The most bytes that the name of a file can have.
+const LONGEST: usize = 255;
+
+/// Where a file is until all of it has come.
 fn unfinished(folder: &Path) -> PathBuf {
     use std::hash::{BuildHasher, Hasher};
     let new = std::hash::RandomState::new().build_hasher().finish();
-    folder.join(format!(".doma-unfinished-{new:016x}"))
+    folder.join(format!("{UNFINISHED}{new:016x}"))
 }
 
 /// Gives a file that has come completely its name, or the next one that is free. Both are in the same folder.
 fn settle(whole: &Path, folder: &Path, name: &str) -> std::io::Result<PathBuf> {
-    // tailscaled refuses such names, too. But they come from strangers.
-    let plain = !name.is_empty() && name != "." && name != ".." && !name.contains(['/', '\0']);
+    // tailscaled refuses most of them, too. But they come from strangers.
+    let path = name.is_empty() || name == "." || name == ".." || name.contains(['/', '\0']);
+    let plain = !path && !name.starts_with(UNFINISHED);
     let name = if plain { name } else { "Received file" };
     let (stem, ending) = match name.rsplit_once('.') {
-        Some((stem, ending)) if !stem.is_empty() => (stem, format!(".{ending}")),
+        Some((stem, ending)) if !stem.is_empty() && ending.len() < 50 => {
+            (stem, format!(".{ending}"))
+        }
         _ => (name, String::new()),
     };
     let mut number = 1;
     loop {
         let to = folder.join(match number {
             1 => name.to_owned(),
-            _ => format!("{stem} {number}{ending}"),
+            _ => {
+                let after = format!(" {number}{ending}");
+                let room = stem.floor_char_boundary(LONGEST - after.len());
+                format!("{}{after}", &stem[..room])
+            }
         });
         let moved = match rustix::fs::renameat_with(CWD, whole, CWD, &to, RenameFlags::NOREPLACE) {
             // Some drives can't promise it. Looking first is the best that is left.
@@ -405,6 +417,7 @@ mod tests {
             (".profile", ".profile 2"),
             ("../escaped", "Received file"),
             ("..", "Received file 2"),
+            (".doma-unfinished-1", "Received file 3"),
         ] {
             let whole = unfinished(folder);
             std::fs::write(&whole, "theirs").unwrap();
@@ -412,5 +425,22 @@ mod tests {
             assert!(!whole.exists());
         }
         assert_eq!(std::fs::read(folder.join("notes.txt")).unwrap(), b"mine");
+    }
+
+    #[test]
+    fn a_received_file_with_the_longest_name_finds_a_free_one() {
+        let folder = tempfile::tempdir().unwrap();
+        let folder = folder.path();
+        for name in [
+            "\u{fc}".repeat(125) + ".text",
+            format!("x.{}", "y".repeat(253)),
+        ] {
+            for _ in 0..2 {
+                let whole = unfinished(folder);
+                std::fs::write(&whole, "theirs").unwrap();
+                settle(&whole, folder, &name).unwrap();
+            }
+        }
+        assert_eq!(std::fs::read_dir(folder).unwrap().count(), 4);
     }
 }
