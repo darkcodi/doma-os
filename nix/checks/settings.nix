@@ -642,6 +642,19 @@ let
       ];
     };
 
+    # The journal is in persistent storage, so something has to say how large it may be.
+    the-journal-has-a-limit = {
+      expr = {
+        inherit (plain.services.journald.settings.Journal) SystemMaxUse MaxRetentionSec;
+        inherit (plain.systemd.coredump.settings.Coredump) MaxUse;
+      };
+      expected = {
+        SystemMaxUse = "1G";
+        MaxRetentionSec = "3month";
+        MaxUse = "1G";
+      };
+    };
+
     # Firefox too, whichever package it is from. The sheets are where the links in its profiles lead.
     firefox-looks-like-doma = {
       expr =

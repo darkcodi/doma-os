@@ -98,7 +98,14 @@ fn stays(page: &Storage, desk: &Desk) -> View {
     let always = parts::words("", "The version before the current one always stays.")
         .soft()
         .margins(8.0, 0.0, 0.0, 0.0);
-    column([stays, always])
+    // `nix/modules/journal.nix` says so.
+    let journal = parts::words(
+        "settings.storage.journal",
+        "What Event Viewer shows stays for three months, and takes 1 GB at most.",
+    )
+    .soft()
+    .margins(2.0, 0.0, 0.0, 0.0);
+    column([stays, always, journal])
 }
 
 fn key(id: &str, paint: Paint, name: &str, size: Option<u64>) -> View {

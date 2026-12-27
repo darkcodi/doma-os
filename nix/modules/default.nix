@@ -27,6 +27,7 @@
     ./hardware.nix
     ./helpers.nix
     ./home.nix
+    ./journal.nix
     ./keys.nix
     ./nix.nix
     ./options.nix
