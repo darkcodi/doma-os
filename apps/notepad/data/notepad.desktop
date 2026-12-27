@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Notepad
+Comment=Write and read plain text
+Icon=accessories-text-editor
+Exec=doma-notepad %F
+StartupWMClass=notepad
+Categories=Utility;TextEditor;
+Keywords=text;editor;notes;write;
+MimeType=text/plain;text/markdown;text/x-log;text/csv;text/tab-separated-values;text/css;text/javascript;text/x-python;text/x-rust;text/x-csrc;text/x-chdr;text/x-c++src;text/x-java;text/x-nix;text/x-diff;text/x-patch;text/x-readme;text/x-makefile;text/x-cmake;text/x-tex;text/x-lua;text/x-ruby;text/x-perl;text/x-go;text/x-sql;application/toml;application/json;application/yaml;application/x-yaml;application/xml;text/xml;application/x-shellscript;text/x-shellscript;application/javascript;application/x-desktop;application/sql;
