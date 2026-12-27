@@ -1,5 +1,6 @@
 //! Acceptance tests 17, 21 and 23 in docs/TESTING.md, on a real display: another build of the desktop takes over while Explorer
-//! and a terminal with a half-written line stay open, also while the session is locked. The lock screen and the compositor
+//! and two terminals with half-written lines stay open, also while the session is locked. One is Doma's own, which goes over to
+//! the next desktop by itself, and the app proxy brings Foot there. The lock screen and the compositor
 //! are killed while it is locked. And a display layout that nobody confirms goes back.
 //!
 //! The system is switched before each replacement, as Activate does it. That Activate then has the desktop replaced is tested
@@ -51,7 +52,8 @@ fn session_manager() -> (String, String) {
 /// Where the windows of apps are, by app.
 fn places() -> BTreeMap<String, (Value, Value)> {
     let mut windows = windows();
-    windows.retain(|window| window["app"] == "explorer" || window["app"] == "foot");
+    let stay = ["explorer", "foot", "terminal"];
+    windows.retain(|window| stay.contains(&text(&window["app"])));
     let place = |window: &Value| (window["bounds"].clone(), window["maximized"].clone());
     windows
         .iter()
@@ -67,25 +69,30 @@ fn nothing_shows() {
     assert!(seen.is_empty(), "behind the lock screen: {:?}", apps(&seen));
 }
 
-/// What was open before a replacement: where it was, and the process of the terminal.
+/// What was open before a replacement: where it was, and the processes of the terminals.
 struct Open {
     places: BTreeMap<String, (Value, Value)>,
-    foot: String,
+    terminals: String,
 }
 
 impl Open {
     fn now() -> Open {
         Open {
             places: places(),
-            foot: machine().succeed("pgrep -x foot"),
+            terminals: Open::terminals(),
         }
+    }
+
+    fn terminals() -> String {
+        machine().succeed("pgrep -x foot && pgrep -x doma-terminal")
     }
 
     fn is_still_there(&self) {
         wait_for_window("explorer");
         wait_for_window("foot");
+        wait_for_window("terminal");
         assert_eq!(places(), self.places);
-        assert_eq!(machine().succeed("pgrep -x foot"), self.foot);
+        assert_eq!(Open::terminals(), self.terminals);
     }
 }
 
@@ -94,8 +101,13 @@ pub fn test() {
     machine().start();
     started();
 
-    subtest("Explorer, and a terminal with a line that nobody has sent");
+    subtest("Explorer, and two terminals with a line that nobody has sent");
     start_fresh();
+    open_app("terminal");
+    wait_for_window("terminal");
+    shows("terminal", id("terminal.screen").is("focused", true));
+    machine().send_chars("echo unsent > own");
+    screen_settles();
     open_app("foot");
     wait_for_window("foot");
     machine().send_chars("echo unsaved > typed");
@@ -119,7 +131,7 @@ pub fn test() {
         in_session("sh -c 'WAYLAND_DISPLAY=wayland-doma-0 wl-paste -n'"),
         "copied"
     );
-    machine().fail("test -e /home/amber/typed");
+    machine().fail("test -e /home/amber/typed || test -e /home/amber/own");
     photo("02-after");
 
     subtest("Back to the one before while the session is locked");
@@ -157,6 +169,9 @@ pub fn test() {
     }
     machine().send_chars("\n");
     machine().wait_until_succeeds_within("grep -x unsaved /home/amber/typed", PATIENCE);
+    click("terminal", id("terminal.screen"));
+    machine().send_chars("\n");
+    machine().wait_until_succeeds_within("grep -x unsent /home/amber/own", PATIENCE);
 
     subtest("A layout that nobody confirms goes back");
     open_page("Displays");
