@@ -36,6 +36,9 @@ let
     else
       text;
 
+  # What somebody sends through this computer without coming from Tailscale. Answers aren't new.
+  strangers = "! -i ${config.services.tailscale.interfaceName} -m conntrack --ctstate NEW -j DROP";
+
   # `us(intl),de` is one text in the profile, and two lists for the keyboard: `us,de` and `intl,`.
   layouts = map (
     layout:
@@ -88,6 +91,9 @@ in
       # A setup from an older build doesn't name it, and nothing was refused then.
       "--shields-up=${lib.boolToString (!(setup.services.tailscale-incoming or true))}"
     ];
+    # The owner can let other devices go to the internet through this computer, and that needs no build. The kernel has to
+    # pass on what isn't meant for this computer then.
+    useRoutingFeatures = "server";
   };
   # Runs again with every start of tailscaled, and when a new version of the system has other flags.
   systemd.services.tailscaled-set = lib.mkIf (service "tailscale") {
@@ -128,8 +134,18 @@ in
   networking = {
     hostName = config.doma.computer;
     networkmanager.enable = true;
-    firewall.allowedTCPPorts = setup.network.open-ports;
-    firewall.allowedUDPPorts = setup.network.open-ports;
+    firewall = {
+      allowedTCPPorts = setup.network.open-ports;
+      allowedUDPPorts = setup.network.open-ports;
+      # With Tailscale, the kernel passes things on, and would do that for a stranger in the same Wi-Fi, too.
+      extraCommands = lib.mkIf (service "tailscale") ''
+        ip46tables -D FORWARD ${strangers} 2> /dev/null || true
+        ip46tables -A FORWARD ${strangers}
+      '';
+      extraStopCommands = lib.mkIf (service "tailscale") ''
+        ip46tables -D FORWARD ${strangers} 2> /dev/null || true
+      '';
+    };
     proxy.default =
       if setup.network.proxy or null == null then null else word "network.proxy" setup.network.proxy;
     nameservers = map (word "network.dns") setup.network.dns;

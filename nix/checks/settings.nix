@@ -209,6 +209,35 @@ let
         ]
       ];
     };
+    # An exit node passes on what comes from Tailscale. Nobody else gets anywhere through this computer.
+    what-this-computer-passes-on = {
+      expr =
+        map
+          (
+            on:
+            let
+              inherit (configWith { setup.services.tailscale = on; }) boot networking;
+            in
+            [
+              (boot.kernel.sysctl."net.ipv4.conf.all.forwarding" or false)
+              (lib.hasInfix "-A FORWARD ! -i tailscale0" networking.firewall.extraCommands)
+            ]
+          )
+          [
+            false
+            true
+          ];
+      expected = [
+        [
+          false
+          false
+        ]
+        [
+          true
+          true
+        ]
+      ];
+    };
     sign-ins-of-services-are-kept = {
       expr = lib.subtractLists (kept plain) (kept full);
       expected = [
