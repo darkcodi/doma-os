@@ -290,7 +290,6 @@ mod tests {
         let folders = Folders {
             home: home.path().into(),
             profile: fake.world().profile.root().into(),
-            cache: home.path().join(".cache"),
         };
         let bench = Bench::new(fake, vec![Box::new(Storage::new(folders))]);
         (bench, home)

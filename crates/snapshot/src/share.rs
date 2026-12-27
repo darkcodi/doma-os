@@ -21,7 +21,7 @@ use crate::limits::{Limits, size};
 use crate::{Computer, Options, Snapshot, Source, git, lock, resolve_with};
 use age::secrecy::{ExposeSecret, SecretString};
 use doma_profile::{
-    FileRule, Format, Kind, Problems, Profile, Schema, Scope, Setup, check_folder, default_folders,
+    FileRule, Kind, Problems, Profile, Schema, Scope, Setup, check_folder, default_folders,
     differences, file_rule, leave_out_passwords, looks_secret,
 };
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
@@ -1049,7 +1049,7 @@ fn may_be_named(
 /// Calls `f` with every file of the profile that a setting names.
 fn each_asset(kind: &Kind, value: &mut Json, f: &mut dyn FnMut(&mut String)) {
     match (kind, value) {
-        (Kind::Text { format }, Json::String(text)) if *format == Format::Asset => f(text),
+        (Kind::Text { format }, Json::String(text)) if format.names_file(text) => f(text),
         (Kind::List { of, .. }, Json::Array(items)) => {
             items.iter_mut().for_each(|item| each_asset(of, item, f));
         }

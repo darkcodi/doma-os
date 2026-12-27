@@ -141,6 +141,8 @@ pub enum Format {
     HomePath,
     /// A file in the profile, relative to the file that names it.
     Asset,
+    /// The same, or the name of a picture that every Doma has: `doma:harbor`.
+    Picture,
     /// A release or the address of a fork.
     Build,
     /// `20:00`.
@@ -440,7 +442,7 @@ fn current() -> Schema {
             "appearance.wallpaper",
             Live,
             table(vec![
-                needs("file", text(Format::Asset)),
+                needs("file", text(Format::Picture)),
                 may_have("fit", choice(&["fill", "fit", "stretch", "center", "tile"]))
                     .starts_as("fill"),
             ]),
@@ -704,7 +706,25 @@ pub(crate) enum Misfit {
     Sentence(String, String),
 }
 
+const FROM_DOMA: &str = "doma:";
+
+/// `harbor` for `doma:harbor`: a picture that comes with Doma, so that no file goes along with the profile.
+pub fn from_doma(file: &str) -> Option<&str> {
+    let name = file.strip_prefix(FROM_DOMA)?;
+    let fits = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-';
+    (!name.is_empty() && name.chars().all(fits)).then_some(name)
+}
+
 impl Format {
+    /// Whether a text of this format is the path of a file in the profile, which goes wherever the profile goes.
+    pub fn names_file(self, text: &str) -> bool {
+        match self {
+            Format::Asset => true,
+            Format::Picture => from_doma(text).is_none(),
+            _ => false,
+        }
+    }
+
     /// Fits after "has to be".
     fn expected(self) -> &'static str {
         match self {
@@ -715,6 +735,9 @@ impl Format {
             Format::Folder => "a folder such as \"~/Documents\"",
             Format::HomePath => "a path such as \"~/test.txt\"",
             Format::Asset => "a file in the profile such as \"assets/harbor.jpg\"",
+            Format::Picture => {
+                "a file in the profile such as \"assets/beach.jpg\", or one of Doma's pictures such as \"doma:harbor\""
+            }
             Format::Build => {
                 "a release such as \"1.0\" or an address such as \"https://example.org/doma#main\""
             }
@@ -798,6 +821,7 @@ impl Format {
         }
         match self {
             Format::Line | Format::Asset | Format::Unknown => true,
+            Format::Picture => !text.starts_with(FROM_DOMA) || from_doma(text).is_some(),
             // These have checks of their own.
             Format::Command | Format::Folder | Format::HomePath | Format::Keys => true,
             Format::ProfileName => text.chars().count() <= 80,

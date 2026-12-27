@@ -43,7 +43,7 @@ pub fn view(page: &Appearance, desk: &Desk, cx: &ViewCx) -> View {
         drop_down(FIT, fit, fits)
             .name("Fit")
             .profile_key("appearance.wallpaper")
-            .enabled(ready),
+            .enabled(ready && page.can_fit(desk)),
     ])
     .width(BESIDE)
     .rigid();

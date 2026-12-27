@@ -7,8 +7,6 @@ pub struct Folders {
     pub home: PathBuf,
     /// The profile repository.
     pub profile: PathBuf,
-    /// For Doma's own wallpapers as files. Can be made again at any time.
-    pub cache: PathBuf,
 }
 
 impl Folders {
@@ -21,9 +19,6 @@ impl Folders {
         let home = named("HOME").unwrap_or_else(|| "/".into());
         Folders {
             profile: named("DOMA_PROFILE").unwrap_or_else(|| home.join(".config/doma")),
-            cache: named("XDG_CACHE_HOME")
-                .unwrap_or_else(|| home.join(".cache"))
-                .join("doma/wallpapers"),
             home,
         }
     }

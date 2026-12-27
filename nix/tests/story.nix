@@ -72,7 +72,7 @@ in
 
       REPOSITORY = "git@${nodes.home.networking.primaryIPAddress}:amber/profile.git"
       MESSAGE = "Set up my animation studio"
-      WALLPAPER = "assets/harbor.jpg"
+      WALLPAPER = "doma:harbor"
       machine = desktop
 
 
@@ -201,7 +201,7 @@ in
           click("taskbar", id="taskbar.changes")
           shows("changes", {"checked": True}, id="changes.change.app-foot")
           shows("changes", {"checked": True}, id="changes.change.cut-Super-B")
-          shows("changes", {"checked": True, "name": "Wallpaper: harbor.jpg"}, id="changes.change.wallpaper")
+          shows("changes", {"checked": True, "name": "Wallpaper: Harbor"}, id="changes.change.wallpaper")
           click("changes", id="changes.show-diff")
           shows("changes", role="window", name="Diff")
           photo("09-the-changes")

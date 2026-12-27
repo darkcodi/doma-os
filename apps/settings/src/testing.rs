@@ -31,7 +31,7 @@ name = "Animation studio"
 build = "1.0"
 
 [appearance]
-wallpaper = { file = "assets/default.jpg", fit = "fill" }
+wallpaper = { file = "doma:default" }
 
 [night-light]
 on = true
@@ -107,9 +107,6 @@ impl Fake {
         let root = folder.path();
         std::fs::write(root.join("doma.toml"), profile).expect("write doma.toml");
         std::fs::create_dir(root.join("assets")).expect("make assets");
-        for name in ["default", "harbor", "meadow", "dunes"] {
-            std::fs::write(root.join(format!("assets/{name}.jpg")), name).expect("write a picture");
-        }
         if computers.len() > 1 {
             for name in computers {
                 let host = root.join("hosts").join(name);

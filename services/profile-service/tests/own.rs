@@ -187,7 +187,7 @@ async fn a_wallpaper_from_outside_is_copied_once() {
         computer.read(".config/doma/assets/harbor-2.jpg"),
         "another picture"
     );
-    assert_eq!(computer.read(".config/doma/assets/harbor.jpg"), "a picture");
+    assert!(!computer.home(".config/doma/assets/harbor.jpg").exists());
 
     assert_eq!(
         error(computer.apply(&[pick("~/nothing.jpg".into())]).await).0,
@@ -197,6 +197,47 @@ async fn a_wallpaper_from_outside_is_copied_once() {
         error(computer.apply(&[pick("~/Pictures".into())]).await).0,
         "Refused"
     );
+}
+
+#[tokio::test]
+async fn a_wallpaper_that_was_only_tried_leaves_nothing_behind() {
+    let mut computer = Computer::empty().await;
+    computer.write(".config/doma/doma.toml", PROFILE);
+    computer.write(".config/doma/assets/mine.jpg", "put here by hand");
+    computer.commit_by_hand();
+    computer.start().await;
+    let pick = |file: &str| set("appearance.wallpaper", json!({ "file": file }));
+    let files = || {
+        let all = std::fs::read_dir(computer.home(".config/doma/assets")).unwrap();
+        let mut names: Vec<String> = all
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    };
+    for name in ["sea.jpg", "hills.jpg"] {
+        computer.write(&format!("Pictures/{name}"), name);
+        computer
+            .apply(&[pick(&format!("~/Pictures/{name}"))])
+            .await
+            .unwrap();
+    }
+    assert_eq!(files(), ["hills.jpg", "mine.jpg"]);
+    // Doma's own are only a name.
+    for name in ["doma:harbor", "doma:lake"] {
+        computer.apply(&[pick(name)]).await.unwrap();
+    }
+    assert_eq!(files(), ["mine.jpg"]);
+    let changes = computer.status().await.uncommitted;
+    let texts: Vec<&str> = changes.iter().map(|c| &*c.difference.text).collect();
+    assert_eq!(texts, ["Wallpaper: Lake"]);
+    assert_eq!(changes[0].files, ["doma.toml"]);
+    // What the owner has put there stays, whatever the wallpaper is.
+    computer.apply(&[pick("assets/mine.jpg")]).await.unwrap();
+    computer.apply(&[pick("doma:lake")]).await.unwrap();
+    assert_eq!(files(), ["mine.jpg"]);
+    let (name, text) = error(computer.apply(&[pick("doma:../x")]).await);
+    assert_eq!(name, "Refused", "{text}");
 }
 
 #[tokio::test]

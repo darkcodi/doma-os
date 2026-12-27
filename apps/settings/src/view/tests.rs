@@ -55,7 +55,6 @@ impl Screen {
         let folders = Folders {
             home: home.path().into(),
             profile: fake.world().profile.root().into(),
-            cache: home.path().join(".cache/doma/wallpapers"),
         };
         let (service, address) = (fake.clone(), page.to_owned());
         let mut app = Harness::new(APP, move |mut start, cx| {
@@ -156,28 +155,6 @@ fn home() -> TempDir {
     home
 }
 
-/// The profile without the pictures that the fake puts into it.
-fn fake() -> Fake {
-    bare(Fake::new())
-}
-
-fn bare(fake: Fake) -> Fake {
-    let assets = fake.world().profile.root().join("assets");
-    for name in ["harbor", "meadow", "dunes"] {
-        fs::remove_file(assets.join(format!("{name}.jpg"))).unwrap();
-    }
-    // Something that can be decoded, and looks like the mock.
-    use crate::pages::appearance::Gallery;
-    let look = gallery::Look(LookPlace::built_in());
-    let small = look.small("default", 1280, 800).unwrap();
-    let pixels = small.pixels.iter().flat_map(|[r, g, b, _]| [*r, *g, *b]);
-    image::RgbImage::from_raw(1280, 800, pixels.collect())
-        .unwrap()
-        .save(assets.join("default.jpg"))
-        .unwrap();
-    fake
-}
-
 const PAGES: [&str; 9] = [
     "wifi",
     "bluetooth",
@@ -192,7 +169,7 @@ const PAGES: [&str; 9] = [
 
 #[test]
 fn every_page_opens_with_a_click_and_with_the_keyboard() {
-    let mut screen = Screen::new(fake());
+    let mut screen = Screen::new(Fake::new());
     for page in PAGES {
         screen.click(&format!("settings.page.{page}"));
         assert!(screen.app.node(&format!("settings.page.{page}")).selected);
@@ -209,12 +186,12 @@ fn every_page_opens_with_a_click_and_with_the_keyboard() {
 
 #[test]
 fn what_isnt_committed_is_a_click_away() {
-    let fake = fake();
+    let fake = Fake::new();
     let change = |id: &str| Uncommitted {
         id: id.into(),
         difference: Difference {
             key: id.into(),
-            text: "Wallpaper: harbor.jpg".into(),
+            text: "Wallpaper: Harbor".into(),
             activation: Activation::Live,
             sensitive: false,
             computers: Vec::new(),
@@ -238,7 +215,7 @@ fn what_isnt_committed_is_a_click_away() {
 
 #[test]
 fn nothing_waits_for_the_profile() {
-    let fake = fake();
+    let fake = Fake::new();
     fake.hold("setup");
     fake.hold("status");
     let mut screen = Screen::new(fake);
@@ -258,7 +235,7 @@ fn nothing_waits_for_the_profile() {
 
 #[test]
 fn without_the_profile_service_it_says_so_and_tries_again() {
-    let fake = fake();
+    let fake = Fake::new();
     fake.vanish();
     let mut screen = Screen::at(fake, "doma:settings/services");
     assert!(screen.name("settings.trouble").contains("can't be reached"));
@@ -275,7 +252,7 @@ fn without_the_profile_service_it_says_so_and_tries_again() {
 
 #[test]
 fn a_wallpaper_changes_with_a_click() {
-    let mut screen = Screen::at(fake(), "doma:settings/appearance");
+    let mut screen = Screen::at(Fake::new(), "doma:settings/appearance");
     assert_eq!(
         screen.app.node("settings.wallpaper.default").checked,
         Some(true)
@@ -292,25 +269,24 @@ fn a_wallpaper_changes_with_a_click() {
     assert!(
         screen
             .profile()
-            .contains(r#"wallpaper = { file = "assets/harbor.jpg", fit = "fill" }"#)
+            .contains(r#"wallpaper = { file = "doma:harbor" }"#)
     );
-    screen.choose("settings.wallpaper.fit", "settings.wallpaper.fit.tile");
-    assert_eq!(screen.value("settings.wallpaper.fit"), "Repeat");
-    assert!(screen.profile().contains(r#"fit = "tile""#));
+    // It is drawn for each display and always fills it.
+    assert!(screen.app.node("settings.wallpaper.fit").disabled);
     screen.picture("harbor");
 }
 
 #[test]
 fn only_on_this_computer_says_so_and_can_be_taken_back() {
-    let mut screen = Screen::at(fake(), "doma:settings/appearance");
+    let mut screen = Screen::at(Fake::new(), "doma:settings/appearance");
     assert!(!screen.app.has("settings.same-as-others"));
     screen.choose("settings.scope.wall", "settings.scope.here");
     assert_eq!(screen.value("settings.scope.wall"), "Only on this computer");
     screen.click("settings.wallpaper.meadow");
     screen.picture("only-here");
     let own = screen.fake.file("hosts/desktop/doma.toml");
-    assert!(own.contains("meadow.jpg"), "{own}");
-    assert!(screen.profile().contains("default.jpg"));
+    assert!(own.contains("doma:meadow"), "{own}");
+    assert!(screen.profile().contains("doma:default"));
     screen.click("settings.same-as-others");
     assert_eq!(screen.value("settings.scope.wall"), "For all my computers");
     assert_eq!(
@@ -321,7 +297,7 @@ fn only_on_this_computer_says_so_and_can_be_taken_back() {
 
 #[test]
 fn with_one_computer_nothing_asks_where_a_setting_belongs() {
-    let one = bare(Fake::with(PROFILE, &["desktop"]));
+    let one = Fake::with(PROFILE, &["desktop"]);
     let mut screen = Screen::at(one, "doma:settings/appearance");
     assert!(!screen.app.has("settings.scope.wall"));
     screen.click("settings.page.computers");
@@ -331,7 +307,7 @@ fn with_one_computer_nothing_asks_where_a_setting_belongs() {
 
 #[test]
 fn a_picture_of_ones_own() {
-    let mut screen = Screen::at(fake(), "doma:settings/appearance");
+    let mut screen = Screen::at(Fake::new(), "doma:settings/appearance");
     let pictures = screen.home.path().join("Pictures");
     let sea = image::RgbImage::from_pixel(320, 200, image::Rgb([60, 110, 140]));
     sea.save(pictures.join("family.jpg")).unwrap();
@@ -357,6 +333,9 @@ fn a_picture_of_ones_own() {
         screen.app.node("settings.wallpaper.family").checked,
         Some(true)
     );
+    screen.choose("settings.wallpaper.fit", "settings.wallpaper.fit.tile");
+    assert_eq!(screen.value("settings.wallpaper.fit"), "Repeat");
+    assert!(screen.profile().contains(r#"fit = "tile""#));
     screen.picture("five-pictures");
     screen.click("settings.wallpaper.choose");
     screen.press("Escape");
@@ -365,7 +344,7 @@ fn a_picture_of_ones_own() {
 
 #[test]
 fn a_new_shortcut_from_start_to_end() {
-    let mut screen = Screen::at(fake(), "doma:settings/shortcuts");
+    let mut screen = Screen::at(Fake::new(), "doma:settings/shortcuts");
     assert!(screen.app.node("settings.shortcut.remove").disabled);
     screen.click("settings.shortcut.add");
     assert!(screen.app.node("settings.shortcut.add").disabled);
@@ -391,7 +370,7 @@ fn a_new_shortcut_from_start_to_end() {
 
 #[test]
 fn keys_that_are_taken_or_wrong_say_so() {
-    let mut screen = Screen::at(fake(), "doma:settings/shortcuts/add");
+    let mut screen = Screen::at(Fake::new(), "doma:settings/shortcuts/add");
     screen.app.type_text("Super+E");
     screen.choose("settings.shortcut.open", "settings.shortcut.open.firefox");
     assert_eq!(
@@ -426,7 +405,7 @@ fn keys_that_are_taken_or_wrong_say_so() {
 
 #[test]
 fn a_service_is_switched_with_the_space_bar() {
-    let mut screen = Screen::at(fake(), "doma:settings/services/tailscale");
+    let mut screen = Screen::at(Fake::new(), "doma:settings/services/tailscale");
     assert!(screen.app.node("settings.service.tailscale").focused);
     screen.press("Space");
     assert_eq!(
@@ -439,7 +418,7 @@ fn a_service_is_switched_with_the_space_bar() {
 
 #[test]
 fn storage_shows_what_wont_last() {
-    let fake = fake();
+    let fake = Fake::new();
     fake.world().cleared = vec![Cleared {
         id: "1".into(),
         path: "~/old".into(),
@@ -474,7 +453,7 @@ fn storage_shows_what_wont_last() {
 
 #[test]
 fn a_computer_gets_a_name_and_another_one_leaves() {
-    let mut screen = Screen::at(fake(), "doma:settings/computers");
+    let mut screen = Screen::at(Fake::new(), "doma:settings/computers");
     // Without a new name, the button leads to the field.
     screen.click("settings.computer.rename");
     assert!(screen.app.node("settings.computer.name").focused);
@@ -512,7 +491,7 @@ fn a_computer_gets_a_name_and_another_one_leaves() {
 
 #[test]
 fn a_new_computer_is_let_in() {
-    let fake = fake();
+    let fake = Fake::new();
     fake.world().asking = vec![Asking {
         computer: "tablet".into(),
         code: "4821 0937 5512".into(),
@@ -544,7 +523,7 @@ fn words(tree: &Node) -> String {
 
 #[test]
 fn the_recovery_key_is_written_down_and_typed_back() {
-    let mut screen = Screen::at(fake(), "doma:settings/computers");
+    let mut screen = Screen::at(Fake::new(), "doma:settings/computers");
     screen.click("settings.computer.recovery-key");
     screen.picture("recovery-start");
     screen.press("Return");
@@ -565,7 +544,7 @@ fn the_recovery_key_is_written_down_and_typed_back() {
 
 #[test]
 fn passwords_of_a_removed_computer_are_listed_until_they_are_changed() {
-    let fake = fake();
+    let fake = Fake::new();
     fake.world().secrets = doma_bus::types::Secrets {
         notices: vec!["This computer can't open ~/.netrc yet.".into()],
         exposed: vec![doma_bus::types::Exposed {
@@ -585,7 +564,7 @@ fn passwords_of_a_removed_computer_are_listed_until_they_are_changed() {
 
 #[test]
 fn an_address_is_saved_with_return_and_checked() {
-    let fake = fake();
+    let fake = Fake::new();
     fake.world().repositories.insert(
         "https://example.org/open.git".into(),
         Repository {
@@ -625,7 +604,7 @@ fn an_address_is_saved_when_the_keyboard_leaves_the_field() {
         |screen| screen.app.close("main"),
     ];
     for leaves in ways {
-        let mut screen = Screen::at(fake(), "doma:settings/git");
+        let mut screen = Screen::at(Fake::new(), "doma:settings/git");
         screen.fill("settings.git.private", "https://example.org/two.git");
         screen.picture("git-not-saved");
         assert!(!screen.profile().contains("two.git"));
@@ -638,14 +617,14 @@ fn an_address_is_saved_when_the_keyboard_leaves_the_field() {
 
 #[test]
 fn the_window_closes_at_once_if_nothing_is_open() {
-    let mut screen = Screen::at(fake(), "doma:settings/git");
+    let mut screen = Screen::at(Fake::new(), "doma:settings/git");
     screen.app.close("main");
     assert!(screen.app.has_quit());
 }
 
 #[test]
 fn what_is_only_here_says_so_in_its_line() {
-    let mut screen = Screen::at(fake(), "doma:settings/services");
+    let mut screen = Screen::at(Fake::new(), "doma:settings/services");
     screen.choose("settings.scope.svc", "settings.scope.here");
     screen.click("settings.service.ssh");
     screen.choose("settings.scope.svc", "settings.scope.all");
@@ -674,7 +653,7 @@ fn what_is_only_here_says_so_in_its_line() {
 
 #[test]
 fn the_key_is_copied_or_another_one_chosen() {
-    let mut screen = Screen::at(fake(), "doma:settings/git");
+    let mut screen = Screen::at(Fake::new(), "doma:settings/git");
     assert_eq!(screen.name("settings.git.key"), "Made by Doma, 30 November");
     screen.click("settings.git.copy-key");
     assert_eq!(screen.name("settings.git.copy-key"), "Copied");
@@ -691,7 +670,7 @@ fn the_key_is_copied_or_another_one_chosen() {
 
 #[test]
 fn without_a_key_all_of_the_words_show() {
-    let fake = fake();
+    let fake = Fake::new();
     fake.world().git.key = None;
     let mut screen = Screen::at(fake, "doma:settings/git");
     assert_eq!(screen.name("settings.git.key"), "Doma makes one for you");
@@ -700,7 +679,7 @@ fn without_a_key_all_of_the_words_show() {
 
 #[test]
 fn a_change_during_a_visit_asks_first() {
-    let fake = fake();
+    let fake = Fake::new();
     fake.visit("Firefox and printing");
     let mut screen = Screen::at(fake, "doma:settings/services");
     screen.click("settings.service.printing");
@@ -723,7 +702,7 @@ fn a_change_during_a_visit_asks_first() {
 
 #[test]
 fn a_refusal_shows_below_the_page_until_something_works() {
-    let mut screen = Screen::at(fake(), "doma:settings/services");
+    let mut screen = Screen::at(Fake::new(), "doma:settings/services");
     screen.fake.fail(
         "apply",
         Fault::new("Nothing was changed, because the profile has a problem. doma.toml:7: unknown key \"wallpapper\" in [appearance]. Did you mean \"wallpaper\"?"),
@@ -746,7 +725,7 @@ fn very_long_things_stay_in_their_places() {
         "{PROFILE}\n[[shortcut]]\nkeys = \"Ctrl+Alt+Shift+Super+Page_Down\"\nrun = \"{}\"\n",
         "some-program --with-an-option ".repeat(20).trim()
     );
-    let fake = bare(Fake::with(&profile, &["desktop", long]));
+    let fake = Fake::with(&profile, &["desktop", long]);
     fake.world().computers[1].different = vec![
         "Wallpaper: a picture with a name that goes on and on until nobody reads it any more.jpg"
             .into(),
@@ -780,7 +759,7 @@ fn very_long_things_stay_in_their_places() {
 
 #[test]
 fn a_small_and_a_large_window_and_small_pixels() {
-    let mut screen = Screen::at(fake(), "doma:settings/appearance");
+    let mut screen = Screen::at(Fake::new(), "doma:settings/appearance");
     screen.app.resize("main", 560.0, 420.0);
     for page in &PAGES[3..] {
         screen.click(&format!("settings.page.{page}"));
@@ -804,7 +783,7 @@ fn a_small_and_a_large_window_and_small_pixels() {
 
 #[test]
 fn a_restart_brings_back_the_page_and_the_form() {
-    let mut screen = Screen::at(fake(), "doma:settings/shortcuts/add");
+    let mut screen = Screen::at(Fake::new(), "doma:settings/shortcuts/add");
     screen.app.type_text("Super+B");
     screen.app.restart();
     screen.app.wait();
@@ -814,7 +793,7 @@ fn a_restart_brings_back_the_page_and_the_form() {
 
 #[test]
 fn at_rest_nothing_is_drawn() {
-    let mut screen = Screen::at(fake(), "doma:settings/services");
+    let mut screen = Screen::at(Fake::new(), "doma:settings/services");
     let before = screen.app.counts().frames;
     screen.fake.tell(News::Status);
     screen.fake.tell(News::Changed);

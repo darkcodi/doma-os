@@ -21,6 +21,7 @@ required-features = ["fake"]
 [dependencies]
 doma-bus.workspace = true
 doma-desktop.workspace = true
+doma-look.workspace = true
 doma-profile.workspace = true
 doma-share = { path = "../share" }
 doma-toolkit.workspace = true

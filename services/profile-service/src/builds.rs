@@ -245,7 +245,7 @@ fn files_in(kind: &Kind, value: &Value, read: &Read, found: &mut BTreeMap<String
     match (kind, value) {
         (Kind::Text { format }, Value::String(name)) => {
             let bytes = match format {
-                Format::Asset => std::fs::read(read.folder.join(name)).ok(),
+                _ if format.names_file(name) => std::fs::read(read.folder.join(name)).ok(),
                 // Passwords never travel in time, so they are those of today.
                 Format::Secret => {
                     let own = format!("hosts/{}/secrets/{name}.age", read.computer);

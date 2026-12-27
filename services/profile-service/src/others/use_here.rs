@@ -9,7 +9,7 @@ use super::place::{Content, Home, Placed, same_bytes};
 use super::{Here, Work, short};
 use crate::places::{Places, set_local, write_whole};
 use crate::{Failure, Result};
-use doma_profile::{Change, Computers, Format, Kind, Place, Profile, Schema, Setup, file_rule};
+use doma_profile::{Change, Computers, Kind, Place, Profile, Schema, Setup, file_rule};
 use doma_snapshot::{Along, Snapshot};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -485,12 +485,7 @@ impl Assets {
 fn each_asset(setup: &mut Value, found: &mut dyn FnMut(&mut String)) {
     fn inside(kind: &Kind, value: &mut Value, found: &mut dyn FnMut(&mut String)) {
         match (kind, value) {
-            (
-                Kind::Text {
-                    format: Format::Asset,
-                },
-                Value::String(path),
-            ) => found(path),
+            (Kind::Text { format }, Value::String(path)) if format.names_file(path) => found(path),
             (Kind::List { of, .. }, Value::Array(items)) => {
                 items.iter_mut().for_each(|item| inside(of, item, found));
             }

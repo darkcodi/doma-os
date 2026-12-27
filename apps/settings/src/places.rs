@@ -249,7 +249,6 @@ mod tests {
         let folders = crate::folders::Folders {
             home: home.path().into(),
             profile: home.path().into(),
-            cache: home.path().into(),
         };
         let gallery = std::sync::Arc::new(crate::gallery::Look(doma_look::LookPlace::built_in()));
         let pages = crate::pages::of_the_profile(&folders, gallery);

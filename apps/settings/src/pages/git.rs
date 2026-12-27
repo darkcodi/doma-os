@@ -563,7 +563,6 @@ mod tests {
         let folders = Folders {
             home: home.path().into(),
             profile: fake.world().profile.root().into(),
-            cache: home.path().join(".cache"),
         };
         let mut bench = Bench::new(fake, vec![Box::new(Git::new(folders))]);
         bench.settle();

@@ -188,7 +188,7 @@ A change counts for all your [computers](PROFILES.md#several-computers), unless 
 | --- | --- |
 | Wi-Fi, Bluetooth | Networks and devices, and whether a password is included in your repository, where it is always encrypted |
 | Displays | Layout, resolution and night light. After how long displays switch off and the session locks when nobody is there: 10 and 15 minutes at first, and each can be turned off |
-| Appearance | The wallpaper |
+| Appearance | The wallpaper: one of Doma's pictures, or one of yours |
 | Shortcuts | Which keys open or do what |
 | Services | Switches for what runs in the background, such as printing |
 | Storage | How long earlier versions stay, and how long temporary files of earlier starts stay. Both start at 7 days |
@@ -296,7 +296,7 @@ From here you review the diff, commit the changes you pick and push. A right-cli
 │     Change                          Where           When     │
 │ [x] Blender installed               desktop         13:31    │
 │ [x] Super + B opens Blender         every computer  13:33    │
-│ [x] Wallpaper: harbor.jpg           every computer  13:34    │
+│ [x] Wallpaper: Harbor               every computer  13:34    │
 │                                                              │
 │ Message  Set up my animation studio            [ Commit ]    │
 ├──────────────────────────────────────────────────────────────┤

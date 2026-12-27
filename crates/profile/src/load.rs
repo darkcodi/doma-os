@@ -1999,7 +1999,7 @@ impl<'a> Checker<'a> {
         line: Option<usize>,
     ) -> Option<Json> {
         let (code, message) = match format.check(text) {
-            Ok(_) if format == Format::Asset => {
+            Ok(_) if format.names_file(text) => {
                 match resolve(self.root, folder_of(&source.path), text) {
                     Ok(Target::File(path)) => return Some(path.into()),
                     Ok(Target::Folder(_)) => Unreachable::Folder.explain(self.guess(), text),
@@ -2366,7 +2366,7 @@ fn at_mut<'j>(json: &'j mut Json, key: &str) -> Option<&'j mut Json> {
 
 fn needs_files(kind: &Kind) -> bool {
     match kind {
-        Kind::Text { format } => *format == Format::Asset,
+        Kind::Text { format } => matches!(format, Format::Asset | Format::Picture),
         Kind::List { of, .. } => needs_files(of),
         // `[files]` says which files come along, and here none can.
         Kind::Map { keys, of } => *keys == Format::HomePath || needs_files(of),
@@ -2377,7 +2377,7 @@ fn needs_files(kind: &Kind) -> bool {
 
 fn collect_assets(kind: &Kind, value: &Json, assets: &mut BTreeSet<String>) {
     match (kind, value) {
-        (Kind::Text { format }, Json::String(path)) if *format == Format::Asset => {
+        (Kind::Text { format }, Json::String(path)) if format.names_file(path) => {
             assets.insert(path.clone());
         }
         (Kind::List { of, .. }, Json::Array(items)) => {

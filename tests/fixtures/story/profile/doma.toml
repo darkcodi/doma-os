@@ -3,7 +3,7 @@ name = "Animation studio"
 build = "1.0"
 
 [appearance]
-wallpaper = { file = "assets/default.jpg", fit = "fill" }
+wallpaper = { file = "doma:lake" }
 
 [software]
 apps = [

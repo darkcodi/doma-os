@@ -9,7 +9,8 @@ use crate::places::Places;
 use crate::{Failure, Result};
 use doma_bus::types::{Opened, SharedFile, Unchecked};
 use doma_profile::{
-    Activation, Difference, Profile, Schema, Scope, Setup, differences, is_official_build,
+    Activation, Difference, Profile, Schema, Scope, Setup, differences, from_doma,
+    is_official_build,
 };
 use doma_snapshot::{
     Along, Build, Computer, Frozen, Manifest, Options, Snapshot, Source, parse_source,
@@ -334,9 +335,10 @@ impl Opener {
                 .collect(),
             missing: share::needs(&theirs),
             gone: gone(here),
-            wallpaper: wallpaper
-                .as_ref()
-                .map(|w| snapshot.folder.join(&w.file).display().to_string()),
+            wallpaper: wallpaper.as_ref().map(|w| match from_doma(&w.file) {
+                Some(_) => w.file.clone(),
+                None => snapshot.folder.join(&w.file).display().to_string(),
+            }),
         })
     }
 

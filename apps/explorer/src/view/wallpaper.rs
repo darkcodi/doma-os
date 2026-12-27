@@ -4,8 +4,8 @@
 //! of the desk, or the picture it had.
 
 use super::Msg;
-use doma_look::{Look, Paint, Picture};
-use doma_profile::{Fit, Wallpaper};
+use doma_look::{Look, LookPlace, Paint, Picture};
+use doma_profile::{Fit, Wallpaper, from_doma};
 use doma_toolkit::Sender;
 use image::imageops::{self, FilterType};
 use image::{ImageReader, Limits, Rgba, RgbaImage};
@@ -55,7 +55,8 @@ impl Walls {
     /// Whoever has chosen no picture sees the color of the desk, which costs nothing.
     pub fn get(&self, window: &str, wanted: Wanted) -> Option<Arc<Picture>> {
         let mut walls = self.walls.borrow_mut();
-        if wanted.picture.is_none() {
+        let plain = |own: &Wallpaper| from_doma(&own.file) == Some(PLAIN);
+        if wanted.picture.as_ref().is_none_or(plain) {
             walls.remove(window);
             return None;
         }
@@ -110,10 +111,20 @@ impl Walls {
     }
 }
 
+/// The color of the desk, which needs no picture.
+const PLAIN: &str = "default";
+
 fn draw(wanted: &Wanted, folder: &Path) -> Option<Picture> {
     let (width, height) = wanted.size;
     let (width, height) = (width.clamp(1, WIDEST), height.clamp(1, WIDEST));
     let wallpaper = wanted.picture.as_ref()?;
+    if let Some(name) = from_doma(&wallpaper.file) {
+        let picture = LookPlace::find().wallpaper(name, width, height);
+        if picture.is_none() {
+            tracing::warn!("This Doma has no picture with the name {name}.");
+        }
+        return picture;
+    }
     let file = folder.join(&wallpaper.file);
     let image = read(&file)
         .inspect_err(|e| {
@@ -236,5 +247,22 @@ mod tests {
         halves(64, 40).save(folder.path().join("a.png")).unwrap();
         let picture = draw(&wanted, folder.path()).unwrap();
         assert_eq!(picture.pixels[0], [200, 0, 0, 255]);
+    }
+
+    #[test]
+    fn domas_own_pictures_need_no_file() {
+        let drawn = |name: &str| {
+            let wanted = Wanted {
+                picture: Some(Wallpaper {
+                    file: format!("doma:{name}"),
+                    fit: Fit::Tile,
+                }),
+                size: (320, 200),
+                turn: 0,
+            };
+            draw(&wanted, Path::new("/nonexistent")).map(|own| (own.width, own.height))
+        };
+        assert_eq!(drawn("harbor"), Some((320, 200)));
+        assert_eq!(drawn("from-a-newer-doma"), None);
     }
 }

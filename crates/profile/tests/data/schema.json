@@ -60,7 +60,7 @@
             "required": true,
             "value": {
               "is": "text",
-              "format": "asset"
+              "format": "picture"
             }
           },
           {

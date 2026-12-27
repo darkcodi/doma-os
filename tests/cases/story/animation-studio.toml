@@ -239,7 +239,7 @@ target = { id = "settings.page.appearance" }
 
 [[step]]
 do = "wait"
-target = { id = "settings.wallpaper.default" }
+target = { id = "settings.wallpaper.lake" }
 until = { checked = true }
 timeout-ms = 20000
 
@@ -256,7 +256,7 @@ timeout-ms = 20000
 [[step]]
 do = "wait"
 target = { id = "desktop.wallpaper" }
-until = { value = "assets/harbor.jpg" }
+until = { value = "doma:harbor" }
 timeout-ms = 20000
 
 # Three changes, in plain words.
@@ -279,7 +279,7 @@ timeout-ms = 20000
 [[step]]
 do = "wait"
 target = { id = "changes.change.wallpaper" }
-until = { name = "Wallpaper: harbor.jpg", checked = true }
+until = { name = "Wallpaper: Harbor", checked = true }
 timeout-ms = 20000
 
 [[step]]
@@ -387,7 +387,7 @@ timeout-ms = 60000
 [[step]]
 do = "wait"
 target = { id = "desktop.wallpaper" }
-until = { value = "assets/default.jpg" }
+until = { value = "doma:lake" }
 timeout-ms = 20000
 
 [[step]]
@@ -438,7 +438,7 @@ timeout-ms = 60000
 [[step]]
 do = "wait"
 target = { id = "desktop.wallpaper" }
-until = { value = "assets/harbor.jpg" }
+until = { value = "doma:harbor" }
 timeout-ms = 20000
 
 # The files are back at once, and the system with the apps a moment later.
@@ -486,7 +486,7 @@ name = "Animation studio"
 build = "1.0"
 
 [appearance]
-wallpaper = { file = "assets/harbor.jpg", fit = "fill" }
+wallpaper = { file = "doma:harbor" }
 
 [software]
 apps = [
@@ -509,11 +509,12 @@ open = "blender"
 """
 timeout-ms = 10000
 
+# The picture comes with Doma, so no file goes along.
 [[expect]]
 do = "file"
 path = "~/.config/doma/assets/harbor.jpg"
-exists = true
+exists = false
 
 [[expect]]
 do = "profile"
-changed = ["appearance.wallpaper.file", "assets/harbor.jpg", "git.private", "shortcut", "software.apps"]
+changed = ["appearance.wallpaper.file", "git.private", "shortcut", "software.apps"]

@@ -13,7 +13,7 @@ wait-ready = true
 
 [[step]]
 do = "wait"
-target = { id = "settings.wallpaper.default" }
+target = { id = "settings.wallpaper.lake" }
 until = { checked = true }
 timeout-ms = 20000
 
@@ -24,7 +24,7 @@ target = { id = "settings.wallpaper.harbor" }
 [[step]]
 do = "wait"
 target = { id = "desktop.wallpaper" }
-until = { value = "assets/harbor.jpg" }
+until = { value = "doma:harbor" }
 timeout-ms = 30000
 
 [[step]]
@@ -92,7 +92,7 @@ timeout-ms = 60000
 [[step]]
 do = "check"
 target = { id = "desktop.wallpaper" }
-until = { value = "assets/harbor.jpg" }
+until = { value = "doma:harbor" }
 
 [[step]]
 do = "click"
@@ -242,7 +242,7 @@ text = "Boats\n"
 [[expect]]
 do = "wait"
 target = { id = "desktop.wallpaper" }
-until = { value = "assets/harbor.jpg" }
+until = { value = "doma:harbor" }
 timeout-ms = 20000
 
 # Only the change that isn't committed is left to commit.

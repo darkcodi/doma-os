@@ -8,6 +8,7 @@ use crate::screen::Told;
 use crate::view::{self, Beside, ids, windows};
 use crate::viewer::Viewer;
 use doma_desktop::ToCompositor;
+use doma_profile::from_doma;
 use doma_share::ask::Ticket;
 use doma_share::link::{Back, Link};
 use doma_share::single::Call;
@@ -114,7 +115,10 @@ impl AboutApp {
                     let decoder = self.decoder.clone();
                     cx.work(move || {
                         // Twice the size it is shown in, for displays with small pixels.
-                        let picture = picture::decode(&decoder, Path::new(&path), 640, 400);
+                        let picture = match from_doma(&path) {
+                            Some(name) => picture::of_doma(name, 640, 400),
+                            None => picture::decode(&decoder, Path::new(&path), 640, 400),
+                        };
                         if let Err(why) = &picture {
                             tracing::warn!(
                                 "The wallpaper of an opened profile can't be shown: {why}"

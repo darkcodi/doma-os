@@ -46,6 +46,17 @@ impl std::fmt::Debug for Pixels {
     }
 }
 
+/// One of the pictures that come with Doma, which is no stranger's file.
+pub fn of_doma(name: &str, width: u32, height: u32) -> io::Result<Pixels> {
+    let picture = doma_look::LookPlace::find().wallpaper(name, width, height);
+    let picture = picture.ok_or_else(|| io::Error::other("this Doma doesn't have it"))?;
+    Ok(Pixels {
+        width: picture.width,
+        height: picture.height,
+        rgba: picture.bytes().to_vec(),
+    })
+}
+
 /// Decodes a picture so that it fits into this size, in a process of `program`, which is About Doma. Blocks until it is
 /// there. The error is for the log: on screen, the picture is just missing.
 pub fn decode(program: &Path, file: &Path, width: u32, height: u32) -> io::Result<Pixels> {

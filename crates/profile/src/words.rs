@@ -6,7 +6,7 @@
 use crate::{
     Activation, ActsByItself, Difference, FileRule, Fit, FolderState, Format, Kernel, Problems,
     Profile, Schema, Setup, Shortcut, Wallpaper, acts_by_itself, check_folder, file_rule,
-    folder_state, setting_for,
+    folder_state, from_doma, setting_for,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -582,8 +582,22 @@ fn looks(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
     }
 }
 
+/// What people read for one of Doma's own pictures: `Harbor`, and `plain blue` for `default`.
+pub fn picture_name(name: &str) -> String {
+    let mut letters = name.chars();
+    match letters.next() {
+        _ if name == "default" => "plain blue".into(),
+        Some(first) => first.to_uppercase().chain(letters).collect(),
+        None => String::new(),
+    }
+}
+
 /// `harbor.jpg`, `harbor.jpg, tiled` or just `tiled`: whatever is new about it.
 fn wallpaper(before: Option<&Wallpaper>, now: &Wallpaper) -> String {
+    // It always fills the screen.
+    if let Some(name) = from_doma(&now.file) {
+        return picture_name(name);
+    }
     let fit = match now.fit {
         Fit::Fill => "filling the screen",
         Fit::Fit => "fitted to the screen",

@@ -837,6 +837,7 @@ dependencies = [
  "doma-about",
  "doma-bus",
  "doma-desktop",
+ "doma-look",
  "doma-profile",
  "doma-share",
  "doma-toolkit",

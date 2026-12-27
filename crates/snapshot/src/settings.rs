@@ -2,7 +2,7 @@
 
 use crate::limits::sha256;
 use crate::{Error, store};
-use doma_profile::{Activation, Entry, Format, Kind, Schema, Scope, Setup};
+use doma_profile::{Activation, Entry, Kind, Schema, Scope, Setup};
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -26,12 +26,7 @@ pub(crate) fn assets(settings: &mut Value, found: &mut dyn FnMut(&mut String)) {
 
 fn assets_in(kind: &Kind, value: &mut Value, found: &mut dyn FnMut(&mut String)) {
     match (kind, value) {
-        (
-            Kind::Text {
-                format: Format::Asset,
-            },
-            Value::String(path),
-        ) => found(path),
+        (Kind::Text { format }, Value::String(path)) if format.names_file(path) => found(path),
         (Kind::List { of, .. }, Value::Array(items)) => {
             items.iter_mut().for_each(|item| assets_in(of, item, found));
         }

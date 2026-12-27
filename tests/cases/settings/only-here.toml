@@ -22,7 +22,7 @@ target = { id = "settings.wallpaper.harbor" }
 [[step]]
 do = "file"
 path = "~/.config/doma/doma.toml"
-contains = "harbor.jpg"
+contains = "doma:harbor"
 timeout-ms = 20000
 
 [[step]]
@@ -53,13 +53,13 @@ timeout-ms = 20000
 [[step]]
 do = "file"
 path = "~/.config/doma/hosts/desktop/doma.toml"
-contains = "meadow.jpg"
+contains = "doma:meadow"
 timeout-ms = 10000
 
 [[step]]
 do = "file"
 path = "~/.config/doma/doma.toml"
-contains = "harbor.jpg"
+contains = "doma:harbor"
 timeout-ms = 10000
 
 [[step]]
@@ -81,5 +81,5 @@ timeout-ms = 20000
 [[expect]]
 do = "profile"
 key = "appearance.wallpaper.file"
-is = "assets/harbor.jpg"
+is = "doma:harbor"
 timeout-ms = 10000

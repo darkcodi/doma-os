@@ -6,9 +6,9 @@
 
 use crate::load::TomlFile;
 use crate::{
-    Activation, Change, Computers, Display, Entry, FileRule, FolderState, Format, Kind, Misfit,
-    Place, Problem, Problems, Profile, SCHEMA, Schema, Scope, check_computer_name, check_folder,
-    closest, default_folders, file_rule, folder_state, renamed, setting_for, shown,
+    Activation, Change, Computers, Display, Entry, FileRule, FolderState, Kind, Misfit, Place,
+    Problem, Problems, Profile, SCHEMA, Schema, Scope, check_computer_name, check_folder, closest,
+    default_folders, file_rule, folder_state, renamed, setting_for, shown,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value as Json};
@@ -2551,12 +2551,7 @@ fn localized(file: &str, kind: &Kind, value: &Json) -> Json {
 /// Replaces every path of an asset in a value.
 fn for_assets(kind: &Kind, value: &mut Json, new: &dyn Fn(&str) -> String) {
     match (kind, value) {
-        (
-            Kind::Text {
-                format: Format::Asset,
-            },
-            Json::String(path),
-        ) => *path = new(path),
+        (Kind::Text { format }, Json::String(path)) if format.names_file(path) => *path = new(path),
         (Kind::List { of, .. }, Json::Array(items)) => {
             for item in items {
                 for_assets(of, item, new);

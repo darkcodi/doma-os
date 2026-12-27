@@ -15,8 +15,8 @@ You install Blender, give it a shortcut and pick a wallpaper. This is the commit
  build = "1.0"
 
  [appearance]
--wallpaper = { file = "assets/default.jpg", fit = "fill" }
-+wallpaper = { file = "assets/harbor.jpg", fit = "fill" }
+-wallpaper = { file = "doma:lake" }
++wallpaper = { file = "doma:harbor" }
 
  [software]
  apps = [
@@ -38,7 +38,7 @@ You install Blender, give it a shortcut and pick a wallpaper. This is the commit
 +open = "blender"
 ```
 
-Three clicks, three small changes. The commit also adds the image file `assets/harbor.jpg`.
+Three clicks, three small changes. A picture that comes with Doma is only a name, because every computer with Doma has it. One of your own is copied to `assets/`, so that it goes along to your other computers. The copy goes away again when no setting names it any more. What you put into `assets/` yourself stays.
 
 - **`build`** names the Doma build the profile was made with: a release, or the address of a repository with a branch, release or commit, such as `https://github.com/mira/doma#main`.
 - **`apps`** lists packages by their name in nixpkgs. Blender's version isn't here. It follows from the locked package set, which only an update changes.

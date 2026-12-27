@@ -228,8 +228,11 @@ pub fn change(service: &Service, changes: &[Change], agreed: &Agreed) -> Result<
             return Ok(Outcome::Ask(sensitive));
         }
     }
+    let named = named_files(&before.profile, changes);
     profile.save()?;
     copies.stay();
+    let named_now = named_files(&profile, changes);
+    remove_copies(places, named.difference(&named_now));
     if from_folder {
         set_local(places, "build", None)?;
     }
@@ -390,12 +393,7 @@ impl Copies {
 
     fn look_in(&mut self, places: &Places, kind: &Kind, value: &mut Json) -> Result<()> {
         match (kind, value) {
-            (
-                Kind::Text {
-                    format: Format::Asset,
-                },
-                Json::String(path),
-            ) => {
+            (Kind::Text { format }, Json::String(path)) if format.names_file(path) => {
                 if let Some(copy) = self.copy(places, path)? {
                     *path = copy;
                 }
@@ -477,6 +475,8 @@ impl Copies {
         file.write_all(bytes)
             .and_then(|()| file.as_file().sync_all())
             .map_err(Failure::io(place))?;
+        // Some file systems have no room for notes. The copy then stays when it isn't needed any more.
+        let _ = rustix::fs::fsetxattr(file.as_file(), COPY, b"1", rustix::fs::XattrFlags::empty());
         match file.persist_noclobber(place) {
             Ok(_) => {
                 self.0.push(place.to_owned());
@@ -484,6 +484,42 @@ impl Copies {
             }
             Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
             Err(error) => Err(Failure::io(place)(error.error)),
+        }
+    }
+}
+
+/// Doma notes on a copy that it made it, so that it never takes away what the owner put there.
+const COPY: &str = "user.doma.copy";
+
+/// The files that settings of any computer name, if one of the changes can be about them.
+fn named_files(profile: &Profile, changes: &[Change]) -> BTreeSet<String> {
+    let about_files = |change: &Change| match change {
+        Change::Set { key, .. } | Change::Unset { key, .. } => {
+            key.starts_with("appearance.wallpaper") || key.starts_with("network.certificates")
+        }
+        _ => false,
+    };
+    if !changes.iter().any(about_files) {
+        return BTreeSet::new();
+    }
+    let computers = profile.computers();
+    let all = computers.iter().map(|name| Some(name.as_str()));
+    all.chain([None])
+        .flat_map(|computer| profile.assets(computer))
+        .collect()
+}
+
+/// Takes copies away that no setting names any more, such as the photo that was the wallpaper until now. The owner still
+/// has the original, and History has every copy that was committed.
+fn remove_copies<'a>(places: &Places, paths: impl Iterator<Item = &'a String>) {
+    for path in paths {
+        let path = places.profile.join(path);
+        let mut note = [0; 1];
+        if rustix::fs::lgetxattr(&path, COPY, &mut note).is_err() {
+            continue;
+        }
+        if let Err(error) = std::fs::remove_file(&path) {
+            tracing::warn!("{}: {error}", path.display());
         }
     }
 }
