@@ -1,0 +1,116 @@
+# docs/DESIGN.md, "Keys with a picture": the ones above the numbers on a laptop, from the keyboard to what they open.
+schema = 1
+title = "The keys with a magnifier, a gear, a folder, windows and tiles open what they show"
+fixture = "studio"
+
+# Search has to be there before its key.
+[[step]]
+do = "settle"
+quiet-ms = 500
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "XF86Search"
+
+[[step]]
+do = "wait"
+target = { window = "search", id = "search.input" }
+until = { focused = true, value = "" }
+timeout-ms = 20000
+
+[[step]]
+do = "type"
+text = "hello"
+
+[[step]]
+do = "wait"
+target = { window = "search", id = "search.input" }
+until = { value = "hello" }
+timeout-ms = 20000
+
+# Another key takes its place.
+[[step]]
+do = "press"
+keys = "XF86Explorer"
+
+[[step]]
+do = "wait"
+target = { window = "explorer", role = "folder", name = "Projects" }
+timeout-ms = 20000
+
+[[step]]
+do = "open"
+target = { window = "explorer", role = "folder", name = "Projects" }
+
+[[step]]
+do = "wait"
+target = { window = "explorer", role = "folder", name = "film" }
+timeout-ms = 20000
+
+# This one belongs to the app.
+[[step]]
+do = "press"
+keys = "XF86Back"
+
+[[step]]
+do = "wait"
+target = { window = "explorer", role = "folder", name = "Scratch" }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "XF86Tools"
+
+[[step]]
+do = "wait"
+target = { window = "settings", id = "settings.pages" }
+timeout-ms = 20000
+
+# All windows, and the one before is chosen already.
+[[step]]
+do = "press"
+keys = "XF86LaunchA"
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[step]]
+do = "press"
+keys = "XF86Back"
+
+[[step]]
+do = "wait"
+target = { window = "explorer", role = "folder", name = "film" }
+until = { gone = true }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "XF86LaunchB"
+
+[[step]]
+do = "wait"
+target = { id = "menu.search" }
+timeout-ms = 20000
+
+# What cannot be seen is said for a moment, also beside a menu.
+[[step]]
+do = "press"
+keys = "XF86AudioMicMute"
+
+[[step]]
+do = "wait"
+target = { window = "taskbar.level", id = "tray.level", name = "Microphone off" }
+timeout-ms = 10000
+
+[[step]]
+do = "press"
+keys = "XF86KbdLightOnOff"
+
+[[expect]]
+do = "wait"
+target = { window = "taskbar.level", id = "tray.keyboard-light.level" }
+until = { value = "50" }
+timeout-ms = 10000

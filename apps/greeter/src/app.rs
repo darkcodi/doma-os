@@ -2,6 +2,7 @@
 
 use crate::greetd::Greetd;
 use crate::greeter::{Do, Greeter, Leave, session};
+use crate::light::{self, Step};
 use crate::power;
 use doma_desktop::{ToCompositor, ToProgram, Topic};
 use doma_lock::card::{Attempt, PATIENCE};
@@ -84,6 +85,8 @@ pub enum Msg {
     /// The first picture has been made.
     Shows,
     Sleep(Sleep),
+    /// The brightness is as the last key wanted it.
+    Lit,
 }
 
 pub struct GreeterScreen {
@@ -97,6 +100,8 @@ pub struct GreeterScreen {
     ready: Option<PathBuf>,
     /// A picture has been made.
     shows: Cell<bool>,
+    /// A key is changing the brightness. One that is held is faster than that.
+    lights: bool,
 }
 
 impl GreeterScreen {
@@ -109,6 +114,7 @@ impl GreeterScreen {
             displays: Vec::new(),
             ready: start.ready,
             shows: Cell::new(false),
+            lights: false,
         };
         cx.desktop(ToCompositor::Watch {
             what: vec![Topic::Displays],
@@ -269,6 +275,16 @@ impl App for GreeterScreen {
                 }
                 vec![]
             }
+            (_, What::Key(press)) => {
+                if let Some(step) = Step::of(&press).filter(|_| !self.lights) {
+                    self.lights = true;
+                    cx.listen(move |tell| async move {
+                        light::go(step).await;
+                        tell.send(Msg::Lit);
+                    });
+                }
+                vec![]
+            }
             _ => vec![],
         };
         self.follow(next, cx);
@@ -301,6 +317,10 @@ impl App for GreeterScreen {
             }
             Msg::Sleep(Sleep::Coming) => self.greeter.falls_asleep(),
             Msg::Sleep(Sleep::Over) => vec![],
+            Msg::Lit => {
+                self.lights = false;
+                vec![]
+            }
         };
         self.follow(next, cx);
     }

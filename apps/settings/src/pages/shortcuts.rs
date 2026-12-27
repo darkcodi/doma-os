@@ -1,5 +1,7 @@
 //! Shortcuts: which keys open or do what.
 
+pub mod pictures;
+
 use super::scope::Scope;
 use crate::desk::{Desk, Reach};
 use crate::page::{Cx, Page};
@@ -9,7 +11,8 @@ use doma_toolkit::{Event, View, ViewCx};
 use serde_json::{Value, json};
 
 /// Shortcuts that Doma has from the start: how the list writes the keys, the keys themselves, and what they do. One of the
-/// owner's on the same keys takes their place. The session manager has the first ones (`setup.rs`), the compositor the rest
+/// owner's on the same keys takes their place. Keys with a picture of what they do aren't among them, see
+/// [`pictures`]. The session manager has the first ones (`setup.rs`), the compositor the rest
 /// (`seat/shortcuts.rs`).
 const BUILT_IN: &[(&str, &[&str], &str)] = &[
     ("Super", &["Super"], "Open the main menu"),
@@ -26,6 +29,7 @@ const BUILT_IN: &[(&str, &[&str], &str)] = &[
     ("Super+Q", &["Super+Q"], "Close the window"),
     ("Alt+Tab", &["Alt+Tab"], "Go to the next window"),
     ("Alt+Shift+Tab", &["Alt+Shift+Tab"], "Go back one window"),
+    ("Print", &["Print"], "Take a picture of the screen"),
 ];
 
 /// Doma's own apps that a shortcut can open, by the names that the profile has for them.
@@ -253,7 +257,10 @@ impl Shortcuts {
         }
         let keys = canonical_keys(&form.keys).ok()?;
         if let Some(now) = in_use(desk.setup()?, &keys) {
-            return Some(format!("Now {now}. Saving replaces that."));
+            return Some(match pictures::written(&keys) {
+                name if name != keys => format!("The {name} now {now}. Saving replaces that."),
+                _ => format!("Now {now}. Saving replaces that."),
+            });
         }
         types(&keys).map(|key| format!("Then you can't type {key} any more."))
     }
@@ -352,7 +359,8 @@ fn in_use(setup: &Setup, keys: &str) -> Option<String> {
         "Alt+F4" | "Super+Q" => "closes the window",
         "Alt+Tab" => "goes to the next window",
         "Alt+Shift+Tab" => "goes back one window",
-        _ => return None,
+        "Print" => "takes a picture of the screen",
+        keys => pictures::does(keys)?,
     };
     Some(does.into())
 }
@@ -523,6 +531,7 @@ mod tests {
                 ("Super+Q", "Close the window"),
                 ("Alt+Tab", "Go to the next window"),
                 ("Alt+Shift+Tab", "Go back one window"),
+                ("Print", "Take a picture of the screen"),
             ]
             .map(|(k, t)| (k.to_string(), t.to_string()))
         );

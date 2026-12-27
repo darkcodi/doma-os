@@ -1,6 +1,8 @@
 //! What the tray shows: network, Bluetooth, sound, night light, battery, and the icons of third-party apps.
 
 use super::apps::Icon;
+pub use doma_platform::backlight::{DARKEST, next_brightness};
+pub use doma_platform::keyboard_light::Light;
 use std::sync::Arc;
 
 /// The state of the computer, as far as it is known. `None` is something this computer doesn't have, or a service that isn't
@@ -19,37 +21,6 @@ pub struct System {
     /// Whether the microphone hears. `None`: there is none. The tray has no sign for it.
     pub microphone: Option<bool>,
     pub keyboard_light: Option<Light>,
-}
-
-/// How bright the keyboard is, in the steps that it has. 0 is off.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Light {
-    pub level: u32,
-    pub most: u32,
-}
-
-impl Light {
-    /// One step up or down. A keyboard with many steps goes on in ten.
-    pub fn beside(self, up: bool) -> u32 {
-        let step = self.most.div_ceil(10);
-        match up {
-            true => (self.level + step).min(self.most),
-            false => self.level.saturating_sub(step),
-        }
-    }
-
-    /// What a single key for it leads to: brighter each time, in at most three steps, and off after the brightest.
-    pub fn next(self) -> u32 {
-        let step = self.most.div_ceil(3).max(1);
-        match self.level >= self.most {
-            true => 0,
-            false => (self.level + step).min(self.most),
-        }
-    }
-
-    pub fn percent(self) -> u8 {
-        (self.level.min(self.most) * 100 / self.most.max(1)) as u8
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -341,19 +312,6 @@ impl Sound {
             true => self.volume.saturating_add(5).min(100.max(self.volume)),
             false => self.volume.saturating_sub(5),
         }
-    }
-}
-
-/// Below this, some screens can't be read any more.
-pub const DARKEST: u8 = 5;
-
-/// Where a key for the brightness leads to from here. The eye sees the first steps better than the last ones. `None` at the
-/// end.
-pub fn next_brightness(now: u8, up: bool) -> Option<u8> {
-    let mut steps = [DARKEST, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100].into_iter();
-    match up {
-        true => steps.find(|step| *step > now),
-        false => steps.rfind(|step| *step < now),
     }
 }
 

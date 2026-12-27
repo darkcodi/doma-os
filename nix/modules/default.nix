@@ -25,6 +25,7 @@
     ./hardware.nix
     ./helpers.nix
     ./home.nix
+    ./keys.nix
     ./nix.nix
     ./options.nix
     ./radios.nix

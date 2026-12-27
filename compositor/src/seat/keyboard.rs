@@ -83,10 +83,7 @@ const PRINT_THIS: u32 = 210;
 /// A key press that is a shortcut.
 struct Found {
     what: Match,
-    /// Again and again while the key is held.
-    goes_on: bool,
-    /// Something opens, so menus close.
-    aside: bool,
+    key: Keysym,
 }
 
 impl State {
@@ -117,17 +114,12 @@ impl State {
             keyboard.advertise_modifier_state(self);
         }
         if let Some(Some(found)) = found {
-            if let (Match::Set(id), true) = (&found.what, found.goes_on) {
+            if let (Match::Set(id), true) = (&found.what, goes_on(found.key)) {
                 self.go_on(code, id.clone());
             }
-            if found.aside {
-                self.put_menus_aside();
-                // The key for all windows closes them itself.
-                if self.windows_stay() && found.what != Match::BuiltIn(BuiltIn::Windows) {
-                    self.cancel_window_switch();
-                }
+            if self.makes_room(&found) {
+                self.run_shortcut(found.what);
             }
-            self.run_shortcut(found.what);
         }
         if let Some(symbol) = self.seat.menu_key.take() {
             self.menu_key(symbol);
@@ -227,13 +219,7 @@ impl State {
             return FilterResult::Forward;
         }
         self.seat.swallowed.insert(code);
-        // What such a key opens takes the place of the menu.
-        let aside = has_a_picture(symbol) && !is_for_the_computer(symbol);
-        FilterResult::Intercept(found.map(|what| Found {
-            what,
-            goes_on: goes_on(symbol),
-            aside,
-        }))
+        FilterResult::Intercept(found.map(|what| Found { what, key: symbol }))
     }
 
     /// Repeats a shortcut until its key is let go.
@@ -262,20 +248,44 @@ impl State {
         }
     }
 
-    /// Closes whatever is open for a moment, because something else opens.
-    fn put_menus_aside(&mut self) {
+    /// What a key with a picture opens takes the place of a menu, of Search and of the box with all windows. Returns whether
+    /// there is still something to do.
+    fn makes_room(&mut self, found: &Found) -> bool {
+        let opens = has_a_picture(found.key) && !is_for_the_computer(found.key);
+        if !opens || !matches!(found.what, Match::Set(_)) {
+            return true;
+        }
         self.dismiss_popups();
         self.close_window_menu();
+        if self.windows_stay() {
+            self.cancel_window_switch();
+        }
+        match found.key {
+            // Search goes away by itself if it is open.
+            Keysym::XF86_Search | Keysym::XF86_Assistant => true,
+            // Whoever sees Search in front means that, and not the window behind it.
+            Keysym::XF86_Close if self.focused_layer.is_some() => {
+                self.focus_layer(None);
+                false
+            }
+            _ => {
+                self.focus_layer(None);
+                true
+            }
+        }
     }
 
     fn run_shortcut(&mut self, found: Match) {
         match found {
             Match::Set(id) => self.tell(Notice::Shortcut(id)),
             Match::BuiltIn(BuiltIn::Windows) => {
+                self.dismiss_popups();
+                self.close_window_menu();
                 self.leave_taskbar();
                 self.show_windows();
             }
             Match::BuiltIn(BuiltIn::MainMenu) => {
+                self.close_window_menu();
                 self.cancel_window_switch();
                 self.tell(Notice::SuperTapped);
                 self.expect_menu();

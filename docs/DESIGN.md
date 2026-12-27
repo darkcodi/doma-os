@@ -21,7 +21,7 @@ The rest of this page says what the desktop and its apps do. The sketches show w
 
 ## How it should feel
 
-- **Everyday changes are immediate.** Drag a second monitor to the left of your laptop and the layout changes at once. Night light, wallpaper and volume respond without a system rebuild. The keys for the volume and the brightness show their slider for a moment, at the bottom of the display, and typing goes on meanwhile. The keys for play, pause, stop and the next or previous track are for the app that is playing, or the one that did last. All of them also work on the lock screen.
+- **Everyday changes are immediate.** Drag a second monitor to the left of your laptop and the layout changes at once. Night light, wallpaper and volume respond without a system rebuild. The keys for the volume and the brightness show their slider for a moment, at the bottom of the display, and typing goes on meanwhile. [Other keys with a picture](#keys-with-a-picture) answer in the same way.
 - **Scrolling follows the fingers.** What two fingers push on a touchpad goes on for a moment after they are lifted, slows down and stands. Whoever rests them before lifting them, clicks or puts them down again stops it at once. A wheel moves three lines with each notch, and nothing goes on after it.
 - **Slow changes say where they stand.** Installing an app needs a build. **Your changes** lists it as not active until you activate it.
 - **Risky changes undo themselves.** If you don't confirm a new display layout in time, the previous one comes back.
@@ -88,8 +88,35 @@ In this sketch, `(t)` stands for the small clock on the icon of a temporary item
 | `Super` | Open the main menu |
 | `Super+E` | Open Explorer |
 | `Super+L` | Lock |
+| `Print` | Take a picture of the screen, into Pictures |
 
 Your own shortcuts come first, and Control Panel can turn off any of these.
+
+### Keys with a picture
+
+Keys do what their picture shows, on a laptop as on any other keyboard. They work in an app that fills the screen and while a menu is open.
+
+| Picture | What it does |
+| --- | --- |
+| Loudspeaker, crossed-out microphone, sun | Volume, microphone, brightness |
+| Play, stop, back, forward | For the app that is playing, or the one that did last |
+| Projector | Opens the page Displays in Settings |
+| Antenna or airplane | Turns the radios off and on. The kernel does that by itself, also before anybody has signed in, and Doma shows what has become of it |
+| Gear | Opens Settings |
+| Magnifier | Opens [Search](#search), or closes it |
+| A row of windows | Shows all windows in the box of `Alt+Tab`. It stays until one is chosen with the arrow keys and `Return`, or with a click. The same key or `Esc` closes it |
+| Tiles, for all apps | Opens the main menu |
+| Folder | Opens Explorer |
+| Globe, envelope, note, calendar, calculator | Opens the app for it. If there is none, nothing happens |
+| Padlock, camera or scissors | Locks, or takes a picture of the screen |
+| Lit keyboard | The light of the keyboard. Where it has only one key, that goes from off to bright and round again |
+| Touchpad | Turns the touchpad off and on, until you sign out |
+| Moon | Sleep |
+| House, star, arrows, copy and the like | For the app that has the keyboard |
+
+**What you can't see is said for a moment,** in the same small window as the slider for the volume: **Microphone off**, **Wi-Fi off**, **Touchpad off**, or the light of the keyboard. On the lock screen, the keys work that open nothing and show nothing private. When you sign in, those for the brightness and the radios do.
+
+The list of shortcuts in Settings has only keys without a picture. Any of the others can be added there, and then it does what you have chosen.
 
 Doma asks apps that draw their own title bar to hide it. An app that doesn't listen shows both.
 

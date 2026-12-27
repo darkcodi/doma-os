@@ -24,6 +24,29 @@ pub struct Light {
     pub most: u32,
 }
 
+impl Light {
+    /// One step up or down. A keyboard with many steps goes on in ten.
+    pub fn beside(self, up: bool) -> u32 {
+        let step = self.most.div_ceil(10);
+        match up {
+            true => (self.level + step).min(self.most),
+            false => self.level.saturating_sub(step),
+        }
+    }
+
+    /// What a single key for it leads to: brighter each time, in at most three steps, and off after the brightest.
+    pub fn next(self) -> u32 {
+        match self.level >= self.most {
+            true => 0,
+            false => (self.level + self.most.div_ceil(3)).min(self.most),
+        }
+    }
+
+    pub fn percent(self) -> u8 {
+        (self.level.min(self.most) * 100 / self.most.max(1)) as u8
+    }
+}
+
 /// The state follows by itself, also when the keyboard changes it. `None`: there is none that could be changed.
 #[async_trait::async_trait]
 pub trait KeyboardLight: Send + Sync {
@@ -68,8 +91,10 @@ impl SystemKeyboardLight {
         let folder = place.as_ref().map(|(_, name)| folder.join(name));
         let (tell, state) = watch::channel(folder.as_deref().and_then(read));
         let task = folder.map(|folder| {
+            // Before the first look at the light, so that nothing in between is lost.
+            let before = by_itself(&folder);
             Task::spawn(async move {
-                if let Err(e) = follow(&folder, &tell).await {
+                if let Err(e) = follow(&folder, before, &tell).await {
                     tracing::warn!("changes of the keyboard's light aren't noticed: {e}");
                     // The last value stays, and requests still work.
                     tell.closed().await;
@@ -104,16 +129,23 @@ fn read(light: &Path) -> Option<Light> {
     Some(Light { level, most })
 }
 
+/// The last level that the keyboard has chosen, if it ever did.
+fn by_itself(light: &Path) -> Option<u32> {
+    number(light.join("brightness_hw_changed"))
+}
+
 /// The kernel reports what a program has set on `brightness`, and what the keyboard does by itself on
 /// `brightness_hw_changed`, which has the new level in it. Not every driver knows that level in `brightness` then.
-async fn follow(folder: &Path, tell: &watch::Sender<Option<Light>>) -> std::io::Result<()> {
+async fn follow(
+    folder: &Path,
+    mut before: Option<u32>,
+    tell: &watch::Sender<Option<Light>>,
+) -> std::io::Result<()> {
     let files = Files::new()?;
     files.watch(&folder.join("brightness"), WatchFlags::MODIFY)?;
-    let by_itself = || number(folder.join("brightness_hw_changed"));
     let _ = files.watch(&folder.join("brightness_hw_changed"), WatchFlags::MODIFY);
-    let mut before = by_itself();
     loop {
-        let (mut now, changed) = (read(folder), by_itself());
+        let (mut now, changed) = (read(folder), by_itself(folder));
         if let (Some(light), Some(level), true) = (&mut now, changed, changed != before) {
             light.level = level.min(light.most);
         }
@@ -203,5 +235,36 @@ impl KeyboardLight for FakeKeyboardLight {
         self.stage.turn(format!("set {level}")).await?;
         self.keys(level);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_keyboard_has_its_own_steps() {
+        let round = |most: u32| -> Vec<u32> {
+            let mut level = 0;
+            let mut all = Vec::new();
+            loop {
+                level = Light { level, most }.next();
+                all.push(level);
+                if level == 0 {
+                    return all;
+                }
+            }
+        };
+        assert_eq!(round(1), [1, 0]);
+        assert_eq!(round(2), [1, 2, 0]);
+        assert_eq!(round(3), [1, 2, 3, 0]);
+        assert_eq!(round(255), [85, 170, 255, 0]);
+        let light = |level, most| Light { level, most };
+        assert_eq!((light(1, 2).beside(true), light(2, 2).beside(true)), (2, 2));
+        assert_eq!(
+            (light(1, 2).beside(false), light(0, 2).beside(false)),
+            (0, 0)
+        );
+        assert_eq!(light(255, 255).beside(false), 229);
     }
 }

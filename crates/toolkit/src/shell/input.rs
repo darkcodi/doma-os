@@ -409,6 +409,16 @@ impl Shell {
 }
 
 pub(super) fn translate(event: &KeyEvent, mods: Mods, repeat: bool) -> KeyPress {
+    if let Some((key, held, letter)) = command_of(event.keysym) {
+        return KeyPress {
+            key,
+            mods: held,
+            text: None,
+            latin: letter,
+            repeat,
+            code: Some(event.raw_code),
+        };
+    }
     let symbol = event.keysym;
     let mut mods = mods;
     // Wayland tells what is held only after the key that changes it.
@@ -477,6 +487,29 @@ pub(super) fn translate(event: &KeyEvent, mods: Mods, repeat: bool) -> KeyPress 
         repeat,
         code: Some(event.raw_code),
     }
+}
+
+/// Some keyboards have a key for a command that others need two keys for, such as copy or back. Apps know it as those two.
+fn command_of(symbol: Keysym) -> Option<(Key, Mods, Option<char>)> {
+    let letter = |letter: char| (Key::Char(letter), Mods::ALT, Some(letter));
+    let alt = |key: Key| (key, Mods::ALT, None);
+    let alone = |key: Key| (key, Mods::NONE, None);
+    Some(match symbol {
+        Keysym::XF86_Copy => letter('c'),
+        Keysym::XF86_Cut => letter('x'),
+        Keysym::XF86_Paste => letter('v'),
+        Keysym::Undo => letter('z'),
+        Keysym::Redo => letter('y'),
+        Keysym::Find => letter('f'),
+        Keysym::XF86_New => letter('n'),
+        Keysym::XF86_Open => letter('o'),
+        Keysym::XF86_Save => letter('s'),
+        Keysym::XF86_Back => alt(Key::Left),
+        Keysym::XF86_Forward => alt(Key::Right),
+        Keysym::XF86_HomePage => alt(Key::Home),
+        Keysym::XF86_Reload | Keysym::XF86_Refresh => alone(Key::F(5)),
+        _ => return None,
+    })
 }
 
 /// The letter or digit this key has on a US keyboard.
@@ -641,6 +674,23 @@ mod tests {
         let command = translate(&event(Keysym::o, 24, Some("\u{f}")), Mods::CTRL, false);
         assert_eq!(command.text, None);
         assert_eq!(command.latin, Some('o'));
+    }
+
+    #[test]
+    fn a_key_with_a_picture_is_the_command_that_it_shows() {
+        for (symbol, code, wanted) in [
+            (Keysym::XF86_Copy, 133, "Alt+C"),
+            (Keysym::XF86_Paste, 135, "Alt+V"),
+            (Keysym::Undo, 131, "Alt+Z"),
+            (Keysym::XF86_Back, 158, "Alt+Left"),
+            (Keysym::XF86_HomePage, 172, "Alt+Home"),
+            (Keysym::XF86_Reload, 173, "F5"),
+        ] {
+            let press = translate(&event(symbol, code, None), Mods::NONE, false);
+            let shortcut: crate::event::Shortcut = wanted.parse().unwrap();
+            assert!(shortcut.matches(&press), "{wanted}");
+            assert_eq!(press.text, None);
+        }
     }
 
     #[test]

@@ -17,7 +17,7 @@ Profiles from before go on working. Old names in shortcuts, such as `open = "fil
 | Everything in `nix run .#check`, and the 115 cases on virtual screens | Their last complete run was before the new look |
 | Tests 2, 3, 4, 7, 14, 21, 22 and 23 [below](#the-acceptance-tests) | They click in windows that are new, or replace the desktop while it runs |
 | Tests 24, 25 and 26, and the memory | Every window is drawn in another way, so the numbers can be different |
-| The ThinkPad: letters, icons and edges at its scale, the unlock screen, the keys for volume and brightness | Letters are made of whole pixels only at a whole-numbered scale, and a virtual screen shows no real display |
+| The ThinkPad: letters, icons and edges at its scale, the unlock screen, the keys with a picture | Letters are made of whole pixels only at a whole-numbered scale, and a virtual screen shows no real display |
 | An update from 0.1.0 to this version while windows are open | The compositor and the bar have other names for some parts |
 
 ## What works

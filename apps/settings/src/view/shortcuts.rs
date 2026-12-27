@@ -1,7 +1,7 @@
 use super::parts;
 use crate::desk::Desk;
 use crate::page::Cx;
-use crate::pages::shortcuts::{Does, Form, Row, Shortcuts};
+use crate::pages::shortcuts::{Does, Form, Row, Shortcuts, pictures};
 use doma_toolkit::{
     Choice, Column, Columns, Event, Key, List, Paint, Part, Selection, Track, Value, View, ViewCx,
     What, button, buttons, column, drop_down, group, icon, item_name, keys_field, label, row, text,
@@ -63,15 +63,16 @@ fn line(at: usize, shortcut: &Row, columns: &Columns, cx: &ViewCx) -> View {
         _ => "",
     };
     let does = text(shortcut.text.as_str()).grow();
+    let keys = pictures::written(&shortcut.keys);
     let cells = [
-        item_name(shortcut.keys.as_str()),
+        item_name(keys.as_str()),
         row(picture.into_iter().chain([does])).gap(4.0),
         text(whose),
     ];
     columns
         .row(cx, cells)
         .id(format!("settings.shortcut.{at}"))
-        .name(format!("{} {}", shortcut.keys, shortcut.text))
+        .name(format!("{keys} {}", shortcut.text))
         .value(shortcut.keys.as_str())
 }
 

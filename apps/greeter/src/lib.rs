@@ -13,4 +13,5 @@
 pub mod app;
 pub mod greetd;
 pub mod greeter;
+pub mod light;
 pub mod power;

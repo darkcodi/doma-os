@@ -150,10 +150,7 @@ impl System {
             News::Brightness(brightness(state))
         }));
         tasks.spawn(watch(self.keyboard_light.state(), tell.clone(), |state| {
-            News::KeyboardLight(state.map(|light| tray::Light {
-                level: light.level,
-                most: light.most,
-            }))
+            News::KeyboardLight(*state)
         }));
         tasks.spawn(watch(self.sound.state(), tell.clone(), |state| {
             News::Microphone(state.input().map(|input| !input.muted))

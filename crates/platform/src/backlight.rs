@@ -40,6 +40,19 @@ pub trait Backlight: Send + Sync {
     async fn set(&self, id: &str, percent: u8) -> Result<()>;
 }
 
+/// Below this, some screens can't be read any more.
+pub const DARKEST: u8 = 5;
+
+/// Where a key for the brightness leads to from here. The eye sees the first steps better than the last ones. `None` at the
+/// end.
+pub fn next_brightness(now: u8, up: bool) -> Option<u8> {
+    let mut steps = [DARKEST, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100].into_iter();
+    match up {
+        true => steps.find(|step| *step > now),
+        false => steps.rfind(|step| *step < now),
+    }
+}
+
 const FOLDER: &str = "/sys/class/backlight";
 
 /// The kernel and logind.
