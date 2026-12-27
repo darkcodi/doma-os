@@ -25,9 +25,11 @@ pkgs.mkShell {
       wayland-utils
 
       # This folder, and `nix/programs.sh` in it.
+      brotli
       curl
       gh
       nixfmt
+      openssl
       zstd
     ])
     ++ build.testTools;

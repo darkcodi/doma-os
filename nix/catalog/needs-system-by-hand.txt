@@ -1,0 +1,13 @@
+# Apps that need a part of the system, and that needs-system.sh doesn't find. update.sh adds them to its list.
+
+# They need settings of the system. `nix/modules/setup.nix` has them for `steam`.
+steam
+steamWithMillennium
+
+# cache.nixos.org has no unfree packages. The Nix files of these install actions for polkit.
+_1password-gui
+_1password-gui-beta
+hplipWithPlugin
+
+# Its Nix file does, too, and the cache doesn't always have it.
+kdePackages.plasma-mobile

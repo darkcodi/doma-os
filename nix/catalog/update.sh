@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Writes sources.json for the nixpkgs in flake.lock. To be run whenever that has moved.
-# Needs curl, jq and nix. An argument names another commit of nixos-appstream-data, or `main` for the newest one.
+# Writes sources.json for the nixpkgs in flake.lock, and the list of apps that need a part of the system
+# (crates/profile/src/needs-system.txt). To be run whenever flake.lock has moved. The list takes about 7 minutes.
+# Needs brotli, curl, jq, openssl and nix. An argument names another commit of nixos-appstream-data, or `main` for the newest one.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -43,3 +44,19 @@ jq -n --arg revision "$revision" --argjson time "$time" --arg url "$url" --arg h
   appstream: $appstream
 }' >sources.json.new
 mv sources.json.new sources.json
+
+nixpkgs=$($nix flake prefetch --json "$(jq -r '.locked | "github:\(.owner)/\(.repo)/\(.rev)"' <<<"$locked")" | jq -r .storePath)
+apps=../../crates/profile/src/needs-system.txt
+cat >"$apps.new" <<END
+# Apps that need a part of the system, by their names in nixpkgs. All others are links in the set of apps, and there at once.
+#
+# In these packages are files that only count from the system's own folder, /run/current-system/sw: actions and rules for
+# polkit, services and policies for the system bus. A few need settings of the system instead.
+#
+# Made by nix/catalog/update.sh for nixpkgs ${revision:0:12}. What it doesn't find is in nix/catalog/needs-system-by-hand.txt.
+END
+{
+  ./needs-system.sh "$nixpkgs" "$list"
+  grep -v -e '^#' -e '^$' needs-system-by-hand.txt
+} | LC_ALL=C sort -u >>"$apps.new"
+mv "$apps.new" "$apps"

@@ -1,9 +1,9 @@
 # Apps that need a part of the system, by their names in nixpkgs. All others are links in the set of apps, and there at once.
 #
-# In these packages are files that only count from the system's own folder, `/run/current-system/sw`: actions and rules for
-# polkit, services and policies for the system bus. `steam` needs settings of the system.
+# In these packages are files that only count from the system's own folder, /run/current-system/sw: actions and rules for
+# polkit, services and policies for the system bus. A few need settings of the system instead.
 #
-# Made for nixpkgs a70507a5bf7d (nixos-26.11). docs/DEVELOPMENT.md says how to make it again.
+# Made by nix/catalog/update.sh for nixpkgs a70507a5bf7d. What it doesn't find is in nix/catalog/needs-system-by-hand.txt.
 _1password-gui
 _1password-gui-beta
 accountsservice
