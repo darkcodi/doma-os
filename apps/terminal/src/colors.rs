@@ -145,6 +145,10 @@ impl Palette {
     pub fn ink(&self, said: Said, ground: Color, usual: (Color, Color), set: &Set) -> Color {
         let named = |at: usize| match set[at] {
             Some(own) => color(own),
+            // What is called white is a light grey, and too dark for a ground in the middle.
+            None if at == 7 && is_dark(ground) && self.on_dark[7].contrast(ground) < 3.0 => {
+                self.on_dark[15]
+            }
             None if is_dark(ground) => self.on_dark[at],
             None => self.on_light[at],
         };
@@ -279,10 +283,11 @@ mod tests {
                 } else {
                     15
                 });
-                for ink in [plain, bright, black] {
+                let white = Said::Indexed(if ground == 7 { 0 } else { 7 });
+                for (ink, least) in [(plain, 4.0), (bright, 4.0), (black, 4.0), (white, 3.0)] {
                     let ink = palette.ink(ink, behind, usual, &set);
                     assert!(
-                        ink.contrast(behind) > 4.0,
+                        ink.contrast(behind) > least,
                         "{ink:?} on {ground}: {behind:?}"
                     );
                 }
