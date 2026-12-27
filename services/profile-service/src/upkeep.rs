@@ -5,16 +5,17 @@ use crate::builds;
 use crate::error::{Failure, Result};
 use crate::notes;
 use crate::others::nix;
-use crate::places::write_whole;
+use crate::places::{Places, write_whole};
 use crate::service::{Loaded, Now, Service};
 use crate::sets;
 use crate::visits::Origin;
 use doma_bus::ActivationProxy;
+use doma_bus::types::Generation;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
+use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 /// Snapshots that nobody has used for this long go away, unless a system on the disk was made from them.
@@ -102,38 +103,61 @@ fn write_for_all(path: &Path, bytes: &[u8]) -> Result<()> {
 
 // Clearing away.
 
-/// Sets have gone, and Nix hasn't cleared away what was in them.
-static LEFT_OVER: AtomicBool = AtomicBool::new(false);
+/// Is there as long as sets have gone and Nix hasn't cleared away what was in them. Whatever begins stops that, and the next service
+/// has to know as well.
+fn left_over(places: &Places) -> PathBuf {
+    places.state.join("clear-away")
+}
 
 /// Lets go of the sets of apps that nothing needs any more, and has Nix clear away what is in no other.
 async fn clear_sets(service: &Arc<Service>, days: u32) -> Result<()> {
-    let old = service
-        .apart(move |service| old_sets(service, days))
-        .await?;
+    let ways_back = systems_on_the_disk(service).await?;
+    let old = service.apart(move |service| old_sets(service, days, &ways_back));
+    let old = old.await?;
+    let mark = left_over(&service.places);
     if !old.is_empty() {
         // The menu before the start doesn't offer versions with these apps any more. Only then they go.
         notes::forget_sets(service, &old).await?;
         let count = old.len();
-        service
-            .apart(move |service| sets::let_go(&service.places, &old))
-            .await?;
-        tracing::info!("{count} old sets of apps are gone.");
-        LEFT_OVER.store(true, Ordering::SeqCst);
-    }
-    if !LEFT_OVER.load(Ordering::SeqCst) {
+        let its = mark.clone();
+        let gone = service.apart(move |service| {
+            // An empty file, because this is when a disk is full.
+            if let Err(error) = File::create(&its) {
+                tracing::warn!("{}: {error}", its.display());
+            }
+            sets::let_go(&service.places, &old)
+        });
+        match gone.await {
+            Ok(()) => tracing::info!("{count} old sets of apps are gone."),
+            // Some of them may be.
+            Err(failure) => tracing::warn!("Not all old sets of apps are gone: {failure}"),
+        }
+    } else if !mark.exists() {
         return Ok(());
     }
     let nix = nix::nix(&service.places)?;
     // It takes away whatever nobody holds, and that can be what a job has just fetched. The next time is soon enough.
     if let Some(cleared) = service.jobs.unless_busy(nix.clear_away()).await {
         cleared?;
-        LEFT_OVER.store(false, Ordering::SeqCst);
+        // If that fails, the next time only finds nothing to clear away.
+        let _ = std::fs::remove_file(&mark);
     }
     Ok(())
 }
 
-/// The keys of sets that haven't counted for so many days, and that nothing leads to.
-fn old_sets(service: &Service, days: u32) -> Result<Vec<String>> {
+/// All versions of the system that can still be started. None without a helper, as on a virtual screen.
+async fn systems_on_the_disk(service: &Arc<Service>) -> Result<Vec<PathBuf>> {
+    let Some(bus) = service.helper(doma_bus::ACTIVATION).await? else {
+        return Ok(Vec::new());
+    };
+    let list = ActivationProxy::new(&bus).await?.generations().await?;
+    let list: Vec<Generation> = serde_json::from_str(&list)?;
+    Ok(list.into_iter().map(|one| one.system.into()).collect())
+}
+
+/// The keys of sets that haven't counted for so many days, and that nothing leads to. `ways_back` are systems that need the apps that
+/// they had last, however long ago that was.
+fn old_sets(service: &Service, days: u32, ways_back: &[PathBuf]) -> Result<Vec<String>> {
     let places = &service.places;
     let mut rooted = sets::rooted(places);
     let mut needed: BTreeSet<PathBuf> = BTreeSet::new();
@@ -146,6 +170,18 @@ fn old_sets(service: &Service, days: u32) -> Result<Vec<String>> {
         .filter(|(_, set, _)| Some(set) != present.as_ref());
     let last = others.max_by_key(|(_, _, used)| *used);
     needed.extend(last.map(|(_, set, _)| set.clone()));
+    let lines = sets::lines(places);
+    let makers: BTreeSet<PathBuf> = ways_back
+        .iter()
+        .filter_map(|one| sets::maker(one))
+        .collect();
+    for maker in makers {
+        let its = rooted
+            .iter()
+            .filter(|(key, ..)| lines.get(key).is_some_and(|line| line.maker == maker));
+        let last = its.max_by_key(|(_, _, used)| *used);
+        needed.extend(last.map(|(_, set, _)| set.clone()));
+    }
     let mut keys = BTreeSet::new();
     if let Ok(loaded) = service.loaded() {
         let apps = [

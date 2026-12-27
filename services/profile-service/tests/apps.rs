@@ -1560,6 +1560,82 @@ async fn sets_that_nothing_needs_any_more_go_after_some_days() {
     assert_eq!(remembered(&session.computer).as_object().unwrap().len(), 3);
 }
 
+/// Years go by for all sets, and which one was used last stays the same.
+fn long_ago(computer: &Computer) {
+    let path = ".local/state/doma/app-sets.json";
+    let mut lines: Value = serde_json::from_str(&computer.read(path)).unwrap();
+    for line in lines.as_object_mut().unwrap().values_mut() {
+        let used = line["used"].as_str().unwrap();
+        line["used"] = format!("2020{}", &used[4..]).into();
+    }
+    computer.write(path, lines.to_string());
+}
+
+async fn until_cleared(computer: &Computer) {
+    let calls = computer.nix("calls");
+    let is_cleared = move || fs::read_to_string(&calls).is_ok_and(|calls| calls.contains("gc"));
+    until(is_cleared).await;
+}
+
+/// The version of the system before this one always stays, and it is no way back without its apps.
+#[tokio::test]
+async fn the_system_before_this_one_keeps_its_apps() {
+    let mut session = Session::with(|computer| computer.write(LOCK, lock('1'))).await;
+    session.computer.apply(&[add("krita")]).await.unwrap();
+    session.computer.settled().await;
+    let first = session.computer.maker();
+    let mut makers = Vec::new();
+    for revision in ['2', '3'] {
+        makers.push(update(&mut session, revision).await);
+        let end = session.activate().await;
+        assert_eq!(end.state, JobState::Done, "{end:?}");
+        session.computer.settled().await;
+    }
+    for change in [add("gimp"), remove("gimp")] {
+        session.computer.apply(&[change]).await.unwrap();
+        session.computer.settled().await;
+    }
+    session.computer.stop().await;
+    long_ago(&session.computer);
+    let both = ["firefox".to_owned(), "krita".to_owned()];
+    let is_there = |maker: &Path| session.computer.root_of(maker, &both).exists();
+    assert!(is_there(&first) && makers.iter().all(|maker| is_there(maker)));
+    session.computer.start().await;
+    until_cleared(&session.computer).await;
+    let is_there = |maker: &Path| session.computer.root_of(maker, &both).exists();
+    assert!(!is_there(&first), "no version on the disk has it");
+    assert!(makers.iter().all(|maker| is_there(maker)));
+}
+
+/// Whatever begins stops it, and then the owner signs out.
+#[tokio::test]
+async fn clearing_away_goes_on_after_the_next_sign_in() {
+    let mut session = Session::new().await;
+    for change in [add("krita"), add("gimp"), remove("gimp"), remove("krita")] {
+        session.computer.apply(&[change]).await.unwrap();
+        session.computer.settled().await;
+    }
+    session.computer.stop().await;
+    long_ago(&session.computer);
+    let _held = session.computer.hold("gc");
+    session.computer.asked_nix();
+    session.computer.start().await;
+    session.listener = session.computer.listen().await;
+    until_cleared(&session.computer).await;
+    let service = session.computer.proxy().await;
+    let job = in_time(service.build()).await;
+    assert_eq!(session.end_of(job).await.state, JobState::Done);
+    session.computer.stop().await;
+
+    fs::remove_file(session.computer.nix("hold/gc")).unwrap();
+    session.computer.asked_nix();
+    session.computer.start().await;
+    until_cleared(&session.computer).await;
+    // Once is enough.
+    let mark = session.computer.home(".local/state/doma/clear-away");
+    until(move || !mark.exists()).await;
+}
+
 /// The computer has started with a system that nobody here has switched to. Its set isn't on the disk, and there is no network.
 async fn with_another_system() -> Session {
     let mut session = Session::with(|computer| computer.write(LOCK, lock('1'))).await;
