@@ -1298,6 +1298,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "doma-numbers"
+version = "0.1.0"
+dependencies = [
+ "num-bigint",
+ "num-integer",
+ "num-rational",
+ "num-traits",
+]
+
+[[package]]
 name = "doma-platform"
 version = "0.1.0"
 dependencies = [
@@ -1460,6 +1470,7 @@ dependencies = [
  "doma-desktop",
  "doma-explorer",
  "doma-look",
+ "doma-numbers",
  "doma-profile",
  "doma-screens",
  "doma-settings",
@@ -1468,7 +1479,6 @@ dependencies = [
  "futures-util",
  "image",
  "num-bigint",
- "num-integer",
  "num-rational",
  "num-traits",
  "resvg",

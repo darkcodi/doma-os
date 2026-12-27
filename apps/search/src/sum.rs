@@ -5,15 +5,15 @@
 //!
 //! A sum may be half typed: `12*7+` answers what stands there so far.
 
-mod number;
 mod units;
 
+use doma_numbers as number;
 use num_bigint::BigInt;
 use num_rational::BigRational;
 use num_traits::{One, Signed, ToPrimitive, Zero};
 use units::{Dimension, Unit};
 
-pub use number::Notation;
+pub use doma_numbers::Notation;
 
 /// Longer text than this is no sum anybody types.
 const LONGEST: usize = 200;

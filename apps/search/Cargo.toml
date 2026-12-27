@@ -20,6 +20,7 @@ doma-desktop.workspace = true
 # Explorer says what a file is, and Control Panel what can be found in it.
 doma-explorer = { path = "../explorer" }
 doma-look.workspace = true
+doma-numbers.workspace = true
 doma-profile.workspace = true
 doma-screens = { workspace = true, default-features = false }
 doma-settings = { path = "../settings" }
@@ -38,7 +39,6 @@ zbus.workspace = true
 
 # Sums are worked out as fractions of whole numbers of any length.
 num-bigint = "0.4"
-num-integer = "0.1"
 num-rational = "0.4"
 num-traits = "0.2"
 
