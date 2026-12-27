@@ -185,6 +185,11 @@ impl State {
                 FilterResult::Forward
             };
         }
+        if self.seat.only_wakes {
+            self.seat.tap.spoil();
+            self.seat.swallowed.insert(code);
+            return FilterResult::Intercept(None);
+        }
         self.seat.tap.pressed(symbol, alone);
         let mut found =
             console(modifiers, &key).map(|number| Match::BuiltIn(BuiltIn::Console(number)));

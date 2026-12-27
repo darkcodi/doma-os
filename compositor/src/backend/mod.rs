@@ -155,6 +155,12 @@ pub trait Backend: Any {
         false
     }
 
+    /// Switches all displays off or on, so that they get no signal. Nothing is drawn while they are off. The first picture
+    /// after that switches them on.
+    fn switch(&mut self, state: &mut State, on: bool) {
+        let _ = (state, on);
+    }
+
     /// Speed and direction of mice and touchpads.
     fn set_devices(&mut self, settings: &Settings) {
         let _ = settings;

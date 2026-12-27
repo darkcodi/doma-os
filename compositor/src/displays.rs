@@ -61,6 +61,8 @@ pub struct Displays {
     entries: Vec<Entry>,
     /// The night light in kelvin, see [`State::set_warmth`]. Pictures don't show it, as a photo of a display would.
     pub warmth: Option<u32>,
+    /// All of them are switched off, because nobody is there. Nothing is drawn meanwhile, and no app is told to go on.
+    off: bool,
 }
 
 impl Displays {
@@ -170,8 +172,13 @@ impl Displays {
         }
     }
 
+    pub fn are_off(&self) -> bool {
+        self.off
+    }
+
     pub(crate) fn all_show_the_cover(&self) -> bool {
-        self.entries.iter().all(|entry| entry.shows_cover)
+        // What is switched off shows nothing at all, and begins with the cover.
+        self.off || self.entries.iter().all(|entry| entry.shows_cover)
     }
 
     fn entry(&self, output: &Output) -> Option<&Entry> {
@@ -356,6 +363,21 @@ impl State {
         self.tell(Notice::DisplaysChanged);
     }
 
+    /// Switches all displays off or on again. The layout stays as it is, and windows don't notice.
+    pub(crate) fn switch_displays(&mut self, on: bool) {
+        if self.displays.off != on {
+            return;
+        }
+        self.displays.off = !on;
+        if let Some(mut backend) = self.backend.take() {
+            backend.switch(self, on);
+            self.put_back(backend);
+        }
+        if on {
+            self.redraw_all();
+        }
+    }
+
     /// Something on this display looks different. It draws at the end of this turn, or after the tick it waits for.
     pub fn redraw(&mut self, output: &Output) {
         if let Some(entry) = self.displays.entry_mut(output) {
@@ -393,6 +415,13 @@ impl State {
     }
 
     fn draw(&mut self, output: &Output) {
+        if self.displays.off {
+            // It is asked again when it is on.
+            if let Some(entry) = self.displays.entry_mut(output) {
+                entry.pace.reset();
+            }
+            return;
+        }
         let Some(mut backend) = self.backend.take() else {
             // Nobody can draw it. It must not stay in line, or the loop would never sleep.
             if let Some(entry) = self.displays.entry_mut(output) {

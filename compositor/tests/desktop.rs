@@ -617,11 +617,510 @@ mod places {
     }
 }
 
+mod nobody {
+    use super::{
+        lock::{busy, covered},
+        *,
+    };
+    use LockState::*;
+    use doma_compositor::away::Times;
+    use doma_compositor::seat::Input;
+    use wayland_protocols::wp::idle_inhibit::zv1::client::{
+        zwp_idle_inhibit_manager_v1::{self, ZwpIdleInhibitManagerV1},
+        zwp_idle_inhibitor_v1::{self, ZwpIdleInhibitorV1},
+    };
+
+    impl Dispatch<ZwpIdleInhibitManagerV1, ()> for Notes {
+        fn event(
+            _: &mut Self,
+            _: &ZwpIdleInhibitManagerV1,
+            _: zwp_idle_inhibit_manager_v1::Event,
+            _: &(),
+            _: &Connection,
+            _: &QueueHandle<Self>,
+        ) {
+        }
+    }
+
+    impl Dispatch<ZwpIdleInhibitorV1, ()> for Notes {
+        fn event(
+            _: &mut Self,
+            _: &ZwpIdleInhibitorV1,
+            _: zwp_idle_inhibitor_v1::Event,
+            _: &(),
+            _: &Connection,
+            _: &QueueHandle<Self>,
+        ) {
+        }
+    }
+
+    fn minutes(minutes: u64) -> Duration {
+        Duration::from_secs(60 * minutes)
+    }
+
+    /// Minutes, and 0 for never: the picture, the password, displays off, sleep.
+    fn set(session: &Session, order: [u64; 4]) {
+        let [picture, password, displays_off, sleep] =
+            order.map(|time| (time > 0).then(|| minutes(time)));
+        session.call(move |state| {
+            state.set_away_times(Times {
+                picture,
+                password,
+                displays_off,
+                sleep,
+            });
+        });
+    }
+
+    /// Nobody touches anything for so long.
+    fn pass(session: &Session, time: u64) {
+        session.call(move |state| state.pass_time(minutes(time)));
+    }
+
+    fn off(session: &Session) -> bool {
+        session.call(|state| state.displays_are_off())
+    }
+
+    /// A session with these times, what its session manager hears, and what an app hears.
+    fn alone(order: [u64; 4]) -> (Session, App, Desk) {
+        let (session, mut app, _) = busy(|_| {});
+        set(&session, order);
+        let mut desk = Desk::of(&session, "session");
+        desk.watch(&[Topic::Lock, Topic::Away, Topic::Shortcuts]);
+        app.roundtrip();
+        app.take();
+        (session, app, desk)
+    }
+
+    /// Keys, clicks and the pointer. Nothing of that may reach an app.
+    fn was_touched(app: &mut App) -> bool {
+        app.roundtrip();
+        app.count(|seen| matches!(seen, Seen::Key(_, true) | Seen::Button(_, true))) > 0
+    }
+
+    fn last_state(desk: &mut Desk) -> LockState {
+        desk.sync();
+        desk.states().last().copied().expect("it watches the lock")
+    }
+
+    fn sleeps(desk: &mut Desk) -> usize {
+        desk.sync();
+        let sleep = |line: &&ToProgram| matches!(line, ToProgram::Sleep);
+        desk.lines.iter().filter(sleep).count()
+    }
+
+    #[test]
+    fn everything_happens_in_turn_and_locked_it_stays() {
+        let (session, mut app, mut desk) = alone([5, 10, 15, 30]);
+        pass(&session, 4);
+        assert!(!covered(&session));
+        pass(&session, 1);
+        assert!(covered(&session));
+        assert_eq!(last_state(&mut desk), Picture);
+        // Without any program, the picture is the plain desktop.
+        assert_plain(&session, "HEADLESS-1", DESK);
+        let mut lock = Part::connect(&session.shell_socket());
+        lock.lock_and_cover(2, WHITE);
+        assert_eq!(last_state(&mut desk), Picture, "a picture locks nothing");
+        assert_plain(&session, "HEADLESS-2", WHITE);
+        pass(&session, 5);
+        // The one that draws the picture is the lock screen from now on, and nothing had to be asked of it.
+        assert_eq!(last_state(&mut desk), Locked);
+        assert_plain(&session, "HEADLESS-1", WHITE);
+        assert!(!off(&session));
+        pass(&session, 5);
+        assert!(off(&session));
+        assert_plain_panel(&session, BLACK);
+        assert_eq!(sleeps(&mut desk), 0);
+        pass(&session, 15);
+        assert_eq!(sleeps(&mut desk), 1);
+        pass(&session, 1000);
+        assert_eq!(sleeps(&mut desk), 1);
+
+        // Somebody comes back. The first key only switches the displays on.
+        session.tap(keys::A);
+        assert!(!off(&session));
+        assert!(covered(&session));
+        assert_eq!(last_state(&mut desk), Locked);
+        assert_plain(&session, "HEADLESS-1", WHITE);
+        lock.roundtrip();
+        assert!(!lock.saw(&Seen::Key(keys::A, true)));
+        session.tap(keys::B);
+        lock.until("the next one is typed", |lock| {
+            lock.saw(&Seen::Key(keys::B, true))
+        });
+        lock.unlock();
+        assert!(!covered(&session));
+        assert!(!was_touched(&mut app));
+    }
+
+    fn assert_plain_panel(session: &Session, color: [u8; 4]) {
+        for display in ["HEADLESS-1", "HEADLESS-2"] {
+            let panel = session.panel(display);
+            assert_eq!(panel.pixel(100, 100), Some(color), "{display}");
+        }
+    }
+
+    #[test]
+    fn a_touch_takes_the_picture_away_and_does_nothing_else() {
+        let (session, mut app, mut desk) = alone([5, 10, 15, 30]);
+        type Touch = fn() -> Vec<Input>;
+        let touches: [Touch; 4] = [
+            || vec![key_down(keys::A), key_up(keys::A)],
+            || vec![press(LEFT), release(LEFT)],
+            || vec![motion(60.0, 60.0)],
+            || vec![finger_down(1, 50.0, 50.0), finger_up(1)],
+        ];
+        for touch in touches {
+            let mut lock = Part::connect(&session.shell_socket());
+            pass(&session, 7);
+            lock.lock_and_cover(2, WHITE);
+            assert!(covered(&session));
+            session.inputs(touch());
+            assert!(!covered(&session));
+            assert_eq!(last_state(&mut desk), Open);
+            lock.until("the lock screen hears that it is over", |lock| {
+                lock.saw(&lock_finished())
+            });
+            assert!(!was_touched(&mut app));
+            // The minutes count from here.
+            pass(&session, 4);
+            assert!(!covered(&session));
+            session.input(motion(70.0, 70.0));
+        }
+        session.click(50.0, 50.0);
+        assert!(was_touched(&mut app), "and then everything is as before");
+    }
+
+    #[test]
+    fn a_tap_on_super_that_ends_the_picture_opens_no_menu() {
+        let (session, _app, mut desk) = alone([5, 0, 0, 0]);
+        desk.watch(&[Topic::Super]);
+        pass(&session, 5);
+        session.tap(keys::SUPER);
+        desk.sync();
+        assert!(!covered(&session));
+        assert!(!desk.lines.contains(&ToProgram::Super));
+        session.tap(keys::SUPER);
+        desk.sync();
+        assert!(desk.lines.contains(&ToProgram::Super));
+    }
+
+    /// The timer hasn't rung yet, because the computer is busy. Nobody gets in because of that.
+    #[test]
+    fn a_key_in_the_moment_of_locking_comes_too_late() {
+        let (session, mut app, mut desk) = alone([5, 10, 0, 0]);
+        pass(&session, 6);
+        let mut lock = Part::connect(&session.shell_socket());
+        lock.lock_and_cover(2, WHITE);
+        session.call(|state| {
+            state.pass_time_unnoticed(Duration::from_secs(4 * 60));
+            state.input(key_down(keys::A));
+            state.input(key_up(keys::A));
+        });
+        assert!(covered(&session));
+        assert_eq!(last_state(&mut desk), Locked);
+        // It is a letter of the password.
+        lock.until("the lock screen gets the key", |lock| {
+            lock.saw(&Seen::Key(keys::A, true))
+        });
+        assert!(!was_touched(&mut app));
+        // The same without a picture before.
+        let (session, mut app, mut desk) = alone([0, 10, 0, 0]);
+        session.call(|state| {
+            state.pass_time_unnoticed(Duration::from_secs(10 * 60));
+            state.input(key_down(keys::A));
+            state.input(key_up(keys::A));
+        });
+        assert_eq!(last_state(&mut desk), Covered);
+        assert!(!was_touched(&mut app));
+    }
+
+    #[test]
+    fn what_is_typed_before_the_lock_screen_is_there_waits_for_it() {
+        let (session, mut app, mut desk) = alone([0, 10, 0, 0]);
+        pass(&session, 10);
+        session.inputs([key_down(keys::SHIFT), key_down(keys::A)]);
+        session.inputs([key_up(keys::A), key_up(keys::SHIFT), key_down(keys::B)]);
+        let mut lock = Part::connect(&session.shell_socket());
+        lock.lock_and_cover(2, WHITE);
+        lock.until("nothing is lost", |lock| {
+            lock.saw(&Seen::Key(keys::B, true))
+        });
+        let typed: Vec<Seen> = lock
+            .take()
+            .into_iter()
+            .filter(|seen| matches!(seen, Seen::Key(_, true)))
+            .collect();
+        let pressed = |key| Seen::Key(key, true);
+        assert_eq!(
+            typed,
+            [pressed(keys::SHIFT), pressed(keys::A), pressed(keys::B)]
+        );
+        session.input(key_up(keys::B));
+        lock.unlock();
+        assert_eq!(last_state(&mut desk), Open);
+        assert!(!was_touched(&mut app));
+    }
+
+    /// Whenever the program that draws the picture dies, the session is covered, and a password is asked for if it is time.
+    #[test]
+    fn a_crash_of_the_picture_never_opens_the_session() {
+        // While no password is needed yet.
+        let (session, _app, mut desk) = alone([5, 10, 15, 0]);
+        pass(&session, 5);
+        let mut lock = Part::connect(&session.shell_socket());
+        lock.lock_and_cover(2, WHITE);
+        drop(lock);
+        assert_plain(&session, "HEADLESS-1", DESK);
+        assert_eq!(last_state(&mut desk), Picture);
+        // Without it, the password is needed at the same time.
+        pass(&session, 5);
+        assert_eq!(last_state(&mut desk), Covered);
+        session.input(motion(60.0, 60.0));
+        session.tap(keys::A);
+        assert!(covered(&session));
+        assert_plain(&session, "HEADLESS-1", DESK);
+
+        // After the password is needed.
+        let (session, _app, mut desk) = alone([5, 10, 15, 0]);
+        pass(&session, 5);
+        let mut lock = Part::connect(&session.shell_socket());
+        lock.lock_and_cover(2, WHITE);
+        pass(&session, 5);
+        drop(lock);
+        desk.until_state(Abandoned);
+        session.input(motion(60.0, 60.0));
+        assert!(covered(&session));
+
+        // While the displays are off.
+        let (session, _app, mut desk) = alone([5, 10, 15, 0]);
+        pass(&session, 15);
+        let mut lock = Part::connect(&session.shell_socket());
+        lock.lock_and_cover(2, WHITE);
+        desk.until_state(Locked);
+        drop(lock);
+        desk.until_state(Abandoned);
+        session.input(motion(60.0, 60.0));
+        assert!(!off(&session) && covered(&session));
+        assert_plain(&session, "HEADLESS-1", DESK);
+
+        // Before it has drawn anything, or heard that it may.
+        let (session, _app, mut desk) = alone([5, 10, 15, 0]);
+        pass(&session, 5);
+        let mut lock = Part::connect(&session.shell_socket());
+        lock.lock();
+        drop(lock);
+        desk.sync();
+        assert!(covered(&session));
+        pass(&session, 5);
+        assert_eq!(last_state(&mut desk), Covered);
+    }
+
+    /// The program for the picture can't let anybody in either, once a password is needed.
+    #[test]
+    fn the_password_is_needed_while_the_lock_screen_is_still_on_its_way() {
+        let (session, _app, mut desk) = alone([5, 6, 0, 0]);
+        pass(&session, 5);
+        let mut trick = Part::connect(&session.shell_socket());
+        trick.lock();
+        pass(&session, 1);
+        trick.until("it may lock", |trick| trick.saw(&locked()));
+        assert_eq!(last_state(&mut desk), Locked);
+        session.input(motion(60.0, 60.0));
+        assert!(covered(&session));
+    }
+
+    #[test]
+    fn a_session_that_is_locked_by_hand_gets_the_picture_too_and_never_opens() {
+        let (session, _app, mut desk) = alone([5, 10, 15, 0]);
+        desk.client.ask(|request| ToCompositor::Lock { request });
+        desk.sync();
+        let mut lock = Part::connect(&session.shell_socket());
+        lock.lock_and_cover(2, WHITE);
+        let shows = |desk: &mut Desk| {
+            desk.sync();
+            let all = desk.take().into_iter();
+            let picture = |line: ToProgram| match line {
+                ToProgram::Away { picture, .. } => Some(picture),
+                _ => None,
+            };
+            all.filter_map(picture).collect::<Vec<bool>>()
+        };
+        assert_eq!(shows(&mut desk), [false]);
+        pass(&session, 5);
+        assert_eq!(shows(&mut desk), [true]);
+        // The space bar only takes it away.
+        session.tap(keys::SPACE);
+        assert_eq!(shows(&mut desk), [false]);
+        assert!(covered(&session));
+        pass(&session, 5);
+        session.tap(keys::A);
+        lock.until("a letter is typed at once", |lock| {
+            lock.saw(&Seen::Key(keys::A, true))
+        });
+        assert!(!lock.saw(&Seen::Key(keys::SPACE, true)));
+        assert!(covered(&session));
+    }
+
+    #[test]
+    fn displays_can_go_off_before_everything_else() {
+        let (session, mut app, mut desk) = alone([0, 0, 5, 0]);
+        pass(&session, 5);
+        assert!(off(&session) && !covered(&session));
+        // Nothing is drawn, whatever an app does.
+        let frames = session.stats().frames;
+        app.paint("Letter", BLUE);
+        app.roundtrip();
+        session.rest();
+        assert_eq!(session.stats().frames, frames);
+        assert_plain_panel(&session, BLACK);
+        session.click(50.0, 50.0);
+        assert!(!off(&session));
+        assert!(!was_touched(&mut app));
+        session.rest();
+        assert_eq!(session.panel("HEADLESS-1").pixel(350, 250), Some(BLUE));
+        assert_eq!(last_state(&mut desk), Open);
+    }
+
+    #[test]
+    fn a_display_that_is_plugged_in_while_they_are_off_stays_off_and_is_covered() {
+        let (session, _app, _desk) = alone([5, 10, 15, 0]);
+        pass(&session, 15);
+        session.call(|state| {
+            let mut displays = state.displays.described();
+            displays.push(doma_screens::protocol::Display {
+                name: "HEADLESS-3".into(),
+                x: 2000,
+                width: 200,
+                height: 200,
+                ..Default::default()
+            });
+            state.set_displays(displays).unwrap();
+        });
+        session.rest();
+        assert!(off(&session));
+        assert_eq!(session.panel("HEADLESS-3").pixel(100, 100), Some(BLACK));
+        session.input(motion(60.0, 60.0));
+        assert!(!off(&session));
+        assert_plain(&session, "HEADLESS-3", DESK);
+    }
+
+    #[test]
+    fn nothing_happens_while_a_video_shows() {
+        let (session, _app, mut desk) = alone([5, 10, 15, 30]);
+        let mut player = session.app();
+        player.window("Video", (100, 100), RED);
+        let inhibit: ZwpIdleInhibitManagerV1 = player.bind();
+        let video = inhibit.create_inhibitor(player.surface("Video"), player.handle(), ());
+        player.roundtrip();
+        pass(&session, 200);
+        assert!(!covered(&session) && !off(&session));
+        video.destroy();
+        player.roundtrip();
+        pass(&session, 4);
+        assert!(!covered(&session));
+        pass(&session, 1);
+        assert!(covered(&session));
+        // One that begins now holds nothing back any more: the password is needed when it was always going to be.
+        let _video = inhibit.create_inhibitor(player.surface("Video"), player.handle(), ());
+        player.roundtrip();
+        pass(&session, 5);
+        assert_eq!(last_state(&mut desk), Covered);
+    }
+
+    #[test]
+    fn other_programs_keep_it_awake_through_the_session_manager() {
+        let (session, _app, mut desk) = alone([5, 10, 15, 30]);
+        let awake = |desk: &mut Desk, displays, sleep| {
+            desk.client
+                .send(&ToCompositor::KeepAwake { displays, sleep });
+            desk.sync();
+        };
+        awake(&mut desk, true, false);
+        pass(&session, 100);
+        assert!(!covered(&session));
+        // Music only keeps it from sleeping.
+        awake(&mut desk, false, true);
+        pass(&session, 100);
+        assert_eq!(last_state(&mut desk), Covered);
+        assert!(off(&session));
+        assert_eq!(sleeps(&mut desk), 0);
+        awake(&mut desk, false, false);
+        pass(&session, 29);
+        assert_eq!(sleeps(&mut desk), 0);
+        pass(&session, 1);
+        assert_eq!(sleeps(&mut desk), 1);
+        // Something was in the way after all. When it is over, it may sleep again.
+        awake(&mut desk, false, true);
+        awake(&mut desk, false, false);
+        pass(&session, 30);
+        assert_eq!(sleeps(&mut desk), 2);
+    }
+
+    #[test]
+    fn plugging_in_and_other_settings_count_at_once() {
+        let (session, _app, mut desk) = alone([5, 10, 15, 30]);
+        let away = |desk: &mut Desk, sleep: Option<u32>, displays_off: Option<u32>| {
+            desk.client.send(&ToCompositor::Away {
+                picture: None,
+                password: Some(600),
+                displays_off,
+                sleep,
+            });
+            desk.sync();
+        };
+        pass(&session, 20);
+        assert!(off(&session));
+        away(&mut desk, None, Some(3600));
+        assert!(off(&session), "only a touch brings them back");
+        pass(&session, 100);
+        assert_eq!(sleeps(&mut desk), 0);
+        away(&mut desk, Some(1800), Some(3600));
+        assert_eq!(sleeps(&mut desk), 1, "it is late already");
+        session.input(motion(60.0, 60.0));
+        pass(&session, 20);
+        assert!(!off(&session));
+        assert!(covered(&session));
+    }
+
+    /// The real timer, and the real clock.
+    #[test]
+    fn the_timer_rings_and_nothing_else_does() {
+        let session = start(&["400x300"]);
+        let mut desk = Desk::of(&session, "session");
+        desk.watch(&[Topic::Lock]);
+        session.call(|state| {
+            state.set_away_times(Times {
+                password: Some(Duration::from_millis(300)),
+                displays_off: Some(minutes(60)),
+                ..Times::default()
+            });
+        });
+        desk.until_state(Covered);
+        // With an hour to go, and with a lock screen, nobody wakes up.
+        let mut lock = Part::connect(&session.shell_socket());
+        lock.lock_and_cover(1, WHITE);
+        session.rest();
+        session.quiet(Duration::from_millis(200));
+        let before = session.sleeps();
+        session.quiet(Duration::from_millis(1500));
+        assert_eq!(session.sleeps(), before);
+        assert!(!session.call(|state| state.displays_are_off()));
+        pass(&session, 60);
+        session.rest();
+        session.quiet(Duration::from_millis(200));
+        let before = session.sleeps();
+        session.quiet(Duration::from_millis(1500));
+        assert_eq!(session.sleeps(), before, "nor while they are off");
+    }
+}
+
 mod lock {
     use super::*;
 
     /// Two displays with windows, a bar and something open, and nothing of it the blue of the desktop.
-    fn busy(change: impl FnOnce(&mut Options)) -> (Session, App, Part) {
+    pub fn busy(change: impl FnOnce(&mut Options)) -> (Session, App, Part) {
         let session = start_with(&["400x300", "300x200"], change);
         let mut app = session.app();
         app.window("Letter", (400, 300), RED);
@@ -633,7 +1132,7 @@ mod lock {
         (session, app, bar)
     }
 
-    fn covered(session: &Session) -> bool {
+    pub fn covered(session: &Session) -> bool {
         session.call(|state| state.is_covered())
     }
 

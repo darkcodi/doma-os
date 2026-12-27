@@ -267,13 +267,38 @@ impl<W: Way> Card<W> {
         self.manager.pause();
     }
 
-    /// Puts a display into a mode, or turns it off. The compositor isn't told yet.
+    /// Takes the signal away from every display. Each one stays what it is, and the next picture begins from nothing.
+    pub fn put_out(&mut self) {
+        let device = self.manager.device();
+        if !device.is_active() {
+            // Another session has them.
+            return;
+        }
+        for head in &mut self.heads {
+            let Some(mut lit) = head.lit.take() else {
+                continue;
+            };
+            // Letting go of it switches the pipe and the display off.
+            if lit.surface.take().is_none() {
+                switch_off(device, lit.crtc, &head.identity.name);
+            }
+            if let Some(output) = &head.output {
+                lit.tracker = Tracker::of(output);
+            }
+            lit.rhythm = Rhythm::default();
+            head.lit = Some(lit);
+        }
+    }
+
+    /// Puts a display into a mode, or turns it off. With `stays_off`, it gets its signal with the next picture and not before.
+    /// The compositor isn't told yet.
     pub fn light(
         &mut self,
         engine: &mut W::Engine,
         index: usize,
         wanted: Option<(Placed, crtc::Handle)>,
         warmth: Option<u32>,
+        stays_off: bool,
     ) -> Result<(), BackendError> {
         let Some(head) = self.heads.get_mut(index) else {
             return Ok(());
@@ -338,7 +363,7 @@ impl<W: Way> Card<W> {
         if let Some(mode) = output.current_mode() {
             output.set_preferred(mode);
         }
-        let surface = if is_same {
+        let surface = if is_same || stays_off {
             None
         } else {
             let mut renderer = W::renderer(engine, self.render, Fourcc::Argb8888)?;
@@ -448,6 +473,13 @@ impl<W: Way> Card<W> {
     }
 }
 
+/// Takes the signal away from a pipe that shows no picture of this program.
+fn switch_off(device: &DrmDevice, crtc: crtc::Handle, name: &str) {
+    if let Err(error) = device.set_crtc(crtc, None, (0, 0), &[], None) {
+        tracing::warn!("{name} doesn't go off: {error}");
+    }
+}
+
 /// Makes a display show the first picture of this program. Whoever leaves that to Smithay gets a black one first.
 fn begin<'a, W: Way>(
     manager: &mut Manager<W>,
@@ -537,9 +569,8 @@ impl<W: Way> Head<W> {
     fn darken(&mut self, device: &DrmDevice) {
         if let Some(lit) = self.lit.take()
             && lit.surface.is_none()
-            && let Err(error) = device.set_crtc(lit.crtc, None, (0, 0), &[], None)
         {
-            tracing::warn!("{} doesn't go off: {error}", self.identity.name);
+            switch_off(device, lit.crtc, &self.identity.name);
         }
     }
 

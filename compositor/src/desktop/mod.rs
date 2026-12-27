@@ -9,6 +9,7 @@
 //! | --- | --- |
 //! | `layers.rs` | A place on the desktop for each part |
 //! | `lock.rs` | Who may cover the session, and who may open it again |
+//! | `nobody.rs` | The picture, the password, displays that go off, and sleep, when nobody is there |
 //! | `lines.rs` | `desktop.sock`: windows, `Super`, shortcuts, menus, tokens |
 //! | `early.rs` | Letters that are typed before Search is there |
 //! | `displays.rs` | Layouts in the words of the profile. Trying one is in [`crate::backend`] |
@@ -24,6 +25,7 @@ mod early;
 mod layers;
 mod lines;
 mod lock;
+mod nobody;
 mod saved;
 
 use std::path::Path;
@@ -31,6 +33,7 @@ use std::path::Path;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 
 pub(crate) use layers::is_taskbar;
+pub(crate) use nobody::Touch;
 
 use crate::{
     notice::Notice,
@@ -45,6 +48,7 @@ use crate::{
 pub struct Desktop {
     layers: layers::Layers,
     lock: lock::Lock,
+    nobody: nobody::Nobody,
     lines: lines::Lines,
     saved: saved::Saved,
     early: early::Early,
@@ -67,10 +71,12 @@ pub(crate) fn start(state: &mut State, options: &Options) -> Result<(), StartErr
     state.desktop = Desktop {
         layers: layers::announce(&state.display_handle),
         lock: lock::announce(&state.display_handle, options.locked),
+        nobody: nobody::Nobody::new(std::env::var_os("DOMA_SCREEN").is_some()),
         lines: lines::Lines::new(),
         saved: saved::Saved::default(),
         early: early::Early::default(),
     };
+    state.start_counting();
     saved::start(state, options.state.clone());
     Ok(())
 }
@@ -121,6 +127,7 @@ pub(crate) fn settled(state: &mut State) {
     // A program sends its controls before the picture that shows them, but on this other socket. Looking here once more makes
     // sure that nobody who sees the picture finds older controls.
     state.read_lines();
+    state.settle_nobody();
     state.tell_news();
     state.settle_saved();
 }

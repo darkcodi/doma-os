@@ -10,6 +10,7 @@
 //! | Back again, and after sleeping | [`Drm::resume`], [`Drm::woken`]: look what is plugged in, set everything up again, draw |
 //! | A picture is on the screen | [`vblank`], which is the tick of that display. Each one has its own refresh rate |
 //! | The lid closes | The laptop's panel goes off if there is another display |
+//! | Nobody is there | [`Drm::switch`]: every display loses its signal, and keeps its place in the layout. The first picture after that brings it back |
 //!
 //! The rest is in the files of this folder: [`layout`] decides which displays are on and in which mode, [`card`] talks to one
 //! graphics card, [`way`] has the two ways to draw, [`names`] knows what a display is called, [`light`] makes it warmer,
@@ -102,6 +103,8 @@ struct Drm<W: Way> {
     lid_closed: bool,
     /// Another session has the displays.
     paused: bool,
+    /// All displays are off, because nobody is there. One that is plugged in meanwhile stays off as well.
+    off: bool,
     warmth: Option<u32>,
 }
 
@@ -358,6 +361,7 @@ impl<W: Way> Drm<W> {
             dark: false,
             lid_closed: false,
             paused: false,
+            off: false,
             warmth: None,
         };
         let mut last_error = None;
@@ -627,7 +631,7 @@ impl<W: Way> Drm<W> {
         head: usize,
         wanted: Option<(Placed, crtc::Handle)>,
     ) -> Result<(), BackendError> {
-        self.cards[card].light(&mut self.engine, head, wanted, self.warmth)
+        self.cards[card].light(&mut self.engine, head, wanted, self.warmth, self.off)
     }
 
     /// Tells the rest of the compositor what came of it.
@@ -754,6 +758,7 @@ impl<W: Way> Drm<W> {
         }
         self.paused = false;
         self.look_again(state);
+        somebody_came(state);
     }
 
     /// The computer slept. Displays may have been swapped, and pictures were lost.
@@ -764,6 +769,7 @@ impl<W: Way> Drm<W> {
         }
         self.forget_ticks(state);
         self.look_again(state);
+        somebody_came(state);
     }
 
     fn look_again(&mut self, state: &mut State) {
@@ -794,6 +800,12 @@ impl<W: Way> Drm<W> {
             turned: output.current_transform(),
         })
     }
+}
+
+/// Somebody came back to this session, woke the computer or opened its lid, and wants to see something. Not at once, because
+/// the backend is busy.
+fn somebody_came(state: &mut State) {
+    state.after_turn.push(Box::new(State::somebody_is_there));
 }
 
 /// Something came from a mouse, a keyboard or another device.
@@ -831,6 +843,9 @@ fn happened<W: Way>(state: &mut State, event: InputEvent<LibinputInputBackend>) 
         {
             with::<W, _>(state, |drm, state| {
                 drm.lid_closed = SwitchToggleEvent::state(&event) == SwitchState::On;
+                if !drm.lid_closed {
+                    somebody_came(state);
+                }
                 drm.arrange_somehow(state);
             });
         }
@@ -1034,6 +1049,21 @@ impl<W: Way> Backend for Drm<W> {
             all &= card.show_warmth(kelvin);
         }
         all
+    }
+
+    fn switch(&mut self, state: &mut State, on: bool) {
+        self.off = !on;
+        if on {
+            for card in &self.cards {
+                card.show_warmth(self.warmth);
+            }
+            return;
+        }
+        // A picture that is on its way won't be confirmed.
+        self.forget_ticks(state);
+        for card in &mut self.cards {
+            card.put_out();
+        }
     }
 
     fn set_devices(&mut self, settings: &Settings) {

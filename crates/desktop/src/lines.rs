@@ -111,6 +111,31 @@ pub enum ToCompositor {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         on: Option<bool>,
     },
+    /// What happens when nobody has touched the computer for so many seconds. Without a number: never. Each counts from the last
+    /// touch, and what is due by now happens at once. Only from the session manager, which knows the profile and whether the
+    /// computer is plugged in.
+    Away {
+        /// [`LockState::Picture`]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        picture: Option<u32>,
+        /// The session locks, as with [`ToCompositor::Lock`].
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        password: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        displays_off: Option<u32>,
+        /// [`ToProgram::Sleep`]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sleep: Option<u32>,
+    },
+    /// What keeps the computer awake besides the windows that the compositor knows of. `displays`: nothing happens at all, as
+    /// during a video. It doesn't count once the session is covered. `sleep`: all but sleeping happens, as with music. Only
+    /// from the session manager.
+    KeepAwake {
+        #[serde(default)]
+        displays: bool,
+        #[serde(default)]
+        sleep: bool,
+    },
     /// Every display keeps the picture that it has now, until whoever comes next has one of its own. The session is about to end,
     /// and nobody has to see how its parts go one by one. Only from the session manager.
     Stay,
@@ -148,6 +173,8 @@ impl ToCompositor {
             | ToCompositor::NightLight { .. }
             | ToCompositor::SetKeyboard { .. }
             | ToCompositor::Touchpad { .. }
+            | ToCompositor::Away { .. }
+            | ToCompositor::KeepAwake { .. }
             | ToCompositor::Stay
             | ToCompositor::Unknown => None,
         }
@@ -166,6 +193,8 @@ impl ToCompositor {
                 | ToCompositor::NightLight { .. }
                 | ToCompositor::SetKeyboard { .. }
                 | ToCompositor::Touchpad { .. }
+                | ToCompositor::Away { .. }
+                | ToCompositor::KeepAwake { .. }
                 | ToCompositor::Stay
         )
     }
@@ -265,6 +294,16 @@ pub enum ToProgram {
     Lock {
         state: LockState,
     },
+    /// What nobody has seen yet, because nobody is there. On `watch`, and on every change. A change of the state comes before
+    /// it, as [`ToProgram::Lock`].
+    Away {
+        /// The lock screen shows its picture, whether a password is needed yet or not.
+        picture: bool,
+        /// All displays are switched off.
+        displays_off: bool,
+    },
+    /// Nobody has touched the computer for as long as [`ToCompositor::Away`] says, so it may sleep. Only to the session manager.
+    Sleep,
     /// The displays, and again when a trial begins and when it ends. Whoever shows the seconds counts them itself.
     Displays {
         #[serde(deserialize_with = "displays")]
@@ -313,6 +352,8 @@ impl ToProgram {
             | ToProgram::Shortcut { .. }
             | ToProgram::Touchpad { .. }
             | ToProgram::Lock { .. }
+            | ToProgram::Away { .. }
+            | ToProgram::Sleep
             | ToProgram::Displays { .. }
             | ToProgram::Leave { .. }
             | ToProgram::Unknown => None,
@@ -465,6 +506,8 @@ pub enum Topic {
     /// Only for the session manager. There is no present state.
     Shortcuts,
     Lock,
+    /// Whether somebody is there. For the lock screen.
+    Away,
     Displays,
     #[serde(other, skip_serializing)]
     Unknown,
@@ -502,6 +545,9 @@ pub struct Shortcut {
 pub enum LockState {
     /// Windows.
     Open,
+    /// The picture that comes when nobody is there. The first touch brings the windows back, **without a password**. Any other
+    /// covered state asks for one.
+    Picture,
     /// A plain color, while the lock screen is on its way.
     Covered,
     /// The lock screen.

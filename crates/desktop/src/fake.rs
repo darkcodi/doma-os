@@ -478,6 +478,8 @@ impl State {
             | ToCompositor::NightLight { .. }
             | ToCompositor::SetKeyboard { .. }
             | ToCompositor::Touchpad { .. }
+            | ToCompositor::Away { .. }
+            | ToCompositor::KeepAwake { .. }
             | ToCompositor::Stay
             | ToCompositor::Unknown => {}
         }
@@ -505,6 +507,10 @@ impl State {
                     list: self.windows.clone(),
                 },
                 Topic::Lock => ToProgram::Lock { state: self.lock },
+                Topic::Away => ToProgram::Away {
+                    picture: false,
+                    displays_off: false,
+                },
                 Topic::Displays => self.described(),
                 Topic::Super | Topic::Shortcuts | Topic::Unknown => continue,
             };

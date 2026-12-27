@@ -166,6 +166,8 @@ pub struct Seat {
     tap: Tap,
     /// A tap was just completed.
     tapped: bool,
+    /// The key that comes next has brought the session back, and means nothing else.
+    only_wakes: bool,
     /// A letter went to an app just now.
     typed: bool,
     /// Keys whose press didn't go to an app. Their release doesn't either.
@@ -215,6 +217,7 @@ impl Seat {
             shortcuts: Shortcuts::default(),
             tap: Tap::default(),
             tapped: false,
+            only_wakes: false,
             typed: false,
             swallowed: HashSet::new(),
             going_on: None,
@@ -289,6 +292,17 @@ impl State {
     /// except for what apps answer. The picture follows at the end of the turn.
     pub fn input(&mut self, input: Input) {
         crate::thirdparty::before_input(self, &input);
+        let touch = self.touched(&input);
+        if touch == crate::desktop::Touch::Wakes {
+            // The keyboard has to know which keys are down, so a key goes on until there.
+            let Input::Key { key, pressed, time } = input else {
+                return;
+            };
+            self.seat.only_wakes = true;
+            self.key(key, pressed, time);
+            self.seat.only_wakes = false;
+            return;
+        }
         let Some(input) = self.beside_apps(input) else {
             return;
         };

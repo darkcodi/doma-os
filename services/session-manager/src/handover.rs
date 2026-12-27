@@ -58,6 +58,19 @@ pub enum ToCompositor {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         on: Option<bool>,
     },
+    /// What happens when nobody has touched the computer for so many seconds. Without a number: never.
+    Away {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        picture: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        password: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        displays_off: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sleep: Option<u32>,
+    },
+    /// What keeps the computer awake besides windows. `displays`: nothing of the above happens. `sleep`: all but that.
+    KeepAwake { displays: bool, sleep: bool },
     /// The session ends: every display keeps the picture that it has.
     Stay,
     /// Cover every display now, without waiting for a lock screen.
@@ -102,6 +115,8 @@ pub enum FromCompositor {
     Shortcut {
         id: String,
     },
+    /// Nobody has touched the computer for so long that it may sleep.
+    Sleep,
     /// How the touchpad is now.
     Touchpad {
         on: bool,
@@ -131,6 +146,8 @@ pub enum FromCompositor {
 pub enum LockState {
     /// Windows.
     Open,
+    /// The picture that comes when nobody is there. The first touch opens the session again, without a password.
+    Picture,
     /// A plain color, while the lock screen is on its way.
     Covered,
     /// The lock screen.

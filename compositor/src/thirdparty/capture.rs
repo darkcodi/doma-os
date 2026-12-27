@@ -351,6 +351,11 @@ impl State {
         self.keep_shares(shares);
     }
 
+    /// Whether somebody sees a window or a display at the moment.
+    pub(crate) fn is_shared(&self) -> bool {
+        !self.thirdparty.capture.shares.is_empty()
+    }
+
     /// Puts them back, together with those that began meanwhile.
     fn keep_shares(&mut self, mut shares: Vec<Share>) {
         shares.append(&mut self.thirdparty.capture.shares);

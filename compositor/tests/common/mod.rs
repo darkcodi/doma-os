@@ -387,6 +387,7 @@ pub mod keys {
     pub const SHIFT: u32 = 42;
     pub const B: u32 = 48;
     pub const ALT: u32 = 56;
+    pub const SPACE: u32 = 57;
     pub const D: u32 = 32;
     pub const F2: u32 = 60;
     pub const F4: u32 = 62;

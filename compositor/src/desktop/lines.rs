@@ -29,6 +29,7 @@ use smithay::{
 };
 
 use crate::{
+    away::{Held, Times},
     options::{Keyboard, Listen},
     run::StartError,
     sockets::{Socket, SocketError},
@@ -148,7 +149,7 @@ impl Lines {
     }
 
     /// Sends a line to everybody who watches this.
-    fn tell(&mut self, topic: Topic, line: &ToProgram) {
+    pub(super) fn tell(&mut self, topic: Topic, line: &ToProgram) {
         let Some(server) = &mut self.server else {
             return;
         };
@@ -467,6 +468,24 @@ impl State {
                 self.desktop.lines.answer(id, request, Ok(()));
             }
             ToCompositor::LockScreen { pid } => self.name_lock_screen(pid),
+            ToCompositor::Away {
+                picture,
+                password,
+                displays_off,
+                sleep,
+            } => {
+                let time = |seconds: Option<u32>| Some(Duration::from_secs(seconds?.into()));
+                self.set_away_times(Times {
+                    picture: time(picture),
+                    password: time(password),
+                    displays_off: time(displays_off),
+                    sleep: time(sleep),
+                });
+            }
+            ToCompositor::KeepAwake { displays, sleep } => self.keep_awake(Held {
+                everything: displays,
+                sleep,
+            }),
             ToCompositor::Stay => self.keep_pictures(),
         }
     }
@@ -513,6 +532,7 @@ impl State {
                 Topic::Lock => Some(ToProgram::Lock {
                     state: self.desktop.lock.state,
                 }),
+                Topic::Away => Some(self.describe_nobody()),
                 Topic::Displays => Some(self.describe_displays()),
                 Topic::Shortcuts if !self.desktop.lines.is_session(id) => continue,
                 Topic::Super => {

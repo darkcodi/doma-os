@@ -38,6 +38,9 @@ fn to_compositor() -> Vec<String> {
         r#"{"type":"night-light"}"#,
         r#"{"type":"set-keyboard","layouts":"us,de","variants":"intl,"}"#,
         r#"{"type":"touchpad"}"#,
+        r#"{"type":"away","picture":300,"password":600,"displays-off":900,"sleep":1800}"#,
+        r#"{"type":"away"}"#,
+        r#"{"type":"keep-awake","displays":false,"sleep":true}"#,
         r#"{"type":"touchpad","on":true}"#,
     ]
     .map(str::to_owned)
@@ -76,6 +79,9 @@ fn to_program() -> Vec<String> {
         r#"{"type":"lock","state":"covered"}"#,
         r#"{"type":"lock","state":"locked"}"#,
         r#"{"type":"lock","state":"abandoned"}"#,
+        r#"{"type":"lock","state":"picture"}"#,
+        r#"{"type":"away","picture":true,"displays-off":false}"#,
+        r#"{"type":"sleep"}"#,
         r#"{"type":"leave","how":"sign-out"}"#,
     ]
     .map(str::to_owned)
@@ -312,6 +318,7 @@ fn the_session_manager_speaks_the_same() {
                 handover::FromCompositor::Touchpad { on: there },
                 ToProgram::Touchpad { on: here },
             ) => assert_eq!(there, here),
+            (handover::FromCompositor::Sleep, ToProgram::Sleep) => {}
             (handover::FromCompositor::Leave { how: there }, ToProgram::Leave { how: here }) => {
                 assert_eq!(there, here);
             }

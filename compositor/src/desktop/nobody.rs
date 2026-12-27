@@ -1,0 +1,269 @@
+//! What happens to the session when nobody is there. Which moment comes when is counted in [`crate::away`].
+//!
+//! | Moment | What happens | What the next movement or key does |
+//! | --- | --- | --- |
+//! | The picture | The session is covered, and the lock screen draws its picture | Brings the session back, without a password |
+//! | The password | The session locks, as with `Super+L`. The picture stays | Brings the dialog for the password. A letter is typed into it already |
+//! | The displays go off | They get no signal any more, and nothing is drawn | Switches them on |
+//! | Sleep | The session manager hears of it and asks logind | Wakes the computer, if it can |
+//!
+//! **Locking doesn't depend on anything that could fail or be late.** The state of the lock changes in this process, before
+//! anything is drawn and before any other program hears of it. The timer isn't trusted either: every touch first looks at the
+//! clock, so nobody gets in because they were quicker than a timer. And no program can take the picture away. Only
+//! [`State::somebody_is_there`] does, which only input and waking up lead to.
+
+use std::{collections::BTreeSet, time::Duration};
+
+use doma_desktop::{LockState, ToProgram, Topic};
+use smithay::reexports::calloop::{
+    RegistrationToken,
+    timer::{TimeoutAction, Timer},
+};
+
+use crate::{
+    away::{Away, Held, Moment, Times},
+    seat::{Gesture, Input},
+    state::State,
+    thirdparty::tablet::Pen,
+};
+
+/// The space bar, as in `linux/input-event-codes.h`. People wake a screen with it, and hardly any password begins with it.
+const SPACE: u32 = 57;
+
+#[derive(Debug, Default)]
+pub(super) struct Nobody {
+    away: Away,
+    /// What the session manager knows of that keeps the computer awake.
+    others: Held,
+    /// When it rings, and the timer.
+    timer: Option<(Duration, RegistrationToken)>,
+    /// What those who watch have heard last: the picture shows, and the displays are off.
+    told: (bool, bool),
+    /// What is still held down after it brought the session back. Letting go of it is nobody's business either.
+    buttons: BTreeSet<u32>,
+    fingers: BTreeSet<u32>,
+    gesture: bool,
+    /// How far this clock is ahead of the real one. Tests let minutes pass in no time.
+    ahead: Duration,
+    /// The clock only goes when somebody moves it. On a virtual screen nobody is there most of the time, and nothing may happen
+    /// because of that.
+    stands_still: bool,
+}
+
+/// What becomes of something a person did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Touch {
+    /// It means what it always means.
+    Counts,
+    /// It has brought something back, and that was all.
+    Wakes,
+}
+
+/// Whether this says that somebody is there. Letting go of a key says nothing new, and neither does a device that comes or goes:
+/// a display that goes to sleep can take the keyboard that is plugged into it along.
+fn is_touch(input: &Input) -> bool {
+    match input {
+        Input::Key { pressed, .. } | Input::Button { pressed, .. } => *pressed,
+        Input::Motion { .. }
+        | Input::MotionTo { .. }
+        | Input::Scroll(_)
+        | Input::FingerDown { .. }
+        | Input::FingerMove { .. }
+        | Input::Gesture(_) => true,
+        Input::FingerUp { .. } | Input::FingerFrame | Input::FingerCancel => false,
+        Input::Pen(pen) => !matches!(pen, Pen::Plugged(_) | Pen::Unplugged(_)),
+    }
+}
+
+impl Nobody {
+    pub(super) fn new(stands_still: bool) -> Nobody {
+        Nobody {
+            stands_still,
+            ..Nobody::default()
+        }
+    }
+
+    /// Whether this belongs to a press that has only woken something up.
+    fn is_rest(&mut self, input: &Input) -> bool {
+        match input {
+            Input::Button {
+                button,
+                pressed: false,
+                ..
+            } => self.buttons.remove(button),
+            Input::FingerMove { finger, .. } => self.fingers.contains(finger),
+            Input::FingerUp { finger, .. } => self.fingers.remove(finger),
+            Input::Gesture(gesture) if self.gesture => {
+                self.gesture = !matches!(
+                    gesture,
+                    Gesture::SwipeEnd { .. } | Gesture::PinchEnd { .. } | Gesture::HoldEnd { .. }
+                );
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn remember(&mut self, input: &Input) {
+        match input {
+            Input::Button { button, .. } => {
+                self.buttons.insert(*button);
+            }
+            Input::FingerDown { finger, .. } | Input::FingerMove { finger, .. } => {
+                self.fingers.insert(*finger);
+            }
+            Input::Gesture(_) => self.gesture = true,
+            _ => {}
+        }
+    }
+}
+
+impl State {
+    fn away_clock(&self) -> Duration {
+        let nobody = &self.desktop.nobody;
+        match nobody.stands_still {
+            true => nobody.ahead,
+            false => Duration::from(self.clock.now()) + nobody.ahead,
+        }
+    }
+
+    /// Everything counts from the start of the compositor.
+    pub(super) fn start_counting(&mut self) {
+        let now = self.away_clock();
+        self.desktop.nobody.away.touch(now);
+    }
+
+    /// As if so much time had passed without a touch. For tests and virtual screens.
+    pub fn pass_time(&mut self, time: Duration) {
+        // One moment after the other, as they would have come.
+        let end = self.away_clock() + time;
+        while let Some(next) = self.desktop.nobody.away.next().filter(|next| *next < end) {
+            self.desktop.nobody.ahead += next.saturating_sub(self.away_clock());
+            self.moments_pass();
+        }
+        self.desktop.nobody.ahead += end.saturating_sub(self.away_clock());
+        self.moments_pass();
+    }
+
+    /// The same, but the timer hasn't rung yet. For tests.
+    pub fn pass_time_unnoticed(&mut self, time: Duration) {
+        self.desktop.nobody.ahead += time;
+    }
+
+    /// Other times than before. For the session manager, and for tests.
+    pub fn set_away_times(&mut self, times: Times) {
+        self.desktop.nobody.away.set_times(times);
+        self.moments_pass();
+    }
+
+    pub(super) fn keep_awake(&mut self, held: Held) {
+        self.desktop.nobody.others = held;
+    }
+
+    /// Whether the displays are switched off, because nobody is there.
+    pub fn displays_are_off(&self) -> bool {
+        self.displays.are_off()
+    }
+
+    /// Part of the end of every turn: windows may have come or gone, or a video has ended.
+    pub(super) fn settle_nobody(&mut self) {
+        let now = self.away_clock();
+        let covered = self.is_covered();
+        let others = self.desktop.nobody.others;
+        let watched = !covered && (self.is_kept_awake() || self.is_shared());
+        let held = Held {
+            everything: watched || others.everything && !covered,
+            // Behind the lock screen nobody watches anything. What asked for it still has something to do.
+            sleep: others.sleep || others.everything,
+        };
+        self.desktop.nobody.away.hold(held, now);
+        self.moments_pass();
+        self.set_away_timer();
+        let nobody = &mut self.desktop.nobody;
+        let tells = (
+            nobody.away.has_passed(Moment::Picture),
+            self.displays.are_off(),
+        );
+        if std::mem::replace(&mut nobody.told, tells) != tells {
+            let line = self.describe_nobody();
+            self.desktop.lines.tell(Topic::Away, &line);
+        }
+    }
+
+    pub(super) fn describe_nobody(&self) -> ToProgram {
+        let (picture, displays_off) = self.desktop.nobody.told;
+        ToProgram::Away {
+            picture,
+            displays_off,
+        }
+    }
+
+    fn set_away_timer(&mut self) {
+        let nobody = &self.desktop.nobody;
+        let next = nobody.away.next().filter(|_| !nobody.stands_still);
+        if nobody.timer.as_ref().map(|(due, _)| *due) == next {
+            return;
+        }
+        if let Some((_, old)) = self.desktop.nobody.timer.take() {
+            self.loop_handle.remove(old);
+        }
+        let Some(due) = next else {
+            return;
+        };
+        let timer = Timer::from_duration(due.saturating_sub(self.away_clock()));
+        let armed = self.loop_handle.insert_source(timer, |_, _, state| {
+            state.desktop.nobody.timer = None;
+            state.moments_pass();
+            TimeoutAction::Drop
+        });
+        match armed {
+            Ok(timer) => self.desktop.nobody.timer = Some((due, timer)),
+            Err(error) => tracing::error!("The session won't lock by itself: {error}"),
+        }
+    }
+
+    /// Does what is due by now.
+    fn moments_pass(&mut self) {
+        let now = self.away_clock();
+        for moment in self.desktop.nobody.away.take_due(now) {
+            tracing::info!("Nobody is there: {moment:?}");
+            match moment {
+                Moment::Password => self.lock_session(),
+                Moment::Picture => self.show_picture(),
+                Moment::DisplaysOff => self.switch_displays(false),
+                Moment::Sleep => self.desktop.lines.tell(Topic::Shortcuts, &ToProgram::Sleep),
+            }
+        }
+    }
+
+    /// Something that a person did, before anything else hears of it.
+    pub(crate) fn touched(&mut self, input: &Input) -> Touch {
+        if self.desktop.nobody.is_rest(input) {
+            return Touch::Wakes;
+        }
+        if !is_touch(input) {
+            return Touch::Counts;
+        }
+        self.moments_pass();
+        let showed_picture = self.desktop.nobody.away.has_passed(Moment::Picture);
+        let was_away = self.displays.are_off() || self.desktop.lock.state == LockState::Picture;
+        self.somebody_is_there();
+        let is_space = matches!(input, Input::Key { key: SPACE, .. });
+        // A pen that comes near does nothing yet, and what follows needs to know that it is there.
+        let wakes = !matches!(input, Input::Pen(_)) && (was_away || showed_picture && is_space);
+        if !wakes {
+            return Touch::Counts;
+        }
+        self.desktop.nobody.remember(input);
+        Touch::Wakes
+    }
+
+    /// Everything that only came because nobody was there goes away. A session that is locked stays locked.
+    pub(crate) fn somebody_is_there(&mut self) {
+        self.moments_pass();
+        let now = self.away_clock();
+        self.desktop.nobody.away.touch(now);
+        self.end_picture();
+        self.switch_displays(true);
+    }
+}

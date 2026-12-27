@@ -40,6 +40,8 @@ struct Screen {
 pub struct Headless {
     renderer: PixmanRenderer,
     screens: Vec<Screen>,
+    /// The displays get no signal.
+    off: bool,
 }
 
 impl Headless {
@@ -59,6 +61,7 @@ impl Headless {
         let mut headless = Headless {
             renderer,
             screens: Vec::new(),
+            off: false,
         };
         let mut displays = options.displays.clone();
         crate::options::arrange(&mut displays);
@@ -85,7 +88,7 @@ impl Headless {
     }
 
     /// What is on a display right now, as the panel shows it: turned, if the display is, and with the pointer. Not drawn again,
-    /// so it also shows what was forgotten.
+    /// so it also shows what was forgotten. One that is switched off is black.
     pub fn panel(&mut self, name: &str) -> Result<Picture, PictureError> {
         let screen = self
             .screens
@@ -96,7 +99,13 @@ impl Headless {
             .renderer
             .bind(&mut screen.picture.image)
             .map_err(|error| PictureError::Draw(error.to_string()))?;
-        picture::copy(&mut self.renderer, &framebuffer, screen.size)
+        let mut picture = picture::copy(&mut self.renderer, &framebuffer, screen.size)?;
+        if self.off {
+            for pixel in picture.pixels.as_chunks_mut::<4>().0 {
+                *pixel = [0, 0, 0, 255];
+            }
+        }
+        Ok(picture)
     }
 }
 
@@ -151,6 +160,10 @@ impl Backend for Headless {
 
     fn picture(&mut self, state: &mut State, view: &View) -> Result<Picture, PictureError> {
         picture::take::<_, Image>(state, &mut self.renderer, view)
+    }
+
+    fn switch(&mut self, _: &mut State, on: bool) {
+        self.off = !on;
     }
 
     fn set_displays(

@@ -95,6 +95,7 @@
 #![allow(rustdoc::private_intra_doc_links)]
 
 pub mod answers;
+pub mod away;
 pub mod backend;
 pub mod clients;
 pub mod cover;

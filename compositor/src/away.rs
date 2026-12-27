@@ -1,0 +1,300 @@
+//! When nobody is there: which moment comes next, and what has happened already.
+//!
+//! ```text
+//! last touch ──────► picture ──────► password ──────► displays off ──────► sleep
+//!      ▲                                                                     │
+//!      └──────────────────────── a movement or a key ◄──────────────────────┘
+//! ```
+//!
+//! There are four moments, and each comes so long after the last touch. They don't know of each other, so they can come in any
+//! order, and each of them can be missing. **There is one clock and one timer,** which is set for the next moment and for
+//! nothing else. Without a moment to come there is no timer.
+//!
+//! This file only counts. What a moment does to the session is in [`crate::desktop`] (`nobody.rs`), and who may open the
+//! session again is in its `lock.rs`.
+
+use std::time::Duration;
+
+/// What happens when nobody is there. If two are due at once, they come in this order: **whatever hides or locks the session
+/// goes before everything else.**
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Moment {
+    /// From now on, nobody gets in without the password.
+    Password,
+    /// The picture covers the displays.
+    Picture,
+    DisplaysOff,
+    /// The computer may sleep.
+    Sleep,
+}
+
+const ALL: [Moment; 4] = [
+    Moment::Password,
+    Moment::Picture,
+    Moment::DisplaysOff,
+    Moment::Sleep,
+];
+
+/// How long after the last touch each moment comes. `None`: never.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Times {
+    pub picture: Option<Duration>,
+    pub password: Option<Duration>,
+    pub displays_off: Option<Duration>,
+    pub sleep: Option<Duration>,
+}
+
+impl Times {
+    fn of(&self, moment: Moment) -> Option<Duration> {
+        match moment {
+            Moment::Password => self.password,
+            Moment::Picture => self.picture,
+            Moment::DisplaysOff => self.displays_off,
+            Moment::Sleep => self.sleep,
+        }
+    }
+}
+
+/// What keeps the computer awake at the moment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Held {
+    /// Nothing happens, as during a video.
+    pub everything: bool,
+    /// All but sleeping happens, as with music.
+    pub sleep: bool,
+}
+
+/// See the [module documentation](self). Times are those of a clock that only goes forward.
+#[derive(Debug, Clone, Default)]
+pub struct Away {
+    times: Times,
+    held: Held,
+    /// Since when nobody has been there, and nothing has kept the computer awake.
+    since: Duration,
+    /// The same for sleeping, which has reasons of its own to wait.
+    sleep_since: Duration,
+    /// What has happened since the last touch.
+    passed: Vec<Moment>,
+}
+
+impl Away {
+    pub fn has_passed(&self, moment: Moment) -> bool {
+        self.passed.contains(&moment)
+    }
+
+    fn due(&self, moment: Moment) -> Option<Duration> {
+        let (held, since) = match moment {
+            Moment::Sleep => (self.held.everything || self.held.sleep, self.sleep_since),
+            _ => (self.held.everything, self.since),
+        };
+        if held || self.has_passed(moment) {
+            return None;
+        }
+        Some(since.saturating_add(self.times.of(moment)?))
+    }
+
+    /// When the next moment comes. This is what the timer is set for.
+    pub fn next(&self) -> Option<Duration> {
+        ALL.into_iter().filter_map(|moment| self.due(moment)).min()
+    }
+
+    /// The moments that have come by now, each of them once.
+    pub fn take_due(&mut self, now: Duration) -> Vec<Moment> {
+        let is_due = |moment: &Moment| self.due(*moment).is_some_and(|due| due <= now);
+        let due: Vec<Moment> = ALL.into_iter().filter(is_due).collect();
+        self.passed.extend(&due);
+        due
+    }
+
+    /// Somebody is there. Everything counts from now on.
+    pub fn touch(&mut self, now: Duration) {
+        self.passed.clear();
+        self.since = now;
+        self.sleep_since = now;
+    }
+
+    /// Other times, because the profile or the plug is different. They count from the last touch, too, so something can be due
+    /// at once. What has happened already isn't taken back: only a touch does that.
+    pub fn set_times(&mut self, times: Times) {
+        self.times = times;
+    }
+
+    /// Something begins or ends to keep the computer awake. After its end everything counts from there: whoever has watched a
+    /// video was there until then.
+    pub fn hold(&mut self, held: Held, now: Duration) {
+        let before = std::mem::replace(&mut self.held, held);
+        if before.everything && !held.everything {
+            self.since = now;
+        }
+        let slept_before = before.everything || before.sleep;
+        let sleeps = !(held.everything || held.sleep);
+        if slept_before && sleeps {
+            self.sleep_since = now;
+        }
+        if !sleeps {
+            // It may have been due, and this was in the way. Then it is due again afterwards.
+            self.passed.retain(|moment| *moment != Moment::Sleep);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use Moment::*;
+
+    fn minutes(minutes: u64) -> Duration {
+        Duration::from_secs(60 * minutes)
+    }
+
+    fn times([picture, password, displays_off, sleep]: [u64; 4]) -> Times {
+        let time = |time: u64| (time > 0).then(|| minutes(time));
+        Times {
+            picture: time(picture),
+            password: time(password),
+            displays_off: time(displays_off),
+            sleep: time(sleep),
+        }
+    }
+
+    /// Everything that happens if nobody comes, with the minute.
+    fn all(away: &mut Away) -> Vec<(u64, Moment)> {
+        let mut all = Vec::new();
+        while let Some(next) = away.next() {
+            let due = away.take_due(next);
+            assert!(!due.is_empty(), "the timer rang for nothing");
+            all.extend(due.into_iter().map(|moment| (next.as_secs() / 60, moment)));
+        }
+        all
+    }
+
+    fn after(order: [u64; 4]) -> Away {
+        let mut away = Away::default();
+        away.set_times(times(order));
+        away
+    }
+
+    #[test]
+    fn each_moment_comes_once_in_every_order() {
+        for picture in 0..5 {
+            for password in 0..5 {
+                for displays_off in 0..5 {
+                    for sleep in 0..5 {
+                        let mut away = after([picture, password, displays_off, sleep]);
+                        let mut wanted = vec![
+                            (password, Password),
+                            (picture, Picture),
+                            (displays_off, DisplaysOff),
+                            (sleep, Sleep),
+                        ];
+                        wanted.retain(|(minute, _)| *minute > 0);
+                        // Among those of the same minute, locking goes first.
+                        wanted.sort();
+                        assert_eq!(all(&mut away), wanted);
+                        assert_eq!(away.next(), None, "a timer goes on for nothing");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn without_times_there_is_no_timer() {
+        let mut away = Away::default();
+        away.touch(minutes(3));
+        assert_eq!(away.next(), None);
+        assert_eq!(away.take_due(minutes(1_000_000)), []);
+    }
+
+    #[test]
+    fn a_touch_starts_everything_again() {
+        let mut away = after([5, 10, 15, 30]);
+        assert_eq!(away.take_due(minutes(12)), [Password, Picture]);
+        assert!(away.has_passed(Picture));
+        away.touch(minutes(12));
+        assert!(!away.has_passed(Picture));
+        assert_eq!(away.next(), Some(minutes(17)));
+        assert_eq!(all(&mut away)[0], (17, Picture));
+    }
+
+    #[test]
+    fn the_plug_counts_at_once() {
+        let mut away = after([5, 10, 15, 0]);
+        assert_eq!(away.take_due(minutes(20)).len(), 3);
+        assert_eq!(away.next(), None);
+        // On battery, the computer sleeps after 30 minutes: ten from now.
+        away.set_times(times([5, 10, 15, 30]));
+        assert_eq!(away.next(), Some(minutes(30)));
+        // Plugged in again in the last moment.
+        away.set_times(times([5, 10, 15, 0]));
+        assert_eq!(away.next(), None);
+        // After 40 minutes it is due at once. What has happened doesn't happen again.
+        away.set_times(times([1, 2, 3, 30]));
+        assert_eq!(away.take_due(minutes(40)), [Sleep]);
+    }
+
+    #[test]
+    fn a_longer_time_takes_nothing_back() {
+        let mut away = after([5, 0, 0, 0]);
+        assert_eq!(away.take_due(minutes(5)), [Picture]);
+        away.set_times(times([20, 30, 0, 0]));
+        assert!(away.has_passed(Picture));
+        assert_eq!(all(&mut away), [(30, Password)]);
+    }
+
+    #[test]
+    fn nothing_happens_during_a_video_and_everything_counts_from_its_end() {
+        let mut away = after([5, 10, 15, 30]);
+        let video = Held {
+            everything: true,
+            sleep: false,
+        };
+        away.hold(video, minutes(4));
+        assert_eq!(away.next(), None);
+        assert_eq!(away.take_due(minutes(100)), []);
+        away.hold(Held::default(), minutes(100));
+        assert_eq!(
+            all(&mut away),
+            [
+                (105, Picture),
+                (110, Password),
+                (115, DisplaysOff),
+                (130, Sleep)
+            ]
+        );
+    }
+
+    #[test]
+    fn music_only_keeps_the_computer_from_sleeping() {
+        let mut away = after([5, 10, 15, 30]);
+        let music = Held {
+            everything: false,
+            sleep: true,
+        };
+        away.hold(music, minutes(1));
+        assert_eq!(
+            all(&mut away),
+            [(5, Picture), (10, Password), (15, DisplaysOff)]
+        );
+        away.hold(Held::default(), minutes(60));
+        assert_eq!(all(&mut away), [(90, Sleep)]);
+    }
+
+    #[test]
+    fn a_video_that_ends_while_music_plays_still_keeps_it_from_sleeping() {
+        let mut away = after([5, 0, 0, 30]);
+        let both = Held {
+            everything: true,
+            sleep: true,
+        };
+        away.hold(both, minutes(1));
+        let music = Held {
+            everything: false,
+            sleep: true,
+        };
+        away.hold(music, minutes(50));
+        assert_eq!(all(&mut away), [(55, Picture)]);
+        away.hold(Held::default(), minutes(70));
+        assert_eq!(all(&mut away), [(100, Sleep)]);
+    }
+}

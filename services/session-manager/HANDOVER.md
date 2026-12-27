@@ -72,6 +72,8 @@ Right after starting the compositor, the session manager connects to `doma/deskt
 | `{"type":"touchpad","on":false}` * | Turns the touchpad off or on, or the other way round without `on` |
 | `{"type":"lock","request":3}` * | Cover every display at once, without waiting for a lock screen. Answer with a `lock` line, also if the session was covered already. `done` is welcome and not needed |
 | `{"type":"lock-screen","pid":4711}` * | This process is the lock screen. Let no other one lock or unlock |
+| `{"type":"away","picture":300,"password":600,"displays-off":900,"sleep":1800}` * | What happens when nobody has touched the computer for so many seconds. A missing number means never. What is due by now happens at once |
+| `{"type":"keep-awake","displays":true,"sleep":true}` * | What keeps the computer awake besides windows. `displays`: nothing of the line above happens, until the session is covered. `sleep`: all of it but sleeping |
 | `{"type":"token","request":5,"app":"blender"}` * | `done` with `{"token":"…"}` |
 | `{"type":"stay"}` * | The session ends. Every display keeps the picture that it has now, whatever its programs do, unless the session is covered. It also stays when the compositor has ended, until the next program has a picture of its own |
 
@@ -79,7 +81,8 @@ For a shortcut that does something to a window, the session manager opens a seco
 
 | To the session manager | When |
 | --- | --- |
-| `{"type":"lock","state":"covered"}` | On `watch`, on every change, and as the answer to `lock`. States: `open`, `covered`, `locked`, and `abandoned`, which is covered without a lock screen |
+| `{"type":"lock","state":"covered"}` | On `watch`, on every change, and as the answer to `lock`. States: `open`, `covered`, `locked`, `abandoned`, which is covered without a lock screen, and `picture`, which the first touch opens again without a password |
+| `{"type":"sleep"}` | Nobody has touched the computer for so long that it may sleep. The session manager asks logind |
 | `{"type":"shortcut","id":"Super+B"}` | It was pressed. While the session is covered, only keys that are about the computer itself, such as the volume |
 | `{"type":"touchpad","on":true}` | The answer to `touchpad`: how it is now. There is none without a touchpad |
 | `{"type":"leave","how":"sign-out"}` | The session should end, for example because the outer window was closed. Same values as `Leave` on the bus |
@@ -101,8 +104,10 @@ The session manager remembers whether the session is locked, because it outlives
 | --- | --- |
 | `Lock` on the bus, sleep, or `loginctl lock-session` | `lock` goes to the compositor, it covers, and the lock screen is started |
 | The compositor covers by itself, after a program locked | It says so, and the lock screen is started if it isn't running |
+| Nobody is there, and it is time for the picture | It says `picture` and covers. The lock screen is started and draws the picture. **The session isn't locked:** the first touch ends it, the compositor says `open`, and the lock screen is ended |
+| Nobody is there, and it is time for the password | The compositor says `covered`, or `locked` if the lock screen shows its picture already. From then on it is like any other lock |
 | The lock screen crashes | The compositor stays covered (`abandoned`). The session manager starts the lock screen again, as often as it takes |
-| The compositor crashes | The next one starts with `--locked` |
+| The compositor crashes | The next one starts with `--locked`, also if only the picture was there |
 
 A build without a lock screen is never locked by the session manager, because nothing could open it again.
 
