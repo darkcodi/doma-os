@@ -30,7 +30,7 @@ pub fn ask(helper: &str, method: &str, signature: &str, values: &[&str]) -> Stri
         format!("os.doma.{helper} /os/doma/{helper} os.doma.{helper}1 {method}"),
     ];
     if !signature.is_empty() {
-        words.push(signature.into());
+        words.push(quote(signature));
         words.extend(values.iter().map(|value| quote(value)));
     }
     words.join(" ")

@@ -43,6 +43,16 @@ pub fn boot_menu() -> BTreeMap<u32, (String, String)> {
     lines.lines().map(read).collect()
 }
 
+/// What the firmware has begun with at this start: `Doma`, which is the menu with the versions, or `Linux Boot Manager`, which
+/// is systemd-boot.
+pub fn began_with() -> String {
+    let list = machine().succeed("efibootmgr");
+    let line = |begin: &str| list.lines().find_map(|line| line.strip_prefix(begin));
+    let number = line("BootCurrent: ").unwrap_or_else(|| panic!("no entry: {list}"));
+    let entry = line(&format!("Boot{number}* ")).unwrap_or_default();
+    entry.split('\t').next().unwrap_or_default().into()
+}
+
 /// Only what the names say about the starts.
 pub fn counters() -> BTreeMap<u32, String> {
     boot_menu()

@@ -95,6 +95,11 @@ why = "what goes to GitHub for computers to download"
 packages = ["doma-fakes"]
 
 [[map]]
+files = ["nix/boot-menu/install.sh"]
+why = "how the menu before the start gets onto the disk and away again. vm-boot-menu tries it on a whole computer"
+packages = ["doma-fakes"]
+
+[[map]]
 files = ["profiles/**"]
 why = "the example profile"
 packages = ["doma-profile", "doma-cli"]
