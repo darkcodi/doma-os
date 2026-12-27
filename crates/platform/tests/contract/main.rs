@@ -13,6 +13,7 @@ mod network;
 mod power;
 mod region;
 mod sound;
+mod tailscale;
 
 use std::fmt::Debug;
 use std::time::Duration;
@@ -61,16 +62,20 @@ async fn soon<T>(work: impl Future<Output = T>) -> T {
 /// Runs each promise against the fake and against the real adapter.
 macro_rules! contract {
     ($($promise:ident),+ $(,)?) => {
-        mod fake {
-            $(#[tokio::test]
-            async fn $promise() {
-                crate::soon(super::$promise(&super::Fake::new().await)).await;
-            })+
-        }
+        contract!(fake: $($promise),+);
         mod real {
             $(#[tokio::test]
             async fn $promise() {
                 crate::soon(super::$promise(&super::Real::new().await)).await;
+            })+
+        }
+    };
+    // Until there is a real one.
+    (fake: $($promise:ident),+ $(,)?) => {
+        mod fake {
+            $(#[tokio::test]
+            async fn $promise() {
+                crate::soon(super::$promise(&super::Fake::new().await)).await;
             })+
         }
     };

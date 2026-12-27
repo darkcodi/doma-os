@@ -1,4 +1,4 @@
-//! Adapters for networking, Bluetooth, sound, sessions, power, drives and the time zone.
+//! Adapters for networking, Bluetooth, sound, sessions, power, drives, the time zone and Tailscale.
 //!
 //! Each part of the system is a trait with a real implementation, which talks to the service that NixOS has for it, and a
 //! fake in memory. Doma's programs use the traits, so all of them can be tested without the service and run on a virtual
@@ -14,6 +14,7 @@
 //! | [`power::Power`] | UPower | [`power::FakePower`] |
 //! | [`drives::Drives`] | UDisks | [`drives::FakeDrives`] |
 //! | [`region::Region`] | Files in `/etc` and timedated | [`region::FakeRegion`] |
+//! | [`tailscale::Tailscale`] | tailscaled | [`tailscale::FakeTailscale`] |
 //!
 //! They all work alike:
 //!
@@ -44,6 +45,7 @@ pub mod power;
 pub mod recent;
 pub mod region;
 pub mod sound;
+pub mod tailscale;
 mod text;
 
 pub use client::PATIENCE;

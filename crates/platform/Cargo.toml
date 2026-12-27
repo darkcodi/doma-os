@@ -1,6 +1,6 @@
 [package]
 name = "doma-platform"
-description = "Adapters for networking, Bluetooth, sound, sessions, power, drives and the time zone"
+description = "Adapters for networking, Bluetooth, sound, sessions, power, drives, the time zone and Tailscale"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
