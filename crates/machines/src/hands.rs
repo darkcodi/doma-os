@@ -360,6 +360,21 @@ pub fn asked_for_passphrase() {
     });
 }
 
+/// Types the passphrase once [`asked_for_passphrase`] is over. On a busy computer, a letter typed in the first moment of the
+/// dialog can get lost, so others go first, until one is there. They are erased again.
+pub fn open_the_disk(passphrase: &str) {
+    let field = || part(101, 168, 270, 13);
+    let empty = field();
+    for (key, is_done) in [("x", false), ("backspace", true)] {
+        wait_until(PATIENCE, "the dialog hears no key", || {
+            press(key);
+            sleep(Duration::from_millis(200));
+            (field() == empty) == is_done
+        });
+    }
+    machine().send_chars(format!("{passphrase}\n"));
+}
+
 /// The apps of these windows.
 pub fn apps(windows: &[Value]) -> Vec<String> {
     windows

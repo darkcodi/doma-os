@@ -71,7 +71,7 @@ pub fn test() {
     at(&installed);
     machine().start();
     asked_for_passphrase();
-    machine().send_chars(format!("{OF_THE_DISK}\n"));
+    open_the_disk(OF_THE_DISK);
     sign_in();
     photo("08-signed-in");
     let kinds = machine().succeed("lsblk --noheadings --output FSTYPE /dev/vda");
