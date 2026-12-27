@@ -24,12 +24,15 @@ use zeroize::Zeroizing;
 
 /// What getting the changes would do here, and the questions it has.
 pub fn incoming(service: &Service) -> Result<Incoming> {
+    with_answers(service, &[])
+}
+
+fn with_answers(service: &Service, answers: &[Answer]) -> Result<Incoming> {
     let writer = service.write()?;
     let loaded = writer.loaded()?;
     gather(&writer, &loaded)?;
-    Ok(service
-        .repository()?
-        .incoming(&*others::key_holder(service))?)
+    let repository = service.repository()?;
+    Ok(repository.incoming_with(answers, &*others::key_holder(service))?)
 }
 
 /// Puts what the last look has found together with what is here. Returns the job.
@@ -40,7 +43,8 @@ pub async fn get_changes(service: &Arc<Service>, caller: &Caller, answers: &str)
     };
     if !caller.is_trusted(&service.places).await {
         // If nobody can say what would arrive, nothing does, and the job says why.
-        let known = service.apart(|service| Ok(incoming(service).ok()));
+        let its = answers.clone();
+        let known = service.apart(move |service| Ok(with_answers(service, &its).ok()));
         let coming = known.await?.map(|incoming| incoming.differences);
         let coming = apps::at_once(&service.places, coming.unwrap_or_default());
         if !coming.is_empty() {

@@ -228,10 +228,10 @@ pub fn change(service: &Service, changes: &[Change], agreed: &Agreed) -> Result<
         }
         return Ok(Outcome::Done(applied));
     }
-    let after = profile.setup(before.known().filter(|name| {
-        // It may just have been renamed or removed.
-        profile.computers().iter().any(|known| known == name)
-    }))?;
+    // It may just have been renamed or removed.
+    let computer = name_after(&before, changes);
+    let is_known = profile.computers().contains(&computer);
+    let after = profile.setup(is_known.then_some(&*computer))?;
     if after.software.apps != before.setup.software.apps
         && places.system.exists()
         && apps::needs(places).is_none()
@@ -240,7 +240,7 @@ pub fn change(service: &Service, changes: &[Change], agreed: &Agreed) -> Result<
         applied.activation = applied.activation.max(Activation::Rebuild);
     }
     if let Agreed::To(agreed) = agreed {
-        let mut asks = sensitive(&before, &profile, changes, &after)?;
+        let mut asks = sensitive(&before, &profile, changes, &computer, &after)?;
         asks.extend(apps::at_once(places, differences(&before.setup, &after)));
         if asks.iter().any(|one| !agreed.contains(one)) {
             return Ok(Outcome::Ask(asks));
@@ -254,12 +254,8 @@ pub fn change(service: &Service, changes: &[Change], agreed: &Agreed) -> Result<
     if from_folder {
         set_local(places, "build", None)?;
     }
-    for change in changes {
-        if let Change::RenameComputer { from, to } = change
-            && *from == before.computer
-        {
-            set_local(places, "computer", Some(to))?;
-        }
+    if computer != before.computer {
+        set_local(places, "computer", Some(&computer))?;
     }
     let after = Loaded::of(places, profile)?;
     others::profile_changed(&writer, &before, &after, changes);
@@ -267,12 +263,25 @@ pub fn change(service: &Service, changes: &[Change], agreed: &Agreed) -> Result<
     Ok(Outcome::Done(applied))
 }
 
+/// What this computer is called after these changes.
+fn name_after(before: &Loaded, changes: &[Change]) -> String {
+    let mut name = &before.computer;
+    for change in changes {
+        match change {
+            Change::RenameComputer { from, to } if from == name => name = to,
+            _ => {}
+        }
+    }
+    name.clone()
+}
+
 /// The sensitive settings that some changes bring to any of the owner's computers. `here` is what this one has
-/// afterwards. The others get theirs with a push, and maybe without a click.
+/// afterwards, under the name `computer`. The others get theirs with a push, and maybe without a click.
 fn sensitive(
     before: &Loaded,
     after: &Profile,
     changes: &[Change],
+    computer: &str,
     here: &Setup,
 ) -> Result<Vec<Difference>> {
     let risky = |old: &Setup, new: &Setup| {
@@ -284,7 +293,7 @@ fn sensitive(
     let computers = after.computers();
     let mut found = risky(&before.setup, here);
     let known = before.profile.computers();
-    for name in computers.iter().filter(|name| **name != before.computer) {
+    for name in computers.iter().filter(|name| **name != computer) {
         let renamed = changes.iter().find_map(|change| match change {
             Change::RenameComputer { from, to } if to == name => Some(from),
             _ => None,

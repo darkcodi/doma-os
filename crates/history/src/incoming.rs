@@ -464,6 +464,11 @@ impl Repository {
     ///
     /// Included files in the repository folder have to be as they are in the home folder. Copy them there first.
     pub fn incoming(&self, holder: &dyn KeyHolder) -> Result<Incoming> {
+        self.incoming_with(&[], holder)
+    }
+
+    /// The same, if the owner gives these answers. As long as the two sides don't go together, nobody can say what would change.
+    pub fn incoming_with(&self, answers: &[Answer], holder: &dyn KeyHolder) -> Result<Incoming> {
         let turn = self.turn()?;
         let nothing = Incoming {
             versions: Vec::new(),
@@ -481,7 +486,7 @@ impl Repository {
         let head = turn.head()?;
         let store = turn.passing()?;
         let (_, disk) = turn.whole_disk(&store)?;
-        let plan = turn.plan(&store, &disk.tree, head.as_ref(), &there, holder, &[])?;
+        let plan = turn.plan(&store, &disk.tree, head.as_ref(), &there, holder, answers)?;
         Ok(Incoming {
             versions: commits
                 .into_iter()

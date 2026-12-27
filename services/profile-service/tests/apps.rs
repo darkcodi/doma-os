@@ -6,7 +6,7 @@ use common::{
     Activation, Computer, Listener, Network, PROFILE, Prompt, Signal, error, git, in_time,
     kill_when, lock,
 };
-use doma_bus::types::{Job, JobState, Pending, PendingState, Reach, Status, Version};
+use doma_bus::types::{Incoming, Job, JobState, Pending, PendingState, Reach, Status, Version};
 use doma_profile::{Activation as Takes, Change, Computers};
 use serde_json::{Value, json};
 use std::fs;
@@ -865,52 +865,45 @@ async fn another_program_needs_a_yes_to_install_or_remove_an_app() {
     assert_eq!(computer.settled().await, [""; 0]);
 }
 
+/// Two computers have this profile, and the other one's clone of it is in `thinkpad`.
+fn is_shared(computer: &Computer, text: &str) {
+    let address = computer.outside("shared.git");
+    let text = text.to_owned() + &format!("\n[git]\nprivate = \"{}\"\n", address.display());
+    computer.write(".config/doma/doma.toml", text);
+    let hardware = "platform = \"x86_64-linux\"\n";
+    for name in ["desktop", "thinkpad"] {
+        let file = format!(".config/doma/hosts/{name}/hardware.toml");
+        computer.write(&file, hardware);
+    }
+    computer.commit_by_hand();
+    let root = computer.folder.path();
+    let bare = ["--bare", "home/.config/doma", "shared.git"];
+    git(root, &[&["clone", "--quiet"][..], &bare].concat());
+    git(root, &["clone", "--quiet", "shared.git", "thinkpad"]);
+    computer.git(&["remote", "add", "origin", address.to_str().unwrap()]);
+    computer.git(&["fetch", "--quiet", "origin"]);
+}
+
+/// The other computer writes a file and pushes that.
+fn push(there: &Path, file: &str, text: impl AsRef<[u8]>) {
+    fs::write(there.join(file), text).unwrap();
+    git(there, &["add", "--all"]);
+    git(there, &["commit", "--quiet", "--message", "There"]);
+    git(there, &["push", "--quiet"]);
+}
+
 #[tokio::test]
 async fn changes_from_another_computer_need_the_same_yes() {
-    let mut session = Session::with(|computer| {
-        let address = computer.outside("shared.git");
-        let text = PROFILE.to_owned() + &format!("\n[git]\nprivate = \"{}\"\n", address.display());
-        computer.write(".config/doma/doma.toml", text);
-        let hardware = "platform = \"x86_64-linux\"\n";
-        for name in ["desktop", "thinkpad"] {
-            computer.write(
-                &format!(".config/doma/hosts/{name}/hardware.toml"),
-                hardware,
-            );
-        }
-        computer.commit_by_hand();
-        git(
-            computer.folder.path(),
-            &[
-                "clone",
-                "--quiet",
-                "--bare",
-                "home/.config/doma",
-                "shared.git",
-            ],
-        );
-        git(
-            computer.folder.path(),
-            &["clone", "--quiet", "shared.git", "thinkpad"],
-        );
-        computer.git(&["remote", "add", "origin", address.to_str().unwrap()]);
-        computer.git(&["fetch", "--quiet", "origin"]);
-    })
-    .await;
+    let mut session = Session::with(|computer| is_shared(computer, PROFILE)).await;
     let there = session.computer.outside("thinkpad");
-    let push = |file: &str, text: String| {
-        fs::write(there.join(file), text).unwrap();
-        git(&there, &["add", "--all"]);
-        git(&there, &["commit", "--quiet", "--message", "There"]);
-        git(&there, &["push", "--quiet"]);
-    };
     let service = session.computer.proxy().await;
     *session.prompt.answer.lock().unwrap() = "no";
 
     // Only for the other one.
     push(
+        &there,
         "hosts/thinkpad/doma.toml",
-        "[software]\napps = [\"gimp\"]\n".into(),
+        "[software]\napps = [\"gimp\"]\n",
     );
     let job = in_time(service.look()).await;
     session.end_of(job).await;
@@ -919,7 +912,7 @@ async fn changes_from_another_computer_need_the_same_yes() {
     assert!(session.prompt.asked().is_empty());
 
     let text = fs::read_to_string(there.join("doma.toml")).unwrap();
-    push("doma.toml", text.replace("firefox", "krita"));
+    push(&there, "doma.toml", text.replace("firefox", "krita"));
     let job = in_time(service.look()).await;
     session.end_of(job).await;
     assert_eq!(error(in_time(service.get_changes("")).await).0, "Denied");
@@ -933,6 +926,82 @@ async fn changes_from_another_computer_need_the_same_yes() {
     let job = in_time(service.get_changes("")).await;
     assert_eq!(session.end_of(job).await.state, JobState::Done);
     assert_eq!(session.computer.settled().await, ["krita"]);
+}
+
+/// The merged profile can't be read before somebody has chosen a side, so nobody knows before what is in it.
+#[tokio::test]
+async fn an_answer_that_brings_an_app_needs_the_same_yes() {
+    let night = |on: bool| format!("[night-light]\non = {on}\n");
+    let imports = "imports = [\"one.toml\", \"two.toml\"]\n\n[software]";
+    let base = PROFILE.replace("\n[software]", imports);
+    let mut session = Session::with(|computer| {
+        for file in ["one.toml", "two.toml"] {
+            computer.write(&format!(".config/doma/{file}"), "");
+        }
+        is_shared(computer, &base);
+    })
+    .await;
+    session
+        .computer
+        .write(".config/doma/one.toml", night(false));
+    let there = session.computer.outside("thinkpad");
+    fs::write(there.join("two.toml"), night(true)).unwrap();
+    let text = fs::read_to_string(there.join("doma.toml")).unwrap();
+    let text = text.replace("\"firefox\",", "\"firefox\", \"krita\",");
+    push(&there, "doma.toml", text);
+    let service = session.computer.proxy().await;
+    let job = in_time(service.look()).await;
+    session.end_of(job).await;
+    let incoming = in_time(service.incoming()).await.unwrap();
+    let incoming: Incoming = serde_json::from_str(&incoming).unwrap();
+    assert!(incoming.differences.is_empty(), "{incoming:?}");
+    let answers = json!([{"question": incoming.questions[0].id, "keep": "there"}]).to_string();
+
+    *session.prompt.answer.lock().unwrap() = "no";
+    let refused = in_time(service.get_changes(&answers)).await;
+    assert_eq!(error(refused).0, "Denied");
+    assert_eq!(session.prompt.asked().pop().unwrap().wants, "install Krita");
+    *session.prompt.answer.lock().unwrap() = "yes";
+    let job = in_time(service.get_changes(&answers)).await;
+    let end = session.end_of(job).await;
+    assert_eq!(end.state, JobState::Done, "{end:?}");
+    assert_eq!(session.computer.settled().await, ["firefox", "krita"]);
+}
+
+/// The new name is only in the profile afterwards, and so are the apps that are only for it.
+#[tokio::test]
+async fn a_new_name_for_this_computer_hides_no_app() {
+    let session = Session::with(|computer| {
+        for name in ["desktop", "thinkpad"] {
+            let file = format!(".config/doma/hosts/{name}/hardware.toml");
+            computer.write(&file, "platform = \"x86_64-linux\"\n");
+        }
+    })
+    .await;
+    let (computer, prompt) = (&session.computer, &session.prompt);
+    *prompt.answer.lock().unwrap() = "no";
+    let rename = |from: &str, to: &str| Change::RenameComputer {
+        from: from.into(),
+        to: to.into(),
+    };
+    let only = |app: &str, computer: &str| Change::AddApp {
+        app: app.into(),
+        computers: Computers::Only(vec![computer.into()]),
+    };
+    let refused = computer
+        .apply(&[rename("desktop", "laptop"), only("krita", "laptop")])
+        .await;
+    assert_eq!(error(refused).0, "Denied");
+    assert_eq!(prompt.asked().pop().unwrap().wants, "install Krita");
+    *prompt.answer.lock().unwrap() = "yes";
+    computer.apply(&[only("krita", "desktop")]).await.unwrap();
+    assert_eq!(computer.settled().await, ["firefox", "krita"]);
+    // This changes nothing about the apps.
+    let asked = prompt.asked().len();
+    let twice = [rename("desktop", "laptop"), rename("laptop", "studio")];
+    computer.apply(&twice).await.unwrap();
+    assert_eq!(prompt.asked().len(), asked);
+    assert_eq!(computer.settled().await, ["firefox", "krita"]);
 }
 
 /// The owner may be on the internet through a phone (docs/DECISIONS.md).
