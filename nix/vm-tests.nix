@@ -34,7 +34,8 @@ let
 
   run =
     file:
-    import ./tests/lib/run.nix { inherit pkgs tests; } (import file {
+    import ./tests/lib/run.nix { inherit pkgs tests; } (
+      import file {
         inherit
           inputs
           pkgs
@@ -43,7 +44,8 @@ let
           desktop
           ;
         doma = package;
-    });
+      }
+    );
 
   files = lib.optionalAttrs (builtins.pathExists ./tests) (
     lib.filterAttrs (name: kind: kind == "regular" && lib.hasSuffix ".nix" name) (
