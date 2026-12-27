@@ -1,7 +1,7 @@
 //! The icon of a window, small in its title and large in the box of `Alt+Tab`: the one that the window brought, or else the one of its app.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -43,6 +43,8 @@ pub(super) struct Icons {
     data: Vec<PathBuf>,
     /// By app, or by the name that a window gave, and by the size in pixels.
     known: HashMap<(String, i32), Arc<Picture>>,
+    /// The apps that got the plain one. An app can be installed while the compositor runs, and then it has one of its own.
+    plain: HashSet<String>,
 }
 
 impl Icons {
@@ -53,7 +55,17 @@ impl Icons {
             size,
             data: data_folders(),
             known: HashMap::new(),
+            plain: HashSet::new(),
         }
+    }
+
+    /// Looks for the icon of an app once more, if it had none the last time. Returns whether that was so.
+    pub fn look_again(&mut self, app: &str) -> bool {
+        let was_plain = self.plain.remove(app);
+        if was_plain {
+            self.known.retain(|(name, _), _| name != app);
+        }
+        was_plain
     }
 
     /// The icon of a window, in the size for this scale.
@@ -76,19 +88,21 @@ impl Icons {
             return known.clone();
         }
         let last = app.rsplit('.').next().unwrap_or(app).to_lowercase();
-        let picture = self
-            .named(&last, scale)
-            .or_else(|| {
-                let name = self
-                    .name_in_menu(app)
-                    .or_else(|| self.name_in_menu(&last))?;
-                self.named(&name, scale)
-            })
-            .unwrap_or_else(|| {
-                self.drawn
-                    .icon(PLAIN, self.size, scale, IconState::default())
-            });
-        self.keep(app, size, picture)
+        let picture = self.named(&last, scale).or_else(|| {
+            let name = self
+                .name_in_menu(app)
+                .or_else(|| self.name_in_menu(&last))?;
+            self.named(&name, scale)
+        });
+        if let Some(picture) = picture {
+            return self.keep(app, size, picture);
+        }
+        let plain = self
+            .drawn
+            .icon(PLAIN, self.size, scale, IconState::default());
+        let plain = self.keep(app, size, plain);
+        self.plain.insert(app.to_owned());
+        plain
     }
 
     /// The icon with this name: one of Doma's, or one from the icon theme.
@@ -113,6 +127,7 @@ impl Icons {
     fn keep(&mut self, name: &str, size: i32, picture: Arc<Picture>) -> Arc<Picture> {
         if self.known.len() > MANY {
             self.known.clear();
+            self.plain.clear();
         }
         self.known.insert((name.to_owned(), size), picture.clone());
         picture
@@ -242,4 +257,36 @@ fn sized(picture: &Picture, size: i32) -> Picture {
         return picture.clone();
     }
     resize(picture, Size::new(size, size))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_app_that_was_installed_meanwhile_gets_its_own_icon() {
+        let place = LookPlace::find();
+        let mut icons = Icons::new(&place, &place.load().0, 16.0);
+        let data = tempfile::tempdir().expect("a folder");
+        icons.data = vec![data.path().to_owned()];
+        let plain = icons.of("org.example.Blobby", None, 1.0);
+
+        let theme = data.path().join("icons/hicolor/scalable/apps");
+        std::fs::create_dir_all(&theme).expect("a theme");
+        std::fs::create_dir_all(data.path().join("applications")).expect("a menu");
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="#f00"/></svg>"##;
+        std::fs::write(theme.join("ball.svg"), svg).expect("an icon");
+        let entry = data.path().join("applications/org.example.Blobby.desktop");
+        std::fs::write(entry, "[Desktop Entry]\nIcon=ball\n").expect("an app");
+        let same = icons.of("org.example.Blobby", None, 1.0);
+        assert!(
+            Arc::ptr_eq(&plain, &same),
+            "nobody reads the disk for each frame"
+        );
+
+        assert!(icons.look_again("org.example.Blobby"));
+        let own = icons.of("org.example.Blobby", None, 1.0);
+        assert_eq!(own.pixels[0], [255, 0, 0, 255]);
+        assert!(!icons.look_again("org.example.Blobby"), "it has one now");
+    }
 }

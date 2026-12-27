@@ -240,9 +240,18 @@ impl Decor for Frames {
     fn paint(&mut self, dress: &Dress, scale: f64) -> Vec<Paint> {
         let scale = scale as f32;
         let size = dress.size;
-        self.windows.entry(dress.window).or_insert_with(|| Kept {
-            ground: Fill::new(Rectangle::default(), [0.0; 4]),
-            titles: Vec::new(),
+        self.windows.entry(dress.window).or_insert_with(|| {
+            let icons = [&mut self.icons, &mut self.large];
+            if icons
+                .map(|icons| icons.look_again(&dress.app))
+                .contains(&true)
+            {
+                self.switches.clear();
+            }
+            Kept {
+                ground: Fill::new(Rectangle::default(), [0.0; 4]),
+                titles: Vec::new(),
+            }
         });
         let Some(title) = self.paint_title(dress, scale) else {
             return Vec::new();
