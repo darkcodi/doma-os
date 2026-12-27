@@ -609,6 +609,102 @@ fn after_sleeping_everything_is_there_and_nothing_stays_busy() {
     assert_eq!(session.sleeps(), sleeps, "something keeps it awake");
 }
 
+/// How many displays get a signal, as the kernel says.
+fn lit() -> usize {
+    let all = std::fs::read_dir("/sys/class/drm").expect("the kernel's own view");
+    let is_lit = |connector: &std::fs::DirEntry| {
+        let enabled = std::fs::read_to_string(connector.path().join("enabled"));
+        enabled.is_ok_and(|enabled| enabled.trim() == "enabled")
+    };
+    all.flatten().filter(is_lit).count()
+}
+
+/// Off means that the kernel sends nothing any more, on every card. Everything is back with the first key, which does nothing
+/// else, also if somebody has plugged in a display or the computer has slept in between.
+#[test]
+#[ignore = "takes over the displays"]
+fn displays_go_off_when_nobody_is_there_and_come_back_with_a_key() {
+    let Some(session) = session(|_| {}) else {
+        return;
+    };
+    let second = Pretended::card("beside", 1);
+    wait(&session, "there are two displays", |session| {
+        displays(session).len() == 2
+    });
+    let mut app = session.app();
+    app.window("One", (300, 200), RED);
+    session.put("One", 10, 10);
+    session.click(60.0, 60.0);
+    Photo::until(0, "the window shows", |photo| photo.pixel(100, 100) == RED);
+    wait(&session, "both have a signal", |_| lit() == 2);
+    let before = displays(&session);
+    let place = session.place("One");
+    let leave_alone = |minutes: u64| {
+        session.call(move |state| {
+            state.set_away_times(doma_compositor::away::Times {
+                displays_off: Some(Duration::from_secs(15 * 60)),
+                ..Default::default()
+            });
+            state.pass_time(Duration::from_secs(60 * minutes));
+        });
+    };
+    let comes_back = |session: &Session, app: &mut app::App, displays: usize| {
+        app.take();
+        let begun = Instant::now();
+        send(&[key("b", true), key("b", false)].join(","));
+        wait(session, "every display has a signal again", |_| {
+            lit() == displays
+        });
+        eprintln!("They came back after {:?}", begun.elapsed());
+        app.roundtrip();
+        assert!(!app.saw(&Seen::Key(keys::B, true)), "an app got the key");
+    };
+
+    leave_alone(14);
+    assert_eq!(lit(), 2);
+    leave_alone(1);
+    wait(&session, "no display has a signal", |_| lit() == 0);
+    assert_eq!(displays(&session), before, "the layout stays");
+    // An app that goes on drawing wakes nothing, and the thread sleeps.
+    app.paint("One", GREEN);
+    session.rest();
+    session.quiet(Duration::from_millis(500));
+    let sleeps = session.sleeps();
+    session.quiet(Duration::from_secs(1));
+    assert_eq!(session.sleeps(), sleeps, "something keeps it awake");
+    assert_eq!(lit(), 0);
+    comes_back(&session, &mut app, 2);
+    Photo::until(0, "what was drawn meanwhile shows", |photo| {
+        photo.pixel(100, 100) == GREEN
+    });
+    app.roundtrip();
+    assert_eq!(session.place("One"), place);
+
+    // A display is pulled out and plugged in while they are off, as some do by themselves when they get no signal.
+    leave_alone(15);
+    wait(&session, "no display has a signal", |_| lit() == 0);
+    second.plug(0, false);
+    wait(&session, "it is gone", |session| {
+        displays(session).len() == 1
+    });
+    second.plug(0, true);
+    wait(&session, "it is back", |session| {
+        displays(session).len() == 2
+    });
+    session.rest();
+    assert_eq!(lit(), 0, "nobody has touched anything");
+    comes_back(&session, &mut app, 2);
+    assert_eq!(displays(&session), before);
+
+    // The computer sleeps meanwhile. Whoever wakes it wants to see something.
+    leave_alone(15);
+    wait(&session, "no display has a signal", |_| lit() == 0);
+    sleep();
+    wait(&session, "they are on after sleeping", |_| lit() == 2);
+    app.paint("One", BLUE);
+    Photo::until(0, "windows go on", |photo| photo.pixel(100, 100) == BLUE);
+}
+
 #[test]
 #[ignore = "takes over the displays"]
 fn displays_of_another_card_come_and_go() {
