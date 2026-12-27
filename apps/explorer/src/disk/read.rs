@@ -142,6 +142,33 @@ pub fn branch(folder: &Path) -> Vec<(OsString, bool)> {
     folders
 }
 
+/// The first folders whose names begin like this, in the order of a window, and whether these are all. For the address.
+/// Nothing is asked about the rest, so it is quick with many files, too.
+pub fn folders(folder: &Path, begins: &str, most: usize, stop: &Stop) -> (Vec<OsString>, bool) {
+    let mut found: Vec<(String, OsString)> = Vec::new();
+    for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        if stop.is_set() {
+            return (Vec::new(), false);
+        }
+        let name = entry.file_name();
+        let text = name.to_string_lossy();
+        if !crate::model::fits(&text, begins) || is_unfinished(&name) {
+            continue;
+        }
+        let is_folder = entry.file_type().is_ok_and(|kind| match kind.is_symlink() {
+            true => entry.path().is_dir(),
+            false => kind.is_dir(),
+        });
+        if is_folder {
+            found.push((text.into_owned(), name));
+        }
+    }
+    found.sort_by(|(a, _), (b, _)| crate::model::natural(a, b));
+    let whole = found.len() <= most;
+    found.truncate(most);
+    (found.into_iter().map(|(_, name)| name).collect(), whole)
+}
+
 /// How many bytes are free where a folder is.
 pub fn free(folder: &Path) -> Option<u64> {
     let space = rustix::fs::statvfs(folder).ok()?;
@@ -242,6 +269,10 @@ mod tests {
         assert_eq!(find("notes"), ["film/cuts/Notes for A.txt", "notes.txt"]);
         assert_eq!(find("a not"), ["film/cuts/Notes for A.txt"]);
         assert_eq!(branch(dir.path()), [("film".into(), true)]);
+        let folders = |begins, most| folders(dir.path(), begins, most, &Stop::default());
+        assert_eq!(folders("F", 9), (vec!["film".into()], true));
+        assert_eq!(folders("", 0), (vec![], false));
+        assert_eq!(folders("n", 9), (vec![], true));
         fs::remove_dir_all(at("film/cuts")).unwrap();
         symlink("film", at("way")).unwrap();
         symlink("nowhere", at("lost")).unwrap();

@@ -1409,3 +1409,67 @@ fn tab_goes_on_to_the_next_name() {
     let ending = ending.map_or_else(String::new, |ending| format!(".{ending}"));
     assert!(s.app.has(&format!("explorer.item.b-lamp{ending}")));
 }
+
+#[test]
+fn a_list_below_the_address_helps_and_leaves_the_keyboard_alone() {
+    let mut s = home("address");
+    s.press("F4");
+    s.press("Ctrl+A");
+    s.app.type_text("~/P");
+    s.app.wait();
+    let list = |s: &Screen| -> Vec<String> {
+        let items = s.app.open_menu().into_iter();
+        items.map(|item| item.text).collect()
+    };
+    let address = |s: &Screen| s.app.node("explorer.address").value.unwrap_or_default();
+    assert_eq!(list(&s), ["~/Pictures", "~/Projects"]);
+    s.look("list");
+    s.app.type_text("r");
+    s.app.wait();
+    assert_eq!(
+        (list(&s), address(&s)),
+        (vec!["~/Projects".into()], "~/Pr".into())
+    );
+    s.press("Tab");
+    assert_eq!(address(&s), "~/Projects/");
+    assert!(s.app.node("explorer.address").focused);
+    // Whoever types goes on behind it.
+    s.app.type_text("x");
+    assert_eq!(address(&s), "~/Projects/x");
+    // The first `Esc` is about the list, and the second one about what was typed.
+    s.press("Ctrl+A");
+    s.app.type_text("~/Mu");
+    s.app.wait();
+    assert_eq!(list(&s), ["~/Music"]);
+    s.press("Escape");
+    assert_eq!((list(&s).len(), address(&s)), (0, "~/Mu".into()));
+    s.press("Escape");
+    assert_ne!(address(&s), "~/Mu");
+    // The arrows choose, and `Return` goes there.
+    s.press("F4");
+    s.press("Ctrl+A");
+    s.app.type_text("~/P");
+    s.app.wait();
+    s.press("Down");
+    s.press("Down");
+    s.press("Return");
+    assert_eq!(s.app.windows()[0].title, "Projects");
+    assert!(list(&s).is_empty());
+    // What was typed counts where nothing is chosen.
+    s.press("F4");
+    s.press("Ctrl+A");
+    s.app.type_text("~/Music");
+    s.app.wait();
+    s.press("Return");
+    assert_eq!(s.app.windows()[0].title, "Music");
+    // A click elsewhere is a click.
+    s.press("F4");
+    s.press("Ctrl+A");
+    s.app.type_text("~/P");
+    s.app.wait();
+    s.click("explorer.up");
+    assert_eq!(
+        (list(&s).len(), s.app.windows()[0].title.as_str()),
+        (0, "Home")
+    );
+}

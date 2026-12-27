@@ -172,6 +172,7 @@ fn menus(state: &State) -> Vec<Menu> {
 pub fn menu(state: &State, id: &str) -> Vec<MenuItem> {
     match id {
         "settings.views" => views(state),
+        "settings.address.guess" => pages_that_fit(state),
         "settings.address.drop" => {
             let home = MenuItem::new("settings.go.home", panel::HOME).icon("settings");
             let items = ITEMS.iter();
@@ -497,6 +498,20 @@ pub fn leads_to(state: &State, id: &str) -> Option<Opens> {
         None => ITEMS.iter().find(|item| item.id() == id),
     };
     item.map(|item| item.opens)
+}
+
+/// The pages whose names begin with what stands in the address, while somebody types there.
+fn pages_that_fit(state: &State) -> Vec<MenuItem> {
+    let typed = state.typed.as_deref().unwrap_or_default();
+    let typed = typed.rsplit('/').next().unwrap_or_default().trim_start();
+    let typed = typed.to_lowercase();
+    let begins = |item: &&panel::Item| item.name.to_lowercase().starts_with(&typed);
+    let fitting = ITEMS
+        .iter()
+        .filter(|item| !typed.is_empty() && begins(item));
+    fitting
+        .map(|item| MenuItem::new(item.id(), item.name).icon(item.icon))
+        .collect()
 }
 
 /// The category that a link or its picture stands for.

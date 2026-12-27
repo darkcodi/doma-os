@@ -1,0 +1,70 @@
+# docs/DESIGN.md, "Explorer": folders that fit show below the address, and Tab takes the first one. Only with the keyboard.
+schema = 1
+title = "The address says which folders fit, and goes there"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["explorer"]
+wait-ready = true
+
+[[step]]
+do = "press"
+keys = "F4"
+
+[[step]]
+do = "wait"
+target = { id = "explorer.address" }
+until = { focused = true }
+timeout-ms = 10000
+
+[[step]]
+do = "press"
+keys = "Ctrl+A"
+
+[[step]]
+do = "type"
+text = "~/Pro"
+
+[[step]]
+do = "wait"
+target = { id = "explorer.to.~/Projects", name = "~/Projects" }
+timeout-ms = 10000
+
+[[step]]
+do = "press"
+keys = "Tab"
+
+[[step]]
+do = "wait"
+target = { id = "explorer.address" }
+until = { value = "~/Projects/" }
+timeout-ms = 10000
+
+[[step]]
+do = "wait"
+target = { name = "~/Projects/film" }
+timeout-ms = 10000
+
+[[step]]
+do = "type"
+text = "f"
+
+[[step]]
+do = "press"
+keys = "Down"
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[expect]]
+do = "wait"
+target = { window = "explorer", role = "file", name = "script.txt" }
+timeout-ms = 10000
+
+[[expect]]
+do = "wait"
+target = { name = "~/Projects/film" }
+until = { gone = true }
+timeout-ms = 10000

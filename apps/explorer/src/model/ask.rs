@@ -36,6 +36,12 @@ pub enum Ask {
     },
     /// The folders in a folder, for the tree.
     Branch(PathBuf),
+    /// Which folders in this one have a name that begins like this. Answered by [`News::Folders`].
+    Folders {
+        folder: PathBuf,
+        begins: String,
+        turn: u64,
+    },
     /// How many things are in each of these folders inside of it.
     Count {
         folder: PathBuf,
@@ -147,6 +153,8 @@ pub enum Ask {
     },
     /// Opens a terminal in a folder.
     Terminal(PathBuf),
+    /// Opens a web page in the browser.
+    Browse(String),
     /// Shows an app in Software, or all of them.
     Software(Option<String>),
     /// The page in Control Panel about how long files stay.
@@ -298,6 +306,12 @@ pub enum News {
     Branch {
         folder: PathBuf,
         inside: Vec<(OsString, bool)>,
+    },
+    Folders {
+        turn: u64,
+        names: Vec<OsString>,
+        /// These are all of them.
+        whole: bool,
     },
     Changed(Changes),
     /// Where a link leads, and whether that is a folder.

@@ -5,6 +5,7 @@ use crate::app::MAIN;
 use crate::panel::{CATEGORIES, ITEMS, Opens};
 use crate::service::Fault;
 use crate::testing::Fake;
+use crate::view::panel::ADDRESS;
 
 fn open(address: &str) -> Screen {
     let mut screen = Screen::at(Fake::new(), address);
@@ -186,4 +187,22 @@ fn an_app_that_doesnt_open_is_told_where_the_click_was() {
         "Doma Update isn't part of this build."
     );
     screen.picture("classic-trouble");
+}
+
+#[test]
+fn the_address_knows_the_pages() {
+    let mut screen = open("");
+    screen.press("F4");
+    screen.press("Ctrl+A");
+    screen.app.type_text("blue");
+    let list = |screen: &Screen| -> Vec<String> {
+        let items = screen.app.open_menu().into_iter();
+        items.map(|item| item.text).collect()
+    };
+    let fits = list(&screen);
+    assert_eq!(fits, ["Bluetooth"]);
+    screen.press("Tab");
+    assert_eq!(screen.app.node(ADDRESS).value.as_deref(), Some("Bluetooth"));
+    screen.press("Return");
+    assert_eq!(screen.keys(), [MAIN, "bluetooth"]);
 }

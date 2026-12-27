@@ -804,6 +804,7 @@ impl<W: World> App for ExplorerApp<W> {
         let items = match (id, folder) {
             ("explorer.back", _) => self.files.way_back(window),
             ("explorer.address.drop", _) => self.files.addresses(window),
+            ("explorer.address.guess", _) => self.files.guesses(window),
             (id, _) if id.starts_with(TREE) => self.files.tree_menu(window),
             ("explorer.views", Some(folder)) => self.files.views(folder),
             (id, Some(_)) if id == NAMES => self.files.columns_menu(),
@@ -988,6 +989,7 @@ impl<W: World> App for ExplorerApp<W> {
             }
             What::Submit if id == ADDRESS || id == SEARCH => self.files.click(window, id),
             What::Submit => self.files.click(window, dialogs::main_button(id)),
+            What::Complete(item) => self.files.complete_address(window, &item),
             What::Cancel if id == NAME => self.files.end_rename(window, false),
             What::Cancel if id == ADDRESS => {
                 self.files.forget_address(window);

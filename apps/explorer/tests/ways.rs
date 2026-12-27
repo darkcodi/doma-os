@@ -4,7 +4,7 @@
 mod common;
 
 use common::Stage;
-use doma_explorer::model::{Node, Place};
+use doma_explorer::model::{Ask, Node, Place};
 use std::ffi::OsStr;
 
 #[test]
@@ -141,6 +141,87 @@ fn a_name_that_cant_be_stays_and_one_that_is_the_same_does_nothing() {
     let (text, more) = s.message().unwrap();
     assert_eq!(text, "A name can't have a slash in it.");
     assert_eq!(more, "They keep their names.");
+}
+
+#[test]
+fn the_address_says_which_folders_fit() {
+    let mut s = Stage::new(&[
+        "Projects/film/a",
+        "Projects/.old/b",
+        "Pictures/c",
+        "Prose.txt",
+        "Music/d",
+    ]);
+    let texts = |s: &Stage, key: &str| -> Vec<String> {
+        s.files
+            .guesses(key)
+            .into_iter()
+            .map(|item| item.text)
+            .collect()
+    };
+    s.open("~");
+    let types = |s: &mut Stage, text: &str| {
+        s.files.typed("~", "explorer.address", text);
+        s.settle();
+        texts(s, "~")
+    };
+    assert_eq!(types(&mut s, "~/P"), ["~/Pictures", "~/Projects"]);
+    assert_eq!(types(&mut s, "~/pro"), ["~/Projects"]);
+    // `Tab` goes into the first one, and what is in there shows next. What hides needs its dot.
+    let first = s.files.guesses("~")[0].id.clone();
+    s.files.complete_address("~", &first);
+    s.settle();
+    assert_eq!(s.files.frame("~").address.as_deref(), Some("~/Projects/"));
+    assert_eq!(texts(&s, "~"), ["~/Projects/film"]);
+    let types = |s: &mut Stage, text: &str| {
+        s.files.typed("~", "explorer.address", text);
+        s.settle();
+        texts(s, "~")
+    };
+    assert_eq!(types(&mut s, "~/Projects/."), ["~/Projects/.old"]);
+    // Without a slash it is something in this folder, or a place with a name of its own.
+    assert_eq!(types(&mut s, "m"), ["My Computer", "Music"]);
+    assert_eq!(types(&mut s, "~/nowhere/x"), [""; 0]);
+    assert_eq!(types(&mut s, "https://example.org"), [""; 0]);
+    // The list goes to a folder like the one that is always there.
+    types(&mut s, "mus");
+    let music = s.files.guesses("~")[0].id.clone();
+    s.click("~", &music);
+    assert_eq!(s.title("~"), "Music");
+    assert!(s.files.guesses("~").is_empty() && s.files.frame("~").address.is_none());
+}
+
+#[test]
+fn a_drive_that_doesnt_answer_is_asked_once_and_not_for_each_letter() {
+    let mut s = Stage::new(&["Slow/one/x", "Slow/two/y"]);
+    s.open("~");
+    s.hold(|ask| matches!(ask, Ask::Folders { .. }));
+    for typed in ["~/Slow/", "~/Slow/t", "~/Slow/tw"] {
+        s.files.typed("~", "explorer.address", typed);
+        s.settle();
+    }
+    assert!(s.files.guesses("~").is_empty());
+    let asked = s
+        .held
+        .iter()
+        .filter(|ask| matches!(ask, Ask::Folders { .. }));
+    assert_eq!(asked.count(), 1);
+    s.release();
+    s.settle();
+    assert_eq!(s.files.guesses("~").len(), 1);
+}
+
+#[test]
+fn a_web_page_goes_to_the_browser() {
+    let mut s = Stage::new(&["a"]);
+    s.open("~");
+    s.files.typed("~", "explorer.address", "www.example.org/a");
+    s.click("~", "explorer.address.go");
+    assert!(
+        s.sent
+            .contains(&Ask::Browse("https://www.example.org/a".into()))
+    );
+    assert_eq!(s.files.frame("~").address, None);
 }
 
 #[test]

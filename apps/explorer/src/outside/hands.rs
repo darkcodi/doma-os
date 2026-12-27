@@ -46,6 +46,8 @@ struct Inner {
     watcher: Mutex<Option<Watcher>>,
     /// Stops the search that was started last.
     finding: Mutex<Stop>,
+    /// The same for the folders that fit an address.
+    guessing: Mutex<Stop>,
     /// The list of folders to watch that was asked for last.
     watch_turn: AtomicU64,
     watch_done: Mutex<u64>,
@@ -89,6 +91,9 @@ impl Talk for Line<'_> {
     }
 }
 
+/// Folders that are remembered while somebody types an address.
+const MOST_GUESSED: usize = 500;
+
 impl Hands {
     /// `data` is `~/.local/share`. `changes` hears what changes in the folders that are watched.
     pub fn new(
@@ -110,6 +115,7 @@ impl Hands {
             drives: Mutex::default(),
             watcher: Mutex::new(watcher),
             finding: Mutex::default(),
+            guessing: Mutex::default(),
             watch_turn: AtomicU64::new(0),
             watch_done: Mutex::new(0),
         }))
@@ -170,6 +176,20 @@ impl Hands {
                         turn,
                         result: Ok(found),
                     });
+                })
+            }
+            Ask::Folders {
+                folder,
+                begins,
+                turn,
+            } => {
+                let stop = Stop::default();
+                std::mem::replace(&mut *lock(&hands.guessing), stop.clone()).now();
+                Box::new(move |tell| {
+                    let (names, whole) = read::folders(&folder, &begins, MOST_GUESSED, &stop);
+                    if !stop.is_set() {
+                        tell(News::Folders { turn, names, whole });
+                    }
                 })
             }
             Ask::Branch(folder) => Box::new(move |tell| {

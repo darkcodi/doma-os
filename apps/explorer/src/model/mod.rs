@@ -11,6 +11,7 @@ mod desk;
 mod dialogs;
 mod folder;
 mod frame;
+mod guess;
 mod keep;
 mod lists;
 mod menus;
@@ -31,6 +32,7 @@ pub use folder::{
     Around, Folder, Look, MOST_FOUND, Persistence, Reading, Row, Sort, View, natural,
 };
 pub use frame::{COMPUTER, Frame, Habits, Node, Place, Search, Step};
+pub use guess::fits;
 pub use keep::{Keeping, Phase};
 pub use lists::{ClearedList, TrashList};
 pub use menus::{Item, Menu};
@@ -1019,6 +1021,7 @@ impl Explorer {
                 }
             }
             News::Branch { folder, inside } => self.has_branch(folder, inside),
+            News::Folders { turn, names, whole } => self.has_folders(turn, names, whole),
             News::Changed(changes) => {
                 for folder in &changes.whole {
                     self.read_again(folder);

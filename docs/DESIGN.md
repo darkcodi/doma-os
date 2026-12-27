@@ -212,6 +212,8 @@ If a file looks like it holds keys or passwords, Doma suggests encrypting it. If
 
 You have the last word, even about your SSH keys.
 
+**The address helps.** While you type, a list below shows the folders that fit: `~/Pro` has `~/Projects`. `Tab` takes the first one and shows what is in it, the arrow keys choose, and `Return` goes there. `Esc` closes the list, and a second one brings the old address back. Hidden folders show once you type their dot. A web address opens in the browser. The address of Control Panel does the same with its pages.
+
 **Names.** `F2` changes the name of a file, and its ending stays. `Tab` goes on to the name of the next file, and `Shift+Tab` to the one before. If several files are selected, the first one gets the field, and all of them its name with a number, in the order in which they show: `Harbor (1).jpg`, `Harbor (2).png`. Names that other files have are left out, so nothing is ever replaced, and one **Undo** takes all of it back.
 
 **New text file** is beside **New folder**, and its name can be typed at once.

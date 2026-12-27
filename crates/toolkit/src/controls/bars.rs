@@ -94,7 +94,7 @@ pub fn menu_bar_with_logo(menus: impl IntoIterator<Item = Menu>) -> View {
 ///
 /// The field has this ID and works as every [`text_field`]: `What::Change` while one types, `What::Submit` for `Return`.
 /// `<id>.go` is the tool "Go" ([`What::Activate`]), and for `<id>.drop` the app is asked what is in the menu, with
-/// [`App::menu`](crate::App::menu).
+/// [`App::menu`](crate::App::menu). For `<id>.guess` it is asked while one types, see [`View::guesses`].
 #[track_caller]
 pub fn address_bar(
     id: impl Into<String>,
@@ -105,6 +105,7 @@ pub fn address_bar(
     let field = text_field(id.as_str(), address)
         .name("Address")
         .click_selects_all()
+        .guesses()
         .grow();
     let field = field_box(Some(icon.into()), field, Some(&format!("{id}.drop")));
     let mut bar = crate::row([

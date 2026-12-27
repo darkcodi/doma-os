@@ -54,6 +54,8 @@ pub struct Frame {
     pub search: Option<Search>,
     /// What somebody has typed into the address, until the window goes there.
     pub address: Option<String>,
+    /// What fits that so far.
+    pub(super) guess: Option<super::guess::Guess>,
     /// The item that gets another name.
     pub renaming: Option<Rename>,
     /// In logical pixels.
@@ -262,7 +264,7 @@ impl Explorer {
         let Some(step) = self.step_here(key) else {
             return self.open_place(place);
         };
-        self.frame_mut(key).address = None;
+        self.forget_address(key);
         if step.place == place {
             self.read_place(&place);
             return;
@@ -309,7 +311,7 @@ impl Explorer {
             to.extend(from.pop());
         }
         if let Some(there) = from.pop() {
-            frame.address = None;
+            self.forget_address(key);
             self.show(key, there.place, there.selected, look);
         }
     }
@@ -457,6 +459,12 @@ impl Explorer {
             return;
         };
         let typed = typed.trim();
+        self.frame_mut(key).guess = None;
+        if let Some(page) = super::guess::web_page(typed) {
+            self.forget_address(key);
+            self.ask(Ask::Browse(page));
+            return;
+        }
         if !typed.starts_with("file://") && self.is_strange("Address", typed) {
             return;
         }
@@ -509,7 +517,9 @@ impl Explorer {
 
     /// The address says again where the window is.
     pub fn forget_address(&mut self, key: &str) {
-        self.frame_mut(key).address = None;
+        let frame = self.frame_mut(key);
+        frame.address = None;
+        frame.guess = None;
     }
 
     /// The places that the arrow in the address offers.

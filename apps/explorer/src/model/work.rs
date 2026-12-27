@@ -214,7 +214,10 @@ impl Explorer {
                     rename.name = text();
                 }
             }
-            ("explorer.address", _) => self.frame_mut(key).address = Some(text()),
+            ("explorer.address", _) => {
+                self.frame_mut(key).address = Some(text());
+                self.guess(key);
+            }
             ("explorer.search.words", _) => {
                 if let Some(search) = &mut self.frame_mut(key).search {
                     search.words = text();

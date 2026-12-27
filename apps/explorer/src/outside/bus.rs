@@ -346,6 +346,15 @@ impl Services {
                 let app = app.unwrap_or_else(|_| "terminal".into());
                 failed("Terminal", self.start(&app, &[text(&folder)]).await)?
             }
+            Ask::Browse(page) => {
+                let find = || doma_bus::handler::find(doma_bus::handler::WEB);
+                let browser = tokio::task::spawn_blocking(find).await;
+                let result = match browser.ok().flatten() {
+                    Some(browser) => self.start(&browser, &[page]).await,
+                    None => Err("there is no browser yet. Look for one in Software".into()),
+                };
+                failed("The web page", result)?
+            }
             Ask::Software(app) => {
                 let address: Vec<String> = app
                     .iter()

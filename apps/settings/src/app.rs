@@ -262,6 +262,10 @@ impl ControlPanel {
             (ADDRESS, What::Submit) | ("settings.address.go", What::Activate) => {
                 self.go_to_typed(cx);
             }
+            (ADDRESS, What::Complete(id)) => {
+                let item = ITEMS.iter().find(|item| item.id() == *id);
+                self.state.typed = item.map(|item| item.name.to_owned());
+            }
             (ADDRESS, What::Cancel) => {
                 self.state.typed = None;
                 self.arrived(cx);
@@ -272,6 +276,7 @@ impl ControlPanel {
                 } else if let Some(category) = shown::category_named(id) {
                     self.go(Where::Category(category.key.to_owned()), cx);
                 } else if let Some(opens) = shown::leads_to(&self.state, id) {
+                    self.state.typed = None;
                     self.follow(opens, cx);
                 }
             }
