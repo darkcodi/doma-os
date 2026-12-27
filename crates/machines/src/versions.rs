@@ -94,13 +94,18 @@ pub fn in_session(command: impl AsRef<str>) -> String {
     )
 }
 
-/// What the profile service answers to a method without values, which is JSON in a text.
-pub fn profile_service(method: &str) -> Value {
+/// The text that the profile service answers to a method without values.
+pub fn profile_says(method: &str) -> String {
     let service = "os.doma.Profile /os/doma/Profile os.doma.Profile1";
     let answer = json(&in_session(format!(
         "busctl --user --json=short call {service} {method}"
     )));
-    json(text(&answer["data"][0]))
+    text(&answer["data"][0]).into()
+}
+
+/// The same for a method that answers with JSON.
+pub fn profile_service(method: &str) -> Value {
+    json(&profile_says(method))
 }
 
 pub fn status() -> Value {
