@@ -50,6 +50,9 @@ const EVEN: f32 = 0.6;
 /// What an app is told of a text is short, and so is what an input method hears.
 const AROUND: usize = 1000;
 
+/// After as many, what shows is as good as known.
+const ROUNDS: usize = 6;
+
 /// How the letters look.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Letters {
@@ -66,6 +69,8 @@ pub struct Paper {
     hand: Cell<Option<Hand>>,
     /// The next view shows the cursor.
     reveals: Cell<bool>,
+    /// How high the text was when it was laid out last.
+    total: Cell<i32>,
     /// Changes with everything that shows.
     stamp: Cell<u64>,
     /// It can be read and copied, not changed.
@@ -118,8 +123,15 @@ fn with_preedit(edit: &Edit<Book>) -> Book {
 
 /// Lays out what is this far above and below a place, so that heights there are no guesses.
 fn settle_around(book: &mut Book, index: usize, far: i32, hand: Hand, cx: &mut MeasureCx) {
-    let line = book.line(book.line_of(index));
-    settle(book, line.top - far..line.top + line.height + far, hand, cx);
+    let at = book.line_of(index);
+    // Lines that are lower than the guess leave room for others.
+    for _ in 0..ROUNDS {
+        let (line, before) = (book.line(at), book.height());
+        settle(book, line.top - far..line.top + line.height + far, hand, cx);
+        if book.height() == before {
+            break;
+        }
+    }
 }
 
 /// Lays out what is between these heights. Gives back the width of the widest line there, if lines aren't wrapped.
@@ -439,14 +451,22 @@ impl Paper {
         }
         let top = edit.text.line_at(y);
         let into = y - edit.text.line(top).top;
-        let known = y - port.height..y + port.height * 2;
-        let widest = settle(&mut edit.text, known.clone(), hand, cx);
-        let y = edit.text.line(top).top + into;
+        let mut widest = 0;
+        for _ in 0..ROUNDS {
+            let before = edit.text.height();
+            let part = y - port.height..y + port.height * 2;
+            widest = settle(&mut edit.text, part, hand, cx).max(widest);
+            y = edit.text.line(top).top + into;
+            if edit.text.height() == before {
+                break;
+            }
+        }
         let shown = if edit.preedit.is_some() {
             with_preedit(edit).height()
         } else {
             edit.text.height()
         };
+        self.total.set(shown);
         let height = shown + above * 2;
         let at = Point::new(at.x, (y + above).min(height - port.height).max(0));
         let wide = match hand.wrap {
@@ -704,6 +724,10 @@ impl PaperSheet {
         let place = caret.translate(edit.origin.x, edit.origin.y);
         if moves || edit.is_dragging() {
             super::keep_in_view(edit.port, place, RULES, cx);
+            if caret.bottom() > self.paper.total.get() {
+                // The window can't scroll that far yet. The next view does it.
+                self.paper.reveals.set(true);
+            }
         }
         let at = edit.head.index;
         let line = edit.text.line(edit.text.line_of(at)).range;

@@ -158,8 +158,8 @@ fn scrolling_through_guesses_moves_as_far_as_the_wheel() {
         "the end shows: {bottom:?}"
     );
     paper.go_to_line(1500);
-    app.settle();
     app.press("Right");
+    app.press("Left");
     for _ in 0..40 {
         let before = caret(&app);
         app.scroll("desk.text", -48.0);

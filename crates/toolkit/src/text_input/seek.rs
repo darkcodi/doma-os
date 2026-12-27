@@ -156,7 +156,7 @@ mod tests {
 
     #[test]
     fn words_are_found_in_any_case_and_script() {
-        assert_eq!(all(&["Bread and bread\nBREAD"], "bread", true), [10..15]);
+        assert_eq!(all(&["Bread, bread, bread"], "bread", true), [7..12, 14..19]);
         assert_eq!(
             all(&["Bread and bread\n", "BREAD"], "bread", false),
             [0..5, 10..15, 16..21]
