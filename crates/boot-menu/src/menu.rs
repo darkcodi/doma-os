@@ -1,7 +1,7 @@
 //! What is in the menu, and what each key does.
 
 use crate::entries::Entry;
-use crate::names::Notes;
+use crate::names::{Notes, day, readable};
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -15,6 +15,13 @@ pub struct Version {
     pub words: String,
     pub made: String,
     pub state: &'static str,
+}
+
+/// A sentence that begins with the name of a version, which may have to be shortened to fit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Sentence {
+    pub name: String,
+    pub rest: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,6 +50,13 @@ pub enum Key {
     Other,
 }
 
+impl Key {
+    /// Whether it opens the menu from the quiet picture, which names the first one.
+    pub fn opens(self) -> bool {
+        matches!(self, Key::Letter(' ') | Key::Up | Key::Down | Key::Escape)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
     /// Something looks different now.
@@ -67,38 +81,41 @@ pub struct Menu {
     pub rows: usize,
     pub focus: Focus,
     /// What went wrong at the last start.
-    pub trouble: Option<String>,
+    pub trouble: Option<Sentence>,
     /// It goes on by itself after so many seconds.
     pub seconds: Option<u32>,
     /// Whether the firmware can be asked to show its settings.
     pub has_firmware: bool,
-    /// Whether there are buttons that the keyboard can go to.
-    pub has_buttons: bool,
 }
 
 /// How long the menu waits after a start that failed. Whoever isn't there doesn't have to come.
 const PATIENCE: u32 = 10;
 
 impl Menu {
-    pub fn new(entries: &[Entry], default: usize, last: Option<&str>, notes: &Notes) -> Menu {
+    /// `has` says which letters can be drawn.
+    pub fn new(
+        entries: &[Entry],
+        default: usize,
+        last: Option<&str>,
+        notes: &Notes,
+        has: impl Fn(char) -> bool,
+    ) -> Menu {
         let is_last = |entry: &Entry| last.is_some_and(|last| last.eq_ignore_ascii_case(&entry.id));
         let versions: Vec<Version> = entries
             .iter()
             .map(|entry| {
                 let known = entry.number().and_then(|number| notes.of(number));
-                let made = match known {
-                    Some(known) => known.made.clone(),
-                    None => entry
-                        .version
-                        .rsplit_once("built on ")
-                        .map_or("", |(_, day)| day)
-                        .into(),
+                let built = || day(entry.version.rsplit_once("built on ")?.1);
+                let made = known.map(|known| known.made.clone()).or_else(built);
+                let name = match (known, entry.number()) {
+                    (Some(known), _) => readable(&known.words, &has),
+                    (None, Some(_)) => None,
+                    (None, None) => readable(&entry.title, &has),
                 };
-                let words = match (known, entry.number()) {
-                    (Some(known), _) => known.words.clone(),
-                    (None, Some(number)) => format!("Version {number}"),
-                    (None, None) => entry.title.clone(),
-                };
+                let words = name.unwrap_or_else(|| match entry.number() {
+                    Some(number) => format!("Version {number}"),
+                    None => "Another system".into(),
+                });
                 let state = match entry.left {
                     Some(0) => "Didn’t start",
                     Some(_) if entry.done > 0 => "Didn’t start yet",
@@ -109,7 +126,7 @@ impl Menu {
                 Version {
                     id: entry.id.clone(),
                     words,
-                    made,
+                    made: made.unwrap_or_default(),
                     state,
                 }
             })
@@ -119,10 +136,13 @@ impl Menu {
             .iter()
             .position(|entry| is_last(entry) && entry.done > 0);
         let trouble = stuck.map(|stuck| {
-            let words = &versions[stuck].words;
-            match stuck == default {
-                true => format!("“{words}” didn’t get as far as the sign-in."),
-                false => format!("“{words}” didn’t start."),
+            let rest = match stuck == default {
+                true => " didn’t get as far as the sign-in.",
+                false => " didn’t start.",
+            };
+            Sentence {
+                name: versions[stuck].words.clone(),
+                rest: rest.into(),
             }
         });
         Menu {
@@ -135,7 +155,6 @@ impl Menu {
             trouble,
             versions,
             has_firmware: false,
-            has_buttons: true,
         }
     }
 
@@ -145,11 +164,13 @@ impl Menu {
     }
 
     /// What happens next, in words.
-    pub fn countdown(&self) -> Option<String> {
+    pub fn countdown(&self) -> Option<Sentence> {
         let seconds = self.seconds?;
         let s = if seconds == 1 { "" } else { "s" };
-        let words = &self.versions.get(self.default)?.words;
-        Some(format!("“{words}” starts in {seconds} second{s}."))
+        Some(Sentence {
+            name: self.versions.get(self.default)?.words.clone(),
+            rest: format!(" starts in {seconds} second{s}."),
+        })
     }
 
     /// One second is over.
@@ -188,8 +209,8 @@ impl Menu {
             Key::PageDown => self.choose(chosen + self.rows),
             Key::Home => self.choose(0),
             Key::End => self.choose(self.versions.len()),
-            Key::Tab | Key::Right if self.has_buttons => self.focus = self.next(),
-            Key::Left if self.has_buttons => {
+            Key::Tab | Key::Right => self.focus = self.next(),
+            Key::Left => {
                 // The list is before the first button, and two steps are one back.
                 let all = if self.has_firmware { 4 } else { 3 };
                 (1..all).for_each(|_| self.focus = self.next());
@@ -249,13 +270,15 @@ mod tests {
             .iter()
             .position(|entry| !entry.failed())
             .unwrap_or(0);
-        Menu::new(&entries, default, last, &notes)
+        Menu::new(&entries, default, last, &notes, |_| true)
+    }
+
+    fn said(sentence: Option<Sentence>) -> String {
+        let Sentence { name, rest } = sentence.unwrap();
+        format!("“{name}”{rest}")
     }
 
     fn states(menu: &Menu) -> Vec<(&str, &str, &str)> {
-        let line =
-            |version: &'_ Version| (version.words.clone(), version.made.clone(), version.state);
-        _ = line;
         menu.versions
             .iter()
             .map(|version| (&*version.words, &*version.made, version.state))
@@ -269,7 +292,7 @@ mod tests {
             states(&menu),
             [
                 // Nobody has written down its words.
-                ("Version 3", "2026-12-03", "New"),
+                ("Version 3", "3 Dec", "New"),
                 ("Terminal", "2 Dec, 10:00", "Started last"),
                 ("Harbor", "1 Dec, 09:30", "Didn’t start"),
             ]
@@ -281,18 +304,15 @@ mod tests {
     fn after_a_start_that_failed_it_shows_by_itself_and_goes_on_by_itself() {
         let mut again = menu(&["b+2-1.conf", "a.conf"], Some("b.conf"));
         assert!(again.opens_by_itself());
-        assert_eq!(
-            again.countdown().unwrap(),
-            "“Terminal” starts in 10 seconds."
-        );
+        assert_eq!(said(again.countdown()), "“Terminal” starts in 10 seconds.");
         for _ in 0..9 {
             assert_eq!(again.tick(), Some(Action::Draw));
         }
         assert_eq!(again.tick(), Some(Action::GoOn));
 
         let mut back = menu(&["b+0-3.conf", "a.conf"], Some("b.conf"));
-        assert_eq!(back.trouble.as_deref(), Some("“Terminal” didn’t start."));
-        assert_eq!(back.countdown().unwrap(), "“Harbor” starts in 10 seconds.");
+        assert_eq!(said(back.trouble.clone()), "“Terminal” didn’t start.");
+        assert_eq!(said(back.countdown()), "“Harbor” starts in 10 seconds.");
         // Whoever presses a key has all the time in the world.
         back.press(Key::Down);
         assert_eq!((back.tick(), back.countdown()), (None, None));

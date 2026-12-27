@@ -2,7 +2,8 @@
 
 use crate::colors::*;
 use crate::letters::Font;
-use crate::pictures::{Picture, Pictures};
+use crate::menu::Sentence;
+use crate::pictures::Picture;
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
@@ -11,7 +12,7 @@ use alloc::vec::Vec;
 pub struct Kit {
     pub hundredths: u32,
     pub fonts: [Font; 2],
-    pub pictures: Pictures,
+    pub banner: Picture,
 }
 
 impl Kit {
@@ -19,7 +20,7 @@ impl Kit {
         Kit {
             hundredths,
             fonts: crate::pictures::letters(),
-            pictures: Pictures::read(hundredths),
+            banner: crate::pictures::banner(hundredths),
         }
     }
 
@@ -41,6 +42,13 @@ impl Kit {
             }
         }
         short
+    }
+
+    /// A sentence that fits, however long the name in it is.
+    pub fn sentence(&self, Sentence { name, rest }: &Sentence, width: i32) -> String {
+        let around = self.fonts[0].width(&alloc::format!("“”{rest}"), 12, self.hundredths);
+        let room = width - around * 100 / self.hundredths as i32 - 2;
+        alloc::format!("“{}”{rest}", self.cut(name, room))
     }
 }
 

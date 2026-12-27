@@ -6,7 +6,7 @@
 use doma_boot_menu::canvas::Kit;
 use doma_boot_menu::entries::{Entry, sort};
 use doma_boot_menu::menu::{Key, Menu};
-use doma_boot_menu::names::{Look, Notes};
+use doma_boot_menu::names::Notes;
 use doma_boot_menu::scale::SIZES;
 use doma_boot_menu::screens::{self, Drawn};
 use doma_splash::assets::Assets;
@@ -41,7 +41,7 @@ fn save(name: &str, drawn: &Drawn, (width, height): (i32, i32)) {
 
 fn notes() -> Notes {
     Notes::read(
-        "computer thinkpad\nversion 1 2026-12-19 18:20 Harbor\nversion 2 2026-12-20 09:12 System update\n\
+        "version 1 2026-12-19 18:20 Harbor\nversion 2 2026-12-20 09:12 System update\n\
          version 3 2026-12-21 21:40 Firefox and printing\nversion 4 2026-12-22 08:05 Terminal\n\
          version 5 2026-12-23 19:33 Set up my animation tools, with Blender and a large tablet beside it\n\
          version 6 2026-12-24 11:02 Warmer night light\nversion 7 2026-12-24 16:47 Kalender für Köln, Київ, Łódź\n\
@@ -81,7 +81,7 @@ fn the_dialog_is_the_one_of_the_splash() {
     let assets = assets();
     for size in SIZES {
         let kit = Kit::new(size);
-        let drawn = screens::quiet(&kit, (4000, 3000), &Notes::read("computer thinkpad"), false);
+        let drawn = screens::quiet(&kit, (4000, 3000), false);
         let mut pen = Pen::new(&assets, (404, 279), f64::from(size) / 100.0);
         let (ink, light, shadow) = (
             assets.color("ink"),
@@ -91,8 +91,6 @@ fn the_dialog_is_the_one_of_the_splash() {
         pen.dialog();
         pen.text(8, 17, "Doma", light, BOLD);
         pen.text(21, 163, "Starting Doma", ink, PLAIN);
-        pen.text(21, 207, "Computer", ink, PLAIN);
-        pen.text(97, 207, "thinkpad", ink, PLAIN);
         pen.fill([20, 227, 364, 1], shadow);
         pen.fill([20, 228, 364, 1], light);
         let picture = pen.picture().unwrap();
@@ -128,54 +126,93 @@ fn everything_fits() {
     let display = (1920, 1080);
     let kit = Kit::new(150);
     let notes = notes();
+    let has = |letter| kit.fonts[0].has(letter);
+    save("quiet", &screens::quiet(&kit, display, true), display);
+
+    let good = entries("");
+    let mut menu = Menu::new(&good, 0, Some("nixos-9.conf"), &notes, has);
+    menu.has_firmware = true;
+    menu.room_for(screens::ROWS);
+    save("menu", &screens::menu(&kit, display, &menu), display);
+    menu.press(Key::PageDown);
+    menu.press(Key::Tab);
     save(
-        "quiet",
-        &screens::quiet(&kit, display, &notes, true),
+        "menu-further",
+        &screens::menu(&kit, display, &menu),
         display,
     );
-    for (name, look) in [
-        ("window", Look::Window),
-        ("whole", Look::Whole),
-        ("houses", Look::Houses),
-    ] {
-        let good = entries("");
-        let mut menu = Menu::new(&good, 0, Some("nixos-9.conf"), &notes);
-        menu.has_firmware = true;
-        menu.room_for(screens::rows(look, &kit, display));
-        save(name, &screens::menu(look, &kit, display, &menu), display);
-        menu.press(Key::PageDown);
-        menu.press(Key::Tab);
-        save(
-            &format!("{name}-further"),
-            &screens::menu(look, &kit, display, &menu),
-            display,
-        );
-        let broken = entries("+0-3");
-        let mut menu = Menu::new(&broken, 1, Some("nixos-9.conf"), &notes);
-        menu.room_for(screens::rows(look, &kit, display));
-        assert!(menu.opens_by_itself());
-        save(
-            &format!("{name}-trouble"),
-            &screens::menu(look, &kit, display, &menu),
-            display,
-        );
+    let broken = entries("+0-3");
+    let mut menu = Menu::new(&broken, 1, Some("nixos-9.conf"), &notes, has);
+    menu.room_for(screens::ROWS);
+    assert!(menu.opens_by_itself());
+    save(
+        "menu-trouble",
+        &screens::menu(&kit, display, &menu),
+        display,
+    );
 
-        // In every size, on the smallest display it is taken for.
-        for size in SIZES {
-            let kit = Kit::new(size);
-            let small = (640 * size as i32 / 100, 480 * size as i32 / 100);
-            menu.room_for(screens::rows(look, &kit, small));
-            let drawn = screens::menu(look, &kit, small, &menu);
-            assert!(drawn.left >= 0 && drawn.top >= 0, "{name} at {size}%");
-            assert!(
-                drawn.left + drawn.canvas.width <= small.0,
-                "{name} at {size}%"
-            );
-            assert!(
-                drawn.top + drawn.canvas.height <= small.1,
-                "{name} at {size}%"
-            );
-            save(&format!("{name}-{size}"), &drawn, small);
-        }
+    // In every size, on the smallest display it is taken for.
+    for size in SIZES {
+        let kit = Kit::new(size);
+        let small = (640 * size as i32 / 100, 480 * size as i32 / 100);
+        let drawn = screens::menu(&kit, small, &menu);
+        assert!(drawn.left >= 0 && drawn.top >= 0, "{size}%");
+        assert!(drawn.left + drawn.canvas.width <= small.0, "{size}%");
+        assert!(drawn.top + drawn.canvas.height <= small.1, "{size}%");
+        save(&format!("menu-{size}"), &drawn, small);
     }
+}
+
+/// Names come from a repository that others may have written to.
+#[test]
+fn names_that_somebody_else_has_chosen() {
+    let kit = Kit::new(150);
+    let has = |letter| kit.fonts[0].has(letter);
+    let names = [
+        &"W".repeat(60_000),
+        "\u{202e}gpj.exe\u{1b}[2J",
+        "ブレンダーを追加",
+        "🎉 Blender & ブレンダー",
+        "",
+        "scale 300",
+        "e\u{301}te\u{301}",
+        "\u{feff}\u{200b}",
+        "“ ” didn’t start.",
+    ];
+    let lines: String = (1..)
+        .zip(names)
+        .map(|(number, name)| format!("version {number} 2026-12-20 09:12 {name}\n"))
+        .collect();
+    let notes = Notes::read(&lines);
+    let mut menu = Menu::new(&entries("+0-3"), 8, Some("nixos-1.conf"), &notes, has);
+    let shown: Vec<&str> = menu.versions.iter().map(|one| &*one.words).collect();
+    assert_eq!(
+        shown[..8],
+        [
+            "“ ” didn’t start.",
+            "Version 8",
+            "ete",
+            "scale 300",
+            "Version 5",
+            "Blender & …",
+            "Version 3",
+            "gpj.exe [2J",
+        ]
+    );
+    assert!(shown[8].chars().all(|letter| letter == 'W'));
+    // A long name leaves room for the rest of the sentence.
+    menu.seconds = Some(10);
+    let said = kit.sentence(&menu.countdown().unwrap(), 362);
+    assert!(
+        said.starts_with("“WWW") && said.ends_with("W…” starts in 10 seconds."),
+        "{said}"
+    );
+    assert!(kit.fonts[0].width(&said, 12, 150) <= kit.px(362), "{said}");
+    menu.room_for(screens::ROWS);
+    let display = (1920, 1080);
+    save(
+        "menu-hostile",
+        &screens::menu(&kit, display, &menu),
+        display,
+    );
 }

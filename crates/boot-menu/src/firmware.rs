@@ -2,9 +2,16 @@
 //!
 //! What it says to systemd-boot is gone when the computer is switched off, so a wish can never outlive the start it is for.
 //! <https://systemd.io/BOOT_LOADER_INTERFACE/>
+//!
+//! **Whatever goes wrong in here, systemd-boot comes next.** So it is loaded before anything else happens, and even a panic
+//! only has to start it. If that isn't possible either, this program ends with an error, and the firmware takes the next one
+//! on its list, which is systemd-boot again.
 
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::ffi::c_void;
+use core::ptr::null_mut;
+use core::sync::atomic::{AtomicPtr, Ordering};
 use core::time::Duration;
 use doma_boot_menu::canvas::Kit;
 use doma_boot_menu::colors::DESK;
@@ -40,6 +47,9 @@ const WATCHDOG: usize = 30;
 /// What a firmware gives everything that it starts.
 const WATCHDOG_BEFORE: usize = 5 * 60;
 
+/// systemd-boot, from the moment on at which it is loaded.
+static NEXT: AtomicPtr<c_void> = AtomicPtr::new(null_mut());
+
 /// How systemd-boot is started.
 enum Way {
     /// As if this program weren't there.
@@ -47,30 +57,40 @@ enum Way {
     /// With its menu, which waits for somebody.
     Others,
     /// Without its menu. It takes what it would have taken anyway.
-    GoOn,
+    ///
+    /// If nobody has pressed a key in here (`alone`), it still looks for one itself, for a tenth of a second. It knows more
+    /// keyboards than this program, and a key that comes a moment too late opens its plain menu.
+    GoOn { alone: bool },
     /// Without its menu, and with this version.
     Start(CString16),
 }
 
 #[uefi::entry]
 fn main() -> Status {
-    _ = boot::set_watchdog_timer(WATCHDOG, 0x10000, None);
+    watch(WATCHDOG);
+    if let Err(error) = load_systemd_boot() {
+        return error.status();
+    }
     let way = menu().unwrap_or(Way::Plain);
-    _ = boot::set_watchdog_timer(WATCHDOG_BEFORE, 0, None);
+    watch(WATCHDOG_BEFORE);
     hand_over(way)
 }
 
-/// Ends this program with an error. Then the firmware starts the next one on its list, which is systemd-boot.
+/// Restarts the computer unless this is called again within so many seconds. With 0, it doesn't.
+fn watch(seconds: usize) {
+    _ = boot::set_watchdog_timer(seconds, 0x10000, None);
+}
+
+/// Starts systemd-boot as if this program weren't there. After a second panic, there is nothing left to start, and the
+/// firmware goes on with the next one on its list.
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
-    _ = unsafe {
-        boot::exit(
-            boot::image_handle(),
-            Status::ABORTED,
-            0,
-            core::ptr::null_mut(),
-        )
+    watch(WATCHDOG_BEFORE);
+    let status = match start_systemd_boot() {
+        Status::SUCCESS => Status::ABORTED,
+        error => error,
     };
+    _ = unsafe { boot::exit(boot::image_handle(), status, 0, null_mut()) };
     loop {
         core::hint::spin_loop();
     }
@@ -82,21 +102,23 @@ fn hand_over(way: Way) -> Status {
         let attributes = VariableAttributes::BOOTSERVICE_ACCESS;
         _ = runtime::set_variable(name, &LOADER, attributes, text.as_bytes());
     };
-    let forget = || {
-        set(TIMEOUT, cstr16!("menu-force"));
+    let forget_once = || {
         if variable(ONCE).is_some() {
             _ = runtime::delete_variable(ONCE, &LOADER);
         }
     };
+    let ask = || {
+        set(TIMEOUT, cstr16!("menu-force"));
+        forget_once();
+    };
     match &way {
         Way::Plain => {}
-        Way::Others => forget(),
-        Way::GoOn => set(TIMEOUT, cstr16!("menu-disabled")),
+        Way::Others => ask(),
+        Way::GoOn { alone: true } => set(TIMEOUT, cstr16!("menu-hidden")),
+        Way::GoOn { alone: false } => set(TIMEOUT, cstr16!("menu-disabled")),
         Way::Start(id) => {
             set(TIMEOUT, cstr16!("menu-disabled"));
-            if variable(ONCE).is_some() {
-                _ = runtime::delete_variable(ONCE, &LOADER);
-            }
+            forget_once();
             set(ONCE, id);
         }
     }
@@ -105,12 +127,27 @@ fn hand_over(way: Way) -> Status {
         return status;
     }
     // It couldn't start that version. Its own menu has the others, and says what is wrong.
-    forget();
-    start_systemd_boot()
+    ask();
+    match load_systemd_boot() {
+        Ok(()) => start_systemd_boot(),
+        Err(error) => error.status(),
+    }
 }
 
+/// Comes back only if it couldn't start anything. Needs no memory, because a panic also ends here.
 fn start_systemd_boot() -> Status {
-    let start = |path: &CStr16| -> uefi::Result<Handle> {
+    let next = NEXT.swap(null_mut(), Ordering::Relaxed);
+    let Some(next) = (unsafe { Handle::from_ptr(next) }) else {
+        return Status::NOT_FOUND;
+    };
+    match boot::start_image(next) {
+        Ok(()) => Status::SUCCESS,
+        Err(error) => error.status(),
+    }
+}
+
+fn load_systemd_boot() -> uefi::Result {
+    let load = |path: &CStr16| -> uefi::Result<Handle> {
         let own = open::<LoadedImage>(boot::image_handle())?;
         let device = own.device().ok_or(Status::NOT_FOUND)?;
         let device = open::<DevicePath>(device)?;
@@ -129,15 +166,13 @@ fn start_systemd_boot() -> Status {
         boot::load_image(boot::image_handle(), source)
     };
     // The second one is its copy at the place where every firmware looks.
-    let image = start(cstr16!("\\EFI\\systemd\\systemd-bootx64.efi"))
-        .or_else(|_| start(cstr16!("\\EFI\\BOOT\\BOOTX64.EFI")));
-    match image.and_then(boot::start_image) {
-        Ok(()) => Status::SUCCESS,
-        Err(error) => error.status(),
-    }
+    let image = load(cstr16!("\\EFI\\systemd\\systemd-bootx64.efi"))
+        .or_else(|_| load(cstr16!("\\EFI\\BOOT\\BOOTX64.EFI")))?;
+    NEXT.store(image.as_ptr(), Ordering::Relaxed);
+    Ok(())
 }
 
-/// Nothing if something is missing that the menu needs.
+/// Nothing if this start goes without the menu.
 fn menu() -> Option<Way> {
     let began = ticks();
     let own = open::<LoadedImage>(boot::image_handle()).ok()?;
@@ -147,18 +182,30 @@ fn menu() -> Option<Way> {
         .ok()?;
 
     let mut file = StateFile::open(&mut disk)?;
-    let mut state = file.read();
-    if state.stays_away() {
-        return None;
-    }
-    state.stuck += 1;
+    let mut state = file.read()?;
+    let shows = state.begin();
     // Without this note, a computer that hangs would hang again the next time.
     file.write(&state)?;
+    if !shows {
+        return None;
+    }
     #[cfg(feature = "trouble")]
     trouble(&mut disk);
+    let way = show(&mut disk, &mut file, &mut state, began);
+    // Also if something was missing: nothing got stuck.
+    state.passed();
+    _ = file.write(&state);
+    way
+}
 
-    let notes =
-        Notes::read(&text(&mut disk, cstr16!("\\EFI\\doma\\menu.conf")).unwrap_or_default());
+/// Nothing if something is missing that the menu needs, such as a display.
+fn show(disk: &mut Directory, file: &mut StateFile, state: &mut State, began: u64) -> Option<Way> {
+    let entries = read_entries(disk);
+    if entries.is_empty() {
+        return None;
+    }
+    let notes = Notes::read(&text(disk, cstr16!("\\EFI\\doma\\menu.conf")).unwrap_or_default());
+    let mut keys = Keys::new()?;
     let mut display = Display::open()?;
     let size = display.size();
     let kit = Kit::new(scale::scale(
@@ -167,58 +214,50 @@ fn menu() -> Option<Way> {
         (size.0 as u32, size.1 as u32),
     ));
     display.clear();
-    display.show(&screens::quiet(&kit, size, &notes, true));
+    display.show(&screens::quiet(&kit, size, true));
 
-    let entries = read_entries(&mut disk);
-    if entries.is_empty() {
-        return None;
-    }
     let wishes = Wishes {
         once: variable(ONCE),
         preferred: variable(cstr16!("LoaderEntryPreferred")),
         default: variable(cstr16!("LoaderEntryDefault")),
     };
-    let conf = text(&mut disk, cstr16!("\\loader\\loader.conf")).unwrap_or_default();
+    let conf = text(disk, cstr16!("\\loader\\loader.conf")).unwrap_or_default();
     let default = entries::default(&entries, &wishes, &conf);
-    let mut menu = Menu::new(&entries, default, state.last.as_deref(), &notes);
+    let has = |letter| kit.fonts[0].has(letter);
+    let mut menu = Menu::new(&entries, default, state.last.as_deref(), &notes, has);
     menu.has_firmware = has_firmware_settings();
-    menu.has_buttons = notes.look != doma_boot_menu::names::Look::Whole;
-    menu.room_for(screens::rows(notes.look, &kit, size));
+    menu.room_for(screens::ROWS);
     // `systemctl reboot --boot-loader-menu=20` asks for the menu.
     let asked = variable(cstr16!("LoaderConfigTimeoutOneShot"));
-    if asked.is_some() {
+    if let Some(seconds) = &asked {
         _ = runtime::delete_variable(cstr16!("LoaderConfigTimeoutOneShot"), &LOADER);
-        menu.seconds = asked
-            .as_ref()
-            .and_then(|seconds| seconds.parse().ok())
-            .filter(|seconds| *seconds > 0);
+        menu.seconds = seconds.parse().ok().filter(|seconds| *seconds > 0);
     }
 
-    let mut keys = Keys::new()?;
     let ready = ticks();
-    let mut took = None;
+    let mut alone = true;
     let opens = menu.opens_by_itself() || asked.is_some() || {
-        let key = keys.wait(Some(Duration::from_millis(notes.wait.into())));
+        let key = keys.quiet(Duration::from_millis(notes.wait.into()));
+        alone = key.is_none();
         // The clock of the processor has no unit, but how long this was is known.
-        if key.is_none() && notes.wait > 0 {
+        if alone && notes.wait > 0 {
             let waited = (ticks() - ready).max(1);
-            took = Some((ready - began).saturating_mul(notes.wait.into()) / waited);
+            state.took = Some((ready - began).saturating_mul(notes.wait.into()) / waited);
         }
         // Whoever presses Return doesn't want to wait.
         key.is_some_and(|key| key != Key::Return)
     };
     let action = if opens {
-        // Somebody may think for as long as they like.
-        _ = boot::set_watchdog_timer(0, 0, None);
-        let action = choose(&mut menu, &notes, &kit, &mut display, &mut keys, || {
-            state.stuck = 0;
-            _ = file.write(&state);
-        });
-        _ = boot::set_watchdog_timer(WATCHDOG, 0x10000, None);
-        action
+        choose(&mut menu, &kit, &mut display, &mut keys, || {
+            alone = false;
+            // Whoever can use the menu can also switch the computer off in it, and that doesn't mean that it was stuck.
+            state.passed();
+            _ = file.write(state);
+        })
     } else {
         Action::GoOn
     };
+    watch(WATCHDOG);
 
     let started = match action {
         Action::Start(number) => Some(number),
@@ -228,29 +267,30 @@ fn menu() -> Option<Way> {
     let id = started.and_then(|number| Some(menu.versions.get(number)?.id.clone()));
     if id.is_some() {
         state.last.clone_from(&id);
-        display.clear_unless_quiet(opens);
-        display.show(&screens::quiet(&kit, size, &notes, false));
+        // The menu is larger than the dialog that comes after it.
+        if opens {
+            display.clear();
+        }
+        display.show(&screens::quiet(&kit, size, false));
     }
-    state.stuck = 0;
-    state.took = took;
-    file.write(&state)?;
-    Some(match action {
-        Action::Start(_) => Way::Start(CString16::try_from(id?.as_str()).ok()?),
-        Action::GoOn => Way::GoOn,
-        Action::Firmware => {
+    let id = id.and_then(|id| CString16::try_from(id.as_str()).ok());
+    Some(match (action, id) {
+        (Action::GoOn, _) => Way::GoOn { alone },
+        (Action::Start(_), Some(id)) => Way::Start(id),
+        (Action::Firmware, _) => {
+            state.passed();
+            _ = file.write(state);
             show_firmware_settings();
             // It didn't.
             Way::Others
         }
-        Action::Others | Action::Draw => Way::Others,
+        _ => Way::Others,
     })
 }
 
-/// The menu itself, until somebody has decided or the time is over. `somebody` is called once, after the first key: whoever
-/// can use the menu can also switch the computer off in it, and that doesn't mean that it was stuck.
+/// The menu itself, until somebody has decided or the time is over. `somebody` is called once, after the first key.
 fn choose(
     menu: &mut Menu,
-    notes: &Notes,
     kit: &Kit,
     display: &mut Display,
     keys: &mut Keys,
@@ -258,7 +298,10 @@ fn choose(
 ) -> Action {
     let mut somebody = Some(somebody);
     loop {
-        display.show(&screens::menu(notes.look, kit, display.size(), menu));
+        display.show(&screens::menu(kit, display.size(), menu));
+        // As long as the time runs, maybe nobody is there who could help a computer that hangs. Otherwise somebody is, and
+        // may think for as long as they like.
+        watch(if menu.seconds.is_some() { WATCHDOG } else { 0 });
         let action = match keys.wait(menu.seconds.map(|_| Duration::from_secs(1))) {
             Some(key) => {
                 if let Some(somebody) = somebody.take() {
@@ -285,6 +328,8 @@ fn trouble(disk: &mut Directory) {
             core::hint::spin_loop();
         },
         Some("panic") => panic!("as a test wants it"),
+        // What a processor does with nonsense. No firmware comes back from that.
+        Some("crash") => unsafe { core::arch::asm!("ud2") },
         _ => {}
     }
 }
@@ -349,7 +394,11 @@ fn read_entries(disk: &mut Directory) -> Vec<Entry> {
         return Vec::new();
     };
     let mut entries = Vec::new();
-    while let Ok(Some(found)) = folder.read_entry_boxed() {
+    // A folder that is damaged could go on for ever.
+    for _ in 0..1000 {
+        let Ok(Some(found)) = folder.read_entry_boxed() else {
+            break;
+        };
         let name = found.file_name();
         if !found.is_directory()
             && let Some(content) = text(&mut folder, name)
@@ -372,17 +421,15 @@ fn read_entries(disk: &mut Directory) -> Vec<Entry> {
 struct StateFile(RegularFile);
 
 impl StateFile {
+    /// Whatever installs the menu makes this file, and nothing in here changes what the file system has where.
     fn open(disk: &mut Directory) -> Option<StateFile> {
-        let path = cstr16!("\\EFI\\doma\\state");
-        file(disk, path, FileMode::ReadWrite)
-            .or_else(|| file(disk, path, FileMode::CreateReadWrite))
-            .map(StateFile)
+        file(disk, cstr16!("\\EFI\\doma\\state"), FileMode::ReadWrite).map(StateFile)
     }
 
-    fn read(&mut self) -> State {
+    /// Nothing if it hasn't the size that it always has.
+    fn read(&mut self) -> Option<State> {
         let mut bytes = [0; SIZE];
-        let length = self.0.read(&mut bytes).unwrap_or(0);
-        State::read(&bytes[..length])
+        (self.0.read(&mut bytes).ok()? == SIZE).then(|| State::read(&bytes))
     }
 
     fn write(&mut self, state: &State) -> Option<()> {
@@ -448,20 +495,13 @@ impl Display {
         });
     }
 
-    /// The menu may have been larger than the dialog that comes after it.
-    fn clear_unless_quiet(&mut self, menu: bool) {
-        if menu {
-            self.clear();
-        }
-    }
-
     fn show(&mut self, drawn: &Drawn) {
         let canvas = &drawn.canvas;
         // Both are blue, green, red and a byte that nobody reads.
         let pixels = canvas.pixels.as_ptr().cast::<BltPixel>();
         let buffer = unsafe { core::slice::from_raw_parts(pixels, canvas.pixels.len()) };
         // What doesn't fit is left out. That can only be on a display that is smaller than any.
-        let (whole, _) = (self.size(), ());
+        let whole = self.size();
         let (left, top) = (drawn.left.max(0), drawn.top.max(0));
         let (from_x, from_y) = (left - drawn.left, top - drawn.top);
         let width = (canvas.width - from_x).min(whole.0 - left);
@@ -498,38 +538,59 @@ fn own_size(edid: &[u8]) -> Option<(usize, usize)> {
 // --- The keyboard
 
 struct Keys {
-    /// A key, and the end of the time.
+    /// The end of the time comes first. So a key that a firmware reports again and again can't hide it.
     events: [Event; 2],
 }
 
 impl Keys {
+    /// Nothing if the firmware has no keyboard.
     fn new() -> Option<Keys> {
+        if unsafe { uefi::table::system_table_raw()?.as_ref() }
+            .stdin
+            .is_null()
+        {
+            return None;
+        }
         let key = system::with_stdin(|keyboard| keyboard.wait_for_key_event().ok())?;
         let time = unsafe { boot::create_event(EventType::TIMER, Tpl::APPLICATION, None, None) };
         Some(Keys {
-            events: [key, time.ok()?],
+            events: [time.ok()?, key],
         })
+    }
+
+    /// Waits for one of the keys that mean something while the quiet picture shows. Others don't count, so that a key that
+    /// is stuck doesn't leave the computer in the menu.
+    fn quiet(&mut self, time: Duration) -> Option<Key> {
+        _ = boot::set_timer(&self.events[0], TimerTrigger::Relative(time));
+        loop {
+            let key = self.next(true)?;
+            if key.opens() || key == Key::Return {
+                return Some(key);
+            }
+        }
     }
 
     /// Nothing comes back once the time is over.
     fn wait(&mut self, time: Option<Duration>) -> Option<Key> {
-        let end = time.map_or(TimerTrigger::Cancel, TimerTrigger::Relative);
-        _ = boot::set_timer(&self.events[1], end);
+        if let Some(time) = time {
+            _ = boot::set_timer(&self.events[0], TimerTrigger::Relative(time));
+        }
+        self.next(time.is_some())
+    }
+
+    /// Some firmware never comes back when it is asked for a key (`console_key_read` in the source of systemd-boot). So
+    /// nobody asks before it says that there is one.
+    fn next(&mut self, ends: bool) -> Option<Key> {
+        let events = &self.events[usize::from(!ends)..];
         loop {
-            // Also without waiting: whoever was quick has pressed it already.
-            if let Some(key) = system::with_stdin(|keyboard| keyboard.read_key().ok().flatten()) {
-                return Some(named(key));
-            }
-            let events = if time.is_some() {
-                &self.events[..]
-            } else {
-                &self.events[..1]
-            };
             match boot::wait_for_event(events) {
-                Ok(1) => return None,
+                Ok(0) if ends => return None,
                 Ok(_) => {}
                 // A keyboard that can't be waited for. The computer starts as if nobody were there.
-                Err(_) => return Some(Key::Escape),
+                Err(_) => return (!ends).then_some(Key::Escape),
+            }
+            if let Some(key) = system::with_stdin(|keyboard| keyboard.read_key().ok().flatten()) {
+                return Some(named(key));
             }
         }
     }

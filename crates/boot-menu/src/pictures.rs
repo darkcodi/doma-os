@@ -9,19 +9,9 @@ pub struct Picture {
     pub pixels: Vec<u32>,
 }
 
-pub struct Pictures {
-    /// The houses at night, with the name.
-    pub banner: Picture,
-    /// By day, on the ground of the desktop.
-    pub houses: Picture,
-    /// Small, on a window.
-    pub sign: Picture,
-    pub warning: Picture,
-}
-
 macro_rules! packed {
     ($($size:literal)*) => {
-        [$(($size, include_bytes!(concat!(env!("OUT_DIR"), "/pictures-", $size)))),*]
+        [$(($size, include_bytes!(concat!(env!("OUT_DIR"), "/banner-", $size)))),*]
     };
 }
 static PACKED: [(u32, &[u8]); 9] = packed!(100 125 150 175 200 225 250 275 300);
@@ -35,29 +25,15 @@ fn unpack(packed: &[u8]) -> Vec<u8> {
     miniz_oxide::inflate::decompress_to_vec(packed).expect("what was packed while this was built")
 }
 
-impl Pictures {
-    /// In one of the sizes of `scale::SIZES`.
-    pub fn read(hundredths: u32) -> Pictures {
-        let found = PACKED.iter().find(|(size, _)| *size == hundredths);
-        let all = unpack(found.unwrap_or(&PACKED[0]).1);
-        let mut rest = &all[..];
-        let mut next = || {
-            let side = |place: usize| i32::from(u16::from_le_bytes([rest[place], rest[place + 1]]));
-            let (width, height) = (side(0), side(2));
-            let (pixels, after) = rest[4..].split_at((width * height * 4) as usize);
-            rest = after;
-            let pixels = pixels.as_chunks().0.iter();
-            Picture {
-                width,
-                height,
-                pixels: pixels.map(|pixel| u32::from_le_bytes(*pixel)).collect(),
-            }
-        };
-        Pictures {
-            banner: next(),
-            houses: next(),
-            sign: next(),
-            warning: next(),
-        }
+/// The houses at night, with the name, in one of the sizes of `scale::SIZES`.
+pub fn banner(hundredths: u32) -> Picture {
+    let found = PACKED.iter().find(|(size, _)| *size == hundredths);
+    let all = unpack(found.unwrap_or(&PACKED[0]).1);
+    let side = |place: usize| i32::from(u16::from_le_bytes([all[place], all[place + 1]]));
+    let pixels = all[4..].as_chunks().0.iter();
+    Picture {
+        width: side(0),
+        height: side(2),
+        pixels: pixels.map(|pixel| u32::from_le_bytes(*pixel)).collect(),
     }
 }

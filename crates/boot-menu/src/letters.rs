@@ -105,6 +105,14 @@ impl Font {
         &self.letters[found.unwrap_or(0)]
     }
 
+    /// Whether a letter can be drawn. Any other one becomes a question mark.
+    pub fn has(&self, letter: char) -> bool {
+        let code = letter.into();
+        self.letters
+            .binary_search_by_key(&code, |letter| letter.code)
+            .is_ok()
+    }
+
     /// Whether the letters are pixel by pixel at this size, and how large each of the pixels is then.
     fn whole(size: u32, hundredths: u32) -> Option<i32> {
         (size == 12 && hundredths.is_multiple_of(100)).then_some((hundredths / 100) as i32)

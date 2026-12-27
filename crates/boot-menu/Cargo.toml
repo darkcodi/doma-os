@@ -27,5 +27,5 @@ image.workspace = true
 doma-splash = { path = "../splash" }
 
 [features]
-# Lets a test break it: `hang` or `panic` in the file EFI/doma/trouble.
+# Lets a test break it: `hang`, `panic` or `crash` in the file EFI/doma/trouble.
 trouble = []
