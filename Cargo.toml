@@ -15,6 +15,7 @@ doma-beside = { path = "crates/beside" }
 doma-bus = { path = "crates/bus" }
 doma-desktop = { path = "crates/desktop" }
 doma-look = { path = "crates/look" }
+doma-switches = { path = "crates/switches" }
 doma-toolkit = { path = "crates/toolkit" }
 doma-updates = { path = "crates/updates" }
 doma-dev = { path = "crates/dev" }

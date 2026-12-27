@@ -45,6 +45,7 @@ pub mod power;
 pub mod recent;
 pub mod region;
 pub mod sound;
+mod switches;
 pub mod tailscale;
 mod text;
 

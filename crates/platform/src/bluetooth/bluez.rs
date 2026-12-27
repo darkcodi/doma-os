@@ -2,14 +2,18 @@
 
 use super::{Answer, Ask, Bluetooth, BluetoothState, Device, Question, Radio, Sort, sort, words};
 use crate::client::{Client, Fault, PATIENCE, shows};
-use crate::follow::{Following, Listener, Plan, Source};
+use crate::follow::{Following, Listener, Plan, Source, Task};
 use crate::mirror::{Mirror, Object};
+use crate::switches;
 use crate::text::shown;
 use crate::{Error, Result};
+use doma_switches::{KERNEL, Sort as For, Switch, turn};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 use tokio::sync::{OwnedMutexGuard, oneshot, watch};
+use zbus::fdo::DBusProxy;
 use zbus::message::Header;
 use zbus::{Connection, ObjectPath, OwnedObjectPath};
 
@@ -28,7 +32,10 @@ const PAIRING: u32 = 12;
 #[derive(Debug)]
 pub struct BlueZ {
     client: Client,
-    state: Arc<watch::Sender<BluetoothState>>,
+    seen: Arc<Seen>,
+    /// Where the kernel takes what somebody wants of its switches.
+    wishes: PathBuf,
+    _switches: Option<Task>,
     following: Following,
     pairing: Shared,
     /// Belongs to whoever pairs, until everything is cleaned up.
@@ -40,19 +47,40 @@ pub struct BlueZ {
 impl BlueZ {
     /// Returns once the state is known, or after a few seconds if BlueZ is slow. The state then follows later.
     pub async fn start(system_bus: &Connection) -> BlueZ {
-        BlueZ::with_patience(system_bus, PATIENCE).await
+        let kernel = Path::new(KERNEL);
+        BlueZ::with_switches(system_bus, PATIENCE, kernel, kernel).await
     }
 
-    /// As [`start`](BlueZ::start), with another deadline for answers.
+    /// As [`start`](BlueZ::start), with another deadline for answers and without the switches of this computer.
     pub async fn with_patience(system_bus: &Connection, patience: Duration) -> BlueZ {
-        let state = Arc::new(watch::Sender::new(BluetoothState::default()));
+        let none = Path::new("");
+        BlueZ::with_switches(system_bus, patience, none, none).await
+    }
+
+    /// The kernel tells about its switches in one file and takes wishes in the other. It is the same file, but not for a
+    /// stand-in.
+    pub async fn with_switches(
+        system_bus: &Connection,
+        patience: Duration,
+        events: &Path,
+        wishes: &Path,
+    ) -> BlueZ {
+        let seen = Arc::new(Seen::default());
+        let tell = Arc::clone(&seen);
+        let follow = move |switch| tell.change(|parts| parts.switch = switch);
+        // A computer without any radio may have no such file.
+        let switches = switches::follow(events, follow).ok();
+        if switches.is_some() {
+            let installed = can_be_started(system_bus).await;
+            seen.change(|parts| parts.installed = installed);
+        }
         let plan = Plan {
             service: SERVICE,
             source: Source::Tree("/"),
             interfaces: &[ADAPTER, DEVICE, BATTERY],
             details: None,
         };
-        let following = Following::start(system_bus, plan, News(Arc::clone(&state)));
+        let following = Following::start(system_bus, plan, News(Arc::clone(&seen)));
         following.known(patience).await;
         BlueZ {
             client: Client {
@@ -62,7 +90,9 @@ impl BlueZ {
                 what: "Bluetooth",
                 patience,
             },
-            state,
+            seen,
+            wishes: wishes.to_owned(),
+            _switches: switches,
             following,
             pairing: Shared::default(),
             slot: Arc::default(),
@@ -71,12 +101,59 @@ impl BlueZ {
     }
 }
 
-struct News(Arc<watch::Sender<BluetoothState>>);
+/// Whether BlueZ is there. It starts with the first radio, so it may not be running while the only one is unplugged.
+async fn can_be_started(system_bus: &Connection) -> bool {
+    let names = async {
+        let bus = DBusProxy::new(system_bus).await?;
+        zbus::Result::Ok(bus.list_activatable_names().await?)
+    };
+    let names = tokio::time::timeout(PATIENCE, names).await;
+    matches!(names, Ok(Ok(names)) if names.iter().any(|name| name.as_str() == SERVICE))
+}
 
-impl Listener for News {
-    fn update(&mut self, mirror: Option<&Mirror>) {
-        let mut now = mirror.map(read).unwrap_or_default();
-        self.0.send_if_modified(|state| {
+/// The state, and the two parts that it comes from.
+#[derive(Debug, Default)]
+struct Seen {
+    state: Arc<watch::Sender<BluetoothState>>,
+    parts: Mutex<Parts>,
+}
+
+#[derive(Debug, Default)]
+struct Parts {
+    /// As BlueZ has it, without a question.
+    bluez: BluetoothState,
+    /// As the kernel has it, if it has one.
+    switch: Option<Switch>,
+    installed: bool,
+}
+
+impl Parts {
+    fn together(&self) -> BluetoothState {
+        let mut now = self.bluez.clone();
+        if let Some(switch) = self.switch
+            && self.installed
+            && now.radio != Radio::On
+        {
+            now.available = true;
+            now.radio = match switch.hard {
+                true => Radio::Blocked,
+                false => Radio::Off,
+            };
+        }
+        now
+    }
+}
+
+impl Seen {
+    fn parts(&self) -> MutexGuard<'_, Parts> {
+        self.parts.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn change(&self, change: impl FnOnce(&mut Parts)) {
+        let mut parts = self.parts();
+        change(&mut parts);
+        let mut now = parts.together();
+        self.state.send_if_modified(|state| {
             // The question comes from the agent, and goes with its device.
             now.question = state
                 .question
@@ -84,6 +161,17 @@ impl Listener for News {
             let changed = *state != now;
             *state = now;
             changed
+        });
+    }
+}
+
+struct News(Arc<Seen>);
+
+impl Listener for News {
+    fn update(&mut self, mirror: Option<&Mirror>) {
+        self.0.change(|parts| {
+            parts.bluez = mirror.map(read).unwrap_or_default();
+            parts.installed |= parts.bluez.available;
         });
     }
 }
@@ -432,27 +520,53 @@ static AGENT: AtomicU32 = AtomicU32::new(0);
 
 impl BlueZ {
     async fn shows(&self, what: impl Fn(&BluetoothState) -> bool) {
-        shows(&self.state.subscribe(), self.client.patience, |state| {
-            what(state) || !state.available
-        })
+        shows(
+            &self.seen.state.subscribe(),
+            self.client.patience,
+            |state| what(state) || !state.available,
+        )
         .await;
+    }
+
+    /// Turns the kernel's switches, which are what is remembered. True if BlueZ does the rest by itself.
+    async fn switch(&self, on: bool) -> bool {
+        let Some(before) = self.seen.parts().switch else {
+            return false;
+        };
+        let wishes = self.wishes.clone();
+        let turned = tokio::task::spawn_blocking(move || turn(&wishes, For::Bluetooth, on)).await;
+        match turned.map_err(std::io::Error::other).flatten() {
+            // It turns a radio on that a switch had turned off, and no other.
+            Ok(()) => !on || before.soft,
+            Err(e) => {
+                tracing::warn!("the switch for Bluetooth can't be turned: {e}");
+                false
+            }
+        }
     }
 
     /// The path of the radio, if there is one that can be used.
     fn adapter(&self) -> Result<String> {
-        let state = self.state.borrow();
-        if !state.available {
+        let (available, radio) = {
+            let state = self.seen.state.borrow();
+            (state.available, state.radio)
+        };
+        if !available {
             return Err(words::missing());
         }
         adapter(&self.following.mirror())
             .map(|adapter| adapter.path.to_owned())
-            .ok_or_else(words::no_radio)
+            .ok_or_else(|| match radio {
+                Radio::Missing => words::no_radio(),
+                // It is unplugged while it is off.
+                _ => words::off(),
+            })
     }
 
     /// The path of a device, its radio and its name.
     fn find(&self, address: &str) -> Result<(String, String, String)> {
         let adapter = self.adapter()?;
-        if self.state.borrow().radio != Radio::On {
+        if self.seen.state.borrow().radio != Radio::On {
             return Err(words::off());
         }
         let mirror = self.following.mirror();
@@ -486,14 +600,19 @@ impl BlueZ {
 #[async_trait::async_trait]
 impl Bluetooth for BlueZ {
     fn state(&self) -> watch::Receiver<BluetoothState> {
-        self.state.subscribe()
+        self.seen.state.subscribe()
     }
 
     async fn set_on(&self, on: bool) -> Result<()> {
-        let adapter = self.adapter()?;
-        if on && self.state.borrow().radio == Radio::Blocked {
+        let radio = self.seen.state.borrow().radio;
+        if on && radio == Radio::Blocked {
             return Err(words::blocked());
         }
+        if radio != Radio::Missing && self.switch(on).await {
+            self.shows(|state| (state.radio == Radio::On) == on).await;
+            return Ok(());
+        }
+        let adapter = self.adapter()?;
         let doing = match on {
             true => "turn Bluetooth on",
             false => "turn Bluetooth off",
@@ -521,7 +640,7 @@ impl Bluetooth for BlueZ {
 
     async fn look(&self) -> Result<()> {
         let adapter = self.adapter()?;
-        if self.state.borrow().radio != Radio::On {
+        if self.seen.state.borrow().radio != Radio::On {
             return Err(words::off());
         }
         self.looking.store(true, Ordering::Relaxed);
@@ -583,7 +702,7 @@ impl Bluetooth for BlueZ {
         let mut registered = Registered {
             client: self.client.clone(),
             pairing: self.pairing.clone(),
-            state: Arc::clone(&self.state),
+            state: Arc::clone(&self.seen.state),
             place,
             device: path.clone(),
             slot: Some(slot),
@@ -591,7 +710,7 @@ impl Bluetooth for BlueZ {
         let doing = format!("pair with {name}");
         let agent = Agent {
             pairing: self.pairing.clone(),
-            state: Arc::clone(&self.state),
+            state: Arc::clone(&self.seen.state),
         };
         if let Err(fault) = registered.register(agent).await {
             registered.clean_up(false).await;
@@ -661,7 +780,8 @@ impl Bluetooth for BlueZ {
                 None => return Err(words::no_question()),
             }
         }
-        self.state
+        self.seen
+            .state
             .send_if_modified(|state| state.question.take().is_some());
         let stop = {
             let pairing = self.pairing.lock();
@@ -728,7 +848,9 @@ impl Bluetooth for BlueZ {
         let (path, adapter, name) = match self.find(address) {
             Ok(found) => found,
             // Nothing is left to forget.
-            Err(Error::NotFound(_)) if self.state.borrow().radio != Radio::Missing => return Ok(()),
+            Err(Error::NotFound(_)) if self.seen.state.borrow().radio != Radio::Missing => {
+                return Ok(());
+            }
             Err(e) => return Err(e),
         };
         let device = ObjectPath::try_from(path.as_str()).map_err(|_| words::unknown())?;

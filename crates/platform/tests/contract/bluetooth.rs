@@ -5,9 +5,12 @@ use doma_platform::Error;
 use doma_platform::bluetooth::{
     Answer, Ask, BlueZ, Bluetooth, BluetoothState, FakeBluetooth, FakeDevice, Radio, Sort,
 };
+use doma_switches::Sort as For;
+use doma_switches::fake::Kernel;
 use std::any::Any;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
+use tempfile::TempDir;
 use tokio::sync::watch;
 use zbus::OwnedObjectPath;
 
@@ -930,6 +933,109 @@ async fn off_means_every_radio() {
         real.bluetooth.set_on(true).await.unwrap();
         assert_eq!(state.borrow().radio, Radio::On);
         assert_eq!(real.mock.get(stick, ADAPTER, "Powered"), Some(false));
+    })
+    .await;
+}
+
+/// With a radio in the bus, and the kernel's switch number 0, which every ThinkPad has beside the one of the radio.
+async fn with_switches(on: bool) -> (Kernel, Real, TempDir) {
+    let folder = tempfile::tempdir().unwrap();
+    let kernel = Kernel::new(folder.path()).unwrap();
+    kernel.add(For::Bluetooth, Some(on));
+    // Wi-Fi is somebody else's business.
+    let wifi = kernel.add(For::Wifi, Some(false));
+    kernel.block(wifi, true);
+    let mut real = Real::new().await;
+    let bus = real.bus.connect().await;
+    let (events, wishes) = (kernel.events(), kernel.wishes());
+    real.bluetooth = BlueZ::with_switches(&bus, PATIENCE, &events, &wishes).await;
+    (kernel, real, folder)
+}
+
+/// Waits until somebody has turned all switches for Bluetooth.
+async fn turned(kernel: &Kernel, on: bool) {
+    let mut switches = kernel.switches();
+    let all = switches.wait_for(|all| {
+        let mut all = all.values().filter(|(sort, _)| *sort == For::Bluetooth);
+        all.all(|(_, switch)| switch.soft != on)
+    });
+    all.await.unwrap();
+}
+
+/// What is remembered for the next start is the kernel's switch, so that is what has to be turned.
+#[tokio::test]
+async fn turns_the_switch_of_the_kernel() {
+    crate::soon(async {
+        let (kernel, real, _folder) = with_switches(true).await;
+        kernel.add(For::Bluetooth, None);
+        let state = real.bluetooth.state();
+        assert_eq!(state.borrow().radio, Radio::On);
+        let off = async {
+            turned(&kernel, false).await;
+            power(&real.mock, RADIO, false, "off-blocked").await;
+        };
+        let (done, ()) = tokio::join!(real.bluetooth.set_on(false), off);
+        done.unwrap();
+        // Not blocked: a program did it, so a program can turn it on.
+        assert_eq!(state.borrow().radio, Radio::Off);
+        let on = async {
+            turned(&kernel, true).await;
+            power(&real.mock, RADIO, true, "on").await;
+        };
+        let (done, ()) = tokio::join!(real.bluetooth.set_on(true), on);
+        done.unwrap();
+        assert_eq!(state.borrow().radio, Radio::On);
+        let calls = real.mock.calls();
+        assert!(!calls.contains(&"Set Powered".into()), "{calls:?}");
+    })
+    .await;
+}
+
+/// A ThinkPad unplugs the radio, and BlueZ doesn't even start if it was unplugged from the beginning.
+#[tokio::test]
+async fn turns_on_a_radio_that_is_unplugged_while_it_is_off() {
+    crate::soon(async {
+        let (kernel, real, _folder) = with_switches(false).await;
+        let mut state = real.bluetooth.state();
+        real.lose_radio().await;
+        until(&mut state, |s| s.radio == Radio::Off).await;
+        real.stop().await;
+        let refused = real.bluetooth.look().await.unwrap_err();
+        assert_eq!(refused, Error::Refused("Bluetooth is off.".into()));
+        assert!(state.borrow().available);
+        let on = async {
+            turned(&kernel, true).await;
+            let radio = values([("Powered", true.into()), ("PowerState", "on".into())]);
+            real.start().await;
+            real.mock.add(RADIO, [(ADAPTER, radio)]).await;
+            kernel.add(For::Bluetooth, None)
+        };
+        let (done, radio) = tokio::join!(real.bluetooth.set_on(true), on);
+        done.unwrap();
+        assert_eq!(state.borrow().radio, Radio::On);
+        // Without any switch there is no Bluetooth. A stick that was pulled out, for example.
+        real.lose_radio().await;
+        kernel.remove(0);
+        kernel.remove(radio);
+        until(&mut state, |s| s.radio == Radio::Missing).await;
+    })
+    .await;
+}
+
+/// `bluetoothctl` turns off only the radio. And a switch on the outside of a computer is stronger than Doma.
+#[tokio::test]
+async fn knows_who_turned_it_off() {
+    crate::soon(async {
+        let (kernel, real, _folder) = with_switches(true).await;
+        let mut state = real.bluetooth.state();
+        power(&real.mock, RADIO, false, "off").await;
+        until(&mut state, |s| s.radio == Radio::Off).await;
+        real.bluetooth.set_on(true).await.unwrap();
+        assert_eq!(state.borrow().radio, Radio::On);
+        kernel.block(0, true);
+        power(&real.mock, RADIO, false, "off-blocked").await;
+        until(&mut state, |s| s.radio == Radio::Blocked).await;
+        real.bluetooth.set_on(true).await.unwrap_err();
     })
     .await;
 }

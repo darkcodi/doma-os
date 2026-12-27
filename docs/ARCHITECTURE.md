@@ -344,6 +344,7 @@ crates/
   snapshot/     turn a source into a snapshot
   toolkit/      controls, layout and the look, shared by every app
   platform/     adapters for networking, Bluetooth, sound, sessions, Tailscale and Nix
+  switches/     the kernel's switches for radios
   screens/      virtual screens, control tree and replays
 design/         the approved design, as a picture that clicks
 docs/
