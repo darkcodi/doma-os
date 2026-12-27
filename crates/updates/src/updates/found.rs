@@ -3,11 +3,13 @@
 use super::news::Read;
 use super::world::Release;
 use super::{Error, Places};
-use doma_bus::types::{Update, Updates};
+use doma_activation_helper::machine::{Differs, needs_restart};
+use doma_bus::types::{News, Update, Updates};
 use doma_profile::{Change, Computers, Profile};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
@@ -45,6 +47,8 @@ pub struct Found {
     pub(super) download: Option<Download>,
     /// What people wrote about the new versions. The next look only asks for the rest.
     pub(super) read: Option<Read>,
+    /// What is new in Doma: in the version that was found, or if there is none, in the present one.
+    pub(super) news: Option<News>,
 }
 
 /// The new versions by their names. A look asks for no more than that.
@@ -64,12 +68,36 @@ pub(super) struct Commit {
     pub commit: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub(super) struct Download {
     /// Of Doma's own programs.
-    pub doma: u64,
+    doma: u64,
     /// Nothing else changes.
-    pub all: bool,
+    all: bool,
+    /// Which programs those are, by their place in the store. Empty if an earlier Doma has written this.
+    programs: BTreeMap<String, u64>,
+}
+
+/// What comes with new versions besides the programs, in bytes: the source of Doma, and nixpkgs with its list of packages.
+const SOURCE: u64 = 7_000_000;
+const PACKAGES: u64 = 61_000_000;
+
+impl Download {
+    pub(super) fn of(programs: BTreeMap<String, u64>, all: bool) -> Download {
+        Download {
+            doma: programs.values().sum(),
+            all,
+            programs,
+        }
+    }
+
+    /// What isn't on the disk yet. Programs that have arrived stay there when a download is stopped.
+    fn left(&self) -> u64 {
+        let here = self.programs.iter();
+        let here = here.filter(|(path, _)| Path::new(path).exists());
+        self.doma.saturating_sub(here.map(|(_, size)| size).sum())
+    }
 }
 
 /// A new version of everything, ready to be a change of the profile.
@@ -137,6 +165,26 @@ impl Found {
         replace(&places.state.join(FILE), &text, 0o600)
     }
 
+    /// Whether the owner should hear of this without having asked: there is something newer after a time without, another
+    /// Doma, or one more security fix. Versions of nixpkgs come nearly every day, and nobody wants to hear of each.
+    pub fn is_worth_telling(&self, before: Option<&Found>) -> bool {
+        let fixes = |found: &Found| {
+            let fixes = found.list.iter().filter(|update| update.security);
+            fixes
+                .map(|fix| (fix.name.clone(), fix.to.clone()))
+                .collect::<Vec<_>>()
+        };
+        let before = before.filter(|before| {
+            before.is_offer()
+                && (&before.base, &before.base_build) == (&self.base, &self.base_build)
+        });
+        self.is_offer()
+            && before.is_none_or(|before| {
+                let known = fixes(before);
+                self.build != before.build || fixes(self).iter().any(|fix| !known.contains(fix))
+            })
+    }
+
     /// Whether this is about the profile as it is now.
     pub fn is_about(&self, build: &str, lock: Option<&[u8]>) -> bool {
         self.base == hash(lock) && self.base_build == build
@@ -202,7 +250,7 @@ impl Found {
         self.trouble.as_deref()
     }
 
-    /// What **Updates** shows. Once the profile has other versions, what was found before says nothing about them.
+    /// What **Doma Update** shows. Once the profile has other versions, what was found before says nothing about them.
     pub fn shown(&self, build: &str, lock: Option<&[u8]>) -> Updates {
         let mut shown = Updates::default();
         let is_taken = self.is_taken(lock);
@@ -213,15 +261,53 @@ impl Found {
             shown.list.clone_from(&self.list);
             shown.compiles = self.compiles;
             shown.trouble.clone_from(&self.trouble);
-            if let Some(download) = self.download.filter(|_| !self.tested) {
-                shown.download = download.all.then_some(download.doma);
-                let doma = shown.list.iter_mut().find(|update| update.name == "doma");
-                if let Some(doma) = doma {
-                    doma.download = Some(download.doma);
-                }
+            shown.restart = self.new_kernel();
+            if !self.tested {
+                self.say_how_much(&mut shown);
             }
         }
+        if shown.checked.is_some() {
+            shown.news.clone_from(&self.news);
+        }
         shown
+    }
+
+    fn say_how_much(&self, shown: &mut Updates) {
+        let left = self.download.as_ref().map(Download::left);
+        let some = left.filter(|left| *left > 0);
+        let all = self.download.as_ref().is_some_and(|download| download.all);
+        shown.download = some.filter(|_| all);
+        if !all {
+            // What was read once stays there, too.
+            let next = self.next.as_ref().filter(|_| self.lock.is_none());
+            let source = next
+                .and_then(|next| next.doma.as_ref())
+                .map_or(0, |_| SOURCE);
+            let others = next.map_or(0, |_| PACKAGES);
+            shown.at_least = Some(left.unwrap_or(0) + source + others).filter(|least| *least > 0);
+        }
+        let known = self.download.as_ref().zip(left);
+        shown.kept = known
+            .map(|(download, left)| download.doma - left)
+            .filter(|kept| *kept > 0);
+        if let Some(doma) = shown.list.iter_mut().find(|update| update.name == "doma") {
+            doma.download = some;
+        }
+    }
+
+    /// A new kernel only starts with the computer. Whether anything else needs a restart, only a finished system can tell.
+    fn new_kernel(&self) -> Option<String> {
+        let is_kernel = |update: &&Update| {
+            matches!(update.name.as_str(), "linux" | "linux_latest") && update.from != update.to
+        };
+        let kernel = self.list.iter().find(is_kernel);
+        kernel.map(|_| needs_restart(&["kernel".into()], Differs::New))
+    }
+
+    /// What is new in the present Doma, for a profile with this lock file, if this was about how it got there.
+    pub(super) fn news_of(&self, lock: Option<&[u8]>) -> Option<News> {
+        let is_present = self.is_taken(lock) || (!self.is_offer() && self.base == hash(lock));
+        self.news.clone().filter(|_| is_present)
     }
 
     /// The one that was tried out, if it has passed.

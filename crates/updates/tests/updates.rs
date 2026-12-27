@@ -109,6 +109,8 @@ struct Recorded {
     commits: Vec<Entry>,
     /// What the newer Doma says about its finished programs.
     programs: Option<Value>,
+    /// The page of its release.
+    page: Option<&'static str>,
     /// These questions get no answer.
     silent: Vec<&'static str>,
     asked: Mutex<Vec<String>>,
@@ -129,6 +131,7 @@ impl Recorded {
             ],
             commits: Vec::new(),
             programs: None,
+            page: None,
             silent: Vec::new(),
             asked: Mutex::default(),
         }
@@ -221,6 +224,7 @@ impl World for Recorded {
         self.ask("file", &format!("{url} {commit} {path}"))?;
         Ok(match path {
             "flake.lock" => Some(own_lock(OLD, OLD_TIME)),
+            "docs/releases/v1.0.1.md" => self.page.map(|page| page.as_bytes().to_vec()),
             _ => self.programs.as_ref().map(|it| it.to_string().into_bytes()),
         })
     }
@@ -622,6 +626,116 @@ fn the_size_of_the_download_is_said_before() {
 }
 
 #[test]
+fn what_is_here_already_is_not_counted_again() {
+    let owner = Owner::new();
+    let (first, second) = (owner.folder.path().join("1"), owner.folder.path().join("2"));
+    let platform = format!("{}-linux", std::env::consts::ARCH);
+    let mut world = Recorded::with_release();
+    world.programs = Some(json!({platform: {
+        first.to_str().unwrap(): {"fileSize": 30_000_000},
+        second.to_str().unwrap(): {"fileSize": 100_000_000},
+    }}));
+    world.newest = OLD.into();
+    let shown = |found: &Found| found.shown("1.0", owner.lock().as_deref());
+    let found = owner.look(&world).unwrap();
+    assert_eq!(
+        (shown(&found).download, shown(&found).kept),
+        (Some(130_000_000), None)
+    );
+    // A download that was stopped has brought one of them.
+    fs::write(&first, "").unwrap();
+    let after = shown(&found);
+    assert_eq!(
+        (after.download, after.kept),
+        (Some(100_000_000), Some(30_000_000))
+    );
+    assert_eq!(one(&after.list, "doma").download, Some(100_000_000));
+    // Together with other apps, it is only known that it is more than this: the programs, the source and nixpkgs.
+    world.newest = NEW.into();
+    let after = shown(&owner.look(&world).unwrap());
+    assert_eq!((after.download, after.at_least), (None, Some(168_000_000)));
+    fs::write(&second, "").unwrap();
+    let after = shown(&owner.get(&world).unwrap());
+    assert_eq!(
+        (after.download, after.at_least),
+        (None, None),
+        "all of that is here"
+    );
+}
+
+#[test]
+fn a_new_kernel_is_said_to_need_a_restart() {
+    let owner = Owner::new();
+    let mut world = Recorded::with_release();
+    let restart = |world: &Recorded| {
+        let found = owner.look(world).unwrap();
+        found.shown("1.0", owner.lock().as_deref()).restart
+    };
+    assert_eq!(
+        restart(&world).as_deref(),
+        Some("It needs a restart, because the kernel is new.")
+    );
+    // Only Doma is newer. It may need one, and nobody can tell.
+    world.newest = OLD.into();
+    assert_eq!(restart(&world), None);
+}
+
+#[test]
+fn the_page_of_a_release_says_what_is_new() {
+    let owner = Owner::new();
+    let mut world = Recorded::with_release();
+    world.newest = OLD.into();
+    let news = |world: &Recorded| {
+        let found = owner.look(world).unwrap();
+        found.shown("1.0", owner.lock().as_deref()).news.unwrap()
+    };
+    let nothing = news(&world);
+    assert_eq!(
+        (nothing.version.as_deref(), nothing.lines.len()),
+        (Some("1.0.1"), 0)
+    );
+    world.page =
+        Some("Hello.\n\n## In short\n\n- Bigger icons.\n- Two screens.\n\n## What's new\n");
+    let said = news(&world);
+    assert_eq!(said.lines, ["Bigger icons.", "Two screens."]);
+    assert_eq!(said.more, Some(0));
+    let page = "https://github.com/darkcodi/doma-os/releases/tag/v1.0.1";
+    assert_eq!(said.page.as_deref(), Some(page));
+    assert!(world.asked.lock().unwrap().join("\n").contains(&format!(
+        "file https://github.com/darkcodi/doma-os {DOMA_1_0_1} docs/releases/v1.0.1.md"
+    )));
+
+    // Once it is the present one, it can still be read.
+    let mut found = owner.get(&world).unwrap();
+    found.passed("sha256-1");
+    let proposal = found.proposal("1.0", owner.lock().as_deref()).unwrap();
+    proposal.write(&owner.profile()).unwrap();
+    found.save(&owner.places()).unwrap();
+    let shown = found.shown("1.0.1", owner.lock().as_deref());
+    assert_eq!((shown.list.len(), shown.news.as_ref()), (0, Some(&said)));
+    let again = owner.look_as("1.0.1", &world, &Quiet).unwrap();
+    assert!(!again.is_offer());
+    let shown = again.shown("1.0.1", owner.lock().as_deref());
+    assert_eq!(shown.news, Some(said));
+}
+
+#[test]
+fn nobody_hears_of_the_same_thing_twice() {
+    let owner = Owner::new();
+    let mut world = Recorded::new();
+    world.newest = OLD.into();
+    let nothing = owner.look(&world).unwrap();
+    assert!(!nothing.is_worth_telling(None));
+    world.newest = NEW.into();
+    let fixes = owner.look(&world).unwrap();
+    assert!(fixes.is_worth_telling(None) && fixes.is_worth_telling(Some(&nothing)));
+    let later = owner.look(&world).unwrap();
+    assert!(!later.is_worth_telling(Some(&fixes)), "it is the same");
+    let release = owner.look(&Recorded::with_release()).unwrap();
+    assert!(release.is_worth_telling(Some(&later)), "another Doma");
+}
+
+#[test]
 fn taking_an_update_is_an_ordinary_change() {
     let owner = Owner::new();
     let mut found = owner.get(&Recorded::with_release()).unwrap();
@@ -916,6 +1030,32 @@ fn a_fork_moves_with_its_branch() {
     assert_eq!(
         text(&world).as_deref(),
         Some("“Refuse import cycles” and 2 more.")
+    );
+    let news = |world: &Recorded| {
+        let build = "https://github.com/ada/doma-os#next";
+        let found = owner.look_as(build, world, &Quiet).unwrap();
+        found.shown(build, owner.lock().as_deref()).news.unwrap()
+    };
+    let some = news(&world);
+    assert_eq!(
+        some.lines,
+        ["Refuse import cycles", "Bigger icons", "Bigger icons"]
+    );
+    assert_eq!((some.version, some.more), (None, Some(0)));
+    let page = format!("https://github.com/ada/doma-os/compare/{DOMA_1_0}...{FORK}");
+    assert_eq!(some.page, Some(page));
+    let last = world.commits.pop().unwrap();
+    world
+        .commits
+        .extend(vec![entry(&"4".repeat(40), "One more"); 14]);
+    world.commits.push(last);
+    let many = news(&world);
+    assert_eq!((many.lines.len(), many.more), (5, Some(12)));
+    let said = "“Refuse import cycles” and 16 more.";
+    assert_eq!(
+        text(&world).as_deref(),
+        Some(said),
+        "as an earlier Doma says it"
     );
     let asked = world.asked.lock().unwrap().join("\n");
     assert!(

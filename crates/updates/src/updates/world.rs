@@ -289,7 +289,7 @@ fn unreadable(url: &str, error: Error) -> Error {
 }
 
 /// The name of a branch as a part of an address.
-fn in_address(name: &str) -> String {
+pub(super) fn in_address(name: &str) -> String {
     let mut address = String::new();
     for byte in name.bytes() {
         match byte {

@@ -174,6 +174,9 @@ fn of_nix(error: doma_activation_helper::error::Error) -> Error {
         "Failed to connect",
         "Couldn't connect",
     ];
+    if text.contains("No space left on device") || text.contains("Disk quota exceeded") {
+        return Error::Full;
+    }
     match network.iter().any(|trouble| text.contains(trouble)) {
         true => Error::Offline(text),
         false => Error::Refused(text),

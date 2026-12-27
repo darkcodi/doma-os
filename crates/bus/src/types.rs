@@ -214,7 +214,7 @@ pub enum JobState {
     Cancelled,
 }
 
-/// What **Updates** shows. All computers that share a profile use the same versions, so this isn't about one of them.
+/// What **Doma Update** shows. All computers that share a profile use the same versions, so this isn't about one of them.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default)]
 pub struct Updates {
@@ -229,6 +229,28 @@ pub struct Updates {
     pub trouble: Option<String>,
     /// How much `update` downloads, in bytes. `None` if nobody can know that before.
     pub download: Option<u64>,
+    /// If nobody knows that: it is more than this.
+    pub at_least: Option<u64>,
+    /// What is on the disk already, such as after a download that was stopped. It isn't part of the numbers above.
+    pub kept: Option<u64>,
+    /// That the new versions need a restart, and why, as a sentence. `None` if nobody can tell before they are built.
+    pub restart: Option<String>,
+    /// What is new in Doma. Stays there once the new version is the present one.
+    pub news: Option<News>,
+}
+
+/// What is new in a version of Doma, in the words of whoever made it. Nothing in it is hidden, and no line is long.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+pub struct News {
+    /// `0.2.1`, or `None` for what was added to a branch.
+    pub version: Option<String>,
+    /// Five at most.
+    pub lines: Vec<String>,
+    /// How many there are besides these. `None` if nobody has counted them.
+    pub more: Option<u64>,
+    /// The address of a page with everything, always in the repository that Doma comes from.
+    pub page: Option<String>,
 }
 
 /// A newer version of one app, or of one part of the system.

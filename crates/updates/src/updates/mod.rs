@@ -18,6 +18,7 @@ mod builds;
 mod compare;
 mod fixes;
 mod found;
+mod in_short;
 mod lock;
 mod news;
 mod parts;
@@ -34,13 +35,14 @@ pub use world::{Internet, World};
 
 use crate::Catalog;
 use crate::catalog::make::{Listings, Maker};
-use doma_bus::types::Update;
+use doma_bus::types::{News as Notes, Update};
 use doma_profile::{At, OFFICIAL_REPOSITORY, Origin, is_official_build};
 use doma_snapshot::Source;
 use found::{Download, Next};
 use jiff::Timestamp;
 use news::{News, Read};
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use world::{Latest, Release};
 
@@ -67,6 +69,9 @@ pub enum Error {
     Refused(String),
     #[error("{0}")]
     Failed(String),
+    /// The disk is full.
+    #[error("There isn't enough room on the disk for the new versions.")]
+    Full,
     #[error("The profile has changed since Doma looked for updates. Check again.")]
     Changed,
     /// Trying out the new versions would compile Doma. That is for the owner to decide.
@@ -161,7 +166,7 @@ pub fn look(
 ) -> Result<Found, Error> {
     let mut found = Found::new(at.to_string(), now.build, now.lock);
     let before = Found::load(places);
-    watch.say("Looking for a newer Doma", None);
+    watch.say("Looking for a newer Doma", Some(10));
     let locked = now.lock.map(Lock::parse).transpose()?;
     let newer = newer_build(now.build, locked.as_ref(), world, watch);
     let present = match locked {
@@ -175,6 +180,12 @@ pub fn look(
         None
     });
     stop(watch)?;
+    // Without anything newer, what is new in the present Doma stays there to be read.
+    found.news = match &newer {
+        Some(build) => notes(build, world, watch),
+        None => before.as_ref().and_then(|before| before.news_of(now.lock)),
+    };
+    stop(watch)?;
     let next = match &newer {
         Some(build) => sketch(build, world, watch).unwrap_or_else(|error| {
             tracing::warn!(%error, "what the newer Doma was made with");
@@ -184,7 +195,7 @@ pub fn look(
     };
     stop(watch)?;
 
-    watch.say("Looking for new versions", None);
+    watch.say("Looking for new versions", Some(50));
     let mut known = before.as_ref().and_then(|before| before.read.clone());
     let packages = newest_packages(&present, &next, &mut known, world, watch)?;
     stop(watch)?;
@@ -208,9 +219,9 @@ pub fn look(
             known = read;
         }
         found.download = newer.as_ref().and_then(|build| {
-            let doma = download_size(build, world, watch)?;
+            let programs = download_size(build, world, watch)?;
             let all = same_packages;
-            Some(Download { doma, all })
+            Some(Download::of(programs, all))
         });
         stop(watch)?;
         let doma = newer.as_ref().map(|build| found::Commit {
@@ -289,8 +300,10 @@ struct Build {
     /// The versions before and after, for the owner.
     from: String,
     to: String,
-    /// What it changes.
-    news: Option<String>,
+    /// The tag of a release.
+    tag: Option<String>,
+    /// What was added to a branch. For a release, [`notes`] reads its page.
+    news: Option<Notes>,
 }
 
 impl Build {
@@ -302,6 +315,7 @@ impl Build {
             commit,
             from: name.into(),
             to: name.into(),
+            tag: None,
             news: None,
         }
     }
@@ -312,7 +326,7 @@ impl Build {
             title: "Doma".into(),
             from: self.from.clone(),
             to: self.to.clone(),
-            text: self.news.clone(),
+            text: self.news.as_ref().and_then(in_short::sentence),
             ..Update::default()
         }
     }
@@ -491,6 +505,7 @@ fn newer_build(
         commit: newest.into(),
         from: short(present).into(),
         to: short(newest).into(),
+        tag: None,
         news: news(&origin, branch, present, newest, world),
     }))
 }
@@ -515,18 +530,19 @@ fn newer_release(origin: &Origin, present: &str, branches: &[(String, String)]) 
         commit: newest.commit.into(),
         from: present.into(),
         to: newest.release.into(),
+        tag: Some(newest.name.into()),
         news: None,
     })
 }
 
-/// What was added to a branch after the present commit, if its host tells: `“Refuse import cycles” and 3 more.`
+/// What was added to a branch after the present commit, if its host tells.
 fn news(
     origin: &Origin,
     branch: Option<&str>,
     present: &str,
     newest: &str,
     world: &dyn World,
-) -> Option<String> {
+) -> Option<Notes> {
     let commits = world
         .latest(
             repository(origin),
@@ -535,16 +551,46 @@ fn news(
         .inspect_err(|error| tracing::warn!(%error, "what has changed in Doma"))
         .ok()?;
     // Somebody may have added even more in the meantime.
-    let mut commits = commits.iter().skip_while(|commit| commit.name != newest);
-    let title = &commits
-        .next()
-        .filter(|commit| !commit.title.is_empty())?
-        .title;
-    Some(match commits.position(|commit| commit.name == present) {
-        Some(0) => format!("“{title}”"),
-        Some(more) => format!("“{title}” and {more} more."),
-        // The host lists only the latest ones.
-        None => format!("“{title}” and more."),
+    let added: Vec<_> = commits
+        .iter()
+        .skip_while(|commit| commit.name != newest)
+        .collect();
+    let titles = |added: &[&world::Entry]| {
+        let titles = added.iter().map(|commit| in_short::line(&commit.title));
+        titles.take(in_short::MOST).collect::<Vec<String>>()
+    };
+    // The host lists only the latest ones.
+    let until = added.iter().position(|commit| commit.name == present);
+    let lines = titles(&added[..until.unwrap_or(added.len())]);
+    lines.first().filter(|line| !line.is_empty())?;
+    Some(Notes {
+        version: None,
+        more: until.map(|until| (until - lines.len()) as u64),
+        page: in_short::page(origin, &format!("compare/{present}...{newest}")),
+        lines,
+    })
+}
+
+/// What is new in a build: what was added to its branch, or the lines **In short** on the page of its release.
+fn notes(build: &Build, world: &dyn World, watch: &dyn Watch) -> Option<Notes> {
+    let Some(tag) = &build.tag else {
+        return build.news.clone();
+    };
+    let page = file_of(
+        build,
+        &format!("docs/releases/v{}.md", build.to),
+        world,
+        watch,
+    );
+    let page = page
+        .inspect_err(|error| tracing::info!(%error, "what is new in the newer Doma"))
+        .unwrap_or_default();
+    let place = Origin::of(&place_of(build)?);
+    Some(Notes {
+        version: Some(build.to.clone()),
+        lines: in_short::lines(&String::from_utf8_lossy(&page)),
+        more: Some(0),
+        page: in_short::page(&place, &format!("releases/tag/{tag}")),
     })
 }
 
@@ -686,8 +732,13 @@ fn sketch(build: &Build, world: &dyn World, watch: &dyn Watch) -> Result<Lock, E
     Lock::of_build(&own, build.original.clone(), locked)
 }
 
-/// How much the finished programs of a build are that aren't on this computer yet, in bytes. `None` if its source doesn't say.
-fn download_size(build: &Build, world: &dyn World, watch: &dyn Watch) -> Option<u64> {
+/// The finished programs of a build that aren't on this computer yet, and how much each of them is to download, in bytes.
+/// `None` if its source doesn't say.
+fn download_size(
+    build: &Build,
+    world: &dyn World,
+    watch: &dyn Watch,
+) -> Option<BTreeMap<String, u64>> {
     let text = file_of(build, PROGRAMS, world, watch);
     let text = text
         .inspect_err(|error| tracing::info!(%error, "how large the newer Doma is"))
@@ -696,9 +747,9 @@ fn download_size(build: &Build, world: &dyn World, watch: &dyn Watch) -> Option<
     let platform = format!("{}-linux", std::env::consts::ARCH);
     let missing = listed.get(platform)?.as_object()?.iter();
     let missing = missing.filter(|(path, _)| !Path::new(path).exists());
-    let sizes = missing.map(|(_, program)| program["fileSize"].as_u64());
-    let all: u64 = sizes.collect::<Option<Vec<u64>>>()?.iter().sum();
-    (all > 0).then_some(all)
+    let sizes = missing.map(|(path, program)| Some((path.clone(), program["fileSize"].as_u64()?)));
+    let sizes: BTreeMap<String, u64> = sizes.collect::<Option<_>>()?;
+    (!sizes.is_empty()).then_some(sizes)
 }
 
 /// Downloads a build and takes over the versions that it was made with.
@@ -733,7 +784,7 @@ fn newest_packages(
     if own.is_at(&release.revision) {
         return Ok(None);
     }
-    watch.say("Reading what is new", None);
+    watch.say("Reading what is new", Some(75));
     // Another channel has a history of its own.
     let same = lock::channel(&from.original).as_ref() == Some(&channel);
     let read = match same {
