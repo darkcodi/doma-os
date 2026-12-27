@@ -188,7 +188,8 @@ pub struct Answer {
 #[serde(rename_all = "kebab-case")]
 pub struct Job {
     pub id: String,
-    /// `keep`, `build`, `activate`, `push`, `look`, `get-changes`, `visit`, `try`, `try-app`, `look-for-updates`, `update`,
+    /// `keep`, `build`, `activate`, `push`, `look`, `get-changes`, `visit`, `try`, `try-app`, `look-for-updates`, `try-updates`,
+    /// `update`,
     /// `share`, `use`.
     pub kind: String,
     pub state: JobState,
