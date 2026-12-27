@@ -316,6 +316,7 @@ in
         inherit (inputs) disko;
         diskoPackage = inputs.disko.packages.${system}.disko;
         program = "${buildFor.${system}.virtual-disks}/bin/virtual_disks";
+        tests = buildFor.${system}.vm-tests;
       };
       vm-clock = import ./checks/clock.nix {
         pkgs = pkgsFor.${system};
