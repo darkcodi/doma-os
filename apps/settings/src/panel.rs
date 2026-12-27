@@ -81,6 +81,12 @@ pub const ITEMS: &[Item] = &[
         &["clock", "regional options"],
     ),
     item(
+        ("devices", "Device Manager", "devices"),
+        Opens::App("devices"),
+        "What is built in or plugged in, which driver it has, and what is wrong with it.",
+        &["drivers", "hardware", "add hardware"],
+    ),
+    item(
         ("displays", "Displays", "displays"),
         Opens::Page("displays"),
         "Where your screens stand, their resolution and scale, and the night light.",
@@ -138,13 +144,7 @@ pub const ITEMS: &[Item] = &[
         ("system", "System", "computer"),
         Opens::App("about"),
         "What this computer is, and which build of Doma and which profile are running.",
-        &[
-            "about doma",
-            "system properties",
-            "version",
-            "hardware",
-            "memory",
-        ],
+        &["about doma", "version", "hardware", "memory"],
     ),
     item(
         ("tailscale", "Tailscale", "tailscale"),
@@ -210,7 +210,7 @@ pub const CATEGORIES: &[Category] = &[
         name: "Printers and Other Devices",
         icon: "print",
         about: "Bluetooth, printing and shortcuts",
-        items: &["bluetooth", "printers", "shortcuts"],
+        items: &["bluetooth", "devices", "printers", "shortcuts"],
         tasks: &[
             ("Connect a Bluetooth device", Page("bluetooth")),
             ("Switch printing on", At("services", "printing")),

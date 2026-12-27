@@ -12,11 +12,11 @@ use doma_share::fake::{Fake, StandIn};
 use doma_share::link::Link;
 use std::process::ExitCode;
 
-fn laptop() -> (Machine, bool) {
+fn laptop() -> Machine {
     let folder = std::env::temp_dir().join(format!("doma-laptop-{}", std::process::id()));
     let machine = doma_hardware::fake::machine(&folder).unwrap_or_default();
     let _ = std::fs::remove_dir_all(&folder);
-    (machine, true)
+    machine
 }
 
 fn main() -> ExitCode {

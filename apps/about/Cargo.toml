@@ -26,7 +26,6 @@ required-features = ["fake"]
 doma-bus.workspace = true
 doma-desktop.workspace = true
 doma-hardware.workspace = true
-doma-beside.workspace = true
 doma-look.workspace = true
 doma-profile.workspace = true
 doma-share = { path = "../share" }

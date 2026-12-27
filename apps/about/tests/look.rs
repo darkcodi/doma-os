@@ -21,10 +21,10 @@ fn start(fake: Fake, args: &[&str]) -> (App, StandIn) {
     start_with(fake, offers::StandIn::default(), args)
 }
 
-/// A made-up laptop, in a build with a Device Manager.
-fn laptop() -> (doma_hardware::Machine, bool) {
+/// A made-up one.
+fn laptop() -> doma_hardware::Machine {
     let root = tempfile::tempdir().unwrap();
-    (doma_hardware::fake::machine(root.path()).unwrap(), true)
+    doma_hardware::fake::machine(root.path()).unwrap()
 }
 
 fn start_with(fake: Fake, offers: offers::StandIn, args: &[&str]) -> (App, StandIn) {

@@ -38,8 +38,7 @@ const SYSTEM: &str = "doma:system";
 #[allow(clippy::large_enum_variant)]
 pub enum Msg {
     Back(Back),
-    /// And whether there is a Device Manager.
-    Machine(Box<Machine>, bool),
+    Machine(Box<Machine>),
     Picture(Which, Option<Pixels>),
     Offered(Ticket, offers::Reply),
     Screen(Which, Told),
@@ -56,8 +55,8 @@ pub struct AboutApp {
     asking: bool,
     /// When somebody last did something, for the menu of versions.
     now: jiff::ZonedDateTime,
-    /// Says what this computer is, and whether there is a Device Manager. Asked once each time a window opens that shows it.
-    look: fn() -> (Machine, bool),
+    /// Says what this computer is. Asked once each time a window opens that shows it.
+    look: fn() -> Machine,
     has_looked: bool,
     /// Decodes pictures of other people, in a process of its own. It is this program.
     pub decoder: PathBuf,
@@ -67,13 +66,6 @@ pub struct AboutApp {
 fn asked_system(args: &[String]) -> Option<Tab> {
     let rest = args.iter().find_map(|arg| arg.strip_prefix(SYSTEM))?;
     Some(Tab::named(rest.trim_matches('/')).unwrap_or_default())
-}
-
-/// What this computer is, and whether there is a Device Manager. It reads files, so it runs beside the interface.
-pub fn look_at_the_machine() -> (Machine, bool) {
-    let build = doma_beside::build();
-    let has_devices = build.is_some_and(|build| build.join("bin/doma-devices").exists());
-    (Machine::look(), has_devices)
 }
 
 /// What another program wants to open, if that is why this one was started.
@@ -109,13 +101,13 @@ impl AboutApp {
     /// Opens the window at once. Everything it shows comes later.
     pub fn start(start: Start, cx: &mut Cx<Msg>) -> AboutApp {
         let link = Link::to_the_bus(APP.id, cx, Msg::Back);
-        AboutApp::with(link, Offers::on_the_bus(), look_at_the_machine, start, cx)
+        AboutApp::with(link, Offers::on_the_bus(), Machine::look, start, cx)
     }
 
     pub fn with(
         link: Link<Msg>,
         offers: Offers,
-        look: fn() -> (Machine, bool),
+        look: fn() -> Machine,
         start: Start,
         cx: &mut Cx<Msg>,
     ) -> AboutApp {
@@ -169,10 +161,7 @@ impl AboutApp {
         let shows_it = self.about.is_about_open();
         if shows_it && !self.has_looked {
             let look = self.look;
-            cx.work(move || {
-                let (machine, has_devices) = look();
-                Msg::Machine(Box::new(machine), has_devices)
-            });
+            cx.work(move || Msg::Machine(Box::new(look())));
         }
         self.has_looked = shows_it;
         self.look_after_previews(cx);
@@ -491,11 +480,10 @@ impl App for AboutApp {
                 }
             }
             Msg::Back(back) => self.link.heard(back, cx),
-            Msg::Machine(machine, has_devices) => {
+            Msg::Machine(machine) => {
                 let then = machine.up.and_then(|up| cx.now().checked_sub(up).ok());
                 self.beside.started = then;
                 self.beside.machine = Some(*machine);
-                self.beside.has_devices = has_devices;
             }
             Msg::Picture(key, pixels) => {
                 self.about.act(Act::Pictured(key, pixels.is_some()));

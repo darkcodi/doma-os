@@ -1,0 +1,66 @@
+# docs/DESIGN.md, "Device Manager": the way there that everybody finds, and one device's properties with a double-click. A
+# virtual screen has a made-up laptop, whose fingerprint reader has no driver.
+schema = 1
+title = "Device Manager opens from the Start menu, and a double-click opens the properties of a device"
+fixture = "studio"
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "taskbar.start" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "taskbar.start" }
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "menu.apps" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "menu.apps" }
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "menu.folder.System apps" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "menu.folder.System apps" }
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "menu.system.devices", name = "Device Manager" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "menu.system.devices" }
+
+# Its group is open by itself, because something is wrong in it.
+[[step]]
+do = "wait"
+target = { window = "devices", id = "devices.device.1-9" }
+timeout-ms = 20000
+
+[[step]]
+do = "open"
+target = { window = "devices", id = "devices.device.1-9" }
+
+[[step]]
+do = "wait"
+target = { id = "device.status" }
+timeout-ms = 10000
+
+[[step]]
+do = "press"
+keys = "Escape"
+
+[[expect]]
+do = "wait"
+target = { id = "device.status" }
+until = { gone = true }
+timeout-ms = 10000

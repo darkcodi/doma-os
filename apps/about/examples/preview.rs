@@ -6,7 +6,7 @@
 //!
 //! What the machine hears goes to standard output.
 
-use doma_about::app::{APP, AboutApp, Msg, look_at_the_machine};
+use doma_about::app::{APP, AboutApp, Msg};
 use doma_about::offers::Offers;
 use doma_about::screen::fake::FakeMachine;
 use doma_share::fake::{Fake, MIRA, StandIn, file};
@@ -44,7 +44,7 @@ fn main() -> ExitCode {
         AboutApp::with(
             link,
             Offers::Fake(Default::default()),
-            look_at_the_machine,
+            doma_hardware::Machine::look,
             start,
             cx,
         )

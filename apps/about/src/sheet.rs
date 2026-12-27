@@ -176,10 +176,8 @@ fn hardware(beside: &Beside, cx: &ViewCx) -> View {
     if let Some(scroll) = &mut list.scroll {
         scroll.down = count as f32 > sizes.lines;
     }
-    let devices = beside
-        .has_devices
-        .then(|| buttons([button(ids::DEVICES, "Device Manager…")]).margins(10.0, 0.0, 0.0, 0.0));
-    column([list].into_iter().chain(devices))
+    let devices = buttons([button(ids::DEVICES, "Device Manager…")]).margins(10.0, 0.0, 0.0, 0.0);
+    column([list, devices])
 }
 
 fn updates(about: &About, cx: &ViewCx) -> View {

@@ -100,8 +100,6 @@ pub struct Beside {
     pub machine: Option<Machine>,
     /// When the computer was started.
     pub started: Option<jiff::ZonedDateTime>,
-    /// The Device Manager is a part of this build.
-    pub has_devices: bool,
     /// The wallpapers of opened profiles.
     pub pictures: HashMap<Which, Arc<Picture>>,
     /// The row the keyboard is at, by list and desktop.
