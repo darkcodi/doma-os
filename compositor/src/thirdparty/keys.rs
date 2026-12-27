@@ -2,7 +2,7 @@
 //! desktops need it.
 //!
 //! It works while the window has the keyboard. **`Super+Escape` ends it**, until somebody comes back to the window. `Ctrl+Alt+F1`
-//! and its siblings work in any case.
+//! and its siblings work in any case, and so does `Ctrl+Shift+Esc`, which opens Task Manager.
 
 use smithay::{
     input::keyboard::Keysym,

@@ -162,6 +162,21 @@ const OWN: &[(&str, &str, &str, &[&str])] = &[
             "eventvwr.msc",
         ],
     ),
+    (
+        "tasks",
+        "Task Manager",
+        "tasks",
+        &[
+            "taskmgr",
+            "processes",
+            "performance",
+            "cpu",
+            "memory",
+            "activity monitor",
+            "end task",
+            "kill",
+        ],
+    ),
 ];
 
 /// Windows of Doma that nobody opens by name.

@@ -76,6 +76,7 @@ cargo fmt -p doma-explorer
 | `crates/snapshot` | `doma-snapshot` | Turns a source into a snapshot, and a profile into a share | Hostile sources and archives, with real Git repositories |
 | `crates/hardware` | `doma-hardware` | What this computer is and what is built into it, read from `/proc`, `/sys` and the notes of udev. `devices` is the whole list, with drivers and problems. Facts only, no words | A made-up laptop in a folder. The feature `fake` has it for others, too. `cargo run -p doma-hardware --example devices` prints those of this computer |
 | `crates/archives` | `doma-archives` | Unpacks archives from strangers and packs ZIP files. Explorer runs it in a process of its own | Hostile archives of every kind, and every byte of small ones changed |
+| `crates/processes` | `doma-processes` | What runs and what it uses, read from `/proc`, and how a program is ended. Nothing in it waits or repeats | A made-up `/proc`. The feature `fake` lends it to others |
 | `crates/history` | `doma-history` | Commit, visit, return, push and get changes | Real repositories, and a stop at every step. Takes about two minutes |
 | `crates/secrets` | `doma-secrets` | Encrypts for the owner's computers and the recovery key | One test needs the program `age`, named in `DOMA_AGE`, and is ignored without it |
 | `crates/bus` | `doma-bus` | The D-Bus interfaces and what travels over them | None of its own. The services test it |
@@ -147,6 +148,7 @@ What an app decides is in its library and is tested without a window. How it loo
 | `apps/devices` | `doma-devices` | Device Manager: every device with its driver, and what is wrong with it. `crates/hardware` finds that out |
 | `apps/events` | `doma-events` | Event Viewer: the journal, line by line. `src/lib.rs` says what each file does. On a virtual screen it shows a made-up journal |
 | `apps/viewer` | `doma-viewer` | Picture Viewer: one picture and a row of buttons. `src/lib.rs` says what each file does |
+| `apps/tasks` | `doma-tasks` | Task Manager. `src/app.rs` says when it looks, `crates/processes` reads the numbers. As root, with `--end`, the program ends what belongs to root |
 | `apps/taskbar`, `apps/search`, `apps/notifications` | `doma-taskbar`, `doma-search`, `doma-notifications` | Parts of the desktop that are always there: the bar with the main menu and the tray, Search, and the balloons |
 | `apps/confirm` | `doma-confirm` | Asks when a program from outside Doma wants a change |
 | `apps/greeter`, `apps/lock` | `doma-greeter`, `doma-lock` | Signing in and unlocking. They share the card with the password |

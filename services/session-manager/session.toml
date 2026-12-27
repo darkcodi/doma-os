@@ -135,6 +135,10 @@ name = "solitaire"
 program = "doma-solitaire"
 
 [[app]]
+name = "tasks"
+program = "doma-tasks"
+
+[[app]]
 name = "installer"
 program = "doma-installer"
 

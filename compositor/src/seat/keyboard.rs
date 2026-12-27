@@ -94,6 +94,8 @@ struct Ours {
 struct Found {
     what: Match,
     key: Keysym,
+    /// It goes before everything that is open, see [`is_a_way_out`].
+    first: bool,
 }
 
 impl State {
@@ -180,6 +182,11 @@ impl State {
         self.seat.tap.pressed(symbol, alone);
         let mut found =
             console(modifiers, &key).map(|number| Match::BuiltIn(BuiltIn::Console(number)));
+        // Whatever has the keyboard, it may be stuck.
+        let first = is_a_way_out(modifiers, symbol) && !self.greeter && !self.is_covered();
+        if found.is_none() && first {
+            found = self.seat.shortcuts.find(&readings(modifiers, &key));
+        }
         let switching = self.seat.switch.is_some();
         if (self.seat.drag.is_some() || switching) && symbol == Keysym::Escape {
             found = Some(Match::BuiltIn(BuiltIn::PutBack));
@@ -232,7 +239,11 @@ impl State {
             return FilterResult::Forward;
         }
         self.seat.swallowed.insert(code);
-        FilterResult::Intercept(found.map(|what| Found { what, key: symbol }))
+        FilterResult::Intercept(found.map(|what| Found {
+            what,
+            key: symbol,
+            first,
+        }))
     }
 
     /// Whether a press of the power button is for the session, and not for the greeter or the lock screen, which ask
@@ -271,7 +282,7 @@ impl State {
     /// What a key with a picture opens takes the place of a menu, of Search and of the box with all windows. Returns whether
     /// there is still something to do.
     fn makes_room(&mut self, found: &Found) -> bool {
-        let opens = has_a_picture(found.key) && !is_for_the_computer(found.key);
+        let opens = found.first || has_a_picture(found.key) && !is_for_the_computer(found.key);
         if !opens || !matches!(found.what, Match::Set(_)) {
             return true;
         }
@@ -448,6 +459,18 @@ fn console(modifiers: &ModifiersState, key: &KeysymHandle<'_>) -> Option<i32> {
     raw(key.modified_sym().raw())
         .or_else(|| key.raw_syms().first().and_then(|symbol| raw(symbol.raw())))
         .map(|number| number as i32)
+}
+
+/// `Ctrl+Shift+Esc`. Task Manager has to open also when a window gets every other key, such as a game that hangs. Behind a lock
+/// screen it does nothing.
+fn is_a_way_out(modifiers: &ModifiersState, symbol: Keysym) -> bool {
+    let held = Held::from(modifiers);
+    let both = Held {
+        ctrl: true,
+        shift: true,
+        ..Held::default()
+    };
+    held == both && symbol == Keysym::Escape
 }
 
 /// The symbols that are named `XF86…` in xkb.

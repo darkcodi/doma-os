@@ -1758,6 +1758,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "doma-processes"
+version = "0.1.0"
+dependencies = [
+ "rustix 1.1.7",
+ "tempfile",
+]
+
+[[package]]
 name = "doma-profile"
 version = "0.2.0"
 dependencies = [
@@ -2071,6 +2079,25 @@ dependencies = [
  "image",
  "jiff",
  "resvg",
+ "rustix 1.1.7",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "zbus",
+]
+
+[[package]]
+name = "doma-tasks"
+version = "0.1.0"
+dependencies = [
+ "doma-bus",
+ "doma-desktop",
+ "doma-processes",
+ "doma-screens",
+ "doma-taskbar",
+ "doma-toolkit",
  "rustix 1.1.7",
  "serde",
  "serde_json",

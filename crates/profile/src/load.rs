@@ -58,6 +58,7 @@ const OWN_APPS: &[&str] = &[
     "events",
     "solitaire",
     "viewer",
+    "tasks",
 ];
 
 /// All files of a profile, checked, with their comments and spacing.

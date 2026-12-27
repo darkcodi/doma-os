@@ -82,6 +82,8 @@ const OPENS: &[(&str, &str)] = &[
     ("Super+E", "explorer"),
     // The properties of this computer.
     ("Super+Pause", "about"),
+    // The compositor lets it through to nobody else, see its `seat/keyboard.rs`: it has to work when an app is stuck.
+    ("Ctrl+Shift+Esc", "tasks"),
     ("XF86Explorer", "explorer"),
     ("XF86MyComputer", "explorer"),
     ("XF86Documents", "explorer"),
@@ -379,6 +381,10 @@ mod tests {
         assert_eq!(does(&without, "Super+Q"), Action::Do("close-window".into()));
         assert_eq!(does(&without, "Super+E"), Action::Open("explorer".into()));
         assert_eq!(does(&without, "Super+Pause"), Action::Open("about".into()));
+        assert_eq!(
+            does(&without, "Ctrl+Shift+Esc"),
+            Action::Open("tasks".into())
+        );
     }
 
     /// Of a system that was built before the apps and the actions got their present names.

@@ -18,6 +18,7 @@ const BUILT_IN: &[(&str, &[&str], &str)] = &[
     ("Super", &["Super"], "Open the Start menu"),
     ("Super+E", &["Super+E"], "Opens Explorer"),
     ("Super+Pause", &["Super+Pause"], "Opens System Properties"),
+    ("Ctrl+Shift+Esc", &["Ctrl+Shift+Esc"], "Opens Task Manager"),
     ("Super+L", &["Super+L"], "Lock the screen"),
     ("Super+D", &["Super+D"], "Show the desktop"),
     ("Super+Up", &["Super+Up"], "Maximize the window"),
@@ -52,6 +53,7 @@ const OWN_APPS: &[(&str, &str)] = &[
     ("events", "Event Viewer"),
     ("solitaire", "Solitaire"),
     ("viewer", "Picture Viewer"),
+    ("tasks", "Task Manager"),
 ];
 
 /// What Doma itself can do. The words are the ones in the list, and the menu of a new shortcut has them too.
@@ -370,6 +372,7 @@ fn in_use(setup: &Setup, keys: &str) -> Option<String> {
     let does = match keys {
         "Super+E" => "opens Explorer",
         "Super+Pause" => "opens System Properties",
+        "Ctrl+Shift+Esc" => "opens Task Manager",
         "Super+L" => "locks the screen",
         "Super+D" => "shows the desktop",
         "Super+Up" => "maximizes the window",
@@ -542,6 +545,7 @@ mod tests {
                 ("Super+Return", "Opens Software"),
                 ("Super", "Open the Start menu"),
                 ("Super+Pause", "Opens System Properties"),
+                ("Ctrl+Shift+Esc", "Opens Task Manager"),
                 ("Super+L", "Lock the screen"),
                 ("Super+D", "Show the desktop"),
                 ("Super+Up", "Maximize the window"),

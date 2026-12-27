@@ -747,10 +747,9 @@ fn gestures_reach_the_window_under_the_pointer() {
 fn a_preview_gets_every_key_until_somebody_wants_out() {
     let session = Session::start("400x300");
     session.call(|state| {
-        let problems = state
-            .seat
-            .shortcuts
-            .set(vec![("files".to_owned(), "Super+B".to_owned())]);
+        let keys = [("files", "Super+B"), ("tasks", "Ctrl+Shift+Esc")];
+        let keys = keys.map(|(id, keys)| (id.to_owned(), keys.to_owned()));
+        let problems = state.seat.shortcuts.set(keys.to_vec());
         assert!(problems.is_empty());
     });
     let mut app = session.app();
@@ -768,6 +767,18 @@ fn a_preview_gets_every_key_until_somebody_wants_out() {
     };
     shortcut();
     app.until("the keys arrive", |app| app.saw(&Seen::Key(keys::B, false)));
+    // The one that opens Task Manager works all the same, because the app may be stuck.
+    session.inputs([
+        key_down(keys::CTRL),
+        key_down(keys::SHIFT),
+        key_down(keys::ESC),
+        key_up(keys::ESC),
+        key_up(keys::SHIFT),
+        key_up(keys::CTRL),
+    ]);
+    session.until("Task Manager is wanted", |notice| {
+        *notice == Notice::Shortcut("tasks".into())
+    });
 
     session.inputs([
         key_down(keys::SUPER),

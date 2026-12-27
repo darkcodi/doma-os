@@ -89,6 +89,7 @@ In this sketch, `(t)` stands for the small clock on the icon of a temporary item
 | `Super` | Open the Start menu |
 | `Super+E` | Open Explorer |
 | `Super+Pause` | Open System Properties |
+| `Ctrl+Shift+Esc` | Open [Task Manager](#task-manager). Works also while an app has every other key |
 | `Super+L` | Lock |
 | `Print` | Take a picture of the screen, into Pictures. A click on the balloon that says so opens it in [Paint](#paint) |
 
@@ -535,6 +536,22 @@ Event Viewer shows what the system, Doma and apps have written into the journal,
 **Copy for help** makes a text for whoever helps: the minute around a line, the last hour, everything since the start, or what the list shows. Names, addresses and passwords are [left out](SECURITY.md#a-text-for-whoever-helps), and the window shows the whole text before anything is copied.
 
 The owner of the computer may read all of the journal. Somebody who isn't in the group `wheel` sees only what their own programs have written, and a line above the list says that. Lines stay for three months, and take 1 GB at most.
+
+### Task Manager
+
+Task Manager shows what runs and what it uses, and ends what doesn't end by itself. It is the one of Windows 2000. `Ctrl+Shift+Esc` opens it in any case, also over an app in full screen that takes all keys, but not on a locked screen. It is in the Start menu under **Programs**, **System apps**, too, and Search finds it as *taskmgr*.
+
+| Tab | What it shows |
+| --- | --- |
+| Applications | Every open window. **End task** closes it. The window that you came from is chosen already |
+| Processes | Every program with its number, its share of all processors, the time that it had of them, and its memory. A click on a column sorts by it. **View** adds threads and users |
+| Performance | How busy each processor was, in green, with the part of the kernel in red. The memory. And **Waiting for**: how much of the last ten seconds some program had to wait, because there wasn't enough for all |
+
+**End task** asks the app to close its window, as its close button does. If the window is still there after five seconds and the app hasn't asked anything itself, Task Manager asks whether to end it.
+
+**End process** asks first and says what that means: what isn't saved is lost, there is no sound for a second, or you will be signed out. **Nothing is forbidden,** also not for Doma's own parts and those of the system. The program then has three seconds to end by itself. A right-click also offers to end everything that a program has started, to stop it for now, and its **Properties**: where it is, who started it, its threads and its open files.
+
+The numbers change once a second. **View**, **Update speed** changes that. **While nobody can see the window, because it is minimized or the screen is locked, it reads nothing,** and the graphs have a gap there.
 
 ### Share
 

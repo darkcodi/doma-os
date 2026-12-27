@@ -1,0 +1,53 @@
+# docs/DESIGN.md, "Task Manager": the keys that everybody knows open it, the window that somebody came from is chosen, and one
+# click closes it. While it is minimized, it reads nothing.
+schema = 1
+title = "Ctrl+Shift+Esc opens Task Manager, and End task closes a window"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["calculator"]
+wait-ready = true
+
+[[step]]
+do = "press"
+keys = "Ctrl+Shift+Escape"
+
+[[step]]
+do = "wait"
+target = { window = "tasks", id = "tasks.end-task" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "wait"
+target = { window = "tasks", name = "Calculator", role = "list-item" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { window = "tasks", id = "tasks.end-task" }
+
+[[expect]]
+do = "wait"
+target = { window = "calculator", id = "calculator" }
+until = { gone = true }
+timeout-ms = 10000
+
+[[expect]]
+do = "press"
+keys = "Super+Down"
+
+# Six seconds after "End task" it looks whether the window has closed, and a thread that has read something ends after ten. Then
+# there is nothing left to do.
+[[expect]]
+do = "settle"
+quiet-ms = 15000
+timeout-ms = 40000
+
+[[expect]]
+do = "stats"
+for-ms = 5000
+program = "tasks"
+frames = 0
+wakeups = 0

@@ -107,6 +107,8 @@ On screen, Doma calls a commit and the system built from it a **version**. Versi
 
 **System Properties.** What this computer is, and which Doma and which profile run on it. It was called About Doma, so its program, its name on the bus and in shortcuts, and its cases are called `about`. Its addresses begin with `doma:system`.
 
+**Task Manager.** The window with everything that runs and what it uses. It ends programs. Its program is `doma-tasks`.
+
 **Taskbar.** The bar at the bottom of the screen: the Start button, a button for every open window, and the tray.
 
 **Temporary.** Gone after the next restart.
