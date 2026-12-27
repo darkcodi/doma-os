@@ -323,7 +323,7 @@ impl Machine {
         self.must(command.as_ref(), Some(patience), true)
     }
 
-    /// The command must fail. Returns what it printed.
+    /// The command must fail, and not because its program is missing or never ends. Returns what it printed.
     pub fn fail(&self, command: impl AsRef<str>) -> String {
         self.must(command.as_ref(), None, false)
     }
@@ -341,6 +341,12 @@ impl Machine {
         assert!(
             (result == 0) == succeed,
             "{}: this {how}, and it ended with {result}: {command}\n{printed}",
+            self.0.name
+        );
+        // What `timeout` and a shell say in place of the program. That would prove nothing about a no.
+        assert!(
+            succeed || !matches!(result, 124 | 126 | 127),
+            "{}: this didn't get as far as to fail, and ended with {result}: {command}\n{printed}",
             self.0.name
         );
         printed
@@ -632,7 +638,8 @@ impl Machine {
         self.save(&self.pixels(), name);
     }
 
-    pub(crate) fn save(&self, picture: &Picture, name: &str) {
+    /// The same with a picture from before.
+    pub fn save(&self, picture: &Picture, name: &str) {
         let path = self.0.pictures.join(format!("{name}.png"));
         image::save_buffer(
             &path,

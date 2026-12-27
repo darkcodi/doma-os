@@ -202,7 +202,8 @@ pub fn test() {
 
     subtest("The desktop shows the code of the thinkpad, and Allow lets it in");
     settings_page("computers");
-    let code = shows("settings", id("settings.computer.own-code"))["value"].take();
+    let own = shows("settings", id("settings.computer.own-code"));
+    let code = text(&own["value"]);
     photo("02-thinkpad-asks");
     at(&desktop);
     get_changes(&[]);
@@ -386,7 +387,8 @@ pub fn test() {
     ));
     has("notes.txt", "buy oats");
     machine().fail("test -e /home/amber/.aws/credentials");
-    let code = access()["code"].take();
+    let waiting = access();
+    let code = text(&waiting["code"]);
     save_and_push("The attic");
     get_changes(&[]);
     machine().fail("test -e /home/amber/.aws/credentials");

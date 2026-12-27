@@ -170,6 +170,7 @@ pub fn test() {
         "sh -c 'busctl --user call os.doma.Session /os/doma/Session os.doma.Session1 Open sass xterm 0 \"\"'",
     );
     wait_for_window("XTerm");
+    machine().succeed("pgrep -x Xwayland");
     machine().send_chars("echo $DISPLAY > older\n");
     machine().wait_until_succeeds_within("grep : /home/amber/older", PATIENCE);
     close("XTerm", whole_window());

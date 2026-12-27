@@ -16,7 +16,8 @@ fn check_password(password: &str) -> (i32, String) {
     let command = as_owner(&format!("echo {answer} | doma-check-password"));
     let (status, said) = machine().execute(&command);
     log(&said);
-    let last = json(said.lines().last().unwrap_or_default());
+    let lines: Vec<Value> = said.lines().map(json).collect();
+    let last = lines.last().expect("it said nothing");
     (status, text(&last["say"]).to_owned())
 }
 

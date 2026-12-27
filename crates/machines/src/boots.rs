@@ -124,7 +124,9 @@ pub fn look(folder: &str) -> Option<Look> {
     let found = machine().succeed(format!("look-at {}", quote(folder)));
     let mut found: BTreeMap<String, Option<Look>> =
         serde_json::from_str(&found).unwrap_or_else(|error| panic!("{folder}: {error}"));
-    found.remove(folder).flatten()
+    found
+        .remove(folder)
+        .unwrap_or_else(|| panic!("nobody looked at {folder}"))
 }
 
 /// The same for a folder that has to be there.
@@ -141,7 +143,11 @@ pub fn look_shortly(folders: &[String]) -> Vec<Option<String>> {
     let found = json(&machine().succeed(format!("look-at --short {}", words.join(" "))));
     folders
         .iter()
-        .map(|folder| found[folder].as_str().map(String::from))
+        .map(|folder| match &found[folder] {
+            Value::String(sum) => Some(sum.clone()),
+            Value::Null if found.get(folder).is_some() => None,
+            other => panic!("nobody looked at {folder}: {other}"),
+        })
         .collect()
 }
 

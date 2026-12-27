@@ -50,15 +50,22 @@ pub fn test() {
         "The right one opens the session. Until the desktop is there, the display is blue and never black",
     );
     machine().send_chars("amber\n");
-    let (mut seen, mut corners) = (Vec::new(), BTreeSet::new());
+    let (mut seen, mut cursors) = (Vec::new(), Vec::new());
     let begin = Instant::now();
     while begin.elapsed() < Duration::from_secs(15) {
         let (at, picture) = (begin.elapsed().as_secs_f32(), machine().pixels());
         // The upper right corner, where neither the dialog nor an icon is.
         seen.push((at, picture.at(1200, 0)));
         // The upper left one, where a console has its cursor.
-        let rows: BTreeSet<Vec<u8>> = (0..16).map(|y| picture.part(0, y, 8, 1).bytes).collect();
-        corners.insert(rows.len());
+        let corner = picture.part(0, 0, 8, 16);
+        if corner
+            .bytes
+            .chunks(8 * 3)
+            .any(|row| row != &corner.bytes[..8 * 3])
+        {
+            machine().save(&picture, &format!("02-console-{:03}", seen.len()));
+            cursors.push(at);
+        }
         if seen.len() % 10 == 0 {
             machine().screenshot(&format!("02-between-{:03}", seen.len()));
         }
@@ -77,10 +84,9 @@ pub fn test() {
             "it was black: {seen:.1?}"
         );
     }
-    assert_eq!(
-        corners,
-        BTreeSet::from([1]),
-        "the cursor of the console showed"
+    assert!(
+        cursors.is_empty(),
+        "something of the console showed in the corner: {cursors:.1?}"
     );
 
     subtest("There is the taskbar and, without a profile, the first question");
@@ -90,7 +96,7 @@ pub fn test() {
     shows("welcome", id("welcome.start-fresh"));
     photo("03-welcome");
     // Older apps get an X server when they ask for one. Nothing in an ordinary session does.
-    machine().fail("pgrep -f Xwayland");
+    machine().fail("pgrep -x Xwayland");
 
     subtest("Start fresh makes a profile, and Explorer opens");
     click("welcome", id("welcome.start-fresh"));
