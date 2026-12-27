@@ -649,6 +649,9 @@ impl Host {
                     if resize {
                         let size = self.wanted_size(id);
                         self.wins[at].size = size;
+                        // Whoever shows it says so with this size, which is no news by then.
+                        self.wins[at].needs(Mark::Layout);
+                        self.damage_all(id);
                         self.requests.push(Request::Resize(id));
                     }
                 }
