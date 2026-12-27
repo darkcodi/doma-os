@@ -2,9 +2,9 @@
 //! font. It runs while Doma is built, and nix/splash/default.nix says when.
 //!
 //! ```text
-//! doma-splash theme ASSETS SCRIPT OUT                       What is the same on every computer
+//! doma-splash theme ASSETS SCRIPT STEPS OUT                    What is the same on every computer
 //! doma-splash words ASSETS OUT COMPUTER LAYOUT VARIANT RULES   The two lines that are not: its name, and its keyboard
-//! doma-splash menu ASSETS OUT                               A theme for GRUB
+//! doma-splash menu ASSETS OUT                                  A theme for GRUB
 //! ```
 //!
 //! ASSETS is crates/look/assets, or a folder with the few files of it that are needed.
@@ -17,9 +17,12 @@ fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
     let done = match arguments[..] {
-        ["theme", assets, script, out] => {
-            theme::draw(assets.as_ref(), script.as_ref(), out.as_ref())
-        }
+        ["theme", assets, script, steps, out] => theme::draw(
+            assets.as_ref(),
+            script.as_ref(),
+            steps.as_ref(),
+            out.as_ref(),
+        ),
         ["words", assets, out, computer, layout, variant, rules] => {
             let keyboard = words::Keyboard::find(layout, variant, rules.as_ref());
             keyboard.and_then(|keyboard| {

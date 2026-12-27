@@ -451,6 +451,8 @@ Whoever likes another terminal better installs it and names its desktop file in 
 
 If the disk is encrypted, Doma asks for its passphrase before anything else runs. The screen is the blue of the desktop, with a dialog at the place where you sign in a moment later. In its banner it is night, and the three houses of the logo are dark. A light goes on with each letter you type. The right passphrase brings the day, and a thin line moves until Doma has started.
 
+Below **Starting Doma** is a line about what goes on right now, such as **Clearing temporary files** or **Preparing the network**. Each stays long enough to be read, so in a quick start some are left out, and the last one is always true. After five seconds, the line also counts them, and if everything waits for something that has no words here, it says what the system calls it. While the computer goes down, the same line is below **Shutting down**.
+
 There is no mouse yet, so there are no buttons, and `Return` is enough. The dialog names the keyboard layout, because the wrong one is a common reason for a passphrase that doesn't fit. `Esc` shows the messages of the system instead.
 
 ### Signing in, the lock screen and the first start

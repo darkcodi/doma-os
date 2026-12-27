@@ -34,6 +34,7 @@ fun put(image, x, y, z, opacity) {
 
 # --- The dialog. The one for going down is small
 
+RATE = 20;
 starts = Plymouth.GetMode() == "boot";
 # Nothing here may be called `image`: a Sprite() without one takes that, and shows it in the corner.
 name = "dialog";
@@ -116,6 +117,54 @@ fun fill(count) {
   caret.SetX(left + px(102) + count * step);
 }
 
+# --- What goes on, in words
+
+# nix/splash/steps.toml has the words, and for each unit of systemd the number of the step that begins after it.
+if (starts) {
+  @starting@
+  kind = "start-";
+  first_line = 170;
+} else {
+  @going-down@
+  kind = "down-";
+  first_line = 150;
+}
+going_on = 0;                 # The step
+other = "";                   # What everybody waits for, if it isn't one of them, as systemd calls it
+shown = 0;
+shown_other = "";
+steady = 0;                   # For how many ticks they have been there
+
+# All of them now. Once the system has started from the disk, the folder with the pictures is gone.
+for (i = 1; i <= STEPS; i++) words_of[i] = load(kind + i);
+
+fun write(text) { return Image.Text(text, @ink@, 1, "Tahoma " + px(12) + "px"); }
+
+fun show_step() {
+  global.steady = 0;
+  global.shown = going_on;
+  global.shown_other = other;
+  global.count = Sprite();
+  # What is made inside of a function is gone at its end, unless it is said to be from out here.
+  global.words = words_of[shown];
+  if (other) global.words = write(other);
+  global.behind = left + px(20) + words.GetWidth();
+  global.entry = put(words, 20, first_line, 2, 1);
+}
+
+# Nobody can read faster than one in most of a second. Whatever comes sooner is left out. Only the last one doesn't wait: soon
+# after it, Plymouth lets go of the display, and what shows then stays until the greeter is there.
+fun tell_steps() {
+  if (!going_on) return;
+  global.steady++;
+  local.is_last = going_on == STEPS && shown != STEPS;
+  if (shown == 0 || is_last || (steady > 0.8 * RATE && (shown != going_on || shown_other != other))) show_step();
+  local.part = steady / RATE;
+  if (part < 5 || steady % RATE) return;
+  global.count = Sprite(write("(" + Math.Int(part) + " seconds)"));
+  count.SetPosition(behind + px(4), top + px(first_line), 2);
+}
+
 # --- What happens
 
 asking = 0;     # The field waits for letters
@@ -163,9 +212,17 @@ fun is_open() {
   ask_title.SetOpacity(0);
   start_title.SetOpacity(1);
   starting.SetOpacity(1);
+  if (!going_on) global.going_on = 1;
 }
+
+# systemd says each unit that has started or stopped. `doma-start-words` says what everybody waits for, with a `?` before it.
 fun on_status(status) {
   if (status == "systemd-cryptsetup@doma.service") is_open();
+  if (String(status).CharAt(0) == "?") global.other = String(status).SubString(1, 60);
+  else if (begins[status] > going_on) {
+    global.going_on = begins[status];
+    global.other = "";
+  }
 }
 
 # From night, 0, over the dawn, 1, to the day, 2.
@@ -178,7 +235,6 @@ fun time(now) {
   if (now > 1) dawn.SetOpacity(2 - now);
 }
 
-RATE = 20;
 Plymouth.SetRefreshRate(RATE);
 # A large display takes longer to draw, and gets fewer steps.
 pace = 1;
@@ -186,6 +242,7 @@ if (W * H > 5000000) pace = 2;
 
 fun on_refresh() {
   global.since++;
+  if (open || !starts) tell_steps();
   if (since % pace) return;
   if (open || answered || !starts) move_line(shift - 12);
   if (!open || morning > 2) return;
@@ -205,8 +262,8 @@ fun on_quit() { time(2); }
 if (starts) {
   Plymouth.SetDisplayPasswordFunction(on_password);
   Plymouth.SetDisplayNormalFunction(on_normal);
-  Plymouth.SetUpdateStatusFunction(on_status);
   # A disk without a passphrase, too.
   Plymouth.SetRootMountedFunction(is_open);
   Plymouth.SetQuitFunction(on_quit);
-}
+} else going_on = 1;
+Plymouth.SetUpdateStatusFunction(on_status);

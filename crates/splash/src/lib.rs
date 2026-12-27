@@ -7,6 +7,7 @@ mod letters;
 mod logo;
 pub mod menu;
 pub mod pen;
+mod steps;
 pub mod theme;
 pub mod words;
 

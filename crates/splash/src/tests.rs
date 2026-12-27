@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use resvg::tiny_skia::Pixmap;
 
+use crate::steps::Steps;
 use crate::words::Keyboard;
 use crate::{SIZES, menu, theme, words};
 
@@ -15,6 +16,10 @@ fn repository() -> PathBuf {
 
 fn assets() -> PathBuf {
     repository().join("crates/look/assets")
+}
+
+fn steps() -> PathBuf {
+    repository().join("nix/splash/steps.toml")
 }
 
 /// How many colors a picture has.
@@ -30,7 +35,8 @@ fn colors(picture: &Pixmap) -> usize {
 fn the_script_finds_its_pictures_in_every_size() {
     let out = tempfile::tempdir().unwrap();
     let script = repository().join("nix/splash/doma.script");
-    theme::draw(&assets(), &script, out.path()).unwrap();
+    theme::draw(&assets(), &script, &steps(), out.path()).unwrap();
+    let steps = Steps::read(&steps()).unwrap();
     let script = fs::read_to_string(out.path().join("doma.script")).unwrap();
     assert!(
         script.contains("Color(0.") && !script.contains("(@"),
@@ -51,6 +57,13 @@ fn the_script_finds_its_pictures_in_every_size() {
     assert!(names.len() > 12, "{names:?}");
     names.extend((0..8).map(|number| format!("lamp-{number}")));
     names.extend(["dialog", "shutting-down", "restarting"].map(String::from));
+    for (kind, steps) in [("start", &steps.starting), ("down", &steps.going_down)] {
+        for (number, step) in (1..).zip(steps) {
+            let known = format!("begins[\"{}\"] = {number};", step.after);
+            assert!(script.contains(&known), "{known}");
+            names.push(format!("{kind}-{number}"));
+        }
+    }
     for name in names {
         for size in SIZES {
             let picture = Pixmap::load_png(out.path().join(format!("{size}/{name}.png")));
@@ -65,6 +78,25 @@ fn the_script_finds_its_pictures_in_every_size() {
     let line = |size: u32| Pixmap::load_png(out.path().join(format!("{size}/ask.png"))).unwrap();
     assert_eq!([100, 200, 300].map(|size| colors(&line(size))), [2; 3]);
     assert!(colors(&line(150)) > 2);
+}
+
+#[test]
+fn each_step_begins_with_a_unit_and_has_words_that_fit() {
+    let steps = Steps::read(&steps()).unwrap();
+    for steps in [steps.starting, steps.going_down] {
+        let mut names: Vec<&str> = steps.iter().map(|step| &*step.after).collect();
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(names.len(), steps.len(), "a unit begins two steps");
+        for step in steps {
+            let words = &step.words;
+            // systemd says nothing about targets that people could read in time.
+            assert!(!step.after.ends_with(".target"), "{words}");
+            assert!((8..50).contains(&words.len()), "{words}");
+            assert!(!words.ends_with(['.', '…']), "{words}");
+            assert!(words.starts_with(|first: char| first.is_uppercase()));
+        }
+    }
 }
 
 #[test]

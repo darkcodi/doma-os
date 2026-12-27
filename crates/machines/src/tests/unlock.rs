@@ -11,12 +11,29 @@ const BALLOON: [u8; 3] = [0xff, 0xff, 0xe1];
 /// The dialog for going down is smaller.
 const GOING_DOWN: usize = 175;
 
-/// Whether this picture is in the dialog, pixel by pixel.
-fn is_there(name: &str, x: usize, y: usize) -> bool {
+fn expected(name: &str) -> Picture {
     let path = format!("{}/{name}.ppm", fact("expected"));
     let file = fs::read(&path).unwrap_or_else(|error| panic!("{path}: {error}"));
-    let wanted = Picture::from_ppm(&file).unwrap_or_else(|| panic!("{path} is no picture"));
+    Picture::from_ppm(&file).unwrap_or_else(|| panic!("{path} is no picture"))
+}
+
+/// Whether this picture is in the dialog, pixel by pixel.
+fn is_there(name: &str, x: usize, y: usize) -> bool {
+    let wanted = expected(name);
     part(x, y, wanted.width, wanted.height) == wanted
+}
+
+/// How often each line about the start showed, and when for the first and the last time. In the order in which they came.
+fn lines(seen: &[(f64, Option<usize>)]) -> Vec<(usize, f64, f64)> {
+    let mut lines: Vec<(usize, f64, f64)> = Vec::new();
+    for (at, line) in seen {
+        let Some(line) = line else { continue };
+        match lines.last_mut() {
+            Some((last, _, until)) if last == line => *until = *at,
+            _ => lines.push((*line, *at, *at)),
+        }
+    }
+    lines
 }
 
 /// Whether there is a balloon under the field.
@@ -95,10 +112,21 @@ pub fn test() {
     machine().send_chars(format!("{}\n", fact("typed")));
     // When, and how bright it was.
     let mut seen = Vec::new();
+    let mut said = Vec::new();
+    // `start-1` and so on, in the order of nix/splash/steps.toml.
+    let words: Vec<Picture> = (1..=5)
+        .map(|step| expected(&format!("start-{step}")))
+        .collect();
     let begin = Instant::now();
     while begin.elapsed() < Duration::from_secs(15) {
         let at = begin.elapsed().as_secs_f64();
         seen.push(((at * 10.0).round() / 10.0, light().round()));
+        let line = part(20, 170, 364, 14);
+        let is_it = |step: &Picture| line.part(0, 0, step.width, step.height) == *step;
+        // One may be the beginning of another one.
+        let longest = words.iter().enumerate().filter(|(_, step)| is_it(step));
+        let longest = longest.max_by_key(|(_, step)| step.width);
+        said.push((at, longest.map(|(number, _)| number + 1)));
         if seen.len() % 6 == 0 {
             machine().screenshot(&format!("04-{:03}", seen.len()));
         }
@@ -106,6 +134,16 @@ pub fn test() {
     }
     machine().log(&format!("how bright it was: {seen:?}"));
     greeter();
+    let lines = lines(&said);
+    machine().log(&format!("what it said, from when to when: {lines:.1?}"));
+    assert!(lines.len() > 1, "nothing is said about the start");
+    assert!(lines.is_sorted_by(|one, next| one.0 < next.0));
+    // The last one is true until the greeter comes. Only for that one can the line before it be gone sooner than somebody can
+    // read it, as far as pictures in between can tell.
+    let (last, before) = lines.split_last().unwrap();
+    assert_eq!(last.0, words.len(), "the last line isn't about the sign-in");
+    let mut read = before.iter().rev().skip(1);
+    assert!(read.all(|(_, from, until)| until - from > 0.4));
     machine().screenshot("05-greeter");
     let day = light();
     machine().log(&format!("night {night:.0}, greeter {day:.0}"));

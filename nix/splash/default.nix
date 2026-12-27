@@ -38,7 +38,7 @@ in
     runCommand "doma-splash" { inherit nativeBuildInputs; } ''
       theme=$out/share/plymouth/themes/doma
       mkdir -p $theme
-      doma-splash theme ${pictures} ${./doma.script} $theme
+      doma-splash theme ${pictures} ${./doma.script} ${./steps.toml} $theme
       cat > $theme/doma.plymouth << END
       [Plymouth Theme]
       Name=Doma

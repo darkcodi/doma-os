@@ -25,8 +25,8 @@ let
       mkdir $out
       own=${environment.etc."plymouth/doma".source}/100
       theme=${pkgs.lib.head boot.plymouth.themePackages}/share/plymouth/themes/doma/100
-      for picture in $own/computer $own/keyboard $theme/ask; do
-        magick $picture.png -background "#d4d0c8" -flatten -depth 8 $out/$(basename $picture).ppm
+      for picture in $own/{computer,keyboard}.png $theme/ask.png $theme/start-[0-9].png; do
+        magick $picture -background "#d4d0c8" -flatten -depth 8 $out/$(basename $picture .png).ppm
       done
     '';
 in

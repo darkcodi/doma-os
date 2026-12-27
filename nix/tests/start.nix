@@ -73,7 +73,7 @@ let
             unitConfig.ConditionPathExists = "/persistent/slow";
             serviceConfig = {
               Type = "oneshot";
-              ExecStart = "${pkgs.coreutils}/bin/sleep 13";
+              ExecStart = "${pkgs.coreutils}/bin/sleep 16";
             };
           };
           hardware.firmware = [ panel ];

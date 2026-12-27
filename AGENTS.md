@@ -102,6 +102,7 @@ cargo fmt -p doma-explorer
 | `services/folder-helper` | `doma-folder-helper` | Root. Keeps folders across restarts | Real mounts in a user namespace, and a stop at every step. Takes about three minutes |
 | `services/radio-keeper` | `doma-radio-keeper` | Root. Remembers which radios are off, and turns them off again at the next start. Takes no requests | A made-up kernel, NetworkManager and BlueZ. `vm-radios` tries the real ones |
 | `services/firefox-look` | `doma-firefox-look` | Links Doma's two style sheets into every profile of Firefox, and ends. What somebody has put there stays | The real program on made-up home folders. `vm-firefox` looks at a real Firefox |
+| `services/start-words` | `doma-start-words` | Root. Says what the start of the computer waits for, if that takes long and `nix/splash/steps.toml` has no words for it | Made-up units. `vm-start` has a slow one |
 | `services/app-proxy` | `doma-app-proxy` | Keeps third-party apps connected while the compositor is replaced | A scripted compositor and app |
 | `services/portal` | `doma-portal` | What third-party apps ask of a desktop: file dialogs, settings, sharing a window | The real portal on a bus of its own, with the compositor in memory |
 | `services/login-service` | | Empty, because greetd does its job. Not in the package | |

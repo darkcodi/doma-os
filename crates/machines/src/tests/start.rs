@@ -216,6 +216,14 @@ pub fn test() {
     second.until_quiet(Duration::from_secs(1), Duration::from_secs(3));
     machine().send_chars(format!("{}\n", fact("passphrase")));
     second.until(PATIENCE, "there is no greeter", asks_for_password);
+    // The line below "Starting Doma" in the smaller pictures: a few steps, then what it waits for, and then the seconds.
+    let since = second.frames.iter().filter(|frame| frame.at > asked_again);
+    let said: BTreeSet<_> = since
+        .filter(|frame| (frame.small.width, frame.small.height) == (480, 270))
+        .map(|frame| frame.small.part(171, 147, 90, 5).bytes)
+        .collect();
+    log(&format!("it said {} things", said.len()));
+    assert!(said.len() > 6, "it doesn't say what it waits for");
     // This is another start, so it has another shell.
     machine().reconnect();
     greeter();

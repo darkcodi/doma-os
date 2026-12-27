@@ -1,0 +1,46 @@
+# What goes on while the computer starts and while it goes down, in words for people.
+#
+# systemd tells Plymouth the name of every unit that has started or stopped. A step begins as soon as the unit in `after` has,
+# and is true until the next one begins. `units` belong to it: whoever waits for one of them waits for this step. A line has
+# room for about 50 letters. crates/splash draws them, and `doma-start-words` says what everybody waits for if it isn't in here.
+
+# From the open disk to the sign-in.
+
+[[starting]]
+after = "systemd-cryptsetup@doma.service"
+units = ["doma-root-reset.service"]
+words = "Clearing temporary files"
+
+[[starting]]
+after = "doma-root-reset.service"
+units = ["boot.mount", "systemd-tmpfiles-setup.service"]
+words = "Setting up the system"
+
+[[starting]]
+after = "systemd-tmpfiles-setup.service"
+units = ["NetworkManager.service", "firewall.service"]
+words = "Preparing the network"
+
+[[starting]]
+after = "NetworkManager.service"
+units = ["doma-folders-boot.service"]
+words = "Getting your folders ready"
+
+[[starting]]
+after = "systemd-user-sessions.service"
+units = ["greetd.service", "doma-greeter-ready.service"]
+words = "Starting the sign-in"
+
+# From the end of the session until the computer is off. The first one begins by itself.
+
+[[going-down]]
+after = ""
+words = "Ending what still runs"
+
+[[going-down]]
+after = "NetworkManager.service"
+words = "Writing everything to the disk"
+
+[[going-down]]
+after = "persistent.mount"
+words = "Closing the disk"

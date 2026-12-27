@@ -5,6 +5,7 @@ use std::path::Path;
 use crate::assets::Assets;
 use crate::logo::{Logo, PANES};
 use crate::pen::{BOLD, PLAIN, Pen, Style, Way};
+use crate::steps::{Steps, for_script};
 use crate::{Everywhere, Result};
 
 pub(crate) const BANNER: (i32, i32) = (396, 91);
@@ -31,7 +32,8 @@ const STARS: [(i32, i32); 17] = [
     (118, 41),
 ];
 
-pub fn draw(assets: &Path, script: &Path, out: &Path) -> Result {
+pub fn draw(assets: &Path, script: &Path, steps: &Path, out: &Path) -> Result {
+    let steps = Steps::read(steps)?;
     let assets = &Assets::read(assets)?;
     let everywhere = Everywhere::new(assets, out);
     let color = |name| assets.color(name);
@@ -79,7 +81,7 @@ pub fn draw(assets: &Path, script: &Path, out: &Path) -> Result {
         everywhere.draw(name, (WIDTH, 175), |pen| {
             pen.dialog();
             pen.text(8, 17, title, light, BOLD);
-            pen.text(21, 149, said, ink, PLAIN);
+            pen.text(21, 143, said, ink, PLAIN);
         })?;
     }
     line("title-doma", "Doma", light, BOLD)?;
@@ -103,11 +105,22 @@ pub fn draw(assets: &Path, script: &Path, out: &Path) -> Result {
     )?;
     line("opening", "Opening the disk", ink, PLAIN)?;
     line("starting", "Starting Doma", ink, PLAIN)?;
+    // What goes on meanwhile. Each picture is as wide as its words, because something may follow.
+    for (name, steps) in [("start", &steps.starting), ("down", &steps.going_down)] {
+        for (number, step) in (1..).zip(steps) {
+            let wide = assets.letters(PLAIN.bold).wide(&step.words, PLAIN.size) + 2;
+            let name = format!("{name}-{number}");
+            everywhere.line(&name, wide, &step.words, ink, PLAIN)?;
+        }
+    }
     let dot = assets.letters(false).wide("•", PLAIN.size);
     everywhere.draw("dot", (dot, 14), |pen| pen.text(0, 11, "•", ink, PLAIN))?;
     everywhere.draw("caret", (1, 13), |pen| pen.fill([0, 0, 1, 13], ink))?;
 
-    let script = with_colors(&std::fs::read_to_string(script)?, assets);
+    let script = std::fs::read_to_string(script)?
+        .replace("@starting@", &for_script(&steps.starting))
+        .replace("@going-down@", &for_script(&steps.going_down));
+    let script = with_colors(&script, assets);
     std::fs::write(out.join("doma.script"), script)?;
     Ok(())
 }

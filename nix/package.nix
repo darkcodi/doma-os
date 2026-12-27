@@ -650,6 +650,7 @@ in
           "doma-folder-helper"
           "doma-radio-keeper"
           "doma-session-manager"
+          "doma-start-words"
         ]
       ) programs;
       deps = devDeps;

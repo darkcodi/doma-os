@@ -145,6 +145,27 @@ in
             Slice = "system.slice";
           };
         };
+        # Below "Starting Doma" is a line about each step, from nix/splash/steps.toml. This program adds what isn't in there
+        # if everything waits for it, such as a disk that somebody has unplugged.
+        doma-start-words = {
+          description = "Says what the start waits for";
+          wantedBy = [ "sysinit.target" ];
+          before = [ "shutdown.target" ];
+          conflicts = [ "shutdown.target" ];
+          restartIfChanged = false;
+          unitConfig = {
+            # From the first moment. The disks come later.
+            DefaultDependencies = false;
+            ConditionPathExists = "/run/plymouth/pid";
+          };
+          serviceConfig = {
+            ExecStart = "${config.doma.package}/bin/doma-start-words ${../splash/steps.toml}";
+            MemoryMax = "32M";
+            CapabilityBoundingSet = "";
+            NoNewPrivileges = true;
+            RestrictAddressFamilies = "AF_UNIX";
+          };
+        };
         greetd = {
           # The first console has a sign-in in text, as the others do, also if there is no greeter. Those start when somebody goes
           # there, and for this one systemd never does that. Plymouth also leaves it in graphics mode, and nobody could get away
@@ -160,6 +181,9 @@ in
             # That is for programs whose text would mix with that of the system.
             Type = lib.mkForce "simple";
             ExecStartPre = [
+              # For the line that says that the sign-in starts. Plymouth draws twenty times in a second, and only as long as its
+              # console is in front.
+              "-${pkgs.coreutils}/bin/sleep 0.06"
               # As long as Plymouth has the display, it lets go of its console without a trace. After that, the kernel would
               # wait for ever until somebody puts that one into text mode, which shows.
               "-${pkgs.coreutils}/bin/timeout 3 ${pkgs.kbd}/bin/chvt 7"
