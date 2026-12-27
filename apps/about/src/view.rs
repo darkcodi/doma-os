@@ -1,14 +1,15 @@
-//! The windows of About Doma, as in the design.
+//! The windows, as in the design. System Properties is in [`crate::sheet`], and most of what is on its tabs is here.
 
-use crate::machine::Machine;
 use crate::model::{
     About, Build, Desktop, For, Icon as LineIcon, Key as Which, Line, Newer, OriginDialog,
     OriginStep, Preview, PreviewState, Question, Source, SourceDialog, SourceStep, Topic, UseState,
     Using, Whose, build_words, lines,
 };
 use crate::picture::Pixels;
+use crate::sheet;
 use crate::viewer::Viewer;
 use doma_bus::types::JobState;
+use doma_hardware::Machine;
 use doma_share::ask::Load;
 use doma_share::fold::fold;
 use doma_share::ui;
@@ -21,7 +22,6 @@ use std::sync::Arc;
 /// The control IDs, all in one place. Those of the design come from there.
 pub mod ids {
     pub const CHANGE_BUILD: &str = "about.change-build";
-    pub const CHANGE_PROFILE: &str = "about.change-profile";
     pub const OPEN: &str = "about.open-someones";
     pub const SHARE: &str = "about.share";
     pub const ACTIVATE: &str = "about.activate";
@@ -30,6 +30,13 @@ pub mod ids {
     pub const CHECK: &str = "about.check";
     pub const UPDATE: &str = "about.update";
     pub const STOP: &str = "about.stop";
+    /// The tabs, and in front of the name of one.
+    pub const TABS: &str = "about.tabs";
+    pub const TAB: &str = "about.tab.";
+    pub const CLOSE: &str = "about.close";
+    pub const NEW_VERSION: &str = "about.new-version";
+    pub const RENAME: &str = "about.rename";
+    pub const DEVICES: &str = "about.device-manager";
 
     pub const OFFICIAL: &str = "origin.official";
     pub const MAIN: &str = "origin.main";
@@ -91,6 +98,10 @@ pub mod windows {
 #[derive(Default)]
 pub struct Beside {
     pub machine: Option<Machine>,
+    /// When the computer was started.
+    pub started: Option<jiff::ZonedDateTime>,
+    /// The Device Manager is a part of this build.
+    pub has_devices: bool,
     /// The wallpapers of opened profiles.
     pub pictures: HashMap<Which, Arc<Picture>>,
     /// The row the keyboard is at, by list and desktop.
@@ -125,12 +136,7 @@ pub fn all_windows(about: &About) -> Vec<WindowSpec> {
     let open = &look.size.open;
     let mut list = Vec::new();
     if about.is_about_open() {
-        list.push(question_window(
-            windows::ABOUT,
-            "About Doma",
-            None,
-            open.about[0],
-        ));
+        list.push(sheet::window());
     }
     for desktop in about.desktops() {
         let key = desktop.key;
@@ -215,71 +221,37 @@ fn parent_of(about: &About, question: &Question) -> Option<String> {
     Some(format!("{start}{}", desktop.key))
 }
 
-// About Doma
+// What runs
 
-pub fn about_view(about: &About, beside: &Beside, cx: &ViewCx) -> View {
-    let machine = beside.machine.clone().unwrap_or_default();
-    let graphics = beside.machine.as_ref().map(Machine::graphics);
-    let version = row([
-        label("about.version", about.version()).rigid(),
-        label("about.build-revision", about.revision()).soft(),
-    ])
-    .gap(8.0);
-    let facts = [
-        ("Version", version),
-        (
-            "Computer",
-            label("about.computer", machine.computer(about.computer())),
-        ),
-        (
-            "Graphics",
-            label("about.graphics", graphics.unwrap_or_default()),
-        ),
-    ];
-    let facts = facts.into_iter().flat_map(|(what, is)| [text(what), is]);
+/// Why nobody knows what runs, or why something didn’t work.
+pub fn trouble_line(about: &About) -> Option<View> {
+    let trouble = about.trouble()?;
+    let line = row([
+        ui::trouble("about.trouble", &plain(&trouble.text)).grow(),
+        button(ids::TRY_AGAIN, "Try again"),
+    ]);
+    Some(line.gap(10.0).rigid())
+}
 
-    // A name in bold, what it is now, and a button at the right. As long as nobody knows what it is, the name stands on
-    // the line of the button.
-    let look = cx.look();
-    let is_known = !about.build().0.is_empty();
-    let source = |name: &str, now: [View; 2], change: &str| {
-        let name = text(name).strong();
-        let words = match is_known {
-            true => column([name, row(now).gap(0.0)]),
-            false => column([name.height(look.size.control)])
-                .min_height(2.0 * look.text(Type::Body).line),
-        };
-        row([words.grow(), button(change, "Change…")])
-            .align(Align::Start)
-            .gap(10.0)
-    };
-    let mut sources = Vec::new();
-    if let Some(trouble) = about.trouble() {
-        sources.push(
-            row([
-                ui::trouble("about.trouble", &plain(&trouble.text)).grow(),
-                button(ids::TRY_AGAIN, "Try again"),
-            ])
-            .align(Align::Start)
-            .gap(10.0)
-            .margins(0.0, 0.0, 10.0, 0.0),
-        );
-    }
+/// Which Doma runs, and where it comes from.
+pub fn build_line(about: &About) -> View {
     let (build, from) = about.build();
     let comma = if from.is_empty() { "" } else { ", " };
-    sources.push(source(
-        "Doma build",
-        [
-            row([label("about.build", build), text(comma)])
-                .gap(0.0)
-                .rigid(),
-            label("about.build-from", from.as_str())
-                .cut_middle()
-                .tooltip(from),
-        ],
-        ids::CHANGE_BUILD,
-    ));
-    sources.extend(about.newer(cx.now()).map(newer_view));
+    row([
+        row([label("about.build", build), text(comma)])
+            .gap(0.0)
+            .rigid(),
+        label("about.build-from", from.as_str())
+            .cut_middle()
+            .tooltip(from),
+    ])
+    .gap(0.0)
+}
+
+/// A newer Doma, or the one that is on its way. Nothing as long as nobody knows.
+pub fn newer_lines(about: &About, cx: &ViewCx) -> Vec<View> {
+    let mut lines = Vec::new();
+    lines.extend(about.newer(cx.now()).map(newer_view));
     if let Some(next) = about.next_build() {
         let words = label("about.next-build", next.text.as_str()).tooltip(next.text.as_str());
         let words = match next.failed {
@@ -293,61 +265,25 @@ pub fn about_view(about: &About, beside: &Beside, cx: &ViewCx) -> View {
         if next.can_activate {
             parts.push(button(ids::ACTIVATE, "Activate"));
         }
-        sources.push(
-            row(parts)
-                .gap(10.0)
-                .min_height(23.0)
-                .margins(8.0, 0.0, 0.0, 0.0),
-        );
-        sources.extend(
+        lines.push(row(parts).gap(10.0).min_height(23.0));
+        lines.extend(
             next.restart
                 .map(|restart| label("about.needs-restart", restart).wrapped()),
         );
     }
-    sources.push(separator().margins(10.0, 0.0, 10.0, 0.0));
-    let (message, revision) = about.profile();
-    let revision_words = match revision.is_empty() {
-        true => View::new(),
-        false => row([text(", "), label("about.profile-revision", revision)])
-            .gap(0.0)
-            .rigid(),
-    };
-    sources.push(source(
-        "System profile",
-        [
-            label("about.profile", message.as_str()).tooltip(message),
-            revision_words,
-        ],
-        ids::CHANGE_PROFILE,
-    ));
+    lines
+}
 
-    let body = column([
-        text("Doma").text(Type::Heading),
-        text("Commit, push and share your desktop."),
-        grid(
-            [Track::Is(76.0.into()), Track::Share(1.0, 0.0.into())],
-            facts,
-        )
-        .line_gap(2.0)
-        // The title of the box takes 7 more.
-        .margins(12.0, 0.0, 13.0, 0.0),
-        group("about.sources", "Sources", sources),
-        spacer(),
-        buttons([
-            button(ids::OPEN, "Open someone’s desktop…"),
-            button(ids::SHARE, "Share…"),
-        ])
-        .margins(12.0, 0.0, 0.0, 0.0),
-    ])
-    .grow();
-    row([icon("doma", 64.0).align_self(Align::Start).rigid(), body])
-        .align(Align::Stretch)
-        .gap(16.0)
-        .paddings(14.0, 12.0, 12.0, 14.0)
-        .min_height(cx.look().size.open.about[1])
-        .id(ids::ABOUT_WINDOW)
-        .name("About Doma")
-        .accepts(&[FILES])
+/// The version of the profile that runs: its message and its commit.
+pub fn profile_line(about: &About) -> View {
+    let (message, revision) = about.profile();
+    let message = label("about.profile", message.as_str()).tooltip(message);
+    let revision = (!revision.is_empty()).then(|| {
+        row([text(", "), label("about.profile-revision", revision)])
+            .gap(0.0)
+            .rigid()
+    });
+    row([message].into_iter().chain(revision)).gap(0.0)
 }
 
 /// What is new, and what can be done about it.
@@ -377,7 +313,7 @@ fn newer_view(newer: Newer) -> View {
     if !all.is_empty() {
         parts.push(buttons(all).margins(8.0, 0.0, 0.0, 0.0));
     }
-    column(parts).margins(8.0, 0.0, 0.0, 0.0)
+    column(parts)
 }
 
 // Doma build

@@ -876,7 +876,6 @@ changes = [440, 303]
 diff = [560, 420]
 updates = [520, 380]
 share = [500, 424]
-about = [472, 369]
 system = [476, 384]        # System Properties
 origin = [470, 420]       # Doma build
 preview = [900, 590]

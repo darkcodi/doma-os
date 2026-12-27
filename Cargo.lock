@@ -872,8 +872,10 @@ name = "doma-about"
 version = "0.1.0"
 dependencies = [
  "doma-about",
+ "doma-beside",
  "doma-bus",
  "doma-desktop",
+ "doma-hardware",
  "doma-look",
  "doma-profile",
  "doma-share",

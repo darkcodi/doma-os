@@ -105,7 +105,7 @@ async fn a_build_is_shown_with_its_commit() {
         "root": {"inputs": {"doma": "doma"}},
         "doma": {
             "original": {"type": "indirect", "id": "doma"},
-            "locked": {"type": "github", "owner": "darkcodi", "repo": "doma-os", "rev": commit},
+            "locked": {"type": "github", "owner": "darkcodi", "repo": "doma-os", "rev": commit, "lastModified": 1798106400},
         },
     }});
     let release = serde_json::json!({"from": "release", "version": "1.0"});
@@ -139,6 +139,7 @@ async fn a_build_is_shown_with_its_commit() {
         let sources: Sources = serde_json::from_str(&profile.sources().await.unwrap()).unwrap();
         assert_eq!(sources.build, name);
         assert_eq!(sources.build_revision.as_deref(), Some(commit.as_str()));
+        assert_eq!(sources.build_time.as_deref(), Some("2026-12-24T10:00:00Z"));
         assert_eq!(sources.official_build, official);
     }
 }

@@ -304,6 +304,9 @@ pub struct Sources {
     /// The commit of Doma that is running. `None` for a folder, which can hold edits that aren't in any commit.
     #[serde(default)]
     pub build_revision: Option<String>,
+    /// When that commit was made, RFC 3339. `None` if the lock file doesn't say it.
+    #[serde(default)]
+    pub build_time: Option<String>,
     /// The version of the profile that is running, on a visit the visited one. `None` before the first commit.
     #[serde(default)]
     pub profile: Option<Version>,

@@ -240,6 +240,18 @@ fn date(then: &ZonedDateTime, now: &ZonedDateTime) -> String {
     then.strftime(form).to_string()
 }
 
+/// `today 09:12`, or `21 December`: since when the computer has been running. It stays true while the window is open, and
+/// nothing has to count.
+pub fn since(then: &ZonedDateTime, now: &ZonedDateTime) -> String {
+    match day(&then.timestamp().to_string(), now) {
+        Some((day, clock)) if day == "Today" || day == "Yesterday" => {
+            format!("{} {clock}", day.to_lowercase())
+        }
+        Some((day, _)) => day,
+        None => String::new(),
+    }
+}
+
 /// Says when and not how long ago, because nothing wakes up only to keep a text true.
 fn checked(time: &str, now: &ZonedDateTime) -> Option<String> {
     let (day, clock) = day(time, now)?;
@@ -269,11 +281,30 @@ impl About {
         }
     }
 
-    /// The commit of a build whose version doesn't say which one it is.
-    pub fn revision(&self) -> String {
-        let sources = self.sources.ready().filter(|s| !s.official_build);
-        let revision = sources.and_then(|s| s.build_revision.as_deref());
-        plain(revision.map(words::short_revision).unwrap_or_default())
+    /// `1.0`, or where another build comes from. The name of a release alone proves nothing.
+    pub fn version(&self) -> String {
+        match self.sources.ready() {
+            Some(sources) if sources.official_build => sources.build.clone(),
+            _ => self.build().0,
+        }
+    }
+
+    /// `4f1c9e2, 20 December 2026`: the commit that runs, as far as anybody knows it.
+    pub fn commit(&self, now: &ZonedDateTime) -> String {
+        let Some(sources) = self.sources.ready() else {
+            return String::new();
+        };
+        let revision = sources.build_revision.as_deref().map(words::short_revision);
+        let time = sources
+            .build_time
+            .as_deref()
+            .and_then(|time| time.parse::<Timestamp>().ok());
+        let day = time.map(|time| {
+            let day = time.to_zoned_datetime(now.time_zone().clone());
+            day.strftime("%-d %B %Y").to_string()
+        });
+        let parts: Vec<String> = revision.map(plain).into_iter().chain(day).collect();
+        parts.join(", ")
     }
 
     /// The branches of a source, and which of them is the chosen one. There is `main` even if nobody has told any.

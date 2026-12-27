@@ -85,7 +85,7 @@ pub fn thinkpad(root: &Path) -> io::Result<Files> {
     ];
     noted(root, "+dmi:id", &memory)?;
     write(root, "proc/meminfo", "MemTotal:       20333436 kB\n")?;
-    write(root, "proc/uptime", "17580.21 61021.10\n")?;
+    write(root, "proc/uptime", "17545.21 61021.10\n")?;
     write(root, "proc/sys/kernel/hostname", "thinkpad\n")?;
     let system = "NAME=\"Doma OS\"\nID=nixos\nVERSION_ID=\"26.05\"\n";
     write(root, "etc/os-release", system)?;

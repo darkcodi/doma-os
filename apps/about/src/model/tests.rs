@@ -102,7 +102,7 @@ fn shows_what_is_running() {
     let about = &desk.about;
     assert_eq!(about.version(), "1.0");
     let build = ("Official releases".into(), "darkcodi/doma-os".into());
-    assert_eq!((about.build(), about.revision()), (build, String::new()));
+    assert_eq!(about.build(), build);
     let profile = ("Set up my animation studio".into(), "176c0b7".into());
     assert_eq!(about.profile(), profile);
     assert_eq!(about.computer(), Some("desktop"));
@@ -117,11 +117,15 @@ fn a_fork_that_is_called_like_a_release_isnt_one() {
         build: "1.0".into(),
         official_build: false,
         build_revision: Some("2".repeat(40)),
+        build_time: None,
         profile: None,
     });
     assert_eq!(desk.about.build().0, "Doma 1.0, not an official release");
-    assert_eq!(desk.about.revision(), "2222222");
-    assert_eq!(desk.about.version(), "Not an official release");
+    assert_eq!(desk.about.version(), desk.about.build().0);
+    assert_eq!(
+        desk.about.commit(&at("2026-12-27T12:00:00+01:00[Europe/Berlin]")),
+        "2222222"
+    );
 }
 
 #[test]
@@ -534,6 +538,7 @@ fn other_versions_are_releases_or_the_commits_of_a_branch() {
         build: format!("{FORK}#next"),
         official_build: false,
         build_revision: Some("a".repeat(40)),
+        build_time: None,
         profile: None,
     });
     desk.act(Act::Versions);
@@ -631,6 +636,7 @@ fn a_folder_makes_room_for_what_the_profile_names() {
                 build: "A folder on this computer".into(),
                 official_build: false,
                 build_revision: None,
+                build_time: None,
                 profile: None,
             });
         } else {
@@ -661,6 +667,7 @@ fn with_an_older_service_the_way_from_a_folder_leads_through_the_review() {
         build: "A folder on this computer".into(),
         official_build: false,
         build_revision: None,
+        build_time: None,
         profile: None,
     });
     desk.act(Act::ChangeBuild);
@@ -679,6 +686,7 @@ fn nobody_becomes_a_tester_by_choosing_the_releases() {
         build: tag,
         official_build: false,
         build_revision: Some("2".repeat(40)),
+        build_time: None,
         profile: None,
     });
     desk.news(News::Changed);

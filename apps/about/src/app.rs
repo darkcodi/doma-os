@@ -1,13 +1,16 @@
-//! About Doma as an app: windows, and what a click means to the model.
+//! System Properties as an app: windows, and what a click means to the model.
 
-use crate::machine::Machine;
-use crate::model::{About, Act, Build, Effect, Key as Which, PreviewState, Saved, Source, Topic};
+use crate::model::{
+    About, Act, Build, Effect, Key as Which, PreviewState, Saved, Source, Tab, Topic,
+};
 use crate::offers::{self, Offers};
 use crate::picture::{self, Pixels};
 use crate::screen::Told;
+use crate::sheet;
 use crate::view::{self, Beside, ids, windows};
 use crate::viewer::Viewer;
 use doma_desktop::ToCompositor;
+use doma_hardware::Machine;
 use doma_profile::from_doma;
 use doma_share::ask::Ticket;
 use doma_share::link::{Back, Link};
@@ -19,7 +22,7 @@ use std::path::{Path, PathBuf};
 
 pub const APP: AppInfo = AppInfo {
     id: "about",
-    name: "About Doma",
+    name: "System Properties",
 };
 
 /// In front of the number of a line in the menu of versions.
@@ -28,11 +31,15 @@ const VERSION: &str = "about.versions.";
 /// The address other programs open this app with: `doma:sources?open=https://…`.
 const ADDRESS: &str = "doma:sources";
 
+/// And this one names one of the tabs: `doma:system/hardware`.
+const SYSTEM: &str = "doma:system";
+
 // There is one at a time, and it is moved twice.
 #[allow(clippy::large_enum_variant)]
 pub enum Msg {
     Back(Back),
-    Machine(Machine),
+    /// And whether there is a Device Manager.
+    Machine(Box<Machine>, bool),
     Picture(Which, Option<Pixels>),
     Offered(Ticket, offers::Reply),
     Screen(Which, Told),
@@ -49,8 +56,24 @@ pub struct AboutApp {
     asking: bool,
     /// When somebody last did something, for the menu of versions.
     now: jiff::ZonedDateTime,
+    /// Says what this computer is, and whether there is a Device Manager. Asked once each time a window opens that shows it.
+    look: fn() -> (Machine, bool),
+    has_looked: bool,
     /// Decodes pictures of other people, in a process of its own. It is this program.
     pub decoder: PathBuf,
+}
+
+/// The tab of System Properties that is asked for.
+fn asked_system(args: &[String]) -> Option<Tab> {
+    let rest = args.iter().find_map(|arg| arg.strip_prefix(SYSTEM))?;
+    Some(Tab::named(rest.trim_matches('/')).unwrap_or_default())
+}
+
+/// What this computer is, and whether there is a Device Manager. It reads files, so it runs beside the interface.
+pub fn look_at_the_machine() -> (Machine, bool) {
+    let build = doma_beside::build();
+    let has_devices = build.is_some_and(|build| build.join("bin/doma-devices").exists());
+    (Machine::look(), has_devices)
 }
 
 /// What another program wants to open, if that is why this one was started.
@@ -86,12 +109,17 @@ impl AboutApp {
     /// Opens the window at once. Everything it shows comes later.
     pub fn start(start: Start, cx: &mut Cx<Msg>) -> AboutApp {
         let link = Link::to_the_bus(APP.id, cx, Msg::Back);
-        AboutApp::with(link, Offers::on_the_bus(), start, cx)
+        AboutApp::with(link, Offers::on_the_bus(), look_at_the_machine, start, cx)
     }
 
-    pub fn with(link: Link<Msg>, offers: Offers, start: Start, cx: &mut Cx<Msg>) -> AboutApp {
+    pub fn with(
+        link: Link<Msg>,
+        offers: Offers,
+        look: fn() -> (Machine, bool),
+        start: Start,
+        cx: &mut Cx<Msg>,
+    ) -> AboutApp {
         let saved: Option<Saved> = start.saved.is_some().then(|| start.saved_as());
-        cx.work(|| Msg::Machine(Machine::look()));
         let mut app = AboutApp {
             about: About::new(saved, asked_for(&start.args)),
             link,
@@ -100,8 +128,13 @@ impl AboutApp {
             framed: Vec::new(),
             asking: false,
             now: cx.now().clone(),
+            look,
+            has_looked: false,
             decoder: std::env::current_exe().unwrap_or_default(),
         };
+        if let Some(tab) = asked_system(&start.args) {
+            app.about.open_at(tab);
+        }
         app.carry(cx);
         app
     }
@@ -133,6 +166,15 @@ impl AboutApp {
                 }
             }
         }
+        let shows_it = self.about.is_about_open();
+        if shows_it && !self.has_looked {
+            let look = self.look;
+            cx.work(move || {
+                let (machine, has_devices) = look();
+                Msg::Machine(Box::new(machine), has_devices)
+            });
+        }
+        self.has_looked = shows_it;
         self.look_after_previews(cx);
         // The keyboard would otherwise be where it was the last time, on a button.
         let asking = self.about.dialog().is_some() || self.about.origin().is_some();
@@ -238,6 +280,9 @@ impl AboutApp {
             What::Change(Value::Choice(at)) if matches!(id, ids::BRANCH | ids::THEIR_BRANCH) => {
                 return Some(Act::Branch(*at));
             }
+            What::Change(Value::Choice(at)) if id == ids::TABS => {
+                return Some(Act::Show(*Tab::ALL.get(*at)?));
+            }
             // One window is about one profile, so the first one counts.
             What::Drop(dropped) if matches!(id, ids::ABOUT_WINDOW | ids::SOURCE_WINDOW) => {
                 let path = dropped.files().into_iter().next()?;
@@ -278,7 +323,7 @@ impl AboutApp {
         }
         Some(match id {
             ids::CHANGE_BUILD => Act::ChangeBuild,
-            ids::CHANGE_PROFILE | ids::OPEN => Act::ChangeProfile,
+            ids::OPEN => Act::ChangeProfile,
             ids::SHARE => Act::Share,
             ids::ACTIVATE => Act::Activate,
             ids::TRY_AGAIN => Act::TryAgain,
@@ -296,6 +341,10 @@ impl AboutApp {
             ids::CHECK => Act::Check,
             ids::UPDATE => Act::Update,
             ids::STOP => Act::StopUpdate,
+            ids::CLOSE => Act::CloseAbout,
+            ids::NEW_VERSION => Act::Show(Tab::Updates),
+            ids::RENAME => Act::Rename,
+            ids::DEVICES => Act::Devices,
             ids::THEIRS => Act::RunOn(key, Build::Theirs),
             ids::MINE => Act::RunOn(key, Build::Mine),
             ids::SAVE_AS | ids::PREVIEW_SAVE_AS => Act::SaveAs(key),
@@ -321,7 +370,7 @@ impl App for AboutApp {
         let about = &self.about;
         let nothing = View::new;
         if window == windows::ABOUT {
-            return view::about_view(about, &self.beside, cx);
+            return sheet::view(about, &self.beside, cx);
         }
         if window == windows::SOURCE {
             return about.dialog().map_or_else(nothing, view::source_view);
@@ -426,19 +475,28 @@ impl App for AboutApp {
                     Call::Open(args) => args,
                     Call::Activate => Vec::new(),
                 };
-                match asked_for(&args) {
-                    Some(address) => {
+                match (asked_for(&args), asked_system(&args)) {
+                    (Some(address), _) => {
                         self.about.open_address(address);
                         cx.raise(windows::SOURCE);
                     }
-                    None => {
+                    (None, Some(tab)) => {
+                        self.about.open_at(tab);
+                        cx.raise(windows::ABOUT);
+                    }
+                    (None, None) => {
                         self.about.open_about();
                         cx.raise(windows::ABOUT);
                     }
                 }
             }
             Msg::Back(back) => self.link.heard(back, cx),
-            Msg::Machine(machine) => self.beside.machine = Some(machine),
+            Msg::Machine(machine, has_devices) => {
+                let then = machine.up.and_then(|up| cx.now().checked_sub(up).ok());
+                self.beside.started = then;
+                self.beside.machine = Some(*machine);
+                self.beside.has_devices = has_devices;
+            }
             Msg::Picture(key, pixels) => {
                 self.about.act(Act::Pictured(key, pixels.is_some()));
                 if let Some(pixels) = pixels {

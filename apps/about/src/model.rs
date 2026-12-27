@@ -1,4 +1,4 @@
-//! The logic of About Doma, without a window.
+//! The logic of System Properties, without a window.
 //!
 //! [`About::act`] is what a person does, [`About::answer`] and [`About::news`] what the service says. Neither waits. What
 //! has to be asked is in [`About::take_asks`], what has to happen outside in [`About::take_effects`].
@@ -51,6 +51,12 @@ pub enum Act {
     Activate,
     TryAgain,
     CloseAbout,
+    /// One of the tabs of System Properties.
+    Show(Tab),
+    /// **Change…** beside the name of the computer.
+    Rename,
+    /// **Device Manager…**
+    Devices,
 
     Address(String),
     Browse,
@@ -110,6 +116,50 @@ pub enum Act {
 
     /// The wallpaper of an opened profile was drawn, or can't be.
     Pictured(Key, bool),
+}
+
+/// The tabs of System Properties.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Tab {
+    #[default]
+    General,
+    Name,
+    Hardware,
+    Updates,
+    Advanced,
+}
+
+impl Tab {
+    pub const ALL: [Tab; 5] = [
+        Tab::General,
+        Tab::Name,
+        Tab::Hardware,
+        Tab::Updates,
+        Tab::Advanced,
+    ];
+
+    /// What it is called in an address and in what is saved: `doma:system/hardware`.
+    pub fn key(self) -> &'static str {
+        match self {
+            Tab::General => "general",
+            Tab::Name => "name",
+            Tab::Hardware => "hardware",
+            Tab::Updates => "updates",
+            Tab::Advanced => "advanced",
+        }
+    }
+    pub fn name(self) -> &'static str {
+        match self {
+            Tab::General => "General",
+            Tab::Name => "Computer name",
+            Tab::Hardware => "Hardware",
+            Tab::Updates => "Updates",
+            Tab::Advanced => "Advanced",
+        }
+    }
+    pub fn named(key: &str) -> Option<Tab> {
+        Tab::ALL.into_iter().find(|tab| tab.key() == key)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -322,6 +372,8 @@ pub struct About {
     desk: Desk<Why>,
     effects: Vec<Effect>,
     about_open: bool,
+    /// The one in front.
+    tab: Tab,
     sources: Load<Sources>,
     updates: Load<Updates>,
     /// What repositories offer, as far as somebody wanted to know.
@@ -358,6 +410,8 @@ pub struct About {
 #[serde(rename_all = "kebab-case", default)]
 pub struct Saved {
     about_closed: bool,
+    /// By its key. Another version may have other tabs.
+    tab: String,
     /// The address in the open dialog.
     address: Option<String>,
     origin: Option<OriginDialog>,
@@ -398,6 +452,7 @@ impl About {
             desk: Desk::default(),
             effects: Vec::new(),
             about_open: !saved.about_closed && address.is_none(),
+            tab: Tab::named(&saved.tab).unwrap_or_default(),
             sources: Load::Loading,
             updates: Load::Loading,
             offers: BTreeMap::new(),
@@ -456,6 +511,7 @@ impl About {
     pub fn save(&self) -> Saved {
         Saved {
             about_closed: !self.about_open,
+            tab: self.tab.key().into(),
             address: self.dialog.as_ref().map(|d| d.address.clone()),
             origin: self.origin.clone(),
             desktops: self
@@ -487,6 +543,10 @@ impl About {
     pub fn open_about(&mut self) {
         self.about_open = true;
     }
+    pub fn open_at(&mut self, tab: Tab) {
+        self.tab = tab;
+        self.about_open = true;
+    }
 
     fn ask_all(&mut self) {
         self.desk.ask_anew(Why::Sources, Ask::Sources);
@@ -499,6 +559,16 @@ impl About {
 
     pub fn is_about_open(&self) -> bool {
         self.about_open
+    }
+    /// The tab in front.
+    pub fn tab(&self) -> Tab {
+        self.tab
+    }
+    /// Whose computer it is, by the full name if the profile has one.
+    pub fn owner(&self) -> String {
+        let account = self.setup.as_ref().and_then(|setup| setup.account.as_ref());
+        let name = account.map(|account| account.full_name.as_ref().unwrap_or(&account.name));
+        name.map(|name| plain(name)).unwrap_or_default()
     }
     /// Nothing is open any more, so the app can end.
     pub fn is_over(&self) -> bool {
@@ -530,15 +600,6 @@ impl About {
     }
     pub fn trouble(&self) -> Option<&Failure> {
         self.sources.failure().or(self.note.as_ref())
-    }
-
-    /// `1.0`, or nothing for a build that isn't a release.
-    pub fn version(&self) -> String {
-        match self.sources.ready() {
-            Some(s) if s.official_build => s.build.clone(),
-            Some(_) => "Not an official release".into(),
-            None => String::new(),
-        }
     }
 
     /// The running version of the profile: its message, and its commit.
@@ -850,7 +911,14 @@ impl About {
                 self.sources = Load::Loading;
                 self.ask_all();
             }
-            Act::CloseAbout => self.about_open = false,
+            Act::CloseAbout => {
+                self.about_open = false;
+                // The next time, it begins with the first one.
+                self.tab = Tab::default();
+            }
+            Act::Show(tab) => self.tab = tab,
+            Act::Rename => self.show("settings", Some("doma:settings/computers/name".into())),
+            Act::Devices => self.show("devices", None),
 
             Act::Address(address) => {
                 if let Some(dialog) = &mut self.dialog
@@ -1884,6 +1952,7 @@ fn from_setup(setup: &Setup) -> Sources {
         build: setup.build.clone(),
         official_build: is_official_build(&setup.build),
         build_revision: None,
+        build_time: None,
         profile: None,
     }
 }

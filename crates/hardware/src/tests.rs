@@ -37,7 +37,6 @@ fn a_laptop_says_what_is_built_into_it() {
             size: 256_060_514_304,
             free: Some(118_000_000_000),
         }],
-        graphics: vec![Graphics::Intel],
         cards: vec!["Intel HD Graphics 520".into()],
         displays: vec![Display {
             name: String::new(),
@@ -51,7 +50,7 @@ fn a_laptop_says_what_is_built_into_it() {
         ],
         sound: vec!["Realtek ALC293".into()],
         batteries: vec![battery(84, Some(412)), battery(80, None)],
-        up: Some(Duration::from_secs_f64(17580.21)),
+        up: Some(Duration::from_secs_f64(17545.21)),
         host: "thinkpad".into(),
         nixos: "26.05".into(),
     };

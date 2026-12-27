@@ -6,7 +6,7 @@
 //!
 //! What the machine hears goes to standard output.
 
-use doma_about::app::{APP, AboutApp, Msg};
+use doma_about::app::{APP, AboutApp, Msg, look_at_the_machine};
 use doma_about::offers::Offers;
 use doma_about::screen::fake::FakeMachine;
 use doma_share::fake::{Fake, MIRA, StandIn, file};
@@ -41,7 +41,13 @@ fn main() -> ExitCode {
         start.saved = None;
         start.args = vec![format!("doma:sources?open={MIRA}")];
         let link = Link::to_a_stand_in(service, cx, Msg::Back);
-        AboutApp::with(link, Offers::Fake(Default::default()), start, cx)
+        AboutApp::with(
+            link,
+            Offers::Fake(Default::default()),
+            look_at_the_machine,
+            start,
+            cx,
+        )
     });
     let _ = std::fs::remove_dir_all(&folder);
     drop(machine);

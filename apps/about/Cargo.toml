@@ -12,15 +12,21 @@ workspace = true
 
 [features]
 # A machine that speaks like QEMU, for tests.
-fake = ["doma-share/fake"]
+fake = ["doma-hardware/fake", "doma-share/fake"]
 
 [[example]]
 name = "preview"
 required-features = ["fake"]
 
+[[example]]
+name = "system"
+required-features = ["fake"]
+
 [dependencies]
 doma-bus.workspace = true
 doma-desktop.workspace = true
+doma-hardware.workspace = true
+doma-beside.workspace = true
 doma-look.workspace = true
 doma-profile.workspace = true
 doma-share = { path = "../share" }
@@ -39,6 +45,7 @@ tracing.workspace = true
 zbus = { workspace = true, features = ["p2p"] }
 
 [dev-dependencies]
+doma-hardware = { workspace = true, features = ["fake"] }
 # Tests always have the stand-ins.
 doma-about = { path = ".", features = ["fake"] }
 tempfile.workspace = true

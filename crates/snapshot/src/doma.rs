@@ -59,6 +59,11 @@ pub fn locked_commit(lock: &[u8]) -> Option<String> {
     Lock::read(lock).ok()?.commit()
 }
 
+/// When that commit was made, in seconds since 1970.
+pub fn locked_time(lock: &[u8]) -> Option<i64> {
+    Lock::read(lock).ok()?.time()
+}
+
 /// Checks that a snapshot leads to the build it is for. `folder` is the folder of one that was checked.
 ///
 /// The source of a build is in the snapshot, and is what counts. Only for a release, the lock file says where the source

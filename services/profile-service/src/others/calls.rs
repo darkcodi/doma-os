@@ -21,7 +21,7 @@ use doma_bus::types::{
 use doma_history::{Cancel, KeyHolder, NoKey};
 use doma_profile::{Change, Hardware, Profile, Setup, is_official_build};
 use doma_snapshot::{
-    Build, Computer, Frozen, Options, Snapshot, Source, locked_commit, resolve_with,
+    Build, Computer, Frozen, Options, Snapshot, Source, locked_commit, locked_time, resolve_with,
 };
 use doma_updates::updates::{self, Internet, World};
 use serde_json::{Value, json};
@@ -273,7 +273,8 @@ fn running(service: &Arc<Service>) -> Result<Sources> {
         .map(|setup| setup.build)
         .or_else(|| places.about().build);
     // Of a release, only the lock file says which code it is.
-    let locked = || locked_commit(&recorded("flake.lock")?);
+    let lock = recorded("flake.lock").unwrap_or_default();
+    let locked = || locked_commit(&lock);
     let is_other = manifest
         .as_ref()
         .is_some_and(|manifest| is_other_code(places, manifest));
@@ -302,6 +303,10 @@ fn running(service: &Arc<Service>) -> Result<Sources> {
     Ok(Sources {
         official_build: is_official_build(&build) && !is_other,
         build,
+        build_time: locked_time(&lock)
+            .filter(|_| revision.is_some() && revision == locked())
+            .and_then(|time| jiff::Timestamp::from_second(time).ok())
+            .map(|time| time.to_string()),
         build_revision: revision,
         profile,
     })

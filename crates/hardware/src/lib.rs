@@ -39,8 +39,6 @@ pub struct Machine {
     /// `DDR4`
     pub memory_kind: String,
     pub disks: Vec<Disk>,
-    /// Who made the graphics.
-    pub graphics: Vec<Graphics>,
     /// The graphics by their names.
     pub cards: Vec<String>,
     /// Displays that are plugged in.
@@ -57,15 +55,6 @@ pub struct Machine {
     pub nixos: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Graphics {
-    Radeon,
-    Intel,
-    Nvidia,
-    /// In a virtual machine.
-    Virtual,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Adapter {
     /// Empty if nobody has a name for it.
@@ -79,27 +68,6 @@ pub struct Battery {
     pub health: Option<u8>,
     /// How often it was charged and used up, all in all.
     pub cycles: Option<u32>,
-}
-
-impl Graphics {
-    pub fn name(self) -> &'static str {
-        match self {
-            Graphics::Radeon => "Radeon",
-            Graphics::Intel => "Intel",
-            Graphics::Nvidia => "NVIDIA",
-            Graphics::Virtual => "Virtual",
-        }
-    }
-
-    fn of(maker: &str) -> Option<Graphics> {
-        match maker {
-            "0x1002" => Some(Graphics::Radeon),
-            "0x8086" => Some(Graphics::Intel),
-            "0x10de" => Some(Graphics::Nvidia),
-            "0x1af4" | "0x1234" => Some(Graphics::Virtual),
-            _ => None,
-        }
-    }
 }
 
 impl Machine {
@@ -134,23 +102,31 @@ impl Machine {
     }
 
     fn look_at_graphics(&mut self, files: &Files) {
-        let mut makers = BTreeSet::new();
         for name in files.names("sys/class/drm") {
             let at = format!("sys/class/drm/{name}");
             if is_numbered(&name, "card") {
                 let device = format!("{at}/device");
-                let maker = files.read(format!("{device}/vendor")).unwrap_or_default();
-                let maker = Graphics::of(&maker);
-                makers.extend(maker);
                 let named = device_name(&files.notes_about(&device), true);
-                let known = || maker.map(|maker| maker.name().to_string());
+                let known = || maker_of_graphics(&files.read(format!("{device}/vendor"))?);
                 self.cards.extend(named.or_else(known));
             } else if files.read(format!("{at}/status")).as_deref() == Some("connected") {
                 self.displays.push(displays::read(files, &name));
             }
         }
-        self.graphics = makers.into_iter().collect();
     }
+}
+
+/// For a graphics card that nobody has a name for.
+fn maker_of_graphics(number: &str) -> Option<String> {
+    let name = match number {
+        "0x1002" => "Radeon",
+        "0x8086" => "Intel",
+        "0x10de" => "NVIDIA",
+        // In a virtual machine.
+        "0x1af4" | "0x1234" => "Virtual",
+        _ => return None,
+    };
+    Some(name.into())
 }
 
 fn is_numbered(name: &str, start: &str) -> bool {

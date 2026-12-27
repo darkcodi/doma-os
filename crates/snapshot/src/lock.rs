@@ -246,6 +246,12 @@ impl Lock {
         // What a build writes down that was never committed.
         (!commit.bytes().all(|digit| digit == b'0')).then_some(commit)
     }
+
+    /// When that commit was made, in seconds since 1970.
+    pub fn time(&self) -> Option<i64> {
+        let locked = self.nodes.get(self.build()?)?.get("locked")?;
+        locked.get("lastModified")?.as_i64()
+    }
 }
 
 /// Whether two names stand for the same release: `1.0`, `v1.0` and `1.0.0` do.

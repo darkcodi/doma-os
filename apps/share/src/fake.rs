@@ -354,6 +354,7 @@ impl Fake {
                 build: self.setup.build.clone(),
                 official_build: doma_profile::is_official_build(&self.setup.build),
                 build_revision: Some("4f1c9e2a77d0".into()),
+                build_time: Some("2026-12-20T17:40:00+01:00".into()),
                 profile: Some(Version {
                     id: "176c0b7f31aa".into(),
                     message: "Set up my animation studio".into(),

@@ -1,4 +1,4 @@
-//! About Doma as a person sees it: clicks and keys through the real layout, against a service that answers when told.
+//! System Properties as a person sees it: clicks and keys through the real layout, against a service that answers when told.
 //!
 //! `DOMA_PICTURES=folder cargo test -p doma-about --test look` writes a picture of every state.
 
@@ -7,7 +7,7 @@ use doma_about::offers::{Offers, Place, fake as offers};
 use doma_about::screen::fake::FakeMachine;
 use doma_bus::types::{BuildsAt, Opened, Pending, PendingState};
 use doma_desktop::ToCompositor;
-use doma_profile::{Change, Computers};
+use doma_profile::{Account, Change, Computers};
 use doma_share::ask::{Ask, Code, Failure, News};
 use doma_share::fake::{Fake, MIRA, StandIn, difference, file, mira};
 use doma_share::link::Link;
@@ -21,6 +21,12 @@ fn start(fake: Fake, args: &[&str]) -> (App, StandIn) {
     start_with(fake, offers::StandIn::default(), args)
 }
 
+/// A made-up laptop, in a build with a Device Manager.
+fn laptop() -> (doma_hardware::Machine, bool) {
+    let root = tempfile::tempdir().unwrap();
+    (doma_hardware::fake::machine(root.path()).unwrap(), true)
+}
+
 fn start_with(fake: Fake, offers: offers::StandIn, args: &[&str]) -> (App, StandIn) {
     let service = StandIn::new(fake);
     let theirs = service.clone();
@@ -28,7 +34,7 @@ fn start_with(fake: Fake, offers: offers::StandIn, args: &[&str]) -> (App, Stand
     let mut app = Harness::with(APP, 1.0, Value::Null, args, move |start, cx| {
         let link = Link::to_a_stand_in(theirs.clone(), cx, Msg::Back);
         let offers = Offers::Fake(offers.clone());
-        let mut app = AboutApp::with(link, offers, start, cx);
+        let mut app = AboutApp::with(link, offers, laptop, start, cx);
         app.decoder = env!("CARGO_BIN_EXE_doma-about").into();
         app
     });
@@ -107,20 +113,125 @@ fn offered() -> offers::StandIn {
     })
 }
 
+/// The tab with what runs and what is newer.
+const UPDATES: &str = "doma:system/updates";
+
+/// The names of the controls whose IDs begin like this, in their order.
+fn names(app: &App, ids: &[&str]) -> Vec<String> {
+    ids.iter().map(|id| app.node(id).name).collect()
+}
+
 #[test]
-fn it_looks_like_the_design() {
-    let (mut app, _) = start_with(Fake::default(), offered(), &[]);
-    picture(&mut app, "about");
-    assert_eq!(app.node("about.version").name, "1.0");
-    assert_eq!(app.node("about.build").name, "Official releases");
-    assert_eq!(app.node("about.build-from").name, "darkcodi/doma-os");
-    assert_eq!(app.node("about.newer").name, "Doma 1.0.1 is available");
+fn system_properties_say_what_this_computer_is() {
+    let mut fake = Fake::default();
+    fake.setup.account = Some(Account {
+        name: "ana".into(),
+        full_name: Some("Ana Moreau".into()),
+    });
+    let (mut app, service) = start_with(fake, offered(), &[]);
+    picture(&mut app, "system-general");
+    let system = [
+        "about.system",
+        "about.version",
+        "about.build-revision",
+        "about.nixos",
+        "about.owner",
+    ];
+    let expected = [
+        "Doma OS",
+        "1.0",
+        "4f1c9e2, 20 December 2026",
+        "NixOS 26.05",
+        "Ana Moreau",
+    ];
+    assert_eq!(names(&app, &system), expected);
+    let computer = [
+        "about.model",
+        "about.processor",
+        "about.memory",
+        "about.graphics",
+        "about.running",
+    ];
+    let expected = [
+        "Lenovo ThinkPad T460s",
+        "Intel Core i5-6300U, 2 cores",
+        "20 GB of memory",
+        "Intel HD Graphics 520",
+        "Running since today 09:12",
+    ];
+    assert_eq!(names(&app, &computer), expected);
+
+    click(&mut app, "about.tab.name");
+    picture(&mut app, "system-name");
+    let both = names(&app, &["about.computer", "about.host"]);
+    assert_eq!(both, ["desktop", "thinkpad"]);
+    assert!(app.has("about.new-name"), "the network doesn’t know it yet");
+    click(&mut app, "about.rename");
+
+    click(&mut app, "about.tab.hardware");
+    picture(&mut app, "system-hardware");
+    let batteries = names(&app, &["about.built.battery", "about.built.battery-2"]);
+    assert_eq!(batteries[1], "Holds 80% of what it held when new");
+    assert_ne!(batteries[0], batteries[1]);
+    click(&mut app, "about.device-manager");
+    let show = |app: &str, what: &[&str]| Ask::Show {
+        app: app.into(),
+        what: what.iter().map(|what| what.to_string()).collect(),
+    };
+    let name = "doma:settings/computers/name";
+    let asked = [show("settings", &[name]), show("devices", &[])];
+    assert_eq!(service.with(|f| f.done.clone()), asked);
+
+    click(&mut app, "about.tab.updates");
+    picture(&mut app, "system-updates");
+    let build = names(&app, &["about.build", "about.build-from", "about.newer"]);
+    let expected = [
+        "Official releases",
+        "darkcodi/doma-os",
+        "Doma 1.0.1 is available",
+    ];
+    assert_eq!(build, expected);
+    click(&mut app, "about.tab.advanced");
+    picture(&mut app, "system-advanced");
     assert_eq!(app.node("about.profile-revision").name, "176c0b7");
+    app.press("Escape");
+    app.wait();
+    assert!(app.windows().is_empty());
+}
+
+#[test]
+fn a_newer_doma_is_a_click_away() {
+    let (mut app, _) = start_with(Fake::default(), offered(), &[]);
+    assert!(!app.has("about.update"));
+    click(&mut app, "about.new-version");
+    assert!(app.has("about.update"));
+    // And there is nothing to click if there is none.
+    let (app, _) = open(Fake::default());
+    assert!(!app.has("about.new-version"));
+}
+
+/// A computer that updates Doma has this window open, and an address can name a tab of another version.
+#[test]
+fn what_an_older_doma_left_open_stays_open() {
+    let (mut app, _) = start(Fake::default(), &["doma:system/no-such-tab"]);
+    assert!(app.has("about.version"));
+    click(&mut app, "about.tab.hardware");
+    app.restart();
+    app.wait();
+    assert!(app.has("about.built"), "the tab is still in front");
+    let older = json!({"about-closed": false, "address": null, "origin": null, "desktops": []});
+    let mut app = Harness::with(APP, 1.0, older, Vec::new(), |start, cx| {
+        let link = Link::to_a_stand_in(StandIn::new(Fake::default()), cx, Msg::Back);
+        AboutApp::with(link, Offers::Fake(offered()), laptop, start, cx)
+    });
+    app.wait();
+    assert_eq!(app.windows()[0].key, "about");
+    assert_eq!(app.node("about.version").name, "1.0");
 }
 
 #[test]
 fn a_newer_doma_on_its_way_shows_how_far_it_is_and_a_button_to_stop() {
-    let (mut app, service) = start_with(Fake::default(), offered(), &[]);
+    let (mut app, service) = start_with(Fake::default(), offered(), &[UPDATES]);
     let getting = json!({
         "id": "update-1", "kind": "update", "state": "running", "text": "Downloading, 52 MB of 130 MB", "percent": 40,
     });
@@ -141,7 +252,7 @@ fn a_doma_without_finished_programs_says_so_before_the_click() {
         let updates = fake.updates.as_mut().unwrap();
         updates.compiles = true;
     });
-    let (mut app, _) = start_with(Fake::default(), offers, &[]);
+    let (mut app, _) = start_with(Fake::default(), offers, &[UPDATES]);
     picture(&mut app, "about-compiles");
     let title = "Doma 1.0.1 is available, but its finished programs aren’t there yet.";
     assert_eq!(app.node("about.newer").name, title);
@@ -160,7 +271,7 @@ fn where_doma_comes_from() {
         let is_place = |ask: &&offers::Ask| matches!(ask, offers::Ask::At(_));
         offers.with(|f| f.asked.iter().filter(is_place).count())
     };
-    let (mut app, service) = start_with(Fake::default(), offers.clone(), &[]);
+    let (mut app, service) = start_with(Fake::default(), offers.clone(), &[UPDATES]);
     click(&mut app, "about.change-build");
     picture(&mut app, "origin");
     assert_eq!(app.node("origin.official").checked, Some(true));
@@ -198,7 +309,7 @@ fn where_doma_comes_from() {
 
 #[test]
 fn opening_the_menu_of_branches_asks_for_them() {
-    let (mut app, _) = start_with(Fake::default(), offered(), &[]);
+    let (mut app, _) = start_with(Fake::default(), offered(), &[UPDATES]);
     click(&mut app, "about.change-build");
     click(&mut app, "origin.forkMain");
     click(&mut app, "origin.repo");
@@ -214,7 +325,7 @@ fn opening_the_menu_of_branches_asks_for_them() {
 
 #[test]
 fn a_menu_has_the_other_versions() {
-    let (mut app, service) = start_with(Fake::default(), offered(), &[]);
+    let (mut app, service) = start_with(Fake::default(), offered(), &[UPDATES]);
     click(&mut app, "about.versions");
     let lines: Vec<String> = app.open_menu().into_iter().map(|item| item.text).collect();
     assert_eq!(
@@ -229,7 +340,7 @@ fn a_menu_has_the_other_versions() {
 
 #[test]
 fn a_new_build_waits_for_a_click() {
-    let (mut app, service) = open(Fake::default());
+    let (mut app, service) = start(Fake::default(), &[UPDATES]);
     let pending = |state| Pending {
         difference: difference("build", "Doma from codeberg.org/mira/doma", true),
         state,
@@ -284,7 +395,7 @@ fn the_question_for_an_address() {
         ..mira()
     };
     fake.opened.insert(MIRA.into(), several);
-    let (mut app, _) = open(fake);
+    let (mut app, _) = start(fake, &["doma:system/advanced"]);
     click(&mut app, "about.open-someones");
     picture(&mut app, "source-profile");
     assert!(app.node("source.try").disabled, "there is no address yet");

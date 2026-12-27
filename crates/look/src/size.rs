@@ -202,7 +202,7 @@ sizes! {
     /// The size of a new window, without its frame.
     OpenSize {
         explorer: [f32; 2], properties: [f32; 2], software: [f32; 2], control_panel: [f32; 2], history: [f32; 2],
-        changes: [f32; 2], diff: [f32; 2], updates: [f32; 2], share: [f32; 2], about: [f32; 2], system: [f32; 2],
+        changes: [f32; 2], diff: [f32; 2], updates: [f32; 2], share: [f32; 2], system: [f32; 2],
         origin: [f32; 2],
         preview: [f32; 2],
         welcome: [f32; 2], install: [f32; 2], get_changes: [f32; 2],

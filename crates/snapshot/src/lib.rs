@@ -27,7 +27,7 @@ mod web;
 
 pub use address::parse_source;
 pub use along::Along;
-pub use doma::{check_build, locked_commit, new_files, pinned_commit};
+pub use doma::{check_build, locked_commit, locked_time, new_files, pinned_commit};
 pub use limits::{Kept, Limits, Wanted};
 pub use store::{Build, DOMA_SOURCE, Frozen, Garbage, Manifest, collect_garbage};
 
