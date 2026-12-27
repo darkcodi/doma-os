@@ -2,6 +2,15 @@
 
 For coding agents and people. This page says where each part of Doma is, how to build it and how to test it. What Doma is and does is in the [docs](docs/README.md), and if the code and the docs disagree, the docs win.
 
+## Rules of the owner
+
+- **Only Rust, only compiled programs.** No JavaScript, no TypeScript and no Python anywhere in this repository. That counts for tests, tools, generators and mock-ups too, and for code that stands as text in another file. Nix files and short shell scripts are the exception. What is still there from before is being replaced: don't add to it.
+- **A rule belongs into the repository.** When the owner gives one, write it down here or in [Decisions](docs/DECISIONS.md) in the same step, and not into an agent's own memory, where nobody else sees it.
+- **Whoever changes how something looks shows options first,** as real pictures of Doma, and the owner chooses. What only brings back the approved design needs no question.
+- **Small commits on `main`,** one for each finished piece of work. No branch is left over.
+- **No tag and no release** until the owner asks for one. Fixes wait on `main`.
+- **The owner tries everything on a real laptop.** So run the cheap tests, push, and say plainly what nobody has tried. No rehearsal of a whole story in virtual machines unless it is asked for.
+
 ## Before you change something
 
 - **Read the page about your part**, and use the words of the [glossary](docs/GLOSSARY.md). [Decisions](docs/DECISIONS.md) says what is settled. Something new needs the owner's agreement first.

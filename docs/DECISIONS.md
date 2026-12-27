@@ -20,6 +20,7 @@ Nothing right now. New questions go here, with a recommendation and the mileston
 | Opening a desktop from a link comes before daily use on real hardware | [Roadmap](ROADMAP.md#why-this-order) |
 | Doma has to be fast and light: next to no CPU at rest, every frame on time and little memory. Budgets are tested like everything else | [Performance](PERFORMANCE.md) |
 | One person per computer, for now | [Vision](VISION.md#who-it-is-for) |
+| **Only Rust, only compiled programs.** No JavaScript, TypeScript or Python in the repository, also not in tests, tools and mock-ups. The owner decided it on 26 December 2026 | [Rules](../AGENTS.md#rules-of-the-owner) |
 | Doma is released under the MIT License | [LICENSE](../LICENSE) |
 
 ### The desktop
