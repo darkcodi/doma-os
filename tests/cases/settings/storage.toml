@@ -24,6 +24,34 @@ target = { id = "settings.storage.temporary.Documents" }
 until = { gone = true }
 timeout-ms = 20000
 
+# One click keeps a folder, and another one stops the warning about a file.
+[[step]]
+do = "click"
+target = { id = "settings.storage.temporary.Scratch" }
+
+[[step]]
+do = "click"
+target = { id = "settings.storage.keep" }
+
+[[step]]
+do = "wait"
+target = { id = "settings.storage.temporary.Scratch" }
+until = { gone = true }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "settings.storage.temporary.shopping.txt" }
+
+[[step]]
+do = "click"
+target = { id = "settings.storage.let-go" }
+
+[[step]]
+do = "wait"
+target = { id = "settings.storage.nothing", name = "Nothing that you would miss" }
+timeout-ms = 20000
+
 [[step]]
 do = "click"
 target = { id = "settings.storage.versions" }
@@ -44,7 +72,7 @@ key = "storage.versions-days"
 is = 30
 timeout-ms = 10000
 
-# The other one stays as it was.
+# How long cleared files stay is as it was.
 [[expect]]
 do = "profile"
-changed = ["storage.versions-days"]
+changed = ["keep.folders", "keep.temporary", "storage.versions-days"]

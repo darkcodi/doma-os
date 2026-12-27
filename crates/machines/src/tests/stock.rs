@@ -126,7 +126,7 @@ pub fn test() {
     }
     shows(
         "settings",
-        id("settings.storage.nothing").is("value", "Nothing that you would miss"),
+        id("settings.storage.nothing").name("Nothing that you would miss"),
     );
     photo("01-storage");
     amber(format!("printf %s {} > witness", quote(&witness)));
