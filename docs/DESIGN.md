@@ -92,6 +92,8 @@ In this sketch, `(t)` stands for the small clock on the icon of a temporary item
 
 Your own shortcuts come first, and Control Panel can turn off any of these.
 
+Doma asks apps that draw their own title bar to hide it. An app that doesn't listen shows both.
+
 ### Keys with a picture
 
 Keys do what their picture shows, on a laptop as on any other keyboard. They work in an app that fills the screen and while a menu is open.
@@ -118,7 +120,14 @@ Keys do what their picture shows, on a laptop as on any other keyboard. They wor
 
 The list of shortcuts in Settings has only keys without a picture. Any of the others can be added there, and then it does what you have chosen.
 
-Doma asks apps that draw their own title bar to hide it. An app that doesn't listen shows both.
+### The power button
+
+**A press asks what the computer should do,** with the same question as **Shut down…** in the main menu, in front of everything. It only counts once: a second press opens nothing more and answers nothing.
+
+- **At the sign-in and on the lock screen** there is a small question as well, with **Shut down**, **Restart** and **Cancel**. The lock screen doesn't say which files would be gone, or what is in the way if the computer has to stay on.
+- **Where nobody can ask,** the press turns the computer off in an orderly way: while the passphrase of the disk is asked for, on a text console, and if the taskbar is missing. A preview turns itself off, too, because its window presses the button when it closes.
+- **A press that wakes the computer** does nothing else.
+- **Holding the button** for some seconds cuts the power. The computer itself does that, and no program can save anything.
 
 ## The taskbar
 

@@ -66,6 +66,8 @@ pub struct Notes {
     /// What holds up logind.
     pub sleep: Option<RawFd>,
     pub shutdown: Option<RawFd>,
+    /// What keeps logind from acting on the power button.
+    pub button: Option<RawFd>,
 
     pub bus: Option<RawFd>,
     pub bus_guid: String,

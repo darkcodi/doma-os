@@ -193,6 +193,22 @@ impl Logind {
             .collect()
     }
 
+    /// Keeps logind from turning the computer off when the power button is pressed, until the returned descriptor is closed. It
+    /// doesn't count while another console is in front.
+    pub async fn hold_the_power_button(&self) -> Option<OwnedFd> {
+        let why = "Doma asks what the computer should do";
+        let held = self
+            .manager
+            .inhibit("handle-power-key", "Doma", why, "block");
+        match within(PATIENCE, held).await {
+            Ok(fd) => Some(fd.into()),
+            Err(e) => {
+                tracing::warn!("the power button turns the computer off without a question: {e}");
+                None
+            }
+        }
+    }
+
     /// The computer waits with this until the returned descriptor is closed, for a few seconds at most.
     pub async fn delay(&self, what: &str, why: &str) -> Option<OwnedFd> {
         match within(PATIENCE, self.manager.inhibit(what, "Doma", why, "delay")).await {

@@ -5,7 +5,7 @@ use doma_lock::card::{CHECKING, TOO_LONG, WRONG};
 use doma_lock::checker::Program;
 use doma_lock::person::Person;
 use doma_lock::sleep::Sleep;
-use doma_toolkit::{Harness, Sender};
+use doma_toolkit::{Harness, Key, KeyPress, Mods, Sender};
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -325,4 +325,50 @@ fn pictures() {
     });
     screen.app.type_text("123");
     save(&mut screen, "code");
+    press_the_power_button(&mut screen);
+    save(&mut screen, "power-button");
+    screen.send(Msg::Stays(String::new()));
+    save(&mut screen, "power-button-stays");
+}
+
+fn press_the_power_button(screen: &mut Screen) {
+    let button = Key::Other(doma_lock::power::BUTTON);
+    screen.app.press_key(&KeyPress::new(button, Mods::NONE));
+}
+
+#[test]
+fn the_power_button_asks_and_says_nothing_private() {
+    let mut screen = Screen::new();
+    screen.app.type_text("am");
+    press_the_power_button(&mut screen);
+    assert!(!screen.app.has("lock.password"));
+    // A second press, or `Return`, turns nothing off.
+    press_the_power_button(&mut screen);
+    assert!(screen.app.has("lock.leave.shut-down"));
+    screen.app.press("Return");
+    assert!(!screen.app.has("lock.leave"));
+    // The password goes on where it was.
+    screen.enter("ber");
+    screen
+        .app
+        .wait_until("the session opens", |app| app.windows().is_empty());
+
+    let mut screen = Screen::new();
+    press_the_power_button(&mut screen);
+    // What is in the way may be somebody's file.
+    screen.send(Msg::Stays(
+        "Text Editor asks to wait: diary.txt isn't saved".into(),
+    ));
+    let shown = format!("{:?}", screen.app.tree());
+    assert!(shown.contains("The computer stays on"), "{shown}");
+    assert!(!shown.contains("diary"), "{shown}");
+    screen.app.press("Escape");
+    assert!(screen.app.has("lock.password"));
+    // The button has woken the computer, and that is all it was for.
+    screen.send(Msg::Sleep(Sleep::Over));
+    press_the_power_button(&mut screen);
+    assert!(screen.app.has("lock.password"));
+    screen.app.pass(Duration::from_secs(3));
+    press_the_power_button(&mut screen);
+    assert!(!screen.app.has("lock.password"));
 }

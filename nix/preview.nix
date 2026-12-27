@@ -51,7 +51,8 @@ in
   security.pam.services.doma-lock.allowNullPassword = true;
   services.greetd.settings.initial_session = {
     user = owner;
-    command = "${config.doma.package}/bin/doma-session-manager";
+    # The window outside presses the power button when it closes, and nobody would see a question then.
+    command = "${config.doma.package}/bin/doma-session-manager --power-button-ends";
   };
 
   # Everything in the home folder is on the disk outside, where the owner finds it when the preview closes. The folder helper

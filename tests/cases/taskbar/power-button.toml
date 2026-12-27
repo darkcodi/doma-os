@@ -1,0 +1,54 @@
+# docs/DESIGN.md, "The power button": the same question as Shut down in the main menu, in front of everything.
+schema = 1
+title = "The power button asks what the computer should do, once, and Cancel changes nothing"
+fixture = "temporary-home"
+
+[[step]]
+do = "run"
+command = ["explorer"]
+wait-ready = true
+
+# With a menu open.
+[[step]]
+do = "press"
+keys = "Super"
+
+[[step]]
+do = "wait"
+target = { id = "menu.search" }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "XF86PowerOff"
+
+[[step]]
+do = "wait"
+target = { id = "alert.how" }
+until = { value = "Shut down" }
+timeout-ms = 20000
+
+[[step]]
+do = "check"
+target = { id = "menu.search" }
+until = { gone = true }
+
+# Some laptops send it twice.
+[[step]]
+do = "press"
+keys = "XF86PowerOff"
+
+[[step]]
+do = "press"
+keys = "Escape"
+
+[[step]]
+do = "wait"
+target = { id = "alert.how" }
+until = { gone = true }
+timeout-ms = 10000
+
+[[expect]]
+do = "wait"
+target = { window = "explorer", id = "explorer.list" }
+timeout-ms = 10000

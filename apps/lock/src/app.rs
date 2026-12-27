@@ -3,17 +3,19 @@
 use crate::card::{Attempt, PATIENCE};
 use crate::checker::{Check, Program};
 use crate::clock::{self, Clock, until_next_minute};
-use crate::cover::{Dialog, Words, cover, version};
+use crate::cover::{Dialog, Words, cover, cover_with, version};
 use crate::field::{edit, fixed_field};
 use crate::known::{self, Known};
 use crate::layouts::Layouts;
 use crate::lock::{Do, Lock};
 use crate::person::{Person, System, computer, state_folder};
+use crate::power::{self, About, Leave};
 use crate::sleep;
 use crate::talk::Say;
 use doma_desktop::ToCompositor;
-use doma_toolkit::{App, AppInfo, Cx, Event, Kind, View, ViewCx, What, WindowSpec};
+use doma_toolkit::{App, AppInfo, Cx, Event, Key, Kind, View, ViewCx, What, WindowSpec};
 use std::cell::RefCell;
+use std::time::Duration;
 
 pub const INFO: AppInfo = AppInfo {
     id: "lock",
@@ -65,7 +67,12 @@ pub enum Msg {
     /// The computer has another time zone.
     Zone,
     Sleep(sleep::Sleep),
+    /// The computer was asked to turn off or to restart, and doesn't.
+    Stays(String),
 }
+
+/// A press of the power button that has woken the computer isn't a question. It can arrive this much later.
+const WAKES: Duration = Duration::from_secs(2);
 
 pub struct LockScreen {
     lock: Lock,
@@ -80,6 +87,10 @@ pub struct LockScreen {
     /// The window that has the keyboard, or had it last. There is one for each display.
     active: Option<String>,
     open: bool,
+    /// What the power button has brought up.
+    asking: Option<About>,
+    /// When the computer woke up for the last time.
+    woke: Option<jiff::ZonedDateTime>,
 }
 
 impl LockScreen {
@@ -94,6 +105,8 @@ impl LockScreen {
             layouts: RefCell::default(),
             active: None,
             open: false,
+            asking: None,
+            woke: None,
         };
         screen.look_at_the_clock(cx);
         if start.hears_system {
@@ -133,6 +146,12 @@ impl LockScreen {
         }
     }
 
+    /// Back to the password.
+    fn go_back(&mut self, window: String, cx: &mut Cx<Msg>) {
+        self.asking = None;
+        cx.focus(window, "lock.password");
+    }
+
     fn begin(&mut self, attempt: Attempt, cx: &mut Cx<Msg>) {
         let tell = cx.sender();
         let begun = self.checker.clone().and_then(|program| {
@@ -165,6 +184,10 @@ impl App for LockScreen {
     fn view(&self, window: &str, cx: &ViewCx) -> View {
         // Until a display has got the keyboard, any of them could.
         let has_keyboard = self.active.as_deref().is_none_or(|active| active == window);
+        if let Some(about) = self.asking.filter(|_| has_keyboard) {
+            let question = power::question(WORDS, about, cx);
+            return cover_with(WORDS, [question]);
+        }
         let card = &self.lock.card;
         let layouts = Layouts::of(cx);
         self.layouts.replace(layouts.clone());
@@ -186,6 +209,26 @@ impl App for LockScreen {
     fn event(&mut self, event: Event, cx: &mut Cx<Msg>) {
         match (event.id.as_str(), event.what) {
             ("", What::Active(true)) => self.active = Some(event.window),
+            (_, What::Key(press)) if press.key == Key::Other(power::BUTTON) => {
+                let wakes = |woke: &jiff::ZonedDateTime| {
+                    cx.now().duration_since(woke).unsigned_abs() < WAKES
+                };
+                if !self.woke.as_ref().is_some_and(wakes) && self.asking.is_none() {
+                    self.asking = Some(About::Programs);
+                    cx.focus(event.window, "lock.leave.cancel");
+                }
+            }
+            ("lock.leave.cancel", What::Activate) => self.go_back(event.window, cx),
+            (_, What::Cancel) if self.asking.is_some() => self.go_back(event.window, cx),
+            (id, What::Activate) if id.starts_with("lock.leave.") => {
+                if let Some(how) = id.strip_prefix("lock.leave.").and_then(Leave::named) {
+                    cx.listen(move |tell| async move {
+                        if let Err(why) = power::leave(how).await {
+                            tell.send(Msg::Stays(why));
+                        }
+                    });
+                }
+            }
             (_, What::Cancel) => {
                 let next = self.lock.cancel();
                 self.follow(next, cx);
@@ -226,7 +269,12 @@ impl App for LockScreen {
                 let next = self.lock.falls_asleep();
                 self.follow(next, cx);
             }
+            Msg::Stays(why) => {
+                tracing::warn!("the computer stays on: {why}");
+                self.asking = Some(About::Stays);
+            }
             Msg::Sleep(sleep::Sleep::Over) => {
+                self.woke = Some(cx.now().clone());
                 self.lock.wakes_up();
                 // Timers stand still during sleep, and the time doesn't.
                 self.look_at_the_clock(cx);

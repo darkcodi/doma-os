@@ -1120,7 +1120,7 @@ async fn startup_entries_and_shortcuts_come_from_the_profile() {
     let on_the_keyboard = list
         .iter()
         .filter(|line| line["keys"].as_str().unwrap().starts_with("XF86"));
-    assert_eq!((list.len(), on_the_keyboard.count()), (51, 45));
+    assert_eq!((list.len(), on_the_keyboard.count()), (52, 46));
     stage.say(&compositor, json!({"type": "shortcut", "id": "Super+B"}));
     let blender = stage.started("blender").await;
     assert_eq!(blender.env("XDG_ACTIVATION_TOKEN"), "token-from-compositor");
@@ -1296,6 +1296,88 @@ async fn keys_with_a_picture_do_what_it_shows() {
     }
     let opens = ["doma-settings", "firefox", "portal"];
     assert!(!stage.has_heard(|h| h.what == "started" && opens.contains(&&*h.who)));
+}
+
+#[tokio::test]
+async fn the_power_button_asks() {
+    let mut stage = Stage::new().await;
+    stage.build("a", EARLY);
+    stage.setup(json!({}));
+    stage.sign_in("a").await;
+    let compositor = stage.started("compositor").await;
+    stage.started("taskbar").await;
+    stage.running("taskbar").await;
+    // logind would turn it off without a word.
+    let held = stage
+        .find("that logind leaves the button alone", |h| {
+            h.what == "inhibit" && h.data[0] == "handle-power-key"
+        })
+        .await;
+    assert_eq!(held.data[3], "block");
+    let press = |stage: &Stage| {
+        stage.say(
+            &compositor,
+            json!({"type": "shortcut", "id": "XF86PowerOff"}),
+        );
+    };
+    press(&stage);
+    assert_eq!(
+        stage.wait("taskbar", "action").await.data["name"],
+        "power-button"
+    );
+    assert!(!stage.has_heard(|h| h.what == "power-off"));
+}
+
+#[tokio::test]
+async fn the_power_button_turns_the_computer_off_if_nobody_asks() {
+    let mut stage = Stage::new().await;
+    stage.build("a", &["profile-service", "compositor", "lock"]);
+    stage.setup(json!({}));
+    stage.sign_in("a").await;
+    let compositor = stage.started("compositor").await;
+    stage
+        .find("the shortcuts", |h| h.what == "set-shortcuts")
+        .await;
+    stage.say(
+        &compositor,
+        json!({"type": "shortcut", "id": "XF86PowerOff"}),
+    );
+    stage.wait("logind", "power-off").await;
+}
+
+/// The compositor only sends it while no lock screen could ask.
+#[tokio::test]
+async fn the_power_button_works_without_a_lock_screen() {
+    let mut stage = Stage::new().await;
+    stage.build("a", EARLY);
+    stage.setup(json!({}));
+    stage.sign_in("a").await;
+    let compositor = stage.started("compositor").await;
+    stage.started("taskbar").await;
+    stage.say(&compositor, json!({"type": "shortcut", "id": "Super+L"}));
+    stage.started("lock").await;
+    assert!(stage.session().await.locked().await.unwrap());
+    stage.say(
+        &compositor,
+        json!({"type": "shortcut", "id": "XF86PowerOff"}),
+    );
+    stage.wait("logind", "power-off").await;
+}
+
+/// In a preview, the window outside presses it to end everything.
+#[tokio::test]
+async fn a_preview_leaves_the_power_button_to_logind() {
+    let mut stage = Stage::new().await;
+    stage.build("a", EARLY);
+    stage.setup(json!({}));
+    stage.start("a", &["--power-button-ends"]).await;
+    stage.started("taskbar").await;
+    stage
+        .find("another hold", |h| {
+            h.what == "inhibit" && h.data[0] == "shutdown"
+        })
+        .await;
+    assert!(!stage.has_heard(|h| h.what == "inhibit" && h.data[0] == "handle-power-key"));
 }
 
 #[tokio::test]

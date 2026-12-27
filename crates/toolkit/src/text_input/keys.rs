@@ -139,6 +139,7 @@ fn symbol_name(symbol: u32) -> Option<&'static str> {
         0x1008_ff1b => "XF86Search",
         0x1008_ff1d => "XF86Calculator",
         0x1008_ff20 => "XF86Calendar",
+        0x1008_ff2a => "XF86PowerOff",
         0x1008_ff2c => "XF86Eject",
         0x1008_ff2d => "XF86ScreenSaver",
         0x1008_ff2e => "XF86WWW",

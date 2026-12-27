@@ -76,9 +76,19 @@ fn goes_on(key: Keysym) -> bool {
     )
 }
 
+/// The power button of the computer, or of a keyboard.
+const POWER: Keysym = Keysym::XF86_PowerOff;
+
 /// `KEY_PRINT`, for printing what an app shows. xkb gives it the same symbol as the key that takes a picture of the screen,
 /// `KEY_SYSRQ`.
 const PRINT_THIS: u32 = 210;
+
+/// Which keys can be shortcuts at the moment.
+#[derive(Clone, Copy)]
+struct Ours {
+    keys: bool,
+    power: bool,
+}
 
 /// A key press that is a shortcut.
 struct Found {
@@ -103,7 +113,10 @@ impl State {
         let held = keyboard.pressed_keys();
         let alone = held.iter().all(|other| *other == code);
         // A lock screen gets every key, and so does a window that asked for it, such as a preview of another desktop.
-        let ours = !self.greeter && !self.is_covered() && !crate::thirdparty::wants_every_key(self);
+        let ours = Ours {
+            keys: !self.greeter && !self.is_covered() && !crate::thirdparty::wants_every_key(self),
+            power: self.has_the_button(),
+        };
         let serial = SERIAL_COUNTER.next_serial();
         let found = keyboard.input(self, code, state, serial, time, |state, modifiers, key| {
             state.understand(code, pressed, alone, ours, modifiers, key)
@@ -150,14 +163,14 @@ impl State {
         code: Keycode,
         pressed: bool,
         alone: bool,
-        ours: bool,
+        ours: Ours,
         modifiers: &ModifiersState,
         key: KeysymHandle<'_>,
     ) -> FilterResult<Option<Found>> {
         let symbol = key.modified_sym();
         if !pressed {
             // The app saw Super go down, so it also sees it come up.
-            self.seat.tapped = self.seat.tap.released(symbol) && ours;
+            self.seat.tapped = self.seat.tap.released(symbol) && ours.keys;
             return if self.seat.swallowed.remove(&code) {
                 FilterResult::Intercept(None)
             } else {
@@ -176,7 +189,7 @@ impl State {
             && self.has_every_key()
             && (has_a_picture(symbol) || symbol == Keysym::Print)
         {
-            let is_free = is_for_the_computer(symbol);
+            let is_free = is_for_the_computer(symbol) || symbol == POWER;
             if is_free || self.seat.menu.is_some() {
                 found = self.seat.shortcuts.find(&readings(modifiers, &key));
             }
@@ -188,7 +201,7 @@ impl State {
         }
         let locked = self.is_covered() && !self.greeter;
         if found.is_none()
-            && (ours || locked && is_for_the_computer(symbol))
+            && (ours.keys || locked && is_for_the_computer(symbol) || symbol == POWER && ours.power)
             && code.raw() != PRINT_THIS + OFFSET
         {
             found = self.seat.shortcuts.find(&readings(modifiers, &key));
@@ -206,7 +219,7 @@ impl State {
         );
         // What isn't about windows doesn't wait until one is chosen. While Alt is held, only the computer itself listens.
         let other = matches!(found, Some(Match::Set(_)))
-            && (self.windows_stay() || is_for_the_computer(symbol));
+            && (self.windows_stay() || is_for_the_computer(symbol) || symbol == POWER);
         if switching && !goes_on_switching && !other && !symbol.is_modifier_key() {
             self.seat.menu_key = Some(symbol);
             self.seat.swallowed.insert(code);
@@ -220,6 +233,13 @@ impl State {
         }
         self.seat.swallowed.insert(code);
         FilterResult::Intercept(found.map(|what| Found { what, key: symbol }))
+    }
+
+    /// Whether a press of the power button is for the session, and not for the greeter or the lock screen, which ask
+    /// themselves. A window that gets every other key doesn't get this one, and it isn't lost while a lock screen is missing.
+    fn has_the_button(&self) -> bool {
+        let covered = self.greeter || self.is_covered();
+        !covered || self.seat.keyboard.current_focus().is_none()
     }
 
     /// Repeats a shortcut until its key is let go.
@@ -257,7 +277,7 @@ impl State {
         }
         self.dismiss_popups();
         self.close_window_menu();
-        if self.windows_stay() {
+        if self.windows_stay() || found.key == POWER {
             self.cancel_window_switch();
         }
         match found.key {
@@ -444,6 +464,11 @@ fn has_a_picture(key: Keysym) -> bool {
 /// A key with a picture can be several keys at once for the kernel: the one for an assistant is `Shift+Super+F23`, and xkb makes
 /// a single symbol of that. Then nothing counts as held.
 fn readings(modifiers: &ModifiersState, key: &KeysymHandle<'_>) -> Vec<Combo> {
+    // Whatever is held, a person who presses this one means the computer.
+    if key.modified_sym() == POWER {
+        let held = Held::default();
+        return vec![Combo { held, key: POWER }];
+    }
     let held = Held::from(modifiers);
     let mut ways = Vec::new();
     let printed = key.raw_syms().first().copied();

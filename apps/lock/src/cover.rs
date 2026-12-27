@@ -61,9 +61,14 @@ pub struct Dialog<'a> {
 
 /// A whole display. Only the one with the keyboard has the dialog, or it would seem to be on all of them.
 pub fn cover(words: Words, dialog: Option<Dialog>, cx: &ViewCx) -> View {
-    let ground = View::of("", Kit::Image, Ground).pinned(0, 0, 0, 0);
     let dialog = dialog.into_iter().flat_map(|dialog| dialog.view(cx));
-    stack(std::iter::once(ground).chain(dialog))
+    cover_with(words, dialog)
+}
+
+/// A display with something else on it.
+pub fn cover_with(words: Words, what: impl IntoIterator<Item = View>) -> View {
+    let ground = View::of("", Kit::Image, Ground).pinned(0, 0, 0, 0);
+    stack(std::iter::once(ground).chain(what))
         .id(words.id("cover"))
         .role(Kit::Pane)
         .name(words.title)

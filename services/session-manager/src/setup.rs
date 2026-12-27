@@ -27,12 +27,14 @@ pub enum Action {
 /// Control Panel lists the same ones, except for the keys that have a picture on them of what they do, and has names for those
 /// (`pages/shortcuts/pictures.rs`). The compositor has a few more, see its `seat/shortcuts.rs`.
 ///
-/// What belongs to an app isn't here: back, reload, copy, zoom and so on go to the one that has the keyboard. The power button
-/// and the keys for sleep aren't either, because logind acts on them by itself.
+/// What belongs to an app isn't here: back, reload, copy, zoom and so on go to the one that has the keyboard. The keys for
+/// sleep aren't either, because logind acts on them by itself. It would act on the power button as well, but the session holds
+/// that.
 const BUILT_IN: &[(&str, &str)] = &[
     ("Super+Q", "close-window"),
     ("Super+L", "lock"),
     ("Print", "screenshot"),
+    ("XF86PowerOff", "power-button"),
     ("XF86AudioRaiseVolume", "volume-up"),
     ("XF86AudioLowerVolume", "volume-down"),
     ("XF86AudioMute", "mute"),

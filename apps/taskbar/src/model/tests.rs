@@ -578,6 +578,13 @@ fn keys_change_the_sound_and_the_light() {
         let key = Key::named(key).unwrap();
         assert!(bar.hear(News::Key(key)).is_empty());
     }
+    // The power button asks. However often it is pressed, there is one question, and only an answer counts.
+    let (_, order) = one(bar.hear(News::Key(Key::named("power-button").unwrap())));
+    assert_eq!(order, Order::AtRisk);
+    bar.act(Act::LeaveBy(How::Restart));
+    assert!(bar.hear(News::Key(Key::Power)).is_empty());
+    assert_eq!(bar.leaving().unwrap().how, How::Restart);
+    bar.act(Act::Dismiss);
     bar.hear(News::Brightness(Some(40)));
     for (key, percent) in [(Key::Brightest, 100), (Key::Darkest, 5)] {
         let (ticket, order) = one(bar.hear(News::Key(key)));

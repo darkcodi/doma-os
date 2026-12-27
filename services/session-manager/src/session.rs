@@ -41,6 +41,12 @@ use zbus::Connection;
 const APP_ANSWERS_WITHIN: Duration = Duration::from_secs(10);
 /// How long a shortcut waits for the compositor's token. Without one the app still opens, maybe behind other windows.
 const TOKEN_WITHIN: Duration = Duration::from_millis(500);
+
+/// How long logind is kept from acting on the power button without a compositor.
+const NEXT_WITHIN: Duration = Duration::from_secs(10);
+
+/// A press of the power button that has woken the computer isn't a question. It can arrive this much later.
+const WAKES: Duration = Duration::from_secs(2);
 /// How long third-party apps have to end at sign-out.
 const APPS_END_WITHIN: Duration = Duration::from_secs(3);
 /// How long the computer has to go down after it said that it will.
@@ -76,6 +82,8 @@ pub struct Options {
     pub screen: Option<OwnedFd>,
     /// The same for the owner of the screen alone.
     pub screen_owner: Option<OwnedFd>,
+    /// The power button turns the computer off without a question, as in a preview, whose window presses it.
+    pub power_button_ends: bool,
 }
 
 /// What the tasks beside the loop report.
@@ -119,6 +127,12 @@ enum News {
         files: Vec<String>,
         token: String,
     },
+    /// The power button is held, or isn't.
+    Button(Option<OwnedFd>),
+    /// The compositor has ended a while ago.
+    StillNoCompositor,
+    /// Nobody could ask what the computer should do.
+    NobodyAsks,
     /// The disc is out, or why not.
     Ejected(Result<(), String>),
     /// The app that a key with a picture is for, if there is one.
@@ -225,6 +239,11 @@ struct Session {
     inhibitor: Option<OwnedFd>,
     /// Held until this process ends, so that the computer waits for apps to save before it goes down.
     shutdown: Option<OwnedFd>,
+    /// Keeps logind from acting on the power button, for as long as the compositor can say that it was pressed.
+    button: Option<OwnedFd>,
+    power_button_ends: bool,
+    /// When the computer woke up for the last time.
+    woke: Option<Instant>,
     view: Arc<Mutex<View>>,
     say: mpsc::UnboundedSender<Say>,
     tell: Option<mpsc::UnboundedSender<Tell>>,
@@ -286,6 +305,8 @@ pub async fn go_on(mut notes: Notes, environment: Environment) -> Result<()> {
         ready: take(notes.ready),
         screen: take(notes.screen),
         screen_owner: take(notes.screen_owner),
+        // Nobody updates a preview.
+        power_button_ends: false,
     };
     let private_bus = notes.private_bus.take();
     to_its_end(options, environment, machine, private_bus, Some(notes)).await
@@ -392,6 +413,7 @@ async fn session(
         None
     };
     let (mut inhibitor, mut shutdown) = (take(before.sleep), take(before.shutdown));
+    let button = take(before.button);
     if let Some(logind) = &logind {
         if inhibitor.is_none() {
             inhibitor = logind.delay("sleep", "The screen has to be locked").await;
@@ -499,6 +521,10 @@ async fn session(
         logind,
         inhibitor: inhibitor.take(),
         shutdown: shutdown.take(),
+        // Otherwise it is held once the compositor is there.
+        button,
+        power_button_ends: options.power_button_ends,
+        woke: None,
         view,
         say,
         tell,
@@ -980,6 +1006,7 @@ impl Session {
             screen_owner: luggage.maybe(self.screen_owner.as_ref()),
             sleep: luggage.maybe(self.inhibitor.as_ref()),
             shutdown: luggage.maybe(self.shutdown.as_ref()),
+            button: luggage.maybe(self.button.as_ref()),
             bus: luggage.maybe(self.bus_socket.as_ref()),
             bus_guid: match &self.bus {
                 Some(bus) => bus.server_guid().to_string(),
@@ -1506,6 +1533,7 @@ impl Session {
                     );
                     self.send_shortcuts();
                     self.send_displays();
+                    self.hold_the_power_button();
                     if self.warmth.is_some() {
                         self.send_warmth();
                     }
@@ -1560,6 +1588,13 @@ impl Session {
         }
         if self.link.as_ref().is_some_and(|(of, _)| *of == instance) {
             self.link = None;
+            // The next one is usually there in a moment.
+            if self.button.is_some() {
+                self.beside(async {
+                    tokio::time::sleep(NEXT_WITHIN).await;
+                    News::StillNoCompositor
+                });
+            }
             self.tokens.clear();
         }
         self.queue.push_back(Event::Exited { instance, exit });
@@ -1738,6 +1773,7 @@ impl Session {
             News::Login(LoginNews::SleepComing) => self.queue.push_back(Event::SleepComing),
             News::Login(LoginNews::ShuttingDown) => self.queue.push_back(Event::EndNow),
             News::Login(LoginNews::Woke) => {
+                self.woke = Some(Instant::now());
                 if let Some(logind) = self.logind.clone() {
                     self.beside(async move {
                         News::Inhibitor(logind.delay("sleep", "The screen has to be locked").await)
@@ -1745,6 +1781,12 @@ impl Session {
                 }
             }
             News::Inhibitor(inhibitor) => self.inhibitor = inhibitor,
+            // The compositor may have gone since.
+            News::Button(button) => self.button = button.filter(|_| self.link.is_some()),
+            // A button that does nothing would be worse than one that doesn't ask.
+            News::StillNoCompositor if self.link.is_none() => self.button = None,
+            News::StillNoCompositor => {}
+            News::NobodyAsks => self.turn_off(),
             News::Warmth(warmth) => {
                 self.warmth = warmth;
                 self.send_warmth();
@@ -1884,6 +1926,10 @@ impl Session {
             .map(|(_, action)| action.clone());
         let harmless = matches!(&action, Some(Action::Do(what)) if setup::is_harmless(what));
         if self.machine.locked() && !harmless {
+            // The lock screen asks itself. The compositor only sends this if there is none.
+            if matches!(&action, Some(Action::Do(what)) if what == "power-button") {
+                self.turn_off();
+            }
             return;
         }
         match action {
@@ -1920,6 +1966,10 @@ impl Session {
             }
             "eject" => {
                 self.beside(async { News::Ejected(media::eject_disc().await) });
+                return;
+            }
+            "power-button" => {
+                self.power_button();
                 return;
             }
             // The taskbar has the list of what was missed.
@@ -2019,28 +2069,50 @@ impl Session {
         });
     }
 
+    fn hold_the_power_button(&self) {
+        if let Some(logind) = self
+            .logind
+            .clone()
+            .filter(|_| !self.power_button_ends && self.button.is_none())
+        {
+            self.beside(async move { News::Button(logind.hold_the_power_button().await) });
+        }
+    }
+
+    /// The taskbar asks what the computer should do. If it doesn't answer, the computer turns off, as any computer does.
+    fn power_button(&mut self) {
+        // It has just woken the computer.
+        if self.woke.is_some_and(|woke| woke.elapsed() < WAKES) {
+            return;
+        }
+        let Some(bus) = self.bus.clone() else {
+            return self.turn_off();
+        };
+        let news = self.news.clone();
+        tokio::spawn(async move {
+            if let Err(why) = tell_taskbar(&bus, "power-button").await {
+                tracing::warn!("nobody asks what the computer should do: {why}");
+                let _ = news.send(News::NobodyAsks);
+            }
+        });
+    }
+
+    fn turn_off(&mut self) {
+        let nobody = Waiting::Nobody("The computer stays on".into());
+        let request = Request::Leave {
+            how: How::ShutDown,
+            anyway: false,
+        };
+        self.ask(request, nobody);
+    }
+
     fn tell_taskbar(&self, what: String) {
         let Some(bus) = self.bus.clone() else {
             return;
         };
         tokio::spawn(async move {
-            let (values, about) = (Vec::new(), HashMap::new());
-            let words: (
-                &str,
-                Vec<zbus::Variant<'_>>,
-                HashMap<&str, zbus::Variant<'_>>,
-            ) = (what.as_str(), values, about);
-            let told = bus.call_method(
-                Some("os.doma.App.taskbar"),
-                "/os/doma/App/taskbar",
-                Some("org.freedesktop.Application"),
-                "ActivateAction",
-                &words,
-            );
-            match tokio::time::timeout(PATIENCE, told).await {
-                Ok(Ok(_)) => {}
-                Ok(Err(e)) => tracing::warn!("the key for {what} did nothing: {e}"),
-                Err(_) => tracing::warn!("the key for {what} did nothing: the taskbar is silent"),
+            if let Err(why) = tell_taskbar(&bus, &what).await {
+                tracing::warn!("the key for {what} did nothing: {why}");
             }
         });
     }
@@ -2372,6 +2444,28 @@ fn escape_address(path: &Path) -> Result<String> {
             _ => format!("%{byte:02x}"),
         })
         .collect())
+}
+
+/// Has the taskbar do what is on a key. Returns once it has understood.
+async fn tell_taskbar(bus: &Connection, what: &str) -> Result<(), String> {
+    let (values, about) = (Vec::new(), HashMap::new());
+    let words: (
+        &str,
+        Vec<zbus::Variant<'_>>,
+        HashMap<&str, zbus::Variant<'_>>,
+    ) = (what, values, about);
+    let told = bus.call_method(
+        Some("os.doma.App.taskbar"),
+        "/os/doma/App/taskbar",
+        Some("org.freedesktop.Application"),
+        "ActivateAction",
+        &words,
+    );
+    match tokio::time::timeout(PATIENCE, told).await {
+        Ok(Ok(_)) => Ok(()),
+        Ok(Err(e)) => Err(e.to_string()),
+        Err(_) => Err("the taskbar is silent".into()),
+    }
 }
 
 #[cfg(test)]

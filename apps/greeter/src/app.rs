@@ -6,16 +6,17 @@ use crate::light::{self, Step};
 use crate::power;
 use doma_desktop::{ToCompositor, ToProgram, Topic};
 use doma_lock::card::{Attempt, PATIENCE};
-use doma_lock::cover::{Dialog, Words, cover, version};
+use doma_lock::cover::{Dialog, Words, cover, cover_with, version};
 use doma_lock::field::{edit, fixed_field, open_field};
 use doma_lock::known::{self, Known};
 use doma_lock::layouts::Layouts;
 use doma_lock::person::{Person, System, computer};
+use doma_lock::power::{self as power_button, About, BUTTON};
 use doma_lock::sleep::{self, Sleep};
 use doma_lock::talk::Say;
 use doma_toolkit::{
-    App, AppInfo, Bar, BarKeyboard, Cx, Event, Extent, Layer, Sender, Value, View, ViewCx, What,
-    WindowSpec, button, drop_down,
+    App, AppInfo, Bar, BarKeyboard, Cx, Event, Extent, Key, Layer, Sender, Value, View, ViewCx,
+    What, WindowSpec, button, drop_down,
 };
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
@@ -100,6 +101,8 @@ pub struct GreeterScreen {
     ready: Option<PathBuf>,
     /// A picture has been made.
     shows: Cell<bool>,
+    /// The power button was pressed. Its question stands in front of the two buttons for the same.
+    asks: bool,
     /// A key is changing the brightness. One that is held is faster than that.
     lights: bool,
 }
@@ -114,6 +117,7 @@ impl GreeterScreen {
             displays: Vec::new(),
             ready: start.ready,
             shows: Cell::new(false),
+            asks: false,
             lights: false,
         };
         cx.desktop(ToCompositor::Watch {
@@ -222,6 +226,9 @@ impl App for GreeterScreen {
         if !self.shows.replace(true) {
             self.sender.send(Msg::Shows);
         }
+        if self.asks && is_main {
+            return cover_with(WORDS, [power_button::question(WORDS, About::Nothing, cx)]);
+        }
         let greeter = &self.greeter;
         let leave = |id: &str, words: &str| button(id, words).disabled(!greeter.can_leave());
         let layouts = Layouts::of(cx);
@@ -246,6 +253,24 @@ impl App for GreeterScreen {
 
     fn event(&mut self, event: Event, cx: &mut Cx<Msg>) {
         let next = match (event.id.as_str(), event.what) {
+            ("greeter.leave.cancel", What::Activate) => {
+                self.asks = false;
+                cx.focus(event.window, "greeter.password");
+                vec![]
+            }
+            (_, What::Cancel) if self.asks => {
+                self.asks = false;
+                cx.focus(event.window, "greeter.password");
+                vec![]
+            }
+            ("greeter.leave.restart", What::Activate) => {
+                self.asks = false;
+                self.greeter.leave(Leave::Restart)
+            }
+            ("greeter.leave.shut-down", What::Activate) => {
+                self.asks = false;
+                self.greeter.leave(Leave::ShutDown)
+            }
             (_, What::Cancel) => self.greeter.cancel(),
             ("greeter.sign-in", What::Activate) => {
                 cx.focus(event.window, "greeter.password");
@@ -272,6 +297,13 @@ impl App for GreeterScreen {
             ("greeter.account", what) => {
                 if let Some(edit) = edit(what) {
                     self.greeter.edit_account(edit);
+                }
+                vec![]
+            }
+            (_, What::Key(press)) if press.key == Key::Other(BUTTON) => {
+                if !self.asks && self.greeter.can_leave() {
+                    self.asks = true;
+                    cx.focus(event.window, "greeter.leave.shut-down");
                 }
                 vec![]
             }

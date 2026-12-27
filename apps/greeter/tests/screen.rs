@@ -8,7 +8,7 @@ use doma_greeter::greeter::STARTING;
 use doma_lock::card::{CHECKING, WRONG};
 use doma_lock::person::Person;
 use doma_lock::sleep::Sleep;
-use doma_toolkit::{Harness, Kind, Sender};
+use doma_toolkit::{Harness, Key, KeyPress, Kind, Mods, Sender};
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -280,6 +280,10 @@ fn pictures() {
     // As in the design.
     screen.app.type_text("workshop");
     save(&mut screen, "typed");
+    let button = Key::Other(doma_lock::power::BUTTON);
+    screen.app.press_key(&KeyPress::new(button, Mods::NONE));
+    save(&mut screen, "power-button");
+    screen.app.press("Escape");
     screen.app.press("Escape");
     screen.enter("ember");
     screen.until(WRONG);
@@ -305,4 +309,21 @@ fn pictures() {
     screen.app.resize("greeter", 640.0, 480.0);
     screen.app.set_scale(1.5);
     save(&mut screen, "scaled");
+}
+
+#[test]
+fn the_power_button_asks_before_anybody_has_signed_in() {
+    let mut screen = Screen::new();
+    screen.app.type_text("amb");
+    let press = KeyPress::new(Key::Other(doma_lock::power::BUTTON), Mods::NONE);
+    // The second one comes from the same press on some laptops, and answers nothing.
+    screen.app.press_key(&press);
+    screen.app.press_key(&press);
+    assert!(screen.app.node("greeter.leave.shut-down").focused);
+    screen.app.press("Escape");
+    // The password goes on where it was.
+    screen.enter("er");
+    screen
+        .app
+        .wait_until("the greeter ends", |app| app.has_quit());
 }

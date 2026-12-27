@@ -1070,7 +1070,7 @@ impl Taskbar {
             Key::Wifi => (wifi, Shows::Wifi),
             Key::Bluetooth => (bluetooth, Shows::Bluetooth),
             Key::Radios => (wifi || bluetooth, Shows::Radios),
-            Key::Missed => return None,
+            Key::Missed | Key::Power => return None,
         };
         there.then_some(shows)
     }
@@ -1119,6 +1119,13 @@ impl Taskbar {
 
     /// Does what is on the key.
     fn key(&mut self, key: Key) -> Vec<Sent> {
+        if key == Key::Power {
+            // A second press asks nothing new, and answers nothing.
+            return match self.asking {
+                None | Some(Asking::Visit(..)) => self.act(Act::AskToLeave),
+                Some(Asking::Leaving(_) | Asking::Busy(..) | Asking::CantLeave(..)) => Vec::new(),
+            };
+        }
         let system = self.system();
         let wish = match key {
             Key::Louder | Key::Quieter => system
@@ -1138,7 +1145,12 @@ impl Taskbar {
                 .map(|light| Wish::Light(light.beside(key == Key::LightUp))),
             Key::LightNext => system.keyboard_light.map(|light| Wish::Light(light.next())),
             // Somebody else has done it, or the window does.
-            Key::Touchpad(_) | Key::Wifi | Key::Bluetooth | Key::Radios | Key::Missed => None,
+            Key::Touchpad(_)
+            | Key::Wifi
+            | Key::Bluetooth
+            | Key::Radios
+            | Key::Missed
+            | Key::Power => None,
         };
         match wish {
             // There is no such thing here, or nothing to change.

@@ -57,6 +57,9 @@ struct Arguments {
     /// Goes on with the session of another session manager, which was this process until now. It has left its notes there
     #[arg(long, value_name = "NUMBER", hide = true)]
     take_over: Option<RawFd>,
+    /// Let the power button turn the computer off without a question
+    #[arg(long)]
+    power_button_ends: bool,
     /// With --take-over: only says there whether it could
     #[arg(long, value_name = "NUMBER", hide = true)]
     answer_fd: Option<RawFd>,
@@ -171,6 +174,7 @@ fn run(arguments: Arguments) -> Result<()> {
         ready: take("--ready-fd", arguments.ready_fd)?,
         screen: take("--screen-fd", arguments.screen_fd)?,
         screen_owner: take("--screen-owner-fd", arguments.screen_owner_fd)?,
+        power_button_ends: arguments.power_button_ends,
     };
     in_one_thread(session::run(options, environment))
 }

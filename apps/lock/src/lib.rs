@@ -26,6 +26,7 @@ pub mod known;
 pub mod layouts;
 pub mod lock;
 pub mod person;
+pub mod power;
 pub mod secret;
 pub mod sleep;
 pub mod talk;

@@ -1,5 +1,6 @@
 //! The dialog that asks for the passphrase of the disk (nix/splash), on a computer with a German keyboard: a wrong one, the
-//! right one, and then how bright its banner is until the greeter is there. No console may show in between.
+//! right one, and then how bright its banner is until the greeter is there. No console may show in between. The power button
+//! works there as well.
 
 use doma_machines::*;
 use std::fs;
@@ -35,6 +36,16 @@ fn field() -> Picture {
 
 pub fn test() {
     let patience = Duration::from_secs(20);
+    machine().start();
+
+    subtest("The power button turns the computer off while the passphrase is asked for");
+    wait_until(PATIENCE, "nobody asks for the passphrase", || {
+        is_there("ask", 20, 138)
+    });
+    machine()
+        .qemu("system_powerdown", json!({}))
+        .expect("QEMU has a power button");
+    machine().wait_for_shutdown(PATIENCE);
     machine().start();
 
     subtest("It is night, and the disk is asked for in the words of the owner's keyboard");

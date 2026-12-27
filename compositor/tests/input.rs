@@ -1027,7 +1027,9 @@ fn every_picture_that_the_session_manager_knows_is_tried_here() {
     let table = table.split("#[cfg(test)]").next().unwrap();
     let keys = table.split('"').filter(|part| part.starts_with("XF86"));
     let mut count = 0;
-    for name in keys.filter(|name| *name != "XF86AudioPause") {
+    // Another level of a key that is there, and a button that has a test of its own.
+    let others = ["XF86AudioPause", "XF86PowerOff"];
+    for name in keys.filter(|name| !others.contains(name)) {
         assert!(
             PICTURES.iter().any(|(_, tried, _)| *tried == name),
             "{name}"
@@ -1246,4 +1248,67 @@ fn a_key_shows_all_windows_until_one_is_chosen() {
     session.tap(ALL_WINDOWS);
     assert!(!shows());
     assert_eq!(commands(&session.notices), shortcut("mine"));
+}
+
+/// Wherever somebody is, the button leads to a question. Only the greeter and the lock screen get it themselves.
+#[test]
+fn the_power_button_is_heard_everywhere() {
+    const POWER: u32 = 116;
+    let session = Session::start("800x600");
+    with_frames(&session);
+    let mut app = two_windows(&session);
+    session.call(|state| {
+        let list = [("ask".to_owned(), "XF86PowerOff".to_owned())];
+        assert_eq!(state.seat.shortcuts.set(list), [""; 0]);
+    });
+    let asks = |where_: &str| {
+        commands(&session.notices);
+        session.tap(POWER);
+        assert_eq!(commands(&session.notices), shortcut("ask"), "{where_}");
+    };
+    asks("in a window");
+    session.call(|state| {
+        let id = state.windows.wm.active().unwrap();
+        state.windows.wm.set_fullscreen(id, true, None);
+        state.windows_changed();
+    });
+    asks("in an app that fills the screen");
+    session.call(|state| {
+        let id = state.windows.wm.active().unwrap();
+        state.open_window_menu(id, (100.0, 100.0).into());
+    });
+    asks("in a menu");
+    assert!(session.call(|state| state.seat.window_menu().is_none()));
+    session.input(key_down(keys::ALT));
+    session.tap(keys::TAB);
+    asks("on the way to another window");
+    assert!(session.call(|state| state.seat.window_box().is_none()));
+    session.input(key_up(keys::ALT));
+    app.roundtrip();
+    assert!(!keys_seen(&app).contains(&(POWER, true)));
+    // Nobody is there who could ask, as in the moment after a lock screen has crashed.
+    session.call(|state| state.cover());
+    asks("behind a cover without a lock screen");
+}
+
+/// As the question of the power button does over a film.
+#[test]
+fn a_window_that_opens_is_in_front_of_an_app_that_fills_the_screen() {
+    let session = Session::start("800x600");
+    let mut film = session.app();
+    film.window("Film", (800, 600), RED);
+    session.call(|state| {
+        let id = state.windows.wm.active().unwrap();
+        state.windows.wm.set_fullscreen(id, true, None);
+        state.windows_changed();
+    });
+    film.roundtrip();
+    let mut taskbar = session.app();
+    taskbar.window("Shut down", (300, 200), GREEN);
+    session.rest();
+    assert_eq!(active(&session).as_deref(), Some("Shut down"));
+    let picture = session.picture("HEADLESS-1");
+    let green = |x, y| picture.pixel(x, y) == Some(GREEN);
+    let shown = (0..800).any(|x| (0..600).any(|y| green(x, y)));
+    assert!(shown, "it lies below the film");
 }

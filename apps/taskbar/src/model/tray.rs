@@ -338,6 +338,8 @@ pub enum Key {
     Touchpad(bool),
     /// Opens the list of what was missed.
     Missed,
+    /// Asks what the computer should do.
+    Power,
 }
 
 /// What shows for a moment after a key was pressed whose work can't be seen otherwise.
@@ -374,6 +376,7 @@ impl Key {
             "touchpad-on" => Key::Touchpad(true),
             "touchpad-off" => Key::Touchpad(false),
             "notifications" => Key::Missed,
+            "power-button" => Key::Power,
             _ => return None,
         })
     }
