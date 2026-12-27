@@ -216,23 +216,28 @@ impl Inside {
     }
 }
 
+/// As `/proc` writes it. While a process ends, its group is already -1.
+fn pid(text: &str) -> Option<Pid> {
+    Pid::from_raw(text.parse().ok().filter(|pid| *pid > 0)?)
+}
+
 /// Follows a shell to what it runs. A shell without a prompt doesn't give its programs a group of their own.
 fn last_child(of: Pid) -> Option<Pid> {
     let mut last = None;
     let mut at = of;
     // Deeper than that, nobody can say what the person means.
     for _ in 0..4 {
-        let pid = at.as_raw_nonzero();
-        let children = fs::read_to_string(format!("/proc/{pid}/task/{pid}/children")).ok()?;
+        let own = at.as_raw_nonzero();
+        let children = fs::read_to_string(format!("/proc/{own}/task/{own}/children")).ok()?;
         let front = |child: &Pid| {
             let stat = fs::read_to_string(format!("/proc/{}/stat", child.as_raw_nonzero())).ok()?;
             let rest = stat.rsplit_once(')')?.1;
             // The state, the parent, the group.
-            Pid::from_raw(rest.split_whitespace().nth(2)?.parse().ok()?)
+            pid(rest.split_whitespace().nth(2)?)
         };
         let next = children
             .split_whitespace()
-            .filter_map(|child| Pid::from_raw(child.parse().ok()?))
+            .filter_map(pid)
             .rfind(|child| front(child) == Some(of));
         let Some(next) = next else { break };
         last = Some(next);
