@@ -98,6 +98,10 @@ impl Windows {
         self.entries.iter().find(|entry| entry.id == Some(id))
     }
 
+    pub(crate) fn toplevel(&self, id: WindowId) -> Option<&ToplevelSurface> {
+        self.entry(id)?.toplevel()
+    }
+
     fn entry_of(&mut self, surface: &WlSurface) -> Option<&mut Entry> {
         self.entries.iter_mut().find(|entry| entry.is(surface))
     }
@@ -460,7 +464,10 @@ impl State {
         Some(Dress {
             window: id,
             app: info.app,
-            title: info.title,
+            title: match info.silent {
+                true => format!("{}{}", info.title, crate::answers::LATE).into(),
+                false => info.title,
+            },
             icon: self.windows.icons.get(&id).cloned(),
             size: info.content.size(),
             front: info.active && !self.is_search_in_front(),
@@ -663,13 +670,6 @@ impl State {
     pub fn activate_desktop(&mut self) {
         self.windows.wm.activate_desktop();
         self.windows_changed();
-    }
-
-    /// Asks the app to close it.
-    pub fn close_window(&mut self, id: WindowId) {
-        if let Some(toplevel) = self.windows.entry(id).and_then(Entry::toplevel) {
-            toplevel.send_close();
-        }
     }
 
     /// Maximizes it, or takes it back to its place.

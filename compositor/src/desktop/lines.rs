@@ -567,6 +567,13 @@ impl State {
         self.desktop.lines.news = true;
     }
 
+    /// Somebody wants to close a window whose app doesn't answer. The taskbar asks whether to end it.
+    pub(super) fn tell_wants_end(&mut self, id: WindowId) {
+        self.desktop
+            .lines
+            .tell(Topic::Windows, &ToProgram::WantsEnd { id: id.0 });
+    }
+
     pub(super) fn tell_lock_state(&mut self) {
         let state = self.desktop.lock.state;
         self.desktop
@@ -676,6 +683,7 @@ impl State {
             minimized: info.minimized,
             maximized: info.maximized,
             attention: info.attention,
+            silent: info.silent,
             icon: self.windows.icon_name(info.id),
         }
     }

@@ -243,6 +243,11 @@ pub enum ToProgram {
     WindowClosed {
         id: u64,
     },
+    /// Somebody wants to close a window whose app doesn't answer. To those who watch [`Topic::Windows`], so that one of them can
+    /// ask whether to end the app.
+    WantsEnd {
+        id: u64,
+    },
     /// `Super` was tapped: pressed and released, and nothing else in between.
     Super,
     /// A shortcut was pressed. Only to the session manager.
@@ -300,6 +305,7 @@ impl ToProgram {
             | ToProgram::Windows { .. }
             | ToProgram::WindowChanged { .. }
             | ToProgram::WindowClosed { .. }
+            | ToProgram::WantsEnd { .. }
             | ToProgram::Super
             | ToProgram::Shortcut { .. }
             | ToProgram::Touchpad { .. }

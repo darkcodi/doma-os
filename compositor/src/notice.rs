@@ -41,6 +41,8 @@ pub enum Notice {
     Bell {
         window: Option<WindowId>,
     },
+    /// Somebody wants to close this window, and its app doesn't answer. Only ending the app helps.
+    WantsEnd(WindowId),
     /// The loop ends after this turn.
     Stopping,
 }

@@ -128,6 +128,8 @@ pub struct Info {
     pub fullscreen: bool,
     /// It wants to be looked at, and hasn't been yet.
     pub attention: bool,
+    /// Its app hasn't answered for a while, see [`crate::answers`].
+    pub silent: bool,
     /// Dialogs can't, because the taskbar has no button for them.
     pub can_minimize: bool,
     pub can_maximize: bool,
@@ -163,6 +165,7 @@ pub(super) struct Window {
     /// A dialog that nobody has moved stays in the middle of its parent when it grows.
     pub centered: bool,
     pub attention: bool,
+    pub silent: bool,
     /// False after a restart, until the app has connected again. Such a window keeps its place in every list, but nobody sees
     /// it and nothing can be done with it.
     pub here: bool,

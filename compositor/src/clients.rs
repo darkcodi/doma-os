@@ -146,6 +146,8 @@ impl State {
             pid: OnceLock::new(),
             left: self.left.clone(),
         });
+        // An app that is busy for a moment reads the rest later, see [`crate::answers`]. The kernel gives as much as it allows.
+        let _ = rustix::net::sockopt::set_socket_send_buffer_size(&stream, 1 << 20);
         match self.display_handle.insert_client(stream, state.clone()) {
             Ok(client) => {
                 if let Ok(credentials) = client.get_credentials(&self.display_handle) {

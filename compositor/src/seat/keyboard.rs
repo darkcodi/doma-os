@@ -123,6 +123,12 @@ impl State {
         let found = keyboard.input(self, code, state, serial, time, |state, modifiers, key| {
             state.understand(code, pressed, alone, ours, modifiers, key)
         });
+        if pressed && found.is_none() {
+            let focus = keyboard.current_focus();
+            if let Some(window) = focus.and_then(|surface| self.windows.of_surface(&surface)) {
+                self.ask_for_answer(window);
+            }
+        }
         if pressed && found.is_some() && keyboard.modifier_state().alt {
             // The app saw Alt go down, but not this key. Told again that Alt is held, it doesn't take it for a tap on Alt
             // alone, which opens its menus.
@@ -236,6 +242,11 @@ impl State {
             let command = modifiers.ctrl || modifiers.alt || modifiers.logo;
             let letter = symbol.key_char().filter(|c| !c.is_control() && *c != ' ');
             self.seat.typed = !command && letter.is_some();
+            let focus = self.seat.keyboard.current_focus();
+            if focus.is_some_and(|surface| !self.has_room(&surface, false)) {
+                self.seat.swallowed.insert(code);
+                return FilterResult::Intercept(None);
+            }
             return FilterResult::Forward;
         }
         self.seat.swallowed.insert(code);

@@ -137,6 +137,16 @@ impl State {
     ) {
         let pointer = self.seat.pointer.clone();
         let focus = self.seat.hover.surface.clone();
+        if focus
+            .as_ref()
+            .is_some_and(|(surface, _)| !self.has_room(surface, true))
+        {
+            let to = self.seat.pointer_location() + delta;
+            return match crate::thirdparty::hold_pointer(self, to) {
+                Some(to) => self.pointer_moved_to(to, time),
+                None => {}
+            };
+        }
         pointer.relative_motion(
             self,
             focus,
@@ -186,6 +196,15 @@ impl State {
             } => Some((surface.clone(), *corner)),
             _ => None,
         };
+        // An app that is stuck has enough to read. The pointer moves all the same.
+        let stays = focus.as_ref().map(|(surface, _)| surface) == pointer.current_focus().as_ref();
+        let to = pointer
+            .current_focus()
+            .filter(|_| stays || pointer.is_grabbed());
+        if to.is_some_and(|surface| !self.has_room(&surface, true)) {
+            pointer.set_location(at);
+            return;
+        }
         self.seat.hover.surface = focus.clone();
         // While a button or a menu holds the pointer, frames don't hear of it.
         if !pointer.is_grabbed() && !dragging {
@@ -314,6 +333,13 @@ impl State {
         let at = self.seat.pointer_location();
         let under = self.under(at);
         // A menu that is open closes with a click elsewhere, and Smithay sees to that. The click then goes on.
+        if let Under::Surface { surface, .. } = &under
+            && !self.has_room(surface, false)
+        {
+            self.click(&under);
+            self.seat.hover.swallowed.push(button);
+            return;
+        }
         let held = pointer.is_grabbed() && self.popup_grab.is_none();
         if held {
             pointer.button(self, &event);
@@ -348,6 +374,13 @@ impl State {
                 event.serial = SERIAL_COUNTER.next_serial();
                 pointer.button(self, &event);
                 pointer.frame(self);
+                if let Under::Surface {
+                    of: Owner::Window(window),
+                    ..
+                } = &under
+                {
+                    self.ask_for_answer(*window);
+                }
             }
         }
     }
@@ -468,6 +501,11 @@ impl State {
     pub(super) fn scroll(&mut self, frame: AxisFrame) {
         self.seat.tap.spoil();
         let pointer = self.seat.pointer.clone();
+        if let Some(surface) = pointer.current_focus()
+            && !self.has_room(&surface, true)
+        {
+            return;
+        }
         pointer.axis(self, frame);
         pointer.frame(self);
     }

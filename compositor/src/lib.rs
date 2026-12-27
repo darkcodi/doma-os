@@ -25,6 +25,7 @@
 //! | [`wm`] | Where windows are and which one is active. No Wayland, no drawing |
 //! | [`windows`] | Between the two: tells `wm` what apps do, and apps what came of it |
 //! | [`seat`] | What a person does, and who gets it |
+//! | `answers` | Whether apps still answer when somebody uses them |
 //! | [`displays`], [`frame`] | Which displays there are, and when each of them draws |
 //! | [`backend`], [`input`] | Where pictures go, and where displays, keys and clicks come from |
 //! | [`scene`] | The one list of everything that shows, and how it becomes a picture |
@@ -93,6 +94,7 @@
 // The documentation is for people who work on this crate, and leads them to functions that nobody else can call.
 #![allow(rustdoc::private_intra_doc_links)]
 
+pub mod answers;
 pub mod backend;
 pub mod clients;
 pub mod cover;

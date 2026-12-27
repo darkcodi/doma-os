@@ -130,6 +130,7 @@ impl Wm {
             maximized: window.maximized,
             fullscreen,
             attention: window.attention,
+            silent: window.silent,
             can_minimize: !dialog,
             can_maximize: !dialog && !fixed,
             can_resize: !fixed,

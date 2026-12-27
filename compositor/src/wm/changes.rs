@@ -123,7 +123,12 @@ impl Wm {
 /// Everything the frame shows, apart from its size.
 fn face(info: &Info) -> impl PartialEq {
     (
-        (info.title.clone(), info.app.clone(), info.attention),
+        (
+            info.title.clone(),
+            info.app.clone(),
+            info.attention,
+            info.silent,
+        ),
         (info.active, info.maximized),
         (info.can_minimize, info.can_maximize, info.can_resize),
     )

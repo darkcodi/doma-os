@@ -195,6 +195,7 @@ impl Wm {
                 hold_bottom: false,
                 centered: false,
                 attention: false,
+                silent: false,
                 here: true,
                 used: self.clock,
             },
@@ -376,6 +377,11 @@ impl Wm {
         self.with(id, |window| {
             replace(&mut window.attention, active != Some(id))
         });
+    }
+
+    /// Its app is late with an answer, or has given it after all.
+    pub fn set_silent(&mut self, id: WindowId, silent: bool) {
+        self.with(id, |window| replace(&mut window.silent, silent));
     }
 
     /// Apps repeat themselves, some of them with every picture. `change` says whether something is different, and only then
@@ -823,6 +829,7 @@ impl Wm {
                     hold_bottom: false,
                     centered: false,
                     attention: window.attention,
+                    silent: false,
                     here: false,
                     used: window.used.min(LAST),
                 },

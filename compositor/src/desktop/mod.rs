@@ -104,6 +104,7 @@ pub(crate) fn notice(state: &mut State, notice: &Notice) {
             state.tell_displays();
         }
         Notice::ClientLeft { .. } => state.lock_screen_may_be_gone(),
+        Notice::WantsEnd(id) => state.tell_wants_end(*id),
         Notice::Stopping => state.save_now(),
         _ => {}
     }

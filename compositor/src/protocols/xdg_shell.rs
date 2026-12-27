@@ -14,7 +14,8 @@ use smithay::{
     utils::{Logical, Point, Serial},
     wayland::{
         shell::xdg::{
-            PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState,
+            PopupSurface, PositionerState, ShellClient, ToplevelSurface, XdgShellHandler,
+            XdgShellState,
         },
         xdg_toplevel_tag::XdgToplevelTagHandler,
     },
@@ -47,6 +48,10 @@ fn edges(edge: ResizeEdge) -> Edges {
 impl XdgShellHandler for State {
     fn xdg_shell_state(&mut self) -> &mut XdgShellState {
         &mut self.protocols.xdg_shell
+    }
+
+    fn client_pong(&mut self, client: ShellClient) {
+        self.has_answered(&client);
     }
 
     fn new_toplevel(&mut self, surface: ToplevelSurface) {

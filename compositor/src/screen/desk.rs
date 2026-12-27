@@ -286,6 +286,7 @@ impl Desk<'_> {
             minimized: false,
             maximized: false,
             attention: false,
+            silent: false,
             icon: None,
         };
         match &listed.what {

@@ -79,6 +79,7 @@ pub struct State {
     pub desktop: desktop::Desktop,
     pub screen: screen::Screen,
     pub thirdparty: thirdparty::ThirdParty,
+    pub answers: crate::answers::Answers,
 
     /// `WAYLAND_DISPLAY` for apps that are started from here. `None` if only the session manager knows it.
     pub app_socket: Option<OsString>,
@@ -115,6 +116,7 @@ impl State {
         let seat = Seat::new(&display_handle, &options.keyboard)?;
         Ok(State {
             thirdparty: thirdparty::ThirdParty::new(&display_handle, &loop_handle, seat.handle()),
+            answers: Default::default(),
             seat,
             protocols: Protocols::new(&display_handle, &clock),
             cursor: Cursor::new(options.cursor.clone()),
