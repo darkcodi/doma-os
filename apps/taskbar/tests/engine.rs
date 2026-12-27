@@ -39,6 +39,10 @@ impl Running {
     }
 
     async fn start_with(bus: Option<&Bus>, patience: Duration) -> Running {
+        Running::start_in(bus, patience, Places::from_environment(|_| None)).await
+    }
+
+    async fn start_in(bus: Option<&Bus>, patience: Duration, places: Places) -> Running {
         let network = Arc::new(FakeNetwork::new());
         let (tell, news) = mpsc::unbounded_channel();
         let (orders, sent) = mpsc::unbounded_channel();
@@ -58,7 +62,7 @@ impl Running {
                 keyboard_light: Arc::new(doma_platform::keyboard_light::FakeKeyboardLight::new()),
                 tailscale: Arc::new(FakeTailscale::absent()),
             }))),
-            places: Places::from_environment(|_| None),
+            places,
             items: vec![],
             clock: Some(now.clone()),
             patience,
@@ -373,6 +377,45 @@ async fn the_profile_service_comes_changes_goes_and_comes_back() {
         .await;
     let _again = profile.serve(&bus).await;
     running.until(|bar| count(bar) == Some(2)).await;
+}
+
+/// Undo moves the link to a set that is still on the disk, and no job says so.
+#[tokio::test]
+async fn another_set_of_apps_is_found_without_a_job() {
+    let folder = tempfile::tempdir().unwrap();
+    let link = folder.path().join("profile");
+    let relink = |set: &str| {
+        let new = folder.path().join("new");
+        std::os::unix::fs::symlink(set, &new).unwrap();
+        std::fs::rename(&new, &link).unwrap();
+    };
+    for set in ["empty", "firefox"] {
+        std::fs::create_dir_all(folder.path().join(set).join("share/applications")).unwrap();
+    }
+    std::fs::write(
+        folder
+            .path()
+            .join("firefox/share/applications/firefox.desktop"),
+        "[Desktop Entry]\nType=Application\nName=Firefox\nExec=firefox\n",
+    )
+    .unwrap();
+    relink("empty");
+    let places = Places::from_environment(|name| {
+        (name == "XDG_DATA_DIRS").then(|| link.join("share").into_os_string())
+    });
+    let bus = Bus::start();
+    let connection = Profile::default().serve(&bus).await;
+    let mut running = Running::start_in(Some(&bus), engine::PATIENCE, places).await;
+    let has_firefox = |bar: &Taskbar| bar.quick().iter().any(|app| app.id == "firefox");
+    running.until(|bar| count(bar) == Some(0)).await;
+    assert!(!has_firefox(&running.bar));
+    for (set, is_there) in [("firefox", true), ("empty", false)] {
+        relink(set);
+        Profile::status_changed(&emitter(&connection))
+            .await
+            .unwrap();
+        running.until(|bar| has_firefox(bar) == is_there).await;
+    }
 }
 
 #[tokio::test]

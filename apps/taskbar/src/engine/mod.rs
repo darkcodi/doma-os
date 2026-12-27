@@ -13,7 +13,7 @@ pub use clock::fixed as fixed_clock;
 pub use services::PATIENCE;
 pub use system::System;
 
-use crate::installed::Places;
+use crate::installed::{AsOf, Places};
 use crate::model::apps::Catalog;
 use crate::model::tray::Wish;
 use crate::model::{How, News, Order, Refusal, Reply, Sent, Ticket};
@@ -22,11 +22,11 @@ use doma_platform::region::RegionState;
 use doma_profile::{Change, Computers};
 use std::os::fd::AsRawFd;
 use std::pin::Pin;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::Interest;
 use tokio::io::unix::AsyncFd;
-use tokio::sync::{OnceCell, mpsc, oneshot, watch};
+use tokio::sync::{Notify, OnceCell, mpsc, oneshot, watch};
 use zbus::Connection;
 
 /// How long the taskbar needs to say that the computer goes down.
@@ -85,10 +85,20 @@ pub async fn run(setup: Setup, mut orders: mpsc::UnboundedReceiver<Sent>, tell: 
             parts.join_all().await;
         }
     });
+    // Rings with each status of the profile service.
+    let status = Arc::new(Notify::new());
     if let Some(bus) = &session_bus {
+        let (rings, tell_profile) = (status.clone(), tell.clone());
+        let tell_profile = Arc::new(move |news| {
+            let is_status = matches!(news, News::Status(_));
+            tell_profile(news);
+            if is_status {
+                rings.notify_one();
+            }
+        });
         tasks.spawn(services::follow_profile(
             bus.clone(),
-            tell.clone(),
+            tell_profile,
             patience,
         ));
         tasks.spawn(services::follow_missed(bus.clone(), tell.clone()));
@@ -108,14 +118,23 @@ pub async fn run(setup: Setup, mut orders: mpsc::UnboundedReceiver<Sent>, tell: 
         system: known,
         places,
         to_items,
-        catalog: Mutex::default(),
+        catalog: tokio::sync::Mutex::default(),
         tell: tell.clone(),
     });
-    hands.read_apps().await;
+    hands.read_apps(Read::Anyway).await;
 
-    while let Some(sent) = orders.recv().await {
+    loop {
         let hands = hands.clone();
-        tasks.spawn(async move { hands.answer(sent).await });
+        tokio::select! {
+            sent = orders.recv() => {
+                let Some(sent) = sent else { break };
+                tasks.spawn(async move { hands.answer(sent).await });
+            }
+            // Another set of apps can count without any job, such as after an Undo.
+            () = status.notified() => {
+                tasks.spawn(async move { hands.read_apps(Read::IfMoved).await });
+            }
+        }
         // Finished ones would add up.
         while tasks.try_join_next().is_some() {}
     }
@@ -127,9 +146,16 @@ struct Hands {
     system: Arc<OnceCell<System>>,
     places: Arc<Places>,
     to_items: mpsc::UnboundedSender<sni::Request>,
-    /// What was told last.
-    catalog: Mutex<Option<Catalog>>,
+    /// What was told last, and what the disk said then. Held by whoever reads.
+    catalog: tokio::sync::Mutex<(AsOf, Option<Catalog>)>,
     tell: Tell,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Read {
+    Anyway,
+    /// Only if the folders with the apps are others by now, or have changed.
+    IfMoved,
 }
 
 fn deadline(order: &Order) -> Duration {
@@ -224,7 +250,7 @@ impl Hands {
             Order::System(wish) => self.system()?.make(wish).await.map(done),
             Order::LookForNetworks => self.system()?.look().await.map(done),
             Order::ReadApps => {
-                self.read_apps().await;
+                self.read_apps(Read::Anyway).await;
                 Ok(Reply::Done)
             }
             Order::Item(key, what) => {
@@ -249,20 +275,22 @@ impl Hands {
     }
 
     /// Looks which apps are installed, and says so if that is different from the last time.
-    async fn read_apps(&self) {
-        let places = self.places.clone();
-        let read = tokio::task::spawn_blocking(move || (places.read(), places.recent()));
-        let Ok((catalog, recent)) = read.await else {
+    async fn read_apps(&self, when: Read) {
+        let mut known = self.catalog.lock().await;
+        let (places, before) = (self.places.clone(), known.0.clone());
+        let read = tokio::task::spawn_blocking(move || {
+            // First, or a change while it reads would be missed.
+            let now = places.as_of();
+            let reads = when == Read::Anyway || now != before;
+            reads.then(|| (now, places.read(), places.recent()))
+        });
+        let Ok(Some((now, catalog, recent))) = read.await else {
             return;
         };
         self.tell(News::Recent(recent));
-        let new = {
-            let mut last = self.catalog.lock().unwrap_or_else(|e| e.into_inner());
-            let new = last.as_ref() != Some(&catalog);
-            *last = Some(catalog.clone());
-            new
-        };
-        if new {
+        let is_new = known.1.as_ref() != Some(&catalog);
+        *known = (now, Some(catalog.clone()));
+        if is_new {
             self.tell(News::Apps(catalog));
         }
     }
