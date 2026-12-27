@@ -28,6 +28,7 @@ in
       doma.owner = lib.mkIf (!setup ? account) "visitor";
       doma.computer = "live";
       doma.previews = false;
+      doma.apps.fixed = true;
 
       # Nobody knows the computer beforehand.
       hardware.enableAllHardware = true;

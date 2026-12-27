@@ -18,6 +18,8 @@ in
   doma.computer = "preview";
   # A preview in a preview would have half the memory of half the memory.
   doma.previews = false;
+  # Nothing can be made in here, so what the profile has is all there is.
+  doma.apps.fixed = true;
 
   # The kernel is started directly. All that lasts is the home folder, and only until the owner has seen what is new in it.
   boot.loader.systemd-boot.enable = false;

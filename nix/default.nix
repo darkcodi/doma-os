@@ -275,7 +275,7 @@ in
           .nixosConfigurations.doma.config;
         pkgs = pkgsFor.${system};
         inherit nixosSystem fromFolder;
-        inherit (buildFor.${system}) finished;
+        inherit (buildFor.${system}) finished onDemand;
         inherit (buildFor.${system}.common) src;
         # What the programs are for a profile with other packages. That takes no second nixpkgs: it only counts that it is
         # a different one, and that nothing is taken from it.
@@ -290,6 +290,10 @@ in
               };
             };
           }).packages.${system}.finished;
+      };
+      app-set = import ./checks/app-set.nix {
+        pkgs = pkgsFor.${system};
+        nixpkgs = inputs.nixpkgs.outPath;
       };
       finished-programs = import ./checks/programs.nix {
         pkgs = pkgsFor.${system};

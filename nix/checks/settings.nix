@@ -11,6 +11,8 @@
   src,
   # The settings of the example, for a Doma whose `nix/programs.json` says this.
   listing,
+  # What Doma's programs answer to in a session, from `nix/package.nix`.
+  onDemand,
 }:
 let
   inherit (pkgs) lib;
@@ -85,6 +87,14 @@ let
     };
   };
   names = config: map lib.getName config.environment.systemPackages;
+  # Where every session looks for the apps of its owner, and what is known about them.
+  place = config: config.environment.etc."profiles/per-user/amber".source;
+  link = "/nix/var/nix/profiles/per-user/amber/profile";
+  made = config: import config.doma.recorded."make-apps.nix";
+  plan = set: builtins.unsafeDiscardStringContext set.drvPath;
+  folders = lib.genAttrs [ "amber" "apart" ] (
+    name: (fromFolder (./folders + "/${name}")).nixosConfigurations
+  );
   # What a system does about its clock.
   clock =
     config:
@@ -104,20 +114,213 @@ let
     config:
     map (folder: folder.dirPath) config.environment.persistence."/persistent/system".directories;
 
-  inherit (import ../apps.nix { inherit lib; }) lookUp;
+  inherit (import ../app-set/apps.nix { inherit lib; }) lookUp;
   problem = name: (lookUp pkgs name).problem or null;
   refused = value: !(builtins.tryEval (builtins.deepSeq value value)).success;
 
   tests = {
+    # Apps are links beside the system, from its own nixpkgs.
     apps = {
-      expr = map (name: lib.elem name (names full)) [
-        "hello"
-        "kate"
-      ];
+      expr = {
+        in-the-system = lib.intersectLists (names full) [
+          "hello"
+          "kate"
+        ];
+        inherit (full.doma.apps.set) names;
+        from-the-same-nixpkgs = lib.subtractLists full.doma.apps.set.parts (
+          map toString [
+            pkgs.hello
+            pkgs.kdePackages.kate
+          ]
+        );
+        place = place full;
+      };
+      expected = {
+        in-the-system = [ ];
+        names = {
+          apps = [
+            "hello"
+            "kdePackages.kate"
+          ];
+          in-system = [ ];
+        };
+        from-the-same-nixpkgs = [ ];
+        place = link;
+      };
+    };
+    # What the profile service makes with the file in the system is the set that the system would bring along. The order of the
+    # names and a name that is there twice change nothing.
+    the-maker-of-a-system-makes-its-set = {
+      expr = plan (
+        made full {
+          apps = ''["kdePackages.kate", "hello", "hello"]'';
+        }
+      );
+      expected = plan full.doma.apps.set;
+    };
+    # A part of the system only counts from there. Steam needs settings as well, and both are true of its one name.
+    apps-that-need-the-system =
+      let
+        config = configWith {
+          setup.software.apps = [
+            "steam"
+            "hello"
+            "bitwarden-desktop"
+          ];
+        };
+      in
+      {
+        expr = {
+          in-the-system = lib.subtractLists (names config) [
+            "steam"
+            "bitwarden-desktop"
+          ];
+          steam = [
+            plain.programs.steam.enable
+            config.programs.steam.enable
+          ];
+          inherit (config.doma.apps.set) names;
+          in-the-set = lib.length config.doma.apps.set.parts;
+        };
+        expected = {
+          in-the-system = [ ];
+          steam = [
+            false
+            true
+          ];
+          names = {
+            apps = [ "hello" ];
+            in-system = [
+              "bitwarden-desktop"
+              "steam"
+            ];
+          };
+          in-the-set = 1;
+        };
+      };
+    # Or each new wallpaper would seem to need new sets, and an app would seem to need a new system.
+    the-maker-only-changes-with-nixpkgs = {
+      expr = folders.apart.doma.config.doma.recorded."make-apps.nix";
+      expected = folders.amber.doma.config.doma.recorded."make-apps.nix";
+    };
+    # The folder says whether somebody else makes the set.
+    a-system-brings-its-apps-along-unless-they-are-apart = {
+      expr = lib.mapAttrs (
+        _: systems:
+        let
+          inherit (systems.doma) config;
+        in
+        {
+          has-them = config.doma.recorded ? apps;
+          first-link = config.systemd.tmpfiles.settings.doma-apps ? ${link};
+          place = place config;
+        }
+      ) folders;
+      expected = {
+        amber = {
+          has-them = true;
+          first-link = true;
+          place = link;
+        };
+        apart = {
+          has-them = false;
+          first-link = false;
+          place = link;
+        };
+      };
+    };
+    # Nothing can be made in a preview or in a live system, so both have their apps for good, and no tools for others.
+    apps-that-stay-as-they-are = {
+      expr =
+        let
+          of =
+            { config, ... }:
+            {
+              place = place config == config.doma.apps.set;
+              files = lib.intersectLists (lib.attrNames config.doma.recorded) [
+                "apps"
+                "apps-fixed"
+                "make-apps.nix"
+              ];
+              makes-a-link = config.systemd.tmpfiles.settings ? doma-apps;
+            };
+        in
+        lib.genAttrs [ "preview" "installer" ] (name: of folders.amber.${name});
+      expected =
+        lib.genAttrs
+          [
+            "preview"
+            "installer"
+          ]
+          (_: {
+            place = true;
+            files = [
+              "apps"
+              "apps-fixed"
+            ];
+            makes-a-link = false;
+          });
+    };
+    # The computer that an image is for starts with all of its apps, and can make another set without a network.
+    a-new-computer-has-its-apps =
+      let
+        target = folders.amber.installer.config.doma.image.targetFor {
+          hardware = {
+            firmware = true;
+            microcode = "amd";
+            disk = [ ];
+          };
+        };
+      in
+      {
+        expr = {
+          set = plan target.doma.recorded.apps;
+          tools = lib.any (
+            one: one.name or "" == "inputDerivation-doma-apps"
+          ) target.system.extraDependencies;
+        };
+        expected = {
+          set = plan folders.amber.doma.config.doma.apps.set;
+          tools = true;
+        };
+      };
+    # What it will have after the installation, and not what it has.
+    a-lightweight-image-names-its-apps = {
+      expr = builtins.fromJSON (place folders.amber.installer-lightweight.config).text;
+      expected = folders.amber.doma.config.doma.apps.set.names;
+    };
+    # Or an app would miss a folder that it had as a part of the system.
+    the-set-has-the-folders-of-the-system = {
+      expr = lib.subtractLists (import ../app-set/folders.nix) plain.environment.pathsToLink;
+      expected = [ ];
+    };
+    no-app-answers-for-doma = {
+      expr = import ../app-set/bus-names.nix;
+      expected = lib.attrNames onDemand;
+    };
+    plugins-for-sound-are-found = {
+      expr =
+        let
+          line = lib.findFirst (lib.hasPrefix "LV2_PATH ") "" (
+            lib.splitString "\n" plain.environment.etc."pam/environment".text
+          );
+        in
+        map (folder: lib.hasInfix folder line) [
+          "@{HOME}/.lv2:"
+          "/etc/profiles/per-user/@{PAM_USER}/lib/lv2:"
+          "/run/current-system/sw/lib/lv2"
+        ];
       expected = [
         true
         true
+        true
       ];
+    };
+    the-list-of-apps-that-need-the-system-is-for-this-nixpkgs = {
+      expr = lib.hasInfix "nixpkgs ${lib.substring 0 12 (lib.importJSON ../catalog/sources.json).nixpkgs.revision}" (
+        builtins.readFile ../../crates/profile/src/needs-system.txt
+      );
+      expected = true;
     };
     an-app-that-isnt-there = {
       expr = problem "blendr";
@@ -144,11 +347,7 @@ let
       expected = ''software.apps: "hello.overrideAttrs" is a part of nixpkgs, but not an app.'';
     };
     an-app-that-isnt-there-stops-the-build = {
-      expr = refused (
-        names (configWith {
-          setup.software.apps = [ "blendr" ];
-        })
-      );
+      expr = refused (plan (configWith { setup.software.apps = [ "blendr" ]; }).doma.apps.set);
       expected = true;
     };
 
@@ -796,6 +995,13 @@ let
         ]
       ];
     };
+    # It would take the place that leads to the apps of the profile.
+    home-manager-leaves-the-apps-alone = {
+      expr = place (configWith {
+        more.doma.home = [ (home: { home.packages = [ home.pkgs.hello ]; }) ];
+      });
+      expected = link;
+    };
 
     # Or every update of the owner's packages would compile Doma again (docs/ARCHITECTURE.md, "Finished programs").
     finished-programs-fit-every-profile = {
@@ -860,7 +1066,7 @@ let
         in
         [
           config.networking.hostName
-          (lib.elem "blender" (names config))
+          (lib.elem "blender" config.doma.apps.set.names.apps)
           (lib.attrNames config.doma.recorded)
           (lib.isString config.system.build.toplevel.drvPath)
         ];
@@ -868,8 +1074,11 @@ let
         "desktop"
         true
         [
+          "apps"
           "flake.lock"
           "hardware.json"
+          "make-apps.nix"
+          "needs-system.txt"
           "qemu"
           "setup.json"
           "snapshot.json"

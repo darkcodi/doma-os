@@ -21,6 +21,7 @@ let
 
   # The system that gets installed, for hardware that nobody knows yet. Two of them, because the parts that differ are the
   # ones that every computer has its own of. One also opens a password, which takes programs of its own.
+  # Each has its set of apps in it, and what puts another set together (`../modules/apps.nix`).
   targets = [
     (cfg.targetFor {
       hardware = {
@@ -134,6 +135,12 @@ in
       efiSplashImage = "${config.doma.build.splash.menu}/ground.png";
     };
     image.baseName = lib.mkForce "doma";
+
+    # The apps of a lightweight image come with the installation (`crates/installer/src/try_apps.rs`). Until then, the live desktop
+    # has their names, so that nothing in it calls them missing.
+    environment.etc."profiles/per-user/${config.doma.owner}".source = lib.mkIf cfg.lightweight (
+      lib.mkForce (pkgs.writeTextDir "doma/apps.json" "${builtins.toJSON target.doma.apps.set.names}\n")
+    );
 
     system.build.domaImage = pkgs.runCommand "doma-image" { nativeBuildInputs = [ pkgs.jq ]; } (
       ''

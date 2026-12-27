@@ -20,7 +20,8 @@ in
   config = lib.mkIf (config.doma.home != [ ]) {
     home-manager = {
       useGlobalPkgs = true;
-      useUserPackages = true;
+      # Otherwise it would take the place that leads to the apps of the profile (`apps.nix`).
+      useUserPackages = false;
       # A file the owner made stays, under another name.
       backupFileExtension = "before-doma";
       users.${owner} = {

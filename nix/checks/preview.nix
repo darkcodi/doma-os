@@ -30,6 +30,9 @@ let
               busctl list --acquired --activatable --no-legend | grep -c 'os\.doma\.' > ~/helpers
               touch /nix/store/x 2> /dev/null || echo read-only > ~/store
               sudo -n id --user --name > ~/sudo
+              # From the set of apps, which this system has for good.
+              hello > ~/app
+              cat /etc/profiles/per-user/visitor/doma/apps.json > ~/apps
               systemctl --failed --no-legend --plain > ~/failed
               sync
               # Not a line on the console, where the system writes whenever it likes.
@@ -90,7 +93,7 @@ pkgs.runCommand "doma-preview"
     wait $machine
 
     cd home
-    head -v who root profile helpers store sudo failed
+    head -v who root profile helpers store sudo app apps failed
     [ "$(< who)" = visitor ]
     [ "$(< root)" = tmpfs ]
     # The one that was put there, and not an empty folder in its place.
@@ -98,6 +101,8 @@ pkgs.runCommand "doma-preview"
     [ "$(< helpers)" = 0 ]
     [ "$(< store)" = read-only ]
     [ "$(< sudo)" = root ]
+    [ "$(< app)" = "Hello, world!" ]
+    [ "$(< apps)" = '{"apps":["hello"],"in-system":[]}' ]
     [ ! -s failed ]
     # What the account has made belongs to whoever looks at it from outside.
     [ "$(stat --format %u who)" = "$(id -u)" ]

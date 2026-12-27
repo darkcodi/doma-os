@@ -19,6 +19,7 @@
     inputs.disko.nixosModules.disko
     inputs.home-manager.nixosModules.home-manager
     inputs.impermanence.nixosModules.impermanence
+    (import ./apps.nix { nixpkgs = inputs.nixpkgs.outPath; })
     ./boot.nix
     ./boot-menu.nix
     ./clipboard.nix

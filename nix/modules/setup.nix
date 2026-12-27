@@ -7,7 +7,12 @@
 }:
 let
   inherit (config.doma) setup files owner;
-  inherit (import ../apps.nix { inherit lib; }) findApp;
+  inherit (import ../app-set/apps.nix { inherit lib; }) findApp;
+  # All others are in the set of apps (`apps.nix`).
+  needsSystem = import ../app-set/needs-system.nix {
+    inherit lib;
+    list = ../../crates/profile/src/needs-system.txt;
+  };
 
   # Services this build has a switch for. The same ones are in `crates/profile/src/schema.rs`.
   switches = [
@@ -65,7 +70,8 @@ let
   ) (lib.splitString "," setup.system.keyboard);
 in
 {
-  # Apps, by their names in nixpkgs. Doma has said that some aren't free, and the owner has decided.
+  # Apps, by their names in nixpkgs. Doma has said that some aren't free, and the owner has decided. (`../app-set` has the same
+  # setting for all others.)
   nixpkgs.config.allowUnfree = true;
   nixpkgs.overlays = [
     (
@@ -82,7 +88,7 @@ in
       }
     )
   ];
-  environment.systemPackages = map (findApp pkgs) setup.software.apps;
+  environment.systemPackages = map (findApp pkgs) (lib.filter needsSystem setup.software.apps);
   # Games for Windows and older ones need more than a package.
   programs.steam.enable = lib.elem "steam" setup.software.apps;
 

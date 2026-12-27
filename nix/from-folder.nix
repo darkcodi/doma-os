@@ -4,6 +4,7 @@
 #   snapshot.json   what the version consists of
 #   hardware.json   the computer's name and hardware settings. Missing for previews and images
 #   flake.lock      every version it uses. The system only passes it on, for the next one
+#   apps-apart      empty. Whoever builds the system makes the set of apps beside it (modules/apps.nix)
 #   assets/…        files that the setup names, and secrets/ with encrypted passwords
 #
 # The folder is data. Nothing in it is ever run, and its own path never gets into a system: every new wallpaper would
@@ -81,10 +82,11 @@ in
     system.stateVersion = "26.11";
   };
 
-  # And what it says about the one computer it is for.
+  # And what it says about the one computer it is for. A preview and an image always bring their apps along.
   computer = {
     doma.computer = machine.computer;
     doma.hardware = machine.hardware;
+    doma.apps.inside = !exists "apps-apart";
   };
 
   platform = if exists "hardware.json" then machine.hardware.platform else "x86_64-linux";
