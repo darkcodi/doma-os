@@ -20,6 +20,7 @@
 mod apps;
 mod bad_update;
 mod boot_menu;
+mod commits;
 mod events;
 mod firefox;
 mod from_linux;
@@ -58,6 +59,7 @@ pub const ALL: &[(&str, fn())] = tests! {
     apps
     bad_update
     boot_menu
+    commits
     events
     firefox
     from_linux

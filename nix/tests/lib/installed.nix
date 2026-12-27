@@ -16,10 +16,12 @@
   revision ? null,
   # Only for the version it starts with.
   more ? { },
+  # For all versions: a folder like `build`, and the modules that it adds.
+  build ? "nix/tests/lib/build",
+  modules ? [ ],
 }:
 let
   inherit (inputs.nixpkgs) lib;
-  build = "nix/tests/lib/build";
 
   setup = lib.recursiveUpdate (lib.importJSON ../../checks/setup.json) {
     name = "Installed";
@@ -84,7 +86,8 @@ let
           system.stateVersion = "26.11";
         }
         more
-      ];
+      ]
+      ++ modules;
     }).config;
 
   # Putting a version together takes tools that no running system has. They are taken from the plan of another version, with
