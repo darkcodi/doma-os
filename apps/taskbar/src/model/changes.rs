@@ -157,10 +157,12 @@ impl Known {
         if job.kind != "build" {
             return;
         }
+        // An older build may go on for a while and end after a newer one has begun. That one counts.
+        if self.build.as_ref().is_some_and(|b| place(b) > place(&job)) {
+            return;
+        }
         match job.state {
             JobState::Running | JobState::Waiting => self.build = Some(job),
-            // An older build may end after a newer one has begun. Its result doesn't count.
-            _ if self.build.as_ref().is_some_and(|b| b.id != job.id) => {}
             _ => self.build = None,
         }
     }
@@ -236,13 +238,17 @@ impl Known {
             };
             // One of several, and not one that only stands in line.
             let one = coming.iter().find(|one| job(one).is_some());
+            // Or all of them together, such as after a system update.
+            let mut together = self.apps.values().filter(|job| job.about.is_none());
+            let together = together.find(|job| one.is_none() && !job.text.trim().is_empty());
             let one = one.unwrap_or(first);
             let name = name(one, apps);
-            let text = match one.difference.text.ends_with("removed") {
-                true => format!("Taking {name} out"),
-                false => format!("Getting {name} ready"),
+            let text = match (together, one.difference.text.ends_with("removed")) {
+                (Some(job), _) => super::plain(&job.text, 100),
+                (None, true) => format!("Taking {name} out"),
+                (None, false) => format!("Getting {name} ready"),
             };
-            let percent = job(one).and_then(|job| job.percent);
+            let percent = together.or(job(one)).and_then(|job| job.percent);
             return line(text, Tone::Plain, Some(percent.unwrap_or(0).min(100)));
         }
         match in_state(PendingState::Failed).as_slice() {
@@ -288,6 +294,11 @@ impl Known {
         }
         None
     }
+}
+
+/// Jobs are numbered in the order in which they start.
+fn place(job: &Job) -> Option<u64> {
+    job.id.rsplit('-').next()?.parse().ok()
 }
 
 /// The name in the profile, if this change installs or removes an app.
@@ -464,6 +475,10 @@ mod tests {
         };
         let blender = "Getting Blender ready".to_owned();
         assert_eq!(bar(&known), (blender, Tone::Plain, Some(0)));
+        let mut all = about("job-0", "", JobState::Running, Some(20));
+        (all.about, all.text) = (None, "Getting your apps ready".into());
+        known.job(all.clone());
+        assert_eq!(bar(&known), (all.text, Tone::Plain, Some(20)));
         // GIMP comes first, and the build of something else has another number. It isn't over before the apps are there.
         known.job(job("job-1", JobState::Running, Some(90)));
         known.job(about("job-2", "gimp", JobState::Running, Some(40)));
@@ -471,6 +486,7 @@ mod tests {
         assert_eq!(bar(&known), (gimp, Tone::Plain, Some(40)));
         known.job(about("job-2", "gimp", JobState::Done, None));
         known.job(job("job-1", JobState::Done, None));
+        known.job(about("job-0", "", JobState::Done, None));
         assert!(known.apps.is_empty());
         let pending = &mut known.status.as_mut().unwrap().pending;
         pending.drain(..2);
@@ -514,6 +530,7 @@ mod tests {
         let mut known = known(Status::default());
         known.job(job("job-1", JobState::Running, Some(90)));
         known.job(job("job-2", JobState::Running, Some(5)));
+        known.job(job("job-1", JobState::Running, Some(95)));
         known.job(job("job-1", JobState::Cancelled, None));
         assert_eq!(known.build.as_ref().map(|b| b.id.as_str()), Some("job-2"));
         let mut push = job("job-3", JobState::Running, None);

@@ -1305,7 +1305,7 @@ impl Share {
                 // What the answer to an earlier question says is older than this.
                 let id = job.id.clone();
                 self.desk.forget(|why| *why == Why::Job(id.clone()));
-                self.moved(job);
+                self.moved(*job);
             }
             News::Changed => {
                 self.desk.ask_anew(Why::Setup, Ask::Setup);

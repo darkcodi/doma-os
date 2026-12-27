@@ -144,7 +144,7 @@ impl Listener {
                 Some(job) = self.jobs.next() => {
                     let args = job.args().ok();
                     match args.and_then(|a| serde_json::from_str(&a.job).ok()) {
-                        Some(job) => News::Job(job),
+                        Some(job) => News::Job(Box::new(job)),
                         // Another version of Doma says something this one doesn't understand.
                         None => continue,
                     }

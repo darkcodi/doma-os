@@ -1742,6 +1742,14 @@ impl About {
         if matches!(&*job.kind, "look-for-updates" | "update") {
             self.versions_moved(job);
         } else if job.kind == "build" || job.kind == "activate" {
+            // An older one can still wait for apps, and has nothing to do with the system.
+            if self
+                .working
+                .as_ref()
+                .is_some_and(|w| begun(w) > begun(&job))
+            {
+                return;
+            }
             if job.state == JobState::Failed {
                 // A failed build is in the status, with its reason. Nobody else says why a switch failed.
                 if job.kind == "activate" {
@@ -1814,7 +1822,7 @@ impl About {
             News::Job(job) => {
                 let id = job.id.clone();
                 self.desk.forget(|why| *why == Why::Job(id.clone()));
-                self.moved(job);
+                self.moved(*job);
             }
             News::Changed => self.ask_all(),
             News::StatusChanged => {
@@ -1934,6 +1942,11 @@ fn started(id: String) -> Job {
         code: None,
         result: None,
     }
+}
+
+/// Jobs are numbered in the order in which they start.
+fn begun(job: &Job) -> Option<u64> {
+    job.id.rsplit('-').next()?.parse().ok()
 }
 
 fn error(job: Job) -> Failure {

@@ -174,7 +174,7 @@ pub struct Asked {
 /// What the service says without being asked.
 #[derive(Debug, Clone, PartialEq)]
 pub enum News {
-    Job(Job),
+    Job(Box<Job>),
     /// Settings have changed, here or in the files.
     Changed,
     StatusChanged,

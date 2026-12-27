@@ -89,7 +89,7 @@ impl Desk {
         let job = self.fake.move_on(|job| {
             job.result = Some(serde_json::json!({ "display": "/run/preview.sock" }));
         });
-        self.news(News::Job(job));
+        self.news(News::Job(job.into()));
         assert!(self.desktop().is_running());
     }
 }
@@ -387,7 +387,9 @@ fn a_newer_version_is_taken_and_then_built() {
         ("Asking GitHub.", false)
     );
     desk.offers.updates = Some(newer());
-    desk.news(News::Job(job("look-1", "look-for-updates", JobState::Done)));
+    desk.news(News::Job(
+        job("look-1", "look-for-updates", JobState::Done).into(),
+    ));
     let newer_one = desk.about.newer(&now).unwrap();
     assert_eq!(newer_one.title, "Doma 1.0.1 is available");
     let text =
@@ -440,8 +442,8 @@ fn a_newer_version_is_taken_and_then_built() {
     assert!(desk.about.newer(&now).unwrap().busy);
     assert!(desk.fake.done.is_empty(), "nothing to build yet");
     let done = job("update-1", "update", JobState::Done);
-    desk.news(News::Job(done.clone()));
-    desk.news(News::Job(done));
+    desk.news(News::Job(done.clone().into()));
+    desk.news(News::Job(done.into()));
     assert_eq!(desk.fake.done, [Ask::Build], "once");
     // What was added to a branch is another version of the same build.
     desk.fake.status.pending = vec![Pending {
@@ -481,7 +483,7 @@ fn a_newer_version_on_its_way_can_be_stopped() {
         if mine {
             desk.act(Act::Update);
         }
-        desk.news(News::Job(getting.clone()));
+        desk.news(News::Job(getting.clone().into()));
         let newer_one = desk.about.newer(&now).unwrap();
         assert_eq!(
             newer_one.text,
@@ -495,7 +497,7 @@ fn a_newer_version_on_its_way_can_be_stopped() {
             assert_eq!(desk.about.newer(&now).unwrap().stop, Some(false));
         }
         getting.state = JobState::Cancelled;
-        desk.news(News::Job(getting.clone()));
+        desk.news(News::Job(getting.clone().into()));
         // As before the click, without a word about an error.
         assert_eq!(desk.about.newer(&now), before);
         assert_eq!(desk.about.trouble(), None);
@@ -577,16 +579,20 @@ fn another_build_waits_for_a_click() {
     desk.fake.status.pending = vec![pending(PendingState::Building, None)];
     desk.news(News::Changed);
     let job = desk.fake.move_on(|job| job.percent = Some(40));
-    desk.news(News::Job(job));
+    desk.news(News::Job(job.into()));
     let next = desk.about.next_build().unwrap();
     assert_eq!(next.text, "Building codeberg.org/mira/doma#main");
     // The activation helper says so, if nobody has uploaded finished programs.
     let compiling = "Compiling Doma, which takes long";
     let job = desk.fake.move_on(|job| job.text = compiling.into());
-    desk.news(News::Job(job));
+    desk.news(News::Job(job.into()));
     assert_eq!(desk.about.next_build().unwrap().text, compiling);
     let job = desk.fake.move_on(|job| job.text = "Building mandb".into());
-    desk.news(News::Job(job));
+    desk.news(News::Job(job.into()));
+    // One from before that waits for apps says nothing about it.
+    let mut older = desk.fake.move_on(|_| {});
+    (older.id, older.percent) = ("job-0".into(), Some(90));
+    desk.news(News::Job(older.into()));
     let next = desk.about.next_build().unwrap();
     assert_eq!((next.percent, next.can_activate), (Some(40), false));
     desk.act(Act::Activate);
@@ -883,7 +889,7 @@ fn a_try_starts_with_a_click_and_shows_how_far_it_is() {
         job.text = "Downloading Ardour".into();
         job.percent = Some(30);
     });
-    desk.news(News::Job(job));
+    desk.news(News::Job(job.into()));
     let state = &desk.desktop().preview.as_ref().unwrap().state;
     let text = "Downloading Ardour".into();
     assert_eq!(
@@ -905,7 +911,7 @@ fn a_preview_that_cant_start_leads_back_to_the_review() {
     desk.open(MIRA);
     desk.act(Act::Try(1));
     let job = desk.fake.fail("build-failed", "Ardour couldn’t be built.");
-    desk.news(News::Job(job));
+    desk.news(News::Job(job.into()));
     let desktop = desk.desktop();
     assert!(desktop.review && desktop.preview.is_none());
     assert_eq!(
@@ -1006,7 +1012,7 @@ fn after_a_crash_the_files_are_still_there() {
     let job = desk
         .fake
         .fail("crashed", "The preview has stopped by itself.");
-    desk.news(News::Job(job));
+    desk.news(News::Job(job.into()));
     let state = &desk.desktop().preview.as_ref().unwrap().state;
     assert!(matches!(state, PreviewState::Stopped(_)));
     assert_eq!(desk.did(|a| matches!(a, Ask::EndPreview(_))), 0);
@@ -1023,7 +1029,7 @@ fn shutting_it_down_from_the_inside_lists_the_files_too() {
     desk.run_preview();
     let files = serde_json::json!({ "new-files": [{ "path": "~/a.txt", "size": 1 }] });
     let job = desk.fake.finish(files);
-    desk.news(News::Job(job));
+    desk.news(News::Job(job.into()));
     assert_eq!(desk.words().text, "You made 1 file in this preview: a.txt");
     desk.press("throw-away");
     assert!(desk.about.desktops().is_empty());
@@ -1125,7 +1131,7 @@ fn a_review_and_a_click_come_before_anything_changes() {
     assert_eq!(desk.did(|a| *a == used), 1, "a second click does nothing");
     let done = serde_json::json!({ "generation": 13, "needs-restart": true });
     let job = desk.fake.finish(done);
-    desk.news(News::Job(job));
+    desk.news(News::Job(job.into()));
     let using = desk.desktop().using.as_ref().unwrap();
     assert_eq!(
         using.state,
@@ -1160,7 +1166,7 @@ fn a_failed_switch_says_why_and_can_be_repeated() {
     let mut desk = reviewing();
     desk.act(Act::UseNow(1));
     let job = desk.fake.fail("failed", "The previous version is back.");
-    desk.news(News::Job(job));
+    desk.news(News::Job(job.into()));
     let using = desk.desktop().using.as_ref().unwrap();
     assert!(
         matches!(&using.state, UseState::Failed(f) if f.text == "The previous version is back.")

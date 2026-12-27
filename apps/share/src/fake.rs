@@ -487,16 +487,16 @@ impl StandIn {
     /// Moves the latest job on, and says so.
     pub fn job(&self, change: impl FnOnce(&mut Job)) {
         let job = self.with(|fake| fake.move_on(change));
-        self.tell(News::Job(job));
+        self.tell(News::Job(job.into()));
     }
 
     pub fn finish(&self, result: serde_json::Value) {
         let job = self.with(|fake| fake.finish(result));
-        self.tell(News::Job(job));
+        self.tell(News::Job(job.into()));
     }
 
     pub fn fail(&self, code: &str, error: &str) {
         let job = self.with(|fake| fake.fail(code, error));
-        self.tell(News::Job(job));
+        self.tell(News::Job(job.into()));
     }
 }

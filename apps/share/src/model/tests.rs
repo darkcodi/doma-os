@@ -149,7 +149,7 @@ fn the_link_is_for_exactly_this_version() {
     desktop.act(Act::Publish);
     let link = "https://codeberg.org/studio/my-desktop/src/commit/9f31";
     let job = desktop.fake.finish(serde_json::json!({ "link": link }));
-    desktop.news(News::Job(job));
+    desktop.news(News::Job(job.into()));
     assert_eq!(
         desktop.share.foot(),
         Foot::Good("Published. The link opens exactly this version.".into())
@@ -193,7 +193,7 @@ fn the_pages_come_one_after_the_other() {
     desktop.act(Act::Back);
     assert_eq!(page(&desktop), Page::Going, "it is on its way");
     let job = desktop.fake.fail("failed", "The disk is full.");
-    desktop.news(News::Job(job));
+    desktop.news(News::Job(job.into()));
     assert_eq!(page(&desktop), Page::Going);
     desktop.act(Act::Back);
     assert_eq!(page(&desktop), Page::What);
@@ -360,7 +360,7 @@ fn saves_a_bundle_under_a_name_that_is_free() {
 
     let path = "~/Documents/my-desktop-2.doma";
     let job = desktop.fake.finish(serde_json::json!({ "path": path }));
-    desktop.news(News::Job(job));
+    desktop.news(News::Job(job.into()));
     assert_eq!(
         desktop.share.foot(),
         Foot::Good("Saved as Documents/my-desktop-2.doma".into())
@@ -420,7 +420,7 @@ fn a_file_that_changes_during_the_share_stops_it() {
     desktop.act(Act::Publish);
     desktop.fake.files.push(file("~/Projects/diary.txt", 2_000));
     let job = desktop.fake.fail("changed", "blocks.blend changed.");
-    desktop.news(News::Job(job));
+    desktop.news(News::Job(job.into()));
     assert_eq!(desktop.share.foot(), Foot::Bad(CHANGED.into()));
     assert!(
         desktop
@@ -570,7 +570,7 @@ fn a_drive_is_named_and_confirmed_before_it_is_erased() {
     desktop.act(Act::Erase);
     assert_eq!(desktop.shares(), 1);
     let job = desktop.fake.finish(serde_json::json!({}));
-    desktop.news(News::Job(job));
+    desktop.news(News::Job(job.into()));
     assert_eq!(
         desktop.share.foot(),
         Foot::Good("Written to Kingston DataTraveler and checked. You can unplug it.".into())
@@ -656,7 +656,7 @@ fn a_failure_says_why_and_can_be_repeated() {
     desktop.act(Act::Publish);
     let text = "codeberg.org doesn’t know this computer’s key.";
     let job = desktop.fake.fail("not-reachable", text);
-    desktop.news(News::Job(job));
+    desktop.news(News::Job(job.into()));
     assert_eq!(desktop.share.foot(), Foot::Bad(text.into()));
     assert!(desktop.share.main_button().enabled);
     desktop.act(Act::Publish);
@@ -732,7 +732,7 @@ fn a_job_can_be_stopped() {
     desktop.act(Act::Stop);
     assert!(desktop.fake.done.contains(&Ask::Cancel("job-1".into())));
     let job = desktop.fake.move_on(|j| j.state = JobState::Cancelled);
-    desktop.news(News::Job(job));
+    desktop.news(News::Job(job.into()));
     assert_eq!(*desktop.share.handing(), Handing::Nothing);
     assert!(desktop.share.main_button().enabled);
 }
