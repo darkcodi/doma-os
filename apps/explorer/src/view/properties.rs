@@ -439,7 +439,10 @@ fn trash(files: &Explorer) -> View {
         separator().rigid(),
         lines([("contains", "Contains:", words::items(count))]),
         row([
-            note("What is in here stays until you empty it.").grow(),
+            // In the type of the button and not of a note, so that the words of both stand on one line.
+            text("What is in here stays until you empty it.")
+                .soft()
+                .grow(),
             button("properties.empty", "Empty the Trash").disabled(count == 0),
         ])
         .gap(8.0)
