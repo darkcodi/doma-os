@@ -522,6 +522,10 @@ fn files_are_dragged_into_folders_and_onto_the_tree() {
     s.click("explorer.folders");
     to(&mut s, "explorer.item.Builds", "explorer.tree.~/Renders");
     assert!(s.home.join("Renders/Builds").exists());
+    // The tree hears of it a moment later, and then what is below moves up. A drop must not come in between.
+    s.app.wait_until("Builds is gone from the tree", |app| {
+        !app.has("explorer.tree.~/Builds")
+    });
     to(&mut s, "explorer.item.Scratch", "explorer.tree.:trash");
     assert!(!s.home.join("Scratch").exists());
 }
