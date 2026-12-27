@@ -38,6 +38,7 @@ Signing in, the lock screen, the taskbar and the apps share one design.
 | Windows | A raised grey frame and a title bar over the full width: blue in front, grey behind. Third-party apps get the same one |
 | Taskbar | One bar at the bottom: the Start button, small icons to start apps, a button for every window, and the tray with the clock |
 | Desktop | The wallpaper Lake with a few icons: My Computer, Home, Projects, Trash. You can choose another picture, or plain blue |
+| Firefox | As if it had been made for this desktop: tabs like those of a property sheet, Doma's icons in the bars and menus, a sunken address field, and its settings in grey. Web pages stay as they are. Another theme in Firefox brings back [the look of Mozilla](ARCHITECTURE.md#third-party-apps) |
 | Controls | Compact, so a window shows its content and little else |
 | Colors, fonts, edges and spacing | Data in one small file that comes with Doma. Changing it never needs a compiler |
 
