@@ -7,6 +7,7 @@ use crate::model::{Recent, plain};
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 /// Where to look.
 #[derive(Debug, Clone, Default)]
@@ -18,6 +19,10 @@ pub struct Places {
     /// Which names to prefer, the best first: `de_AT`, `de`.
     languages: Vec<String>,
 }
+
+/// What [`Places::as_of`] says.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AsOf(Vec<Option<(PathBuf, Option<SystemTime>)>>);
 
 /// An app that somebody can open files with.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -67,6 +72,19 @@ impl Places {
     pub fn read(&self) -> Catalog {
         let apps = self.each(|id, path| Some(self.app(id, self.entry(path)?)));
         Catalog::new(apps).on_a_drive(doma_platform::drives::brings_doma())
+    }
+
+    /// Where the lists of apps are and when they have changed. For as long as this is the same, so is what
+    /// [`read`](Places::read) finds. It takes a moment, and reading takes much longer.
+    ///
+    /// The set of apps is a folder in the store, and another set is another folder. So the time alone says nothing.
+    pub fn as_of(&self) -> AsOf {
+        let folders = self.data.iter().map(|data| {
+            let folder = data.join("applications").canonicalize().ok()?;
+            let time = std::fs::metadata(&folder).ok()?.modified().ok();
+            Some((folder, time))
+        });
+        AsOf(folders.collect())
     }
 
     /// The same apps by what they open. Reads the disk, too.

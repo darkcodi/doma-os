@@ -7,13 +7,13 @@
 use crate::model::{Asked, Effect, Urgency};
 use crate::picture;
 use doma_bus::{Error, NOTIFICATIONS, SessionProxy};
-use doma_taskbar::installed::Places;
+use doma_taskbar::installed::{AsOf, Places};
 use doma_taskbar::model::apps::{Catalog, Icon};
 use doma_taskbar::model::tray::Picture;
 use futures_util::StreamExt;
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
@@ -51,22 +51,35 @@ type Calls = mpsc::UnboundedSender<Call>;
 /// Which apps there are and where their pictures are.
 #[derive(Debug, Default)]
 pub struct Apps {
-    pub places: Places,
-    pub catalog: Catalog,
+    places: Places,
+    known: Mutex<(AsOf, Arc<Catalog>)>,
 }
 
 impl Apps {
     /// Reads the disk.
     pub fn read(places: Places) -> Apps {
-        Apps {
-            catalog: places.read(),
+        let apps = Apps {
             places,
+            known: Mutex::default(),
+        };
+        apps.catalog();
+        apps
+    }
+
+    /// The apps as they are now. One that was installed a moment ago may have something to say already. Looks at the disk, and
+    /// reads it only if something has changed there.
+    fn catalog(&self) -> Arc<Catalog> {
+        let now = self.places.as_of();
+        let mut known = self.known.lock().unwrap_or_else(PoisonError::into_inner);
+        if known.0 != now {
+            *known = (now, Arc::new(self.places.read()));
         }
+        Arc::clone(&known.1)
     }
 
     /// The picture of an app by its short name or the ID of its desktop file.
     pub fn picture(&self, entry: Option<&str>) -> Picture {
-        let app = entry.and_then(|entry| self.catalog.find(entry));
+        let app = entry.and_then(|entry| self.catalog().find(entry));
         Picture::Icon(app.map_or_else(|| Icon::look("app"), |app| app.icon))
     }
 }
@@ -172,11 +185,14 @@ impl Standard {
     ) -> zbus::fdo::Result<u32> {
         let mut hints = Hints(hints);
         let entry = hints.text("desktop-entry");
+        let apps = Arc::clone(&self.apps);
+        let catalog = tokio::task::spawn_blocking(move || apps.catalog());
+        let catalog = catalog.await.unwrap_or_default();
         let known = entry
             .as_deref()
-            .and_then(|entry| self.apps.catalog.find(entry))
+            .and_then(|entry| catalog.find(entry))
             // Many old apps say only their name.
-            .or_else(|| self.apps.catalog.find(&app_name));
+            .or_else(|| catalog.find(&app_name));
         let picture = hints
             .pixels(&["image-data", "image_data"])
             .or_else(|| {

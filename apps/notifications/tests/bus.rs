@@ -9,6 +9,7 @@ use doma_bus::types::Missed;
 use doma_notifications::desk::{self, Act, Picture};
 use doma_notifications::model::Saved;
 use doma_notifications::service::{Apps, StartError};
+use doma_taskbar::installed::Places;
 use futures_util::StreamExt;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -28,14 +29,17 @@ struct Desk {
 
 impl Desk {
     async fn start(bus: &Bus, idle: Duration, saved: Saved) -> Desk {
+        Desk::with(bus, idle, saved, Apps::default()).await
+    }
+
+    async fn with(bus: &Bus, idle: Duration, saved: Saved, apps: Apps) -> Desk {
         let (tell, pictures) = mpsc::unbounded_channel();
         let (acts, done) = mpsc::unbounded_channel();
         let connection = bus.connect().await;
         let watcher = bus.connect().await;
-        let apps = Arc::new(Apps::default());
         let task = tokio::spawn(desk::run(
             connection,
-            apps,
+            Arc::new(apps),
             saved,
             idle,
             None,
@@ -204,6 +208,46 @@ async fn an_app_hears_what_the_owner_does() {
         other.hears().await,
         heard("NotificationClosed", &format!("{id} 2"))
     );
+}
+
+#[tokio::test]
+async fn an_app_that_has_just_come_is_known_by_its_name() {
+    // The set of apps is a link to a folder that never changes. A new set is another folder.
+    let folder = tempfile::tempdir().unwrap();
+    let link = folder.path().join("profile");
+    for (set, app) in [("one", "krita"), ("two", "blender")] {
+        let apps = folder.path().join(set).join("share/applications");
+        std::fs::create_dir_all(&apps).unwrap();
+        let file = "[Desktop Entry]\nType=Application\nName=The new one\nExec=x\n";
+        std::fs::write(apps.join(format!("{app}.desktop")), file).unwrap();
+    }
+    std::os::unix::fs::symlink("one", &link).unwrap();
+    let places = Places::from_environment(|name| {
+        let share = link.join("share").into_os_string();
+        (name == "XDG_DATA_DIRS").then_some(share)
+    });
+
+    let bus = Bus::start();
+    let mut desk = Desk::with(&bus, desk::IDLE, Saved::default(), Apps::read(places)).await;
+    let app = App::start(&bus).await;
+    let entry = [("desktop-entry", Variant::from("blender"))];
+    app.notify("First", &[], &entry, -1).await;
+    let is = |title: &'static str| {
+        move |picture: &Picture| {
+            let shown = picture.shown.as_ref();
+            shown.is_some_and(|notice| notice.title == title)
+        }
+    };
+    let first = desk.until(is("First")).await.shown.unwrap();
+    assert_eq!(first.app, "Example");
+
+    let next = folder.path().join("next");
+    std::os::unix::fs::symlink("two", &next).unwrap();
+    std::fs::rename(&next, &link).unwrap();
+    desk.act(Act::Close(first.id), "");
+    app.notify("Second", &[], &entry, -1).await;
+    let second = desk.until(is("Second")).await.shown.unwrap();
+    assert_eq!(second.app, "The new one");
 }
 
 #[tokio::test]
