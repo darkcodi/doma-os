@@ -644,6 +644,13 @@ impl doma_screens::Screen for Desk<'_> {
         Ok(())
     }
 
+    fn leave_alone(&mut self, minutes: u32) -> Result<(), Refusal> {
+        self.state
+            .pass_time(std::time::Duration::from_secs(60 * u64::from(minutes)));
+        self.sent(None);
+        Ok(())
+    }
+
     fn reload_look(&mut self) -> Result<(), Refusal> {
         // Frames and apps read the same file, and with a mistake in it all of them would keep the old look without a word.
         if let Err(mistake) = doma_look::LookPlace::find().read() {

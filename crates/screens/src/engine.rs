@@ -579,6 +579,13 @@ impl Engine {
                 }
                 self.reacted(job, screen, now)
             }
+            Action::LeaveAlone { minutes } => {
+                if let Phase::Begin = job.phase {
+                    screen.leave_alone(*minutes)?;
+                    return Ok(react(job, None, now));
+                }
+                self.reacted(job, screen, now)
+            }
             Action::Run {
                 command,
                 wait_ready,

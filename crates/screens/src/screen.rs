@@ -78,6 +78,12 @@ pub trait Screen {
     /// Has been checked: at least one display, names differ, sizes and scales make sense.
     fn set_displays(&mut self, displays: &[Display]) -> Result<(), Refusal>;
 
+    /// Nobody touches the computer for so many minutes, which pass at once.
+    fn leave_alone(&mut self, minutes: u32) -> Result<(), Refusal> {
+        let _ = minutes;
+        Err(Refusal::refused("Nothing happens on this screen when nobody is there."))
+    }
+
     /// Reads colors, fonts and spacing again, and has the apps do the same.
     fn reload_look(&mut self) -> Result<(), Refusal>;
 

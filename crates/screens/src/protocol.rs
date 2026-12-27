@@ -226,6 +226,10 @@ pub enum Action {
     SetDisplays {
         displays: Vec<Display>,
     },
+    /// As if nobody had touched the computer for so long. Without this, that never happens on a virtual screen.
+    LeaveAlone {
+        minutes: u32,
+    },
     /// Frames, wakeups, CPU and memory of every program on this screen for a while.
     Stats {
         for_ms: u64,

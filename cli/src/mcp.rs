@@ -31,7 +31,8 @@ and the failure with controls that nearly matched. A target is {\"id\"} or {\"ro
 {\"do\":\"press\",\"keys\":\"Super+B\"}, {\"do\":\"invoke\",\"target\":T,\"action\":\"set-value\",\"value\":\"…\"}, \
 {\"do\":\"wait\",\"target\":T,\"until\":{\"value\":\"persistent\"},\"timeout-ms\":10000}, \
 {\"do\":\"check\",\"target\":T,\"until\":{\"focused\":true}}, {\"do\":\"settle\",\"quiet-ms\":200,\"timeout-ms\":10000}, \
-{\"do\":\"capture\",\"window\":\"explorer\"}, {\"do\":\"stats\",\"for-ms\":10000}.";
+{\"do\":\"capture\",\"window\":\"explorer\"}, {\"do\":\"stats\",\"for-ms\":10000}, \
+{\"do\":\"leave-alone\",\"minutes\":5} (as if nobody had touched the computer for so long).";
 
 #[derive(Debug, Deserialize)]
 struct Message {
