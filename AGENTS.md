@@ -182,7 +182,7 @@ nix run .#vm                                          # A Doma computer to look 
 | `nix/own.nix` | The nixpkgs that the programs are made with: always the one in this repository's `flake.lock`, whatever a profile has |
 | `nix/modules` | What a profile becomes on NixOS |
 | `nix/programs.sh` | Packs the finished programs of a commit, so that nobody has to compile them. `--upload` adds them to the entry `programs-main` on GitHub, and `--upload --release` to `programs-releases`. Only the owner decides that. **`--check` before every push of main** says whether that was done. See [Finished programs](docs/DEVELOPMENT.md#finished-programs) |
-| `nix/programs.json` | The hashes of those programs, which every computer compares. Only `nix/programs.sh` writes it, and it is committed before a push |
+| `nix/programs.json` | The hashes of those programs, which every computer compares, and how large their downloads are. Only `nix/programs.sh` writes it, and it is committed before a push |
 | `nix/repository.nix` | The repository whose finished programs a computer trusts. A fork changes this line |
 | `nix/checks`, `nix/tests` | What `nix run .#check` runs. Each file in `nix/tests` is a VM test named `vm-<file>`: its machines, and `test` with the name of what happens on them, a file in `crates/machines/src/tests` |
 

@@ -256,13 +256,19 @@ You can install an app on your laptop from your desktop. It arrives there once t
 
 ### Updates
 
-Updates checks for security fixes and tests new versions of what you have. **Check now** says after a few seconds what is new. Then Doma downloads the new versions and tries them out on this computer, and shows how far it is. Nobody has to wait for that: **Update** can be clicked at once, and goes on by itself when the trial is over. What was tried out once isn't tried again. About Doma does the same for Doma alone. A tick says that **Update** takes a new version. They are tested together, so they go in together. If you don't like an update, the version before it is two clicks away in [History](#history). Computers that share a profile use the same versions, so an update on one reaches the others with their next **Get changes**.
+Updates finds security fixes and new versions of what you have. **Check now** says after a few seconds what is new, and so does the check that Doma makes once a day. A check only asks. It downloads nothing but the answer, because you may be on the internet through your phone. If it is known how much an update would download, Updates and About Doma say it below the title: *The download is about 130 MB.* If nobody can know it, they say nothing about it.
+
+**Update** does the rest: it downloads the new versions, builds them, tries them out on this computer and takes them into your profile. The window shows how far that is, such as *Downloading, 52 MB of 130 MB*, and you can go on working. Then you choose **Activate**. If the new versions don't work together, the window says why, nothing has changed, and **Update** tries it again.
+
+**Stop** stands beside the progress until the new versions are in your profile. It ends the work and the download at once, and everything is as before the click. What has arrived completely is still there for the next time. Closing the window stops nothing: the update goes on, and every window shows how far it is.
+
+New versions are tested together, so they go in together. That is what the ticks say, and nobody can take one away. The list names what people wrote about the new versions, so now and then one more line shows up after the click. After more than two weeks without a check, it only says since when there is something newer. If you don't like an update, the version before it is two clicks away in [History](#history). Computers that share a profile use the same versions, so an update on one reaches the others with their next **Get changes**.
 
 Which new Doma is offered depends on [where yours comes from](SHARING.md#where-doma-comes-from). For a branch on GitHub, Updates says what was added: the title of the newest commit, and how many more there are.
 
 Some updates need a restart, such as a new kernel. Updates, About Doma, Software and Your changes say so before you choose **Activate**, and why. Such an update changes nothing until you restart. All others are active at once.
 
-If nobody has uploaded [the finished programs](ARCHITECTURE.md#finished-programs) of a newer Doma, Updates and About Doma say: *There are newer changes, but their finished programs aren't there yet.* You can wait, or choose **Update** and let your computer compile Doma, which takes long.
+If nobody has uploaded [the finished programs](ARCHITECTURE.md#finished-programs) of a newer Doma, **Update** ends soon, and Updates and About Doma say: *There are newer changes, but their finished programs aren't there yet.* You can wait, or choose **Update** once more and let your computer compile Doma, which takes long.
 
 ### History
 
