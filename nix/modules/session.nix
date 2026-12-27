@@ -257,15 +257,12 @@ in
       '';
     })
     // {
-      # Firefox would draw a second button to close it, and round corners inside the frame. The owner can still choose that.
+      # Every Firefox reads this, whichever package it is from. What the owner sets in Firefox goes first.
       "firefox/policies/policies.json" = lib.mkIf (!config.programs.firefox.enable) {
         text = builtins.toJSON {
           policies = {
             DisableAppUpdate = true;
-            Preferences."browser.tabs.inTitlebar" = {
-              Value = 0;
-              Status = "default";
-            };
+            Preferences = (import ../firefox { inherit lib; }).preferences;
           };
         };
       };

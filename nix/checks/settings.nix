@@ -581,13 +581,34 @@ let
         (lib.elem plain.doma.build.dress plain.fonts.packages)
         (lib.elem plain.doma.build.dress plain.environment.systemPackages)
         (lib.hasInfix "gtk-font-name=Tahoma 9" plain.environment.etc."xdg/gtk-3.0/settings.ini".text)
-        (lib.hasInfix "inTitlebar" plain.environment.etc."firefox/policies/policies.json".text)
+        (map
+          (
+            name:
+            (builtins.fromJSON plain.environment.etc."firefox/policies/policies.json".text)
+            .policies.Preferences.${name}
+          )
+          [
+            "browser.tabs.inTitlebar"
+            "ui.-moz-dialog"
+          ]
+        )
       ];
       expected = [
         true
         true
         true
-        true
+        [
+          {
+            Status = "default";
+            Type = "number";
+            Value = 0;
+          }
+          {
+            Status = "default";
+            Type = "string";
+            Value = (fromTOML (builtins.readFile ../../crates/look/assets/look.toml)).color.face;
+          }
+        ]
       ];
     };
 
