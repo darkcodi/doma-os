@@ -106,6 +106,13 @@ timeout-ms = 10000
 do = "press"
 keys = "Return"
 
+# The window goes once the file is written.
+[[step]]
+do = "wait"
+target = { window = "notepad", id = "notepad.text" }
+until = { gone = true }
+timeout-ms = 10000
+
 [[expect]]
 do = "file"
 path = "~/Documents/shopping list.txt"

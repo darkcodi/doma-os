@@ -453,3 +453,58 @@ fn pictures() {
     app.save_picture(folder.join("notepad-replace.png"))
         .unwrap();
 }
+
+/// Runs the test below on a disk of its own that has room for one text and not for two. Only root can make one, so it happens in
+/// a namespace where everybody is.
+#[test]
+fn a_full_disk_leaves_the_old_text() {
+    let folder = tempfile::tempdir().unwrap();
+    let own = std::env::current_exe().unwrap();
+    let mut command = std::process::Command::new("unshare");
+    command.args(["--user", "--map-root-user", "--mount", "sh", "-c"]);
+    command.arg(r#"mount -t tmpfs -o size=200k none "$0" || exit 9; exec "$1" --exact on_a_small_disk --ignored"#);
+    let done = command
+        .arg(folder.path())
+        .arg(own)
+        .env("TMPDIR", folder.path())
+        .output();
+    match done {
+        // 1 is from `unshare` itself, where nobody may have a namespace. A test that fails ends with 101.
+        Ok(done) if matches!(done.status.code(), Some(1 | 9)) => {
+            eprintln!("nobody may mount here")
+        }
+        Ok(done) => assert!(
+            done.status.success(),
+            "{}",
+            String::from_utf8_lossy(&done.stdout)
+        ),
+        Err(error) => eprintln!("there is no unshare: {error}"),
+    }
+}
+
+#[test]
+#[ignore = "started by the test above"]
+fn on_a_small_disk() {
+    let desk = Desk::new();
+    let old = "a line that is there\n".repeat(6000);
+    let file = desk.file("notes.txt", &old);
+    let mut app = desk.start(&[&file]);
+    app.type_text("6 ");
+    app.press("Alt+S");
+    app.wait();
+    assert_eq!(
+        says(&app, "notepad.asks.question"),
+        "“notes.txt” can’t be saved."
+    );
+    assert!(says(&app, "notepad.asks.more").starts_with("There is no room left on the disk."));
+    app.press("Escape");
+    assert_eq!(fs::read_to_string(&file).unwrap(), old);
+    assert_eq!(says(&app, "notepad.status"), "Not saved");
+    // With another name for it, too, where the text can't go beside the old one.
+    fs::hard_link(&file, desk.folder.path().join("two.txt")).unwrap();
+    app.press("Alt+S");
+    app.wait();
+    app.press("Escape");
+    assert_eq!(fs::read_to_string(&file).unwrap(), old);
+    assert_eq!(desk.names(), ["notes.txt", "two.txt"]);
+}
