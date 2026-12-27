@@ -79,6 +79,8 @@ pub struct Progress {
     pub text: String,
     /// 0 to 100, or `None` while nobody knows.
     pub percent: Option<u8>,
+    /// What this run has downloaded up to now, in bytes.
+    pub downloaded: u64,
 }
 
 impl Nix {
@@ -297,6 +299,20 @@ impl Nix {
         }
     }
 
+    /// How much has to be downloaded for a plan, in bytes. Asks the package caches, and downloads nothing. What Nix has
+    /// asked once, it remembers for the download. `None` if nobody can say.
+    pub async fn download_size(&self, plan: &Plan) -> Option<u64> {
+        let mut target = OsString::from(&plan.path);
+        target.push("^out");
+        let order = Order {
+            targets: vec![target],
+            options: vec!["--dry-run".into()],
+            ..Order::default()
+        };
+        let (finished, watch) = self.make(order, |_| {}).await.ok()?;
+        finished.success.then_some(watch.to_download)
+    }
+
     /// Downloads Doma's own programs for a system, and never compiles them. Returns whether they are there now. If not,
     /// [`build`](Nix::build) would compile Doma, and that is for the owner to decide.
     ///
@@ -353,6 +369,7 @@ impl Nix {
                     false => now.text,
                 },
                 percent: None,
+                downloaded: now.downloaded,
             });
         };
         let (finished, watch) = self.make(order(options), progress).await?;
@@ -667,6 +684,61 @@ struct Watch {
     downloads: BTreeSet<PathBuf>,
     /// Nix has listed something that no cache has.
     would_build: bool,
+    transfers: Transfers,
+    /// What Nix says it is going to download, in bytes.
+    to_download: u64,
+}
+
+/// The bytes that come over the network while Nix works, by its messages.
+#[derive(Debug, Default)]
+pub struct Transfers(HashMap<u64, u64>);
+
+impl Transfers {
+    /// Takes one line of Nix's messages.
+    pub fn line(&mut self, line: &str) {
+        let message = line.strip_prefix("@nix ").map(serde_json::from_str);
+        if let Some(Ok(message)) = message {
+            self.message(&message);
+        }
+    }
+
+    fn message(&mut self, message: &Value) {
+        let Some(id) = message["id"].as_u64() else {
+            return;
+        };
+        let kind = message["type"].as_u64();
+        match message["action"].as_str() {
+            Some("start") if kind == Some(TRANSFER) => drop(self.0.insert(id, 0)),
+            Some("result") if kind == Some(COUNTER) => {
+                if let (Some(known), Some(done)) =
+                    (self.0.get_mut(&id), message["fields"][0].as_u64())
+                {
+                    *known = done.max(*known);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    pub fn done(&self) -> u64 {
+        self.0.values().sum()
+    }
+}
+
+/// `these 35 paths will be fetched (23.4 MiB download, 130.2 MiB unpacked):`
+fn announced(text: &str) -> Option<u64> {
+    let (_, size) = text.split_once(" will be fetched (")?;
+    let mut size = size.split(" download").next()?.split(' ');
+    let number: f64 = size.next()?.parse().ok()?;
+    let unit = match size.next()? {
+        "B" => 0,
+        "KiB" => 1,
+        "MiB" => 2,
+        "GiB" => 3,
+        "TiB" => 4,
+        _ => return None,
+    };
+    Some((number * 1024f64.powi(unit)) as u64)
 }
 
 /// How the text about a build begins.
@@ -674,6 +746,8 @@ const BUILDING: &str = "Building ";
 
 const START_DOWNLOAD: u64 = 100;
 const START_BUILD: u64 = 105;
+/// One file from the network.
+const TRANSFER: u64 = 101;
 const LOG_LINE: u64 = 101;
 const COUNTER: u64 = 105;
 const ALL_DOWNLOADS: u64 = 103;
@@ -686,7 +760,8 @@ impl Watch {
         let number = |value: &Value| value.as_u64();
         let kind = number(&message["type"]);
         let fields = &message["fields"];
-        let before = (self.text.clone(), self.percent);
+        let before = (self.text.clone(), self.percent, self.megabytes());
+        self.transfers.message(&message);
         match message["action"].as_str()? {
             "start" => match kind? {
                 START_BUILD => {
@@ -708,6 +783,8 @@ impl Watch {
                 _ => {}
             },
             "result" => match kind? {
+                // One of `transfers`.
+                COUNTER if !self.counters.contains_key(&number(&message["id"])?) => {}
                 COUNTER => {
                     let counter = self.counters.get_mut(&number(&message["id"])?)?;
                     *counter = (number(&fields[0])?, number(&fields[1])?);
@@ -746,14 +823,22 @@ impl Watch {
             "msg" => {
                 let text = plain(message["msg"].as_str()?);
                 self.would_build |= text.starts_with("  /") && text.trim_end().ends_with(".drv");
+                self.to_download = announced(&text).unwrap_or(self.to_download);
             }
             _ => {}
         }
-        let changed = before != (self.text.clone(), self.percent) && !self.text.is_empty();
+        let now = (self.text.clone(), self.percent, self.megabytes());
+        let changed = before != now && !self.text.is_empty();
         changed.then(|| Progress {
             text: self.text.clone(),
             percent: self.percent,
+            downloaded: self.transfers.done(),
         })
+    }
+
+    /// Nobody sees less than that.
+    fn megabytes(&self) -> u64 {
+        self.transfers.done() / 1_000_000
     }
 
     fn what_went_wrong(&self, finished: &Finished) -> String {
@@ -813,6 +898,35 @@ mod tests {
 @nix {"action":"result","fields":["step one"],"id":6,"type":101}
 @nix {"action":"result","fields":[1,2,0,0],"id":3,"type":105}
 @nix {"action":"result","fields":[1,4,0,0],"id":3,"type":105}"#;
+
+    /// As Nix 2.36 says it.
+    #[test]
+    fn it_is_known_how_much_is_downloaded() {
+        let mut watch = Watch::default();
+        let mut last = 0;
+        for line in [
+            r#"@nix {"action":"start","fields":["https://cache.nixos.org/wg49.narinfo"],"id":22,"level":4,"parent":21,"text":"downloading","type":101}"#,
+            r#"@nix {"action":"result","fields":[0,651,0,0],"id":22,"type":105}"#,
+            r#"@nix {"action":"result","fields":[651,651,0,0],"id":22,"type":105}"#,
+            r#"@nix {"action":"stop","id":22}"#,
+            r#"@nix {"action":"msg","level":3,"msg":"these 2 paths will be fetched (1.2 MiB download, 5.9 MiB unpacked):"}"#,
+            r#"@nix {"action":"msg","level":3,"msg":"  /nix/store/wg49k82n3yfznxgfmqaknpndcahmqdhh-figlet-2.2.5"}"#,
+            r#"@nix {"action":"start","fields":["/nix/store/wg49k82n3yfznxgfmqaknpndcahmqdhh-figlet-2.2.5","https://cache.nixos.org","daemon"],"id":30,"level":3,"parent":0,"text":"copying","type":100}"#,
+            r#"@nix {"action":"start","fields":["https://cache.nixos.org/nar/0a.nar.xz"],"id":31,"level":4,"parent":30,"text":"downloading","type":101}"#,
+            r#"@nix {"action":"result","fields":[700000,1200000,0,0],"id":31,"type":105}"#,
+            r#"@nix {"action":"result","fields":[1200000,1200000,0,0],"id":31,"type":105}"#,
+        ] {
+            last = watch.line(line).map_or(last, |now| now.downloaded);
+        }
+        assert_eq!(watch.to_download, 1_258_291);
+        assert!(!watch.would_build);
+        assert_eq!(last, 1_200_651);
+        assert_eq!(
+            announced("this path will be fetched (3 GiB download, 9 GiB unpacked):"),
+            Some(3 << 30)
+        );
+        assert_eq!(announced("these 3 derivations will be built:"), None);
+    }
 
     #[test]
     fn progress_in_plain_words() {

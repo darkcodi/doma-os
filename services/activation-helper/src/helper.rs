@@ -273,6 +273,7 @@ impl Helper {
         let look = |text: &str| Progress {
             text: text.to_owned(),
             percent: None,
+            downloaded: 0,
         };
         tell(look("Working out what changes"));
         let number = self.next.fetch_add(1, Ordering::Relaxed);
@@ -661,7 +662,7 @@ impl Interface {
         let tell = async {
             while changed.changed().await.is_ok() {
                 let progress = changed.borrow_and_update().clone();
-                if let Some(Progress { text, percent }) = progress {
+                if let Some(Progress { text, percent, .. }) = progress {
                     let percent = percent.map_or(-1, i32::from);
                     let id = known_id.borrow().clone();
                     if let Err(error) = emitter.preparing(id, text, percent).await {

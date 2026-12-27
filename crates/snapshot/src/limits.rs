@@ -2,7 +2,9 @@
 
 use crate::Error;
 use sha2::{Digest, Sha256};
-use std::io::{Read, Write};
+use std::io::{PipeReader, PipeWriter, Read, Write};
+use std::os::fd::{AsFd, BorrowedFd};
+use std::sync::Arc;
 use std::time::Duration;
 
 /// Generous for any real profile. Raise a limit if the owner asks for it: these are defaults, not rules.
@@ -16,7 +18,41 @@ pub struct Limits {
     pub text: u64,
     /// How long one download may take. A server that stops answering is given up on much earlier.
     pub time: Duration,
+    /// Downloads end as soon as nobody wants them any more.
+    pub wanted: Wanted,
 }
+
+/// Whether somebody still waits for a download. By itself, it always is so.
+#[derive(Debug, Clone, Default)]
+pub struct Wanted(Option<Arc<PipeReader>>);
+
+impl Wanted {
+    /// Wanted for as long as the second one is kept.
+    pub fn while_kept() -> std::io::Result<(Wanted, Kept)> {
+        let (reader, writer) = std::io::pipe()?;
+        Ok((Wanted(Some(Arc::new(reader))), Kept(writer)))
+    }
+
+    /// Hangs up once nobody wants it any more.
+    pub(crate) fn line(&self) -> Option<BorrowedFd<'_>> {
+        self.0.as_ref().map(|line| line.as_fd())
+    }
+}
+
+impl PartialEq for Wanted {
+    fn eq(&self, other: &Wanted) -> bool {
+        match (&self.0, &other.0) {
+            (Some(one), Some(other)) => Arc::ptr_eq(one, other),
+            (one, other) => one.is_none() && other.is_none(),
+        }
+    }
+}
+
+impl Eq for Wanted {}
+
+/// See [`Wanted::while_kept`].
+#[derive(Debug)]
+pub struct Kept(#[expect(dead_code, reason = "it counts that it is open")] PipeWriter);
 
 impl Default for Limits {
     fn default() -> Self {
@@ -25,6 +61,7 @@ impl Default for Limits {
             bytes: 4_000_000_000,
             text: 4_000_000,
             time: Duration::from_secs(60 * 60),
+            wanted: Wanted::default(),
         }
     }
 }

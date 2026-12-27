@@ -7,7 +7,7 @@
 
 use crate::address::{self, Remote};
 use crate::limits::Budget;
-use crate::{Error, Limits, bundle};
+use crate::{Error, Limits, Wanted, bundle};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::process::{
     Pid, PidfdFlags, Resource, Rlimit, Signal, kill_process_group, pidfd_open, prlimit,
@@ -77,7 +77,7 @@ pub(crate) struct Git<'a> {
     ssh_key: Option<PathBuf>,
     /// An empty home, where Git finds no settings and no stored passwords. Repositories go in here as well.
     home: &'a Path,
-    until: Instant,
+    until: Until,
 }
 
 /// What a name in a repository stands for.
@@ -147,6 +147,22 @@ pub(crate) struct Output {
     pub cut_off: bool,
 }
 
+/// How long to wait for Git.
+#[derive(Clone)]
+pub(crate) struct Until {
+    at: Instant,
+    wanted: Wanted,
+}
+
+impl From<Instant> for Until {
+    fn from(at: Instant) -> Until {
+        Until {
+            at,
+            wanted: Wanted::default(),
+        }
+    }
+}
+
 /// Stops a process and its helpers when it goes out of scope, however that happens.
 struct Running {
     child: Child,
@@ -182,7 +198,7 @@ impl Running {
     }
 
     /// Waits for the end, but not forever. `None` if it had to be stopped.
-    fn wait(&mut self, until: Instant) -> Result<Option<ExitStatus>, Error> {
+    fn wait(&mut self, until: &Until) -> Result<Option<ExitStatus>, Error> {
         let failed = |error: std::io::Error| refused(format!("Doma lost track of Git: {error}."));
         if let Some(status) = self.ended {
             return Ok(Some(status));
@@ -190,7 +206,7 @@ impl Running {
         let handle =
             pidfd_open(self.pid(), PidfdFlags::empty()).map_err(|error| failed(error.into()))?;
         loop {
-            let left = until.saturating_duration_since(Instant::now());
+            let left = until.at.saturating_duration_since(Instant::now());
             if left.is_zero() {
                 self.stop().map_err(failed)?;
                 return Ok(None);
@@ -199,8 +215,20 @@ impl Running {
                 tv_sec: 3600,
                 tv_nsec: 0,
             });
-            match poll(&mut [PollFd::new(&handle, PollFlags::IN)], Some(&left)) {
+            let mut both = vec![PollFd::new(&handle, PollFlags::IN)];
+            // Somebody who hangs up is always heard.
+            both.extend(
+                until
+                    .wanted
+                    .line()
+                    .map(|line| PollFd::from_borrowed_fd(line, PollFlags::empty())),
+            );
+            match poll(&mut both, Some(&left)) {
                 Ok(0) | Err(rustix::io::Errno::INTR) => continue,
+                Ok(_) if both[0].revents().is_empty() => {
+                    self.stop().map_err(failed)?;
+                    return Ok(None);
+                }
                 // It has ended with this status. A helper that is left over would keep its output open.
                 Ok(_) => return self.stop().map(Some).map_err(failed),
                 Err(error) => return Err(failed(error.into())),
@@ -230,10 +258,11 @@ fn read_some(from: Option<impl Read>, limit: u64) -> (Vec<u8>, bool) {
 pub(crate) fn run(
     command: &mut Command,
     input: Option<&[u8]>,
-    until: Instant,
+    until: impl Into<Until>,
     limit: u64,
     prepare: impl FnOnce(Pid) -> Result<(), Error>,
 ) -> Result<Option<Output>, Error> {
+    let until = until.into();
     if input.is_some() {
         command.stdin(Stdio::piped());
     }
@@ -259,7 +288,7 @@ pub(crate) fn run(
             // If Git has already given up, its exit status says so.
             let _ = stdin.write_all(input);
         }
-        let status = child.wait(until);
+        let status = child.wait(&until);
         let (stdout, cut_off) = out.join().unwrap_or_default();
         let stderr = String::from_utf8_lossy(&err.join().unwrap_or_default()).into_owned();
         Ok(status?.map(|status| Output {
@@ -288,7 +317,10 @@ impl<'a> Git<'a> {
             limits,
             ssh_key,
             home,
-            until: Instant::now() + limits.time,
+            until: Until {
+                at: Instant::now() + limits.time,
+                wanted: limits.wanted.clone(),
+            },
         }
     }
 
@@ -355,8 +387,10 @@ impl<'a> Git<'a> {
                 .args(["--heads", "--tags", "--end-of-options"])
                 .arg(self.address()),
         };
-        let output = run(&mut command, None, self.until, LONGEST_LIST, |_| Ok(()))?
-            .ok_or_else(|| self.too_slow())?;
+        let output = run(&mut command, None, self.until.clone(), LONGEST_LIST, |_| {
+            Ok(())
+        })?
+        .ok_or_else(|| self.too_slow())?;
         if output.cut_off {
             return Err(refused(format!(
                 "{} has too many branches to list. Name a commit instead.",
@@ -473,7 +507,7 @@ impl<'a> Git<'a> {
             .arg(&repository)
             .args(["rev-parse", "--verify", "--quiet", "--end-of-options"])
             .arg(format!("{wanted}^{{commit}}"));
-        let output = run(&mut command, None, self.until, 1024, |_| Ok(()))?
+        let output = run(&mut command, None, self.until.clone(), 1024, |_| Ok(()))?
             .ok_or_else(|| self.too_slow())?;
         let commit = address::commit(String::from_utf8_lossy(&output.stdout).trim())
             .filter(|_| output.status.success())
@@ -513,7 +547,7 @@ impl<'a> Git<'a> {
         let output = run(
             &mut command,
             Some(refs.as_bytes()),
-            self.until,
+            self.until.clone(),
             1024,
             |pid| {
                 prlimit(Some(pid), Resource::Fsize, limit(self.limits.bytes))
@@ -543,7 +577,7 @@ impl<'a> Git<'a> {
     }
 
     fn expect(&self, command: &mut Command) -> Result<Output, Error> {
-        let output = run(command, None, self.until, LONGEST_ERROR, |_| Ok(()))?
+        let output = run(command, None, self.until.clone(), LONGEST_ERROR, |_| Ok(()))?
             .ok_or_else(|| self.too_slow())?;
         match output.status.success() {
             true => Ok(output),
@@ -635,7 +669,7 @@ impl<'a> Git<'a> {
             std::os::unix::fs::symlink(OsStr::from_bytes(&target), &path)
                 .map_err(Error::io(&path))?;
         }
-        child.wait(self.until)?;
+        child.wait(&self.until)?;
         Ok(submodules)
     }
 
@@ -716,7 +750,7 @@ impl<'a> Git<'a> {
             });
         }
         if !child
-            .wait(self.until)?
+            .wait(&self.until)?
             .is_some_and(|status| status.success())
         {
             return Err(damaged());
@@ -1093,6 +1127,20 @@ mod tests {
                 .is_none()
         );
         assert!(started.elapsed() < Duration::from_secs(30));
+        // So does somebody who doesn't want it any more, long before it is late.
+        let (wanted, kept) = Wanted::while_kept().unwrap();
+        let until = Until {
+            at: Instant::now() + Duration::from_secs(1000),
+            wanted,
+        };
+        let stops = std::thread::spawn(move || drop(kept));
+        assert!(
+            run(&mut command, None, until, 10, |_| Ok(()))
+                .unwrap()
+                .is_none()
+        );
+        stops.join().unwrap();
+        assert!(started.elapsed() < Duration::from_secs(60));
     }
 
     #[test]

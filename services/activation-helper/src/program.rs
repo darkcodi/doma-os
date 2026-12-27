@@ -57,11 +57,18 @@ impl Job {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
+        if places.units == Units::None {
+            command.process_group(0);
+        }
         let mut child = command.spawn().map_err(|error| {
             let program = command.as_std().get_program();
             Error::io(Path::new(program), error)
         })?;
         let mut stop = StopUnit::new(places, &unit);
+        stop.group = child
+            .id()
+            .filter(|_| places.units == Units::None)
+            .and_then(|id| rustix::process::Pid::from_raw(id as i32));
         let (Some(stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
             return Err(Error::failed("A program was started without its output."));
         };
@@ -207,6 +214,8 @@ fn clear_environment(command: &mut Command, units: Units) {
 
 /// Ends the unit when a run is given up. Ending `systemd-run` alone would leave the program behind.
 struct StopUnit {
+    /// Without units, the program and all it has started.
+    group: Option<rustix::process::Pid>,
     systemctl: Option<PathBuf>,
     units: Units,
     unit: String,
@@ -215,6 +224,7 @@ struct StopUnit {
 impl StopUnit {
     fn new(places: &Places, unit: &str) -> StopUnit {
         StopUnit {
+            group: None,
             systemctl: (places.units != Units::None).then(|| places.systemd.join("systemctl")),
             units: places.units,
             unit: unit.to_owned(),
@@ -222,12 +232,16 @@ impl StopUnit {
     }
 
     fn finished(&mut self) {
+        self.group = None;
         self.systemctl = None;
     }
 }
 
 impl Drop for StopUnit {
     fn drop(&mut self) {
+        if let Some(group) = self.group.take() {
+            let _ = rustix::process::kill_process_group(group, rustix::process::Signal::KILL);
+        }
         let Some(systemctl) = self.systemctl.take() else {
             return;
         };
