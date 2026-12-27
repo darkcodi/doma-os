@@ -652,6 +652,8 @@ fn a_program_that_fails_can_still_be_read() {
     let mut desk = script("echo no such computer; exit 255");
     desk.until("“sh” has ended with the error 255. Return closes this tab.");
     assert!(desk.text().starts_with("no such computer"));
+    desk.app.pass(Duration::from_secs(1));
+    assert_eq!(desk.app.windows()[0].title, "sh - Terminal");
     desk.app.type_text("x");
     assert!(!desk.app.has_quit());
     desk.app.press("Return");

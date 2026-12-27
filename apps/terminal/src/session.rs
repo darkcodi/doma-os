@@ -409,6 +409,9 @@ impl Session {
 
     /// What it is called: as the program says, or after the program or the folder.
     pub fn name(&self) -> String {
+        if let Some(given) = self.given.as_ref().filter(|_| self.is_over()) {
+            return given.clone();
+        }
         let front = self.front.borrow();
         if let Some((title, by)) = &*self.title.borrow()
             && *by == front.0
