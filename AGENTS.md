@@ -6,11 +6,12 @@ For coding agents and people. This page says where each part of Doma is, how to 
 
 - **Only Rust, only compiled programs.** No JavaScript, no TypeScript and no Python anywhere in this repository. That counts for tests, tools, generators and mock-ups too, and for code that stands as text in another file. Nix files and short shell scripts are the exception. `cargo test -p doma-fakes --test only_rust` looks for it. The only JavaScript that stays is one rule in `nix/modules/session.nix`, because polkit reads its rules in nothing else.
 - **A rule belongs into the repository.** When the owner gives one, write it down here or in [Decisions](docs/DECISIONS.md) in the same step, and not into an agent's own memory, where nobody else sees it.
-- **Whoever changes how something looks shows options first,** as real pictures of Doma, and the owner chooses. What only brings back the approved design needs no question.
+- **Whoever changes how something looks shows options first,** as real pictures of Doma on a page, and the owner chooses. Beside each option stands what speaks for it and against it, and which one you would take and why, so that nobody has to look for that anywhere else. What only brings back the approved design needs no question.
 - **Small commits on `main`,** one for each finished piece of work. No branch is left over.
 - **Several fixes at once: an agent and a worktree for each.** Once a few of them are done, `main` is pushed together with the finished programs, so that the owner can try them soon.
 - **No tag and no release** until the owner asks for one. Fixes wait on `main`.
 - **The page of a release is for people:** *What's new* with screenshots of the biggest changes, then *...and many more!*, and everything technical folded away at the end. [Release pages](docs/DEVELOPMENT.md#release-pages) says how it is made.
+- **End only what you started,** by its PID or with the virtual screen that it runs in. Never `pkill`, `killall` or `kill $(pgrep …)`: the owner works on the same computer, and a pattern matches more than you think.
 - **The owner tries everything on a real laptop.** So run the cheap tests, push, and say plainly what nobody has tried. No rehearsal of a whole story in virtual machines unless it is asked for.
 
 ## Before you change something
