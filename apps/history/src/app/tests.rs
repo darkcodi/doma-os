@@ -122,7 +122,7 @@ fn a_restart_asks_first() {
         app.node("alert.more").name,
         "Scratch and Builds are temporary and will be erased."
     );
-    assert!(app.has("alert.show-in-explorer"));
+    assert!(app.has("alert.show-in-settings"));
     // `Return` is the safe way out.
     app.press("Return");
     app.wait();

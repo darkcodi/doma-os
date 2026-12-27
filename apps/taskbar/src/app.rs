@@ -762,6 +762,8 @@ impl App for Bar {
                     }
                     (What::Activate, "alert.ok") => Some(Act::Leave),
                     (What::Activate, "alert.show-in-explorer") => Some(Act::ShowFiles),
+                    (What::Activate, "alert.keep") => Some(Act::KeepRisky),
+                    (What::Activate, "alert.let-go") => Some(Act::LetGoRisky),
                     (What::Activate, "alert.cancel") | (What::Close, _) => Some(Act::Dismiss),
                     _ => None,
                 };

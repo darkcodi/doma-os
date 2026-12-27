@@ -319,6 +319,11 @@ pub async fn at_risk(bus: &Connection) -> Result<Vec<String>, Refusal> {
     profile(bus).await?.at_risk().await.map_err(why)
 }
 
+pub async fn let_go(bus: &Connection, paths: &[String]) -> Result<(), Refusal> {
+    let paths: Vec<&str> = paths.iter().map(String::as_str).collect();
+    profile(bus).await?.let_go(&paths).await.map_err(why)
+}
+
 pub async fn apply(bus: &Connection, changes: &[Change]) -> Result<(), Refusal> {
     let changes = serde_json::to_string(changes).map_err(|e| refusal(e.to_string()))?;
     let applied = profile(bus).await?.apply(&changes).await;

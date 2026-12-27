@@ -645,6 +645,10 @@ impl Changes {
             Choice::ShowInFiles => {
                 asks.push(self.service.call(Call::OpenApp("explorer", Vec::new())))
             }
+            Choice::ShowInSettings => asks.push(self.service.call(Call::OpenApp(
+                "settings",
+                vec!["doma:settings/storage".into()],
+            ))),
             Choice::GitSettings => {
                 asks.push(
                     self.service

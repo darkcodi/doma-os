@@ -807,36 +807,46 @@ fn folders_with_the_same_name_are_told_apart_and_many_are_counted() {
         folder_names(&folders.iter().map(|f| (*f).to_owned()).collect::<Vec<_>>())
     };
     assert_eq!(of(&["~/a/tmp", "~/b/tmp", "~/c"]), "~/a/tmp, ~/b/tmp, c");
+    assert_eq!(
+        of(&["~/.strange", "~/", "~/Scratch"]),
+        "Scratch, files right in Home, .strange (of an app)"
+    );
     let many: Vec<String> = (0..20).map(|n| format!("~/f{n}")).collect();
     assert!(folder_names(&many).ends_with("f7, and 12 more folders"));
 }
 
 #[test]
-fn the_owners_own_folders_come_before_the_hidden_ones() {
-    let mut all: Vec<String> = [".config", ".local", ".ssh"]
-        .map(|f| format!("~/{f}"))
-        .into();
-    all.push("~/Scratch".into());
-    all.extend((0..14).map(|n| format!("~/Shoot{n}")));
-    all.push("~/".into());
+fn one_click_keeps_what_would_be_gone_or_stops_the_warning() {
+    let mut bar = bar();
+    let all = ["~/", "~/.strange", "~/Scratch"];
+    let dialog = leaving(&mut bar, at_risk(&all));
+    assert_eq!(dialog.risk.folders(), ["~/.strange", "~/Scratch"]);
+    let (ticket, order) = one(bar.act(Act::KeepRisky));
+    // Files that lie right in the home folder can't be kept.
     assert_eq!(
-        folder_names(&all),
-        "Scratch, Shoot0, Shoot1, Shoot2, Shoot3, Shoot4, Shoot5, Shoot6, files right in Home, \
-         and 7 more folders and 3 hidden folders"
+        order,
+        Order::Keep(vec!["~/.strange".into(), "~/Scratch".into()])
     );
-    let asks = |folders: Vec<String>| -> Vec<String> {
-        let (_, more) = Risk::Folders(folders).words().unwrap();
-        more.lines().map(str::to_owned).collect()
-    };
-    let few = asks(vec!["~/.config".into(), "~/Scratch".into()]);
-    assert_eq!(few[0], "Scratch, and 1 hidden folder");
-    assert!(few[1].starts_with("To keep one, right-click it"));
-    let hidden = asks(vec!["~/.config".into(), "~/.ssh".into()]);
-    assert_eq!(hidden[0], ".config, .ssh");
-    assert!(
-        hidden[1].contains("choose Hidden files"),
-        "Explorer hides them at first"
-    );
+    assert!(bar.act(Act::KeepRisky).is_empty(), "once is enough");
+    let (ticket, order) = one(bar.hear(News::Answer(ticket, Ok(Reply::Done))));
+    assert_eq!(order, Order::AtRisk);
+    bar.hear(News::Answer(ticket, at_risk(&["~/"])));
+    let (_, more) = bar.leaving().unwrap().risk.words().unwrap();
+    assert!(more.ends_with("move it into a folder that is kept, such as Documents."));
+
+    let (ticket, order) = one(bar.act(Act::LetGoRisky));
+    assert_eq!(order, Order::LetGo(vec!["~/".into()]));
+    let (ticket, _) = one(bar.hear(News::Answer(ticket, Ok(Reply::Done))));
+    bar.hear(News::Answer(ticket, at_risk(&[])));
+    assert_eq!(bar.leaving().unwrap().risk, Risk::Nothing);
+
+    // What didn't work is said, and the dialog goes on.
+    bar.act(Act::Dismiss);
+    leaving(&mut bar, at_risk(&["~/Scratch"]));
+    let (ticket, _) = one(bar.act(Act::KeepRisky));
+    let sent = bar.hear(News::Answer(ticket, no("The disk is full.")));
+    assert_eq!(sent[0].order, Order::AtRisk);
+    assert!(matches!(sent[1].order, Order::Tell { .. }));
 }
 
 #[test]

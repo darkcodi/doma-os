@@ -123,6 +123,10 @@ pub enum Order {
     Lock,
     /// Which folders would lose something by a restart.
     AtRisk,
+    /// Keeps these after a restart, by the names that came with [`Reply::AtRisk`].
+    Keep(Vec<String>),
+    /// Never asks about these again.
+    LetGo(Vec<String>),
     Leave {
         how: How,
         anyway: bool,
@@ -221,6 +225,10 @@ pub enum Act {
     LeaveAnyway(How),
     /// From that dialog.
     ShowFiles,
+    /// **Keep after restart** in it, for all folders that it names.
+    KeepRisky,
+    /// **Don't warn again**, for everything that it names.
+    LetGoRisky,
     Copy(String),
     Ssh(String),
     KeepVersion,
@@ -275,6 +283,26 @@ pub enum Risk {
 }
 
 impl Risk {
+    /// The folders that can be kept. Files right in the home folder can't.
+    pub fn folders(&self) -> Vec<String> {
+        match self {
+            Risk::Folders(all) => all.iter().filter(|one| *one != LOOSE).cloned().collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    fn advice(&self) -> &'static str {
+        match (self.folders().len(), self) {
+            (0, _) => "To keep a file, move it into a folder that is kept, such as Documents.",
+            (1, Risk::Folders(all)) if all.len() == 1 => {
+                "Keep it, or let it go without a warning from now on."
+            }
+            _ => {
+                "Keep them, or let them go without a warning from now on. Storage in Settings lists them one by one."
+            }
+        }
+    }
+
     /// What to say about it: a line, and more below that.
     pub fn words(&self) -> Option<(&'static str, String)> {
         Some(match self {
@@ -285,16 +313,7 @@ impl Risk {
             ),
             Risk::Folders(folders) => (
                 "These have new files and will be gone:",
-                format!(
-                    "{}\n{}",
-                    folder_names(folders),
-                    match folders.iter().all(|folder| is_hidden(folder)) {
-                        true =>
-                            "To keep one, choose Hidden files in Explorer, right-click it and choose Keep after restart.",
-                        false =>
-                            "To keep one, right-click it in Explorer and choose Keep after restart.",
-                    }
-                ),
+                format!("{}\n{}", folder_names(folders), self.advice()),
             ),
             Risk::Unknown => (
                 "Doma can't say which folders have new files.",
@@ -753,6 +772,21 @@ impl Taskbar {
             .map(|at| self.wishes.remove(at).1);
 
         match (&order, result) {
+            // Whatever came of it, the dialog says what is left.
+            (Order::Keep(_) | Order::LetGo(_), result) => {
+                let mut sent = Vec::new();
+                if matches!(&self.asking, Some(Asking::Leaving(it)) if it.risk == Risk::Looking(ticket))
+                {
+                    sent = self.look_after(Order::AtRisk);
+                }
+                if let (Err(refusal), Some(title)) = (result, self.complaint(&order)) {
+                    sent.extend(self.one(Order::Tell {
+                        title,
+                        text: refusal.text,
+                    }));
+                }
+                sent
+            }
             (Order::AtRisk, result) => {
                 // The owner may have thought better of it.
                 if let Some(Asking::Leaving(leaving)) = &mut self.asking
@@ -809,6 +843,15 @@ impl Taskbar {
         }
     }
 
+    /// Sends an order that the dialog before a restart waits for.
+    fn look_after(&mut self, order: Order) -> Vec<Sent> {
+        let sent = self.send(order);
+        if let Some(Asking::Leaving(leaving)) = &mut self.asking {
+            leaving.risk = Risk::Looking(sent.ticket);
+        }
+        vec![sent]
+    }
+
     /// What to say when an order was refused. `None`: the owner doesn't need to know.
     fn complaint(&self, order: &Order) -> Option<String> {
         let on_or_off = |on: bool| if on { "on" } else { "off" };
@@ -821,6 +864,8 @@ impl Taskbar {
             Order::System(Wish::Exit(_)) => "The exit node didn't change".into(),
             Order::Apply(_) => "Night light didn't change".into(),
             Order::KeepVersion => "This version wasn't kept".into(),
+            Order::Keep(_) => "The folders aren't kept".into(),
+            Order::LetGo(_) => "Doma goes on asking".into(),
             Order::System(Wish::Wifi(on)) => {
                 format!("Wi-Fi couldn't be turned {}", on_or_off(*on))
             }
@@ -951,6 +996,16 @@ impl Taskbar {
             Act::ShowFiles => {
                 self.asking = None;
                 self.act(Act::Open("explorer".into()))
+            }
+            Act::KeepRisky | Act::LetGoRisky => {
+                let Some(Risk::Folders(all)) = self.leaving().map(|leaving| &leaving.risk) else {
+                    return Vec::new();
+                };
+                let order = match act {
+                    Act::KeepRisky => Order::Keep(Risk::Folders(all.clone()).folders()),
+                    _ => Order::LetGo(all.clone()),
+                };
+                self.look_after(order)
             }
             Act::KeepVersion => match self.asking.take() {
                 Some(Asking::Visit(wish, _)) => {
@@ -1225,54 +1280,45 @@ fn night_changes(night: Night) -> Vec<Change> {
 /// How the profile service names files that aren't in any folder.
 const LOOSE: &str = "~/";
 
-/// Explorer doesn't show it until it is asked to.
+/// An app has made it, and Explorer doesn't show it until it is asked to.
 fn is_hidden(folder: &str) -> bool {
     folder.split('/').any(|part| part.starts_with('.'))
 }
 
-/// `Renders, Scratch`. The names of the folders alone, unless two have the same. Programs make the hidden ones, so they come
-/// last and only as a number, unless there is nothing else.
+/// `Renders, Scratch, files right in Home, .thunderbird (of an app)`. The names of the folders alone, unless two have the
+/// same. Few people know the hidden ones, so they come last.
 fn folder_names(folders: &[String]) -> String {
     const MOST: usize = 8;
-    let loose = folders.iter().any(|folder| folder == LOOSE);
+    let last = |path: &str| path.rsplit('/').next().unwrap_or(path).to_owned();
+    let is_loose = |folder: &&String| *folder == LOOSE;
     let (hidden, own): (Vec<&String>, Vec<&String>) = folders
         .iter()
-        .filter(|folder| *folder != LOOSE)
+        .filter(|folder| !is_loose(folder))
         .partition(|folder| is_hidden(folder));
-    let (named, hidden) = if own.is_empty() && !loose {
-        (hidden, 0)
-    } else {
-        (own, hidden.len())
-    };
-    let last = |path: &str| path.rsplit('/').next().unwrap_or(path).to_owned();
+    let named = own.into_iter().chain(folders.iter().filter(is_loose));
+    let named: Vec<&String> = named.chain(hidden).collect();
     let mut names: Vec<String> = named
         .iter()
         .take(MOST)
         .map(|folder| {
+            if is_loose(folder) {
+                return "files right in Home".into();
+            }
             let name = last(folder);
             let twice = named.iter().filter(|other| last(other) == name).count() > 1;
-            plain(if twice { folder } else { &name }, 60)
+            let name = plain(if twice { folder } else { &name }, 60);
+            match is_hidden(folder) {
+                true => format!("{name} (of an app)"),
+                false => name,
+            }
         })
         .collect();
-    if loose {
-        names.push("files right in Home".into());
+    match named.len().saturating_sub(MOST) {
+        0 => {}
+        1 => names.push("and 1 more folder".into()),
+        more => names.push(format!("and {more} more folders")),
     }
-    let folders = |count: usize, kind: &str| match count {
-        1 => format!("1 {kind} folder"),
-        count => format!("{count} {kind} folders"),
-    };
-    let mut rest = Vec::new();
-    if named.len() > MOST {
-        rest.push(folders(named.len() - MOST, "more"));
-    }
-    if hidden > 0 {
-        rest.push(folders(hidden, "hidden"));
-    }
-    let names = names.join(", ");
-    match rest.is_empty() {
-        true => names,
-        false => format!("{names}, and {}", rest.join(" and ")),
-    }
+    names.join(", ")
 }
 
 /// Text from another program on one line, without anything that isn't text, and not endlessly long.

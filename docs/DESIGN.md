@@ -203,7 +203,7 @@ A change counts for all your [computers](PROFILES.md#several-computers), unless 
 | Appearance | The wallpaper: one of Doma's pictures, or one of yours |
 | Shortcuts | Which keys open or do what |
 | Services | Switches for what runs in the background, such as printing. The one for Tailscale leads to its page |
-| Storage | How long earlier versions stay, and how long temporary files of earlier starts stay. Both start at 7 days |
+| Storage | What fills the disk, and what is gone after the next restart although you may miss it: caches aren't in this list. **Keep after restart** and **Don't warn again** are below it. How long earlier versions stay, and how long temporary files of earlier starts stay. Both start at 7 days |
 | Computers | The names of your computers and what is different on each. Whether this one gets changes by itself, which is off at first. Here you also remove a computer you no longer have |
 | Git | The addresses of your private profile repository and of the public one for sharing, and the SSH key that opens them. Doma creates a key, and you can choose another. If strangers can read the private one, Doma warns you before the first push |
 
@@ -369,7 +369,7 @@ If the computer has no profile yet, a small window, **Getting started**, offers 
 | Move a display | The new layout, with a countdown | The previous layout returns |
 | Install or remove an app | What will change, once it is built | It waits in Your changes |
 | Discard a change | Which one, and what it goes back to | It stays in Your changes |
-| Restart | What is temporary and will be erased | Nothing restarts |
+| Restart | What is new, temporary and will be erased, but [nothing that apps make again](PROFILES.md#what-is-kept-without-an-entry). **Keep after restart** and **Don't warn again** are right there | Nothing restarts |
 | Try someone's desktop | How it differs from yours, and a reminder that trying it means trusting its author | Nothing starts |
 | Go to another version | What would change, and whether it needs a restart | You stay where you are |
 | Get changes from another computer | What would change on this one | Nothing changes |
@@ -386,6 +386,7 @@ If the computer has no profile yet, a small window, **Getting started**, offers 
 | Restart | Start the computer again | Reboot, boot |
 | Keep after restart | Add a rule to the profile for this folder | Persist, bind mount |
 | Temporary, Erased | Won't survive the next restart | Ephemeral, impermanent |
+| Don't warn again | It may go at every restart, and Doma doesn't ask about it any more | Ignore, dismiss |
 | Include in repository | Put the file into your repository. Your other computers get it, and it goes along when you share | Track, stage |
 | Encrypted, Encrypt contents | Only your own computers can read it, and it stays behind when you share | Vault, sealed |
 | Not active yet | In the profile but not in the running system | Dirty, pending switch |

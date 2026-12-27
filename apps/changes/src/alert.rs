@@ -39,6 +39,8 @@ pub enum Choice {
     /// Whichever program wants to wait.
     RestartAnyway,
     ShowInFiles,
+    /// Storage in Settings has the same list, and a button to keep something or to hear no more about it.
+    ShowInSettings,
     GitSettings,
 }
 
@@ -167,14 +169,14 @@ fn at_risk(paths: &[String]) -> Alert {
     let keep = match (loose, folders) {
         (true, 0) => "To keep them, move them into a folder that is kept.",
         (true, _) => {
-            "To keep a folder, right-click it in Explorer and choose Keep after restart. \
+            "Storage in Settings can keep a folder, or stop this warning. \
              To keep a file that lies right in Home, move it into a folder that is kept."
         }
-        (false, _) => "To keep one, right-click it in Explorer and choose Keep after restart.",
+        (false, _) => "Storage in Settings can keep one, or stop this warning.",
     };
     Alert::new("warning", "Restart", erased(paths), keep)
         .button("Restart", Choice::Restart)
-        .button("Show in Explorer", Choice::ShowInFiles)
+        .button("Show in Settings", Choice::ShowInSettings)
         .main("Cancel", Choice::Nothing)
 }
 
@@ -191,8 +193,8 @@ fn with_losses(question: Option<Alert>, paths: &[String]) -> Option<Alert> {
             question.more = format!("{}\n\n{}", question.more, erased(paths));
         }
         let show = Button {
-            label: "Show in Explorer".into(),
-            choice: Choice::ShowInFiles,
+            label: "Show in Settings".into(),
+            choice: Choice::ShowInSettings,
             main: false,
         };
         question.buttons.insert(1, show);
@@ -277,8 +279,8 @@ mod tests {
         assert_eq!(main.len(), 1);
         assert_eq!(main[0].choice, Choice::Nothing);
         assert_eq!(
-            alert.choice("alert.show-in-explorer"),
-            Some(Choice::ShowInFiles)
+            alert.choice("alert.show-in-settings"),
+            Some(Choice::ShowInSettings)
         );
         assert_eq!(alert.choice("alert.restart"), Some(Choice::Restart));
         assert_eq!(alert.choice("alert.nothing-like-this"), None);
@@ -305,7 +307,7 @@ mod tests {
             alert.more,
             "Builds, Renders and Scratch are temporary and will be erased."
         );
-        assert_eq!(labels(&alert), ["Restart now", "Show in Explorer", "Later"]);
+        assert_eq!(labels(&alert), ["Restart now", "Show in Settings", "Later"]);
         assert!(alert.buttons[2].main);
         let alert = question(&[]);
         assert_eq!(alert.more, "Nothing changes until then.");
@@ -322,7 +324,7 @@ mod tests {
         );
         assert_eq!(
             alert.more,
-            "To keep a folder, right-click it in Explorer and choose Keep after restart. \
+            "Storage in Settings can keep a folder, or stop this warning. \
              To keep a file that lies right in Home, move it into a folder that is kept."
         );
         let alert = asked(Call::AtRisk, paths(&["~/"]));

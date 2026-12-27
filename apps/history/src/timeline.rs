@@ -595,6 +595,11 @@ impl Timeline {
                 asks.push(self.service.call(Call::OpenApp("explorer", Vec::new())));
                 self.stay(asks);
             }
+            Choice::ShowInSettings => {
+                let page = vec!["doma:settings/storage".into()];
+                asks.push(self.service.call(Call::OpenApp("settings", page)));
+                self.stay(asks);
+            }
             Choice::Nothing => self.stay(asks),
             Choice::GetChanges
             | Choice::PushAnyway

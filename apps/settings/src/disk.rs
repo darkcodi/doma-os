@@ -1,8 +1,8 @@
 //! How full the disk is, and with what. Counts files, so it runs on a thread of its own.
 
 use crate::page::Sender;
-use doma_profile::{FileRule, FolderState, Setup, file_rule, folder_state};
-use std::collections::{BTreeMap, HashSet};
+use doma_profile::Restart;
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, Metadata};
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
@@ -25,9 +25,10 @@ pub fn space(home: &Path) -> Option<Space> {
     })
 }
 
-/// Something in the home folder that is gone after the next restart.
+/// Something in the home folder that is gone after the next restart, and that somebody may miss.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Item {
+    /// `Scratch` or `.local/bin`: its path in the home folder.
     pub name: String,
     pub folder: bool,
     /// Without what is kept inside.
@@ -43,71 +44,48 @@ pub struct Counted {
     pub done: bool,
 }
 
-/// What the profile says about files that survive a restart.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Rules {
-    folders: Vec<String>,
-    files: BTreeMap<String, FileRule>,
-}
-
-impl Rules {
-    pub fn of(setup: &Setup) -> Rules {
-        Rules {
-            folders: setup.keep.folders.clone(),
-            files: setup.files.clone(),
-        }
-    }
-
-    /// `path` starts with `~/`. An included file survives as well.
-    fn keep(&self, path: &str) -> bool {
-        folder_state(&self.folders, path) != FolderState::Temporary
-            || file_rule(&self.files, path).is_some_and(|(_, rule)| rule.include)
-    }
-
-    /// Whether anything below a folder is kept that isn't kept itself.
-    fn keep_below(&self, path: &str) -> bool {
-        let below = |rule: &str| {
-            rule.strip_prefix(path)
-                .is_some_and(|rest| rest.starts_with('/'))
-        };
-        let included = self.files.iter().filter(|(_, rule)| rule.include);
-        below(PROFILE)
-            || self.folders.iter().any(|rule| below(rule))
-            || included.into_iter().any(|(path, _)| below(path))
-    }
-}
-
-/// The profile itself. It is kept without a rule.
-const PROFILE: &str = "~/.config/doma";
-
 /// How often a count that goes on says how far it is. It is only a number that grows.
 const EVERY: Duration = Duration::from_millis(250);
 
 /// Counts what is in the home folder. Stops when `go_on` turns false, without a last word.
-pub fn count(home: &Path, rules: &Rules, tell: &Sender<Counted>, go_on: &Arc<AtomicBool>) {
+pub fn count(home: &Path, rules: &Restart, tell: &Sender<Counted>, go_on: &Arc<AtomicBool>) {
     let mut counter = Counter {
         rules,
+        counted: HashMap::new(),
         go_on,
         seen: HashSet::new(),
     };
     let mut counted = Counted::default();
     let mut told = Instant::now();
-    let device = fs::metadata(home).map(|meta| meta.dev()).unwrap_or(0);
-    let mut entries: Vec<_> = fs::read_dir(home).into_iter().flatten().flatten().collect();
+    // First what the owner may want to do something about. It is the same list as before a restart.
+    let mut risks = rules.at_risk(home);
     // Hidden ones at the end, as few people know them.
-    entries.sort_by_cached_key(|entry| {
-        let name = entry.file_name().to_string_lossy().to_lowercase();
-        (name.starts_with('.'), name)
-    });
-    for entry in entries {
+    risks.sort_by_cached_key(|one| (one.path.starts_with("~/."), one.path.to_lowercase()));
+    for one in risks {
+        let name = one.path.trim_start_matches("~/").to_owned();
+        let path = home.join(&name);
+        let Ok(meta) = path.symlink_metadata() else {
+            continue;
+        };
+        let size = counter.split(&path, &one.path, &meta);
+        counter.counted.insert(one.path, size);
+        if !go_on.load(Ordering::Relaxed) {
+            return;
+        }
+        counted.items.push(Item {
+            name,
+            folder: one.is_folder,
+            size: size.1,
+        });
+    }
+    let device = fs::metadata(home).map(|meta| meta.dev()).unwrap_or(0);
+    for entry in fs::read_dir(home).into_iter().flatten().flatten() {
         let Ok(meta) = entry.path().symlink_metadata() else {
             continue;
         };
-        let name = entry.file_name().to_string_lossy().into_owned();
-        let short = format!("~/{name}");
-        let kept = counter.rules.keep(&short);
+        let short = format!("~/{}", entry.file_name().to_string_lossy());
         // Another disk that is mounted in here isn't cleared by a restart.
-        if !kept && meta.dev() != device {
+        if meta.dev() != device && !counter.rules.survives(&short) {
             continue;
         }
         let (keeps, loses) = counter.split(&entry.path(), &short, &meta);
@@ -116,14 +94,6 @@ pub fn count(home: &Path, rules: &Rules, tell: &Sender<Counted>, go_on: &Arc<Ato
         }
         counted.kept += keeps;
         counted.temporary += loses;
-        // A folder that is only there to hold a kept one has nothing to lose.
-        if !kept && !(keeps > 0 && loses == 0) {
-            counted.items.push(Item {
-                name,
-                folder: meta.is_dir(),
-                size: loses,
-            });
-        }
         if told.elapsed() >= EVERY {
             told = Instant::now();
             tell.send(counted.clone());
@@ -134,7 +104,9 @@ pub fn count(home: &Path, rules: &Rules, tell: &Sender<Counted>, go_on: &Arc<Ato
 }
 
 struct Counter<'a> {
-    rules: &'a Rules,
+    rules: &'a Restart,
+    /// What was counted before all else, by its path.
+    counted: HashMap<String, (u64, u64)>,
     go_on: &'a AtomicBool,
     /// Files with several names count once.
     seen: HashSet<(u64, u64)>,
@@ -143,10 +115,13 @@ struct Counter<'a> {
 impl Counter<'_> {
     /// The bytes that are kept, and those that aren't.
     fn split(&mut self, path: &Path, short: &str, meta: &Metadata) -> (u64, u64) {
-        if self.rules.keep(short) {
+        if let Some(known) = self.counted.get(short) {
+            return *known;
+        }
+        if self.rules.survives(short) {
             return (self.all(path, meta), 0);
         }
-        if !meta.is_dir() || !self.rules.keep_below(short) {
+        if !meta.is_dir() || !self.rules.survives_below(short) {
             return (0, self.all(path, meta));
         }
         let (mut kept, mut temporary) = (0, 0);
@@ -155,7 +130,7 @@ impl Counter<'_> {
                 continue;
             };
             let short = format!("{short}/{}", entry.file_name().to_string_lossy());
-            if inside.dev() != meta.dev() && !self.rules.keep(&short) {
+            if inside.dev() != meta.dev() && !self.rules.survives(&short) {
                 continue;
             }
             let (keeps, loses) = self.split(&entry.path(), &short, &inside);
@@ -207,22 +182,21 @@ impl Counter<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use doma_profile::Setup;
+    use serde_json::json;
     use std::sync::Mutex;
 
     fn counted(home: &Path, folders: &[&str], files: &[(&str, bool)]) -> Counted {
-        let rules = Rules {
-            folders: folders.iter().map(|f| f.to_string()).collect(),
-            files: files
-                .iter()
-                .map(|(path, include)| {
-                    let rule = FileRule {
-                        include: *include,
-                        encrypted: false,
-                    };
-                    (path.to_string(), rule)
-                })
-                .collect(),
-        };
+        let files: serde_json::Map<_, _> = files
+            .iter()
+            .map(|(path, include)| ((*path).into(), json!({ "include": include })))
+            .collect();
+        let rules: Setup = serde_json::from_value(json!({
+            "schema": 1, "name": "Test", "build": "1.0",
+            "keep": { "folders": folders }, "files": files,
+        }))
+        .unwrap();
+        let rules = Restart::of(&rules);
         let last = Arc::new(Mutex::new(Counted::default()));
         let to = last.clone();
         let tell = Sender::new(move |counted| *to.lock().unwrap() = counted);
@@ -253,7 +227,7 @@ mod tests {
         write(&root.join("notes.txt"), 1);
         write(&root.join(".cache/x"), 3);
         let counted = counted(root, &["~/Documents"], &[("~/notes.txt", true)]);
-        assert_eq!(names(&counted), ["Scratch", "shopping.txt", ".cache"]);
+        assert_eq!(names(&counted), ["Scratch", "shopping.txt"]);
         assert!(counted.kept >= 9 * 65536, "{counted:?}");
         assert!(counted.temporary >= 6 * 65536 && counted.temporary < counted.kept);
         assert!(counted.items[0].folder && !counted.items[1].folder);
@@ -268,33 +242,35 @@ mod tests {
         write(&root.join("Holder/Only/b"), 4);
         let counted = counted(root, &["~/Sample/Projects", "~/Holder/Only"], &[]);
         // Holder has nothing that could get lost.
-        assert_eq!(names(&counted), ["Sample"]);
-        assert!(counted.items[0].size < 2 * 65536);
+        assert_eq!(names(&counted), ["Sample/loose"]);
+        assert_eq!(counted.items[0].size, 65536);
+        assert_eq!(counted.temporary, 65536);
         assert!(counted.kept >= 8 * 65536);
     }
 
     #[test]
-    fn the_profile_is_kept_without_a_rule() {
+    fn what_a_stock_doma_writes_is_nothing_to_list() {
         let home = tempfile::tempdir().unwrap();
         let root = home.path();
-        write(&root.join(".config/doma/doma.toml"), 2);
-        assert!(names(&counted(root, &[], &[])).is_empty());
-        write(&root.join(".config/other/settings"), 1);
-        let counted = counted(root, &[], &[]);
-        assert_eq!(names(&counted), [".config"]);
-        assert_eq!(counted.items[0].size, 65536);
-        assert_eq!(counted.kept, 2 * 65536);
+        write(&root.join(".config/doma/doma.toml"), 1);
+        write(&root.join(".config/mozilla/firefox/profiles.ini"), 1);
+        write(&root.join(".local/state/lesshst"), 1);
+        write(&root.join(".bash_history"), 1);
+        write(&root.join(".cache/mozilla/a"), 2);
+        let counted = counted(root, &["~/Documents"], &[]);
+        assert!(names(&counted).is_empty(), "{counted:?}");
+        assert_eq!((counted.kept, counted.temporary), (4 * 65536, 2 * 65536));
     }
 
     #[test]
-    fn an_empty_folder_is_listed_and_links_arent_followed() {
+    fn an_empty_folder_has_nothing_to_lose_and_links_arent_followed() {
         let home = tempfile::tempdir().unwrap();
         let elsewhere = tempfile::tempdir().unwrap();
         write(&elsewhere.path().join("big"), 64);
         fs::create_dir(home.path().join("Empty")).unwrap();
         std::os::unix::fs::symlink(elsewhere.path(), home.path().join("link")).unwrap();
         let counted = counted(home.path(), &[], &[]);
-        assert_eq!(names(&counted), ["Empty", "link"]);
+        assert!(names(&counted).is_empty());
         assert!(counted.temporary < 65536);
     }
 
@@ -314,7 +290,7 @@ mod tests {
         let tell = Sender::new(|_| panic!("said something"));
         count(
             home.path(),
-            &Rules::default(),
+            &Restart::default(),
             &tell,
             &Arc::new(AtomicBool::new(false)),
         );

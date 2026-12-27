@@ -19,6 +19,7 @@ use crate::model::tray::Wish;
 use crate::model::{How, News, Order, Refusal, Reply, Sent, Ticket};
 use crate::sni;
 use doma_platform::region::RegionState;
+use doma_profile::{Change, Computers};
 use std::os::fd::AsRawFd;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
@@ -192,6 +193,15 @@ impl Hands {
             }
             Order::Lock => services::lock(self.bus()?).await.map(done),
             Order::AtRisk => services::at_risk(self.bus()?).await.map(Reply::AtRisk),
+            Order::Keep(folders) => {
+                let keep = |folder| Change::Keep {
+                    folder,
+                    computers: Computers::All,
+                };
+                let changes: Vec<Change> = folders.into_iter().map(keep).collect();
+                services::apply(self.bus()?, &changes).await.map(done)
+            }
+            Order::LetGo(paths) => services::let_go(self.bus()?, &paths).await.map(done),
             Order::Leave { how, anyway } => {
                 let word = match (how, anyway) {
                     (How::Restart, false) => "restart",

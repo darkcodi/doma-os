@@ -1,14 +1,14 @@
 //! Storage: what is on the disk, what is gone after the next restart, and how long things stay.
 
 use crate::desk::Desk;
-use crate::disk::{self, Counted, Item, Rules, Space};
+use crate::disk::{self, Counted, Item, Space};
 use crate::folders::Folders;
 use crate::page::{Cx, Latest, Page};
 use crate::service::Fault;
 use crate::view;
 use crate::words;
 use doma_bus::types::Cleared;
-use doma_profile::Change;
+use doma_profile::{Change, Computers, Restart};
 use doma_toolkit::{Event, View, ViewCx};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -62,7 +62,7 @@ pub struct Storage {
     counting: bool,
     cleared: Option<u64>,
     /// What was counted with.
-    rules: Option<Rules>,
+    rules: Option<Restart>,
     counts: Latest,
     clears: Latest,
     /// The name of something that is gone after the next restart.
@@ -92,7 +92,7 @@ impl Storage {
         self.counting = false;
     }
 
-    fn count(&mut self, rules: Rules, cx: &mut Cx<Msg>) {
+    fn count(&mut self, rules: Restart, cx: &mut Cx<Msg>) {
         self.stop();
         let asked = self.counts.next();
         self.counting = true;
@@ -173,7 +173,7 @@ impl Storage {
             cx.apply(vec![Change::Set {
                 key: what.key().into(),
                 value: days.into(),
-                computers: doma_profile::Computers::All,
+                computers: Computers::All,
             }]);
         }
     }
@@ -186,6 +186,32 @@ impl Storage {
         self.selected = self
             .temporary()
             .and_then(|items| Some(items.get(at)?.name.clone()));
+    }
+
+    /// What the two buttons below the list are about.
+    pub fn chosen(&self) -> Option<&Item> {
+        let name = self.selected()?;
+        self.temporary()?.iter().find(|item| item.name == name)
+    }
+
+    /// **Keep after restart**. Only folders can be kept.
+    pub fn keep(&mut self, cx: &mut Cx<Msg>) {
+        if let Some(item) = self.chosen().filter(|item| item.folder) {
+            cx.apply(vec![Change::Keep {
+                folder: format!("~/{}", item.name),
+                computers: Computers::All,
+            }]);
+        }
+    }
+
+    /// **Don't warn again**
+    pub fn let_go(&mut self, cx: &mut Cx<Msg>) {
+        if let Some(item) = self.chosen() {
+            cx.apply(vec![Change::LetGo {
+                path: format!("~/{}", item.name),
+                computers: Computers::All,
+            }]);
+        }
     }
 
     /// Shows one of the temporary items where it is, in Explorer.
@@ -226,7 +252,7 @@ impl Page for Storage {
 
     fn desk_changed(&mut self, desk: &Desk, cx: &mut Cx<Msg>) {
         // Files can only be told apart with the rules, and they are counted again when a folder is kept.
-        if let Some(rules) = desk.setup().map(Rules::of)
+        if let Some(rules) = desk.setup().map(Restart::of)
             && self.rules.as_ref() != Some(&rules)
         {
             self.count(rules, cx);
@@ -340,12 +366,39 @@ mod tests {
         bench.on::<Storage>(|_, _, cx| {
             cx.apply(vec![Change::Keep {
                 folder: "~/Scratch".into(),
-                computers: doma_profile::Computers::All,
+                computers: Computers::All,
             }])
         });
         bench.settle();
         let items = page(&bench).temporary().unwrap();
         assert!(items.iter().all(|i| i.name != "Scratch"), "{items:?}");
+    }
+
+    #[test]
+    fn the_buttons_keep_one_or_stop_the_warnings() {
+        let (mut bench, _home) = bench(Fake::new());
+        bench.settle();
+        let left = |bench: &Bench| -> Vec<String> {
+            let items = page(bench).temporary().unwrap();
+            items.iter().map(|item| item.name.clone()).collect()
+        };
+        bench.on::<Storage>(|page, _, cx| {
+            page.keep(cx);
+            page.select(0);
+            page.keep(cx);
+        });
+        bench.settle();
+        assert_eq!(left(&bench), ["Scratch", "shopping.txt"]);
+        // Only folders can be kept.
+        bench.on::<Storage>(|page, _, cx| {
+            page.select(1);
+            page.keep(cx);
+        });
+        bench.settle();
+        assert_eq!(left(&bench), ["Scratch", "shopping.txt"]);
+        bench.on::<Storage>(|page, _, cx| page.let_go(cx));
+        bench.settle();
+        assert_eq!(left(&bench), ["Scratch"]);
     }
 
     #[test]

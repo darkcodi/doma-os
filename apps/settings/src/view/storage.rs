@@ -1,16 +1,20 @@
 use super::parts;
 use crate::desk::Desk;
+use crate::disk::Item;
 use crate::page::Cx;
 use crate::pages::storage::{Msg, Stays, Storage};
 use crate::words;
 use doma_toolkit::{
-    Align, Choice, Event, List, Paint, Part, Role, Selection, Track, Type, Value, View, ViewCx,
-    What, button, column, drop_down, group, heading, icon, label, named, pie, row, swatch, text,
+    Align, Choice, Event, Justify, List, Paint, Part, Role, Selection, Track, Type, Value, View,
+    ViewCx, What, button, column, drop_down, group, heading, icon, label, named, pie, row, swatch,
+    text,
 };
 
 const TEMPORARY: &str = "settings.storage.temporary";
 const VERSIONS: &str = "settings.storage.versions";
 const CLEARED: &str = "settings.storage.cleared";
+const KEEP: &str = "settings.storage.keep";
+const LET_GO: &str = "settings.storage.let-go";
 /// The list of what is gone after the next restart is never lower than this.
 const LEAST: f32 = 58.0;
 
@@ -57,12 +61,16 @@ pub fn view(page: &Storage, desk: &Desk, cx: &ViewCx) -> View {
     ])
     .gap(28.0)
     .rigid();
-    let gone = column([
-        heading("Gone after the next restart")
-            .margins(0.0, 0.0, 4.0, 0.0)
-            .rigid(),
-        items(page, cx),
-    ])
+    let gone = column(
+        [
+            heading("Gone after the next restart")
+                .margins(0.0, 0.0, 4.0, 0.0)
+                .rigid(),
+            items(page, cx),
+        ]
+        .into_iter()
+        .chain(choices(page)),
+    )
     .min_height(0.0)
     .grow();
     let away = row([
@@ -123,7 +131,7 @@ fn items(page: &Storage, cx: &ViewCx) -> View {
     let items = page.temporary().unwrap_or_default();
     if items.is_empty() {
         let words = match page.temporary() {
-            Some(_) if !page.is_counting() => "Nothing. Everything in Home is kept",
+            Some(_) if !page.is_counting() => "Nothing that you would miss",
             _ => "Looking through your files",
         };
         return column([label("settings.storage.nothing", words)])
@@ -145,7 +153,12 @@ fn items(page: &Storage, cx: &ViewCx) -> View {
             let size = words::size(item.size);
             row([
                 named(picture, item.name.as_str(), true).grow(),
-                text(size.as_str()).paddings(0.0, 6.0, 0.0, 6.0).rigid(),
+                text(kind(item)).soft().rigid(),
+                row([text(size.as_str())])
+                    .justify(Justify::End)
+                    .width(66.0)
+                    .paddings(0.0, 6.0, 0.0, 6.0)
+                    .rigid(),
             ])
             .id(format!("{TEMPORARY}.{}", item.name))
             .role(role)
@@ -156,6 +169,31 @@ fn items(page: &Storage, cx: &ViewCx) -> View {
         .surface(Part::Sunk)
         .min_height(LEAST)
         .bar_when_needed()
+}
+
+/// What it is. Few people know the hidden ones, and nobody has made them by hand.
+fn kind(item: &Item) -> &'static str {
+    match (item.name.starts_with('.'), item.folder) {
+        (true, true) => "Folder of an app",
+        (true, false) => "File of an app",
+        (false, true) => "Folder",
+        (false, false) => "File",
+    }
+}
+
+/// What can be done about the selected one. Nothing is there if the list is empty.
+fn choices(page: &Storage) -> Option<View> {
+    page.temporary().filter(|items| !items.is_empty())?;
+    let chosen = page.chosen();
+    Some(
+        row([
+            button(KEEP, "Keep after restart").enabled(chosen.is_some_and(|item| item.folder)),
+            button(LET_GO, "Don't warn again").enabled(chosen.is_some()),
+        ])
+        .gap(8.0)
+        .margins(6.0, 0.0, 0.0, 0.0)
+        .rigid(),
+    )
 }
 
 pub fn event(page: &mut Storage, event: &Event, desk: &Desk, cx: &mut Cx<Msg>) {
@@ -172,6 +210,8 @@ pub fn event(page: &mut Storage, event: &Event, desk: &Desk, cx: &mut Cx<Msg>) {
             }
         }
         (None, What::Activate) if id == "settings.storage.show-cleared" => page.show_cleared(cx),
+        (None, What::Activate) if id == KEEP => page.keep(cx),
+        (None, What::Activate) if id == LET_GO => page.let_go(cx),
         (None, What::Select(selection)) if id == TEMPORARY => {
             if let Some(at) = selection.single() {
                 page.select(at);

@@ -578,6 +578,14 @@ impl Shown<'_> {
                     .map(|line| paragraph(line).margins(4.0, 0.0, 0.0, 0.0)),
             );
         }
+        if matches!(leaving.risk, Risk::Folders(_)) {
+            let keep = (!leaving.risk.folders().is_empty())
+                .then(|| button("alert.keep", "Keep after restart"));
+            let both = keep
+                .into_iter()
+                .chain([button("alert.let-go", "Don't warn again")]);
+            lines.push(row(both).gap(8.0).margins(8.0, 0.0, 0.0, 0.0));
+        }
         // Nobody loses files by pressing Return.
         let safe = leaving.risk == Risk::Nothing;
         let shows = matches!(leaving.risk, Risk::Folders(_) | Risk::Unknown)
