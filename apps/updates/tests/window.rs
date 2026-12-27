@@ -247,7 +247,7 @@ fn long_names_and_small_windows_look_right() {
         "Something with a name that is much too long for its column".into();
     doma.updates.list[1].to = "2026.12.24-1-gdeadbeef-unstable".into();
     let mut window = Window::open(doma);
-    window.app.resize("updates", 450.0, 240.0);
+    window.app.resize("updates", 440.0, 300.0);
     window.picture("small");
 }
 
