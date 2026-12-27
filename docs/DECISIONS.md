@@ -87,7 +87,7 @@ New questions go here, with a recommendation and the milestone that needs an ans
 | Every window gets Doma's frame and title bar, those of third-party apps too | [Design](DESIGN.md#windows) |
 | Third-party apps run through Wayland and XWayland, with [xwayland-satellite](https://github.com/Supreeeme/xwayland-satellite) for X11 apps | [Architecture](ARCHITECTURE.md#third-party-apps) |
 | The desktop is replaced in place while windows stay open | [Architecture](ARCHITECTURE.md#replacing-the-desktop-in-place) |
-| When nobody is there, displays switch off after 10 minutes and the session locks after 15. Control Panel changes both. Not while a video plays | [Design](DESIGN.md#control-panel), [Roadmap](ROADMAP.md#m10-loose-ends) |
+| When nobody is there, a picture comes, the session locks, the displays switch off and the computer sleeps, each after a time of its own, and different on battery. Not while a video plays. The owner asked for a lock that works by itself on 27 December 2026. Until the owner has chosen the times, they are 5, 10 and 15 minutes, and sleep after 30 on battery. Before that, displays off after 10 minutes and the lock after 15 were settled, but then a picture would hardly ever be seen | [Profiles](PROFILES.md#when-nobody-is-there), [Architecture](ARCHITECTURE.md#when-nobody-is-there), [Design](DESIGN.md#control-panel) |
 
 ### Pictures
 

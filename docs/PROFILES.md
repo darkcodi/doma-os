@@ -119,7 +119,7 @@ A setting that declares no scope can't be exported.
 
 | Setting | Scope | Storage | Activation |
 | --- | --- | --- | --- |
-| Keyboard shortcuts, night light, wallpaper, folders in the Start menu, which app opens a file | `system` | `profile` | `live` |
+| Keyboard shortcuts, night light, wallpaper, folders in the Start menu, which app opens a file, what happens when nobody is there | `system` | `profile` | `live` |
 | Apps, services | `system` | `profile` | `rebuild` |
 | Kernel | `system` | `profile` | `reboot` |
 | Folders to keep | `system` | `profile` | `live` |
@@ -245,6 +245,34 @@ Here, Blender is in the folder Work, Inkscape in a folder inside of that, and St
 - **Other programs follow,** such as Firefox. Doma writes the choices to `~/.config/doma-mimeapps.list`, which counts before `~/.config/mimeapps.list` in a session of Doma. What you or other programs write into the second one stays, and counts for every kind that isn't in your profile. ([The standard](https://specifications.freedesktop.org/mime-apps-spec/latest/) for both files)
 
 **Your changes** says "Text files open with Terminal". ([Proposed](DECISIONS.md#filled-in-by-these-docs): the name of the key)
+
+## When nobody is there
+
+Four things happen by themselves if nobody touches the computer. Each time is a number of minutes from 1 to 1440, or `"never"`, and each counts from the last touch:
+
+```toml
+[away]                      # While the computer is plugged in
+picture = 5                 # A picture covers the displays. The first movement or key takes it away
+password = 10               # From here on, nobody gets in without the password
+displays-off = 15
+sleep = "never"
+
+[away-on-battery]           # While it isn't
+picture = 5
+password = 10
+displays-off = 15
+sleep = 30
+```
+
+These are the values that count if the profile says nothing. A computer without a battery only uses `[away]`. Under `hosts/laptop`, the same lines count for that computer alone.
+
+- **They come in any order.** With `password = 5` and `picture = 10`, the session locks first, and the picture comes over the locked screen.
+- **A change counts at once,** also in the middle, and so does plugging in or out. If something is late by then, it happens right away. What has happened already stays until somebody touches the computer.
+- **`password = "never"` doesn't lock by itself.** `Super+L` still does, and the computer always locks before it sleeps.
+- **A video, a game or a shared window holds all of it up,** and music or a download only the sleep. [Architecture](ARCHITECTURE.md#when-nobody-is-there) says how Doma knows. After the end, the minutes count from there.
+- **Without a profile nothing happens by itself,** such as while Doma is being installed.
+
+Until Control Panel has a page for it, the command changes them: `doma profile set away.displays-off 20`, `doma profile set --here away-on-battery.sleep never`. ([Proposed](DECISIONS.md#filled-in-by-these-docs): the names of the keys)
 
 ## Files in your repository
 

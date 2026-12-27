@@ -92,6 +92,7 @@ Third-party apps run through Wayland and XWayland. Browsers, editors and chat ap
 | File dialogs, screen sharing | A backend for [xdg-desktop-portal](https://flatpak.github.io/xdg-desktop-portal/). It also tells apps that the desktop is light, and which font and pointers it has. Older apps read the same from the settings of GTK and fontconfig. The insides of web pages keep their fonts |
 | An X server, for older apps | [xwayland-satellite](https://github.com/Supreeeme/xwayland-satellite), which needs only basic Wayland support from the compositor |
 | Notifications | Doma's balloons, through the [standard interface](https://specifications.freedesktop.org/notification-spec/latest/) |
+| A way to keep the computer awake | Four of them, see [When nobody is there](#when-nobody-is-there) |
 | A tray icon | A place in the tray, through [StatusNotifierItem](https://www.freedesktop.org/wiki/Specifications/StatusNotifierItem/) |
 | Somewhere to store passwords | A [Secret Service](https://specifications.freedesktop.org/secret-service/latest/). [oo7](https://github.com/linux-credentials/oo7) provides one without GNOME or KDE. Doma uses it [on trial](DECISIONS.md#to-evaluate) |
 | An input method, for languages such as Japanese | The Wayland protocols that existing input methods use |
@@ -103,6 +104,35 @@ What you set goes first: preferences in Firefox, `programs.firefox` in Nix code 
 Apps made for one particular desktop, such as GNOME's or KDE's own, get no special support. If they run, good.
 
 Other panels, launchers and lock screens can't plug in. Doma's own parts talk to the compositor through a private interface, which can change whenever both sides do.
+
+## When nobody is there
+
+The compositor has the clock, because every movement and every key goes through it. There is one timer, set for whatever comes next, and none if nothing does. The session manager tells it the times [from the profile](PROFILES.md#when-nobody-is-there), again whenever the plug goes in or out.
+
+| Moment | What happens | What the next movement or key does |
+| --- | --- | --- |
+| The picture | The compositor covers the session, and the lock screen's program draws the picture | Brings the session back, without a password |
+| The password | The session locks, as with `Super+L`. The picture stays | Brings the dialog for the password. A letter is typed into it at once |
+| The displays go off | They get no signal any more, and nothing is drawn. One that is plugged in now stays off, too | Switches them on, and nothing else |
+| Sleep | The session manager asks logind | Wakes the computer |
+
+**Locking comes first, and drawing second.** The compositor locks by itself, before anything is drawn and before another program hears of it. So the lock screen can be late or crash, and the session is covered all the same. Before it takes a movement for a reason to open the session, it looks at the clock, so nobody gets in because a timer was late. What is typed while the lock screen is on its way waits for it, and reaches nothing else.
+
+What keeps the computer awake:
+
+| Who | How it says so | What waits |
+| --- | --- | --- |
+| Firefox, Chromium and mpv with a video, Picture Viewer with a slide show | `zwp_idle_inhibit_manager_v1`, or `org.freedesktop.ScreenSaver` on the session bus | Everything |
+| VLC, games | `org.freedesktop.ScreenSaver` | Everything |
+| Somebody who shares a window or a display | The compositor knows | Everything |
+| Chromium with music or a download | `org.freedesktop.PowerManagement` on the session bus | Sleep |
+| Apps in a sandbox | The portal `org.freedesktop.portal.Inhibit` | Everything or sleep, as they ask |
+| `systemd-inhibit`, and services of the system | logind, `sleep` or `idle` as a `block` | Sleep |
+| Any app that plays something that can be heard | PipeWire. It is asked when it is time to sleep, and not before | Sleep |
+
+A program that ends holds nothing up any more. And **once the session is covered, nothing can put off the password:** a video that begins behind the picture only keeps the computer from sleeping. A command in Terminal can't keep the session open either, because `systemd-inhibit` only counts for sleep.
+
+On a virtual screen the clock stands still, so an agent isn't locked out while it thinks. `doma screen leave-alone NAME 5` lets minutes pass. In a preview, at the sign-in and in a window of another desktop, nothing happens by itself.
 
 ## Where a setting can be
 
@@ -390,6 +420,7 @@ The NixOS and Home Manager modules come with the Doma build and never from a pro
 | The profile was edited by hand | Doma picks up the edit and never overwrites it |
 | The profile can't be read at sign-in | The session starts with the copy recorded in the running generation, and says so |
 | The lock screen crashes | The session stays covered |
+| The program for the picture that comes when nobody is there crashes | The session stays covered. A movement opens it only if no password is needed yet |
 
 ## Where the code goes
 

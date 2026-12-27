@@ -315,7 +315,7 @@ A change counts for all your [computers](PROFILES.md#several-computers), unless 
 | --- | --- |
 | Wi-Fi, Bluetooth | [Networks](#networks) and devices, and whether a password is included in your repository, where it is always encrypted. Whatever you turn off stays off until you turn it on again, also after a restart |
 | Tailscale | The [private network](#tailscale) of your computers and phones: signing in, its devices, and the way to the internet through one of them |
-| Displays | Layout, resolution and night light. After how long displays switch off and the session locks when nobody is there: 10 and 15 minutes at first, and each can be turned off |
+| Displays | Layout, resolution and night light. What happens when nobody is there: a picture after 5 minutes at first, the password after 10, displays off after 15, and on battery sleep after 30. Each can be turned off |
 | Date and time | The time zone, by the name of a city, a country or an abbreviation such as PST. Whether the time comes from the internet, which is on at first. When it is off, you set the date and the time yourself |
 | Appearance | The wallpaper: one of Doma's pictures, or one of yours |
 | Shortcuts | Which keys open or do what |
@@ -734,7 +734,7 @@ One dialog in the middle of the screen signs you in: your name, your password, t
 
 **No display goes dark from the unlock screen until the computer is off.** Each picture stays until the next one is complete: the dialog until the desktop is there with its wallpaper and its taskbar, and the desktop until the screen for going down is there. `Ctrl+Alt+F1` to `Ctrl+Alt+F6` lead to a sign-in in text, and `Ctrl+Alt+F7` leads back. Everything has the same size from the unlock screen on: the scale that the profile has for the built-in display, or for the only one. Without that, it suits the display.
 
-The lock screen is the same dialog. It says that this computer is locked, by whom, and what time it is. It covers the session until you sign in again, even if the lock screen itself crashes.
+The lock screen is the same dialog. It says that this computer is locked, by whom, and what time it is. It covers the session until you sign in again, even if the lock screen itself crashes. When nobody has been there for some minutes, [a picture](PROFILES.md#when-nobody-is-there) lies over everything. For now, that is the blue of the desktop with the time.
 
 If the computer has no profile yet, a small window, **Getting started**, offers two choices when you first sign in: **Start fresh**, or **Open a profile** from your repository, a file or a link. At its left it lists the steps, with a tick at those that are done. The [installer](INSTALLER.md) is a wizard, with **Back**, **Next** and **Cancel**.
 

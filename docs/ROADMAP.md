@@ -234,7 +234,7 @@ New features:
 
 1. Showing an agent [one live window](SECURITY.md#showing-an-agent-one-live-window), read-only. That takes a broker between the desktop and the agent's sandbox. The time limit and the separate consent for the names and values of controls belong there too.
 2. Reading the controls of third-party apps, so that an agent can press a button in Firefox by its name. The other way round, screen readers can read Doma's own controls.
-3. Displays switch off and the session locks when nobody is there, but not while a video plays. By default after 10 and 15 minutes. [Control Panel](DESIGN.md#control-panel) changes both times or turns them off.
+3. [When nobody is there](ARCHITECTURE.md#when-nobody-is-there), a picture comes, the session locks, displays switch off and the computer sleeps, but not while a video plays. The profile has the times. [Control Panel](DESIGN.md#control-panel) changes them or turns them off, which is still to come.
 4. Installing apps inside a preview.
 
 Smaller gaps:

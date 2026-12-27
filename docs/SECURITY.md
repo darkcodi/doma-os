@@ -40,6 +40,9 @@ The numbers refer to the [acceptance tests](TESTING.md#acceptance-tests).
 | A shared window shows more than you meant | One window, read-only, never a sign-in prompt or the lock screen | 4 |
 | A file or another computer writes something into [Terminal](DESIGN.md#terminal) that should run a command, read the clipboard or lead to a false address | Nothing that a program writes is taken for something typed, but the answers that terminals give. The clipboard is only ever written to. A link opens with `Ctrl` and a click, and shows its true address before | |
 | The lock screen crashes, or an update replaces it, and the session shows | The compositor keeps the session covered, and a new compositor starts locked | 21, 23 |
+| Somebody finds the computer while [the picture](ARCHITECTURE.md#when-nobody-is-there) shows, after the time for the password, and gets in | The compositor locks by itself, without asking or waiting for another program. Every movement looks at the clock first. No program can take the picture away or put off the password | |
+| An app keeps the session from locking, by asking for that as a video does | Only until the owner locks it, and only while the app runs. `systemd-inhibit` and music don't count for that | |
+| Letters of a password reach an app, because the lock screen isn't there yet | The compositor locks in the moment when the shortcut is pressed, and keeps what is typed after it for the lock screen | |
 | Someone steals the computer | The disk is [encrypted](INSTALLER.md#installing), unless you turned that off. A few names [can be read](#what-anybody-can-read) all the same | |
 | Strangers can read your private repository | Doma checks before the first push, and warns you. Secrets in it are encrypted | 30 |
 | A stranger's computer asks for your secrets | You compare a short code on both screens before you choose **Allow** | 30 |

@@ -104,6 +104,7 @@ The command is a client of a versioned local API and prints JSON. An optional MC
 - **Reading.** Every control has a stable ID, role, name, bounds, focus, state and list of actions. Third-party apps that offer none of this are handled by pixels and virtual input.
 - **Acting.** A control can be used by name, or by real pointer and keyboard input that has to hit the right spot, including typing, scrolling and dragging.
 - **Waiting.** Every wait is for a control or a frame and has a deadline. A target that is ambiguous or out of date is refused.
+- **Leaving it alone.** `doma screen leave-alone NAME 5` lets five minutes pass at once in which [nobody is there](ARCHITECTURE.md#when-nobody-is-there). On a virtual screen that never happens by itself.
 - **Checking.** An action returns the controls and the frame that changed. Pictures of a window, region or screen are made on request. A good test checks both what is on screen and what is in the profile.
 - **Running several steps.** One request can hold a sequence of actions, waits and checks. It stops at the first failure, returns that step with its controls and a cropped picture, and leaves the session open.
 
