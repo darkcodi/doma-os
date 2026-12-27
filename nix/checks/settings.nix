@@ -228,6 +228,7 @@ let
             [
               (boot.kernel.sysctl."net.ipv4.conf.all.forwarding" or false)
               (lib.hasInfix "-A FORWARD ! -i tailscale0" networking.firewall.extraCommands)
+              (lib.hasInfix "-A FORWARD -t mangle -o tailscale0 ! -i tailscale0" networking.firewall.extraCommands)
             ]
           )
           [
@@ -238,8 +239,10 @@ let
         [
           false
           false
+          false
         ]
         [
+          true
           true
           true
         ]

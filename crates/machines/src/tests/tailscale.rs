@@ -143,21 +143,22 @@ pub fn test() {
     }
     for (from, to) in [(&desktop, &thinkpad), (&thinkpad, &desktop)] {
         at(to);
-        amber("mkdir -p Downloads && echo mine > 'Downloads/a caf\u{e9}.txt'");
+        // Tailscale sends no names with a colon in them.
+        amber("mkdir -p Downloads && echo mine > 'Downloads/a caf\u{e9}_ 1.txt'");
         at(from);
         until(&format!("/devices/{}/files", to.name()), true);
         amber(format!(
-            "echo from {} > 'a caf\u{e9}.txt' && use-tailscale send {} 'a caf\u{e9}.txt'",
+            "echo from {} > 'a caf\u{e9}: 1.txt' && use-tailscale send {} 'a caf\u{e9}: 1.txt'",
             from.name(),
             to.name()
         ));
         at(to);
         arrived(
-            "/home/amber/Downloads/a caf\u{e9} 2.txt",
+            "/home/amber/Downloads/a caf\u{e9}_ 1 2.txt",
             &format!("from {}\n", from.name()),
         );
         photo(&format!("01-received-{}", to.name()));
-        assert_eq!(amber("cat 'Downloads/a caf\u{e9}.txt'"), "mine\n");
+        assert_eq!(amber("cat 'Downloads/a caf\u{e9}_ 1.txt'"), "mine\n");
         // tailscaled has nothing left of it.
         machine().wait_until_succeeds_within(
             "test -z \"$(find /var/lib/tailscale/files -type f)\"",
@@ -194,6 +195,16 @@ pub fn test() {
     let now = tailscale("exit desktop");
     assert_eq!(now["exit"], json!({"name": "desktop", "works": true}));
     assert_eq!(who(), "192.168.1.11");
+    // Whoever is in the same Wi-Fi as an exit node doesn't get through it to those who use it.
+    let mine = tailscale("state")["address"].clone();
+    let mine = text(&mine);
+    thinkpad.succeed("tailscale set --shields-up=false");
+    desktop.wait_until_succeeds(format!("nc -z -w 3 {mine} 22"));
+    harbor.succeed(format!("ip route add {mine}/32 via 192.168.1.11"));
+    harbor.fail(format!("ping -c 2 -W 2 {mine}"));
+    harbor.fail(format!("nc -z -w 3 {mine} 22"));
+    thinkpad.succeed("systemctl restart tailscaled-set.service");
+    assert_eq!(until("/incoming", false)["incoming"], false);
     assert_eq!(tailscale("exit none")["exit"], Value::Null);
     assert_eq!(who(), "192.168.1.13");
 

@@ -36,8 +36,21 @@ let
     else
       text;
 
-  # What somebody sends through this computer without coming from Tailscale. Answers aren't new.
-  strangers = "! -i ${config.services.tailscale.interfaceName} -m conntrack --ctstate NEW -j DROP";
+  # What somebody sends through this computer without coming from Tailscale. Answers aren't new. tailscaled puts its own rules
+  # before the first of these, and they let everything into its network. A device there that uses this computer as its exit node
+  # takes that. So the second one is in `mangle`, which is asked earlier.
+  strangers =
+    let
+      network = config.services.tailscale.interfaceName;
+      rest = "! -i ${network} -m conntrack --ctstate NEW -j DROP";
+    in
+    [
+      "FORWARD ${rest}"
+      "FORWARD -t mangle -o ${network} ${rest}"
+    ];
+  letStrangersThrough = lib.concatMapStrings (rule: ''
+    ip46tables -D ${rule} 2> /dev/null || true
+  '') strangers;
 
   # `us(intl),de` is one text in the profile, and two lists for the keyboard: `us,de` and `intl,`.
   layouts = map (
@@ -140,13 +153,10 @@ in
       allowedTCPPorts = setup.network.open-ports;
       allowedUDPPorts = setup.network.open-ports;
       # With Tailscale, the kernel passes things on, and would do that for a stranger in the same Wi-Fi, too.
-      extraCommands = lib.mkIf (service "tailscale") ''
-        ip46tables -D FORWARD ${strangers} 2> /dev/null || true
-        ip46tables -A FORWARD ${strangers}
-      '';
-      extraStopCommands = lib.mkIf (service "tailscale") ''
-        ip46tables -D FORWARD ${strangers} 2> /dev/null || true
-      '';
+      extraCommands = lib.mkIf (service "tailscale") (
+        letStrangersThrough + lib.concatMapStrings (rule: "ip46tables -A ${rule}\n") strangers
+      );
+      extraStopCommands = lib.mkIf (service "tailscale") letStrangersThrough;
     };
     proxy.default =
       if setup.network.proxy or null == null then null else word "network.proxy" setup.network.proxy;
