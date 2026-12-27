@@ -59,7 +59,7 @@ sizes! {
     MenuSize {
         bar: f32, title: f32, title_padding: f32, bar_top: f32, emblem: [f32; 2], min_width: f32, padding: f32,
         item: f32, mark: f32, mark_top: f32, mark_left: f32, icon_left: f32, keys_gap: f32, keys_right: f32,
-        arrow: f32, arrow_left: f32, right: f32, separator: f32, separator_side: f32, separator_line: f32,
+        arrow: f32, arrow_left: f32, sign: f32, sign_right: f32, right: f32, separator: f32, separator_side: f32, separator_line: f32,
         heading: [f32; 2], big_item: f32, big_mark: f32, big_icon_left: f32, big_width: f32, app_item: f32,
         app_mark: f32, app_icon_left: f32, stripe: f32, stripe_gap: f32,
     }

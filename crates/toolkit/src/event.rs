@@ -65,8 +65,8 @@ pub enum What {
     Resized { width: f32, height: f32 },
     /// The window became the one with the keyboard, or stopped being it.
     Active(bool),
-    /// The keyboard went from this field to another control or another window. Only fields that ask for it with
-    /// [`View::tells_leave`](crate::View::tells_leave) say so.
+    /// The keyboard went from this field or list to another control or another window. Only those say so that are asked to,
+    /// with [`View::tells_leave`](crate::View::tells_leave) or [`List::tells_use`](crate::List::tells_use).
     Leave,
     /// The text from the clipboard, asked for with [`Cx::paste`](crate::Cx::paste).
     Paste(String),

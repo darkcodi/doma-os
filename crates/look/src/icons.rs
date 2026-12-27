@@ -30,6 +30,8 @@ pub enum Light {
     Normal,
     /// Selected in a folder: tinted navy.
     Selected,
+    /// On the navy of a selection, where blue can't be seen: what is blue becomes white.
+    OnSelection,
     /// Can't be used now: only the dark parts, grey, with a white copy to the lower right.
     Off,
 }
@@ -205,6 +207,9 @@ impl Icons {
         if state.light == Light::Selected {
             picture = picture.map(tinted);
         }
+        if state.light == Light::OnSelection {
+            picture = picture.map(without_blue);
+        }
         if state.temporary {
             picture = over(picture, &self.set_drawing(BADGE, size, pixels)?);
         }
@@ -288,6 +293,12 @@ fn tinted([r, g, b, a]: [u8; 4]) -> [u8; 4] {
         part([0.070, 0.137, 0.147, 0.416]),
         a,
     ]
+}
+
+/// Blue becomes white, and all else stays what it is.
+fn without_blue([r, g, b, a]: [u8; 4]) -> [u8; 4] {
+    let is_blue = f32::from(b) > 1.25 * f32::from(r) && b > g;
+    if is_blue { [a; 4] } else { [r, g, b, a] }
 }
 
 /// The dark parts in grey, with a white copy one logical pixel to the lower right.

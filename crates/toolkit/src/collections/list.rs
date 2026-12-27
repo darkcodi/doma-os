@@ -65,6 +65,7 @@ pub(super) struct Base {
     pub only_chooses: bool,
     pub wide_menu: bool,
     pub carries: bool,
+    pub tells_use: bool,
     pub drops: Vec<String>,
     pub groups: Vec<Group>,
     /// Room above the first row and at the left of all, in logical pixels.
@@ -108,6 +109,14 @@ macro_rules! shared {
             /// [`What::PickUp`](crate::What::PickUp) and answers with [`Cx::carry`](crate::Cx::carry).
             pub fn carries(mut self) -> $name {
                 self.base.carries = true;
+                self
+            }
+
+            /// For a list that sorts itself anew: the app is told when somebody may be about to use it, and nothing in it
+            /// should move. That is [`What::Hover`](crate::What::Hover) when the pointer comes and goes, and
+            /// [`What::Leave`](crate::What::Leave) when the keyboard goes to another control or window.
+            pub fn tells_use(mut self) -> $name {
+                self.base.tells_use = true;
                 self
             }
 
@@ -395,6 +404,7 @@ impl Base {
             only_chooses: self.only_chooses,
             wide_menu: self.wide_menu,
             carries: self.carries,
+            tells_use: self.tells_use,
             drops: Drops {
                 kinds: self.drops,
                 into,

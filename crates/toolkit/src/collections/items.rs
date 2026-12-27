@@ -37,12 +37,18 @@ pub struct Items {
     pub(super) wide_menu: bool,
     /// Items can be dragged out.
     pub(super) carries: bool,
+    /// Tells the app when the pointer comes and goes, and when the keyboard goes.
+    pub(super) tells_use: bool,
     pub(super) drops: Drops,
     /// Items can be put anywhere in their group. Its corner is this far above its first item.
     pub(super) free: Option<i32>,
     /// For a tree: about the item the keyboard is at.
     pub(super) branch: Option<Lead>,
 }
+
+/// Whether the pointer is over the list, as far as the app was told.
+#[derive(Default)]
+struct Visited(bool);
 
 /// What a list knows of the row the keyboard is at, for the arrow keys.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -616,6 +622,12 @@ impl Control for Items {
     }
 
     fn input(&self, input: &Input, cx: &mut InputCx) -> bool {
+        if self.tells_use && matches!(input, Input::Move { .. } | Input::Leave) {
+            let over = !matches!(input, Input::Leave);
+            if std::mem::replace(&mut cx.state::<Visited>().0, over) != over {
+                cx.tell(What::Hover(over));
+            }
+        }
         match input {
             Input::Press { button, at, count } => self.press(*at, *button, *count, cx),
             Input::Move { at } => self.moved(*at, cx),
@@ -644,6 +656,10 @@ impl Control for Items {
                     let near = cx.px(cx.look().size.row);
                     self.scroll_at_edge(at, near, cx);
                 }
+                true
+            }
+            Input::Blur if self.tells_use => {
+                cx.tell(What::Leave);
                 true
             }
             Input::DragOver { at, kinds } => self.drag_over(*at, kinds, cx),

@@ -9,7 +9,7 @@ use crate::{
     draw::DrawCx,
     event::{Key, MouseButton},
     geometry::{Point, Rect, Size},
-    look::{IconState, Look, Paint, Part, Type},
+    look::{IconState, Light, Look, Paint, Part, Type},
     style::{Align, Lay, Len},
     text::TextSpec,
     view::{Scroll, View},
@@ -211,6 +211,7 @@ pub(crate) fn menu_view(items: &[MenuItem], hot: Option<usize>, list: bool, look
         .disabled(item.disabled)
         .selected(hot == Some(at));
         view.checked = item.checked;
+        view.value = item.value.clone();
         view.profile_key = item.profile_key.clone();
         view.expanded = opens.then_some(false);
         view
@@ -338,6 +339,11 @@ impl Control for MenuLine {
             // A line of text is higher than the row, but nothing of it is there to scroll to.
             return Size::new(width + cx.px(cx.look.size.field.row_padding), 0);
         }
+        if !self.item.signs.is_empty() {
+            let signs = self.item.signs.len() as f32 * sizes.sign;
+            width += cx.px(sizes.keys_gap) + cx.px(signs) + cx.px(sizes.sign_right);
+            return Size::new(width, words.height);
+        }
         if let Some(keys) = &self.item.keys {
             let keys = keys_text(&keys.names());
             let keys = cx.text(&TextSpec::new(keys.as_str(), cx.text_style()));
@@ -406,6 +412,27 @@ impl Control for MenuLine {
         let words = cx.lay_out_as(&TextSpec::new(self.item.text.as_str(), style));
         let y = cx.middle(rect, &words);
         cx.text(&words, Point::new(rect.x + cx.px(mark), y));
+        for (at, sign) in self.item.signs.iter().rev().enumerate() {
+            let right = rect.right() - cx.px(sizes.sign_right) - cx.px(at as f32 * sizes.sign);
+            let place = Rect::new(
+                right - cx.px(sizes.sign),
+                rect.y,
+                cx.px(sizes.sign),
+                rect.height,
+            );
+            if let Some(sign) = sign {
+                let light = if cx.mood().selected {
+                    Light::OnSelection
+                } else {
+                    Light::Normal
+                };
+                let state = IconState {
+                    light,
+                    ..IconState::default()
+                };
+                cx.icon(sign, look.size.icon_small, state, place);
+            }
+        }
         let arrow = rect.right() - cx.px(sizes.right) - cx.px(sizes.arrow);
         if let Some(keys) = &self.item.keys {
             // They stand below each other, so their room begins where the widest of the menu begins. That is only known

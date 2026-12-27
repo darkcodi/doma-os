@@ -536,3 +536,44 @@ fn a_glide_ends_when_the_window_gets_another_scale() {
     let after = app.node("lists.item.Pictures").bounds.y;
     assert!((before - after).abs() <= 1.0, "{before} became {after}");
 }
+
+#[test]
+fn a_list_says_when_somebody_may_be_about_to_use_it() {
+    struct Watched(Vec<String>);
+    impl App for Watched {
+        type Msg = ();
+        fn windows(&self) -> Vec<WindowSpec> {
+            vec![WindowSpec::new("main", "Watched", 300.0, 200.0).min_size(300.0, 200.0)]
+        }
+        fn view(&self, _: &str, cx: &ViewCx) -> View {
+            column([
+                List::new("watched.list", 3)
+                    .tells_use()
+                    .show(cx, |at| text(at.to_string()).id(format!("watched.{at}"))),
+                button("watched.done", "Done"),
+                label("watched.heard", self.0.join(", ")),
+            ])
+        }
+        fn event(&mut self, event: Event, _: &mut Cx<()>) {
+            match event.what {
+                What::Hover(over) => self.0.push(format!("pointer {over}")),
+                What::Leave => self.0.push("keyboard false".into()),
+                _ => {}
+            }
+        }
+    }
+    let info = AppInfo {
+        id: "watched",
+        name: "Watched",
+    };
+    let mut app = Harness::new(info, |_, _| Watched(Vec::new()));
+    let heard = |app: &Harness<Watched>| app.node("watched.heard").name;
+    app.hover("watched.0");
+    app.hover("watched.2");
+    assert_eq!(heard(&app), "pointer true");
+    app.click("watched.2");
+    app.hover("watched.done");
+    assert_eq!(heard(&app), "pointer true, pointer false");
+    app.press("Tab");
+    assert_eq!(heard(&app), "pointer true, pointer false, keyboard false");
+}

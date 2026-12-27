@@ -326,6 +326,11 @@ pub struct MenuItem {
     /// Shown at the right, and works while the menu is closed if it is in a menu bar.
     pub keys: Option<Shortcut>,
     pub disabled: bool,
+    /// Small signs at the right end, by the names of their icons. The place of one that is `None` stays free, so that the
+    /// same signs of all lines stand below each other.
+    pub signs: Vec<Option<String>>,
+    /// The same in words, for those who don't see the signs.
+    pub value: Option<String>,
     /// Whether there is a tick before it. `None` if it isn't something that is on or off.
     pub checked: Option<bool>,
     /// The sign for `checked` is a dot: one of several.
@@ -436,6 +441,24 @@ impl MenuItem {
 
     pub fn enabled(self, enabled: bool) -> MenuItem {
         self.disabled(!enabled)
+    }
+
+    /// Small signs at the right end, and what they say in words. Give all lines of a group as many, with `None` for one that
+    /// a line doesn't have.
+    ///
+    /// ```
+    /// # use doma_toolkit::MenuItem;
+    /// MenuItem::new("tray.wifi.network.atelier", "Atelier").signs([Some("secured"), Some("tray-wifi-3")], "Strong, secured");
+    /// MenuItem::new("tray.wifi.network.cafe", "Cafe").signs([None, Some("tray-wifi-1")], "Weak, open");
+    /// ```
+    pub fn signs<const N: usize>(
+        mut self,
+        signs: [Option<&str>; N],
+        words: impl Into<String>,
+    ) -> MenuItem {
+        self.signs = signs.iter().map(|sign| sign.map(str::to_owned)).collect();
+        self.value = Some(words.into());
+        self
     }
 
     /// Something that is on or off, with a tick while it is on.
