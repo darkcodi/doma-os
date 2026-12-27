@@ -53,26 +53,31 @@ What has to come along:
 | What | Why |
 | --- | --- |
 | Lists of file types and icons | NixOS makes them for the whole system. Without them, no file opens in the new app |
-| [History](DESIGN.md#history) and the [menu before the start](DESIGN.md#before-the-start) | A version has to know its app set, too, see [below](#earlier-versions-and-their-apps) |
+| [History](DESIGN.md#history) and the [menu before the start](DESIGN.md#before-the-start) | A version has its app set, too, see [below](#a-commit-is-an-entry-in-the-boot-menu) |
 | The clean start and clearing away | The link has to survive a restart, and Nix must not delete apps that it points to |
 | [Previews](ARCHITECTURE.md#trying-another-desktop), images and the installer | They take the apps out of the system today |
 | Apps that need a part of the system | Steam, and whatever brings a service, a driver rule or a question for the administrator. They still go through a build, and Software says so before |
 
-#### Earlier versions and their apps
+#### A commit is an entry in the boot menu
 
-An earlier version has the apps that were committed in it, whether you go there in History or start it from the boot menu. So a version is two things together: a system and an app set.
+Installing an app is a change, and so is removing one or choosing another wallpaper. **Your changes** collects them. Each commit you make there becomes one entry in the boot menu, however many changes it holds.
 
-Today, the boot menu has an entry for each system. With the app layer, many versions share one system and differ only in their apps. That changes three things:
+An entry stands for the whole version: its system, its apps and its settings. Starting it leads to the same place as [going there in History](ARCHITECTURE.md#going-back-and-forth), with the same exceptions: your files, the folders you keep, hardware settings and secrets [stay as they are](DESIGN.md#history).
 
-- **Each version gets an entry of its own.** It says which system and which app set belong together. The entries of one system share its kernel, so another one takes hardly any space on the partition.
-- **Apps that aren't committed belong to the newest entry.** A restart doesn't take them away.
-- **Clearing away keeps both.** As long as a version is on the disk, its system and its apps are.
+Until now, the boot menu has had an entry for each system, and settings such as the wallpaper stay as they are when you start an earlier one. So this is new:
 
-As today, starting an earlier version from the menu doesn't touch the profile. **Your changes** shows the difference.
+- **An entry names a commit,** and with it a system and an app set. Many commits share one system, and then also its kernel, so another entry takes hardly any space on the partition.
+- **The settings of the commit are put in place** before anyone signs in.
+
+These details are [proposed](DECISIONS.md#filled-in-by-these-docs):
+
+- **Changes that aren't committed have one entry of their own,** at the top, for as long as there are any. That is how you left the computer, and a start without a choice goes there. If you start another entry, they become a version of their own first, as in History.
+- **A commit stays in the menu** as long as its system and its apps are on the disk, which is 7 days unless you change it.
+- **If the settings can't be put in place,** the system and the apps of that version start all the same, and Doma says what is missing. A damaged profile must not keep a computer from starting.
 
 **Later:** a catalog that knows the place of every app in advance would save the remaining 1.5 seconds. The package list that nixpkgs publishes doesn't have these places, so Doma would have to make the catalog for each version of nixpkgs. Several versions of one app side by side need a list of old versions as well, and a test whether old apps run with newer graphics drivers.
 
-**Done when** an app that is already on the disk can be opened 3 seconds after the click on **Install** ([proposed](DECISIONS.md#filled-in-by-these-docs)), a power cut at any moment leaves either the old or the new app set, an earlier version starts from the boot menu with the apps that were committed in it, and a second computer gets exactly the same apps from the commit.
+**Done when** an app that is already on the disk can be opened 3 seconds after the click on **Install** ([proposed](DECISIONS.md#filled-in-by-these-docs)), a power cut at any moment leaves either the old or the new app set, each commit starts from the boot menu with its own apps and settings, and a second computer gets exactly the same apps from the commit.
 
 ### 2. Services become plain switches
 

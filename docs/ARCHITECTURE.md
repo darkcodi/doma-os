@@ -181,12 +181,14 @@ Before a build, the profile service makes `flake.lock` fit the Doma build that t
 
 ## Going back and forth
 
-There are two ways back, for two situations:
+**A version is a commit, with its system, its apps and its settings.** There are two ways to an earlier one, and both lead to the same place:
 
-- **From the boot menu**, when an update is broken. Only the system changes. The profile keeps the newer settings, **Your changes** shows the difference, and Doma doesn't build the newer version again until you ask. Settings that need no build, such as the wallpaper, come from the profile and stay as they are.
-- **From [History](DESIGN.md#history)**, while everything is running. The profile and the system go to the version you pick, together.
+- **From the boot menu**, when the computer starts, such as after a broken update. [Each commit has an entry](FAST_CHANGES.md#a-commit-is-an-entry-in-the-boot-menu) there.
+- **From [History](DESIGN.md#history)**, while everything is running.
 
-History takes four steps ([proposed](DECISIONS.md#filled-in-by-these-docs)):
+Either way it is a visit. Newer versions stay, **Your changes** says which one you are looking at, and Doma doesn't build a newer one again until you ask.
+
+Going to a version takes four steps ([proposed](DECISIONS.md#filled-in-by-these-docs)). From the boot menu, the system is there already, and the other steps are done before anyone signs in:
 
 1. Save uncommitted changes as a version of their own. It stays on this computer.
 2. Put the profile of the chosen version on disk, as far as it concerns this computer. Commits, your own files, hardware settings, secrets, the lists of kept folders and included files, and everything about your other computers don't change.

@@ -79,7 +79,7 @@ New questions go here, with a recommendation and the milestone that needs an ans
 | **Packages come from nixpkgs, also if Doma leaves NixOS one day.** Doma never builds and patches all of them itself. The owner said so on 27 December 2026 | [Fast changes](FAST_CHANGES.md#4-does-doma-still-need-nixos) |
 | Doma gets an app layer of its own and doesn't use Nami or NamiOS. The owner agreed on 27 December 2026 | [Fast changes](FAST_CHANGES.md#what-else-was-considered) |
 | **With the app layer, an installed app is there at once,** without **Activate**. The owner decided it on 27 December 2026 | [Fast changes](FAST_CHANGES.md#1-apps-get-a-layer-of-their-own) |
-| **An earlier version has the apps that were committed in it,** also when it is started from the boot menu. The owner decided it on 27 December 2026, over keeping today's apps there | [Fast changes](FAST_CHANGES.md#earlier-versions-and-their-apps) |
+| **Each commit is an entry in the boot menu, with its system, its apps and its settings.** Installing an app, removing one and changing a setting, such as the wallpaper, are changes, and one commit can hold many of them. Starting an entry leads to the same place as going to that version in History. The owner decided it on 27 December 2026 | [Fast changes](FAST_CHANGES.md#a-commit-is-an-entry-in-the-boot-menu) |
 | **Apps come from nixpkgs, then from Flathub, then from downloaded files.** Not from the AUR and not from Homebrew. The owner agreed on 27 December 2026 | [App isolation](APP_ISOLATION.md#where-apps-come-from) |
 | **Downloads and apps from Flathub are isolated from the first day.** Apps from nixpkgs follow once the question at the first touch has proved itself. The owner agreed on 27 December 2026 | [App isolation](APP_ISOLATION.md) |
 | **Doma's programs keep the libraries they were made with,** also when the owner's packages are newer. So nobody has to compile Doma after an update. The owner decided it on 26 December 2026 | [Architecture](ARCHITECTURE.md#finished-programs) |
@@ -179,7 +179,7 @@ Nix could have handled the small settings too. That would have been less code, b
 - **Every small change would start a build.** Nix reuses whatever stays the same, but it has to read the whole configuration again each time. One user [measured about 12 seconds](https://discourse.nixos.org/t/nixos-rebuild-switch-takes-10-seconds/46462) for a small change.
 - **An older system wouldn't know about folders you kept later.** Boot one after a bad update, and such a folder would look empty.
 
-**The catch:** a system from the boot menu shows today's wallpaper, not the one from back then. [History](DESIGN.md#history) does bring the old one back. And the program that mounts kept folders, the [folder helper](ARCHITECTURE.md#the-pieces), is Doma's own. It runs as root and works from a list the user can edit, so it must check every path.
+**The catch:** a system alone doesn't know which wallpaper belongs to it. So an entry in the boot menu names a [commit](FAST_CHANGES.md#a-commit-is-an-entry-in-the-boot-menu), and Doma puts the settings of that commit in place when the computer starts. And the program that mounts kept folders, the [folder helper](ARCHITECTURE.md#the-pieces), is Doma's own. It runs as root and works from a list the user can edit, so it must check every path.
 
 ### How the root is reset
 
@@ -270,7 +270,7 @@ These details needed a first value before anyone could write code. Nobody has re
 | The numbers in the performance budgets | [Performance](PERFORMANCE.md#budgets) |
 | How the app layer works inside, that it needs no root, and 3 seconds from **Install** to an app that can be opened | [Fast changes](FAST_CHANGES.md#1-apps-get-a-layer-of-their-own) |
 | How services and the remaining settings work without a build | [Fast changes](FAST_CHANGES.md#2-services-become-plain-switches) |
-| That the boot menu has an entry for each version, also if two have the same system, and that uncommitted apps belong to the newest one | [Fast changes](FAST_CHANGES.md#earlier-versions-and-their-apps) |
+| That uncommitted changes have one entry of their own in the boot menu, how long a commit stays in there, and what happens if its settings can't be put in place | [Fast changes](FAST_CHANGES.md#a-commit-is-an-entry-in-the-boot-menu) |
 | How app isolation works: a home folder for each app, and the question at the first touch | [App isolation](APP_ISOLATION.md) |
 | Acceptance tests 14 to 30 | [Testing](TESTING.md#proposed-additions) |
 | What follows the design in milestone 0, and the order from milestone 4 on | [Roadmap](ROADMAP.md#the-milestones) |

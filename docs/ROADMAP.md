@@ -257,7 +257,7 @@ Proof outside of virtual machines and stand-ins:
 
 1. A prototype of the app layer, on a virtual screen. It measures the time from the click on **Install** to the app's window, before and after.
 2. The app layer in the profile service, for installing, removing and updating, with History and the clean start. An app is there at once.
-3. An entry in the boot menu for each version, so that [an earlier one has its own apps](FAST_CHANGES.md#earlier-versions-and-their-apps).
+3. [An entry in the boot menu for each commit](FAST_CHANGES.md#a-commit-is-an-entry-in-the-boot-menu), with its system, its apps and its settings.
 4. Previews, images and the installer take the apps from there.
 5. Apps that need a part of the system, such as Steam, still go through a build. Software says so before.
 

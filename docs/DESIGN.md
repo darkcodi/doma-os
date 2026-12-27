@@ -489,7 +489,7 @@ Whoever likes another terminal better installs it and names its desktop file in 
 
 When the computer is turned on, a quiet picture shows for one second: the dialog of the unlock screen with the three houses at night, **Starting Doma**, and **Press Space for other versions.** Then Doma starts. The unlock screen has the same dialog at the same place and in the same size, so nothing jumps.
 
-`Space` opens the versions, below the houses. Each has its name from [History](#history), its day and its time. The third column says **Started last**, **New**, **Didn’t start yet** or **Didn’t start**. A version without a commit is called **Version 12**. The arrow keys choose, `Return` starts, and `Esc` goes on as if nobody had come. **Other systems** leads to the plain list of systemd-boot, and **Firmware settings** to those of the computer.
+`Space` opens the versions, below the houses. Each commit is one, with its system, its apps and its settings. It has its name from [History](#history), its day and its time. The third column says **Started last**, **New**, **Didn’t start yet** or **Didn’t start**. Changes that aren't committed yet have one entry of their own, at the top. The arrow keys choose, `Return` starts, and `Esc` goes on as if nobody had come. **Other systems** leads to the plain list of systemd-boot, and **Firmware settings** to those of the computer.
 
 If the last start went wrong, the menu opens by itself and says so: *“System update” didn’t start.* After ten seconds it goes on by itself with the version that systemd-boot would take, so nobody has to be there. A version that didn’t start stays in the list, and only starts if somebody chooses it.
 
