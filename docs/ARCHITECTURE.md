@@ -100,6 +100,8 @@ Third-party apps run through Wayland and XWayland. Browsers, editors and chat ap
 
 What you set goes first: preferences in Firefox, `programs.firefox` in Nix code of your own, and a `userChrome.css` or `userContent.css` that you put into a profile. To have Firefox as Mozilla draws it, choose another theme under **Extensions and Themes**, such as Light. An empty `userChrome.css` in `chrome` takes away only the edges and pictures of the window. If you just delete a link, it comes back.
 
+**The programs of your apps are in `/etc/profiles/per-user/<name>/bin`.** Up to version 0.2.1 they were in `/run/current-system/sw/bin`, where only those of the system are now, and those of [apps that need a part of it](PROFILES.md#three-questions-about-every-setting), such as Steam. Your session finds them by their names, and so does `sudo vim`. What has the whole path in it needs the new one, such as a shortcut or a unit of your own. A shell of root, as after `sudo -i`, only looks in the system and needs the whole path, too.
+
 Apps made for one particular desktop, such as GNOME's or KDE's own, get no special support. If they run, good.
 
 Other panels, launchers and lock screens can't plug in. Doma's own parts talk to the compositor through a private interface, which can change whenever both sides do.
