@@ -35,7 +35,7 @@ pub use boots::*;
 pub use doma_inside::{Look, short};
 pub use hands::*;
 pub use machine::{Machine, quote};
-pub use picture::Picture;
+pub use picture::{Color, Picture};
 pub use run::{
     at, console_of, fact, kernel_parameters, log, machine, machine_named, qemu_options, run,
     start_all, subtest, wait_until,

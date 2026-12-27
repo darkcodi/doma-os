@@ -18,6 +18,7 @@
 //! ```
 
 mod bad_update;
+mod boot_menu;
 mod firefox;
 mod from_linux;
 mod going_back;
@@ -52,6 +53,7 @@ macro_rules! tests {
 /// By name. In Nix, they have a hyphen for each underscore.
 pub const ALL: &[(&str, fn())] = tests! {
     bad_update
+    boot_menu
     firefox
     from_linux
     going_back
