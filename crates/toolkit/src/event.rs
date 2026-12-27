@@ -71,6 +71,9 @@ pub enum What {
     Resized { width: f32, height: f32 },
     /// The window became the one with the keyboard, or stopped being it.
     Active(bool),
+    /// Somebody can see the window again, or nobody can any more: it was minimized, or the displays went dark. What only
+    /// repeats to be looked at, such as a clock, waits until then, so that nothing wakes up for it.
+    Shown(bool),
     /// The keyboard went from this field or list to another control or another window. Only those say so that are asked to,
     /// with [`View::tells_leave`](crate::View::tells_leave) or [`List::tells_use`](crate::List::tells_use).
     Leave,

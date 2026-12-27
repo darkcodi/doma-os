@@ -94,6 +94,12 @@ pub trait Control: Debug + Same + 'static {
         false
     }
 
+    /// Whether it wants to know of every button that is let go while another one is still held, for what two buttons do
+    /// together. Otherwise only the one that was pressed last counts.
+    fn hears_all_buttons(&self) -> bool {
+        false
+    }
+
     /// The pointer over this control.
     fn cursor(&self) -> Cursor {
         Cursor::Default

@@ -781,7 +781,10 @@ impl Shell {
 
     /// Nobody sees the window, or somebody sees it again.
     pub(super) fn set_hidden(&mut self, at: usize, hidden: bool) {
-        self.shown[at].hidden = hidden;
+        if std::mem::replace(&mut self.shown[at].hidden, hidden) != hidden {
+            let id = self.shown[at].id;
+            self.host.set_shown(id, !hidden);
+        }
         if hidden && let Some(buffers) = &mut self.shown[at].buffers {
             buffers.shrink();
         }

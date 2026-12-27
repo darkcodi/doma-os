@@ -189,6 +189,8 @@ pub(crate) struct Win {
 pub(crate) struct Held {
     pub key: u64,
     pub by: HeldBy,
+    /// Another button that is still down, for a control that [wants to know](crate::Control::hears_all_buttons).
+    pub also: Option<MouseButton>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

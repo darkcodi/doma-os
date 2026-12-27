@@ -87,6 +87,15 @@ impl Host {
         }
     }
 
+    /// Somebody can see the window again, or nobody can any more.
+    pub fn set_shown(&mut self, id: WinId, shown: bool) {
+        if let Some(at) = self.at(id)
+            && matches!(self.wins[at].content, Content::App)
+        {
+            self.tell(at, "", "", What::Shown(shown));
+        }
+    }
+
     /// The person wants to close the window. The app decides.
     pub fn close_wanted(&mut self, id: WinId) {
         self.close_menus();
@@ -290,9 +299,22 @@ impl Host {
         let taken = self.dispatch(win, &chain, |at| Input::Press { button, at, count }, at);
         if let Some(win) = self.at(id) {
             if let Some(key) = taken {
+                let hears_all = self.wins[win].element(key).is_some_and(|element| {
+                    let control = self.wins[win].elements[element].view.control.as_ref();
+                    control.is_some_and(|control| control.hears_all_buttons())
+                });
+                let also = match self.wins[win].held {
+                    Some(Held {
+                        key: same,
+                        by: HeldBy::Button(other),
+                        ..
+                    }) if hears_all && same == key && other != button => Some(other),
+                    _ => None,
+                };
                 self.wins[win].held = Some(Held {
                     key,
                     by: HeldBy::Button(button),
+                    also,
                 });
             }
             self.wins[win].needs(Mark::Paint);
@@ -339,14 +361,22 @@ impl Host {
         let Some(held) = self.wins[win].held else {
             return;
         };
-        if matches!(held.by, HeldBy::Button(other) if other != button) {
-            return;
-        }
-        self.wins[win].held = None;
+        // The one that is still down holds it from now on.
+        let rest = match held.by {
+            HeldBy::Button(last) if last == button => held.also,
+            HeldBy::Button(last) if held.also == Some(button) => Some(last),
+            HeldBy::Button(_) => return,
+            _ => None,
+        };
+        self.wins[win].held = rest.map(|rest| Held {
+            by: HeldBy::Button(rest),
+            also: None,
+            ..held
+        });
         self.wins[win].needs(Mark::Paint);
         self.alarms.retain(|(_, alarm)| *alarm != Alarm::Bar(id));
         let at = self.wins[win].pointer.unwrap_or(Point::new(-1, -1));
-        if let HeldBy::Button(button) = held.by
+        if let HeldBy::Button(_) = held.by
             && let Some(element) = self.wins[win].element(held.key)
         {
             let own = &self.wins[win].elements[element];
@@ -471,7 +501,11 @@ impl Host {
                 },
                 _ => return true,
             };
-            self.wins[win].held = Some(Held { key, by });
+            self.wins[win].held = Some(Held {
+                key,
+                by,
+                also: None,
+            });
             self.wins[win].needs(Mark::Paint);
             if let HeldBy::Bar { .. } = by {
                 self.step_bar(win, element, by);

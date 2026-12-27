@@ -553,6 +553,14 @@ impl<A: App> Harness<A> {
         self.settle();
     }
 
+    /// Nobody can see this window, as when it is minimized, or somebody sees it again.
+    #[track_caller]
+    pub fn show_window(&mut self, key: &str, shown: bool) {
+        let id = self.id_of(key);
+        self.host.set_shown(id, shown);
+        self.settle();
+    }
+
     #[track_caller]
     fn id_of(&self, key: &str) -> WinId {
         match self.host.by_key(key) {
