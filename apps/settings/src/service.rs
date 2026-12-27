@@ -65,7 +65,7 @@ pub enum News {
     Changed,
     /// What Your changes shows is different: a commit, a visit, a new computer.
     Status,
-    Job(Job),
+    Job(Box<Job>),
     /// The profile service has stopped.
     Gone,
     /// It is there again.

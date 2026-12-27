@@ -113,7 +113,7 @@ impl Bus {
                 Some(_) = changed.next() => News::Changed,
                 Some(_) = status.next() => News::Status,
                 Some(job) = jobs.next() => match job.args().map(|args| json(args.job.clone())) {
-                    Ok(Ok(job)) => News::Job(job),
+                    Ok(Ok(job)) => News::Job(Box::new(job)),
                     _ => continue,
                 },
                 Some(owner) = owner.next() => match owner {
