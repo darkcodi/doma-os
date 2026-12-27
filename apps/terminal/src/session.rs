@@ -351,6 +351,12 @@ impl Session {
         news
     }
 
+    /// Nobody sees this tab, but its name does. So the next output is news again, although nobody has looked at the last one.
+    pub fn look_from_behind(&self) {
+        self.ear.looked();
+        self.look_inside();
+    }
+
     /// Asks the kernel what is in front, for the name of the tab. True if that is something else than before.
     pub fn look_inside(&self) -> bool {
         let front = (self.inside.busy_with(), self.inside.folder());
@@ -361,7 +367,7 @@ impl Session {
     }
 
     pub fn busy_with(&self) -> Option<String> {
-        self.inside.busy_with()
+        self.inside.busy_with().filter(|_| !self.is_over())
     }
 
     /// The program has ended. If it was the one that this tab is for, and something went wrong, then the tab stays: nobody

@@ -180,12 +180,13 @@ impl Terminal {
         {
             self.asking = None;
         }
+        let was_front = at == self.front;
         if self.front > at || self.front == self.tabs.len() {
             self.front = self.front.saturating_sub(1);
         }
         if self.tabs.is_empty() {
             self.asking = None;
-        } else {
+        } else if was_front {
             self.go(self.front, cx);
         }
     }

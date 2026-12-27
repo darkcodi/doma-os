@@ -86,6 +86,12 @@ impl Desk {
         self.until(end);
     }
 
+    /// Runs `cat`, and waits until it answers. Whatever is typed before a program has started belongs to the shell.
+    fn run_cat(&mut self) {
+        self.run("sh -c 'echo started; exec cat'", "started");
+        self.run("hello", "hello\nhello");
+    }
+
     /// A tab with the person's own shell. It has a prompt once it has started, and nothing runs in there any more.
     fn new_tab(&mut self) {
         self.app.press("Ctrl+Shift+T");
@@ -205,9 +211,7 @@ fn a_tab_can_be_pulled_to_another_place() {
 #[test]
 fn closing_asks_only_when_something_runs() {
     let mut desk = desk();
-    desk.run("cat", "cat");
-    // Twice: it runs, and answers.
-    desk.run("hello", "hello\nhello");
+    desk.run_cat();
     desk.app.press("Ctrl+Shift+Q");
     let words = desk.app.node("terminal.asks-close.more").name;
     assert!(words.contains("“cat” is still running"), "{words}");
@@ -279,7 +283,12 @@ fn several_lines_are_only_pasted_after_a_question() {
     desk.app.press("Ctrl+Shift+V");
     desk.app.press("Return");
     // Once as it is typed, and once as `cat` answers.
-    desk.until("first\nsecond\nfirst\nsecond");
+    desk.app.wait_until("both lines twice", |app| {
+        let text = app.node(SCREEN).value.unwrap_or_default();
+        ["first", "second"]
+            .iter()
+            .all(|line| text.lines().filter(|own| own == line).count() == 2)
+    });
 }
 
 #[test]
@@ -477,11 +486,12 @@ fn a_cursor_that_blinks_stops_when_nothing_happens() {
 
 #[test]
 fn a_bell_in_the_background_marks_its_tab() {
-    let mut desk = script("mkfifo go; for i in 1 2; do read x < go; printf '\\007'; done; read x");
-    let go = desk.folder.path().join("Projects/go");
-    desk.app.wait_until("the script", |_| go.exists());
+    let mut desk =
+        script("mkfifo one two; for i in one two; do read x < $i; printf '\\007'; done; read x");
+    let [one, two] = ["one", "two"].map(|name| desk.folder.path().join("Projects").join(name));
+    desk.app.wait_until("the script", |_| two.exists());
     desk.app.press("Ctrl+Shift+T");
-    std::fs::write(&go, "\n").unwrap();
+    std::fs::write(&one, "\n").unwrap();
     let marked =
         |app: &Harness<Terminal>| app.node("terminal.tab.1").value.unwrap_or_default() == "marked";
     desk.app.wait_until("the mark", |app| marked(app));
@@ -489,7 +499,7 @@ fn a_bell_in_the_background_marks_its_tab() {
     // Looking there takes it away, and what rings in front of somebody isn't news.
     desk.app.click("terminal.tab.1");
     assert!(!marked(&desk.app));
-    std::fs::write(&go, "\n").unwrap();
+    std::fs::write(&two, "\n").unwrap();
     desk.app.pass(Duration::from_secs(1));
     assert_eq!(desk.app.rings, 1);
 }
@@ -567,8 +577,7 @@ fn a_title_belongs_to_the_program_that_set_it() {
     };
     desk.run("printf '\\033]0;at the prompt\\007'; echo ok", "ok\n$");
     assert_eq!(title(&mut desk), "at the prompt - Terminal");
-    desk.run("cat", "cat");
-    desk.run("hello", "hello\nhello");
+    desk.run_cat();
     assert_eq!(title(&mut desk), "cat - Terminal");
     // Also after a setting has changed.
     desk.app.press("Ctrl+Plus");
@@ -576,4 +585,20 @@ fn a_title_belongs_to_the_program_that_set_it() {
     desk.app.press("Ctrl+D");
     desk.until("hello\n$");
     assert_eq!(title(&mut desk), "at the prompt - Terminal");
+}
+
+#[test]
+fn a_tab_behind_another_one_keeps_its_name_up_to_date() {
+    let mut desk = desk();
+    let go = desk.folder.path().join("Projects/go");
+    desk.run("mkfifo go; sh -c 'echo started; cat go'", "started");
+    desk.new_tab();
+    desk.app.pass(Duration::from_secs(1));
+    assert_ne!(desk.app.node("terminal.tab.1").name, "Projects");
+    std::fs::write(&go, "done\n").unwrap();
+    desk.app.wait_until("the name of the folder", |app| {
+        app.pass(Duration::from_secs(1));
+        app.node("terminal.tab.1").name == "Projects"
+    });
+    assert!(desk.app.node("terminal.tab.2").selected);
 }

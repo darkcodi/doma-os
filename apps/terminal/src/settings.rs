@@ -79,7 +79,6 @@ impl Settings {
         let part = file.with_extension(format!("{}.part", std::process::id()));
         let mut new = fs::File::create(&part)?;
         new.write_all(&serde_json::to_vec_pretty(self)?)?;
-        new.sync_all()?;
         fs::rename(part, file)
     }
 

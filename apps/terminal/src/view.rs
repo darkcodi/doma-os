@@ -626,8 +626,10 @@ impl App for Terminal {
             Msg::Call(number, call) => self.called(number, call, cx),
             Msg::LookInside(number) => {
                 self.looking.retain(|own| *own != number);
-                if let Some(at) = self.place(number) {
-                    self.tabs[at].look_inside();
+                match self.place(number) {
+                    Some(at) if at == self.front => _ = self.tabs[at].look_inside(),
+                    Some(at) => self.tabs[at].look_from_behind(),
+                    None => {}
                 }
             }
             Msg::Blink => self.blink(cx),
