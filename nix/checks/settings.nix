@@ -242,6 +242,7 @@ let
                 "apps-fixed"
                 "make-apps.nix"
               ];
+              goes-to-a-version = config.systemd.services ? doma-arrival;
               makes-a-link = config.systemd.tmpfiles.settings ? doma-apps;
             };
         in
@@ -258,6 +259,7 @@ let
               "apps"
               "apps-fixed"
             ];
+            goes-to-a-version = false;
             makes-a-link = false;
           });
     };
@@ -954,12 +956,46 @@ let
       expr = lib.filterAttrs (_: restarts: restarts) (
         lib.genAttrs [
           "doma-activation-helper"
+          "doma-arrival"
           "doma-folder-helper"
           "doma-folders-boot"
           "greetd"
         ] (name: plain.systemd.services.${name}.restartIfChanged)
       );
       expected = { };
+    };
+    # Whatever happens in there, the greeter comes. `units.nix` looks at the order of all units.
+    going-to-a-version-cant-keep-the-greeter = {
+      expr =
+        let
+          unit = plain.systemd.services.doma-arrival;
+          needs = other: other.requires ++ other.requisite ++ other.bindsTo;
+        in
+        {
+          inherit (unit) after requiredBy wantedBy;
+          before = lib.sort lib.lessThan unit.before;
+          who-needs-it = lib.attrNames (
+            lib.filterAttrs (_: other: lib.elem "doma-arrival.service" (needs other)) (
+              plain.systemd.services // plain.systemd.targets
+            )
+          );
+          a-failure-counts = !lib.hasPrefix "-" unit.serviceConfig.ExecStart;
+          inherit (unit.serviceConfig) TimeoutStartSec TimeoutStopSec User;
+        };
+      expected = {
+        after = [ "doma-folders-boot.service" ];
+        requiredBy = [ ];
+        wantedBy = [ "multi-user.target" ];
+        before = [
+          "greetd.service"
+          "systemd-user-sessions.service"
+        ];
+        who-needs-it = [ ];
+        a-failure-counts = false;
+        TimeoutStartSec = 20;
+        TimeoutStopSec = 5;
+        User = "amber";
+      };
     };
     # The folder helper mounts for everyone, and refuses to start when it can't.
     the-folder-helper-has-no-mounts-of-its-own = {

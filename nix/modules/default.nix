@@ -20,6 +20,7 @@
     inputs.home-manager.nixosModules.home-manager
     inputs.impermanence.nixosModules.impermanence
     (import ./apps.nix { nixpkgs = inputs.nixpkgs.outPath; })
+    ./arrival.nix
     ./boot.nix
     ./boot-menu.nix
     ./clipboard.nix

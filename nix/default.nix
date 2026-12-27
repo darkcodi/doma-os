@@ -295,6 +295,10 @@ in
         pkgs = pkgsFor.${system};
         nixpkgs = inputs.nixpkgs.outPath;
       };
+      units = import ./checks/units.nix {
+        pkgs = pkgsFor.${system};
+        inherit fromFolderWith;
+      };
       finished-programs = import ./checks/programs.nix {
         pkgs = pkgsFor.${system};
         inherit (buildFor.${system}) finished;

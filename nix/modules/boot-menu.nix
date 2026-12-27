@@ -82,6 +82,9 @@ in
       };
       systemd.services.doma-boot-menu = {
         description = "Takes the names of the versions to the menu before the start";
+        # Also once in every start: a power cut can come between the list and the menu.
+        wantedBy = [ "multi-user.target" ];
+        after = [ "greetd.service" ];
         unitConfig = {
           RequiresMountsFor = efi.efiSysMountPoint;
           StartLimitIntervalSec = 0;
