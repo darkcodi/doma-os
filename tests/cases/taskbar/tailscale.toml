@@ -1,0 +1,53 @@
+# docs/DESIGN.md, "The taskbar": Tailscale has a sign while it is on, and its menu has the devices and the exit node.
+schema = 1
+title = "The internet goes through another device after two clicks in the tray"
+fixture = "studio"
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "tray.volume" }
+timeout-ms = 20000
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "tray.tailscale" }
+until = { gone = true }
+timeout-ms = 10000
+
+[[step]]
+do = "run"
+command = ["bash", "-c", "mkdir -p $DOMA_PERSISTENT/tailscale/arrives"]
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "tray.tailscale" }
+until = { value = "Connected" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "tray.tailscale" }
+
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "tray.tailscale.exit.harbor" }
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "tray.tailscale" }
+until = { value = "Internet through harbor" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "tray.tailscale" }
+
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "tray.tailscale.on" }
+
+[[expect]]
+do = "wait"
+target = { window = "taskbar", id = "tray.tailscale" }
+until = { value = "Not connected" }
+timeout-ms = 20000

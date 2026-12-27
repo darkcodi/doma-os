@@ -1,0 +1,68 @@
+# docs/DESIGN.md, "Settings": signing out of the private network and in again. A virtual screen has a network as long as there
+# is the folder $DOMA_PERSISTENT/tailscale/arrives, and the pretended person signs in when the page opens a second time.
+schema = 1
+title = "Signing in to Tailscale shows the devices, and one of them becomes the exit node"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["bash", "-c", "mkdir -p $DOMA_PERSISTENT/tailscale/arrives"]
+
+[[step]]
+do = "run"
+command = ["settings", "doma:settings/tailscale"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { id = "settings.tailscale.device.desktop" }
+until = { value = "Online" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "settings.tailscale.sign-out" }
+
+[[step]]
+do = "click"
+target = { id = "settings.tailscale.question.yes" }
+
+[[step]]
+do = "click"
+target = { id = "settings.tailscale.sign-in" }
+
+[[step]]
+do = "wait"
+target = { id = "settings.tailscale.scene" }
+until = { name = "Waiting for your browser" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "settings.tailscale.open-page" }
+
+[[step]]
+do = "wait"
+target = { id = "settings.tailscale.device.harbor" }
+until = { value = "Online" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "settings.tailscale.device.harbor" }
+button = "right"
+
+[[step]]
+do = "click"
+target = { id = "settings.tailscale.use-exit-node.menu" }
+
+[[expect]]
+do = "wait"
+target = { id = "settings.tailscale.local-network" }
+until = { disabled = false }
+timeout-ms = 20000
+
+# What was chosen here stays with Tailscale.
+[[expect]]
+do = "profile"
+changed = []
