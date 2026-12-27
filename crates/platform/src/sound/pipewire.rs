@@ -50,7 +50,7 @@ enum Refusal {
 }
 
 /// Where PipeWire's socket is. `None` outside of a session.
-fn socket() -> Option<PathBuf> {
+pub(super) fn socket() -> Option<PathBuf> {
     let from = |name: &str| std::env::var_os(name).map(PathBuf::from);
     if let Ok(server) = std::env::var("PULSE_SERVER")
         && let Some(path) = server.strip_prefix("unix:")
@@ -333,7 +333,7 @@ async fn talk(
 }
 
 /// Takes the first whole message out of what has arrived.
-fn message(buffer: &mut Vec<u8>) -> Option<std::result::Result<Vec<u8>, ()>> {
+pub(super) fn message(buffer: &mut Vec<u8>) -> Option<std::result::Result<Vec<u8>, ()>> {
     let length = u32::from_be_bytes(buffer.get(..4)?.try_into().ok()?) as usize;
     if length > wire::LONGEST {
         return Some(Err(()));

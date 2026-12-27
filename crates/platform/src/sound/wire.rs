@@ -30,6 +30,7 @@ pub mod command {
     pub const GET_SERVER_INFO: u32 = 20;
     pub const GET_SINKS: u32 = 22;
     pub const GET_SOURCES: u32 = 24;
+    pub const GET_SINK_INPUTS: u32 = 30;
     pub const SUBSCRIBE: u32 = 35;
     pub const SET_SINK_VOLUME: u32 = 36;
     pub const SET_SOURCE_VOLUME: u32 = 38;
@@ -42,6 +43,8 @@ pub mod command {
 
 /// Changes to sinks, sources and the server, which knows the defaults.
 pub const EVENTS: u32 = 0x1 | 0x2 | 0x80;
+/// Of the apps that play.
+pub const PLAYING: u32 = 0x4;
 
 /// Writes the values of a message.
 #[derive(Debug, Default, Clone)]

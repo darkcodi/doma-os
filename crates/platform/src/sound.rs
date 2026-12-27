@@ -4,10 +4,12 @@
 
 mod fake;
 mod pipewire;
+mod playing;
 mod wire;
 
 pub use fake::FakeSound;
 pub use pipewire::PipeWire;
+pub use playing::Playing;
 
 use crate::Result;
 use tokio::sync::watch;
