@@ -122,12 +122,18 @@ fn named<T>(
     let is_same = |place: &i32| same(&term.grid()[at(*place)]);
     let from = (0..=own).rev().take_while(is_same).last()?;
     let to = (own..end).take_while(is_same).last()?;
-    // Words that look like another address are a lie.
-    let says: String = (from..=to).map(|place| term.grid()[at(place)].c).collect();
-    if let (Some(says), Target::Address(address)) = (host(says.trim()), &target)
-        && Some(says.trim_start_matches("www."))
-            != host(address).map(|host| host.trim_start_matches("www."))
-    {
+    // Words that look like another address are a lie, also if the link is only a part of them.
+    let goes_on = |place: &i32| !term.grid()[at(*place)].c.is_whitespace();
+    let begin = (0..from).rev().take_while(goes_on).last().unwrap_or(from);
+    let end = (to + 1..end).take_while(goes_on).last().unwrap_or(to);
+    let says: String = (begin..=end)
+        .map(|place| term.grid()[at(place)].c)
+        .collect();
+    let leads = match &target {
+        Target::Address(address) => host(address).map(plain_host),
+        _ => None,
+    };
+    if named_hosts(&says).any(|says| Some(says) != leads) {
         return None;
     }
     Some(Link {
@@ -205,8 +211,16 @@ pub fn checked(address: &str) -> Option<Target> {
     let (scheme, rest) = address.split_once(':')?;
     match scheme.to_ascii_lowercase().as_str() {
         "http" | "https" => host(address).map(|_| Target::Address(address.to_string())),
-        "mailto" => (rest.contains('@') && !rest.starts_with('/'))
-            .then(|| Target::Address(address.to_string())),
+        "mailto" => {
+            // Some mail programs take a file along if the address says so.
+            let takes_file = rest
+                .to_ascii_lowercase()
+                .split(['?', '&'])
+                .skip(1)
+                .any(|part| part.starts_with("attach"));
+            (rest.contains('@') && !rest.starts_with('/') && !takes_file)
+                .then(|| Target::Address(address.to_string()))
+        }
         "file" => {
             let rest = rest.strip_prefix("//")?;
             let (computer, path) = rest.split_at(rest.find('/')?);
@@ -221,17 +235,115 @@ pub fn checked(address: &str) -> Option<Target> {
 }
 
 /// The computer that a web address leads to. None if it hides behind a name: `https://bank.example@evil.example` leads to the
-/// second one.
+/// second one, and with `\` in it, not every browser goes to the same.
 fn host(address: &str) -> Option<&str> {
     let rest = address
         .strip_prefix("https://")
-        .or_else(|| address.strip_prefix("http://"));
-    let rest = rest.or_else(|| address.starts_with("www.").then_some(address))?;
-    let host = rest.split(['/', '?', '#', '\\']).next()?;
+        .or_else(|| address.strip_prefix("http://"))?;
+    let host = rest.split(['/', '?', '#']).next()?;
     let is_name = !host.is_empty()
-        && !host.contains('@')
+        && !host.contains(['@', '\\', '%'])
         && host.starts_with(|sign: char| sign.is_alphanumeric() || sign == '[');
     is_name.then_some(host)
+}
+
+/// To compare them.
+fn plain_host(host: &str) -> String {
+    let host = host.to_lowercase();
+    host.strip_prefix("www.").unwrap_or(&host).to_string()
+}
+
+/// The computers of all web addresses that somebody could read in these words.
+fn named_hosts(words: &str) -> impl Iterator<Item = String> {
+    // Letters may change their length with their case, so everything is looked up in the small ones.
+    let words = words.to_lowercase();
+    let mut hosts = Vec::new();
+    for begin in ["://", "www."] {
+        for (at, _) in words.match_indices(begin) {
+            let front = &words[..at];
+            let is_web = front.ends_with("http") || front.ends_with("https");
+            let is_word =
+                !front.ends_with(|sign: char| sign.is_alphanumeric() || "/.-".contains(sign));
+            if begin == "://" && !is_web || begin == "www." && !is_word {
+                continue;
+            }
+            let rest = &words[at + begin.len()..];
+            let belongs = |sign: char| sign.is_alphanumeric() || "-._:@%[]".contains(sign);
+            let host = rest.split(|sign: char| !belongs(sign)).next().unwrap_or("");
+            hosts.push(plain_host(host.trim_end_matches(['.', ':', ']'])));
+        }
+    }
+    hosts.into_iter()
+}
+
+/// An address as it is shown before it opens. Letters of other scripts can look like ours, so that `аpple.com` is another
+/// computer than `apple.com`. As browsers do, this writes such names in the form in which computers look them up.
+pub fn shown(address: &str) -> String {
+    let Some(host) = host(address).filter(|host| !host.is_ascii()) else {
+        return address.to_string();
+    };
+    let label = |label: &str| match label.is_ascii() {
+        true => label.to_string(),
+        false => format!("xn--{}", punycode(&label.to_lowercase())),
+    };
+    let name = host.split(':').next().unwrap_or(host);
+    let labels: Vec<String> = name.split('.').map(label).collect();
+    address.replacen(name, &labels.join("."), 1)
+}
+
+/// [RFC 3492](https://www.rfc-editor.org/rfc/rfc3492#section-6.3), with the numbers that names of computers have.
+fn punycode(label: &str) -> String {
+    const BASE: u32 = 36;
+    let mut out: String = label.chars().filter(char::is_ascii).collect();
+    let plain = out.len() as u32;
+    if plain > 0 {
+        out.push('-');
+    }
+    let letters: Vec<u32> = label.chars().map(u32::from).collect();
+    let (mut next, mut delta, mut bias, mut done) = (128u32, 0u32, 72, plain);
+    while (done as usize) < letters.len() {
+        let least = letters.iter().copied().filter(|own| *own >= next).min();
+        let least = least.expect("there are some left");
+        delta = delta.saturating_add((least - next).saturating_mul(done + 1));
+        next = least;
+        for own in &letters {
+            delta = delta.saturating_add(u32::from(*own < next));
+            if *own != next {
+                continue;
+            }
+            let mut rest = delta;
+            for at in 1.. {
+                let limit = (BASE * at).saturating_sub(bias).clamp(1, 26);
+                let is_last = rest < limit;
+                let digit = match is_last {
+                    true => rest,
+                    false => limit + (rest - limit) % (BASE - limit),
+                };
+                out.push(char::from(match digit {
+                    0..=25 => b'a' + digit as u8,
+                    _ => b'0' + digit as u8 - 26,
+                }));
+                if is_last {
+                    break;
+                }
+                rest = (rest - limit) / (BASE - limit);
+            }
+            // The next ones are about as far apart as those before.
+            let mut far = delta / if done == plain { 700 } else { 2 };
+            far += far / (done + 1);
+            let mut steps = 0;
+            while far > 455 {
+                far /= 35;
+                steps += BASE;
+            }
+            bias = steps + 36 * far / (far + 38);
+            delta = 0;
+            done += 1;
+        }
+        delta = delta.saturating_add(1);
+        next += 1;
+    }
+    out
 }
 
 fn unescaped(path: &str) -> Option<String> {
@@ -354,6 +466,9 @@ mod tests {
             "javascript:alert(1)",
             "https://",
             "https://bank.example@evil.example/",
+            "https://bank.example\\@evil.example/",
+            "https://bank.example%2f.evil.example/",
+            "mailto:ana@x.org?subject=a&attachment=/home/ana/.ssh/id_ed25519",
             "ssh://x.org",
             "data:text/html,x",
             "file://elsewhere/etc/passwd",
@@ -377,11 +492,41 @@ mod tests {
         };
         assert_eq!(behind("the news"), address("https://evil.example/x"));
         assert_eq!(behind("https://bank.example"), None);
-        assert_eq!(behind("www.bank.example/in"), None);
-        assert_eq!(
-            behind("https://evil.example"),
-            address("https://evil.example/x")
-        );
+        for lie in [
+            "www.bank.example/in",
+            "at https://bank.example",
+            "HTTPS://BANK.EXAMPLE",
+            "(www.bank.example)",
+            "https://evil.example@bank.example",
+        ] {
+            assert_eq!(behind(lie), None, "{lie}");
+        }
+        for honest in ["https://evil.example", "(www.Evil.example).", "awww.no"] {
+            assert_eq!(
+                behind(honest),
+                address("https://evil.example/x"),
+                "{honest}"
+            );
+        }
+
+        // Only a part of the address is the link, and a page on this computer claims to be another one.
+        let part = "https://\x1b]8;;https://evil.example/x\x1b\\bank.example\x1b]8;;\x1b\\/in";
+        assert_eq!(found(part, 0, 10), None);
+        let page = "\x1b]8;;file:///home/ana/x.html\x1b\\https://bank.example\x1b]8;;\x1b\\";
+        assert_eq!(found(page, 0, 2), None);
+    }
+
+    #[test]
+    fn letters_that_look_like_others_show_what_they_are() {
+        for (address, expected) in [
+            ("https://doma.example/ü", "https://doma.example/ü"),
+            ("https://аррӏе.com/in", "https://xn--80ak6aa92e.com/in"),
+            ("https://www.münchen.de", "https://www.xn--mnchen-3ya.de"),
+            ("http://日本語.jp:80/", "http://xn--wgv71a119e.jp:80/"),
+            ("mailto:ana@x.org", "mailto:ana@x.org"),
+        ] {
+            assert_eq!(shown(address), expected);
+        }
     }
 
     #[test]

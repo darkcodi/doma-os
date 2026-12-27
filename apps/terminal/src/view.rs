@@ -8,7 +8,7 @@ use crate::{
     app::{Asking, FIND, MAIN, Msg, SCREEN, TABS, Terminal},
     colors::Ground,
     find::Search,
-    links::Target,
+    links::{self, Target},
     open::Wish,
     pane::{Did, Pane, Raster, cursor},
     screen::Light,
@@ -98,7 +98,7 @@ impl Terminal {
             .borrow()
             .as_ref()
             .and_then(|link| match &link.target {
-                Target::Address(address) => Some(address.clone()),
+                Target::Address(address) => Some(links::shown(address)),
                 Target::File(file) => Some(file.to_string_lossy().into_owned()),
                 Target::Perhaps(_) => None,
             });
