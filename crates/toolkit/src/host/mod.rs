@@ -858,7 +858,14 @@ impl Host {
         let Some(at) = self.at(id) else { return };
         let win = self.wins.remove(at);
         if matches!(win.content, Content::App) {
-            self.records.put(win.spec.key.clone(), record_of(&win));
+            let mut record = record_of(&win);
+            // A question or a property sheet begins anew. `Return` must not choose what somebody has clicked the last time.
+            if !win.spec.resizable
+                && let Some(fields) = record.as_object_mut()
+            {
+                fields.remove("focus");
+            }
+            self.records.put(win.spec.key.clone(), record);
         }
         self.alarms.retain(
             |(_, alarm)| !matches!(alarm, Alarm::Control(win, _) | Alarm::Bar(win) | Alarm::Glide(win) | Alarm::Again(win) if *win == id),
