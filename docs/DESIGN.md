@@ -105,6 +105,7 @@ Doma asks apps that draw their own title bar to hide it. An app that doesn't lis
 | --- | --- |
 | A page with a pencil and a number | [Your changes](#your-changes). The number is how many aren't committed |
 | Network, Bluetooth | A menu with the networks or devices, to change over to another one |
+| Globe with a house | [Tailscale](#tailscale), while it is on: whether this computer is connected, the devices that are online, and the exit node. A green arrow on it says that everything goes to the internet through another device, and a red mark that something is wrong |
 | Volume | A small panel with the slider |
 | Sun or moon | A small panel with the brightness and the night light. It is a moon while the night light is on |
 | Battery | How much is left |
@@ -191,11 +192,12 @@ A change counts for all your [computers](PROFILES.md#several-computers), unless 
 | Page | What you set |
 | --- | --- |
 | Wi-Fi, Bluetooth | Networks and devices, and whether a password is included in your repository, where it is always encrypted |
+| Tailscale | The [private network](#tailscale) of your computers and phones: signing in, its devices, and the way to the internet through one of them |
 | Displays | Layout, resolution and night light. After how long displays switch off and the session locks when nobody is there: 10 and 15 minutes at first, and each can be turned off |
 | Date and time | The time zone, by the name of a city, a country or an abbreviation such as PST. Whether the time comes from the internet, which is on at first. When it is off, you set the date and the time yourself |
 | Appearance | The wallpaper: one of Doma's pictures, or one of yours |
 | Shortcuts | Which keys open or do what |
-| Services | Switches for what runs in the background, such as printing |
+| Services | Switches for what runs in the background, such as printing. The one for Tailscale leads to its page |
 | Storage | How long earlier versions stay, and how long temporary files of earlier starts stay. Both start at 7 days |
 | Computers | The names of your computers and what is different on each. Whether this one gets changes by itself, which is off at first. Here you also remove a computer you no longer have |
 | Git | The addresses of your private profile repository and of the public one for sharing, and the SSH key that opens them. Doma creates a key, and you can choose another. If strangers can read the private one, Doma warns you before the first push |
@@ -203,6 +205,16 @@ A change counts for all your [computers](PROFILES.md#several-computers), unless 
 The pages are in a list at the left, each with its icon. A change takes effect at once, so there is no **OK**. The status bar says how many changes aren't committed.
 
 Moving a display applies the new layout at once and starts a countdown. Without a confirmation, the previous layout returns, so a layout you can't see is never a trap.
+
+#### Tailscale
+
+The page has one thing to do at a time: **Turn on**, **Your changes** until that is active, **Sign in…**, and then the devices.
+
+- **Signing in** happens in the browser, and the page goes on by itself when it is done. Its address is on the page, too, so that a phone will do. **Use a server of your own** is for whoever runs one, such as Headscale. If an admin has to let the computer in, or the sign-in has run out, the page says so.
+- **This computer** is at the top, with its name in the network, who has signed in, and **Disconnect** or **Connect**. That keeps the sign-in. **Sign out…** asks first, because what was chosen here is forgotten.
+- **The devices** have a name, an address, and when they were last seen. Whose they are shows only if there are some of other people. Those that are offline are pale. **Copy name**, **Copy address** and **Open a terminal with SSH** are buttons and in the right-click menu, and a double-click opens the terminal.
+- **The exit node** is the device through which everything goes to the internet, or **None**. If it goes offline, nothing reaches the internet, and the page says that. Printers and others in the local network can stay reachable meanwhile. This computer can offer itself as one, but not while it uses another.
+- **Let the other devices connect to this computer** is part of the profile, as is the switch that turns Tailscale on. Everything else stays with Tailscale on this computer, and so does the sign-in.
 
 ### Software
 
@@ -359,6 +371,7 @@ If the computer has no profile yet, a small window, **Getting started**, offers 
 | Version | A commit and the system built from it | Revision, generation, derivation |
 | Go to this version | Put that version in place. Nothing is deleted | Roll back, check out |
 | Try | Use without keeping | Sandbox, dev shell |
+| Exit node | The device through which everything goes to the internet. It is the name that Tailscale and its other apps have for it, so it stays | Gateway, VPN server |
 | Only on this computer | Put the setting into this computer's own file | Host-specific, override |
 | Get changes | Fetch what your other computers pushed, and put it together with what is here | Pull, merge, rebase |
 | Commit, Push | What they mean in Git. They're in the slogan, so they stay | Sync, save to cloud |
