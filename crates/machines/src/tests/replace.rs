@@ -114,6 +114,11 @@ pub fn test() {
     // `wl-copy` has the keyboard for a moment, and would get the last letters on a busy computer.
     screen_settles();
     in_session("sh -c 'WAYLAND_DISPLAY=wayland-doma-0 wl-copy copied'");
+    // The greeter's own services end some seconds after the sign-in. NixOS can't switch in just that moment.
+    machine().wait_until_succeeds_within(
+        "! systemctl is-active user@$(id -u greeter).service",
+        PATIENCE,
+    );
     let before = Open::now();
     let (process, program) = session_manager();
     photo("01-before");
