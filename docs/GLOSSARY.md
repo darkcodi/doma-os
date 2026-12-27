@@ -123,4 +123,6 @@ On screen, Doma calls a commit and the system built from it a **version**. Versi
 
 **Visit.** Looking at another version from History. Nothing is deleted, and you can return.
 
+**Watcher.** The part of Doma that notices apps that are stuck. Its program is `doma-watcher`.
+
 **Your changes.** The window behind the first sign in the tray. It shows what is new, not active, not committed and not pushed. Its program is `doma-changes`.

@@ -32,6 +32,24 @@ For the whole system, a [comparison from October 2026](https://computingforgeeks
 4. **Work is done once.** Icons, text layouts and thumbnails are kept for as long as what they were made from stays the same.
 5. **Memory goes back.** A window that has been out of sight for a while returns its pictures. A closed app is gone. Services that are rarely needed start on demand.
 
+## Watching without waking up
+
+Two things in Doma look at what other programs do, and neither may cost anything at rest.
+
+**The watcher** notices [apps that are stuck](DESIGN.md#when-something-is-stuck). It gives every process of every app a timer of the kernel's that counts only the time on a processor. The kernel also says when a program starts, and when programs have to wait for memory. Measured in a virtual machine with systemd, beside 50 apps at rest and one that draws a little all the time:
+
+| What | Cost |
+| --- | --- |
+| 60 seconds at rest | 0 wakeups, 0.000 ms of a processor |
+| Its memory | 7 MB, of which 0.7 MB are its own |
+| Programs that start | One look at the groups of apps, half a minute after the first. More starts in between cost nothing |
+| An app that is busy for a minute without a pause | A closer look every 15 seconds, for about half a minute. After that, it is trusted for ten minutes of processor time |
+| Something stuck | One look a minute, until it isn't |
+
+**Task Manager** reads everything once a second, but only while somebody can see it. A minimized window and one behind a locked screen read nothing, and the case `tasks.end` counts 0 frames and 0 wakeups for it.
+
+Whether an app still answers is only asked after a click or a key: one short message, one answer, and a timer that is taken back.
+
 ## The expensive neighbor
 
 Doma has one cost that other desktops don't: Nix. At rest it costs next to nothing, because its service starts on demand. But when you install an app or update the system, Nix first works out what to build. In [one measurement](https://discourse.nixos.org/t/nix-eats-more-than-1-5-gib-ram-during-updates/79052/5), that took 4.6 seconds and over 800 MiB for a system with GNOME, four times the budget for all of Doma's own programs. For Doma itself, it was [about 10 seconds of processor time](FAST_CHANGES.md#what-is-slow) on 27 December 2026. [Fast changes](FAST_CHANGES.md) is the plan to avoid that. Until then, Nix is kept at a distance:

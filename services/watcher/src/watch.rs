@@ -1,0 +1,842 @@
+//! The watcher at work: waits for what the kernel, the compositor and the bus tell, and does something about it.
+
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::future::pending;
+use std::io;
+use std::os::fd::{AsFd, OwnedFd};
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use doma_bus::types::{Deed, Noticed, Sign, Trouble};
+use doma_bus::{SessionProxy, WATCHER};
+use doma_desktop::{Client, ClientEvent, ToCompositor, ToProgram, Topic};
+use doma_processes::Reader;
+use futures_util::StreamExt;
+use tokio::io::Interest;
+use tokio::io::unix::AsyncFd;
+use tokio::sync::{mpsc, oneshot};
+use zbus::Connection;
+use zbus::object_server::SignalEmitter;
+
+use crate::groups::{self, Priority};
+use crate::judge::{self, Case, Look, Verdict, Window};
+use crate::state::{State, did};
+use crate::timers::{Alarms, Shortage, Starts, Timer};
+use crate::words;
+
+/// How much processor time an app may have before anybody looks. Tests take less.
+#[derive(Debug, Clone, Copy)]
+pub struct Pace {
+    pub budget: Duration,
+    /// Programs that start get their timers after this time, all at once. A build starts hundreds.
+    pub settles: Duration,
+}
+
+impl Default for Pace {
+    fn default() -> Pace {
+        Pace {
+            budget: Duration::from_secs(60),
+            settles: Duration::from_secs(30),
+        }
+    }
+}
+
+/// After somebody has found out that an app is fine, it may have this much more.
+const TRUSTED: u32 = 10;
+/// Memory that runs short is only worth a balloon this often.
+const REMINDS: Duration = Duration::from_secs(600);
+
+/// What somebody asks for over the bus.
+#[derive(Debug)]
+pub enum Wish {
+    State(oneshot::Sender<String>),
+    Lowers(bool),
+    PutBack(u32),
+    LeaveAlone { app: String, name: String, on: bool },
+    Clear,
+}
+
+/// Served at `/os/doma/Watcher`.
+struct Service(mpsc::UnboundedSender<Wish>);
+
+#[zbus::interface(name = "os.doma.Watcher1")]
+impl Service {
+    async fn state(&self) -> Result<String, doma_bus::Error> {
+        let (tell, answer) = oneshot::channel();
+        self.wish(Wish::State(tell))?;
+        answer.await.map_err(|_| ends())
+    }
+
+    fn set_lowers(&self, on: bool) -> Result<(), doma_bus::Error> {
+        self.wish(Wish::Lowers(on))
+    }
+
+    fn put_back(&self, id: u32) -> Result<(), doma_bus::Error> {
+        self.wish(Wish::PutBack(id))
+    }
+
+    fn leave_alone(&self, app: String, name: String, on: bool) -> Result<(), doma_bus::Error> {
+        self.wish(Wish::LeaveAlone { app, name, on })
+    }
+
+    fn clear(&self) -> Result<(), doma_bus::Error> {
+        self.wish(Wish::Clear)
+    }
+
+    #[zbus(signal)]
+    async fn state_changed(signals: &SignalEmitter<'_>) -> zbus::Result<()>;
+}
+
+impl Service {
+    fn wish(&self, wish: Wish) -> Result<(), doma_bus::Error> {
+        self.0.send(wish).map_err(|_| ends())
+    }
+}
+
+fn ends() -> doma_bus::Error {
+    doma_bus::Error::Unavailable("The session has ended.".into())
+}
+
+/// A process with a timer.
+struct Watched {
+    timer: Timer,
+    since: Instant,
+    budget: Duration,
+    unit: String,
+}
+
+/// A process that somebody looks at closely, or whose priority is low.
+struct Suspect {
+    start: u64,
+    unit: String,
+    case: Case,
+    next: Instant,
+    /// Its window was asked, and has had time to answer since.
+    asked: bool,
+    /// What it is in the list, once it is known to be stuck.
+    noticed: Option<u32>,
+}
+
+/// The connection to the compositor. It is there only while somebody is suspected.
+struct Desktop {
+    client: Client,
+    readable: AsyncFd<OwnedFd>,
+    windows: HashMap<u64, doma_desktop::Window>,
+}
+
+pub struct Watcher {
+    bus: Connection,
+    pace: Pace,
+    reader: Reader,
+    /// `None` where no apps have groups.
+    place: Option<PathBuf>,
+    state: State,
+    watched: HashMap<i32, Watched>,
+    suspects: HashMap<i32, Suspect>,
+    /// Those that somebody has given their priority back.
+    pardoned: HashSet<(i32, u64)>,
+    desktop: Option<Desktop>,
+    /// When to give timers to programs that have started.
+    settle: Option<Instant>,
+    /// Memory isn't worth a word before then, and nobody listens.
+    reminded: Option<Instant>,
+    /// Balloons that are open.
+    balloons: BTreeSet<u32>,
+}
+
+/// Runs until `end`. Every priority is as before then.
+pub async fn run(pace: Pace, end: impl Future<Output = ()>) -> zbus::Result<()> {
+    let (tell, mut wishes) = mpsc::unbounded_channel();
+    let bus = zbus::connection::Builder::session()
+        .serve_at(WATCHER.path, Service(tell))
+        .name(WATCHER.bus)
+        .build()
+        .await?;
+    let mut watcher = Watcher {
+        place: groups::place(&bus).await,
+        bus,
+        pace,
+        reader: Reader::default(),
+        state: State::open(State::place()),
+        watched: HashMap::new(),
+        suspects: HashMap::new(),
+        pardoned: HashSet::new(),
+        desktop: None,
+        settle: None,
+        reminded: None,
+        balloons: BTreeSet::new(),
+    };
+    watcher.put_back_what_was_left().await;
+    let mut alarms = Alarms::new()?;
+    let (mut starts, mut shortage) = (None, None);
+    // Whether the kernel tells such things here. Older ones don't.
+    let (mut tells_starts, mut tells_shortage) = (watcher.place.is_some(), watcher.place.is_some());
+    watcher.watch_all();
+    // A click on a balloon.
+    let mut clicks = zbus::MessageStream::for_match_rule(clicks()?, &watcher.bus, None).await?;
+
+    tokio::pin!(end);
+    loop {
+        // Listening again only once there is time to do something about it. News that nobody reads would wake this program, too.
+        if tells_starts && starts.is_none() && watcher.settle.is_none() {
+            starts = Starts::new()
+                .inspect_err(|e| tracing::warn!("Apps that start later aren't watched: {e}"))
+                .ok();
+            tells_starts = starts.is_some();
+        }
+        if tells_shortage && shortage.is_none() && watcher.reminded.is_none() {
+            shortage = Shortage::new()
+                .inspect_err(|e| tracing::warn!("Nobody will say when memory runs short: {e}"))
+                .ok();
+            tells_shortage = shortage.is_some();
+        }
+        let due = watcher.due();
+        let sleep = async {
+            match due {
+                Some(due) => tokio::time::sleep_until(due.into()).await,
+                None => pending().await,
+            }
+        };
+        tokio::select! {
+            () = &mut end => break,
+            pid = alarms.next() => watcher.time_is_up(pid?),
+            told = next_start(&mut starts) => {
+                (starts, tells_starts) = (None, told.is_ok());
+                watcher.settle = Some(Instant::now() + pace.settles);
+            }
+            told = next_shortage(&mut shortage) => {
+                (shortage, tells_shortage) = (None, told.is_ok());
+                watcher.memory_is_short().await;
+            }
+            () = readable(&watcher.desktop) => watcher.hear_desktop().await,
+            Some(wish) = wishes.recv() => watcher.do_wish(wish).await,
+            Some(Ok(click)) = clicks.next() => watcher.clicked(&click).await,
+            () = sleep => watcher.look_again().await,
+        }
+    }
+    watcher.put_all_back(Deed::BackAtEnd).await;
+    Ok(())
+}
+
+fn clicks() -> zbus::Result<zbus::MatchRule<'static>> {
+    zbus::MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .path("/org/freedesktop/Notifications")
+        .interface("org.freedesktop.Notifications")
+        .build()
+}
+
+async fn next_start(starts: &mut Option<Starts>) -> io::Result<()> {
+    match starts {
+        Some(starts) => starts.next().await,
+        None => pending().await,
+    }
+}
+
+async fn next_shortage(shortage: &mut Option<Shortage>) -> io::Result<()> {
+    match shortage {
+        Some(shortage) => shortage.next().await,
+        None => pending().await,
+    }
+}
+
+async fn readable(desktop: &Option<Desktop>) {
+    match desktop {
+        Some(desktop) => {
+            if let Ok(mut ready) = desktop.readable.readable().await {
+                ready.clear_ready();
+            }
+        }
+        None => pending().await,
+    }
+}
+
+impl Watcher {
+    fn due(&self) -> Option<Instant> {
+        let suspects = self.suspects.values().map(|suspect| suspect.next);
+        suspects.chain(self.settle).chain(self.reminded).min()
+    }
+
+    /// Gives every process of every app a timer, unless it has one.
+    fn watch_all(&mut self) {
+        let Some(place) = &self.place else { return };
+        let all: HashMap<i32, String> = groups::processes(place).into_iter().collect();
+        self.watched.retain(|pid, _| all.contains_key(pid));
+        self.pardoned.retain(|(pid, _)| all.contains_key(pid));
+        for (pid, unit) in all {
+            let budget = self.pace.budget;
+            if let Some(watched) = self.watched.get_mut(&pid) {
+                watched.unit = unit;
+            } else if let Ok(timer) = Timer::new(pid, budget) {
+                let since = Instant::now();
+                let watched = Watched {
+                    timer,
+                    since,
+                    budget,
+                    unit,
+                };
+                self.watched.insert(pid, watched);
+            }
+        }
+    }
+
+    /// A process has had a processor for so long. Usually in small pieces, over hours.
+    fn time_is_up(&mut self, pid: i32) {
+        self.watch_all();
+        let Some(watched) = self.watched.get(&pid) else {
+            return;
+        };
+        let (since, took) = (watched.since, watched.since.elapsed());
+        let in_one_go = took.as_secs_f64() * 0.75 <= watched.budget.as_secs_f64();
+        let unit = watched.unit.clone();
+        let process = self.reader.process(pid).filter(|_| in_one_go);
+        let process = process.filter(|process| {
+            let app = groups::app_of(&unit);
+            !judge::is_build(&process.name)
+                && !self.pardoned.contains(&process.key())
+                && !self.state.watched.left_alone.contains_key(app)
+        });
+        let look = process.as_ref().and_then(|process| {
+            let look = Look::at(self.reader.proc(), pid, process.memory)?;
+            Some((look, process.start))
+        });
+        let Some((look, start)) = look else {
+            return self.trust(pid, 1);
+        };
+        if self.suspects.contains_key(&pid) {
+            return;
+        }
+        tracing::debug!("{pid} in {unit} was busy for {took:?}");
+        let suspect = Suspect {
+            start,
+            unit,
+            case: Case::new(since, look),
+            next: Instant::now() + judge::EVERY,
+            asked: false,
+            noticed: None,
+        };
+        self.suspects.insert(pid, suspect);
+        self.connect();
+    }
+
+    /// Lets a process be until it has had a processor for `times` as long as usual.
+    fn trust(&mut self, pid: i32, times: u32) {
+        if let Some(watched) = self.watched.get_mut(&pid) {
+            watched.budget = self.pace.budget * times;
+            watched.since = Instant::now();
+            if watched.timer.set(watched.budget).is_err() {
+                self.watched.remove(&pid);
+            }
+        }
+    }
+
+    // ---- The compositor ----
+
+    fn connect(&mut self) {
+        if self.desktop.is_some() {
+            return;
+        }
+        let made = Client::connect("watcher", env!("CARGO_PKG_VERSION"));
+        let Ok(Some(mut client)) = made else { return };
+        client.send(&ToCompositor::Watch {
+            what: vec![Topic::Windows],
+        });
+        let readable = client.as_fd().try_clone_to_owned();
+        let readable = readable.and_then(|fd| crate::timers::watch(fd, Interest::READABLE));
+        if let Ok(readable) = readable {
+            self.desktop = Some(Desktop {
+                client,
+                readable,
+                windows: HashMap::new(),
+            });
+        }
+    }
+
+    async fn hear_desktop(&mut self) {
+        let Some(desktop) = &mut self.desktop else {
+            return;
+        };
+        for event in desktop.client.dispatch() {
+            match event {
+                ClientEvent::Line(ToProgram::Windows { list, .. }) => {
+                    desktop.windows = list.into_iter().map(|w| (w.id, w)).collect();
+                }
+                ClientEvent::Line(ToProgram::WindowChanged { window }) => {
+                    desktop.windows.insert(window.id, window);
+                }
+                ClientEvent::Line(ToProgram::WindowClosed { id }) => {
+                    desktop.windows.remove(&id);
+                }
+                ClientEvent::Line(line) => {
+                    if let Some(request) = line.request() {
+                        let refusal = doma_desktop::Refusal::new(
+                            doma_desktop::code::UNSUPPORTED,
+                            "The watcher has no window.",
+                        );
+                        let refused = Err::<(), _>(refusal);
+                        desktop.client.answer(request, refused);
+                    }
+                }
+                ClientEvent::Gone => {
+                    self.desktop = None;
+                    break;
+                }
+            }
+        }
+        self.maybe_back().await;
+    }
+
+    /// Gives an app its priority back as soon as it answers, or somebody comes to it and it does answer.
+    async fn maybe_back(&mut self) {
+        let lowered = self.suspects.iter().filter_map(|(pid, suspect)| {
+            let id = suspect.noticed?;
+            let was_silent = suspect.case.is_silent();
+            let window = self.window_of(*pid, true);
+            match window {
+                Window::Answers if was_silent => Some((*pid, id, Deed::BackByItself)),
+                Window::None if self.is_in_front(&suspect.unit) => {
+                    Some((*pid, id, Deed::BackInFront))
+                }
+                _ => None,
+            }
+        });
+        for (pid, id, why) in lowered.collect::<Vec<_>>() {
+            self.acquit(pid, id, why).await;
+        }
+    }
+
+    fn windows(&self) -> impl Iterator<Item = &doma_desktop::Window> {
+        self.desktop
+            .iter()
+            .flat_map(|desktop| desktop.windows.values())
+    }
+
+    fn window_of(&self, pid: i32, asked: bool) -> Window {
+        let mut own = self
+            .windows()
+            .filter(|window| window.pid == Some(pid as u32))
+            .peekable();
+        match (own.peek().is_some(), own.any(|window| window.silent)) {
+            (false, _) => Window::None,
+            (true, true) => Window::Silent,
+            (true, false) if asked => Window::Answers,
+            (true, false) => Window::Unknown,
+        }
+    }
+
+    fn is_in_front(&self, unit: &str) -> bool {
+        self.windows()
+            .any(|window| window.active && !window.silent && self.unit_of(window) == Some(unit))
+    }
+
+    fn unit_of(&self, window: &doma_desktop::Window) -> Option<&str> {
+        let pid = i32::try_from(window.pid?).ok()?;
+        Some(&*self.watched.get(&pid)?.unit)
+    }
+
+    // ---- Looking closer ----
+
+    async fn look_again(&mut self) {
+        let now = Instant::now();
+        if self.settle.is_some_and(|settle| settle <= now) {
+            self.settle = None;
+            self.watch_all();
+        }
+        self.reminded = self.reminded.filter(|at| *at > now);
+        let due = self
+            .suspects
+            .iter()
+            .filter(|(_, suspect)| suspect.next <= now);
+        for pid in due.map(|(pid, _)| *pid).collect::<Vec<_>>() {
+            self.look_at(pid).await;
+        }
+        if self.suspects.is_empty() {
+            self.desktop = None;
+        }
+    }
+
+    async fn look_at(&mut self, pid: i32) {
+        let Some(suspect) = self.suspects.get(&pid) else {
+            return;
+        };
+        let (unit, noticed, asked) = (suspect.unit.clone(), suspect.noticed, suspect.asked);
+        let process = self.reader.process(pid);
+        let process = process.filter(|process| process.start == suspect.start);
+        let look = process
+            .as_ref()
+            .and_then(|process| Look::at(self.reader.proc(), pid, process.memory));
+        let (Some(process), Some(look)) = (process, look) else {
+            self.watched.remove(&pid);
+            match noticed {
+                Some(id) => self.acquit(pid, id, Deed::Gone).await,
+                None => drop(self.suspects.remove(&pid)),
+            }
+            return;
+        };
+        let window = self.window_of(pid, asked);
+        let in_front = self.is_in_front(&unit);
+        let Some(suspect) = self.suspects.get_mut(&pid) else {
+            return;
+        };
+        if let Some(id) = noticed {
+            // Once a minute is enough to see that it has calmed down.
+            suspect.next = Instant::now() + 4 * judge::EVERY;
+            if suspect.case.has_calmed_down(look) {
+                self.acquit(pid, id, Deed::BackByItself).await;
+            }
+            return;
+        }
+        match suspect.case.look(look, window, in_front) {
+            Verdict::Wait(time) => {
+                suspect.next = Instant::now() + time;
+                if window == Window::Unknown {
+                    suspect.asked = true;
+                    self.ask_windows_of(pid);
+                }
+            }
+            Verdict::Fine => {
+                self.suspects.remove(&pid);
+                self.trust(pid, TRUSTED);
+            }
+            Verdict::Stuck => {
+                suspect.next = Instant::now() + 4 * judge::EVERY;
+                if self.has_a_reason(&unit) {
+                    self.suspects.remove(&pid);
+                    return self.trust(pid, TRUSTED);
+                }
+                self.is_stuck(pid, &unit, &process).await;
+            }
+        }
+    }
+
+    fn ask_windows_of(&mut self, pid: i32) {
+        let Some(desktop) = &mut self.desktop else {
+            return;
+        };
+        let windows = desktop.windows.values();
+        let own = windows.filter(|window| window.pid == Some(pid as u32));
+        for id in own.map(|window| window.id).collect::<Vec<_>>() {
+            desktop.client.send(&ToCompositor::AskForAnswer { id });
+        }
+    }
+
+    /// Sound that would stutter, or a build somewhere in it.
+    fn has_a_reason(&mut self, unit: &str) -> bool {
+        let Some(place) = &self.place else {
+            return true;
+        };
+        let all = groups::processes(place);
+        let mut own = all.iter().filter(|(_, other)| other == unit);
+        own.any(|(pid, _)| {
+            doma_processes::plays_sound(self.reader.proc(), *pid)
+                || self
+                    .reader
+                    .process(*pid)
+                    .is_some_and(|process| judge::is_build(&process.name))
+        })
+    }
+
+    async fn is_stuck(&mut self, pid: i32, unit: &str, process: &doma_processes::Process) {
+        let own = self
+            .windows()
+            .filter(|window| self.unit_of(window) == Some(unit));
+        let apps: BTreeSet<String> = own.map(|window| window.app.clone()).collect();
+        let title = self
+            .windows()
+            .find(|window| window.pid == Some(pid as u32))
+            .map(|window| window.title.clone());
+        let Some(suspect) = self.suspects.get(&pid) else {
+            return;
+        };
+        let app = groups::app_of(unit).to_owned();
+        let known = apps.first().filter(|_| apps.len() == 1);
+        let ids = [
+            known.map_or("", String::as_str),
+            &app,
+            &app.replace('_', "-"),
+        ];
+        let name = words::name_of(&ids, data_folders()).unwrap_or_else(|| process.name.to_string());
+        let mut noticed = Noticed {
+            what: Trouble::Stuck,
+            app,
+            name,
+            part: title.unwrap_or_else(|| process.name.to_string()),
+            pid,
+            start: process.start,
+            signs: suspect.case.signs(),
+            did: vec![did(Deed::Noticed)],
+            ..Noticed::default()
+        };
+        // An app that has started another one shares its group with it. The other one has done nothing.
+        if self.state.watched.lowers && apps.len() < 2 && self.lower(unit).await {
+            noticed.lowered = true;
+            noticed.did.push(did(Deed::Lowered));
+        }
+        tracing::info!(
+            "{unit} seems to be stuck in process {pid}: {:?}",
+            noticed.signs
+        );
+        // Written down before the balloon, so that whoever is lowered can always be found in the list.
+        let id = self.state.add(noticed.clone());
+        if let Some(suspect) = self.suspects.get_mut(&pid) {
+            suspect.noticed = Some(id);
+        }
+        self.changed().await;
+        if self.tell(&noticed).await {
+            if let Some(noticed) = self.state.get(id) {
+                noticed.did.push(did(Deed::Told));
+            }
+            self.changed().await;
+        }
+    }
+
+    // ---- Priorities ----
+
+    async fn lower(&mut self, unit: &str) -> bool {
+        // Written down first. If this program is cut off now, the next one puts it back.
+        self.state.low.push(unit.to_owned());
+        self.state.save();
+        let set = groups::set(&self.bus, unit, Priority::Low).await;
+        if let Err(e) = &set {
+            tracing::warn!("the priority of {unit} stays: {e}");
+            self.state.low.retain(|low| low != unit);
+        }
+        set.is_ok()
+    }
+
+    async fn raise(&mut self, unit: &str) {
+        // Two processes of one app can be stuck.
+        let low = &mut self.state.low;
+        let Some(at) = low.iter().position(|low| low == unit) else {
+            return;
+        };
+        low.swap_remove(at);
+        if !low.iter().any(|low| low == unit)
+            && let Err(e) = groups::set(&self.bus, unit, Priority::Usual).await
+        {
+            // Usually because the app has ended, and its unit with it.
+            tracing::debug!("{unit} can't get its priority back: {e}");
+        }
+    }
+
+    /// It isn't stuck any more, or has gone.
+    async fn acquit(&mut self, pid: i32, id: u32, why: Deed) {
+        let Some(suspect) = self.suspects.remove(&pid) else {
+            return;
+        };
+        if let Some(noticed) = self.state.get(id) {
+            let was_low = std::mem::take(&mut noticed.lowered);
+            noticed.over = true;
+            if was_low || matches!(why, Deed::Gone | Deed::BackByItself) {
+                noticed.did.push(did(why));
+            }
+            if was_low {
+                self.raise(&suspect.unit).await;
+            }
+        }
+        self.trust(pid, TRUSTED);
+        if self.suspects.is_empty() {
+            self.desktop = None;
+        }
+        self.changed().await;
+    }
+
+    async fn put_all_back(&mut self, why: Deed) {
+        let all = self.suspects.iter();
+        let all = all.filter_map(|(pid, suspect)| Some((*pid, suspect.noticed?)));
+        for (pid, id) in all.collect::<Vec<_>>() {
+            self.acquit(pid, id, why).await;
+        }
+    }
+
+    /// Those of a watcher that was cut off.
+    async fn put_back_what_was_left(&mut self) {
+        for unit in self.state.low.clone() {
+            self.raise(&unit).await;
+        }
+        for noticed in &mut self.state.watched.noticed {
+            if std::mem::take(&mut noticed.lowered) {
+                noticed.did.push(did(Deed::BackAtEnd));
+            }
+        }
+        self.state.save();
+    }
+
+    // ---- Memory ----
+
+    /// Something had to wait for memory. Says who holds the most of it, if there really is little left.
+    async fn memory_is_short(&mut self) {
+        // Until then, nobody listens, and nothing wakes this up.
+        self.reminded = Some(Instant::now() + Duration::from_secs(60));
+        let Some(place) = self.place.clone() else {
+            return;
+        };
+        let look = self.reader.look();
+        let (all, free) = (look.computer.memory, look.computer.free);
+        if free > all / 10 {
+            return;
+        }
+        let mut held: HashMap<String, (u64, i32, u64)> = HashMap::new();
+        for (pid, unit) in groups::processes(&place) {
+            let Some(process) = look.get(pid) else {
+                continue;
+            };
+            let held = held.entry(unit).or_insert((0, pid, 0));
+            held.0 += process.memory;
+            if process.memory > held.2 {
+                (held.1, held.2) = (pid, process.memory);
+            }
+        }
+        let most = held.into_iter().max_by_key(|(_, held)| held.0);
+        let Some((unit, (bytes, pid, _))) = most.filter(|(_, held)| held.0 > all / 4) else {
+            return;
+        };
+        let app = groups::app_of(&unit).to_owned();
+        let Some(process) = look.get(pid) else { return };
+        if self.state.watched.left_alone.contains_key(&app) {
+            return;
+        }
+        self.reminded = Some(Instant::now() + REMINDS);
+        let ids = [&*app, &app.replace('_', "-")];
+        let name = words::name_of(&ids, data_folders()).unwrap_or_else(|| process.name.to_string());
+        let mut noticed = Noticed {
+            what: Trouble::Memory,
+            part: process.name.to_string(),
+            app,
+            name,
+            pid,
+            start: process.start,
+            signs: vec![Sign::Holds { bytes, of: all }],
+            did: vec![did(Deed::Noticed)],
+            // Nothing goes on that somebody could take back.
+            over: true,
+            ..Noticed::default()
+        };
+        if self.tell(&noticed).await {
+            noticed.did.push(did(Deed::Told));
+        }
+        self.state.add(noticed);
+        self.changed().await;
+    }
+
+    // ---- People ----
+
+    async fn do_wish(&mut self, wish: Wish) {
+        match wish {
+            Wish::State(tell) => {
+                let state = serde_json::to_string(&self.state.watched).unwrap_or_default();
+                let _ = tell.send(state);
+                return;
+            }
+            Wish::Lowers(on) => {
+                self.state.watched.lowers = on;
+                if !on {
+                    self.put_all_back(Deed::BackAsked).await;
+                }
+            }
+            Wish::PutBack(id) => self.pardon(|_, noticed| noticed == id).await,
+            Wish::LeaveAlone { app, name, on } => {
+                let left_alone = &mut self.state.watched.left_alone;
+                if on {
+                    left_alone.insert(app.clone(), name);
+                    self.pardon(|unit, _| groups::app_of(unit) == app).await;
+                } else {
+                    left_alone.remove(&app);
+                }
+            }
+            Wish::Clear => self.state.clear(),
+        }
+        self.changed().await;
+    }
+
+    /// Somebody knows better. These are never lowered again.
+    async fn pardon(&mut self, whom: impl Fn(&str, u32) -> bool) {
+        let all = self.suspects.iter().filter_map(|(pid, suspect)| {
+            let id = suspect.noticed?;
+            whom(&suspect.unit, id).then_some((*pid, suspect.start, id))
+        });
+        for (pid, start, id) in all.collect::<Vec<_>>() {
+            self.pardoned.insert((pid, start));
+            self.acquit(pid, id, Deed::BackAsked).await;
+        }
+    }
+
+    async fn changed(&mut self) {
+        self.state.save();
+        if let Ok(signals) = SignalEmitter::new(&self.bus, WATCHER.path) {
+            let _ = Service::state_changed(&signals).await;
+        }
+    }
+
+    async fn tell(&mut self, noticed: &Noticed) -> bool {
+        let (title, text) = words::balloon(noticed);
+        let hints: HashMap<&str, zbus::Variant<'_>> =
+            HashMap::from([("desktop-entry", "tasks".into())]);
+        let body = (
+            "Task Manager",
+            0u32,
+            "tasks",
+            title,
+            text,
+            &["default", "Show"][..],
+            hints,
+            -1i32,
+        );
+        let call = self.bus.call_method(
+            Some("org.freedesktop.Notifications"),
+            "/org/freedesktop/Notifications",
+            Some("org.freedesktop.Notifications"),
+            "Notify",
+            &body,
+        );
+        let reply = match tokio::time::timeout(Duration::from_secs(10), call).await {
+            Ok(Ok(reply)) => reply.body().deserialize::<u32>(),
+            Ok(Err(e)) => Err(e),
+            Err(_) => return false,
+        };
+        match reply {
+            Ok(id) => self.balloons.insert(id),
+            Err(e) => {
+                tracing::warn!("nobody shows a balloon: {e}");
+                return false;
+            }
+        };
+        true
+    }
+
+    async fn clicked(&mut self, message: &zbus::Message) {
+        let header = message.header();
+        let member = header.member().map(|member| member.as_str().to_owned());
+        let body = message.body();
+        match member.as_deref() {
+            Some("ActionInvoked") => {
+                let Ok((id, _)) = body.deserialize::<(u32, String)>() else {
+                    return;
+                };
+                if self.balloons.remove(&id)
+                    && let Ok(session) = SessionProxy::new(&self.bus).await
+                    && let Err(e) = session.open("tasks", &["problems"], "").await
+                {
+                    tracing::warn!("Task Manager doesn't open: {e}");
+                }
+            }
+            Some("NotificationClosed") => {
+                if let Ok((id, _)) = body.deserialize::<(u32, u32)>() {
+                    self.balloons.remove(&id);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Where the desktop files of apps are.
+fn data_folders() -> impl Iterator<Item = PathBuf> {
+    let get = |name| std::env::var_os(name).filter(|value| !value.is_empty());
+    let own = get("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .or_else(|| Some(PathBuf::from(get("HOME")?).join(".local/share")));
+    let shared = get("XDG_DATA_DIRS").unwrap_or_else(|| "/usr/local/share:/usr/share".into());
+    let shared: Vec<PathBuf> = std::env::split_paths(&shared).collect();
+    own.into_iter().chain(shared)
+}

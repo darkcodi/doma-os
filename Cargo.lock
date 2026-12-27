@@ -2244,6 +2244,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "doma-watcher"
+version = "0.2.0"
+dependencies = [
+ "doma-bus",
+ "doma-desktop",
+ "doma-log",
+ "doma-processes",
+ "futures-util",
+ "libc",
+ "rustix 1.1.7",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "zbus",
+]
+
+[[package]]
 name = "doma-welcome"
 version = "0.2.0"
 dependencies = [

@@ -69,6 +69,11 @@ socket = "shell"
 # From then on, a second Explorer hands over what it should open. Two of them would save their windows over each other's.
 ready = { bus = "os.doma.App.explorer" }
 
+# Notices apps that are stuck. It sleeps until the kernel says that one has been busy for a minute.
+[[part]]
+name = "watcher"
+program = "doma-watcher"
+
 [[app]]
 name = "explorer"
 program = "doma-explorer"

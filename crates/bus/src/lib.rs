@@ -72,6 +72,12 @@ pub const SHARING: Name = Name {
     path: "/os/doma/Sharing",
     interface: "os.doma.Sharing1",
 };
+/// The watcher, on the session bus. Notices apps that are stuck.
+pub const WATCHER: Name = Name {
+    bus: "os.doma.Watcher",
+    path: "/os/doma/Watcher",
+    interface: "os.doma.Watcher1",
+};
 /// The confirmation prompt, on the session bus. Asks the owner when a program from outside Doma wants a change.
 pub const CONFIRM: Name = Name {
     bus: "os.doma.Confirm",
@@ -291,6 +297,27 @@ pub trait Session {
     /// `part` is a [`types::Part`].
     #[zbus(signal)]
     fn part_changed(&self, part: String) -> zbus::Result<()>;
+}
+
+#[zbus::proxy(
+    interface = "os.doma.Watcher1",
+    default_service = "os.doma.Watcher",
+    default_path = "/os/doma/Watcher"
+)]
+pub trait Watcher {
+    /// Returns [`types::Watched`].
+    fn state(&self) -> zbus::Result<String>;
+    /// Whether to lower the priority of what is stuck. If not, everything that is low gets it back.
+    fn set_lowers(&self, on: bool) -> zbus::Result<()>;
+    /// Gives a program its priority back, by [`types::Noticed::id`]. It isn't lowered again.
+    fn put_back(&self, id: u32) -> zbus::Result<()>;
+    /// Whether to leave an app alone from now on, by [`types::Noticed::app`]. `name` is what people call it.
+    fn leave_alone(&self, app: &str, name: &str, on: bool) -> zbus::Result<()>;
+    /// Forgets what is over.
+    fn clear(&self) -> zbus::Result<()>;
+    /// [`Watcher::state`] has something new.
+    #[zbus(signal)]
+    fn state_changed(&self) -> zbus::Result<()>;
 }
 
 #[zbus::proxy(

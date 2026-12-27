@@ -118,6 +118,13 @@ impl Fake {
         &self.path
     }
 
+    /// Whether a program has sent such a line. Doesn't wait.
+    pub fn has_heard(&self, app: &str, line: impl Fn(&ToCompositor) -> bool) -> bool {
+        let state = self.inner.lock();
+        let mut programs = state.programs.values().filter(|program| program.app == app);
+        programs.any(|program| program.lines.iter().any(&line))
+    }
+
     /// Waits until a program is there and `look` finds something about it. If a program came back, the newest one counts.
     ///
     /// # Panics
@@ -461,6 +468,7 @@ impl State {
             // Written down, and there is nothing to see here.
             ToCompositor::Hello { .. }
             | ToCompositor::Done(_)
+            | ToCompositor::AskForAnswer { .. }
             | ToCompositor::WindowMenu { .. }
             | ToCompositor::SetLayout { .. }
             | ToCompositor::RunCommand { .. }

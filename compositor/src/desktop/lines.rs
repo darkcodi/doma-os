@@ -350,6 +350,7 @@ impl State {
                     self.act_on(own.id, action);
                 }
             }
+            ToCompositor::AskForAnswer { id } => self.ask_for_answer(WindowId(id)),
             ToCompositor::WindowMenu { id } => {
                 self.leave_taskbar();
                 let at = self.seat.pointer_location();

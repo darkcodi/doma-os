@@ -40,6 +40,7 @@ flowchart TB
 | Taskbar, Search, notifications and core apps | You | The interface. They ask the profile service for changes and never run Nix themselves |
 | Profile service | You | The only code that writes a profile. It checks every change, whether it comes from the GUI or the `doma` command |
 | Confirmation prompt | You | Asks for your click when a program from outside Doma wants to change the system. There is [no password to type](SECURITY.md#no-passwords-after-sign-in) |
+| Watcher | You | Notices [apps that are stuck](DESIGN.md#when-something-is-stuck), and lets everything else go first. Sleeps until the kernel has something to say |
 | Activation helper | Root | Switches to a system you approved |
 | Folder helper | Root | Moves and mounts kept folders. Checks every path, because the list comes from a file you can edit |
 | Radio keeper | Root | Remembers which radios are off, whoever has turned them off, and turns them off again at the next start |

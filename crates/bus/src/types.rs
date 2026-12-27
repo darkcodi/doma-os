@@ -668,3 +668,111 @@ pub struct MissedButton {
     pub key: String,
     pub text: String,
 }
+
+/// What the watcher knows, see [`WatcherProxy`](crate::WatcherProxy).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+pub struct Watched {
+    /// It lowers the priority of what is stuck.
+    pub lowers: bool,
+    /// The names of the apps that it leaves alone, by the ID in [`Noticed::app`].
+    pub left_alone: std::collections::BTreeMap<String, String>,
+    /// The latest first.
+    pub noticed: Vec<Noticed>,
+}
+
+impl Default for Watched {
+    fn default() -> Watched {
+        Watched {
+            lowers: true,
+            left_alone: Default::default(),
+            noticed: Vec::new(),
+        }
+    }
+}
+
+/// Something that the watcher has noticed about a program.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+pub struct Noticed {
+    pub id: u32,
+    pub what: Trouble,
+    /// The app's short name or the ID of its desktop file.
+    pub app: String,
+    /// What the app is called.
+    pub name: String,
+    /// The title of its window, or the name of the program in it that this is about.
+    pub part: String,
+    pub pid: i32,
+    /// With `pid`, this names a process for good: see `Process::key` in `doma-processes`.
+    pub start: u64,
+    pub signs: Vec<Sign>,
+    pub did: Vec<Did>,
+    /// Its priority is low right now.
+    pub lowered: bool,
+    /// The program has ended, or isn't stuck any more.
+    pub over: bool,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Trouble {
+    Stuck,
+    /// It holds the most while memory runs short.
+    Memory,
+    /// From a newer version.
+    #[default]
+    #[serde(other)]
+    Unknown,
+}
+
+/// What speaks for a program being stuck, or what else is worth knowing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", tag = "sign")]
+pub enum Sign {
+    /// Its window doesn't answer.
+    Silent,
+    /// One of its threads has had a whole processor for so long.
+    Busy { seconds: u32 },
+    /// How often that thread stopped to wait for something.
+    Pauses { a_minute: u32 },
+    /// It hasn't read or written anything.
+    NothingRead,
+    /// How much memory it had when Doma began to look closer, and how much later. In bytes.
+    Memory { from: u64, to: u64 },
+    /// It holds so much of all memory.
+    Holds { bytes: u64, of: u64 },
+    #[serde(other)]
+    Unknown,
+}
+
+/// Something that Doma did about it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct Did {
+    /// In seconds since 1970.
+    pub at: i64,
+    pub what: Deed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Deed {
+    /// It began to look closer.
+    Noticed,
+    /// It showed a balloon.
+    Told,
+    Lowered,
+    /// The priority is as before, because the program answers again or has calmed down.
+    BackByItself,
+    /// Because somebody wanted that.
+    BackAsked,
+    /// Because somebody uses the app.
+    BackInFront,
+    /// Because the watcher ended. It starts again with the next session.
+    BackAtEnd,
+    /// The program has ended.
+    Gone,
+    #[serde(other)]
+    Unknown,
+}
