@@ -11,6 +11,7 @@ publish = false
 
 # One place for versions. A crate names what it uses with `workspace = true`.
 [workspace.dependencies]
+doma-archives = { path = "crates/archives" }
 doma-beside = { path = "crates/beside" }
 doma-bus = { path = "crates/bus" }
 doma-desktop = { path = "crates/desktop" }
