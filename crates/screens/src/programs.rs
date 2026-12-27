@@ -27,6 +27,7 @@ pub const OWN_APPS: &[&str] = &[
     "history",
     "installer",
     "lock",
+    "minesweeper",
     "search",
     "settings",
     "share",

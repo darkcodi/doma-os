@@ -111,6 +111,12 @@ const OWN: &[(&str, &str, &str, &[&str])] = &[
         "devices",
         &["drivers", "hardware", "firmware", "devmgmt", "devmgmt.msc"],
     ),
+    (
+        "minesweeper",
+        "Minesweeper",
+        "minesweeper",
+        &["game", "mines", "winmine"],
+    ),
 ];
 
 /// Windows of Doma that nobody opens by name.

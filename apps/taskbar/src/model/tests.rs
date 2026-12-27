@@ -158,9 +158,12 @@ fn the_menu_is_that_of_the_mock() {
         ]
     );
     let programs = programs(&entries);
-    assert_eq!(lines(programs), ["System apps", "Firefox", "Text Editor"]);
     assert_eq!(
-        lines(&programs[0].children),
+        lines(programs),
+        ["Games", "System apps", "Firefox", "Text Editor"]
+    );
+    assert_eq!(
+        lines(&programs[1].children),
         [
             "Calculator",
             "Control Panel",
@@ -196,7 +199,7 @@ fn the_menu_is_that_of_the_mock() {
 #[test]
 fn without_installed_apps_the_menu_has_those_of_doma() {
     let entries = Taskbar::new(now()).menu(&Menu::Start);
-    assert_eq!(lines(programs(&entries)), ["System apps"]);
+    assert_eq!(lines(programs(&entries)), ["Games", "System apps"]);
 }
 
 #[test]
@@ -1240,7 +1243,7 @@ fn an_app_goes_into_a_folder_that_its_owner_makes() {
     assert_eq!(about(&bar, "menu.firefox"), ["Open", "-", "Move to"]);
     assert_eq!(
         to(&bar, "firefox"),
-        ["[x] Programs", "System apps", "-", "New folder…"]
+        ["[x] Programs", "Games", "System apps", "-", "New folder…"]
     );
     assert!(about(&bar, "menu.folder.System apps").is_empty());
 
@@ -1332,12 +1335,12 @@ fn more_apps_than_fit_are_in_menus_of_their_own() {
         group: None,
     };
     let count = |bar: &Taskbar| programs(&bar.menu(&Menu::Start)).len();
-    // Above them is the folder with Doma's own.
+    // Above them are the two folders with Doma's own.
     bar.hear(News::Apps(Catalog::new((0..30).map(app).collect())));
     bar.hear(News::Desktop(Area::new(0.0, 0.0, 1440.0, 900.0)));
-    assert_eq!(count(&bar), 1 + 30);
+    assert_eq!(count(&bar), 2 + 30);
     bar.hear(News::Desktop(Area::new(0.0, 0.0, 1280.0, 600.0)));
-    assert_eq!(count(&bar), 1 + 2);
+    assert_eq!(count(&bar), 2 + 2);
     let parts = |folder: &Entry| -> Vec<(String, usize)> {
         let parts = folder.children.iter();
         let parts = parts.filter(|entry| entry.id.starts_with("menu.part."));
@@ -1352,14 +1355,14 @@ fn more_apps_than_fit_are_in_menus_of_their_own() {
         three
     );
     // In a folder it is the same.
-    let games = (0..60).map(|n| App {
-        group: Some(Group::Games),
+    let papers = (0..60).map(|n| App {
+        group: Some(Group::Office),
         ..app(n)
     });
-    bar.hear(News::Apps(Catalog::new(games.collect())));
+    bar.hear(News::Apps(Catalog::new(papers.collect())));
     let menu = bar.menu(&Menu::Start);
-    let folder = Entry::find(&menu, "menu.folder.Games").unwrap();
-    assert_eq!((programs(&menu).len(), parts(folder)), (2, three.into()));
+    let folder = Entry::find(&menu, "menu.folder.Office").unwrap();
+    assert_eq!((programs(&menu).len(), parts(folder)), (3, three.into()));
     assert!(matches!(
         one(bar.choose(&Menu::Start, "menu.app59")).1,
         Order::Open { app, .. } if app == "app59"

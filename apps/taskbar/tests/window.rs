@@ -789,7 +789,7 @@ fn a_right_click_on_an_app_leads_to_a_folder_for_it() {
     desk.app.type_text("Work");
     desk.save("menu-new-folder");
     desk.app.click("folder.in");
-    desk.app.click("folder.in.1");
+    desk.app.click("folder.in.2");
     desk.app.press("Return");
     let place = doma_profile::Change::Set {
         key: "start-menu.blender".into(),

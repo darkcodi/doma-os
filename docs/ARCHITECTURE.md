@@ -380,7 +380,7 @@ The NixOS and Home Manager modules come with the Doma build and never from a pro
 The three kinds of code stay in separate crates: profile logic, apps, and adapters to the system. Rules such as folder inheritance can then be tested without a compositor or a running service. ([Proposed](DECISIONS.md#filled-in-by-these-docs) layout)
 
 ```text
-apps/           one crate each: explorer, taskbar, changes, settings, software, updates, history, search, about, devices, calculator, terminal, greeter, lock, welcome
+apps/           one crate each: explorer, taskbar, changes, settings, software, updates, history, search, about, devices, calculator, minesweeper, terminal, greeter, lock, welcome
 cli/            the doma command
 compositor/     windows, input, displays, and the nested and headless modes
 crates/

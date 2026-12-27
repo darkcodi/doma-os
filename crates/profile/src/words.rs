@@ -281,6 +281,7 @@ const OWN: &[(&str, &str)] = &[
     ("devices", "Device Manager"),
     ("explorer", "Explorer"),
     ("history", "History"),
+    ("minesweeper", "Minesweeper"),
     ("search", "Search"),
     ("settings", "Control Panel"),
     ("share", "Share"),

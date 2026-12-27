@@ -137,8 +137,8 @@ The list of shortcuts in Control Panel has only keys without a picture. Any of t
 
 **Programs has folders,** and each opens beside the one before, by pointing at it or with the arrow keys. Doma sorts the apps by itself:
 
-- **System apps** has all of Doma's own.
-- **Accessories, Development, Games, Graphics, Internet, Office** and **Sound and video** have the others, by what they say about themselves. If there is only one app for a folder, it stands below the folders instead.
+- **System apps** has all of Doma's own but its games.
+- **Accessories, Development, Games, Graphics, Internet, Office** and **Sound and video** have the others, by what they say about themselves. If there is only one app for a folder, it stands below the folders instead. **Games** is always there, because Minesweeper is in it.
 - More than fit on the display are in parts by letter, such as **A – G**.
 
 **Folders of your own.** Right-click an app there and choose **Move to**, then a folder, **Programs** for none, or **New folder…**. A folder can be in another one. **Let Doma decide** puts the app back where it was. A right-click on a folder of yours has **Rename…** and **Remove folder**, which keeps the apps. All of that is part of your [profile](PROFILES.md#the-start-menu), so your other computers have the same menu.
@@ -519,6 +519,17 @@ The calculator of Windows 2000 in its standard view, in the Start menu under **P
 - **It is exact.** 0.1 + 0.2 is 0.3, and a third times three is one. Up to 32 digits show. What can't be calculated is said in words, such as *Cannot divide by zero*, and **C** goes on.
 - **Every button has its key,** which presses it visibly: the digits and signs, also on the number pad without Num Lock, `Enter` for **=**, `Esc` for **C**, `Delete` for **CE**, `F9` for **+/-**, `R` for **1/x**, `@` for **sqrt**, and `Ctrl` with `L`, `R`, `M` and `P` for the memory. The tooltips say so.
 - **It remembers** whether digits stand in groups, and nothing else.
+
+### Minesweeper
+
+The game of Windows 2000, in the Start menu under **Programs**, **Games**. The window is as large as its board, and all pictures in it are Doma's own.
+
+- **The rules are the old ones.** The first click never hits a mine, but it can open a single number. The left button opens, and the right one puts a flag, a question mark and nothing. Both buttons or the middle one on a number open what is around it, once so many flags are there. The clock begins with 1 at the first click and stops at 999.
+- **Four sizes:** **Beginner** with 9 × 9 fields and 10 mines, **Intermediate** with 16 × 16 and 40, **Expert** with 30 × 16 and 99, and **Custom** with up to 30 × 24 and 667. A field has 16 units and whole pixels at every scale. Expert fits on a laptop with 1280 × 720 units, too.
+- **On a touchpad,** a double-click on a number does what both buttons do.
+- **With the keyboard,** the arrows go from field to field, the space bar opens one or what is around a number, and `F` or `Ctrl+Space` marks. `F2` begins a new game. Every field has a name and says what it shows.
+- **It remembers** the size, the best time of each level with a name, and whether there are question marks. That is part of Doma's state on this computer and survives a restart, but it isn't in the profile.
+- **It makes no sound.** While nobody can see the window, the time goes on without waking up the computer.
 
 ### Terminal
 

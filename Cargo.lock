@@ -1387,6 +1387,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "doma-minesweeper"
+version = "0.1.0"
+dependencies = [
+ "doma-bus",
+ "doma-toolkit",
+ "jiff",
+ "serde",
+ "serde_json",
+ "tracing",
+ "zbus",
+]
+
+[[package]]
 name = "doma-notifications"
 version = "0.2.0"
 dependencies = [

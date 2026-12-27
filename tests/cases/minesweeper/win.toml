@@ -1,0 +1,185 @@
+# docs/DESIGN.md, "Minesweeper": it is among the games in the Start menu, a beginner's board is won with the mouse, the clock wakes
+# nobody while the window is minimized, and the best time is there again the next time.
+schema = 1
+title = "Minesweeper opens from the Start menu, is won with the mouse and remembers the best time"
+fixture = "studio"
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "taskbar.start" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "taskbar.start" }
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "menu.apps" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "menu.apps" }
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "menu.folder.Games" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "menu.folder.Games" }
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "menu.system.minesweeper", name = "Minesweeper" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "menu.system.minesweeper" }
+
+[[step]]
+do = "wait"
+target = { window = "minesweeper", id = "minesweeper.face" }
+until = { value = "ready" }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Alt+W"
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "taskbar.window.0" }
+until = { gone = true }
+timeout-ms = 10000
+
+# A board that is always the same: mines in row 7, column 5 and 6, and in eight other places.
+[[step]]
+do = "run"
+command = ["minesweeper", "--seed", "2939"]
+wait-ready = true
+
+[[step]]
+do = "click"
+target = { window = "minesweeper", id = "minesweeper.field.1.1" }
+
+[[step]]
+do = "wait"
+target = { window = "minesweeper", id = "minesweeper.face" }
+until = { value = "running" }
+timeout-ms = 10000
+
+# A click on the button of the window in front minimizes it. The second that had begun still ends.
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "taskbar.window.0" }
+
+[[step]]
+do = "stats"
+for-ms = 2000
+
+[[expect]]
+do = "stats"
+for-ms = 4000
+program = "minesweeper"
+frames = 0
+wakeups = 0
+
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "taskbar.window.0" }
+
+[[step]]
+do = "click"
+target = { window = "minesweeper", id = "minesweeper.field.5.5" }
+
+# A flag on the mine beside a 1, and a double-click on that opens the last field.
+[[step]]
+do = "click"
+target = { window = "minesweeper", id = "minesweeper.field.7.5" }
+button = "right"
+
+[[step]]
+do = "wait"
+target = { window = "minesweeper", id = "minesweeper.mines-left" }
+until = { value = "9" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { window = "minesweeper", id = "minesweeper.field.7.4" }
+count = 2
+
+[[step]]
+do = "wait"
+target = { window = "minesweeper", id = "minesweeper.face" }
+until = { value = "won" }
+timeout-ms = 10000
+
+[[step]]
+do = "wait"
+target = { id = "fastest.name" }
+until = { focused = true }
+timeout-ms = 10000
+
+[[step]]
+do = "press"
+keys = "Ctrl+A"
+
+[[step]]
+do = "type"
+text = "Ana"
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[step]]
+do = "wait"
+target = { id = "best-times.beginner.name", name = "Ana" }
+timeout-ms = 10000
+
+[[step]]
+do = "press"
+keys = "Return"
+
+# Then nothing happens any more.
+[[step]]
+do = "settle"
+quiet-ms = 3000
+timeout-ms = 30000
+
+[[expect]]
+do = "stats"
+for-ms = 5000
+program = "minesweeper"
+frames = 0
+wakeups = 0
+
+# Another day.
+[[step]]
+do = "press"
+keys = "Alt+W"
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "taskbar.window.0" }
+until = { gone = true }
+timeout-ms = 10000
+
+[[step]]
+do = "run"
+command = ["minesweeper"]
+wait-ready = true
+
+[[step]]
+do = "click"
+target = { window = "minesweeper", id = "minesweeper.show-best-times" }
+
+[[expect]]
+do = "wait"
+target = { id = "best-times.beginner.name", name = "Ana" }
+timeout-ms = 10000

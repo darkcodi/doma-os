@@ -145,8 +145,11 @@ pub fn arrange(catalog: &Catalog, places: &Places) -> Folder {
     }
     let chosen = all.paths();
     for app in &by_doma {
+        let is_own = Catalog::own(&app.id).is_some();
         let folder = match app.group {
-            _ if Catalog::own(&app.id).is_some() => SYSTEM,
+            None if is_own => SYSTEM,
+            // Everybody looks for a game under Games, also if it is the only one.
+            Some(group) if is_own => group.name(),
             Some(group) => {
                 let name = group.name();
                 let like = by_doma.iter().filter(|other| other.group == app.group);
@@ -310,6 +313,15 @@ mod tests {
     }
 
     #[test]
+    fn a_game_of_doma_is_among_the_games() {
+        let alone = arrange(&Catalog::default(), &Places::new());
+        assert_eq!(lines(&alone)[0], "Games: Minesweeper");
+        let chess = vec![app("Chess", Some(Group::Games))];
+        let both = arrange(&Catalog::new(chess), &Places::new());
+        assert_eq!(lines(&both)[0], "Games: Chess, Minesweeper");
+    }
+
+    #[test]
     fn a_folder_has_two_apps_at_least() {
         let mut helper = app("Helper", Some(Group::Internet));
         helper.hidden = true;
@@ -321,7 +333,10 @@ mod tests {
             app("Maxima", None),
         ]);
         let all = lines(&arrange(&catalog, &Places::new()));
-        assert_eq!(all[..2], [": Firefox, Maxima", "Games: chess, Steam"]);
+        assert_eq!(
+            all[..2],
+            [": Firefox, Maxima", "Games: chess, Minesweeper, Steam"]
+        );
         assert!(all[2].starts_with("System apps: Calculator, "), "{all:?}");
         assert_eq!(all.len(), 3);
     }
@@ -346,6 +361,7 @@ mod tests {
             ("blender", "work"),
             ("chess", ""),
             ("history", "Work"),
+            ("minesweeper", "Work"),
             // Somebody wants it in a folder, even alone, and another one that is like it comes along.
             ("firefox", "Internet"),
             ("gone", "Nowhere"),
@@ -354,7 +370,7 @@ mod tests {
         let all = lines(&menu);
         assert_eq!(all[..2], [": Chess, Steam", "Internet: Firefox"]);
         assert!(!all[2].contains("History"), "{all:?}");
-        assert_eq!(all[3].to_lowercase(), "work: blender, history");
+        assert_eq!(all[3].to_lowercase(), "work: blender, history, minesweeper");
         assert_eq!(all[4].to_lowercase(), "work/drawing: krita");
         assert_eq!(all.len(), 5);
         let by_doma: Vec<bool> = menu.folders.iter().map(|folder| folder.by_doma).collect();
