@@ -206,6 +206,69 @@ let
           in-the-set = 1;
         };
       };
+    # A Doma build of one's own can add apps, change others, and allow some that are known to be insecure.
+    what-a-build-changes-in-nixpkgs-is-for-the-apps-too =
+      let
+        config = configWith {
+          setup.software.apps = [
+            "first"
+            "hello"
+            "insecure"
+          ];
+          more = { pkgs, ... }: {
+            doma.apps.overlays = [
+              ./small-apps.nix
+              (builtins.toFile "changed.nix" "final: prev: { hello = prev.hello.overrideAttrs { pname = \"changed\"; }; }")
+            ];
+            nixpkgs.config.permittedInsecurePackages = [ "insecure-1" ];
+            environment.etc.same.text = toString [
+              pkgs.first
+              pkgs.hello
+              pkgs.insecure
+            ];
+          };
+        };
+      in
+      {
+        expr = {
+          in-the-set = map (path: lib.getName (lib.substring 44 (-1) path)) (
+            map builtins.unsafeDiscardStringContext config.doma.apps.set.parts
+          );
+          same-for-the-system = toString config.doma.apps.set.parts == config.environment.etc.same.text;
+          same-for-the-maker =
+            plan (made config { apps = ''["first", "hello", "insecure"]''; }) == plan config.doma.apps.set;
+        };
+        expected = {
+          in-the-set = [
+            "first"
+            "changed"
+            "insecure"
+          ];
+          same-for-the-system = true;
+          same-for-the-maker = true;
+        };
+      };
+    # The apps would be missing or be others, and nobody would know why.
+    what-the-apps-cant-get-stops-the-build = {
+      expr =
+        let
+          problems =
+            config:
+            map (one: lib.head (lib.splitString ":" one.message)) (
+              lib.filter (one: !one.assertion) config.assertions
+            );
+        in
+        map problems [
+          plain
+          (configWith { more.nixpkgs.overlays = [ (_: _: { }) ]; })
+          (configWith { more.nixpkgs.config.allowInsecurePredicate = _: true; })
+        ];
+      expected = [
+        [ ]
+        [ "nixpkgs.overlays" ]
+        [ "nixpkgs.config" ]
+      ];
+    };
     # Or each new wallpaper would seem to need new sets, and an app would seem to need a new system.
     the-maker-only-changes-with-nixpkgs = {
       expr = folders.apart.doma.config.doma.recorded."make-apps.nix";

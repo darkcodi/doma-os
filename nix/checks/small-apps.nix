@@ -15,6 +15,7 @@ in
     printf '[D-BUS Service]\nName = org.freedesktop.Notifications\nExec=/bin/true\n' > other.service
   '';
   single = pkgs.writeText "single" "";
+  insecure = (app "insecure-1" "").overrideAttrs { meta.knownVulnerabilities = [ "It is one." ]; };
   # With an output that has nothing for the set in it.
   manual =
     pkgs.runCommand "manual"

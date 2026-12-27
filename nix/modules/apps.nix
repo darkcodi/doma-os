@@ -7,6 +7,7 @@
 {
   config,
   lib,
+  options,
   pkgs,
   ...
 }:
@@ -25,15 +26,25 @@ let
     path = ../../crates/profile/src/needs-system.txt;
     name = "needs-system.txt";
   };
+  # Settings of nixpkgs that a file can have. A function can't be written down.
+  settings = lib.filterAttrs (_: value: !lib.isFunction value) config.nixpkgs.config;
+  functions = lib.attrNames (removeAttrs config.nixpkgs.config (lib.attrNames settings));
+  # Overlays that only the system would get. The one in `setup.nix` is meant for it alone.
+  elsewhere = lib.filter (
+    definition: definition.file != toString ./setup.nix
+  ) options.nixpkgs.overlays.definitionsWithLocations;
+
   # What makes a set that fits this system, for the names of all apps: a file of its own, for the profile service.
   maker = builtins.toFile "make-apps.nix" ''
     import ${makerFolder} {
       nixpkgs = ${nixpkgs};
       platform = ${builtins.toJSON pkgs.stdenv.hostPlatform.system};
       needsSystem = ${needsSystem};
+      config = builtins.fromJSON ${lib.strings.escapeNixString (builtins.toJSON settings)};
+      overlays = [ ${toString cfg.overlays} ];
     }
   '';
-  # With the maker itself, so that it is the same set in any case, also for a build of Doma that changes nixpkgs for the system.
+  # With the maker itself, so that it is the same set in any case.
   make = import maker;
 in
 {
@@ -49,6 +60,22 @@ in
       description = ''
         Whether the system brings its set along, as `<system>/doma/apps`. It is the one that a new computer begins with.
         Otherwise, whoever builds the system makes the set as well.
+      '';
+    };
+    overlays = lib.mkOption {
+      type = lib.types.listOf lib.types.path;
+      default = [ ];
+      apply = map (
+        path:
+        builtins.path {
+          inherit path;
+          name = "doma-overlay";
+        }
+      );
+      description = ''
+        Overlays for nixpkgs, for a Doma build that changes packages or adds some. The system and the apps of the profile both
+        get them. Each is a file, or a folder with a `default.nix` if it needs more than one, because sets of apps are made
+        without the source of Doma.
       '';
     };
     fixed = lib.mkOption {
@@ -68,6 +95,23 @@ in
       # Plugins for sound are only looked for in the system, unless this says where else.
       environment.sessionVariables.LV2_PATH = [ "$HOME/.lv2" ];
       environment.profileRelativeSessionVariables.LV2_PATH = [ "/lib/lv2" ];
+      # Otherwise an app would be missing, or another one than this build says, and nobody would know why.
+      assertions = [
+        {
+          assertion = elsewhere == [ ];
+          message = ''
+            nixpkgs.overlays: only the system would get what this build of Doma adds here, and not the apps of the profile. Put
+            it into a file of its own, and name that in doma.apps.overlays.
+          '';
+        }
+        {
+          assertion = functions == [ ];
+          message = ''
+            nixpkgs.config: the apps of the profile can't get ${toString functions}, because that is a function. A list such as
+            permittedInsecurePackages works, and so does an overlay in doma.apps.overlays.
+          '';
+        }
+      ];
     }
 
     (lib.mkIf cfg.fixed {

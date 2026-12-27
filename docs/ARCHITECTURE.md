@@ -376,6 +376,8 @@ The GUI, the `doma` command and agents all share this code. Two details matter w
 
 The NixOS and Home Manager modules come with the Doma build and never from a profile. Doma reads the TOML, checks it, merges its parts and hands the modules the result as JSON. With a single TOML parser, Doma and Nix can't disagree about what a file says. ([Proposed](DECISIONS.md#filled-in-by-these-docs))
 
+**A Doma build of your own can add packages or change some.** `doma.apps.overlays` names files with [overlays](https://nixos.org/manual/nixpkgs/stable/#chap-overlays) for nixpkgs, and the system and the apps of a profile both get them. With `nixpkgs.overlays` only the system would, so Doma stops such a build and says that. What is meant for the system alone goes into `nix/modules/setup.nix`.
+
 ## When something fails
 
 | Failure | What must hold |

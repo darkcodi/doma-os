@@ -70,9 +70,9 @@ let
   ) (lib.splitString "," setup.system.keyboard);
 in
 {
-  # Apps, by their names in nixpkgs. Doma has said that some aren't free, and the owner has decided. (`../app-set` has the same
-  # setting for all others.)
+  # Apps, by their names in nixpkgs. Doma has said that some aren't free, and the owner has decided.
   nixpkgs.config.allowUnfree = true;
+  # Whatever else is in this list only changes the system. The apps of the profile get what `doma.apps.overlays` has.
   nixpkgs.overlays = [
     (
       final: prev:
@@ -87,7 +87,8 @@ in
         libreelec-dvb-firmware = final.runCommandLocal "no-firmware" { } "mkdir -p $out/lib/firmware";
       }
     )
-  ];
+  ]
+  ++ map import config.doma.apps.overlays;
   environment.systemPackages = map (findApp pkgs) (lib.filter needsSystem setup.software.apps);
   # Games for Windows and older ones need more than a package.
   programs.steam.enable = lib.elem "steam" setup.software.apps;

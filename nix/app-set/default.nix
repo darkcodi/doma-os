@@ -9,14 +9,16 @@
   platform,
   # The names of the apps that need a part of the system: a copy of `crates/profile/src/needs-system.txt`.
   needsSystem,
+  # Settings for nixpkgs, and files with overlays. They are always given: otherwise nixpkgs would take those that are in the
+  # owner's `~/.config/nixpkgs`.
+  config,
+  overlays,
 }:
 let
-  # As the system has it (`../modules/setup.nix`). Without the empty list, nixpkgs would take overlays from the owner's
-  # `~/.config/nixpkgs`, and without the settings those that are there.
   pkgs = import nixpkgs {
     localSystem = platform;
-    config.allowUnfree = true;
-    overlays = [ ];
+    inherit config;
+    overlays = map import overlays;
   };
   inherit (pkgs) lib;
   inherit (import ./apps.nix { inherit lib; }) findApp;
@@ -46,9 +48,18 @@ let
     };
   pathsOf = part: map (output: builtins.appendContext output.path output.context) part.outputs;
 
-  # What a set says about its apps, if it is from the same nixpkgs. Nix may have cleared away where one comes from. Such an app
+  # What a set says about its apps, if it is from the same packages. Nix may have cleared away where one comes from. Such an app
   # is worked out again.
-  from = builtins.unsafeDiscardStringContext "${toString nixpkgs} ${platform}";
+  from = builtins.unsafeDiscardStringContext (
+    toString (
+      [
+        nixpkgs
+        platform
+        (builtins.toJSON config)
+      ]
+      ++ overlays
+    )
+  );
   partsIn =
     set:
     let

@@ -4,15 +4,12 @@
 let
   inherit (pkgs) lib;
 
-  # nixpkgs with these apps, for the maker.
-  withSmallApps = builtins.toFile "nixpkgs.nix" ''
-    settings:
-    import ${nixpkgs} (settings // { overlays = [ (import ${./small-apps.nix}) ]; })
-  '';
   make = import ../app-set {
-    nixpkgs = withSmallApps;
+    inherit nixpkgs;
     platform = pkgs.stdenv.hostPlatform.system;
     needsSystem = ../../crates/profile/src/needs-system.txt;
+    config = { };
+    overlays = [ ./small-apps.nix ];
   };
   set =
     names:
