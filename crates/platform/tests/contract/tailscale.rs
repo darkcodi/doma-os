@@ -602,6 +602,26 @@ async fn a_sign_out_leaves_the_profile_in_force() {
     .await;
 }
 
+/// tailscaled doesn't manage that by itself.
+#[tokio::test]
+async fn connects_again_after_a_sign_out_that_did_not_reach_the_server() {
+    crate::soon(async {
+        let real = Real::new().await;
+        real.daemon.room().shields = true;
+        real.daemon.room().server(false);
+        real.tailscale.sign_out().await.unwrap_err();
+        real.daemon.room().server(true);
+        real.tailscale.set_connected(true).await.unwrap();
+        assert_eq!(real.tailscale.state().borrow().status, Status::On);
+        let room = real.daemon.room();
+        assert_eq!(
+            (&room.prefs["LoggedOut"], &room.prefs["OperatorUser"]),
+            (&false.into(), &ME.into())
+        );
+    })
+    .await;
+}
+
 /// As after a sign-out in a terminal, or on a computer that had Tailscale before Doma knew about it.
 #[tokio::test]
 async fn whoever_is_not_the_operator_becomes_it() {

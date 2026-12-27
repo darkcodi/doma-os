@@ -29,6 +29,8 @@ pub struct Room {
     pub approval: bool,
     exit_allowed: bool,
     lost: bool,
+    /// It has a key and doesn't use it any more, since a sign-out that didn't reach the server.
+    half_out: bool,
     files: BTreeMap<String, Vec<u8>>,
     pub sent: Vec<(String, String)>,
     pub next: VecDeque<Next>,
@@ -283,7 +285,11 @@ impl Room {
         }
         self.prefs["WantRunning"] = false.into();
         self.prefs["LoggedOut"] = true.into();
+        if self.half_out {
+            return Err("no nodekey to log out");
+        }
         if self.lost {
+            self.half_out = true;
             self.turn("Stopped");
             self.tell_prefs();
             return Err(LOST);
@@ -522,10 +528,17 @@ fn answer(room: &mut Room, method: &str, path: &str, body: &[u8]) -> Option<(u16
             Err(why) => (400, json!({ "Error": why }).to_string().into_bytes()),
         },
         ("POST", ["start"]) => {
-            // All of it is replaced.
-            room.prefs = sent()["UpdatePrefs"].clone();
+            room.half_out = false;
             room.page.clear();
+            // All of it is replaced.
+            if let Some(prefs) = sent().get("UpdatePrefs") {
+                room.prefs = prefs.clone();
+            }
             room.tell_prefs();
+            if room.key && room.prefs["WantRunning"] == true {
+                room.turn("Starting");
+                room.turn("Running");
+            }
             (204, Vec::new())
         }
         ("POST", ["login-interactive"]) => {

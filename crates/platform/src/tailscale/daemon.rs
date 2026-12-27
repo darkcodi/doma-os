@@ -253,9 +253,11 @@ async fn follow(local: &Local, stream: Answer, news: &News) -> Fault {
             };
         }
         if ask {
-            match local.ask("GET", "status", &[]).await {
-                Ok(status) => seen.status = serde_json::from_slice(&status).unwrap_or_default(),
-                Err(why) => return why,
+            for (path, part) in [("status", &mut seen.status), ("prefs", &mut seen.prefs)] {
+                match local.ask("GET", path, &[]).await {
+                    Ok(answer) => *part = serde_json::from_slice(&answer).unwrap_or_default(),
+                    Err(why) => return why,
+                }
             }
         }
         for id in seen.strangers() {
@@ -352,6 +354,30 @@ impl Tailscaled {
         let answer = self.ask("PATCH", "prefs", body.as_bytes()).await;
         answer.map_err(|why| why.explain(doing))?;
         Ok(())
+    }
+
+    /// Has tailscaled begin anew with some other settings. It is the only way to change the server.
+    async fn start_with(&self, changes: &[(&str, Value)], doing: &str) -> Result<()> {
+        // This replaces all settings, so the others go along.
+        let prefs = self.ask("GET", "prefs", &[]).await;
+        let prefs = prefs.map_err(|why| why.explain(doing))?;
+        let mut prefs: Value = serde_json::from_slice(&prefs).unwrap_or_default();
+        if !prefs.is_object() {
+            return Err(Fault::No(0, "nothing about its settings".into()).explain(doing));
+        }
+        for (name, value) in changes {
+            prefs[*name] = value.clone();
+        }
+        let body = json!({ "UpdatePrefs": prefs }).to_string();
+        let answer = self.ask("POST", "start", body.as_bytes()).await;
+        answer.map_err(|why| why.explain(doing))?;
+        Ok(())
+    }
+
+    /// After a sign-out that didn't reach the server, tailscaled still has the key and doesn't use it any more. It can neither
+    /// sign out again nor stay connected until it has begun anew.
+    fn half_signed_out(&self) -> bool {
+        self.raw.borrow().prefs["LoggedOut"] == true
     }
 
     async fn shows(&self, what: impl FnMut(&TailscaleState) -> bool) {
@@ -525,17 +551,8 @@ impl Tailscale for Tailscaled {
         // The page of the server before is of no use.
         let mut old = None;
         if let Some(address) = other {
-            // This replaces all settings, so the others go along.
-            let prefs = self.ask("GET", "prefs", &[]).await;
-            let prefs = prefs.map_err(|why| why.explain(doing))?;
-            let mut prefs: Value = serde_json::from_slice(&prefs).unwrap_or_default();
-            if !prefs.is_object() {
-                return Err(Fault::No(0, "nothing about its settings".into()).explain(doing));
-            }
-            prefs["ControlURL"] = address.into();
-            let body = json!({ "UpdatePrefs": prefs }).to_string();
-            let answer = self.ask("POST", "start", body.as_bytes()).await;
-            answer.map_err(|why| why.explain(doing))?;
+            self.start_with(&[("ControlURL", address.into())], doing)
+                .await?;
             old = Some(before.status);
         }
         let answer = self.ask("POST", "login-interactive", &[]).await;
@@ -570,15 +587,24 @@ impl Tailscale for Tailscaled {
         if self.now()?.status == Status::SignedOut {
             return Ok(());
         }
+        let doing = "sign out of Tailscale";
+        if self.half_signed_out() {
+            let answer = self.ask("POST", "start", b"{}").await;
+            answer.map_err(|why| why.explain(doing))?;
+        }
         if let Err(why) = self.ask("POST", "logout", &[]).await {
             // It disconnects first, and tells the server then.
-            let tries = matches!(why, Fault::No(500.., _) | Fault::Late);
-            if tries {
+            let lost = match &why {
+                Fault::No(_, text) => read::no_connection(text),
+                Fault::Late => true,
+                Fault::Gone(_) => false,
+            };
+            if lost {
                 self.shows(|state| state.status == Status::Off).await;
             }
-            return Err(match tries && self.state.borrow().status == Status::Off {
+            return Err(match lost && self.state.borrow().status == Status::Off {
                 true => only_disconnected(),
-                false => why.explain("sign out of Tailscale"),
+                false => why.explain(doing),
             });
         }
         self.shows(|state| state.status == Status::SignedOut).await;
@@ -593,7 +619,12 @@ impl Tailscale for Tailscaled {
             true => "connect to Tailscale",
             false => "disconnect from Tailscale",
         };
-        self.change(json!({ "WantRunning": on }), doing).await?;
+        if on && self.half_signed_out() {
+            let prefs = [("WantRunning", true.into()), ("LoggedOut", false.into())];
+            self.start_with(&prefs, doing).await?;
+        } else {
+            self.change(json!({ "WantRunning": on }), doing).await?;
+        }
         if !on {
             self.shows(|state| state.status == Status::Off).await;
             return Ok(());

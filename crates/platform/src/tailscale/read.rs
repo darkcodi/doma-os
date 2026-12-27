@@ -34,7 +34,8 @@ pub(super) struct Seen {
 }
 
 impl Seen {
-    /// Takes a message of the stream. Returns whether `status` may say something else now.
+    /// Takes a message of the stream. Returns whether to ask for the status and the settings, in this order. Messages can be
+    /// older than the status, and settings from before a sign-out would make no sense beside one from after it.
     ///
     /// Asking can cause messages by itself, and so does a server that sends the same thing again and again. So only what is
     /// different counts.
@@ -47,10 +48,8 @@ impl Seen {
         if let Some(Value::Object(people)) = part("UserProfiles") {
             self.people.extend(people);
         }
-        if let Some(prefs) = part("Prefs") {
-            ask |= prefs != self.prefs;
-            self.prefs = prefs;
-        }
+        let prefs = part("Prefs");
+        ask |= prefs.as_ref().is_some_and(|prefs| *prefs != self.prefs);
         if let Some(mut health) = part("Health") {
             self.warnings = match health.get_mut("Warnings").map(Value::take) {
                 Some(Value::Object(warnings)) => warnings,
@@ -80,8 +79,9 @@ impl Seen {
             ask |= part(name).is_some();
         }
         if let Some(status) = part("InitialStatus") {
+            // This is the first message, and it has everything.
             self.status = status;
-            // It has all of the above.
+            self.prefs = prefs.unwrap_or_default();
             return false;
         }
         ask
@@ -184,7 +184,10 @@ impl Seen {
                 Some(page) if page.starts_with("https://") || page.starts_with("http://") => {
                     Status::SigningIn { page: page.into() }
                 }
-                _ if self.status["HaveNodeKey"] == true => Status::Expired,
+                // It keeps the key after a sign-out that didn't reach the server, too.
+                _ if self.status["HaveNodeKey"] == true && self.prefs["LoggedOut"] != true => {
+                    Status::Expired
+                }
                 _ => Status::SignedOut,
             },
             Some("NeedsMachineAuth") => Status::Approval,
