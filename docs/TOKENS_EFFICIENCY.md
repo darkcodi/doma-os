@@ -34,11 +34,13 @@ The weights are rough and relative to one token of plain input. Two things follo
 1. **One job, one fresh agent.** Give it the goal, the files to read, what is already ruled out and when it is done.
 2. **Put shared knowledge into a file.** One short page of rules and decisions is cheaper than every agent finding out the same things again.
 3. **Split by files, so that nobody waits for anybody.** Start a step as soon as what it really needs is there.
-4. **Check what is already running before you start something.** That night, some steps ran twice, and others waited for work they didn't need.
-5. **Ask for short reports:** what is done, how it was tested and what is still open.
-6. **Let scripts watch.** Finished jobs, the limit and the load of the computer don't need an agent that looks at them.
-7. **Limit the computer, too.** Dozens of builds at once slow each other down while the agents wait. [Builds stand in line](../AGENTS.md#builds-stand-in-line) here, so that the owner can still use it.
-8. **Measure early.** Most harnesses record the tokens of each step. Add them up for each agent with the weights above after the first hour, not at the end of the night.
+4. **Everybody tests their own part, and one tests the whole.** On 27 December, ten agents built at once, and several ran tests of whole systems. Each of those compiles all of Doma and kept one of six places for 10 to 15 minutes, while eleven commands waited. Say in each task that the agent leaves them to you, and run them once, when the parts are together.
+5. **Put finished parts together at once,** in a worktree of its own, while the version before is still being packed or uploaded. Take the parts that others build on first, and let the rest rebase onto it.
+6. **Check what is already running before you start something.** That night, some steps ran twice, and others waited for work they didn't need.
+7. **Ask for short reports:** what is done, how it was tested and what is still open.
+8. **Let scripts watch.** Finished jobs, the limit, the disk and the load of the computer don't need an agent that looks at them. Neither do the agents themselves: a script that ends when the record of one hasn't grown for 12 minutes wakes you in time. Two that had hung for hours were noticed only by chance.
+9. **Limit the computer, too.** Dozens of builds at once slow each other down while the agents wait. [Builds stand in line](../AGENTS.md#builds-stand-in-line) here, so that the owner can still use it.
+10. **Measure early.** Most harnesses record the tokens of each step. Add them up for each agent with the weights above after the first hour, not at the end of the night.
 
 ## What it brought
 
