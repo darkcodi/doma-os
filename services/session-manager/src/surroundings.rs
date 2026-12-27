@@ -41,6 +41,9 @@ trait Login {
     fn get_session(&self, id: &str) -> zbus::Result<OwnedObjectPath>;
     #[zbus(name = "GetSessionByPID")]
     fn get_session_by_pid(&self, pid: u32) -> zbus::Result<OwnedObjectPath>;
+    /// What is held up at the moment, such as `sleep:handle-lid-switch`.
+    #[zbus(property)]
+    fn block_inhibited(&self) -> zbus::Result<String>;
     #[zbus(property(emits_changed_signal = "false"))]
     fn preparing_for_sleep(&self) -> zbus::Result<bool>;
     #[zbus(property(emits_changed_signal = "false"))]
@@ -100,6 +103,30 @@ trait UserManager {
         unit: String,
         result: String,
     ) -> zbus::Result<()>;
+}
+
+#[proxy(
+    interface = "org.freedesktop.UPower",
+    default_service = "org.freedesktop.UPower",
+    default_path = "/org/freedesktop/UPower"
+)]
+trait Upower {
+    #[zbus(property)]
+    fn on_battery(&self) -> zbus::Result<bool>;
+}
+
+/// Calls `tell` with whether the computer runs from its battery, now and whenever that changes. What the battery itself says every
+/// minute isn't heard here. Without UPower, the computer counts as plugged in.
+pub async fn follow_battery(system_bus: Connection, tell: impl Fn(bool)) -> zbus::Result<()> {
+    let upower = UpowerProxy::new(&system_bus).await?;
+    let mut changes = upower.receive_on_battery_changed().await;
+    tell(within(PATIENCE, upower.on_battery()).await?);
+    while let Some(change) = changes.next().await {
+        if let Ok(on_battery) = change.get().await {
+            tell(on_battery);
+        }
+    }
+    Ok(())
 }
 
 /// Waits for an answer, but not forever.
@@ -232,6 +259,25 @@ impl Logind {
             Err(e) => {
                 tracing::warn!("the computer won't wait for the session before \"{what}\": {e}");
                 None
+            }
+        }
+    }
+
+    /// Calls `tell` with whether a program holds up sleep, now and whenever that changes. `idle` counts, too, because
+    /// `systemd-inhibit` says that if nobody tells it what to hold up.
+    pub async fn follow_what_blocks_sleep(self, tell: impl Fn(bool)) {
+        let blocks = |what: &str| {
+            what.split(':')
+                .any(|what| what == "sleep" || what == "idle")
+        };
+        let mut changes = self.manager.receive_block_inhibited_changed().await;
+        match within(PATIENCE, self.manager.block_inhibited()).await {
+            Ok(what) => tell(blocks(&what)),
+            Err(e) => tracing::warn!("nobody knows what keeps the computer from sleeping: {e}"),
+        }
+        while let Some(change) = changes.next().await {
+            if let Ok(what) = change.get().await {
+                tell(blocks(&what));
             }
         }
     }

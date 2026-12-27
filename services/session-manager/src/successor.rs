@@ -15,6 +15,7 @@
 //!
 //! [`Phase::Keeping`]: crate::machine::Machine::between
 
+use crate::awake;
 use crate::bus::Caller;
 use crate::machine::{Between, Machine, Signal, Ticket};
 use crate::process::{self, Environment, Program, Started};
@@ -84,6 +85,8 @@ pub struct Notes {
     pub next_ticket: Ticket,
 
     pub setup: Setup,
+    /// Programs that keep the computer awake, by what they have asked for on the bus.
+    pub awake: Vec<awake::Asked>,
     pub keyboard: Keyboard,
     pub player: Option<String>,
 

@@ -4,6 +4,7 @@
 //! sends its result as `News`.
 
 use crate::apps::{self, Launch, Places};
+use crate::awake::{self, Askers, What};
 use crate::bus::{self, Asked, Caller, View};
 use crate::clock::{self, Clock};
 use crate::handover::{self, FromCompositor, Keys, Ready, ToCompositor};
@@ -19,12 +20,13 @@ use crate::night::{self, NightLight};
 use crate::plan::{Kind, Plan, ReadyWhen, Role, Socket};
 use crate::process::{self, Environment, Program, Started};
 use crate::saved::Saved;
-use crate::setup::{self, Action, Keyboard, Setup};
+use crate::setup::{self, Action, Away, Keyboard, Setup};
 use crate::sockets::{self, DISPLAY, Sockets, Which};
 use crate::successor::{self, Luggage, Notes, PrivateBus, Waits};
 use crate::surroundings::{self, LoginNews, Logind, PATIENCE, Shared, within};
 use crate::windows;
 use anyhow::{Context, Result, bail};
+use doma_platform::sound::Playing;
 use futures_util::{FutureExt, StreamExt};
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::ffi::{OsStr, OsString};
@@ -108,6 +110,14 @@ enum News {
     },
     /// The displays should be this warm from now on.
     Warmth(Option<u32>),
+    /// Another program keeps the computer awake, or doesn't any more.
+    Askers,
+    /// logind lets nobody put the computer to sleep, or does again.
+    SleepBlocked(bool),
+    /// Something plays although it is time to sleep, or has stopped.
+    Plays(bool),
+    /// The computer runs from its battery, or is plugged in.
+    OnBattery(bool),
     Setup {
         loaded: Loaded,
         first: bool,
@@ -188,7 +198,8 @@ enum Waiting {
     Caller(Caller, oneshot::Sender<Result<Answer, Refusal>>),
     /// Asked the session manager before this one.
     Carried(Caller),
-    /// Nobody is waiting, so a refusal becomes a notification.
+    /// Nobody is waiting, so a refusal becomes a notification with this title. Without a title, nobody has asked for it either,
+    /// and it is only in the log.
     Nobody(String),
 }
 
@@ -224,6 +235,10 @@ struct Session {
     /// What [`night::follow`] goes by, and what it said last.
     night_light: watch::Sender<Option<NightLight>>,
     warmth: Option<u32>,
+    askers: Askers,
+    sleep_blocked: bool,
+    plays: bool,
+    on_battery: bool,
     /// What [`clock::follow`] goes by.
     clock: watch::Sender<Clock>,
     no_profile: bool,
@@ -482,6 +497,35 @@ async fn session(
         }));
     }
 
+    let askers = Askers::new(before.awake, {
+        let news = news.clone();
+        move || drop(news.send(News::Askers))
+    });
+    // The bus of another desktop has somebody else for this.
+    if let Some(bus) = bus.as_ref().filter(|_| real || is_virtual)
+        && let Err(e) = within(PATIENCE, awake::serve(bus, &askers)).await
+    {
+        tracing::warn!("other programs can't keep the computer awake: {e}");
+    }
+    if let Some(logind) = logind.clone().filter(|_| real) {
+        let sleep = news.clone();
+        tokio::spawn(logind.follow_what_blocks_sleep(move |blocked| {
+            let _ = sleep.send(News::SleepBlocked(blocked));
+        }));
+        let battery = news.clone();
+        tokio::spawn(async move {
+            let follow = async {
+                let bus = surroundings::system_bus().await?;
+                let tell = move |on| drop(battery.send(News::OnBattery(on)));
+                surroundings::follow_battery(bus, tell).await?;
+                anyhow::Ok(())
+            };
+            if let Err(e) = follow.await {
+                tracing::info!("nobody says whether the computer is plugged in: {e:#}");
+            }
+        });
+    }
+
     let mut endings = Endings::new()?;
     // Everything that can go wrong on the way here has gone well.
     successor::has_arrived();
@@ -514,6 +558,10 @@ async fn session(
         setup,
         night_light,
         warmth: None,
+        askers,
+        sleep_blocked: false,
+        plays: false,
+        on_battery: false,
         clock,
         no_profile: false,
         bus,
@@ -678,6 +726,7 @@ async fn watch_profile(bus: Connection, news: mpsc::UnboundedSender<News>) {
                 "system.keyboard",
                 "system.time-zone",
                 "system.automatic-time",
+                "away",
             ];
             ours.iter().any(|name| key.starts_with(name)) || key == "system"
         };
@@ -876,6 +925,9 @@ impl Session {
                     });
                 }
             }
+            (Some(Waiting::Nobody(title)), Err(refusal)) if title.is_empty() => {
+                tracing::info!("the computer stays awake: {}", refusal.text);
+            }
             (Some(Waiting::Nobody(title)), Err(refusal)) => self.notify(title, refusal.text),
             (Some(Waiting::Nobody(_)) | None, _) => {}
         }
@@ -1027,6 +1079,7 @@ impl Session {
             waiting: self.waiting.iter().map(waits).collect(),
             next_ticket: self.next_ticket,
             setup: self.setup.clone(),
+            awake: self.askers.all(),
             keyboard: self.keyboard.clone(),
             player: self.player.lock().ok().and_then(|player| player.clone()),
             program: std::env::current_exe().ok(),
@@ -1549,6 +1602,8 @@ impl Session {
                     if self.warmth.is_some() {
                         self.send_warmth();
                     }
+                    self.send_away();
+                    self.send_awake();
                 }
                 Err(e) => tracing::error!("the session can't talk to the compositor: {e}"),
             }
@@ -1661,6 +1716,7 @@ impl Session {
                 self.queue.push_back(Event::LockState { instance, state });
             }
             Ok(FromCompositor::Shortcut { id }) => self.shortcut(&id),
+            Ok(FromCompositor::Sleep) => self.sleep_if_it_is_silent(),
             Ok(FromCompositor::Touchpad { on }) => {
                 self.tell_taskbar(format!("touchpad-{}", if on { "on" } else { "off" }))
             }
@@ -1744,6 +1800,60 @@ impl Session {
         }
     }
 
+    // ---- When nobody is there ----
+
+    /// Tells the compositor, which has the clock, after how long what happens.
+    fn send_away(&self) {
+        let Some((_, link)) = &self.link else {
+            return;
+        };
+        let mut away = match self.on_battery {
+            true => self.setup.away_on_battery,
+            false => self.setup.away,
+        };
+        // The session in a window belongs to somebody who is busy with another desktop, a preview to somebody who doesn't know
+        // its password, and before the sign-in there is nothing to lock.
+        if matches!(self.mode, Mode::Window | Mode::Greeter) || self.power_button_ends {
+            away = Away::default();
+        }
+        if !self.machine.can_lock() {
+            // Nothing could draw the picture, and nothing could open the session again.
+            (away.picture, away.password) = (None, None);
+        }
+        link.send(&ToCompositor::Away {
+            picture: away.picture,
+            password: away.password,
+            displays_off: away.displays_off,
+            sleep: away.sleep,
+        });
+    }
+
+    fn send_awake(&self) {
+        if let Some((_, link)) = &self.link {
+            link.send(&ToCompositor::KeepAwake {
+                displays: self.askers.wants(What::Everything),
+                sleep: self.askers.wants(What::Sleep) || self.sleep_blocked || self.plays,
+            });
+        }
+    }
+
+    /// Nobody has been there for long enough. Whether something plays is only asked now: until here it didn't matter.
+    fn sleep_if_it_is_silent(&mut self) {
+        if self.logind.is_none() {
+            tracing::info!("nobody is there, and this session has no computer that could sleep");
+            return;
+        }
+        let news = self.news.clone();
+        tokio::spawn(async move {
+            let playing = Playing::look().await.filter(Playing::now);
+            let _ = news.send(News::Plays(playing.is_some()));
+            if let Some(playing) = playing {
+                playing.silence().await;
+                let _ = news.send(News::Plays(false));
+            }
+        });
+    }
+
     // ---- News ----
 
     fn hear(&mut self, news: News) {
@@ -1802,6 +1912,28 @@ impl Session {
             News::Warmth(warmth) => {
                 self.warmth = warmth;
                 self.send_warmth();
+            }
+            News::Askers => self.send_awake(),
+            News::SleepBlocked(blocked) => {
+                self.sleep_blocked = blocked;
+                self.send_awake();
+            }
+            // It is silent, and has been since it was time to sleep.
+            News::Plays(false) if !self.plays => {
+                let request = Request::Leave {
+                    how: How::Sleep,
+                    anyway: false,
+                };
+                self.ask(request, Waiting::Nobody(String::new()));
+            }
+            // The compositor counts again from the moment when it stops.
+            News::Plays(plays) => {
+                self.plays = plays;
+                self.send_awake();
+            }
+            News::OnBattery(on_battery) => {
+                self.on_battery = on_battery;
+                self.send_away();
             }
             News::ProfileChanged { ours } => {
                 // A profile that has just been created is new as a whole.
@@ -1892,7 +2024,7 @@ impl Session {
                 Setup::default()
             }
         };
-        let before = std::mem::replace(&mut self.setup, setup);
+        let mut before = std::mem::replace(&mut self.setup, setup);
         // Before anything starts that goes by it. Without a profile, whatever is there stays.
         if (first || self.setup.open_with != before.open_with)
             && has_said
@@ -1905,7 +2037,7 @@ impl Session {
             self.send_shortcuts();
         }
         if self.setup.displays.is_none() {
-            self.setup.displays = before.displays;
+            self.setup.displays = before.displays.take();
         } else if self.setup.displays != before.displays {
             self.send_displays();
         }
@@ -1918,6 +2050,10 @@ impl Session {
                 });
             }
             self.keyboard = keyboard;
+        }
+        let away = |setup: &Setup| (setup.away, setup.away_on_battery);
+        if away(&self.setup) != away(&before) {
+            self.send_away();
         }
         let night_light = self.setup.night_light.clone();
         self.night_light.send_if_modified(|now| {

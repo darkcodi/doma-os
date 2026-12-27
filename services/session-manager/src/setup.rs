@@ -138,6 +138,32 @@ pub fn is_harmless(action: &str) -> bool {
         || crate::media::order(action).is_some()
 }
 
+/// After how many seconds without a touch each thing happens. `None`: never.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct Away {
+    pub picture: Option<u32>,
+    pub password: Option<u32>,
+    pub displays_off: Option<u32>,
+    pub sleep: Option<u32>,
+}
+
+impl Away {
+    /// Reads a section such as `away`, which has minutes or `never`.
+    fn parse(section: &serde_json::Value) -> Away {
+        let seconds = |key: &str| {
+            let minutes: u32 = section.get(key)?.as_u64()?.try_into().ok()?;
+            minutes.checked_mul(60).filter(|seconds| *seconds > 0)
+        };
+        Away {
+            picture: seconds("picture"),
+            password: seconds("password"),
+            displays_off: seconds("displays-off"),
+            sleep: seconds("sleep"),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
 pub struct Setup {
@@ -148,6 +174,9 @@ pub struct Setup {
     pub keyboard: Option<Keyboard>,
     /// `None` while it is off.
     pub night_light: Option<NightLight>,
+    /// Without a profile nothing happens by itself. Nobody has a password yet while Doma is being installed.
+    pub away: Away,
+    pub away_on_battery: Away,
     pub clock: Clock,
     /// Kinds of files and the ID of the app that opens them.
     pub open_with: BTreeMap<String, String>,
@@ -185,6 +214,8 @@ impl Setup {
             startup: startup.into_iter().filter_map(renamed).collect(),
             keyboard: None,
             night_light: None,
+            away: Away::default(),
+            away_on_battery: Away::default(),
             clock: Clock::default(),
             open_with: BTreeMap::new(),
             displays: None,
@@ -242,6 +273,11 @@ impl Setup {
         Ok(Setup {
             keyboard,
             night_light: setup.get("night-light").and_then(NightLight::parse),
+            away: setup.get("away").map(Away::parse).unwrap_or_default(),
+            away_on_battery: setup
+                .get("away-on-battery")
+                .map(Away::parse)
+                .unwrap_or_default(),
             clock: setup.get("system").map(Clock::parse).unwrap_or_default(),
             open_with: setup
                 .get("open-with")

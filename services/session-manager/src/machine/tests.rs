@@ -970,6 +970,59 @@ fn locking_covers_first_and_starts_the_lock_screen() {
 }
 
 #[test]
+fn a_picture_runs_the_lock_screen_and_locks_nothing() {
+    let mut world = World::new(desktop("a"));
+    world.says(LockState::Picture);
+    assert!(world.runs("lock") && !world.machine.locked());
+    // Somebody comes back in time.
+    world.says(LockState::Open);
+    assert!(!world.runs("lock") && !world.machine.locked());
+    assert_eq!(world.count(&Effect::LockedChanged(true)), 0);
+    // And the next time too late.
+    world.says(LockState::Picture);
+    world.says(LockState::Locked);
+    assert!(world.runs("lock") && world.machine.locked());
+    assert_eq!(world.count(&Effect::LockedChanged(true)), 1);
+    assert_eq!(world.started.iter().filter(|s| *s == "a/lock").count(), 2);
+}
+
+#[test]
+fn behind_a_picture_the_session_can_be_locked_and_can_sleep() {
+    let mut world = World::new(desktop("a"));
+    world.says(LockState::Picture);
+    world.send(Event::SleepComing);
+    assert!(world.machine.locked());
+    assert_eq!(world.count(&Effect::SleepMayGo), 1);
+    // The picture was on its way when it was asked to lock.
+    let mut world = World::with(desktop("a"), &[("a", "compositor", Does::Deaf)]);
+    let lock = world.ask(Request::Lock);
+    world.says(LockState::Picture);
+    assert!(world.machine.locked() && !world.done(lock));
+    world.says(LockState::Covered);
+    assert!(world.done(lock));
+}
+
+/// Nobody knows how long nobody was there, so whatever goes wrong behind a picture ends locked.
+#[test]
+fn a_crash_behind_a_picture_never_opens_the_session() {
+    let mut world = World::new(desktop("a"));
+    world.says(LockState::Picture);
+    world.ends("lock", CRASH);
+    world.pass(SECOND);
+    assert!(world.runs("lock") && !world.machine.locked());
+    world.ends("compositor", CRASH);
+    world.pass(SECOND);
+    assert!(world.runs("lock") && world.machine.locked());
+    assert!(world.alive[&world.instance("compositor")].locked);
+
+    let mut world = World::new(desktop("a"));
+    world.says(LockState::Picture);
+    let ticket = world.replace(desktop("b"));
+    assert!(world.done(ticket) && world.machine.locked());
+    assert!(world.alive[&world.instance("compositor")].locked);
+}
+
+#[test]
 fn a_lock_screen_that_ends_just_before_the_news_isnt_started_again() {
     let mut world = World::new(desktop("a"));
     world.ask(Request::Lock);

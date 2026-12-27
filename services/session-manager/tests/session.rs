@@ -1632,6 +1632,169 @@ async fn displays_night_light_and_keyboard_follow_the_profile() {
     assert_eq!(sent.data["line"], json!({"type": "night-light"}));
 }
 
+/// Waits until the compositor has been told exactly this.
+async fn told(stage: &mut Stage, line: serde_json::Value) -> Heard {
+    let what = line.to_string();
+    stage
+        .find(&what, |h| h.who == "compositor" && h.data["line"] == line)
+        .await
+}
+
+fn awake(displays: bool, sleep: bool) -> serde_json::Value {
+    json!({"type": "keep-awake", "displays": displays, "sleep": sleep})
+}
+
+#[tokio::test]
+async fn what_happens_when_nobody_is_there_follows_the_profile_and_the_plug() {
+    let mut stage = Stage::new().await;
+    stage.build("a", LATE);
+    let b = stage.build("b", LATE);
+    let setup = |displays_off: serde_json::Value| {
+        json!({
+            "away": {"picture": 5, "password": 10, "displays-off": displays_off, "sleep": "never"},
+            "away-on-battery": {"picture": "never", "password": 2, "displays-off": 3, "sleep": 30}
+        })
+    };
+    stage.setup(setup(json!(15)));
+    stage.sign_in("a").await;
+    let service = stage.started("profile-service").await;
+    let line =
+        |off: u32| json!({"type": "away", "picture": 300, "password": 600, "displays-off": off});
+    told(&mut stage, line(900)).await;
+    stage.plug(false).await;
+    let battery = json!({"type": "away", "password": 120, "displays-off": 180, "sleep": 1800});
+    told(&mut stage, battery.clone()).await;
+    stage.plug(true).await;
+    told(&mut stage, line(900)).await;
+    stage.setup(setup(json!(20)));
+    stage.order(&service, json!({"changed": ["away.displays-off"]}));
+    told(&mut stage, line(1200)).await;
+
+    // Another compositor knows nothing of that.
+    stage.plug(false).await;
+    told(&mut stage, battery.clone()).await;
+    let session = stage.session().await;
+    session.replace(b.to_str().unwrap()).await.unwrap();
+    assert_eq!(told(&mut stage, battery).await.build, "b");
+}
+
+/// Nobody has a password yet, for example while Doma is being installed.
+#[tokio::test]
+async fn without_a_profile_nothing_happens_by_itself() {
+    let mut stage = Stage::new().await;
+    stage.build("a", LATE);
+    stage.sign_in("a").await;
+    told(&mut stage, json!({"type": "away"})).await;
+    let other =
+        |h: &Heard| h.data["line"]["type"] == "away" && h.data["line"] != json!({"type": "away"});
+    stage.started("taskbar").await;
+    assert!(!stage.has_heard(other));
+}
+
+#[tokio::test]
+async fn other_programs_keep_the_computer_awake_until_they_end() {
+    let mut stage = Stage::new().await;
+    stage.build("a", LATE);
+    let b = stage.build("b", LATE);
+    // Another session manager goes on with it.
+    stage.setup(json!({}));
+    stage.sign_in("a").await;
+    told(&mut stage, awake(false, false)).await;
+    let session = stage.session().await;
+    let address = format!("unix:path={}", stage.path("bus").display());
+    let app = || async {
+        let builder = zbus::connection::Builder::address(address.as_str());
+        builder.build().await.unwrap()
+    };
+    let screen_saver = Some("org.freedesktop.ScreenSaver");
+    let power = Some("org.freedesktop.PowerManagement");
+    let (video, music) = (app().await, app().await);
+    let playing = &("Browser", "Playing a video");
+    let answer = video
+        .call_method(
+            screen_saver,
+            "/ScreenSaver",
+            screen_saver,
+            "Inhibit",
+            playing,
+        )
+        .await
+        .unwrap();
+    let cookie: u32 = answer.body().deserialize().unwrap();
+    told(&mut stage, awake(true, false)).await;
+    // Nobody else can take that back.
+    let place = "/org/freedesktop/ScreenSaver";
+    music
+        .call_method(screen_saver, place, screen_saver, "UnInhibit", &(cookie,))
+        .await
+        .unwrap();
+    let place = "/org/freedesktop/PowerManagement/Inhibit";
+    let inhibit = Some("org.freedesktop.PowerManagement.Inhibit");
+    music
+        .call_method(
+            power,
+            place,
+            inhibit,
+            "Inhibit",
+            &("Browser", "Playing music"),
+        )
+        .await
+        .unwrap();
+    told(&mut stage, awake(true, true)).await;
+
+    session.replace(b.to_str().unwrap()).await.unwrap();
+    assert_eq!(told(&mut stage, awake(true, true)).await.build, "b");
+    video
+        .call_method(
+            screen_saver,
+            "/ScreenSaver",
+            screen_saver,
+            "UnInhibit",
+            &(cookie,),
+        )
+        .await
+        .unwrap();
+    told(&mut stage, awake(false, true)).await;
+    // It crashes, and says nothing.
+    drop(music);
+    told(&mut stage, awake(false, false)).await;
+
+    stage.block("shutdown:handle-power-key").await;
+    stage.block("shutdown:sleep").await;
+    told(&mut stage, awake(false, true)).await;
+    stage.block("").await;
+    told(&mut stage, awake(false, false)).await;
+}
+
+#[tokio::test]
+async fn nobody_there_puts_the_computer_to_sleep_and_a_refusal_bothers_nobody() {
+    let mut stage = Stage::new().await;
+    stage.build("a", LATE);
+    stage.setup(json!({}));
+    stage.sign_in("a").await;
+    let compositor = stage.started("compositor").await;
+    stage.started("taskbar").await;
+    let refuses = (
+        "sleep".to_owned(),
+        "Backup".to_owned(),
+        "It isn't done".to_owned(),
+        "block".to_owned(),
+        1000,
+        1,
+    );
+    *stage.world.inhibitors.lock().unwrap() = vec![refuses];
+    stage.say(&compositor, json!({"type": "sleep"}));
+    let session = stage.session().await;
+    // A question that is asked later is answered later.
+    assert!(session.leave("sleep").await.is_err());
+    stage.world.inhibitors.lock().unwrap().clear();
+    stage.say(&compositor, json!({"type": "sleep"}));
+    stage.wait("logind", "suspend").await;
+    assert!(session.locked().await.unwrap());
+    let notified = |h: &Heard| h.who == "notifications";
+    assert!(!stage.has_heard(notified));
+}
+
 #[tokio::test]
 async fn the_time_zone_follows_the_profile_and_not_the_copy_in_the_system() {
     let mut stage = Stage::new().await;

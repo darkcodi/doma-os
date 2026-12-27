@@ -26,6 +26,8 @@ pub mod names;
 #[cfg(feature = "manager")]
 pub mod apps;
 #[cfg(feature = "manager")]
+pub mod awake;
+#[cfg(feature = "manager")]
 pub mod bus;
 #[cfg(feature = "manager")]
 pub mod clock;

@@ -531,6 +531,8 @@ struct Lock {
     asked: Option<Instant>,
     /// This compositor was started locked and hasn't said a state yet.
     unproven: bool,
+    /// Nobody is there, and the picture covers the session. The first touch opens it again: it isn't locked.
+    picture: bool,
     waiting: Vec<Waiter>,
 }
 
@@ -935,7 +937,7 @@ impl Machine {
                     format!("\"{name}\" isn't open."),
                 ));
             }
-            Role::Lock if !self.lock.locked => {
+            Role::Lock if !self.lock.locked && !self.lock.picture => {
                 return Err(Refusal::new(
                     Code::Refused,
                     "The lock screen only runs while the screen is locked.",
@@ -964,7 +966,7 @@ impl Machine {
         if self.careful && !(self.plan.has(Role::Proxy) && to.has(Role::Proxy)) {
             return Err(would_close_windows());
         }
-        if self.lock.locked && !to.has(Role::Lock) {
+        if (self.lock.locked || self.lock.picture) && !to.has(Role::Lock) {
             return Err(Refusal::new(
                 Code::Refused,
                 "That version has no lock screen. Unlock the screen first.",
@@ -1079,7 +1081,7 @@ impl Machine {
 
     // ---- The lock ----
 
-    fn can_lock(&self) -> bool {
+    pub fn can_lock(&self) -> bool {
         // On the way to another build, that one has to be able to open the session again.
         let target = match &self.phase {
             Phase::Down(change) | Phase::Keeping { change, .. } | Phase::Up(change) => &change.to,
@@ -1140,7 +1142,13 @@ impl Machine {
         if self.slots[i].part.role != Role::Compositor {
             return;
         }
-        if state.is_covered() {
+        if state == LockState::Picture && !self.lock.unproven {
+            // If it was asked to lock meanwhile, that is still to come.
+            self.lock.picture = true;
+            return;
+        }
+        self.lock.picture = false;
+        if state.is_covered() && state != LockState::Picture {
             self.lock.locked = true;
             self.lock.covered = true;
             self.lock.unproven = false;
@@ -1235,7 +1243,9 @@ impl Machine {
         let last_words = self.slots[i].last_words.take();
 
         if role == Role::Compositor {
-            // Whatever it showed is gone with it.
+            // Whatever it showed is gone with it. The next one doesn't know since when nobody has been there, so behind a picture
+            // it starts locked. That asks for a password too early, and never too late.
+            self.lock.locked |= std::mem::take(&mut self.lock.picture);
             self.lock.covered = false;
             self.lock.unproven = false;
             self.lock.asked = None;
@@ -1434,7 +1444,7 @@ impl Machine {
         let slot = &self.slots[i];
         let in_general = match slot.part.role {
             Role::App => slot.open,
-            Role::Lock => self.lock.locked,
+            Role::Lock => self.lock.locked || self.lock.picture,
             Role::Part | Role::Compositor | Role::Proxy | Role::Greeter => true,
         };
         let now = match &self.phase {

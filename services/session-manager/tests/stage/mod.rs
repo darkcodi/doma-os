@@ -78,6 +78,10 @@ pub struct World {
     pub delays: Arc<Mutex<HashMap<String, OwnedFd>>>,
     /// The computer is about to sleep, and logind has said so.
     pub sleeps: Arc<Mutex<bool>>,
+    /// What logind lets nobody do at the moment, see [`Stage::block`].
+    pub blocked: Arc<Mutex<String>>,
+    /// See [`Stage::plug`].
+    pub on_battery: Arc<Mutex<bool>>,
 }
 
 pub const PARTS: &[&str] = &[
@@ -162,7 +166,9 @@ impl Stage {
                 "/org/freedesktop/timedate1",
                 Timedate { tell: tell.clone() },
             )
+            .serve_at("/org/freedesktop/UPower", Upower(world.clone()))
             .serve_at("/org/freedesktop/Notifications", Notifications { tell })
+            .name("org.freedesktop.UPower")
             .name("org.freedesktop.systemd1")
             .name("org.freedesktop.login1")
             .name("org.freedesktop.timedate1")
@@ -463,6 +469,32 @@ impl Stage {
         orders[&part.pid].send(order).unwrap();
     }
 
+    /// Another program holds something up in logind, or nobody does any more.
+    pub async fn block(&self, what: &str) {
+        *self.world.blocked.lock().unwrap() = what.into();
+        let server = self.bus.object_server();
+        let login = server.interface::<_, Login>("/org/freedesktop/login1");
+        let login = login.await.unwrap();
+        let changed = login.get().await;
+        changed
+            .block_inhibited_changed(login.signal_emitter())
+            .await
+            .unwrap();
+    }
+
+    /// Puts the plug in, or takes it out.
+    pub async fn plug(&self, plugged_in: bool) {
+        *self.world.on_battery.lock().unwrap() = !plugged_in;
+        let server = self.bus.object_server();
+        let upower = server.interface::<_, Upower>("/org/freedesktop/UPower");
+        let upower = upower.await.unwrap();
+        let changed = upower.get().await;
+        changed
+            .on_battery_changed(upower.signal_emitter())
+            .await
+            .unwrap();
+    }
+
     /// The compositor says something to the session manager.
     pub fn say(&self, compositor: &Heard, line: Value) {
         self.order(compositor, json!({"say": line}));
@@ -710,6 +742,16 @@ impl Systemd {
     ) -> zbus::Result<()>;
 }
 
+struct Upower(World);
+
+#[zbus::interface(name = "org.freedesktop.UPower")]
+impl Upower {
+    #[zbus(property)]
+    fn on_battery(&self) -> bool {
+        *self.0.on_battery.lock().unwrap()
+    }
+}
+
 struct Login {
     tell: mpsc::UnboundedSender<Heard>,
     world: World,
@@ -717,6 +759,11 @@ struct Login {
 
 #[zbus::interface(name = "org.freedesktop.login1.Manager")]
 impl Login {
+    #[zbus(property)]
+    fn block_inhibited(&self) -> String {
+        self.world.blocked.lock().unwrap().clone()
+    }
+
     #[zbus(property)]
     fn preparing_for_sleep(&self) -> bool {
         *self.world.sleeps.lock().unwrap()
