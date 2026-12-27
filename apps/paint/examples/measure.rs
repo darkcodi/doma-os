@@ -53,10 +53,10 @@ fn main() {
                 "" => format!("{tool}, {name}"),
                 option => format!("{tool} ({}), {name}", option.trim_start_matches("paint.")),
             };
-            print(&what, draw(&mut app));
+            print(&what, draw(&mut app, 0.05));
             if tool == "select" {
-                // What is selected now is nearly everything, and is moved.
-                print(&format!("moving all of it, {name}"), draw(&mut app));
+                // What is selected now is a large part, and is moved. That begins in its middle, away from the grips.
+                print(&format!("moving that, {name}"), draw(&mut app, 0.3));
                 app.press("Escape");
             }
             app.press("Ctrl+Z");
@@ -65,13 +65,13 @@ fn main() {
     let _ = std::fs::remove_dir_all(folder);
 }
 
-/// Goes over the whole paper and back in 120 frames.
-fn draw(app: &mut Harness<Paint>) -> Vec<Duration> {
+/// Goes over the whole paper in 120 frames, from this part of its width.
+fn draw(app: &mut Harness<Paint>, from: f64) -> Vec<Duration> {
     let place = app.node("paint.view").bounds;
     let mut times = Vec::new();
     let at = |part: f64| {
-        let x = place.x + place.width * (0.05 + 0.85 * part);
-        let y = place.y + place.height * (0.1 + 0.8 * (part * 7.0).sin().abs() * part);
+        let x = place.x + place.width * (from + (0.9 - from) * part);
+        let y = place.y + place.height * (0.1 + from / 2.0 + 0.7 * (part * 7.0).sin().abs() * part);
         (x, y)
     };
     let (x, y) = at(0.0);

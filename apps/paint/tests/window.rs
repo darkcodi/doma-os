@@ -636,11 +636,24 @@ fn what_is_selected_goes_where_the_hand_and_the_keys_move_it() {
     assert_eq!(desk.app.cursor(), Cursor::ResizeDown);
     desk.app.press_button(MouseButton::Left);
     desk.app.move_to(from.0 + 50.0 / 1.5, from.1 + 50.0 / 1.5);
+    assert_eq!(
+        desk.name("paint.dimensions"),
+        "100 × 100",
+        "the frame follows the hand"
+    );
     desk.app.release_button(MouseButton::Left);
     assert_eq!(desk.name("paint.dimensions"), "100 × 100");
+    desk.app.press("Escape");
+    let copied = desk.copied();
+    assert!(
+        red(&copied, 390, 290) && !red(&copied, 405, 305),
+        "and then the pixels"
+    );
+    desk.app.press("Ctrl+Z");
+    assert!(!red(&desk.copied(), 390, 290));
     desk.app.press("Delete");
     assert!(!desk.copied().pixels.contains(&RED));
-    (0..2).for_each(|_| desk.app.press("Ctrl+Z"));
+    desk.app.press("Ctrl+Z");
     desk.app.press("Escape");
     assert!(red(&desk.copied(), 330, 230));
 }

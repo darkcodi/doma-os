@@ -70,9 +70,11 @@ enum Doing {
         x: i32,
         y: i32,
     },
-    /// It gets another size. From this place, with this size.
+    /// It gets another place and size, from these to those. Only the frame follows the hand, because all pixels of a large
+    /// part would take too long for that.
     Stretch {
         from: [i32; 4],
+        to: [i32; 4],
     },
     /// The paper gets another size.
     Paper {
@@ -301,6 +303,10 @@ impl Sheet {
                 let (x, y) = (writing.x, writing.y);
                 Some([x, y, x + writing.width, y + high].map(f64::from))
             }
+            Doing::Stretch { to, .. } => {
+                let [x, y, width, height] = *to;
+                Some([x, y, x + width, y + height].map(f64::from))
+            }
             _ => self.doc.selection().map(Selection::frame),
         }
     }
@@ -341,6 +347,7 @@ impl Sheet {
                 Some(((a.0 - b.0).abs() + 1, (a.1 - b.1).abs() + 1))
             }
             Doing::Paper { size } => Some(*size),
+            Doing::Stretch { to, .. } => Some((to[2], to[3])),
             _ => {
                 let selection = self.doc.selection()?;
                 Some((selection.width, selection.height))
@@ -500,9 +507,7 @@ impl Sheet {
             Doing::Nothing => self.doc.settle(Sheet::without(tools)),
             Doing::Stroke { .. } | Doing::Spray { .. } => self.doc.forget_step(),
             Doing::Carry { x, y } => self.doc.move_to(x, y),
-            Doing::Stretch {
-                from: [x, y, width, height],
-            } => self.doc.stretch_to(x, y, width, height),
+            Doing::Stretch { .. } => self.doc.forget_step(),
             _ => {}
         }
         self.doing = Doing::Nothing;
@@ -922,9 +927,10 @@ impl Sheet {
                     self.doc.lift(background, keys.ctrl && is_whole);
                     self.doing = match is_whole {
                         true => Doing::Carry { x: own.x, y: own.y },
-                        false => Doing::Stretch {
-                            from: [own.x, own.y, own.width, own.height],
-                        },
+                        false => {
+                            let from = [own.x, own.y, own.width, own.height];
+                            Doing::Stretch { from, to: from }
+                        }
                     };
                 }
             }
@@ -958,7 +964,7 @@ impl Sheet {
                     _ => self.doc.move_to(from_x + dx, from_y + dy),
                 }
             }
-            (Doing::Stretch { from }, Grip::Side(across, down)) => {
+            (Doing::Stretch { from, to }, Grip::Side(across, down)) => {
                 let [x, y, width, height] = *from;
                 let side = |side: i8, from: i32, long: i32, by: i32| match side {
                     -1 => {
@@ -979,10 +985,14 @@ impl Sheet {
                     new_x = if across < 0 { x + width - new_width } else { x };
                     new_y = if down < 0 { y + height - new_height } else { y };
                 }
-                if phase == Pull::Cancel {
-                    self.doc.stretch_to(x, y, width, height);
-                } else if is_possible(new_width as u32, new_height as u32) {
-                    self.doc.stretch_to(new_x, new_y, new_width, new_height);
+                if is_possible(new_width as u32, new_height as u32) {
+                    *to = [new_x, new_y, new_width, new_height];
+                }
+                let (from, to) = (*from, *to);
+                match phase {
+                    Pull::Move | Pull::Start => {}
+                    Pull::End if to != from => self.doc.stretch_to(to[0], to[1], to[2], to[3]),
+                    Pull::End | Pull::Cancel => self.doc.forget_step(),
                 }
             }
             _ => return,
