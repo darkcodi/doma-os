@@ -47,8 +47,14 @@ sizes! {
         switcher: SwitcherSize,
         wizard: WizardSize, message: MessageSize, taskbar: TaskbarSize, desk: DeskSize, search: SearchSize,
         software: SoftwareSize, changes: ChangesSize, history: HistorySize, diff: DiffSize, terminal: TerminalSize, settings: SettingsSize,
+        solitaire: SolitaireSize,
         panel: PanelSize, sheets: SheetsSize, sign_in: SignInSize, calculator: CalculatorSize, events: EventsSize, open: OpenSize,
         system: SystemSize, devices: DevicesSize, minesweeper: MinesweeperSize,
+    }
+    /// Solitaire.
+    SolitaireSize {
+        card: [f32; 2], corner: f32, above: f32, beside: f32, between: f32, closed: [f32; 2], open: [f32; 2], fan: f32,
+        heap: [f32; 2], mark: f32, least: [f32; 2], score: f32, time: f32, decks: f32, options: f32,
     }
     /// System Properties.
     SystemSize { picture: f32, left: f32, above: f32, indent: f32, icon: f32, what: f32, line: f32, lines: f32 }
@@ -215,7 +221,7 @@ sizes! {
     }
     /// The size of a new window, without its frame.
     OpenSize {
-        explorer: [f32; 2], properties: [f32; 2], software: [f32; 2], control_panel: [f32; 2], history: [f32; 2],
+        explorer: [f32; 2], properties: [f32; 2], software: [f32; 2], solitaire: [f32; 2], control_panel: [f32; 2], history: [f32; 2],
         changes: [f32; 2], diff: [f32; 2], updates: [f32; 2], share: [f32; 2], system: [f32; 2],
         origin: [f32; 2],
         preview: [f32; 2],

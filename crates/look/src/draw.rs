@@ -14,6 +14,17 @@ pub struct Picture {
 }
 
 impl Picture {
+    /// Draws an SVG in exactly this size. For drawings that only one app has: what several show is in `assets`, and [`Icons`]
+    /// draws it. `None` if it isn't one.
+    ///
+    /// [`Icons`]: crate::Icons
+    pub fn from_svg(svg: &str, width: u32, height: u32) -> Option<Picture> {
+        let drawing = Drawing::read(svg, None).ok()?;
+        let (w, h) = drawing.size();
+        let scale = (width as f32 / w, height as f32 / h);
+        drawing.draw(width, height, scale, (0.0, 0.0))
+    }
+
     /// The same as bytes, four per pixel.
     pub fn bytes(&self) -> &[u8] {
         self.pixels.as_flattened()

@@ -98,6 +98,18 @@ on-dark-bright-magenta = "#e88cd8"
 on-dark-bright-cyan = "#60d8e0"
 on-dark-bright-white = "#ffffff"
 
+# Solitaire: the table, the outline of an empty place on it and the sign in one, and what a card is printed with. The courts and
+# the backs are drawings of their own, in apps/solitaire/assets
+table = "#0a7a3c"
+table-line = "#075c2c"
+table-sign = "#4db377"
+card-paper = "#ffffff"
+card-edge = "#1f1b16"
+card-red = "#c8281e"
+card-black = "#1a1a1a"
+card-frame-red = "#9c2618"
+card-frame-black = "#254d7a"
+
 # What was searched for in Terminal, and the one of them that shows
 behind-green = "#0a8a0a"   # grounds that programs put black on as often as white
 behind-yellow = "#9a7000"
@@ -830,6 +842,23 @@ right = 8
 file = [2, 6]             # above and below, left and right
 context = 3               # unchanged lines around a change
 
+[size.solitaire]
+card = [88, 124]          # whole pixels at every scale that Control Panel offers
+corner = 5
+above = 12                # above the pack, and below the longest pile
+beside = 8                # the least between two piles. In a wider window there is more
+between = 14              # from the pack to the piles below it
+closed = [3, 5]           # how much shows of a closed card below the next one: at least, and if there is room
+open = [17, 27]           # the same for an open one: its number, or its suit as well
+fan = 16                  # and for three from the pack, side by side
+heap = [2, 1]             # the pack looks higher the more is in it: this much for every eight cards
+mark = 2                  # the line around where a card would land, and around the one that the keyboard is at
+least = [680, 548]        # the smallest window: the longest pile there can be still fits
+score = 116
+time = 84
+decks = 10                # between two backs
+options = 330
+
 [size.terminal]
 letter = 13               # until somebody makes the letters larger or smaller
 wide = 0.6                # a cell, as a part of the size of its letters. The font has them this wide
@@ -936,6 +965,7 @@ events = [784, 512]       # Event Viewer
 explorer = [744, 413]
 properties = [404, 417]
 software = [722, 519]
+solitaire = [728, 560]
 control-panel = [752, 413] # as high as Explorer, with six icons in a row
 history = [552, 403]
 changes = [440, 303]
