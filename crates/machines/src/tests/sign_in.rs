@@ -28,6 +28,24 @@ fn are_kept(folders: &[&str]) {
     }
 }
 
+/// Doma's programs that wake up more often in 20 seconds than they may, and how often. The minute may change in that time,
+/// and the compositor also answers this question.
+fn restless() -> Vec<(String, u64)> {
+    let answer = screen(json!({"do": "stats", "for-ms": 20_000}));
+    let programs = list(&answer["stats"]["programs"]);
+    let mut woke: Vec<(String, u64)> = programs
+        .iter()
+        .map(|one| (text(&one["name"]).into(), one["wakeups"].as_u64().unwrap()))
+        .collect();
+    machine().log(&format!("woke up: {woke:?}"));
+    assert!(woke.iter().any(|(name, _)| name == "search"), "{woke:?}");
+    woke.retain(|(name, wakeups)| match name.as_str() {
+        "taskbar" | "compositor" => *wakeups > 10,
+        _ => *wakeups > 0,
+    });
+    woke
+}
+
 pub fn test() {
     machine().start();
     started();
@@ -176,4 +194,17 @@ pub fn test() {
     );
     assert!(!apps(&windows()).contains(&"welcome".into()));
     photo("08-after-the-restart");
+
+    subtest("Nobody touches anything, and nothing of Doma wakes up but the clock");
+    // The rest of the system goes on, and what it writes into its own folder is no news for the desktop.
+    let others = "while sleep 3; do echo > /run/others; done";
+    machine().succeed(format!(
+        "systemd-run --unit=others --setenv=PATH bash -c {}",
+        quote(others)
+    ));
+    machine().wait_for_file("/run/others", SOON);
+    // What has just started may still have something to do.
+    wait_until(4 * SOON, "something of Doma never rests", || {
+        restless().is_empty()
+    });
 }
