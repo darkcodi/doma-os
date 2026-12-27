@@ -18,35 +18,44 @@ use crate::{
 const REST: Duration = Duration::from_millis(600);
 
 /// The control under the pointer that has a tooltip.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub(super) struct Tip {
     owner: WinId,
     key: u64,
+    words: String,
+    part: Option<Rect>,
     /// While it shows.
     win: Option<WinId>,
 }
 
 impl Host {
-    /// Other controls are under the pointer than before.
+    /// Something else may be under the pointer than before.
     pub(super) fn follow_tip(&mut self, win: usize) {
         let own = &self.wins[win];
         let id = own.id;
-        let found = own.hover.iter().copied().find(|key| {
-            own.element(*key)
-                .is_some_and(|at| own.elements[at].view.tooltip.is_some())
+        let found = own.hover.iter().copied().find_map(|key| {
+            let view = &own.elements[own.element(key)?].view;
+            Some((key, view.tooltip.as_ref()?, view.tooltip_of))
         });
         match (&self.tip, found) {
-            (Some(tip), Some(key)) if tip.owner == id && tip.key == key => return,
+            (Some(tip), Some((key, words, part)))
+                if (tip.owner, tip.key, &tip.words, tip.part) == (id, key, words, part) =>
+            {
+                return;
+            }
             // Another window has nothing to say about it.
             (Some(tip), None) if tip.owner != id => return,
             (None, None) => return,
             _ => {}
         }
+        let found = found.map(|(key, words, part)| (key, words.clone(), part));
         self.end_tip();
-        if let Some(key) = found {
+        if let Some((key, words, part)) = found {
             self.tip = Some(Tip {
                 owner: id,
                 key,
+                words,
+                part,
                 win: None,
             });
             self.alarm(REST, Alarm::Tip);
@@ -69,7 +78,7 @@ impl Host {
 
     /// The window of the control closes, or the compositor closed that of the tooltip.
     pub(super) fn tip_loses(&mut self, id: WinId) -> bool {
-        match self.tip {
+        match &self.tip {
             Some(tip) if tip.owner == id => {
                 self.end_tip();
                 false
@@ -84,7 +93,7 @@ impl Host {
 
     /// The pointer has rested long enough.
     pub(super) fn show_tip(&mut self) {
-        let Some(tip) = self.tip.filter(|tip| tip.win.is_none()) else {
+        let Some(tip) = self.tip.clone().filter(|tip| tip.win.is_none()) else {
             return;
         };
         let Some(at) = self.at(tip.owner).filter(|_| !self.menus_open()) else {
@@ -94,17 +103,22 @@ impl Host {
         let Some(element) = owner.element(tip.key).map(|at| &owner.elements[at]) else {
             return;
         };
-        let Some(words) = element
-            .view
-            .tooltip
-            .clone()
-            .filter(|words| !words.is_empty())
-        else {
+        if tip.words.is_empty() {
             return;
-        };
+        }
+        let part = tip.part.map(|part| {
+            let (from, port) = match element.scroll {
+                Some(scrolled) => {
+                    let Rect { x, y, .. } = scrolled.port;
+                    ((x - scrolled.at.x, y - scrolled.at.y), scrolled.port)
+                }
+                None => ((element.rect.x, element.rect.y), element.rect),
+            };
+            part.translate(from.0, from.1).intersect(port)
+        });
         let content = owner.content_rect().origin();
-        let place = element
-            .rect
+        let place = part
+            .unwrap_or(element.rect)
             .intersect(element.clip)
             .translate(-content.x, -content.y);
         let gap = crate::control::px(self.look.size.unit, owner.scale);
@@ -119,7 +133,7 @@ impl Host {
             ..WindowSpec::new(owner.spec.key.clone(), "", 0.0, 0.0)
         };
         let scale = owner.scale;
-        let mut win = self.new_win(spec, Content::Tip(words), Memory::default());
+        let mut win = self.new_win(spec, Content::Tip(tip.words.clone()), Memory::default());
         win.scale = scale;
         win.owner = Some(tip.owner);
         win.parent = Some(tip.owner);
@@ -134,12 +148,12 @@ impl Host {
     }
 
     pub(super) fn shown_tip(&self) -> Option<WinId> {
-        self.tip?.win
+        self.tip.as_ref()?.win
     }
 
     /// The window of the tooltip that shows for a control of this window.
     pub(super) fn tip_of(&self, id: WinId) -> Option<&super::Win> {
-        let tip = self.tip.filter(|tip| tip.owner == id)?;
+        let tip = self.tip.as_ref().filter(|tip| tip.owner == id)?;
         self.win(tip.win?)
     }
 }

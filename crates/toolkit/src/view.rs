@@ -6,6 +6,7 @@ use std::{panic::Location, rc::Rc, sync::Arc};
 use crate::{
     control::Control,
     event::Shortcut,
+    geometry::Rect,
     look::{Paint, Part, Type},
     style::{Align, Flow, Justify, Lay, Len, Track},
 };
@@ -99,6 +100,8 @@ pub struct View {
     pub profile_key: Option<String>,
     /// Shows after the pointer rested on it for a moment.
     pub tooltip: Option<String>,
+    /// The part of the content that the tooltip is about, in pixels. All of the control if there is none.
+    pub tooltip_of: Option<Rect>,
     /// It has a menu: [`App::menu`](crate::App::menu) is asked for it on a right click and for the `Menu` key.
     pub has_menu: bool,
     /// Uses the control from anywhere in the window.
@@ -257,6 +260,13 @@ impl View {
     pub fn tooltip(mut self, text: impl Into<String>) -> View {
         self.tooltip = Some(text.into());
         self
+    }
+
+    /// The tooltip is only about this part of the content, such as one word of a long text. It shows below that, and begins
+    /// anew if the words or the part are others.
+    pub fn tooltip_of(mut self, part: Rect, text: impl Into<String>) -> View {
+        self.tooltip_of = Some(part);
+        self.tooltip(text)
     }
 
     /// It has a menu, see [`App::menu`](crate::App::menu).

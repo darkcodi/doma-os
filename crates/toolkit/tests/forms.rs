@@ -420,6 +420,62 @@ fn a_tooltip_shows_when_the_pointer_rests() {
     assert!(tip(&app).is_none());
 }
 
+/// Where a page says something else about its left half than about its right one.
+struct Halves {
+    right: bool,
+}
+
+impl App for Halves {
+    type Msg = ();
+
+    fn windows(&self) -> Vec<WindowSpec> {
+        vec![WindowSpec::new("halves", "Halves", 300.0, 200.0)]
+    }
+
+    fn view(&self, _: &str, _: &ViewCx) -> View {
+        let (x, words) = if self.right {
+            (150, "Right")
+        } else {
+            (0, "Left")
+        };
+        let page = button("halves.page", "Page").height(150.0).width(300.0);
+        page.tooltip_of(Rect::new(x, 20, 150, 10), words)
+    }
+
+    fn event(&mut self, event: Event, _: &mut Cx<()>) {
+        self.right |= event.what == What::Activate;
+    }
+}
+
+#[test]
+fn a_tooltip_follows_what_it_is_about() {
+    let info = AppInfo {
+        id: "halves",
+        name: "Halves",
+    };
+    let mut app = Harness::new(info, |_, _| Halves { right: false });
+    let tip = |app: &Harness<Halves>| {
+        let tree = app.tree();
+        let tip = tree.children.iter().find(|node| node.role == "tooltip");
+        tip.map(|node| (node.name.clone(), node.bounds.x, node.bounds.y))
+    };
+    app.hover("halves.page");
+    app.pass(Duration::from_secs(1));
+    let (words, _, y) = tip(&app).expect("a tooltip");
+    assert_eq!(words, "Left");
+    assert!(
+        (30.0..50.0).contains(&y),
+        "below the part and not below all of it: {y}"
+    );
+    // The pointer stays, and something else is there.
+    app.click("halves.page");
+    assert_eq!(tip(&app), None);
+    app.pass(Duration::from_secs(1));
+    let (words, x, _) = tip(&app).expect("another tooltip");
+    assert_eq!(words, "Right");
+    assert!(x >= 150.0, "{x}");
+}
+
 #[test]
 fn only_what_changed_is_painted() {
     let (mut app, _) = page();

@@ -190,11 +190,11 @@ impl Host {
             let id = self.wins[win].id;
             self.requests.push(Request::Cursor(id, cursor));
         }
+        self.follow_tip(win);
         if old == keys {
             return;
         }
         self.wins[win].needs(Mark::Paint);
-        self.follow_tip(win);
         for key in old.into_iter().filter(|key| !keys.contains(key)) {
             if let Some(element) = self.wins[win].element(key) {
                 self.dispatch_one(win, element, &Input::Leave);
