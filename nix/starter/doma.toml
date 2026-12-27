@@ -2,7 +2,7 @@
 # docs/INSTALLER.md, "Making the first image".
 schema = 1
 name = "Doma"
-build = "0.2.0"
+build = "0.2.1"
 
 [software]
 apps = ["firefox"]
