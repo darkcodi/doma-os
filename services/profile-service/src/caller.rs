@@ -127,7 +127,7 @@ mod tests {
         assert!(!ours("/nix/store/x-doma/bin/.doma-wrapped"));
         assert!(!ours("/nix/store/y-doma/bin/doma-changes"));
         assert!(!ours("/nix/store/x-doma/bin/sub/doma-changes"));
-        assert!(!ours("/usr/bin/python3"));
+        assert!(!ours("/usr/bin/bash"));
         assert!(!ours(
             "/nix/store/x-doma/bin/doma-changes (deleted)/../bash"
         ));

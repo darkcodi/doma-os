@@ -148,7 +148,7 @@ mod tests {
         assert!(waits("three"));
         assert!(!another(
             &store.join("three/bin"),
-            Path::new("/usr/bin/python3")
+            Path::new("/usr/bin/bash")
         ));
         assert!(!another(Path::new("/nowhere"), &running));
     }
