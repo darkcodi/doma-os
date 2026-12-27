@@ -244,6 +244,21 @@ pub fn test() {
         (&json!(false), &json!("Ada Example"))
     );
 
+    subtest("Another version of the system counts at once, and keeps the sign-in");
+    let activate = |version: &str| {
+        let command = "bin/switch-to-configuration test >&2";
+        thinkpad.succeed(format!("/run/booted-system{version}/{command}"));
+    };
+    activate("/specialisation/open");
+    until("/incoming", true);
+    activate("/specialisation/off");
+    until("/available", false);
+    thinkpad.fail("ip link show tailscale0");
+    resolves("printer.example", &json!("192.168.1.77"));
+    activate("");
+    until("/status", "On");
+    until("/incoming", false);
+
     subtest("A sign-out that the server doesn't hear of only disconnects");
     harbor.succeed("systemctl stop headscale.service");
     let said = refused_to("amber", "sign-out");

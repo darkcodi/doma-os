@@ -16,9 +16,21 @@ let
   # By its place in the alphabet, which the driver of NixOS counts by.
   mac = number: "52:54:00:12:01:0${toString number}";
 
+  # A profile with Tailscale and remote sign-in. `services` has other switches, or changes one of these.
+  setup =
+    services: network:
+    lib.recursiveUpdate (lib.importJSON ../checks/setup.json) {
+      services = {
+        tailscale = true;
+        remote-sign-in = true;
+      }
+      // services;
+      inherit network;
+    };
+
   computer =
     name: services: network:
-    { lib, ... }:
+    { config, lib, ... }:
     {
       imports = [
         vm
@@ -26,16 +38,7 @@ let
       ];
       doma = {
         computer = lib.mkForce name;
-        setup = lib.mkForce (
-          lib.recursiveUpdate (lib.importJSON ../checks/setup.json) {
-            services = {
-              tailscale = true;
-              remote-sign-in = true;
-            }
-            // services;
-            inherit network;
-          }
-        );
+        setup = lib.mkForce (setup services network);
         package = lib.mkForce (
           import ./lib/seen.nix {
             inherit pkgs;
@@ -51,7 +54,9 @@ let
       };
       virtualisation.qemu.networkingOptions = lib.mkForce [ "-nic none" ];
       # The relay of Headscale speaks HTTP here, and nobody signs a certificate for it.
-      systemd.services.tailscaled.environment.TS_DEBUG_USE_DERP_HTTP = "1";
+      systemd.services.tailscaled = lib.mkIf config.services.tailscale.enable {
+        environment.TS_DEBUG_USE_DERP_HTTP = "1";
+      };
       # Somebody else with an account on this computer.
       users.users.bruno.isNormalUser = true;
       environment.systemPackages = [ pkgs.netcat ];
@@ -62,7 +67,21 @@ in
   test = "tailscale";
   nodes = {
     desktop = computer "desktop" { } { };
-    thinkpad = computer "thinkpad" { tailscale-incoming = false; } { dns = [ router ]; };
+    thinkpad =
+      let
+        network.dns = [ router ];
+        # What a build is after somebody has changed a switch in Settings.
+        changed = services: {
+          configuration.doma.setup = lib.mkOverride 40 (setup services network);
+        };
+      in
+      {
+        imports = [ (computer "thinkpad" { tailscale-incoming = false; } network) ];
+        specialisation = {
+          open = changed { };
+          off = changed { tailscale = false; };
+        };
+      };
     harbor =
       { pkgs, ... }:
       {
