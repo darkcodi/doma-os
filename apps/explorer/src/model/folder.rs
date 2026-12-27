@@ -313,7 +313,7 @@ impl Folder {
                 (true, Some(items)) => words::items(items),
                 _ => String::new(),
             },
-            changed: around.now.day(entry.changed),
+            changed: around.now.moment(entry.changed),
             selected: self.selected.contains(&entry.name),
             cut: (around.cut)(&path),
             link: entry.link.is_some(),

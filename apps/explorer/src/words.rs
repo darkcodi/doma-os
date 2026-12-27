@@ -78,43 +78,25 @@ impl Now {
         time.to_zoned_datetime(self.0.time_zone().clone())
     }
 
-    /// `Today 13:20`, `Yesterday`, `2 December`, `2 December 2025`: for a column.
-    pub fn day(&self, seconds: i64) -> String {
+    /// `Today 11:06`, `Yesterday 10:00`, `Monday 18:40`, `12 Dec 21:17`, `12 Dec 2025 21:17`: for a column. The hour is
+    /// always there, because it tells two versions of a day apart.
+    pub fn moment(&self, seconds: i64) -> String {
         let Ok(time) = Timestamp::from_second(seconds) else {
             return String::new();
         };
-        let time = self.local(time);
-        match self.days_ago(time.date()) {
-            0 => format!("Today {}", time.strftime("%H:%M")),
-            1 => "Yesterday".into(),
-            _ => self.plain_day(time.date()),
-        }
-    }
-
-    /// `Today 11:06`, `Monday 18:40`, `12 Dec 21:17`, `12 Dec 2025`: where the hour tells versions apart.
-    pub fn moment(&self, time: Timestamp) -> String {
         let time = self.local(time);
         let ago = self.days_ago(time.date());
         let day = match ago {
             0 => "Today".into(),
             1 => "Yesterday".into(),
             2..=6 => time.strftime("%A").to_string(),
-            _ if time.year() != self.0.year() => return time.strftime("%-d %b %Y").to_string(),
+            _ if time.year() != self.0.year() => time.strftime("%-d %b %Y").to_string(),
             _ => time.strftime("%-d %b").to_string(),
         };
         format!("{day} {}", time.strftime("%H:%M"))
     }
 
-    /// The same after other words of a sentence: `today 13:20`.
-    pub fn day_in_sentence(&self, at: i64) -> String {
-        let day = self.day(at);
-        match day.as_bytes().first() {
-            Some(b'T' | b'Y') => day[..1].to_lowercase() + &day[1..],
-            _ => day,
-        }
-    }
-
-    /// `Today 09:12`, `Yesterday 16:30`, `19 December 16:30`, `19 December 2025`: where there is room for it.
+    /// `Today 09:12`, `Yesterday 16:30`, `19 December 16:30`, `19 December 2025 16:30`: where there is room for it.
     pub fn whole(&self, time: Timestamp) -> String {
         let time = self.local(time);
         let day = match self.days_ago(time.date()) {
@@ -122,9 +104,18 @@ impl Now {
             1 => "Yesterday".into(),
             _ => self.plain_day(time.date()),
         };
-        match time.year() == self.0.year() {
-            true => format!("{day} {}", time.strftime("%H:%M")),
-            false => day,
+        format!("{day} {}", time.strftime("%H:%M"))
+    }
+
+    /// The same after other words of a sentence: `today 13:20`.
+    pub fn whole_in_sentence(&self, seconds: i64) -> String {
+        let Ok(time) = Timestamp::from_second(seconds) else {
+            return String::new();
+        };
+        let whole = self.whole(time);
+        match whole.as_bytes().first() {
+            Some(b'T' | b'Y') => whole[..1].to_lowercase() + &whole[1..],
+            _ => whole,
         }
     }
 
@@ -214,26 +205,43 @@ mod tests {
     }
 
     #[test]
-    fn days_are_those_of_the_mock() {
+    fn every_day_has_its_hour() {
         let now = now();
-        let at = |text: &str| text.parse::<Timestamp>().unwrap().as_second();
-        assert_eq!(now.day(at("2026-12-24T13:20:00+01:00")), "Today 13:20");
-        assert_eq!(now.day(at("2026-12-23T23:59:00+01:00")), "Yesterday");
-        assert_eq!(now.day(at("2026-12-02T09:00:00+01:00")), "2 December");
-        assert_eq!(now.day(at("2025-12-02T09:00:00+01:00")), "2 December 2025");
-        // From the future, but not wrong.
-        assert_eq!(now.day(at("2026-12-25T09:00:00+01:00")), "25 December");
-        assert_eq!(now.day(i64::MAX), "");
-    }
-
-    #[test]
-    fn versions_say_the_hour() {
-        let now = now();
-        let at = |text: &str| now.moment(text.parse().unwrap());
-        assert_eq!(at("2026-12-24T11:06:00+01:00"), "Today 11:06");
-        assert_eq!(at("2026-12-21T18:40:00+01:00"), "Monday 18:40");
-        assert_eq!(at("2026-12-12T21:17:00+01:00"), "12 Dec 21:17");
-        assert_eq!(at("2025-12-12T21:17:00+01:00"), "12 Dec 2025");
+        let all = [
+            ("2026-12-24T11:06:00+01:00", "Today 11:06", "today 11:06"),
+            (
+                "2026-12-23T23:59:00+01:00",
+                "Yesterday 23:59",
+                "yesterday 23:59",
+            ),
+            (
+                "2026-12-21T18:40:00+01:00",
+                "Monday 18:40",
+                "21 December 18:40",
+            ),
+            (
+                "2026-12-12T21:17:00+01:00",
+                "12 Dec 21:17",
+                "12 December 21:17",
+            ),
+            (
+                "2025-12-12T21:17:00+01:00",
+                "12 Dec 2025 21:17",
+                "12 December 2025 21:17",
+            ),
+            // From the future, but not wrong.
+            (
+                "2026-12-25T09:00:00+01:00",
+                "25 Dec 09:00",
+                "25 December 09:00",
+            ),
+        ];
+        for (time, column, sentence) in all {
+            let seconds = time.parse::<Timestamp>().unwrap().as_second();
+            assert_eq!(now.moment(seconds), column);
+            assert_eq!(now.whole_in_sentence(seconds), sentence);
+        }
+        assert_eq!(now.moment(i64::MAX), "");
     }
 
     #[test]

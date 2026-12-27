@@ -1099,7 +1099,7 @@ impl Chooser {
                 None if entry.folder => String::new(),
                 _ => words::size(entry.size),
             },
-            changed: now.day(entry.changed),
+            changed: now.moment(entry.changed),
             selected: self.selected.contains(&entry.name),
             name,
         })

@@ -51,10 +51,10 @@ const BUTTON: f32 = 75.0;
 
 fn columns(sort: Sort, backwards: bool) -> Columns {
     let columns = Columns::new([
-        Column::new("name", "Name", 176.0),
+        Column::new("name", "Name", 156.0),
         Column::new("size", "Size", 64.0).right(),
         Column::new("type", "Type", 66.0),
-        Column::new("changed", "Changed", 100.0),
+        Column::new("changed", "Changed", 120.0),
         Column::new("after-restart", "After restart", 84.0),
         Column::new("repository", "Repository", 76.0),
     ]);

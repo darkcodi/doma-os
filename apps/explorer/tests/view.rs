@@ -909,6 +909,55 @@ fn a_file_that_is_there_already() {
 }
 
 #[test]
+fn of_two_versions_of_a_day_the_question_names_the_newer_one() {
+    let mut s = home("newer");
+    let there = s.home.join("Scratch/shopping.txt");
+    let mut lines = |hours: i64| {
+        fs::write(&there, "the one there").unwrap();
+        let time: jiff::Timestamp = "2026-12-23T10:00:00Z".parse().unwrap();
+        let time = Duration::from_secs((time.as_second() + hours * 3600) as u64);
+        let time = SystemTime::UNIX_EPOCH + time;
+        fs::File::open(&there).unwrap().set_modified(time).unwrap();
+        s.app.click("explorer.item.shopping.txt");
+        s.press("Alt+C");
+        s.app.double_click("explorer.item.Scratch");
+        s.app.wait();
+        s.app.press("Alt+V");
+        s.app
+            .wait_until("the question is there", |app| app.has("question.text"));
+        s.look(&format!("by-{hours}"));
+        let line = |at| s.app.node(&format!("question.more.{at}")).name;
+        let lines = [line(0), line(1)];
+        s.click("question.skip");
+        s.press("Alt+Left");
+        lines
+    };
+    let (there, new) = ("The one there", "The one you bring");
+    let (newer, much) = (" is newer", ": 1 KB, yesterday");
+    assert_eq!(
+        lines(-1),
+        [
+            format!("{there}{much} 09:00."),
+            format!("{new}{newer}{much} 10:00.")
+        ]
+    );
+    assert_eq!(
+        lines(1),
+        [
+            format!("{there}{newer}{much} 11:00."),
+            format!("{new}{much} 10:00.")
+        ]
+    );
+    assert_eq!(
+        lines(0),
+        [
+            format!("{there}{much} 10:00."),
+            format!("{new}{much} 10:00.")
+        ]
+    );
+}
+
+#[test]
 fn a_file_is_sent_to_another_device() {
     let mut s = home("send");
     let device = |id: &str, name: &str, icon| Device {

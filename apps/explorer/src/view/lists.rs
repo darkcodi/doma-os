@@ -71,7 +71,7 @@ pub fn trash(files: &Explorer, list: &TrashList, cx: &ViewCx) -> Parts {
         Column::new("from", "From", 120.0),
         Column::new("size", "Size", 64.0).right(),
         Column::new("type", "Type", 72.0),
-        Column::new("deleted", "Deleted", 100.0),
+        Column::new("deleted", "Deleted", 120.0),
     ];
     let columns = Columns::new(columns.map(Column::unsorted)).fit(cx, "trash.list");
     let items = match &list.items {
@@ -95,7 +95,7 @@ pub fn trash(files: &Explorer, list: &TrashList, cx: &ViewCx) -> Parts {
             let deleted = one.deleted.parse::<jiff::civil::DateTime>().ok();
             let deleted =
                 deleted.and_then(|time| cx.now().time_zone().to_zoned_datetime(time).ok());
-            let deleted = deleted.map(|time| now.day(time.timestamp().as_second()));
+            let deleted = deleted.map(|time| now.moment(time.timestamp().as_second()));
             let row = columns.row(
                 cx,
                 [

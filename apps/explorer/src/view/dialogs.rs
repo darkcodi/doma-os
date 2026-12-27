@@ -1,7 +1,7 @@
 //! Questions, messages, and how far a copy is.
 
 use super::window::{Extra, app_icon};
-use crate::disk::transfer::Question;
+use crate::disk::transfer::{Question, Side};
 use crate::home::name_of;
 use crate::model::{
     Alert, COMPUTER, Explorer, Include, OpenWith, Show, Unlock, Window, Work, WorkKind,
@@ -259,6 +259,9 @@ fn progress(work: &Work, _: &ViewCx) -> View {
     .paddings(11.0, 12.0, 12.0, 12.0)
 }
 
+/// Two files that were changed this many seconds apart may be the same: some drives only know every other second.
+const SAME_TIME: i64 = 2;
+
 fn question(work: &Work, cx: &ViewCx) -> View {
     let now = Now(cx.now().clone());
     let doing = match work.kind {
@@ -281,30 +284,31 @@ fn question(work: &Work, cx: &ViewCx) -> View {
                 "There is a {}{name} in {place} already.",
                 if both { "folder " } else { "" }
             );
-            let side = |side: &crate::disk::transfer::Side| match side.folder {
-                true => format!("a folder, {}", now.day_in_sentence(side.changed)),
+            let side = |side: &Side| match side.folder {
+                true => format!("a folder, {}", now.whole_in_sentence(side.changed)),
                 false => format!(
                     "{}, {}",
                     words::size(side.size),
-                    now.day_in_sentence(side.changed)
+                    now.whole_in_sentence(side.changed)
                 ),
             };
-            let newer = if !both && old.changed > new.changed {
-                " It is the newer one."
-            } else {
-                ""
+            // In words and in bold: that is what somebody has to know here. Of folders, the time says little.
+            let line = |what: &str, own: &Side, other: &Side| {
+                let newer = !both && own.changed - other.changed > SAME_TIME;
+                let is = if newer { " is newer" } else { "" };
+                (format!("{what}{is}: {}.", side(own)), newer)
             };
-            let mut more = vec![
-                format!("The one there: {}.{newer}", side(old)),
-                format!("The one you bring: {}.", side(new)),
-            ];
-            more.push(match both {
+            let after = match both {
                 true => {
                     "Merging puts everything into one folder, and asks again where names are taken."
-                        .into()
                 }
-                false => "If you replace it, the one there goes to the Trash.".to_string(),
-            });
+                false => "If you replace it, the one there goes to the Trash.",
+            };
+            let more = vec![
+                line("The one there", old, new),
+                line("The one you bring", new, old),
+                (after.to_owned(), false),
+            ];
             let first = match both {
                 true => button("question.merge", "Merge").on_return().first_focus(),
                 false => button("question.replace", "Replace")
@@ -320,7 +324,7 @@ fn question(work: &Work, cx: &ViewCx) -> View {
         }
         Some(Question::Stuck { path, why }) => (
             format!("{} can't be {doing}.", name_of(path)),
-            vec![capital(why)],
+            vec![(capital(why), false)],
             vec![
                 button("question.try-again", "Try again")
                     .on_return()
@@ -331,9 +335,10 @@ fn question(work: &Work, cx: &ViewCx) -> View {
         None => (String::new(), Vec::new(), Vec::new()),
     };
     let mut parts = vec![paragraph(bold).id("question.text")];
-    for (at, line) in more.iter().enumerate() {
+    for (at, (line, strong)) in more.iter().enumerate() {
         parts.push(
             paragraph(line.as_str())
+                .when(*strong, |line| line.text(Type::Strong))
                 .id(format!("question.more.{at}"))
                 .margins(if at == 0 { 8.0 } else { 2.0 }, 0.0, 0.0, 0.0),
         );

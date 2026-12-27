@@ -258,7 +258,7 @@ fn columns(files: &Explorer, folder: &Folder) -> Columns {
     all.extend([
         Column::new("size", "Size", 64.0).right(),
         Column::new("type", "Type", 72.0),
-        Column::new("changed", "Changed", 100.0),
+        Column::new("changed", "Changed", 120.0),
         Column::new("after-restart", "After restart", 88.0),
         Column::new("repository", "Repository", 80.0),
     ]);
@@ -311,7 +311,8 @@ pub fn about(files: &Explorer, folder: &Folder, cx: &ViewCx) -> Vec<View> {
             lines.push(gap(16.0));
         }
         [one] => {
-            let row = files.row(folder, one, &Now(cx.now().clone()));
+            let now = Now(cx.now().clone());
+            let row = files.row(folder, one, &now);
             lines.push(heading(row.name));
             // An encrypted text has the icon of a key, but it is a text as before.
             let kind = one.kind.words();
@@ -321,11 +322,8 @@ pub fn about(files: &Explorer, folder: &Folder, cx: &ViewCx) -> Vec<View> {
                 (_, true) => kind.to_string(),
                 _ => format!("{kind}, {much}"),
             }));
-            let day = row.changed.replace("Today", "today");
-            lines.push(paragraph(format!(
-                "Changed {}",
-                day.replace("Yesterday", "yesterday")
-            )));
+            let changed = now.whole_in_sentence(one.changed);
+            lines.push(paragraph(format!("Changed {changed}")));
             lines.push(gap(16.0));
         }
         several => {
