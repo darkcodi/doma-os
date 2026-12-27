@@ -5,8 +5,8 @@
 
 use crate::{
     Activation, ActsByItself, Difference, FileRule, Fit, FolderState, Format, Kernel, Problems,
-    Profile, Schema, Setup, Shortcut, Wallpaper, acts_by_itself, check_folder, file_rule,
-    folder_state, from_doma, setting_for,
+    Profile, Schema, Setup, Shortcut, Wallpaper, activation_of, acts_by_itself, check_folder,
+    file_rule, folder_state, from_doma, setting_for,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -374,7 +374,7 @@ impl Said {
         }
         Difference {
             // What isn't a setting, such as the list of computers, needs no build.
-            activation: setting_for(&self.key).map_or(Activation::Live, |s| s.activation),
+            activation: activation_of(&self.key).unwrap_or(Activation::Live),
             key: self.key,
             text,
             sensitive: self.rank < rank::APP,

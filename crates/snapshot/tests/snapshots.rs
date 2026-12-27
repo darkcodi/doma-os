@@ -518,11 +518,12 @@ fn the_system_key_says_what_needs_a_build() {
     );
     let live = "[keep]\nfolders = [\"~/Projects\"]\n[night-light]\non = true\n[services]";
     assert_eq!(with("[services]", live), before);
+    assert_eq!(with("\"blender\",", ""), before);
     place.write("amber/doma.toml", PROFILE);
     place.write("amber/assets/harbor.jpg", "another harbor");
     assert_eq!(key(), before);
     // Through a build.
-    assert_ne!(with("\"blender\",", ""), before);
+    assert_ne!(with("\"blender\",", "\"blender\", \"steam\","), before);
     assert_ne!(with("printing = true", "printing = false"), before);
     assert_ne!(with("build = \"1.0\"", "build = \"1.1\""), before);
     place.write("amber/doma.toml", PROFILE);

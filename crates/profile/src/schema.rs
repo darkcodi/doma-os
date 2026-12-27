@@ -280,6 +280,8 @@ pub fn settings() -> &'static [Setting] {
 }
 
 /// The setting that a dotted key belongs to. `software.apps.blender` is an item of `software.apps`.
+///
+/// For when a change takes effect, ask [`activation_of`](crate::activation_of): not every app is like the others.
 pub fn setting_for(key: &str) -> Option<&'static Setting> {
     settings()
         .iter()
@@ -460,7 +462,8 @@ fn current() -> Schema {
         system("night-light.warmth", Live, integer(1000, 6500)).starts_as(defaults.warmth),
         system("night-light.from", Live, text(Format::Clock)).starts_as(defaults.from),
         system("night-light.to", Live, text(Format::Clock)).starts_as(defaults.to),
-        system("software.apps", Rebuild, list(text(Format::App))),
+        // Links in the set of apps. Some apps need a build all the same: `activation_of` knows which.
+        system("software.apps", Live, list(text(Format::App))),
         // An app by the ID of its desktop file, which is any name that a file can have.
         system(
             "start-menu",
@@ -1732,16 +1735,14 @@ mod tests {
             "night-light.on",
             "night-light.warmth",
             "appearance.wallpaper",
+            "software.apps",
         ] {
             assert_eq!(says(key), (Scope::System, Storage::Profile, Live), "{key}");
         }
-        for key in ["software.apps", "services.printing"] {
-            assert_eq!(
-                says(key),
-                (Scope::System, Storage::Profile, Rebuild),
-                "{key}"
-            );
-        }
+        assert_eq!(
+            says("services.printing"),
+            (Scope::System, Storage::Profile, Rebuild)
+        );
         assert_eq!(
             says("system.kernel"),
             (Scope::System, Storage::Profile, Reboot)

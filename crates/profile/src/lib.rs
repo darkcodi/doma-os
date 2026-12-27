@@ -8,6 +8,7 @@ mod kinds;
 mod load;
 mod merge;
 mod model;
+mod needs_system;
 mod origin;
 mod problem;
 mod restart;
@@ -25,6 +26,7 @@ pub use model::{
     Network, NightLight, Nix, SCHEMA, Setup, Shortcut, Software, Startup, Storage as Retention,
     System, Wallpaper, Wifi,
 };
+pub use needs_system::*;
 pub use origin::*;
 pub use problem::*;
 pub use restart::*;

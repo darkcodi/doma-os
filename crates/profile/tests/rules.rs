@@ -883,7 +883,7 @@ mod differences_in_plain_words {
                 all(
                     "software.apps.blender",
                     "Blender installed",
-                    Activation::Rebuild
+                    Activation::Live
                 ),
                 all(
                     "shortcut.Super+B",
@@ -1318,7 +1318,8 @@ mod differences_in_plain_words {
                 });
                 let setting = setting.unwrap_or_else(|| panic!("{} is no setting", difference.key));
                 assert_eq!(
-                    difference.activation, setting.activation,
+                    Some(difference.activation),
+                    activation_of(&difference.key),
                     "{}",
                     difference.key
                 );
@@ -1329,6 +1330,27 @@ mod differences_in_plain_words {
                 );
             }
         }
+    }
+
+    /// A window tells an app that is there at once from one that waits for a new system.
+    #[test]
+    fn each_app_takes_effect_as_it_needs() {
+        let before = with("[software]\napps = [\"firefox\", \"steam\"]");
+        let after = with("[software]\napps = [\"blender\", \"kdePackages.k3b\"]");
+        let list = differences(&before, &after);
+        let list: Vec<_> = list
+            .iter()
+            .map(|difference| (difference.key.as_str(), difference.activation))
+            .collect();
+        assert_eq!(
+            list,
+            [
+                ("software.apps.blender", Activation::Live),
+                ("software.apps.kdePackages.k3b", Activation::Rebuild),
+                ("software.apps.firefox", Activation::Live),
+                ("software.apps.steam", Activation::Rebuild),
+            ]
+        );
     }
 
     /// The schema says which settings are sensitive, and [`differences`] which direction of a change is.
@@ -1377,7 +1399,8 @@ mod differences_in_plain_words {
                 "[appearance]\nwallpaper = { file = \"assets/a.png\" }",
                 Activation::Live,
             ),
-            ("[software]\napps = [\"krita\"]", Activation::Rebuild),
+            ("[software]\napps = [\"krita\"]", Activation::Live),
+            ("[software]\napps = [\"steam\"]", Activation::Rebuild),
             ("[services]\nprinting = true", Activation::Rebuild),
             ("[system]\nkernel = \"latest\"", Activation::Reboot),
             ("[system]\ntime-zone = \"Asia/Tokyo\"", Activation::Live),

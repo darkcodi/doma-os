@@ -198,7 +198,7 @@ impl Turn<'_> {
         };
         let build = differences(self.setup(current), self.setup(loaded))
             .iter()
-            .any(|d| travels(&d.key) && d.activation >= Activation::Rebuild);
+            .any(|d| travels(&d.key) && may_be_missing(d));
         Ok(if build {
             Reach::Build
         } else {
@@ -223,6 +223,12 @@ impl Turn<'_> {
             local,
         }
     }
+}
+
+/// Whether a difference leads to something that may not be on the disk: another system, or other apps. The repository can't
+/// tell more than that. Whoever knows the disk has to look.
+pub(crate) fn may_be_missing(difference: &Difference) -> bool {
+    difference.activation >= Activation::Rebuild || difference.key.starts_with("software.apps.")
 }
 
 /// The message without Doma's line about the computer, and that computer.

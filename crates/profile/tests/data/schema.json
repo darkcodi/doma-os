@@ -142,7 +142,7 @@
       "key": "software.apps",
       "scope": "system",
       "storage": "profile",
-      "activation": "rebuild",
+      "activation": "live",
       "sensitive": false,
       "required": false,
       "place": "anywhere",

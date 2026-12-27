@@ -11,7 +11,7 @@ use crate::tree::{Entry, Kind, Name, Store, Tree, differing};
 use doma_bus::types::Uncommitted;
 use doma_profile::Setup;
 use doma_profile::{
-    Activation, Difference, Setups, app_title, differences_everywhere, setting_for,
+    Activation, Difference, Setups, activation_of, app_title, differences_everywhere,
 };
 use serde_json::Value as Json;
 use sha2::{Digest, Sha256};
@@ -365,7 +365,7 @@ impl<'t> Changes<'t> {
             return found.clone();
         }
         // It makes no difference on any computer, or the profile can't be read at the moment.
-        let activation = setting_for(&key).map_or(Activation::Live, |s| s.activation);
+        let activation = activation_of(&key).unwrap_or(Activation::Live);
         let computers: Vec<String> = pieces
             .iter()
             .filter_map(|(l, _)| l.computer().map(str::to_owned))

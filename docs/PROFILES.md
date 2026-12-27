@@ -120,7 +120,8 @@ A setting that declares no scope can't be exported.
 | Setting | Scope | Storage | Activation |
 | --- | --- | --- | --- |
 | Keyboard shortcuts, night light, wallpaper, folders in the Start menu, which app opens a file | `system` | `profile` | `live` |
-| Apps, services | `system` | `profile` | `rebuild` |
+| Apps | `system` | `profile` | `live`, or `rebuild` for the few that need a part of the system, such as Steam |
+| Services | `system` | `profile` | `rebuild` |
 | Kernel | `system` | `profile` | `reboot` |
 | Folders to keep | `system` | `profile` | `live` |
 | What may go at a restart without a warning | `private` | `profile` | `live` |

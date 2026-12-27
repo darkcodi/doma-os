@@ -273,12 +273,11 @@ open = "blender"
     #[test]
     fn three_clicks_three_small_changes() {
         let mut studio = studio();
-        let activations = [Activation::Rebuild, Activation::Live, Activation::Live];
-        for (change, activation) in clicks().into_iter().zip(activations) {
+        for change in clicks() {
             let edited = studio.click(change);
             assert!(edited.changed);
             assert_eq!(edited.files, ["doma.toml"]);
-            assert_eq!(edited.activation, activation);
+            assert_eq!(edited.activation, Activation::Live);
         }
         assert_eq!(studio.read("doma.toml"), AFTER);
     }
@@ -1170,6 +1169,61 @@ mod any_setting {
                 activation,
                 "{key}"
             );
+        }
+    }
+
+    /// Most apps are links in the set of apps, and some are a part of the system. It counts which one an edit is about.
+    #[test]
+    fn an_app_takes_effect_as_it_needs() {
+        use Activation::{Immediate, Live, Rebuild};
+        let mut one = Fixture::new(&[("doma.toml", "\n[software]\napps = [\"steam\"]\n")]);
+        for (change, activation) in [
+            (add("blender", All), Live),
+            (remove("steam", All), Rebuild),
+            (add("steam", All), Rebuild),
+            // It is there already.
+            (add("steam", All), Immediate),
+            (remove("blender", All), Live),
+            // The whole list counts as what is different in it.
+            (set("software.apps", json!(["steam", "krita"]), All), Live),
+            (set("software.apps", json!(["krita", "gimp"]), All), Rebuild),
+            (
+                set("software.apps", json!(["krita", "steam"]), All),
+                Rebuild,
+            ),
+            (set("software", json!({"apps": ["steam"]}), All), Live),
+            (unset("software.apps", All), Rebuild),
+            (set("software.apps", json!(["krita"]), All), Live),
+            (unset("software", All), Live),
+        ] {
+            let edited = one.click(change.clone());
+            assert_eq!(edited.activation, activation, "{change:?}");
+        }
+    }
+
+    #[test]
+    fn an_app_takes_effect_as_it_needs_on_several_computers() {
+        use Activation::{Live, Rebuild};
+        let shared = "\n[software]\napps = [\"krita\", \"steam\"]\n";
+        let mut two = Fixture::two(shared, "", "");
+        for (change, activation) in [
+            (remove("krita", only(&["desktop"])), Live),
+            (remove("steam", only(&["desktop"])), Rebuild),
+            (
+                set("software.apps", json!(["krita"]), only(&["desktop"])),
+                Live,
+            ),
+            (add("steam", All), Rebuild),
+            // Nothing is installed or removed on the computer that stays.
+            (
+                Change::RemoveComputer {
+                    computer: "desktop".into(),
+                },
+                Live,
+            ),
+        ] {
+            let edited = two.click(change.clone());
+            assert_eq!(edited.activation, activation, "{change:?}");
         }
     }
 

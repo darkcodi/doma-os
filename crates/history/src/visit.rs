@@ -10,7 +10,7 @@ use crate::parts::{Address, take};
 use crate::repository::{Repository, Turn, refs};
 use crate::step::Step;
 use crate::tree::{Entry, Kind, Name, Store, Tree};
-use crate::versions::UNCOMMITTED;
+use crate::versions::{UNCOMMITTED, may_be_missing};
 use doma_bus::types::{Reach, Visit};
 use doma_profile::{Activation, Difference, Scope, Setup, differences, setting_for};
 use serde_json::Value as Json;
@@ -253,9 +253,7 @@ impl Repository {
         let after = turn.load(&store, &placed)?.map_err(Error::broken_version)?;
 
         let differences = turn.on_the_way(&store, &disk.tree, &placed)?;
-        let build = differences
-            .iter()
-            .any(|d| d.activation >= Activation::Rebuild);
+        let build = differences.iter().any(may_be_missing);
         let older = direction(&store, &disk.tree, &placed)? == Direction::Older;
         let before = turn.load(&store, &disk.tree)?.ok();
         let older_apps = match (&before, older) {

@@ -2,7 +2,7 @@
 
 use crate::limits::sha256;
 use crate::{Error, store};
-use doma_profile::{Activation, Entry, Kind, Schema, Scope, Setup};
+use doma_profile::{Activation, Entry, Kind, NeedsSystem, Schema, Scope, Setup};
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -102,7 +102,12 @@ pub(crate) fn of_the_desktop(setup: &Setup) -> Result<Value, Error> {
 pub(crate) fn of_the_system(setup: &Setup) -> Result<(Value, Vec<String>), Error> {
     let needs_build =
         |entry: &Entry| matches!(entry.activation, Activation::Rebuild | Activation::Reboot);
-    let picked = pick(setup, needs_build)?;
+    let mut picked = pick(setup, needs_build)?;
+    // Most apps don't, but a few do.
+    let apps = setup.system_apps(NeedsSystem::own());
+    if !apps.is_empty() {
+        picked["software.apps"] = apps.into();
+    }
     let mut named = Vec::new();
     for entry in Schema::current().profile.iter().filter(|e| needs_build(e)) {
         if let Some(value) = picked.get(&entry.key) {

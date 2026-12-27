@@ -9,7 +9,8 @@ use crate::load::TomlFile;
 use crate::{
     APP_DATA, Activation, Change, Computers, Display, Entry, FileRule, FolderState, Keep, Kind,
     Misfit, Place, Problem, Problems, Profile, SCHEMA, Schema, Scope, check_computer_name,
-    check_folder, closest, default_folders, file_rule, folder_state, renamed, setting_for, shown,
+    check_folder, closest, default_folders, file_rule, folder_state, needs_system, renamed,
+    setting_for, shown,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value as Json};
@@ -106,6 +107,9 @@ impl Profile {
         if edited.changed {
             next.check()?;
             edited.activation = activation;
+            if is_about_apps(change) && next.other_system_apps(self)? {
+                edited.activation = activation.max(Activation::Rebuild);
+            }
             *self = next;
         }
         Ok(edited)
@@ -238,6 +242,21 @@ impl Profile {
                 .max()
         });
         Ok(activation.unwrap_or(Activation::Rebuild))
+    }
+
+    /// Whether an app that is a part of the system is in other files than before.
+    fn other_system_apps(&self, before: &Profile) -> Result<bool, Problem> {
+        let entry = entry("software.apps")?;
+        let named = |profile: &Profile| -> Result<BTreeSet<(String, String)>, Problem> {
+            let mut named = BTreeSet::new();
+            for layer in [vec![Layer::Shared], profile.own()].concat() {
+                let apps = profile.items(&layer, entry)?.into_iter();
+                let apps = apps.filter(|app| needs_system(&app.id));
+                named.extend(apps.map(|app| (profile.files[app.file].path.clone(), app.id)));
+            }
+            Ok(named)
+        };
+        Ok(named(self)? != named(before)?)
     }
 
     /// An older Doma never edits a newer profile.
@@ -414,6 +433,18 @@ fn spot(key: &str) -> Result<(Spot, bool), Problem> {
         "unknown-key",
         format!("There is no setting \"{}\".{hint}", shown(key)),
     ))
+}
+
+/// Whether a change can install or remove apps. That a computer goes away doesn't count: nothing happens on the others.
+fn is_about_apps(change: &Change) -> bool {
+    match change {
+        Change::AddApp { .. } | Change::RemoveApp { .. } => true,
+        Change::Set { key, .. } | Change::Unset { key, .. } => {
+            key == "software"
+                || setting_for(key).is_some_and(|setting| setting.key == "software.apps")
+        }
+        _ => false,
+    }
 }
 
 fn entry(key: &str) -> Result<&'static Entry, Problem> {
