@@ -22,8 +22,8 @@ use crate::{
     writing::{How, Writer, Writing},
 };
 
-/// How large a new picture is.
-pub const NEW: (i32, i32) = (960, 640);
+/// How large a new picture is: as large as there is room for in a new window at 100%.
+pub const NEW: (i32, i32) = (870, 480);
 
 /// So far that it certainly is there.
 const TO_THE_CORNER: Place = Place::new(-10_000_000, -10_000_000);

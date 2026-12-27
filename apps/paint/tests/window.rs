@@ -620,7 +620,7 @@ fn what_is_selected_goes_where_the_hand_and_the_keys_move_it() {
         .iter()
         .enumerate()
         .filter(|(_, pixel)| **pixel == RED);
-    let first = all.map(|(at, _)| (at % 960, at / 960)).next();
+    let first = all.map(|(at, _)| (at % 870, at / 870)).next();
     assert_eq!(first, Some((301, 201)));
     assert!(red(&copied, 350, 250));
     assert!(!red(&copied, 300, 200) && !red(&copied, 351, 251));
@@ -669,14 +669,14 @@ fn a_grip_of_the_paper_makes_it_larger() {
     desk.app.press_button(MouseButton::Left);
     desk.app
         .move_to(place.x + place.width / 2.0 - 40.0, place.y);
-    assert_eq!(desk.name("paint.dimensions"), "900 × 640");
+    assert_eq!(desk.name("paint.dimensions"), "810 × 480");
     desk.app
         .move_to(place.x + place.width / 2.0 + 20.0, place.y);
     desk.app.release_button(MouseButton::Left);
-    assert_eq!(desk.name("paint.dimensions"), "990 × 640");
+    assert_eq!(desk.name("paint.dimensions"), "900 × 480");
     let copied = desk.copied();
     assert_eq!(
-        (copied.get(959, 5), copied.get(960, 5)),
+        (copied.get(869, 5), copied.get(870, 5)),
         (Some(WHITE), Some(RED))
     );
 }

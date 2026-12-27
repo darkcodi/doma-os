@@ -621,7 +621,7 @@ Paint of Windows 2000, in the Start menu under **Programs**, **System apps**. It
 - **A quick circle is round,** also when the touchpad says only ten times where the finger is: the line goes through all those places in a curve.
 - **Undo goes back through everything** as long as there is memory for it, 256 MB, and not only three steps.
 - **100% is one pixel of the picture for one of the display,** whatever its scale is, so that a picture of the screen looks like the screen. A larger one is opened so that all of it shows. `Ctrl` with the wheel comes closer to what is below the pointer.
-- **Files are never lost.** Paint opens and writes PNG, JPEG and BMP. The new file is written beside the old one and takes its place when it is complete. Closing asks whether to save. What is transparent stays so in a PNG, and Paint says before that the others can't keep it. A picture with more than 80 million pixels isn't opened, and Paint says so.
+- **Files are never lost.** Paint opens and writes PNG, JPEG and BMP. The new file is written beside the old one and takes its place when it is complete. Closing asks whether to save, and the desktop asks before it shuts down while something isn't saved. What is transparent stays so in a PNG, and Paint says before that the others can't keep it. A picture with more than 80 million pixels isn't opened, and Paint says so.
 - **What was copied stays on the clipboard** after the window is closed, until something else is copied.
 - **It remembers** the tools with their sizes, and the colors. A double-click on one of the 28 changes it.
 

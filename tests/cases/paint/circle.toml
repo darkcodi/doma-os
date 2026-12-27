@@ -63,7 +63,7 @@ command = ["paint"]
 [[step]]
 do = "wait"
 target = { window = "paint", id = "paint.dimensions" }
-until = { name = "960 × 640" }
+until = { name = "870 × 480" }
 timeout-ms = 20000
 
 [[step]]
