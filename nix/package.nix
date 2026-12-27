@@ -164,8 +164,12 @@ let
     "--setenv USER nixbld --setenv LD_LIBRARY_PATH ${lib.getLib pkgs.pam}/lib"
     "--ro-bind /nix /nix --ro-bind /build/etc /etc --ro-bind /bin /bin --ro-bind ${usr} /usr --remount-ro /"
   ];
-  # Nix refuses to set the setuid bit, also in a file that is only there to be copied. `cargo test` runs these.
-  needSetuid = [
+  # Nix refuses to set the setuid bit and extended attributes, also of a file that is only there to be copied. `cargo test` runs
+  # these.
+  refusedByNix = [
+    "a_wallpaper_from_outside_is_copied_once"
+    "a_wallpaper_that_was_only_tried_leaves_nothing_behind"
+    "everything_about_a_filled_folder_is_seen"
     "copies_everything_with_all_that_belongs_to_it"
     "nothing_about_a_file_changes"
     "a_copy_replaces_nothing_and_keeps_time_and_permission_to_run"
@@ -725,7 +729,7 @@ in
           sed 's#/noshell$#/bin/sh#' /etc/passwd > /build/etc/passwd
           install -D ${bus} /build/etc/dbus-1/session.conf
           ${ordinary} cargo test --profile dev --locked --workspace --no-fail-fast -- \
-            ${lib.concatMapStringsSep " " (name: "--skip ${name}") needSetuid}
+            ${lib.concatMapStringsSep " " (name: "--skip ${name}") refusedByNix}
         '';
         doInstallCargoArtifacts = false;
         installPhaseCommand = "touch $out";
