@@ -11,6 +11,7 @@ What gets built, in what order, and how we know each step is done. The milestone
 5. **Installation comes after all of that.** It needs everything else: a reviewed export, hardware support and secrets.
 6. **Then Doma has to reach people.** Whoever is curious today would need a USB drive and a program to write it. A demo in the browser and an app that you download and open take that away. With them comes the first public release.
 7. **Loose ends come last.** M10 gathers what the other milestones left open, so that nothing gets lost.
+8. **Fast changes don't wait for that.** M11 to M13 need nothing from M9 or M10. The prototype of the app layer can begin at once.
 
 ```mermaid
 flowchart LR
@@ -25,6 +26,9 @@ flowchart LR
     M7 --> M8
     M8 --> M9["M9<br/>One click<br/>to Doma"]
     M9 --> M10["M10<br/>Loose ends"]
+    M8 --> M11["M11<br/>Apps without<br/>a build"]
+    M11 --> M12["M12<br/>One system<br/>for everybody"]
+    M11 --> M13["M13<br/>Apps that ask"]
 ```
 
 M6 and M7 can be built in either order. Only previews on the graphics card and the repeat of test 18 need both. When there isn't time for both, M6 goes first, because opening a desktop from a link is the headline feature.
@@ -44,6 +48,9 @@ M6 and M7 can be built in either order. Only previews on the graphics card and t
 | [M8: New laptop, same desktop](#m8-new-laptop-same-desktop) | Installer, bootable images and a complete move | Give Doma to anyone, or move to a new computer |
 | [M9: One click to Doma](#m9-one-click-to-doma) | A demo in the browser, an app for other Linux systems that starts Doma, and the first public release | Try Doma without a USB drive or a terminal |
 | [M10: Loose ends](#m10-loose-ends) | Everything the other milestones left open | Rely on Doma, without a list of exceptions |
+| [M11: Apps without a build](#m11-apps-without-a-build) | The app layer, beside the system | Install an app and open it seconds later |
+| [M12: One system for everybody](#m12-one-system-for-everybody) | A finished base system, and services and settings that need no build | Change anything without waiting for Nix |
+| [M13: Apps that ask](#m13-apps-that-ask) | Isolated apps, from more than one source | Try an app from the internet without giving it your files |
 
 ## What gets built after what
 
@@ -243,6 +250,39 @@ Proof outside of virtual machines and stand-ins:
 10. The [acceptance tests](STATUS.md#the-acceptance-tests) that pass only in part.
 
 **Done when** every acceptance test passes in full, an agent sees the one window it was given until the time is up and nothing else, and a second computer opens a profile from a real Git host and reviews its build as an official release.
+
+### M11: Apps without a build
+
+**Goal:** installing an app takes as long as its download. [Fast changes](FAST_CHANGES.md#1-apps-get-a-layer-of-their-own) describes how.
+
+1. A prototype of the app layer, on a virtual screen. It measures the time from the click on **Install** to the app's window, before and after.
+2. The app layer in the profile service, for installing, removing and updating, with History and the clean start.
+3. Previews, images and the installer take the apps from there.
+4. Apps that need a part of the system, such as Steam, still go through a build. Software says so before.
+
+**Done when** the [first step](FAST_CHANGES.md#1-apps-get-a-layer-of-their-own) is.
+
+### M12: One system for everybody
+
+**Goal:** Nix no longer works out a system on your computer.
+
+1. All services are in every system, and [a switch turns them on or off](FAST_CHANGES.md#2-services-become-plain-switches).
+2. The remaining settings are [read at the start](FAST_CHANGES.md#3-settings-are-read-at-the-start).
+3. Each release brings one finished base system, with a choice of two kernels.
+4. The owner decides [whether Doma still needs NixOS](FAST_CHANGES.md#4-does-doma-still-need-nixos).
+
+**Done when** two computers with different settings run the same base system, and no setting in Control Panel needs a build.
+
+### M13: Apps that ask
+
+**Goal:** an app reads your files only after you allowed it. [App isolation](APP_ISOLATION.md) describes how, and all of it is [proposed](DECISIONS.md#filled-in-by-these-docs).
+
+1. A prototype of the question at the first touch, with a browser, GIMP and a game.
+2. Pictures of the question, for the owner to choose from.
+3. Apps from Flathub and downloaded files in Software, isolated from the first day.
+4. Isolation for apps from nixpkgs.
+
+**Done when** an app that looks into a folder by itself has to wait for the owner's answer, a no holds after a restart, and an app that was allowed everything works as it does today.
 
 ## Later
 

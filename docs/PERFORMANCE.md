@@ -34,7 +34,7 @@ For the whole system, a [comparison from October 2026](https://computingforgeeks
 
 ## The expensive neighbor
 
-Doma has one cost that other desktops don't: Nix. At rest it costs next to nothing, because its service starts on demand. But when you install an app or update the system, Nix first works out what to build. In [one measurement](https://discourse.nixos.org/t/nix-eats-more-than-1-5-gib-ram-during-updates/79052/5), that took 4.6 seconds and over 800 MiB for a system with GNOME, four times the budget for all of Doma's own programs. So Nix is kept at a distance:
+Doma has one cost that other desktops don't: Nix. At rest it costs next to nothing, because its service starts on demand. But when you install an app or update the system, Nix first works out what to build. In [one measurement](https://discourse.nixos.org/t/nix-eats-more-than-1-5-gib-ram-during-updates/79052/5), that took 4.6 seconds and over 800 MiB for a system with GNOME, four times the budget for all of Doma's own programs. For Doma itself, it was [about 10 seconds of processor time](FAST_CHANGES.md#what-is-slow) on 27 December 2026. [Fast changes](FAST_CHANGES.md) is the plan to avoid that. Until then, Nix is kept at a distance:
 
 - **Most clicks never reach it.** Settings that need no build are [read from the profile](ARCHITECTURE.md#what-goes-through-a-build).
 - **It runs in the background,** with the lowest priority and a memory limit. The desktop keeps its budgets while a build runs.

@@ -15,11 +15,17 @@ On screen, Doma calls a commit and the system built from it a **version**. Versi
 
 **Activation.** Making a change take effect: immediately, by live reload, after a rebuild or after a restart.
 
+**App layer.** The place for your apps beside the system, so that installing one needs no build. [Planned](FAST_CHANGES.md#1-apps-get-a-layer-of-their-own).
+
 **App proxy.** Keeps third-party apps connected while the compositor is replaced.
+
+**App set.** All apps that are installed at one moment, as one folder of links in the app layer. Planned.
 
 **Asset.** A file a profile needs besides its TOML, such as a wallpaper.
 
 **Balloon.** How a notification looks: a small pale yellow box that points to the tray.
+
+**Base system.** The system without your apps and settings, the same for everybody and built once for each release. [Planned](FAST_CHANGES.md#3-settings-are-read-at-the-start).
 
 **Baseline.** The result of a case before you change anything.
 
@@ -60,6 +66,8 @@ On screen, Doma calls a commit and the system built from it a **version**. Versi
 **Included file.** A file from your home folder that is in your repository, encrypted or not.
 
 **Inherited.** Said of a folder that is kept because a folder above it is.
+
+**Isolated.** Said of an app that has a home folder of its own and has to ask for yours. [Proposed](APP_ISOLATION.md).
 
 **Kept, or persistent.** Survives a restart. Doma says "kept" on screen, and tests check for `persistent`.
 

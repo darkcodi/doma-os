@@ -137,6 +137,8 @@ This has three effects worth protecting:
 - A kept folder is still there after you boot an earlier version, although that version was built before the folder was kept.
 - [History](DESIGN.md#history) can move between versions at once when they differ only in such settings.
 
+[Fast changes](FAST_CHANGES.md) is the plan to take apps, services and the other settings out of the build, one after the other.
+
 Two programs can't read the profile directly. The greeter runs before anyone has signed in, so it finds your name and your keyboard layouts in a small file in `/persistent`. The folder helper keeps a plain copy of the list of folders there. It can then mount them before you sign in, and after you go back to a version of Doma that can't read a newer profile.
 
 ### Finished programs

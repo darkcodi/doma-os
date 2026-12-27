@@ -36,6 +36,13 @@ Doma OS is being built. These docs describe it in the present tense, also the pa
 | [Contributing](CONTRIBUTING.md) | What helps right now and how to change these docs |
 | [Browser preview](BROWSER_PREVIEW.md) | An experiment: opening a shared desktop in a browser tab |
 
+## What is planned
+
+| Page | Covers |
+| --- | --- |
+| [Fast changes](FAST_CHANGES.md) | Four steps to apps, services and settings that need no build, and whether Doma still needs NixOS after that |
+| [App isolation](APP_ISOLATION.md) | Apps that ask before they read your files, and where apps come from. All of it is proposed |
+
 ## How to read them
 
 - **Each fact has one home.** The other pages link to it.
