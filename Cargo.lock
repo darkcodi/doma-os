@@ -1502,6 +1502,8 @@ dependencies = [
 [[package]]
 name = "doma-minesweeper"
 version = "0.1.0"
+name = "doma-notepad"
+version = "0.2.0"
 dependencies = [
  "doma-bus",
  "doma-toolkit",
