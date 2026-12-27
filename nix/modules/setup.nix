@@ -110,6 +110,10 @@ in
     # tailscaled would send its own logs to its makers. Only the owner's own Nix code can turn that on again.
     disableUpstreamLogging = lib.mkDefault true;
   };
+  # NixOS hands `network.proxy` only to its own services and to sessions.
+  systemd.services.tailscaled = lib.mkIf (service "tailscale") {
+    environment = config.networking.proxy.envVars;
+  };
   # Runs again with every start of tailscaled, and when a new version of the system has other flags.
   systemd.services.tailscaled-set = lib.mkIf (service "tailscale") {
     partOf = [ "tailscaled.service" ];

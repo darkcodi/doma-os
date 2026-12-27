@@ -341,6 +341,7 @@ let
         servers = full.networking.nameservers;
         others = full.networking.networkmanager.dns;
         proxy = full.networking.proxy.httpsProxy;
+        tailscale = full.systemd.services.tailscaled.environment.https_proxy;
         certificates = map toString full.security.pki.certificateFiles;
       };
       expected = {
@@ -350,6 +351,7 @@ let
         servers = [ "9.9.9.9" ];
         others = "none";
         proxy = "http://proxy.example:3128";
+        tailscale = "http://proxy.example:3128";
         certificates = [ "/the/file/assets/home.pem" ];
       };
     };
