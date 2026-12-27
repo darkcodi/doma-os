@@ -531,7 +531,7 @@ pub struct Activation {
     pub names: Arc<Mutex<Vec<(u64, String)>>>,
     pub named: Arc<Notify>,
     prepared: Arc<Mutex<Vec<types::Prepared>>>,
-    generations: Arc<Mutex<Vec<types::Generation>>>,
+    pub generations: Arc<Mutex<Vec<types::Generation>>>,
 }
 
 impl Activation {

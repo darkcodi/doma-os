@@ -75,15 +75,19 @@ fn names(service: &Service, generations: &[Generation]) -> Result<Names> {
     };
     let present = builds::present_key(service, &loaded)?;
     let systems = builds::systems(&service.places);
+    // The running system may have been built elsewhere, as by the installer.
+    let runs = builds::not_active(&service.places, &loaded)?.is_empty();
     // The newest first, so the first one that has led to a system has the last word.
     for version in service.repository()?.versions(visits::LOOKED_AT as u32)? {
         let key = visits::system_of(service, &version.id, &present);
-        let Some(ready) = key.and_then(|key| systems.get(&key)) else {
-            continue;
-        };
+        let ready = key.as_ref().and_then(|key| systems.get(key));
+        let present = runs && key.as_ref() == Some(&present);
         for generation in generations {
-            let same = generation.snapshot.as_ref() == Some(&ready.snapshot)
-                || ready.system.as_os_str() == generation.system.as_str();
+            let built = ready.is_some_and(|ready| {
+                generation.snapshot.as_ref() == Some(&ready.snapshot)
+                    || ready.system.as_os_str() == generation.system.as_str()
+            });
+            let same = built || (present && generation.current);
             if same && !version.local {
                 names.insert(
                     generation.number,

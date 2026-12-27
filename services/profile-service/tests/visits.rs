@@ -3,7 +3,7 @@
 mod common;
 
 use common::{Activation, Computer, Listener, PROFILE, Prompt, error, in_time};
-use doma_bus::types::{JobState, Reach, Version, Visit};
+use doma_bus::types::{Generation, JobState, Reach, Version, Visit};
 use doma_profile::{Change, Computers, Difference};
 use serde_json::json;
 use std::sync::Mutex;
@@ -64,6 +64,22 @@ impl Session {
         in_time(self.computer.proxy().await.commit(message, &[]))
             .await
             .unwrap()
+    }
+
+    /// Waits until the menu before the start has these names.
+    async fn names(&self, wanted: &[(u64, &str)]) {
+        let wanted: Vec<(u64, String)> = wanted
+            .iter()
+            .map(|(number, name)| (*number, (*name).into()))
+            .collect();
+        let heard = async {
+            while *self.helper.names.lock().unwrap() != wanted {
+                self.helper.named.notified().await;
+            }
+        };
+        let done = tokio::time::timeout(std::time::Duration::from_secs(20), heard).await;
+        let now = self.helper.names.lock().unwrap().clone();
+        assert!(done.is_ok(), "{now:?} instead of {wanted:?}");
     }
 
     async fn versions(&self) -> Vec<Version> {
@@ -417,31 +433,17 @@ async fn another_build_of_the_desktop_takes_over_and_this_service_makes_room() {
 #[tokio::test]
 async fn the_menu_before_the_start_has_the_names_of_history() {
     let mut session = Session::new().await;
-    let names = async |session: &Session, wanted: &[(u64, &str)]| {
-        let wanted: Vec<(u64, String)> = wanted
-            .iter()
-            .map(|(n, name)| (*n, (*name).into()))
-            .collect();
-        let heard = async {
-            while *session.helper.names.lock().unwrap() != wanted {
-                session.helper.named.notified().await;
-            }
-        };
-        let done = tokio::time::timeout(std::time::Duration::from_secs(20), heard).await;
-        let now = session.helper.names.lock().unwrap().clone();
-        assert!(done.is_ok(), "{now:?} instead of {wanted:?}");
-    };
     // Activated first and committed later, as most people do it.
     session.computer.apply(&[add_app("blender")]).await.unwrap();
     session.activate().await;
     session.commit("Add Blender\n\nFor the film").await;
-    names(&session, &[(1, "Add Blender")]).await;
+    session.names(&[(1, "Add Blender")]).await;
 
     // The other way around.
     session.computer.apply(&[add_app("gimp")]).await.unwrap();
     session.commit("Add GIMP").await;
     session.activate().await;
-    names(&session, &[(1, "Add Blender"), (2, "Add GIMP")]).await;
+    session.names(&[(1, "Add Blender"), (2, "Add GIMP")]).await;
 
     // No other system, and no other name.
     session
@@ -458,5 +460,27 @@ async fn the_menu_before_the_start_has_the_names_of_history() {
     session.activate().await;
     session.commit("Add Inkscape").await;
     let all = [(1, "Add Blender"), (2, "Add GIMP"), (3, "Add Inkscape")];
-    names(&session, &all).await;
+    session.names(&all).await;
+}
+
+#[tokio::test]
+async fn the_system_that_the_installer_has_made_has_a_name_too() {
+    let session = Session::new().await;
+    // Nobody here has built it.
+    session.helper.generations.lock().unwrap().push(Generation {
+        number: 1,
+        system: "/nix/store/somewhere-nixos-system".into(),
+        snapshot: None,
+        time: "2026-12-24T14:05:00+01:00".into(),
+        current: true,
+        booted: true,
+    });
+    let first = session.versions().await.pop().unwrap().message;
+    session
+        .computer
+        .apply(&[set("night-light.on", json!(true))])
+        .await
+        .unwrap();
+    session.commit("Night light").await;
+    session.names(&[(1, first.trim())]).await;
 }
