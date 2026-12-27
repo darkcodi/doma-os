@@ -1,12 +1,16 @@
 //! The private network of Tailscale: signing in, its devices, the way to the internet through one of them, and files from
 //! one to another.
 //!
-//! [`FakeTailscale`] is the one for tests and virtual screens. The real one talks to tailscaled, which the switch
+//! [`FakeTailscale`] is the one for tests and virtual screens. [`Tailscaled`] talks to tailscaled, which the switch
 //! `services.tailscale` of the profile starts. What a person chooses here stays with tailscaled, also after a restart, and
 //! never gets into the profile.
 
+mod daemon;
 mod fake;
+mod local;
+mod read;
 
+pub use daemon::Tailscaled;
 pub use fake::FakeTailscale;
 
 use crate::{Error, Result};
@@ -78,6 +82,16 @@ impl TailscaleState {
             (_, true, None) => device.name.clone(),
         }
     }
+}
+
+/// How a terminal opens with SSH on a device, for `open` of the session: the app and its arguments. `target` comes from
+/// [`TailscaleState::reach`].
+///
+/// The terminal closes with the connection. If there was none, what SSH says about it stays until somebody presses `Return`.
+pub fn ssh(target: &str) -> (&'static str, Vec<String>) {
+    let line = r#"ssh -- "$0"; [ $? -ne 255 ] || read -r _"#;
+    let words = ["sh", "-c", line, target].map(str::to_owned);
+    ("xdg-terminal-exec", words.into())
 }
 
 /// How far this computer is on its way into the network.
