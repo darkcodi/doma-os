@@ -604,6 +604,7 @@ fn a_profile_without_versions_says_so() {
         .expect("asked again");
     let (ticket, _) = bench.held.remove(at);
     bench.reply(ticket, Ok(Reply::Versions(Vec::new())), &mut app);
+    bench.quiet(&mut app);
     let now = shown(&app);
     assert_eq!(
         now.empty,
@@ -646,4 +647,51 @@ fn versions_with_the_same_message_arent_confused() {
     let (_, app) = open(world);
     let pushed: Vec<bool> = rows(&app).iter().map(|row| row.pushed).collect();
     assert_eq!(pushed, [false, false, true, true, true, true]);
+}
+
+/// Every row in the list, as it is on screen.
+fn lines(app: &App) -> Vec<String> {
+    let now = app.0.now_row().into_iter();
+    now.chain(rows(app)).map(|row| row.title).collect()
+}
+
+#[test]
+fn no_row_moves_away_under_the_pointer() {
+    // The versions and what isn't committed are two answers, and either can be the first one.
+    for last in [false, true] {
+        let next = |bench: &mut Bench, app: &mut App| {
+            let at = if last { bench.held.len() - 1 } else { 0 };
+            bench.answer(at, app);
+        };
+        let mut bench = Bench::new(World::studio());
+        let (timeline, asks) = Timeline::start(Saved::default());
+        let mut app = App(timeline);
+        bench.take(asks);
+        let mut seen = vec![lines(&app)];
+        while !bench.held.is_empty() {
+            next(&mut bench, &mut app);
+            seen.push(lines(&app));
+        }
+        seen.dedup();
+        assert_eq!(seen.len(), 2, "nothing, and then everything: {seen:#?}");
+        assert_eq!(seen[1][0], "3 changes are not committed");
+
+        // What wasn't committed becomes a version in the place where it stood.
+        let commit = Call::Commit {
+            message: "Blender".into(),
+            changes: Vec::new(),
+        };
+        bench.world.answer(&commit).expect("a version");
+        bench.world.signals.clear();
+        bench.say(Signal::Status, &mut app);
+        let mut seen = vec![lines(&app)];
+        while !bench.held.is_empty() {
+            next(&mut bench, &mut app);
+            seen.push(lines(&app));
+        }
+        seen.dedup();
+        assert_eq!(seen.len(), 2, "before, and after: {seen:#?}");
+        assert_eq!(seen[1][0], "Blender");
+        assert_eq!(seen[0][1..], seen[1][1..]);
+    }
 }

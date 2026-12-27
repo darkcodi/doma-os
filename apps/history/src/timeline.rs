@@ -146,6 +146,14 @@ enum Way {
     Back,
 }
 
+/// The list and the strip above it are made of two answers. They show up together, so that no row moves away under the
+/// pointer.
+#[derive(Debug, Default)]
+struct Read {
+    versions: Option<Vec<Version>>,
+    status: Option<Status>,
+}
+
 #[derive(Debug, Default)]
 pub struct Timeline {
     service: Service,
@@ -154,6 +162,8 @@ pub struct Timeline {
     versions: Option<Vec<Version>>,
     /// For each version, whether the repository has it.
     pushed: Vec<bool>,
+    /// What was read, while the other half is still on its way.
+    read: Read,
     /// Something changed while it was being read.
     again: bool,
     trouble: Option<Failure>,
@@ -427,11 +437,14 @@ impl Timeline {
 
     // What the owner sets in motion.
 
-    fn refresh(&mut self, asks: &mut Vec<Ask>) {
-        if self
-            .service
+    /// Whether the versions or the status are still on their way.
+    fn reading(&self) -> bool {
+        self.service
             .busy(|call| matches!(call, Call::Versions | Call::Status))
-        {
+    }
+
+    fn refresh(&mut self, asks: &mut Vec<Ask>) {
+        if self.reading() {
             self.again = true;
         } else {
             asks.push(self.service.call(Call::Versions));
@@ -558,7 +571,7 @@ impl Timeline {
             return;
         };
         // Somebody else can have ended the visit, such as a click in Your changes.
-        let asking = self.again || self.service.busy(|call| *call == Call::Status);
+        let asking = self.again || self.reading();
         if (self.visiting().is_some() || asking) && !self.travelling() {
             self.leave(before, asks);
         }
@@ -633,22 +646,18 @@ impl Timeline {
                 match result {
                     Ok(Reply::Versions(versions)) => {
                         self.trouble = None;
-                        self.versions = Some(versions);
-                        self.know_whats_pushed();
-                        self.forget_old_facts();
+                        self.read.versions = Some(versions);
                     }
                     Ok(_) => {}
                     Err(failure) => self.trouble = Some(failure),
                 }
-                self.refresh_again(asks);
-                self.load_facts(asks);
+                self.has_read(asks);
             }
             (Call::Status, result) => {
                 if let Ok(Reply::Status(status)) = result {
-                    self.status = Some(*status);
-                    self.know_whats_pushed();
+                    self.read.status = Some(*status);
                 }
-                self.refresh_again(asks);
+                self.has_read(asks);
             }
             (Call::Setup, Ok(Reply::Setup(setup))) => self.setup = Some(*setup),
             (Call::ChangesIn(id), result) => {
@@ -705,13 +714,21 @@ impl Timeline {
         }
     }
 
-    fn refresh_again(&mut self, asks: &mut Vec<Ask>) {
-        let busy = self
-            .service
-            .busy(|call| matches!(call, Call::Versions | Call::Status));
-        if !busy && std::mem::take(&mut self.again) && self.trouble.is_none() {
+    /// Shows what was read as soon as all of it is there.
+    fn has_read(&mut self, asks: &mut Vec<Ask>) {
+        if self.reading() {
+            return;
+        }
+        let Read { versions, status } = std::mem::take(&mut self.read);
+        // Whatever couldn't be read stays as it was.
+        self.versions = versions.or(self.versions.take());
+        self.status = status.or(self.status.take());
+        self.know_whats_pushed();
+        self.forget_old_facts();
+        if std::mem::take(&mut self.again) && self.trouble.is_none() {
             self.refresh(asks);
         }
+        self.load_facts(asks);
     }
 
     /// The desktop went to a version, or back to where it was.
