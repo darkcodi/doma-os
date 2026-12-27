@@ -3,7 +3,7 @@
 use crate::desk::{Act, Picture as Desk};
 use crate::model::{Notice, Saved};
 use crate::view::{self, Fold, Height};
-use doma_taskbar::app::{ABOVE, BESIDE};
+use doma_taskbar::app::{BESIDE, above};
 use doma_taskbar::model::apps::Icon;
 use doma_taskbar::model::tray::Picture as Drawing;
 use doma_taskbar::pictures::{self, Pictures};
@@ -144,7 +144,7 @@ impl App for Notifications {
                 name: key.clone(),
                 layer: Layer::Overlay,
                 sides: [false, true, true, false],
-                margins: [0.0, BESIDE, ABOVE, 0.0].map(Into::into),
+                margins: [0.0, BESIDE, above(), 0.0].map(Into::into),
                 // Its tail reaches into the taskbar.
                 keeps_free: -1.0,
                 ..Bar::default()

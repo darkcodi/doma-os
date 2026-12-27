@@ -1,6 +1,6 @@
 /* The parts everything is made of: icons, controls, windows, menus, the bar. They return HTML.
    windows.js says what is in the windows, scenes.js says which are open. */
-const W = 1440, H = 900, BAR = 30;
+const W = 1440, H = 900, BAR = 40;
 const $ = (s, e = document) => e.querySelector(s), $$ = (s, e = document) => [...e.querySelectorAll(s)];
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const set = (n) => (n === 16 ? typeof I16 !== 'undefined' && I16 : typeof I32 !== 'undefined' && I32) || {};
@@ -81,12 +81,12 @@ function openMenu(items, x, y, o = {}) { S.menu = { items, x, y, ...o }; }
 /* ---------- The bar ---------- */
 function bar() {
   const f = front(), l = shown(), of = l.slice().reverse().find(q => !WIN[q.type].dialog), gap = n => `<div style="width:${n}px;flex:none"></div>`;
-  const wins = S.frames.filter(q => !WIN[q.type].dialog).sort((a, b) => a.n.slice(1) - b.n.slice(1)).map(q => `<div class="wbtn${q === of ? ' on' : ''}" data-do="show:${q.n}" data-button="${q.n}">${icon(WIN[q.type].icon(q))}<span class="cut">${WIN[q.type].title(q)}</span></div>`).join('');
+  const wins = S.frames.filter(q => !WIN[q.type].dialog).sort((a, b) => a.n.slice(1) - b.n.slice(1)).map(q => `<div class="wbtn${q === of ? ' on' : ''}" data-do="show:${q.n}" data-button="${q.n}">${icon(WIN[q.type].icon(q), 24)}<span class="cut">${WIN[q.type].title(q)}</span></div>`).join('');
   const n = pending().length, T = (k, go, tip) => `<div data-do="${go}" title="${tip}" data-tray="${k}">${icon('tray-' + k)}</div>`;
-  return `<div class="bar"><div class="start${S.menu && S.menu.items === 'main' ? ' on' : ''}" data-do="main">${icon('doma')}<span>Doma</span></div>${gap(3)}${stroke}${gap(2)}${grip}${gap(3)}
-    ${[['show-desktop', 'desktop'], ['explorer', 'launch:explorer'], ['browser', 'launch:browser'], ['terminal', 'launch:terminal']].map(([i, go]) => `<div class="quick" data-do="${go}">${icon(i)}</div>`).join('')}${gap(3)}${stroke}${gap(2)}${grip}${gap(4)}
+  return `<div class="bar"><div class="start${S.menu && S.menu.items === 'main' ? ' on' : ''}" data-do="main">${icon('doma', 24)}<span>Doma</span></div>${gap(3)}${stroke}${gap(2)}${grip}${gap(3)}
+    ${[['show-desktop', 'desktop'], ['explorer', 'launch:explorer'], ['browser', 'launch:browser'], ['terminal', 'launch:terminal']].map(([i, go]) => `<div class="quick" data-do="${go}">${icon(i, 24)}</div>`).join('')}${gap(3)}${stroke}${gap(2)}${grip}${gap(4)}
     <div class="wbtns grow">${wins}</div>${gap(3)}
-    <div class="tray">${n ? `<div class="count" data-do="launch:changes" title="${n} changes are not committed" data-tray="changes">${count(n)}</div>` : ''}${T('wifi', 'set:wifi', 'Wi-Fi')}${T('bluetooth', 'set:bluetooth', 'Bluetooth')}${T('volume', 'nothing', 'Volume')}${T('moon', 'set:displays', 'Night light')}<span class="time">14:05</span></div></div>`;
+    <div class="tray">${n ? `<div class="count" data-do="launch:changes" title="${n} changes are not committed" data-tray="changes">${count(n)}</div>` : ''}${T('wifi', 'set:wifi', 'Wi-Fi')}${T('bluetooth', 'set:bluetooth', 'Bluetooth')}${T('volume', 'nothing', 'Volume')}${T('moon', 'set:displays', 'Night light')}<span class="time">14:05\n24 Dec</span></div></div>`;
 }
 /* A page on which a pencil has just written the number of changes. The number is bold and stands free */
 const DIGITS = [' nnn nn nnnn nnnn nnnn nnnn nn nnn ', '  nn  nnn   nn   nn   nn   nn  nnnn', ' nnn nn nn   nn  nn  nn  nn   nnnnn', ' nnn nn nn   nn  nn    nnnn nn nnn ', '   nn  nnn n nnn  nnnnnnn   nn   nn', 'nnnnnnn   nnnn    nn   nnnn nn nnn ', ' nnn nn   nnnn nn nnnn nnnn nn nnn ', 'nnnnn   nn   nn  nn   nn  nn   nn  ', ' nnn nn nnnn nn nnn nn nnnn nn nnn ', ' nnn nn nnnn nn nnnn   nnnn nn nnn '];

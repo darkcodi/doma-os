@@ -54,7 +54,7 @@ fn it_says_what_the_design_says() {
             size.menu.item,
             size.taskbar.height
         ),
-        (23.0, 18.0, 19.0, 30.0)
+        (23.0, 18.0, 19.0, 40.0)
     );
 }
 

@@ -66,7 +66,7 @@ impl Face {
         let down = cx.mood().pressed || cx.mood().selected;
         let by = if down { cx.px(1.0) } else { 0 };
         let rect = cx.rect().translate(by, by);
-        let side = cx.look.size.icon_small;
+        let side = cx.look.size.taskbar.icon;
         let (gap, padding) = (cx.look.size.taskbar.start_gap, cx.px(left));
         let place = Rect::new(rect.x + padding, rect.y, cx.px(side), rect.height);
         match &self.icon {
@@ -93,13 +93,15 @@ impl Control for Knob {
             return Size::ZERO;
         };
         let sizes = &cx.look.size.taskbar;
-        let around = sizes.start_padding[0] + sizes.start_padding[1] + sizes.start_gap;
+        // One after the other, as they are drawn. Rounded together, a pixel can be missing, and the words are cut off.
+        let [left, right] = sizes.start_padding;
+        let around: i32 = [left, sizes.icon, sizes.start_gap, right]
+            .into_iter()
+            .map(|part| cx.px(part))
+            .sum();
         let words = cx.text(&TextSpec::new(face.words.as_str(), cx.text_style()));
         let words = words.size();
-        Size::new(
-            cx.px(around + cx.look.size.icon_small) + words.width,
-            words.height,
-        )
+        Size::new(around + words.width, words.height)
     }
 
     /// The taskbar ends at the edge of the display, so the ring has to be inside.

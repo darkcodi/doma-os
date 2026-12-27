@@ -109,14 +109,14 @@ svg.px { display: block; flex: none; }
 .balloon > svg { position: absolute; }
 
 /* ---- The bar and the desktop ---- */
-.bar { position: absolute; left: 0; right: 0; bottom: 0; height: 30px; background: var(--face); box-shadow: inset 0 1px var(--face), inset 0 2px var(--light); padding: 4px 2px 2px; display: flex; z-index: 700; }
-.bar > .vl, .bar > .grip { height: 24px; } .bar > .grip { height: 20px; margin-top: 2px; }
-.start { height: 24px; padding: 0 6px 0 4px; font-weight: 700; line-height: 22px; background: var(--face); box-shadow: var(--button); display: flex; gap: 4px; flex: none; } .start .ic { margin-top: 4px; } .start.on, .start:active { box-shadow: inset -1px -1px var(--light), inset 1px 1px var(--dark), inset -2px -2px var(--face), inset 2px 2px var(--shadow); } .start.on > * { position: relative; left: 1px; top: 1px; }
-.quick { width: 22px; height: 22px; margin-top: 1px; padding: 3px; } .quick:hover { box-shadow: var(--flat); }
+.bar { position: absolute; left: 0; right: 0; bottom: 0; height: 40px; background: var(--face); box-shadow: inset 0 1px var(--face), inset 0 2px var(--light); padding: 4px 2px 2px; display: flex; z-index: 700; }
+.bar > .vl, .bar > .grip { height: 34px; } .bar > .grip { height: 30px; margin-top: 2px; }
+.start { height: 34px; padding: 0 8px 0 5px; font-weight: 700; line-height: 32px; background: var(--face); box-shadow: var(--button); display: flex; gap: 5px; flex: none; } .start .ic { margin-top: 5px; } .start.on, .start:active { box-shadow: inset -1px -1px var(--light), inset 1px 1px var(--dark), inset -2px -2px var(--face), inset 2px 2px var(--shadow); } .start.on > * { position: relative; left: 1px; top: 1px; }
+.quick { width: 32px; height: 32px; margin-top: 1px; padding: 4px; } .quick:hover { box-shadow: var(--flat); }
 .wbtns { display: flex; gap: 3px; }
-.wbtn { flex: 0 1 160px; width: 160px; min-width: 0; height: 24px; background: var(--face); box-shadow: var(--button); display: flex; padding: 0 6px 0 4px; line-height: 22px; } .wbtn .ic { margin: 4px 4px 0 0; }
+.wbtn { flex: 0 1 180px; width: 180px; min-width: 0; height: 34px; background: var(--face); box-shadow: var(--button); display: flex; padding: 0 8px 0 5px; line-height: 32px; } .wbtn .ic { margin: 5px 5px 0 0; }
 .wbtn.on { background: var(--checker); box-shadow: inset -1px -1px var(--light), inset 1px 1px var(--dark), inset -2px -2px var(--face), inset 2px 2px var(--shadow); font-weight: 700; } .wbtn.on > * { position: relative; left: 1px; top: 1px; }
-.tray .time { margin-left: -1px; } .tray { height: 24px; box-shadow: var(--panel); display: flex; padding: 4px 7px 4px 7px; gap: 4px; flex: none; }
+.tray .time { width: 52px; margin: -7px 0 0 -4px; line-height: 14px; text-align: center; white-space: pre; } .tray { height: 34px; box-shadow: var(--panel); display: flex; padding: 9px 0 0 9px; gap: 8px; flex: none; }
 .desk { position: absolute; width: 75px; text-align: center; color: #fff; } .desk .ic { margin: 0 auto 5px; } .desk .lbl { display: inline-block; padding: 0 3px 1px; }
 
 /* ---- Explorer ---- */

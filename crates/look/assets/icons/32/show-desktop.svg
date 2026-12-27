@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+<defs><linearGradient id="show-desktop-32-1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5C92CB"/><stop offset="0.5" stop-color="#3A6EA5"/><stop offset="1" stop-color="#2A5788"/></linearGradient><linearGradient id="show-desktop-32-2" x1="0" y1="0" x2="1" y2="1"><stop offset="0.46" stop-color="#8A8A8A"/><stop offset="0.54" stop-color="#2A2A2A"/></linearGradient><linearGradient id="show-desktop-32-3" gradientUnits="userSpaceOnUse" x1="4" y1="5" x2="8" y2="9"><stop offset="0.15" stop-color="#FFE9A0"/><stop offset="0.4" stop-color="#FFE9A0"/><stop offset="0.45" stop-color="#F0B429"/><stop offset="0.7" stop-color="#F0B429"/><stop offset="0.75" stop-color="#B97A10"/></linearGradient></defs>
+<path d="M1.5 4.5h28v23h-28Z" fill="url(#show-desktop-32-1)" stroke="url(#show-desktop-32-2)" stroke-linejoin="round"/>
+<g shape-rendering="crispEdges"><path fill="#9CC2EA" d="M2 5h27v1H2zM2 6h1v17H2z"/>
+<path fill="#FFE9A0" d="M5 8h2v1H5zM5 9h5v1H5z"/><path fill="#F0B429" d="M5 10h5v2H5z"/><path fill="#9A6A08" d="M10 9h1v4h-1zM5 12h5v1H5z"/>
+<path fill="#FFFFFF" d="M5 15h4v5H5z"/><path fill="#7F93B5" d="M6 16h2v1H6zM6 18h2v1H6z"/><path fill="#1C2740" d="M9 16h1v5H9zM6 20h3v1H6z"/>
+<path fill="#FFFFFF" d="M2 23h27v1H2z"/><path fill="#D4D0C8" d="M2 24h27v3H2z"/><path fill="#808080" d="M2 26h27v1H2z"/>
+<path fill="#3E9B46" d="M3 24h4v2H3z"/><path fill="#1F5F27" d="M7 24h1v2H7z"/></g>
+<g transform="translate(15.5 13.5)"><g transform="translate(.5 .5)"><path d="M.5 14.5L1.5 10.5L4.5 13.5Z" fill="#F6E2BF" stroke="#3A2A12" stroke-linejoin="round"/>
+<rect x="0" y="14" width="1" height="1" fill="#1A1208"/>
+<rect x="1" y="13" width="1" height="1" fill="#1A1208"/>
+<path d="M1.5 10.5L10.5 1.5L13.5 4.5L4.5 13.5Z" fill="url(#show-desktop-32-3)" stroke="#3A2A12" stroke-linejoin="round"/>
+<path d="M9.5 2.5L10.5 1.5L13.5 4.5L12.5 5.5Z" fill="#DCE4EC" stroke="#3A2A12" stroke-linejoin="round"/>
+<path d="M10.5 1.5L11.5 .5H12.5L14.5 2.5V3.5L13.5 4.5Z" fill="#E8857A" stroke="#3A2A12" stroke-linejoin="round"/></g></g>
+</svg>

@@ -134,8 +134,8 @@ sizes! {
     }
     /// The taskbar.
     TaskbarSize {
-        height: f32, top: f32, side: f32, button: f32, button_width: f32, button_gap: f32, start_padding: [f32; 2],
-        start_gap: f32, quick: f32, tray_padding: f32, tray_gap: f32, tray_step: f32, switcher: f32, level: [f32; 2],
+        height: f32, top: f32, side: f32, button: f32, icon: f32, button_width: f32, button_gap: f32,
+        start_padding: [f32; 2], start_gap: f32, quick: f32, tray_padding: f32, tray_gap: f32, tray_step: f32, switcher: f32, level: [f32; 2],
     }
     /// Icons on the desktop.
     DeskSize {

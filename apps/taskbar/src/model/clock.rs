@@ -8,6 +8,11 @@ pub fn time(now: &ZonedDateTime) -> String {
     now.strftime("%H:%M").to_string()
 }
 
+/// `24 Dec`.
+pub fn day(now: &ZonedDateTime) -> String {
+    now.strftime("%-d %b").to_string()
+}
+
 /// `Thursday, 24 December 2026`.
 pub fn date(now: &ZonedDateTime) -> String {
     now.strftime("%A, %-d %B %Y").to_string()

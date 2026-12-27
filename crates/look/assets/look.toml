@@ -639,18 +639,19 @@ buttons = 95              # each of them
 width = 402
 height = 125
 [size.taskbar]
-height = 30
+height = 40               # as in Windows 10, so 60 pixels at a scale of 150%
 top = 4
 side = 2
-button = 24
-button-width = 160        # the most
+button = 34
+icon = 24                 # of the start button, the small ones beside it and the windows
+button-width = 180        # the most
 button-gap = 3
-start-padding = [4, 6]
-start-gap = 4
-quick = 22
+start-padding = [5, 8]
+start-gap = 5
+quick = 32
 tray-padding = 7
 tray-gap = 4
-tray-step = 20            # from the middle of a sign to the middle of the next
+tray-step = 24            # from the middle of a sign to the middle of the next
 switcher = 32             # icons of Alt+Tab
 level = [220, 40]         # the slider of a key: its width, and how far above the bar
 

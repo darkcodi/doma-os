@@ -18,11 +18,13 @@ const ABOVE: f32 = 4.0;
 /// So many lines of a missed notification show at once. Longer ones scroll.
 const MOST_LINES: usize = 14;
 /// A button with nothing but its icon. More windows than fit in this size are in a menu.
-const LEAST: f32 = 24.0;
+const LEAST: f32 = 34.0;
+/// How wide the clock is: room for `30 Sep` and a little around it, so that nothing moves when the day is another one.
+const CLOCK: f32 = 52.0;
 
 /// From the right edge of the display to the middle of the sign for notifications, which is beside the time. Their balloons
 /// come from another program and point there.
-pub const SIGN: f32 = 52.0;
+pub const SIGN: f32 = 66.0;
 
 /// The place of a sign where its panel opens. It is as high as the bar.
 pub fn place_of(control: &str) -> String {
@@ -58,7 +60,9 @@ impl Shown<'_> {
             let line = View::new()
                 .surface(Part::SeparatorDown)
                 .size(2.0, sizes.button);
-            let grip = View::new().surface(Part::Grip).size(3.0, 20.0);
+            let grip = View::new()
+                .surface(Part::Grip)
+                .size(3.0, sizes.button - 4.0);
             row([line.rigid(), grip.margins(2.0, 0.0, 0.0, 2.0).rigid()])
                 .align(Align::Start)
                 .rigid()
@@ -69,7 +73,8 @@ impl Shown<'_> {
         left.extend([near(), line(), gap(sizes.button_gap + 1.0)]);
         // The start button, the two lines and the gaps between them.
         let quick = left.len() as f32 - 7.0;
-        let left_width = 66.0 + 2.0 * 7.0 + 4.0 * sizes.button_gap + 1.0 + quick * sizes.quick;
+        let start = sizes.start_padding.iter().sum::<f32>() + sizes.icon + sizes.start_gap + 36.0;
+        let left_width = start + 2.0 * 7.0 + 4.0 * sizes.button_gap + 1.0 + quick * sizes.quick;
         let (tray, tray_width) = self.tray(cx);
         let room =
             cx.window_size().0 - left_width - tray_width - 2.0 * sizes.side - sizes.button_gap;
@@ -115,14 +120,14 @@ impl Shown<'_> {
             knob(row([drawing]).justify(Justify::Center), Knob::default())
                 .size(size, size)
                 .rigid()
-                .margins(1.0, 0.0, 0.0, 0.0)
+                .margins((cx.look().size.taskbar.button - size) / 2.0, 0.0, 0.0, 0.0)
                 .surface(Part::Quick)
                 .id(id)
                 .role(Kit::Button)
                 .tooltip(name.as_str())
                 .name(name)
         };
-        let size = cx.look().size.icon_small;
+        let size = cx.look().size.taskbar.icon;
         let desktop = small(
             "taskbar.show-desktop".into(),
             "Show the desktop".into(),
@@ -213,12 +218,15 @@ impl Shown<'_> {
         // Each sign has the room up to the next one, so that the pointer always is on one of them.
         let beside = sizes.tray_padding - sizes.tray_gap / 2.0;
         let time = crate::model::clock::time(self.model.now());
+        let day = crate::model::clock::day(self.model.now());
+        let both = column([text(time.as_str()), text(day)].map(|line| line.text(Type::Label)))
+            .align(Align::Center);
         let clock = knob(
-            row([text(time.as_str()), popup_place("taskbar.clock")]),
+            row([both, popup_place("taskbar.clock")]).justify(Justify::Center),
             Knob::default(),
         )
+        .width(CLOCK)
         .height(sizes.button)
-        .paddings(0.0, sizes.tray_padding, 0.0, 1.0)
         .rigid()
         .id("taskbar.clock")
         .role(Kit::Button)
@@ -231,8 +239,7 @@ impl Shown<'_> {
         let items = self.model.items().into_iter();
         parts.extend(items.map(|(id, item)| self.item(id, item, cx)));
         parts.extend(self.model.signs().iter().map(|sign| self.sign(sign, cx)));
-        // The time in even digits, with what is around it.
-        let width = beside + parts.len() as f32 * sizes.tray_step + 1.0 + 31.0 + sizes.tray_padding;
+        let width = beside + parts.len() as f32 * sizes.tray_step + CLOCK;
         parts.push(clock);
         let tray = row(parts)
             .height(sizes.button)

@@ -250,17 +250,17 @@ fn it_looks_like_the_design() {
             "Home",
         ]
     );
-    assert_eq!(desk.app.size_of("taskbar"), (1440.0, 30.0));
+    assert_eq!(desk.app.size_of("taskbar"), (1440.0, 40.0));
     let place = |id: &str| {
         let bounds = desk.app.node(id).bounds;
         (bounds.x, bounds.y, bounds.width, bounds.height)
     };
     // As measured in design/index.html.
-    assert_eq!(place("taskbar.start"), (2.0, 4.0, 65.0, 24.0));
-    assert_eq!(place("taskbar.window.0"), (182.0, 4.0, 160.0, 24.0));
-    assert_eq!(place("taskbar.window.3"), (671.0, 4.0, 160.0, 24.0));
-    // The signs are 20 apart, and the last one is beside the time.
-    assert_eq!(place("tray.wifi").0, place("taskbar.changes").0 + 20.0);
+    assert_eq!(place("taskbar.start"), (2.0, 4.0, 77.0, 34.0));
+    assert_eq!(place("taskbar.window.0"), (234.0, 4.0, 180.0, 34.0));
+    assert_eq!(place("taskbar.window.3"), (783.0, 4.0, 180.0, 34.0));
+    // The signs are 24 apart, and the last one is beside the time.
+    assert_eq!(place("tray.wifi").0, place("taskbar.changes").0 + 24.0);
     assert_eq!(desk.app.node("taskbar.clock").name, "14:05");
     let node = desk.app.node("taskbar.changes");
     assert_eq!(
@@ -861,7 +861,7 @@ fn many_windows_get_narrower_buttons_and_then_a_menu() {
         let bounds = desk.app.node(&format!("taskbar.window.{n}")).bounds;
         (bounds.width, bounds.x + bounds.width)
     };
-    assert!((90.0..=93.0).contains(&wide(&desk, 0).0));
+    assert!((80.0..=93.0).contains(&wide(&desk, 0).0));
     let tray = desk.app.node("taskbar.changes").bounds.x;
     assert!(wide(&desk, 11).1 <= tray - 5.0);
 
@@ -869,9 +869,9 @@ fn many_windows_get_narrower_buttons_and_then_a_menu() {
     desk.save("too-many");
     let shown = (0..80).take_while(|n| desk.app.has(&format!("taskbar.window.{n}")));
     let shown = shown.count();
-    assert!((30..60).contains(&shown), "{shown}");
+    assert!((20..60).contains(&shown), "{shown}");
     let more = format!("taskbar.more.{shown}");
-    assert!(desk.app.node(&more).bounds.x + 24.0 <= tray - 5.0);
+    assert!(desk.app.node(&more).bounds.x + 34.0 <= tray - 5.0);
     desk.app.click(&more);
     desk.app.click("taskbar.window.79");
     let told = desk.app.told_desktop.last();
