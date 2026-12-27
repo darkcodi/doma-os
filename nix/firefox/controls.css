@@ -1,0 +1,35 @@
+/* Buttons and fields as Doma draws them, also inside of the controls that Firefox builds itself. */
+@media -moz-pref("extensions.activeThemeID", "default-theme@mozilla.org") or (not -moz-pref("extensions.activeThemeID")) {
+  :is(.footer-button, .popup-notification-primary-button, .popup-notification-secondary-button, dialog button),
+  .button-background:is([type="default"], [type="primary"], [type="destructive"], [type="icon"]) {
+    border-color: transparent !important;
+    background: var(--doma-face) !important;
+    background-clip: border-box !important;
+    color: var(--doma-ink) !important;
+    font-weight: 400 !important;
+    box-shadow: var(--doma-button) !important;
+    &:is([default], [type="primary"]) {
+      outline: var(--doma-line) solid var(--doma-ink) !important;
+      outline-offset: 0 !important;
+    }
+  }
+  button:hover:active > .button-background:is([type="default"], [type="primary"], [type="destructive"], [type="icon"]) {
+    box-shadow: var(--doma-pressed) !important;
+  }
+  button[disabled] > .button-background {
+    opacity: 1 !important;
+    color: var(--doma-ink-off) !important;
+    text-shadow: var(--doma-line) var(--doma-line) var(--doma-light) !important;
+  }
+  input:is([type="text"], [type="search"], [type="password"], [type="url"], [type="number"], [type="email"]):not(
+      .urlbar-input,
+      .searchbar-textbox
+    ),
+  .search-handoff-button,
+  textarea {
+    border-color: transparent !important;
+    background-color: var(--doma-doc) !important;
+    box-shadow: var(--doma-sunk) !important;
+    outline: none !important;
+  }
+}

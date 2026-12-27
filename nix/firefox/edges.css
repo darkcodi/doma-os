@@ -1,0 +1,24 @@
+/* The edges of `[surface]` in look.toml, for Firefox's window and for its own pages. */
+:root {
+  /* One line of Doma: a logical pixel, rounded as Doma's own programs round it, to 2 real ones at 150%. */
+  --doma-line: round(1px, env(hairline, 1px));
+  /* The edges of `[surface]` in look.toml. What stands first is on top. */
+  --doma-window: inset calc(-1 * var(--doma-line)) calc(-1 * var(--doma-line)) var(--doma-dark),
+    inset var(--doma-line) var(--doma-line) var(--doma-face),
+    inset calc(-2 * var(--doma-line)) calc(-2 * var(--doma-line)) var(--doma-shadow),
+    inset calc(2 * var(--doma-line)) calc(2 * var(--doma-line)) var(--doma-light);
+  --doma-button: inset calc(-1 * var(--doma-line)) calc(-1 * var(--doma-line)) var(--doma-dark),
+    inset var(--doma-line) var(--doma-line) var(--doma-light),
+    inset calc(-2 * var(--doma-line)) calc(-2 * var(--doma-line)) var(--doma-shadow);
+  --doma-pressed: inset 0 0 0 var(--doma-line) var(--doma-shadow);
+  --doma-sunk: inset calc(-1 * var(--doma-line)) calc(-1 * var(--doma-line)) var(--doma-light),
+    inset var(--doma-line) var(--doma-line) var(--doma-shadow),
+    inset calc(-2 * var(--doma-line)) calc(-2 * var(--doma-line)) var(--doma-face),
+    inset calc(2 * var(--doma-line)) calc(2 * var(--doma-line)) var(--doma-dark);
+  --doma-flat: inset calc(-1 * var(--doma-line)) calc(-1 * var(--doma-line)) var(--doma-shadow),
+    inset var(--doma-line) var(--doma-line) var(--doma-light);
+  --doma-panel: inset calc(-1 * var(--doma-line)) calc(-1 * var(--doma-line)) var(--doma-light),
+    inset var(--doma-line) var(--doma-line) var(--doma-shadow);
+  --doma-checks: repeating-conic-gradient(var(--doma-light) 0 25%, transparent 0 50%) 0 0 / calc(2 * var(--doma-line))
+    calc(2 * var(--doma-line));
+}

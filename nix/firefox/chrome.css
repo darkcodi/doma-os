@@ -4,32 +4,10 @@
  *   Mozilla draws it.
  * - What can be said with a variable of Firefox is said that way. The rest are colors, corners, edges and heights. Nothing is
  *   hidden and nothing changes its place, so a newer Firefox can at worst look like Firefox again in some place.
- * - The signs for a safe connection, warnings and questions about permissions keep Firefox's own pictures and colors.
+ * - A private window keeps the dark violet of Firefox, so that nobody takes it for another one.
  */
 @media -moz-pref("extensions.activeThemeID", "default-theme@mozilla.org") {
   :root:not([lwtheme]) {
-    /* One line of Doma: a logical pixel, rounded as Doma's own programs round it, to 2 real ones at 150%. */
-    --doma-line: round(1px, env(hairline, 1px));
-    /* The edges of `[surface]` in look.toml. What stands first is on top. */
-    --doma-window: inset calc(-1 * var(--doma-line)) calc(-1 * var(--doma-line)) var(--doma-dark),
-      inset var(--doma-line) var(--doma-line) var(--doma-face),
-      inset calc(-2 * var(--doma-line)) calc(-2 * var(--doma-line)) var(--doma-shadow),
-      inset calc(2 * var(--doma-line)) calc(2 * var(--doma-line)) var(--doma-light);
-    --doma-button: inset calc(-1 * var(--doma-line)) calc(-1 * var(--doma-line)) var(--doma-dark),
-      inset var(--doma-line) var(--doma-line) var(--doma-light),
-      inset calc(-2 * var(--doma-line)) calc(-2 * var(--doma-line)) var(--doma-shadow);
-    --doma-pressed: inset 0 0 0 var(--doma-line) var(--doma-shadow);
-    --doma-sunk: inset calc(-1 * var(--doma-line)) calc(-1 * var(--doma-line)) var(--doma-light),
-      inset var(--doma-line) var(--doma-line) var(--doma-shadow),
-      inset calc(-2 * var(--doma-line)) calc(-2 * var(--doma-line)) var(--doma-face),
-      inset calc(2 * var(--doma-line)) calc(2 * var(--doma-line)) var(--doma-dark);
-    --doma-flat: inset calc(-1 * var(--doma-line)) calc(-1 * var(--doma-line)) var(--doma-shadow),
-      inset var(--doma-line) var(--doma-line) var(--doma-light);
-    --doma-panel: inset calc(-1 * var(--doma-line)) calc(-1 * var(--doma-line)) var(--doma-light),
-      inset var(--doma-line) var(--doma-line) var(--doma-shadow);
-    --doma-checks: repeating-conic-gradient(var(--doma-light) 0 25%, transparent 0 50%) 0 0 / calc(2 * var(--doma-line))
-      calc(2 * var(--doma-line));
-
     /* No round corners. */
     --border-radius-xsmall: 0px !important;
     --border-radius-small: 0px !important;
@@ -48,7 +26,7 @@
     --tab-min-height: 22px !important;
     --tab-margin-block: 1px !important;
     --tab-content-button-size: 18px !important;
-    --tab-content-button-padding: 3px !important;
+    --tab-content-button-padding: 5px !important;
     --urlbar-height: 22px !important;
     --urlbar-padding-block: 2px !important;
     --toolbarbutton-padding-inner: 3px !important;
@@ -163,6 +141,43 @@
       }
     }
 
+    /* As wide as there is room, and the grips at the left of each bar. */
+    #nav-bar:not([customizing]) toolbarspring {
+      max-width: 2px !important;
+    }
+    :is(#nav-bar, #PersonalToolbar)::before,
+    #toolbar-menubar:not([autohide])::before {
+      content: "";
+      flex: none;
+      width: 3px;
+      margin: 2px 4px 2px 2px;
+      box-shadow: var(--doma-flat);
+    }
+
+    /* The box that offers to sign in, in the colors of Doma's balloons. */
+    #appMenu-fxa-sign-in-promo {
+      --promo-background-color-vibrant: var(--doma-tip) !important;
+      --promo-background-color: var(--doma-tip) !important;
+      --promo-border-color-vibrant: var(--doma-tip-edge) !important;
+      --promo-border-color: var(--doma-tip-edge) !important;
+      --promo-heading-text-color-vibrant: var(--doma-ink) !important;
+      --promo-message-text-color-vibrant: var(--doma-ink) !important;
+      background-color: var(--doma-tip) !important;
+      color: var(--doma-ink) !important;
+      outline: var(--doma-line) solid var(--doma-tip-edge) !important;
+    }
+    #appMenu-popup toolbarseparator {
+      border-image: none !important;
+      --panel-separator-zap-gradient: none !important;
+    }
+    tooltip {
+      --panel-background-color: var(--doma-tip) !important;
+      --panel-text-color: var(--doma-ink) !important;
+      --panel-border-color: var(--doma-tip-edge) !important;
+      --panel-box-shadow: none !important;
+      --panel-padding: 2px 4px !important;
+    }
+
     /* Fields are sunk. */
     :is(.urlbar, #searchbar) {
       font-size: 1em !important;
@@ -219,26 +234,6 @@
       }
     }
 
-    /* Buttons in questions and panels. */
-    :is(.footer-button, .popup-notification-primary-button, .popup-notification-secondary-button, dialog button) {
-      border: none !important;
-      background-color: var(--doma-face) !important;
-      color: var(--doma-ink) !important;
-      font-weight: normal !important;
-      box-shadow: var(--doma-button) !important;
-      &[default] {
-        outline: var(--doma-line) solid var(--doma-ink) !important;
-      }
-      &:hover:active {
-        box-shadow: var(--doma-pressed) !important;
-      }
-      &[disabled] {
-        opacity: 1 !important;
-        color: var(--doma-ink-off) !important;
-        text-shadow: var(--doma-line) var(--doma-line) var(--doma-light) !important;
-      }
-    }
-
     /* Where a link goes, in the lower corner of the page. */
     #statuspanel-label {
       border: none !important;
@@ -248,3 +243,5 @@
     }
   }
 }
+
+/* controls.css */

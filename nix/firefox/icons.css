@@ -1,0 +1,452 @@
+
+/* Doma's own pictures instead of Firefox's. Each is named by the part it belongs to, or by the address of Firefox's own
+ * picture. If a newer Firefox calls one of them something else, that place has Firefox's picture again.
+ *
+ * What says that a camera, a microphone, the screen or a place is in use keeps Firefox's signs, and so does whatever warns. */
+@media -moz-pref("extensions.activeThemeID", "default-theme@mozilla.org") {
+  :root:not([lwtheme]) {
+    /* The tool bars */
+    #back-button {
+      list-style-image: var(--doma-icon-back) !important;
+    }
+    #forward-button {
+      list-style-image: var(--doma-icon-forward) !important;
+    }
+    #reload-button {
+      list-style-image: var(--doma-icon-refresh) !important;
+    }
+    #stop-button {
+      list-style-image: var(--doma-icon-error) !important;
+    }
+    #home-button {
+      list-style-image: var(--doma-icon-home) !important;
+    }
+    #sidebar-button {
+      list-style-image: var(--doma-icon-side-bar) !important;
+    }
+    #alltabs-button {
+      list-style-image: var(--doma-icon-all-tabs) !important;
+    }
+    :is(#tabs-newtab-button, #new-tab-button, #vertical-tabs-newtab-button) {
+      list-style-image: var(--doma-icon-new-tab) !important;
+    }
+    #new-window-button {
+      list-style-image: var(--doma-icon-app) !important;
+    }
+    #privatebrowsing-button {
+      list-style-image: var(--doma-icon-private-window) !important;
+    }
+    #unified-extensions-button {
+      list-style-image: var(--doma-icon-puzzle) !important;
+    }
+    #PanelUI-menu-button {
+      list-style-image: var(--doma-icon-menu) !important;
+    }
+    #bookmarks-menu-button {
+      list-style-image: var(--doma-icon-favorites) !important;
+    }
+    #history-panelmenu {
+      list-style-image: var(--doma-icon-history) !important;
+    }
+    #downloads-button {
+      list-style-image: var(--doma-icon-downloads) !important;
+    }
+    #library-button {
+      list-style-image: var(--doma-icon-documents) !important;
+    }
+    #print-button {
+      list-style-image: var(--doma-icon-print) !important;
+    }
+    #save-page-button {
+      list-style-image: var(--doma-icon-save) !important;
+    }
+    #open-file-button {
+      list-style-image: var(--doma-icon-folder-open) !important;
+    }
+    #find-button {
+      list-style-image: var(--doma-icon-search) !important;
+    }
+    #fullscreen-button {
+      list-style-image: var(--doma-icon-full-screen) !important;
+    }
+    #preferences-button {
+      list-style-image: var(--doma-icon-settings) !important;
+    }
+    #logins-button {
+      list-style-image: var(--doma-icon-key) !important;
+    }
+    #appMenu-fullscreen-button2 {
+      list-style-image: var(--doma-icon-full-screen) !important;
+    }
+    #cut-button {
+      list-style-image: var(--doma-icon-cut) !important;
+    }
+    #copy-button {
+      list-style-image: var(--doma-icon-copy) !important;
+    }
+    #paste-button {
+      list-style-image: var(--doma-icon-paste) !important;
+    }
+    #characterencoding-button {
+      list-style-image: var(--doma-icon-font) !important;
+    }
+    :is(#reset-pbm-toolbar-button, #fire-button) {
+      list-style-image: var(--doma-icon-fire) !important;
+    }
+    :is(#send-tab-button, #sync-button) {
+      list-style-image: var(--doma-icon-phone) !important;
+    }
+    /* Nobody is signed in. Whoever is has a picture of their own, and it is square. */
+    &[fxastatus="not_configured"] #fxa-avatar-image {
+      list-style-image: var(--doma-icon-person) !important;
+    }
+    #fxa-avatar-image {
+      border-radius: 0 !important;
+    }
+    :is(#star-button, #pageAction-panel-bookmark) {
+      list-style-image: var(--doma-icon-star-off) !important;
+      &[starred] {
+        list-style-image: var(--doma-icon-star) !important;
+      }
+    }
+    .urlbar-go-button {
+      list-style-image: var(--doma-icon-go) !important;
+    }
+    .tab-close-button {
+      list-style-image: var(--doma-glyph-close) !important;
+    }
+    .toolbarbutton-1[disabled] > .toolbarbutton-icon {
+      filter: grayscale(1) opacity(0.5) drop-shadow(var(--doma-line) var(--doma-line) var(--doma-light)) !important;
+    }
+    /* Firefox changes Reload into Stop, and lets the flame grow, in small films with its own pictures. */
+    :is(#stop-reload-button, #fire-button) .toolbarbutton-animatable-box {
+      display: none !important;
+    }
+
+    /* The shield. Each state has a shape of its own, not only a color. The one that says "all is well" is there only if
+     * Firefox says exactly that: if a newer Firefox knows one more state, its own sign for it shows, and not this. */
+    #trust-icon-container {
+      &:is(
+        [class="secure"],
+        [class="secure entry-page"],
+        [class="entry-page secure"],
+        [class="secure has-blocked-trackers"],
+        [class="has-blocked-trackers secure"],
+        [class="secure entry-page has-blocked-trackers"],
+        [class="secure has-blocked-trackers entry-page"],
+        [class="entry-page secure has-blocked-trackers"],
+        [class="entry-page has-blocked-trackers secure"],
+        [class="has-blocked-trackers secure entry-page"],
+        [class="has-blocked-trackers entry-page secure"]
+      ) {
+        list-style-image: var(--doma-icon-shield-on) !important;
+      }
+      &[class="scanning"] {
+        list-style-image: var(--doma-icon-shield) !important;
+      }
+      &.insecure {
+        list-style-image: var(--doma-icon-shield-broken) !important;
+      }
+      &.inactive:not(.insecure) {
+        list-style-image: var(--doma-icon-shield-off) !important;
+      }
+      &.warning {
+        list-style-image: var(--doma-icon-shield-warning) !important;
+      }
+      &.breached::after {
+        background-image: var(--doma-icon-shield-warning) !important;
+      }
+    }
+
+    /* Bookmarks */
+    .bookmark-item[container] {
+      --bookmark-item-icon: var(--doma-icon-folder) !important;
+      &[query] {
+        --bookmark-item-icon: var(--doma-icon-recent) !important;
+      }
+      &[tagContainer] {
+        --bookmark-item-icon: var(--doma-icon-tag) !important;
+      }
+    }
+
+    /* Menus have room for a picture at the left, as Doma's have, and the entries that Doma has one for show it. In some menus,
+     * Firefox makes the room itself. */
+    :is(#main-menubar, #contentAreaContextMenu, #tabContextMenu, #toolbar-context-menu, #placesContext),
+    #appMenu-mainView .panel-subview-body {
+      :is(menu, menuitem, .subviewbutton) {
+        background-repeat: no-repeat !important;
+        background-size: 16px !important;
+        background-position: 4px center !important;
+        &:-moz-locale-dir(rtl) {
+          background-position-x: right 4px !important;
+        }
+      }
+    }
+    :is(#main-menubar menupopup, #contentAreaContextMenu, #tabContextMenu, #toolbar-context-menu, #placesContext):not([needsgutter])
+      > :is(menu, menuitem):not(.menuitem-iconic, .menu-iconic, [image]),
+    #appMenu-mainView .panel-subview-body > .subviewbutton:not([image], .panel-banner-item, .subviewbutton-iconic) {
+      padding-inline-start: 25px !important;
+    }
+    :is(#appMenu-new-tab-button2, #menu_newNavigatorTab, #context_openANewTab, #context-openlinkintab, #toolbar-context-openANewTab) {
+      background-image: var(--doma-icon-new-tab) !important;
+    }
+    :is(#appMenu-new-window-button2, #menu_newNavigator, #context-openlink) {
+      background-image: var(--doma-icon-app) !important;
+    }
+    :is(#appMenu-new-private-window-button2, #menu_newPrivateWindow, #context-openlinkprivate) {
+      background-image: var(--doma-icon-private-window) !important;
+    }
+    :is(#appMenu-history-button) {
+      background-image: var(--doma-icon-history) !important;
+    }
+    :is(#appMenu-bookmarks-button, #menu_bookmarkThisPage, #context-bookmarklink, #context_bookmarkTab) {
+      background-image: var(--doma-icon-favorites) !important;
+    }
+    :is(#appMenu-tab-groups-button, #context_moveTabToNewGroup, #context_moveTabToGroup) {
+      background-image: var(--doma-icon-tabs) !important;
+    }
+    :is(#appMenu-downloads-button, #menu_openDownloads) {
+      background-image: var(--doma-icon-downloads) !important;
+    }
+    :is(#appMenu-passwords-button, #menu_openPasswords, #fill-login) {
+      background-image: var(--doma-icon-key) !important;
+    }
+    :is(#appMenu-extensions-themes-button, #menu_openAddons) {
+      background-image: var(--doma-icon-puzzle) !important;
+    }
+    :is(#appMenu-print-button2, #menu_print, #context-print-selection) {
+      background-image: var(--doma-icon-print) !important;
+    }
+    :is(#appMenu-save-file-button2, #menu_savePage, #context-savepage, #context-savelink, #context-saveimage) {
+      background-image: var(--doma-icon-save) !important;
+    }
+    :is(#appMenu-translate-button, #cmd_translate, #context-translate-selection) {
+      background-image: var(--doma-icon-language) !important;
+    }
+    :is(#appMenu-find-button2, #menu_find, #context-searchselect) {
+      background-image: var(--doma-icon-search) !important;
+    }
+    :is(#appMenu-settings-button, #menu_preferences) {
+      background-image: var(--doma-icon-settings) !important;
+    }
+    :is(#appMenu-more-button2, #browserToolsMenu) {
+      background-image: var(--doma-icon-services) !important;
+    }
+    :is(#appMenu-help-button2, #menu_openHelp) {
+      background-image: var(--doma-icon-question) !important;
+    }
+    :is(#appMenu-quit-button2, #menu_FileQuitItem) {
+      background-image: var(--doma-icon-sign-out) !important;
+    }
+    :is(#menu_openFile) {
+      background-image: var(--doma-icon-folder-open) !important;
+    }
+    :is(#context-undo, #menu_undo) {
+      background-image: var(--doma-icon-undo) !important;
+    }
+    :is(#context-cut, #menu_cut) {
+      background-image: var(--doma-icon-cut) !important;
+    }
+    :is(#context-copy, #menu_copy, #context-copylink, #context-copyimage) {
+      background-image: var(--doma-icon-copy) !important;
+    }
+    :is(#context-paste, #menu_paste) {
+      background-image: var(--doma-icon-paste) !important;
+    }
+    :is(#context-delete, #menu_delete) {
+      background-image: var(--doma-icon-delete) !important;
+    }
+    :is(#context-take-screenshot) {
+      background-image: var(--doma-icon-pictures) !important;
+    }
+    :is(#context-viewsource, #context-viewpartialsource-selection) {
+      background-image: var(--doma-icon-code) !important;
+    }
+    :is(#context-ask-chat, #context_askChat) {
+      background-image: var(--doma-icon-wizard) !important;
+    }
+    :is(#context_reloadTab, #context_reloadSelectedTabs) {
+      background-image: var(--doma-icon-refresh) !important;
+    }
+    :is(#context-sendlinktodevice, #context-sendpagetodevice, #context_sendTabToDevice) {
+      background-image: var(--doma-icon-phone) !important;
+    }
+    /* The row at the top of a page's menu */
+    #context-back {
+      --menuitem-icon: var(--doma-icon-back) !important;
+    }
+    #context-forward {
+      --menuitem-icon: var(--doma-icon-forward) !important;
+    }
+    #context-reload {
+      --menuitem-icon: var(--doma-icon-refresh) !important;
+    }
+    #context-stop {
+      --menuitem-icon: var(--doma-icon-error) !important;
+    }
+    #context-bookmarkpage {
+      --menuitem-icon: var(--doma-icon-star-off) !important;
+      &[starred] {
+        --menuitem-icon: var(--doma-icon-star) !important;
+      }
+    }
+    #context-navigation > menuitem {
+      &[disabled] > .menu-icon {
+        filter: grayscale(1) opacity(0.5) drop-shadow(var(--doma-line) var(--doma-line) var(--doma-light)) !important;
+      }
+      &[_moz-menuactive]:not([disabled]) {
+        background-color: transparent !important;
+        box-shadow: var(--doma-flat) !important;
+      }
+    }
+    /* Ticks, dots and small triangles */
+    menupopup > menuitem:is([type="checkbox"], [type="radio"], [checked]) > .menu-icon {
+      appearance: none !important;
+      background: center / 7px var(--doma-glyph-check) no-repeat !important;
+      visibility: hidden !important;
+    }
+    menupopup > menuitem[type="radio"] > .menu-icon {
+      background: center / 6px var(--doma-glyph-dot) no-repeat !important;
+    }
+    menupopup > menuitem[checked]:not([checked="false"]) > .menu-icon {
+      visibility: inherit !important;
+    }
+    menupopup > menu::after,
+    :is(.PanelUI-subView, .widget-overflow-list) .subviewbutton-nav::after {
+      content: "" !important;
+      flex: none !important;
+      width: 4px !important;
+      height: 7px !important;
+      background: currentColor !important;
+      mask: var(--doma-glyph-right) center / 100% no-repeat !important;
+    }
+  }
+
+  /* In panels and the side bar, by the address of the picture that Firefox has there */
+  img[src="chrome://browser/skin/fxa/avatar-empty.svg"],
+  img[src="chrome://browser/skin/fxa/avatar.svg"] {
+    content: var(--doma-icon-person) !important;
+  }
+  img[src="chrome://browser/skin/home.svg"] {
+    content: var(--doma-icon-home) !important;
+  }
+  img[src="chrome://browser/skin/preferences/category-search.svg"],
+  img[src="chrome://global/skin/icons/search-glass.svg"] {
+    content: var(--doma-icon-search) !important;
+  }
+  img[src="chrome://browser/skin/preferences/category-privacy-security.svg"],
+  img[src="chrome://mozapps/skin/extensions/category-sitepermission.svg"] {
+    content: var(--doma-icon-lock) !important;
+  }
+  img[src="chrome://browser/skin/login.svg"] {
+    content: var(--doma-icon-key) !important;
+  }
+  img[src="chrome://browser/skin/preferences/category-general.svg"],
+  img[src="chrome://global/skin/icons/settings.svg"] {
+    content: var(--doma-icon-settings) !important;
+  }
+  img[src="chrome://browser/skin/customize.svg"],
+  img[src="chrome://browser/skin/contrast.svg"],
+  img[src="chrome://mozapps/skin/extensions/category-themes.svg"] {
+    content: var(--doma-icon-appearance) !important;
+  }
+  img[src="chrome://global/skin/icons/eye.svg"] {
+    content: var(--doma-icon-eye) !important;
+  }
+  img[src="chrome://browser/skin/downloads/downloads.svg"] {
+    content: var(--doma-icon-downloads) !important;
+  }
+  img[src="chrome://browser/skin/tabs.svg"] {
+    content: var(--doma-icon-tabs) !important;
+  }
+  img[src="chrome://global/skin/icons/cursor-arrow.svg"] {
+    content: var(--doma-icon-tabs) !important;
+  }
+  img[src="chrome://browser/skin/preferences/category-accessibility.svg"] {
+    content: var(--doma-icon-accessibility) !important;
+  }
+  img[src="chrome://browser/skin/translations.svg"],
+  img[src="chrome://mozapps/skin/extensions/category-languages.svg"] {
+    content: var(--doma-icon-language) !important;
+  }
+  img[src="chrome://global/skin/icons/highlights.svg"],
+  img[src="chrome://browser/skin/labs-16.svg"] {
+    content: var(--doma-icon-wizard) !important;
+  }
+  img[src="chrome://browser/skin/permissions.svg"],
+  img[src="chrome://mozapps/skin/extensions/category-plugins.svg"] {
+    content: var(--doma-icon-services) !important;
+  }
+  img[src="chrome://browser/skin/history.svg"] {
+    content: var(--doma-icon-history) !important;
+  }
+  img[src="chrome://browser/skin/sync.svg"],
+  img[src="chrome://global/skin/icons/reload.svg"] {
+    content: var(--doma-icon-refresh) !important;
+  }
+  img[src="chrome://browser/skin/import.svg"] {
+    content: var(--doma-icon-get) !important;
+  }
+  img[src="chrome://global/skin/icons/open-in-new.svg"] {
+    content: var(--doma-icon-open-outside) !important;
+  }
+  img[src="chrome://global/skin/icons/organizational-unit.svg"] {
+    content: var(--doma-icon-computers) !important;
+  }
+  img[src="chrome://global/skin/icons/delete.svg"] {
+    content: var(--doma-icon-trash) !important;
+  }
+  img[src="chrome://global/skin/icons/edit-copy.svg"] {
+    content: var(--doma-icon-copy) !important;
+  }
+  img[src="chrome://global/skin/icons/help.svg"] {
+    content: var(--doma-icon-question) !important;
+  }
+  img[src="chrome://global/skin/icons/info-filled.svg"],
+  img[src="chrome://global/skin/icons/info.svg"] {
+    content: var(--doma-icon-info) !important;
+  }
+  img[src="chrome://browser/skin/window.svg"] {
+    content: var(--doma-icon-app) !important;
+  }
+  img[src="chrome://browser/skin/payment-methods-16.svg"] {
+    content: var(--doma-icon-card) !important;
+  }
+  img[src="chrome://browser/skin/personal-info-16.svg"] {
+    content: var(--doma-icon-note) !important;
+  }
+  img[src="chrome://browser/skin/topsites.svg"],
+  img[src="chrome://browser/skin/bookmark.svg"],
+  img[src="chrome://global/skin/icons/trophy.svg"],
+  img[src="chrome://mozapps/skin/extensions/category-discover.svg"] {
+    content: var(--doma-icon-star) !important;
+  }
+  img[src="chrome://browser/skin/bookmark-hollow.svg"] {
+    content: var(--doma-icon-favorites) !important;
+  }
+  img[src="chrome://browser/skin/device-desktop.svg"] {
+    content: var(--doma-icon-computer) !important;
+  }
+  img[src="chrome://browser/skin/device-phone.svg"] {
+    content: var(--doma-icon-phone) !important;
+  }
+  img[src="chrome://global/skin/icons/defaultFavicon.svg"] {
+    content: var(--doma-icon-web) !important;
+  }
+  img[src="chrome://devtools/skin/images/globe.svg"] {
+    content: var(--doma-icon-browser) !important;
+  }
+  img[src="chrome://mozapps/skin/extensions/extension.svg"],
+  img[src="chrome://mozapps/skin/extensions/category-extensions.svg"] {
+    content: var(--doma-icon-puzzle) !important;
+  }
+  img[src="chrome://mozapps/skin/extensions/category-dictionaries.svg"] {
+    content: var(--doma-icon-text) !important;
+  }
+  img[src="chrome://mozapps/skin/extensions/category-available.svg"] {
+    content: var(--doma-icon-updates) !important;
+  }
+  img[src="chrome://mozapps/skin/extensions/category-recent.svg"] {
+    content: var(--doma-icon-recent) !important;
+  }
+}

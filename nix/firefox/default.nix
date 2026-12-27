@@ -117,18 +117,42 @@ let
       }
       .${builtins.typeOf value};
   };
-  # Doma's icons of 16 pixels, as text in the style sheet. So it needs no other file.
-  icon =
-    name:
-    "url(\"data:image/svg+xml,${lib.escapeURL (builtins.readFile ../../crates/look/assets/icons/16/${name}.svg)}\")";
-  # Doma's colors and icons, and then what uses them.
+  # An icon of 16 pixels or a sign of Doma, as text in the style sheet, so that it needs no other file. Where Firefox gives an
+  # icon no size, it has its own. A sign has the size of its place.
+  picture =
+    folder: name:
+    let
+      drawing = builtins.readFile ../../crates/look/assets/${folder}/${name}.svg;
+      sized = lib.replaceStrings [ "<svg " ] [ "<svg width='16' height='16' " ] drawing;
+    in
+    "url(\"data:image/svg+xml,${lib.escapeURL (if folder == "glyphs" then drawing else sized)}\")";
+  # The pictures that a style sheet names, such as `--doma-icon-star`.
+  named =
+    kind: text:
+    lib.unique (
+      map lib.head (lib.filter lib.isList (builtins.split "--doma-${kind}-([a-z0-9-]+)" text))
+    );
+  # Doma's colors, and the pictures that the files name, and then the files.
   sheet =
-    icons: files:
+    files:
+    let
+      text = lib.replaceStrings [ "/* controls.css */" ] [ (builtins.readFile ./controls.css) ] (
+        lib.concatMapStrings builtins.readFile files
+      );
+      pictures =
+        kind: folder:
+        lib.concatMapStrings (name: "  --doma-${kind}-${name}: ${picture folder name};\n") (
+          named kind text
+        );
+    in
     ":root {\n"
     + lib.concatMapStrings (name: "  --doma-${name}: ${color name};\n") (lib.attrNames look.color)
-    + lib.concatMapStrings (name: "  --doma-icon-${name}: ${icon name};\n") icons
+    + pictures "icon" "icons/16"
+    + pictures "glyph" "glyphs"
     + "}\n"
-    + lib.concatMapStrings builtins.readFile files;
+    + text;
+  folder = "/etc/firefox/doma";
+  pageIcons = named "icon" (builtins.readFile ./pages.css);
 in
 {
   # The preferences for the policy `Preferences`. What the person has set goes first.
@@ -153,20 +177,29 @@ in
   );
 
   # The style sheet of Firefox's own window, `chrome/userChrome.css` in the folder of a profile.
-  chrome =
-    sheet
-      [
-        "back"
-        "forward"
-        "refresh"
-        "error"
-        "home"
-        "print"
-      ]
-      [
-        ./chrome.css
-        ./classic.css
-      ];
-  # And that of its own pages, `chrome/userContent.css`.
-  content = sheet [ ] [ ./pages.css ];
+  chrome = sheet [
+    ./edges.css
+    ./chrome.css
+    ./icons.css
+  ];
+  # And that of its own pages, `chrome/userContent.css`. The page with the extensions takes pictures only from files, so they
+  # are in the folder `icons` below.
+  # No page from the internet can see any of it, and so nobody there learns who uses Doma.
+  content =
+    "@-moz-document url-prefix(\"about:\") {\n"
+    + sheet [
+      ./edges.css
+      ./pages.css
+    ]
+    + ''
+      @-moz-document url-prefix("about:addons") {
+        :root {
+    ''
+    + lib.concatMapStrings (
+      name: "    --doma-icon-${name}: url(\"file://${folder}/icons/${name}.svg\");\n"
+    ) pageIcons
+    + "  }\n}\n}\n";
+  # Where the system puts all of this, and the files of those pictures.
+  inherit folder;
+  icons = lib.genAttrs pageIcons (name: ../../crates/look/assets/icons/16 + "/${name}.svg");
 }
