@@ -102,7 +102,7 @@ fn the_problem_is_there_at_once() {
     assert!(
         app.node("device.advice")
             .name
-            .contains("Sign in with your password")
+            .contains("sign in with your password")
     );
     assert_eq!(
         app.node("device.place").name,
@@ -236,7 +236,7 @@ fn by_connection_a_device_is_below_its_port() {
     app.activate_window("main");
     assert!(app.node(FINGERS).selected);
     app.press("Ctrl+C");
-    assert!(app.clipboard().starts_with("Validity Sensors VFS7500"));
+    assert!(app.clipboard().starts_with("Validity VFS7500"));
 }
 
 #[test]

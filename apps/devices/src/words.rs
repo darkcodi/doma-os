@@ -181,8 +181,8 @@ pub fn advice(device: &Device) -> &'static str {
                  copy the details and ask on the web: somebody with the same device may know more."
             }
             Problem::NoFingerprints { never: true } => {
-                "Nobody has written a driver for this model, so it isn't the fault of your computer or of Doma. Sign in \
-                 with your password. Everything else works without it."
+                "Linux has no driver for this model. Nothing is broken: sign in with your password, and everything else works \
+                 without it."
             }
             Problem::NoFingerprints { never: false } => {
                 "Doma doesn't use fingerprint readers yet. Sign in with your password. Everything else works without it."
