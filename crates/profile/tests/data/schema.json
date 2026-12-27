@@ -139,6 +139,118 @@
       }
     },
     {
+      "key": "away.picture",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": 5,
+      "value": {
+        "is": "minutes",
+        "max": 1440
+      }
+    },
+    {
+      "key": "away.password",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": 10,
+      "value": {
+        "is": "minutes",
+        "max": 1440
+      }
+    },
+    {
+      "key": "away.displays-off",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": 15,
+      "value": {
+        "is": "minutes",
+        "max": 1440
+      }
+    },
+    {
+      "key": "away.sleep",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": "never",
+      "value": {
+        "is": "minutes",
+        "max": 1440
+      }
+    },
+    {
+      "key": "away-on-battery.picture",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": 5,
+      "value": {
+        "is": "minutes",
+        "max": 1440
+      }
+    },
+    {
+      "key": "away-on-battery.password",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": 10,
+      "value": {
+        "is": "minutes",
+        "max": 1440
+      }
+    },
+    {
+      "key": "away-on-battery.displays-off",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": 15,
+      "value": {
+        "is": "minutes",
+        "max": 1440
+      }
+    },
+    {
+      "key": "away-on-battery.sleep",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": 30,
+      "value": {
+        "is": "minutes",
+        "max": 1440
+      }
+    },
+    {
       "key": "software.apps",
       "scope": "system",
       "storage": "profile",

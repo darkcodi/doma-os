@@ -4,8 +4,8 @@
 //! comes out of one is made visible first: a name or command can't hide a part of itself or pretend to be another line.
 
 use crate::{
-    Activation, ActsByItself, Difference, FileRule, Fit, FolderState, Format, Kernel, Problems,
-    Profile, Schema, Setup, Shortcut, Wallpaper, acts_by_itself, check_folder, file_rule,
+    Activation, ActsByItself, Difference, FileRule, Fit, FolderState, Format, Kernel, Minutes,
+    Problems, Profile, Schema, Setup, Shortcut, Wallpaper, acts_by_itself, check_folder, file_rule,
     folder_state, from_doma, setting_for,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -641,6 +641,59 @@ fn looks(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
     }
     if before.to != now.to {
         night("to", " until ", plain(&now.to));
+    }
+
+    let (before, now) = (&old.away, &new.away);
+    let mut away = |key: &str, what: &'static str, before: Minutes, now: Minutes| {
+        if before != now {
+            out.push(Said::new(key, rank::LOOK, what).then(" ", after(now)));
+        }
+    };
+    away("away.picture", PICTURE, before.picture, now.picture);
+    away("away.password", PASSWORD, before.password, now.password);
+    away(
+        "away.displays-off",
+        DISPLAYS_OFF,
+        before.displays_off,
+        now.displays_off,
+    );
+    away("away.sleep", SLEEP, before.sleep, now.sleep);
+    let (before, now) = (&old.away_on_battery, &new.away_on_battery);
+    let mut on_battery = |key: &str, what: &'static str, before: Minutes, now: Minutes| {
+        if before != now {
+            let value = format!("{} on battery", after(now));
+            out.push(Said::new(key, rank::LOOK, what).then(" ", value));
+        }
+    };
+    on_battery(
+        "away-on-battery.picture",
+        PICTURE,
+        before.picture,
+        now.picture,
+    );
+    on_battery(
+        "away-on-battery.password",
+        PASSWORD,
+        before.password,
+        now.password,
+    );
+    let (was, is) = (before.displays_off, now.displays_off);
+    on_battery("away-on-battery.displays-off", DISPLAYS_OFF, was, is);
+    on_battery("away-on-battery.sleep", SLEEP, before.sleep, now.sleep);
+}
+
+/// The four things that happen when nobody is there.
+const PICTURE: &str = "Picture";
+const PASSWORD: &str = "Password needed";
+const DISPLAYS_OFF: &str = "Displays off";
+const SLEEP: &str = "Sleep";
+
+/// `after 1 minute`, `never`.
+fn after(minutes: Minutes) -> String {
+    match minutes {
+        Minutes::After(1) => "after 1 minute".into(),
+        Minutes::After(minutes) => format!("after {minutes} minutes"),
+        Minutes::Never => "never".into(),
     }
 }
 

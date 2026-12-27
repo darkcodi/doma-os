@@ -1,5 +1,17 @@
 {
   "appearance": {},
+  "away": {
+    "displays-off": 15,
+    "password": 10,
+    "picture": 5,
+    "sleep": "never"
+  },
+  "away-on-battery": {
+    "displays-off": 15,
+    "password": 10,
+    "picture": 5,
+    "sleep": 30
+  },
   "build": "0.2.1",
   "changes": {
     "automatic": false

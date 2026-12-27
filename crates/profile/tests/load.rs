@@ -575,6 +575,14 @@ mod mistakes {
                 "doma.toml:5: \"from\" in [night-light] has to be a time such as \"20:00\", not \"25:00\"",
             ),
             (
+                "[away]\npicture = 0\n",
+                "doma.toml:5: \"picture\" in [away] has to be between 1 and 1440 minutes, or \"never\", not 0",
+            ),
+            (
+                "[away-on-battery]\nsleep = \"soon\"\n",
+                "doma.toml:5: \"sleep\" in [away-on-battery] has to be a number of minutes, or \"never\", not \"soon\"",
+            ),
+            (
                 "[night-light]\nwarmth = 3400.5\n",
                 "doma.toml:5: \"warmth\" in [night-light] has to be a whole number, not 3400.5",
             ),

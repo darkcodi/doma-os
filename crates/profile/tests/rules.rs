@@ -1080,6 +1080,13 @@ mod differences_in_plain_words {
                 "Wallpaper: assets/b/harbor.jpg",
             ),
             ("", "[night-light]\non = true", "Night light on"),
+            ("", "[away]\nsleep = 1", "Sleep after 1 minute"),
+            ("", "[away]\ndisplays-off = \"never\"", "Displays off never"),
+            (
+                "",
+                "[away-on-battery]\npassword = 3",
+                "Password needed after 3 minutes on battery",
+            ),
             ("", "[night-light]\nwarmth = 3000", "Night light: 3000 K"),
             ("", "[night-light]\nwarmth = 4000", "Night light: 4000 K"),
             (

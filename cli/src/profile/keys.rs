@@ -362,6 +362,16 @@ mod tests {
     }
 
     #[test]
+    fn minutes_and_never_are_both_a_value() {
+        for (text, value) in [("20", json!(20)), ("never", json!("never"))] {
+            let Change::Set { value: parsed, .. } = set("away.sleep", text, Computers::All) else {
+                panic!()
+            };
+            assert_eq!(parsed, value);
+        }
+    }
+
+    #[test]
     fn lists_say_what_they_need() {
         let all = || Computers::All;
         let none = Does::default();

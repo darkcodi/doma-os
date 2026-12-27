@@ -21,6 +21,10 @@ pub struct Setup {
     #[serde(default)]
     pub night_light: NightLight,
     #[serde(default)]
+    pub away: Away,
+    #[serde(default)]
+    pub away_on_battery: AwayOnBattery,
+    #[serde(default)]
     pub software: Software,
     /// Where an app is in the Start menu, by the ID of its desktop file: `Work/Drawing`, or empty for no folder. Doma sorts
     /// the others.
@@ -127,6 +131,82 @@ impl Default for NightLight {
             warmth: 3400,
             from: "20:00".into(),
             to: "07:00".into(),
+        }
+    }
+}
+
+/// What happens when nobody has touched the computer for this long. Each time counts from the last touch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields, default)]
+pub struct Away {
+    /// A picture covers the displays. The first touch takes it away.
+    pub picture: Minutes,
+    /// From now on, nobody gets in without the password.
+    pub password: Minutes,
+    pub displays_off: Minutes,
+    pub sleep: Minutes,
+}
+
+impl Default for Away {
+    fn default() -> Self {
+        Away {
+            picture: Minutes::After(5),
+            password: Minutes::After(10),
+            displays_off: Minutes::After(15),
+            sleep: Minutes::Never,
+        }
+    }
+}
+
+/// The same as [`Away`], while the computer isn't plugged in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields, default)]
+pub struct AwayOnBattery {
+    pub picture: Minutes,
+    pub password: Minutes,
+    pub displays_off: Minutes,
+    pub sleep: Minutes,
+}
+
+impl Default for AwayOnBattery {
+    fn default() -> Self {
+        AwayOnBattery {
+            picture: Minutes::After(5),
+            password: Minutes::After(10),
+            displays_off: Minutes::After(15),
+            sleep: Minutes::After(30),
+        }
+    }
+}
+
+/// `15`, or `"never"`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(into = "serde_json::Value", try_from = "serde_json::Value")]
+pub enum Minutes {
+    After(u32),
+    Never,
+}
+
+impl From<Minutes> for serde_json::Value {
+    fn from(minutes: Minutes) -> Self {
+        match minutes {
+            Minutes::After(minutes) => minutes.into(),
+            Minutes::Never => "never".into(),
+        }
+    }
+}
+
+impl TryFrom<serde_json::Value> for Minutes {
+    type Error = String;
+
+    fn try_from(value: serde_json::Value) -> Result<Self, String> {
+        let number = value.as_u64().filter(|minutes| *minutes > 0);
+        match number.and_then(|minutes| minutes.try_into().ok()) {
+            Some(minutes) => Ok(Minutes::After(minutes)),
+            None if value == "never" => Ok(Minutes::Never),
+            None => Err(format!(
+                "{value} is neither a number of minutes nor \"never\""
+            )),
         }
     }
 }

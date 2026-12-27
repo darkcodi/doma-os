@@ -21,9 +21,9 @@ pub use kinds::*;
 pub use load::*;
 pub use merge::*;
 pub use model::{
-    Account, Appearance, Cache, Changes, Disk, Display, FileRule, Fit, Git, Hardware, Keep, Kernel,
-    Network, NightLight, Nix, SCHEMA, Setup, Shortcut, Software, Startup, Storage as Retention,
-    System, Wallpaper, Wifi,
+    Account, Appearance, Away, AwayOnBattery, Cache, Changes, Disk, Display, FileRule, Fit, Git,
+    Hardware, Keep, Kernel, Minutes, Network, NightLight, Nix, SCHEMA, Setup, Shortcut, Software,
+    Startup, Storage as Retention, System, Wallpaper, Wifi,
 };
 pub use origin::*;
 pub use problem::*;

@@ -77,6 +77,10 @@ pub enum Kind {
         #[serde(default = "one")]
         step: i64,
     },
+    /// A number of minutes from 1 to `max`, or `never`.
+    Minutes {
+        max: i64,
+    },
     Number {
         min: f64,
         max: f64,
@@ -369,6 +373,10 @@ fn choice(of: &[&str]) -> Kind {
 fn integer(min: i64, max: i64) -> Kind {
     Kind::Integer { min, max, step: 1 }
 }
+/// Up to a day.
+fn minutes() -> Kind {
+    Kind::Minutes { max: 1440 }
+}
 fn list(of: Kind) -> Kind {
     Kind::List {
         of: Box::new(of),
@@ -435,6 +443,7 @@ fn current() -> Schema {
     let defaults = crate::NightLight::default();
     let system_defaults = crate::System::default();
     let days = crate::Retention::default();
+    let (away, away_on_battery) = (crate::Away::default(), crate::AwayOnBattery::default());
     let mut profile = vec![
         system("schema", Live, integer(1, u32::MAX.into()))
             .required()
@@ -460,6 +469,15 @@ fn current() -> Schema {
         system("night-light.warmth", Live, integer(1000, 6500)).starts_as(defaults.warmth),
         system("night-light.from", Live, text(Format::Clock)).starts_as(defaults.from),
         system("night-light.to", Live, text(Format::Clock)).starts_as(defaults.to),
+        system("away.picture", Live, minutes()).starts_as(away.picture),
+        system("away.password", Live, minutes()).starts_as(away.password),
+        system("away.displays-off", Live, minutes()).starts_as(away.displays_off),
+        system("away.sleep", Live, minutes()).starts_as(away.sleep),
+        system("away-on-battery.picture", Live, minutes()).starts_as(away_on_battery.picture),
+        system("away-on-battery.password", Live, minutes()).starts_as(away_on_battery.password),
+        system("away-on-battery.displays-off", Live, minutes())
+            .starts_as(away_on_battery.displays_off),
+        system("away-on-battery.sleep", Live, minutes()).starts_as(away_on_battery.sleep),
         system("software.apps", Rebuild, list(text(Format::App))),
         // An app by the ID of its desktop file, which is any name that a file can have.
         system(
@@ -690,6 +708,7 @@ impl Kind {
             Kind::Choice { .. } => "text in quotes".into(),
             Kind::Switch => "true or false".into(),
             Kind::Integer { .. } => "a whole number".into(),
+            Kind::Minutes { .. } => "a number of minutes, or \"never\"".into(),
             Kind::Number { .. } => "a number".into(),
             Kind::List { of, .. } => match &**of {
                 Kind::Text { .. } | Kind::Choice { .. } => "a list of text".into(),

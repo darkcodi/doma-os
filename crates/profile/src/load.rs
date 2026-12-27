@@ -1941,6 +1941,19 @@ impl<'a> Checker<'a> {
                 }
                 return Some(n.into());
             }
+            (Kind::Minutes { .. }, Node::Value(Value::String(text))) if text.value() == "never" => {
+                return Some("never".into());
+            }
+            (Kind::Minutes { max }, Node::Value(Value::Integer(n))) => {
+                let n = *n.value();
+                if !(1..=*max).contains(&n) {
+                    return out_of_range(format!(
+                        "{} has to be between 1 and {max} minutes, or \"never\", not {n}",
+                        name.long()
+                    ));
+                }
+                return Some(n.into());
+            }
             (
                 Kind::Number { min, max },
                 Node::Value(value @ (Value::Integer(_) | Value::Float(_))),
