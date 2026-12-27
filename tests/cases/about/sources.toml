@@ -11,7 +11,7 @@ wait-ready = true
 [[step]]
 do = "wait"
 target = { id = "about.version" }
-until = { name = "0.2.0" }
+until = { name = "0.1.0" }
 timeout-ms = 20000
 
 [[step]]
