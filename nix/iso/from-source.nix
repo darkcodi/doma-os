@@ -7,6 +7,7 @@
 {
   inputs,
   pkgs,
+  # Doma, with `fake`, its stand-ins for tests.
   desktop,
   # A folder with the profile, and setup.json, which is the same after Doma has read it.
   folder,
@@ -68,7 +69,6 @@ let
       </policy>
     </busconfig>
   '';
-  python = pkgs.python3.withPackages (packages: [ packages.dbus-next ]);
   services = pkgs.linkFarm "services" (
     lib.mapAttrsToList
       (name: command: {
@@ -81,7 +81,9 @@ let
       })
       {
         "os.doma.Profile" = "${desktop}/bin/doma-profile-service";
-        "os.doma.Confirm" = "${python}/bin/python3 ${./confirm.py}";
+        # Its owner says yes. The stand-in only works where it is told that nobody real is there.
+        "os.doma.Confirm" =
+          "${pkgs.coreutils}/bin/env DOMA_SCREEN=image ${desktop.fake}/bin/doma-fake confirm";
       }
   );
 in

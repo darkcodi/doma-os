@@ -519,8 +519,24 @@ let
     }
   ) (lib.groupBy (program: program.package) programs);
 
+  # Stands in for the owner while an image is made (`iso/from-source.nix`). It is beside Doma and never in it.
+  fakeWith =
+    deps: profile:
+    build {
+      pname = "doma-fake";
+      wanted = [
+        {
+          package = "doma-fakes";
+          name = "doma-fake";
+        }
+      ];
+      inherit deps profile;
+    };
+
   # Doma as it is installed.
-  doma = whole { extras = true; } (lib.attrValues released);
+  doma = whole { extras = true; } (lib.attrValues released) // {
+    fake = fakeWith releaseToolkit "release";
+  };
   # greetd puts the display into text mode, for greeters that are made of text. That shows a black console, until Doma's
   # greeter has drawn itself a second or two later.
   greetd = pkgs.greetd.overrideAttrs (old: {
@@ -566,15 +582,19 @@ in
 
   # The same without the slow optimizations, for tests in a virtual machine while something is being written. One build makes
   # all of them, because nobody downloads them.
-  doma-quick = whole { extras = true; } [
-    (build {
-      pname = "doma-quick";
-      wanted = programs;
-      src = source code;
-      deps = devDeps;
-      profile = "dev";
-    })
-  ];
+  doma-quick =
+    whole { extras = true; } [
+      (build {
+        pname = "doma-quick";
+        wanted = programs;
+        src = source code;
+        deps = devDeps;
+        profile = "dev";
+      })
+    ]
+    // {
+      fake = fakeWith devDeps "dev";
+    };
   # Only what the system itself needs: enough for tests about starting, signing in and kept folders.
   doma-system = whole { extras = false; } [
     (build {
