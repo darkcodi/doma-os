@@ -1,7 +1,8 @@
+use crate::tailscaled::{Daemon, ME, Next};
 use crate::{PATIENCE, contract, until, when};
 use doma_platform::Error;
 use doma_platform::tailscale::{
-    Device, FakeTailscale, Offer, Sort, Status, Tailscale, TailscaleState,
+    Device, FakeTailscale, Offer, Sort, Status, Tailscale, TailscaleState, Tailscaled,
 };
 use std::any::Any;
 use std::path::Path;
@@ -35,9 +36,7 @@ trait World: Sync {
     async fn start(&self);
 }
 
-// `fake:` goes away with the real adapter, which has to keep the same promises.
 contract!(
-    fake:
     shows_the_network,
     signs_out_and_in_again,
     signs_in_at_a_server_of_ones_own,
@@ -523,4 +522,143 @@ impl World for Fake {
     async fn start(&self) {
         self.0.start();
     }
+}
+
+struct Real {
+    daemon: Daemon,
+    tailscale: Tailscaled,
+}
+
+impl Real {
+    async fn new() -> Real {
+        let daemon = Daemon::start().await;
+        let tailscale = Tailscaled::with(&daemon.connection, &daemon.socket(), ME, PATIENCE).await;
+        Real { daemon, tailscale }
+    }
+}
+
+#[async_trait::async_trait]
+impl World for Real {
+    fn tailscale(&self) -> &dyn Tailscale {
+        &self.tailscale
+    }
+    async fn signs_in(&self) {
+        self.daemon.room().signs_in();
+    }
+    async fn wants_approval(&self, on: bool) {
+        self.daemon.room().approval = on;
+    }
+    async fn approve(&self) {
+        self.daemon.room().approve();
+    }
+    async fn expire(&self) {
+        self.daemon.room().expire();
+    }
+    async fn server(&self, reachable: bool) {
+        self.daemon.room().server(reachable);
+    }
+    async fn online(&self, id: &str, on: bool) {
+        self.daemon.room().online(id, on);
+    }
+    async fn arrives(&self, name: &str, content: &[u8]) {
+        self.daemon.room().arrives(name, content);
+    }
+    fn sent(&self) -> Vec<(String, String)> {
+        self.daemon.room().sent.clone()
+    }
+    fn deny(&self) {
+        self.daemon.room().next.push_back(Next::Deny);
+    }
+    fn never(&self) {
+        self.daemon.room().next.push_back(Next::Never);
+    }
+    fn hold(&self) -> Box<dyn Any + Send> {
+        let (gate, waiting) = watch::channel(());
+        self.daemon.room().next.push_back(Next::Wait(waiting));
+        Box::new(gate)
+    }
+    fn calls(&self) -> usize {
+        self.daemon.room().calls
+    }
+    async fn stop(&self) {
+        self.daemon.runs(false);
+    }
+    async fn start(&self) {
+        self.daemon.runs(true);
+    }
+}
+
+/// A sign-out forgets who may change something, and that others may not connect.
+#[tokio::test]
+async fn a_sign_out_leaves_the_profile_in_force() {
+    crate::soon(async {
+        let real = Real::new().await;
+        real.daemon.room().shields = true;
+        real.tailscale.sign_out().await.unwrap();
+        assert!(!real.tailscale.state().borrow().incoming);
+        page(&real, None).await;
+        assert_eq!(real.daemon.systemd.calls(), ["Manager.RestartUnit"]);
+    })
+    .await;
+}
+
+/// As after a sign-out in a terminal, or on a computer that had Tailscale before Doma knew about it.
+#[tokio::test]
+async fn whoever_is_not_the_operator_becomes_it() {
+    crate::soon(async {
+        let real = Real::new().await;
+        let tailscale = &real.tailscale;
+        real.daemon.room().prefs["OperatorUser"] = "".into();
+        real.stop().await;
+        until(&mut tailscale.state(), |s| !s.available).await;
+        real.start().await;
+        until(&mut tailscale.state(), |s| s.available).await;
+        tailscale.set_exit(Some("n-harbor")).await.unwrap();
+        assert_eq!(real.daemon.systemd.calls(), ["Manager.RestartUnit"]);
+
+        // Whoever waits for files does it, too, and doesn't ask again and again if that is of no use.
+        real.daemon.room().prefs["OperatorUser"] = "bob".into();
+        real.daemon.systemd.fail(
+            "org.freedesktop.DBus.Error.InteractiveAuthorizationRequired",
+            "Interactive authentication required.",
+        );
+        let folder = tempfile::tempdir().unwrap();
+        real.stop().await;
+        until(&mut tailscale.state(), |s| !s.available).await;
+        real.start().await;
+        let mut waiting = tailscale.receive(folder.path());
+        tokio::select! {
+            file = &mut waiting => panic!("{file:?}"),
+            () = when(|| real.daemon.systemd.calls().len() == 2) => {}
+        }
+        real.arrives("notes.txt", b"theirs").await;
+        assert!(waiting.await.unwrap().ends_with("notes.txt"));
+    })
+    .await;
+}
+
+/// A server can send the same thing again and again, as one does after it has removed this computer.
+#[tokio::test]
+async fn asks_nothing_about_what_it_knows() {
+    crate::soon(async {
+        let real = Real::new().await;
+        let mut state = real.tailscale.state();
+        real.online("n-pixel", false).await;
+        until(&mut state, |s| s.targets().count() == 2).await;
+        let asked = real.daemon.room().asked;
+        for port in 0..100 {
+            let same = serde_json::json!({"ID": 4, "StableID": "n-pixel", "Online": false,
+                "Endpoints": [format!("192.0.2.1:{port}")]});
+            let mut room = real.daemon.room();
+            room.say(serde_json::json!({ "PeersChanged": [same], "UserProfiles": {} }));
+            room.say(serde_json::json!({ "Engine": {"NumLive": 1, "LiveDERPs": 1} }));
+        }
+        real.daemon
+            .room()
+            .say(serde_json::json!({"Health": {"Warnings": {
+            "no-derp-home": {"Severity": "medium", "Text": "No relay."}}}}));
+        until(&mut state, |s| s.problems == ["No relay."]).await;
+        assert_eq!(real.daemon.room().asked, asked);
+    })
+    .await;
 }

@@ -1304,6 +1304,7 @@ dependencies = [
  "pulseaudio",
  "rustix 1.1.7",
  "serde",
+ "serde_json",
  "tempfile",
  "thiserror 2.0.24",
  "tokio",
