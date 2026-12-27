@@ -1159,7 +1159,13 @@ fn closing_programs_leave_nothing_behind() {
 /// Programs that are really used. Each test is skipped on a computer that doesn't have the program.
 mod real {
     use super::*;
-    use std::process::{Child, Command, Stdio};
+    use std::{
+        io::Write,
+        net::{TcpListener, TcpStream},
+        process::{Child, Command, Stdio},
+    };
+
+    const RETURN: u32 = 28;
 
     fn is_there(program: &str) -> bool {
         let there = Path::new("/usr/bin").join(program).exists();
@@ -1435,7 +1441,6 @@ mod real {
         session.rest();
         session.tap(keys::A);
         session.tap(keys::B);
-        const RETURN: u32 = 28;
         session.tap(RETURN);
         session.until("the dialog closes", |notice| {
             *notice == Notice::WindowClosed(id)
@@ -1451,6 +1456,45 @@ mod real {
         }
     }
 
+    /// Serves a page with a field, on the port that it returns. The page is green while the field has the focus. Return sends
+    /// the text, and it comes back in the title.
+    fn page_with_a_field() -> u16 {
+        let server = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = server.local_addr().unwrap().port();
+        let answer = |mut browser: TcpStream| {
+            let (mut asked, mut byte) = (Vec::new(), [0]);
+            while !asked.ends_with(b"\r\n\r\n") {
+                match browser.read(&mut byte) {
+                    Ok(1) => asked.push(byte[0]),
+                    _ => return,
+                }
+            }
+            let asked = String::from_utf8_lossy(&asked);
+            let mut text = asked.split([' ', '=']).skip_while(|word| *word != "/?text");
+            let title = match text.nth(1) {
+                Some(text) => format!("Wrote {text}"),
+                None => "Empty".into(),
+            };
+            let page = format!(
+                "<!doctype html><title>{title}</title>\
+                 <style>body {{ margin: 0 }} body:has(:focus) {{ background: #1ea03c }}</style>\
+                 <form><input name=text autofocus></form>"
+            );
+            let _ = write!(
+                browser,
+                "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{page}",
+                page.len()
+            );
+        };
+        std::thread::spawn(move || {
+            // A browser may open a line and never ask for anything.
+            for browser in server.incoming().flatten() {
+                std::thread::spawn(move || answer(browser));
+            }
+        });
+        port
+    }
+
     #[test]
     fn firefox_opens_a_page_and_takes_text() {
         if !is_there("firefox") {
@@ -1460,7 +1504,8 @@ mod real {
         let profile = session.folder().join("profile");
         std::fs::create_dir_all(&profile).unwrap();
         // Firefox throws away all input in the first 100 ms of a page, against pages that catch a click meant for the one
-        // before. The last two lines turn that off, so a letter that is missing here was lost by the compositor.
+        // before. The last two lines turn that off, so a letter that is missing here was lost by the compositor. The file has
+        // this name for Firefox, which only reads settings from it and runs nothing.
         std::fs::write(
             profile.join("user.js"),
             "user_pref(\"browser.shell.checkDefaultBrowser\", false);\n\
@@ -1477,18 +1522,11 @@ mod real {
              user_pref(\"dom.input_events.security.minNumTicks\", 0);\n",
         )
         .unwrap();
-        let page = session.folder().join("page.html");
-        std::fs::write(
-            &page,
-            "<title>Loading</title><body style='margin:0;background:#1ea03c'>\
-             <input autofocus onfocus='document.title=\"Empty\"' oninput='document.title=\"Wrote \"+this.value'>",
-        )
-        .unwrap();
         let _firefox = Ends(
             program(&session, "firefox")
                 .args(["--no-remote", "--new-instance", "--profile"])
                 .arg(&profile)
-                .arg(format!("file://{}", page.display()))
+                .arg(format!("http://127.0.0.1:{}", page_with_a_field()))
                 .env("WAYLAND_DISPLAY", session.socket())
                 .env("MOZ_ENABLE_WAYLAND", "1")
                 .env("MOZ_CRASHREPORTER_DISABLE", "1")
@@ -1508,7 +1546,6 @@ mod real {
                 session.quiet(Duration::from_millis(20));
             }
         };
-        // The field has the focus.
         titled("Empty");
         let green = |session: &Session| {
             let picture = session.picture_of(id);
@@ -1516,10 +1553,11 @@ mod real {
         };
         let deadline = Instant::now() + PATIENCE;
         while !green(&session) {
-            assert!(Instant::now() < deadline, "the page isn't there");
+            assert!(Instant::now() < deadline, "the field has no focus");
             session.quiet(Duration::from_millis(20));
         }
         session.tap(keys::A);
+        session.tap(RETURN);
         titled("Wrote a");
         if let Some(folder) = std::env::var_os("DOMA_KEEP_PICTURES") {
             let picture = session.picture("HEADLESS-1");

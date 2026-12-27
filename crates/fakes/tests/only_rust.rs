@@ -80,6 +80,7 @@ fn problems<'a>(name: &'a str, text: &'a str) -> impl Iterator<Item = (usize, &'
     let in_lines = text.lines().zip(1..).filter_map(move |(line, number)| {
         let what = match ending {
             _ if starts(line) => "starts Python or JavaScript",
+            _ if has_a_handler(line) => "JavaScript in a page",
             "html" | "htm" | "svg" if has_a_script(line) => "a script in a page",
             "nix" if line.contains("testScript") => {
                 "a test in Python: `test` and crates/machines/src/tests take its place"
@@ -140,6 +141,19 @@ fn has_a_script(line: &str) -> bool {
     line.contains("<script") || line.contains("javascript:")
 }
 
+/// `<input onfocus='…'>`, also in a page that a test in Rust writes.
+fn has_a_handler(line: &str) -> bool {
+    let events = "blur change click error focus input keydown keypress keyup load mousedown mouseup submit toggle";
+    line.contains(" on")
+        && events.split(' ').any(|event| {
+            let attribute = format!(" on{event}=");
+            line.match_indices(&attribute).any(|(at, found)| {
+                let after = line[at + found.len()..].trim_start_matches('\\');
+                after.starts_with(['"', '\''])
+            })
+        })
+}
+
 /// A package of nixpkgs that runs one of them, or a program made of it.
 fn gets_it(line: &str) -> bool {
     let code = line.split('#').next().unwrap_or(line).to_lowercase();
@@ -169,6 +183,8 @@ fn it_is_found_wherever_it_hides() {
         ("crates/a.rs", "    Command::new(\"python3\")"),
         ("crates/a.rs", "let program = \"/usr/bin/python3.13\";"),
         ("page.html", "<p>a</p><SCRIPT src=a>"),
+        ("crates/a.rs", "\"<input onfocus='a()'>\""),
+        ("crates/a.rs", "\"<body onload=\\\"a()\\\">\""),
         ("nix/a.nix", "  testScript = \"\";"),
         ("nix/a.nix", "${pkgs.python3Minimal}/bin/python3 ${./a}"),
         ("nix/a.nix", "  path = [ pkgs.nodejs ];"),
