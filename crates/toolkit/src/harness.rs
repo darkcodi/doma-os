@@ -764,6 +764,34 @@ impl<A: App> Harness<A> {
         }
     }
 
+    /// Moves two fingers on the touchpad this far in 40 ms, and lifts them after they rested for a moment. If that is
+    /// short, what they pushed goes on by itself: see [`Harness::pass`].
+    #[track_caller]
+    pub fn flick(&mut self, id: &str, (dx, dy): (f64, f64), rested: Duration) {
+        self.hover(id);
+        let Some(id) = self.pointed() else { return };
+        // Touchpads say something about 100 times a second.
+        let (step, times) = (Duration::from_millis(10), 5);
+        for turn in 0..times {
+            self.host
+                .fingers_moved(id, dx / f64::from(times), dy / f64::from(times), turn * 10);
+            self.settle();
+            self.pass(step);
+        }
+        self.pass(rested);
+        self.host
+            .fingers_lifted(id, times * 10 + rested.as_millis() as u32);
+        self.settle();
+    }
+
+    /// Puts fingers on the touchpad where the pointer is, without moving them.
+    pub fn rest_fingers(&mut self) {
+        if let Some(id) = self.pointed() {
+            self.host.stop_gliding(id);
+            self.settle();
+        }
+    }
+
     /// Presses keys, written like `Alt+O`, `Down` or `Return`.
     #[track_caller]
     pub fn press(&mut self, keys: &str) {

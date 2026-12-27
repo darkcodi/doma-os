@@ -3,6 +3,8 @@
 #[path = "gallery/show.rs"]
 mod show;
 
+use std::time::Duration;
+
 use doma_toolkit::*;
 use show::{APP, Gallery};
 
@@ -199,11 +201,11 @@ fn a_scroll_bar_can_be_pulled_and_its_arrows_repeat() {
     app.press_button(MouseButton::Left);
     let once = first(&app);
     assert_ne!(once, before);
-    app.pass(std::time::Duration::from_millis(600));
+    app.pass(Duration::from_millis(600));
     assert_ne!(first(&app), once);
     app.release_button(MouseButton::Left);
     let there = first(&app);
-    app.pass(std::time::Duration::from_secs(1));
+    app.pass(Duration::from_secs(1));
     assert_eq!(first(&app), there, "it stops with the button");
 
     // The thumb, all the way down and further.
@@ -231,6 +233,101 @@ fn slow_fingers_scroll_too() {
         app.scroll("gallery.list", -0.4);
     }
     assert_eq!(top(&app), before - 1.0);
+}
+
+/// How far the list of 200 rows is scrolled, from any beginning.
+fn scrolled(app: &Harness<Gallery>) -> f64 {
+    let high = f64::from(Look::built_in().size.row);
+    let list = app.node("gallery.list");
+    // One that is cut off is less high.
+    let mut whole = list.children.iter().filter(|row| row.bounds.height == high);
+    let (at, top) = whole
+        .find_map(|row| Some((row.id.strip_prefix("gallery.item.")?, row.bounds.y)))
+        .expect("a whole row");
+    at.parse::<f64>().expect("a number") * high - top
+}
+
+/// Two fingers pushed the list by 40 pixels in 40 ms, and rested before they left.
+fn pushed(rested: Duration) -> (Harness<Gallery>, f64) {
+    let mut app = gallery();
+    let start = scrolled(&app);
+    app.flick("gallery.list", (0.0, 40.0), rested);
+    assert_eq!(scrolled(&app), start + 40.0, "it follows the fingers");
+    (app, start + 40.0)
+}
+
+#[test]
+fn what_two_fingers_push_goes_on_and_comes_to_rest() {
+    let (mut app, pushed_to) = pushed(Duration::ZERO);
+    app.pass(Duration::from_millis(100));
+    let first = scrolled(&app) - pushed_to;
+    app.pass(Duration::from_millis(100));
+    let second = scrolled(&app) - pushed_to - first;
+    assert!(first > second && second > 0.0, "{first} and then {second}");
+    app.pass(Duration::from_secs(2));
+    let end = scrolled(&app);
+    // 32 pixels in 40 ms, and that for a quarter of a second, but for the last few that nobody would see.
+    let far = end - pushed_to;
+    assert!((190.0..=200.0).contains(&far), "{far}");
+    let views = app.counts();
+    app.pass(Duration::from_secs(5));
+    assert_eq!((scrolled(&app), app.counts()), (end, views));
+}
+
+#[test]
+fn a_push_goes_as_far_if_one_finger_leaves_a_little_later() {
+    let far = |rested: u64| {
+        let (mut app, _) = pushed(Duration::from_millis(rested));
+        app.pass(Duration::from_secs(2));
+        scrolled(&app)
+    };
+    assert_eq!(far(0), far(40));
+}
+
+#[test]
+fn fingers_that_rest_before_they_leave_push_nothing() {
+    let (mut app, there) = pushed(Duration::from_millis(150));
+    app.pass(Duration::from_secs(1));
+    assert_eq!(scrolled(&app), there);
+    // Neither does a wheel, however fast.
+    app.scroll("gallery.list", 54.0);
+    app.pass(Duration::from_secs(1));
+    assert_eq!(scrolled(&app), there + 54.0);
+}
+
+#[test]
+fn a_touch_holds_what_glides() {
+    type Touch = fn(&mut Harness<Gallery>);
+    let touches: [(&str, Touch); 4] = [
+        ("resting fingers", Harness::rest_fingers),
+        ("a click", |app| {
+            app.press_button(MouseButton::Left);
+            app.release_button(MouseButton::Left);
+        }),
+        ("a key", |app| app.press("Shift+F1")),
+        ("the wheel", |app| app.scroll("gallery.list", 0.0)),
+    ];
+    for (what, touch) in touches {
+        let (mut app, _) = pushed(Duration::ZERO);
+        app.pass(Duration::from_millis(50));
+        let there = scrolled(&app);
+        touch(&mut app);
+        app.pass(Duration::from_secs(1));
+        assert_eq!(scrolled(&app), there, "{what}");
+    }
+}
+
+#[test]
+fn what_glides_stops_at_the_end() {
+    let start = scrolled(&gallery());
+    let (mut app, _) = pushed(Duration::ZERO);
+    app.pass(Duration::from_secs(2));
+    app.flick("gallery.list", (0.0, -100.0), Duration::ZERO);
+    app.pass(Duration::from_secs(2));
+    assert_eq!(scrolled(&app), start);
+    let views = app.counts();
+    app.pass(Duration::from_secs(5));
+    assert_eq!(app.counts(), views);
 }
 
 #[test]
@@ -678,7 +775,7 @@ fn the_keyboard_waits_for_a_control_that_is_still_turned_off() {
             if event.id == "wifi.other" && !self.asked {
                 self.asked = true;
                 cx.focus("main", "wifi.join");
-                cx.after(std::time::Duration::from_secs(1), ());
+                cx.after(Duration::from_secs(1), ());
             }
         }
         fn message(&mut self, (): (), _: &mut Cx<()>) {
@@ -696,7 +793,7 @@ fn the_keyboard_waits_for_a_control_that_is_still_turned_off() {
         if goes_elsewhere {
             app.click("wifi.other");
         }
-        app.pass(std::time::Duration::from_secs(2));
+        app.pass(Duration::from_secs(2));
         assert_eq!(app.node("wifi.join").focused, !goes_elsewhere);
     }
 }

@@ -4,7 +4,12 @@ mod stage;
 
 use std::time::{Duration, Instant};
 
-use stage::Stage;
+use doma_compositor::seat::{Gesture, Input};
+use smithay::{
+    backend::input::{Axis, AxisSource, InputTime},
+    input::pointer::AxisFrame,
+};
+use stage::{Program, Stage};
 
 /// Lets time pass without asking anybody anything.
 fn quiet(time: Duration) {
@@ -62,6 +67,66 @@ fn a_hover_draws_the_title_of_the_menu_and_nothing_else() {
         "{drawn} of at most {most}"
     );
     assert_eq!(after.views, before.views, "the app wasn't asked");
+}
+
+/// Two fingers push the list by 60 pixels in 60 ms and are lifted, in the way a touchpad says it.
+fn push_the_list(app: &Program) {
+    app.point_at("sample.list");
+    let say = |time: u32, what: fn(AxisFrame) -> AxisFrame| {
+        let frame = AxisFrame::new(InputTime::from_millis(time)).source(AxisSource::Finger);
+        app.stage.input(Input::Scroll(what(frame)));
+    };
+    for turn in 0..6 {
+        say(1000 + turn * 10, |frame| frame.value(Axis::Vertical, 10.0));
+    }
+    say(1060, |frame| frame.stop(Axis::Vertical));
+}
+
+/// The first row of the list that shows.
+fn first_row(app: &Program) -> usize {
+    let list = app.node("sample.list");
+    let mut rows = list.children.iter().filter(|row| row.bounds.height > 0.0);
+    let id = rows.find_map(|row| row.id.strip_prefix("sample.row."));
+    id.and_then(|at| at.parse().ok()).expect("a row")
+}
+
+/// Each picture shows what glides a little further, and when it stands, the app sleeps again.
+#[test]
+fn what_glides_is_drawn_with_the_display_and_then_nothing_wakes_up() {
+    let stage = Stage::new("1000x700");
+    let app = stage.start();
+    // The state is written two seconds after the last change. This lets it happen before anything is counted.
+    let before = app.counts();
+    push_the_list(&app);
+    // The fingers went over 3 rows, and what they pushed goes on for more than 10.
+    stage.wait_for("the list has gone on by itself", || first_row(&app) >= 12);
+    quiet(Duration::from_secs(4));
+    let there = first_row(&app);
+    assert!(there < 20, "row {there}");
+    let after = app.counts();
+    let (frames, wakeups) = (after.frames - before.frames, after.wakeups - before.wakeups);
+    assert!((10..=150).contains(&frames), "{frames} pictures");
+    // For each picture one, and in the slow end one more for the pixel that is due. The questions above count, too.
+    assert!(wakeups < 4 * frames + 60, "{wakeups} for {frames} pictures");
+
+    let (sleeping, drawn) = (sleeps(app.pid()), stage.frames());
+    quiet(Duration::from_secs(1));
+    assert_eq!(sleeps(app.pid()), sleeping, "the app woke up by itself");
+    assert_eq!(stage.frames(), drawn, "something was drawn");
+}
+
+#[test]
+fn fingers_on_the_touchpad_hold_what_glides() {
+    let stage = Stage::new("1000x700");
+    let app = stage.start();
+    push_the_list(&app);
+    let (fingers, time) = (2, InputTime::from_millis(1070));
+    stage.input(Input::Gesture(Gesture::HoldBegin { fingers, time }));
+    app.sync();
+    let there = first_row(&app);
+    quiet(Duration::from_millis(500));
+    assert_eq!(first_row(&app), there);
+    assert!(there < 12, "row {there}");
 }
 
 /// Events come as fast as somebody types or turns the wheel, and pictures only as often as the display shows them.

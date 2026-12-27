@@ -22,6 +22,7 @@ The rest of this page says what the desktop and its apps do. The sketches show w
 ## How it should feel
 
 - **Everyday changes are immediate.** Drag a second monitor to the left of your laptop and the layout changes at once. Night light, wallpaper and volume respond without a system rebuild. The keys for the volume and the brightness show their slider for a moment, at the bottom of the display, and typing goes on meanwhile. The keys for play, pause, stop and the next or previous track are for the app that is playing, or the one that did last. All of them also work on the lock screen.
+- **Scrolling follows the fingers.** What two fingers push on a touchpad goes on for a moment after they are lifted, slows down and stands. Whoever rests them before lifting them, clicks or puts them down again stops it at once. A wheel moves three lines with each notch, and nothing goes on after it.
 - **Slow changes say where they stand.** Installing an app needs a build. **Your changes** lists it as not active until you activate it.
 - **Risky changes undo themselves.** If you don't confirm a new display layout in time, the previous one comes back.
 - **Nothing disappears by surprise.** Explorer shows what won't survive a restart, before the restart.

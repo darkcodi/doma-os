@@ -67,6 +67,7 @@ impl Host {
     /// to paint.
     pub fn build(&mut self, id: WinId) -> bool {
         let Some(at) = self.at(id) else { return false };
+        self.glide_on(at);
         if self.wins[at].mark == Mark::Nothing {
             return !self.wins[at].damage.is_empty();
         }
@@ -349,6 +350,7 @@ impl Host {
         if (x, y) == (scrolled.at.x, scrolled.at.y) {
             return false;
         }
+        win.glide = None;
         let scale = f64::from(win.scale);
         let (key, id) = (
             win.elements[element].key,

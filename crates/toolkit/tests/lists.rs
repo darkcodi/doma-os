@@ -3,7 +3,7 @@
 //! The pictures in `design/` beside this file show what is in the window of Explorer, without its bars and its side pane. They
 //! come from the design that the owner approved.
 
-use std::path::Path;
+use std::{path::Path, time::Duration};
 
 use doma_toolkit::*;
 
@@ -453,7 +453,7 @@ fn a_column_is_pulled_wider_and_the_list_scrolls_to_the_right() {
     app.move_to(list.width - 8.0, list.height - 8.0);
     app.press_button(MouseButton::Left);
     keep(&mut app, "across");
-    app.pass(std::time::Duration::from_secs(2));
+    app.pass(Duration::from_secs(2));
     app.release_button(MouseButton::Left);
     let last = app.node("lists.items.column.repository").bounds;
     assert_eq!(last.x + last.width, list.width);
@@ -486,4 +486,53 @@ fn a_list_in_columns_goes_to_the_right() {
     app.press("Page Up");
     assert_eq!(chosen(&app), ["Builds"]);
     assert_eq!(x(&app), 3.0);
+}
+
+/// Fingers rarely move exactly straight.
+#[test]
+fn a_slanting_push_goes_on_the_way_that_the_list_went() {
+    let far = |window: &'static str, size: (f32, f32), id: &'static str, way: (f64, f64)| {
+        let mut app = shown();
+        app.activate_window(window);
+        app.resize(window, size.0, size.1);
+        let place = |app: &Harness<Lists>| {
+            let bounds = app.node(id).bounds;
+            (bounds.x, bounds.y)
+        };
+        let before = place(&app);
+        app.flick("lists.items", way, Duration::ZERO);
+        let pushed = place(&app);
+        app.pass(Duration::from_secs(2));
+        let after = place(&app);
+        (
+            (before.0 - pushed.0, before.1 - pushed.1),
+            (pushed.0 - after.0, pushed.1 - after.1),
+        )
+    };
+    // All columns fit, so it only goes down, and as far as after a straight push.
+    let down = |way| far("details", (900.0, 160.0), "lists.item.Pictures", way);
+    let straight = down((0.0, 8.0));
+    assert_eq!(straight.0, (0.0, 8.0));
+    assert!((30.0..=40.0).contains(&straight.1.1), "{straight:?}");
+    assert_eq!(down((6.0, 8.0)), straight);
+    // This one only goes to the right.
+    let right = |way| far("list", (200.0, 100.0), "lists.item.Music", way);
+    let (pushed, glided) = right((10.0, 40.0));
+    assert_eq!(pushed, (10.0, 0.0));
+    assert!((40.0..=50.0).contains(&glided.0), "{glided:?}");
+    assert_eq!(right((-10.0, 40.0)), ((0.0, 0.0), (0.0, 0.0)));
+}
+
+#[test]
+fn a_glide_ends_when_the_window_gets_another_scale() {
+    let mut app = shown();
+    app.activate_window("details");
+    app.resize("details", 900.0, 160.0);
+    app.flick("lists.items", (0.0, 8.0), Duration::ZERO);
+    app.pass(Duration::from_millis(50));
+    let before = app.node("lists.item.Pictures").bounds.y;
+    app.set_scale(2.0);
+    app.pass(Duration::from_secs(1));
+    let after = app.node("lists.item.Pictures").bounds.y;
+    assert!((before - after).abs() <= 1.0, "{before} became {after}");
 }

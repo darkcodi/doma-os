@@ -34,6 +34,10 @@ impl Host {
         win.size = size;
         win.scale = scale;
         win.resized |= by_person;
+        if other_scale {
+            // It counts in pixels, and those are others now.
+            win.glide = None;
+        }
         // Views can count in physical pixels, as lists do for their rows.
         if other_scale || win.told.contains(&Told::Size) || matches!(win.content, Content::Menu) {
             win.needs(Mark::State);
@@ -209,6 +213,7 @@ impl Host {
     }
 
     pub fn pointer_pressed(&mut self, id: WinId, button: MouseButton, time: u32) {
+        self.stop_gliding(id);
         self.hide_tip();
         let Some(mut win) = self.at(id) else { return };
         let Some(at) = self.wins[win].pointer else {
@@ -343,8 +348,14 @@ impl Host {
         }
     }
 
-    /// The wheel or two fingers, in logical pixels.
+    /// The wheel, in logical pixels.
     pub fn scrolled(&mut self, id: WinId, dx: f64, dy: f64) {
+        self.stop_gliding(id);
+        self.scroll(id, dx, dy);
+    }
+
+    /// The wheel or two fingers, in logical pixels.
+    pub(super) fn scroll(&mut self, id: WinId, dx: f64, dy: f64) {
         self.hide_tip();
         let Some(win) = self.at(id) else { return };
         let Some(at) = self.wins[win].pointer else {
@@ -367,10 +378,18 @@ impl Host {
             .dispatch(win, &chain, |at| Input::Wheel { dx, dy, at }, at)
             .is_some()
         {
+            // What it does with that doesn't glide.
+            if let Some(win) = self.at(id) {
+                self.wins[win].fingers = None;
+            }
             return;
         }
         for element in chain {
             if self.scroll_by(win, element, dx, dy) {
+                let own = &mut self.wins[win];
+                if let Some(fingers) = &mut own.fingers {
+                    fingers.key = Some(own.elements[element].key);
+                }
                 // Another line of a menu is under the pointer now.
                 if let Some(depth) = self.menu_depth(id) {
                     self.lay_out(win);
@@ -889,6 +908,7 @@ impl Host {
 
     /// A key was pressed or repeats, while this window has the keyboard.
     pub fn key(&mut self, id: WinId, press: &KeyPress) {
+        self.stop_gliding(id);
         self.hide_tip();
         self.mods = press.mods;
         if self.drag.is_some() {

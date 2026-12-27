@@ -48,6 +48,7 @@ use wayland_protocols::{
             },
             zwp_keyboard_shortcuts_inhibitor_v1::{self, ZwpKeyboardShortcutsInhibitorV1},
         },
+        pointer_gestures::zv1::client::zwp_pointer_gestures_v1::{self, ZwpPointerGesturesV1},
         viewporter::client::{
             wp_viewport::{self, WpViewport},
             wp_viewporter::{self, WpViewporter},
@@ -528,6 +529,7 @@ silent! {
     XdgToplevelIconV1 => xdg_toplevel_icon_v1::Event,
     XdgWmDialogV1 => xdg_wm_dialog_v1::Event,
     XdgDialogV1 => xdg_dialog_v1::Event,
+    ZwpPointerGesturesV1 => zwp_pointer_gestures_v1::Event,
     ZwpKeyboardShortcutsInhibitManagerV1 => zwp_keyboard_shortcuts_inhibit_manager_v1::Event,
     ZwpKeyboardShortcutsInhibitorV1 => zwp_keyboard_shortcuts_inhibitor_v1::Event,
 }

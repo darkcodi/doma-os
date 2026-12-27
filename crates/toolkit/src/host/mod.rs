@@ -3,6 +3,7 @@
 
 mod build;
 mod drag;
+mod glide;
 mod input;
 mod menus;
 mod records;
@@ -157,6 +158,9 @@ pub(crate) struct Win {
     pub last_press: Option<Press>,
     /// How far two fingers went that was less than a pixel.
     pub scroll_rest: (f64, f64),
+    /// Two fingers that scroll, and what goes on by itself after them.
+    pub fingers: Option<glide::Fingers>,
+    pub glide: Option<glide::Glide>,
     pub focus: Option<u64>,
     /// The ID that should get the keyboard once it exists.
     pub wants_focus: Option<String>,
@@ -230,6 +234,8 @@ enum Alarm {
     App(u64),
     Control(WinId, u64),
     Bar(WinId),
+    /// What glides is at the next pixel.
+    Glide(WinId),
     Tip,
     Save,
 }
@@ -433,6 +439,8 @@ impl Host {
     /// second `Down` starts at the row that the first one selected. So this comes before each of them.
     #[cfg_attr(not(feature = "shell"), allow(dead_code))]
     pub fn catch_up(&mut self, id: WinId) {
+        // A click is about what is seen, and not about what would be there by now.
+        self.stop_gliding(id);
         if self.stale {
             self.settle();
         }
@@ -480,6 +488,8 @@ impl Host {
             Alarm::App(token) => self.app.due(token),
             Alarm::Control(win, key) => self.wake_control(win, key),
             Alarm::Bar(win) => self.repeat_bar(win),
+            // The next picture moves it.
+            Alarm::Glide(_) => {}
             Alarm::Tip => self.show_tip(),
             Alarm::Save => self.requests.push(Request::Save),
         }
@@ -744,6 +754,8 @@ impl Host {
             held: None,
             last_press: None,
             scroll_rest: (0.0, 0.0),
+            fingers: None,
+            glide: None,
             focus: None,
             wants_focus: None,
             wish_shown: false,
@@ -768,7 +780,7 @@ impl Host {
             self.records.put(win.spec.key.clone(), record_of(&win));
         }
         self.alarms.retain(
-            |(_, alarm)| !matches!(alarm, Alarm::Control(win, _) | Alarm::Bar(win) if *win == id),
+            |(_, alarm)| !matches!(alarm, Alarm::Control(win, _) | Alarm::Bar(win) | Alarm::Glide(win) if *win == id),
         );
         self.requests.push(Request::Close(id));
     }

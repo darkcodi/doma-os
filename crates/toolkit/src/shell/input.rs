@@ -15,10 +15,17 @@ use smithay_client_toolkit::{
     },
 };
 use wayland_client::{
-    Connection, QueueHandle,
+    Connection, Dispatch, QueueHandle,
     protocol::{
-        wl_keyboard::WlKeyboard, wl_pointer::WlPointer, wl_seat::WlSeat, wl_surface::WlSurface,
+        wl_keyboard::WlKeyboard,
+        wl_pointer::{AxisSource, WlPointer},
+        wl_seat::WlSeat,
+        wl_surface::WlSurface,
     },
+};
+
+use wayland_protocols::wp::pointer_gestures::zv1::client::zwp_pointer_gesture_hold_v1::{
+    self, ZwpPointerGestureHoldV1,
 };
 
 use super::Shell;
@@ -34,6 +41,8 @@ pub(super) struct Seat {
     pub seat: WlSeat,
     keyboard: Option<WlKeyboard>,
     pointer: Option<ThemedPointer>,
+    /// Says when fingers rest on the touchpad.
+    resting: Option<ZwpPointerGestureHoldV1>,
     pub device: Option<DataDevice>,
     mods: Mods,
     /// The window the pointer is on.
@@ -148,6 +157,7 @@ impl SeatHandler for Shell {
             seat: seat.clone(),
             keyboard: None,
             pointer: None,
+            resting: None,
             device,
             mods: Mods::NONE,
             over: None,
@@ -179,7 +189,12 @@ impl SeatHandler for Shell {
                     ThemeSpec::System,
                 );
                 match pointer {
-                    Ok(pointer) => own.pointer = Some(pointer),
+                    Ok(pointer) => {
+                        let gestures = self.gestures.as_ref();
+                        own.resting = gestures
+                            .map(|gestures| gestures.get_hold_gesture(pointer.pointer(), qh, ()));
+                        own.pointer = Some(pointer);
+                    }
                     Err(error) => tracing::error!("The mouse doesn't work: {error}"),
                 }
             }
@@ -206,6 +221,9 @@ impl SeatHandler for Shell {
             }
             Capability::Pointer => {
                 own.pointer = None;
+                if let Some(resting) = own.resting.take() {
+                    resting.destroy();
+                }
                 if let Some(over) = own.over.take() {
                     self.host.pointer_left(over);
                 }
@@ -540,7 +558,8 @@ impl PointerHandler for Shell {
                 PointerEventKind::Axis {
                     horizontal,
                     vertical,
-                    ..
+                    source,
+                    time,
                 } => {
                     // One notch of a wheel is three rows.
                     let notch = f64::from(self.host.look.size.row) * 3.0;
@@ -557,9 +576,37 @@ impl PointerHandler for Shell {
                     if self.host.mods.shift && dx == 0.0 {
                         (dx, dy) = (dy, 0.0);
                     }
-                    self.host.scrolled(id, dx, dy);
+                    if source != Some(AxisSource::Finger) {
+                        self.host.scrolled(id, dx, dy);
+                        continue;
+                    }
+                    if (dx, dy) != (0.0, 0.0) {
+                        self.host.fingers_moved(id, dx, dy, time);
+                    }
+                    if horizontal.stop || vertical.stop {
+                        self.host.fingers_lifted(id, time);
+                    }
                 }
             }
+        }
+    }
+}
+
+impl Dispatch<ZwpPointerGestureHoldV1, ()> for Shell {
+    fn event(
+        shell: &mut Shell,
+        _: &ZwpPointerGestureHoldV1,
+        event: zwp_pointer_gesture_hold_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Shell>,
+    ) {
+        // Whoever puts a finger on something that moves wants to hold it.
+        if let zwp_pointer_gesture_hold_v1::Event::Begin { surface, .. } = event
+            && let Some(at) = shell.by_surface(&surface)
+        {
+            let id = shell.shown[at].id;
+            shell.host.stop_gliding(id);
         }
     }
 }
