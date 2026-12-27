@@ -66,7 +66,7 @@ rustPlatform.buildRustPackage {
 
   cargoLock = {
     lockFile = root + "/Cargo.lock";
-    # Nothing here uses it. But it is in the lock file, and Nix wants to know every download.
+    # Nothing here uses them. But they are in the lock file, and Nix wants to know every download.
     outputHashes = {
       "alacritty_terminal-0.26.1-dev" = "sha256-mE/BQTku6Em4cT046VcPsDs8QvoY9eygBD5lxhCDLPw=";
       "smithay-0.7.0" = "sha256-r05waY/EGFVaO0FqpAT/jG3G5wmS128uG9dH94JM+uo=";
