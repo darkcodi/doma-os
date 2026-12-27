@@ -1522,6 +1522,14 @@ fn ctrl_alt_del_opens_a_box_in_front_of_everything() {
     desk.save("box-sign-out");
     desk.app.click("alert.cancel");
     assert_eq!(desk.orders(), []);
+    // Whatever was used in it the last time.
+    open(&mut desk);
+    desk.app.press("Return");
+    assert_eq!(desk.orders().len(), 1);
+    assert_eq!(desk.app.windows().len(), 1);
+    open(&mut desk);
+    desk.app.click("box.sign-out");
+    desk.app.press("Escape");
     assert_eq!(desk.app.windows().len(), 1);
 }
 
@@ -1534,6 +1542,7 @@ fn the_other_mouse_button_on_the_empty_taskbar_opens_its_menu() {
     desk.app.release_button(MouseButton::Right);
     desk.save("taskbar-menu");
     assert_eq!(desk.app.open_menu().len(), 4);
+    desk.app.told_desktop.clear();
     desk.app.click("menu.show-desktop");
-    assert_eq!(desk.orders(), [Order::ToggleDesktop]);
+    assert_eq!(desk.app.told_desktop, [ToCompositor::ToggleDesktop]);
 }
