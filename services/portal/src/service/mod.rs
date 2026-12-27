@@ -7,6 +7,7 @@
 //! | [`access`] | Access: a question with two answers |
 //! | [`screenshot`] | Screenshot |
 //! | [`screencast`] | ScreenCast |
+//! | [`inhibit`] | Inhibit: an app keeps the computer awake |
 //! | [`sharing`] | Doma's own: who sees something right now, for the taskbar |
 //! | [`request`] | Request and Session, the objects for a question that is open and for a screen that is shared |
 //! | [`options`] | Reads what apps send along |
@@ -16,6 +17,7 @@
 
 pub mod access;
 pub mod chooser;
+pub mod inhibit;
 pub mod options;
 pub mod request;
 pub mod screencast;
@@ -125,6 +127,7 @@ impl Portal {
             .await?;
         server.at(PATH, chooser::FileChooser(self.clone())).await?;
         server.at(PATH, access::Access(self.clone())).await?;
+        server.at(PATH, inhibit::Inhibit(self.clone())).await?;
         server
             .at(PATH, screenshot::Screenshot(self.clone()))
             .await?;

@@ -7,8 +7,15 @@ use zbus::OwnedObjectPath;
 
 use super::{Portal, Reply, ended};
 
-struct Request {
+pub(super) struct Request {
     closed: Arc<Notify>,
+}
+
+impl Request {
+    /// `closed` hears it when the app takes it back.
+    pub(super) fn new(closed: Arc<Notify>) -> Request {
+        Request { closed }
+    }
 }
 
 #[zbus::interface(name = "org.freedesktop.impl.portal.Request")]
@@ -29,9 +36,7 @@ impl Portal {
     ) -> Reply {
         let _busy = self.busy();
         let closed = Arc::new(Notify::new());
-        let request = Request {
-            closed: closed.clone(),
-        };
+        let request = Request::new(closed.clone());
         let server = bus.object_server();
         if let Err(error) = server.at(&handle, request).await {
             tracing::warn!("A question can't be taken back: {error}");
