@@ -102,9 +102,9 @@ Keys do what their picture shows, on a laptop as on any other keyboard. They wor
 | --- | --- |
 | Loudspeaker, crossed-out microphone, sun | Volume, microphone, brightness |
 | Play, stop, back, forward | For the app that is playing, or the one that did last |
-| Projector | Opens the page Displays in Settings |
+| Projector | Opens the page Displays of Control Panel |
 | Antenna or airplane | Turns the radios off and on. The kernel does that by itself, also before anybody has signed in, and Doma shows what has become of it |
-| Gear | Opens Settings |
+| Gear | Opens Control Panel |
 | Magnifier | Opens [Search](#search), or closes it |
 | A row of windows | Shows all windows in the box of `Alt+Tab`. It stays until one is chosen with the arrow keys and `Return`, or with a click. The same key or `Esc` closes it |
 | Tiles, for all apps | Opens the main menu |
@@ -118,7 +118,7 @@ Keys do what their picture shows, on a laptop as on any other keyboard. They wor
 
 **What you can't see is said for a moment,** in the same small window as the slider for the volume: **Microphone off**, **Wi-Fi off**, **Touchpad off**, or the light of the keyboard. On the lock screen, the keys work that open nothing and show nothing private. When you sign in, those for the brightness and the radios do.
 
-The list of shortcuts in Settings has only keys without a picture. Any of the others can be added there, and then it does what you have chosen.
+The list of shortcuts in Control Panel has only keys without a picture. Any of the others can be added there, and then it does what you have chosen.
 
 ### The power button
 
