@@ -94,6 +94,8 @@ in
     # The owner can let other devices go to the internet through this computer, and that needs no build. The kernel has to
     # pass on what isn't meant for this computer then.
     useRoutingFeatures = "server";
+    # tailscaled would send its own logs to its makers. Only the owner's own Nix code can turn that on again.
+    disableUpstreamLogging = lib.mkDefault true;
   };
   # Runs again with every start of tailscaled, and when a new version of the system has other flags.
   systemd.services.tailscaled-set = lib.mkIf (service "tailscale") {

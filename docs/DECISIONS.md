@@ -35,6 +35,7 @@ Nothing right now. New questions go here, with a recommendation and the mileston
 | Everything is set in the free Tahoma, with the pixel letters that the font brings along. The terminal and code have IBM Plex Mono. Both fonts keep their own licenses, the LGPL and the OFL, which are beside them | [Fonts](../crates/look/assets/fonts/README.md) |
 | The unlock screen is night and day: dark houses, a light for each letter, and day breaks when the disk opens. The owner chose it on 26 December 2026 | [Design](DESIGN.md#unlocking-the-disk) |
 | The wallpaper is the lake until somebody chooses another one. Plain blue stays in the list. The owner chose it on 26 December 2026 | [Design](DESIGN.md#the-look) |
+| Tailscale sends no logs to its makers, and no switch in Doma turns that on. The owner decided it on 26 December 2026 | [Security](SECURITY.md#the-private-network) |
 | Tailscale shows its devices as icons, as My Network Places did, and has a sign of its own in the tray. The owner chose both on 26 December 2026 | [Design](DESIGN.md#tailscale) |
 | The taskbar is as high as in Windows 10: 40 pixels, and 60 at a scale of 150%. The first 30 were too small on a laptop. The owner chose it on 26 December 2026 | [The rules](../design/README.md#shell) |
 | The keys for the volume and the brightness show their slider at the bottom of the display, above the taskbar. The owner chose the place on 26 December 2026 | [Design](DESIGN.md#how-it-should-feel) |

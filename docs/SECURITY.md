@@ -128,6 +128,7 @@ Tailscale is off until the owner turns it on. After that:
 - **Your other devices can connect to this computer,** if a program here listens and the rules of your network allow it. The list of open ports in the profile **doesn't** hold them back, because Tailscale lets its own connections in before NixOS looks at them. The switch for incoming connections does. If it is off, nothing gets in, not even remote sign-in. Files that somebody sends you still arrive.
 - **Files land in Downloads** and never replace one that is there. Tailscale lets only your own devices send them, unless the rules of your network allow more. Doma opens none of them.
 - **As an exit node,** this computer passes on what other devices send to the internet, if you offer that and an admin of the network allows it. For anybody else, such as a stranger in the same Wi-Fi, it passes on nothing.
+- **Tailscale keeps its logs on this computer.** Elsewhere it sends them to its makers. Doma turns that off, and only a line of Nix code of your own turns it on again (`services.tailscale.disableUpstreamLogging`). A company can demand these logs for its network. Tailscale doesn't connect to such a network then.
 - **Names come from the network.** Other people choose the names of their devices and files, so Doma shows them without characters that could hide something, and never takes a path from them.
 
 The sign-in stays with Tailscale in `/var/lib/tailscale`, which only root can read. It isn't in the profile, and in no share.

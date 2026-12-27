@@ -50,8 +50,6 @@ let
         extraHosts = lib.mkForce "";
       };
       virtualisation.qemu.networkingOptions = lib.mkForce [ "-nic none" ];
-      # Otherwise it looks for a server of Tailscale that collects the logs.
-      services.tailscale.disableUpstreamLogging = true;
       # The relay of Headscale speaks HTTP here, and nobody signs a certificate for it.
       systemd.services.tailscaled.environment.TS_DEBUG_USE_DERP_HTTP = "1";
       # Somebody else with an account on this computer.

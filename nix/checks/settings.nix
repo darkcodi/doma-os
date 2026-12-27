@@ -209,6 +209,13 @@ let
         ]
       ];
     };
+    tailscale-sends-no-logs-to-its-makers = {
+      expr =
+        lib.elem "TS_NO_LOGS_NO_SUPPORT=true"
+          (configWith { setup.services.tailscale = true; })
+          .systemd.services.tailscaled.serviceConfig.Environment;
+      expected = true;
+    };
     # An exit node passes on what comes from Tailscale. Nobody else gets anywhere through this computer.
     what-this-computer-passes-on = {
       expr =
