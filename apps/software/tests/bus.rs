@@ -3,7 +3,7 @@
 mod support;
 
 use doma_bus::types::{JobState, PendingState};
-use doma_profile::{Change, Computers};
+use doma_profile::{Activation, Change, Computers};
 use doma_software::fake::FakeDoma;
 use doma_software::service::{Ask, Kind, Reply, Services, Told, Trouble};
 use std::io::{BufRead, BufReader};
@@ -87,7 +87,38 @@ async fn reply(services: &Services, ask: Ask) -> Result<Reply, Trouble> {
 }
 
 #[tokio::test]
-async fn an_app_is_installed_over_the_bus() {
+async fn an_app_of_the_set_comes_over_the_bus() {
+    let bus = Bus::start();
+    let doma = Shared::new(FakeDoma::new());
+    let server = bus.connect().await;
+    doma.serve(&server).await.expect("to serve");
+    let (services, mut heard) = app(&bus).await;
+    let blender = Change::AddApp {
+        app: "blender".into(),
+        computers: Computers::All,
+    };
+    let Ok(Reply::Applied(applied)) = reply(&services, Ask::Apply(vec![blender])).await else {
+        panic!("not applied")
+    };
+    assert_eq!(applied.activation, Activation::Live);
+    let Told::JobChanged(job) = next(&mut heard).await else {
+        panic!("nobody gets it")
+    };
+    assert_eq!(
+        (job.kind.as_str(), job.about.as_deref(), job.text.as_str()),
+        ("apps", Some("blender"), "Getting Blender ready")
+    );
+    assert_eq!(next(&mut heard).await, Told::Changed);
+    let Ok(Reply::State(state)) = reply(&services, Ask::State).await else {
+        panic!("no state")
+    };
+    let pending = &state.status.pending[0];
+    assert_eq!(pending.app_of_the_set(), Some("blender"));
+    assert_eq!(pending.state, PendingState::Building);
+}
+
+#[tokio::test]
+async fn an_app_that_needs_the_system_is_installed_over_the_bus() {
     let bus = Bus::start();
     let doma = Shared::new(FakeDoma::new());
     let server = bus.connect().await;
@@ -101,24 +132,24 @@ async fn an_app_is_installed_over_the_bus() {
     assert_eq!(state.apps["firefox"], ["desktop", "thinkpad"]);
     assert_eq!(state.status.computer.as_deref(), Some("desktop"));
 
-    let blender = Change::AddApp {
-        app: "blender".into(),
+    let steam = Change::AddApp {
+        app: "steam".into(),
         computers: Computers::Only(vec!["desktop".into()]),
     };
-    let Ok(Reply::Applied(applied)) = reply(&services, Ask::Apply(vec![blender.clone()])).await
+    let Ok(Reply::Applied(applied)) = reply(&services, Ask::Apply(vec![steam.clone()])).await
     else {
         panic!("not applied")
     };
-    assert!(applied.changed);
+    assert_eq!(applied.activation, Activation::Rebuild);
     assert_eq!(next(&mut heard).await, Told::Changed);
-    assert!(doma.lock().asked.contains(&Ask::Apply(vec![blender])));
+    assert!(doma.lock().asked.contains(&Ask::Apply(vec![steam])));
 
     let Ok(Reply::Job(job)) = reply(&services, Ask::Build).await else {
         panic!("no job")
     };
     assert_eq!((job.kind.as_str(), job.state), ("build", JobState::Running));
     assert_eq!(next(&mut heard).await, Told::Changed);
-    doma.lock().progress(&job.id, 40, "Building Blender");
+    doma.lock().progress(&job.id, 40, "Building Steam");
     doma.lock().finish(&job.id, JobState::Done, None);
     doma.send_news(&server).await.expect("signals");
     let Told::JobChanged(news) = next(&mut heard).await else {
@@ -126,7 +157,7 @@ async fn an_app_is_installed_over_the_bus() {
     };
     assert_eq!(
         (news.percent, news.text.as_str()),
-        (Some(40), "Building Blender")
+        (Some(40), "Building Steam")
     );
     let Told::JobChanged(news) = next(&mut heard).await else {
         panic!("no end")

@@ -1,18 +1,20 @@
-//! From a change in the profile to the running system, as an app sees it: applying, building, activating.
+//! From a change in the profile to the running system, as an app sees it: applying, building, activating. An app of the set
+//! needs only the first of these, because the profile service gets it by itself.
 //!
 //! Software and Doma Update share this. It hears everything the services say, keeps what is about builds, and passes on the
 //! rest as [`News`]. Answers can be late, come in any order, or never.
 
 use crate::service::{Ask, Kind, Reply, State, Told, Trouble};
-use doma_bus::types::{Job, JobState, Pending, PendingState};
+use doma_bus::types::{Applied, Job, JobState, Pending, PendingState};
+use doma_profile::{Activation, app_title};
 use std::collections::BTreeMap;
 
 /// Where a change is between the profile and the running system.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Going {
-    /// Something is under way, such as "Building".
+    /// Something is under way, such as "Building" or "Getting Blender ready".
     Working { text: String, percent: Option<u8> },
-    /// In the profile, and nobody is building it.
+    /// In the profile, and nobody is building or getting it.
     Waiting,
     /// These changes take effect together once they are activated.
     Built {
@@ -22,7 +24,7 @@ pub enum Going {
     },
     Failed {
         text: String,
-        /// The last lines of the build.
+        /// The last lines of Nix.
         log: Option<String>,
     },
     /// Nothing more to do in this window.
@@ -73,7 +75,7 @@ struct Doing {
 }
 
 #[derive(Default)]
-struct Activation {
+struct Activating {
     percent: Option<u8>,
     /// Over once a look at the state with this number is back.
     until: Option<u64>,
@@ -94,7 +96,12 @@ pub struct Work {
     looks: Looks,
     doing: Option<Doing>,
     build: Option<Job>,
-    activation: Option<Activation>,
+    /// The jobs that get apps of the set or take them out, by their IDs, until they end.
+    apps: BTreeMap<String, Job>,
+    /// A build was asked for, which also tries again what failed. Until a look with this number is back, the state says how
+    /// that was before.
+    asked: Option<u64>,
+    activation: Option<Activating>,
     /// A change was taken back. If others are left once a look with this number is back, they need a build.
     rebuild: Option<u64>,
     /// Jobs that are over, because news of a job can overtake the answer that names it.
@@ -214,6 +221,9 @@ impl Work {
         if self.doing.is_some() {
             return;
         }
+        let needs_build = self
+            .pending(key)
+            .is_none_or(|pending| pending.app_of_the_set().is_none());
         let mut uncommitted = self
             .state
             .iter()
@@ -221,31 +231,42 @@ impl Work {
         let change = uncommitted.find(|change| change.difference.key == key);
         let ask = change.map_or(opposite, |change| Ask::Undo(change.id.clone()));
         self.begin(key, "Taking the change back", ask, false);
-        // The number comes with the answer.
-        self.rebuild = Some(u64::MAX);
+        // The number comes with the answer. The system has nothing to do with an app of the set.
+        self.rebuild = needs_build.then_some(u64::MAX);
     }
 
     /// Builds what is waiting, or tries again what failed.
     pub fn build(&mut self) {
-        if self.build.as_ref().is_none_or(over) {
+        let is_free = self.build.as_ref().is_none_or(over);
+        // An app can fail while a build goes on that has nothing to do with it.
+        let app_waits = self.asked.is_none()
+            && self.state.iter().any(|state| {
+                let mut apps = state.status.pending.iter();
+                apps.any(|one| one.app_of_the_set().is_some() && rests(one.state))
+            });
+        if is_free || app_waits {
             self.trouble = None;
             self.start_build();
         }
     }
 
     fn start_build(&mut self) {
-        // Shows at once. The service gives it a number later.
-        self.build = Some(Job {
-            id: String::new(),
-            kind: "build".into(),
-            about: None,
-            state: JobState::Running,
-            text: String::new(),
-            percent: None,
-            error: None,
-            code: None,
-            result: None,
-        });
+        // The number comes with the answer.
+        self.asked = Some(u64::MAX);
+        if self.build.as_ref().is_none_or(over) {
+            // Shows at once. The service gives it a number later.
+            self.build = Some(Job {
+                id: String::new(),
+                kind: "build".into(),
+                about: None,
+                state: JobState::Running,
+                text: String::new(),
+                percent: None,
+                error: None,
+                code: None,
+                result: None,
+            });
+        }
         self.asks.push(Ask::Build);
     }
 
@@ -260,7 +281,7 @@ impl Work {
             && self.doing.is_none()
         {
             self.trouble = None;
-            self.activation = Some(Activation::default());
+            self.activation = Some(Activating::default());
             self.asks.push(Ask::Activate(snapshot));
         }
     }
@@ -304,6 +325,8 @@ impl Work {
         self.looks.running = false;
         self.looks.again = false;
         self.build = None;
+        self.apps.clear();
+        self.asked = None;
         self.activation = None;
         self.rebuild = None;
         self.ended.clear();
@@ -317,12 +340,16 @@ impl Work {
             (Ask::State, reply) => return self.looked(reply),
             (Ask::Apply(_) | Ask::Undo(_), Ok(reply)) => {
                 self.settle();
-                let changed = !matches!(&reply, Reply::Applied(applied) if !applied.changed);
+                // The service gets an app of the set by itself.
+                let nothing = |applied: &Applied| {
+                    !applied.changed || applied.activation < Activation::Rebuild
+                };
+                let to_build = !matches!(&reply, Reply::Applied(applied) if nothing(applied));
                 let builds = self
                     .doing
                     .as_mut()
                     .is_some_and(|doing| std::mem::take(&mut doing.builds));
-                if builds && changed {
+                if builds && to_build {
                     self.start_build();
                 }
             }
@@ -336,7 +363,7 @@ impl Work {
                 return Some(News::Refused);
             }
             (Ask::Build, Err(trouble)) => {
-                self.build = None;
+                (self.build, self.asked) = (None, None);
                 self.trouble = Some((None, trouble.text));
                 self.look();
             }
@@ -345,7 +372,11 @@ impl Work {
                 self.trouble = Some((None, trouble.text));
                 self.look();
             }
-            (Ask::Build | Ask::Activate(_), Ok(Reply::Job(job))) => return self.job(*job),
+            (Ask::Build, Ok(Reply::Job(job))) => {
+                self.asked = Some(self.look());
+                return self.job(*job);
+            }
+            (Ask::Activate(_), Ok(Reply::Job(job))) => return self.job(*job),
             (ask, reply) => return Some(News::Answer { ask, reply }),
         }
         None
@@ -400,10 +431,16 @@ impl Work {
                 if self.activation.as_ref().is_some_and(|a| seen(a.until)) {
                     self.activation = None;
                 }
+                if seen(self.asked) {
+                    self.asked = None;
+                }
                 if seen(self.rebuild) {
                     self.rebuild = None;
                     let mut left = state.status.pending.iter();
-                    if left.any(|pending| pending.state == PendingState::Waiting) {
+                    // An app of the set that waits has a reason, and this has nothing to do with it.
+                    if left.any(|pending| {
+                        pending.state == PendingState::Waiting && pending.app_of_the_set().is_none()
+                    }) {
                         self.start_build();
                     }
                 }
@@ -448,11 +485,18 @@ impl Work {
                     self.build = Some(job);
                 }
             }
+            "apps" if over(&job) => {
+                self.apps.remove(&job.id);
+                self.look();
+            }
+            "apps" => {
+                self.apps.insert(job.id.clone(), job);
+            }
             "activate" => {
                 let until = over(&job).then(|| self.look());
                 // One that began in another window counts too.
                 if until.is_none() || self.activation.is_some() {
-                    self.activation = Some(Activation {
+                    self.activation = Some(Activating {
                         percent: job.percent,
                         until,
                     });
@@ -475,19 +519,41 @@ impl Work {
             });
         }
         let pending = self.pending(key)?;
-        if let Some(activation) = &self.activation {
+        let state = self.state_of(pending);
+        if let Some(app) = pending.app_of_the_set()
+            && state == PendingState::Building
+        {
+            let job = self.job_about(app);
+            let text = job.map(|job| job.text.trim());
+            return Some(Going::Working {
+                text: text.filter(|text| !text.is_empty()).map_or_else(
+                    || match self.is_wanted(app) {
+                        true => format!("Getting {} ready", app_title(app)),
+                        false => format!("Taking {} out", app_title(app)),
+                    },
+                    str::to_owned,
+                ),
+                percent: job.and_then(|job| job.percent),
+            });
+        }
+        // What was built meanwhile, or not yet, waits for the next one.
+        if let Some(activation) = &self.activation
+            && state == PendingState::Built
+        {
             return Some(Going::Working {
                 text: "Activating".into(),
                 percent: activation.percent,
             });
         }
+        // An app of the set has nothing to do with it.
         let build = self.build.as_ref();
+        let build = build.filter(|_| pending.app_of_the_set().is_none());
         let running = build.filter(|job| !over(job));
         let building = Going::Working {
             text: "Building".into(),
             percent: running.and_then(|job| job.percent),
         };
-        Some(match pending.state {
+        Some(match state {
             PendingState::Building => building,
             // The status can be a moment behind the build that was just started.
             PendingState::Waiting | PendingState::Failed if running.is_some() => building,
@@ -518,6 +584,32 @@ impl Work {
         })
     }
 
+    /// Where a change stands. The status can be a moment behind the click that asks for an app of the set once more.
+    pub fn state_of(&self, pending: &Pending) -> PendingState {
+        let again = self.asked.is_some() && pending.app_of_the_set().is_some();
+        match pending.state {
+            state if again && rests(state) => PendingState::Building,
+            state => state,
+        }
+    }
+
+    /// The job that works on this app of the set, the newest if there are several. One that is about several apps says nothing
+    /// about this one.
+    fn job_about(&self, app: &str) -> Option<&Job> {
+        let jobs = self.apps.values();
+        let jobs = jobs.filter(|job| job.about.as_deref() == Some(app));
+        jobs.max_by_key(|job| place(&job.id))
+    }
+
+    /// The profile has it on this computer.
+    fn is_wanted(&self, app: &str) -> bool {
+        let mut apps = self
+            .state
+            .iter()
+            .flat_map(|state| &state.setup.software.apps);
+        apps.any(|name| name == app)
+    }
+
     /// Everything that was built from the same snapshot, because it is activated together.
     fn together(&self, pending: &Pending) -> Vec<String> {
         let all = self.state.iter().flat_map(|state| &state.status.pending);
@@ -525,6 +617,11 @@ impl Work {
             .map(|other| other.difference.text.clone())
             .collect()
     }
+}
+
+/// Nobody works on it, and somebody can ask for it once more.
+fn rests(state: PendingState) -> bool {
+    matches!(state, PendingState::Waiting | PendingState::Failed)
 }
 
 /// A job that won't change any more.

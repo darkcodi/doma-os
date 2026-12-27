@@ -5,10 +5,10 @@ use crate::model::{Button, Detail, DialogView, Going, Row, TrialView};
 use crate::parts;
 use crate::pictures::Source;
 use doma_toolkit::{
-    Align, Fit, Icon, Justify, Kit, List, Look, Menu, MenuItem, Paint, Part, RichText, Selection,
-    Type, View, ViewCx, WindowSpec, alert, button, check_box, column, form, icon_as, image,
-    item_name, label, menu_bar, paragraph, row, scroll, search_field, separator, spacer, tabs,
-    text,
+    Align, Fit, Icon, Justify, Kit, Len, List, Look, Menu, MenuItem, Paint, Part, RichText,
+    Selection, Type, View, ViewCx, WindowSpec, alert, button, check_box, column, form, icon_as,
+    image, item_name, label, menu_bar, paragraph, row, scroll, search_field, separator, spacer,
+    tabs, text,
 };
 use std::path::PathBuf;
 
@@ -314,8 +314,9 @@ fn going(going: &Going, _: &ViewCx) -> View {
     match going {
         Going::Working { text, percent } => section(vec![
             row([
-                state(text, "working").rigid(),
-                // In a narrow window, the bar gives way and not the word.
+                // In a narrow window, the bar gives way and not the word. But Nix has names for what it gets that are
+                // longer than any window.
+                state(text, "working").max_width(Len::Part(0.75)).rigid(),
                 parts::percent("software.progress", text, *percent).share(0.0),
             ])
             .justify(Justify::Between)

@@ -9,9 +9,9 @@ use doma_bus::types::{
     Applied, Job, JobState, News, Pending, PendingState, Status, Uncommitted, Update, Updates,
     Version,
 };
-use doma_profile::{Activation, Change, Computers, Difference, Setup};
+use doma_profile::{Activation, Change, Computers, Difference, Setup, activation_of, app_title};
 use doma_toolkit::Cx;
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 /// A handful of apps, searched the simple way.
@@ -154,7 +154,7 @@ impl FakeShelf {
         ] {
             apps.push(App {
                 name: name.into(),
-                title: doma_profile::app_title(name),
+                title: app_title(name),
                 summary: summary.into(),
                 version: Some("1.0".into()),
                 website: Some("https://example.org".into()),
@@ -205,6 +205,10 @@ pub type Refusal = (fn(&Ask) -> bool, Trouble);
 #[derive(Debug, Clone)]
 pub struct FakeDoma {
     pub setup: Setup,
+    /// The set of apps on this computer. Those that need a part of the system aren't in it.
+    set: BTreeSet<String>,
+    /// It is from before there was a set of apps: each of them is built and activated.
+    pub knows_no_set: bool,
     pub apps: BTreeMap<String, Vec<String>>,
     pub status: Status,
     pub updates: Updates,
@@ -224,6 +228,8 @@ pub struct FakeDoma {
     /// What it has said by itself since the last look.
     pub news: Vec<Told>,
     next_job: u32,
+    /// A build that only waits for apps of the set.
+    waits_for_apps: Option<String>,
 }
 
 impl FakeDoma {
@@ -240,6 +246,8 @@ impl FakeDoma {
         let computers: Vec<String> = computers.iter().map(|name| name.to_string()).collect();
         FakeDoma {
             setup: serde_json::from_value(setup).expect("a setup"),
+            set: BTreeSet::from(["firefox".into()]),
+            knows_no_set: false,
             apps: BTreeMap::from([("firefox".into(), computers.clone())]),
             status: Status {
                 computer: computers.first().cloned(),
@@ -256,6 +264,7 @@ impl FakeDoma {
             gone: false,
             news: Vec::new(),
             next_job: 1,
+            waits_for_apps: None,
         }
     }
 
@@ -337,17 +346,16 @@ impl FakeDoma {
         match ask {
             Ask::State => Ok(Reply::State(Box::new(self.state()))),
             Ask::Apply(changes) => {
-                for change in changes {
-                    self.change(change);
-                }
+                let activations = changes.iter().map(|change| self.change(change));
+                let activation = activations.max().unwrap_or(Activation::Immediate);
                 self.news.push(Told::Changed);
                 Ok(Reply::Applied(Applied {
                     changed: true,
-                    activation: Activation::Rebuild,
+                    activation,
                     files: vec!["doma.toml".into()],
                 }))
             }
-            Ask::Build => Ok(self.job("build")),
+            Ask::Build => Ok(self.build()),
             Ask::Activate(_) => Ok(self.job("activate")),
             Ask::Try(_) => Ok(self.job("try-app")),
             Ask::LookForUpdates => Ok(self.job("look-for-updates")),
@@ -360,15 +368,19 @@ impl FakeDoma {
             Ask::Undo(id) => {
                 let place = self.status.uncommitted.iter().position(|u| u.id == *id);
                 let change = place.map(|place| self.status.uncommitted.remove(place));
-                let key = change
-                    .map(|change| change.difference.key)
-                    .unwrap_or_default();
-                self.status
-                    .pending
-                    .retain(|pending| pending.difference.key != key);
-                if let Some(app) = key.strip_prefix("software.apps.") {
-                    self.setup.software.apps.retain(|name| name != app);
-                    self.apps.remove(app);
+                if let Some(Difference { key, text, .. }) = change.map(|change| change.difference) {
+                    self.status
+                        .pending
+                        .retain(|pending| pending.difference.key != key);
+                    if let Some(app) = key.strip_prefix("software.apps.") {
+                        self.setup.software.apps.retain(|name| name != app);
+                        self.apps.remove(app);
+                        if text.ends_with(" removed") {
+                            self.setup.software.apps.push(app.into());
+                            self.apps.insert(app.into(), self.status.computers.clone());
+                        }
+                        self.follow(app);
+                    }
                 }
                 self.news.push(Told::Changed);
                 Ok(Reply::Done)
@@ -391,12 +403,14 @@ impl FakeDoma {
     }
 
     pub fn job(&mut self, kind: &str) -> Reply {
-        let id = format!("job-{}", self.next_job);
-        self.next_job += 1;
+        Reply::Job(Box::new(self.begin(kind, None)))
+    }
+
+    fn begin(&mut self, kind: &str, about: Option<&str>) -> Job {
         let job = Job {
-            id: id.clone(),
+            id: format!("job-{}", self.next_job),
             kind: kind.into(),
-            about: None,
+            about: about.map(Into::into),
             state: JobState::Running,
             text: String::new(),
             percent: None,
@@ -404,18 +418,92 @@ impl FakeDoma {
             code: None,
             result: None,
         };
-        self.jobs.insert(id, job.clone());
-        if kind == "build" {
-            for pending in &mut self.status.pending {
-                pending.state = PendingState::Building;
-                pending.error = None;
+        self.next_job += 1;
+        self.jobs.insert(job.id.clone(), job.clone());
+        job
+    }
+
+    /// Builds what needs the system, and tries again to get what is missing in the set.
+    fn build(&mut self) -> Reply {
+        let mut has_system = false;
+        let mut apps = Vec::new();
+        for pending in &mut self.status.pending {
+            match pending.app_of_the_set() {
+                Some(app) if pending.state != PendingState::Building => apps.push(app.to_owned()),
+                Some(_) => {}
+                None => {
+                    has_system = true;
+                    pending.state = PendingState::Building;
+                    pending.error = None;
+                }
             }
-            self.news.push(Told::Changed);
         }
+        for app in apps {
+            self.status
+                .pending
+                .retain(|pending| pending.app_of_the_set() != Some(&*app));
+            self.follow(&app);
+        }
+        let job = self.begin("build", None);
+        self.waits_for_apps = (!has_system).then(|| job.id.clone());
+        self.news.push(Told::Changed);
         Reply::Job(Box::new(job))
     }
 
-    fn change(&mut self, change: &Change) {
+    /// The set follows the profile by itself: whatever is missing in it, or too much, has a job of its own.
+    fn follow(&mut self, app: &str) {
+        let key = format!("software.apps.{app}");
+        if self.knows_no_set || activation_of(&key) != Some(Activation::Live) {
+            return;
+        }
+        let wanted = self.setup.software.apps.iter().any(|name| name == app);
+        let pending = &mut self.status.pending;
+        pending.retain(|pending| pending.difference.key != key);
+        if let Some(job) = self.job_about(app) {
+            self.end(&job, JobState::Cancelled, None);
+        }
+        if wanted == self.set.contains(app) {
+            return;
+        }
+        let title = app_title(app);
+        self.status.pending.push(Pending {
+            difference: Difference {
+                key,
+                text: format!("{title} {}", if wanted { "installed" } else { "removed" }),
+                activation: Activation::Live,
+                sensitive: false,
+                computers: Vec::new(),
+            },
+            state: PendingState::Building,
+            snapshot: None,
+            error: None,
+            log: None,
+        });
+        let mut job = self.begin("apps", Some(app));
+        job.text = match wanted {
+            true => format!("Getting {title} ready"),
+            false => format!("Taking {title} out"),
+        };
+        self.jobs.insert(job.id.clone(), job.clone());
+        self.news.push(Told::JobChanged(Box::new(job)));
+    }
+
+    /// The ID of the job that gets an app of the set or takes it out, while there is one.
+    pub fn job_about(&self, app: &str) -> Option<String> {
+        let mut jobs = self.jobs.values();
+        let job =
+            jobs.find(|job| job.about.as_deref() == Some(app) && job.state == JobState::Running)?;
+        Some(job.id.clone())
+    }
+
+    /// An app of the set is there, or gone.
+    pub fn arrived(&mut self, app: &str) {
+        let job = self.job_about(app).expect("it is on its way");
+        self.finish(&job, JobState::Done, None);
+    }
+
+    /// Makes a change, and says when it takes effect.
+    fn change(&mut self, change: &Change) -> Activation {
         let (app, computers, add) = match change {
             Change::AddApp { app, computers } => (app, computers, true),
             Change::RemoveApp { app, computers } => (app, computers, false),
@@ -423,9 +511,14 @@ impl FakeDoma {
                 self.setup
                     .shortcuts
                     .retain(|shortcut| shortcut.keys != *keys);
-                return;
+                return Activation::Live;
             }
-            _ => return,
+            _ => return Activation::Immediate,
+        };
+        let key = format!("software.apps.{app}");
+        let activation = match self.knows_no_set {
+            true => Activation::Rebuild,
+            false => activation_of(&key).unwrap_or(Activation::Rebuild),
         };
         let computers = match computers {
             Computers::All => self.status.computers.clone(),
@@ -440,13 +533,13 @@ impl FakeDoma {
             self.apps.remove(app);
         }
         let difference = Difference {
-            key: format!("software.apps.{app}"),
+            key: key.clone(),
             text: format!(
                 "{} {}",
-                doma_profile::app_title(app),
+                app_title(app),
                 if add { "installed" } else { "removed" }
             ),
-            activation: Activation::Rebuild,
+            activation,
             sensitive: false,
             computers: computers.clone(),
         };
@@ -462,7 +555,13 @@ impl FakeDoma {
             if add {
                 self.setup.software.apps.push(app.clone());
             }
-            self.status.pending.push(Pending {
+            if activation == Activation::Live {
+                self.follow(app);
+                return activation;
+            }
+            let pending = &mut self.status.pending;
+            pending.retain(|pending| pending.difference.key != key);
+            pending.push(Pending {
                 difference,
                 state: PendingState::Waiting,
                 snapshot: None,
@@ -470,6 +569,7 @@ impl FakeDoma {
                 log: None,
             });
         }
+        activation
     }
 
     /// A job moves on.
@@ -489,8 +589,29 @@ impl FakeDoma {
         }
     }
 
+    /// What needs the system. All of it is built together.
+    fn of_the_system(&mut self) -> impl Iterator<Item = &mut Pending> {
+        let pending = self.status.pending.iter_mut();
+        pending.filter(|pending| pending.app_of_the_set().is_none())
+    }
+
     /// A job ends, with everything that follows from it.
     pub fn finish(&mut self, id: &str, state: JobState, error: Option<&str>) {
+        if !self.jobs.contains_key(id) {
+            return;
+        }
+        self.end(id, state, error);
+        // Whoever has asked for apps waits until all of them are there, or can't be had.
+        let mut pending = self.status.pending.iter();
+        if !pending.any(|one| one.app_of_the_set().is_some() && one.state == PendingState::Building)
+            && let Some(build) = self.waits_for_apps.take()
+        {
+            self.end(&build, JobState::Done, None);
+        }
+        self.news.push(Told::Changed);
+    }
+
+    fn end(&mut self, id: &str, state: JobState, error: Option<&str>) {
         let Some(job) = self.jobs.get_mut(id) else {
             return;
         };
@@ -498,25 +619,51 @@ impl FakeDoma {
         job.error = error.map(Into::into);
         let mut job = job.clone();
         match (job.kind.as_str(), state) {
+            ("apps", state) => {
+                let app = job.about.clone().unwrap_or_default();
+                let mut pending = self.status.pending.iter_mut();
+                let pending = pending.find(|one| one.app_of_the_set() == Some(&*app));
+                match (state, pending) {
+                    (JobState::Done, _) => {
+                        if !self.set.remove(&app) {
+                            self.set.insert(app.clone());
+                        }
+                        self.status
+                            .pending
+                            .retain(|one| one.app_of_the_set() != Some(&*app));
+                    }
+                    (JobState::Failed, Some(pending)) => {
+                        pending.state = PendingState::Failed;
+                        pending.error = error.map(Into::into);
+                        pending.log = Some("error: builder failed\n".into());
+                    }
+                    (JobState::Cancelled, Some(pending)) => pending.state = PendingState::Waiting,
+                    _ => {}
+                }
+            }
             ("build", JobState::Done) => {
-                for pending in &mut self.status.pending {
+                let snapshot = format!("sha256-{id}");
+                for pending in self.of_the_system() {
                     pending.state = PendingState::Built;
-                    pending.snapshot = Some(format!("sha256-{id}"));
+                    pending.snapshot = Some(snapshot.clone());
                 }
             }
             ("build", JobState::Failed) => {
-                for pending in &mut self.status.pending {
+                for pending in self.of_the_system() {
                     pending.state = PendingState::Failed;
                     pending.error = error.map(Into::into);
                     pending.log = Some("error: builder failed\n".into());
                 }
             }
             ("activate", JobState::Done) if self.needs_restart => {
-                for pending in &mut self.status.pending {
+                for pending in self.of_the_system() {
                     pending.state = PendingState::NeedsRestart;
                 }
             }
-            ("activate", JobState::Done) => self.status.pending.clear(),
+            ("activate", JobState::Done) => self
+                .status
+                .pending
+                .retain(|pending| pending.app_of_the_set().is_some()),
             ("look-for-updates", JobState::Done) => {
                 self.updates.checked = Some("2026-12-24T14:05:00Z".into());
             }
@@ -525,7 +672,10 @@ impl FakeDoma {
                 let known = self.installs.take();
                 let is_known = |known: &Vec<String>| {
                     let mut pending = self.status.pending.iter();
-                    pending.all(|pending| known.contains(&pending.difference.key))
+                    pending.all(|pending| {
+                        pending.app_of_the_set().is_some()
+                            || known.contains(&pending.difference.key)
+                    })
                 };
                 let goes_on = known.as_ref().is_some_and(is_known);
                 let built = known.map(|_| "sha256-tried".to_owned());
@@ -543,7 +693,7 @@ impl FakeDoma {
                     log: None,
                 });
                 if built.is_some() {
-                    for pending in &mut self.status.pending {
+                    for pending in self.of_the_system() {
                         pending.state = PendingState::Built;
                         pending.snapshot.clone_from(&built);
                     }
@@ -557,7 +707,6 @@ impl FakeDoma {
         }
         self.jobs.insert(job.id.clone(), job.clone());
         self.news.push(Told::JobChanged(Box::new(job)));
-        self.news.push(Told::Changed);
     }
 
     /// Someone goes to an earlier version in History.

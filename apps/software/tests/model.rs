@@ -108,6 +108,13 @@ impl World {
     }
 }
 
+/// A service that builds every app and waits for **Activate**, as it does today only for those that need a part of the system.
+fn older() -> FakeDoma {
+    let mut doma = FakeDoma::new();
+    doma.knows_no_set = true;
+    doma
+}
+
 fn working(text: &str, percent: Option<u8>) -> Option<Going> {
     Some(Going::Working {
         text: text.into(),
@@ -302,9 +309,34 @@ fn unfree_software_is_named_as_such() {
     world.app.install();
     let dialog = world.app.dialog().expect("the question");
     assert_eq!(
-        dialog.more,
-        ["Steam is unfree software. Its license limits what you may do with it."]
+        dialog.more[0],
+        "Steam is unfree software. Its license limits what you may do with it."
     );
+}
+
+#[test]
+fn an_app_that_needs_the_system_says_so_before_installing() {
+    let sentence =
+        "It needs a part of the system. Doma builds a new version first, and you activate it.";
+    let mut world = World::new(FakeDoma::new());
+    let says = |world: &World| {
+        let facts = world.app.detail().expect("an app").facts;
+        facts.contains(&("System", sentence.into()))
+    };
+    world.select("blender");
+    assert!(!says(&world));
+    world.app.install();
+    assert!(world.app.dialog().expect("the question").more.is_empty());
+    world.app.dismiss();
+
+    world.select("steam");
+    assert!(says(&world));
+    world.app.install();
+    let more = world.app.dialog().expect("the question").more;
+    assert_eq!(more[1..], [sentence]);
+    world.app.confirm();
+    world.settle();
+    assert!(!says(&world), "it is on its way, and says so itself");
 }
 
 #[test]
@@ -329,7 +361,7 @@ fn holes_that_nobody_has_fixed_are_named_before_installing() {
 // Installing.
 
 #[test]
-fn installing_asks_which_computers_builds_and_activates() {
+fn installing_asks_which_computers_and_the_rest_happens_by_itself() {
     let mut world = World::new(FakeDoma::new());
     world.select("blender");
     let detail = world.app.detail().expect("blender");
@@ -373,43 +405,196 @@ fn installing_asks_which_computers_builds_and_activates() {
             computers: Computers::Only(vec!["desktop".into()]),
         }]]
     );
-    assert_eq!(world.label("blender"), "Building");
-    assert_eq!(world.going(), working("Building", None));
+    assert_eq!(world.label("blender"), "Downloading");
+    assert_eq!(world.going(), working("Getting Blender ready", None));
+    let detail = world.app.detail().expect("blender");
+    assert_eq!((detail.open, detail.remove), (None, ON));
 
-    world.doma.progress("job-1", 40, "Building Blender");
+    world.doma.progress("job-1", 40, "Downloading blender-5.1");
     world.settle();
-    assert_eq!(world.going(), working("Building", Some(40)));
+    assert_eq!(world.going(), working("Downloading blender-5.1", Some(40)));
 
-    world.doma.finish("job-1", JobState::Done, None);
-    world.settle();
-    assert_eq!(world.label("blender"), "Built, not active yet");
-    assert_eq!(
-        world.going(),
-        Some(Going::Built {
-            changes: vec!["Blender installed".into()],
-            restart: None,
-        })
-    );
-    // Not before the owner says so.
-    assert_eq!(world.times(|ask| matches!(ask, Ask::Activate(_))), 0);
-
-    world.app.activate();
-    world.app.activate();
-    assert_eq!(world.going(), working("Activating", None));
+    world.doma.arrived("blender");
     world.settle();
     assert_eq!(
-        world.times(|ask| *ask == Ask::Activate("sha256-job-1".into())),
-        1
+        (world.label("blender"), world.going()),
+        ("Installed".into(), None)
     );
-    world.doma.finish("job-2", JobState::Done, None);
-    world.settle();
-    assert_eq!(world.label("blender"), "Installed");
     let detail = world.app.detail().expect("blender");
     assert_eq!(
         (detail.open, detail.remove, detail.install),
         (DEFAULT, ON, ON)
     );
     assert!(detail.facts.contains(&("On", "desktop".into())));
+    let more = |ask: &Ask| matches!(ask, Ask::Build | Ask::Activate(_));
+    assert_eq!(world.times(more), 0, "one click was enough");
+}
+
+#[test]
+fn what_needs_the_system_is_built_and_waits_for_activate() {
+    // An older service builds every app.
+    for (app, title, doma) in [
+        ("steam", "Steam", FakeDoma::new()),
+        ("blender", "Blender", older()),
+    ] {
+        let mut world = World::new(doma);
+        world.install_here(app);
+        assert_eq!(world.label(app), "Building");
+        assert_eq!(world.going(), working("Building", None));
+
+        world.doma.progress("job-1", 40, "Building something");
+        world.settle();
+        assert_eq!(world.going(), working("Building", Some(40)));
+
+        world.doma.finish("job-1", JobState::Done, None);
+        world.settle();
+        assert_eq!(world.label(app), "Built, not active yet");
+        assert_eq!(
+            world.going(),
+            Some(Going::Built {
+                changes: vec![format!("{title} installed")],
+                restart: None,
+            })
+        );
+        // Not before the owner says so.
+        assert_eq!(world.times(|ask| matches!(ask, Ask::Activate(_))), 0);
+
+        world.app.activate();
+        world.app.activate();
+        assert_eq!(world.going(), working("Activating", None));
+        world.settle();
+        assert_eq!(
+            world.times(|ask| *ask == Ask::Activate("sha256-job-1".into())),
+            1
+        );
+        world.doma.finish("job-2", JobState::Done, None);
+        world.settle();
+        assert_eq!(world.label(app), "Installed");
+        assert_eq!(world.app.detail().expect(app).open, DEFAULT);
+    }
+}
+
+#[test]
+fn several_apps_arrive_side_by_side() {
+    let mut world = World::new(FakeDoma::new());
+    world.install_here("blender");
+    world.install_here("gimp");
+    world.install_here("steam");
+    let job = |app: &str| world.doma.job_about(app).expect("on its way");
+    let (blender, gimp) = (job("blender"), job("gimp"));
+    let build = world.doma.jobs.values().find(|job| job.kind == "build");
+    let build = build.expect("Steam needs one").id.clone();
+    world.doma.progress(&blender, 10, "Downloading blender-5.1");
+    world.doma.progress(&gimp, 80, "Downloading gimp-3.2");
+    world.doma.progress(&build, 50, "Building steam-1.0");
+    world.settle();
+    // Each says how far it is itself, and not how far the others are.
+    assert_eq!(world.going(), working("Building", Some(50)));
+    world.select("blender");
+    assert_eq!(world.going(), working("Downloading blender-5.1", Some(10)));
+    world.select("gimp");
+    assert_eq!(world.going(), working("Downloading gimp-3.2", Some(80)));
+
+    world.doma.arrived("gimp");
+    world.settle();
+    let labels = |world: &World| ["blender", "gimp", "steam"].map(|app| world.label(app));
+    assert_eq!(labels(&world), ["Downloading", "Installed", "Building"]);
+
+    // The same for the switch to what was built.
+    world.doma.finish(&build, JobState::Done, None);
+    world.settle();
+    world.select("steam");
+    world.app.activate();
+    world.settle();
+    assert_eq!(world.going(), working("Activating", None));
+    world.select("blender");
+    assert_eq!(world.going(), working("Downloading blender-5.1", Some(10)));
+    world.doma.arrived("blender");
+    world.settle();
+    assert_eq!(labels(&world)[0], "Installed");
+}
+
+#[test]
+fn an_app_that_cant_be_had_stands_in_nobodys_way() {
+    let mut world = World::new(FakeDoma::new());
+    world.install_here("blender");
+    world.install_here("steam");
+    world.install_here("gimp");
+    let job = world.doma.job_about("gimp").expect("on its way");
+    let error = "The download broke off. Nothing has changed, and what has arrived is kept.";
+    world.doma.finish(&job, JobState::Failed, Some(error));
+    world.settle();
+    let labels = |world: &World| ["blender", "gimp", "steam"].map(|app| world.label(app));
+    assert_eq!(labels(&world), ["Downloading", "Not installed", "Building"]);
+    let Some(Going::Failed { text, .. }) = world.going() else {
+        panic!("{:?}", world.going())
+    };
+    assert_eq!(text, error);
+    assert_eq!(world.app.detail().expect("gimp").open, None);
+
+    // The build for Steam goes on meanwhile, and one click is one question.
+    let builds = world.times(|ask| *ask == Ask::Build);
+    world.app.build();
+    world.app.build();
+    assert_eq!(world.going(), working("Getting GIMP ready", None));
+    assert_eq!(world.label("gimp"), "Downloading");
+    world.settle();
+    assert_eq!(world.times(|ask| *ask == Ask::Build), builds + 1);
+    assert_eq!(labels(&world), ["Downloading", "Downloading", "Building"]);
+
+    let job = world.doma.job_about("gimp").expect("once more");
+    world.doma.finish(&job, JobState::Failed, Some(error));
+    world.settle();
+    assert_eq!(
+        world.label("gimp"),
+        "Not installed",
+        "the build still goes on"
+    );
+    world.app.undo();
+    world.settle();
+    assert_eq!((world.label("gimp"), world.going()), (String::new(), None));
+    // Nothing of that has to do with the system.
+    assert_eq!(world.times(|ask| *ask == Ask::Build), builds + 1);
+}
+
+#[test]
+fn removing_an_app_on_its_way_ends_that() {
+    let mut world = World::new(FakeDoma::with(&["desktop"]));
+    world.select("blender");
+    world.app.install();
+    world.settle();
+    let job = world.doma.job_about("blender").expect("on its way");
+    world.app.remove();
+    world.app.confirm();
+    world.settle();
+    assert_eq!(world.doma.jobs[&job].state, JobState::Cancelled);
+    assert_eq!(
+        (world.label("blender"), world.going()),
+        (String::new(), None)
+    );
+}
+
+#[test]
+fn an_app_that_somebody_has_cancelled_waits_until_it_is_asked_for() {
+    let mut world = World::new(FakeDoma::new());
+    world.install_here("blender");
+    let job = world.doma.job_about("blender").expect("on its way");
+    world.doma.finish(&job, JobState::Cancelled, None);
+    world.settle();
+    assert_eq!(world.going(), Some(Going::Waiting));
+    // Taking another one back is no reason to go on with it.
+    world.install_here("gimp");
+    let job = world.doma.job_about("gimp").expect("on its way");
+    world.doma.finish(&job, JobState::Failed, None);
+    world.settle();
+    world.app.undo();
+    world.settle();
+    assert_eq!(world.times(|ask| *ask == Ask::Build), 0);
+    world.select("blender");
+    assert_eq!(world.going(), Some(Going::Waiting));
+    world.app.build();
+    world.settle();
+    assert_eq!(world.label("blender"), "Downloading");
 }
 
 #[test]
@@ -492,7 +677,7 @@ fn with_a_single_computer_nobody_asks_where() {
 
 #[test]
 fn several_apps_share_a_build_and_activate_together() {
-    let mut world = World::new(FakeDoma::new());
+    let mut world = World::new(older());
     world.install_here("blender");
     world.install_here("gimp");
     // The first build was replaced by the second, and says so late.
@@ -517,7 +702,7 @@ fn several_apps_share_a_build_and_activate_together() {
 
 #[test]
 fn a_failed_build_can_be_tried_again_or_taken_back() {
-    let mut world = World::new(FakeDoma::new());
+    let mut world = World::new(older());
     world.install_here("blender");
     world.doma.finish(
         "job-1",
@@ -559,7 +744,7 @@ fn a_failed_build_can_be_tried_again_or_taken_back() {
 
 #[test]
 fn taking_one_change_back_builds_the_others_again() {
-    let mut world = World::new(FakeDoma::new());
+    let mut world = World::new(older());
     world.install_here("gimp");
     world.install_here("blender");
     world
@@ -598,7 +783,7 @@ fn a_committed_change_is_taken_back_by_another_change() {
 
 #[test]
 fn a_change_that_nobody_builds_can_be_built_here() {
-    let mut doma = FakeDoma::new();
+    let mut doma = older();
     doma.answer(&Ask::Apply(vec![Change::AddApp {
         app: "gimp".into(),
         computers: Computers::All,
@@ -673,20 +858,11 @@ fn removing_works_the_same_way_in_reverse() {
         ]]
     );
     assert_eq!(world.label("firefox"), "Being removed");
-    world.doma.finish("job-1", JobState::Done, None);
-    world.settle();
-    assert_eq!(
-        world.going(),
-        Some(Going::Built {
-            changes: vec!["Firefox removed".into()],
-            restart: None,
-        })
-    );
-    world.app.activate();
-    world.settle();
-    world.doma.finish("job-2", JobState::Done, None);
+    assert_eq!(world.going(), working("Taking Firefox out", None));
+    world.doma.arrived("firefox");
     world.settle();
     assert_eq!(world.label("firefox"), "On thinkpad");
+    assert_eq!(world.times(|ask| *ask == Ask::Build), 0);
 }
 
 // Trying.
@@ -800,7 +976,7 @@ fn a_look_from_before_a_change_doesnt_hide_the_change() {
     let applied = world.mail.pop_front().expect("the answer");
     world.app.told(applied);
     world.app.told(old);
-    // Without Blender in it, this state is too old to end anything.
+    // Without Blender on its way in it, this state is too old to end anything.
     assert_eq!(world.going(), working("Adding it to your profile", None));
     assert_eq!(
         world.app.detail().expect("blender").install,
@@ -810,7 +986,7 @@ fn a_look_from_before_a_change_doesnt_hide_the_change() {
         })
     );
     world.settle();
-    assert_eq!(world.label("blender"), "Building");
+    assert_eq!(world.label("blender"), "Downloading");
 }
 
 #[test]
@@ -836,12 +1012,12 @@ fn a_refusal_is_said_where_it_belongs_and_nothing_is_built() {
     // Trying again clears it.
     world.install_here("blender");
     assert_eq!(world.app.detail().expect("blender").trouble, None);
-    assert_eq!(world.label("blender"), "Building");
+    assert_eq!(world.label("blender"), "Downloading");
 }
 
 #[test]
 fn a_refused_activation_leaves_the_button() {
-    let mut world = World::new(FakeDoma::new());
+    let mut world = World::new(older());
     world.install_here("blender");
     world.doma.finish("job-1", JobState::Done, None);
     world.settle();
@@ -986,7 +1162,7 @@ fn changing_something_during_a_visit_asks_to_keep_that_version_first() {
         .filter(|ask| !matches!(ask, Ask::State))
         .collect();
     assert!(
-        matches!(order[..], [Ask::KeepVersion, Ask::Apply(_), Ask::Build]),
+        matches!(order[..], [Ask::KeepVersion, Ask::Apply(_)]),
         "{order:?}"
     );
 }

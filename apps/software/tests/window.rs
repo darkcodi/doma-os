@@ -83,11 +83,60 @@ fn blender_is_installed_by_clicking() {
     );
     window.click("install.confirm");
     assert_eq!(window.app.active_window(), "software");
+    window.app.wait();
+    assert_eq!(window.value("software.app.blender"), "Downloading");
+    assert_eq!(window.name("software.state"), "Getting Blender ready");
     window
         .desktop
-        .doma(|doma| doma.progress("job-1", 40, "Building Blender"));
+        .doma(|doma| doma.progress("job-1", 40, "Getting Blender ready"));
     window.app.wait();
     assert_eq!(window.value("software.progress"), "40 %");
+    window.picture("on-its-way");
+    window
+        .desktop
+        .doma(|doma| doma.progress("job-1", 55, "Downloading blender-5.1"));
+    window.app.wait();
+    window.picture("downloading");
+    // Nix names what it gets, and some of that has a long name.
+    window.desktop.doma(|doma| {
+        let text = "Downloading a-package-with-a-very-long-name-that-nobody-shortens-6.12.0-unstable-2026-12-24";
+        doma.progress("job-1", 60, text);
+    });
+    window.app.wait();
+    window.picture("downloading-long");
+
+    window.desktop.doma(|doma| doma.arrived("blender"));
+    window.app.wait();
+    assert_eq!(window.value("software.app.blender"), "Installed");
+    assert!(!window.app.has("software.going"));
+    window.picture("installed");
+    window.click("software.open");
+    assert_eq!(window.asked(&Ask::Open("blender".into())), 1);
+    assert_eq!(window.asked(&Ask::Build), 0);
+
+    window.click("software.remove");
+    window.picture("remove");
+    window.click("alert.cancel");
+    assert_eq!(window.app.active_window(), "software");
+}
+
+#[test]
+fn an_app_that_needs_the_system_says_so_and_is_activated() {
+    let mut window = Window::open(FakeDoma::new());
+    window.app.type_text("steam");
+    window.app.wait();
+    let sentence =
+        "It needs a part of the system. Doma builds a new version first, and you activate it.";
+    assert_eq!(window.name("software.fact.system"), sentence);
+    window.picture("system-app");
+    window.click("software.install");
+    window.picture("system-app-install");
+    window.click("install.confirm");
+    window
+        .desktop
+        .doma(|doma| doma.progress("job-1", 40, "Building steam-1.0"));
+    window.app.wait();
+    assert_eq!(window.name("software.state"), "Building");
     window.picture("building");
 
     window
@@ -101,21 +150,14 @@ fn blender_is_installed_by_clicking() {
         .desktop
         .doma(|doma| doma.finish("job-2", JobState::Done, None));
     window.app.wait();
-    assert_eq!(window.value("software.app.blender"), "Installed");
-    window.picture("installed");
-    window.click("software.open");
-    assert_eq!(window.asked(&Ask::Open("blender".into())), 1);
-
-    window.click("software.remove");
-    window.picture("remove");
-    window.click("alert.cancel");
-    assert_eq!(window.app.active_window(), "software");
+    assert_eq!(window.value("software.app.steam"), "Installed");
 }
 
 #[test]
 fn a_restart_is_announced_before_the_click() {
     let mut window = Window::open(FakeDoma::new());
-    window.click("software.app.blender");
+    window.app.type_text("steam");
+    window.app.wait();
     window.click("software.install");
     window.click("install.confirm");
     window.desktop.doma(|doma| {
@@ -156,7 +198,23 @@ fn everything_works_from_the_keyboard() {
     window.app.wait();
     window.app.press("Return");
     window.app.wait();
-    assert_eq!(window.value("software.app.blender"), "Building");
+    assert_eq!(window.value("software.app.blender"), "Downloading");
+    window.desktop.doma(|doma| doma.arrived("blender"));
+    window.app.wait();
+    window.app.press("Return");
+    window.app.wait();
+    assert_eq!(window.asked(&Ask::Open("blender".into())), 1);
+}
+
+#[test]
+fn return_activates_what_was_built() {
+    let mut window = Window::open(FakeDoma::new());
+    window.app.type_text("steam");
+    window.app.wait();
+    for _ in 0..2 {
+        window.app.press("Return");
+        window.app.wait();
+    }
     window
         .desktop
         .doma(|doma| doma.finish("job-1", JobState::Done, None));
@@ -226,7 +284,7 @@ fn a_failed_build_says_why() {
     window.click("software.app.gimp");
     window.click("software.install");
     window.click("install.confirm");
-    let error = "GIMP couldn't be downloaded, because the server didn't answer. Check the network and try again.";
+    let error = "The download broke off. Nothing has changed, and what has arrived is kept.";
     window.desktop.doma(|doma| {
         doma.finish("job-1", JobState::Failed, Some(error));
         doma.status.pending[0].log = Some(
@@ -238,9 +296,18 @@ fn a_failed_build_says_why() {
     });
     window.app.wait();
     assert_eq!(window.name("software.state"), error);
+    assert_eq!(window.value("software.app.gimp"), "Not installed");
     window.picture("failed");
+    window.click("software.retry");
+    assert_eq!(window.value("software.app.gimp"), "Downloading");
+    window.desktop.doma(|doma| {
+        let job = doma.job_about("gimp").expect("once more");
+        doma.finish(&job, JobState::Failed, Some(error));
+    });
+    window.app.wait();
     window.click("software.undo");
     assert!(!window.app.has("software.going"));
+    assert_eq!(window.value("software.app.gimp"), "");
 }
 
 #[test]
@@ -408,7 +475,7 @@ fn a_visit_asks_first() {
     window.picture("visit");
     window.click("alert.keep-this-version");
     assert_eq!(window.asked(&Ask::KeepVersion), 1);
-    assert_eq!(window.value("software.app.gimp"), "Building");
+    assert_eq!(window.value("software.app.gimp"), "Downloading");
 }
 
 #[test]

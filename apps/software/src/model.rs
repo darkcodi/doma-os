@@ -6,7 +6,7 @@ use crate::words::{about, and, keys, number, size};
 pub use crate::work::Going;
 use crate::work::{News, Work, over};
 use doma_bus::types::{Job, JobState, PendingState};
-use doma_profile::{Change, Computers};
+use doma_profile::{Change, Computers, needs_system};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -33,7 +33,7 @@ pub struct Row {
     pub icon_file: Option<PathBuf>,
     pub title: String,
     pub summary: String,
-    /// "Installed", "Building" and the like. Empty for most.
+    /// "Installed", "Downloading" and the like. Empty for most.
     pub label: String,
 }
 
@@ -149,6 +149,8 @@ enum Standing {
     Going {
         removing: bool,
         state: PendingState,
+        /// It is only a link, and nobody has to activate it.
+        of_the_set: bool,
     },
 }
 
@@ -612,7 +614,8 @@ impl Model {
         match self.work.pending(&key(app)) {
             Some(pending) => Standing::Going {
                 removing: !here,
-                state: pending.state,
+                state: self.work.state_of(pending),
+                of_the_set: pending.app_of_the_set().is_some(),
             },
             None if here => Standing::Installed,
             None => match self.places(app) {
@@ -656,7 +659,7 @@ impl Model {
                 default: false,
             }),
             open,
-            facts: self.facts(&app, &places),
+            facts: self.facts(&app, &standing, &places),
             going: self
                 .work
                 .going(&key(&app.name))
@@ -667,7 +670,12 @@ impl Model {
         })
     }
 
-    fn facts(&self, app: &App, places: &[String]) -> Vec<(&'static str, String)> {
+    fn facts(
+        &self,
+        app: &App,
+        standing: &Standing,
+        places: &[String],
+    ) -> Vec<(&'static str, String)> {
         let mut facts = Vec::new();
         let mut fact = |name, value: Option<String>| {
             if let Some(value) = value.filter(|value| !value.is_empty()) {
@@ -691,6 +699,10 @@ impl Model {
                 "License",
                 Some("Unfree. It limits what you may do with the app".into()),
             );
+        }
+        let is_new = matches!(standing, Standing::Absent | Standing::Elsewhere(_));
+        if is_new && needs_system(&app.name) {
+            fact("System", Some(NEEDS_SYSTEM.into()));
         }
         if self.several() {
             fact("On", Some(and(places)));
@@ -858,6 +870,9 @@ impl Model {
                         "{} is unfree software. Its license limits what you may do with it.",
                         app.title
                     ));
+                }
+                if needs_system(&app.name) {
+                    more.push(NEEDS_SYSTEM.into());
                 }
                 DialogView {
                     title: format!("Install {}", app.title),
@@ -1070,6 +1085,10 @@ impl Model {
     }
 }
 
+/// What an app costs that isn't only a link in the set of apps. Said before **Install**.
+const NEEDS_SYSTEM: &str =
+    "It needs a part of the system. Doma builds a new version first, and you activate it.";
+
 /// The key of an app in the list of differences.
 fn key(app: &str) -> String {
     format!("software.apps.{app}")
@@ -1101,7 +1120,23 @@ fn label(standing: &Standing) -> String {
         Standing::Absent => String::new(),
         Standing::Elsewhere(places) => format!("On {}", and(places)),
         Standing::Installed => "Installed".into(),
-        Standing::Going { removing, state } => match state {
+        Standing::Going {
+            removing,
+            state,
+            of_the_set: true,
+        } if matches!(state, PendingState::Building | PendingState::Failed) => {
+            match (state, removing) {
+                (PendingState::Building, false) => "Downloading",
+                (PendingState::Building, true) => "Being removed",
+                // Nothing has changed.
+                (_, false) => "Not installed",
+                (_, true) => "Installed",
+            }
+            .into()
+        }
+        Standing::Going {
+            removing, state, ..
+        } => match state {
             PendingState::Failed => "Build failed",
             PendingState::NeedsRestart => "After a restart",
             PendingState::NeedsSignIn => "After signing in",
