@@ -13,7 +13,7 @@ workspace = true
 [dependencies]
 # What programs write, turned into cells. What is around it, such as starting a shell and reading from it, is our own.
 # Version 0.26.0 ends with a panic when a program sets the keyboard mode often enough. This commit has that and more repaired.
-# Take the next release once there is one, and take it out of nix/package.nix, too.
+# Take the next release once there is one, and take it out of nix/package.nix and nix/catalog/program.nix, too.
 alacritty_terminal = { git = "https://github.com/alacritty/alacritty", rev = "407c3980a89f5e938d0bc3facfa2222fe0af2a79", default-features = false }
 doma-bus.workspace = true
 doma-toolkit.workspace = true
