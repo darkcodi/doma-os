@@ -1266,12 +1266,13 @@ fn an_app_goes_into_a_folder_that_its_owner_makes() {
     let menu = bar.menu(&Menu::Start);
     assert_eq!(
         lines(programs(&menu)),
-        ["System apps", "Work", "Text Editor"]
+        ["Games", "System apps", "Work", "Text Editor"]
     );
     assert_eq!(
         to(&bar, "firefox"),
         [
             "Programs",
+            "Games",
             "System apps",
             "[x] Work",
             "Work › Tools",
