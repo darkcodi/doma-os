@@ -59,7 +59,7 @@ fn there_is_an_icon_for_everything_the_apps_show() {
         refresh show-desktop get push diff commit go eject \
         tray-wifi tray-wifi-weak tray-wifi-off tray-wired tray-wired-off tray-bluetooth tray-volume tray-volume-low \
         tray-muted tray-moon tray-sun tray-battery tray-battery-high tray-battery-half tray-battery-low \
-        tray-battery-empty tray-battery-charging tray-changes tray-screen";
+        tray-battery-empty tray-battery-charging tray-changes tray-screen tray-tailscale tailscale badge-exit badge-problem";
     let missing: Vec<_> = wanted
         .split_whitespace()
         .filter(|name| !there.contains(name))

@@ -42,6 +42,7 @@ mod pixels;
 mod place;
 pub mod size;
 mod surface;
+mod tailscale;
 mod watch;
 
 pub use color::Color;
@@ -52,4 +53,5 @@ pub use names::{Paint, Part, State, Type};
 pub use pixels::Pixels;
 pub use place::{FontFile, LookPlace, WALLPAPERS, glyph_names};
 pub use surface::{Dots, Fill, Pattern, Ring, Shadow, Sides, Stop, Surface};
+pub use tailscale::TailscaleLook;
 pub use watch::Watch;
