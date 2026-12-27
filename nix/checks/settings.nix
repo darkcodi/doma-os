@@ -547,6 +547,59 @@ let
           125
         ];
       };
+    # In front of systemd-boot on every installed computer, and as large as the screen after it. Turning it off is a command of
+    # its own, because something is on the disk already. A live system has nothing to put it before.
+    menu-before-the-start =
+      let
+        of =
+          more:
+          let
+            config = configWith { inherit more; };
+            commands = config.boot.loader.systemd-boot.extraInstallCommands;
+          in
+          [
+            config.doma.bootMenu.enable
+            (lib.hasInfix "/bin/doma-boot-menu install /boot /nix/store" commands)
+            (lib.hasInfix "/bin/doma-boot-menu remove /boot" commands)
+            (config.systemd.paths ? doma-boot-menu)
+          ];
+      in
+      {
+        expr = [
+          (of { })
+          (of { doma.bootMenu.enable = false; })
+          (of { boot.loader.systemd-boot.enable = false; })
+          (of { boot.loader.efi.canTouchEfiVariables = false; })
+          (configWith { more.doma.startScale = 150; }).doma.bootMenu.scale
+        ];
+        expected = [
+          [
+            true
+            true
+            false
+            true
+          ]
+          [
+            false
+            false
+            true
+            false
+          ]
+          [
+            false
+            false
+            false
+            false
+          ]
+          [
+            false
+            false
+            false
+            false
+          ]
+          150
+        ];
+      };
     going-back-by-itself = {
       expr = [
         plain.boot.loader.systemd-boot.bootCounting.enable
@@ -776,7 +829,8 @@ let
       ]
       ++ plain.boot.plymouth.themePackages
       ++ [ plain.doma.build.splash.draw ]
-      ++ lib.filter (package: lib.getName package == "doma-dress") plain.fonts.packages;
+      ++ lib.filter (package: lib.getName package == "doma-dress") plain.fonts.packages
+      ++ lib.optional (lib.elem "${plain.doma.build.bootMenu.program}/doma-boot-menu.efi" (lib.splitString " " plain.doma.bootMenu.install)) plain.doma.build.bootMenu.program;
       expected = finished;
     };
     # Doma's selection of firmware isn't there, so anything made from it would be made on every computer.

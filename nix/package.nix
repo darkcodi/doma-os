@@ -676,6 +676,7 @@ in
     # Every computer draws its own name with it.
     splash.draw
     dress
+    bootMenu.program
   ];
 
   # The same without the slow optimizations, for tests in a virtual machine while something is being written. One build makes

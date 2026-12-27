@@ -51,7 +51,8 @@
       ++ lib.optionals config.boot.plymouth.enable (
         config.boot.plymouth.themePackages ++ [ config.doma.build.splash.draw ]
       )
-      ++ [ config.doma.build.dress ];
+      ++ [ config.doma.build.dress ]
+      ++ lib.optional config.doma.bootMenu.enable config.doma.build.bootMenu.program;
       name = builtins.unsafeDiscardStringContext;
     in
     if programs == null then

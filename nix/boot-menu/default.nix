@@ -1,5 +1,5 @@
 # The menu with the versions, which the firmware starts before systemd-boot (`crates/boot-menu`), and the script that puts it
-# on the disk.
+# on the disk and takes it away.
 {
   lib,
   stdenv,
@@ -9,7 +9,7 @@
   coreutils,
   diffutils,
   efibootmgr,
-  gawk,
+  gnugrep,
   gnused,
   util-linux,
   # The toolchain of rust-toolchain.toml.
@@ -75,7 +75,12 @@ let
       strictDeps = true;
       cargoVendorDir = vendored;
       cargoArtifacts = null;
-      nativeBuildInputs = [ lld ];
+      # The messages of a panic name files of the crates, and every computer would get all of those.
+      nativeBuildInputs = [
+        lld
+        craneLib.removeReferencesToVendoredSourcesHook
+      ];
+      allowedReferences = [ ];
       env = {
         CARGO_PROFILE = "release";
         CARGO_TARGET_X86_64_UNKNOWN_UEFI_LINKER = "lld-link";
@@ -101,13 +106,14 @@ in
   # For a test: it can be told to hang.
   breakable = menu [ "trouble" ];
 
-  install = writeShellApplication {
-    name = "doma-install-boot-menu";
+  # Puts it on the disk, and takes it away.
+  command = writeShellApplication {
+    name = "doma-boot-menu";
     runtimeInputs = [
       coreutils
       diffutils
       efibootmgr
-      gawk
+      gnugrep
       gnused
       util-linux
     ];
