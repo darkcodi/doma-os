@@ -2,7 +2,6 @@
 //! it asks, and wherever nobody can ask, it turns the computer off in an orderly way.
 
 use doma_machines::*;
-use std::thread::sleep;
 
 const LOGIND: &str = "systemd-logind.service";
 
@@ -16,14 +15,6 @@ fn heard(times: usize) {
     wait_until(SOON, "logind didn't hear the button", || {
         journal(LOGIND).matches("Power key pressed").count() >= times
     });
-}
-
-fn goes_off() {
-    let begin = Instant::now();
-    while machine().is_on() {
-        assert!(begin.elapsed() < PATIENCE, "it stays on");
-        sleep(Duration::from_millis(200));
-    }
 }
 
 pub fn test() {
@@ -78,7 +69,7 @@ pub fn test() {
     press_the_button();
     shows("lock", id("lock.leave.cancel").is("focused", true));
     click("lock", id("lock.leave.shut-down"));
-    goes_off();
+    machine().wait_for_shutdown(PATIENCE);
 
     subtest("On a text console, nobody can ask, and the computer turns off");
     machine().start();
@@ -87,5 +78,5 @@ pub fn test() {
     machine().succeed("chvt 6");
     machine().wait_until_succeeds_within("fgconsole | grep -x 6", SOON);
     press_the_button();
-    goes_off();
+    machine().wait_for_shutdown(PATIENCE);
 }
