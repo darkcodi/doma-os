@@ -576,6 +576,7 @@ let
         plain.services.greetd.package
       ]
       ++ plain.boot.plymouth.themePackages
+      ++ [ plain.doma.build.splash.draw ]
       ++ lib.filter (package: lib.getName package == "doma-dress") plain.fonts.packages;
       expected = finished;
     };

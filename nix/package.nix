@@ -39,6 +39,7 @@ let
     ../docs
     ../flake.lock
     ../nix/programs.sh
+    ../nix/splash/doma.script
     ../profiles
     ../rust-toolchain.toml
     ../tests
@@ -120,7 +121,6 @@ let
     jq
     openssh
     (lib.getBin pipewire)
-    python3Minimal
     util-linux
   ];
   # Nix builds in a folder with next to nothing around it, but Doma's sandboxes and scripts are made for a computer with a
@@ -333,6 +333,68 @@ let
     </busconfig>
   '';
 
+  # A program that draws what Nix puts beside the others, such as the pictures for the start of a computer. It uses no other
+  # crate of the workspace. Its build sees its own source and the versions of what it uses, and not the whole lock file.
+  # Otherwise a new dependency of any app would make the pictures anew, and with them what every computer starts with.
+  drawing =
+    pname:
+    let
+      inherit (members.${pname}) folder;
+      # `name`, or `name version` where the lock file has several.
+      locked =
+        wanted:
+        let
+          parts = lib.splitString " " wanted;
+          fits = package: lib.length parts == 1 || package.version == lib.elemAt parts 1;
+        in
+        map (package: {
+          key = "${package.name} ${package.version}";
+          inherit package;
+        }) (lib.filter fits packages.${lib.head parts});
+      packages = lib.groupBy (package: package.name) lock.package;
+      lock = lib.importTOML ../Cargo.lock;
+      cargoLock = lock // {
+        package = map ({ package, ... }: package) (
+          lib.genericClosure {
+            startSet = locked pname;
+            operator = { package, ... }: lib.concatMap locked package.dependencies or [ ];
+          }
+        );
+      };
+      uses = members.${pname}.manifest.dependencies // members.${pname}.manifest.dev-dependencies or { };
+      workspace = craneLib.writeTOML "Cargo.toml" {
+        workspace = manifest.workspace // {
+          members = [ "crates/*" ];
+          dependencies = lib.intersectAttrs uses manifest.workspace.dependencies;
+        };
+        profile.release = manifest.profile.release;
+      };
+    in
+    craneLib.buildPackage {
+      inherit pname;
+      inherit (common) version strictDeps;
+      src = pkgs.runCommand "source" { } ''
+        mkdir -p $out/crates
+        cp -r ${
+          files.toSource {
+            root = folder;
+            fileset = files.difference folder (files.maybeMissing (folder + "/tests"));
+          }
+        } $out/crates/${pname}
+        cp ${workspace} $out/Cargo.toml
+        cp ${craneLib.writeTOML "Cargo.lock" cargoLock} $out/Cargo.lock
+      '';
+      cargoVendorDir = craneLib.vendorCargoDeps { cargoLockParsed = cargoLock; };
+      cargoArtifacts = null;
+      # Not `--locked`: Cargo leaves out what only other crates want of the same packages. It has nothing else to take.
+      cargoExtraArgs = "--offline";
+      doCheck = false;
+      meta = about // {
+        description = members.${pname}.manifest.package.description;
+        mainProgram = pname;
+      };
+    };
+
   # What the programs look for at run time by a name and not by a path.
   opened = lib.makeLibraryPath [
     pkgs.libglvnd
@@ -468,12 +530,12 @@ let
     '';
   });
   # What shows while the computer starts.
-  splash = pkgs.callPackage ./splash { };
+  splash = pkgs.callPackage ./splash { draw = drawing "doma-splash"; };
   # For other apps: the font of the interface, that of code, and the pointers for those that don't ask the compositor.
-  dress = pkgs.runCommand "doma-dress" { nativeBuildInputs = [ pkgs.python3Minimal ]; } ''
+  dress = pkgs.runCommand "doma-dress" { } ''
     mkdir -p $out/share/fonts/truetype $out/share/icons/default
     cp ${../crates/look/assets/fonts}/{tahoma*,IBMPlexMono-*}.ttf $out/share/fonts/truetype/
-    python3 -B ${./pointers.py} ${../compositor/src/cursor/art.rs} $out/share/icons/doma
+    ${lib.getExe (drawing "doma-pointers")} $out/share/icons/doma
     printf '[Icon Theme]\nInherits=doma\n' > $out/share/icons/default/index.theme
   '';
 in
@@ -497,6 +559,8 @@ in
     doma
     greetd
     splash.theme
+    # Every computer draws its own name with it.
+    splash.draw
     dress
   ];
 

@@ -21,6 +21,7 @@ doma-dev = { path = "crates/dev" }
 doma-history = { path = "crates/history" }
 doma-installer = { path = "crates/installer" }
 doma-platform = { path = "crates/platform" }
+doma-pointers = { path = "crates/pointers" }
 doma-preview = { path = "crates/preview" }
 doma-profile = { path = "crates/profile" }
 doma-screens = { path = "crates/screens" }

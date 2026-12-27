@@ -1,8 +1,9 @@
 # What shows before Doma is there: a dialog at the place of the sign-in, with the three houses at night. A light goes on with
 # each letter of the passphrase, and day breaks when it was the right one. Then the sign-in comes without a jump.
 #
-# The language: https://www.freedesktop.org/wiki/Software/Plymouth/Scripts/. draw.py makes the pictures, and puts in the color
-# of the ground. Nobody has a mouse here, so there are no buttons. Numbers are pixels of the design (the scene `signin`).
+# The language: https://www.freedesktop.org/wiki/Software/Plymouth/Scripts/. crates/splash makes the pictures, and puts in
+# the color of the ground. Nobody has a mouse here, so there are no buttons. Numbers are pixels of the design (the scene
+# `signin`).
 
 W = Window.GetWidth();
 H = Window.GetHeight();

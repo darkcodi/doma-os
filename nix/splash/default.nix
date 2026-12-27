@@ -2,16 +2,16 @@
 {
   lib,
   grub2_efi,
-  python3Minimal,
-  resvg,
   runCommand,
+  # The program that draws all of it: crates/splash.
+  draw,
 }:
 let
   assets = ../../crates/look/assets;
   only =
-    root: files:
+    files:
     lib.fileset.toSource {
-      inherit root;
+      root = assets;
       fileset = lib.fileset.unions files;
     };
   letters = [
@@ -19,23 +19,15 @@ let
     (assets + "/fonts/tahomabd.ttf")
     (assets + "/look.toml")
   ];
-  scripts = only ./. [
-    ./doma.script
-    ./draw.py
-    ./menu.py
-    ./pen.py
-  ];
-  draw = "python3 -B ${scripts}/draw.py";
-  nativeBuildInputs = [
-    python3Minimal
-    resvg
-  ];
+  nativeBuildInputs = [ draw ];
 in
 {
+  inherit draw;
+
   # Read by every system that is made, so nothing in here is about one computer.
   theme =
     let
-      pictures = only assets (
+      pictures = only (
         letters
         ++ [
           (assets + "/icons/16/warning.svg")
@@ -46,7 +38,7 @@ in
     runCommand "doma-splash" { inherit nativeBuildInputs; } ''
       theme=$out/share/plymouth/themes/doma
       mkdir -p $theme
-      ${draw} theme ${pictures} $theme
+      doma-splash theme ${pictures} ${./doma.script} $theme
       cat > $theme/doma.plymouth << END
       [Plymouth Theme]
       Name=Doma
@@ -77,7 +69,7 @@ in
           ;
       }
       ''
-        ${draw} words ${only assets letters} $out "$computer" "$layout" "$variant" ${rules}/share/X11/xkb/rules
+        doma-splash words ${only letters} $out "$computer" "$layout" "$variant" ${rules}/share/X11/xkb/rules
       '';
 
   # The boot menu of an image (nix/iso): a theme for GRUB.
@@ -88,7 +80,7 @@ in
       }
       ''
         mkdir $out
-        python3 -B ${scripts}/menu.py ${only assets (letters ++ [ (assets + "/icons/64/doma.svg") ])} $out
+        doma-splash menu ${only (letters ++ [ (assets + "/icons/64/doma.svg") ])} $out
         grub-mkfont --name=Doma --size=24 --output=$out/doma.pf2 $out/doma.bdf
         rm $out/doma.bdf
       '';

@@ -1,0 +1,116 @@
+//! Draws everything with the look as it is, and looks at what counts. Otherwise a mistake would only show when a computer
+//! starts.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use resvg::tiny_skia::Pixmap;
+
+use crate::words::Keyboard;
+use crate::{SIZES, menu, theme, words};
+
+fn repository() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+fn assets() -> PathBuf {
+    repository().join("crates/look/assets")
+}
+
+/// How many colors a picture has.
+fn colors(picture: &Pixmap) -> usize {
+    let color = |pixel: &[u8]| u32::from_be_bytes([pixel[0], pixel[1], pixel[2], pixel[3]]);
+    let mut colors: Vec<u32> = picture.data().chunks(4).map(color).collect();
+    colors.sort_unstable();
+    colors.dedup();
+    colors.len()
+}
+
+#[test]
+fn the_script_finds_its_pictures_in_every_size() {
+    let out = tempfile::tempdir().unwrap();
+    let script = repository().join("nix/splash/doma.script");
+    theme::draw(&assets(), &script, out.path()).unwrap();
+    let script = fs::read_to_string(out.path().join("doma.script")).unwrap();
+    assert!(
+        script.contains("Color(0.") && !script.contains("(@"),
+        "the color of the ground"
+    );
+
+    let loads = script.split("load(\"").skip(1);
+    let mut names: Vec<String> = loads
+        .filter_map(|rest| Some(rest.split_once("\")")?.0.into()))
+        .collect();
+    assert!(names.len() > 12, "{names:?}");
+    names.extend((0..8).map(|number| format!("lamp-{number}")));
+    names.extend(["dialog", "shutting-down", "restarting"].map(String::from));
+    for name in names {
+        for size in SIZES {
+            let picture = Pixmap::load_png(out.path().join(format!("{size}/{name}.png")));
+            let picture = picture.unwrap_or_else(|e| panic!("{name} at {size}%: {e}"));
+            assert!(
+                colors(&picture) > 1 || name == "caret",
+                "{name} at {size}% is empty"
+            );
+        }
+    }
+    // The letters are pixel by pixel as on the desktop. Only between whole sizes they are smooth.
+    let line = |size: u32| Pixmap::load_png(out.path().join(format!("{size}/ask.png"))).unwrap();
+    assert_eq!([100, 200, 300].map(|size| colors(&line(size))), [2; 3]);
+    assert!(colors(&line(150)) > 2);
+}
+
+#[test]
+fn a_keyboard_has_the_name_of_its_variant() {
+    let rules = tempfile::tempdir().unwrap();
+    let list = r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE xkbConfigRegistry SYSTEM "xkb.dtd">
+<xkbConfigRegistry version="1.1"><layoutList>
+<layout><configItem><name>us</name><shortDescription>en</shortDescription><description>English (US)</description></configItem></layout>
+<layout>
+  <configItem><name>ch</name><shortDescription>de</shortDescription><description>German (Switzerland)</description></configItem>
+  <variantList>
+    <variant><configItem><name>fr</name><shortDescription>fr</shortDescription><description>French &amp; more</description></configItem></variant>
+    <variant><configItem><name>legacy</name><description>German (legacy)</description></configItem></variant>
+  </variantList>
+</layout></layoutList></xkbConfigRegistry>"#;
+    fs::write(rules.path().join("base.xml"), list).unwrap();
+    let found = |layout, variant| Keyboard::find(layout, variant, rules.path()).unwrap();
+    for (layout, variant, short, name) in [
+        ("us", "", "en", "English (US)"),
+        ("ch", "fr", "fr", "French & more"),
+        ("ch", "legacy", "de", "German (legacy)"),
+        ("ch", "unheard-of", "de", "German (Switzerland)"),
+        ("xyz", "own", "xy", "xyz own"),
+    ] {
+        let (name, short) = (name.into(), short.into());
+        assert_eq!(found(layout, variant), Keyboard { name, short });
+    }
+
+    let out = tempfile::tempdir().unwrap();
+    words::draw(&assets(), out.path(), "studio", &found("ch", "fr")).unwrap();
+    for (name, wide) in [("keyboard", 364), ("computer", 288)] {
+        let picture = Pixmap::load_png(out.path().join(format!("200/{name}.png"))).unwrap();
+        assert_eq!(picture.width(), 2 * wide, "{name}");
+        assert!(colors(&picture) > 1, "{name} is empty");
+    }
+}
+
+#[test]
+fn the_boot_menu_has_its_files() {
+    let out = tempfile::tempdir().unwrap();
+    menu::draw(&assets(), out.path()).unwrap();
+    let dialog = Pixmap::load_png(out.path().join("dialog.png")).unwrap();
+    assert_eq!((dialog.width(), dialog.height()), (808, 602));
+    let theme = fs::read_to_string(out.path().join("theme.txt")).unwrap();
+    assert!(
+        theme.contains("left = 50%-360 top = 50%+9 width = 720 height = 216"),
+        "{theme}"
+    );
+    // The letter l is a line, one pixel wide and ten high. Here it is twice as large.
+    let font = fs::read_to_string(out.path().join("doma.bdf")).unwrap();
+    let line = format!("BBX 2 20 0 0\nBITMAP\n{}ENDCHAR\n", "C0\n".repeat(20));
+    assert!(font.contains(&format!(
+        "STARTCHAR U006C\nENCODING 108\nSWIDTH 166 0\nDWIDTH 4 0\n{line}"
+    )));
+}

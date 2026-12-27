@@ -1,6 +1,4 @@
-//! The pointer's picture: from a theme, from the app under it, or one of those that are built in, see [`art`].
-
-mod art;
+//! The pointer's picture: from a theme, from the app under it, or one of those that are built in (`doma_pointers`).
 
 use std::{collections::HashMap, time::Duration};
 
@@ -156,7 +154,7 @@ fn load(theme: &xcursor::CursorTheme, icon: CursorIcon, size: u32) -> Option<Vec
 /// One of the pointers that are built in. They are drawn for a size of 24.
 fn drawn(icon: CursorIcon, size: u32) -> Image {
     let factor = f64::from(size.clamp(8, 256)) / 24.0;
-    let art = art::of(icon);
+    let art = doma_pointers::of(icon);
     let (width, height, pixels) = art.pixels(factor);
     let bytes: Vec<u8> = pixels
         .iter()
@@ -213,7 +211,8 @@ mod tests {
         ] {
             for size in [1, 24, 36, 48, 72] {
                 let at = drawn(icon, size).hotspot;
-                let (width, _, pixels) = art::of(icon).pixels(f64::from(size.clamp(8, 256)) / 24.0);
+                let (width, _, pixels) =
+                    doma_pointers::of(icon).pixels(f64::from(size.clamp(8, 256)) / 24.0);
                 let (_, opaque) = pixels[at.y as usize * width + at.x as usize];
                 assert!(opaque > 0, "{icon:?} at {size}");
             }

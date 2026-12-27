@@ -1,0 +1,19 @@
+[package]
+name = "doma-pointers"
+description = "Doma's pointers, pixel by pixel, and a theme of them for other apps"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+cursor-icon = "1.2"
+
+[dev-dependencies]
+image.workspace = true
+tempfile.workspace = true
+xcursor = "0.3"

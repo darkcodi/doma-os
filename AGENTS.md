@@ -77,6 +77,8 @@ cargo fmt -p doma-explorer
 | `crates/screens` | `doma-screens` | Virtual screens, cases, fixtures and replays | Against `doma-fake-screen`, which stands in for the compositor |
 | `crates/beside` | `doma-beside` | Finds the build that a program belongs to. In a build, `bin` has links, and each program is in a folder of its own | Made-up builds |
 | `crates/look` | `doma-look` | Colors, sizes, fonts, icons and wallpapers as data | Draws every icon |
+| `crates/pointers` | `doma-pointers` | The pointers, pixel by pixel. The compositor shows them, and its program makes a theme of them for other apps | Reads the theme as an app does |
+| `crates/splash` | `doma-splash` | Draws the screen for the passphrase of the disk and the boot menu of an image, while Doma is built. In no system. `nix/splash` has the script that puts the pictures together | Draws all of them |
 | `crates/toolkit` | `doma-toolkit` | Controls, layout, text and windows for every app | Without a display. `crates/toolkit-tests` (`doma-toolkit-tests`) tries it in the real compositor |
 | `crates/platform` | `doma-platform` | Wi-Fi, Bluetooth, sound, power, drives, sign-out | One contract for the stand-in and for a mock of the real service |
 | `crates/updates` | `doma-updates` | The app catalog and newer versions | Recorded package lists of nixpkgs. Add `--features make` to test how the catalog is made, too |

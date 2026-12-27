@@ -1,0 +1,22 @@
+[package]
+name = "doma-splash"
+description = "Draws the screen that asks for the passphrase of the disk, and the boot menu of an image"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+# Few, because a new version of one of them makes the pictures and with them the start of every computer anew
+# (`drawing` in nix/package.nix).
+[dependencies]
+# Reads fonts, and sets text with them.
+harfrust = "0.16"
+resvg = { version = "0.51", default-features = false }
+toml.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

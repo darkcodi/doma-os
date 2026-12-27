@@ -973,6 +973,7 @@ dependencies = [
  "doma-app-proxy",
  "doma-desktop",
  "doma-look",
+ "doma-pointers",
  "doma-profile",
  "doma-screens",
  "doma-session-manager",
@@ -1285,6 +1286,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "doma-pointers"
+version = "0.1.0"
+dependencies = [
+ "cursor-icon",
+ "image",
+ "tempfile",
+ "xcursor",
+]
+
+[[package]]
 name = "doma-portal"
 version = "0.1.0"
 dependencies = [
@@ -1560,6 +1571,16 @@ dependencies = [
  "tokio",
  "tracing",
  "zbus",
+]
+
+[[package]]
+name = "doma-splash"
+version = "0.1.0"
+dependencies = [
+ "harfrust",
+ "resvg",
+ "tempfile",
+ "toml 1.2.3+spec-1.1.0",
 ]
 
 [[package]]

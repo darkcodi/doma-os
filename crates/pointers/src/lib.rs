@@ -1,9 +1,10 @@
-//! The pointers that are built in, pixel by pixel: white with a dark line around it, all in the same hand.
+//! Doma's pointers, pixel by pixel: white with a dark line around it, all in the same hand.
 //!
 //! They are drawn for a scale of 1. Larger ones follow the same steps with finer ones, so that slants stay smooth and straight
-//! lines sharp. `nix/pointers.py` reads this file, too, and makes a theme of it for apps that load the pictures themselves.
+//! lines sharp. The compositor shows them. The program of this crate makes a theme of them, for apps that load the pictures
+//! themselves.
 
-use smithay::input::pointer::CursorIcon;
+use cursor_icon::CursorIcon;
 
 /// `#` is dark, `w` is white, and everything else is clear.
 type Rows = &'static [&'static str];
@@ -280,14 +281,14 @@ const QUESTION: Rows = &[
 ];
 
 /// One pointer: its letters, row by row, and the pixel that points.
-pub(super) struct Art {
+pub struct Art {
     width: usize,
     letters: Vec<u8>,
     pub tip: (usize, usize),
 }
 
 /// The pointer for an icon, for a scale of 1.
-pub(super) fn of(icon: CursorIcon) -> Art {
+pub fn of(icon: CursorIcon) -> Art {
     let middle = |rows: Rows| Art::new(rows, (rows[0].len() / 2, rows.len() / 2));
     let arrow = || Art::new(ARROW, (0, 0));
     match icon {
