@@ -189,9 +189,12 @@ pub struct Cache {
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", deny_unknown_fields)]
 pub struct Keep {
-    /// Paths that start with `~/`.
+    /// Paths that start with `~/`. What is kept without an entry isn't among them: see [`Keep::all`].
     #[serde(default)]
     pub folders: Vec<String>,
+    /// Files and folders that may go at a restart, without a question before it.
+    #[serde(default)]
+    pub temporary: Vec<String>,
 }
 
 /// Exactly one of `open`, `do` and `run` is set. The keys are the identity of a shortcut.

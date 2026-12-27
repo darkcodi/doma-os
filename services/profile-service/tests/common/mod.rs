@@ -485,7 +485,14 @@ impl Helper {
 
     async fn set_carried(&self, paths: Vec<String>) {
         *self.carried.lock().unwrap() = paths.clone();
-        self.note(format!("carried {}", paths.join(" ")));
+        // Without what comes along on every computer.
+        let always = doma_profile::Keep::default().comes_along();
+        let own: Vec<&str> = paths
+            .iter()
+            .filter(|path| !always.contains(path))
+            .map(String::as_str)
+            .collect();
+        self.note(format!("carried {}", own.join(" ")));
     }
 
     async fn tidy(&self, days: u32) {

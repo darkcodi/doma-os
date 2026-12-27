@@ -11,8 +11,10 @@ use serde::{Deserialize, Serialize};
 const LONGEST_NAME: usize = 255;
 const LONGEST_PATH: usize = 4096;
 
-/// The profile repository. It survives every restart, whatever the rules say.
-const PROFILE: &str = "~/.config/doma";
+/// The profile repository, and what Doma remembers about this computer. They survive every restart, whatever the rules say.
+pub(crate) const PROFILE: &str = "~/.config/doma";
+const STATE: &str = "~/.local/state/doma";
+pub(crate) const ALWAYS: [&str; 2] = [PROFILE, STATE];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "state", rename_all = "kebab-case")]
@@ -39,12 +41,13 @@ impl FolderState {
 /// The state of `folder` (such as `~/Sample/Projects`) under these rules. Whole names match, never prefixes.
 ///
 /// With several rules above a folder, the closest one counts. A rule that [`check_folder`] refuses keeps nothing.
-/// `~/.config/doma` holds the profile itself. It and what is in it are always `persistent`, also without a rule.
+/// `~/.config/doma` holds the profile itself, and `~/.local/state/doma` the key that opens its passwords. They and what is
+/// in them are always `persistent`, also without a rule.
 pub fn folder_state(rules: &[String], folder: &str) -> FolderState {
     let Some(folder) = names(folder) else {
         return FolderState::Temporary;
     };
-    if is_in(&folder, PROFILE) {
+    if ALWAYS.iter().any(|own| is_in(&folder, own)) {
         return FolderState::Persistent;
     }
     let closest = rules

@@ -97,6 +97,11 @@ impl Interface {
         self.apart(|service| folders::at_risk(service)).await
     }
 
+    async fn let_go(&self, paths: Vec<String>) -> Result<(), Error> {
+        self.apart(move |service| folders::let_go(service, &paths))
+            .await
+    }
+
     async fn file_versions(&self, path: String) -> Result<String, Error> {
         json(others::file_versions(&self.service, &path).await?)
     }

@@ -59,6 +59,7 @@ impl Disk for TestDisk {
                 ("~/studio-notes.txt".into(), rule(false)),
                 ("~/recovery-codes.txt".into(), rule(true)),
             ]),
+            comes_along: Vec::new(),
             cleared_days: 7,
         })
     }

@@ -120,7 +120,7 @@ impl Seen {
         let paths: BTreeSet<&String> = self.copied.keys().chain(self.encrypted.keys()).collect();
         let lost = paths.into_iter().filter(|path| {
             !file_rule(&setup.files, path).is_some_and(|(_, rule)| rule.include)
-                && folder_state(&setup.keep.folders, path) == FolderState::Temporary
+                && folder_state(&setup.keep.all(), path) == FolderState::Temporary
                 && std::fs::symlink_metadata(places.at_home(path)).is_ok()
         });
         lost.cloned().collect()
@@ -236,7 +236,7 @@ impl<'a> Included<'a> {
         let Some(last) = seen.here.get(path) else {
             return Fate::IsMissing;
         };
-        let kept = folder_state(&self.loaded.setup.keep.folders, path) != FolderState::Temporary;
+        let kept = folder_state(&self.loaded.setup.keep.all(), path) != FolderState::Temporary;
         if !kept && last != now {
             return Fate::IsMissing;
         }

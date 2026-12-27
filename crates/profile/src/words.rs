@@ -785,11 +785,14 @@ fn folders(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
             what,
         ));
     }
+    // The folders of apps are kept without an entry, too.
+    let (all_before, all_now) = (old.keep.all(), new.keep.all());
     for folder in removed {
-        let what = match folder_state(&now, folder) {
+        let what = match folder_state(&all_now, folder) {
             FolderState::Inherited { from } => {
                 format!("{} is kept with {}", place(folder), above(&from))
             }
+            FolderState::Persistent => format!("{} is kept without an entry", place(folder)),
             _ => format!("{} is no longer kept", place(folder)),
         };
         out.push(Said::new(
@@ -797,6 +800,29 @@ fn folders(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
             rank::FOLDER,
             what,
         ));
+    }
+    let (added, removed) = changed(&old.keep.temporary, &new.keep.temporary);
+    // Whoever keeps or stops keeping a folder with an entry has read that above.
+    let is_news = |path: &&String| !before.contains(path) && !now.contains(path);
+    let mut say = |path: &String, what: &str| {
+        let key = format!("keep.temporary.{path}");
+        out.push(Said::new(
+            key,
+            rank::FOLDER,
+            format!("{} {what}", place(path)),
+        ));
+    };
+    for path in added.into_iter().filter(is_news) {
+        match all_before.contains(path) {
+            true => say(path, "is no longer kept"),
+            false => say(path, "may go without a warning"),
+        }
+    }
+    for path in removed.into_iter().filter(is_news) {
+        match all_now.contains(path) {
+            true => say(path, "is kept"),
+            false => say(path, "doesn't go without a warning"),
+        }
     }
 }
 

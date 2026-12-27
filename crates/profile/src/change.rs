@@ -65,6 +65,18 @@ pub enum Change {
         #[serde(default)]
         computers: Computers,
     },
+    /// The file or folder may go at a restart, and nobody asks before that.
+    LetGo {
+        path: String,
+        #[serde(default)]
+        computers: Computers,
+    },
+    /// The opposite: Doma asks about it again.
+    AskAgain {
+        path: String,
+        #[serde(default)]
+        computers: Computers,
+    },
     /// `None` for both switches removes the entry.
     SetFile {
         path: String,

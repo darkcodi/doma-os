@@ -522,6 +522,8 @@ fn current() -> Schema {
         )
         .sensitive(),
         system("keep.folders", Live, list(text(Format::Folder))),
+        // Nobody else has to know what the owner doesn't mind losing.
+        private("keep.temporary", Live, list(text(Format::HomePath))),
         system(
             "files",
             Live,

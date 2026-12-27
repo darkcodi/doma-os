@@ -207,6 +207,10 @@ pub fn add(key: &str, item: Option<&str>, does: &Does, computers: Computers) -> 
             folder: paths::in_home(item)?,
             computers,
         },
+        "keep.temporary" => Change::LetGo {
+            path: paths::in_home(item)?,
+            computers,
+        },
         "files" => Change::SetFile {
             path: paths::in_home(item)?,
             include: Some(true),
@@ -261,6 +265,10 @@ pub fn remove(key: &str, item: &str, computers: Computers) -> Result<Change> {
         },
         "keep.folders" => Change::StopKeeping {
             folder: paths::in_home(item)?,
+            computers,
+        },
+        "keep.temporary" => Change::AskAgain {
+            path: paths::in_home(item)?,
             computers,
         },
         "shortcut" => Change::RemoveShortcut {

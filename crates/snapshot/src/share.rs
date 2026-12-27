@@ -821,7 +821,8 @@ fn something_goes(shared: &BTreeMap<Vec<u8>, Found>, path: &Path) -> bool {
 /// Everything in the home folder that survives a restart: folders to keep, included files and the profile itself. Without
 /// those that are in another one anyway.
 fn kept_places(request: &Request, full: &Setup) -> BTreeSet<PathBuf> {
-    let folders = full.keep.folders.iter();
+    let kept = full.keep.all();
+    let folders = kept.iter();
     let files = full.files.iter().filter(|(_, rule)| rule.include);
     let all: BTreeSet<PathBuf> = folders
         .chain(files.map(|(path, _)| path))

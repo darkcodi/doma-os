@@ -101,14 +101,17 @@ impl Repo {
 pub struct Rules {
     pub folders: Vec<String>,
     pub files: BTreeMap<String, FileRule>,
+    /// What the folder helper brings over to every start, such as the history of the terminal.
+    pub comes_along: Vec<String>,
     pub cleared_days: u32,
 }
 
 impl Rules {
     pub fn of(setup: &Setup) -> Self {
         Rules {
-            folders: setup.keep.folders.clone(),
+            folders: setup.keep.all(),
             files: setup.files.clone(),
+            comes_along: setup.keep.comes_along(),
             cleared_days: setup.storage.cleared_days,
         }
     }
@@ -123,7 +126,17 @@ impl Rules {
         match file_rule(&self.files, short) {
             Some((entry, rule)) if rule.include && same(&entry, short) => Lasting::InRepo,
             Some((entry, rule)) if rule.include => Lasting::With(title(&entry)),
-            _ => Lasting::Temporary,
+            _ => self.brought(short),
+        }
+    }
+
+    /// The state of something that no rule names.
+    fn brought(&self, short: &str) -> Lasting {
+        let mut above = self.comes_along.iter();
+        match above.find(|path| same(path, short) || below(short, path)) {
+            Some(path) if same(path, short) => Lasting::Kept,
+            Some(path) => Lasting::With(title(path)),
+            None => Lasting::Temporary,
         }
     }
 
@@ -220,6 +233,7 @@ impl InFolder {
                     .filter(|(entry, _)| own(entry))
                     .map(|(entry, rule)| (entry.clone(), *rule))
                     .collect(),
+                comes_along: rules.comes_along.iter().filter(own).cloned().collect(),
                 cleared_days: rules.cleared_days,
             }),
             prefix: Some(prefix),
@@ -244,7 +258,9 @@ impl InFolder {
             };
             return (lasting, repo);
         }
-        let lasting = if folder_state(&rules.folders, &short) == FolderState::Persistent {
+        let lasting = if folder_state(&rules.folders, &short) == FolderState::Persistent
+            || self.most.0.is_temporary() && !repo.is_in() && !rules.brought(&short).is_temporary()
+        {
             Lasting::Kept
         } else if self.kept || !rules.has_entry(&short) {
             self.most.0.clone()
@@ -309,6 +325,7 @@ mod tests {
                 ("~/loose".into(), file(true, false)),
                 ("~/loose/out.txt".into(), file(false, false)),
             ]),
+            comes_along: vec!["~/.bash_history".into(), "~/.mozilla".into()],
             cleared_days: 7,
         }
     }
@@ -340,6 +357,8 @@ mod tests {
             ("~/studio-notes.txt", "persistent", "Kept", "Included"),
             ("~/recovery-codes.txt", "persistent", "Kept", "Encrypted"),
             ("~/Scratch", "temporary", "Temporary", ""),
+            ("~/.bash_history", "persistent", "Kept", ""),
+            ("~/.mozilla/a", "inherited", "Kept with .mozilla", ""),
             ("~/Sample", "temporary", "Temporary", ""),
             ("~/Sample/Projects", "persistent", "Kept", ""),
             ("~/loose/in.txt", "inherited", "Kept with loose", "Included"),
@@ -375,6 +394,8 @@ mod tests {
             "doma",
             "Sample",
             "recovery-codes.txt",
+            ".bash_history",
+            ".mozilla",
         ];
         for folder in [
             "/h",

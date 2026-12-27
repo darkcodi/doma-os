@@ -4,11 +4,12 @@
 //! follows docs/PROFILES.md, "Several computers" and "Imports and assets". Nothing reaches the disk before
 //! [`Profile::save`].
 
+use crate::folders::PROFILE;
 use crate::load::TomlFile;
 use crate::{
-    Activation, Change, Computers, Display, Entry, FileRule, FolderState, Kind, Misfit, Place,
-    Problem, Problems, Profile, SCHEMA, Schema, Scope, check_computer_name, check_folder, closest,
-    default_folders, file_rule, folder_state, renamed, setting_for, shown,
+    APP_DATA, Activation, Change, Computers, Display, Entry, FileRule, FolderState, Keep, Kind,
+    Misfit, Place, Problem, Problems, Profile, SCHEMA, Schema, Scope, check_computer_name,
+    check_folder, closest, default_folders, file_rule, folder_state, renamed, setting_for, shown,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value as Json};
@@ -188,6 +189,16 @@ impl Profile {
                 let scope = self.scope(computers, false)?;
                 self.stop_keeping(&check_folder(folder)?, &scope)?;
                 "keep.folders"
+            }
+            Change::LetGo { path, computers } => {
+                let scope = self.scope(computers, false)?;
+                self.let_go(&check_folder(path)?, &scope)?;
+                "keep.temporary"
+            }
+            Change::AskAgain { path, computers } => {
+                let scope = self.scope(computers, false)?;
+                self.take_out(entry("keep.temporary")?, &check_folder(path)?, &scope)?;
+                "keep.temporary"
             }
             Change::SetFile {
                 path,
@@ -1326,17 +1337,54 @@ impl Profile {
 
     // Folders to keep.
 
-    /// The rules that count for a computer, or with `None`, those that all have in common.
+    /// The entries that count for a computer, or with `None`, those that all have in common.
+    fn keep_of(&self, computer: Option<&String>) -> Result<Keep, Problem> {
+        let list = |key: &str| -> Result<Vec<String>, Problem> {
+            let entry = entry(key)?;
+            let mut rules = self.items(&Layer::Shared, entry)?;
+            if let Some(name) = computer {
+                rules.extend(self.items(&Layer::Own(name.clone()), entry)?);
+            }
+            Ok(rules.into_iter().map(|rule| rule.id).collect())
+        };
+        Ok(Keep {
+            folders: list("keep.folders")?,
+            temporary: list("keep.temporary")?,
+        })
+    }
+
+    /// Everything that is kept, also without an entry.
     fn folders(&self, computer: Option<&String>) -> Result<Vec<String>, Problem> {
-        let entry = entry("keep.folders")?;
-        let mut rules = self.items(&Layer::Shared, entry)?;
-        if let Some(name) = computer {
-            rules.extend(self.items(&Layer::Own(name.clone()), entry)?);
+        Ok(self.keep_of(computer)?.all())
+    }
+
+    /// Whether a folder is kept on any of these computers, or on all of them.
+    fn is_kept_on(&self, folder: &str, reach: &Reach) -> Result<bool, Problem> {
+        let mut computers = vec![None];
+        match reach {
+            Reach::Common | Reach::Every => {}
+            Reach::Only(names) => computers = names.iter().map(Some).collect(),
         }
-        Ok(rules.into_iter().map(|rule| rule.id).collect())
+        for computer in computers {
+            if folder_state(&self.folders(computer)?, folder) != FolderState::Temporary {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    fn let_go(&mut self, path: &str, reach: &Reach) -> Result<(), Problem> {
+        if self.is_kept_on(path, reach)? {
+            return Err(refuse(
+                "is-kept",
+                format!("{} is kept, so a restart doesn't erase it.", shown(path)),
+            ));
+        }
+        self.add(entry("keep.temporary")?, &Json::from(path), reach)
     }
 
     fn keep(&mut self, folder: &str, reach: &Reach) -> Result<(), Problem> {
+        self.take_out(entry("keep.temporary")?, folder, reach)?;
         let covered = |rules: Vec<String>| folder_state(&rules, folder) != FolderState::Temporary;
         let entry = entry("keep.folders")?;
         let item = Json::from(folder);
@@ -1365,19 +1413,34 @@ impl Profile {
 
     fn stop_keeping(&mut self, folder: &str, reach: &Reach) -> Result<(), Problem> {
         let mut rules = self.folders(None)?;
+        let mut has_entry = self
+            .keep_of(None)?
+            .folders
+            .iter()
+            .any(|rule| rule == folder);
         let names = match reach {
             Reach::Common | Reach::Every => self.computers(),
             Reach::Only(names) => names.clone(),
         };
         for name in &names {
             rules.extend(self.folders(Some(name))?);
+            has_entry |= self
+                .keep_of(Some(name))?
+                .folders
+                .iter()
+                .any(|rule| rule == folder);
         }
         if !rules.iter().any(|rule| rule == folder) {
             return match folder_state(&rules, folder) {
                 FolderState::Temporary => Ok(()),
                 FolderState::Persistent => Err(refuse(
                     "always-kept",
-                    "Doma's own profile is in this folder, so it is always kept.",
+                    match folder == PROFILE {
+                        true => "Doma's own profile is in this folder, so it is always kept.",
+                        false => {
+                            "What Doma remembers about this computer is in this folder, so it is always kept."
+                        }
+                    },
                 )),
                 FolderState::Inherited { from } if rules.contains(&from) => Err(refuse(
                     "kept-with-parent",
@@ -1389,11 +1452,18 @@ impl Profile {
                 )),
                 FolderState::Inherited { .. } => Err(refuse(
                     "always-kept",
-                    "This folder belongs to Doma's own profile, so it is always kept.",
+                    "This folder belongs to Doma itself, so it is always kept.",
                 )),
             };
         }
-        self.take_out(entry("keep.folders")?, folder, reach)
+        if has_entry {
+            self.take_out(entry("keep.folders")?, folder, reach)?;
+        }
+        // The folders of apps are kept without an entry, unless something says that they may go.
+        if APP_DATA.contains(&folder) && self.is_kept_on(folder, reach)? {
+            self.add(entry("keep.temporary")?, &Json::from(folder), reach)?;
+        }
+        Ok(())
     }
 
     // Files in the repository.
@@ -1624,6 +1694,7 @@ impl Profile {
             self.make_room(layer, counts, from, to)?;
             self.follow(layer, files, from, to)?;
             self.follow(layer, entry("keep.folders")?, from, to)?;
+            self.follow(layer, entry("keep.temporary")?, from, to)?;
         }
 
         // Nothing gets readable without a word about it.

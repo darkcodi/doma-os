@@ -1141,6 +1141,31 @@ mod differences_in_plain_words {
             ),
             (
                 "",
+                "[keep]\ntemporary = [\"~/Scratch\"]",
+                "~/Scratch may go without a warning",
+            ),
+            (
+                "",
+                "[keep]\ntemporary = [\"~/.config\"]",
+                "~/.config is no longer kept",
+            ),
+            (
+                "[keep]\ntemporary = [\"~/.config\"]",
+                "",
+                "~/.config is kept",
+            ),
+            (
+                "[keep]\nfolders = [\"~/.config\"]",
+                "[keep]\ntemporary = [\"~/.config\"]",
+                "~/.config is no longer kept",
+            ),
+            (
+                "[keep]\nfolders = [\"~/.config\"]",
+                "",
+                "~/.config is kept without an entry",
+            ),
+            (
+                "",
                 "[storage]\nversions-days = 14",
                 "Earlier versions stay for 14 days",
             ),

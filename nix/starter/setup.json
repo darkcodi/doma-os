@@ -11,13 +11,19 @@
   },
   "keep": {
     "folders": [
+      "~/.config",
+      "~/.gnupg",
+      "~/.local/share",
+      "~/.local/state",
+      "~/.ssh",
       "~/Desktop",
       "~/Documents",
       "~/Downloads",
       "~/Music",
       "~/Pictures",
       "~/Videos"
-    ]
+    ],
+    "temporary": []
   },
   "name": "Doma",
   "network": {
@@ -40,7 +46,8 @@
     "bluetooth": true,
     "printing": false,
     "remote-sign-in": false,
-    "tailscale": false
+    "tailscale": false,
+    "tailscale-incoming": true
   },
   "shortcut": [],
   "software": {

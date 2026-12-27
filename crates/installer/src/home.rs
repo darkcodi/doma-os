@@ -49,7 +49,7 @@ impl Home {
         made(persistent.below(Path::new("home"), 0o755)?)?;
         let kept = made(persistent.below(&Path::new("home").join(login), 0o700)?)?;
         let cleared = made(persistent.below(&Path::new(NEW).join("home"), 0o700)?)?;
-        let mut rules = setup.keep.folders.clone();
+        let mut rules = setup.keep.all();
         rules.extend(ALWAYS.map(String::from));
         Ok(Home {
             kept,
@@ -313,7 +313,7 @@ impl Home {
             "version": 1,
             "user": login,
             "uid": places.owner.uid,
-            "folders": setup.keep.folders,
+            "folders": setup.keep.all(),
             "stopped": [],
             "carried": carried,
             "cleared-days": setup.storage.cleared_days,

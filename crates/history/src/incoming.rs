@@ -164,12 +164,12 @@ impl Turn<'_> {
             plan.files = home.find(&mut plan.folder, &plan.decided, &mut plan.questions)?;
             if let Some(before) = &before {
                 let after = self.rules(store, &theirs)?.keep;
-                let kept = self.setup(before).keep.folders.iter();
+                let kept = self.setup(before).keep.all().into_iter();
                 let lost = kept.filter(|folder| {
                     let after = after.as_deref().unwrap_or_default();
                     folder_state(after, folder) == FolderState::Temporary
                 });
-                plan.keep = lost.cloned().collect();
+                plan.keep = lost.collect();
                 // Without any list, the newer Doma only calls it something else.
                 if after.is_some() && !plan.keep.is_empty() {
                     plan.notes.push(goes_on_keeping(&from_all, &plan.keep));
@@ -232,13 +232,12 @@ impl Turn<'_> {
         if let Some(before) = &before
             && let Ok(after) = self.load(store, &tree)?
         {
-            let after = &self.setup(&after).keep.folders;
+            let after = &self.setup(&after).keep.all();
             plan.notes
                 .extend(self.cleared_soon(store, &tree, after, &plan.files, &from_all)?);
-            let lost = self.setup(before).keep.folders.iter();
+            let lost = self.setup(before).keep.all().into_iter();
             let lost: Vec<String> = lost
                 .filter(|folder| folder_state(after, folder) == FolderState::Temporary)
-                .cloned()
                 .collect();
             if !lost.is_empty() {
                 self.keep_here(store, &mut tree, &lost)?;

@@ -83,7 +83,7 @@ impl Services {
         let setup: Setup = serde_json::from_str(&setup)
             .map_err(|e| zbus::Error::Failure(format!("the setup has another form: {e}")))?;
         Ok(Input::Profile {
-            keep: setup.keep.folders,
+            keep: setup.keep.all(),
             apps: setup.software.apps,
             index: setup.services.get("search-index") != Some(&false),
         })

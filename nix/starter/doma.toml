@@ -15,4 +15,9 @@ folders = [
   "~/Music",
   "~/Pictures",
   "~/Videos",
+  "~/.config",
+  "~/.local/share",
+  "~/.local/state",
+  "~/.ssh",
+  "~/.gnupg",
 ]

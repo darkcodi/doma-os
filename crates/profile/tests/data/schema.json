@@ -513,6 +513,23 @@
       }
     },
     {
+      "key": "keep.temporary",
+      "scope": "private",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "value": {
+        "is": "list",
+        "of": {
+          "is": "text",
+          "format": "home-path"
+        },
+        "ordered": false
+      }
+    },
+    {
       "key": "files",
       "scope": "system",
       "storage": "profile",

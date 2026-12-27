@@ -613,6 +613,11 @@ async fn a_failed_move_writes_no_rule() {
     assert_eq!(computer.doma_toml(), PROFILE);
 }
 
+/// What the helper hears about the folders of a profile. Those of apps are kept without an entry.
+fn with_apps(what: &str, folders: &str) -> String {
+    format!("{what} ~/.config ~/.gnupg ~/.local/share ~/.local/state ~/.ssh {folders}")
+}
+
 #[tokio::test]
 async fn the_helper_hears_of_folders_and_files_changed_by_hand() {
     let mut computer = Computer::empty().await;
@@ -620,13 +625,15 @@ async fn the_helper_hears_of_folders_and_files_changed_by_hand() {
     let helper = Helper::default();
     let _bus = helper.on(&computer).await;
     computer.start().await;
-    helper.until("list ~/.config ~/Documents").await;
+    helper.until(&with_apps("list", "~/Documents")).await;
     helper.until("tidy 7").await;
     let text = PROFILE.replace("  \"~/Documents\",\n", "  \"~/Films\",\n");
     let text = format!("{text}\n[files]\n\"~/test.txt\" = {{ include = true }}\n");
     computer.write(".config/doma/doma.toml", text);
     helper.until("carried ~/test.txt").await;
-    helper.until("list ~/.config ~/Films").await;
+    let carried = helper.carried.lock().unwrap().clone();
+    assert!(carried.contains(&"~/.bash_history".into()), "{carried:?}");
+    helper.until(&with_apps("list", "~/Films")).await;
     assert!(computer.about("~/Documents").await.until_reboot);
 }
 
@@ -661,6 +668,7 @@ async fn folders_at_risk_have_files_that_would_be_gone() {
         "Documents/kept.txt",
         ".cache/x/y",
         ".mozilla/profile/data",
+        ".strange/data",
         "Mixed/kept/a",
         "Mixed/loose/deep/b",
         "Included/a.txt",
@@ -673,13 +681,18 @@ async fn folders_at_risk_have_files_that_would_be_gone() {
     let profile = computer.proxy().await;
     assert_eq!(
         profile.at_risk().await.unwrap(),
-        ["~/.mozilla", "~/Mixed/loose"]
+        ["~/.strange", "~/Mixed/loose"]
     );
     computer.write("notes.txt", "");
     assert_eq!(
         profile.at_risk().await.unwrap(),
-        ["~/", "~/.mozilla", "~/Mixed/loose"]
+        ["~/", "~/.strange", "~/Mixed/loose"]
     );
+    // "Don't warn again" is about what the owner has seen.
+    profile.let_go(&["~/", "~/.strange"]).await.unwrap();
+    assert_eq!(profile.at_risk().await.unwrap(), ["~/Mixed/loose"]);
+    computer.write("more.txt", "");
+    assert_eq!(profile.at_risk().await.unwrap(), ["~/", "~/Mixed/loose"]);
 }
 
 #[tokio::test]
@@ -746,7 +759,8 @@ async fn a_change_during_a_move_reaches_the_helper_afterwards() {
     std::fs::create_dir_all(computer.home("Sample")).unwrap();
     computer.write("test.txt", "mine");
     let helper = Helper::default();
-    *helper.list.lock().unwrap() = vec!["~/.config".into(), "~/Documents".into()];
+    let there = with_apps("", "~/Documents");
+    *helper.list.lock().unwrap() = there.split_whitespace().map(String::from).collect();
     let close = Arc::new(Notify::new());
     *helper.wait.lock().unwrap() = Some(Arc::clone(&close));
     let _bus = helper.on(&computer).await;
@@ -781,7 +795,7 @@ async fn a_change_during_a_move_reaches_the_helper_afterwards() {
     close.notify_one();
     assert_eq!(listener.end_of(&job).await.state, JobState::Done);
     helper
-        .until("list ~/.config ~/Documents ~/Films ~/Sample")
+        .until(&with_apps("list", "~/Documents ~/Films ~/Sample"))
         .await;
 }
 

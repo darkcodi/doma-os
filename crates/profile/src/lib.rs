@@ -9,6 +9,7 @@ mod merge;
 mod model;
 mod origin;
 mod problem;
+mod restart;
 mod words;
 
 pub use change::*;
@@ -24,4 +25,5 @@ pub use model::{
 };
 pub use origin::*;
 pub use problem::*;
+pub use restart::*;
 pub use words::*;

@@ -123,6 +123,7 @@ A setting that declares no scope can't be exported.
 | Apps, services | `system` | `profile` | `rebuild` |
 | Kernel | `system` | `profile` | `reboot` |
 | Folders to keep | `system` | `profile` | `live` |
+| What may go at a restart without a warning | `private` | `profile` | `live` |
 | Time zone, and whether the time comes from the internet | `private` | `profile` | `live` |
 | Display layout | `host` | `host` | `live`, with a countdown |
 | How long earlier versions and cleared files stay | `private` | `profile` | `live` |
@@ -154,7 +155,7 @@ An entry under `[keep]` makes a folder survive restarts, along with everything i
 
 - Keeping a folder that is already inherited adds nothing to the profile.
 - Keeping a parent of a kept folder leaves the first rule alone. The files that were already kept stay where they are.
-- There is no rule for "temporary", so a folder inside a kept folder is always kept.
+- A folder inside a kept folder is always kept. An entry under `temporary` doesn't change that.
 - A path starts with `~/`, contains no `..` and doesn't pass through a symbolic link.
 - Going to an older version in [History](DESIGN.md#history) never removes an entry. Neither does [getting changes](ARCHITECTURE.md#getting-changes-from-your-other-computers) from another computer.
 
@@ -165,9 +166,34 @@ A new profile starts with a set of these entries, so that nobody loses work to a
 - **Personal folders:** Desktop, Documents, Downloads, Music, Pictures and Videos
 - **App settings, data and sign-ins:** `~/.config`, `~/.local/share`, `~/.local/state`, `~/.ssh` and `~/.gnupg`
 
-They are ordinary entries that you can see and remove. Everything else is temporary.
+They are ordinary entries that you can see. ([Proposed](DECISIONS.md#filled-in-by-these-docs), like the exact list)
 
-Some apps store their data somewhere else. Keep that folder like any other. To make sure you don't find out too late, Doma lists the temporary folders with new files in them before every restart. ([Proposed](DECISIONS.md#filled-in-by-these-docs), like the exact list)
+### What is kept without an entry
+
+The image of 0.1.0 made profiles with the personal folders alone. Firefox forgot its sign-ins at every restart, and nobody would guess which folder that is about. So Doma itself knows what belongs to apps, and a profile doesn't have to say it:
+
+| What | At a restart |
+| --- | --- |
+| The five folders for app settings, data and sign-ins above | Kept, with or without an entry |
+| Doma's own `~/.config/doma` and `~/.local/state/doma` | Always kept |
+| What shells and other programs put right into Home and people miss: the history of the terminal such as `~/.bash_history`, settings such as `~/.bashrc` and `~/.gitconfig`, sign-ins such as `~/.netrc`, and the profiles of older browsers in `~/.mozilla` and `~/.pki` | The folder helper brings them over, as it does with included files |
+| What programs make again: `~/.cache`, `~/.npm`, `~/.nv` and files such as `~/.Xauthority` | Erased, without a warning |
+| Everything else | Erased, after a warning |
+
+The list is in `crates/profile/src/restart.rs` and nowhere else. Explorer, Settings, the question before a restart and the folder helper all go by it.
+
+You have the last word. Take the tick from **Keep after restart** on `~/.config`, and it goes into the list of what may go:
+
+```toml
+[keep]
+temporary = ["~/.config", "~/Scratch"]
+```
+
+Doma erases what is in there without a warning. **Don't warn again** puts a folder or file there, and **Keep after restart** takes it out. An entry under `folders` counts before one under `temporary`. To let a folder of apps go by hand, taking it out of `folders` isn't enough: it also has to be under `temporary`.
+
+### What nobody knows
+
+Some apps store their data somewhere else, such as `~/.thunderbird`. To make sure you don't find out too late, Doma lists the temporary folders and files that are new before every restart, and in [Settings](DESIGN.md#settings) under **Storage**. In both places, one click keeps a folder, or stops the warnings about it.
 
 ## Shortcuts
 

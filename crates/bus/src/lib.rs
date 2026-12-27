@@ -104,6 +104,8 @@ pub trait Profile {
     fn stop_keeping(&self, path: &str) -> zbus::Result<()>;
     /// Temporary folders with new files in them, to show before a restart. Paths that start with `~/`.
     fn at_risk(&self) -> zbus::Result<Vec<String>>;
+    /// Nobody asks about these before a restart any more. Takes what `at_risk` returned.
+    fn let_go(&self, paths: &[&str]) -> zbus::Result<()>;
     /// **Earlier versions** of an included file. Returns a list of [`types::FileVersion`].
     fn file_versions(&self, path: &str) -> zbus::Result<String>;
     /// Brings one back beside the present file, never in place of unsaved changes. Returns the path it got.

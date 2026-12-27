@@ -601,7 +601,7 @@ impl Turn<'_> {
             }
             counts
         });
-        let kept = &self.setup(&loaded).keep.folders;
+        let kept = &self.setup(&loaded).keep.all();
         let lost = std::mem::take(&mut left.keep).into_iter();
         let lost: Vec<String> = lost
             .filter(|folder| folder_state(kept, folder) == FolderState::Temporary)

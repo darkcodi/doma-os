@@ -8,12 +8,14 @@ use crate::places::{boot, write_whole};
 use crate::service::{Now, Service};
 use doma_bus::FoldersProxy;
 use doma_bus::types::Folder;
-use doma_profile::{Change, Computers, FolderState, check_folder, file_rule, folder_state};
+use doma_profile::{
+    Change, Computers, FolderState, Restart, check_folder, file_rule, folder_state,
+};
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -62,7 +64,7 @@ fn remember(service: &Service, how: impl FnOnce(&mut Notes)) -> Result<()> {
 pub fn folder(service: &Service, path: &str) -> Result<Folder> {
     let path = check_folder(path)?;
     let setup = service.setup()?;
-    let state = folder_state(&setup.keep.folders, &path);
+    let state = folder_state(&setup.keep.all(), &path);
     let rule = file_rule(&setup.files, &path).map(|(_, rule)| rule);
     let stopped = |folder: &String| {
         path.strip_prefix(folder.as_str())
@@ -120,7 +122,7 @@ pub async fn keep(service: &Arc<Service>, path: &str) -> Result<String> {
     let state = service
         .apart(move |service| {
             let loaded = service.loaded()?;
-            let state = folder_state(&loaded.setup.keep.folders, &folder);
+            let state = folder_state(&loaded.setup.keep.all(), &folder);
             if state == FolderState::Temporary {
                 if service.visiting()?.is_some() {
                     return Err(Failure::on_a_visit());
@@ -347,16 +349,15 @@ async fn tell_helper(service: &Arc<Service>, missed: &Arc<AtomicBool>) -> Result
         missed.store(true, Ordering::SeqCst);
         return Ok(());
     }
-    let wanted: BTreeSet<String> = loaded.setup.keep.folders.iter().cloned().collect();
+    let all = loaded.setup.keep.all();
+    let wanted: BTreeSet<String> = all.iter().cloned().collect();
     let there: BTreeSet<String> = helper.list().await?.into_iter().collect();
     let stopped: Vec<String> = there.difference(&wanted).cloned().collect();
     service
         .apart(move |service| {
             remember(service, |notes| {
                 notes.stopped.extend(stopped);
-                notes
-                    .stopped
-                    .retain(|folder| !wanted_covers(&loaded.setup.keep.folders, folder));
+                notes.stopped.retain(|folder| !wanted_covers(&all, folder));
             })
         })
         .await?;
@@ -390,95 +391,63 @@ fn wanted_covers(rules: &[String], folder: &str) -> bool {
     folder_state(rules, folder) != FolderState::Temporary
 }
 
-/// Included files outside of kept folders. They survive a restart, too (docs/PROFILES.md, "How an included file
-/// behaves").
+/// Files outside of kept folders that survive a restart, too: included ones (docs/PROFILES.md, "How an included file
+/// behaves"), and what shells and other programs put right into the home folder.
 fn carried(setup: &doma_profile::Setup) -> Vec<String> {
-    let entries = setup.files.iter();
-    entries
-        .filter(|(path, rule)| rule.include && !wanted_covers(&setup.keep.folders, path))
+    let all = setup.keep.all();
+    let included = setup.files.iter().filter(|(_, rule)| rule.include);
+    let mut carried: Vec<String> = included
         .map(|(path, _)| path.clone())
-        .collect()
-}
-
-/// Temporary folders with files in them. Every start begins with an empty home folder, so all of these files are new.
-pub fn at_risk(service: &Service) -> Result<Vec<String>> {
-    let setup = service.setup()?;
-    let mut found = Vec::new();
-    look(&service.places.home, "~/", &setup, &mut found, 0);
-    Ok(found)
-}
-
-/// What apps put here can be made again at any time.
-const DISPOSABLE: &[&str] = &["~/.cache", "~/.local/share/Trash"];
-
-fn look(
-    folder: &Path,
-    name: &str,
-    setup: &doma_profile::Setup,
-    found: &mut Vec<String>,
-    depth: usize,
-) {
-    let rules = &setup.keep.folders;
-    let mut entries: Vec<_> = std::fs::read_dir(folder)
-        .into_iter()
-        .flatten()
-        .flatten()
+        .filter(|path| !wanted_covers(&all, path))
         .collect();
-    entries.sort_by_key(std::fs::DirEntry::file_name);
-    let mut loose = false;
-    for entry in entries {
-        let Ok(kind) = entry.file_type() else {
-            continue;
-        };
-        let Some(own) = entry.file_name().to_str().map(String::from) else {
-            loose |= kind.is_file();
-            continue;
-        };
-        let path = format!("{}/{own}", name.trim_end_matches('/'));
-        if kind.is_file() {
-            // Hidden files right in the home folder come from shells and the like, all the time.
-            let noise = depth == 0 && own.starts_with('.');
-            let included = file_rule(&setup.files, &path).is_some_and(|(_, rule)| rule.include);
-            loose |= !noise && !included;
-            continue;
-        }
-        if !kind.is_dir()
-            || DISPOSABLE.contains(&path.as_str())
-            || folder_state(rules, &path) != FolderState::Temporary
-        {
-            continue;
-        }
-        let inside = format!("{path}/");
-        if rules.iter().any(|rule| rule.starts_with(&inside)) {
-            // Partly kept, so it isn't at risk as a whole.
-            look(&entry.path(), &path, setup, found, depth + 1);
-        } else if has_file(&entry.path(), &path, setup) {
-            found.push(path);
-        }
-    }
-    if loose {
-        found.push(name.to_owned());
-        found.sort();
-    }
+    carried.extend(setup.keep.comes_along());
+    carried.sort();
+    carried.dedup();
+    carried
 }
 
-/// Whether there is any file in it that would be gone.
-fn has_file(folder: &Path, name: &str, setup: &doma_profile::Setup) -> bool {
-    let mut folders = vec![(folder.to_owned(), name.to_owned())];
-    while let Some((folder, name)) = folders.pop() {
-        for entry in std::fs::read_dir(&folder).into_iter().flatten().flatten() {
-            let Ok(kind) = entry.file_type() else {
-                continue;
-            };
-            let path = format!("{name}/{}", entry.file_name().to_string_lossy());
-            if kind.is_dir() {
-                folders.push((entry.path(), path));
-            } else if kind.is_file()
-                && !file_rule(&setup.files, &path).is_some_and(|(_, rule)| rule.include)
-            {
-                return true;
-            }
+/// How this module names the files that lie right in the home folder.
+const LOOSE: &str = "~/";
+
+/// Temporary folders with files in them, and [`LOOSE`] if there are files right in the home folder.
+pub fn at_risk(service: &Service) -> Result<Vec<String>> {
+    let found = Restart::of(&service.setup()?).at_risk(&service.places.home);
+    let mut names: Vec<String> = found
+        .into_iter()
+        .map(|one| match one.path.rsplit_once('/') {
+            Some(("~", _)) if !one.is_folder => LOOSE.into(),
+            // A folder can be kept, and a file in it can't.
+            Some((folder, _)) if !one.is_folder => folder.into(),
+            _ => one.path,
+        })
+        .collect();
+    names.sort();
+    names.dedup();
+    Ok(names)
+}
+
+/// Notes that these may go without a question from now on, by the names that [`at_risk`] gave them.
+pub fn let_go(service: &Arc<Service>, paths: &[String]) -> Result<()> {
+    let setup = service.setup()?;
+    let mut changes = Vec::new();
+    let mut may_go = |path: String| {
+        changes.push(Change::LetGo {
+            path,
+            computers: Computers::All,
+        });
+    };
+    for path in paths {
+        if path != LOOSE {
+            may_go(check_folder(path)?);
+            continue;
         }
+        // Only those that the owner has seen. A new one is asked about again.
+        let found = Restart::of(&setup).at_risk(&service.places.home);
+        let loose = found
+            .into_iter()
+            .filter(|one| !one.is_folder && one.path.matches('/').count() == 1);
+        loose.for_each(|one| may_go(one.path));
     }
-    false
+    change(service, &changes, &Agreed::ToAll)?;
+    Ok(())
 }

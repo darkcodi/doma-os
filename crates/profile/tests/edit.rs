@@ -367,6 +367,12 @@ mod a_new_profile {
                 "schema = 1\nname = \"My desktop\"\nbuild = \"1.0\"\n\n[keep]\nfolders = [\n{folders}]\n"
             )
         );
+        // The image of a release starts with the same ones.
+        let starter = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../nix/starter");
+        let starter = Profile::load(&starter, None).unwrap();
+        let mut usual = default_folders();
+        usual.sort();
+        assert_eq!(starter.setup(None).unwrap().keep.folders, usual);
         assert!(root.join("assets").is_dir());
         assert_eq!(
             profile.setup(None).unwrap().keep.folders.len(),
@@ -1293,6 +1299,67 @@ mod folders_to_keep {
             one.refused(stop_keeping("~/.config/doma/assets", All)).code,
             "always-kept"
         );
+    }
+
+    #[test]
+    fn folders_of_apps_are_kept_without_an_entry() {
+        // As the image of 0.1.0 made it.
+        let mut one = Fixture::new(&[("doma.toml", "")]);
+        let kept = |one: &Fixture, folder: &str| {
+            let keep = one.profile.setup(None).unwrap().keep;
+            folder_state(&keep.all(), folder) != FolderState::Temporary
+        };
+        assert!(kept(&one, "~/.config/mozilla") && !kept(&one, "~/Sample"));
+        assert!(!one.click(keep("~/.config", All)).changed);
+        // The owner has the last word, and can change their mind.
+        one.click(stop_keeping("~/.config", All));
+        assert_eq!(
+            one.shared(),
+            "\n[keep]\ntemporary = [\n  \"~/.config\",\n]\n"
+        );
+        assert!(!kept(&one, "~/.config") && kept(&one, "~/.ssh"));
+        one.click(keep("~/.config", All));
+        assert_eq!(one.shared(), "\n[keep]\ntemporary = [\n]\n");
+        assert!(kept(&one, "~/.config"));
+
+        // With an entry, it is the same.
+        let mut one = Fixture::new(&[("doma.toml", "\n[keep]\nfolders = [\"~/.config\"]\n")]);
+        one.click(stop_keeping("~/.config", All));
+        assert!(!kept(&one, "~/.config"));
+        let mut two = Fixture::two("", "", "");
+        two.click(stop_keeping("~/.config", only(&["desktop"])));
+        let all = |name| two.profile.setup(Some(name)).unwrap().keep.all();
+        assert!(!all("desktop").contains(&"~/.config".into()));
+        assert!(all("thinkpad").contains(&"~/.config".into()));
+    }
+
+    #[test]
+    fn what_may_go_is_noted_once_and_a_kept_folder_isnt() {
+        let let_go = |path: &str| Change::LetGo {
+            path: path.into(),
+            computers: All,
+        };
+        let mut one = Fixture::new(&[("doma.toml", "\n[keep]\nfolders = [\"~/Sample\"]\n")]);
+        one.click(let_go("~/Scratch"));
+        assert!(!one.click(let_go("~/Scratch/")).changed);
+        assert_eq!(
+            one.profile.setup(None).unwrap().keep.temporary,
+            ["~/Scratch"]
+        );
+        for path in ["~/Sample/a", "~/.config"] {
+            assert_eq!(one.refused(let_go(path)).code, "is-kept");
+        }
+        // Whoever keeps it wants to hear about it again.
+        one.click(keep("~/Scratch", All));
+        let now = one.profile.setup(None).unwrap().keep;
+        assert_eq!(now.folders, ["~/Sample", "~/Scratch"]);
+        assert!(now.temporary.is_empty());
+        one.click(let_go("~/Films"));
+        one.click(Change::AskAgain {
+            path: "~/Films".into(),
+            computers: All,
+        });
+        assert!(one.profile.setup(None).unwrap().keep.temporary.is_empty());
     }
 
     #[test]
