@@ -31,6 +31,8 @@ pub struct Items {
     pub(super) many: bool,
     /// Tells the app what was typed.
     pub(super) typing: bool,
+    /// `Return` opens nothing here, so the default button of the window gets it.
+    pub(super) only_chooses: bool,
     /// A right-click anywhere in a row is one on its item.
     pub(super) wide_menu: bool,
     /// Items can be dragged out.
@@ -365,7 +367,8 @@ impl Items {
             // It ends a name, in a folder that opens here too.
             cx.state::<Typing>().0.clear();
             // Otherwise the default button of the window gets it.
-            return match lead.filter(|_| !press.repeat && !self.selection.is_empty()) {
+            let opens = !self.only_chooses && !press.repeat && !self.selection.is_empty();
+            return match lead.filter(|_| opens) {
                 Some(item) => {
                     cx.tell(What::Open(item));
                     true

@@ -50,6 +50,7 @@ pub fn pages<C: Into<Choice>>(
         .name(name)
         .selection(&Selection::one(chosen))
         .row_height(sizes.page_row)
+        .only_chooses()
         .show(cx, |at| {
             let page = &pages[at];
             let picture = page

@@ -62,6 +62,7 @@ pub(super) struct Base {
     pub selection: Selection,
     pub many: bool,
     pub typing: bool,
+    pub only_chooses: bool,
     pub wide_menu: bool,
     pub carries: bool,
     pub drops: Vec<String>,
@@ -171,6 +172,12 @@ impl List {
     /// its rows, while the ground of a folder has a menu of its own.
     pub fn menu_on_rows(mut self) -> List {
         self.base.wide_menu = true;
+        self
+    }
+
+    /// Nothing opens with `Return`, because an item shows as soon as it is selected. The default button of the window gets the key.
+    pub(crate) fn only_chooses(mut self) -> List {
+        self.base.only_chooses = true;
         self
     }
 
@@ -385,6 +392,7 @@ impl Base {
             selection: self.selection,
             many: self.many,
             typing: self.typing,
+            only_chooses: self.only_chooses,
             wide_menu: self.wide_menu,
             carries: self.carries,
             drops: Drops {

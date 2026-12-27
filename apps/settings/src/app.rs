@@ -204,7 +204,7 @@ impl App for Settings {
                     });
                 }
             }
-            // `Return` in the list goes on to the page.
+            // The page of a double click shows already.
             ("settings.pages", What::Open(_)) => {}
             (CHANGES, What::Activate) => {
                 self.act(cx, |frame, cx| frame.open_app("changes", cx));
