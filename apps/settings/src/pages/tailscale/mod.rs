@@ -321,12 +321,19 @@ impl Tailscale {
 
     /// What stands beside the offer.
     pub fn offer_note(&self) -> Option<&'static str> {
-        (self.seen.offer == Offer::Waiting).then_some("An admin has to allow it first")
+        match self.seen.offer {
+            Offer::No => None,
+            // Tailscale turns away what goes through this computer together with what goes to it.
+            _ if !self.seen.incoming => Some("Only works if devices may connect here"),
+            Offer::Waiting => Some("An admin has to allow it first"),
+            Offer::Yes => None,
+        }
     }
 
-    /// Whether there is a web page for that. In a network of one's own, one is the admin without knowing it.
+    /// Whether that is about an admin and there is a web page for it. In a network of one's own, one is the admin without
+    /// knowing it.
     pub fn has_admin_page(&self) -> bool {
-        self.seen.server.is_none()
+        self.seen.incoming && self.seen.server.is_none()
     }
 
     /// What the exit node does, for somebody who has never heard of it.

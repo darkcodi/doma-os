@@ -17,7 +17,9 @@ use crate::words::Clock;
 use doma_bus::types::{Asking, Cleared, Repository, Uncommitted};
 use doma_look::LookPlace;
 use doma_platform::region::{FakeRegion, Region as _};
-use doma_platform::tailscale::{Exit, FakeTailscale, Status, Tailscale as _, TailscaleState};
+use doma_platform::tailscale::{
+    Exit, FakeTailscale, Offer, Status, Tailscale as _, TailscaleState,
+};
 use doma_profile::{Activation, Difference};
 use doma_screens::protocol::Node;
 use doma_toolkit::{Harness, View, ViewCx, column, text};
@@ -1054,6 +1056,7 @@ fn tailscale_is_complete_in_every_state() {
         "exit",
         "exit-gone",
         "offer",
+        "offer-for-nobody",
     ] {
         let mut screen = with(state);
         match state {
@@ -1066,6 +1069,13 @@ fn tailscale_is_complete_in_every_state() {
             "own-server" => screen.click("settings.tailscale.own-server"),
             "browser" => screen.click("settings.tailscale.sign-in"),
             "offer" => screen.click("settings.tailscale.offer"),
+            "offer-for-nobody" => {
+                screen.tailscale.change(|state| {
+                    state.offer = Offer::Yes;
+                    state.incoming = false;
+                });
+                screen.app.wait();
+            }
             "exit" | "exit-gone" => {
                 let tailscale = screen.tailscale.clone();
                 tailscale.change(|state| {

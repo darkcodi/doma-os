@@ -246,6 +246,17 @@ async fn an_exit_node_is_used_and_says_when_it_is_gone() {
         page(&bench).offer_note(),
         Some("An admin has to allow it first")
     );
+    // Nobody gets through a computer that lets nobody in, whatever an admin says.
+    computer.tailscale.change(|state| {
+        state.offer = Offer::Yes;
+        state.incoming = false;
+    });
+    bench.settle();
+    assert_eq!(
+        page(&bench).offer_note(),
+        Some("Only works if devices may connect here")
+    );
+    assert!(!page(&bench).has_admin_page());
 }
 
 #[tokio::test]
