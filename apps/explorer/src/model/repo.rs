@@ -355,6 +355,38 @@ impl Explorer {
         }
     }
 
+    /// The same for several that stay in their folder, so what is around them says the same as before.
+    pub(super) fn entries_follow_all(&mut self, pairs: &[(PathBuf, PathBuf)]) {
+        let (mut away, mut there, mut paths) = (Vec::new(), Vec::new(), Vec::new());
+        for (at, (from, to)) in pairs.iter().enumerate() {
+            let (Some(old), Some(new)) = (self.home.short(from), self.home.short(to)) else {
+                continue;
+            };
+            if self
+                .rules
+                .as_ref()
+                .is_some_and(|rules| !rules.concerns(&old))
+            {
+                continue;
+            }
+            // One may have the old name of another. So all of them leave first, and none is taken for another.
+            let Some(between) = self.home.short(&between(from, at)) else {
+                continue;
+            };
+            away.push(Change::Moved {
+                from: old,
+                to: between.clone(),
+            });
+            there.push(Change::Moved {
+                from: between,
+                to: new,
+            });
+            paths.push(to.clone());
+        }
+        away.extend(there);
+        self.apply(&paths, away);
+    }
+
     /// What others couldn't read, they can't read in a copy either. So a copy takes along what says that a file is encrypted
     /// or stays out, wherever its new place alone would put it into the repository for everybody.
     pub(super) fn copies_stay_closed(&mut self, copies: Vec<(PathBuf, PathBuf)>) {

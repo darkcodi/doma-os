@@ -54,6 +54,13 @@ pub enum Ask {
         from: PathBuf,
         to: PathBuf,
     },
+    /// Gives all of these this name, with numbers.
+    RenameAll {
+        paths: Vec<PathBuf>,
+        name: String,
+    },
+    /// Takes that back, from where, to where.
+    RenameBack(Vec<(PathBuf, PathBuf)>),
     /// Copying, moving, and putting things into the Trash. They show progress and can be stopped.
     Transfer {
         work: u64,
@@ -311,6 +318,13 @@ pub enum News {
         from: PathBuf,
         to: PathBuf,
         result: Result<(), Sentence>,
+    },
+    RenamedAll {
+        /// From where, to where.
+        done: Vec<(PathBuf, PathBuf)>,
+        /// What keeps its name, and why.
+        left: Vec<(PathBuf, Sentence)>,
+        back: bool,
     },
     /// The folder is mounted, so it has to be copied to get another name.
     RenameNeedsCopy {

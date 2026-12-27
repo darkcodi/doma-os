@@ -23,6 +23,8 @@ pub(super) enum Done {
         to: PathBuf,
     },
     Moved(Vec<Placed>),
+    /// New names for several at once, from where, to where.
+    RenamedAll(Vec<(PathBuf, PathBuf)>),
     Copied(Vec<Placed>),
     NewFolder(PathBuf),
     NewFile(PathBuf),
@@ -54,6 +56,8 @@ pub(super) struct Undo {
     back: Vec<Trashed>,
     /// The same for a new name, from and to.
     renaming: Option<(PathBuf, PathBuf)>,
+    /// The same for the names of several.
+    pub renaming_all: bool,
 }
 
 impl Explorer {
@@ -62,6 +66,7 @@ impl Explorer {
         let empty = match &done {
             Done::Moved(files) | Done::Copied(files) => files.is_empty(),
             Done::Trashed(files) => files.is_empty(),
+            Done::RenamedAll(files) => files.is_empty(),
             Done::PutBack(files) => files.is_empty(),
             Done::Renamed { .. } | Done::NewFolder(_) | Done::NewFile(_) | Done::Final(_) => false,
         };
@@ -81,6 +86,7 @@ impl Explorer {
         // Another step on top of one that isn't finished would find files where they don't belong.
         let takes_back = |work: &Work| work.undoes.is_some() || work.whence == Whence::Undo;
         let busy = self.undo.renaming.is_some()
+            || self.undo.renaming_all
             || !self.undo.back.is_empty()
             || self.works.values().any(takes_back);
         match self.undo.done.last() {
@@ -109,6 +115,11 @@ impl Explorer {
             Done::Renamed { from, to } => {
                 self.undo.renaming = Some((to.clone(), from.clone()));
                 self.ask(Ask::Rename { from: to, to: from });
+            }
+            Done::RenamedAll(pairs) => {
+                self.undo.renaming_all = true;
+                let back = pairs.into_iter().map(|(from, to)| (to, from));
+                self.ask(Ask::RenameBack(back.collect()));
             }
             Done::Moved(files) => {
                 let (kept, files): (Vec<_>, Vec<_>) =
@@ -243,7 +254,7 @@ impl Explorer {
 impl Done {
     fn words(&self) -> &'static str {
         match self {
-            Done::Renamed { .. } => "Undo rename",
+            Done::Renamed { .. } | Done::RenamedAll(_) => "Undo rename",
             Done::Moved(_) => "Undo move",
             Done::Copied(_) => "Undo copy",
             Done::NewFolder(_) => NEW_FOLDER,

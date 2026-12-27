@@ -1382,3 +1382,30 @@ fn a_right_click_on_the_columns_says_which_of_them_show() {
     s.click("explorer.column.repository");
     assert!(s.app.has("explorer.list.column.repository"));
 }
+
+#[test]
+fn tab_goes_on_to_the_next_name() {
+    let mut s = home("names");
+    s.app.click("explorer.item.studio-notes.txt");
+    s.press("F2");
+    s.app.type_text("a-lamp");
+    s.press("Shift+Tab");
+    // The one before, with everything but its ending selected.
+    let field = |s: &Screen| {
+        let node = s.app.node("explorer.rename.name");
+        assert!(node.focused);
+        node.value.unwrap_or_default()
+    };
+    let before = field(&s);
+    assert_ne!(before, "studio-notes.txt");
+    s.app.type_text("b-lamp");
+    s.press("Tab");
+    s.press("Escape");
+    s.app.wait();
+    assert!(s.app.has("explorer.item.a-lamp.txt"));
+    let ending = Path::new(&before)
+        .extension()
+        .map(|it| it.to_string_lossy());
+    let ending = ending.map_or_else(String::new, |ending| format!(".{ending}"));
+    assert!(s.app.has(&format!("explorer.item.b-lamp{ending}")));
+}

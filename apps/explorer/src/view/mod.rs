@@ -215,7 +215,7 @@ const WALLPAPER_WITHIN: Duration = Duration::from_secs(3);
 struct Was {
     place: Place,
     /// A name is being typed.
-    naming: bool,
+    naming: Option<PathBuf>,
     /// How a folder shows, and what is looked for in it.
     shape: Option<(crate::model::View, Option<String>)>,
 }
@@ -327,7 +327,7 @@ impl<W: World> ExplorerApp<W> {
             let list = main_list(window);
             let is = Was {
                 place,
-                naming: self.files.renaming(key).is_some(),
+                naming: self.files.renaming(key).map(|rename| rename.path.clone()),
                 shape: match &window.what {
                     Show::Folder(folder) => Some((folder.look.view, folder.finding.clone())),
                     _ => None,
@@ -335,9 +335,9 @@ impl<W: World> ExplorerApp<W> {
             };
             let went = match self.were.get(key) {
                 Some(was) => {
-                    match (was.naming, is.naming) {
-                        (false, true) => cx.focus(shown.as_str(), NAME),
-                        (true, false) => cx.focus(shown.as_str(), list),
+                    match (&was.naming, &is.naming) {
+                        (_, Some(_)) if was.naming != is.naming => cx.focus(shown.as_str(), NAME),
+                        (Some(_), None) => cx.focus(shown.as_str(), list),
                         _ => {}
                     }
                     if was.shape != is.shape {
@@ -982,6 +982,10 @@ impl<W: World> App for ExplorerApp<W> {
             }
             What::Change(Value::Number(width)) if id == SPLIT => self.split = Some(width as f32),
             What::Submit if id == NAME => self.files.end_rename(window, true),
+            What::Key(press) if id == NAME => {
+                let window = window.to_owned();
+                self.files.rename_next(&window, press.mods.shift);
+            }
             What::Submit if id == ADDRESS || id == SEARCH => self.files.click(window, id),
             What::Submit => self.files.click(window, dialogs::main_button(id)),
             What::Cancel if id == NAME => self.files.end_rename(window, false),

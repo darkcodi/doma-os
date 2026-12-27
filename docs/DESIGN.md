@@ -212,6 +212,8 @@ If a file looks like it holds keys or passwords, Doma suggests encrypting it. If
 
 You have the last word, even about your SSH keys.
 
+**Names.** `F2` changes the name of a file, and its ending stays. `Tab` goes on to the name of the next file, and `Shift+Tab` to the one before. If several files are selected, the first one gets the field, and all of them its name with a number, in the order in which they show: `Harbor (1).jpg`, `Harbor (2).png`. Names that other files have are left out, so nothing is ever replaced, and one **Undo** takes all of it back.
+
 **New text file** is beside **New folder**, and its name can be typed at once.
 
 **Columns.** In the details, a right-click on the names of the columns says which of them show. All but the name can go, and **Items** and **Created** are there besides the usual ones. That counts for every window, as their widths do.

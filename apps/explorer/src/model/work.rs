@@ -170,13 +170,34 @@ impl Explorer {
 
     /// The name of what is selected turns into a field.
     pub(super) fn start_rename(&mut self, key: &str) {
-        if let [path] = self.chosen(key).as_slice() {
+        // The first of several gets the field, and all of them its name.
+        if let [path, others @ ..] = self.chosen(key).as_slice() {
             let name = path.file_name().map(crate::home::shown).unwrap_or_default();
             self.frame_mut(key).renaming = Some(Rename {
                 path: path.clone(),
+                others: others.to_vec(),
                 name,
                 busy: false,
             });
+        }
+    }
+
+    /// The name in the field counts, and the next file in the window gets one, or the one before.
+    pub fn rename_next(&mut self, key: &str, back: bool) {
+        let Some(rename) = self.renaming(key).cloned() else {
+            return;
+        };
+        let next = self.folder(key).and_then(|folder| {
+            let is_it = |name: &OsStr| folder.path.join(name) == rename.path;
+            let at = folder.shown().position(|entry| is_it(&entry.name))?;
+            let next = if back { at.checked_sub(1)? } else { at + 1 };
+            Some(folder.at(next)?.name.clone())
+        });
+        let is_fine = rename.others.is_empty() && self.name_problem(&rename).is_empty();
+        self.end_rename(key, true);
+        if let Some(next) = next.filter(|_| is_fine) {
+            self.select(key, [next]);
+            self.start_rename(key);
         }
     }
 
@@ -210,12 +231,21 @@ impl Explorer {
         };
         let problem = self.name_problem(&rename);
         if self.can_rename(&rename) {
-            self.rename(rename.path, rename.name.trim());
+            let name = rename.name.trim().to_owned();
+            if rename.others.is_empty() {
+                self.rename(rename.path, &name);
+            } else if rename.path.file_name() != Some(OsStr::new(&name)) {
+                let paths = [rename.path].into_iter().chain(rename.others).collect();
+                self.ask(Ask::RenameAll { paths, name });
+            }
         } else if !problem.is_empty() {
             let old = name_of(&rename.path);
             let parent = Some(key).filter(|key| *key != DESK);
             let title = format!("Rename {old}");
-            let more = format!("{old} keeps its name.");
+            let more = match rename.others.is_empty() {
+                true => format!("{old} keeps its name."),
+                false => "They keep their names.".into(),
+            };
             self.alert(parent, Alert::note(title, problem.into(), more));
         }
     }
@@ -235,7 +265,9 @@ impl Explorer {
             "That name means something else."
         } else if name.len() > 255 {
             "That name is too long."
-        } else if folder.is_some_and(|(_, folder)| folder.is_taken(name, old)) {
+        } else if rename.others.is_empty()
+            && folder.is_some_and(|(_, folder)| folder.is_taken(name, old))
+        {
             "There is one by that name already."
         } else {
             ""
@@ -274,10 +306,7 @@ impl Explorer {
                 }
                 self.entries_follow(from, to);
                 self.moved(from, to);
-                self.appears(to);
-                if let Some(folder) = to.parent() {
-                    self.find_again(folder);
-                }
+                self.have_new_names(std::slice::from_ref(&to.to_owned()));
             }
             Err(why) => {
                 let name = name_of(from);
@@ -287,6 +316,51 @@ impl Explorer {
                     &sentence(&why),
                 );
             }
+        }
+    }
+
+    /// The same for several.
+    pub(super) fn have_renamed(
+        &mut self,
+        done: Vec<(PathBuf, PathBuf)>,
+        left: &[(PathBuf, String)],
+        back: bool,
+    ) {
+        self.entries_follow_all(&done);
+        self.all_moved(&done);
+        let new: Vec<PathBuf> = done.iter().map(|(_, to)| to.clone()).collect();
+        if back {
+            self.undo.renaming_all = false;
+        } else {
+            self.did(Done::RenamedAll(done));
+        }
+        self.have_new_names(&new);
+        let names: Vec<String> = left.iter().map(|(path, _)| name_of(path)).collect();
+        if let [(_, why), ..] = left {
+            let text = match names.as_slice() {
+                [one] => format!("{one} keeps its name."),
+                _ => format!("{} keep their names.", words::names(&names)),
+            };
+            self.sorry("Rename", text, &sentence(why));
+        }
+    }
+
+    /// What has a new name stays selected, unless somebody types the name of the next one already.
+    fn have_new_names(&mut self, paths: &[PathBuf]) {
+        let folders: BTreeSet<&Path> = paths.iter().filter_map(|path| path.parent()).collect();
+        let goes_on = |folder: &&Path| {
+            let mut fields = self
+                .frames
+                .values()
+                .filter_map(|frame| frame.renaming.as_ref());
+            fields.any(|rename| rename.path.parent() == Some(folder))
+        };
+        match folders.iter().any(goes_on) {
+            true => folders.iter().for_each(|folder| self.read_again(folder)),
+            false => self.all_appear(paths),
+        }
+        for folder in folders {
+            self.find_again(folder);
         }
     }
 

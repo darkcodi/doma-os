@@ -451,6 +451,7 @@ impl Explorer {
         match properties.one() {
             Some(one) => self.name_problem(&Rename {
                 path: one.path.clone(),
+                others: Vec::new(),
                 name: properties.name.clone(),
                 busy: false,
             }),

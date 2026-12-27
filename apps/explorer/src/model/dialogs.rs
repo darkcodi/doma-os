@@ -83,6 +83,8 @@ impl Alert {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rename {
     pub path: PathBuf,
+    /// These get the same name, with numbers.
+    pub others: Vec<PathBuf>,
     /// What is in the field.
     pub name: String,
     pub busy: bool,

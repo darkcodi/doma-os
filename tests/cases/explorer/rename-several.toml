@@ -1,0 +1,84 @@
+# docs/DESIGN.md, "Explorer": several files get one name, each with its own ending, and one Undo takes it back.
+schema = 1
+title = "Three files get one name with numbers, and their old names back"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["explorer", "~/Projects"]
+wait-ready = true
+
+[[step]]
+do = "click"
+target = { window = "explorer", name = "blocks.blend" }
+
+[[step]]
+do = "press"
+keys = "Shift+Right"
+
+[[step]]
+do = "press"
+keys = "Shift+Right"
+
+[[step]]
+do = "press"
+keys = "F2"
+
+[[step]]
+do = "wait"
+target = { id = "explorer.rename.name" }
+until = { focused = true }
+timeout-ms = 10000
+
+[[step]]
+do = "type"
+text = "Harbor"
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[step]]
+do = "file"
+path = "~/Projects/Harbor (1).blend"
+exists = true
+timeout-ms = 10000
+
+[[step]]
+do = "file"
+path = "~/Projects/Harbor (2).ods"
+exists = true
+timeout-ms = 10000
+
+[[step]]
+do = "wait"
+target = { window = "explorer", role = "file", name = "Harbor (3).pdf" }
+timeout-ms = 10000
+
+[[step]]
+do = "press"
+keys = "Ctrl+Z"
+
+[[expect]]
+do = "file"
+path = "~/Projects/blocks.blend"
+exists = true
+timeout-ms = 10000
+
+[[expect]]
+do = "file"
+path = "~/Projects/budget.ods"
+exists = true
+timeout-ms = 10000
+
+[[expect]]
+do = "file"
+path = "~/Projects/contract.pdf"
+exists = true
+timeout-ms = 10000
+
+[[expect]]
+do = "file"
+path = "~/Projects/Harbor (1).blend"
+exists = false
+timeout-ms = 10000

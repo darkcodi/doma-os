@@ -126,7 +126,9 @@ impl Explorer {
                     .into_iter()
                     .filter_map(|name| name.to_str().map(String::from))
                     .collect(),
+                // Of several, nobody would remember which ones they were.
                 renaming: frame.renaming.as_ref().and_then(|rename| {
+                    rename.others.is_empty().then_some(())?;
                     let old = rename.path.file_name()?.to_str()?.to_owned();
                     Some((old, rename.name.clone()))
                 }),
@@ -199,6 +201,7 @@ impl Explorer {
                 let path = folder.path.clone();
                 self.frame_mut(&key).renaming = window.renaming.map(|(old, name)| Rename {
                     path: path.join(old),
+                    others: Vec::new(),
                     name,
                     busy: false,
                 });

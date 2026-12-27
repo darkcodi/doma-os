@@ -302,7 +302,7 @@ impl Explorer {
         // Into the folder it is about.
         items.extend([
             Item::line(),
-            Item::new("explorer.rename", "Rename", "").only_if(chosen.len() == 1),
+            Item::new("explorer.rename", "Rename", ""),
             Item::new("explorer.duplicate", "Duplicate", ""),
             Item::new("explorer.move-to-trash", "Move to Trash", ""),
             Item::line(),

@@ -1062,6 +1062,7 @@ impl Explorer {
                 installer,
             } => self.has_seen_desk(desktop, projects, installer),
             News::Renamed { from, to, result } => self.has_renamed(&from, &to, result),
+            News::RenamedAll { done, left, back } => self.have_renamed(done, &left, back),
             News::RenameNeedsCopy { from, to } => self.rename_by_copy(from, to),
             News::Progress { work, progress } => self.progressed(work, progress),
             News::Question { work, question } => self.asked(work, question),
@@ -1402,6 +1403,24 @@ impl Explorer {
 
     /// Something has another path now, and everything that names it follows.
     fn moved(&mut self, from: &Path, to: &Path) {
+        self.follows(from, to);
+        self.arrange_if(|_| true);
+        self.watch_anew();
+    }
+
+    /// The same for several, that may have changed places among each other.
+    fn all_moved(&mut self, pairs: &[(PathBuf, PathBuf)]) {
+        for (at, (from, _)) in pairs.iter().enumerate() {
+            self.follows(from, &between(from, at));
+        }
+        for (at, (from, to)) in pairs.iter().enumerate() {
+            self.follows(&between(from, at), to);
+        }
+        self.arrange_if(|_| true);
+        self.watch_anew();
+    }
+
+    fn follows(&mut self, from: &Path, to: &Path) {
         for window in self.windows.iter_mut().filter(|window| window.key != DESK) {
             if let Show::Folder(folder) = &mut window.what
                 && let Some(new) = follow(&folder.path, from, to)
@@ -1451,8 +1470,6 @@ impl Explorer {
                 }
             }
         }
-        self.arrange_if(|_| true);
-        self.watch_anew();
     }
 
     /// Whether something survives a restart, and whether it is in the repository.
@@ -1548,6 +1565,11 @@ impl Explorer {
         let short = self.home.short(path);
         short.is_some_and(|short| self.lapsing.contains(&short))
     }
+}
+
+/// A path that nothing has, for a moment in which several change their names.
+fn between(path: &Path, at: usize) -> PathBuf {
+    path.with_file_name(format!("{}{at}", crate::disk::UNFINISHED))
 }
 
 /// The rows that names such as `3` stand for.

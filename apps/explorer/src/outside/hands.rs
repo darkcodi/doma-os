@@ -8,7 +8,7 @@ use crate::disk::back::{self, Like, Thing};
 use crate::disk::transfer::{self, Answer, Copied, Done, Order, Progress, Question, Talk, What};
 use crate::disk::trash::{Trash, Trashed};
 use crate::disk::watch::{Changes, Closeness, Watcher};
-use crate::disk::{self, Stop, Trouble, inspect, read};
+use crate::disk::{self, Stop, Trouble, inspect, many, read};
 use crate::home::Home;
 use crate::model::{Ask, Astray, Facts, MOST_FOUND, News, Outcome};
 use std::collections::HashMap;
@@ -226,6 +226,21 @@ impl Hands {
                 } else {
                     tell(News::RenameNeedsCopy { from, to });
                 }
+            }),
+            Ask::RenameAll { paths, name } => Box::new(move |tell| {
+                let mounts = disk::mounts_at(Path::new("/"));
+                let is_kept = |path: &PathBuf| mounts.iter().any(|mount| mount.starts_with(path));
+                let (kept, paths): (Vec<_>, Vec<_>) = paths.into_iter().partition(is_kept);
+                let (done, mut left) = many::rename_all(many::numbered(&paths, &name));
+                let why = "it is a kept folder. Rename it by itself";
+                left.extend(kept.into_iter().map(|path| (path, why.to_owned())));
+                let back = false;
+                tell(News::RenamedAll { done, left, back });
+            }),
+            Ask::RenameBack(pairs) => Box::new(move |tell| {
+                let (done, left) = many::rename_all(pairs);
+                let back = true;
+                tell(News::RenamedAll { done, left, back });
             }),
             Ask::Transfer { work, order } => {
                 let (stop, answers) = hands.begin(work);

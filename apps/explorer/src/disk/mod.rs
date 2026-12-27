@@ -8,6 +8,7 @@ pub mod back;
 pub mod drives;
 pub mod erase;
 pub mod inspect;
+pub mod many;
 pub mod read;
 pub mod transfer;
 pub mod trash;
