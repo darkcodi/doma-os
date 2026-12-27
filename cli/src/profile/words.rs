@@ -111,6 +111,12 @@ pub fn status(status: &Status) -> String {
 pub fn pending(pending: &Pending) -> String {
     let of_the_set = pending.app_of_the_set().is_some();
     let state = match (pending.state, &pending.snapshot) {
+        (PendingState::Waiting, Some(id)) if pending.comes_with_activate() => {
+            format!(
+                "waiting, activate it with \"doma profile activate {}\"",
+                short(id)
+            )
+        }
         (PendingState::Waiting, _) if of_the_set => {
             "waiting, go on with \"doma profile build\"".into()
         }
@@ -379,6 +385,17 @@ mod tests {
             };
             assert_eq!(nothing_to_activate(&status), nothing);
         }
+
+        // One that only the next system has. Another build wouldn't help.
+        let mut status = status("krita", "Krita installed", Waiting);
+        status.pending[0].snapshot = Some("sha256-0123456789abcdef".into());
+        assert_eq!(
+            pending(&status.pending[0]),
+            format!(
+                "Krita installed: waiting, activate it with \"doma profile activate {}\"",
+                short("sha256-0123456789abcdef")
+            )
+        );
     }
 
     #[test]

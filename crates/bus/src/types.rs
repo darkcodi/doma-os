@@ -78,6 +78,13 @@ impl Pending {
         let app = self.difference.key.strip_prefix("software.apps.")?;
         (self.difference.activation < Activation::Rebuild).then_some(app)
     }
+
+    /// Whether this is an app of the set that comes with a system that is built already. **Activate** brings it, and
+    /// **Build** does nothing for it.
+    pub fn comes_with_activate(&self) -> bool {
+        let waits = self.state == PendingState::Waiting && self.snapshot.is_some();
+        waits && self.app_of_the_set().is_some()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

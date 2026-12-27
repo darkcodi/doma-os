@@ -343,7 +343,7 @@ impl Changes {
         let pending = self.pending();
         let ready = self.reachable();
         let activating = self.activating();
-        let asked = self.service.busy(|call| *call == Call::Build);
+        let asked = self.trying.is_some();
         // Only what needs the system is built together. Each app of the set is on its way by itself.
         let of_the_system = |p: &Pending| p.app_of_the_set().is_none();
         let mut together = pending.iter().filter(|p| of_the_system(p));
@@ -353,7 +353,8 @@ impl Changes {
         // it does something for.
         let first = |state: PendingState| {
             let is_busy = |p: &Pending| building && rests(state) && of_the_system(p);
-            pending.iter().position(|p| p.state == state && !is_busy(p))
+            let is_one = |p: &Pending| p.state == state && !is_busy(p) && !p.comes_with_activate();
+            pending.iter().position(is_one)
         };
 
         let row = |(at, pending): (usize, &Pending)| {
@@ -376,7 +377,7 @@ impl Changes {
                 action,
             };
             if let Some(app) = pending.app_of_the_set() {
-                let is_asked = self.trying.is_some() && rests(pending.state);
+                let is_asked = asked && rests(pending.state);
                 if is_asked || pending.state == PendingState::Building {
                     row.state = "Downloading".into();
                     if let Some((name, _)) = pending.difference.text.split_once(" removed") {
@@ -399,11 +400,12 @@ impl Changes {
                     row.state = "Waiting".into();
                 }
                 PendingState::Waiting | PendingState::Building if building => {
+                    // While the status is older than the click, the job may be about something else.
                     row.state = "Building".into();
-                    row.percent = build.and_then(|job| job.percent);
-                    if pending.state == PendingState::Waiting && !asked {
+                    if pending.state == PendingState::Building {
+                        row.percent = build.and_then(|job| job.percent);
+                    } else if !asked {
                         row.state = "Waiting".into();
-                        row.percent = None;
                     }
                 }
                 PendingState::Waiting | PendingState::Building => {

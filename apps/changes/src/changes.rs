@@ -132,7 +132,8 @@ pub struct Changes {
     /// Build once it is discarded, such as when a service goes off again. Not if something else waits for a build: when that
     /// begins is up to the owner.
     build_next: bool,
-    /// A click asks for the apps of the set that nobody works on.
+    /// Somebody has asked for a build, which also gets the apps of the set that nobody works on. The job itself says nothing
+    /// about the system: it can go on for long and only wait for an app.
     trying: Option<Trying>,
     diff: Option<Diff>,
     merge: Option<Merge>,
@@ -225,15 +226,13 @@ impl Changes {
         match action {
             Action::GetChanges => self.get_changes(&mut asks),
             Action::Build => {
-                // An app of the set can fail while a build goes on that has nothing to do with it.
+                // An app of the set can fail while a build goes on that has nothing to do with it, and the other way round.
                 let mut pending = self.pending().iter();
-                let app_rests =
-                    pending.any(|p| p.app_of_the_set().is_some() && shown::rests(p.state));
-                if app_rests && self.trying.is_none()
+                let one_rests = pending.any(|p| shown::rests(p.state));
+                if one_rests && self.trying.is_none()
                     || !self.service.busy(|call| *call == Call::Build)
                 {
-                    self.trying = Some(Trying::Asked);
-                    asks.push(self.service.call(Call::Build));
+                    self.build(&mut asks);
                 }
             }
             Action::Activate => {
@@ -939,6 +938,11 @@ impl Changes {
         self.load_diff(asks);
     }
 
+    fn build(&mut self, asks: &mut Vec<Ask>) {
+        self.trying = Some(Trying::Asked);
+        asks.push(self.service.call(Call::Build));
+    }
+
     fn has_status(&mut self, result: Result<Reply, Failure>, asks: &mut Vec<Ask>) {
         match result {
             Ok(Reply::Status(status)) => {
@@ -961,7 +965,7 @@ impl Changes {
                     self.trying = None;
                 }
                 if !self.old && std::mem::take(&mut self.build_next) && build {
-                    asks.push(self.service.call(Call::Build));
+                    self.build(asks);
                 }
             }
             Ok(_) => {}

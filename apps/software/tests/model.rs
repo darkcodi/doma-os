@@ -557,6 +557,86 @@ fn an_app_that_cant_be_had_stands_in_nobodys_way() {
     assert_eq!(world.times(|ask| *ask == Ask::Build), builds + 1);
 }
 
+/// **Retry** for an app is a job of the same kind as a build, and it goes on for as long as the download does.
+#[test]
+fn a_job_that_waits_for_an_app_is_no_build_of_the_system() {
+    let mut world = World::new(FakeDoma::new());
+    world.install_here("blender");
+    let job = world.doma.job_about("blender").expect("on its way");
+    world.doma.finish(&job, JobState::Failed, None);
+    world.settle();
+    world.app.build();
+    world.settle();
+    let builds = world.times(|ask| *ask == Ask::Build);
+    let build = world.doma.jobs.values().find(|job| job.kind == "build");
+    let build = build.expect("it waits for Blender").id.clone();
+    world.doma.progress(&build, 40, "Downloading blender-5.1");
+    // Somebody adds Steam in a terminal, and nobody builds it.
+    world.doma.answer(&Ask::Apply(vec![Change::AddApp {
+        app: "steam".into(),
+        computers: Computers::All,
+    }]));
+    world.settle();
+    world.select("steam");
+    assert_eq!(world.label("steam"), "Not active yet");
+    assert_eq!(world.going(), Some(Going::Waiting));
+    // The button does something.
+    world.app.build();
+    world.app.build();
+    assert_eq!(world.going(), working("Building", None));
+    world.settle();
+    assert_eq!(world.times(|ask| *ask == Ask::Build), builds + 1);
+    assert_eq!(world.going(), working("Building", None));
+}
+
+#[test]
+fn an_app_that_comes_with_the_next_system_is_activated_with_it() {
+    let mut world = World::new(FakeDoma::new());
+    world.install_here("steam");
+    let build = world.doma.jobs.values().find(|job| job.kind == "build");
+    let build = build.expect("Steam needs one").id.clone();
+    world.install_here("blender");
+    let job = world.doma.job_about("blender").expect("on its way");
+    world.doma.finish(&build, JobState::Done, None);
+    world.doma.finish(&job, JobState::Cancelled, None);
+    let pending = &mut world.doma.status.pending;
+    let snapshot = pending[0].snapshot.clone();
+    assert!(snapshot.is_some());
+    pending[1].snapshot = snapshot.clone();
+    world.settle();
+    assert_eq!(world.label("blender"), "Not active yet");
+    let Some(Going::Built { changes, .. }) = world.going() else {
+        panic!("{:?}", world.going())
+    };
+    assert_eq!(changes, ["Steam installed", "Blender installed"]);
+    world.app.activate();
+    assert_eq!(world.going(), working("Activating", None));
+    world.settle();
+    let activates = Ask::Activate(snapshot.expect("built"));
+    assert_eq!(world.times(|ask| *ask == activates), 1);
+}
+
+#[test]
+fn an_app_that_couldnt_be_removed_still_opens() {
+    let mut world = World::new(FakeDoma::with(&["desktop"]));
+    world.select("firefox");
+    world.app.remove();
+    world.app.confirm();
+    world.settle();
+    let job = world.doma.job_about("firefox").expect("on its way");
+    let error = "The disk is full. Nothing has changed.";
+    world.doma.finish(&job, JobState::Failed, Some(error));
+    world.settle();
+    assert_eq!(world.label("firefox"), "Installed");
+    let detail = world.app.detail().expect("firefox");
+    assert!(matches!(detail.going, Some(Going::Failed { .. })));
+    assert_eq!(
+        (detail.open, detail.install, detail.remove),
+        (DEFAULT, None, None),
+        "the rest is Undo and Retry beside the reason"
+    );
+}
+
 #[test]
 fn removing_an_app_on_its_way_ends_that() {
     let mut world = World::new(FakeDoma::with(&["desktop"]));

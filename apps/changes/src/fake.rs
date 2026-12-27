@@ -72,7 +72,7 @@ pub struct World {
     pub session: Vec<Call>,
     /// Said, and not heard yet.
     pub signals: VecDeque<Signal>,
-    jobs: BTreeMap<String, Job>,
+    pub jobs: BTreeMap<String, Job>,
     under_way: VecDeque<(String, Effect)>,
     last_job: u32,
     pub now: ZonedDateTime,

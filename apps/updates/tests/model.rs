@@ -446,6 +446,29 @@ fn an_app_on_its_way_is_in_nobodys_way() {
     assert_eq!(world.window().phase, Phase::Done);
     assert!(world.doma.job_about("blender").is_some(), "it still comes");
 
+    // Somebody asks for it once more, and another computer brings an update that nobody has built.
+    let mut world = World::new(FakeDoma::new());
+    add(&mut world.doma, "blender");
+    let job = world.doma.job_about("blender").expect("on its way");
+    world.doma.finish(&job, JobState::Failed, None);
+    world.doma.answer(&Ask::Build);
+    let mut jobs = world.doma.jobs.values();
+    let build = jobs
+        .find(|job| job.kind == "build")
+        .map(|job| job.id.clone());
+    let build = build.expect("it waits for Blender");
+    world.doma.progress(&build, 40, "Downloading blender-5.1");
+    let mut lock = world.doma.status.pending[0].clone();
+    lock.difference.key = "lock".into();
+    lock.difference.activation = doma_profile::Activation::Rebuild;
+    lock.state = doma_bus::types::PendingState::Waiting;
+    world.doma.status.pending.push(lock);
+    world.settle();
+    assert_eq!(world.window().phase, Phase::Halfway);
+    let builds = world.times(|ask| *ask == Ask::Build);
+    world.press(Button::Finish);
+    assert_eq!(world.times(|ask| *ask == Ask::Build), builds + 1);
+
     // One that can't be had doesn't make the update look as if it had failed.
     let mut world = World::new(FakeDoma::new());
     add(&mut world.doma, "blender");

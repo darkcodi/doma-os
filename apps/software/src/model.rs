@@ -632,18 +632,27 @@ impl Model {
         let places = self.places(&app.name);
         let here = matches!(&standing, Standing::Installed)
             || matches!(&standing, Standing::Going { removing, .. } if !removing);
+        // It should be gone, and that didn't work. So it is as good as before, and Undo and Retry stand beside the reason.
+        let stays = matches!(
+            &standing,
+            Standing::Going {
+                removing: true,
+                state: PendingState::Failed,
+                of_the_set: true
+            }
+        );
         let everywhere = if self.several() {
             places.len() == self.work.computers().len()
         } else {
-            here
+            here || stays
         };
         let free = self.work.is_free();
         let trial = self.trials.get(&app.name);
-        let open =
-            (standing == Standing::Installed && app.has_window != Some(false)).then_some(Button {
-                enabled: true,
-                default: true,
-            });
+        let is_there = stays || standing == Standing::Installed;
+        let open = (is_there && app.has_window != Some(false)).then_some(Button {
+            enabled: true,
+            default: true,
+        });
         Some(Detail {
             summary: summary(&app, &standing),
             try_it: Button {

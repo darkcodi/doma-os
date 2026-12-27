@@ -306,7 +306,13 @@ fn outcome(job: Job) -> Result<Reply, Failure> {
     };
     match job.state {
         JobState::Failed => {
-            let code = job.code.as_deref().map_or(Code::Failed, code_named);
+            let code = match job.code.as_deref() {
+                // Then nothing was built, and only this says why.
+                Some("keeps-changing") | None => Code::Failed,
+                // Whatever it was, the status has it at each change that the build was for.
+                Some(_) if job.kind == "build" => Code::BuildFailed,
+                Some(name) => code_named(name),
+            };
             Err(Failure::new(code, text(&job)))
         }
         JobState::Cancelled => Err(Failure::new(Code::Cancelled, text(&job))),

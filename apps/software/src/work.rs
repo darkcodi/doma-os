@@ -238,13 +238,13 @@ impl Work {
     /// Builds what is waiting, or tries again what failed.
     pub fn build(&mut self) {
         let is_free = self.build.as_ref().is_none_or(over);
-        // An app can fail while a build goes on that has nothing to do with it.
-        let app_waits = self.asked.is_none()
+        // An app can fail while a build goes on that has nothing to do with it, and the other way round.
+        let one_waits = self.asked.is_none()
             && self.state.iter().any(|state| {
-                let mut apps = state.status.pending.iter();
-                apps.any(|one| one.app_of_the_set().is_some() && rests(one.state))
+                let mut pending = state.status.pending.iter();
+                pending.any(|one| rests(one.state))
             });
-        if is_free || app_waits {
+        if is_free || one_waits {
             self.trouble = None;
             self.start_build();
         }
@@ -272,9 +272,10 @@ impl Work {
 
     /// Activates everything that was built together with this change.
     pub fn activate(&mut self, key: &str) {
-        let pending = self
-            .pending(key)
-            .filter(|pending| pending.state == PendingState::Built);
+        let is_built = |pending: &&Pending| {
+            pending.state == PendingState::Built || pending.comes_with_activate()
+        };
+        let pending = self.pending(key).filter(is_built);
         let snapshot = pending.and_then(|pending| pending.snapshot.clone());
         if let Some(snapshot) = snapshot
             && self.activation.is_none()
@@ -537,8 +538,10 @@ impl Work {
             });
         }
         // What was built meanwhile, or not yet, waits for the next one.
+        let is_built = state == PendingState::Built
+            || state == PendingState::Waiting && pending.comes_with_activate();
         if let Some(activation) = &self.activation
-            && state == PendingState::Built
+            && is_built
         {
             return Some(Going::Working {
                 text: "Activating".into(),
@@ -549,22 +552,27 @@ impl Work {
         let build = self.build.as_ref();
         let build = build.filter(|_| pending.app_of_the_set().is_none());
         let running = build.filter(|job| !over(job));
-        let building = Going::Working {
+        let building = |percent| Going::Working {
             text: "Building".into(),
-            percent: running.and_then(|job| job.percent),
+            percent,
         };
         Some(match state {
-            PendingState::Building => building,
-            // The status can be a moment behind the build that was just started.
-            PendingState::Waiting | PendingState::Failed if running.is_some() => building,
-            PendingState::Waiting => Going::Waiting,
-            PendingState::Built => Going::Built {
+            PendingState::Building => building(running.and_then(|job| job.percent)),
+            // The status can be a moment behind the click. Without one, a job of this kind says nothing about the system: it
+            // can go on for long and only wait for an app.
+            PendingState::Waiting | PendingState::Failed
+                if running.is_some() && self.asked.is_some() =>
+            {
+                building(None)
+            }
+            _ if is_built => Going::Built {
                 changes: self.together(pending),
                 restart: self
                     .state
                     .as_ref()
                     .and_then(|state| state.status.restart.clone()),
             },
+            PendingState::Waiting | PendingState::Built => Going::Waiting,
             PendingState::Failed => Going::Failed {
                 text: pending
                     .error

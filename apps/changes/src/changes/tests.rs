@@ -1,5 +1,6 @@
 use super::*;
 use crate::fake::{Bench, World};
+use doma_bus::types::JobState;
 
 fn open(world: World) -> (Bench, Changes) {
     let mut bench = Bench::new(world);
@@ -463,6 +464,101 @@ fn an_app_that_cant_be_had_is_tried_again_beside_a_build() {
     bench.quiet(&mut changes);
     assert!(!bench.world.is_idle());
     assert_eq!(rows(&bench, &changes)[0], failed);
+}
+
+/// **Retry** for an app is a job of the same kind as a build, and it goes on for as long as the download does.
+#[test]
+fn a_job_that_waits_for_an_app_is_no_build_of_the_system() {
+    let mut world = World::studio();
+    world.remote.clear();
+    world.pending.clear();
+    world.wait_for("software.apps.blender", PendingState::Waiting);
+    let (mut bench, mut changes) = open(world);
+    let asks = changes.act(Action::Build, &bench.world.now);
+    bench.take(asks);
+    bench.quiet(&mut changes);
+    bench.world.step();
+    bench.quiet(&mut changes);
+    assert_eq!(rows(&bench, &changes), ["Blender: Downloading 50"]);
+
+    // Something comes along that nobody has built.
+    let others = World::studio().pending;
+    let steam = |state| Pending {
+        state,
+        snapshot: None,
+        error: (state == PendingState::Failed).then(|| "Steam is broken.".into()),
+        ..others[0].clone()
+    };
+    for (state, row) in [
+        (PendingState::Waiting, "Steam: Not built yet [Build]"),
+        (
+            PendingState::Failed,
+            "Steam: Steam is broken. [Undo] [Retry]",
+        ),
+    ] {
+        bench.world.pending.truncate(1);
+        bench.world.pending.push(steam(state));
+        bench.say(Signal::Status, &mut changes);
+        bench.quiet(&mut changes);
+        assert_eq!(rows(&bench, &changes), ["Blender: Downloading 50", row]);
+    }
+    // That button does something, too.
+    let builds = count_of(&bench, |call| *call == Call::Build);
+    let asks = changes.act(Action::Build, &bench.world.now);
+    assert_eq!(rows(&bench, &changes)[1], "Steam: Waiting", "at once");
+    bench.take(asks);
+    bench.quiet(&mut changes);
+    assert_eq!(count_of(&bench, |call| *call == Call::Build), builds + 1);
+    assert!(rows(&bench, &changes)[1].starts_with("Steam: Building"));
+}
+
+#[test]
+fn an_app_that_comes_with_the_next_system_isnt_built() {
+    let mut world = World::studio();
+    world.remote.clear();
+    world.wait_for("software.apps.blender", PendingState::Waiting);
+    world.pending[1].snapshot = world.pending[0].snapshot.clone();
+    let (bench, changes) = open(world);
+    assert_eq!(
+        rows(&bench, &changes),
+        ["Steam: Built [Activate]", "Blender: Waiting"]
+    );
+}
+
+#[test]
+fn what_went_wrong_with_a_build_is_said_once() {
+    for code in ["not-reachable", "disk-full", "unavailable", "build-failed"] {
+        let mut world = World::studio();
+        world.remote.clear();
+        world.pending.clear();
+        world.wait_for("software.apps.blender", PendingState::Waiting);
+        let (mut bench, mut changes) = open(world);
+        let asks = changes.act(Action::Build, &bench.world.now);
+        bench.take(asks);
+        bench.quiet(&mut changes);
+        let error = "The download broke off.";
+        let jobs = bench.world.jobs.values_mut();
+        for job in jobs.filter(|job| job.kind == "build") {
+            job.state = JobState::Failed;
+            (job.code, job.error) = (Some(code.into()), Some(error.into()));
+            let signal = Signal::Job(Box::new(job.clone()));
+            bench.world.signals.push_back(signal);
+        }
+        bench.quiet(&mut changes);
+        assert_eq!(changes.alert(), None, "{code}");
+    }
+
+    // One that is refused shows nowhere else.
+    let mut world = World::studio();
+    world.pending[0].state = PendingState::Waiting;
+    let (mut bench, mut changes) = open(world);
+    let asks = changes.act(Action::Build, &bench.world.now);
+    let refused = Failure::new(Code::Failed, "Your profile has problems.");
+    bench.take(asks);
+    let (ticket, _) = bench.held.remove(0);
+    bench.reply(ticket, Err(refused), &mut changes);
+    bench.quiet(&mut changes);
+    assert!(changes.alert().is_some());
 }
 
 #[test]
