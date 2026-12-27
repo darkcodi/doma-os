@@ -6,6 +6,8 @@
 pub mod app;
 mod history;
 pub mod outside;
+pub mod problems;
 mod sheet;
+pub mod startup;
 mod view;
 pub mod words;

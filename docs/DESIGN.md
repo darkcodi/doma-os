@@ -89,6 +89,7 @@ In this sketch, `(t)` stands for the small clock on the icon of a temporary item
 | `Super` | Open the Start menu |
 | `Super+E` | Open Explorer |
 | `Super+Pause` | Open System Properties |
+| `Ctrl+Alt+Del` | Open [the box that helps](#ctrlaltdel) when nothing else does. Works also while an app has every other key |
 | `Ctrl+Shift+Esc` | Open [Task Manager](#task-manager). Works also while an app has every other key |
 | `Super+L` | Lock |
 | `Print` | Take a picture of the screen, into Pictures. A click on the balloon that says so opens it in [Paint](#paint) |
@@ -154,7 +155,7 @@ The list of shortcuts in Control Panel has only keys without a picture. Any of t
 
 **Folders of your own.** Right-click an app there and choose **Move to**, then a folder, **Programs** for none, or **New folder…**. A folder can be in another one. **Let Doma decide** puts the app back where it was. A right-click on a folder of yours has **Rename…** and **Remove folder**, which keeps the apps. All of that is part of your [profile](PROFILES.md#the-start-menu), so your other computers have the same menu.
 
-**The buttons in the middle** are the open windows, in the order in which they were opened. A click brings a window to the front. A click on the one in front minimizes it.
+**The buttons in the middle** are the open windows, in the order in which they were opened. A click brings a window to the front. A click on the one in front minimizes it. **A right-click where the bar is empty** has **Task Manager**, **Show the desktop** and **Adjust date and time**.
 
 **The tray** is the lower right corner: small signs and the time. A sign is there only while it has something to say or to set.
 
@@ -556,12 +557,37 @@ Task Manager shows what runs and what it uses, and ends what doesn't end by itse
 | Applications | Every open window. **End task** closes it. The window that you came from is chosen already |
 | Processes | Every program with its number, its share of all processors, the time that it had of them, and its memory. A click on a column sorts by it. **View** adds threads and users |
 | Performance | How busy each processor was, in green, with the part of the kernel in red. The memory. And **Waiting for**: how much of the last ten seconds some program had to wait, because there wasn't enough for all |
+| Startup | What your setup starts when you sign in. **Don't start** takes something out, **Start again** puts it back, and **Add…** has all your apps. A change counts from the next time, and shows in Your changes |
+| Problems | What Doma has [noticed](#when-something-is-stuck) by itself, with every reason, what Doma did, and the way back |
 
 **End task** asks the app to close its window, as its close button does. If the window is still there after six seconds and the app hasn't asked anything itself, Task Manager asks whether to end it. An app that [doesn't answer](#an-app-that-doesnt-answer) stands at the top in red, is chosen already, and that question comes at once.
 
 **End process** asks first and says what that means: what isn't saved is lost, there is no sound for a second, or you will be signed out. **Nothing is forbidden,** also not for Doma's own parts and those of the system. The program then has three seconds to end by itself. A right-click also offers to end everything that a program has started, to stop it for now, and its **Properties**: where it is, who started it, its threads and its open files.
 
 The numbers change once a second. **View**, **Update speed** changes that. **While nobody can see the window, because it is minimized or the screen is locked, it reads nothing,** and the graphs have a gap there.
+
+### When something is stuck
+
+An app that hangs often keeps a processor busy, and everything else gets slower and warmer. **Doma notices, lets everything else go first, and says so in a balloon.** It never ends anything by itself.
+
+Doma looks closer once an app has used a whole processor for a minute. It is **stuck** if one of its threads runs in circles: it never pauses, reads and writes nothing, and its window doesn't answer for the time it takes to be sure, about a minute and a half in all. Something without a window, such as a page inside of a browser, gets ten minutes.
+
+Then everything else goes first. The app still gets what nobody else wants, so on a computer that has nothing else to do it is as fast as before. **The priority is as before** as soon as the app answers, does something else, or is used by you, and also when you say so.
+
+**Problems** in Task Manager shows each sign in words, and what Doma did when. **Never for Firefox** leaves an app alone for good. If **Lower the priority of what is stuck** is off, Doma only says what it sees. The list goes back a week.
+
+**Doma would rather miss something than be wrong.** These are left alone, whatever they do:
+
+- the app that you are using, as long as it answers
+- everything that was started in Terminal
+- builds, everything with sound, and whatever uses more than one processor or reads and writes
+- Doma's own apps. If one of them doesn't answer, [its window says so](#an-app-that-doesnt-answer)
+
+When the memory runs short, a balloon says which app holds the most of it. Nothing else happens then.
+
+### Ctrl+Alt+Del
+
+`Ctrl+Alt+Del` opens a small box in front of everything, as in Windows 2000: **Lock**, **Sign out…**, **Shut down…**, **Task Manager** and **Cancel**. `Return` opens Task Manager, `Esc` closes the box. **Sign out…** asks first, because it closes all programs, and **Shut down…** has the question of the Start menu. On a locked screen it does nothing.
 
 ### Share
 

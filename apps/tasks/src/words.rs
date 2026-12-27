@@ -163,6 +163,13 @@ pub fn megabytes(bytes: u64) -> String {
     format!("{} MB", number(bytes.div_ceil(1 << 20)))
 }
 
+/// `Four`, as long as there are only a few.
+pub fn few(count: usize) -> String {
+    const FEW: [&str; 7] = ["None", "One", "Two", "Three", "Four", "Five", "Six"];
+    let word = FEW.get(count);
+    word.map_or_else(|| count.to_string(), |word| word.to_string())
+}
+
 /// `4.4 GB`.
 pub fn gigabytes(bytes: u64) -> String {
     format!("{:.1} GB", bytes as f64 / f64::from(1 << 30))

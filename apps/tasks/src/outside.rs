@@ -1,11 +1,14 @@
 //! What is outside of the window: the kernel's files, the processes that somebody ends, and other parts of Doma.
 
 use crate::app::{Msg, Whom};
-use doma_bus::SessionProxy;
+use crate::problems::Order;
+use doma_bus::{ProfileProxy, SessionProxy, WatcherProxy};
 use doma_processes::{Asked, Held, Reader, end, files, me, threads};
+use doma_profile::{Change, Computers, Setup, Startup};
 use doma_taskbar::installed::Places;
 use doma_taskbar::pictures::read_all;
-use doma_toolkit::Cx;
+use doma_toolkit::{Cx, Sender};
+use futures_util::StreamExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -30,6 +33,14 @@ pub trait Outside: 'static {
     fn hold(&mut self, whom: Whom, on: bool, cx: &mut Cx<Msg>);
     /// Opens an app with these files. Tells [`Msg::Done`].
     fn open(&mut self, app: String, files: Vec<String>, cx: &mut Cx<Msg>);
+    /// Follows the profile: tells [`Msg::Startup`] now and after every change.
+    fn startup(&mut self, cx: &mut Cx<Msg>);
+    /// Writes into the profile what starts at sign-in. Tells [`Msg::Done`].
+    fn start_these(&mut self, all: Vec<Startup>, cx: &mut Cx<Msg>);
+    /// Follows the watcher: tells [`Msg::Watched`] now, and whenever it has something new.
+    fn watcher(&mut self, cx: &mut Cx<Msg>);
+    /// Asks something of the watcher. Tells [`Msg::Done`].
+    fn order(&mut self, order: Order, cx: &mut Cx<Msg>);
     /// Tells [`Msg::Apps`]: what is installed, for names and icons.
     fn apps(&mut self, cx: &mut Cx<Msg>);
     /// Tells [`Msg::Pictures`].
@@ -83,6 +94,71 @@ impl Outside for Here {
     fn apps(&mut self, cx: &mut Cx<Msg>) {
         let places = Places::from_environment(|name| std::env::var_os(name));
         cx.work(move || Msg::Apps(places.read()));
+    }
+
+    fn startup(&mut self, cx: &mut Cx<Msg>) {
+        cx.listen(|tell| async move {
+            if let Err(error) = follow_profile(&tell).await {
+                tracing::warn!("the profile can't be read: {error}");
+                tell.send(Msg::Startup(None));
+            }
+        });
+    }
+
+    fn start_these(&mut self, all: Vec<Startup>, cx: &mut Cx<Msg>) {
+        cx.spawn(async move {
+            let change = Change::Set {
+                key: "startup".into(),
+                value: serde_json::to_value(all).unwrap_or_default(),
+                computers: Computers::All,
+            };
+            let applied = async {
+                let changes = serde_json::to_string(&[change]);
+                let changes = changes.map_err(|e| zbus::Error::Failure(e.to_string()))?;
+                let bus = zbus::Connection::session().await?;
+                ProfileProxy::new(&bus).await?.apply(&changes).await
+            };
+            Msg::Done(match applied.await {
+                Ok(_) => Ok(()),
+                Err(error) => Err(format!("Your setup stays as it was: {error}.")),
+            })
+        });
+    }
+
+    fn watcher(&mut self, cx: &mut Cx<Msg>) {
+        cx.listen(|tell| async move {
+            while let Err(error) = follow(&tell).await {
+                tracing::warn!("the watcher doesn't answer: {error}");
+                tell.send(Msg::Watched(None));
+                // The bus says when it is there again. Without a bus, nothing helps.
+                if comes_back().await.is_err() {
+                    break;
+                }
+            }
+        });
+    }
+
+    fn order(&mut self, order: Order, cx: &mut Cx<Msg>) {
+        cx.spawn(async move {
+            let ordered = async {
+                let bus = zbus::Connection::session().await?;
+                let watcher = WatcherProxy::new(&bus).await?;
+                match order {
+                    Order::Lower(on) => watcher.set_lowers(on).await,
+                    Order::PutBack(id) => watcher.put_back(id).await,
+                    Order::LeaveAlone { app, name, on } => {
+                        watcher.leave_alone(&app, &name, on).await
+                    }
+                    Order::Clear => watcher.clear().await,
+                }
+            };
+            let ordered = tokio::time::timeout(SOON, ordered).await;
+            Msg::Done(match ordered {
+                Ok(Ok(())) => Ok(()),
+                Ok(Err(error)) => Err(format!("The watcher didn't do that: {error}.")),
+                Err(_) => Err("The watcher doesn't answer.".into()),
+            })
+        });
     }
 
     fn pictures(&mut self, files: Vec<PathBuf>, cx: &mut Cx<Msg>) {
@@ -149,6 +225,61 @@ async fn end_app(whom: Whom) -> Result<(), String> {
 async fn blocking(whom: Vec<Whom>, asked: Asked) -> Result<(), String> {
     let work = tokio::task::spawn_blocking(move || end_all(&whom, asked));
     work.await.unwrap_or_else(|error| Err(error.to_string()))
+}
+
+/// Says what the watcher knows, now and whenever it has something new. Ends with an error once the watcher has gone.
+async fn follow(tell: &Sender<Msg>) -> zbus::Result<()> {
+    let bus = zbus::Connection::session().await?;
+    let watcher = WatcherProxy::new(&bus).await?;
+    // Listening comes first, or a change in between would be missed.
+    let mut news = watcher.receive_state_changed().await?;
+    let mut owner = watcher.inner().receive_owner_changed().await?;
+    loop {
+        let state = watcher.state().await?;
+        let state =
+            serde_json::from_str(&state).map_err(|e| zbus::Error::Failure(e.to_string()))?;
+        tell.send(Msg::Watched(Some(Box::new(state))));
+        tokio::select! {
+            Some(_) = news.next() => {}
+            Some(None) = owner.next() => return Err(zbus::Error::Failure("it has ended".into())),
+            else => return Err(zbus::Error::Failure("the bus has ended".into())),
+        }
+    }
+}
+
+async fn follow_profile(tell: &Sender<Msg>) -> zbus::Result<()> {
+    let bus = zbus::Connection::session().await?;
+    let profile = ProfileProxy::new(&bus).await?;
+    let mut changed = profile.receive_changed().await?;
+    loop {
+        let setup = profile.setup().await?;
+        let setup: Setup =
+            serde_json::from_str(&setup).map_err(|e| zbus::Error::Failure(e.to_string()))?;
+        tell.send(Msg::Startup(Some(setup.startup)));
+        if changed.next().await.is_none() {
+            return Err(zbus::Error::Failure("the bus has ended".into()));
+        }
+    }
+}
+
+/// Waits until the watcher is there.
+async fn comes_back() -> zbus::Result<()> {
+    let bus = zbus::Connection::session().await?;
+    let watcher = WatcherProxy::new(&bus).await?;
+    let mut owner = watcher.inner().receive_owner_changed().await?;
+    let names = zbus::fdo::DBusProxy::new(&bus).await?;
+    if names
+        .name_has_owner(doma_bus::WATCHER.bus.try_into()?)
+        .await?
+    {
+        return Ok(());
+    }
+    while let Some(now) = owner.next().await {
+        if now.is_some() {
+            return Ok(());
+        }
+    }
+    Err(zbus::Error::Failure("the bus has ended".into()))
 }
 
 /// Everything of somebody else goes to root together, so that `sudo` asks at most once, if it asks at all.

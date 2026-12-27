@@ -1,0 +1,62 @@
+# docs/DESIGN.md, "Task Manager": the tab Startup changes the profile, as Control Panel does.
+schema = 1
+title = "What starts at sign-in can be turned off and on again in Task Manager"
+fixture = "studio"
+
+[[step]]
+do = "press"
+keys = "Ctrl+Shift+Escape"
+
+[[step]]
+do = "wait"
+target = { window = "tasks", id = "tasks.startup-tab" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "tasks", id = "tasks.startup-tab" }
+
+[[step]]
+do = "wait"
+target = { window = "tasks", id = "tasks.startup.add" }
+timeout-ms = 10000
+
+# The list is empty here. One more app goes into the profile.
+[[step]]
+do = "click"
+target = { window = "tasks", id = "tasks.startup.add" }
+
+[[step]]
+do = "wait"
+target = { id = "add.ok" }
+timeout-ms = 10000
+
+[[step]]
+do = "press"
+keys = "Down"
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[expect]]
+do = "wait"
+target = { window = "tasks", id = "tasks.startup.0" }
+timeout-ms = 10000
+
+[[expect]]
+do = "profile"
+changed = ["startup"]
+
+[[expect]]
+do = "click"
+target = { window = "tasks", id = "tasks.startup.0" }
+
+[[expect]]
+do = "click"
+target = { window = "tasks", id = "tasks.startup.turn" }
+
+[[expect]]
+do = "wait"
+target = { window = "tasks", id = "tasks.startup.turn", name = "Start again" }
+timeout-ms = 10000

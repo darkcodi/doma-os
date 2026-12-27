@@ -2,13 +2,18 @@
 //!
 //! `DOMA_PICTURES=folder cargo test -p doma-tasks --test window` writes a picture of every page.
 
+use doma_bus::types::{Deed, Did, Noticed, Sign, Trouble, Watched};
 use doma_desktop::{LockState, ToCompositor, ToProgram, WindowAction};
 use doma_processes::Reader;
 use doma_processes::fake::{self, Made};
+use doma_profile::Startup;
 use doma_screens::protocol::Window;
+use doma_taskbar::model::apps::{App as Installed, Catalog, Icon};
 use doma_tasks::app::{APP, MAIN, Msg, TaskManager, Whom};
 use doma_tasks::outside::Outside;
+use doma_tasks::problems::Order;
 use doma_toolkit::{Cx, Harness, write_png};
+use jiff::Timestamp;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -19,6 +24,8 @@ struct Laptop {
     reader: Mutex<Reader>,
     looks: Mutex<u64>,
     done: Mutex<Vec<String>>,
+    watched: Mutex<Watched>,
+    startup: Mutex<Vec<Startup>>,
 }
 
 #[derive(Clone)]
@@ -33,6 +40,8 @@ impl Laptop {
             proc,
             looks: Mutex::default(),
             done: Mutex::default(),
+            watched: Mutex::new(Watched::default()),
+            startup: Mutex::new(vec![opens("firefox"), runs("sync-photos --quiet")]),
         })
     }
 
@@ -124,9 +133,80 @@ impl Outside for Pretended {
         self.0.did(format!("open {app} {files:?}"));
     }
 
-    fn apps(&mut self, _: &mut Cx<Msg>) {}
+    fn apps(&mut self, cx: &mut Cx<Msg>) {
+        let app = |id: &str, name: &str, icon: &str| Installed {
+            id: id.into(),
+            name: name.into(),
+            icon: Icon::Look(icon.into()),
+            class: None,
+            hidden: false,
+            kind: None,
+            group: None,
+        };
+        let catalog = Catalog::new(vec![
+            app("firefox", "Firefox", "firefox"),
+            app("blender", "Blender", "blender"),
+            app("signal", "Signal", "signal"),
+        ]);
+        cx.work(|| Msg::Apps(catalog));
+    }
 
     fn pictures(&mut self, _: Vec<PathBuf>, _: &mut Cx<Msg>) {}
+
+    fn startup(&mut self, cx: &mut Cx<Msg>) {
+        let startup = self.0.startup.lock().unwrap().clone();
+        cx.work(|| Msg::Startup(Some(startup)));
+    }
+
+    fn start_these(&mut self, all: Vec<Startup>, cx: &mut Cx<Msg>) {
+        *self.0.startup.lock().unwrap() = all;
+        self.startup(cx);
+    }
+
+    fn watcher(&mut self, cx: &mut Cx<Msg>) {
+        let watched = self.0.watched.lock().unwrap().clone();
+        cx.work(|| Msg::Watched(Some(Box::new(watched))));
+    }
+
+    fn order(&mut self, order: Order, cx: &mut Cx<Msg>) {
+        {
+            let mut watched = self.0.watched.lock().unwrap();
+            match &order {
+                Order::Lower(on) => watched.lowers = *on,
+                Order::PutBack(id) => {
+                    let mut all = watched.noticed.iter_mut();
+                    let noticed = all.find(|noticed| noticed.id == *id).unwrap();
+                    (noticed.lowered, noticed.over) = (false, true);
+                    noticed.did.push(did(0, Deed::BackAsked));
+                }
+                Order::LeaveAlone {
+                    app,
+                    name,
+                    on: true,
+                } => {
+                    watched.left_alone.insert(app.clone(), name.clone());
+                }
+                Order::LeaveAlone { app, .. } => drop(watched.left_alone.remove(app)),
+                Order::Clear => watched.noticed.retain(|noticed| !noticed.over),
+            }
+        }
+        self.0.did(format!("{order:?}"));
+        self.watcher(cx);
+    }
+}
+
+fn opens(app: &str) -> Startup {
+    Startup {
+        open: Some(app.into()),
+        run: None,
+    }
+}
+
+fn runs(command: &str) -> Startup {
+    Startup {
+        open: None,
+        run: Some(command.into()),
+    }
 }
 
 type App = Harness<TaskManager>;
@@ -169,7 +249,7 @@ fn picture(app: &mut App, name: &str) {
         app.set_scale(1.5);
         write_png(
             &app.picture(),
-            &PathBuf::from(folder).join(format!("{name}.png")),
+            PathBuf::from(folder).join(format!("{name}.png")),
         )
         .unwrap();
         app.set_scale(1.0);
@@ -397,4 +477,168 @@ fn an_app_that_doesnt_answer_ends_with_two_clicks() {
     app.click("tasks.processes-tab");
     assert!(app.has("tasks.process.5532"));
     app.from_desktop(&changed(false));
+}
+
+/// The clock of the harness.
+fn did(minutes_ago: i64, what: Deed) -> Did {
+    let now = Timestamp::now().as_second();
+    let at = now - minutes_ago * 60;
+    Did { at, what }
+}
+
+fn noticed(laptop: &Laptop) -> Watched {
+    let start = |pid| laptop.reader.lock().unwrap().process(pid).unwrap().start;
+    let stuck = Noticed {
+        id: 4,
+        what: Trouble::Stuck,
+        app: "firefox".into(),
+        name: "Firefox".into(),
+        part: "Tram timetable".into(),
+        pid: 4123,
+        start: start(4123),
+        signs: vec![
+            Sign::Silent,
+            Sign::Busy { seconds: 245 },
+            Sign::Pauses { a_minute: 0 },
+            Sign::NothingRead,
+            Sign::Memory {
+                from: 188 << 20,
+                to: 412 << 20,
+            },
+        ],
+        did: vec![
+            did(3, Deed::Noticed),
+            did(2, Deed::Lowered),
+            did(2, Deed::Told),
+        ],
+        lowered: true,
+        over: false,
+    };
+    let memory = Noticed {
+        id: 3,
+        what: Trouble::Memory,
+        app: "blender".into(),
+        name: "Blender".into(),
+        part: "blender".into(),
+        pid: 77,
+        start: 7,
+        signs: vec![Sign::Holds {
+            bytes: 5 << 30,
+            of: 8 << 30,
+        }],
+        did: vec![did(17 * 60, Deed::Noticed), did(17 * 60, Deed::Told)],
+        over: true,
+        ..Noticed::default()
+    };
+    Watched {
+        noticed: vec![stuck, memory],
+        ..Watched::default()
+    }
+}
+
+#[test]
+fn problems_say_why_and_what_doma_did_and_have_a_way_back() {
+    let laptop = Laptop::new();
+    *laptop.watched.lock().unwrap() = noticed(&laptop);
+    let outside = Pretended(laptop.clone());
+    let mut app = Harness::new(APP, move |start, cx| {
+        TaskManager::with(outside.clone(), start, cx)
+    });
+    app.wait();
+    assert_eq!(app.node("tasks.problems-tab").name, "Problems (1)");
+    app.click("tasks.problems-tab");
+    assert_eq!(app.node("tasks.problem.4").name, "Firefox: Tram timetable");
+    assert!(
+        app.node("tasks.did")
+            .name
+            .contains("until it answers again")
+    );
+    picture(&mut app, "problems");
+
+    // The same in its properties, with more words.
+    app.click("tasks.why");
+    app.wait();
+    assert!(app.has("process.signs"));
+    if let Some(folder) = std::env::var_os("DOMA_PICTURES") {
+        let sheet = app.windows()[1].key.clone();
+        app.set_scale(1.5);
+        write_png(
+            &app.picture_of(&sheet),
+            PathBuf::from(folder).join("signs.png"),
+        )
+        .unwrap();
+        app.set_scale(1.0);
+    }
+    app.click("process.leave-alone");
+    app.wait();
+    assert_eq!(app.node("process.leave-alone").name, "Watch Firefox again");
+    app.click("process.put-back");
+    app.wait();
+    let leave = r#"LeaveAlone { app: "firefox", name: "Firefox", on: true }"#;
+    assert_eq!(laptop.done(), [leave, "PutBack(4)"]);
+    app.click("process.close");
+
+    assert_eq!(app.node("tasks.problems-tab").name, "Problems");
+    assert!(
+        app.node("tasks.did")
+            .name
+            .contains("because you wanted that")
+    );
+    app.click("tasks.problem.3");
+    picture(&mut app, "problems-memory");
+    app.click("tasks.by-itself");
+    app.click("tasks.clear");
+    app.wait();
+    assert_eq!(laptop.done(), ["Lower(false)", "Clear"]);
+    assert!(!app.has("tasks.problem.3"));
+    picture(&mut app, "problems-none");
+}
+
+#[test]
+fn a_balloon_leads_to_problems() {
+    let (_, mut app) = started();
+    assert!(app.has("tasks.applications"));
+    app.call(&["problems"]);
+    assert!(app.has("tasks.by-itself"));
+}
+
+#[test]
+fn what_starts_at_sign_in_is_in_the_profile() {
+    let (laptop, mut app) = started();
+    app.click("tasks.startup-tab");
+    app.wait();
+    picture(&mut app, "startup");
+    assert_eq!(app.node("tasks.startup.0").name, "Firefox");
+    assert_eq!(app.node("tasks.startup.1").name, "sync-photos --quiet");
+    let now = || laptop.startup.lock().unwrap().clone();
+
+    // It stays in the list, so that it can come back.
+    app.click("tasks.startup.0");
+    app.click("tasks.startup.turn");
+    app.wait();
+    assert_eq!(now(), [runs("sync-photos --quiet")]);
+    assert_eq!(app.node("tasks.startup.1").name, "Firefox");
+    app.restart();
+    app.wait();
+    app.click("tasks.startup.1");
+    assert_eq!(app.node("tasks.startup.turn").name, "Start again");
+    app.click("tasks.startup.turn");
+    app.wait();
+    assert_eq!(now(), [runs("sync-photos --quiet"), opens("firefox")]);
+
+    app.click("tasks.startup.add");
+    app.click("add.app.signal");
+    app.press("Return");
+    app.wait();
+    assert_eq!(now().last(), Some(&opens("signal")));
+    // Once is enough.
+    app.click("tasks.startup.add");
+    app.double_click("add.app.signal");
+    app.wait();
+    assert_eq!(now().len(), 3);
+    app.click("tasks.startup.services");
+    assert_eq!(
+        laptop.done(),
+        [r#"open settings ["doma:settings/services"]"#]
+    );
 }

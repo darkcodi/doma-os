@@ -17,11 +17,14 @@ name = "doma_tasks"
 doma-bus.workspace = true
 doma-desktop.workspace = true
 doma-processes.workspace = true
+doma-profile.workspace = true
 # Without the parts that run screens.
 doma-screens = { path = "../../crates/screens", default-features = false }
 # Its library knows which apps are installed and how their pictures are read.
 doma-taskbar = { path = "../taskbar" }
 doma-toolkit.workspace = true
+futures-util = { version = "0.3", default-features = false }
+jiff.workspace = true
 rustix.workspace = true
 serde.workspace = true
 serde_json.workspace = true

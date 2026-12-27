@@ -2,9 +2,12 @@
 
 use crate::history::{History, used};
 use crate::outside::{self, Here, Outside};
-use crate::{sheet, view, words};
+use crate::problems::{self, Order};
+use crate::{sheet, startup, view, words};
+use doma_bus::types::{Noticed, Watched};
 use doma_desktop::{LockState, ToCompositor, ToProgram, Topic, WindowAction};
 use doma_processes::{Look, Process, Thread, shares};
+use doma_profile::Startup;
 use doma_screens::protocol::Window;
 use doma_taskbar::model::apps::{App as Installed, Catalog, Icon};
 use doma_taskbar::pictures::Pictures;
@@ -51,6 +54,10 @@ pub enum Msg {
     Again(u64),
     /// This window was asked to close a while ago.
     Closing(u64),
+    /// What the watcher knows. `None` if it doesn't answer.
+    Watched(Option<Box<Watched>>),
+    /// What starts at sign-in. `None` if the profile can't be read.
+    Startup(Option<Vec<Startup>>),
 }
 
 /// How often the numbers change while somebody can see them.
@@ -90,20 +97,34 @@ pub enum Tab {
     Applications,
     Processes,
     Performance,
+    Startup,
+    Problems,
 }
 
 impl Tab {
-    pub const ALL: [(Tab, &str, &str); 3] = [
+    pub const ALL: [(Tab, &str, &str); 5] = [
         (Tab::Applications, "tasks.applications-tab", "Applications"),
         (Tab::Processes, "tasks.processes-tab", "Processes"),
         (Tab::Performance, "tasks.performance-tab", "Performance"),
+        (Tab::Startup, "tasks.startup-tab", "Startup"),
+        (Tab::Problems, "tasks.problems-tab", "Problems"),
     ];
+}
+
+/// The pages of its properties.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Page {
+    General,
+    /// Only if the watcher has something to say.
+    Signs,
+    Threads,
+    Files,
 }
 
 /// Properties of one process, in a window of their own.
 pub(crate) struct Sheet {
     pub key: (i32, u64),
-    pub tab: usize,
+    pub page: Page,
     pub threads: Vec<Thread>,
     /// `None` if only root may know.
     pub files: Option<Vec<String>>,
@@ -127,6 +148,10 @@ struct Saved {
     more: BTreeSet<String>,
     applications: Json,
     processes: Json,
+    problems: Json,
+    startups: Json,
+    /// What was turned off here.
+    off: Vec<Startup>,
 }
 
 pub struct TaskManager {
@@ -154,7 +179,21 @@ pub struct TaskManager {
     pub(crate) more: BTreeSet<String>,
     pub(crate) applications: Columns,
     pub(crate) processes: Columns,
-    catalog: Catalog,
+    pub(crate) watched: Option<Watched>,
+    /// What is chosen of what was noticed.
+    problem: Option<u32>,
+    pub(crate) problems: Columns,
+    /// What the profile starts at sign-in, and what was turned off here.
+    on: Option<Vec<Startup>>,
+    off: Vec<Startup>,
+    /// Whether anybody follows the profile already.
+    follows_profile: bool,
+    /// The chosen row of them.
+    pub(crate) startup: Option<usize>,
+    pub(crate) startups: Columns,
+    /// The window with all apps is open, with this one chosen.
+    adding: Option<Option<usize>>,
+    pub(crate) catalog: Catalog,
     pictures: Pictures,
     pub(crate) sheets: Vec<Sheet>,
     pub(crate) ending: Option<Ending>,
@@ -190,6 +229,15 @@ impl TaskManager {
             applications: view::applications_columns().restored(&saved.applications),
             processes: view::processes_columns(&saved.more).restored(&saved.processes),
             more: saved.more,
+            watched: None,
+            problem: None,
+            problems: problems::columns().restored(&saved.problems),
+            on: None,
+            off: saved.off,
+            follows_profile: false,
+            startup: None,
+            startups: startup::columns().restored(&saved.startups),
+            adding: None,
             catalog: Catalog::default(),
             pictures: Pictures::default(),
             sheets: Vec::new(),
@@ -202,7 +250,67 @@ impl TaskManager {
         });
         app.outside.apps(cx);
         app.look(cx);
+        app.outside.watcher(cx);
+        app.show(&start.args);
+        app.follow_profile(cx);
         app
+    }
+
+    /// A balloon of the watcher's leads to its page.
+    fn show(&mut self, words: &[String]) {
+        if words.iter().any(|word| word == "problems") {
+            (self.tab, self.problem) = (Tab::Problems, None);
+        }
+    }
+
+    /// Only once somebody wants to see what starts.
+    fn follow_profile(&mut self, cx: &mut Cx<Msg>) {
+        if self.tab == Tab::Startup && !std::mem::replace(&mut self.follows_profile, true) {
+            self.outside.startup(cx);
+        }
+    }
+
+    pub(crate) fn startup_rows(&self) -> Option<Vec<(&Startup, bool)>> {
+        Some(startup::rows(self.on.as_deref()?, &self.off))
+    }
+
+    /// Turns the chosen one on or off.
+    fn turn_startup(&mut self, cx: &mut Cx<Msg>) {
+        let chosen = self.startup;
+        let chosen = chosen.and_then(|at| self.startup_rows()?.get(at).copied());
+        let Some((entry, starts)) = chosen.map(|(entry, starts)| (entry.clone(), starts)) else {
+            return;
+        };
+        let mut all = self.on.clone().unwrap_or_default();
+        self.off.retain(|off| *off != entry);
+        if starts {
+            all.retain(|on| *on != entry);
+            self.off.push(entry);
+        } else {
+            all.push(entry);
+        }
+        self.outside.start_these(all, cx);
+    }
+
+    fn add_event(&mut self, event: &Event, cx: &mut Cx<Msg>) {
+        match (event.id.as_str(), &event.what) {
+            (startup::APPS, What::Select(chosen)) => self.adding = Some(chosen.lead),
+            ("add.ok", What::Activate) | (startup::APPS, What::Open(_)) => {
+                let at = self.adding.take().flatten();
+                let app = at.and_then(|at| Some(startup::choice(self).get(at)?.id.clone()));
+                let entry = Startup {
+                    open: app,
+                    run: None,
+                };
+                let mut all = self.on.clone().unwrap_or_default();
+                if entry.open.is_some() && !all.contains(&entry) {
+                    all.push(entry);
+                    self.outside.start_these(all, cx);
+                }
+            }
+            ("add.cancel", What::Activate) | (_, What::Close | What::Cancel) => self.adding = None,
+            _ => {}
+        }
     }
 
     /// Whether somebody can see the numbers.
@@ -215,7 +323,11 @@ impl TaskManager {
         if !self.looking {
             self.looking = true;
             self.outside.look(cx);
-            for sheet in self.sheets.iter().filter(|sheet| sheet.tab > 0) {
+            for sheet in self
+                .sheets
+                .iter()
+                .filter(|sheet| matches!(sheet.page, Page::Threads | Page::Files))
+            {
                 if let Some(process) = self.find(sheet.key) {
                     let whom = Whom::from(process);
                     self.outside.details(whom, cx);
@@ -411,6 +523,11 @@ impl TaskManager {
         self.icon(&self.catalog.of_window(app).icon, size)
     }
 
+    /// That of an app, by one of its names.
+    pub(crate) fn app_icon(&self, app: &str) -> Icon {
+        self.catalog.of_window(app).icon
+    }
+
     pub(crate) fn icon(&self, icon: &Icon, size: f32) -> View {
         match icon {
             Icon::Look(name) => doma_toolkit::icon(name.as_str(), size),
@@ -423,10 +540,18 @@ impl TaskManager {
 
     /// Reads the icons that the windows need and that nobody has read yet.
     fn read_pictures(&mut self, cx: &mut Cx<Msg>) {
-        let icons: Vec<PathBuf> = self
-            .tasks()
-            .into_iter()
-            .filter_map(|(_, app)| match app.icon {
+        let noticed = self.watched.iter().flat_map(|watched| &watched.noticed);
+        let noticed = noticed.map(|noticed| self.app_icon(&noticed.app));
+        let tasks = self.tasks().into_iter().map(|(_, app)| app.icon);
+        let starts = self.on.iter().flatten().chain(&self.off);
+        let starts = starts.filter_map(|entry| Some(self.app_icon(entry.open.as_deref()?)));
+        let all = self.adding.is_some().then(|| startup::choice(self));
+        let all = all.into_iter().flatten().map(|app| app.icon.clone());
+        let icons: Vec<PathBuf> = tasks
+            .chain(noticed)
+            .chain(starts)
+            .chain(all)
+            .filter_map(|icon| match icon {
                 Icon::File(path) => Some(path),
                 Icon::Look(_) => None,
             })
@@ -499,8 +624,38 @@ impl TaskManager {
         });
     }
 
-    fn show_properties(&mut self, cx: &mut Cx<Msg>) {
-        let Some(process) = self.process.and_then(|key| self.find(key)) else {
+    /// The entry that somebody has chosen, or else the latest one.
+    pub(crate) fn problem(&self) -> Option<&Noticed> {
+        let all = &self.watched.as_ref()?.noticed;
+        let chosen = all.iter().find(|noticed| Some(noticed.id) == self.problem);
+        chosen.or(all.first())
+    }
+
+    /// What the watcher has to say about a process.
+    pub(crate) fn noticed_about(&self, (pid, start): (i32, u64)) -> Option<&Noticed> {
+        let mut all = self.watched.iter().flat_map(|watched| &watched.noticed);
+        all.find(|noticed| (noticed.pid, noticed.start) == (pid, start))
+    }
+
+    /// Leaves the app of an entry alone from now on, or looks after it again.
+    fn leave_alone(&mut self, key: Option<(i32, u64)>, cx: &mut Cx<Msg>) {
+        let noticed = match key {
+            Some(key) => self.noticed_about(key),
+            None => self.problem(),
+        };
+        let Some((noticed, watched)) = noticed.zip(self.watched.as_ref()) else {
+            return;
+        };
+        let order = Order::LeaveAlone {
+            app: noticed.app.clone(),
+            name: noticed.name.clone(),
+            on: !watched.left_alone.contains_key(&noticed.app),
+        };
+        self.outside.order(order, cx);
+    }
+
+    fn show_properties(&mut self, key: Option<(i32, u64)>, page: Page, cx: &mut Cx<Msg>) {
+        let Some(process) = key.and_then(|key| self.find(key)) else {
             return;
         };
         let key = process.key();
@@ -509,7 +664,7 @@ impl TaskManager {
         }
         self.sheets.push(Sheet {
             key,
-            tab: 0,
+            page,
             threads: Vec::new(),
             files: Some(Vec::new()),
         });
@@ -527,12 +682,20 @@ impl TaskManager {
         let key = self.sheets[at].key;
         match (event.id.as_str(), &event.what) {
             (sheet::TABS, What::Change(Value::Choice(tab))) => {
-                self.sheets[at].tab = *tab;
+                if let Some((page, ..)) = sheet::pages(self, key).get(*tab) {
+                    self.sheets[at].page = *page;
+                }
                 if let Some(whom) = self.find(key).map(Whom::from) {
                     self.outside.details(whom, cx);
                 }
             }
             ("process.end", What::Activate) => self.end_process(Some(key), false),
+            ("process.put-back", What::Activate) => {
+                if let Some(id) = self.noticed_about(key).map(|noticed| noticed.id) {
+                    self.outside.order(Order::PutBack(id), cx);
+                }
+            }
+            ("process.leave-alone", What::Activate) => self.leave_alone(Some(key), cx),
             ("", What::Close | What::Cancel) | ("process.close", What::Activate) => {
                 self.sheets.remove(at);
                 self.history.processes.remove(&key);
@@ -585,6 +748,7 @@ impl TaskManager {
             (view::TABS, What::Change(Value::Choice(at))) => {
                 if let Some((tab, ..)) = Tab::ALL.get(at) {
                     self.tab = *tab;
+                    self.follow_profile(cx);
                 }
             }
             (view::APPLICATIONS, What::Select(chosen)) => {
@@ -597,7 +761,42 @@ impl TaskManager {
             }
             (view::PROCESSES, What::Columns(columns)) => self.processes = columns,
             (view::PROCESSES, What::Open(_)) | ("tasks.properties", What::Activate) => {
-                self.show_properties(cx)
+                self.show_properties(self.process, Page::General, cx)
+            }
+            (startup::LIST, What::Select(chosen)) => self.startup = chosen.lead,
+            (startup::LIST, What::Columns(columns)) => self.startups = columns,
+            ("tasks.startup.turn", What::Activate) => self.turn_startup(cx),
+            ("tasks.startup.add", What::Activate) => {
+                self.adding = Some(None);
+                self.read_pictures(cx);
+            }
+            ("tasks.startup.services", What::Activate) => {
+                let page = vec!["doma:settings/services".to_owned()];
+                self.outside.open("settings".into(), page, cx);
+            }
+            (problems::LIST, What::Select(chosen)) => {
+                let all = self.watched.iter().flat_map(|watched| &watched.noticed);
+                let all: Vec<u32> = all.map(|noticed| noticed.id).collect();
+                self.problem = chosen.lead.and_then(|at| all.get(at).copied());
+            }
+            (problems::LIST, What::Columns(columns)) => self.problems = columns,
+            ("tasks.why", What::Activate) | (problems::LIST, What::Open(_)) => {
+                let key = self.problem().map(|noticed| (noticed.pid, noticed.start));
+                self.show_properties(key, Page::Signs, cx);
+            }
+            ("tasks.end-it", What::Activate) => {
+                let key = self.problem().map(|noticed| (noticed.pid, noticed.start));
+                self.end_process(key, false);
+            }
+            ("tasks.put-back", What::Activate) => {
+                if let Some(id) = self.problem().map(|noticed| noticed.id) {
+                    self.outside.order(Order::PutBack(id), cx);
+                }
+            }
+            ("tasks.leave-alone", What::Activate) => self.leave_alone(None, cx),
+            ("tasks.clear", What::Activate) => self.outside.order(Order::Clear, cx),
+            ("tasks.by-itself", What::Change(Value::Bool(on))) => {
+                self.outside.order(Order::Lower(on), cx)
             }
             ("tasks.end-task", What::Activate) => self.end_task(cx),
             ("tasks.switch", What::Activate) | (view::APPLICATIONS, What::Open(_)) => {
@@ -644,7 +843,7 @@ impl TaskManager {
             (_, What::Key(press)) if press.key == Key::Delete => match self.tab {
                 Tab::Applications => self.end_task(cx),
                 Tab::Processes => self.end_process(self.process, false),
-                Tab::Performance => {}
+                Tab::Performance | Tab::Startup | Tab::Problems => {}
             },
             _ => {}
         }
@@ -663,6 +862,9 @@ impl App for TaskManager {
         }
         if self.new.is_some() {
             all.push(view::new_spec());
+        }
+        if self.adding.is_some() {
+            all.push(startup::add_spec());
         }
         if self.ending.is_some() {
             all.push(WindowSpec::alert(QUESTION, APP.name, MAIN));
@@ -687,6 +889,7 @@ impl App for TaskManager {
                 .map(|ending| view::question(&ending.question))
                 .unwrap_or_default(),
             TROUBLE => view::trouble(self.trouble.as_deref().unwrap_or_default()),
+            startup::ADD => startup::add(self, self.adding.flatten(), cx),
             NEW => view::new_task(self.new.as_deref().unwrap_or_default()),
             _ => {
                 let sheet = self
@@ -709,6 +912,7 @@ impl App for TaskManager {
             MAIN => self.main_event(event, cx),
             QUESTION => self.question_event(&event, cx),
             NEW => self.new_event(&event, cx),
+            startup::ADD => self.add_event(&event, cx),
             TROUBLE => {
                 if matches!(event.what, What::Activate | What::Close | What::Cancel) {
                     self.trouble = None;
@@ -746,6 +950,14 @@ impl App for TaskManager {
                 }
             }
             Msg::Closing(id) => self.closing(id),
+            Msg::Startup(on) => {
+                self.on = on;
+                self.read_pictures(cx);
+            }
+            Msg::Watched(watched) => {
+                self.watched = watched.map(|watched| *watched);
+                self.read_pictures(cx);
+            }
         }
     }
 
@@ -778,6 +990,10 @@ impl App for TaskManager {
         }
     }
 
+    fn called(&mut self, words: Vec<String>, _: &mut Cx<Msg>) {
+        self.show(&words);
+    }
+
     fn row_of(&self, _: &str, list: &str, name: &str) -> Option<usize> {
         match list {
             view::PROCESSES => {
@@ -804,6 +1020,9 @@ impl App for TaskManager {
             more: self.more.clone(),
             applications: self.applications.saved(),
             processes: self.processes.saved(),
+            problems: self.problems.saved(),
+            startups: self.startups.saved(),
+            off: self.off.clone(),
         };
         serde_json::to_value(saved).unwrap_or_default()
     }

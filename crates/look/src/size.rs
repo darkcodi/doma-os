@@ -220,7 +220,7 @@ sizes! {
     /// Task Manager.
     TasksSize {
         least: [f32; 2], new: f32, sum: f32, name: f32, pid: f32, cpu: f32, time: f32, memory: f32, more: f32,
-        status: f32, panel: [f32; 2], gauge: f32, fact: f32,
+        status: f32, when: f32, what: f32, panel: [f32; 2], gauge: f32, fact: f32,
     }
     /// Device Manager.
     DevicesSize {

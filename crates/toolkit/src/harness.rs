@@ -997,6 +997,14 @@ impl<A: App> Harness<A> {
         self.settle();
     }
 
+    /// Somebody starts the app again while it runs, with these words, as a balloon or Search does.
+    #[cfg(feature = "shell")]
+    pub fn call(&mut self, words: &[&str]) {
+        self.host
+            .called(words.iter().map(|word| word.to_string()).collect());
+        self.settle();
+    }
+
     /// A line from the compositor, for parts of the desktop.
     pub fn from_desktop(&mut self, line: &ToProgram) {
         self.host.hear(line);

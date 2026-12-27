@@ -3,6 +3,7 @@
 use crate::app::{APP, MAIN, NEW, Speed, Tab, TaskManager};
 use crate::history::Line;
 use crate::words::{self, Question, gigabytes, megabytes, number, time};
+use crate::{problems, startup};
 use doma_processes::Process;
 use doma_toolkit::*;
 use std::collections::BTreeSet;
@@ -90,8 +91,16 @@ pub fn main(app: &TaskManager, cx: &ViewCx) -> View {
         Tab::Applications => applications(app, cx),
         Tab::Processes => processes(app, cx),
         Tab::Performance => performance(app),
+        Tab::Startup => startup::view(app, cx),
+        Tab::Problems => problems::view(app, cx),
     };
-    let titles = Tab::ALL.map(|(_, id, words)| Choice::new(words).id(id));
+    let titles = Tab::ALL.map(|(tab, id, words)| {
+        let words = match tab {
+            Tab::Problems => problems::title(app.watched.as_ref()),
+            _ => words.into(),
+        };
+        Choice::new(words).id(id)
+    });
     let [above, side] = Look::built_in().size.sheet.around;
     column([
         menus(app),
@@ -221,7 +230,7 @@ fn cells(app: &TaskManager, process: &Process) -> Vec<View> {
 }
 
 /// A group box as they are in this window, with less room around what is in it.
-fn panel(id: &str, title: &str, inside: View) -> View {
+pub fn panel(id: &str, title: &str, inside: View) -> View {
     let [above, side] = Look::built_in().size.tasks.panel;
     let mut group = group(format!("tasks.{id}"), title, [inside]);
     group.lay.padding = [above, side, side, side].map(|px| Some(Len::Px(px)));

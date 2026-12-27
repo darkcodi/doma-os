@@ -1,6 +1,7 @@
 //! The properties of one process.
 
-use crate::app::{MAIN, Sheet, TaskManager};
+use crate::app::{MAIN, Page, Sheet, TaskManager};
+use crate::problems;
 use crate::view::line;
 use crate::words::{self, Kind, age, megabytes, time};
 use doma_processes::Process;
@@ -20,26 +21,40 @@ pub fn spec(process: &Process) -> WindowSpec {
     spec
 }
 
+/// The pages that there are for this process, with their IDs and titles.
+pub fn pages(app: &TaskManager, key: (i32, u64)) -> Vec<(Page, &'static str, &'static str)> {
+    let mut pages = vec![
+        (Page::General, "general", "General"),
+        (Page::Threads, "threads", "Threads"),
+        (Page::Files, "files", "Files"),
+    ];
+    if app.noticed_about(key).is_some() {
+        pages.insert(1, (Page::Signs, "signs", "Signs"));
+    }
+    pages
+}
+
 pub fn view(app: &TaskManager, sheet: &Sheet, cx: &ViewCx) -> View {
     let Some(process) = app.find(sheet.key) else {
         return View::new();
     };
-    let page = match sheet.tab {
-        0 => general(app, process),
-        1 => threads(sheet, cx),
-        _ => files(sheet, cx),
+    let pages = pages(app, sheet.key);
+    let at = pages.iter().position(|page| page.0 == sheet.page);
+    let (page, ..) = pages[at.unwrap_or(0)];
+    let page = match page {
+        Page::General => general(app, process),
+        Page::Signs => problems::sheet(app, sheet, cx),
+        Page::Threads => threads(sheet, cx),
+        Page::Files => files(sheet, cx),
     };
-    let tabs = [
-        ("general", "General"),
-        ("threads", "Threads"),
-        ("files", "Files"),
-    ];
-    let tabs = tabs.map(|(id, words)| Choice::new(words).id(format!("process.{id}")));
+    let tabs = pages
+        .iter()
+        .map(|(_, id, words)| Choice::new(*words).id(format!("process.{id}")));
     let foot = [
         button("process.end", "End process…"),
         button("process.close", "Close").on_escape(),
     ];
-    doma_toolkit::sheet(TABS, sheet.tab, tabs, page, foot)
+    doma_toolkit::sheet(TABS, at.unwrap_or(0), tabs, page, foot)
 }
 
 fn general(app: &TaskManager, process: &Process) -> View {
