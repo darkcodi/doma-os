@@ -1,5 +1,7 @@
 //! Windows, menus, bars and lock screens as Wayland knows them.
 
+use std::time::{Duration, Instant};
+
 use smithay_client_toolkit::{
     compositor::{FrameCallbackData, Region as SurfaceRegion},
     session_lock::{SessionLock, SessionLockSurface},
@@ -42,6 +44,9 @@ pub(super) enum Role {
     Lock(#[allow(dead_code)] SessionLockSurface),
 }
 
+/// While something changes all the time and a window waits for its picture, its tree is made this often.
+const DESCRIBED_EVERY: Duration = Duration::from_millis(100);
+
 /// A window as it is shown.
 pub(super) struct Shown {
     pub id: WinId,
@@ -61,6 +66,8 @@ pub(super) struct Shown {
     /// Nobody can see it.
     pub hidden: bool,
     buffers: Option<Buffers>,
+    /// When its view was made last.
+    built: Instant,
     /// It holds the keyboard until it is closed, as menus do.
     pub grabs: bool,
     pub inhibitor: Option<ZwpKeyboardShortcutsInhibitorV1>,
@@ -220,6 +227,7 @@ impl Shell {
             hurry: false,
             hidden: false,
             buffers: None,
+            built: Instant::now(),
             grabs,
             inhibitor: None,
             all_keys: false,
@@ -637,12 +645,20 @@ impl Shell {
         let waits =
             (self.shown[at].frame_pending || self.shown[at].hidden) && !self.shown[at].hurry;
         if waits {
-            // The tree has to be right even if the picture comes later.
+            // The tree has to be right even if the picture comes later, or never because something covers the window. While
+            // something changes all the time, that is done a few times in a second.
             if self.host.describing {
-                self.host.build(id);
+                match DESCRIBED_EVERY.checked_sub(self.shown[at].built.elapsed()) {
+                    Some(rest) => self.host.look_again(rest),
+                    None => {
+                        self.shown[at].built = Instant::now();
+                        self.host.build(id);
+                    }
+                }
             }
             return false;
         }
+        self.shown[at].built = Instant::now();
         self.host.build(id);
         if self.shown[at].buffers.is_none() && self.host.not_yet(id) {
             return false;

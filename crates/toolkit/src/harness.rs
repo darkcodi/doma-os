@@ -39,6 +39,8 @@ pub struct Harness<A: App> {
     canvases: Vec<(WinId, Size, Vec<u8>)>,
     bell: Arc<Bell>,
     clipboard: String,
+    /// What is selected, for the middle button.
+    marked: Option<String>,
     /// Files on it, in all their forms.
     files: Option<Carried>,
     /// What the app told the compositor.
@@ -166,6 +168,7 @@ impl<A: App> Harness<A> {
             canvases: Vec::new(),
             bell,
             clipboard: String::new(),
+            marked: None,
             files: None,
             told_desktop: Vec::new(),
             clicks: 0,
@@ -347,6 +350,11 @@ impl<A: App> Harness<A> {
             Request::Paste => {
                 let text = self.clipboard.clone();
                 self.host.pasted(&text);
+            }
+            Request::OfferMarked(text) => self.marked = Some(text),
+            Request::PasteMarked => {
+                let text = self.marked.clone();
+                self.host.pasted_marked(text.as_deref());
             }
             Request::Cursor(_, cursor) => self.cursor = cursor,
             Request::Window(id, action) => {
@@ -811,6 +819,15 @@ impl<A: App> Harness<A> {
     }
 
     /// Alt alone, which goes to the menu bar, or closes a menu.
+    pub fn let_go(&mut self, code: u32) {
+        let Some(id) = self.active else { return };
+        if self.host.hears_key_up(id) || self.all_keys {
+            self.host.tell_focused(id, &Input::KeyUp(code));
+        }
+        self.settle();
+    }
+
+    /// `Alt` went down and up again, with nothing in between.
     pub fn tap_alt(&mut self) {
         if let Some(id) = self.active {
             self.host.alt_tapped(id);
@@ -836,6 +853,7 @@ impl<A: App> Harness<A> {
                 latin: letter.is_ascii().then_some(lower),
                 repeat: false,
                 code: None,
+                real: None,
             });
         }
     }
@@ -952,6 +970,11 @@ impl<A: App> Harness<A> {
     /// What the app put on the clipboard for programs that take files.
     pub fn taken(&self) -> Option<&Carried> {
         self.files.as_ref()
+    }
+
+    /// What is selected somewhere, for the middle button.
+    pub fn marked(&mut self) -> &mut Option<String> {
+        &mut self.marked
     }
 
     pub fn cursor(&self) -> Cursor {

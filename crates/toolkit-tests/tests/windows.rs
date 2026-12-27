@@ -237,3 +237,31 @@ fn search_finds_and_uses_the_commands_of_a_window() {
         state.windows.wm.windows().any(|info| info.minimized)
     });
 }
+
+#[test]
+fn an_app_can_go_on_with_the_next_desktop() {
+    let (first, second) = (Stage::new("1000x700"), Stage::new("1000x700"));
+    let folder = tempfile::tempdir().expect("a folder");
+    let link = folder.path().join("run");
+    let app = first.start_through(&link);
+    app.click("sample.add");
+    app.click("sample.add");
+    let program = app.pid();
+    let (.., width, height) = first.place("Sample").expect("it shows");
+    first.resize("Sample", width + 60, height + 40);
+    app.sync();
+    let child = app.leave();
+    second.stand_at(&link);
+    drop(first);
+
+    let app = second.take_over(child);
+    assert_eq!(app.pid(), program);
+    assert_eq!(app.node("sample.clicks").name, "2");
+    let place = second.place("Sample").expect("it shows on the next one");
+    assert_eq!((place.2, place.3), (width + 60, height + 40));
+    app.click("sample.add");
+    app.press(&[ALT, K]);
+    assert_eq!(app.node("sample.clicks").name, "3");
+    assert!(second.place("Sure?").is_some());
+    assert!(app.repaint("main").largest_difference <= 2);
+}

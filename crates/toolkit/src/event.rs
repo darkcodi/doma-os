@@ -288,6 +288,21 @@ pub struct KeyPress {
     /// The place of the key on the keyboard, as Linux numbers them. For a control that passes keys on to another
     /// computer. None if there is no real key behind it.
     pub code: Option<u32>,
+    /// More about it, for a control that passes keys on to another program. None if there is no real key behind it.
+    pub real: Option<RealKey>,
+}
+
+/// What the keyboard said about a key, before anything was made of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct RealKey {
+    /// Its X key symbol. Those of the number pad and of the two sides of `Shift` are different.
+    pub symbol: u32,
+    /// The letter or sign with everything that is held, also if that is `Ctrl` or `Alt`: `Alt+Shift+A` has `A`.
+    pub sign: Option<char>,
+    /// The one it has with nothing held.
+    pub plain: Option<char>,
+    pub caps_lock: bool,
+    pub num_lock: bool,
 }
 
 impl KeyPress {
@@ -310,6 +325,7 @@ impl KeyPress {
             },
             repeat: false,
             code: None,
+            real: None,
         }
     }
 
@@ -489,6 +505,7 @@ mod tests {
             latin: Some('o'),
             repeat: false,
             code: None,
+            real: None,
         };
         assert!(open.matches(&press));
     }

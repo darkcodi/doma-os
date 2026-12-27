@@ -405,6 +405,14 @@ impl Host {
         let (Some(scrolled), Some(scroll)) = (own.scroll, own.view.scroll) else {
             return false;
         };
+        let dy = match scroll.line {
+            // One notch of a wheel is three lines, whatever their height. Fingers go as far as they go.
+            Some(line) if self.wins[win].fingers.is_none() => {
+                let notch = px(self.look.size.row * 3.0, self.wins[win].scale);
+                (f64::from(dy) / f64::from(notch) * 3.0).round() as i32 * line
+            }
+            _ => dy,
+        };
         // A wheel also turns what only goes to the right.
         let dx = if scroll.down || dx != 0 { dx } else { dy };
         let x = scrolled.at.x + if scroll.across { dx } else { 0 };
@@ -470,10 +478,14 @@ impl Host {
         };
         let port = scrolled.port;
         let see = if across { port.width } else { port.height };
-        let far = if page {
-            (see * 9 / 10).max(1)
-        } else {
-            px(self.look.size.scroll.step, self.wins[win].scale)
+        let line = self.wins[win].elements[element].view.scroll;
+        let line = line.and_then(|scroll| scroll.line).filter(|_| !across);
+        let far = match (page, line) {
+            (true, Some(line)) => (see / line - 1).max(1) * line,
+            (true, None) => (see * 9 / 10).max(1),
+            (false, line) => {
+                line.unwrap_or_else(|| px(self.look.size.scroll.step, self.wins[win].scale))
+            }
         };
         let far = if on { far } else { -far };
         let (x, y) = if across { (far, 0) } else { (0, far) };
@@ -658,6 +670,10 @@ impl Host {
                     self.pasting.push((id, key, false));
                     self.requests.push(Request::Paste);
                 }
+                Ask::PasteMarked => {
+                    self.pasting_marked = Some((id, key));
+                    self.requests.push(Request::PasteMarked);
+                }
                 Ask::Reveal(part) => {
                     self.reveal_part(win, element, part);
                     // What it wrote may have made it larger. That is known after the next layout.
@@ -796,6 +812,29 @@ impl Host {
                 self.dispatch_one(win, element, &Input::Paste(text.to_string()));
             }
         }
+    }
+
+    /// What is selected somewhere is here, or nothing is.
+    pub fn pasted_marked(&mut self, text: Option<&str>) {
+        let Some((id, key)) = self.pasting_marked.take() else {
+            return;
+        };
+        if let Some(text) = text
+            && let Some(win) = self.at(id)
+            && let Some(element) = self.wins[win].element(key)
+        {
+            self.dispatch_one(win, element, &Input::Paste(text.to_string()));
+        }
+    }
+
+    /// Whether the control with the keyboard wants to know of keys that are let go.
+    #[cfg_attr(not(feature = "shell"), allow(dead_code))]
+    pub fn hears_key_up(&self, id: WinId) -> bool {
+        let focused = self.at(id).and_then(|win| {
+            let win = &self.wins[win];
+            win.elements[win.element(win.focus?)?].view.control.clone()
+        });
+        focused.is_some_and(|control| control.hears_key_up())
     }
 
     /// Gives other input to the control with the keyboard, such as text from an input method.

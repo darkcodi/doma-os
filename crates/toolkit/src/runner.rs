@@ -24,6 +24,7 @@ pub(crate) enum Wanted {
         token: u64,
     },
     Copy(Carried),
+    OfferMarked(String),
     PasteFiles {
         window: String,
     },
@@ -66,6 +67,7 @@ pub(crate) trait AnyApp {
     fn not_yet(&self, window: &str) -> bool;
     fn row_of(&self, window: &str, list: &str, name: &str) -> Option<usize>;
     fn stays(&self) -> bool;
+    fn outlives_desktop(&self) -> bool;
     fn save(&self) -> Value;
     fn event(&mut self, event: Event, now: jiff::ZonedDateTime) -> Vec<Wanted>;
     fn desktop(&mut self, line: &ToProgram, now: jiff::ZonedDateTime) -> Vec<Wanted>;
@@ -143,6 +145,7 @@ impl<A: App> Runner<A> {
                     Wanted::After { time, token }
                 }
                 Wish::Copy(carried) => Wanted::Copy(carried),
+                Wish::OfferMarked(text) => Wanted::OfferMarked(text),
                 Wish::PasteFiles { window } => Wanted::PasteFiles { window },
                 Wish::Paste { window, id } => Wanted::Paste { window, id },
                 Wish::Focus { window, id } => Wanted::Focus { window, id },
@@ -191,6 +194,10 @@ impl<A: App> AnyApp for Runner<A> {
 
     fn stays(&self) -> bool {
         self.app.stays_without_windows()
+    }
+
+    fn outlives_desktop(&self) -> bool {
+        self.app.outlives_desktop()
     }
 
     fn save(&self) -> Value {

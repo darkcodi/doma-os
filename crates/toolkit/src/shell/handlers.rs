@@ -10,6 +10,9 @@ use smithay_client_toolkit::{
         data_source::DataSourceHandler,
     },
     output::{OutputHandler, OutputState},
+    primary_selection::{
+        device::PrimarySelectionDeviceHandler, selection::PrimarySelectionSourceHandler,
+    },
     registry::{ProvidesRegistryState, RegistryState},
     registry_handlers,
     seat::SeatState,
@@ -49,6 +52,10 @@ use wayland_protocols::{
             zwp_keyboard_shortcuts_inhibitor_v1::{self, ZwpKeyboardShortcutsInhibitorV1},
         },
         pointer_gestures::zv1::client::zwp_pointer_gestures_v1::{self, ZwpPointerGesturesV1},
+        primary_selection::zv1::client::{
+            zwp_primary_selection_device_v1::ZwpPrimarySelectionDeviceV1,
+            zwp_primary_selection_source_v1::ZwpPrimarySelectionSourceV1,
+        },
         viewporter::client::{
             wp_viewport::{self, WpViewport},
             wp_viewporter::{self, WpViewporter},
@@ -410,6 +417,45 @@ impl DataSourceHandler for Shell {
         does: DndAction,
     ) {
         self.drag_would(source, None, Some(does == DndAction::Copy));
+    }
+}
+
+impl PrimarySelectionDeviceHandler for Shell {
+    fn selection(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &ZwpPrimarySelectionDeviceV1,
+    ) {
+    }
+}
+
+impl PrimarySelectionSourceHandler for Shell {
+    fn send_request(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        source: &ZwpPrimarySelectionSourceV1,
+        form: String,
+        pipe: WritePipe,
+    ) {
+        let own = self.clipboard.marked.as_ref();
+        if own.is_some_and(|(own, _)| own.inner() == source) {
+            self.give_marked(&form, pipe);
+        }
+    }
+
+    fn cancelled(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        source: &ZwpPrimarySelectionSourceV1,
+    ) {
+        // Something is selected in another program.
+        let own = self.clipboard.marked.as_ref();
+        if own.is_some_and(|(own, _)| own.inner() == source) {
+            self.clipboard.marked = None;
+        }
     }
 }
 

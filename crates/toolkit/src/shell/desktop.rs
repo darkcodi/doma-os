@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use calloop::{Interest, LoopHandle, Mode, PostAction, generic::Generic};
+use calloop::{Interest, LoopHandle, Mode, PostAction, RegistrationToken, generic::Generic};
 use doma_desktop::{
     Client, ClientEvent, Commands, Counts, Refusal, Repaint, ToCompositor, ToProgram, WindowAction,
     code,
@@ -45,13 +45,17 @@ pub(super) struct SyncRound {
 }
 
 impl Desktop {
-    pub fn new(client: Client, events: &LoopHandle<'static, Shell>) -> Result<Desktop, String> {
+    /// With what listens to it.
+    pub fn new(
+        client: Client,
+        events: &LoopHandle<'static, Shell>,
+    ) -> Result<(Desktop, RegistrationToken), String> {
         use std::os::fd::AsFd;
         let fd = client
             .as_fd()
             .try_clone_to_owned()
             .map_err(|error| error.to_string())?;
-        events
+        let link = events
             .insert_source(
                 Generic::new(fd, Interest::READ, Mode::Level),
                 |_, _, shell: &mut Shell| {
@@ -60,10 +64,11 @@ impl Desktop {
                 },
             )
             .map_err(|error| error.to_string())?;
-        Ok(Desktop {
+        let desktop = Desktop {
             client,
             waiting: Vec::new(),
-        })
+        };
+        Ok((desktop, link))
     }
 }
 
@@ -79,7 +84,11 @@ impl Shell {
                 ClientEvent::Gone => {
                     // The session manager starts the app again once there is another compositor.
                     let _ = self.save_now();
-                    self.exit.get_or_insert(0);
+                    if self.host.outlives_desktop() {
+                        self.is_gone = true;
+                    } else {
+                        self.exit.get_or_insert(0);
+                    }
                 }
             }
         }

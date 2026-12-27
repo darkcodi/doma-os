@@ -6,6 +6,7 @@ use calloop::LoopHandle;
 use smithay_client_toolkit::{
     activation::RequestData,
     data_device_manager::data_device::DataDevice,
+    primary_selection::device::PrimarySelectionDevice,
     seat::{
         Capability, SeatHandler, SeatState,
         keyboard::{KeyEvent, KeyboardHandler, Keymap, Keysym, Modifiers, RawModifiers},
@@ -28,11 +29,13 @@ use wayland_protocols::wp::pointer_gestures::zv1::client::zwp_pointer_gesture_ho
     self, ZwpPointerGestureHoldV1,
 };
 
+use xkbcommon::xkb;
+
 use super::Shell;
 use crate::{
     app::Keyboard,
     control::{Cursor, Input},
-    event::{Key, KeyPress, Mods, MouseButton},
+    event::{Key, KeyPress, Mods, MouseButton, RealKey},
     host::WinId,
 };
 
@@ -45,8 +48,21 @@ pub(super) struct Seat {
     resting: Option<ZwpPointerGestureHoldV1>,
     pub device: Option<DataDevice>,
     mods: Mods,
+    /// For what a key would be with nothing held.
+    keymap: Option<xkb::Keymap>,
+    locks: Locks,
+    /// Offers what is selected to the middle button.
+    pub marking: Option<PrimarySelectionDevice>,
     /// The window the pointer is on.
     over: Option<WinId>,
+}
+
+#[derive(Default)]
+struct Locks {
+    caps: bool,
+    num: bool,
+    /// Which of the layouts is in use.
+    layout: u32,
 }
 
 impl Shell {
@@ -153,6 +169,10 @@ impl SeatHandler for Shell {
             .copying
             .as_ref()
             .map(|manager| manager.get_data_device(qh, &seat));
+        let marking = self
+            .marking
+            .as_ref()
+            .map(|manager| manager.get_selection_device(qh, &seat));
         let own = self.seat.get_or_insert_with(|| Seat {
             seat: seat.clone(),
             keyboard: None,
@@ -160,6 +180,9 @@ impl SeatHandler for Shell {
             resting: None,
             device,
             mods: Mods::NONE,
+            keymap: None,
+            locks: Locks::default(),
+            marking,
             over: None,
         });
         match capability {
@@ -316,10 +339,12 @@ impl KeyboardHandler for Shell {
     ) {
         let tapped = std::mem::take(&mut self.alt_alone) && event.keysym == Keysym::Alt_L;
         let Some(id) = self.keyboard_on else { return };
-        if self.shown(id).is_some_and(|at| self.shown[at].all_keys) {
+        let all_keys = self.shown(id).is_some_and(|at| self.shown[at].all_keys);
+        if all_keys || self.host.hears_key_up(id) {
             self.host.catch_up(id);
             self.host.tell_focused(id, &Input::KeyUp(event.raw_code));
-        } else if tapped {
+        }
+        if tapped && !all_keys {
             self.host.catch_up(id);
             self.host.alt_tapped(id);
         }
@@ -347,6 +372,11 @@ impl KeyboardHandler for Shell {
                 self.alt_alone = false;
             }
             seat.mods = mods;
+            seat.locks = Locks {
+                caps: modifiers.caps_lock,
+                num: modifiers.num_lock,
+                layout,
+            };
         }
         self.host.mods = mods;
         self.host.set_keyboard(Keyboard {
@@ -363,7 +393,13 @@ impl KeyboardHandler for Shell {
         _: &WlKeyboard,
         keymap: Keymap<'_>,
     ) {
-        let layouts = layouts(&keymap.as_string());
+        let keymap = keymap.as_string();
+        let layouts = layouts(&keymap);
+        if let Some(seat) = &mut self.seat {
+            let format = xkb::KEYMAP_FORMAT_TEXT_V1;
+            let context = xkb::Context::new(xkb::CONTEXT_NO_DEFAULT_INCLUDES);
+            seat.keymap = xkb::Keymap::new_from_string(&context, keymap, format, 0);
+        }
         self.host.set_keyboard(Keyboard {
             layouts,
             ..self.host.keyboard().clone()
@@ -403,8 +439,20 @@ impl Shell {
     }
 
     fn translate(&self, event: &KeyEvent, repeat: bool) -> KeyPress {
-        let mods = self.seat.as_ref().map_or(Mods::NONE, |seat| seat.mods);
-        translate(event, mods, repeat)
+        let Some(seat) = &self.seat else {
+            return translate(event, Mods::NONE, repeat);
+        };
+        let mut press = translate(event, seat.mods, repeat);
+        if let Some(real) = &mut press.real {
+            real.caps_lock = seat.locks.caps;
+            real.num_lock = seat.locks.num;
+            // Codes of XKB begin at 8.
+            let symbols = seat.keymap.as_ref().map_or(&[][..], |keymap| {
+                keymap.key_get_syms_by_level((event.raw_code + 8).into(), seat.locks.layout, 0)
+            });
+            real.plain = symbols.first().and_then(|symbol| symbol.key_char());
+        }
+        press
     }
 }
 
@@ -486,6 +534,11 @@ pub(super) fn translate(event: &KeyEvent, mods: Mods, repeat: bool) -> KeyPress 
         latin: us_layout(event.raw_code),
         repeat,
         code: Some(event.raw_code),
+        real: Some(RealKey {
+            symbol: symbol.raw(),
+            sign: symbol.key_char(),
+            ..RealKey::default()
+        }),
     }
 }
 

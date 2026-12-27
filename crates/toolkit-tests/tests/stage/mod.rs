@@ -38,7 +38,7 @@ pub struct Stage {
 /// The sample app, or a part of the desktop. It is stopped when this is dropped.
 pub struct Program<'a> {
     pub stage: &'a Stage,
-    child: Child,
+    child: Option<Child>,
     app: &'static str,
     window: &'static str,
 }
@@ -161,6 +161,52 @@ impl Stage {
         let sample = std::env::var_os("DOMA_SAMPLE");
         let sample = sample.unwrap_or_else(|| env!("CARGO_BIN_EXE_doma-toolkit-tests").into());
         let mut command = Command::new(sample);
+        command
+            .env("XDG_RUNTIME_DIR", self.folder.path())
+            .env("WAYLAND_DISPLAY", self.folder.path().join(socket));
+        self.run(command, app, window, args)
+    }
+
+    /// Starts a sample app that outlives the desktop, through this link to the folder of a stage. A second stage can take the
+    /// place of this one there.
+    pub fn start_through(&self, link: &Path) -> Program<'_> {
+        self.stand_at(link);
+        let mut command = Command::new(env!("CARGO_BIN_EXE_doma-toolkit-tests"));
+        command
+            .env("SAMPLE_STAYS", "1")
+            .env("XDG_RUNTIME_DIR", link)
+            .env("WAYLAND_DISPLAY", link.join("wayland-app"));
+        let program = self.run(command, "sample", "main", &[]);
+        program.greet();
+        program
+    }
+
+    /// Whoever looks behind this link finds this stage from now on.
+    pub fn stand_at(&self, link: &Path) {
+        let new = link.with_extension("new");
+        std::os::unix::fs::symlink(self.folder.path(), &new).expect("a link in our own folder");
+        std::fs::rename(new, link).expect("a link in our own folder");
+    }
+
+    /// Takes over a program that was started on another stage.
+    pub fn take_over(&self, child: Child) -> Program<'_> {
+        let program = Program {
+            stage: self,
+            child: Some(child),
+            app: "sample",
+            window: "main",
+        };
+        program.greet();
+        program
+    }
+
+    fn run(
+        &self,
+        mut command: Command,
+        app: &'static str,
+        window: &'static str,
+        args: &[&str],
+    ) -> Program<'_> {
         if self.look_folder().exists() {
             command.env("DOMA_LOOK", self.look_folder());
         }
@@ -170,8 +216,6 @@ impl Stage {
         }
         let child = command
             .args(args)
-            .env("XDG_RUNTIME_DIR", self.folder.path())
-            .env("WAYLAND_DISPLAY", self.folder.path().join(socket))
             .env("DOMA_STATE", self.state_folder())
             .env("HOME", self.folder.path())
             .env_remove("DOMA_FOREIGN")
@@ -182,7 +226,7 @@ impl Stage {
             .expect("the sample app starts");
         Program {
             stage: self,
-            child,
+            child: Some(child),
             app,
             window,
         }
@@ -407,6 +451,11 @@ fn now() -> InputTime {
 }
 
 impl Program<'_> {
+    /// Leaves the program running when the stage it began on is gone.
+    pub fn leave(mut self) -> Child {
+        self.child.take().expect("it runs")
+    }
+
     /// Waits until it is there, and asks it for its trees.
     fn greet(&self) {
         self.stage.desktop().wait_for(self.app, "hello", |program| {
@@ -516,12 +565,12 @@ impl Program<'_> {
     }
 
     pub fn pid(&self) -> u32 {
-        self.child.id()
+        self.child.as_ref().expect("it runs").id()
     }
 
     /// Asks it to stop, as the session manager does. True if it went without a complaint.
     pub fn stop(mut self) -> bool {
-        let pid = rustix::process::Pid::from_child(&self.child);
+        let pid = rustix::process::Pid::from_child(self.child.as_ref().expect("it runs"));
         rustix::process::kill_process(pid, rustix::process::Signal::TERM).expect("it runs");
         let ended = self.wait();
         self.is_noticed();
@@ -538,7 +587,8 @@ impl Program<'_> {
     fn wait(&mut self) -> bool {
         let end = Instant::now() + PATIENCE;
         loop {
-            if let Some(status) = self.child.try_wait().expect("it can be watched") {
+            let child = self.child.as_mut().expect("it runs");
+            if let Some(status) = child.try_wait().expect("it can be watched") {
                 return status.success();
             }
             assert!(Instant::now() < end, "the app doesn't end");
@@ -548,8 +598,9 @@ impl Program<'_> {
 
     /// Ends it as a crash would.
     pub fn crash(mut self) {
-        self.child.kill().expect("it runs");
-        let _ = self.child.wait();
+        let child = self.child.as_mut().expect("it runs");
+        child.kill().expect("it runs");
+        let _ = child.wait();
         self.is_noticed();
     }
 
@@ -561,7 +612,9 @@ impl Program<'_> {
 
 impl Drop for Program<'_> {
     fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        if let Some(child) = &mut self.child {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
     }
 }

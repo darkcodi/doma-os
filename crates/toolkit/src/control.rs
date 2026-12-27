@@ -89,6 +89,11 @@ pub trait Control: Debug + Same + 'static {
         self.focusable()
     }
 
+    /// Whether it gets [`Input::KeyUp`] while it has the keyboard.
+    fn hears_key_up(&self) -> bool {
+        false
+    }
+
     /// The pointer over this control.
     fn cursor(&self) -> Cursor {
         Cursor::Default
@@ -297,7 +302,8 @@ pub enum Input {
     },
     Key(KeyPress),
     /// The key with this [`KeyPress::code`] was let go. Only a control that asked for [all keys](InputCx::all_keys) hears
-    /// that. Keys that are still held when it gets [`Input::Blur`] are let go somewhere else.
+    /// that, or one that [wants to](Control::hears_key_up). Keys that are still held when it gets [`Input::Blur`] are let go
+    /// somewhere else.
     KeyUp(u32),
     /// `Return` or `Esc`, after no button of the window wanted it. A field tells the app then.
     Unused(KeyPress),
@@ -383,6 +389,7 @@ pub(crate) enum Ask {
     CloseMenus,
     Copy(String),
     Paste,
+    PasteMarked,
     /// See [`InputCx::reveal`].
     Reveal(Rect),
     ScrollBy {
@@ -538,6 +545,12 @@ impl InputCx<'_> {
     /// Asks for the clipboard. It comes as [`Input::Paste`].
     pub fn paste(&mut self) {
         self.asks.push(Ask::Paste);
+    }
+
+    /// Asks for what is selected somewhere, in this program or another one, which is what the middle button pastes. It comes
+    /// as [`Input::Paste`], and nothing comes if nothing is selected.
+    pub fn paste_marked(&mut self) {
+        self.asks.push(Ask::PasteMarked);
     }
 
     /// The place in the whole content, for a control that scrolls its own. `None` where no content is.

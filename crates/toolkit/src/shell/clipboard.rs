@@ -10,8 +10,11 @@ use calloop::{
     channel::{Channel, Event, Sender, channel},
 };
 use rustix::event::{PollFd, PollFlags, poll};
-use smithay_client_toolkit::data_device_manager::{
-    ReadPipe, WritePipe, data_offer::SelectionOffer, data_source::CopyPasteSource,
+use smithay_client_toolkit::{
+    data_device_manager::{
+        ReadPipe, WritePipe, data_offer::SelectionOffer, data_source::CopyPasteSource,
+    },
+    primary_selection::selection::PrimarySelectionSource,
 };
 
 use super::{CLIPBOARD_PATIENCE, Shell};
@@ -25,6 +28,7 @@ enum Pasted {
     Text(String),
     Files(&'static str, Vec<u8>),
     Nothing,
+    Marked(Option<String>),
 }
 
 /// More than this isn't text that somebody wants to paste.
@@ -33,6 +37,8 @@ const MOST: u64 = 16 * 1024 * 1024;
 pub(super) struct Clipboard {
     /// What this app copied. Dropping the source would empty the clipboard.
     pub own: Option<(CopyPasteSource, Carried)>,
+    /// What is selected here, for the middle button.
+    pub marked: Option<(PrimarySelectionSource, Carried)>,
     pasted: Sender<Pasted>,
     arriving: Option<Channel<Pasted>>,
 }
@@ -42,6 +48,7 @@ impl Default for Clipboard {
         let (pasted, arriving) = channel();
         Clipboard {
             own: None,
+            marked: None,
             pasted,
             arriving: Some(arriving),
         }
@@ -58,6 +65,7 @@ impl Clipboard {
                 Event::Msg(Pasted::Text(text)) => shell.host.pasted(&text),
                 Event::Msg(Pasted::Files(kind, data)) => shell.host.pasted_files(kind, &data),
                 Event::Msg(Pasted::Nothing) => shell.host.nothing_pasted(),
+                Event::Msg(Pasted::Marked(text)) => shell.host.pasted_marked(text.as_deref()),
                 Event::Closed => {}
             })
             .map(|_| ())
@@ -76,6 +84,50 @@ impl Shell {
         let source = manager.create_copy_paste_source(&self.qh, carried.kinds());
         source.set_selection(device, serial);
         self.clipboard.own = Some((source, carried));
+    }
+
+    pub(super) fn offer_marked(&mut self, text: String) {
+        let (Some(manager), Some(seat), Some(serial)) = (&self.marking, &self.seat, self.serial)
+        else {
+            return;
+        };
+        let Some(device) = &seat.marking else { return };
+        let carried = Carried::text(text);
+        let source = manager.create_selection_source(&self.qh, carried.kinds());
+        source.set_selection(device, serial);
+        self.clipboard.marked = Some((source, carried));
+    }
+
+    /// What the middle button pastes.
+    pub(super) fn paste_marked(&mut self) {
+        let own = self.clipboard.marked.as_ref().map(|(_, own)| own);
+        let own = TEXT.iter().find_map(|form| own?.data(form));
+        let offer = self
+            .seat
+            .as_ref()
+            .and_then(|seat| seat.marking.as_ref()?.data().selection_offer());
+        let pipe = offer.filter(|_| own.is_none()).and_then(|offer| {
+            let is_there =
+                |form: &&str| offer.with_mime_types(|kinds| kinds.iter().any(|kind| kind == *form));
+            let form = TEXT.iter().find(|form| is_there(form))?;
+            offer.receive(form.to_string()).ok()
+        });
+        let pasted = self.clipboard.pasted.clone();
+        std::thread::spawn(move || {
+            let text = match own {
+                Some(own) => Some(String::from_utf8_lossy(&own).into_owned()),
+                None => pipe.and_then(read_text),
+            };
+            let _ = pasted.send(Pasted::Marked(text));
+        });
+    }
+
+    /// Another program pastes what is selected here.
+    pub(super) fn give_marked(&self, form: &str, pipe: WritePipe) {
+        let own = self.clipboard.marked.as_ref();
+        if let Some(data) = own.and_then(|(_, carried)| carried.data(form)) {
+            std::thread::spawn(move || write_all(pipe, &data));
+        }
     }
 
     pub(super) fn paste(&mut self) {

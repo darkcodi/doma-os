@@ -1726,6 +1726,7 @@ dependencies = [
  "vello_cpu",
  "wayland-client",
  "wayland-protocols",
+ "xkbcommon 0.8.0",
  "zbus",
 ]
 

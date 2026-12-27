@@ -56,6 +56,14 @@ pub struct Scroll {
     pub when_needed: bool,
     /// Only a part of the content exists: see [`Virtual`].
     pub part: Option<Virtual>,
+    /// Where it is from now on, in physical pixels from the top. For content that moves by itself, such as lines that are
+    /// written while somebody reads the ones before. People scroll it all the same: [`ViewCx::scroll_place`] says where to.
+    ///
+    /// [`ViewCx::scroll_place`]: crate::ViewCx::scroll_place
+    pub to: Option<i32>,
+    /// How high a line is, in physical pixels, for content that should begin with a whole one after each step of the wheel
+    /// or the arrows.
+    pub line: Option<i32>,
 }
 
 /// Says that the children are only the part of a long content that shows. Physical pixels, because thousands of

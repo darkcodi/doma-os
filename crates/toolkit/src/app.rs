@@ -104,6 +104,13 @@ pub trait App: Sized + 'static {
         false
     }
 
+    /// Whether it goes on when the desktop is replaced by a newer one. Its windows open there again, and it keeps everything
+    /// else. Other apps end, and the session manager starts them again with what they [saved](App::save). That isn't enough
+    /// for an app with other programs in it, such as a terminal.
+    fn outlives_desktop(&self) -> bool {
+        false
+    }
+
     /// What the app needs to show the same windows after it was stopped and started again, maybe in another version.
     /// Comes back in [`Start::saved`]. Unsaved text belongs here too. Sizes, scroll positions and the keyboard
     /// focus are saved by the toolkit.
@@ -673,6 +680,23 @@ impl ViewCx<'_> {
         crate::control::px(logical, self.scale)
     }
 
+    /// Where a scroll view is and how large the part of its content is that shows, in physical pixels. `None` before it was
+    /// shown for the first time.
+    pub fn scroll_place(&self, scroll_id: &str) -> Option<(Point, Size)> {
+        let (at, port, _) = self.scrolled.get(scroll_id)?;
+        Some((*at, *port))
+    }
+
+    /// Says which part of its content this view knows of, for one that is [put](crate::Scroll::to) somewhere. The view is
+    /// made again when more than that shows.
+    pub fn knows_part(&self, scroll_id: &str, part: Range<i32>) {
+        self.told.borrow_mut().push(Told::Part {
+            id: scroll_id.to_string(),
+            part,
+            across: false,
+        });
+    }
+
     /// The part of a scroll view's content that shows, with a little more on both sides, in physical pixels. The
     /// view is made again when more than that shows. Lists use it to make only the rows that are needed.
     pub fn visible(&self, scroll_id: &str) -> Range<i32> {
@@ -708,7 +732,7 @@ impl ViewCx<'_> {
     }
 
     /// The room of a scroll view, with that of its bars. The view is made again when that is different.
-    pub(crate) fn room(&self, scroll_id: &str) -> Size {
+    pub fn room(&self, scroll_id: &str) -> Size {
         let window = || Size::new(self.px(self.size.0), self.px(self.size.1));
         let room = self
             .scrolled
@@ -828,6 +852,7 @@ pub(crate) enum Wish<M> {
         message: M,
     },
     Copy(Carried),
+    OfferMarked(String),
     PasteFiles {
         window: String,
     },
@@ -936,6 +961,11 @@ impl<M: Send + 'static> Cx<'_, M> {
     /// Puts files or something else on the clipboard, such as [`Carried::taken`].
     pub fn copy_as(&mut self, carried: Carried) {
         self.wishes.push(Wish::Copy(carried));
+    }
+
+    /// Offers what was just selected to the middle button, here and in other programs. The clipboard stays as it is.
+    pub fn offer_marked(&mut self, text: impl Into<String>) {
+        self.wishes.push(Wish::OfferMarked(text.into()));
     }
 
     /// Asks for the files on the clipboard. They come as [`What::PasteFiles`](crate::What::PasteFiles) from this window.

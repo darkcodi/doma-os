@@ -189,6 +189,10 @@ impl App for Sample {
         name.strip_prefix("Row ")?.parse().ok()
     }
 
+    fn outlives_desktop(&self) -> bool {
+        std::env::var_os("SAMPLE_STAYS").is_some()
+    }
+
     fn save(&self) -> Value {
         json!({ "clicks": self.clicks, "from-another-version": [1, 2, 3] })
     }

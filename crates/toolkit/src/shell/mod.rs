@@ -9,6 +9,7 @@ mod desktop;
 mod drag;
 mod handlers;
 mod input;
+mod next;
 mod once;
 mod surfaces;
 mod writing;
@@ -38,13 +39,17 @@ use smithay_client_toolkit::{
     compositor::CompositorState,
     data_device_manager::DataDeviceManagerState,
     output::OutputState,
+    primary_selection::PrimarySelectionManagerState,
     registry::RegistryState,
     seat::SeatState,
     session_lock::{SessionLock, SessionLockState},
     shell::{wlr_layer::LayerShell, xdg::XdgShell},
     shm::Shm,
 };
-use wayland_client::{Connection, QueueHandle, globals::registry_queue_init};
+use wayland_client::{
+    Connection, EventQueue, QueueHandle,
+    globals::{GlobalList, registry_queue_init},
+};
 use wayland_protocols::{
     wp::{
         fractional_scale::v1::client::wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1,
@@ -126,16 +131,32 @@ fn run_with<A: App>(
             if let Err(error) = listen(&shell.events) {
                 tracing::warn!("Nobody can ask this app to open something: {error}");
             }
-            shell.settle();
-            if shell.exit.is_none() {
-                let run = events.run(None, &mut shell, Shell::settle);
-                if let Err(error) = run {
-                    // The compositor is gone. The session manager starts the app again once there is another one.
-                    tracing::info!("The desktop is gone: {error}");
-                    let _ = shell.save_now();
+            loop {
+                shell.settle();
+                if shell.exit.is_none() && !shell.is_gone {
+                    let run = events.run(None, &mut shell, Shell::settle);
+                    if let Err(error) = run {
+                        // The compositor is gone. The session manager starts the app again once there is another one.
+                        tracing::info!("The desktop is gone: {error}");
+                        let _ = shell.save_now();
+                        shell.is_gone = true;
+                    }
+                }
+                if !shell.is_gone || shell.exit.is_some() {
+                    break;
+                }
+                if !shell.host.outlives_desktop() || !next::is_there() {
                     // Also for the lock screen: the next compositor starts covered, and the session manager starts
                     // the next lock screen.
                     shell.exit.get_or_insert(0);
+                    break;
+                }
+                match shell.go_on(info.id) {
+                    Ok(next) => shell = next,
+                    Err(problem) => {
+                        eprintln!("{}: {problem}", info.name);
+                        return problem.code();
+                    }
                 }
             }
             shell.end()
@@ -162,6 +183,7 @@ pub(crate) struct Shell {
     locks: SessionLockState,
     lock: Option<SessionLock>,
     copying: Option<DataDeviceManagerState>,
+    marking: Option<PrimarySelectionManagerState>,
     activation: Option<ActivationState>,
     viewporter: Option<WpViewporter>,
     fractions: Option<WpFractionalScaleManagerV1>,
@@ -195,6 +217,10 @@ pub(crate) struct Shell {
     state_file: Option<PathBuf>,
     /// Ends the loop.
     stop: LoopSignal,
+    /// What listens to the desktop, for as long as that is there.
+    links: Vec<RegistrationToken>,
+    /// The desktop has ended, and this program goes on with the next one.
+    is_gone: bool,
     /// What the program ends with, once it is over.
     exit: Option<u8>,
 }
@@ -209,15 +235,8 @@ fn start<A: App>(
     if let Err(error) = end_on_signals(&handle) {
         tracing::warn!("This program can't save when it is told to stop: {error}");
     }
-    let client = doma_desktop::Client::connect(info.id, env!("CARGO_PKG_VERSION"))?;
     let failed = |error: &dyn std::fmt::Display| Problem::Loop(error.to_string());
-
-    let conn = connect()?;
-    let (globals, queue) =
-        registry_queue_init(&conn).map_err(|error| Problem::Global(error.to_string()))?;
-    let qh: QueueHandle<Shell> = queue.handle();
-    let lacks = |error: wayland_client::globals::BindError| Problem::Global(error.to_string());
-
+    let link = Link::new(info.id)?;
     let place = LookPlace::find();
     let state_file = state_file(info.id);
     let saved = state_file.as_deref().map(read_state).unwrap_or_default();
@@ -233,7 +252,71 @@ fn start<A: App>(
     )?;
     let (ping, pings) = make_ping().map_err(|error| failed(&error))?;
     host.set_waker(Arc::new(move || ping.ping()));
+    // The message itself is in the app's mailbox. This only wakes the loop.
+    handle
+        .insert_source(pings, |(), (), _| {})
+        .map_err(|error| failed(&error))?;
+    match place.watch() {
+        Ok(Some(watch)) => {
+            let source = Generic::new(watch, Interest::READ, Mode::Level);
+            handle
+                .insert_source(source, |_, watch, shell: &mut Shell| {
+                    if watch.changed()
+                        && let Err(problem) = shell.host.reload_look()
+                    {
+                        eprintln!("The look stays as it was. {problem}");
+                    }
+                    Ok(PostAction::Continue)
+                })
+                .map_err(|error| failed(&error))?;
+        }
+        Ok(None) => {}
+        Err(error) => tracing::warn!("Changes of the look won't show by themselves: {error}"),
+    }
+    let shell = show_on(link, host, state_file, handle, events.get_signal())?;
+    Ok((events, shell))
+}
 
+/// A connection to the desktop that nothing was done with yet.
+struct Link {
+    client: Option<doma_desktop::Client>,
+    conn: Connection,
+    globals: GlobalList,
+    queue: EventQueue<Shell>,
+}
+
+impl Link {
+    fn new(app: &str) -> Result<Link, Problem> {
+        let client = doma_desktop::Client::connect(app, env!("CARGO_PKG_VERSION"))?;
+        let conn = connect()?;
+        let (globals, queue) =
+            registry_queue_init(&conn).map_err(|error| Problem::Global(error.to_string()))?;
+        Ok(Link {
+            client,
+            conn,
+            globals,
+            queue,
+        })
+    }
+}
+
+/// Shows an interface on the desktop, and hears from there what happens to it.
+fn show_on(
+    link: Link,
+    host: Host,
+    state_file: Option<PathBuf>,
+    handle: LoopHandle<'static, Shell>,
+    stop: LoopSignal,
+) -> Result<Shell, Problem> {
+    let Link {
+        client,
+        conn,
+        globals,
+        mut queue,
+    } = link;
+    let qh: QueueHandle<Shell> = queue.handle();
+    let lacks = |error: wayland_client::globals::BindError| Problem::Global(error.to_string());
+    let failed = |error: &dyn std::fmt::Display| Problem::Loop(error.to_string());
     let mut shell = Shell {
         registry: RegistryState::new(&globals),
         seats: SeatState::new(&globals, &qh),
@@ -245,6 +328,7 @@ fn start<A: App>(
         locks: SessionLockState::new(&globals, &qh),
         lock: None,
         copying: DataDeviceManagerState::bind(&globals, &qh).ok(),
+        marking: PrimarySelectionManagerState::bind(&globals, &qh).ok(),
         activation: ActivationState::bind(&globals, &qh).ok(),
         viewporter: globals.bind(&qh, 1..=1, ()).ok(),
         fractions: globals.bind(&qh, 1..=1, ()).ok(),
@@ -272,7 +356,9 @@ fn start<A: App>(
             .ok()
             .filter(|token| !token.is_empty()),
         state_file,
-        stop: events.get_signal(),
+        stop,
+        links: Vec::new(),
+        is_gone: false,
         exit: None,
         conn: conn.clone(),
         qh,
@@ -280,47 +366,28 @@ fn start<A: App>(
     };
 
     // Everything that can wake the app up.
-    // The message itself is in the app's mailbox. This only wakes the loop.
-    handle
-        .insert_source(pings, |(), (), _| {})
-        .map_err(|error| failed(&error))?;
     shell
         .clipboard
         .listen(&handle)
         .map_err(|error| failed(&error))?;
     if let Some(client) = client {
-        let desktop = desktop::Desktop::new(client, &handle).map_err(|error| failed(&error))?;
+        let (desktop, link) =
+            desktop::Desktop::new(client, &handle).map_err(|error| failed(&error))?;
         shell.desktop = Some(desktop);
+        shell.links.push(link);
     }
-    match place.watch() {
-        Ok(Some(watch)) => {
-            let source = Generic::new(watch, Interest::READ, Mode::Level);
-            handle
-                .insert_source(source, |_, watch, shell: &mut Shell| {
-                    if watch.changed()
-                        && let Err(problem) = shell.host.reload_look()
-                    {
-                        eprintln!("The look stays as it was. {problem}");
-                    }
-                    Ok(PostAction::Continue)
-                })
-                .map_err(|error| failed(&error))?;
-        }
-        Ok(None) => {}
-        Err(error) => tracing::warn!("Changes of the look won't show by themselves: {error}"),
-    }
-    let mut queue = queue;
     // The displays and seats that are there already.
     for _ in 0..2 {
         queue
             .roundtrip(&mut shell)
             .map_err(|error| Problem::Global(error.to_string()))?;
     }
-    WaylandSource::new(conn, queue)
+    let wayland = WaylandSource::new(conn, queue)
         .insert(handle)
         .map_err(|error| failed(&error))?;
+    shell.links.push(wayland);
     shell.read_displays();
-    Ok((events, shell))
+    Ok(shell)
 }
 
 /// Saves and ends when the session manager or a terminal says so.
@@ -346,6 +413,7 @@ fn end_on_signals(events: &LoopHandle<'static, Shell>) -> Result<(), String> {
                 _ = int.recv() => {}
             }
             stop.ping();
+            next::give_up();
         }
     });
     events
@@ -391,7 +459,7 @@ impl Shell {
         // Whoever types the secret before the desktop has said that it is locked still gets in: the unlocking follows
         // once it has.
         let unlocks = self.exit == Some(0) && self.lock.is_some() && !self.host.wants_lock();
-        if self.exit.is_some() && !unlocks {
+        if (self.exit.is_some() || self.is_gone) && !unlocks {
             self.stop.stop();
             self.stop.wakeup();
         }
@@ -408,6 +476,8 @@ impl Shell {
             Request::Resize(id) => self.resize(id),
             Request::Cursor(id, cursor) => self.set_cursor(id, cursor),
             Request::Copy(carried) => self.copy(carried),
+            Request::OfferMarked(text) => self.offer_marked(text),
+            Request::PasteMarked => self.paste_marked(),
             Request::PasteFiles => self.paste_files(),
             Request::Paste => self.paste(),
             Request::Token(asked) => self.ask_token(asked),
@@ -478,6 +548,26 @@ impl Shell {
             .inspect_err(|error| {
                 tracing::warn!("{} can't be written: {error}", file.display());
             })
+    }
+
+    /// Takes the interface to the next desktop.
+    fn go_on(mut self, app: &str) -> Result<Shell, Problem> {
+        for link in self.links.drain(..) {
+            self.events.remove(link);
+        }
+        if let Some((_, alarm)) = self.alarm.take() {
+            self.events.remove(alarm);
+        }
+        // Whatever hangs on the old connection goes with it, but not the interface.
+        let Shell {
+            mut host,
+            state_file,
+            events,
+            stop,
+            ..
+        } = self;
+        host.open_again();
+        show_on(Link::new(app)?, host, state_file, events, stop)
     }
 
     fn end(mut self) -> ExitCode {

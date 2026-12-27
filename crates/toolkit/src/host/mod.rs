@@ -55,6 +55,10 @@ pub(crate) enum Request {
     Resize(WinId),
     Cursor(WinId, Cursor),
     Copy(Carried),
+    /// Something was selected, for the middle button.
+    OfferMarked(String),
+    /// Answer with [`Host::pasted_marked`].
+    PasteMarked,
     /// Answer with [`Host::pasted_files`].
     PasteFiles,
     /// Answer with [`Host::pasted`].
@@ -238,6 +242,8 @@ enum Alarm {
     Glide(WinId),
     Tip,
     Save,
+    /// Something changes all the time, and somebody reads the window meanwhile.
+    Look,
 }
 
 /// Where the time comes from. Tests hold it still.
@@ -301,6 +307,8 @@ pub(crate) struct Host {
     pasting: Vec<(WinId, u64, bool)>,
     /// The windows that asked for files.
     pasting_files: Vec<WinId>,
+    /// Who waits for what is selected somewhere.
+    pasting_marked: Option<(WinId, u64)>,
     holds: Holds,
     /// Names and sizes in logical pixels.
     displays: Vec<Display>,
@@ -366,6 +374,7 @@ impl Host {
             mods: Mods::NONE,
             pasting: Vec::new(),
             pasting_files: Vec::new(),
+            pasting_marked: None,
             holds: Holds::default(),
             displays,
             keyboard: Keyboard::default(),
@@ -491,6 +500,7 @@ impl Host {
             Alarm::Bar(win) => self.repeat_bar(win),
             // The next picture moves it.
             Alarm::Glide(_) => {}
+            Alarm::Look => {}
             Alarm::Tip => self.show_tip(),
             Alarm::Save => self.requests.push(Request::Save),
         }
@@ -528,6 +538,7 @@ impl Host {
             match wish {
                 Wanted::After { time, token } => self.alarm(time, Alarm::App(token)),
                 Wanted::Copy(carried) => self.requests.push(Request::Copy(carried)),
+                Wanted::OfferMarked(text) => self.requests.push(Request::OfferMarked(text)),
                 Wanted::PasteFiles { window } => {
                     if let Some(at) = self.with_key(&window) {
                         self.pasting_files.push(self.wins[at].id);
@@ -822,6 +833,50 @@ impl Host {
             self.displays = displays;
             self.stale = true;
             self.house();
+        }
+    }
+
+    /// Wakes up after this time to describe a window that has no picture yet.
+    #[cfg_attr(not(feature = "shell"), allow(dead_code))]
+    pub fn look_again(&mut self, after: Duration) {
+        if !self.alarms.iter().any(|(_, alarm)| *alarm == Alarm::Look) {
+            self.alarm(after, Alarm::Look);
+        }
+    }
+
+    #[cfg_attr(not(feature = "shell"), allow(dead_code))]
+    pub fn outlives_desktop(&self) -> bool {
+        self.app.outlives_desktop() && !self.quitting
+    }
+
+    /// The desktop is gone, and there is another one. All windows open there as they were.
+    #[cfg_attr(not(feature = "shell"), allow(dead_code))]
+    pub fn open_again(&mut self) {
+        self.hide_tip();
+        self.close_menus();
+        self.drag = None;
+        self.mods = Mods::NONE;
+        self.describing = false;
+        self.pasting.clear();
+        self.pasting_files.clear();
+        self.pasting_marked = None;
+        // What the last one was asked for is of no use to this one.
+        self.requests.clear();
+        for at in 0..self.wins.len() {
+            let id = self.wins[at].id;
+            self.stop_gliding(id);
+            self.pointer_left(id);
+            self.set_active(id, false);
+            let win = &mut self.wins[at];
+            win.opened = false;
+            win.held = None;
+            win.fingers = None;
+            win.display = None;
+            // It isn't a new window, so it stays as large as it was.
+            win.resized = win.spec.resizable;
+            win.needs(Mark::State);
+            self.damage_all(id);
+            self.requests.push(Request::Open(id));
         }
     }
 
