@@ -263,10 +263,10 @@ pub enum News {
         turn: u64,
         counts: Vec<(OsString, Option<u64>)>,
     },
-    /// Bytes that are free where a folder is.
+    /// Bytes that are free where a folder is, if anybody knows.
     Free {
         folder: PathBuf,
-        bytes: u64,
+        bytes: Option<u64>,
     },
     /// The folders in a folder, and whether there are folders in them.
     Branch {

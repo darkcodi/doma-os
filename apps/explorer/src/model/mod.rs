@@ -943,7 +943,7 @@ impl Explorer {
                     .map(|(key, _)| key.to_owned())
                     .collect();
                 for key in there {
-                    self.frame_mut(&key).free = Some(bytes);
+                    self.frame_mut(&key).free = bytes;
                 }
             }
             News::Branch { folder, inside } => self.has_branch(folder, inside),

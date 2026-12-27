@@ -220,6 +220,20 @@ fn one_window_goes_from_folder_to_folder_and_back() {
 }
 
 #[test]
+fn free_space_is_only_said_of_the_drive_that_shows() {
+    let mut s = home();
+    s.open("~");
+    let free = |s: &Stage| s.files.frame("~").free.is_some();
+    assert!(free(&s));
+    for elsewhere in ["explorer.up", "explorer.trash", "explorer.cleared-away"] {
+        s.click("~", elsewhere);
+        assert!(!free(&s), "{elsewhere}");
+        s.click("~", "explorer.home");
+        assert!(free(&s));
+    }
+}
+
+#[test]
 fn a_folder_that_shows_comes_to_the_front_and_another_window_is_a_choice() {
     let mut s = home();
     s.open("~");

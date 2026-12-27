@@ -147,15 +147,13 @@ impl Hands {
         Ok(match ask {
             Ask::Read { folder, turn } => Box::new(move |tell| {
                 let result = read::read(&folder, &Stop::default()).map_err(|e| e.0);
-                let free = read::free(&folder);
+                let bytes = read::free(&folder);
                 tell(News::Read {
                     folder: folder.clone(),
                     turn,
                     result,
                 });
-                if let Some(bytes) = free {
-                    tell(News::Free { folder, bytes });
-                }
+                tell(News::Free { folder, bytes });
             }),
             Ask::Find {
                 folder,

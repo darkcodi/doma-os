@@ -412,7 +412,7 @@ impl Explorer {
     }
 
     /// The drive that a path is on. `None` is this computer's own.
-    fn drive_at(&self, path: &Path) -> Option<&str> {
+    pub(super) fn drive_at(&self, path: &Path) -> Option<&str> {
         let holds = |drive: &&Drive| {
             let place = drive.mounted.as_deref();
             place.is_some_and(|place| is_in(path, place))

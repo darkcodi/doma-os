@@ -368,7 +368,17 @@ impl Explorer {
             }),
             Place::Cleared => Show::Cleared(ClearedList::default()),
         };
+        // On the same drive, the number stays until there is a new one.
+        let same_drive = match (&place, self.place(key)) {
+            (Place::Folder(new), Some(Place::Folder(old))) => {
+                self.drive_at(new) == self.drive_at(&old)
+            }
+            _ => false,
+        };
         let frame = self.frame_mut(key);
+        if !same_drive {
+            frame.free = None;
+        }
         frame.renaming = None;
         frame.search = None;
         // The way to it is open in the tree, unless somebody has closed the tree at the top.
