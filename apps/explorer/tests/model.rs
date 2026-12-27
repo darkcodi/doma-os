@@ -1061,6 +1061,22 @@ fn the_trash_gives_files_and_their_rules_back() {
     assert_eq!(s.service.kept(), ["~/Projects", "~/Documents"]);
 }
 
+/// Both at once, and the rule would go away right after it was written. The next restart would erase the folder.
+#[test]
+fn a_folder_that_comes_back_at_once_is_kept_again_only_after_that_has_stopped() {
+    let mut s = home();
+    s.open("~");
+    s.open("doma:explorer/trash");
+    s.hold(|ask| matches!(ask, Ask::StopKeeping(_)));
+    s.choose("~", "Documents", "explorer.move-to-trash");
+    s.select("trash", &["0"]);
+    s.click("trash", "trash.put-back");
+    assert!(s.exists("~/Documents"));
+    s.release();
+    s.settle();
+    assert_eq!(s.service.kept(), ["~/Projects", "~/Documents"]);
+}
+
 #[test]
 fn emptying_the_trash_asks_and_erases_only_what_was_there() {
     let mut s = home();

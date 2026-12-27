@@ -491,7 +491,7 @@ impl Explorer {
             .collect();
         self.apply(&[path.to_owned()], changes);
         for folder in kept {
-            self.ask(Ask::StopKeeping(folder));
+            self.ask_to_stop_keeping(folder);
         }
     }
 }

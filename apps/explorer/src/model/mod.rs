@@ -116,6 +116,8 @@ pub struct Explorer {
     /// Folders that stay until the next restart only.
     lapsing: BTreeSet<String>,
     keeping: BTreeMap<String, Keeping>,
+    /// How often the service was asked to stop keeping a folder, and hasn't answered.
+    stopping: BTreeMap<String, usize>,
     /// Jobs that were heard of before anybody said whose they are.
     early_jobs: HashMap<String, doma_bus::types::Job>,
     relocations: Vec<Relocation>,
@@ -171,6 +173,7 @@ impl Explorer {
             status_is_old: false,
             lapsing: BTreeSet::new(),
             keeping: BTreeMap::new(),
+            stopping: BTreeMap::new(),
             early_jobs: HashMap::new(),
             relocations: Vec::new(),
             leftovers: BTreeSet::new(),

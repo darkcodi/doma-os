@@ -163,8 +163,17 @@ impl Explorer {
     pub(super) fn start_keeping(&mut self, short: String) {
         if !self.keeping.contains_key(&short) {
             self.keeping.insert(short.clone(), Keeping::new());
-            self.ask(Ask::Keep(short));
+            // Somebody took it out of the Trash again at once. The service does both at the same time, so the rule would go
+            // away after it was written, and the folder with the next restart.
+            if !self.stopping.contains_key(&short) {
+                self.ask(Ask::Keep(short));
+            }
         }
+    }
+
+    pub(super) fn ask_to_stop_keeping(&mut self, short: String) {
+        *self.stopping.entry(short.clone()).or_default() += 1;
+        self.ask(Ask::StopKeeping(short));
     }
 
     pub(super) fn keep_started(&mut self, folder: &str, job: Result<String, String>) {
@@ -375,11 +384,22 @@ impl Explorer {
         let own = folders.into_iter().filter(|short| rules.has_rule(short));
         let own: Vec<String> = own.collect();
         for short in own {
-            self.ask(Ask::StopKeeping(short));
+            self.ask_to_stop_keeping(short);
         }
     }
 
     pub(super) fn has_stopped_keeping(&mut self, folder: &str, result: Result<(), String>) {
+        if let Some(left) = self.stopping.get_mut(folder) {
+            *left -= 1;
+            if *left == 0 {
+                self.stopping.remove(folder);
+                if self.keeping.contains_key(folder) {
+                    // Wanted again since, so whether it has stopped makes no difference.
+                    self.ask(Ask::Keep(folder.to_owned()));
+                    return;
+                }
+            }
+        }
         match result {
             Ok(()) => {
                 // Says when the files go. Until then, nothing changes for them.
@@ -473,7 +493,7 @@ impl Explorer {
     fn finish_relocation(&mut self, relocation: Relocation) {
         self.ask(Ask::Finish(relocation.work));
         for rule in &relocation.old_rules {
-            self.ask(Ask::StopKeeping(rule.clone()));
+            self.ask_to_stop_keeping(rule.clone());
         }
         self.entries_follow(&relocation.from, &relocation.to);
         self.moved(&relocation.from, &relocation.to);
