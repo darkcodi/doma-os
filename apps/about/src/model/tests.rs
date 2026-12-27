@@ -386,7 +386,7 @@ fn a_newer_version_is_taken_and_then_built() {
     let newer_one = desk.about.newer(&now).unwrap();
     assert_eq!(newer_one.title, "Doma 1.0.1 is available");
     let text =
-        "Fixes the slider for the volume. The download is about 130 MB. Checked today 14:03.";
+        "Fixes the slider for the volume. The download is about 130\u{a0}MB. Checked today 14:03.";
     assert_eq!((newer_one.text.as_str(), newer_one.update), (text, true));
 
     assert_eq!((newer_one.percent, newer_one.stop), (None, None));
@@ -399,7 +399,7 @@ fn a_newer_version_is_taken_and_then_built() {
     desk.news(News::StatusChanged);
     let text = desk.about.newer(&now).unwrap().text;
     assert!(
-        text.contains("Doma’s part of the download is about 130 MB."),
+        text.contains("Doma’s part of the download is about 130\u{a0}MB."),
         "{text}"
     );
 

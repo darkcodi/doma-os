@@ -16,8 +16,8 @@ use doma_updates::catalog::{Catalog, FILE};
 use doma_updates::updates::trial::{Bench, link, note, try_out};
 use doma_updates::updates::world::{Commit, Entry, Latest, Pinned, Release};
 use doma_updates::updates::{
-    Error, Found, Inside, Lock, Now, Places, Quiet, Watch, World, builds_at, is_due, is_for,
-    is_released, lock_for, look, prepare, settle,
+    Error, Found, Inside, Internet, Lock, Now, Places, Quiet, Watch, World, builds_at, is_due,
+    is_for, is_released, lock_for, look, prepare, settle,
 };
 use jiff::Timestamp;
 use serde_json::{Value, json};
@@ -547,12 +547,13 @@ fn a_check_asks_only_for_what_it_does_not_know() {
     let owner = Owner::new();
     let mut world = Recorded::new();
     owner.look(&world).unwrap();
-    assert_eq!(world.times("commits"), 1);
+    assert_eq!(world.times("commits Some"), 1);
     owner.look(&world).unwrap();
-    assert_eq!(world.times("commits"), 1, "it was read already");
+    assert_eq!(world.times("commits"), 2, "it was read already");
     // The next version comes after the one that is known, so only what is between them is read.
     let next = "4".repeat(40);
     world.newest.clone_from(&next);
+    world.time += 1;
     owner.look(&world).unwrap();
     let asked = world.asked.lock().unwrap().join("\n");
     assert!(
@@ -578,7 +579,7 @@ fn versions_that_lie_far_apart_are_one_line() {
         ("Apps and the system", "17 October", "23 December")
     );
     let asked = world.asked.lock().unwrap().join("\n");
-    assert!(asked.contains("commits None"), "{asked}");
+    assert!(!asked.contains("commits Some"), "{asked}");
     // Whoever wants them gets to know which ones they are.
     let found = owner.get(&Recorded::new()).unwrap();
     assert!(names(&found.list).starts_with(&["neovim", "google-chrome"]));
@@ -1633,4 +1634,34 @@ fn another_build_comes_with_its_own_versions_unless_the_present_ones_are_newer()
     assert_eq!(with(&"6".repeat(40), NEW_TIME).revision(), Some(OLD));
     // It lists this one. The recorded release was made with it, only at another time.
     assert_eq!(with(OLD, NEW_TIME).time(), NEW_TIME);
+}
+
+/// What a check costs somebody who is on the internet through a phone. To count the bytes, give it a network of its own:
+///
+/// ```sh
+/// pasta --config-net -- sh -c 'updates-… --ignored a_real_check --nocapture; cat /sys/class/net/*/statistics/rx_bytes'
+/// ```
+#[test]
+#[ignore = "asks the real servers"]
+fn a_real_check() {
+    let owner = Owner::new();
+    let build = "https://github.com/darkcodi/doma-os#main";
+    let from = std::env::var("DOMA_TEST_FROM").unwrap_or(DOMA_1_0.into());
+    let (_, locked) = doma(&from, None, "darkcodi");
+    let original = json!({"owner": "darkcodi", "ref": "main", "repo": "doma-os", "type": "github"});
+    let packages = std::env::var("DOMA_TEST_PACKAGES").unwrap_or(OLD.into());
+    let lock = Lock::of_build(&own_lock(&packages, OLD_TIME), original, locked).unwrap();
+    fs::write(owner.profile().join("flake.lock"), lock.to_bytes()).unwrap();
+    let world = Internet::new("git".into(), "/nowhere/nix".into(), owner.places().state);
+    for round in ["first", "again"] {
+        let before = std::time::Instant::now();
+        let found = owner.asking(build, |now| {
+            look(now, Timestamp::now(), &owner.places(), &world, &Quiet)
+        });
+        let found = found.unwrap();
+        println!("{round}: {:.1?}", before.elapsed());
+        for update in found.shown(build, owner.lock().as_deref()).list {
+            println!("  {update:?}");
+        }
+    }
 }

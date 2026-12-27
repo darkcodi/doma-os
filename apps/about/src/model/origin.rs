@@ -513,6 +513,8 @@ impl About {
         }
         let news = update.text.as_deref().map(|text| cut(text, LONGEST_NEWS));
         // Other things that are newer come along, and nobody knows how much they are.
+        // The number and its unit stay on one line.
+        let size = |bytes| size(bytes).replace(' ', "\u{a0}");
         let download = match (updates.download, update.download) {
             (Some(all), _) => Some(format!("The download is about {}.", size(all))),
             (None, Some(doma)) => Some(format!(

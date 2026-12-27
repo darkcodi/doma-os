@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(super) struct Read {
     pub from: String,
     pub to: String,
-    /// When `to` was made, in seconds since 1970. `None` if it is no newer than `from`.
+    /// When `to` was made, in seconds since 1970.
     pub time: Option<i64>,
     /// All of them were read. If they are too many, only the time was asked for.
     pub whole: bool,

@@ -47,8 +47,8 @@ use world::{Latest, Release};
 /// One look a day is enough, however often somebody signs in.
 const EVERY: i64 = 20 * 60 * 60;
 
-/// In seconds. What people write about nixpkgs in one day is some 60 KB. After more days than this, a check says only that
-/// there is something newer.
+/// In seconds. What people write about nixpkgs in one day is some 50 KB. If more time than this lies between two versions, a
+/// check says only that there is something newer.
 const FAR: i64 = 14 * 24 * 60 * 60;
 
 /// In the source of a Doma build: what its finished programs are, and how large (`nix/programs.sh`).
@@ -186,7 +186,7 @@ pub fn look(
 
     watch.say("Looking for new versions", None);
     let mut known = before.as_ref().and_then(|before| before.read.clone());
-    let packages = newest_packages(&present, &next, &mut known, at, world, watch)?;
+    let packages = newest_packages(&present, &next, &mut known, world, watch)?;
     stop(watch)?;
     let revision = |lock: &Lock| lock.packages()?.revision().map(str::to_owned);
     let same_packages = packages.is_none() && revision(&next) == revision(&present);
@@ -201,7 +201,7 @@ pub fn look(
             let to = to.or_else(|| revision(&next)).unwrap_or_default();
             // Doma can bring a package set that isn't in the channel yet.
             let read = known.take().filter(|read| read.to == to);
-            let read = read.or_else(|| read_news(&from, &to, None, at, world, watch).ok());
+            let read = read.or_else(|| read_news(&from, &to, None, world, watch).ok());
             stop(watch)?;
             list.extend(rough_differences(now, &from, read.as_ref(), places));
             compare::arrange(&mut list);
@@ -717,7 +717,6 @@ fn newest_packages(
     present: &Lock,
     next: &Lock,
     known: &mut Option<Read>,
-    at: Timestamp,
     world: &dyn World,
     watch: &dyn Watch,
 ) -> Result<Option<Release>, Error> {
@@ -738,7 +737,7 @@ fn newest_packages(
     // Another channel has a history of its own.
     let same = lock::channel(&from.original).as_ref() == Some(&channel);
     let read = match same {
-        true => read_news(&from, &release.revision, known.take(), at, world, watch),
+        true => read_news(&from, &release.revision, known.take(), world, watch),
         false => only_the_time(&from, &release.revision, world, watch),
     };
     let read = match read {
@@ -764,7 +763,6 @@ fn read_news(
     from: &Input,
     to: &str,
     known: Option<Read>,
-    at: Timestamp,
     world: &dyn World,
     watch: &dyn Watch,
 ) -> Result<Read, Error> {
@@ -781,13 +779,18 @@ fn read_news(
             news: News::default(),
         },
     };
+    // First only when it was made. How much there is to read depends on that.
+    let alone = only_the_time(from, to, world, watch)?;
     let since = read.time.unwrap_or(0);
-    if !world::is_commit(&read.to) || at.as_second() - since > FAR {
-        return only_the_time(from, to, world, watch);
+    let far = alone
+        .time
+        .is_none_or(|time| time <= since || time - since > FAR);
+    if far || !world::is_commit(&read.to) {
+        return Ok(alone);
     }
+    stop(watch)?;
     let commits = world.commits(Some(&read.to), to, watch)?;
-    let newest = commits.iter().find(|commit| commit.id == to);
-    read.time = newest.map(|commit| commit.time);
+    read.time = alone.time;
     read.news.add(&commits);
     read.to = to.into();
     Ok(read)
