@@ -45,6 +45,8 @@ impl Bench {
             greeter: at("greeter"),
             programs: at("programs"),
             apps: at("apps"),
+            profiles: at("profiles"),
+            firmware: at("efivars"),
         };
         let (service, news) = Service::new(places);
         service.reload().unwrap();

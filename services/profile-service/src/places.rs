@@ -26,6 +26,10 @@ pub struct Places {
     pub programs: PathBuf,
     /// The owner's links to sets of apps. See [`crate::sets`].
     pub apps: PathBuf,
+    /// The system profile and its generations. It says what starts by default.
+    pub profiles: PathBuf,
+    /// The variables of the firmware, a file for each.
+    pub firmware: PathBuf,
 }
 
 /// `/etc/doma/system.json`
@@ -53,6 +57,16 @@ impl Places {
             None => None,
         };
         let persistent = PathBuf::from(persistent.unwrap_or_else(|| "/persistent".into()));
+        // The versions of the computer aren't those of a screen on it.
+        let on_a_screen = std::env::var_os("DOMA_SCREEN").and(home.parent());
+        let computers = |usual: &str, name: &str| match on_a_screen {
+            Some(folder) => folder.join(name),
+            None => usual.into(),
+        };
+        let (profiles, firmware) = (
+            computers("/nix/var/nix/profiles", "profiles"),
+            computers("/sys/firmware/efi/efivars", "efivars"),
+        );
         let program = doma_beside::program().map_err(Failure::io("/proc/self/exe"))?;
         let state = or("DOMA_STATE", ".local/state/doma");
         let owner = std::env::var_os("USER").filter(|name| !name.is_empty());
@@ -75,6 +89,8 @@ impl Places {
             greeter: persistent.join("doma/greeter"),
             programs: program.parent().unwrap_or(Path::new("/")).to_owned(),
             apps,
+            profiles,
+            firmware,
         })
     }
 
@@ -188,6 +204,8 @@ mod tests {
             greeter: "/persistent/doma/greeter".into(),
             programs: "/bin".into(),
             apps: "/apps".into(),
+            profiles: "/profiles".into(),
+            firmware: "/efivars".into(),
         };
         assert_eq!(places.at_home("~/Sample"), Path::new("/home/amber/Sample"));
         assert_eq!(places.at_home("~/"), Path::new("/home/amber"));

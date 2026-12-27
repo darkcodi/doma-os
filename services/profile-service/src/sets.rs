@@ -349,6 +349,8 @@ mod tests {
                 greeter: at("greeter"),
                 programs: at("bin"),
                 apps: at("apps/amber"),
+                profiles: at("profiles"),
+                firmware: at("efivars"),
             };
             Here { folder, places }
         }

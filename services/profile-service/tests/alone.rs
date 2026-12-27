@@ -35,6 +35,8 @@ async fn build_gets_the_apps_and_nothing_else_does() {
         greeter: computer.outside("greeter"),
         programs: computer.outside("programs"),
         apps: computer.outside("apps/amber"),
+        profiles: computer.outside("profiles"),
+        firmware: computer.outside("efivars"),
     };
     let (service, mut news) = Service::new(places);
     service.reload().unwrap();

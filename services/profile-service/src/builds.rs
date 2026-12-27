@@ -15,6 +15,7 @@ use crate::places::{Places, boot, git_key, write_whole};
 use crate::service::{Loaded, News, Now, Service, this_computer};
 use crate::sets::{self, Set};
 use doma_activation_helper::flake::{Machine, Passwords};
+use doma_activation_helper::generations;
 use doma_activation_helper::helper::prepared_id_with;
 use doma_activation_helper::initrd::{self, Part};
 use doma_activation_helper::machine::{self as systems_here, Differs};
@@ -182,8 +183,13 @@ impl Ready {
 
     /// Whether it is still there. On a virtual screen, no system is ever on a disk.
     pub fn is_there(&self, places: &Places) -> bool {
-        self.system.exists() || !places.recorded("setup.json").exists()
+        is_on_the_disk(places, &self.system)
     }
+}
+
+/// Whether a system is still on the disk. On a virtual screen, none ever is.
+pub fn is_on_the_disk(places: &Places, system: &Path) -> bool {
+    system.exists() || !places.recorded("setup.json").exists()
 }
 
 pub type Systems = BTreeMap<String, Ready>;
@@ -398,35 +404,52 @@ impl Running {
         Ok(running)
     }
 
-    fn read_system(places: &Places, loaded: &Loaded) -> Result<Running> {
+    /// The same for another system on the disk, without a look at the profile. `None` if it doesn't say what it was made from.
+    pub fn of_system(places: &Places, system: &Path) -> Option<Running> {
+        let its = Places {
+            system: system.to_owned(),
+            ..places.clone()
+        };
+        let mut running = Running::recorded(&its)?;
+        let apps = &mut running.setup.software.apps;
+        *apps = apps::running(&its, apps);
+        running.needs = apps::needs(&its);
+        Some(running)
+    }
+
+    /// What the system says, with the apps that it was built with.
+    fn recorded(places: &Places) -> Option<Running> {
         let recorded = |name: &str| std::fs::read(places.recorded(name)).ok();
-        if let Some(setup) = recorded("setup.json")
-            && let Ok(setup) = serde_json::from_slice(&setup)
-        {
-            let manifest: Value = recorded("snapshot.json")
-                .and_then(|text| serde_json::from_slice(&text).ok())
-                .unwrap_or_default();
-            let of_snapshot = manifest["files"]["flake.lock"]["sha256"].as_str();
-            // The first profile starts with the lock file that the system itself brings. It pins the same versions as the
-            // one in the snapshot, in other words.
-            let brought = recorded("flake.lock").map(|lock| hash(&lock));
-            let wanted = std::fs::read(places.profile.join("flake.lock"));
-            let same = brought.is_some() && brought == wanted.ok().map(|lock| hash(&lock));
-            let lock = match of_snapshot {
-                Some(lock) if !same => Some(lock.to_owned()),
-                _ => brought,
-            };
-            let mut hardware = running_hardware(places);
-            if let Some(hardware) = &mut hardware {
-                hardware.displays.clear();
-            }
-            return Ok(Running {
-                setup,
-                lock,
-                hardware,
-                from_folder: manifest["build"]["from"] == "folder",
-                needs: None,
-            });
+        let setup = serde_json::from_slice(&recorded("setup.json")?).ok()?;
+        let manifest: Value = recorded("snapshot.json")
+            .and_then(|text| serde_json::from_slice(&text).ok())
+            .unwrap_or_default();
+        let of_snapshot = manifest["files"]["flake.lock"]["sha256"].as_str();
+        // The first profile starts with the lock file that the system itself brings. It pins the same versions as the one in
+        // the snapshot, in other words.
+        let brought = recorded("flake.lock").map(|lock| hash(&lock));
+        let wanted = std::fs::read(places.profile.join("flake.lock"));
+        let same = brought.is_some() && brought == wanted.ok().map(|lock| hash(&lock));
+        let lock = match of_snapshot {
+            Some(lock) if !same => Some(lock.to_owned()),
+            _ => brought,
+        };
+        let mut hardware = running_hardware(places);
+        if let Some(hardware) = &mut hardware {
+            hardware.displays.clear();
+        }
+        Some(Running {
+            setup,
+            lock,
+            hardware,
+            from_folder: manifest["build"]["from"] == "folder",
+            needs: None,
+        })
+    }
+
+    fn read_system(places: &Places, loaded: &Loaded) -> Result<Running> {
+        if let Some(running) = Running::recorded(places) {
+            return Ok(running);
         }
         if let Ok(text) = std::fs::read(Running::path(places))
             && let Ok(running) = serde_json::from_slice(&text)
@@ -587,8 +610,17 @@ pub fn on_the_disk(places: &Places) -> doma_activation_helper::places::Places {
     doma_activation_helper::places::Places {
         running: places.system.clone(),
         booted: places.system.with_file_name("booted-system"),
+        profiles: places.profiles.clone(),
+        firmware: places.firmware.clone(),
         ..doma_activation_helper::places::Places::default()
     }
+}
+
+/// The generation that starts by default, and its system. `None` if nobody can say that, as on a virtual screen.
+pub fn by_default(places: &Places) -> Option<(u64, PathBuf)> {
+    let here = on_the_disk(places);
+    let number = generations::default(&here)?;
+    Some((number, here.profile().canonicalize().ok()?))
 }
 
 /// Why a system that is ready can only start with a restart. `None` if it can take over right away.
@@ -1427,6 +1459,8 @@ mod tests {
             greeter: at("greeter"),
             programs: at("bin"),
             apps: at("apps"),
+            profiles: at("profiles"),
+            firmware: at("efivars"),
         };
         std::fs::create_dir(at("profile")).unwrap();
         std::fs::write(at("profile/flake.lock"), "{}").unwrap();

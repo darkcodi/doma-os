@@ -21,7 +21,7 @@ const REMEMBERED: usize = 100;
 pub struct Jobs {
     list: Mutex<List>,
     tell: Teller,
-    /// One has ended.
+    /// Something has ended, also what isn't a job.
     ended: Notify,
     /// Something has begun, also what isn't a job.
     began: Notify,
@@ -418,6 +418,32 @@ impl Jobs {
         }
     }
 
+    /// Does something after everything that goes on now, and only as long as nothing else begins. `None` if something has. Then
+    /// the work was dropped. It counts as something [beside](Jobs::beside) the jobs.
+    pub async fn at_the_end<T>(self: &Arc<Self>, work: impl Future<Output = T>) -> Option<T> {
+        loop {
+            let ended = self.ended.notified();
+            let mut ended = std::pin::pin!(ended);
+            ended.as_mut().enable();
+            if self.beside.load(Ordering::SeqCst) == 0 && !self.is_any_running(&[]) {
+                break;
+            }
+            ended.await;
+        }
+        let _beside = self.beside();
+        let began = self.began.notified();
+        let mut began = std::pin::pin!(began);
+        began.as_mut().enable();
+        if self.is_any_running(&[]) {
+            return None;
+        }
+        tokio::select! {
+            biased;
+            () = began => None,
+            done = work => Some(done),
+        }
+    }
+
     /// The ID of a job of this kind that is going on.
     pub fn running(&self, kind: &str) -> Option<String> {
         let list = self.list();
@@ -532,6 +558,7 @@ pub struct Beside(Arc<Jobs>);
 impl Drop for Beside {
     fn drop(&mut self) {
         self.0.beside.fetch_sub(1, Ordering::SeqCst);
+        self.0.ended.notify_waiters();
     }
 }
 
@@ -667,6 +694,36 @@ mod tests {
             tokio::time::timeout(Duration::from_secs(20), async { tokio::join!(work, start) });
         assert_eq!(done.await.unwrap().0, None);
         assert!(jobs.is_any_running(&["push", "keep"]) && !jobs.is_any_running(&["push"]));
+    }
+
+    #[tokio::test]
+    async fn some_work_comes_after_everything_else() {
+        let (jobs, _news) = jobs();
+        let (first, second) = (Arc::new(Notify::new()), jobs.beside());
+        let goes_on = Arc::clone(&first);
+        jobs.start(Order::new("keep", ""), |_| async move {
+            goes_on.notified().await;
+            Ok(Value::Null)
+        });
+        let work = jobs.at_the_end(async { jobs.unless_busy(async {}).await });
+        let others = async {
+            tokio::task::yield_now().await;
+            drop(second);
+            tokio::task::yield_now().await;
+            first.notify_one();
+        };
+        let both = async { tokio::join!(work, others) };
+        let done = tokio::time::timeout(Duration::from_secs(20), both).await;
+        // Nobody clears away what it has just made.
+        assert_eq!(done.unwrap().0, Some(None));
+        let work = jobs.at_the_end(std::future::pending::<()>());
+        let start = async {
+            tokio::task::yield_now().await;
+            jobs.start(Order::new("keep", ""), |_| std::future::pending())
+        };
+        let both = async { tokio::join!(work, start) };
+        let done = tokio::time::timeout(Duration::from_secs(20), both).await;
+        assert_eq!(done.unwrap().0, None);
     }
 
     #[tokio::test]

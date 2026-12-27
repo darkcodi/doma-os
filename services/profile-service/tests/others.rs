@@ -65,6 +65,8 @@ impl Computer {
             greeter: folder.path().join("greeter"),
             programs: folder.path().join("build/bin"),
             apps: folder.path().join("apps"),
+            profiles: folder.path().join("profiles"),
+            firmware: folder.path().join("efivars"),
         };
         for (path, text) in files {
             write(places.profile.join(path), text);

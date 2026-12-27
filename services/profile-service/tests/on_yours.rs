@@ -69,6 +69,8 @@ impl Me {
             greeter: place.path("greeter"),
             programs: place.path("build/bin"),
             apps: place.path("apps"),
+            profiles: place.path("profiles"),
+            firmware: place.path("efivars"),
             home,
         };
         let own = "home/amber/.config/doma";
