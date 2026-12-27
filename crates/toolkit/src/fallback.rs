@@ -11,12 +11,16 @@ use parley::fontique::{Collection, FallbackKey, GenericFamily, Language, Script}
 use crate::look::Look;
 
 const EMOJI: &str = "Noto Color Emoji";
+/// For signs that nothing of Doma's has, such as ❯ and ✗, which are common in a terminal. NixOS installs the first ones. The
+/// last one has pictures in places that Unicode leaves free, for whoever has installed it.
+const SIGNS: [&str; 3] = ["DejaVu Sans Mono", "DejaVu Sans", "Symbols Nerd Font Mono"];
 
 /// What was looked for already. Whatever wasn't there won't be there the next time either.
 #[derive(Default)]
 pub(crate) struct Fallbacks {
     east_asian: bool,
     emoji: bool,
+    signs: bool,
 }
 
 /// What a text has in it besides letters that the look's own fonts know.
@@ -26,6 +30,7 @@ struct Needs {
     hangul: bool,
     han: bool,
     emoji: bool,
+    signs: bool,
 }
 
 impl Needs {
@@ -47,7 +52,11 @@ impl Needs {
                 | 0xfe30..=0xfe4f
                 | 0xff00..=0xffef
                 | 0x20000..=0x3ffff => needs.han = true,
-                0x2600..=0x27bf | 0xfe0f | 0x1f000..=0x1faff => needs.emoji = true,
+                0x2600..=0x27bf => (needs.emoji, needs.signs) = (true, true),
+                0xfe0f | 0x1f000..=0x1faff => needs.emoji = true,
+                0x2196..=0x25ff | 0x27c0..=0x2bff | 0xe000..=0xf8ff | 0xf0000..=0xfffff => {
+                    needs.signs = true;
+                }
                 _ => {}
             }
         }
@@ -90,6 +99,21 @@ impl Fallbacks {
             load(EMOJI, &font_folders(), collection);
             if let Some(family) = collection.family_id(EMOJI) {
                 collection.set_generic_families(GenericFamily::Emoji, std::iter::once(family));
+            }
+        }
+        if needs.signs && !std::mem::replace(&mut self.signs, true) {
+            let folders = font_folders();
+            let usual = for_the_rest(look).into_iter();
+            let families = usual.chain(SIGNS).filter_map(|name| {
+                if collection.family_id(name).is_none() {
+                    load(name, &folders, collection);
+                }
+                collection.family_id(name)
+            });
+            let families: Vec<_> = families.collect();
+            // A sign counts as a part of the words around it, and as Latin if there are none.
+            for script in [*b"Latn", *b"Zyyy", *b"Zzzz"] {
+                collection.set_fallbacks(Script::from_bytes(script), families.iter().copied());
             }
         }
         if !(needs.kana || needs.hangul || needs.han) {
@@ -237,6 +261,8 @@ mod tests {
         let chinese = Needs::of("中文");
         assert!(chinese.han && !chinese.kana);
         assert!(Needs::of("Done 🎉").emoji);
+        assert!(Needs::of("❯ ls").signs);
+        assert!(!Needs::of("日本語").signs);
     }
 
     #[test]
