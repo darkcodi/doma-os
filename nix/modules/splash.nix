@@ -83,7 +83,12 @@ in
     };
     systemd = {
       services = {
-        greetd.serviceConfig.ExecStartPre = [ "-${plymouth} deactivate" ];
+        greetd.serviceConfig = {
+          # Otherwise it waits until nothing else starts any more, for up to six seconds, and once more for the line below. That
+          # is for programs whose text would mix with that of the system.
+          Type = lib.mkForce "simple";
+          ExecStartPre = [ "-${plymouth} deactivate" ];
+        };
         plymouth-quit = {
           wantedBy = lib.mkForce [ ];
           serviceConfig.ExecStart = [
