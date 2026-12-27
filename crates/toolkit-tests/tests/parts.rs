@@ -36,6 +36,24 @@ fn a_bar_sits_at_its_corner_and_is_as_high_as_its_content() {
     assert!(bar.repaint("bar").largest_difference <= 2);
 }
 
+/// Each request wakes the compositor, and the taskbar wakes up for much that doesn't change its place.
+#[test]
+fn a_bar_says_where_it_is_only_when_that_changes() {
+    let stage = Stage::new("1000x700");
+    stage.listen();
+    let bar = stage.start_part("bar", "bar");
+    bar.idle();
+    let before = stage.asked_for("set_anchor");
+    assert!(before > 0, "the bar has said it once");
+    for _ in 0..5 {
+        bar.sync();
+    }
+    assert_eq!(stage.asked_for("set_anchor"), before);
+
+    click(&stage, &bar, "part.more");
+    assert!(stage.asked_for("set_anchor") > before, "it is higher now");
+}
+
 #[test]
 fn a_bar_moves_even_if_it_looks_the_same() {
     let stage = Stage::new("1000x700");

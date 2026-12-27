@@ -116,6 +116,21 @@ impl Stage {
         self.folder.path().join("state")
     }
 
+    /// Writes down what the programs that start from here on ask of the compositor.
+    pub fn listen(&self) {
+        std::fs::write(self.requests(), "").expect("a file in our own folder");
+    }
+
+    /// How often programs have asked for this so far, such as `set_anchor`.
+    pub fn asked_for(&self, request: &str) -> usize {
+        let requests = std::fs::read_to_string(self.requests()).expect("somebody listens");
+        requests.matches(&format!(".{request}(")).count()
+    }
+
+    fn requests(&self) -> PathBuf {
+        self.folder.path().join("requests")
+    }
+
     pub fn start(&self) -> Program<'_> {
         let program = self.spawn("sample", "main", &[]);
         program.greet();
@@ -148,6 +163,10 @@ impl Stage {
         let mut command = Command::new(sample);
         if self.look_folder().exists() {
             command.env("DOMA_LOOK", self.look_folder());
+        }
+        // As WAYLAND_DEBUG=client prints them.
+        if let Ok(requests) = std::fs::File::options().append(true).open(self.requests()) {
+            command.env("WAYLAND_DEBUG", "client").stderr(requests);
         }
         let child = command
             .args(args)

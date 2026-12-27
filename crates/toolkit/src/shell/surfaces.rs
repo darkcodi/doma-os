@@ -68,6 +68,19 @@ pub(super) struct Shown {
     pub all_keys: bool,
     /// The size that the compositor was asked for. For bars and for what hangs on a window.
     asked: Option<(u32, u32)>,
+    /// What the compositor was told about a bar. Telling it again would only wake it up.
+    dress: Option<Dress>,
+}
+
+/// Where a bar is and how large.
+#[derive(Clone, Copy, PartialEq)]
+struct Dress {
+    layer: WaylandLayer,
+    anchor: Anchor,
+    margin: [i32; 4],
+    keeps_free: i32,
+    keyboard: KeyboardInteractivity,
+    size: (u32, u32),
 }
 
 impl Drop for Shown {
@@ -211,6 +224,7 @@ impl Shell {
             inhibitor: None,
             all_keys: false,
             asked: at_least_one(size).filter(|_| hangs),
+            dress: None,
         };
         let is_lock = matches!(shown.role, Role::Lock(_));
         self.shown.push(shown);
@@ -397,7 +411,7 @@ impl Shell {
         ))
     }
 
-    /// Tells the compositor where a bar is and how large.
+    /// Tells the compositor where a bar is and how large, if that is news.
     fn dress_bar(&mut self, id: WinId) {
         let (Some(at), Some(win)) = (self.shown(id), self.host.win(id)) else {
             return;
@@ -411,8 +425,6 @@ impl Shell {
             .zip(bar.sides)
             .filter(|(_, held)| *held)
             .fold(Anchor::empty(), |all, (side, _)| all | side);
-        layer.set_layer(on_wayland(bar.layer));
-        layer.set_anchor(anchor);
         let display = self.host.display_of(win);
         let margin = |side: usize| {
             let along = if side.is_multiple_of(2) {
@@ -428,17 +440,6 @@ impl Shell {
             // The room for the shadow is outside.
             own.round() as i32 - win.around[side]
         };
-        layer.set_margin(margin(0), margin(1), margin(2), margin(3));
-        layer.set_exclusive_zone(if bar.keeps_free < 0.0 {
-            -1
-        } else {
-            bar.keeps_free.round() as i32
-        });
-        layer.set_keyboard_interactivity(match bar.keyboard {
-            BarKeyboard::None => KeyboardInteractivity::None,
-            BarKeyboard::OnDemand => KeyboardInteractivity::OnDemand,
-            BarKeyboard::Exclusive => KeyboardInteractivity::Exclusive,
-        });
         let (width, height) = win.canvas_logical();
         let stretches = |a: usize, b: usize| bar.sides[a] && bar.sides[b];
         let fixed = matches!(win.spec.size, Extent::Fixed(..));
@@ -455,8 +456,34 @@ impl Shell {
                 (height as u32).max(1)
             },
         );
+        let dress = Dress {
+            layer: on_wayland(bar.layer),
+            anchor,
+            margin: [0, 1, 2, 3].map(margin),
+            keeps_free: if bar.keeps_free < 0.0 {
+                -1
+            } else {
+                bar.keeps_free.round() as i32
+            },
+            keyboard: match bar.keyboard {
+                BarKeyboard::None => KeyboardInteractivity::None,
+                BarKeyboard::OnDemand => KeyboardInteractivity::OnDemand,
+                BarKeyboard::Exclusive => KeyboardInteractivity::Exclusive,
+            },
+            size,
+        };
+        if self.shown[at].dress == Some(dress) {
+            return;
+        }
+        let [top, right, bottom, left] = dress.margin;
+        layer.set_layer(dress.layer);
+        layer.set_anchor(dress.anchor);
+        layer.set_margin(top, right, bottom, left);
+        layer.set_exclusive_zone(dress.keeps_free);
+        layer.set_keyboard_interactivity(dress.keyboard);
         layer.set_size(size.0, size.1);
         self.shown[at].asked = Some(size);
+        self.shown[at].dress = Some(dress);
     }
 
     fn open_lock(&mut self, surface: &WlSurface, key: &str) -> Option<SessionLockSurface> {
