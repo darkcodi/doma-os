@@ -103,10 +103,12 @@ impl Catalog {
         // Firefox if it is there, and otherwise the first that says it is one.
         let usual = self.installed().find(|app| app.id.contains("firefox"));
         let same = || self.installed().find(|app| app.kind == Some(Kind::Browser));
-        let browser = usual.or_else(same).cloned().map(|app| App {
+        // Firefox has an icon that everybody knows. The globe stands for any other.
+        let globe = |app: &App| App {
             icon: Icon::look("browser"),
-            ..app
-        });
+            ..app.clone()
+        };
+        let browser = usual.cloned().or_else(|| same().map(globe));
         Catalog::own("explorer")
             .into_iter()
             .chain(browser)
@@ -252,5 +254,17 @@ mod tests {
             of("org.mozilla.firefox", Kind::Browser),
         ]);
         assert_eq!(ids(&all), ["explorer", "org.mozilla.firefox", "terminal"]);
+
+        let icon = |id: &str| {
+            let icon = Icon::look(id);
+            let browser = App {
+                icon,
+                ..of(id, Kind::Browser)
+            };
+            Catalog::new(vec![browser]).quick()[1].icon.clone()
+        };
+        assert_eq!(icon("firefox"), Icon::look("firefox"));
+        assert_eq!(icon("firefox-esr"), Icon::look("firefox-esr"));
+        assert_eq!(icon("chromium"), Icon::look("browser"));
     }
 }
