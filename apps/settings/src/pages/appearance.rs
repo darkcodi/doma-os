@@ -357,7 +357,7 @@ impl Appearance {
             None => {
                 let name = file.file_name().unwrap_or_default().to_string_lossy();
                 self.problem = Some(format!(
-                    "“{name}” isn't a picture that Doma can show. Choose a JPEG or PNG file."
+                    "“{name}” isn't a picture that Doma can show. Choose another one."
                 ));
             }
         }
@@ -686,7 +686,7 @@ mod tests {
         assert!(room.bench.fake.sent("apply").is_empty());
         assert_eq!(
             room.problem().unwrap(),
-            "“Our boat.jpg” isn't a picture that Doma can show. Choose a JPEG or PNG file."
+            "“Our boat.jpg” isn't a picture that Doma can show. Choose another one."
         );
         room.act(|page, desk, cx| page.choose("harbor", desk, cx));
         room.bench.settle();

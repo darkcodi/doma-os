@@ -16,6 +16,7 @@ base64 = "0.23"
 doma-bus.workspace = true
 doma-desktop.workspace = true
 doma-look.workspace = true
+doma-pictures.workspace = true
 doma-platform.workspace = true
 doma-profile.workspace = true
 doma-secrets.workspace = true
@@ -34,6 +35,7 @@ zbus.workspace = true
 zeroize = "1.9"
 
 [dev-dependencies]
+doma-picture-reader.workspace = true
 doma-screens = { workspace = true, default-features = false }
 tempfile.workspace = true
 toml.workspace = true

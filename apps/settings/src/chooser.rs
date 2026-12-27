@@ -211,10 +211,7 @@ fn list(folder: &Path, wanted: Wanted) -> Result<Listing, String> {
 
 /// By its name. Whether it really is one shows when it is decoded.
 pub fn is_picture(name: &str) -> bool {
-    name.rsplit_once('.').is_some_and(|(stem, end)| {
-        !stem.is_empty()
-            && ["jpg", "jpeg", "png", "svg"].contains(&end.to_ascii_lowercase().as_str())
-    })
+    doma_pictures::can_show(Path::new(name))
 }
 
 /// By its first line. Nothing else of the file is read.
