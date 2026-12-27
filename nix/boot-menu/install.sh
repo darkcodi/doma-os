@@ -16,6 +16,10 @@ kernel=${DOMA_SYS:-/sys}
 folder=$partition/EFI/doma
 say() { echo "Doma's menu before the start: $*" >&2; }
 
+# systemd starts this again if the file is there at the end (`nix/modules/boot-menu.nix`). So it goes before the list is read:
+# whatever comes after that gets a turn of its own.
+[ "$what" != names ] || rm --force "$versions-changed" || true
+
 # A new version and a new name can come at the same time.
 exec 9< "$partition"
 flock --timeout 60 9

@@ -1,6 +1,6 @@
 //! What the versions are called in History, for the menu before the start (`crates/boot-menu`).
 //!
-//! The names come from the owner's repository, which this program can't read, so the profile service says them. Three files
+//! The names come from the owner's repository, which this program can't read, so the profile service says them. Four files
 //! in the helper's folder:
 //!
 //! - `names.json` has the name of each version that has one.
@@ -10,6 +10,7 @@
 //!   from. First comes a line for each version of the system, with its number, when it was made, and its name. Then comes the
 //!   number that a start without a choice leads to, and a line for each commit whose system is on the disk: its number, the
 //!   version that has its system, when it was made, and its name.
+//! - `versions-changed` is empty. It is there from a new list until `install.sh` begins to read it.
 //!
 //! ```text
 //! version 12 2026-12-26 14:05 Remote sign-in
@@ -23,7 +24,7 @@
 //! that is private (docs/SECURITY.md, "What anybody can read").
 
 use crate::change::{write_text, write_whole};
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::generations::{self, Generation};
 use crate::journal::Journal;
 use crate::machine::text;
@@ -33,6 +34,7 @@ use jiff::tz::TimeZone;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt::Write;
+use std::fs::File;
 use std::path::{Path, PathBuf};
 
 /// More letters than the menu ever has room for.
@@ -155,6 +157,12 @@ fn place(places: &Places) -> PathBuf {
     places.state.join("offers.json")
 }
 
+/// Says that the menu doesn't have the list yet. systemd looks for this file whenever `install.sh` has ended
+/// (`nix/modules/boot-menu.nix`). It wouldn't see that the list itself has changed in the meantime.
+pub fn changed(places: &Places) -> PathBuf {
+    places.state.join("versions-changed")
+}
+
 /// One line for the menu: what it is about, the day and the time, and a name.
 fn line(list: &mut String, begin: &str, made: Timestamp, zone: &TimeZone, name: &str) {
     let made = made
@@ -201,10 +209,14 @@ impl Names {
         let mut list = self.list(all, &zone);
         list += &Offers::read(places).list(places, all, &Journal::read(places), &zone);
         let place = places.state.join("versions");
-        match text(&place) {
-            Some(there) if there == list => Ok(()),
-            _ => write_text(&place, &list),
+        if text(&place).is_some_and(|there| there == list) {
+            return Ok(());
         }
+        write_text(&place, &list)?;
+        // Only now, because whoever takes it away reads the list after that.
+        let changed = changed(places);
+        File::create(&changed).map_err(|error| Error::io(&changed, error))?;
+        Ok(())
     }
 
     /// The newest first.
@@ -344,6 +356,7 @@ mod tests {
         names.say(&all, &[(1, "Harbor".into()), (2, "Terminal".into())]);
         names.write(&places, &all).unwrap();
         assert!(list().contains("Harbor") && list().contains("Terminal"));
+        std::fs::remove_file(changed(&places)).expect("nothing says that the list is new");
 
         // Nothing new isn't written again: something waits for a change of this file.
         let place = places.state.join("versions");
@@ -356,11 +369,13 @@ mod tests {
             std::fs::metadata(&place).unwrap().modified().unwrap(),
             before
         );
+        assert!(!changed(&places).exists());
 
         // Number 2 is another system now.
         let all = versions(&[(1, "a"), (2, "c")]);
         Names::read(&places).write(&places, &all).unwrap();
         assert!(list().contains("Harbor") && !list().contains("Terminal"));
+        assert!(changed(&places).exists());
 
         for broken in ["", "{", "[]", "\u{0}"] {
             std::fs::write(places.state.join("names.json"), broken).unwrap();

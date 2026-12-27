@@ -78,7 +78,15 @@ in
       systemd.paths.doma-boot-menu = {
         description = "Waits for a new name of a version";
         wantedBy = [ "multi-user.target" ];
-        pathConfig.PathChanged = "/var/lib/doma/activation/versions";
+        pathConfig = {
+          # The helper makes this file after each new list, and `install.sh` takes it away before it reads the list. systemd looks
+          # for it again whenever the service has ended. A list that changes while the service runs is nothing that it would see.
+          PathExists = "/var/lib/doma/activation/versions-changed";
+          # A helper from before an update is still running after it, and doesn't know that file.
+          PathChanged = "/var/lib/doma/activation/versions";
+          # If the file can't be taken away, it ends after 200 times and doesn't go on forever.
+          TriggerLimitIntervalSec = "10min";
+        };
       };
       systemd.services.doma-boot-menu = {
         description = "Takes the names of the versions to the menu before the start";

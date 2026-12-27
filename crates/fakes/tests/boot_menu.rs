@@ -3,7 +3,7 @@
 //! happens in between, so the power fails here at every single step.
 
 use doma_activation_helper::change::Changer;
-use doma_activation_helper::names::Offers;
+use doma_activation_helper::names::{self, Offers};
 use doma_activation_helper::places::{Places, Units};
 use doma_boot_menu::entries::{Entry, sort};
 use doma_boot_menu::menu::Menu;
@@ -36,6 +36,11 @@ case $name in
       [ -z "${cut:-}" ] || kill -KILL 0
       echo "cp: error writing '$to': No space left on device" >&2
       exit 1
+    fi
+    # Files that come while the script runs.
+    if [ -d "$HERE/meanwhile" ]; then
+      PATH=$REAL command mv "$HERE/meanwhile"/* "$HERE"
+      PATH=$REAL command rmdir "$HERE/meanwhile"
     fi ;;
 esac
 [ -z "${cut:-}" ] || kill -KILL 0
@@ -509,6 +514,36 @@ fn only_a_partition_with_systemd_boot_and_only_lines_about_versions() {
         .unwrap();
     assert!(!done.status.success());
     assert!(computer.files() == before);
+}
+
+/// systemd doesn't see that the list changes while the script runs. It only looks whether a file is there, each time when the
+/// script has ended.
+#[test]
+fn a_list_that_comes_in_the_meantime_gets_its_turn() {
+    let module = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../nix/modules/boot-menu.nix");
+    let module = fs::read_to_string(module).unwrap();
+    let changed = names::changed(&Places::default());
+    let waits_for = format!("PathExists = \"{}\";", changed.display());
+    assert!(module.contains(&waits_for), "nothing has {waits_for}");
+
+    let computer = Computer::new();
+    computer.run("install", "menu-1.efi");
+    let changed = computer.at("versions-changed");
+    let second = "version 2 2026-12-20 09:12 Terminal\n";
+    fs::create_dir(computer.at("meanwhile")).unwrap();
+    fs::write(computer.at("meanwhile/versions"), second).unwrap();
+    fs::write(computer.at("meanwhile/versions-changed"), "").unwrap();
+    let first = "version 2 2026-12-20 09:12 Printing\n";
+    fs::write(computer.at("versions"), first).unwrap();
+    fs::write(&changed, "").unwrap();
+    // They come with the first copy to the partition, and by then the list has been read.
+    let conf = || fs::read_to_string(computer.at("boot/EFI/doma/menu.conf")).unwrap();
+    computer.run("names", "");
+    assert!(conf().ends_with(first) && !computer.at("meanwhile").exists());
+    assert!(changed.exists(), "nobody would look at the second list");
+    computer.run("names", "");
+    assert!(conf().ends_with(second), "{}", conf());
+    assert!(!changed.exists(), "it would never end");
 }
 
 /// The whole way of a commit: the helper writes it down, the script takes it to the partition, and the menu reads it there.
