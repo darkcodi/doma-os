@@ -714,6 +714,7 @@ async fn get_one(
     app: &str,
     maker: &mut Option<PathBuf>,
 ) -> Result<Value> {
+    let mut turn = None;
     loop {
         job.check()?;
         let (view, maker) = look(service, maker).await?;
@@ -723,12 +724,38 @@ async fn get_one(
         if !view.fits || !view.aims_at(app) {
             return Err(Failure::cancelled());
         }
+        // With many at once, others arrive while this one waits for its turn. So it looks once more then. A set for what was
+        // there before would be made for nothing.
+        let Some(turn) = turn.take() else {
+            let next = async { Ok(service.apps.working_out.lock().await) };
+            turn = Some(job.unless_cancelled(next).await?);
+            continue;
+        };
         let mut apps = view.stays();
         apps.insert(app.to_owned());
-        let set = make(service, job, &maker, &view.asked(&apps), Line::Stands).await?;
+        apps.extend(arrived(service, &view, &maker).await?);
+        let apps = view.asked(&apps);
+        let set = make_in_turn(service, job, &maker, &apps, Line::Stands, turn).await?;
         // If the link leads somewhere else by now, everything is on the disk, and the next round is a short one.
         move_from(service, job, &view, &set).await?;
     }
+}
+
+/// The apps that are on the disk by now and still aren't there, because the link has moved while a set with them was made.
+/// Whoever makes the next set takes all of them along, or each of them would have to make one more.
+async fn arrived(service: &Arc<Service>, view: &View, maker: &Path) -> Result<BTreeSet<String>> {
+    let (mut apps, there) = (view.aim(), view.stays());
+    let maker = maker.to_owned();
+    let find = service.apart(move |service| {
+        let lines = sets::lines(&service.places);
+        let now = service.apps.now();
+        apps.retain(|app| {
+            let is_free = !now.stuck.contains_key(app) && !now.alone.contains(app);
+            is_free && !there.contains(app) && sets::is_here(&lines, &maker, app)
+        });
+        Ok(apps)
+    });
+    find.await
 }
 
 /// Takes out what isn't wanted any more, and brings these back.
@@ -878,6 +905,20 @@ async fn make(
     apps: &[String],
     line: Line,
 ) -> Result<Set> {
+    let next = async { Ok(service.apps.working_out.lock().await) };
+    let turn = job.unless_cancelled(next).await?;
+    make_in_turn(service, job, maker, apps, line, turn).await
+}
+
+/// The same for whoever has the turn to work a set out. The next one gets it as soon as that is done.
+async fn make_in_turn(
+    service: &Arc<Service>,
+    job: &Handle,
+    maker: &Path,
+    apps: &[String],
+    line: Line,
+    turn: tokio::sync::MutexGuard<'_, ()>,
+) -> Result<Set> {
     let (its_maker, its_apps) = (maker.to_owned(), apps.to_vec());
     let find = service.apart(move |service| {
         let places = &service.places;
@@ -893,7 +934,7 @@ async fn make(
     }
     let nix = nix::nix(&service.places)?;
     let plan = job.unless_cancelled(async {
-        let _one = service.apps.working_out.lock().await;
+        let _turn = turn;
         let present = present.as_ref().map(|set| &*set.path);
         let plan = nix.work_out_set(maker, apps, present).await;
         plan.map_err(in_words)

@@ -242,6 +242,23 @@ async fn three_at_once_dont_wait_for_each_other_and_one_can_fail() {
 }
 
 #[tokio::test]
+async fn many_at_once_are_worked_out_hardly_more_than_once_each() {
+    let session = Session::new().await;
+    let computer = &session.computer;
+    let names: Vec<String> = (b'a'..=b'p')
+        .map(|one| format!("app-{}", one as char))
+        .collect();
+    let all: Vec<Change> = names.iter().map(|name| add(name)).collect();
+    computer.asked_nix();
+    computer.apply(&all).await.unwrap();
+    assert_eq!(computer.settled().await.len(), names.len() + 1);
+    let asked = computer.asked_nix();
+    let count = asked.iter().filter(|call| call.starts_with("eval")).count();
+    // If each of them had to begin anew whenever another one is there, it would be more than a hundred.
+    assert!(count <= 2 * names.len(), "{count} times: {asked:#?}");
+}
+
+#[tokio::test]
 async fn what_isnt_wanted_any_more_isnt_downloaded_any_more() {
     let mut session = Session::new().await;
     let computer = &session.computer;
