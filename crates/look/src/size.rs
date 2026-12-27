@@ -49,7 +49,8 @@ sizes! {
         software: SoftwareSize, changes: ChangesSize, history: HistorySize, diff: DiffSize, terminal: TerminalSize, settings: SettingsSize,
         solitaire: SolitaireSize,
         panel: PanelSize, sheets: SheetsSize, sign_in: SignInSize, calculator: CalculatorSize, events: EventsSize, open: OpenSize,
-        system: SystemSize, devices: DevicesSize, minesweeper: MinesweeperSize, paint: PaintSize, viewer: ViewerSize,
+        system: SystemSize, devices: DevicesSize, graph: GraphSize, tasks: TasksSize,
+        minesweeper: MinesweeperSize, paint: PaintSize, viewer: ViewerSize,
     }
     /// Solitaire.
     SolitaireSize {
@@ -214,6 +215,13 @@ sizes! {
     ViewerSize {
         window: [f32; 2], least: [f32; 2], row: f32, gap: f32, properties: f32,
     }
+    /// Lines of what was measured, and the gauge beside them.
+    GraphSize { step: f32, field: f32, gauge_bar: [f32; 2], gauge_gap: f32, gauge_above: f32 }
+    /// Task Manager.
+    TasksSize {
+        least: [f32; 2], new: f32, sum: f32, name: f32, pid: f32, cpu: f32, time: f32, memory: f32, more: f32,
+        status: f32, panel: [f32; 2], gauge: f32, fact: f32,
+    }
     /// Device Manager.
     DevicesSize {
         sum: f32, label: f32, fact: f32,
@@ -238,6 +246,6 @@ sizes! {
         source: [f32; 2], include: [f32; 2],
         rename: [f32; 2],
         notepad: [f32; 2],
-        devices: [f32; 2], events: [f32; 2], device: [f32; 2],
+        devices: [f32; 2], events: [f32; 2], device: [f32; 2], tasks: [f32; 2], process: [f32; 2],
     }
 }

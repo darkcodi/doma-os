@@ -13,12 +13,8 @@ use crate::{
     view::View,
 };
 
-/// How far one value is from the next, and how large a field of the grid is, in logical pixels.
-const STEP: f32 = 2.0;
-const FIELD: f32 = 12.0;
-
 /// Lines of values from 0 to 1, the newest last. It fills the room it gets and shows as many as fit. The first line is in
-/// front. `passed` is how many values there were in all, so that the grid moves along with them.
+/// front. Where a value isn't a number, nothing was measured, and there is a gap. `passed` is how many values there were in all, so that the grid moves along with them.
 ///
 /// ```
 /// use doma_toolkit::{Paint, graph};
@@ -72,8 +68,9 @@ impl Control for Graph {
         let (ground, grid) = (color(Paint::GraphGround), color(Paint::GraphGrid));
         cx.clip(rect);
         cx.fill(rect, ground);
-        let (step, field) = (cx.px(STEP), cx.px(FIELD));
-        let moved = (self.passed % (FIELD / STEP) as usize) as i32 * step;
+        let sizes = &cx.look.size.graph;
+        let (step, field) = (cx.px(sizes.step), cx.px(sizes.field));
+        let moved = (self.passed % (sizes.field / sizes.step).max(1.0) as usize) as i32 * step;
         let mut x = rect.right() - 1 - moved;
         while x >= rect.x {
             cx.fill(Rect::new(x, rect.y, one, rect.height), grid);
@@ -94,6 +91,11 @@ impl Control for Graph {
             for pair in line.windows(2).rev() {
                 if x <= rect.x {
                     break;
+                }
+                // Nobody measured here.
+                if pair.iter().any(|share| share.is_nan()) {
+                    x -= step;
+                    continue;
                 }
                 let (from, to) = (at(pair[0]), at(pair[1]));
                 // Column by column, so that the line is as thick where it is steep.
@@ -133,8 +135,10 @@ impl Control for Gauge {
             Point::new(rect.x + (rect.width - size.width) / 2, below),
             on,
         );
-        let (bar, pitch, wide, gap) = (cx.px(2.0), cx.px(3.0), cx.px(16.0), cx.px(1.0));
-        let top = rect.y + cx.px(6.0);
+        let sizes = &cx.look.size.graph;
+        let ([wide, bar], gap) = (sizes.gauge_bar.map(|px| cx.px(px)), cx.px(sizes.gauge_gap));
+        let pitch = bar + gap;
+        let top = rect.y + cx.px(sizes.gauge_above);
         let count = ((below - cx.px(3.0) - top) / pitch).max(1);
         let lit = (f64::from(self.share.clamp(0.0, 1.0)) * f64::from(count)).ceil() as i32;
         let left = rect.x + (rect.width - 2 * wide - gap) / 2;

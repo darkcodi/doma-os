@@ -895,6 +895,26 @@ line = 1.025              # where the letters stand, from the top of the cell
 rule = 1                  # how thick lines are at this size: those around tables, and below words
 inset = [2, 4]            # between the edge and the cells: above and below, left and right
 
+[size.graph]
+step = 2                  # from one value to the next
+field = 12                # of the grid
+gauge-bar = [16, 2]       # two of them beside each other for each step
+gauge-gap = 1
+gauge-above = 6           # above the bars, and between them and the words
+[size.tasks]              # Task Manager
+least = [430, 330]        # the smallest window
+new = 347                 # the window for a new task
+sum = 110                 # "CPU usage: 76%", at the bottom
+name = 90
+pid = 46
+cpu = 36
+time = 62
+memory = 66
+more = 62                 # a column that somebody has added
+status = 98
+panel = [12, 8]           # inside of a group box: above, and all others
+gauge = 62
+fact = 72                 # "Started by:", before its value
 [size.devices]              # Device Manager
 sum = 176                 # "1 device has a problem", at the bottom
 label = 76                # "Location:", before its value
@@ -1029,3 +1049,5 @@ rename = [364, 128]
 devices = [440, 420]      # Device Manager
 notepad = [560, 430]
 device = [404, 417]       # properties, as large as those of a file
+tasks = [490, 500]        # Task Manager
+process = [380, 440]
