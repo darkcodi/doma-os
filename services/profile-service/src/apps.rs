@@ -352,21 +352,27 @@ pub fn pending(service: &Service, loaded: &Loaded, system: &[Pending]) -> Vec<Pe
         return Vec::new();
     };
     let now = service.apps.now();
+    // How far the next system is, and its snapshot if **Activate** is all that is left to do.
     let with_system = system.first().map(|pending| match pending.state {
-        // It isn't built itself, and has nothing to activate.
-        PendingState::Built | PendingState::Failed => PendingState::Waiting,
-        state => state,
+        // The app isn't built itself.
+        PendingState::Built => (PendingState::Waiting, pending.snapshot.clone()),
+        PendingState::Failed => (PendingState::Waiting, None),
+        state => (state, None),
     });
     let found = view.differences(&loaded.setup).into_iter();
     found
         .map(|difference| {
             let app = difference.key.trim_start_matches("software.apps.");
-            let (state, reason) = match now.stuck.get(app) {
+            let mut snapshot = None;
+            let (state, reason) = match now.why_not(&view, app) {
                 _ if view.held.contains(app) => (PendingState::NeedsRestart, None),
                 _ if view.maker.is_none() => (PendingState::Failed, Some(never_here())),
-                Some(Stuck::Failed(reason)) => match with_system {
+                Some(Stuck::Failed(reason)) => match &with_system {
                     // It comes with the next system.
-                    Some(state) if reason.is_unknown_there() => (state, None),
+                    Some((state, its)) if reason.is_unknown_there() => {
+                        snapshot.clone_from(its);
+                        (*state, None)
+                    }
                     _ => (PendingState::Failed, Some(reason.clone())),
                 },
                 Some(Stuck::Stopped | Stuck::ForNetwork) => (PendingState::Waiting, None),
@@ -377,7 +383,7 @@ pub fn pending(service: &Service, loaded: &Loaded, system: &[Pending]) -> Vec<Pe
             Pending {
                 difference,
                 state,
-                snapshot: None,
+                snapshot,
                 error,
                 log: log.flatten(),
             }
@@ -485,6 +491,16 @@ async fn settle(service: &Arc<Service>) -> Result<()> {
 }
 
 impl State {
+    /// Why nobody works on an app that is missing, or that should be gone. If the whole set couldn't be made, that is the
+    /// reason for every app that has none of its own.
+    fn why_not(&self, view: &View, app: &str) -> Option<&Stuck> {
+        let whole = self.given_up.as_ref().filter(|known| {
+            !view.fits && Some(&known.maker) == view.maker.as_ref() && known.aim == view.aim()
+        });
+        let own = self.stuck.get(app);
+        own.or_else(|| whole.map(|known| &known.why))
+    }
+
     /// `metered` says that every byte costs money, and that nobody has clicked. `known` finds a set that is on the disk, and
     /// `is_here` an app.
     fn plan(
@@ -1150,7 +1166,7 @@ pub fn in_the_question(changes: &[Difference]) -> String {
     }
 }
 
-/// Whatever failed or was stopped is tried once more, whatever it costs.
+/// Whatever failed or was stopped is tried once more, whatever it costs. The next status has it on its way.
 pub fn ask(service: &Service) {
     let mut now = service.apps.now();
     now.stuck.clear();
@@ -1160,6 +1176,19 @@ pub fn ask(service: &Service) {
     now.has_begun = true;
     drop(now);
     service.apps.matter.notify_one();
+    service.tell(News::Status);
+}
+
+/// What a job says that waits for everything. `None` if there is nothing to wait for.
+fn words_for_all(view: &View) -> Option<String> {
+    let get: Vec<String> = view.wanted.difference(&view.there).cloned().collect();
+    let out: Vec<String> = view.there.difference(&view.wanted).cloned().collect();
+    match (&get[..], &out[..]) {
+        ([], []) if view.fits => None,
+        ([_], []) | ([], [_, ..]) => Some(words(&What::Few { get, out })),
+        // All of them can be there, but for another system.
+        _ => Some("Getting your apps ready".into()),
+    }
 }
 
 /// A job that ends when each missing app is there or has failed, or `None` if none is missing. For whoever asks for a build:
@@ -1167,22 +1196,16 @@ pub fn ask(service: &Service) {
 pub async fn wait_for_all(service: &Arc<Service>, loaded: &Arc<Loaded>) -> Result<Option<String>> {
     let its = Arc::clone(loaded);
     let find = service.apart(move |service| {
-        let view = View::of(&service.places, &its.setup.software.apps);
-        // All of them can be there, but for another system.
-        let fits = view.as_ref().is_none_or(|view| view.fits);
-        Ok((not_active(&service.places, &its), fits))
+        let apps = &its.setup.software.apps;
+        Ok(View::of(&service.places, apps))
     });
-    let (missing, fits) = find.await?;
-    let text = match &missing[..] {
-        [] if fits => return Ok(None),
-        [one] => words(&What::One(
-            one.key.trim_start_matches("software.apps.").to_owned(),
-        )),
-        _ => "Getting your apps ready".into(),
+    let Some(view) = find.await? else {
+        return Ok(None);
+    };
+    let Some(text) = words_for_all(&view) else {
+        return Ok(None);
     };
     ask(service);
-    // The first answer after this has them on their way.
-    service.tell(News::Status);
     let order = Order::new("build", text).about("apps");
     let service = Arc::clone(service);
     let id = Arc::clone(&service.jobs).start(order, |job| async move {
@@ -1216,10 +1239,14 @@ async fn wait(service: &Arc<Service>, job: &Handle) -> Result<Value> {
         let find = service.apart(|service| {
             let loaded = service.loaded()?;
             let view = View::of(&service.places, &loaded.setup.software.apps);
-            let fits = view.is_none_or(|view| view.fits);
-            Ok((pending(service, &loaded, &[]), fits))
+            Ok((pending(service, &loaded, &[]), view))
         });
-        let (pending, fits) = find.await?;
+        let (pending, view) = find.await?;
+        let fits = view.as_ref().is_none_or(|view| view.fits);
+        let why_not = |one: &Pending| {
+            let app = one.difference.key.trim_start_matches("software.apps.");
+            service.apps.now().why_not(view.as_ref()?, app).cloned()
+        };
         let given_up = service
             .apps
             .now()
@@ -1229,10 +1256,7 @@ async fn wait(service: &Arc<Service>, job: &Handle) -> Result<Value> {
         let is_on_its_way = |one: &Pending| match one.state {
             PendingState::Building => true,
             // Nobody has looked yet.
-            PendingState::Waiting => {
-                let app = one.difference.key.trim_start_matches("software.apps.");
-                !service.apps.now().stuck.contains_key(app)
-            }
+            PendingState::Waiting => why_not(one).is_none(),
             _ => false,
         };
         if (fits || given_up.is_some()) && !pending.iter().any(is_on_its_way) {
@@ -1241,9 +1265,8 @@ async fn wait(service: &Arc<Service>, job: &Handle) -> Result<Value> {
             }
             let failed = pending.iter().find(|one| one.state == PendingState::Failed);
             if let Some(failed) = failed {
-                let app = failed.difference.key.trim_start_matches("software.apps.");
-                let code = match service.apps.now().stuck.get(app) {
-                    Some(Stuck::Failed(reason)) => reason.code.clone(),
+                let code = match why_not(failed) {
+                    Some(Stuck::Failed(reason)) => reason.code,
                     _ => "unavailable".into(),
                 };
                 return Err(Failure::new(code, failed.error.clone().unwrap_or_default()));
@@ -1427,6 +1450,13 @@ mod tests {
         wish.wanted = names(&["a", "c"]);
         let plan = state.next(&wish, &[]);
         assert_eq!(plan.begin, [whole(&["a", "c"], &["c"])]);
+        // That is the reason for all that it was about, also for an app that should go, and for no other wish.
+        state.given_up = Some(given_up(&["c"]));
+        wish.wanted = names(&["c"]);
+        assert_eq!(state.next(&wish, &[]), Plan::default());
+        assert_eq!(state.why_not(&wish, "a"), Some(&failed("boom")));
+        wish.wanted = names(&["a", "c"]);
+        assert_eq!(state.why_not(&wish, "c"), None);
         // Even if there is a set without any app.
         state.given_up = Some(given_up(&["a", "c"]));
         let empty = |apps: &BTreeSet<String>| apps.is_empty().then(Set::default);
@@ -1487,6 +1517,16 @@ mod tests {
             words(&few(&["krita"], &["gimp"])),
             "Getting your apps ready"
         );
+
+        // So does one that waits for all of them.
+        let waits = |wanted: &[&str], there: &[&str]| words_for_all(&view(wanted, there));
+        assert_eq!(waits(&["krita"], &["krita"]), None);
+        let says = |wanted: &[&str], there: &[&str]| waits(wanted, there).unwrap();
+        assert_eq!(says(&["krita"], &[]), "Getting Krita ready");
+        assert_eq!(says(&[], &["krita"]), "Taking Krita out");
+        assert_eq!(says(&[], &["krita", "gimp"]), "Taking 2 apps out");
+        assert_eq!(says(&["krita", "gimp"], &[]), "Getting your apps ready");
+        assert_eq!(says(&["krita"], &["gimp"]), "Getting your apps ready");
     }
 
     #[test]

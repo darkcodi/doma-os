@@ -11,6 +11,8 @@ use doma_profile::{Activation as Takes, Change, Computers};
 use serde_json::{Value, json};
 use std::fs;
 use std::path::Path;
+use std::sync::Arc;
+use tokio::sync::Notify;
 
 fn add(app: &str) -> Change {
     Change::AddApp {
@@ -500,10 +502,81 @@ async fn an_app_that_is_newer_than_the_system_waits_for_the_next_one() {
     let status = session.computer.status().await;
     let krita = of(&status, "krita");
     assert_eq!((krita.state, &krita.error), (PendingState::Waiting, &None));
+    assert_eq!(krita.snapshot, None);
+    // Once that is built, another build wouldn't help any more.
+    let profile = session.computer.proxy().await;
+    let built = in_time(profile.build()).await;
+    session.end_of(built).await;
+    session.computer.settled().await;
+    let status = session.computer.status().await;
+    let krita = of(&status, "krita");
+    assert_eq!((krita.state, &krita.error), (PendingState::Waiting, &None));
+    assert!(krita.snapshot.is_some());
+    assert_eq!(krita.snapshot, status.pending[0].snapshot);
     let end = session.activate().await;
     assert_eq!(end.state, JobState::Done, "{end:?}");
     assert_eq!(session.computer.apps(), ["firefox", "krita"]);
     assert_eq!(version(&session.computer, "krita"), from("krita", '2'));
+}
+
+/// Whoever clicks **Retry** sees at once that it is tried again, also if the system is ready or on its way.
+#[tokio::test]
+async fn retry_beside_a_system_shows_at_once() {
+    let mut session = Session::with(|computer| computer.write(LOCK, lock('1'))).await;
+    let go = Arc::new(Notify::new());
+    *session.helper.wait.lock().unwrap() = Some(Arc::clone(&go));
+    let offline = session.computer.nix("offline");
+    session.computer.write(LOCK, lock('2'));
+    session
+        .computer
+        .status_until(|status| !status.pending.is_empty())
+        .await;
+    let service = session.computer.proxy().await;
+    let build = in_time(service.build()).await.unwrap();
+    for app in ["blender", "gimp"] {
+        let computer = &session.computer;
+        fs::write(&offline, "").unwrap();
+        computer.apply(&[add(app)]).await.unwrap();
+        session.job("apps", Some(app), JobState::Failed).await;
+        fs::remove_file(&offline).unwrap();
+        let computer = &session.computer;
+        let _held = computer.hold(app);
+        // The service remembers this one.
+        let status = computer.status().await;
+        assert_eq!(of(&status, app).state, PendingState::Failed);
+        let job = in_time(service.build()).await.unwrap();
+        let status = computer.status().await;
+        assert_eq!(of(&status, app).state, PendingState::Building, "{app}");
+        if app == "blender" {
+            assert_eq!(job, build, "it joins the one that goes on");
+            go.notify_one();
+            assert_eq!(session.listener.end_of(&job).await.state, JobState::Done);
+        } else {
+            assert_eq!(status.pending[0].state, PendingState::Built);
+        }
+    }
+}
+
+/// An app on its way is no reason to go on with a system that nobody wants any more.
+#[tokio::test]
+async fn a_build_that_nobody_wants_ends_beside_a_download() {
+    let mut session = Session::new().await;
+    let go = Arc::new(Notify::new());
+    *session.helper.wait.lock().unwrap() = Some(Arc::clone(&go));
+    let _held = session.computer.hold("blender");
+    let service = session.computer.proxy().await;
+    let all = [add("steam"), add("blender")];
+    session.computer.apply(&all).await.unwrap();
+    let system = in_time(service.build()).await.unwrap();
+    session.listener.until(&system, JobState::Running).await;
+    session.computer.apply(&[remove("steam")]).await.unwrap();
+    let apps = in_time(service.build()).await.unwrap();
+    assert_ne!(system, apps);
+    let end = session.listener.end_of(&system).await;
+    assert_eq!(end.state, JobState::Cancelled);
+    let status = session.computer.status().await;
+    assert_eq!(status.pending.len(), 1);
+    assert_eq!(of(&status, "blender").state, PendingState::Building);
 }
 
 async fn versions(computer: &Computer) -> Vec<Version> {
@@ -1206,9 +1279,8 @@ async fn sets_that_nothing_needs_any_more_go_after_some_days() {
     assert_eq!(remembered(&session.computer).as_object().unwrap().len(), 3);
 }
 
-/// The computer has started with a system that nobody here has switched to, and its set isn't on the disk.
-#[tokio::test]
-async fn another_system_gets_its_own_set_as_soon_as_that_can_be_had() {
+/// The computer has started with a system that nobody here has switched to. Its set isn't on the disk, and there is no network.
+async fn with_another_system() -> Session {
     let mut session = Session::with(|computer| computer.write(LOCK, lock('1'))).await;
     session.computer.apply(&[add("krita")]).await.unwrap();
     session.computer.settled().await;
@@ -1229,6 +1301,36 @@ async fn another_system_gets_its_own_set_as_soon_as_that_can_be_had() {
     // Apps for another system are better than none.
     assert_eq!(session.computer.set(), before);
     assert_eq!(session.computer.apps(), ["firefox", "krita"]);
+    session
+}
+
+/// Nothing can be taken out of a set that is for another system, and somebody has to say so.
+#[tokio::test]
+async fn an_app_that_cant_go_says_why() {
+    let mut session = with_another_system().await;
+    let computer = &session.computer;
+    computer.apply(&[remove("krita")]).await.unwrap();
+    assert_eq!(computer.settled().await, ["firefox", "krita"]);
+    let status = computer.status().await;
+    let krita = of(&status, "krita");
+    assert_eq!(krita.state, PendingState::Failed);
+    let why = krita.error.as_deref().unwrap();
+    assert!(why.starts_with("The download broke off."), "{why}");
+    let service = computer.proxy().await;
+    let job = in_time(service.build()).await;
+    let end = session.end_of(job).await;
+    assert_eq!(end.code.as_deref(), Some("not-reachable"), "{end:?}");
+    fs::remove_file(session.computer.nix("offline")).unwrap();
+    let job = in_time(service.build()).await;
+    let end = session.end_of(job).await;
+    assert_eq!(end.state, JobState::Done, "{end:?}");
+    has_apps_of(&session.computer, '2', &["firefox"]).await;
+}
+
+#[tokio::test]
+async fn another_system_gets_its_own_set_as_soon_as_that_can_be_had() {
+    let mut session = with_another_system().await;
+    let service = session.computer.proxy().await;
     session.computer.asked_nix();
     session.computer.status().await;
     assert_eq!(

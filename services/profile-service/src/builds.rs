@@ -771,6 +771,12 @@ pub async fn build(service: &Arc<Service>) -> Result<String> {
             Ok((loaded, keys, differences))
         })
         .await?;
+    let old = service.builds.now().going_on.clone();
+    let mut old = old.filter(|going| going.alone);
+    if let Some(going) = old.take_if(|going| !going.keys.is_same(&keys, &service.places)) {
+        // It may have ended a moment ago, which is just as good.
+        let _ = service.jobs.cancel(&going.job);
+    }
     if differences.is_empty() {
         if let Some(job) = apps::wait_for_all(service, &loaded).await? {
             return Ok(job);
@@ -778,13 +784,8 @@ pub async fn build(service: &Arc<Service>) -> Result<String> {
     } else {
         apps::ask(service);
     }
-    let old = service.builds.now().going_on.clone();
-    if let Some(going) = old.filter(|going| going.alone) {
-        if going.keys.is_same(&keys, &service.places) {
-            return Ok(going.job);
-        }
-        // It may have ended a moment ago, which is just as good.
-        let _ = service.jobs.cancel(&going.job);
+    if let Some(going) = old {
+        return Ok(going.job);
     }
     let systems = systems(&service.places);
     let ready = keys.find(&systems).map(|(_, ready)| ready);

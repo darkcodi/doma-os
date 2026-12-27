@@ -49,14 +49,14 @@ pub struct IncomingFrom {
 /// Most of them need a new system. They are built together, so all of them have the same state, and then they wait for
 /// **Activate**. Most apps don't: they are links in the set of apps, and there as soon as the set is. For such an app,
 /// `difference.activation` is [`Activation::Live`]. That is how a window tells it from an app that needs a part of the system,
-/// where it is [`Activation::Rebuild`]. It has a state of its own, never has a `snapshot`, and is gone from the list once the
-/// set has taken effect.
+/// where it is [`Activation::Rebuild`]. It has a state of its own, and is gone from the list once the set has taken effect.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub struct Pending {
     pub difference: Difference,
     pub state: PendingState,
-    /// The snapshot to activate, once it is built. `None` for an app of the set.
+    /// The snapshot to activate, once it is built. An app of the set has one only if it is [`PendingState::Waiting`] for that:
+    /// the running system is too old for it, so it comes with the next one, and another build wouldn't help.
     pub snapshot: Option<String>,
     /// What went wrong, in plain words, with the build's last lines in `log`.
     pub error: Option<String>,
@@ -84,7 +84,7 @@ impl Pending {
 #[serde(rename_all = "kebab-case")]
 pub enum PendingState {
     /// Nobody works on it. An app of the set is only here if somebody has cancelled it, or as long as the network costs money.
-    /// [`build`](crate::ProfileProxy::build) gets it all the same.
+    /// [`build`](crate::ProfileProxy::build) gets it all the same. Or it has a `snapshot`, and comes with that system.
     Waiting,
     /// Somebody works on it. An app of the set is here from the first status after [`apply`](crate::ProfileProxy::apply) until
     /// it has taken effect, also while it stands in line.
