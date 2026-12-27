@@ -223,6 +223,8 @@ impl Taskbar {
             entries.extend([open(app), Entry::separator()]);
         }
         let programs = self.programs();
+        entries.extend(own(&["software", "updates"]));
+        entries.push(Entry::separator());
         entries.push(Entry::submenu(
             "menu.apps",
             "Programs",
@@ -231,14 +233,11 @@ impl Taskbar {
         ));
         entries.push(Entry::submenu(
             "menu.recent",
-            "Recent files",
-            "recent",
+            "Documents",
+            "documents",
             recent_files(&self.recent),
         ));
-        entries.push(Entry::separator());
-        entries.extend(own(&["explorer", "software", "settings"]));
-        entries.push(Entry::separator());
-        entries.extend(own(&["search", "history", "updates", "about"]));
+        entries.extend(own(&["settings", "search", "about"]));
         entries.push(Entry::separator());
         let ends = |id: &str, text: &str, icon: &str, act: Act| {
             Entry::new(format!("menu.{id}"), text, act).icon(Icon::look(icon))

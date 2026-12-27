@@ -235,7 +235,7 @@ text = "control"
 selected = { fill = "@select", ink = "@select-ink" }
 disabled = { ink = "@ink-off" }
 [surface.menu-stripe]                                  # beside the main menu, with "Doma" reading upwards
-fill = "@select"
+fill = { down = [["@ink", 0.0], ["@ink", 0.25], ["@title-from", 0.75], ["@link", 1.0]] }   # black at the top
 ink = "@select-ink"
 text = "stripe"
 [surface.tip]

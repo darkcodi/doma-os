@@ -132,7 +132,7 @@ The list of shortcuts in Control Panel has only keys without a picture. Any of t
 
 ## The taskbar
 
-**The Start button** opens the Start menu. It has everything in one place: **Programs** with all apps, recent files, Explorer, Software, Control Panel, Search, History, Updates, About Doma, **Lock** and **Shut down**. Whoever would rather type than look taps `Super` and types: the first letter turns the menu into [Search](#search).
+**The Start button** opens the Start menu. It is that of Windows 2000, with large icons and "Doma OS" reading upwards on a band from black to blue: Software and Updates at the top, then **Programs** with all apps, **Documents** with the files used last, Control Panel, Search and About Doma, then **Lock** and **Shut down**. Explorer, a browser and Terminal are right beside the button. Whoever would rather type than look taps `Super` and types: the first letter turns the menu into [Search](#search).
 
 **Programs has folders,** and each opens beside the one before, by pointing at it or with the arrow keys. Doma sorts the apps by itself:
 
@@ -347,7 +347,7 @@ If nobody has uploaded [the finished programs](ARCHITECTURE.md#finished-programs
 
 ### History
 
-History shows how your desktop got here. Every commit is a version. It shows its message, the computer it came from and what it changed, in plain words. History is in the Start menu.
+History shows how your desktop got here. Every commit is a version. It shows its message, the computer it came from and what it changed, in plain words. History is in the Start menu under **Programs**, **System apps**.
 
 1. Click a version. History shows what would change, and whether that works right away or needs a restart.
 2. Choose **Go to this version**, and the desktop changes while you watch. **Back** and **Forward** move one version at a time.

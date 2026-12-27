@@ -14,7 +14,7 @@ target = { window = "taskbar", id = "taskbar.start" }
 
 [[step]]
 do = "wait"
-target = { window = "taskbar", id = "menu.explorer" }
+target = { window = "taskbar", id = "menu.apps" }
 timeout-ms = 10000
 
 [[step]]
@@ -23,7 +23,7 @@ keys = "Escape"
 
 [[step]]
 do = "wait"
-target = { window = "taskbar", id = "menu.explorer" }
+target = { window = "taskbar", id = "menu.apps" }
 until = { gone = true }
 timeout-ms = 10000
 
@@ -34,10 +34,18 @@ target = { window = "taskbar", id = "taskbar.start" }
 
 [[step]]
 do = "wait"
-target = { window = "taskbar", id = "menu.explorer" }
+target = { window = "taskbar", id = "menu.apps" }
 timeout-ms = 10000
 
-# Programs, Recent files, Explorer.
+# Software, Updates, Programs, Documents, Control Panel.
+[[step]]
+do = "press"
+keys = "Down"
+
+[[step]]
+do = "press"
+keys = "Down"
+
 [[step]]
 do = "press"
 keys = "Down"
@@ -56,5 +64,5 @@ keys = "Return"
 
 [[expect]]
 do = "wait"
-target = { window = "taskbar", id = "taskbar.window.0", name = "Home" }
+target = { window = "taskbar", id = "taskbar.window.0", name = "Control Panel" }
 timeout-ms = 20000

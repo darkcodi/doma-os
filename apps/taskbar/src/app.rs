@@ -791,7 +791,7 @@ impl App for Bar {
             for item in &mut items {
                 item.big = item.kind == MenuKind::Item;
             }
-            items.insert(0, MenuItem::stripe("Doma", self.model.version()));
+            items.insert(0, MenuItem::stripe("Doma OS", self.model.version()));
         }
         items
     }

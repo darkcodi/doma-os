@@ -133,29 +133,31 @@ fn lines(entries: &[Entry]) -> Vec<String> {
         .collect()
 }
 
+/// What is in Programs.
+fn programs(start: &[Entry]) -> &[Entry] {
+    &Entry::find(start, "menu.apps").unwrap().children
+}
+
 #[test]
 fn the_menu_is_that_of_the_mock() {
     let entries = bar().menu(&Menu::Start);
     assert_eq!(
         lines(&entries),
         [
-            "Programs",
-            "Recent files",
-            "-",
-            "Explorer",
             "Software",
-            "Control Panel",
-            "-",
-            "Search",
-            "History",
             "Updates",
+            "-",
+            "Programs",
+            "Documents",
+            "Control Panel",
+            "Search",
             "About Doma",
             "-",
             "Lock",
             "Shut down…",
         ]
     );
-    let programs = &entries[0].children;
+    let programs = programs(&entries);
     assert_eq!(lines(programs), ["System apps", "Firefox", "Text Editor"]);
     assert_eq!(
         lines(&programs[0].children),
@@ -173,9 +175,12 @@ fn the_menu_is_that_of_the_mock() {
             "Your changes",
         ]
     );
-    assert_eq!(lines(&entries[1].children), ["(No files yet)"]);
+    assert_eq!(
+        lines(&Entry::find(&entries, "menu.recent").unwrap().children),
+        ["(No files yet)"]
+    );
     for id in [
-        "menu.explorer",
+        "menu.software",
         "menu.firefox",
         "menu.system.share",
         "menu.system.explorer",
@@ -189,7 +194,7 @@ fn the_menu_is_that_of_the_mock() {
 #[test]
 fn without_installed_apps_the_menu_has_those_of_doma() {
     let entries = Taskbar::new(now()).menu(&Menu::Start);
-    assert_eq!(lines(&entries[0].children), ["System apps"]);
+    assert_eq!(lines(programs(&entries)), ["System apps"]);
 }
 
 #[test]
@@ -1255,7 +1260,7 @@ fn an_app_goes_into_a_folder_that_its_owner_makes() {
     bar.hear(News::Places(here.into()));
     let menu = bar.menu(&Menu::Start);
     assert_eq!(
-        lines(&menu[0].children),
+        lines(programs(&menu)),
         ["System apps", "Work", "Text Editor"]
     );
     assert_eq!(
@@ -1305,7 +1310,7 @@ fn an_app_goes_into_a_folder_that_its_owner_makes() {
 #[test]
 fn a_drive_to_install_from_offers_that_first() {
     let mut bar = bar();
-    assert_eq!(bar.menu(&Menu::Start)[0].text, "Programs");
+    assert_eq!(bar.menu(&Menu::Start)[0].text, "Software");
     bar.hear(News::Apps(Catalog::new(vec![]).on_a_drive(true)));
     assert_eq!(bar.menu(&Menu::Start)[0].text, "Install Doma");
     let (_, order) = one(bar.choose(&Menu::Start, "menu.installer"));
@@ -1324,7 +1329,7 @@ fn more_apps_than_fit_are_in_menus_of_their_own() {
         kind: None,
         group: None,
     };
-    let count = |bar: &Taskbar| bar.menu(&Menu::Start)[0].children.len();
+    let count = |bar: &Taskbar| programs(&bar.menu(&Menu::Start)).len();
     // Above them is the folder with Doma's own.
     bar.hear(News::Apps(Catalog::new((0..30).map(app).collect())));
     bar.hear(News::Desktop(Area::new(0.0, 0.0, 1440.0, 900.0)));
@@ -1340,7 +1345,10 @@ fn more_apps_than_fit_are_in_menus_of_their_own() {
     };
     let three = [("A – G", 20), ("G – N", 20), ("N – T", 20)].map(|(a, b)| (a.to_owned(), b));
     bar.hear(News::Apps(Catalog::new((0..60).map(app).collect())));
-    assert_eq!(parts(&bar.menu(&Menu::Start)[0]), three);
+    assert_eq!(
+        parts(Entry::find(&bar.menu(&Menu::Start), "menu.apps").unwrap()),
+        three
+    );
     // In a folder it is the same.
     let games = (0..60).map(|n| App {
         group: Some(Group::Games),
@@ -1349,7 +1357,7 @@ fn more_apps_than_fit_are_in_menus_of_their_own() {
     bar.hear(News::Apps(Catalog::new(games.collect())));
     let menu = bar.menu(&Menu::Start);
     let folder = Entry::find(&menu, "menu.folder.Games").unwrap();
-    assert_eq!((menu[0].children.len(), parts(folder)), (2, three.into()));
+    assert_eq!((programs(&menu).len(), parts(folder)), (2, three.into()));
     assert!(matches!(
         one(bar.choose(&Menu::Start, "menu.app59")).1,
         Order::Open { app, .. } if app == "app59"
