@@ -269,6 +269,38 @@ let
         [ "nixpkgs.config" ]
       ];
     };
+    # NixOS and Home Manager have another way to give somebody packages, into the same place.
+    packages-of-the-account-are-in-the-system = {
+      expr =
+        map
+          (
+            more:
+            let
+              config = configWith { inherit more; };
+            in
+            {
+              has-it = lib.elem "hello" (names config);
+              leads-to-the-apps = place config == link || place config == config.doma.apps.set;
+            }
+          )
+          [
+            { users.users.amber.packages = [ pkgs.hello ]; }
+            {
+              users.users.amber.packages = [ pkgs.hello ];
+              doma.apps.fixed = true;
+            }
+          ];
+      expected = [
+        {
+          has-it = true;
+          leads-to-the-apps = true;
+        }
+        {
+          has-it = true;
+          leads-to-the-apps = true;
+        }
+      ];
+    };
     # Or each new wallpaper would seem to need new sets, and an app would seem to need a new system.
     the-maker-only-changes-with-nixpkgs = {
       expr = folders.apart.doma.config.doma.recorded."make-apps.nix";
@@ -1108,6 +1140,30 @@ let
         more.doma.home = [ (home: { home.packages = [ home.pkgs.hello ]; }) ];
       });
       expected = link;
+    };
+    # It installs its packages when it starts, and in a preview nothing can be installed.
+    packages-of-home-manager-are-in-a-preview = {
+      expr =
+        map
+          (
+            fixed:
+            lib.elem "home-manager-path" (
+              names (configWith {
+                more.doma = {
+                  apps = { inherit fixed; };
+                  home = [ { } ];
+                };
+              })
+            )
+          )
+          [
+            true
+            false
+          ];
+      expected = [
+        true
+        false
+      ];
     };
 
     # Or every update of the owner's packages would compile Doma again (docs/ARCHITECTURE.md, "Finished programs").

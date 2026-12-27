@@ -95,6 +95,8 @@ in
       # Plugins for sound are only looked for in the system, unless this says where else.
       environment.sessionVariables.LV2_PATH = [ "$HOME/.lv2" ];
       environment.profileRelativeSessionVariables.LV2_PATH = [ "/lib/lv2" ];
+      # NixOS would put these into the place that leads to the set.
+      environment.systemPackages = config.users.users.${owner}.packages;
       # Otherwise an app would be missing, or another one than this build says, and nobody would know why.
       assertions = [
         {
@@ -116,12 +118,12 @@ in
 
     (lib.mkIf cfg.fixed {
       doma.recorded.apps-fixed = builtins.toFile "apps-fixed" "";
-      environment.etc."profiles/per-user/${owner}".source = cfg.set;
+      environment.etc."profiles/per-user/${owner}".source = lib.mkForce cfg.set;
     })
 
     (lib.mkIf (!cfg.fixed) {
       doma.recorded."make-apps.nix" = maker;
-      environment.etc."profiles/per-user/${owner}".source = "${folder}/profile";
+      environment.etc."profiles/per-user/${owner}".source = lib.mkForce "${folder}/profile";
       systemd.tmpfiles.settings.doma-apps = {
         # The owner's profile service moves the link. Nix keeps whatever a link in here leads to.
         ${folder}.d = {

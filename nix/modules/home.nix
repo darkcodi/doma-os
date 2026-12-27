@@ -29,6 +29,10 @@ in
         home.stateVersion = config.system.stateVersion;
       };
     };
+    # On a computer, Home Manager installs its packages for the owner when it starts. Where nothing can be made, it can't.
+    environment.systemPackages = lib.mkIf config.doma.apps.fixed [
+      config.home-manager.users.${owner}.home.path
+    ];
     # Otherwise it would write into folders that the kept ones then cover.
     systemd.services."home-manager-${owner}" = {
       after = [ "doma-folders-boot.service" ];

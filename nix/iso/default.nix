@@ -137,9 +137,11 @@ in
     image.baseName = lib.mkForce "doma";
 
     # The apps of a lightweight image come with the installation (`crates/installer/src/try_apps.rs`). Until then, the live desktop
-    # has their names, so that nothing in it calls them missing.
+    # has their names, so that nothing in it calls them missing. (`../modules/apps.nix` has a `mkForce` for this place already.)
     environment.etc."profiles/per-user/${config.doma.owner}".source = lib.mkIf cfg.lightweight (
-      lib.mkForce (pkgs.writeTextDir "doma/apps.json" "${builtins.toJSON target.doma.apps.set.names}\n")
+      lib.mkOverride 40 (
+        pkgs.writeTextDir "doma/apps.json" "${builtins.toJSON target.doma.apps.set.names}\n"
+      )
     );
 
     system.build.domaImage = pkgs.runCommand "doma-image" { nativeBuildInputs = [ pkgs.jq ]; } (
