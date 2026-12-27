@@ -195,6 +195,14 @@ pub fn test() {
     close("software", id("software.search"));
     assert_eq!(apps_there().len(), others.len() + 1);
 
+    subtest("And once more, now that what Nix reads is in memory");
+    // Without one of them, so that it is a set that nobody has made yet.
+    write_apps(&others[1..]);
+    has_apps(&others[1..], APP);
+    install_foot("06-one-more-app-again");
+    press("meta_l-q");
+    close("software", id("software.search"));
+
     subtest(
         "Somebody's profile comes with a Doma of its author's, which is on this computer as well",
     );
@@ -276,6 +284,6 @@ pub fn test() {
         id("changes.state.next-start-initrd").is("name", "Starts after a restart"),
     );
     shows("changes", id("changes.restart").is("disabled", false));
-    photo("06-shows-at-the-next-start");
+    photo("07-shows-at-the-next-start");
     assert_eq!(pending(), ["What starts the computer"]);
 }
