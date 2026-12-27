@@ -167,6 +167,7 @@ let
       pkgs = pkgsFor.${system};
       package = buildFor.${system}.doma-system;
       desktop = buildFor.${system}.doma-quick;
+      tests = buildFor.${system}.vm-tests;
     };
 in
 {

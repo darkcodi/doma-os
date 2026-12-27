@@ -1,0 +1,168 @@
+//! From switching the computer on to a folder that is still there tomorrow, as its owner does it: signing in on Doma's own
+//! greeter, starting a first profile, and choosing Keep after restart in Explorer. Every click comes from the mouse of the
+//! machine, every letter from its keyboard, and the pictures are those of its display.
+
+use doma_machines::*;
+use std::thread::sleep;
+
+/// Waits until all of them are. The profile says so first, and then the folders move.
+fn are_kept(folders: &[&str]) {
+    let begin = Instant::now();
+    loop {
+        let kept = kept();
+        if folders
+            .iter()
+            .all(|folder| kept.iter().any(|one| one == folder))
+        {
+            return;
+        }
+        assert!(
+            begin.elapsed() < SOON,
+            "kept: {kept:?}\n{}",
+            journal(HELPER)
+        );
+        sleep(Duration::from_millis(500));
+    }
+}
+
+pub fn test() {
+    machine().start();
+    started();
+
+    subtest("The greeter knows whose computer this is, and asks for the password");
+    greeter();
+    shows(
+        "greeter",
+        id("greeter.who").is("value", "Amber").user("greeter"),
+    );
+    photo("01-greeter");
+
+    subtest("A wrong password is said, and opens nothing");
+    machine().send_chars("ember\n");
+    shows(
+        "greeter",
+        id("greeter.message").is("value", "wrong").user("greeter"),
+    );
+    photo("02-wrong-password");
+    machine().fail("loginctl list-sessions --no-legend | grep amber");
+
+    subtest(
+        "The right one opens the session. Until the desktop is there, the display is blue and never black",
+    );
+    machine().send_chars("amber\n");
+    let (mut seen, mut corners) = (Vec::new(), BTreeSet::new());
+    let begin = Instant::now();
+    while begin.elapsed() < Duration::from_secs(15) {
+        let (at, picture) = (begin.elapsed().as_secs_f32(), machine().pixels());
+        // The upper right corner, where neither the dialog nor an icon is.
+        seen.push((at, picture.at(1200, 0)));
+        // The upper left one, where a console has its cursor.
+        let rows: BTreeSet<Vec<u8>> = (0..16).map(|y| picture.part(0, y, 8, 1).bytes).collect();
+        corners.insert(rows.len());
+        if seen.len() % 10 == 0 {
+            machine().screenshot(&format!("02-between-{:03}", seen.len()));
+        }
+        sleep(Duration::from_millis(50));
+    }
+    let changes = seen
+        .chunk_by(|one, next| one.1 == next.1)
+        .map(|same| same[0]);
+    machine().log(&format!("what showed: {:.1?}", changes.collect::<Vec<_>>()));
+    // The display itself may need a moment when somebody else takes it over.
+    let mut black_since = None;
+    for (at, color) in &seen {
+        black_since = (*color == [0, 0, 0]).then(|| black_since.unwrap_or(*at));
+        assert!(
+            black_since.is_none_or(|since| at - since < 0.5),
+            "it was black: {seen:.1?}"
+        );
+    }
+    assert_eq!(
+        corners,
+        BTreeSet::from([1]),
+        "the cursor of the console showed"
+    );
+
+    subtest("There is the taskbar and, without a profile, the first question");
+    desktop_is_up("amber");
+    wait_for_window("taskbar");
+    wait_for_window("desktop");
+    shows("welcome", id("welcome.start-fresh"));
+    photo("03-welcome");
+    // Older apps get an X server when they ask for one. Nothing in an ordinary session does.
+    machine().fail("pgrep -f Xwayland");
+
+    subtest("Start fresh makes a profile, and Explorer opens");
+    click("welcome", id("welcome.start-fresh"));
+    shows("explorer", id("explorer.list"));
+    amber("test -s .config/doma/doma.toml");
+    assert_eq!(amber("git -C .config/doma status --porcelain"), "");
+    // Every new profile starts with these (docs/PROFILES.md), and one of them holds the profile itself.
+    are_kept(&["~/Documents", "~/.config", "~/.local/state"]);
+
+    subtest("Two new folders are temporary");
+    fill("/home/amber/Sample", "Sample");
+    fill("/home/amber/Scratch", "Scratch");
+    let (sample, scratch) = (
+        look_at("/home/amber/Sample"),
+        look_at("/home/amber/Scratch"),
+    );
+    assert!(!sample.is_empty() && !scratch.is_empty());
+    click("explorer", role("folder").name("Sample"));
+    shows(
+        "explorer",
+        id("explorer.persistence").is("value", "temporary"),
+    );
+    photo("04-files");
+
+    subtest("Keep after restart in the menu keeps one of them");
+    right_click("explorer", role("folder").name("Sample"));
+    shows("explorer", id("explorer.keep-after-restart"));
+    photo("05-keep-after-restart");
+    click("explorer", id("explorer.keep-after-restart"));
+    shows(
+        "explorer",
+        id("explorer.persistence").is("value", "persistent"),
+    );
+    photo("06-kept");
+    are_kept(&["~/Sample"]);
+    let kept = kept();
+    assert!(!kept.contains(&"~/Scratch".into()), "{kept:?}");
+    assert!(amber("cat .config/doma/*.toml").contains("~/Sample"));
+    same(
+        &sample,
+        look("/home/amber/Sample").as_ref(),
+        "right after the click",
+    );
+
+    subtest("Lock covers everything, and only the password opens it");
+    click("taskbar", id("taskbar.start"));
+    click("taskbar", id("menu.lock"));
+    shows("lock", id("lock.password").is("focused", true));
+    photo("07-locked");
+    machine().send_chars("ember\n");
+    shows("lock", id("lock.message").is("value", "wrong"));
+    machine().send_chars("amber\n");
+    shows("lock", id("lock.password").is("gone", true));
+    shows("explorer", id("explorer.list"));
+
+    subtest("After a restart, amber signs in and finds it, and the other one is gone");
+    let first = restart();
+    sign_in();
+    same(
+        &sample,
+        look("/home/amber/Sample").as_ref(),
+        "after a restart",
+    );
+    assert_eq!(look("/home/amber/Scratch"), None);
+    let cleared = look(&format!("{OLD_ROOTS}/{first}/home/amber/Scratch"));
+    same(&scratch, cleared.as_ref(), "in the previous root");
+    shows("explorer", id("explorer.list"));
+    click("explorer", role("folder").name("Sample"));
+    shows(
+        "explorer",
+        id("explorer.persistence").is("value", "persistent"),
+    );
+    assert!(!apps(&windows()).contains(&"welcome".into()));
+    photo("08-after-the-restart");
+}

@@ -1,0 +1,27 @@
+[package]
+name = "doma-machines"
+description = "Tests whole Doma systems in virtual machines"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+# For tests only. It is in no package and no image.
+[[bin]]
+name = "doma-vm-tests"
+path = "src/main.rs"
+
+[dependencies]
+base64 = "0.22"
+doma-inside.workspace = true
+# How it talks to QEMU.
+doma-preview.workspace = true
+image.workspace = true
+regex = "1"
+rustix.workspace = true
+serde.workspace = true
+serde_json.workspace = true

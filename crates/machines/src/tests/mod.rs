@@ -1,0 +1,67 @@
+//! The tests, one file each. The machines of `retry.rs` are in `nix/tests/retry.nix`, which names it with `test = "retry"`. A new
+//! one also needs its two lines below.
+//!
+//! ```text
+//! use doma_machines::*;
+//!
+//! pub fn test() {
+//!     machine().start();
+//!     started();
+//!
+//!     subtest("A kept folder is there after a restart");
+//!     fill("/home/amber/Sample", "Sample");
+//!     let sample = look_at("/home/amber/Sample");
+//!     keep("~/Sample");
+//!     restart();
+//!     same(&sample, look("/home/amber/Sample").as_ref(), "after a restart");
+//! }
+//! ```
+
+mod bad_update;
+mod from_linux;
+mod going_back;
+mod install;
+mod installer_disks;
+mod kept;
+mod power_cut;
+mod replace;
+mod retry;
+mod root_reset;
+mod session;
+mod sign_in;
+mod story;
+mod switch;
+mod system;
+mod third_party;
+mod two_computers;
+mod unlock;
+mod updates;
+
+macro_rules! tests {
+    ($($name:ident)*) => {
+        &[$((stringify!($name), $name::test)),*]
+    };
+}
+
+/// By name. In Nix, they have a hyphen for each underscore.
+pub const ALL: &[(&str, fn())] = tests! {
+    bad_update
+    from_linux
+    going_back
+    install
+    installer_disks
+    kept
+    power_cut
+    replace
+    retry
+    root_reset
+    session
+    sign_in
+    story
+    switch
+    system
+    third_party
+    two_computers
+    unlock
+    updates
+};

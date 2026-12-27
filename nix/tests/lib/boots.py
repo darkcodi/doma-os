@@ -86,7 +86,9 @@ def short(found: Look) -> str:
         name: {key: value for key, value in entry.items() if key != "changed" or not entry["mode"].startswith("d")}
         for name, entry in found.items()
     }
-    return hashlib.sha256(json.dumps(entries, sort_keys=True).encode()).hexdigest()
+    # Letter by letter what `crates/inside` writes.
+    text = json.dumps(entries, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(text.encode()).hexdigest()
 
 
 def differences(before: Look, after: Look | None, folder_times: bool = True) -> list[str]:

@@ -1,0 +1,169 @@
+//! For tests that build versions and go from one to another, on a computer from `installed.nix`.
+
+use crate::boots::{PATIENCE, activation, json, list, text};
+use crate::hands::{click, close, id, shows, sign_in};
+use crate::machine::quote;
+use crate::run::machine;
+use regex::Regex;
+use serde_json::Value;
+use std::collections::BTreeMap;
+use std::time::Duration;
+
+/// For working out a version and building it, on two slow processors.
+pub const BUILD: Duration = Duration::from_secs(600);
+
+// --- The system
+
+/// Where the running system is in the store.
+pub fn running() -> String {
+    machine()
+        .succeed("readlink -f /run/current-system")
+        .trim()
+        .into()
+}
+
+/// By generation: the ID of its entry, and what the name says about its starts. `+3` has three tries left, `+1-2` has one
+/// left and failed twice, and an entry without anything is good.
+pub fn boot_menu() -> BTreeMap<u32, (String, String)> {
+    let entry =
+        Regex::new(r"^([^+:]+?)(\+[0-9-]+)?\.conf:version .*?Generation (\d+)").expect("a mistake");
+    let lines = machine().succeed("cd /boot/loader/entries && grep -H '^version ' *.conf");
+    let read = |line: &str| {
+        let found = entry
+            .captures(line)
+            .unwrap_or_else(|| panic!("a strange entry: {line}"));
+        let part = |number| {
+            found
+                .get(number)
+                .map_or("", |part| part.as_str())
+                .to_owned()
+        };
+        (part(3).parse().unwrap_or_default(), (part(1), part(2)))
+    };
+    lines.lines().map(read).collect()
+}
+
+/// Only what the names say about the starts.
+pub fn counters() -> BTreeMap<u32, String> {
+    boot_menu()
+        .into_iter()
+        .map(|(generation, (_, counter))| (generation, counter))
+        .collect()
+}
+
+/// What Doma lists as versions: whether each is the running one, and the one that was started.
+pub fn generations() -> BTreeMap<u32, (bool, bool)> {
+    let found = json(text(&activation("Generations", "", &[])));
+    let read = |entry: &Value| {
+        let number = entry["number"]
+            .as_u64()
+            .unwrap_or_else(|| panic!("no number: {entry}"));
+        (
+            number as u32,
+            (entry["current"] == true, entry["booted"] == true),
+        )
+    };
+    list(&found).iter().map(read).collect()
+}
+
+/// Restarts the system, without switching the computer off.
+pub fn restart_and_connect() {
+    // The line to the machine can be gone before there is an answer.
+    machine().send_command("systemctl --no-block reboot");
+    machine().reconnect();
+}
+
+/// Waits until this version has shown its greeter, and will never have to prove itself again.
+pub fn marked_good(generation: u32) {
+    machine().wait_for_unit("boot-complete.target");
+    machine()
+        .wait_until_succeeds_within("systemctl is-active systemd-bless-boot.service", PATIENCE);
+    let counters = counters();
+    assert_eq!(counters[&generation], "", "{counters:?}");
+}
+
+// --- The profile, through its owner's session
+
+pub fn in_session(command: impl AsRef<str>) -> String {
+    let bus =
+        "XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus";
+    let command = command.as_ref();
+    machine().succeed_within(
+        format!("cd /home/amber && runuser -u amber -- env {bus} {command}"),
+        PATIENCE,
+    )
+}
+
+/// What the profile service answers to a method without values, which is JSON in a text.
+pub fn profile_service(method: &str) -> Value {
+    let service = "os.doma.Profile /os/doma/Profile os.doma.Profile1";
+    let answer = json(&in_session(format!(
+        "busctl --user --json=short call {service} {method}"
+    )));
+    json(text(&answer["data"][0]))
+}
+
+pub fn status() -> Value {
+    profile_service("Status")
+}
+
+/// What is in the profile and not in the running system yet, in Doma's words.
+pub fn pending() -> Vec<String> {
+    let entries = list(&status()["pending"]);
+    entries
+        .iter()
+        .map(|entry| text(&entry["difference"]["text"]).to_owned())
+        .collect()
+}
+
+// --- Things that people do
+
+pub fn start_fresh() {
+    sign_in();
+    click("welcome", id("welcome.start-fresh"));
+    shows("explorer", id("explorer.list"));
+}
+
+/// From the main menu, where Doma's larger apps have a line of their own.
+pub fn open_app(name: &str) {
+    click("taskbar", id("taskbar.start"));
+    if ![
+        "explorer", "software", "settings", "search", "history", "updates", "about",
+    ]
+    .contains(&name)
+    {
+        click("taskbar", id("menu.apps"));
+    }
+    click("taskbar", id(format!("menu.{name}")));
+}
+
+/// Your changes, with everything in it.
+pub fn commit(message: &str) {
+    click("taskbar", id("taskbar.changes"));
+    click("changes", id("changes.message"));
+    machine().send_chars(message);
+    click("changes", id("changes.commit"));
+    let subject = "runuser -u amber -- git -C /home/amber/.config/doma log -1 --format=%s";
+    machine()
+        .wait_until_succeeds_within(format!("{subject} | grep -Fx {}", quote(message)), PATIENCE);
+    // Nothing is left to commit.
+    shows("changes", id("changes.commit").is("disabled", true));
+    close("changes", id("changes.message"));
+}
+
+/// Waits for the build that began by itself, and switches to what came out of it.
+pub fn activate() {
+    click("taskbar", id("taskbar.changes"));
+    shows(
+        "changes",
+        id("changes.activate").is("disabled", false).patience(BUILD),
+    );
+    click("changes", id("changes.activate"));
+    shows(
+        "changes",
+        id("changes.waiting")
+            .is("name", "Everything is active.")
+            .patience(BUILD),
+    );
+    close("changes", id("changes.message"));
+}

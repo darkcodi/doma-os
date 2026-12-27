@@ -1,19 +1,9 @@
 # What tests add to a machine: two small programs that fill a folder and look at it, and one that asks the desktop what it
-# shows.
+# shows. All of them are `crates/inside`.
 #
-# `boots.py` and `hands.py` are their other half. A test script starts with them: `builtins.readFile ./lib/boots.py + "…"`.
-{ pkgs, ... }:
-let
-  program =
-    name:
-    pkgs.writeScriptBin name (
-      "#!${pkgs.python3Minimal}/bin/python3 -I\n" + builtins.readFile (./. + "/${name}.py")
-    );
-in
+# `boots.rs` and `hands.rs` in `crates/machines` are their other half. So are `boots.py` and `hands.py`, for the tests that
+# are still written in Python: `builtins.readFile ./lib/boots.py + "…"`.
+{ inside, ... }:
 {
-  environment.systemPackages = [
-    (program "ask-screen")
-    (program "fill-folder")
-    (program "look-at")
-  ];
+  environment.systemPackages = [ inside ];
 }

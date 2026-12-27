@@ -1165,6 +1165,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "doma-inside"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "rustix 1.1.7",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+]
+
+[[package]]
 name = "doma-installer"
 version = "0.1.0"
 dependencies = [
@@ -1247,6 +1259,20 @@ dependencies = [
  "tempfile",
  "toml 1.2.3+spec-1.1.0",
  "tracing",
+]
+
+[[package]]
+name = "doma-machines"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "doma-inside",
+ "doma-preview",
+ "image",
+ "regex",
+ "rustix 1.1.7",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

@@ -16,7 +16,7 @@ const ANSWER: Duration = Duration::from_secs(10);
 const LONGEST: usize = 4 * 1024 * 1024;
 
 #[derive(Debug)]
-pub(crate) struct Control {
+pub struct Control {
     socket: UnixStream,
     unread: Vec<u8>,
     /// What happened, in order. Read these after every call and whenever there is something to read.
@@ -26,7 +26,7 @@ pub(crate) struct Control {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) enum Trouble {
+pub enum Trouble {
     /// QEMU won't do it, and why.
     Refused(String),
     /// It is gone, or doesn't answer any more.

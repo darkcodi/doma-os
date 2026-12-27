@@ -86,6 +86,7 @@ cargo fmt -p doma-explorer
 | `crates/installer` | `doma-installer` | Checks, partitions and installs | On files instead of disks |
 | `crates/dev` | `doma-dev` | `doma dev`: from a failing case to a verified commit | Small real repositories, in sandboxes |
 | `crates/fakes` | `doma-fakes` | `doma-fake`, which stands in for the root helpers, the prompt and greetd on a virtual screen, and tests the scripts in `tests/` and `nix/programs.sh` | On a bus of its own |
+| `crates/machines` | `doma-machines` | Tests of whole systems in virtual machines, and what they share. `crates/inside` (`doma-inside`) is the program that they have inside of the machines | The tests themselves, see [below](#the-system-in-virtual-machines) |
 
 ## Services
 
@@ -181,7 +182,7 @@ nix run .#vm                                          # A Doma computer to look 
 | `nix/programs.sh` | Packs the finished programs of a commit, so that nobody has to compile them. `--upload` adds them to the entry `programs-main` on GitHub, and `--upload --release` to `programs-releases`. Only the owner decides that. **`--check` before every push of main** says whether that was done. See [Finished programs](docs/DEVELOPMENT.md#finished-programs) |
 | `nix/programs.json` | The hashes of those programs, which every computer compares. Only `nix/programs.sh` writes it, and it is committed before a push |
 | `nix/repository.nix` | The repository whose finished programs a computer trusts. A fork changes this line |
-| `nix/checks`, `nix/tests` | What `nix run .#check` runs. Each file in `nix/tests` is a VM test named `vm-<file>` |
+| `nix/checks`, `nix/tests` | What `nix run .#check` runs. Each file in `nix/tests` is a VM test named `vm-<file>`: its machines, and `test` with the name of what happens on them, a file in `crates/machines/src/tests` |
 
 ## Several agents in one folder
 

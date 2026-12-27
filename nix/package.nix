@@ -222,9 +222,10 @@ let
   readsToo.doma-compositor = ../services/app-proxy/protocol;
   # The source of these crates, with what they use. Cargo wants to see the whole workspace, so of the other crates there is
   # the manifest, and a program that does nothing. A change to their code changes nothing here, and tests aren't there at
-  # all.
-  sourceOf =
-    names:
+  # all, but for `more`.
+  sourceOf = sourceWith [ ];
+  sourceWith =
+    more: names:
     let
       needed = withWhatTheyUse names;
       withoutTests =
@@ -244,6 +245,7 @@ let
         source (
           files.unions (
             [ ../Cargo.toml ]
+            ++ more
             ++ map withoutTests needed
             ++ lib.attrValues (lib.getAttrs (lib.filter (name: readsToo ? ${name}) needed) readsToo)
           )
@@ -394,6 +396,27 @@ let
         mainProgram = pname;
       };
     };
+
+  # What tests have inside of their virtual machines (`nix/tests/lib/default.nix`).
+  inside =
+    (build {
+      pname = "doma-inside";
+      wanted = [
+        {
+          package = "doma-inside";
+          name = "doma-inside";
+        }
+      ];
+      deps = devDeps;
+      profile = "dev";
+    }).overrideAttrs
+      {
+        postInstall = ''
+          for name in ask-screen fill-folder look-at; do ln -s doma-inside $out/bin/$name; done
+        '';
+      };
+  # Doma for a test, and what the test needs beside it.
+  forTests = kind: parts: whole kind parts // { inherit inside; };
 
   # What the programs look for at run time by a name and not by a path.
   opened = lib.makeLibraryPath [
@@ -583,11 +606,10 @@ in
   # The same without the slow optimizations, for tests in a virtual machine while something is being written. One build makes
   # all of them, because nobody downloads them.
   doma-quick =
-    whole { extras = true; } [
+    forTests { extras = true; } [
       (build {
         pname = "doma-quick";
         wanted = programs;
-        src = source code;
         deps = devDeps;
         profile = "dev";
       })
@@ -596,7 +618,7 @@ in
       fake = fakeWith devDeps "dev";
     };
   # Only what the system itself needs: enough for tests about starting, signing in and kept folders.
-  doma-system = whole { extras = false; } [
+  doma-system = forTests { extras = false; } [
     (build {
       pname = "doma-system";
       wanted = lib.filter (
@@ -614,11 +636,31 @@ in
 
   programs = released;
 
+  # The tests in `nix/tests`, all in one program.
+  vm-tests =
+    (build {
+      pname = "doma-vm-tests";
+      wanted = [
+        {
+          package = "doma-machines";
+          name = "doma-vm-tests";
+        }
+      ];
+      deps = devDeps;
+      profile = "dev";
+    }).overrideAttrs
+      {
+        # A test that fails names the lines that led there.
+        dontStrip = true;
+      };
+
   # Calls everything of the installer that writes to a disk, for a test on disks that don't exist.
   virtual-disks = craneLib.buildPackage (
     common
     // {
       pname = "doma-virtual-disks";
+      # And not every crate, or a new line in some test would make this anew.
+      src = sourceWith [ ../crates/installer/examples ] [ "doma-installer" ];
       cargoArtifacts = devDeps;
       env.CARGO_PROFILE = "dev";
       cargoExtraArgs = "--locked --package doma-installer --example virtual_disks";

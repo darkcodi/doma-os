@@ -66,3 +66,9 @@ pub use run::{End, Ended, Facts, News, Options, Preview, Request};
 pub use system::System;
 pub use usb::{UsbDevice, UsbKind};
 pub use yours::{Gone, Yours};
+
+/// Talking to a QEMU that somebody else has started. The tests in virtual machines do (`crates/machines`).
+pub mod qemu {
+    pub use crate::control::{Control, Trouble};
+    pub use crate::process::ready;
+}

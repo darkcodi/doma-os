@@ -32,6 +32,7 @@ let
         ./.
         ./whole-disk.nix
       ];
+      _module.args = { inherit (doma) inside; };
       doma = {
         package = doma;
         # Only needed to work out another version.
@@ -78,7 +79,14 @@ in
       };
   };
 
-  # The start of the test script, after `boots.py`.
+  # For `updates.rs`.
+  facts = nodes: {
+    good = nodes.machine.system.build.toplevel;
+    bad = nodes.bad.system.build.toplevel;
+    newer = nodes.newer.system.build.toplevel;
+  };
+
+  # The start of a test script in Python, after `boots.py`.
   script = nodes: ''
     good = "${nodes.machine.system.build.toplevel}"
     bad = "${nodes.bad.system.build.toplevel}"

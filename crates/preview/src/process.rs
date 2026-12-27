@@ -105,7 +105,7 @@ impl Drop for Program {
 }
 
 /// Waits until there is something to read. `false` if that takes too long.
-pub(crate) fn ready(fd: &impl std::os::fd::AsFd, deadline: Option<Instant>) -> bool {
+pub fn ready(fd: &impl std::os::fd::AsFd, deadline: Option<Instant>) -> bool {
     loop {
         let mut fds = [PollFd::new(fd, PollFlags::IN)];
         let left = deadline.map(|d| timespec(d.saturating_duration_since(Instant::now())));
