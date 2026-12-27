@@ -4,6 +4,7 @@
 //! Every payload ignores fields it doesn't know, so that an older and a newer program understand each other
 //! while the desktop is replaced in place.
 
+pub mod handler;
 pub mod types;
 
 use types::Name;

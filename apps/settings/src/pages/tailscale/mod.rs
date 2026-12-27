@@ -3,8 +3,6 @@
 //! That it runs, and whether other devices may connect, are settings of the profile. Everything else stays with tailscaled,
 //! and [`doma_platform::tailscale`] says how it is.
 
-pub mod browser;
-
 use super::devices::system::System;
 use super::scope::Scope;
 use super::services::pending;

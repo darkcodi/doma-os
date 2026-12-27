@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use doma_bus::types::Access;
-use doma_bus::{ProfileProxy, SessionProxy};
+use doma_bus::{ProfileProxy, SessionProxy, handler};
 use doma_platform::bluetooth::{BlueZ, Bluetooth};
 use doma_platform::network::{Network, NetworkManager};
 use doma_platform::region::{Region, SystemRegion};
@@ -19,7 +19,6 @@ use zeroize::Zeroizing;
 use super::rehearsal::Rehearsal;
 use super::screens::{Compositor, Screens};
 use super::system::System;
-use crate::pages::tailscale::browser;
 use crate::service::{Answer, Fault, FaultKind};
 
 /// A profile service that says nothing for this long won't. Encrypting for many computers takes a moment.
@@ -112,7 +111,7 @@ impl System for Live {
                 rehearsal.open_page();
                 return Ok(());
             }
-            let browser = tokio::task::spawn_blocking(browser::find).await;
+            let browser = tokio::task::spawn_blocking(|| handler::find(handler::WEB)).await;
             let missing = "No browser is installed here. Open the address on your phone or another computer, or get one in Software.";
             let browser = browser.ok().flatten().ok_or_else(|| Fault::new(missing))?;
             let session = self::session(&live).await?;

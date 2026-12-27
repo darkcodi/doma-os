@@ -1,12 +1,15 @@
-//! Which app opens a web page.
+//! Which app opens a kind of address, such as a web page. The session starts it, see [`Session::open`](crate::Session).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-const KIND: &str = "x-scheme-handler/https";
+/// What the browser says that it opens.
+pub const WEB: &str = "x-scheme-handler/https";
+/// The same for whatever writes mail.
+pub const MAIL: &str = "x-scheme-handler/mailto";
 
-/// The ID of the browser: the one that somebody has chosen, or else the first that is installed.
-pub fn find() -> Option<String> {
+/// The ID of the app: the one that somebody has chosen, or else the first that is installed. Reads a few files.
+pub fn find(kind: &str) -> Option<String> {
     let list = |name: &str, usual: &str| -> Vec<PathBuf> {
         let folders = std::env::var_os(name).filter(|folders| !folders.is_empty());
         std::env::split_paths(&folders.unwrap_or_else(|| usual.into())).collect()
@@ -20,29 +23,29 @@ pub fn find() -> Option<String> {
     let mut apps = vec![own("XDG_DATA_HOME", ".local/share")];
     apps.extend(list("XDG_DATA_DIRS", "/run/current-system/sw/share"));
     let apps: Vec<PathBuf> = apps.iter().map(|data| data.join("applications")).collect();
-    find_in(&settings, &apps)
+    find_in(kind, &settings, &apps)
 }
 
-fn find_in(settings: &[PathBuf], apps: &[PathBuf]) -> Option<String> {
-    let browsers = browsers(apps);
+fn find_in(kind: &str, settings: &[PathBuf], apps: &[PathBuf]) -> Option<String> {
+    let handlers = handlers(kind, apps);
     let chosen = settings.iter().chain(apps).find_map(|folder| {
         let text = std::fs::read_to_string(folder.join("mimeapps.list")).ok()?;
         let line = text.lines().find_map(|line| {
             let (key, value) = line.split_once('=')?;
-            (key.trim() == KIND).then(|| value.to_owned())
+            (key.trim() == kind).then(|| value.to_owned())
         })?;
         let mut ids = line
             .split(';')
             .map(|id| id.trim().trim_end_matches(".desktop"));
-        ids.find(|id| browsers.contains_key(*id)).map(str::to_owned)
+        ids.find(|id| handlers.contains_key(*id)).map(str::to_owned)
     });
     // One that is hidden from menus is a helper. It is better than nothing.
-    let shown = browsers.iter().find(|(_, hidden)| !**hidden);
-    chosen.or_else(|| shown.or(browsers.iter().next()).map(|(id, _)| id.clone()))
+    let shown = handlers.iter().find(|(_, hidden)| !**hidden);
+    chosen.or_else(|| shown.or(handlers.iter().next()).map(|(id, _)| id.clone()))
 }
 
-/// The apps that open web pages, and whether menus hide them.
-fn browsers(apps: &[PathBuf]) -> BTreeMap<String, bool> {
+/// The apps that open this kind, and whether menus hide them.
+fn handlers(kind: &str, apps: &[PathBuf]) -> BTreeMap<String, bool> {
     let mut found = BTreeMap::new();
     for file in apps
         .iter()
@@ -53,7 +56,7 @@ fn browsers(apps: &[PathBuf]) -> BTreeMap<String, bool> {
         let Some(id) = id.filter(|_| file.extension().is_some_and(|end| end == "desktop")) else {
             continue;
         };
-        if let Some(hidden) = is_browser(&file) {
+        if let Some(hidden) = opens(kind, &file) {
             found.entry(id.to_owned()).or_insert(hidden);
         }
     }
@@ -61,7 +64,7 @@ fn browsers(apps: &[PathBuf]) -> BTreeMap<String, bool> {
 }
 
 /// `None` if it isn't one, and otherwise whether menus hide it.
-fn is_browser(file: &Path) -> Option<bool> {
+fn opens(kind: &str, file: &Path) -> Option<bool> {
     let text = std::fs::read_to_string(file).ok()?;
     let entry = text
         .lines()
@@ -75,8 +78,7 @@ fn is_browser(file: &Path) -> Option<bool> {
     let kinds = entry
         .iter()
         .find_map(|line| line.strip_prefix("MimeType="))?;
-    (kinds.split(';').any(|kind| kind == KIND) && !has("Hidden=true"))
-        .then(|| has("NoDisplay=true"))
+    (kinds.split(';').any(|own| own == kind) && !has("Hidden=true")).then(|| has("NoDisplay=true"))
 }
 
 #[cfg(test)]
@@ -96,17 +98,17 @@ mod tests {
             std::fs::write(at(&format!("apps/{name}.desktop")), text).unwrap();
         };
         app("editor", "MimeType=text/plain;");
-        assert_eq!(find_in(&settings, &apps), None);
+        assert_eq!(find_in(WEB, &settings, &apps), None);
         app(
             "a-helper",
             "MimeType=x-scheme-handler/https;\nNoDisplay=true",
         );
-        assert_eq!(find_in(&settings, &apps).as_deref(), Some("a-helper"));
+        assert_eq!(find_in(WEB, &settings, &apps).as_deref(), Some("a-helper"));
         app("firefox", "MimeType=text/html;x-scheme-handler/https;");
         app("zen", "MimeType=x-scheme-handler/https");
-        assert_eq!(find_in(&settings, &apps).as_deref(), Some("firefox"));
+        assert_eq!(find_in(WEB, &settings, &apps).as_deref(), Some("firefox"));
         let list = "[Default Applications]\nx-scheme-handler/https=gone.desktop;zen.desktop\n";
         std::fs::write(at("config/mimeapps.list"), list).unwrap();
-        assert_eq!(find_in(&settings, &apps).as_deref(), Some("zen"));
+        assert_eq!(find_in(WEB, &settings, &apps).as_deref(), Some("zen"));
     }
 }
