@@ -90,11 +90,11 @@ fn a_picture_from_elsewhere_comes_into_the_profile() {
     let copy = "home/.config/doma/assets/harbor.jpg";
     assert_eq!(computer.read(copy), "a picture");
     assert!(computer.profile().contains("file = \"assets/harbor.jpg\""));
-    // The same one again needs no second copy, and another one gets a name of its own.
+    // The same one again needs no second copy. Another one gets a name of its own, and takes the place of the first, whose copy
+    // no setting names any more.
     computer.shell(set).ok();
     computer.write("home/Pictures/harbor.jpg", "another picture");
     computer.shell(set).ok();
-    assert_eq!(computer.read(copy), "a picture");
     assert_eq!(
         computer.read("home/.config/doma/assets/harbor-2.jpg"),
         "another picture"
@@ -103,7 +103,7 @@ fn a_picture_from_elsewhere_comes_into_the_profile() {
         fs::read_dir(computer.path("home/.config/doma/assets"))
             .unwrap()
             .count(),
-        2
+        1
     );
 }
 
