@@ -1,0 +1,22 @@
+[package]
+name = "doma-pictures"
+description = "Asks for pictures, which a process without rights reads"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+doma-beside.workspace = true
+memmap2 = "0.9"
+rustix.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+doma-picture-reader.workspace = true
+image.workspace = true
+tempfile.workspace = true

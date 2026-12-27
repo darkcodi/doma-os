@@ -34,12 +34,8 @@ pub fn read(path: &Path) -> Option<Picture> {
 
 fn svg(bytes: &[u8]) -> Option<Picture> {
     // An icon never loads other files.
-    let resolvers = usvg::Resolvers {
-        image_href: usvg::ImageHrefResolver {
-            resolve_data: usvg::ImageHrefResolver::default_data_resolver(),
-            resolve_string: Box::new(|_, _, _| None),
-        },
-    };
+    let mut resolvers = usvg::Resolvers::default();
+    resolvers.image_href.resolve_string = Box::new(|_, _, _| None);
     let tree = usvg::Tree::from_data(bytes, &usvg::Options::default(), &resolvers).ok()?;
     let (width, height) = (tree.size().width(), tree.size().height());
     let by = PIXELS as f32 / width.max(height);
