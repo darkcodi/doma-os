@@ -1,6 +1,6 @@
 # Installer
 
-The first image is in [release 0.1.0](https://github.com/darkcodi/doma-os/releases/tag/v0.1.0). It has started on one laptop, and nobody has installed it on a real computer yet. This page describes how Doma gets onto a USB drive and from there onto a computer.
+The images are in the [releases](https://github.com/darkcodi/doma-os/releases). The first one was installed on one laptop, out of another Linux, and nobody has tried it from a real USB drive yet. This page describes how Doma gets onto a USB drive and from there onto a computer.
 
 The same image does three things: it boots a live desktop, installs Doma, and carries a complete profile, so the new machine ends up with the desktop you exported.
 
