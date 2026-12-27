@@ -131,6 +131,7 @@ pub fn window(files: &Explorer, shown: &Window, extra: &Extra, cx: &ViewCx) -> V
 
 fn tools(files: &Explorer, shown: &Window, place: &Place) -> View {
     let frame = files.frame(&shown.key);
+    let (undo, can_undo) = files.undo_words();
     let none = match &shown.what {
         Show::Folder(folder) => folder.chosen().is_empty(),
         _ => true,
@@ -164,9 +165,7 @@ fn tools(files: &Explorer, shown: &Window, place: &Place) -> View {
         tool("explorer.delete", "delete")
             .tip("Move to Trash")
             .disabled(none),
-        tool("explorer.undo", "undo")
-            .tip(files.undo_words().unwrap_or("Undo"))
-            .disabled(files.undo_words().is_none()),
+        tool("explorer.undo", "undo").tip(undo).disabled(!can_undo),
         tool_line(),
         tool("explorer.views", "views")
             .tip("Views")

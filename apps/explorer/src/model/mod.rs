@@ -990,6 +990,7 @@ impl Explorer {
             News::Trash(result) => self.has_read_trash(result),
             News::PutBack(results) => self.has_put_back(results),
             News::Erased(result) => {
+                self.did(undo::Done::Final(undo::ERASING));
                 self.ask(Ask::Trash);
                 if let Err(why) = result {
                     self.sorry(
@@ -1099,6 +1100,7 @@ impl Explorer {
             News::Cleared(result) => self.has_cleared(result),
             News::BroughtBackCleared(results) => self.has_brought_back_cleared(results),
             News::ErasedCleared(result) => {
+                self.did(undo::Done::Final(undo::ERASING));
                 self.ask(Ask::Cleared);
                 if let Err(why) = result {
                     self.sorry(

@@ -4,7 +4,8 @@
 //! called where windows are drawn.
 
 use super::apps::Apps;
-use crate::disk::transfer::{self, Answer, Copied, Done, Order, Progress, Question, Talk};
+use crate::disk::back::{self, Like, Thing};
+use crate::disk::transfer::{self, Answer, Copied, Done, Order, Progress, Question, Talk, What};
 use crate::disk::trash::{Trash, Trashed};
 use crate::disk::watch::{Changes, Closeness, Watcher};
 use crate::disk::{self, Stop, Trouble, inspect, read};
@@ -228,6 +229,10 @@ impl Hands {
                 let (stop, answers) = hands.begin(work);
                 Box::new(move |tell| hands.throw_away(work, items, stop, answers, tell))
             }
+            Ask::TakeBack { work, things } => {
+                let (stop, answers) = hands.begin(work);
+                Box::new(move |tell| hands.take_back(work, things, stop, answers, tell))
+            }
             Ask::Finish(work) => Box::new(move |tell| {
                 let Some(held) = lock(&hands.held).remove(&work) else {
                     return;
@@ -277,7 +282,13 @@ impl Hands {
             }),
             Ask::PutBack(items) => Box::new(move |tell| {
                 let back = |item: Trashed| {
-                    let result = hands.trash.put_back(&item).map_err(|e| e.0);
+                    let result = hands
+                        .trash
+                        .put_back(&item)
+                        .map_err(|e| match item.is_there() {
+                            true => format!("it is still in the Trash, because {e}"),
+                            false => "it isn't in the Trash any more".into(),
+                        });
                     (item, result)
                 };
                 tell(News::PutBack(items.into_iter().map(back).collect()));
@@ -370,10 +381,12 @@ impl Inner {
         if is_held {
             lock(&self.held).insert(work, held);
         }
-        tell(News::Transferred {
-            work,
-            done: outcome(done, is_held),
-        });
+        let mut done = outcome(done, is_held);
+        if order.what == What::Copy {
+            let like = |(_, to): &(PathBuf, PathBuf)| Some((to.clone(), Like::now(to)?));
+            done.like = done.landed.iter().filter_map(like).collect();
+        }
+        tell(News::Transferred { work, done });
     }
 
     fn throw_away(
@@ -398,8 +411,8 @@ impl Inner {
             }
             match self.trash.put(&path, rules.as_deref(), &mut line) {
                 Ok(put) => {
-                    done.landed
-                        .push((path, put.item.trash.join("files").join(&put.item.file)));
+                    done.landed.push((path, put.item.place()));
+                    done.trashed.push(put.item);
                     done.notes.extend(put.stayed);
                     done.leftovers.extend(put.mounts);
                 }
@@ -410,6 +423,34 @@ impl Inner {
             }
         }
         self.is_over(work);
+        tell(News::Transferred { work, done });
+    }
+
+    fn take_back(
+        &self,
+        work: u64,
+        things: Vec<Thing>,
+        stop: Stop,
+        answers: Receiver<(Answer, bool)>,
+        tell: &dyn Fn(News),
+    ) {
+        let mut line = Line {
+            work,
+            tell,
+            stop,
+            answers,
+        };
+        let back = back::take_back(things, &self.trash, &mut line);
+        self.is_over(work);
+        let done = Outcome {
+            landed: back.landed,
+            notes: back.left,
+            leftovers: back.mounts,
+            restored: back.restored,
+            changed: back.changed,
+            stopped: back.stopped,
+            ..Outcome::default()
+        };
         tell(News::Transferred { work, done });
     }
 
@@ -460,10 +501,12 @@ fn outcome(done: Done, held: bool) -> Outcome {
     Outcome {
         landed: done.landed,
         merged: done.merged,
+        replaced: done.replaced,
         notes: done.left.into_iter().chain(done.stayed).collect(),
         leftovers: done.mounts,
         held,
         stopped: done.stopped,
+        ..Outcome::default()
     }
 }
 

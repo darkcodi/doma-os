@@ -308,7 +308,7 @@ fn what_was_done_to_files_can_be_taken_back() {
     s.click("choose", "choose.go");
     assert!(s.exists("~/Documents/Scratch copy/walk-01.mp4"));
     let undo = |s: &mut Stage, words: &str| {
-        assert_eq!(s.files.undo_words(), Some(words));
+        assert_eq!(s.files.undo_words(), (words, true));
         s.click("~", "explorer.undo");
     };
     undo(&mut s, "Undo move");
@@ -319,7 +319,194 @@ fn what_was_done_to_files_can_be_taken_back() {
     assert!(s.exists("~/list.txt"));
     undo(&mut s, "Undo rename");
     assert!(s.exists("~/shopping.txt") && !s.exists("~/list.txt"));
-    assert_eq!(s.files.undo_words(), None);
+    assert_eq!(s.files.undo_words(), ("Undo", false));
+}
+
+/// A window of the home folder and one of Scratch, with `a.txt` and `b.txt` in both and `c.txt` only at home.
+fn two_folders() -> Stage {
+    let mut s = Stage::new(&["a.txt", "b.txt", "c.txt", "Scratch/a.txt", "Scratch/b.txt"]);
+    s.open("~");
+    s.open("~/Scratch");
+    s
+}
+
+const THREE: [&str; 3] = ["a.txt", "b.txt", "c.txt"];
+
+/// Takes three files to Scratch. The first is replaced, the second skipped, and the third has nothing in its way.
+fn bring_three(s: &mut Stage, cut: bool) {
+    s.select("~", &THREE);
+    s.click("~", if cut { "explorer.cut" } else { "explorer.copy" });
+    s.click("~/Scratch", "explorer.paste");
+    for answer in ["question.replace", "question.skip"] {
+        let key = s.last().key.clone();
+        s.click(&key, answer);
+    }
+    assert_eq!(s.text("~/Scratch/a.txt"), "this is a.txt\n");
+    assert_eq!(s.text("~/Scratch/b.txt"), "this is Scratch/b.txt\n");
+    assert!(s.exists("~/Scratch/c.txt"));
+}
+
+fn is_as_before(s: &Stage) {
+    for name in THREE {
+        assert_eq!(s.text(&format!("~/{name}")), format!("this is {name}\n"));
+    }
+    for name in ["a.txt", "b.txt"] {
+        let text = s.text(&format!("~/Scratch/{name}"));
+        assert_eq!(text, format!("this is Scratch/{name}\n"));
+    }
+    assert!(!s.exists("~/Scratch/c.txt"));
+}
+
+#[test]
+fn undo_brings_back_what_was_replaced() {
+    for cut in [false, true] {
+        let mut s = two_folders();
+        bring_three(&mut s, cut);
+        assert_eq!(s.exists("~/a.txt"), !cut);
+        s.click("~/Scratch", "explorer.undo");
+        is_as_before(&s);
+        assert_eq!(s.message(), None);
+        assert_eq!(s.files.undo_words(), ("Undo", false));
+        assert_eq!(s.names("~/Scratch"), ["a.txt", "b.txt"]);
+    }
+}
+
+#[test]
+fn undo_says_what_it_cant_bring_back_and_what_has_changed() {
+    let mut s = two_folders();
+    bring_three(&mut s, false);
+    s.write("~/Scratch/c.txt", "an hour of work");
+    s.click("~/Scratch", "explorer.undo");
+    is_as_before(&s);
+    let (text, more) = s.message().unwrap();
+    assert_eq!(text, "c.txt was changed after it was copied.");
+    assert_eq!(more, "It is in the Trash, with the changes.");
+    let key = s.last().key.clone();
+    s.files.close(&key);
+
+    // Another program has emptied the Trash.
+    bring_three(&mut s, false);
+    fs::remove_dir_all(s.path("~/.local/share/Trash")).unwrap();
+    s.click("~/Scratch", "explorer.undo");
+    assert_eq!(s.text("~/Scratch/a.txt"), "this is a.txt\n");
+    assert!(!s.exists("~/Scratch/c.txt"));
+    let (text, more) = s.message().unwrap();
+    assert_eq!(text, "Not everything went as planned.");
+    assert_eq!(
+        more,
+        "a.txt: what it replaced isn't in the Trash any more, so nothing changed."
+    );
+}
+
+#[test]
+fn a_step_that_cant_be_taken_back_is_not_the_one_before() {
+    for cut in [false, true] {
+        let mut s = Stage::new(&["film/new.txt", "Scratch/film/old.txt", "list.txt"]);
+        s.open("~");
+        s.open("~/Scratch");
+        s.files.rename_for_test("~", "list.txt", "shopping.txt");
+        s.settle();
+        s.select("~", &["film"]);
+        s.click("~", if cut { "explorer.cut" } else { "explorer.copy" });
+        s.click("~/Scratch", "explorer.paste");
+        let key = s.last().key.clone();
+        s.click(&key, "question.merge");
+        assert!(s.exists("~/Scratch/film/new.txt"));
+        let item = s.command("~", "explorer.undo-last").unwrap();
+        assert_eq!((&*item.text, item.off), ("Can't undo merging", true));
+        s.click("~/Scratch", "explorer.undo");
+        assert!(s.exists("~/shopping.txt") && s.exists("~/Scratch/film/new.txt"));
+        assert!(s.exists("~/Scratch/film/old.txt"));
+        // What comes after it can be taken back, and then it is the last one again.
+        s.click("~", "explorer.new-folder");
+        assert_eq!(s.files.undo_words(), ("Undo new folder", true));
+        s.click("~", "explorer.undo");
+        assert!(!s.exists("~/New folder"));
+        assert_eq!(s.files.undo_words(), ("Can't undo merging", false));
+    }
+}
+
+#[test]
+fn a_new_folder_that_isnt_empty_any_more_goes_with_a_word() {
+    let mut s = Stage::new(&["a.txt"]);
+    s.open("~");
+    s.click("~", "explorer.new-folder");
+    s.write("~/New folder/b.txt", "x");
+    s.click("~", "explorer.undo");
+    assert!(!s.exists("~/New folder"));
+    let (text, more) = s.message().unwrap();
+    assert_eq!(text, "New folder wasn't empty any more.");
+    assert_eq!(more, "It is in the Trash, with everything in it.");
+}
+
+#[test]
+fn a_new_name_that_cant_be_taken_back_leaves_undo_as_it_was() {
+    let mut s = Stage::new(&["a.txt"]);
+    s.open("~");
+    let rename = |s: &mut Stage, from: &str, to: &str| {
+        s.files.rename_for_test("~", from, to);
+        s.settle();
+    };
+    rename(&mut s, "a.txt", "b.txt");
+    s.write("~/a.txt", "another one");
+    s.click("~", "explorer.undo");
+    assert_eq!(s.text("~/b.txt"), "this is a.txt\n");
+    assert_eq!(s.message().unwrap().0, "b.txt keeps its name.");
+    // The next one to that name is a step of its own.
+    fs::remove_file(s.path("~/a.txt")).unwrap();
+    rename(&mut s, "b.txt", "a.txt");
+    assert_eq!(s.files.undo_words(), ("Undo rename", true));
+}
+
+#[test]
+fn what_leaves_the_trash_is_a_step_too() {
+    let mut s = Stage::new(&["a.txt", "b.txt"]);
+    s.open("~");
+    s.choose("~", "a.txt", "explorer.move-to-trash");
+    s.open("doma:explorer/trash");
+    s.select("trash", &["0"]);
+    s.click("trash", "trash.put-back");
+    assert_eq!(s.files.undo_words(), ("Undo put back", true));
+    s.click("trash", "explorer.undo");
+    assert!(!s.exists("~/a.txt"));
+    // Somebody else has emptied it.
+    fs::remove_dir_all(s.path("~/.local/share/Trash")).unwrap();
+    s.click("trash", "explorer.undo");
+    let (text, more) = s.message().unwrap();
+    assert_eq!(text, "a.txt didn't come back.");
+    assert_eq!(more, "It isn't in the Trash any more.");
+
+    s.choose("~", "b.txt", "explorer.move-to-trash");
+    s.until("it is in the list", |s| s.files.trash_count() == 1);
+    s.click("trash", "trash.empty");
+    let key = s.last().key.clone();
+    s.click(&key, "alert.erase");
+    assert_eq!(s.files.undo_words(), ("Can't undo erasing", false));
+}
+
+/// The older one was left out of a repository that others read. Back in its place, it still is.
+#[test]
+fn the_rules_of_a_replaced_file_come_back_with_it() {
+    for cut in [false, true] {
+        let paths = &["codes.txt", "Projects/codes.txt", "Projects/x"];
+        let mut s = Stage::with(paths, |service| {
+            service.includes("~/Projects", false);
+            service.leaves_out("~/Projects/codes.txt");
+            service.includes("~/codes.txt", true);
+        });
+        s.open("~");
+        s.open("~/Projects");
+        s.select("~", &["codes.txt"]);
+        s.click("~", if cut { "explorer.cut" } else { "explorer.copy" });
+        s.click("~/Projects", "explorer.paste");
+        let key = s.last().key.clone();
+        s.click(&key, "question.replace");
+        s.click("~/Projects", "explorer.undo");
+        let older = "~/Projects/codes.txt";
+        assert_eq!(s.text(older), "this is Projects/codes.txt\n");
+        assert_eq!(s.service.rule(older), Some((false, false)), "cut: {cut}");
+        assert_eq!(s.service.rule("~/codes.txt"), Some((true, true)));
+    }
 }
 
 #[test]
@@ -1268,6 +1455,8 @@ fn a_kept_folder_that_is_mounted_gets_another_name_without_a_moment_of_risk() {
         s.held.is_empty(),
         "the original stays until the copy is kept"
     );
+    let words = "Can't undo renaming a kept folder";
+    assert_eq!(s.files.undo_words(), (words, false));
     assert_eq!(s.files.keeping().len(), 1);
     s.service.setup.keep.folders.push("~/Work".into());
     let kept = s.service.job(1, JobState::Done);

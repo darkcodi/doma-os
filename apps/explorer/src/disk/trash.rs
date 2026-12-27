@@ -40,8 +40,15 @@ pub struct Trashed {
 }
 
 impl Trashed {
-    fn place(&self) -> PathBuf {
+    /// Where it is now.
+    pub fn place(&self) -> PathBuf {
         self.trash.join("files").join(&self.file)
+    }
+
+    /// Whether it is still there, and not another one that has got its name since.
+    pub fn is_there(&self) -> bool {
+        let info = fs::read_to_string(self.info()).unwrap_or_default();
+        exists(&self.place()) && read_info(&info).1.unwrap_or_default() == self.deleted
     }
 
     fn info(&self) -> PathBuf {
@@ -322,7 +329,9 @@ impl Trash {
             ))
         })?;
         let place = item.place();
-        look(&place)?;
+        if !item.is_there() {
+            return Err(Trouble::new("it isn't in the Trash any more"));
+        }
         let to = loop {
             let to = folder.join(free_name(folder, name));
             match rename_new(&place, &to) {

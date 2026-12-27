@@ -264,12 +264,7 @@ impl Explorer {
             },
             Item::line(),
             Item::new("explorer.paste", "Paste", "").only_if(self.can_paste()),
-            Item::new(
-                "explorer.undo-last",
-                self.undo_words().unwrap_or("Undo"),
-                "",
-            )
-            .only_if(self.undo_words().is_some()),
+            self.undo_item(""),
             Item::line(),
             Item::new("explorer.new-folder", "New folder", ""),
             Item::new("explorer.open-in-terminal", "Open in Terminal", ""),

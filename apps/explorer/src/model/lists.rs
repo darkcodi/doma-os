@@ -97,7 +97,6 @@ impl Explorer {
 
     pub(super) fn has_read_trash(&mut self, result: Result<Vec<Trashed>, String>) {
         self.trash = result.as_ref().ok().cloned();
-        self.take_out_of_trash();
         let result = result.map_err(|why| sentence(&why));
         for list in self.trash_lists() {
             // The same things stay selected, although their rows have moved.
@@ -177,7 +176,9 @@ impl Explorer {
 
     pub(super) fn has_put_back(&mut self, results: Vec<(Trashed, Result<PathBuf, String>)>) {
         self.ask(Ask::Trash);
+        let undone = self.was_undo_of_trash(results.iter().map(|(item, _)| item));
         let mut back = Vec::new();
+        let (mut names, mut reasons) = (Vec::new(), Vec::new());
         for (item, result) in results {
             match result {
                 Ok(path) => {
@@ -187,16 +188,23 @@ impl Explorer {
                     back.push(path);
                 }
                 Err(why) => {
-                    let name = name_of(&item.from);
-                    self.sorry(
-                        "Trash",
-                        format!("{name} is still in the Trash."),
-                        &sentence(&why),
-                    );
+                    names.push(name_of(&item.from));
+                    let why = sentence(&why);
+                    if !reasons.contains(&why) {
+                        reasons.push(why);
+                    }
                 }
             }
         }
+        if !names.is_empty() {
+            let title = if undone { "Undo delete" } else { "Trash" };
+            let text = format!("{} didn't come back.", words::names(&names));
+            self.sorry(title, text, &reasons.join("\n"));
+        }
         self.all_appear(&back);
+        if !undone {
+            self.did(undo::Done::PutBack(back));
+        }
     }
 
     pub(super) fn has_cleared(&mut self, result: Result<Vec<Cleared>, String>) {
@@ -276,6 +284,9 @@ impl Explorer {
                     &sentence(&why),
                 ),
             }
+        }
+        if !back.is_empty() {
+            self.did(undo::Done::Final(undo::BRINGING_BACK));
         }
         self.all_appear(&back);
     }

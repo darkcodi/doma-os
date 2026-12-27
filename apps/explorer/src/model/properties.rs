@@ -746,6 +746,8 @@ impl Explorer {
                 if let Some(new) = self.home.long(&new) {
                     self.appears(&new);
                 }
+                // Whether it is new or was there already, only the service knows.
+                self.did(undo::Done::Final(undo::BRINGING_BACK));
                 self.look_for_changes();
             }
             Err(why) => {

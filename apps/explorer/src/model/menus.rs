@@ -100,12 +100,7 @@ impl Explorer {
         file.push(Item::new("explorer.close", "Close", "Alt+W"));
 
         let edit = vec![
-            Item::new(
-                "explorer.undo-last",
-                self.undo_words().unwrap_or("Undo"),
-                "Alt+Z",
-            )
-            .only_if(self.undo_words().is_some()),
+            self.undo_item("Alt+Z"),
             Item::line(),
             Item::new("explorer.cut", "Cut", "Alt+X").only_if(some),
             Item::new("explorer.copy", "Copy", "Alt+C").only_if(some),
@@ -370,12 +365,7 @@ impl Explorer {
             Item::new("explorer.try-again", "Refresh", ""),
             Item::line(),
             Item::new("explorer.paste", "Paste", "").only_if(self.can_paste()),
-            Item::new(
-                "explorer.undo-last",
-                self.undo_words().unwrap_or("Undo"),
-                "",
-            )
-            .only_if(self.undo_words().is_some()),
+            self.undo_item(""),
             Item::line(),
             Item::new("explorer.new-folder", "New folder", ""),
             Item::new("explorer.open-in-terminal", "Open in Terminal", ""),

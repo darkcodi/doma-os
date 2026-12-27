@@ -1,7 +1,8 @@
-//! Everyday work: rename, duplicate, cut, copy, paste, and what goes to the Trash. With progress and questions.
+//! Everyday work: rename, duplicate, cut, copy, paste, and what goes                 .filter(|to| work.undoes.is_some() || to.parent() == Some(&*work.into)) the Trash. With progress and questions.
 
-use super::undo::Done;
+use super::undo::{Done, Placed};
 use super::*;
+use crate::disk::back::{Like, Older};
 use crate::disk::transfer::{Answer, Order, Progress, Question, What};
 use crate::words;
 use doma_profile::FileRule;
@@ -47,6 +48,10 @@ pub struct Job {
     /// A kept folder that gets another place, from and to.
     pub(super) relocates: bool,
     pub(super) whence: Whence,
+    /// The last step that it takes back, with its name in the menu.
+    pub(super) undoes: Option<(&'static str, Vec<Placed>)>,
+    /// It was moved together with a kept folder.
+    pub(super) with_kept: bool,
 }
 
 /// Why files are copied or moved.
@@ -138,6 +143,8 @@ impl Default for Job {
             parent: None,
             relocates: false,
             whence: Whence::Here,
+            undoes: None,
+            with_kept: false,
         }
     }
 }
@@ -253,9 +260,10 @@ impl Explorer {
     }
 
     pub(super) fn has_renamed(&mut self, from: &Path, to: &Path, result: Result<(), String>) {
+        let undone = self.was_undo_of_name(from, to);
         match result {
             Ok(()) => {
-                if self.undo.renaming.take().as_deref() != Some(to) {
+                if !undone {
                     self.did(Done::Renamed {
                         from: from.to_owned(),
                         to: to.to_owned(),
@@ -281,6 +289,10 @@ impl Explorer {
 
     /// A kept folder is mounted, and the system can't rename that. So it moves like to another drive.
     pub(super) fn rename_by_copy(&mut self, from: PathBuf, to: PathBuf) {
+        let whence = match self.was_undo_of_name(&from, &to) {
+            true => Whence::Undo,
+            false => Whence::Here,
+        };
         let (Some(into), Some(name)) = (
             to.parent().map(Path::to_owned),
             to.file_name().map(OsStr::to_owned),
@@ -294,7 +306,7 @@ impl Explorer {
             free_names: false,
             hold: true,
         };
-        self.start(order, None, Whence::Here);
+        self.start(order, None, whence);
     }
 
     // Copying and moving.
@@ -448,25 +460,36 @@ impl Explorer {
         );
     }
 
-    /// Files go back to where they were, from where they are now.
-    pub(super) fn move_back(&mut self, files: Vec<(PathBuf, PathBuf)>) {
-        for (was, is) in files {
-            let (Some(into), Some(name)) = (was.parent(), was.file_name()) else {
+    /// Kept folders go back to where they were. They are kept there before they leave the place where they are now.
+    pub(super) fn move_kept_back(&mut self, folders: Vec<Placed>) {
+        for Placed {
+            from, to, older, ..
+        } in folders
+        {
+            let (Some(into), Some(name)) = (from.parent(), from.file_name()) else {
                 continue;
             };
+            if older.is_some() {
+                let name = name_of(&to);
+                self.sorry(
+                    "Undo move",
+                    format!("The older {name} doesn't come back by itself."),
+                    &format!("{name} is a kept folder now. What it replaced is in the Trash."),
+                );
+            }
             let order = Order {
                 what: What::Move,
                 into: into.to_owned(),
-                items: vec![(is.clone(), name.to_owned())],
+                items: vec![(to, name.to_owned())],
                 free_names: false,
-                hold: self.has_kept(&is),
+                hold: true,
             };
             self.start(order, None, Whence::Undo);
         }
     }
 
     /// Whether this is a kept folder, or has one in it.
-    fn has_kept(&self, path: &Path) -> bool {
+    pub(super) fn has_kept(&self, path: &Path) -> bool {
         match (&self.rules, self.home.short(path)) {
             (Some(rules), Some(short)) => !rules.kept_at(&short).is_empty(),
             _ => false,
@@ -478,15 +501,15 @@ impl Explorer {
         self.transfer(paths, into, What::Move, None, Whence::Here);
     }
 
-    fn start(&mut self, order: Order, key: Option<&str>, whence: Whence) {
+    fn start(&mut self, order: Order, key: Option<&str>, whence: Whence) -> Option<u64> {
         if order.items.is_empty() {
-            return;
+            return None;
         }
         // Each kept folder is copied, kept and removed on its own.
         if order.hold && order.items.len() > 1 {
             for item in order.items.clone() {
                 let hold = self.has_kept(&item.0);
-                self.start(
+                let work = self.start(
                     Order {
                         items: vec![item],
                         hold,
@@ -495,8 +518,11 @@ impl Explorer {
                     key,
                     whence,
                 );
+                if let Some(work) = work.and_then(|work| self.works.get_mut(&work)) {
+                    work.with_kept = true;
+                }
             }
-            return;
+            return None;
         }
         let work = self.turn();
         let kind = match order.what {
@@ -517,6 +543,7 @@ impl Explorer {
         );
         self.ask(Ask::Transfer { work, order });
         self.wait_for(work);
+        Some(work)
     }
 
     pub(super) fn wait_for(&mut self, work: u64) {
@@ -653,6 +680,51 @@ impl Explorer {
 
     // The end.
 
+    /// What **Undo** says after this, and what it takes back. `None` if there is nothing new for it.
+    fn step_of(&self, work: &Job, done: &Outcome) -> Option<Done> {
+        if work.undoes.is_some() || work.whence == Whence::Undo {
+            return None;
+        }
+        // What was merged can't be told apart any more.
+        let is_new = |(_, to): &(PathBuf, PathBuf)| !done.merged.contains(to);
+        if !done.merged.is_empty() {
+            let any = match work.kind {
+                WorkKind::Move => !done.landed.is_empty(),
+                _ => done.landed.iter().any(is_new),
+            };
+            return any.then_some(Done::Final("Can't undo merging"));
+        }
+        if work.kind == WorkKind::Trash {
+            return Some(Done::Trashed(done.trashed.clone()));
+        }
+        let (from, to) = done.landed.first()?;
+        // It is kept at its new place first, and what it leaves behind goes with the next restart.
+        if done.held || work.with_kept {
+            return Some(Done::Final(match from.parent() == to.parent() {
+                true => "Can't undo renaming a kept folder",
+                false => "Can't undo moving a kept folder",
+            }));
+        }
+        let older: HashMap<&PathBuf, &Older> = done.replaced.iter().map(|(p, o)| (p, o)).collect();
+        let like: HashMap<&PathBuf, Like> = done.like.iter().map(|(p, like)| (p, *like)).collect();
+        let concerns = |path: &Path| match (&self.rules, self.home.short(path)) {
+            (Some(rules), Some(short)) => rules.concerns(&short),
+            _ => false,
+        };
+        let placed = |(from, to): &(PathBuf, PathBuf)| Placed {
+            from: from.clone(),
+            to: to.clone(),
+            older: older.get(to).map(|older| (*older).clone()),
+            rules: (older.contains_key(to) && concerns(from)).then(|| self.rules_for_trash(to)),
+            like: like.get(to).copied(),
+        };
+        let placed = done.landed.iter().map(placed).collect();
+        Some(match work.kind {
+            WorkKind::Copy => Done::Copied(placed),
+            _ => Done::Moved(placed),
+        })
+    }
+
     pub(super) fn transferred(&mut self, id: u64, done: Outcome) {
         let Some(work) = self.works.remove(&id) else {
             return;
@@ -660,10 +732,13 @@ impl Explorer {
         self.windows.retain(
             |window| !matches!(window.what, Show::Question(w) | Show::Progress(w) if w == id),
         );
-        for place in done.leftovers {
-            self.leftovers.insert(place);
+        // Before the rules move along.
+        let step = self.step_of(&work, &done);
+        for place in &done.leftovers {
+            self.leftovers.insert(place.clone());
         }
         match work.kind {
+            kind if let Some((_, files)) = &work.undoes => self.taken_back(kind, files, &done),
             WorkKind::Copy => {
                 let new = |(_, to): &&(PathBuf, PathBuf)| !done.merged.contains(to);
                 self.copies_stay_closed(done.landed.iter().filter(new).cloned().collect());
@@ -674,13 +749,6 @@ impl Explorer {
                         self.leave_folders_in(from, &Place::Folder(above.to_owned()));
                     }
                     self.entries_leave(from);
-                }
-                let shows =
-                    |window: &Window| window.key == DESK || matches!(window.what, Show::Trash(_));
-                if self.windows.iter().any(shows) {
-                    self.ask(Ask::Trash);
-                    // The first thing that is thrown away makes the folder of the Trash.
-                    self.watch_anew();
                 }
             }
             WorkKind::Move if done.held => {
@@ -701,19 +769,17 @@ impl Explorer {
         if work.whence == Whence::Clipboard {
             self.clip = None;
         }
-        if work.whence != Whence::Undo {
-            self.did(match work.kind {
-                WorkKind::Copy if !done.merged.is_empty() => Done::Copied(Vec::new()),
-                WorkKind::Copy => {
-                    Done::Copied(done.landed.iter().map(|(_, to)| to.clone()).collect())
-                }
-                // A kept folder isn't there yet, and what was merged can't be told apart any more.
-                WorkKind::Move if done.held || !done.merged.is_empty() => Done::Moved(Vec::new()),
-                WorkKind::Move => Done::Moved(done.landed.clone()),
-                WorkKind::Trash | WorkKind::Send => {
-                    Done::Trashed(done.landed.iter().map(|(_, to)| to.clone()).collect())
-                }
-            });
+        if work.kind == WorkKind::Trash || !done.replaced.is_empty() || !done.restored.is_empty() {
+            let shows =
+                |window: &Window| window.key == DESK || matches!(window.what, Show::Trash(_));
+            if self.windows.iter().any(shows) {
+                self.ask(Ask::Trash);
+                // The first thing that is thrown away makes the folder of the Trash.
+                self.watch_anew();
+            }
+        }
+        if let Some(step) = step {
+            self.did(step);
         }
         // Where they came from, and where they are.
         let sources: BTreeSet<PathBuf> = done
@@ -734,20 +800,31 @@ impl Explorer {
             self.read_again(&source);
             self.find_again(&source);
         }
-        if !done.notes.is_empty() {
-            let title = work.title();
+        let words = work.undoes.as_ref().map(|(words, _)| *words);
+        if let (Some(words), true) = (words, done.notes.is_empty()) {
+            self.say_what_has_changed(work.parent.as_deref(), words, &done.changed);
+        } else if !done.notes.is_empty() {
+            let title = words.map_or_else(|| work.title(), String::from);
+            let they = if work.names.len() == 1 {
+                "it was"
+            } else {
+                "they were"
+            };
             let text = match done.landed.is_empty() {
-                true => format!("{} stayed where it was.", words::those(&work.names)),
+                true => format!("{} stayed where {they}.", words::those(&work.names)),
                 false => "Not everything went as planned.".into(),
             };
-            let notes = done
-                .notes
-                .iter()
-                .take(5)
-                .map(|(path, why)| format!("{}: {why}.", name_of(path)));
-            let mut more = notes.collect::<Vec<_>>().join("\n");
-            if done.notes.len() > 5 {
-                more.push_str(&format!("\nAnd {} more.", done.notes.len() - 5));
+            let changed =
+                "it was changed after it was copied. It is in the Trash, with the changes";
+            let changed = done.changed.iter().map(|path| (path, changed));
+            let notes = done.notes.iter().map(|(path, why)| (path, why.as_str()));
+            let notes: Vec<String> = notes
+                .chain(changed)
+                .map(|(path, why)| format!("{}: {why}.", name_of(path)))
+                .collect();
+            let mut more = notes.iter().take(5).cloned().collect::<Vec<_>>().join("\n");
+            if notes.len() > 5 {
+                more.push_str(&format!("\nAnd {} more.", notes.len() - 5));
             }
             self.alert(work.parent.as_deref(), Alert::note(title, text, more));
         }
@@ -762,15 +839,6 @@ impl Explorer {
 
     /// Files were dropped on the Trash.
     pub fn throw_away(&mut self, key: Option<&str>, paths: Vec<PathBuf>) {
-        self.put_into_trash(key, paths, Whence::Here);
-    }
-
-    /// The same for what is taken back.
-    pub(super) fn throw_away_silently(&mut self, paths: Vec<PathBuf>) {
-        self.put_into_trash(None, paths, Whence::Undo);
-    }
-
-    fn put_into_trash(&mut self, key: Option<&str>, paths: Vec<PathBuf>, whence: Whence) {
         if paths.is_empty() {
             return;
         }
@@ -785,7 +853,6 @@ impl Explorer {
                 kind: WorkKind::Trash,
                 names: paths.iter().map(|path| name_of(path)).collect(),
                 parent: key.map(String::from),
-                whence,
                 ..Job::default()
             },
         );
@@ -794,7 +861,7 @@ impl Explorer {
     }
 
     /// The rules a file takes along, so that they come back with it.
-    fn rules_for_trash(&self, path: &Path) -> Option<String> {
+    pub(super) fn rules_for_trash(&self, path: &Path) -> Option<String> {
         let rules = self.rules.as_ref()?;
         let short = self.home.short(path)?;
         if !rules.concerns(&short) {

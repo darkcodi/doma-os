@@ -4,6 +4,7 @@
 //! a power cut never leaves half a file that looks like a whole one. A move within one file system is a new name. Every
 //! other move is a copy, and removes only those originals that haven't changed since they were copied.
 
+use super::back::Older;
 use super::trash::Trash;
 use super::{
     Trouble, UNFINISHED, exists, free_name, is_folder, look, mounts_at, rename_new, unique,
@@ -113,8 +114,11 @@ pub trait Talk {
 pub struct Done {
     /// From where, to where.
     pub landed: Vec<(PathBuf, PathBuf)>,
-    /// Folders in `landed` that were there before, and only got something new in them.
+    /// Folders that were there before, and only got something new in them. Those that a copy went into are in `landed`,
+    /// and those that a move has emptied.
     pub merged: Vec<PathBuf>,
+    /// What had one of the places in `landed` before, and where it is now.
+    pub replaced: Vec<(PathBuf, Older)>,
     /// What wasn't done although nobody was asked, and what else there is to know. Ends of sentences, as in [`Trouble`].
     pub left: Vec<(PathBuf, String)>,
     /// What the owner has skipped because it didn't work.
@@ -360,6 +364,8 @@ impl Work<'_> {
 
     /// Puts the contents of one folder into another.
     fn merge(&mut self, from: &Path, to: &Path) -> Result<(), Stopped> {
+        // First, because whoever stops it in the middle has two folders in one as well.
+        self.done.merged.push(to.to_owned());
         let names = loop {
             match names_in(from) {
                 Ok(names) => break names,
@@ -375,7 +381,6 @@ impl Work<'_> {
         }
         if self.order.what == What::Copy {
             self.done.landed.push((from.to_owned(), to.to_owned()));
-            self.done.merged.push(to.to_owned());
         } else if fs::remove_dir(from).is_ok() {
             // Only now is the whole folder there. If something stayed behind, its rules have to stay with it.
             self.done.landed.push((from.to_owned(), to.to_owned()));
@@ -507,9 +512,11 @@ impl Work<'_> {
             // The two change places in one step. Afterwards, the older one is where the new one came from.
             match rustix::fs::renameat_with(CWD, ready, CWD, to, RenameFlags::EXCHANGE) {
                 Ok(()) => {
-                    if let Err(why) = self.trash.put_as(ready, to, None, self.talk) {
-                        self.name_older(ready, into, to, &why)?;
-                    }
+                    let older = match self.trash.put_as(ready, to, None, self.talk) {
+                        Ok(put) => Older::Trash(put.item),
+                        Err(why) => self.name_older(ready, into, to, &why)?,
+                    };
+                    self.done.replaced.push((to.to_owned(), older));
                     return Ok(());
                 }
                 Err(Errno::INVAL | Errno::NOSYS | Errno::OPNOTSUPP) => {}
@@ -525,11 +532,16 @@ impl Work<'_> {
                     }
                     return Err(e);
                 }
+                self.done
+                    .replaced
+                    .push((to.to_owned(), Older::Trash(put.item)));
                 Ok(())
             }
             Err(why) => {
-                self.name_older(to, into, to, &why)?;
-                rename_new(ready, to)
+                let older = self.name_older(to, into, to, &why)?;
+                rename_new(ready, to)?;
+                self.done.replaced.push((to.to_owned(), older));
+                Ok(())
             }
         }
     }
@@ -541,15 +553,16 @@ impl Work<'_> {
         into: &Path,
         to: &Path,
         why: &Trouble,
-    ) -> Result<(), Errno> {
+    ) -> Result<Older, Errno> {
         let name = free_name(into, to.file_name().unwrap_or(to.as_os_str()));
-        rename_new(older, &into.join(&name))?;
+        let beside = into.join(&name);
+        rename_new(older, &beside)?;
         let why = format!(
             "the older one is called {} now, because it can't go to the Trash: {why}",
             crate::home::shown(&name)
         );
         self.done.left.push((to.to_owned(), why));
-        Ok(())
+        Ok(Older::Beside(beside))
     }
 
     /// Copies a file, a link or a folder with everything in it. `false` if it was skipped.

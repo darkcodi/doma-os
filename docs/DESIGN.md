@@ -210,6 +210,8 @@ If a file looks like it holds keys or passwords, Doma suggests encrypting it. If
 
 You have the last word, even about your SSH keys.
 
+**Undo** takes back the last step: a new name, a move, a copy, a new folder, or what went to the Trash or came out of it. What was replaced comes back from the Trash. Some steps can't be taken back, such as merging two folders. The menu says so then, as in **Can't undo merging**, and never offers the step before, which was about something else.
+
 **Send to.** If this computer is connected to [Tailscale](#tailscale), the menu of a file has **Send to** with your other devices that are online. Several files can go at once, with the same progress as copying. Tailscale only sends files, so for a folder the menu says that. If something didn't arrive, a message says what and why.
 
 Files from your other devices land in Downloads. A balloon says so, and a click on it shows the file. Nothing there is ever replaced: the second `notes.txt` is called `notes 2.txt`. Tailscale doesn't tell which device a file came from, so Doma can't say it either.

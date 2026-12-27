@@ -4,6 +4,7 @@
 //! copied completely or asked for by name. What stands in the way goes to the Trash, and what changes while it is being
 //! moved stays where it was.
 
+pub mod back;
 pub mod drives;
 pub mod inspect;
 pub mod read;

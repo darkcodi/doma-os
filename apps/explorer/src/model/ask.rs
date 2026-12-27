@@ -1,5 +1,6 @@
 //! What the model wants from the world, and what the world has to say.
 
+use crate::disk::back::{Like, Older, Thing};
 use crate::disk::drives::Drive;
 use crate::disk::inspect::Found;
 use crate::disk::read::Entry;
@@ -58,6 +59,11 @@ pub enum Ask {
     ToTrash {
         work: u64,
         items: Vec<(PathBuf, Option<String>)>,
+    },
+    /// Takes back what a transfer has brought, and brings back what that has replaced. Shows progress and can be stopped.
+    TakeBack {
+        work: u64,
+        things: Vec<Thing>,
     },
     /// Removes the originals that a transfer has held back.
     Finish(u64),
@@ -417,8 +423,18 @@ pub struct Sent {
 pub struct Outcome {
     /// From where, to where.
     pub landed: Vec<(PathBuf, PathBuf)>,
-    /// Folders in `landed` that were there before, and only got something new in them.
+    /// Folders that were there before, and only got something new in them.
     pub merged: Vec<PathBuf>,
+    /// What had one of the places in `landed` before.
+    pub replaced: Vec<(PathBuf, Older)>,
+    /// What copies looked like when they were new.
+    pub like: Vec<(PathBuf, Like)>,
+    /// What is in the Trash now.
+    pub trashed: Vec<Trashed>,
+    /// What [`Ask::TakeBack`] has brought back.
+    pub restored: Vec<PathBuf>,
+    /// What it has put into the Trash with changes that came after the copy.
+    pub changed: Vec<PathBuf>,
     /// What didn't work and nobody has been asked about, and what else there is to know.
     pub notes: Vec<(PathBuf, String)>,
     /// Empty folders that go with the next restart.
