@@ -308,6 +308,7 @@ fn job(percent: u8) -> Job {
     Job {
         id: "job-1".into(),
         kind: "build".into(),
+        about: None,
         state: JobState::Running,
         text: "Building Blender".into(),
         percent: Some(percent),

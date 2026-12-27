@@ -334,6 +334,7 @@ mod tests {
         Job {
             id: id.into(),
             kind: "push".into(),
+            about: None,
             state,
             text: "Pushing".into(),
             percent: None,

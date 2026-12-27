@@ -298,6 +298,7 @@ mod tests {
         Job {
             id: id.into(),
             kind: "build".into(),
+            about: None,
             state,
             text: "Building Blender".into(),
             percent,

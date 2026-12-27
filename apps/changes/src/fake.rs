@@ -456,6 +456,7 @@ impl World {
         let job = Job {
             id: id.clone(),
             kind: kind.into(),
+            about: None,
             state: JobState::Running,
             text: text.into(),
             percent: Some(0),

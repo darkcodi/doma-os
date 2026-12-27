@@ -1926,6 +1926,7 @@ fn started(id: String) -> Job {
     Job {
         id,
         kind: String::new(),
+        about: None,
         state: JobState::Running,
         text: String::new(),
         percent: None,

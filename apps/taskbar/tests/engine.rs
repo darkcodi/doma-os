@@ -348,6 +348,7 @@ async fn the_profile_service_comes_changes_goes_and_comes_back() {
     let job = Job {
         id: "job-1".into(),
         kind: "build".into(),
+        about: None,
         state: JobState::Running,
         text: "Building Blender".into(),
         percent: Some(40),

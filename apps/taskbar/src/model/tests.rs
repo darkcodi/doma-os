@@ -1178,6 +1178,7 @@ fn a_new_system_may_have_new_apps() {
         News::Job(Box::new(Job {
             id: "job-1".into(),
             kind: kind.into(),
+            about: None,
             state,
             text: String::new(),
             percent: None,

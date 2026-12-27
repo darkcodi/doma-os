@@ -20,7 +20,7 @@ pub struct Status {
     pub newest: Option<String>,
     /// When Doma last looked for them and reached the repository, RFC 3339.
     pub looked: Option<String>,
-    /// What isn't active yet?
+    /// What isn't active yet? Apps on their way into the set of apps, or out of it, are here as well.
     pub pending: Vec<Pending>,
     /// What to know before activating what is built, as a sentence: that it needs a restart, and why.
     pub restart: Option<String>,
@@ -32,7 +32,8 @@ pub struct Status {
     pub visiting: Option<Version>,
     pub computer: Option<String>,
     pub computers: Vec<String>,
-    /// Something the owner should know, such as a profile that can't be read at sign-in.
+    /// Something the owner should know, such as a profile that can't be read at sign-in, or that the version chosen in the
+    /// menu before the start couldn't be reached.
     pub notice: Option<String>,
 }
 
@@ -43,12 +44,19 @@ pub struct IncomingFrom {
     pub versions: u32,
 }
 
+/// A change of the profile that hasn't taken effect here.
+///
+/// Most of them need a new system. They are built together, so all of them have the same state, and then they wait for
+/// **Activate**. Most apps don't: they are links in the set of apps, and there as soon as the set is. For such an app,
+/// `difference.activation` is [`Activation::Live`]. That is how a window tells it from an app that needs a part of the system,
+/// where it is [`Activation::Rebuild`]. It has a state of its own, never has a `snapshot`, and is gone from the list once the
+/// set has taken effect.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub struct Pending {
     pub difference: Difference,
     pub state: PendingState,
-    /// The snapshot to activate, once it is built.
+    /// The snapshot to activate, once it is built. `None` for an app of the set.
     pub snapshot: Option<String>,
     /// What went wrong, in plain words, with the build's last lines in `log`.
     pub error: Option<String>,
@@ -68,10 +76,18 @@ impl Pending {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum PendingState {
+    /// Nobody works on it. An app of the set is only here if somebody has cancelled it, or as long as the network costs money.
+    /// [`build`](crate::ProfileProxy::build) gets it all the same.
     Waiting,
+    /// Somebody works on it. An app of the set is here from the first status after [`apply`](crate::ProfileProxy::apply) until
+    /// it has taken effect, also while it stands in line.
     Building,
+    /// Ready for **Activate**. Never an app of the set.
     Built,
+    /// With `error` and `log`. [`build`](crate::ProfileProxy::build) tries it once more.
     Failed,
+    /// Takes effect at the next start of the computer. An app of the set is here while an earlier version waits for that
+    /// start, because the apps go back together with the system.
     NeedsRestart,
     NeedsSignIn,
 }
@@ -92,6 +108,8 @@ pub struct Uncommitted {
 #[serde(rename_all = "kebab-case")]
 pub struct Applied {
     pub changed: bool,
+    /// When the slowest of the changes takes effect. For an app of the set it is [`Activation::Live`]: the profile service
+    /// gets it by itself.
     pub activation: Activation,
     pub files: Vec<String>,
 }
@@ -189,14 +207,24 @@ pub struct Answer {
 pub struct Job {
     pub id: String,
     /// `keep`, `build`, `activate`, `push`, `look`, `get-changes`, `visit`, `try`, `try-app`, `look-for-updates`, `update`,
-    /// `share`, `use`.
+    /// `share`, `use`, `apps`.
+    ///
+    /// `apps` gets apps for the set and takes others out of it. Nobody asks for such a job. It begins when the profile names
+    /// other apps than there are.
     pub kind: String,
+    /// The app that this is about, by its name in nixpkgs. Only a job of the kind `apps` has one. If it is `None` there, the
+    /// job is about several of them, or the service is an older one.
+    #[serde(default)]
+    pub about: Option<String>,
     pub state: JobState,
+    /// What a window shows. For `apps` that is `Getting Blender ready`, then what Nix says about downloads, and for a removal
+    /// `Taking Krita out`.
     pub text: String,
     /// 0 to 100, or `None` while nobody knows.
     pub percent: Option<u8>,
     pub error: Option<String>,
-    /// The error's name, such as `needs-changes`.
+    /// The error's name, such as `needs-changes`. An app that can't be had has `not-reachable` without a network and
+    /// `disk-full` without room for it. Anything else that Nix says has no name.
     #[serde(default)]
     pub code: Option<String>,
     /// What came out of it, by kind: a link, a path, a snapshot ID.

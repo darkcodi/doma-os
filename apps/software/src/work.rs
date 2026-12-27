@@ -238,6 +238,7 @@ impl Work {
         self.build = Some(Job {
             id: String::new(),
             kind: "build".into(),
+            about: None,
             state: JobState::Running,
             text: String::new(),
             percent: None,

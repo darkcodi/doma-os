@@ -228,6 +228,7 @@ impl Fake {
         self.jobs.push(Job {
             id: id.clone(),
             kind: kind.into(),
+            about: None,
             state: JobState::Running,
             text: String::new(),
             percent: None,

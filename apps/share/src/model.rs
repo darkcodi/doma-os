@@ -763,6 +763,7 @@ impl Share {
         self.handing = Handing::Running(Job {
             id,
             kind: "share".into(),
+            about: None,
             state: JobState::Running,
             text: String::new(),
             percent: None,

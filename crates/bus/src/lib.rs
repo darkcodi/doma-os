@@ -103,6 +103,9 @@ pub trait Profile {
     /// Returns [`types::Status`]: what Your changes shows.
     fn status(&self) -> zbus::Result<String>;
     /// Takes a list of `doma_profile::Change`, applied together or not at all. Returns [`types::Applied`].
+    ///
+    /// Apps that are only links in the set of apps need no `build` and no `activate` after that. If a program from outside Doma
+    /// installs or removes one, the owner is asked first.
     fn apply(&self, changes: &str) -> zbus::Result<String>;
     /// Returns [`types::Folder`] for a path that starts with `~/`.
     fn folder(&self, path: &str) -> zbus::Result<String>;
@@ -148,7 +151,11 @@ pub trait Profile {
     /// Makes the visited version the current one, as a new commit on top.
     fn keep_version(&self) -> zbus::Result<String>;
 
-    /// Builds what isn't active yet. Returns a job ID.
+    /// Builds what isn't active yet. Returns the ID of a job of the kind `build`.
+    ///
+    /// If nothing but apps of the set is missing, it gets them now, also those that have failed or were cancelled, and the job
+    /// ends once each of them is there or has failed. If something needs a new system as well, the job builds that, and the apps
+    /// go on beside it.
     fn build(&self) -> zbus::Result<String>;
     /// Activates what was built from this snapshot, after the owner's click. Returns a job ID.
     fn activate(&self, snapshot: &str) -> zbus::Result<String>;
@@ -346,6 +353,18 @@ pub trait Activation {
     /// What versions are called in History, by their number, for the menu before the start. The others keep their names. An
     /// older helper doesn't know this.
     fn name_versions(&self, names: &[(u64, &str)]) -> zbus::Result<()>;
+    /// What the menu before the start has to offer: one line for each commit that can be started. Replaces the whole list. An
+    /// older helper doesn't know this.
+    ///
+    /// Each has a number, the time it was made in seconds since 1970, the store path of its system, and a name. They are in
+    /// the order of the timeline, the newest first, at most 100. The helper never opens the path that it is told. It compares
+    /// it with the systems of the generations, and leaves out what isn't among them.
+    ///
+    /// `here` is the number that a start without a choice leads to. The number 0 stands for the computer as it was left, if no
+    /// commit is just that: something is uncommitted, or the present commit hasn't been active here yet. For 0 the
+    /// default generation counts, whatever system is named with it. On a visit, 0 is where **Return** leads, with the system that is
+    /// named.
+    fn offer_versions(&self, here: u32, versions: &[(u32, i64, &str, &str)]) -> zbus::Result<()>;
     /// Removes generations older than this, never the current one or the one before.
     fn tidy(&self, days: u32) -> zbus::Result<u32>;
     #[zbus(signal)]

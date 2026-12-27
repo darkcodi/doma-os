@@ -170,6 +170,7 @@ impl Service {
         Job {
             id: format!("job-{number}"),
             kind: "keep".into(),
+            about: None,
             state,
             text: String::new(),
             percent: None,

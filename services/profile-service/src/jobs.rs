@@ -258,6 +258,7 @@ impl Jobs {
                 job: Job {
                     id: id.clone(),
                     kind: order.kind.into(),
+                    about: None,
                     state: JobState::Running,
                     text: order.text,
                     percent: None,
@@ -308,6 +309,7 @@ impl Jobs {
                 job: Job {
                     id: id.clone(),
                     kind: kind.into(),
+                    about: None,
                     state: JobState::Done,
                     text: text.into(),
                     percent: Some(100),

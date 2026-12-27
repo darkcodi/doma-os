@@ -357,6 +357,7 @@ impl Services {
             Err(_) => Job {
                 id,
                 kind: kind.into(),
+                about: None,
                 state: JobState::Running,
                 text: String::new(),
                 percent: None,

@@ -197,6 +197,7 @@ impl Model {
             let job = Job {
                 id,
                 kind: "try-app".into(),
+                about: None,
                 state: JobState::Waiting,
                 text: String::new(),
                 percent: None,
