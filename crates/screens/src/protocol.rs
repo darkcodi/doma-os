@@ -275,6 +275,8 @@ pub struct Reply {
 pub struct Outcome {
     /// Counts up with every frame drawn.
     pub frame: u64,
+    /// When it was done, in milliseconds since the screen began. The difference between two steps says how long something took.
+    pub ms: Option<u64>,
     /// Controls that changed because of this step.
     pub changed: Vec<Node>,
     pub node: Option<Node>,

@@ -220,6 +220,12 @@ fn the_example_from_the_docs() {
         .unwrap();
     assert_eq!(status.value.as_deref(), Some("persistent"));
     assert!(reply.results.windows(2).all(|r| r[0].frame <= r[1].frame));
+    assert!(
+        reply
+            .results
+            .windows(2)
+            .all(|r| r[0].ms.unwrap() <= r[1].ms.unwrap())
+    );
     let picture = reply.results[6].picture.clone().unwrap();
     assert!(Picture::load(picture.as_ref()).is_ok());
     let tree = reply.results[7].tree.clone().unwrap();

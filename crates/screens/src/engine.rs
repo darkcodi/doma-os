@@ -72,6 +72,7 @@ pub(crate) struct Engine {
     pictures: u64,
     saver: Saver,
     journal: Option<File>,
+    began: Instant,
     /// The last frame that was seen, and when.
     last_frame: (u64, Instant),
     /// A button or a key is down.
@@ -282,6 +283,7 @@ impl Engine {
             pictures: 0,
             saver: Saver::new()?,
             journal,
+            began: now,
             last_frame: (0, now),
             pressed: false,
         })
@@ -434,7 +436,9 @@ impl Engine {
                     job.deadline = until;
                     return (None, moved);
                 }
-                Flow::Done(outcome) => {
+                Flow::Done(mut outcome) => {
+                    let ms = now.saturating_duration_since(self.began).as_millis();
+                    outcome.ms = u64::try_from(ms).ok();
                     moved = true;
                     self.free_input(connection);
                     job.results.push(*outcome);
