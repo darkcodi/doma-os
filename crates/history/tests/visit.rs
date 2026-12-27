@@ -4,7 +4,7 @@ mod common;
 
 use common::{Computer, PROFILE, Shared, lock};
 use doma_bus::types::Reach;
-use doma_history::Error;
+use doma_history::{Error, Options, Overview, Repository};
 use std::path::PathBuf;
 
 /// A wallpaper, an app and a service as three versions, a kept folder in the last one, and one more setting that isn't
@@ -531,4 +531,66 @@ fn tidying_up_loses_nothing() {
     assert!(computer.said().is_empty());
     computer.repository.end_visit().unwrap();
     assert_eq!(computer.files(), before);
+}
+
+#[test]
+fn an_overview_says_where_the_folder_is() {
+    let Timeline {
+        computer,
+        start,
+        last,
+        ..
+    } = timeline();
+    let ids = |computer: &Computer| -> Vec<String> {
+        let versions = computer.versions().into_iter();
+        versions.map(|version| version.id).collect()
+    };
+    let listed = |overview: &Overview| -> Vec<String> {
+        let versions = overview.versions.iter();
+        versions.map(|version| version.id.clone()).collect()
+    };
+    let before = computer.repository.overview().unwrap();
+    assert_eq!(listed(&before), ids(&computer));
+    assert_eq!(
+        (before.head.as_ref(), before.current()),
+        (Some(&last), Some(&*last))
+    );
+    assert!(!before.is_clean && before.visiting.is_none() && before.returns_to.is_none());
+    let version = before.find(&last).unwrap();
+    assert_eq!(version.message, "No printing");
+    assert_eq!(version.parents, [before.versions[1].id.clone()]);
+
+    let saved = computer.repository.visit(&start).unwrap().saved.unwrap();
+    let there = computer.repository.overview().unwrap();
+    assert_eq!(listed(&there), ids(&computer));
+    assert_eq!(
+        (there.head.as_ref(), there.current()),
+        (Some(&last), Some(&*start))
+    );
+    assert_eq!(there.returns_to.as_ref(), Some(&saved));
+    assert!(there.is_clean && there.find(&saved).unwrap().local);
+    computer.write("shortcuts.toml", "[shortcut]\n");
+    assert!(!computer.repository.overview().unwrap().is_clean);
+    computer.remove("shortcuts.toml");
+    computer.repository.end_visit().unwrap();
+    assert_eq!(computer.repository.overview().unwrap(), before);
+}
+
+#[test]
+fn asking_for_a_repository_makes_none() {
+    let folder = tempfile::tempdir().unwrap();
+    let exists = || Repository::exists(folder.path(), &Options::default()).unwrap();
+    assert!(!exists());
+    std::fs::create_dir(folder.path().join(".git")).unwrap();
+    assert!(!exists());
+    assert_eq!(
+        std::fs::read_dir(folder.path().join(".git"))
+            .unwrap()
+            .count(),
+        0
+    );
+    let empty = Repository::open(folder.path(), Options::default()).unwrap();
+    assert!(exists());
+    let nothing = empty.overview().unwrap();
+    assert!(nothing.versions.is_empty() && nothing.current().is_none() && nothing.is_clean);
 }

@@ -37,6 +37,45 @@ pub struct FileVersion {
     pub size: u64,
 }
 
+/// Where the folder is, and all versions. For whoever keeps a list of them, however many there are: nothing in here looks into
+/// a version.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Overview {
+    /// The newest first, also those that exist only here.
+    pub versions: Vec<Listed>,
+    /// The last version of the branch.
+    pub head: Option<String>,
+    /// The version on a visit.
+    pub visiting: Option<String>,
+    /// Where Return leads, on a visit.
+    pub returns_to: Option<String>,
+    /// The files in the folder are those of the last version, or those that the visit has put there.
+    pub is_clean: bool,
+}
+
+/// A version in an [`Overview`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct Listed {
+    pub id: String,
+    pub parents: Vec<String>,
+    /// RFC 3339.
+    pub time: String,
+    pub message: String,
+    /// Made from uncommitted changes when a visit began.
+    pub local: bool,
+}
+
+impl Overview {
+    /// The version that the folder shows.
+    pub fn current(&self) -> Option<&str> {
+        self.visiting.as_deref().or(self.head.as_deref())
+    }
+
+    pub fn find(&self, id: &str) -> Option<&Listed> {
+        self.versions.iter().find(|version| version.id == id)
+    }
+}
+
 impl Turn<'_> {
     /// Commits, the newest first. `what` are commits, ranges and options of `git log`.
     pub(crate) fn log(&self, what: &[&str], files: &[Name]) -> Result<Vec<Commit>> {
@@ -283,6 +322,39 @@ impl Repository {
                 Ok(turn.shown(commit, current.as_ref(), local, reach))
             })
             .collect()
+    }
+
+    /// Where the folder is, and all versions.
+    pub fn overview(&self) -> Result<Overview> {
+        let turn = self.turn()?;
+        let store = turn.passing()?;
+        let local = turn.list(refs::LOCAL)?;
+        let (head, visiting) = (turn.head()?, turn.commit_at(refs::VISITED)?);
+        let returns_to = match visiting {
+            Some(_) => turn.commit_at(refs::RETURN)?,
+            None => None,
+        };
+        let what: Vec<&str> = head.iter().chain(local.values()).map(Id::as_str).collect();
+        let commits = match what.is_empty() {
+            // Without a name, Git would look for HEAD.
+            true => Vec::new(),
+            false => turn.log(&what, &[])?,
+        };
+        let base = turn.base(&store)?;
+        let versions = commits.into_iter().map(|commit| Listed {
+            local: local.values().any(|id| *id == commit.id),
+            id: commit.id.to_string(),
+            parents: commit.parents.iter().map(ToString::to_string).collect(),
+            time: commit.time,
+            message: commit.message,
+        });
+        Ok(Overview {
+            versions: versions.collect(),
+            head: head.map(|id| id.to_string()),
+            visiting: visiting.map(|id| id.to_string()),
+            returns_to: returns_to.map(|id| id.to_string()),
+            is_clean: turn.disk(&base)?.tree == base,
+        })
     }
 
     /// What a version changed, in plain words, compared with the one before it.

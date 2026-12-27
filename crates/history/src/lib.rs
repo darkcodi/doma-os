@@ -57,5 +57,5 @@ pub use incoming::{FileChange, Got, Outcome, Place};
 pub use merge::{KeyHolder, NoKey, Side};
 pub use remote::Pushed;
 pub use repository::{Options, Repository};
-pub use versions::FileVersion;
+pub use versions::{FileVersion, Listed, Overview};
 pub use visit::Arrived;

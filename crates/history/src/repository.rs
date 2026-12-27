@@ -100,18 +100,13 @@ impl Repository {
     ///
     /// Finishes whatever was interrupted the last time.
     pub fn open(folder: &Path, options: Options) -> Result<Repository> {
-        const DOING: &str = "open the repository of your profile";
         let folder = std::path::absolute(folder).map_err(at(folder))?;
         std::fs::create_dir_all(&folder).map_err(at(&folder))?;
         let dir = folder.join(".git");
         let git = Git::new(&options.git, &folder, &dir);
-        let found = git
-            .call(DOING)
-            .args(["rev-parse", "--absolute-git-dir"])
-            .output()?;
         // Also completes one whose creation was interrupted. Git never overwrites anything here.
-        let dir = if found.success {
-            PathBuf::from(found.text())
+        let dir = if let Some(found) = its_folder(&git)? {
+            found
         } else {
             git.call("create the repository of your profile")
                 .args(["init", "--quiet", "--template=", "--initial-branch", BRANCH])
@@ -140,6 +135,12 @@ impl Repository {
         // Finishes what was interrupted.
         repository.turn()?;
         Ok(repository)
+    }
+
+    /// Whether there is a repository in this folder that [`Repository::open`] only has to open.
+    pub fn exists(folder: &Path, options: &Options) -> Result<bool> {
+        let git = Git::new(&options.git, folder, &folder.join(".git"));
+        Ok(folder.join(".git").exists() && its_folder(&git)?.is_some())
     }
 
     /// Fetches the owner's repository into a folder that has none yet: a new computer joins the others.
@@ -262,6 +263,15 @@ impl Repository {
         }
         removed
     }
+}
+
+/// The folder with Git's own files, if Git finds a repository there.
+fn its_folder(git: &Git) -> Result<Option<PathBuf>> {
+    let found = git
+        .call("open the repository of your profile")
+        .args(["rev-parse", "--absolute-git-dir"])
+        .output()?;
+    Ok(found.success.then(|| PathBuf::from(found.text())))
 }
 
 /// Whether some git of this user is at work in `folder`.
