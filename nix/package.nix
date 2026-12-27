@@ -375,6 +375,9 @@ let
     craneLib.buildPackage {
       inherit pname;
       inherit (common) version strictDeps;
+      # Crane takes the description from there. Without this it would read that in `src`, and whoever works out a system would have
+      # to build something first. A computer without a network can't.
+      cargoTomlContents = builtins.readFile (folder + "/Cargo.toml");
       src = pkgs.runCommand "source" { } ''
         mkdir -p $out/crates
         cp -r ${
@@ -460,6 +463,8 @@ let
       common
       // {
         inherit pname src;
+        # As in `drawing`: nothing has to be built to work out a system.
+        cargoTomlContents = builtins.readFile ../Cargo.toml;
         cargoArtifacts = deps;
         env.CARGO_PROFILE = profile;
         # With `--package`, Cargo would leave out what other crates want of the dependencies, and compile many of them again.
