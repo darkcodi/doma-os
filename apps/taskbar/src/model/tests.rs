@@ -572,6 +572,18 @@ fn keys_change_the_sound_and_the_light() {
     bar.hear(News::Sound(None));
     assert!(bar.hear(News::Key(Key::Louder)).is_empty());
     assert_eq!(Key::named("brightness-up"), Some(Key::Brighter));
+
+    // The kernel turns the radios, and Doma only says so. Twice would be as good as never.
+    for key in ["show-wifi", "show-bluetooth", "show-radios", "touchpad-on"] {
+        let key = Key::named(key).unwrap();
+        assert!(bar.hear(News::Key(key)).is_empty());
+    }
+    bar.hear(News::Brightness(Some(40)));
+    for (key, percent) in [(Key::Brightest, 100), (Key::Darkest, 5)] {
+        let (ticket, order) = one(bar.hear(News::Key(key)));
+        assert_eq!(order, Order::System(Wish::Brightness(percent)));
+        bar.hear(News::Answer(ticket, Ok(Reply::Done)));
+    }
 }
 
 #[test]

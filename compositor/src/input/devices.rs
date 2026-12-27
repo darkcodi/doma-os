@@ -4,7 +4,7 @@
 
 use smithay::{
     input::keyboard::LedState,
-    reexports::input::{Device, DeviceCapability, DeviceConfigResult, Led},
+    reexports::input::{Device, DeviceCapability, DeviceConfigResult, Led, SendEventsMode},
 };
 
 /// What people like differently. The same for every device of a kind, also for one that is plugged in later.
@@ -78,6 +78,8 @@ impl Settings {
 pub struct Devices {
     list: Vec<Device>,
     settings: Settings,
+    /// A key has turned the touchpads off, until it is pressed again or the session ends.
+    touchpad_off: bool,
     leds: LedState,
 }
 
@@ -85,6 +87,9 @@ impl Devices {
     pub fn added(&mut self, mut device: Device) {
         tracing::info!("{} is there", device.name());
         self.tune(&mut device);
+        if self.touchpad_off {
+            self.turn(&mut device);
+        }
         if device.has_capability(DeviceCapability::Keyboard) {
             device.led_update(Led::from(self.leds));
         }
@@ -113,6 +118,33 @@ impl Devices {
         self.list = list;
     }
 
+    /// Turns all touchpads on or off, or the other way round with `None`. Returns how they are then, and `None` if there is none.
+    pub fn set_touchpad(&mut self, on: Option<bool>) -> Option<bool> {
+        if !self.list.iter().any(is_touchpad) {
+            return None;
+        }
+        self.touchpad_off = !on.unwrap_or(self.touchpad_off);
+        let mut list = std::mem::take(&mut self.list);
+        for device in &mut list {
+            self.turn(device);
+        }
+        self.list = list;
+        Some(!self.touchpad_off)
+    }
+
+    fn turn(&self, device: &mut Device) {
+        if !is_touchpad(device) {
+            return;
+        }
+        let mode = match self.touchpad_off {
+            true => SendEventsMode::DISABLED,
+            false => SendEventsMode::ENABLED,
+        };
+        if let Err(error) = device.config_send_events_set_mode(mode) {
+            tracing::warn!("{} can't be turned on or off: {error:?}", device.name());
+        }
+    }
+
     pub fn set_leds(&mut self, leds: LedState) {
         self.leds = leds;
         for device in &mut self.list {
@@ -126,14 +158,18 @@ impl Devices {
         if !device.has_capability(DeviceCapability::Pointer) {
             return;
         }
-        // Only a touchpad can tell a tap from a touch.
-        let touchpad = device.config_tap_finger_count() > 0;
+        let touchpad = is_touchpad(device);
         for tweak in self.settings.tweaks(touchpad) {
             if let Err(error) = apply(device, tweak) {
                 tracing::warn!("{} can't be set to {tweak:?}: {error:?}", device.name());
             }
         }
     }
+}
+
+/// Only a touchpad can tell a tap from a touch.
+fn is_touchpad(device: &Device) -> bool {
+    device.has_capability(DeviceCapability::Pointer) && device.config_tap_finger_count() > 0
 }
 
 /// A device without the setting is left alone.

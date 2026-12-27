@@ -25,8 +25,13 @@ const OFFSET: u32 = 8;
 const HELD: Duration = Duration::from_millis(500);
 const AGAIN: Duration = Duration::from_millis(100);
 
-/// Keys that are about the computer and not about an app. They also work while the screen is locked.
+/// Keys that are about the computer and not about an app. They also work while the screen is locked. None of them opens
+/// anything or shows what is private.
 fn is_for_the_computer(key: Keysym) -> bool {
+    // Those that Smithay has no name for.
+    const RADIOS: u32 = 0x1008_ffb5;
+    const BRIGHTNESS_MIN: u32 = 0x1008_1250;
+    const BRIGHTNESS_MAX: u32 = 0x1008_1251;
     matches!(
         key.raw(),
         keysyms::KEY_XF86AudioRaiseVolume
@@ -38,8 +43,21 @@ fn is_for_the_computer(key: Keysym) -> bool {
             | keysyms::KEY_XF86AudioStop
             | keysyms::KEY_XF86AudioNext
             | keysyms::KEY_XF86AudioPrev
+            | keysyms::KEY_XF86AudioForward
+            | keysyms::KEY_XF86AudioRewind
             | keysyms::KEY_XF86MonBrightnessUp
             | keysyms::KEY_XF86MonBrightnessDown
+            | BRIGHTNESS_MIN
+            | BRIGHTNESS_MAX
+            | keysyms::KEY_XF86KbdBrightnessUp
+            | keysyms::KEY_XF86KbdBrightnessDown
+            | keysyms::KEY_XF86KbdLightOnOff
+            | keysyms::KEY_XF86TouchpadToggle
+            | keysyms::KEY_XF86TouchpadOn
+            | keysyms::KEY_XF86TouchpadOff
+            | keysyms::KEY_XF86WLAN
+            | keysyms::KEY_XF86Bluetooth
+            | RADIOS
     )
 }
 
@@ -49,9 +67,26 @@ fn goes_on(key: Keysym) -> bool {
         key.raw(),
         keysyms::KEY_XF86AudioRaiseVolume
             | keysyms::KEY_XF86AudioLowerVolume
+            | keysyms::KEY_XF86AudioForward
+            | keysyms::KEY_XF86AudioRewind
             | keysyms::KEY_XF86MonBrightnessUp
             | keysyms::KEY_XF86MonBrightnessDown
+            | keysyms::KEY_XF86KbdBrightnessUp
+            | keysyms::KEY_XF86KbdBrightnessDown
     )
+}
+
+/// `KEY_PRINT`, for printing what an app shows. xkb gives it the same symbol as the key that takes a picture of the screen,
+/// `KEY_SYSRQ`.
+const PRINT_THIS: u32 = 210;
+
+/// A key press that is a shortcut.
+struct Found {
+    what: Match,
+    /// Again and again while the key is held.
+    goes_on: bool,
+    /// Something opens, so menus close.
+    aside: bool,
 }
 
 impl State {
@@ -81,11 +116,18 @@ impl State {
             // alone, which opens its menus.
             keyboard.advertise_modifier_state(self);
         }
-        if let Some(Some((found, goes_on))) = found {
-            if let (Match::Set(id), true) = (&found, goes_on) {
+        if let Some(Some(found)) = found {
+            if let (Match::Set(id), true) = (&found.what, found.goes_on) {
                 self.go_on(code, id.clone());
             }
-            self.run_shortcut(found);
+            if found.aside {
+                self.put_menus_aside();
+                // The key for all windows closes them itself.
+                if self.windows_stay() && found.what != Match::BuiltIn(BuiltIn::Windows) {
+                    self.cancel_window_switch();
+                }
+            }
+            self.run_shortcut(found.what);
         }
         if let Some(symbol) = self.seat.menu_key.take() {
             self.menu_key(symbol);
@@ -94,6 +136,9 @@ impl State {
             self.go_no_further();
         }
         if std::mem::take(&mut self.seat.tapped) {
+            if self.windows_stay() {
+                self.cancel_window_switch();
+            }
             self.tell(Notice::SuperTapped);
             self.expect_menu();
         }
@@ -102,13 +147,12 @@ impl State {
             self.expect_menu();
         }
         let held = keyboard.modifier_state();
-        if !pressed && !held.logo && !held.alt {
+        if !pressed && !held.logo && !held.alt && !self.windows_stay() {
             self.end_window_switch();
         }
     }
 
-    /// Decides about a key while Smithay holds the keyboard. `Intercept` keeps it from the app, with the shortcut it belongs to
-    /// and whether that goes on while the key is held.
+    /// Decides about a key while Smithay holds the keyboard. `Intercept` keeps it from the app, with the shortcut it belongs to.
     fn understand(
         &mut self,
         code: Keycode,
@@ -117,7 +161,7 @@ impl State {
         ours: bool,
         modifiers: &ModifiersState,
         key: KeysymHandle<'_>,
-    ) -> FilterResult<Option<(Match, bool)>> {
+    ) -> FilterResult<Option<Found>> {
         let symbol = key.modified_sym();
         if !pressed {
             // The app saw Super go down, so it also sees it come up.
@@ -135,13 +179,26 @@ impl State {
         if (self.seat.drag.is_some() || switching) && symbol == Keysym::Escape {
             found = Some(Match::BuiltIn(BuiltIn::PutBack));
         }
+        // A key with a picture means the same while a menu is open, and a picture of the screen can have the menu in it.
+        if found.is_none()
+            && self.has_every_key()
+            && (has_a_picture(symbol) || symbol == Keysym::Print)
+        {
+            let is_free = is_for_the_computer(symbol);
+            if is_free || self.seat.menu.is_some() {
+                found = self.seat.shortcuts.find(&readings(modifiers, &key));
+            }
+        }
         if found.is_none() && self.has_every_key() {
             self.seat.menu_key = Some(symbol);
             self.seat.swallowed.insert(code);
             return FilterResult::Intercept(None);
         }
         let locked = self.is_covered() && !self.greeter;
-        if found.is_none() && (ours || locked && is_for_the_computer(symbol)) {
+        if found.is_none()
+            && (ours || locked && is_for_the_computer(symbol))
+            && code.raw() != PRINT_THIS + OFFSET
+        {
             found = self.seat.shortcuts.find(&readings(modifiers, &key));
         }
         let goes_on_switching = matches!(
@@ -150,10 +207,15 @@ impl State {
                 BuiltIn::NextWindow
                     | BuiltIn::PreviousWindow
                     | BuiltIn::PutBack
+                    | BuiltIn::Windows
+                    | BuiltIn::MainMenu
                     | BuiltIn::Console(_)
             ))
         );
-        if switching && !goes_on_switching && !symbol.is_modifier_key() {
+        // What isn't about windows doesn't wait until one is chosen. While Alt is held, only the computer itself listens.
+        let other = matches!(found, Some(Match::Set(_)))
+            && (self.windows_stay() || is_for_the_computer(symbol));
+        if switching && !goes_on_switching && !other && !symbol.is_modifier_key() {
             self.seat.menu_key = Some(symbol);
             self.seat.swallowed.insert(code);
             return FilterResult::Intercept(None);
@@ -165,7 +227,13 @@ impl State {
             return FilterResult::Forward;
         }
         self.seat.swallowed.insert(code);
-        FilterResult::Intercept(found.map(|found| (found, goes_on(symbol))))
+        // What such a key opens takes the place of the menu.
+        let aside = has_a_picture(symbol) && !is_for_the_computer(symbol);
+        FilterResult::Intercept(found.map(|what| Found {
+            what,
+            goes_on: goes_on(symbol),
+            aside,
+        }))
     }
 
     /// Repeats a shortcut until its key is let go.
@@ -194,9 +262,24 @@ impl State {
         }
     }
 
+    /// Closes whatever is open for a moment, because something else opens.
+    fn put_menus_aside(&mut self) {
+        self.dismiss_popups();
+        self.close_window_menu();
+    }
+
     fn run_shortcut(&mut self, found: Match) {
         match found {
             Match::Set(id) => self.tell(Notice::Shortcut(id)),
+            Match::BuiltIn(BuiltIn::Windows) => {
+                self.leave_taskbar();
+                self.show_windows();
+            }
+            Match::BuiltIn(BuiltIn::MainMenu) => {
+                self.cancel_window_switch();
+                self.tell(Notice::SuperTapped);
+                self.expect_menu();
+            }
             Match::BuiltIn(BuiltIn::Console(number)) => {
                 if let Some(backend) = &mut self.backend {
                     backend.switch_console(number);
@@ -326,7 +409,9 @@ fn console(modifiers: &ModifiersState, key: &KeysymHandle<'_>) -> Option<i32> {
         return None;
     }
     let raw = |symbol: u32| match symbol {
-        KEY_XF86Switch_VT_1..=KEY_XF86Switch_VT_12 => Some(symbol - KEY_XF86Switch_VT_1 + 1),
+        keysyms::KEY_XF86Switch_VT_1..=KEY_XF86Switch_VT_12 => {
+            Some(symbol - KEY_XF86Switch_VT_1 + 1)
+        }
         KEY_F1..=KEY_F12 => Some(symbol - KEY_F1 + 1),
         _ => None,
     };
@@ -335,14 +420,31 @@ fn console(modifiers: &ModifiersState, key: &KeysymHandle<'_>) -> Option<i32> {
         .map(|number| number as i32)
 }
 
+/// The symbols that are named `XF86…` in xkb.
+fn has_a_picture(key: Keysym) -> bool {
+    (0x1008_0000..=0x1008_ffff).contains(&key.raw())
+}
+
 /// How a key press can be read, the most likely way first. The same key says different things in different layouts:
 ///
 /// 1. What is printed on it, or the Latin letter in another layout, so that `Super+B` works while writing Greek.
 /// 2. What it types, without the Shift that takes: `Ctrl+Plus` is the key with `=` and `+` and Shift.
 /// 3. Anything else it can type: `Super+1` is the key with `&` and `1` on a French keyboard.
+///
+/// A key with a picture can be several keys at once for the kernel: the one for an assistant is `Shift+Super+F23`, and xkb makes
+/// a single symbol of that. Then nothing counts as held.
 fn readings(modifiers: &ModifiersState, key: &KeysymHandle<'_>) -> Vec<Combo> {
     let held = Held::from(modifiers);
     let mut ways = Vec::new();
+    let printed = key.raw_syms().first().copied();
+    let meant = key.modified_sym();
+    if held != Held::default() && has_a_picture(meant) && printed != Some(meant) {
+        ways.push(Combo {
+            held: Held::default(),
+            key: meant,
+        });
+        return ways;
+    }
     if let Some(printed) = key.raw_latin_sym_or_raw_current_sym() {
         ways.push(Combo { held, key: printed });
     }

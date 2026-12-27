@@ -55,6 +55,7 @@ impl Running {
                 power: Arc::new(FakePower::new()),
                 region: Arc::new(FakeRegion::new()),
                 light: Arc::new(FakeBacklight::new()),
+                keyboard_light: Arc::new(doma_platform::keyboard_light::FakeKeyboardLight::new()),
                 tailscale: Arc::new(FakeTailscale::absent()),
             }))),
             places: Places::from_environment(|_| None),

@@ -37,7 +37,13 @@ use smithay::{
     utils::{Logical, Point},
 };
 
-use crate::{decor::Spot, frame::menu::Menu, options::Keyboard, state::State, wm::WindowId};
+use crate::{
+    decor::Spot,
+    frame::{menu::Menu, switch::SwitchBox},
+    options::Keyboard,
+    state::State,
+    wm::WindowId,
+};
 
 pub use pointer::{Owner, Under};
 use shortcuts::{Shortcuts, Tap};
@@ -179,7 +185,7 @@ pub struct Seat {
     decor_finger: Option<(u32, Spot)>,
     /// The open menu of a window. It has the pointer and all keys.
     pub(crate) menu: Option<Menu>,
-    /// `Alt+Tab` was pressed, and `Alt` is still held.
+    /// `Alt+Tab` was pressed, and `Alt` is still held, or all windows show because of a key of its own.
     pub(crate) switch: Option<switch::Switch>,
     /// The finger that is on it.
     menu_finger: Option<u32>,
@@ -231,6 +237,11 @@ impl Seat {
 
     pub fn pointer(&self) -> &PointerHandle<State> {
         &self.pointer
+    }
+
+    /// The box with all windows, if it shows.
+    pub fn window_box(&self) -> Option<&SwitchBox> {
+        self.switch.as_ref()?.shown.as_ref()
     }
 
     pub fn keyboard(&self) -> &KeyboardHandle<State> {

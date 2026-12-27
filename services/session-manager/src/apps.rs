@@ -15,6 +15,8 @@ pub struct Places {
     /// Folders with programs, the most important first.
     pub programs: Vec<PathBuf>,
     pub home: PathBuf,
+    /// Where `mimeapps.list` can be, which says which app somebody has chosen for what.
+    pub settings: Vec<PathBuf>,
 }
 
 impl Places {
@@ -43,6 +45,13 @@ impl Places {
             data,
             programs: list(get("PATH")),
             home: home.to_owned(),
+            settings: list(get("XDG_CONFIG_HOME"))
+                .into_iter()
+                .take(1)
+                .chain([home.join(".config")])
+                .chain(list(get("XDG_CONFIG_DIRS")))
+                .chain(["/etc/xdg".into()])
+                .collect(),
         }
     }
 
@@ -147,7 +156,96 @@ struct Entry {
     terminal: bool,
     /// It is one.
     is_terminal: bool,
+    categories: Vec<String>,
+    /// Kinds of files, and of addresses as `x-scheme-handler/mailto`.
+    handles: Vec<String>,
     no_display: bool,
+}
+
+/// By its program, because another calculator can have the same last part in its ID.
+const CALCULATOR: &str = "doma-calculator";
+
+/// Apps that some keyboards have a key for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Browser,
+    Mail,
+    Music,
+    Calendar,
+    Calculator,
+}
+
+impl Kind {
+    /// By the names in `setup.rs`.
+    pub fn named(name: &str) -> Option<Kind> {
+        Some(match name {
+            "browser" => Kind::Browser,
+            "mail" => Kind::Mail,
+            "music" => Kind::Music,
+            "calendar" => Kind::Calendar,
+            "calculator" => Kind::Calculator,
+            _ => return None,
+        })
+    }
+
+    /// The kind of file or address that such an app is chosen for, and the category of its desktop file. An app needs only one
+    /// of them. A film player also plays music, but nobody means it with that key, so the category has to say it there.
+    fn signs(self) -> (Option<&'static str>, Option<&'static str>) {
+        match self {
+            Kind::Browser => (Some("x-scheme-handler/https"), None),
+            Kind::Mail => (Some("x-scheme-handler/mailto"), None),
+            Kind::Music => (None, Some("Music")),
+            Kind::Calendar => (Some("text/calendar"), Some("Calendar")),
+            // Doma has its own, see [`of_kind`].
+            Kind::Calculator => (None, None),
+        }
+    }
+}
+
+/// The app of this kind: the one that somebody has chosen, else the first that shows in menus. The calculator is Doma's own.
+/// `None` if there is no such app.
+pub fn of_kind(kind: Kind, places: &Places) -> Option<String> {
+    if kind == Kind::Calculator {
+        let is_there = find(CALCULATOR, &[], places).is_ok();
+        return is_there.then(|| CALCULATOR.to_owned());
+    }
+    let entries = entries(places);
+    let (handles, category) = kind.signs();
+    let fits = |entry: &Entry| {
+        handles.is_some_and(|kind| entry.handles.iter().any(|one| one == kind))
+            || category.is_some_and(|name| entry.categories.iter().any(|one| one == name))
+    };
+    let folders = places.data.iter().map(|data| data.join("applications"));
+    let lists = places.settings.iter().cloned().chain(folders);
+    let chosen = handles.and_then(|kind| {
+        lists
+            .filter_map(|folder| std::fs::read_to_string(folder.join("mimeapps.list")).ok())
+            .find_map(|text| chosen(&text, kind, &entries))
+    });
+    let shown = || {
+        let mut fitting = entries
+            .iter()
+            .filter(|(_, entry)| fits(entry) && !entry.no_display);
+        fitting.next().map(|(id, _)| id.clone())
+    };
+    chosen.or_else(shown)
+}
+
+/// The first installed app that a `mimeapps.list` has for this.
+fn chosen(list: &str, kind: &str, entries: &BTreeMap<String, Entry>) -> Option<String> {
+    let lines = list
+        .lines()
+        .map(str::trim)
+        .skip_while(|line| *line != "[Default Applications]")
+        .skip(1)
+        .take_while(|line| !line.starts_with('['));
+    lines
+        .filter_map(|line| line.split_once('='))
+        .filter(|(key, _)| key.trim() == kind)
+        .flat_map(|(_, apps)| apps.split(';'))
+        .map(|app| app.trim().trim_end_matches(".desktop"))
+        .find(|app| entries.contains_key(*app))
+        .map(str::to_owned)
 }
 
 /// Every app by the ID of its desktop file, without `.desktop`.
@@ -195,6 +293,15 @@ fn list(folder: &Path, depth: u32, files: &mut Vec<PathBuf>) {
     }
 }
 
+/// The parts of a list such as `Audio;Music;`.
+fn parts(list: &str) -> Vec<String> {
+    let parts = list.split(';').map(str::trim);
+    parts
+        .filter(|part| !part.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
 impl Entry {
     fn read(path: &Path, places: &Places) -> Option<Entry> {
         let text = String::from_utf8_lossy(&std::fs::read(path).ok()?).into_owned();
@@ -222,8 +329,11 @@ impl Entry {
                 "Terminal" => entry.terminal = value == "true",
                 "NoDisplay" => entry.no_display = value == "true",
                 "Categories" => {
-                    entry.is_terminal = value.split(';').any(|one| one == "TerminalEmulator");
+                    entry.categories = parts(value);
+                    entry.is_terminal =
+                        entry.categories.iter().any(|one| one == "TerminalEmulator");
                 }
+                "MimeType" => entry.handles = parts(value),
                 "Hidden" if value == "true" => return None,
                 "TryExec" => {
                     places.program(&unescape(value))?;
@@ -426,6 +536,7 @@ mod tests {
             data: vec![root.join("own"), root.join("shared")],
             programs: vec![root.join("bin")],
             home: "/home/ada".into(),
+            settings: vec![root.join("settings")],
         };
         Installed { folder, places }
     }
@@ -448,6 +559,41 @@ mod tests {
         std::iter::once(program.to_string_lossy().into_owned())
             .chain(launch.arguments.iter().map(|a| a.to_string_lossy().into()))
             .collect()
+    }
+
+    #[test]
+    fn a_key_finds_the_app_that_somebody_has_chosen() {
+        let web = |name: &str| entry(name) + "MimeType=text/html;x-scheme-handler/https;\n";
+        let list = "[Added Associations]\nx-scheme-handler/https=helper.desktop\n\
+                    [Default Applications]\nx-scheme-handler/https=gone.desktop;zen.desktop\n";
+        let hidden = web("firefox") + "NoDisplay=true\n";
+        let files = [
+            ("shared/applications/helper.desktop", hidden.as_str()),
+            ("shared/applications/firefox.desktop", &web("firefox")),
+            ("shared/applications/zen.desktop", &web("zen")),
+            (
+                "shared/applications/tunes.desktop",
+                &(entry("tunes") + "Categories=AudioVideo;Audio;Music;\n"),
+            ),
+            (
+                "shared/applications/org.other.Calculator.desktop",
+                &(entry("tunes") + "Categories=Calculator;\n"),
+            ),
+        ];
+        let programs = ["firefox", "zen", "tunes"];
+        let installed = install(&programs, &files);
+        let of = |kind, places: &Places| of_kind(kind, places);
+        assert_eq!(of(Kind::Browser, &installed.places).unwrap(), "firefox");
+        assert_eq!(of(Kind::Music, &installed.places).unwrap(), "tunes");
+        assert_eq!(of(Kind::Mail, &installed.places), None);
+        // Doma's own or none.
+        assert_eq!(of(Kind::Calculator, &installed.places), None);
+        let chosen = [files.as_slice(), &[("settings/mimeapps.list", list)]].concat();
+        let programs = ["firefox", "zen", "tunes", "doma-calculator"];
+        let installed = install(&programs, &chosen);
+        assert_eq!(of(Kind::Browser, &installed.places).unwrap(), "zen");
+        let calculator = of(Kind::Calculator, &installed.places).unwrap();
+        assert_eq!(installed.command(&calculator, &[]), ["doma-calculator"]);
     }
 
     #[test]

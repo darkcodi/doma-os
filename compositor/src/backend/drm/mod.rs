@@ -1028,6 +1028,10 @@ impl<W: Way> Backend for Drm<W> {
         self.devices.set(settings);
     }
 
+    fn set_touchpad(&mut self, on: Option<bool>) -> Option<bool> {
+        self.devices.set_touchpad(on)
+    }
+
     fn gpu(&mut self) -> Option<super::Gpu> {
         W::gpu(&mut self.engine)
     }

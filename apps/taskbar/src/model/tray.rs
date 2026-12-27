@@ -16,6 +16,40 @@ pub struct System {
     pub night: Option<Night>,
     /// Of the built-in screen, in percent. `None`: it can't be changed from here.
     pub brightness: Option<u8>,
+    /// Whether the microphone hears. `None`: there is none. The tray has no sign for it.
+    pub microphone: Option<bool>,
+    pub keyboard_light: Option<Light>,
+}
+
+/// How bright the keyboard is, in the steps that it has. 0 is off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Light {
+    pub level: u32,
+    pub most: u32,
+}
+
+impl Light {
+    /// One step up or down. A keyboard with many steps goes on in ten.
+    pub fn beside(self, up: bool) -> u32 {
+        let step = self.most.div_ceil(10);
+        match up {
+            true => (self.level + step).min(self.most),
+            false => self.level.saturating_sub(step),
+        }
+    }
+
+    /// What a single key for it leads to: brighter each time, in at most three steps, and off after the brightest.
+    pub fn next(self) -> u32 {
+        let step = self.most.div_ceil(3).max(1);
+        match self.level >= self.most {
+            true => 0,
+            false => (self.level + step).min(self.most),
+        }
+    }
+
+    pub fn percent(self) -> u8 {
+        (self.level.min(self.most) * 100 / self.most.max(1)) as u8
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -332,6 +366,33 @@ pub enum Key {
     Microphone,
     Brighter,
     Darker,
+    Brightest,
+    Darkest,
+    /// The light of the keyboard. `LightNext` is on keyboards with a single key for it.
+    LightUp,
+    LightDown,
+    LightNext,
+    /// The kernel has turned this radio, or is about to. There is nothing to do but to show it.
+    Wifi,
+    Bluetooth,
+    Radios,
+    /// The compositor has turned it on or off.
+    Touchpad(bool),
+    /// Opens the list of what was missed.
+    Missed,
+}
+
+/// What shows for a moment after a key was pressed whose work can't be seen otherwise.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shows {
+    Volume,
+    Brightness,
+    Light,
+    Microphone,
+    Touchpad(bool),
+    Wifi,
+    Bluetooth,
+    Radios,
 }
 
 impl Key {
@@ -344,6 +405,17 @@ impl Key {
             "mute-microphone" => Key::Microphone,
             "brightness-up" => Key::Brighter,
             "brightness-down" => Key::Darker,
+            "brightness-most" => Key::Brightest,
+            "brightness-least" => Key::Darkest,
+            "keyboard-light-up" => Key::LightUp,
+            "keyboard-light-down" => Key::LightDown,
+            "keyboard-light-next" => Key::LightNext,
+            "show-wifi" => Key::Wifi,
+            "show-bluetooth" => Key::Bluetooth,
+            "show-radios" => Key::Radios,
+            "touchpad-on" => Key::Touchpad(true),
+            "touchpad-off" => Key::Touchpad(false),
+            "notifications" => Key::Missed,
             _ => return None,
         })
     }
@@ -361,9 +433,11 @@ pub enum Wish {
     },
     Volume(u8),
     Mute(bool),
-    /// Mutes the microphone, or lets it hear again.
-    Microphone,
+    /// Lets the microphone hear, or mutes it.
+    Microphone(bool),
     Brightness(u8),
+    /// The light of the keyboard, in its own steps.
+    Light(u32),
     Output(String),
     Night(Night),
     /// Connects to the private network, or disconnects.
@@ -375,7 +449,7 @@ pub enum Wish {
 impl Wish {
     /// Whether it comes from a slider, which is faster than the computer.
     pub fn is_slid(&self) -> bool {
-        matches!(self, Wish::Volume(_) | Wish::Brightness(_))
+        matches!(self, Wish::Volume(_) | Wish::Brightness(_) | Wish::Light(_))
     }
 
     /// Whether both are about the same thing, so that the later one counts.
@@ -431,8 +505,16 @@ impl Wish {
                     sound.muted = *muted;
                 }
             }
-            // The tray doesn't show it.
-            Wish::Microphone => {}
+            Wish::Microphone(on) => {
+                if let Some(microphone) = &mut system.microphone {
+                    *microphone = *on;
+                }
+            }
+            Wish::Light(level) => {
+                if let Some(light) = &mut system.keyboard_light {
+                    light.level = *level;
+                }
+            }
             Wish::Brightness(percent) => {
                 if let Some(brightness) = &mut system.brightness {
                     *brightness = *percent;
@@ -734,6 +816,8 @@ mod tests {
             night: Some(Night::Warm),
             tailscale: None,
             brightness: None,
+            microphone: None,
+            keyboard_light: None,
             battery: Some(Battery {
                 percent: 8,
                 charging: false,

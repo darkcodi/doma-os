@@ -116,8 +116,13 @@ enum News {
     /// Open an app for a shortcut. Nobody waits for the answer.
     Open {
         app: String,
+        files: Vec<String>,
         token: String,
     },
+    /// The disc is out, or why not.
+    Ejected(Result<(), String>),
+    /// The app that a key with a picture is for, if there is one.
+    ForKey(Option<String>),
 }
 
 enum Loaded {
@@ -817,13 +822,9 @@ impl Session {
         self.queue.push_back(Event::Ask { ticket, request });
     }
 
-    fn open_quietly(&mut self, app: String, token: String) {
+    fn open_quietly(&mut self, app: String, files: Vec<String>, token: String) {
         let nobody = Waiting::Nobody(format!("\"{app}\" didn't open"));
-        let request = Request::Open {
-            app,
-            files: Vec::new(),
-            token,
-        };
+        let request = Request::Open { app, files, token };
         self.ask(request, nobody);
     }
 
@@ -1613,6 +1614,9 @@ impl Session {
                 self.queue.push_back(Event::LockState { instance, state });
             }
             Ok(FromCompositor::Shortcut { id }) => self.shortcut(&id),
+            Ok(FromCompositor::Touchpad { on }) => {
+                self.tell_taskbar(format!("touchpad-{}", if on { "on" } else { "off" }))
+            }
             Ok(FromCompositor::Leave { how }) => match bus::parse_how(&how) {
                 Some((how, anyway)) => {
                     let nobody = Waiting::Nobody("The session goes on".into());
@@ -1769,7 +1773,11 @@ impl Session {
                 self.answer(ticket, answer);
             }
             News::Answered(ticket, answer) => self.answer(ticket, answer),
-            News::Open { app, token } => self.open_quietly(app, token),
+            News::Open { app, files, token } => self.open_quietly(app, files, token),
+            News::ForKey(Some(app)) => self.open_with_token(app, Vec::new()),
+            News::Ejected(Ok(())) => {}
+            News::Ejected(Err(why)) => self.notify("The disc didn't come out".into(), why),
+            News::ForKey(None) => tracing::info!("there is no app for the key that was pressed"),
         }
     }
 
@@ -1811,7 +1819,7 @@ impl Session {
                     .iter()
                     .any(|part| part.role == Role::App && part.name == "welcome");
                 if first && has_welcome {
-                    self.open_quietly("welcome".into(), String::new());
+                    self.open_quietly("welcome".into(), Vec::new(), String::new());
                 }
                 Setup::default()
             }
@@ -1857,7 +1865,7 @@ impl Session {
         if first {
             for action in self.setup.startup.clone() {
                 match action {
-                    Action::Open(app) => self.open_quietly(app, String::new()),
+                    Action::Open(app) => self.open_quietly(app, Vec::new(), String::new()),
                     Action::Run(command) => self.run_command(&command),
                     Action::Do(_) => {}
                 }
@@ -1874,32 +1882,14 @@ impl Session {
             .iter()
             .find(|(keys, _)| keys == id)
             .map(|(_, action)| action.clone());
-        let harmless = matches!(&action, Some(Action::Do(what)) if setup::is_for_the_computer(what) || media::method(what).is_some());
+        let harmless = matches!(&action, Some(Action::Do(what)) if setup::is_harmless(what));
         if self.machine.locked() && !harmless {
             return;
         }
         match action {
             Some(Action::Do(what)) => self.act(&what),
             Some(Action::Run(command)) => self.run_command(&command),
-            Some(Action::Open(app)) => {
-                let request = self.next_request;
-                self.next_request += 1;
-                let (tell, token) = oneshot::channel();
-                if let Some((_, link)) = &self.link {
-                    self.tokens.insert(request, tell);
-                    link.send(&ToCompositor::Token {
-                        request,
-                        app: app.clone(),
-                    });
-                }
-                self.beside(async move {
-                    let token = tokio::time::timeout(TOKEN_WITHIN, token).await;
-                    News::Open {
-                        app,
-                        token: token.ok().and_then(Result::ok).unwrap_or_default(),
-                    }
-                });
-            }
+            Some(Action::Open(app)) => self.open_with_token(app, Vec::new()),
             None => tracing::debug!("nobody knows the shortcut {id}"),
         }
     }
@@ -1908,11 +1898,40 @@ impl Session {
     fn act(&mut self, what: &str) {
         let to_window = match what {
             "nothing" => return,
+            "touchpad" | "touchpad-on" | "touchpad-off" => {
+                let on = match what {
+                    "touchpad" => None,
+                    what => Some(what == "touchpad-on"),
+                };
+                if let Some((_, link)) = &self.link {
+                    link.send(&ToCompositor::Touchpad { on });
+                }
+                return;
+            }
+            what if apps::Kind::named(what).is_some() => {
+                if let Some(kind) = apps::Kind::named(what) {
+                    self.open_for_key(kind);
+                }
+                return;
+            }
+            what if what.starts_with("settings/") => {
+                self.open_with_token("settings".into(), vec![format!("doma:{what}")]);
+                return;
+            }
+            "eject" => {
+                self.beside(async { News::Ejected(media::eject_disc().await) });
+                return;
+            }
+            // The taskbar has the list of what was missed.
+            "notifications" => {
+                self.tell_taskbar(what.to_owned());
+                return;
+            }
             what if setup::is_for_the_computer(what) => {
                 self.tell_taskbar(what.to_owned());
                 return;
             }
-            what if media::method(what).is_some() => {
+            what if media::order(what).is_some() => {
                 self.tell_player(what);
                 return;
             }
@@ -1957,14 +1976,45 @@ impl Session {
         });
     }
 
+    /// Opens an app in front of everything, because somebody has just asked for it.
+    fn open_with_token(&mut self, app: String, files: Vec<String>) {
+        let request = self.next_request;
+        self.next_request += 1;
+        let (tell, token) = oneshot::channel();
+        if let Some((_, link)) = &self.link {
+            self.tokens.insert(request, tell);
+            link.send(&ToCompositor::Token {
+                request,
+                app: app.clone(),
+            });
+        }
+        self.beside(async move {
+            let token = tokio::time::timeout(TOKEN_WITHIN, token).await;
+            News::Open {
+                app,
+                files,
+                token: token.ok().and_then(Result::ok).unwrap_or_default(),
+            }
+        });
+    }
+
+    /// A key for a kind of app. Without such an app nothing happens: the person can't do anything about it with this key.
+    fn open_for_key(&self, kind: apps::Kind) {
+        let places = self.places();
+        self.beside(async move {
+            let found = tokio::task::spawn_blocking(move || apps::of_kind(kind, &places)).await;
+            News::ForKey(found.unwrap_or_default())
+        });
+    }
+
     fn tell_player(&self, what: &str) {
-        let (Some(bus), Some(method)) = (self.bus.clone(), media::method(what)) else {
+        let (Some(bus), Some(order)) = (self.bus.clone(), media::order(what)) else {
             return;
         };
         let player = self.player.clone();
         tokio::spawn(async move {
-            if let Err(error) = media::tell(bus, method, player).await {
-                tracing::warn!("no player did {method}: {error}");
+            if let Err(error) = media::tell(bus, order, player).await {
+                tracing::warn!("no player did {order:?}: {error}");
             }
         });
     }

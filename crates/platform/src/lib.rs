@@ -11,6 +11,7 @@
 //! | [`sound::Sound`] | PipeWire | [`sound::FakeSound`] |
 //! | [`login::Login`] | logind | [`login::FakeLogin`] |
 //! | [`backlight::Backlight`] | The kernel and logind | [`backlight::FakeBacklight`] |
+//! | [`keyboard_light::KeyboardLight`] | The kernel and logind | [`keyboard_light::FakeKeyboardLight`] |
 //! | [`power::Power`] | UPower | [`power::FakePower`] |
 //! | [`drives::Drives`] | UDisks | [`drives::FakeDrives`] |
 //! | [`region::Region`] | Files in `/etc` and timedated | [`region::FakeRegion`] |
@@ -38,6 +39,7 @@ mod error;
 pub mod fake;
 mod files;
 mod follow;
+pub mod keyboard_light;
 pub mod login;
 mod mirror;
 pub mod network;

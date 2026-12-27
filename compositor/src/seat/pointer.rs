@@ -300,6 +300,11 @@ impl State {
             }
             return;
         }
+        if self.click_windows(self.seat.pointer_location()) {
+            // Letting go of the button belongs to it.
+            self.seat.hover.swallowed.push(button);
+            return;
+        }
 
         if !self.cursor.visible {
             // A finger was used in between.

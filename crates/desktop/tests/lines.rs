@@ -37,6 +37,8 @@ fn to_compositor() -> Vec<String> {
         r#"{"type":"night-light","warmth":3400}"#,
         r#"{"type":"night-light"}"#,
         r#"{"type":"set-keyboard","layouts":"us,de","variants":"intl,"}"#,
+        r#"{"type":"touchpad"}"#,
+        r#"{"type":"touchpad","on":true}"#,
     ]
     .map(str::to_owned)
     .into();
@@ -69,6 +71,7 @@ fn to_program() -> Vec<String> {
         r#"{"type":"window-closed","id":7}"#,
         r#"{"type":"super"}"#,
         r#"{"type":"shortcut","id":"Super+B"}"#,
+        r#"{"type":"touchpad","on":false}"#,
         r#"{"type":"lock","state":"open"}"#,
         r#"{"type":"lock","state":"covered"}"#,
         r#"{"type":"lock","state":"locked"}"#,
@@ -305,6 +308,10 @@ fn the_session_manager_speaks_the_same() {
             ) => {
                 assert_eq!(there, here);
             }
+            (
+                handover::FromCompositor::Touchpad { on: there },
+                ToProgram::Touchpad { on: here },
+            ) => assert_eq!(there, here),
             (handover::FromCompositor::Leave { how: there }, ToProgram::Leave { how: here }) => {
                 assert_eq!(there, here);
             }
@@ -343,6 +350,7 @@ fn some_lines_are_only_for_the_session_manager() {
             "token",
             "night-light",
             "set-keyboard",
+            "touchpad",
         ];
         assert_eq!(read.is_for_session(), starred.contains(&&*kind), "{line}");
     }

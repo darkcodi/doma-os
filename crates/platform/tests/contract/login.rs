@@ -391,7 +391,9 @@ async fn answer(seat: Seat, call: Call) {
         }
         "SetBrightness" => {
             let (kind, name, brightness): (String, String, u32) = body.deserialize().unwrap();
-            assert_eq!(kind, "backlight");
+            // The kernel names the lights of a keyboard so.
+            let light = name.ends_with("kbd_backlight");
+            assert_eq!(kind, if light { "leds" } else { "backlight" });
             let place = seat.backlights.unwrap().join(name).join("brightness");
             std::fs::write(place, format!("{brightness}\n")).unwrap();
             call.answer(&()).await;

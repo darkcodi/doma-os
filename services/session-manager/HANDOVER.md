@@ -69,6 +69,7 @@ Right after starting the compositor, the session manager connects to `doma/deskt
 | `{"type":"set-displays","request":2,"displays":[{"name":"…"}]}` * | Puts the displays where the profile has them. A list of `doma_profile::Display`, also of some that aren't plugged in, which the compositor remembers. Sent after every start, unless the profile has none |
 | `{"type":"night-light","warmth":3400}` * | Colors all displays as warm as this, in kelvin. Without `warmth`, they are as usual. The session manager knows the times and sends this when one has come |
 | `{"type":"set-keyboard","layouts":"us,de","variants":"intl,"}` * | The owner has changed the layouts. Written as in `--keyboard` and `--keyboard-variant`. If one doesn't exist, everything stays as it was |
+| `{"type":"touchpad","on":false}` * | Turns the touchpad off or on, or the other way round without `on` |
 | `{"type":"lock","request":3}` * | Cover every display at once, without waiting for a lock screen. Answer with a `lock` line, also if the session was covered already. `done` is welcome and not needed |
 | `{"type":"lock-screen","pid":4711}` * | This process is the lock screen. Let no other one lock or unlock |
 | `{"type":"token","request":5,"app":"blender"}` * | `done` with `{"token":"…"}` |
@@ -78,7 +79,8 @@ For a shortcut that does something to a window, the session manager opens a seco
 | To the session manager | When |
 | --- | --- |
 | `{"type":"lock","state":"covered"}` | On `watch`, on every change, and as the answer to `lock`. States: `open`, `covered`, `locked`, and `abandoned`, which is covered without a lock screen |
-| `{"type":"shortcut","id":"Super+B"}` | It was pressed. Never while the session is covered |
+| `{"type":"shortcut","id":"Super+B"}` | It was pressed. While the session is covered, only keys that are about the computer itself, such as the volume |
+| `{"type":"touchpad","on":true}` | The answer to `touchpad`: how it is now. There is none without a touchpad |
 | `{"type":"leave","how":"sign-out"}` | The session should end, for example because the outer window was closed. Same values as `Leave` on the bus |
 | `{"type":"done","request":5,"ok":true,"result":{"token":"…"}}` | |
 

@@ -7,7 +7,7 @@ use crate::engine::desktop;
 use crate::model::apps::Icon;
 use crate::model::changes::Saying;
 use crate::model::menu::{Entry, Kind as Sort, Menu as Which};
-use crate::model::tray::{DARKEST, Picture as ItemPicture, Wish};
+use crate::model::tray::{DARKEST, Key as Pressed, Picture as ItemPicture, Shows, Wish};
 use crate::model::{Act, How, ItemUse, News, Order, Reply, Sent, Taskbar};
 use crate::pictures::{self, Pictures};
 use crate::view::{Shown, place_of};
@@ -47,8 +47,10 @@ pub enum Msg {
     News(News),
     /// Icon files that were read.
     Read(Vec<(PathBuf, Option<Picture>)>),
-    /// The slider has shown long enough since the key was pressed this many times.
+    /// It has shown long enough what keys have done, since one was pressed this many times.
     Shown(u32),
+    /// The radio had enough time to follow its key.
+    Turned(u32),
     /// So far is the sign for changes from the right edge of the bar.
     Place(f32),
     /// Changes come one after the other, and now they have settled.
@@ -96,6 +98,10 @@ const NOTCH: f32 = 60.0;
 /// How long a slider shows after a key has moved it.
 const SHOWN: Duration = Duration::from_millis(1500);
 
+/// The kernel turns the radios when their key is pressed, and NetworkManager and BlueZ notice a bit later. If nothing has
+/// changed after this time, the window shows how it is all the same.
+const TURNED: Duration = Duration::from_millis(800);
+
 /// A balloon waits until nothing has changed for so long, and then stays for this time.
 const SETTLED: Duration = Duration::from_secs(2);
 const SAID: Duration = Duration::from_secs(12);
@@ -108,9 +114,11 @@ pub struct Bar {
     model: Taskbar,
     orders: Orders,
     popup: Option<Popup>,
-    /// The slider that a key has moved, and how many times one has.
-    level: Option<Which>,
+    /// What a key has just changed, and how many times one has.
+    level: Option<Shows>,
     moved: u32,
+    /// The key for a radio was pressed and the radio hasn't followed yet: what shows then, and how it was before.
+    turning: Option<(Shows, [Option<bool>; 2])>,
     /// Which popup closed last, and when.
     closed: Option<(String, jiff::ZonedDateTime)>,
     /// How far the wheel has turned over a sign since the last step.
@@ -151,6 +159,7 @@ impl Bar {
             popup: None,
             level: None,
             moved: 0,
+            turning: None,
             closed: None,
             wheel: None,
             pictures: Pictures::default(),
@@ -176,9 +185,28 @@ impl Bar {
             News::Key(key) => Some(key),
             _ => None,
         };
+        // Some keyboards change their light by themselves, and only say so afterwards.
+        let lit = |bar: &Bar| bar.model.system().keyboard_light;
+        let light = lit(self);
         let sent = self.model.hear(news);
-        if let Some(menu) = key.and_then(|key| self.model.slider_of(key)) {
-            self.show_level(menu, cx);
+        if light.is_some() && lit(self).is_some() && light != lit(self) {
+            self.show_level(Shows::Light, cx);
+        }
+        match key.and_then(|key| self.model.shows(key)) {
+            Some(shows @ (Shows::Wifi | Shows::Bluetooth | Shows::Radios)) => {
+                self.turning = Some((shows, self.model.radios()));
+                self.moved = self.moved.wrapping_add(1);
+                cx.after(TURNED, Msg::Turned(self.moved));
+            }
+            Some(shows) => self.show_level(shows, cx),
+            None => {}
+        }
+        let radios = self.model.radios();
+        if self.turning.is_some_and(|(_, before)| radios != before) {
+            self.show_turned(cx);
+        }
+        if key == Some(Pressed::Missed) && self.model.has_missed() {
+            self.toggle_popup("taskbar.missed", Which::Missed, cx);
         }
         if called && self.model.is_by_key() {
             cx.focus(BAR, START);
@@ -248,12 +276,29 @@ impl Bar {
         self.calling = calling;
     }
 
-    /// Shows a slider for a moment, without taking the keyboard from anybody. Not beside the menu that has the same one.
-    fn show_level(&mut self, menu: Which, cx: &mut Cx<Msg>) {
-        if self.popup.is_some() {
+    /// The radio is on or off now, or it stays as it was.
+    fn show_turned(&mut self, cx: &mut Cx<Msg>) {
+        if let Some((shows, _)) = self.turning.take() {
+            self.show_level(shows, cx);
+        }
+    }
+
+    /// Shows for a moment what a key has done, without taking the keyboard from anybody. Not beside the menu that shows the
+    /// same.
+    fn show_level(&mut self, shows: Shows, cx: &mut Cx<Msg>) {
+        let same = match shows {
+            Shows::Volume => Which::Volume,
+            Shows::Brightness => Which::Night,
+            Shows::Wifi => Which::Wifi,
+            Shows::Bluetooth => Which::Bluetooth,
+            // No menu has these.
+            Shows::Light | Shows::Microphone | Shows::Touchpad(_) | Shows::Radios => Which::Doma,
+        };
+        let open = self.popup.as_ref().map(|popup| &popup.menu);
+        if same != Which::Doma && open == Some(&same) {
             return;
         }
-        self.level = Some(menu);
+        self.level = Some(shows);
         self.moved = self.moved.wrapping_add(1);
         cx.after(SHOWN, Msg::Shown(self.moved));
     }
@@ -428,6 +473,10 @@ impl Bar {
         let level = level.round().clamp(0.0, 100.0) as u8;
         let wish = match id {
             "tray.brightness.level" => Wish::Brightness(level.max(DARKEST)),
+            "tray.keyboard-light.level" => match self.model.system().keyboard_light {
+                Some(light) => Wish::Light((u32::from(level) * light.most + 50) / 100),
+                None => return,
+            },
             _ => Wish::Volume(level),
         };
         self.act(Act::Wish(wish), cx);
@@ -716,10 +765,10 @@ impl App for Bar {
                 Some(saying) => shown.balloon(saying, self.place_at - BESIDE),
                 None => View::new(),
             },
-            (LEVEL, ..) => {
-                let entries = self.level.iter().flat_map(|menu| self.model.menu(menu));
-                shown.level(entries, cx)
-            }
+            (LEVEL, ..) => match self.level {
+                Some(shows) => shown.level(shows, cx),
+                None => View::new(),
+            },
             (_, Some(popup), _) => shown.popup(&self.model.menu(&popup.menu), cx),
             _ => View::new(),
         }
@@ -778,11 +827,10 @@ impl App for Bar {
                 }
             }
             LEVEL => {
-                if let (What::Change(Value::Number(level)), Some(menu)) =
-                    (&event.what, self.level.clone())
+                if let (What::Change(Value::Number(level)), Some(shows)) = (&event.what, self.level)
                 {
                     self.slide(&event.id, *level, cx);
-                    self.show_level(menu, cx);
+                    self.show_level(shows, cx);
                 }
             }
             _ => self.popup_event(event, cx),
@@ -795,6 +843,8 @@ impl App for Bar {
             Msg::Read(read) => self.pictures.learn(read),
             Msg::Shown(moved) if moved == self.moved => self.level = None,
             Msg::Shown(_) => {}
+            Msg::Turned(moved) if moved == self.moved => self.show_turned(cx),
+            Msg::Turned(_) => {}
             Msg::Place(at) => self.place_at = at,
             Msg::Say => self.say_now(cx),
             Msg::Said(number) if number == self.balloons => self.balloon = None,

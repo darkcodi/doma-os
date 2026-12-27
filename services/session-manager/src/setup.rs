@@ -24,10 +24,15 @@ pub enum Action {
 }
 
 /// Shortcuts that Doma has from the start. One of the owner's on the same keys comes first, and `nothing` turns one off.
-/// Control Panel lists the same ones, except for the keys that have a picture on them of what they do.
+/// Control Panel lists the same ones, except for the keys that have a picture on them of what they do, and has names for those
+/// (`pages/shortcuts/pictures.rs`). The compositor has a few more, see its `seat/shortcuts.rs`.
+///
+/// What belongs to an app isn't here: back, reload, copy, zoom and so on go to the one that has the keyboard. The power button
+/// and the keys for sleep aren't either, because logind acts on them by itself.
 const BUILT_IN: &[(&str, &str)] = &[
     ("Super+Q", "close-window"),
     ("Super+L", "lock"),
+    ("Print", "screenshot"),
     ("XF86AudioRaiseVolume", "volume-up"),
     ("XF86AudioLowerVolume", "volume-down"),
     ("XF86AudioMute", "mute"),
@@ -37,12 +42,50 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("XF86AudioStop", "stop"),
     ("XF86AudioNext", "next-track"),
     ("XF86AudioPrev", "previous-track"),
+    ("XF86AudioForward", "fast-forward"),
+    ("XF86AudioRewind", "rewind"),
     ("XF86MonBrightnessUp", "brightness-up"),
     ("XF86MonBrightnessDown", "brightness-down"),
+    ("XF86BrightnessMin", "brightness-least"),
+    ("XF86BrightnessMax", "brightness-most"),
+    ("XF86KbdBrightnessUp", "keyboard-light-up"),
+    ("XF86KbdBrightnessDown", "keyboard-light-down"),
+    ("XF86KbdLightOnOff", "keyboard-light-next"),
+    // The kernel turns the radios itself. This only shows what has happened.
+    ("XF86WLAN", "show-wifi"),
+    ("XF86Bluetooth", "show-bluetooth"),
+    ("XF86RFKill", "show-radios"),
+    ("XF86TouchpadToggle", "touchpad"),
+    ("XF86TouchpadOn", "touchpad-on"),
+    ("XF86TouchpadOff", "touchpad-off"),
+    ("XF86ScreenSaver", "lock"),
+    ("XF86Screensaver", "lock"),
+    ("XF86SelectiveScreenshot", "screenshot"),
+    ("XF86Close", "close-window"),
+    ("XF86NotificationCenter", "notifications"),
+    ("XF86Display", "settings/displays"),
+    ("XF86DisplayToggle", "settings/displays"),
+    ("XF86Keyboard", "settings/shortcuts"),
+    ("XF86WWW", "browser"),
+    ("XF86Mail", "mail"),
+    ("XF86AudioMedia", "music"),
+    ("XF86Calendar", "calendar"),
+    ("XF86Calculator", "calculator"),
+    ("XF86Eject", "eject"),
 ];
 
-/// Opens Explorer, if the owner has nothing else on these keys.
-const EXPLORER: &str = "Super+E";
+/// The apps of Doma that open with a key, if the owner has nothing else on it.
+const OPENS: &[(&str, &str)] = &[
+    ("Super+E", "explorer"),
+    ("XF86Explorer", "explorer"),
+    ("XF86MyComputer", "explorer"),
+    ("XF86Documents", "explorer"),
+    ("XF86Tools", "settings"),
+    ("XF86ControlPanel", "settings"),
+    ("XF86Search", "search"),
+    // Windows opens its search with this one, too, where there is no assistant.
+    ("XF86Assistant", "search"),
+];
 
 /// The present name of what earlier versions called something else. It can come from a system that was built then, or from
 /// the session manager before this one. `None` for what is gone.
@@ -68,7 +111,22 @@ pub fn is_for_the_computer(action: &str) -> bool {
             | "mute-microphone"
             | "brightness-up"
             | "brightness-down"
+            | "brightness-least"
+            | "brightness-most"
+            | "keyboard-light-up"
+            | "keyboard-light-down"
+            | "keyboard-light-next"
+            | "show-wifi"
+            | "show-bluetooth"
+            | "show-radios"
     )
+}
+
+/// Whether this also works behind the lock screen: it opens nothing and shows nothing private.
+pub fn is_harmless(action: &str) -> bool {
+    is_for_the_computer(action)
+        || action.starts_with("touchpad")
+        || crate::media::order(action).is_some()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -103,8 +161,10 @@ impl Setup {
         let built_in = BUILT_IN
             .iter()
             .map(|(keys, what)| (*keys, Action::Do(what.to_string())));
-        let explorer = (EXPLORER, Action::Open("explorer".into()));
-        for (keys, action) in built_in.chain([explorer]) {
+        let opens = OPENS
+            .iter()
+            .map(|(keys, app)| (*keys, Action::Open(app.to_string())));
+        for (keys, action) in built_in.chain(opens) {
             if !shortcuts.iter().any(|(own, _)| own == keys) {
                 shortcuts.push((keys.to_owned(), action));
             }

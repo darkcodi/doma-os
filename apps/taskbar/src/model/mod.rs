@@ -25,8 +25,8 @@ use menu::{Entry, Menu};
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
 use tray::{
-    Battery, Bluetooth, Item, ItemStatus, Key, Network, Night, Opens, Sign, Sound, System,
-    Tailscale, Use, Wireless, Wish, next_brightness,
+    Battery, Bluetooth, DARKEST, Item, ItemStatus, Key, Light, Network, Night, Opens, Shows, Sign,
+    Sound, System, Tailscale, Use, Wireless, Wish, next_brightness,
 };
 use windows::{Area, Window, WindowRow, Windows};
 
@@ -45,7 +45,7 @@ pub enum News {
     WindowClosed(u64),
     /// Somebody asked for the taskbar itself, with a shortcut. It takes the keyboard, or gives it back.
     Called,
-    /// A key for the volume or the brightness was pressed.
+    /// A key with a picture was pressed, such as the ones for the volume.
     Key(Key),
     /// All displays together.
     Desktop(Area),
@@ -67,6 +67,9 @@ pub enum News {
     Sound(Option<Sound>),
     Battery(Option<Battery>),
     Brightness(Option<u8>),
+    /// Whether the microphone hears.
+    Microphone(Option<bool>),
+    KeyboardLight(Option<Light>),
     /// The icons of third-party apps.
     Items(Vec<Item>),
     Missed(Vec<Missed>),
@@ -74,6 +77,15 @@ pub enum News {
     Sharing(Vec<Shared>),
 
     Answer(Ticket, Result<Reply, Refusal>),
+}
+
+/// What shows for a moment for something that is only on or off.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Said {
+    pub sign: &'static str,
+    /// The sign is grey.
+    pub grey: bool,
+    pub words: String,
 }
 
 /// A file that was opened not long ago.
@@ -748,6 +760,8 @@ impl Taskbar {
             News::Sound(sound) => self.system.sound = sound,
             News::Battery(battery) => self.system.battery = battery,
             News::Brightness(brightness) => self.system.brightness = brightness,
+            News::Microphone(on) => self.system.microphone = on,
+            News::KeyboardLight(light) => self.system.keyboard_light = light,
             News::Items(items) => self.items = items,
             News::Missed(missed) => self.missed = missed,
             News::Sharing(shared) => self.shared = shared,
@@ -900,9 +914,9 @@ impl Taskbar {
             Order::System(Wish::Volume(_)) => "The volume didn't change".into(),
             Order::System(Wish::Output(_)) => "The sound still comes from the same place".into(),
             Order::System(Wish::Mute(_)) => "The sound didn't change".into(),
-            Order::System(Wish::Microphone) => "The microphone didn't change".into(),
+            Order::System(Wish::Microphone(_)) => "The microphone didn't change".into(),
             // A key that is held would say it ten times a second. The log has the reason.
-            Order::System(Wish::Brightness(_)) => return None,
+            Order::System(Wish::Brightness(_) | Wish::Light(_)) => return None,
             Order::AnswerMissed(..) => "The notification couldn't be opened".into(),
             Order::StopSharing(_) => "The app may still see your screen".into(),
             Order::Window(..)
@@ -1038,38 +1052,99 @@ impl Taskbar {
         }
     }
 
-    /// The menu with the slider that this key moves, if there is one on this computer.
-    pub fn slider_of(&self, key: Key) -> Option<Menu> {
+    /// What shows for a moment after this key, if this computer has it.
+    pub fn shows(&self, key: Key) -> Option<Shows> {
         let system = self.system();
-        match key {
-            Key::Louder | Key::Quieter | Key::Mute => system.sound.map(|_| Menu::Volume),
-            Key::Brighter | Key::Darker => system.brightness.map(|_| Menu::Night),
-            Key::Microphone => None,
-        }
+        let wifi = system.network.is_some_and(|network| network.wifi.is_some());
+        let bluetooth = system.bluetooth.is_some();
+        let (there, shows) = match key {
+            Key::Louder | Key::Quieter | Key::Mute => (system.sound.is_some(), Shows::Volume),
+            Key::Brighter | Key::Darker | Key::Brightest | Key::Darkest => {
+                (system.brightness.is_some(), Shows::Brightness)
+            }
+            Key::Microphone => (system.microphone.is_some(), Shows::Microphone),
+            Key::LightUp | Key::LightDown | Key::LightNext => {
+                (system.keyboard_light.is_some(), Shows::Light)
+            }
+            Key::Touchpad(on) => (true, Shows::Touchpad(on)),
+            Key::Wifi => (wifi, Shows::Wifi),
+            Key::Bluetooth => (bluetooth, Shows::Bluetooth),
+            Key::Radios => (wifi || bluetooth, Shows::Radios),
+            Key::Missed => return None,
+        };
+        there.then_some(shows)
+    }
+
+    /// Whether Wi-Fi and Bluetooth are on, as far as this computer has them.
+    pub fn radios(&self) -> [Option<bool>; 2] {
+        let system = self.system();
+        let wifi = system.network.and_then(|network| network.wifi);
+        [
+            wifi.map(|wifi| wifi.on),
+            system.bluetooth.map(|bluetooth| bluetooth.on),
+        ]
+    }
+
+    /// The sign and the words for what has no slider: `Microphone off`.
+    pub fn said_by_key(&self, shows: Shows) -> Option<Said> {
+        let said = |sign, grey, words: &str, on: bool| Said {
+            sign,
+            grey,
+            words: format!("{words} {}", if on { "on" } else { "off" }),
+        };
+        // As the tray shows them: a radio that is off is grey.
+        let wifi = |words, on: bool| said("tray-wifi-3", !on, words, on);
+        let bluetooth = |on: bool| said("tray-bluetooth", !on, "Bluetooth", on);
+        Some(match (shows, self.radios()) {
+            (Shows::Volume | Shows::Brightness | Shows::Light, _) => return None,
+            (Shows::Microphone, _) => match self.system().microphone? {
+                true => said("tray-microphone", false, "Microphone", true),
+                false => said("tray-microphone-off", false, "Microphone", false),
+            },
+            (Shows::Touchpad(true), _) => said("tray-touchpad", false, "Touchpad", true),
+            (Shows::Touchpad(false), _) => said("tray-touchpad-off", false, "Touchpad", false),
+            (Shows::Wifi, [on, _]) => wifi("Wi-Fi", on?),
+            (Shows::Bluetooth, [_, on]) => bluetooth(on?),
+            (Shows::Radios, [Some(one), Some(other)]) if one == other => {
+                wifi("Wi-Fi and Bluetooth", one)
+            }
+            (Shows::Radios, [Some(one), Some(other)]) => Said {
+                words: format!("{}, {}", wifi("Wi-Fi", one).words, bluetooth(other).words),
+                ..wifi("Wi-Fi", one)
+            },
+            (Shows::Radios, [Some(on), None]) => wifi("Wi-Fi", on),
+            (Shows::Radios, [None, on]) => bluetooth(on?),
+        })
     }
 
     /// Does what is on the key.
     fn key(&mut self, key: Key) -> Vec<Sent> {
         let system = self.system();
-        let wish = match (key, system.sound) {
-            (Key::Louder | Key::Quieter, Some(sound)) => {
-                Wish::Volume(sound.beside(key == Key::Louder))
-            }
-            (Key::Mute, Some(sound)) => Wish::Mute(!sound.muted),
-            // There is nothing that makes a sound.
-            (Key::Louder | Key::Quieter | Key::Mute, None) => return Vec::new(),
-            (Key::Microphone, _) => Wish::Microphone,
-            (Key::Brighter | Key::Darker, _) => {
-                let now = system.brightness;
-                let next = now.and_then(|now| next_brightness(now, key == Key::Brighter));
-                match next {
-                    Some(next) => Wish::Brightness(next),
-                    // It is at the end, or can't be changed from here.
-                    None => return Vec::new(),
-                }
-            }
+        let wish = match key {
+            Key::Louder | Key::Quieter => system
+                .sound
+                .map(|sound| Wish::Volume(sound.beside(key == Key::Louder))),
+            Key::Mute => system.sound.map(|sound| Wish::Mute(!sound.muted)),
+            Key::Microphone => system.microphone.map(|on| Wish::Microphone(!on)),
+            // At the end, there is no next one.
+            Key::Brighter | Key::Darker => system
+                .brightness
+                .and_then(|now| next_brightness(now, key == Key::Brighter))
+                .map(Wish::Brightness),
+            Key::Brightest => system.brightness.map(|_| Wish::Brightness(100)),
+            Key::Darkest => system.brightness.map(|_| Wish::Brightness(DARKEST)),
+            Key::LightUp | Key::LightDown => system
+                .keyboard_light
+                .map(|light| Wish::Light(light.beside(key == Key::LightUp))),
+            Key::LightNext => system.keyboard_light.map(|light| Wish::Light(light.next())),
+            // Somebody else has done it, or the window does.
+            Key::Touchpad(_) | Key::Wifi | Key::Bluetooth | Key::Radios | Key::Missed => None,
         };
-        self.wish(wish)
+        match wish {
+            // There is no such thing here, or nothing to change.
+            None => Vec::new(),
+            Some(wish) => self.wish(wish),
+        }
     }
 
     fn wish(&mut self, wish: Wish) -> Vec<Sent> {

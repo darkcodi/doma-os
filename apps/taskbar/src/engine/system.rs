@@ -7,6 +7,7 @@ use doma_platform::backlight::{Backlight, BacklightState, FakeBacklight, SystemB
 use doma_platform::bluetooth::{
     BlueZ, Bluetooth, BluetoothState, FakeBluetooth, FakeDevice, Radio, Sort,
 };
+use doma_platform::keyboard_light::{FakeKeyboardLight, KeyboardLight, SystemKeyboardLight};
 use doma_platform::network::{
     FakeNetwork, Link, Network, NetworkManager, NetworkState, Online, Security,
 };
@@ -28,6 +29,7 @@ pub struct System {
     pub power: Arc<dyn Power>,
     pub region: Arc<dyn Region>,
     pub light: Arc<dyn Backlight>,
+    pub keyboard_light: Arc<dyn KeyboardLight>,
     pub tailscale: Arc<dyn Tailscale>,
 }
 
@@ -38,12 +40,13 @@ impl System {
         // One that is slow doesn't make the others wait.
         let region = SystemRegion::start(&bus);
         let session = std::env::var("XDG_SESSION_ID").ok();
-        let (network, bluetooth, sound, power, light, tailscale) = tokio::join!(
+        let (network, bluetooth, sound, power, light, keyboard_light, tailscale) = tokio::join!(
             NetworkManager::start(&bus),
             BlueZ::start(&bus),
             PipeWire::start(),
             UPower::start(&bus),
             SystemBacklight::start(&bus, session.as_deref()),
+            SystemKeyboardLight::start(&bus, session.as_deref()),
             Tailscaled::start(&bus),
         );
         Ok(System {
@@ -53,6 +56,7 @@ impl System {
             power: Arc::new(power),
             region: Arc::new(region),
             light: Arc::new(light),
+            keyboard_light: Arc::new(keyboard_light),
             tailscale: Arc::new(tailscale),
         })
     }
@@ -119,6 +123,8 @@ impl System {
             region: Arc::new(FakeRegion::new()),
             // The design has the menu for one in its scene `laptop`.
             light: Arc::new(FakeBacklight::without_screens()),
+            // Nothing shows of it until a key changes it.
+            keyboard_light: Arc::new(FakeKeyboardLight::new()),
             tailscale: pretended_tailscale(),
         }
     }
@@ -142,6 +148,15 @@ impl System {
         }));
         tasks.spawn(watch(self.light.state(), tell.clone(), |state| {
             News::Brightness(brightness(state))
+        }));
+        tasks.spawn(watch(self.keyboard_light.state(), tell.clone(), |state| {
+            News::KeyboardLight(state.map(|light| tray::Light {
+                level: light.level,
+                most: light.most,
+            }))
+        }));
+        tasks.spawn(watch(self.sound.state(), tell.clone(), |state| {
+            News::Microphone(state.input().map(|input| !input.muted))
         }));
     }
 
@@ -170,10 +185,10 @@ impl System {
                     None => return Err(refusal("There is nothing that makes a sound.")),
                 }
             }
-            Wish::Microphone => {
+            Wish::Microphone(on) => {
                 let input = self.sound.state().borrow().input().cloned();
                 match input {
-                    Some(input) => self.sound.set_muted(&input.id, !input.muted).await,
+                    Some(input) => self.sound.set_muted(&input.id, !on).await,
                     // A key for nothing.
                     None => Ok(()),
                 }
@@ -186,6 +201,7 @@ impl System {
                 }
                 result
             }
+            Wish::Light(level) => self.keyboard_light.set(level).await,
             Wish::Output(id) => self.sound.choose(&id).await,
             Wish::Tailscale(on) => self.tailscale.set_connected(on).await,
             Wish::Exit(id) => self.tailscale.set_exit(id.as_deref()).await,

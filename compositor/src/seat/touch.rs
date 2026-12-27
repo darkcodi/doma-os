@@ -22,6 +22,9 @@ impl State {
 
         let at = self.displays.confine(at);
         self.seat.finger = at;
+        if self.click_windows(at) {
+            return;
+        }
         let touch = self.seat.touch.clone();
         let under = self.under(at);
         if self.popup_grab.is_some() && !self.belongs_to_menu(&under) {

@@ -1020,6 +1020,133 @@ fn a_key_shows_the_slider_that_it_moves_for_a_moment() {
 }
 
 #[test]
+fn a_key_says_what_it_has_turned_on_or_off() {
+    let mut desk = laptop();
+    let radio = |on: bool| {
+        let wifi = Some(Wifi {
+            on,
+            networks: Vec::new(),
+        });
+        News::Network(Some(Network {
+            wifi,
+            ..Network::default()
+        }))
+    };
+    let bluetooth = |on: bool| {
+        News::Bluetooth(Some(Bluetooth {
+            on,
+            devices: Vec::new(),
+        }))
+    };
+    let words = |desk: &Desk| {
+        let there = desk.app.has("tray.level");
+        there.then(|| desk.app.node("tray.level").name)
+    };
+    desk.hear(radio(true));
+    desk.hear(bluetooth(true));
+    assert_eq!(words(&desk), None);
+
+    // The key comes first and the radio follows. The window waits for it, so that it never says what isn't so any more.
+    desk.hear(News::Key(Key::Wifi));
+    assert_eq!(words(&desk), None);
+    desk.hear(radio(false));
+    assert_eq!(words(&desk).as_deref(), Some("Wi-Fi off"));
+    desk.save("key-wifi-off");
+    // The kernel is the only one that turns it.
+    assert_eq!(desk.orders(), []);
+    desk.app.pass(Duration::from_millis(1600));
+    assert_eq!(words(&desk), None);
+
+    // A switch on the computer holds it off, so nothing changes. That is worth saying as well.
+    desk.hear(News::Key(Key::Wifi));
+    desk.app.pass(Duration::from_millis(900));
+    assert_eq!(words(&desk).as_deref(), Some("Wi-Fi off"));
+
+    desk.hear(News::Key(Key::Radios));
+    desk.hear(radio(true));
+    assert_eq!(words(&desk).as_deref(), Some("Wi-Fi and Bluetooth on"));
+    desk.save("key-radios-on");
+    desk.hear(bluetooth(false));
+    assert_eq!(words(&desk).as_deref(), Some("Wi-Fi on, Bluetooth off"));
+    desk.save("key-radios-one");
+    desk.hear(News::Key(Key::Bluetooth));
+    desk.hear(bluetooth(true));
+    assert_eq!(words(&desk).as_deref(), Some("Bluetooth on"));
+    desk.save("key-bluetooth-on");
+    // Whatever else changes it isn't the key's work.
+    desk.app.pass(Duration::from_millis(1600));
+    desk.hear(radio(false));
+    assert_eq!(words(&desk), None);
+
+    // Without a microphone, its key says nothing.
+    desk.hear(News::Key(Key::Microphone));
+    assert_eq!(words(&desk), None);
+    desk.hear(News::Microphone(Some(true)));
+    desk.hear(News::Key(Key::Microphone));
+    assert_eq!(words(&desk).as_deref(), Some("Microphone off"));
+    desk.save("key-microphone-off");
+    assert_eq!(desk.orders(), [Order::System(Wish::Microphone(false))]);
+    desk.hear(News::Key(Key::Microphone));
+    assert_eq!(words(&desk).as_deref(), Some("Microphone on"));
+    desk.save("key-microphone-on");
+    assert_eq!(desk.orders(), [Order::System(Wish::Microphone(true))]);
+
+    desk.hear(News::Key(Key::Touchpad(false)));
+    assert_eq!(words(&desk).as_deref(), Some("Touchpad off"));
+    desk.save("key-touchpad-off");
+    desk.hear(News::Key(Key::Touchpad(true)));
+    assert_eq!(words(&desk).as_deref(), Some("Touchpad on"));
+    desk.save("key-touchpad-on");
+}
+
+#[test]
+fn the_light_of_the_keyboard_shows_whoever_changes_it() {
+    let mut desk = laptop();
+    let level = "tray.keyboard-light.level";
+    let light = |level| News::KeyboardLight(Some(Light { level, most: 2 }));
+    // How it is at the start is no news.
+    desk.hear(light(1));
+    assert!(!desk.app.has(level));
+    // A ThinkPad does it by itself and tells no key.
+    desk.hear(light(2));
+    assert_eq!(desk.app.node(level).value.as_deref(), Some("100"));
+    desk.save("key-light-bright");
+    desk.hear(light(0));
+    assert_eq!(desk.app.node(level).value.as_deref(), Some("0"));
+    desk.save("key-light-off");
+    desk.app.pass(Duration::from_millis(1600));
+    assert!(!desk.app.has(level));
+    // Others only send a key.
+    for (key, wish, shown) in [
+        (Key::LightNext, 1, "50"),
+        (Key::LightUp, 2, "100"),
+        (Key::LightNext, 0, "0"),
+        (Key::LightDown, 0, "0"),
+    ] {
+        desk.hear(News::Key(key));
+        let order = desk.sent.borrow().last().map(|sent| sent.order.clone());
+        assert_eq!(order, Some(Order::System(Wish::Light(wish))));
+        assert_eq!(desk.app.node(level).value.as_deref(), Some(shown));
+        desk.answer(Ok(Reply::Done));
+        desk.hear(light(wish));
+    }
+}
+
+#[test]
+fn a_key_opens_what_was_missed_and_a_menu_that_is_open_hides_no_slider() {
+    let mut desk = laptop();
+    desk.hear(News::Brightness(Some(80)));
+    desk.app.click("tray.wifi");
+    desk.hear(News::Key(Key::Darker));
+    assert!(desk.app.has("tray.brightness.level"));
+    desk.app.press("Escape");
+    desk.hear(News::Missed(Vec::new()));
+    desk.app.pass(Duration::from_millis(1600));
+    desk.hear(News::Key(Key::Missed));
+    assert_eq!(desk.app.windows().len(), 1, "there is nothing to read");
+}
+
+#[test]
 fn a_click_on_the_clock_opens_the_month_and_another_one_closes_it() {
     let mut desk = Desk::new();
     desk.app.click("taskbar.clock");

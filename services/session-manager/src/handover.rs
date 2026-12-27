@@ -53,6 +53,11 @@ pub enum ToCompositor {
     },
     /// Other keyboard layouts, written as in `--keyboard` and `--keyboard-variant`.
     SetKeyboard { layouts: String, variants: String },
+    /// Turns the touchpad on or off, or the other way round without `on`.
+    Touchpad {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        on: Option<bool>,
+    },
     /// Cover every display now, without waiting for a lock screen.
     Lock { request: u64 },
     /// The process that may lock and unlock.
@@ -94,6 +99,10 @@ pub enum FromCompositor {
     },
     Shortcut {
         id: String,
+    },
+    /// How the touchpad is now.
+    Touchpad {
+        on: bool,
     },
     /// The session should end. Same values as `Leave` on the bus.
     Leave {

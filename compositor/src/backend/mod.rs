@@ -160,6 +160,12 @@ pub trait Backend: Any {
         let _ = settings;
     }
 
+    /// Turns the touchpad on or off, or the other way round with `None`. Returns how it is then, and `None` without a touchpad.
+    fn set_touchpad(&mut self, on: Option<bool>) -> Option<bool> {
+        let _ = on;
+        None
+    }
+
     /// What apps can draw with. `None` if there is no graphics card, and then they draw into shared memory.
     fn gpu(&mut self) -> Option<Gpu> {
         None

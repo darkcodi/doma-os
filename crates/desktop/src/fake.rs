@@ -469,6 +469,7 @@ impl State {
             | ToCompositor::LockScreen { .. }
             | ToCompositor::NightLight { .. }
             | ToCompositor::SetKeyboard { .. }
+            | ToCompositor::Touchpad { .. }
             | ToCompositor::Unknown => {}
         }
     }

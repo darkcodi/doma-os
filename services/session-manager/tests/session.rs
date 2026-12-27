@@ -1120,7 +1120,7 @@ async fn startup_entries_and_shortcuts_come_from_the_profile() {
     let on_the_keyboard = list
         .iter()
         .filter(|line| line["keys"].as_str().unwrap().starts_with("XF86"));
-    assert_eq!((list.len(), on_the_keyboard.count()), (16, 11));
+    assert_eq!((list.len(), on_the_keyboard.count()), (51, 45));
     stage.say(&compositor, json!({"type": "shortcut", "id": "Super+B"}));
     let blender = stage.started("blender").await;
     assert_eq!(blender.env("XDG_ACTIVATION_TOKEN"), "token-from-compositor");
@@ -1201,6 +1201,101 @@ async fn what_doma_does_itself_is_a_shortcut_away() {
         "brightness-up"
     );
     assert!(!stage.has_heard(|h| h.who == "portal" && h.what == "started"));
+}
+
+/// An app that is only there for this test. Its program is `bin/PROGRAM`, and it is heard as that.
+fn app(stage: &Stage, id: &str, program: &str, more: &str) {
+    stage.program(&stage.path(&format!("bin/{program}")), program, "", "");
+    let folder = stage.path("share/applications");
+    std::fs::create_dir_all(&folder).unwrap();
+    let text =
+        format!("[Desktop Entry]\nType=Application\nName={program}\nExec={program} %u\n{more}");
+    std::fs::write(folder.join(format!("{id}.desktop")), text).unwrap();
+}
+
+#[tokio::test]
+async fn keys_with_a_picture_do_what_it_shows() {
+    let mut stage = Stage::new().await;
+    stage.build("a", EARLY);
+    app(&stage, "os.doma.settings", "doma-settings", "");
+    app(&stage, "os.doma.search", "doma-search", "");
+    app(
+        &stage,
+        "firefox",
+        "firefox",
+        "MimeType=text/html;x-scheme-handler/https;\n",
+    );
+    // Somebody else's calculator isn't the one that is meant.
+    app(
+        &stage,
+        "org.example.Calculator",
+        "other-calculator",
+        "Categories=Calculator;\n",
+    );
+    stage.setup(json!({}));
+    stage.sign_in("a").await;
+    let compositor = stage.started("compositor").await;
+    stage.started("taskbar").await;
+    stage
+        .find("the shortcuts", |h| h.what == "set-shortcuts")
+        .await;
+    let press = |stage: &Stage, key: &str| {
+        stage.say(&compositor, json!({"type": "shortcut", "id": key}));
+    };
+
+    // Without the app for it, a key does nothing and says nothing.
+    press(&stage, "XF86Calculator");
+    press(&stage, "XF86Mail");
+    for (key, program, args) in [
+        ("XF86Tools", "doma-settings", json!([])),
+        ("XF86Search", "doma-search", json!([])),
+        (
+            "XF86Display",
+            "doma-settings",
+            json!(["doma:settings/displays"]),
+        ),
+        ("XF86WWW", "firefox", json!([])),
+    ] {
+        press(&stage, key);
+        let started = stage.started(program).await;
+        assert_eq!(started.data["args"], args, "{key}");
+        let token = started.env("XDG_ACTIVATION_TOKEN");
+        assert_eq!(token, "token-from-compositor", "{key} comes to the front");
+    }
+    assert!(!stage.has_heard(|h| h.who == "other-calculator" || h.what == "notify"));
+
+    app(&stage, "os.doma.calculator", "doma-calculator", "");
+    press(&stage, "XF86Calculator");
+    let calculator = stage.started("doma-calculator").await;
+    assert_eq!(
+        calculator.env("XDG_ACTIVATION_TOKEN"),
+        "token-from-compositor"
+    );
+
+    // The compositor has the touchpad, and the taskbar shows what became of it.
+    press(&stage, "XF86TouchpadToggle");
+    let line = stage.wait("compositor", "touchpad").await.data["line"].clone();
+    assert_eq!(line, json!({"type": "touchpad"}));
+    stage.say(&compositor, json!({"type": "touchpad", "on": false}));
+    let shown = stage.wait("taskbar", "action").await;
+    assert_eq!(shown.data["name"], "touchpad-off");
+
+    // Behind the lock screen, nothing opens. What the computer itself does goes on.
+    press(&stage, "Super+L");
+    stage.started("lock").await;
+    assert!(stage.session().await.locked().await.unwrap());
+    for key in ["XF86Tools", "XF86WWW", "XF86NotificationCenter", "Print"] {
+        press(&stage, key);
+    }
+    for (key, name) in [
+        ("XF86WLAN", "show-wifi"),
+        ("XF86KbdBrightnessUp", "keyboard-light-up"),
+    ] {
+        press(&stage, key);
+        assert_eq!(stage.wait("taskbar", "action").await.data["name"], name);
+    }
+    let opens = ["doma-settings", "firefox", "portal"];
+    assert!(!stage.has_heard(|h| h.what == "started" && opens.contains(&&*h.who)));
 }
 
 #[tokio::test]

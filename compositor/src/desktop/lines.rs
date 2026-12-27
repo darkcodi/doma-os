@@ -431,6 +431,17 @@ impl State {
             } => {
                 self.dress_windows(id, window, pid, style, label);
             }
+            ToCompositor::Touchpad { on } => {
+                let on = self
+                    .backend
+                    .as_mut()
+                    .and_then(|backend| backend.set_touchpad(on));
+                if let Some(on) = on {
+                    self.desktop
+                        .lines
+                        .tell(Topic::Shortcuts, &ToProgram::Touchpad { on });
+                }
+            }
             ToCompositor::SetShortcuts { list } => {
                 let list = list
                     .into_iter()

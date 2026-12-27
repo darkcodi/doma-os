@@ -33,6 +33,9 @@ pub struct SwitchBox {
     pub size: Size,
     columns: usize,
     rows: usize,
+    /// Of one icon with the room around it, and around all of them.
+    cell: i32,
+    padding: i32,
 }
 
 impl SwitchBox {
@@ -56,6 +59,8 @@ impl SwitchBox {
             ),
             columns,
             rows,
+            cell: cell.max(1),
+            padding: whole(sizes.padding),
         }
     }
 
@@ -70,6 +75,22 @@ impl SwitchBox {
     /// Where it is on the desktop.
     pub fn area(&self) -> Rect {
         Rect::at(self.corner, self.size)
+    }
+
+    /// The window whose icon is here.
+    pub fn window_at(&self, at: Point) -> Option<WindowId> {
+        let left = self.corner.x + (self.size.width - self.columns as i32 * self.cell) / 2;
+        let (x, y) = (at.x - left, at.y - self.corner.y - self.padding);
+        if x < 0 || y < 0 {
+            return None;
+        }
+        let (column, row) = ((x / self.cell) as usize, (y / self.cell) as usize);
+        if column >= self.columns || row >= self.rows {
+            return None;
+        }
+        let index = self.shown().start + row * self.columns + column;
+        let entry = self.shown().contains(&index).then(|| &self.entries[index]);
+        entry.map(|entry| entry.window)
     }
 
     /// The windows that show. There can be more than fit, and then the chosen one is in the last row.
@@ -88,7 +109,7 @@ impl SwitchBox {
         let edge = |logical: i32| (logical as f32 * scale).round() as i32;
         let look = &style.look;
         let sizes = &look.size.switcher;
-        let (cell, padding) = (sizes.cell.round() as i32, sizes.padding.round() as i32);
+        let (cell, padding) = (self.cell, self.padding);
         let size = toolkit::Size::new(edge(self.size.width), edge(self.size.height));
         let mut ops = Vec::new();
         let whole = toolkit::Rect::from_size(size);

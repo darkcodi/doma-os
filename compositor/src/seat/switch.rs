@@ -1,7 +1,10 @@
 //! Going through the windows with `Alt+Tab`. A box shows them for as long as `Alt` is held, and the window that is chosen then
 //! comes to the front. `Super+Tab` does the same.
+//!
+//! Some keyboards have a key for all windows. The box stays then: the arrow keys and `Tab` go through it, `Return` or a click
+//! chooses, and `Esc`, the same key or a click beside it closes it.
 
-use smithay::utils::SERIAL_COUNTER;
+use smithay::utils::{Logical, Point, SERIAL_COUNTER};
 
 use crate::{
     frame::switch::{Entry, SwitchBox},
@@ -14,6 +17,8 @@ use crate::{
 pub(crate) struct Switch {
     windows: Vec<WindowId>,
     at: usize,
+    /// It was opened with a key of its own. Nothing is held, so it stays until a window is chosen.
+    pub stays: bool,
     /// `None` if nobody draws one.
     pub shown: Option<SwitchBox>,
 }
@@ -29,6 +34,7 @@ impl State {
                 Some(_) => 0,
                 None => usize::MAX,
             },
+            stays: false,
             shown: None,
         });
         let count = switch.windows.len();
@@ -47,6 +53,45 @@ impl State {
             // An app that saw `Alt` go down and come up again would open its menu.
             self.update_keyboard_focus(SERIAL_COUNTER.next_serial());
         }
+    }
+
+    /// Shows all windows and leaves them there, or takes them away again.
+    pub(super) fn show_windows(&mut self) {
+        if self.cancel_window_switch() {
+            return;
+        }
+        self.switch_window(false);
+        if let Some(switch) = &mut self.seat.switch {
+            switch.stays = true;
+        }
+    }
+
+    /// Whether all windows show and nothing is held.
+    pub(super) fn windows_stay(&self) -> bool {
+        self.seat.switch.as_ref().is_some_and(|switch| switch.stays)
+    }
+
+    /// A click while the box is open and nothing is held: on a window in it, or beside all of them. Returns whether there was
+    /// such a box.
+    pub(super) fn click_windows(&mut self, at: Point<f64, Logical>) -> bool {
+        let Some(switch) = self.seat.switch.as_mut().filter(|switch| switch.stays) else {
+            return false;
+        };
+        let at = crate::wm::Point::floor(at.x, at.y);
+        let shown = switch.shown.as_ref();
+        let window = shown.and_then(|shown| shown.window_at(at));
+        match window.and_then(|window| switch.windows.iter().position(|id| *id == window)) {
+            Some(place) => {
+                switch.at = place;
+                self.end_window_switch();
+            }
+            // Between the icons, nothing happens.
+            None if shown.is_some_and(|shown| shown.area().contains(at)) => {}
+            None => {
+                self.cancel_window_switch();
+            }
+        }
+        true
     }
 
     /// Draws the box as it has to be now.

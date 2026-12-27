@@ -118,6 +118,10 @@ pub enum BuiltIn {
     WindowDown,
     /// Minimizes all windows, or brings them back.
     ShowDesktop,
+    /// Shows all windows in the box of `Alt+Tab`, which stays until one is chosen. Again, and it closes.
+    Windows,
+    /// As a tap on `Super`.
+    MainMenu,
     /// Text consoles, on real displays.
     Console(i32),
     /// `Esc` while a window is moved or resized.
@@ -141,7 +145,12 @@ pub struct Shortcuts {
 impl Default for Shortcuts {
     fn default() -> Self {
         use BuiltIn::*;
-        use keysyms::{KEY_Down, KEY_F4, KEY_Tab, KEY_Up, KEY_d, KEY_space};
+        // Smithay has no name for this one.
+        const APP_SELECT: u32 = 0x1008_1244;
+        use keysyms::{
+            KEY_Down, KEY_F4, KEY_Tab, KEY_Up, KEY_XF86LaunchA, KEY_XF86LaunchB, KEY_XF86TaskPane,
+            KEY_d, KEY_space,
+        };
         let combo = |ctrl, alt, shift, logo, key| Combo {
             held: Held {
                 ctrl,
@@ -151,6 +160,7 @@ impl Default for Shortcuts {
             },
             key: Keysym::new(key),
         };
+        let plain = |key| combo(false, false, false, false, key);
         Shortcuts {
             set: Vec::new(),
             built_in: vec![
@@ -163,6 +173,12 @@ impl Default for Shortcuts {
                 (combo(false, false, false, true, KEY_Up), WindowUp),
                 (combo(false, false, false, true, KEY_Down), WindowDown),
                 (combo(false, false, false, true, KEY_d), ShowDesktop),
+                // Keys with a picture. The kernel calls them `KEY_SCALE`, `KEY_APPSELECT`, `KEY_CYCLEWINDOWS` and
+                // `KEY_ALL_APPLICATIONS`.
+                (plain(KEY_XF86LaunchA), Windows),
+                (plain(APP_SELECT), Windows),
+                (plain(KEY_XF86TaskPane), NextWindow),
+                (plain(KEY_XF86LaunchB), MainMenu),
             ],
         }
     }

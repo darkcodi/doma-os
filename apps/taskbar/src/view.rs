@@ -4,8 +4,8 @@ use crate::controls::{Cross, Drawing, Face, Knob, Mark, Marked, Place, Progress}
 use crate::model::apps::Icon;
 use crate::model::changes::Saying;
 use crate::model::clock::{Month, WEEKDAYS};
-use crate::model::menu::{Entry, Kind as Sort};
-use crate::model::tray::{Item, ItemStatus, Opens, Picture as ItemPicture, Sign};
+use crate::model::menu::{Entry, Kind as Sort, Menu as Which};
+use crate::model::tray::{Item, ItemStatus, Opens, Picture as ItemPicture, Shows, Sign};
 use crate::model::windows::WindowRow;
 use crate::model::{How, Leaving, Question, Risk, Taskbar};
 use crate::pictures::Pictures;
@@ -369,31 +369,56 @@ impl Shown<'_> {
             .padding(sizes.padding)
     }
 
-    /// The slider alone, while a key moves it.
-    pub fn level(&self, entries: impl Iterator<Item = Entry>, cx: &ViewCx) -> View {
+    /// What a key has just done: the slider that it moves, or words for what is only on or off.
+    pub fn level(&self, shows: Shows, cx: &ViewCx) -> View {
         let size = &cx.look().size;
-        let signs = self.model.signs();
-        let sliders = entries.filter_map(|entry| match entry.kind {
-            Sort::Slider(value, silent) => {
-                // The same drawing as in the tray.
-                let sign = match entry.id.as_str() {
-                    "tray.brightness.level" => "tray.night-light",
-                    _ => "tray.volume",
+        let slides = |sign: View, slides: View, says: String| {
+            let line = [
+                sign,
+                slides.grow(),
+                text(says).text(Type::Number).width(34.0).rigid(),
+            ];
+            row(line).gap(8.0).width(size.taskbar.level[0])
+        };
+        // The same drawing as in the tray.
+        let slider = |menu: Which, sign: &str| {
+            let signs = self.model.signs();
+            let sign = signs.into_iter().find(|one| one.id == sign)?;
+            let sign = icon(sign.icon.as_str(), size.icon_small);
+            self.model
+                .menu(&menu)
+                .iter()
+                .find_map(|entry| match entry.kind {
+                    Sort::Slider(value, silent) => Some(slides(
+                        sign.clone(),
+                        slider_of(entry, value),
+                        says(value, silent),
+                    )),
+                    _ => None,
+                })
+        };
+        let line = match shows {
+            Shows::Volume => slider(Which::Volume, "tray.volume"),
+            Shows::Brightness => slider(Which::Night, "tray.night-light"),
+            Shows::Light => self.model.system().keyboard_light.map(|light| {
+                let value = light.percent();
+                let id = "tray.keyboard-light.level";
+                let slider =
+                    doma_toolkit::slider(id, "Keyboard light", f64::from(value), 0.0..=100.0);
+                let says = match value {
+                    0 => "Off".into(),
+                    value => says(value, false),
                 };
-                let sign = signs.iter().find(|one| one.id == sign)?;
-                let line = [
-                    icon(sign.icon.as_str(), size.icon_small),
-                    slider_of(&entry, value).grow(),
-                    text(says(value, silent))
-                        .text(Type::Number)
-                        .width(34.0)
-                        .rigid(),
-                ];
-                Some(row(line).gap(8.0).width(size.taskbar.level[0]))
-            }
-            _ => None,
-        });
-        column(sliders)
+                let sign = icon("tray-keyboard-light", size.icon_small);
+                slides(sign.disabled(value == 0), slider, says)
+            }),
+            _ => self.model.said_by_key(shows).map(|said| {
+                let sign = icon(said.sign, size.icon_small).disabled(said.grey);
+                let words = text(said.words).id("tray.level").role(Kit::Label);
+                row([sign, words]).gap(8.0)
+            }),
+        };
+        column(line)
             .role(Kit::Menu)
             .surface(Part::Menu)
             .paddings(7.0, 10.0, 7.0, 12.0)

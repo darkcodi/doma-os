@@ -103,6 +103,12 @@ pub enum ToCompositor {
     /// Other keyboard layouts from now on, written as in the options `--keyboard` and `--keyboard-variant`: `us,de` and
     /// `intl,`. If one of them doesn't exist, all stays as it was. Only from the session manager.
     SetKeyboard { layouts: String, variants: String },
+    /// Turns the touchpad on or off, or the other way round without `on`. The answer is a [`ToProgram::Touchpad`], if there is
+    /// a touchpad. Only from the session manager.
+    Touchpad {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        on: Option<bool>,
+    },
 
     /// A line from a newer program.
     #[serde(other, skip_serializing)]
@@ -135,6 +141,7 @@ impl ToCompositor {
             | ToCompositor::LockScreen { .. }
             | ToCompositor::NightLight { .. }
             | ToCompositor::SetKeyboard { .. }
+            | ToCompositor::Touchpad { .. }
             | ToCompositor::Unknown => None,
         }
     }
@@ -151,6 +158,7 @@ impl ToCompositor {
                 | ToCompositor::LockScreen { .. }
                 | ToCompositor::NightLight { .. }
                 | ToCompositor::SetKeyboard { .. }
+                | ToCompositor::Touchpad { .. }
         )
     }
 }
@@ -236,6 +244,10 @@ pub enum ToProgram {
     Shortcut {
         id: String,
     },
+    /// The touchpad is on or off from now on. Only to the session manager.
+    Touchpad {
+        on: bool,
+    },
     /// What the compositor shows. On `watch`, on every change, and as the answer to `lock`.
     Lock {
         state: LockState,
@@ -285,6 +297,7 @@ impl ToProgram {
             | ToProgram::WindowClosed { .. }
             | ToProgram::Super
             | ToProgram::Shortcut { .. }
+            | ToProgram::Touchpad { .. }
             | ToProgram::Lock { .. }
             | ToProgram::Displays { .. }
             | ToProgram::Leave { .. }

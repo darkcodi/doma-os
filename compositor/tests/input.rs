@@ -940,3 +940,310 @@ fn a_session_can_start_covered() {
     assert!(picture.pixels.as_chunks::<4>().0.iter().all(|p| *p == DESK));
     assert!(session.call(|state| state.is_covered()));
 }
+
+/// The top row of a ThinkPad T460s, its other keys, and what other keyboards have: the kernel's code, and what xkb makes of it.
+/// `SAFE` ones work behind the lock screen, and those that go `ON` do so while they are held.
+const PICTURES: &[(u32, &str, u8)] = &[
+    (113, "XF86AudioMute", SAFE),
+    (114, "XF86AudioLowerVolume", SAFE | ON),
+    (115, "XF86AudioRaiseVolume", SAFE | ON),
+    // `KEY_F20`, which udev makes of `KEY_MICMUTE`, and that one itself.
+    (190, "XF86AudioMicMute", SAFE),
+    (248, "XF86AudioMicMute", SAFE),
+    (224, "XF86MonBrightnessDown", SAFE | ON),
+    (225, "XF86MonBrightnessUp", SAFE | ON),
+    (227, "XF86Display", 0),
+    (238, "XF86WLAN", SAFE),
+    (171, "XF86Tools", 0),
+    (217, "XF86Search", 0),
+    (144, "XF86Explorer", 0),
+    (99, "Print", 0),
+    (163, "XF86AudioNext", SAFE),
+    (164, "XF86AudioPlay", SAFE),
+    (165, "XF86AudioPrev", SAFE),
+    (166, "XF86AudioStop", SAFE),
+    (208, "XF86AudioForward", SAFE | ON),
+    (168, "XF86AudioRewind", SAFE | ON),
+    (228, "XF86KbdLightOnOff", SAFE),
+    (229, "XF86KbdBrightnessDown", SAFE | ON),
+    (230, "XF86KbdBrightnessUp", SAFE | ON),
+    (237, "XF86Bluetooth", SAFE),
+    (247, "XF86RFKill", SAFE),
+    (140, "XF86Calculator", 0),
+    (150, "XF86WWW", 0),
+    (152, "XF86ScreenSaver", 0),
+    (155, "XF86Mail", 0),
+    (157, "XF86MyComputer", 0),
+    (161, "XF86Eject", 0),
+    (206, "XF86Close", 0),
+    (226, "XF86AudioMedia", 0),
+    (235, "XF86Documents", 0),
+    // Beyond what older apps can be told.
+    (374, "XF86Keyboard", 0),
+    (397, "XF86Calendar", 0),
+    (431, "XF86DisplayToggle", 0),
+    (444, "XF86NotificationCenter", 0),
+    (530, "XF86TouchpadToggle", SAFE),
+    (531, "XF86TouchpadOn", SAFE),
+    (532, "XF86TouchpadOff", SAFE),
+    (579, "XF86ControlPanel", 0),
+    (581, "XF86Screensaver", 0),
+    (583, "XF86Assistant", 0),
+    (592, "XF86BrightnessMin", SAFE),
+    (593, "XF86BrightnessMax", SAFE),
+    (634, "XF86SelectiveScreenshot", 0),
+];
+const SAFE: u8 = 1;
+const ON: u8 = 2;
+
+fn with_every_picture(session: &Session) {
+    session.call(|state| {
+        let mut names: Vec<_> = PICTURES.iter().map(|(_, name, _)| *name).collect();
+        names.dedup();
+        let list = names
+            .into_iter()
+            .map(|name| (name.to_owned(), name.to_owned()));
+        assert_eq!(state.seat.shortcuts.set(list), [""; 0]);
+    });
+}
+
+/// Menus and the box with all windows need somebody who draws them.
+fn with_frames(session: &Session) {
+    session.call(|state| {
+        let frames = doma_compositor::frame::Frames::new(&doma_look::LookPlace::find())
+            .expect("the fonts are there");
+        state.set_decor(Box::new(frames));
+    });
+}
+
+fn shortcut(name: &str) -> Vec<Notice> {
+    vec![Notice::Shortcut(name.into())]
+}
+
+/// Nobody notices if the session manager writes one down that no key can say.
+#[test]
+fn every_picture_that_the_session_manager_knows_is_tried_here() {
+    let table = include_str!("../../services/session-manager/src/setup.rs");
+    let table = table.split("#[cfg(test)]").next().unwrap();
+    let keys = table.split('"').filter(|part| part.starts_with("XF86"));
+    let mut count = 0;
+    for name in keys.filter(|name| *name != "XF86AudioPause") {
+        assert!(
+            PICTURES.iter().any(|(_, tried, _)| *tried == name),
+            "{name}"
+        );
+        count += 1;
+    }
+    assert!(count > 40, "{count}");
+}
+
+#[test]
+fn a_key_with_a_picture_does_the_same_wherever_somebody_is() {
+    let session = Session::start("800x600");
+    with_frames(&session);
+    let mut app = two_windows(&session);
+    with_every_picture(&session);
+    let each = |where_: &str, works: &dyn Fn(u8) -> bool| {
+        commands(&session.notices);
+        for (code, name, how) in PICTURES {
+            session.tap(*code);
+            let wanted = if works(*how) { shortcut(name) } else { vec![] };
+            assert_eq!(commands(&session.notices), wanted, "{name} {where_}");
+        }
+    };
+    each("in a window", &|_| true);
+    app.roundtrip();
+    let codes = |app: &App| {
+        keys_seen(app)
+            .into_iter()
+            .map(|(key, _)| key)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(codes(&app), [0; 0], "no app hears of them");
+
+    session.call(|state| {
+        let id = state.windows.wm.active().unwrap();
+        state.windows.wm.set_fullscreen(id, true, None);
+        state.windows_changed();
+    });
+    each("in an app that fills the screen", &|_| true);
+
+    // Whatever opens something closes the menu, so it has to be opened again for each.
+    for (code, name, how) in PICTURES {
+        let open = session.call(|state| {
+            let id = state.windows.wm.active().unwrap();
+            state.open_window_menu(id, (100.0, 100.0).into());
+            state.seat.window_menu().is_some()
+        });
+        assert!(open);
+        session.tap(*code);
+        assert_eq!(
+            commands(&session.notices),
+            shortcut(name),
+            "{name} in a menu"
+        );
+        let open = session.call(|state| state.seat.window_menu().is_some());
+        // A picture of the screen has the menu in it.
+        assert_eq!(
+            open,
+            how & SAFE != 0 || *name == "Print",
+            "{name} and the menu"
+        );
+    }
+    session.call(|state| state.close_window_menu());
+
+    session.call(|state| state.cover());
+    each("behind the lock screen", &|how| how & SAFE != 0);
+}
+
+#[test]
+fn only_some_keys_go_on_while_they_are_held() {
+    let session = Session::start("800x600");
+    with_every_picture(&session);
+    commands(&session.notices);
+    for (code, _, _) in PICTURES.iter().filter(|(_, _, how)| how & ON == 0) {
+        session.input(key_down(*code));
+    }
+    let once = PICTURES.iter().filter(|(_, _, how)| how & ON == 0).count();
+    // The one that goes on shows that enough time has passed for the others.
+    session.input(key_down(keys::VOLUME_UP));
+    let mut heard = commands(&session.notices);
+    for _ in 0..3 {
+        heard.push(session.until("it goes on", |notice| {
+            *notice == Notice::Shortcut("XF86AudioRaiseVolume".into())
+        }));
+    }
+    assert_eq!(heard.len(), once + 1 + 3);
+    for (code, _, _) in PICTURES {
+        session.input(key_up(*code));
+    }
+    for (code, name, _) in PICTURES.iter().filter(|(_, _, how)| how & ON != 0) {
+        session.input(key_down(*code));
+        for _ in 0..2 {
+            session.until(name, |notice| *notice == Notice::Shortcut((*name).into()));
+        }
+        session.input(key_up(*code));
+    }
+}
+
+/// The key with the assistant's picture on new laptops: for the kernel it is `Shift+Super+F23`.
+#[test]
+fn a_key_that_is_several_keys_at_once_is_a_single_one() {
+    let session = Session::start("800x600");
+    with_every_picture(&session);
+    commands(&session.notices);
+    let f23 = 193;
+    session.inputs([keys::SUPER, keys::SHIFT, f23].map(key_down));
+    session.inputs([f23, keys::SHIFT, keys::SUPER].map(key_up));
+    assert_eq!(commands(&session.notices), shortcut("XF86Assistant"));
+    // With something held on purpose, a picture is another shortcut.
+    session.input(key_down(keys::SUPER));
+    session.tap(217);
+    session.input(key_up(keys::SUPER));
+    assert_eq!(commands(&session.notices), []);
+}
+
+#[test]
+fn what_belongs_to_an_app_goes_to_the_app() {
+    let session = Session::start("800x600");
+    let mut app = two_windows(&session);
+    with_every_picture(&session);
+    commands(&session.notices);
+    // Back, forward, stop, reload, home, favorites, copy, paste, cut, undo, open, new, save, help, zoom. The last one is
+    // `KEY_PRINT`: it prints what an app shows, and takes no picture of the screen.
+    let codes = [
+        158, 159, 128, 173, 172, 156, 133, 135, 137, 131, 134, 181, 234, 138, 418, 419, 210,
+    ];
+    for code in codes {
+        session.tap(code);
+    }
+    app.until("the last key", |app| keys_seen(app).contains(&(210, false)));
+    let heard: Vec<_> = codes
+        .iter()
+        .flat_map(|code| [(*code, true), (*code, false)])
+        .collect();
+    assert_eq!(keys_seen(&app), heard);
+    assert_eq!(commands(&session.notices), []);
+}
+
+const ALL_WINDOWS: u32 = 120;
+const ALL_APPS: u32 = 204;
+
+#[test]
+fn a_key_shows_all_windows_until_one_is_chosen() {
+    let session = Session::start("800x600");
+    with_frames(&session);
+    let _app = three_windows(&session);
+    with_every_picture(&session);
+    let shows = || session.call(|state| state.seat.window_box().is_some());
+    let is = |title: &str| {
+        assert!(!shows());
+        assert_eq!(active(&session).as_deref(), Some(title));
+    };
+    // Nothing is held, and it stays.
+    session.tap(ALL_WINDOWS);
+    assert!(shows());
+    session.tap(keys::RIGHT_ARROW);
+    session.tap(keys::LEFT_ARROW);
+    assert!(shows());
+    session.tap(28);
+    is("Two");
+    session.tap(ALL_WINDOWS);
+    session.tap(keys::TAB);
+    session.tap(28);
+    is("One");
+    // The same key, `Esc` and a click beside it leave everything as it was.
+    session.tap(ALL_WINDOWS);
+    session.tap(ALL_WINDOWS);
+    is("One");
+    session.tap(ALL_WINDOWS);
+    session.tap(keys::ESC);
+    is("One");
+    session.tap(ALL_WINDOWS);
+    session.inputs([motion(5.0, 5.0), press(LEFT), release(LEFT)]);
+    is("One");
+    // A click on an icon chooses its window.
+    session.tap(ALL_WINDOWS);
+    let at = session.call(|state| {
+        let shown = state.seat.window_box().unwrap();
+        let entry = shown.entries.iter().find(|entry| &*entry.title == "Three");
+        let wanted = entry.unwrap().window;
+        let area = shown.area();
+        let places = (area.x..area.x + area.width)
+            .flat_map(|x| (area.y..area.y + area.height).map(move |y| (x, y)));
+        let mut places = places.filter(|(x, y)| {
+            shown.window_at(doma_compositor::wm::Point::new(*x, *y)) == Some(wanted)
+        });
+        places.next().unwrap()
+    });
+    session.inputs([
+        motion(f64::from(at.0) + 1.0, f64::from(at.1) + 1.0),
+        press(LEFT),
+        release(LEFT),
+    ]);
+    is("Three");
+    // Something else opens, or only the volume changes.
+    commands(&session.notices);
+    session.tap(ALL_WINDOWS);
+    session.tap(keys::VOLUME_UP);
+    assert!(shows());
+    session.tap(217);
+    is("Three");
+    assert_eq!(
+        commands(&session.notices),
+        [shortcut("XF86AudioRaiseVolume"), shortcut("XF86Search")].concat()
+    );
+    // The one for all apps is a tap on `Super`.
+    session.tap(ALL_WINDOWS);
+    session.tap(ALL_APPS);
+    is("Three");
+    assert_eq!(commands(&session.notices), [Notice::SuperTapped]);
+    // The owner has something else on it.
+    session.call(|state| {
+        let list = [("mine".to_owned(), "XF86LaunchA".to_owned())];
+        state.seat.shortcuts.set(list);
+    });
+    session.tap(ALL_WINDOWS);
+    assert!(!shows());
+    assert_eq!(commands(&session.notices), shortcut("mine"));
+}

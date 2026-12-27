@@ -205,9 +205,9 @@ impl State {
     pub(super) fn menu_key(&mut self, key: Keysym) {
         if self.seat.switch.is_some() {
             match key {
-                Keysym::Right | Keysym::Down => self.switch_window(false),
-                Keysym::Left | Keysym::Up => self.switch_window(true),
-                Keysym::Return | Keysym::KP_Enter => self.end_window_switch(),
+                Keysym::Right | Keysym::Down | Keysym::Tab => self.switch_window(false),
+                Keysym::Left | Keysym::Up | Keysym::ISO_Left_Tab => self.switch_window(true),
+                Keysym::Return | Keysym::KP_Enter | Keysym::space => self.end_window_switch(),
                 _ => {}
             }
             return;

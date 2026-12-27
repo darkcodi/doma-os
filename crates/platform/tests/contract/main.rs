@@ -7,6 +7,7 @@ mod backlight;
 mod bluetooth;
 mod bus;
 mod drives;
+mod keyboard_light;
 mod login;
 mod mock;
 mod network;
