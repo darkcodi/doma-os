@@ -10,6 +10,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 /// How a server treats a file.
@@ -155,6 +156,13 @@ impl Try {
         let computer = Computer::new();
         computer.disk("sda", "Samsung SSD 860", 1_000_204_886_016);
         computer.started_from("sdb", 2 << 30, bytes);
+        // What a lightweight image has instead of its apps.
+        let set = computer.path("set");
+        fs::create_dir_all(set.join("doma")).unwrap();
+        fs::write(set.join("doma/apps.json"), r#"{"apps":["hello"]}"#).unwrap();
+        let people = computer.places.live.join("etc/profiles/per-user");
+        fs::create_dir_all(&people).unwrap();
+        std::os::unix::fs::symlink(&set, people.join("amber")).unwrap();
         let from = tempfile::tempdir().unwrap();
         image::shared(from.path());
         image::make(&computer, from.path(), None, |manifest| {
@@ -245,12 +253,14 @@ fn what_is_missing_goes_to_the_free_space_of_the_drive() {
         calls.contains("room/store/nix/store") && calls.contains("unshare --mount sh -c"),
         "{calls}"
     );
-    let apps = it.computer.places.live.join("nix/var/nix/profiles/default");
-    assert!(
-        fs::read_link(&apps)
-            .unwrap()
-            .ends_with("00000000000000000000000000000000-nixos-system-doma/sw")
-    );
+    for (link, part) in [
+        ("nix/var/nix/profiles/default", "sw"),
+        ("etc/profiles/per-user/amber", "doma/apps"),
+    ] {
+        let leads_to = fs::read_link(it.computer.places.live.join(link)).unwrap();
+        let system = Path::new("00000000000000000000000000000000-nixos-system-doma");
+        assert!(leads_to.ends_with(system.join(part)), "{leads_to:?}");
+    }
 
     // Nothing is asked for twice, also after a restart of the installer.
     let asked = server.asked.lock().unwrap().len();

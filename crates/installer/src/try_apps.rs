@@ -13,8 +13,12 @@ use std::path::Path;
 
 /// Everybody can pass through here, unlike the installer's own folder.
 const MORE: &str = "run/doma-more";
-/// Every session looks for programs and apps in here (NixOS, `environment.profiles`). A live system has none.
+/// Every session looks for programs and apps in both (NixOS, `environment.profiles`). In a live system, nothing is at the first
+/// place. At the second, each person has a set of apps. In a lightweight image, that one only has their names (`nix/iso`).
 const PROFILE: &str = "nix/var/nix/profiles/default";
+const PEOPLE: &str = "etc/profiles/per-user";
+/// The set of apps that a system brings along (`nix/modules/apps.nix`).
+const SET: &str = "doma/apps";
 /// The store can only be read, except by whoever sees it in a way of their own, as Nix does.
 const LINK: &str = r#"mount -o remount,rw,bind "$2" || exit
 for path in "$1"/*; do
@@ -33,13 +37,27 @@ pub(crate) fn show(places: &Places, room: &Path, system: &str, job: &Job) -> Res
         .arg(places.live.join("nix/store"))
         .run(places, job, "show the downloaded apps")?;
 
-    let profile = places.live.join(PROFILE);
-    let folder = profile
+    // Apps that need a part of the system are in the system itself, and all others in its set.
+    let system = Path::new(system);
+    link(&places.live.join(PROFILE), &system.join("sw"))?;
+    let people = places.live.join(PEOPLE);
+    let entries = std::fs::read_dir(&people).map_err(at(&people))?;
+    for set in entries.flatten().map(|entry| entry.path()) {
+        if set.join("doma/apps.json").exists() {
+            link(&set, &system.join(SET))?;
+        }
+    }
+    Ok(())
+}
+
+/// Makes a link, or lets it lead somewhere else, in one step. Whoever looks for apps never finds none.
+fn link(link: &Path, to: &Path) -> Result<()> {
+    let folder = link
         .parent()
         .ok_or_else(|| Error::other("There is no place for the apps."))?;
     std::fs::create_dir_all(folder).map_err(at(folder))?;
     let new = folder.join(".doma-new");
     let _ = std::fs::remove_file(&new);
-    std::os::unix::fs::symlink(Path::new(system).join("sw"), &new).map_err(at(&new))?;
-    std::fs::rename(&new, &profile).map_err(at(&profile))
+    std::os::unix::fs::symlink(to, &new).map_err(at(&new))?;
+    std::fs::rename(&new, link).map_err(at(link))
 }
