@@ -1062,7 +1062,7 @@ mod differences_in_plain_words {
             (
                 "[appearance]\nwallpaper = { file = \"assets/harbor.jpg\" }",
                 "",
-                "Wallpaper: Doma's own",
+                "Wallpaper: Lake",
             ),
             (
                 "[appearance]\nwallpaper = { file = \"assets/harbor.jpg\" }",

@@ -15,7 +15,7 @@ You install Blender, give it a shortcut and pick a wallpaper. This is the commit
  build = "1.0"
 
  [appearance]
--wallpaper = { file = "doma:lake" }
+-wallpaper = { file = "doma:plain" }
 +wallpaper = { file = "doma:harbor" }
 
  [software]

@@ -131,9 +131,9 @@ impl LookPlace {
     }
 }
 
-/// The wallpapers that come with Doma. The default one is nothing but the color of the desk, so a desktop that shows it
-/// needs no picture.
-pub const WALLPAPERS: &[&str] = &["default", "harbor", "lake", "meadow", "dunes"];
+/// The wallpapers that come with Doma, in the order to show them. The first one is there until somebody chooses. The last one
+/// is nothing but the color of the desk, so a desktop that shows it needs no picture.
+pub const WALLPAPERS: &[&str] = &["lake", "harbor", "meadow", "dunes", "plain"];
 
 pub(crate) fn names_in(folder: &'static str) -> impl Iterator<Item = &'static str> {
     let names = embedded::DRAWINGS

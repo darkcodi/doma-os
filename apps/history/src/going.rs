@@ -119,7 +119,7 @@ fn said(difference: &Difference, shortcuts: &[Shortcut]) -> Option<String> {
     match key {
         "appearance.wallpaper" => {
             let picture = text.strip_prefix("Wallpaper: ")?;
-            Some(match picture.contains('.') || picture == "Doma's own" {
+            Some(match picture.contains('.') {
                 true => format!("changes the wallpaper to {picture}"),
                 // Only how it fits has changed.
                 false => format!("shows the wallpaper {picture}"),

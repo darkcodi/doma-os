@@ -555,7 +555,7 @@ fn looks(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
     let (before, now) = (&old.appearance.wallpaper, &new.appearance.wallpaper);
     if before != now {
         let value = match now {
-            None => "Doma's own".into(),
+            None => wallpaper(before.as_ref(), &new.appearance.shown()),
             Some(now) => wallpaper(before.as_ref(), now),
         };
         let said = Said::new("appearance.wallpaper", rank::LOOK, "Wallpaper");
@@ -582,11 +582,11 @@ fn looks(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
     }
 }
 
-/// What people read for one of Doma's own pictures: `Harbor`, and `plain blue` for `default`.
+/// What people read for one of Doma's own pictures: `Harbor`, and `plain blue` for `plain`.
 pub fn picture_name(name: &str) -> String {
     let mut letters = name.chars();
     match letters.next() {
-        _ if name == "default" => "plain blue".into(),
+        _ if name == "plain" => "plain blue".into(),
         Some(first) => first.to_uppercase().chain(letters).collect(),
         None => String::new(),
     }

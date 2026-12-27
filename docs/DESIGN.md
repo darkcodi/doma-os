@@ -36,7 +36,7 @@ Signing in, the lock screen, the taskbar and the apps share one design.
 | Logo | Three houses on one street: blue, yellow and red. *Дома* is Russian for "houses". Small, they have no windows |
 | Windows | A raised grey frame and a title bar over the full width: blue in front, grey behind. Third-party apps get the same one |
 | Taskbar | One bar at the bottom: the Doma button, small icons to start apps, a button for every window, and the tray with the clock |
-| Desktop | Plain blue with a few icons: Doma, Home, Projects, Trash. You can choose another wallpaper |
+| Desktop | The wallpaper Lake with a few icons: Doma, Home, Projects, Trash. You can choose another picture, or plain blue |
 | Controls | Compact, so a window shows its content and little else |
 | Colors, fonts, edges and spacing | Data in one small file that comes with Doma. Changing it never needs a compiler |
 

@@ -313,7 +313,7 @@ impl Opener {
         };
         said.splice(place..place, other);
         let origin = Origin::of(here.places, snapshot);
-        let wallpaper = &snapshot.setup.appearance.wallpaper;
+        let wallpaper = snapshot.setup.appearance.shown();
         Ok(Opened {
             // With the files that came along. The ID alone doesn't cover them.
             snapshot: snapshot.reference(),
@@ -335,9 +335,9 @@ impl Opener {
                 .collect(),
             missing: share::needs(&theirs),
             gone: gone(here),
-            wallpaper: wallpaper.as_ref().map(|w| match from_doma(&w.file) {
-                Some(_) => w.file.clone(),
-                None => snapshot.folder.join(&w.file).display().to_string(),
+            wallpaper: Some(match from_doma(&wallpaper.file) {
+                Some(_) => wallpaper.file,
+                None => snapshot.folder.join(&wallpaper.file).display().to_string(),
             }),
         })
     }

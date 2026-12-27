@@ -10,7 +10,7 @@ wait-ready = true
 
 [[step]]
 do = "wait"
-target = { id = "settings.wallpaper.default" }
+target = { id = "settings.wallpaper.lake" }
 until = { checked = true }
 timeout-ms = 20000
 

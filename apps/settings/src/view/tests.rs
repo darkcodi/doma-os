@@ -269,7 +269,7 @@ fn without_the_profile_service_it_says_so_and_tries_again() {
 fn a_wallpaper_changes_with_a_click() {
     let mut screen = Screen::at(Fake::new(), "doma:settings/appearance");
     assert_eq!(
-        screen.app.node("settings.wallpaper.default").checked,
+        screen.app.node("settings.wallpaper.plain").checked,
         Some(true)
     );
     screen.click("settings.wallpaper.harbor");
@@ -278,7 +278,7 @@ fn a_wallpaper_changes_with_a_click() {
         Some(true)
     );
     assert_eq!(
-        screen.app.node("settings.wallpaper.default").checked,
+        screen.app.node("settings.wallpaper.plain").checked,
         Some(false)
     );
     assert!(
@@ -301,11 +301,11 @@ fn only_on_this_computer_says_so_and_can_be_taken_back() {
     screen.picture("only-here");
     let own = screen.fake.file("hosts/desktop/doma.toml");
     assert!(own.contains("doma:meadow"), "{own}");
-    assert!(screen.profile().contains("doma:default"));
+    assert!(screen.profile().contains("doma:plain"));
     screen.click("settings.same-as-others");
     assert_eq!(screen.value("settings.scope.wall"), "For all my computers");
     assert_eq!(
-        screen.app.node("settings.wallpaper.default").checked,
+        screen.app.node("settings.wallpaper.plain").checked,
         Some(true)
     );
 }

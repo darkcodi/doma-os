@@ -124,11 +124,7 @@ mod the_docs {
     }
 
     fn studio(after: bool) -> Folder {
-        Folder::new(&[
-            ("doma.toml", &example(after)),
-            ("assets/default.jpg", ""),
-            ("assets/harbor.jpg", ""),
-        ])
+        Folder::new(&[("doma.toml", &example(after))])
     }
 
     #[test]
@@ -146,7 +142,7 @@ mod the_docs {
         assert_eq!(
             after.appearance.wallpaper,
             Some(Wallpaper {
-                file: "assets/harbor.jpg".into(),
+                file: "doma:harbor".into(),
                 fit: Fit::Fill
             })
         );
@@ -180,13 +176,13 @@ mod the_docs {
         assert_eq!(desktop.software.apps, ["blender", "firefox"]);
         assert_eq!(thinkpad.software.apps, ["firefox"]);
         let wallpaper = |s: &Setup| s.appearance.wallpaper.clone().map(|w| w.file);
-        assert_eq!(wallpaper(&desktop).as_deref(), Some("assets/harbor.jpg"));
+        assert_eq!(wallpaper(&desktop).as_deref(), Some("doma:harbor"));
         assert_eq!(
             wallpaper(&thinkpad).as_deref(),
             Some("hosts/thinkpad/assets/harbor-small.jpg")
         );
         assert_eq!(desktop.shortcuts, thinkpad.shortcuts);
-        assert_eq!(profile.assets(Some("desktop")), ["assets/harbor.jpg"]);
+        assert!(profile.assets(Some("desktop")).is_empty());
         assert_eq!(
             profile.assets(Some("thinkpad")),
             ["hosts/thinkpad/assets/harbor-small.jpg"]

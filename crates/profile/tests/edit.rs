@@ -210,7 +210,7 @@ name = "Animation studio"
 build = "1.0"
 
 [appearance]
-wallpaper = { file = "assets/default.jpg", fit = "fill" }
+wallpaper = { file = "doma:plain" }
 
 [software]
 apps = [
@@ -233,7 +233,7 @@ name = "Animation studio"
 build = "1.0"
 
 [appearance]
-wallpaper = { file = "assets/harbor.jpg", fit = "fill" }
+wallpaper = { file = "doma:harbor" }
 
 [software]
 apps = [
@@ -258,8 +258,6 @@ open = "blender"
     fn studio() -> Fixture {
         let folder = TempDir::new().unwrap();
         write(folder.path(), "doma.toml", BEFORE);
-        write(folder.path(), "assets/default.jpg", "");
-        write(folder.path(), "assets/harbor.jpg", "");
         let profile = Profile::load(folder.path(), None).unwrap();
         Fixture { folder, profile }
     }
@@ -268,11 +266,7 @@ open = "blender"
         [
             add("blender", All),
             opens("Super+B", "blender", All),
-            set(
-                "appearance.wallpaper",
-                json!({"file": "assets/harbor.jpg", "fit": "fill"}),
-                All,
-            ),
+            set("appearance.wallpaper", json!({"file": "doma:harbor"}), All),
         ]
     }
 
@@ -350,11 +344,7 @@ open = "blender"
             keys: "super + b".into(),
             computers: All,
         });
-        studio.click(set(
-            "appearance.wallpaper.file",
-            json!("assets/default.jpg"),
-            All,
-        ));
+        studio.click(set("appearance.wallpaper.file", json!("doma:plain"), All));
         assert_eq!(studio.read("doma.toml"), BEFORE);
     }
 }

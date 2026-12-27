@@ -240,7 +240,7 @@ in
           click("history", id="history.go")
           shows("history", {"value": "Connect my repository"}, patience=BUILD, id="history.visiting")
           # Without one in the profile, it is the picture that comes with Doma.
-          shows("desktop", {"value": ""}, id="desktop.wallpaper")
+          shows("desktop", {"value": "doma:lake"}, id="desktop.wallpaper")
           menu_has("foot", False)
           machine.fail("test -e /run/current-system/sw/bin/foot")
           photo("12-the-version-before")

@@ -19,11 +19,11 @@ const KEY: &str = "appearance.wallpaper";
 pub const LIST: &str = "settings.wallpapers";
 
 /// What the owner sees without choosing anything.
-const DEFAULT: &str = "default";
+const DEFAULT: &str = "lake";
 
 /// Draws the wallpapers that come with Doma.
 pub trait Gallery: Send + Sync + 'static {
-    /// Their names, in the order to show them: `default`, `harbor`.
+    /// Their names, in the order to show them: `lake`, `harbor`.
     fn names(&self) -> &'static [&'static str];
 
     /// One in this size, for the page.
@@ -223,8 +223,8 @@ impl Appearance {
             Source::File { file, .. } => self.set(file, self.fit(desk), desk, cx),
             Source::Doma(name) => {
                 let computers = self.scope.computers(desk);
-                // Whoever has chosen nothing sees the plain color. On one computer alone that has to be said, because the
-                // others may have a picture.
+                // Whoever has chosen nothing sees this one. On one computer alone it has to be said, because the others may
+                // have another.
                 let change = match computers {
                     Computers::All if name == DEFAULT => Change::Unset {
                         key: KEY.into(),
@@ -539,7 +539,7 @@ mod tests {
 
     impl Gallery for Names {
         fn names(&self) -> &'static [&'static str] {
-            &["default", "harbor", "meadow", "dunes"]
+            &["lake", "harbor", "meadow", "dunes", "plain"]
         }
 
         fn small(&self, _: &str, _: u32, _: u32) -> Option<Thumbnail> {
@@ -623,7 +623,10 @@ mod tests {
     #[test]
     fn shows_domas_pictures_and_the_chosen_one() {
         let room = room();
-        assert_eq!(room.names(), ["Plain blue", "Harbor", "Meadow", "Dunes"]);
+        assert_eq!(
+            room.names(),
+            ["Lake", "Harbor", "Meadow", "Dunes", "Plain blue"]
+        );
         assert_eq!(room.chosen(), ["Plain blue"]);
     }
 
@@ -716,12 +719,12 @@ mod tests {
             room.bench
                 .fake
                 .file("hosts/desktop/doma.toml")
-                .contains("doma:default")
+                .contains("doma:plain")
         );
         room.act(|page, desk, cx| page.choose("harbor", desk, cx));
         room.bench.settle();
         assert_eq!(room.chosen(), ["Harbor"]);
-        assert!(room.bench.fake.file("doma.toml").contains("doma:default"));
+        assert!(room.bench.fake.file("doma.toml").contains("doma:plain"));
         room.act(|page, desk, cx| page.scope.same_as_others(desk, cx));
         room.bench.settle();
         assert_eq!(room.reach(), Reach::All);
@@ -765,10 +768,14 @@ mod tests {
         }
         assert_eq!(files(&room), before);
         assert!(room.bench.fake.file("doma.toml").contains("doma:harbor"));
-        // The plain color is what a profile without a wallpaper has.
-        room.act(|page, desk, cx| page.choose("default", desk, cx));
+        // The lake is what a profile without a wallpaper has. Plain blue has to be said.
+        room.act(|page, desk, cx| page.choose("plain", desk, cx));
         room.bench.settle();
         assert_eq!(room.chosen(), ["Plain blue"]);
+        assert!(room.bench.fake.file("doma.toml").contains("doma:plain"));
+        room.act(|page, desk, cx| page.choose("lake", desk, cx));
+        room.bench.settle();
+        assert_eq!(room.chosen(), ["Lake"]);
         assert!(!room.bench.fake.file("doma.toml").contains("wallpaper"));
     }
 

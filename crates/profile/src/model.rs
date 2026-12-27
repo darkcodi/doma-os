@@ -65,6 +65,13 @@ pub struct Appearance {
     pub wallpaper: Option<Wallpaper>,
 }
 
+impl Appearance {
+    /// What the desktop shows: the wallpaper of the profile, or else the one that is there until somebody chooses.
+    pub fn shown(&self) -> Wallpaper {
+        self.wallpaper.clone().unwrap_or_default()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", deny_unknown_fields)]
 pub struct Wallpaper {
@@ -72,6 +79,16 @@ pub struct Wallpaper {
     pub file: String,
     #[serde(default)]
     pub fit: Fit,
+}
+
+/// The one that is there until somebody chooses.
+impl Default for Wallpaper {
+    fn default() -> Wallpaper {
+        Wallpaper {
+            file: "doma:lake".into(),
+            fit: Fit::default(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]

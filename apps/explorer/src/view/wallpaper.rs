@@ -21,7 +21,7 @@ const MOST_MEMORY: u64 = 512 * 1024 * 1024;
 /// What a display shows, and how large.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Wanted {
-    pub picture: Option<Wallpaper>,
+    pub picture: Wallpaper,
     pub size: (u32, u32),
     /// Counts how often the profile was read: the same name can be another picture.
     pub turn: u64,
@@ -52,11 +52,10 @@ impl Walls {
     }
 
     /// What there is for this window now. If something else is wanted, it is made and [`Msg::Painted`] says when it is there.
-    /// Whoever has chosen no picture sees the color of the desk, which costs nothing.
+    /// The plain one is the color of the desk, which costs nothing.
     pub fn get(&self, window: &str, wanted: Wanted) -> Option<Arc<Picture>> {
         let mut walls = self.walls.borrow_mut();
-        let plain = |own: &Wallpaper| from_doma(&own.file) == Some(PLAIN);
-        if wanted.picture.as_ref().is_none_or(plain) {
+        if from_doma(&wanted.picture.file) == Some(PLAIN) {
             walls.remove(window);
             return None;
         }
@@ -92,8 +91,7 @@ impl Walls {
             // Something else may be wanted by now.
             && wall.wanted == *order
         {
-            let file = order.picture.as_ref().map(|own| own.file.clone());
-            wall.file = file.filter(|_| picture.is_some());
+            wall.file = picture.is_some().then(|| order.picture.file.clone());
             wall.shown = picture;
         }
     }
@@ -112,12 +110,12 @@ impl Walls {
 }
 
 /// The color of the desk, which needs no picture.
-const PLAIN: &str = "default";
+const PLAIN: &str = "plain";
 
 fn draw(wanted: &Wanted, folder: &Path) -> Option<Picture> {
     let (width, height) = wanted.size;
     let (width, height) = (width.clamp(1, WIDEST), height.clamp(1, WIDEST));
-    let wallpaper = wanted.picture.as_ref()?;
+    let wallpaper = &wanted.picture;
     if let Some(name) = from_doma(&wallpaper.file) {
         let picture = LookPlace::find().wallpaper(name, width, height);
         if picture.is_none() {
@@ -236,10 +234,10 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         std::fs::write(folder.path().join("a.png"), "not a picture").unwrap();
         let wanted = Wanted {
-            picture: Some(Wallpaper {
+            picture: Wallpaper {
                 file: "a.png".into(),
                 fit: Fit::Fill,
-            }),
+            },
             size: (64, 40),
             turn: 0,
         };
@@ -253,10 +251,10 @@ mod tests {
     fn domas_own_pictures_need_no_file() {
         let drawn = |name: &str| {
             let wanted = Wanted {
-                picture: Some(Wallpaper {
+                picture: Wallpaper {
                     file: format!("doma:{name}"),
                     fit: Fit::Tile,
-                }),
+                },
                 size: (320, 200),
                 turn: 0,
             };
@@ -264,5 +262,10 @@ mod tests {
         };
         assert_eq!(drawn("harbor"), Some((320, 200)));
         assert_eq!(drawn("from-a-newer-doma"), None);
+        // The one that shows until somebody chooses, and the one that is nothing but a color.
+        let first = Wallpaper::default().file;
+        assert_eq!(from_doma(&first), Some(doma_look::WALLPAPERS[0]));
+        assert_eq!(drawn(doma_look::WALLPAPERS[0]), Some((320, 200)));
+        assert_eq!(doma_look::WALLPAPERS.last(), Some(&PLAIN));
     }
 }

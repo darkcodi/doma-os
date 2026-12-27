@@ -72,7 +72,7 @@ impl Explorer {
     }
 
     /// The picture behind everything. `None` until the profile has been read, or if it can't be.
-    pub fn wallpaper(&self) -> Option<&Option<doma_profile::Wallpaper>> {
+    pub fn wallpaper(&self) -> Option<&doma_profile::Wallpaper> {
         self.wallpaper.as_ref()
     }
 

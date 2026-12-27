@@ -134,7 +134,7 @@ pub struct Explorer {
     trash: Option<Vec<Trashed>>,
     desk: desk::Desk,
     /// As the profile says. `None` until somebody knows.
-    wallpaper: Option<Option<doma_profile::Wallpaper>>,
+    wallpaper: Option<doma_profile::Wallpaper>,
     /// Which window a wait is about.
     waits: HashMap<u64, Wait>,
     /// Folder windows that wait for a link to be followed, or a drive to open.
@@ -1366,7 +1366,7 @@ impl Explorer {
     fn has_setup(&mut self, result: Result<Box<doma_profile::Setup>, String>) {
         match result {
             Ok(setup) => {
-                self.wallpaper = Some(setup.appearance.wallpaper.clone());
+                self.wallpaper = Some(setup.appearance.shown());
                 self.rules = Some(Rules::of(&setup));
                 self.unknown = None;
                 self.rules_changed();
@@ -1379,7 +1379,7 @@ impl Explorer {
                     self.unknown = Some(sentence(&why));
                 }
                 // Whoever has no profile yet has chosen no picture either, and gets the one that comes with Doma.
-                self.wallpaper.get_or_insert(None);
+                self.wallpaper.get_or_insert_default();
             }
         }
         self.arrange_if(|_| true);

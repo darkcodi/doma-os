@@ -31,7 +31,7 @@ name = "Animation studio"
 build = "1.0"
 
 [appearance]
-wallpaper = { file = "doma:default" }
+wallpaper = { file = "doma:plain" }
 
 [night-light]
 on = true
