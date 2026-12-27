@@ -1,0 +1,63 @@
+# docs/DESIGN.md, "Explorer": Send to, over Tailscale. A virtual screen has a network as long as there is the folder
+# $DOMA_PERSISTENT/tailscale/arrives. What moves into it comes from another device, and what is sent is beside it.
+schema = 1
+title = "A file goes to another device over Tailscale, and one that comes back is a click away"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["bash", "-c", "mkdir -p $DOMA_PERSISTENT/tailscale/arrives ~/sent && ln -s ~/sent $DOMA_PERSISTENT/tailscale/sent"]
+
+[[step]]
+do = "run"
+command = ["explorer", "~/Documents"]
+wait-ready = true
+
+[[step]]
+do = "click"
+target = { window = "explorer", name = "reading-list.txt" }
+button = "right"
+
+[[step]]
+do = "click"
+target = { id = "explorer.send-to" }
+
+[[step]]
+do = "click"
+target = { id = "explorer.send-to.n-desktop" }
+
+[[step]]
+do = "run"
+command = ["bash", "-c", "echo 'It fits.' > ~/answer.txt && mv ~/answer.txt $DOMA_PERSISTENT/tailscale/arrives/"]
+
+[[step]]
+do = "wait"
+target = { window = "notifications.1", id = "notifications.item.1" }
+until = { name = "answer.txt has arrived" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "notifications.1", id = "notifications.item.1" }
+
+[[expect]]
+do = "wait"
+target = { window = "explorer", role = "file", name = "answer.txt" }
+timeout-ms = 20000
+
+# The text at the left is about what is selected.
+[[expect]]
+do = "wait"
+target = { window = "explorer", name = "Text, 1 KB" }
+timeout-ms = 20000
+
+[[expect]]
+do = "file"
+path = "~/Downloads/answer.txt"
+contains = "It fits."
+
+[[expect]]
+do = "file"
+path = "~/sent/desktop/reading-list.txt"
+contains = "Dispossessed"
+timeout-ms = 10000
