@@ -151,6 +151,24 @@ fn a_right_click_keeps_a_selection_it_is_in() {
 }
 
 #[test]
+fn a_context_menu_goes_away_with_a_click_anywhere_else() {
+    let mut app = gallery();
+    let list = app.node("gallery.list").bounds;
+    app.right_click("gallery.item.2");
+    assert_eq!(app.open_menu().len(), 3);
+    // On the very list that the menu belongs to.
+    app.move_to(list.x + list.width * 0.7, list.y + 8.0);
+    app.press_button(MouseButton::Left);
+    app.release_button(MouseButton::Left);
+    assert!(app.open_menu().is_empty());
+    // Another right-click takes it along. The menu covers what is below it.
+    app.right_click("gallery.item.5");
+    app.right_click("gallery.item.2");
+    assert_eq!(app.open_menu().len(), 3);
+    assert_eq!(selected(&app), ["Item 2"]);
+}
+
+#[test]
 fn only_the_rows_that_show_exist() {
     let mut app = gallery();
     let count = |app: &Harness<Gallery>| app.node("gallery.list").children.len();

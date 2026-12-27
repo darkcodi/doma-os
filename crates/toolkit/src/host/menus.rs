@@ -62,6 +62,7 @@ impl Host {
                 owner_id,
                 from_app,
                 list,
+                at_pointer: matches!(place, MenuPlace::At(_)),
             },
         );
         self.wins[win].needs(Mark::Paint);
@@ -127,6 +128,12 @@ impl Host {
             .first()
             .filter(|menu| menu.owner == win)
             .map(|menu| menu.owner_id.as_str())
+    }
+
+    /// The button that opened the menu which is open, if it did. Another click on it is its own business.
+    pub(super) fn menu_button(&self, win: WinId) -> Option<&str> {
+        let at_pointer = self.menus.first().is_some_and(|menu| menu.at_pointer);
+        self.menu_owner(win).filter(|_| !at_pointer)
     }
 
     pub fn close_menus(&mut self) {
@@ -285,6 +292,7 @@ impl Host {
                 owner_id,
                 from_app: false,
                 list: false,
+                at_pointer: false,
             },
         );
         true

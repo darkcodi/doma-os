@@ -218,6 +218,8 @@ pub(crate) struct OpenMenu {
     pub from_app: bool,
     /// The list of a drop-down.
     pub list: bool,
+    /// It opened where the pointer was, and not at a button that would close it again.
+    pub at_pointer: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

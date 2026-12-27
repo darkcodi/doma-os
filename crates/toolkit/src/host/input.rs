@@ -210,7 +210,7 @@ impl Host {
 
     pub fn pointer_pressed(&mut self, id: WinId, button: MouseButton, time: u32) {
         self.hide_tip();
-        let Some(win) = self.at(id) else { return };
+        let Some(mut win) = self.at(id) else { return };
         let Some(at) = self.wins[win].pointer else {
             return;
         };
@@ -235,12 +235,12 @@ impl Host {
             button,
             count,
         });
-        let chain = self.chain_at(win, at);
+        let mut chain = self.chain_at(win, at);
         if self.menus_open() {
             // The titles of a menu bar and the button of an open menu decide themselves.
             let knows_menus = chain.iter().any(|element| {
                 let element = &self.wins[win].elements[*element];
-                self.menu_owner(id) == Some(element.view.id.as_str())
+                self.menu_button(id) == Some(element.view.id.as_str())
                     || element
                         .view
                         .control
@@ -249,7 +249,12 @@ impl Host {
             });
             if !knows_menus {
                 self.close_menus();
-                return;
+                // Another right-click opens the menu of what is there now.
+                let Some(now) = self.at(id).filter(|_| button == MouseButton::Right) else {
+                    return;
+                };
+                win = now;
+                chain = self.chain_at(win, at);
             }
         }
         if button == MouseButton::Left && self.press_bar(win, &chain, at) {
