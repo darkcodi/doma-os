@@ -15,6 +15,9 @@ struct Options {
     /// Ends once nothing has happened for this many milliseconds
     #[arg(long, default_value_t = 1000)]
     quiet: u64,
+    /// The same as long as a profile or its folder is still missing, also on a slow computer
+    #[arg(long, default_value_t = 60_000)]
+    first: u64,
 }
 
 fn main() -> ExitCode {
@@ -26,7 +29,7 @@ fn main() -> ExitCode {
     };
     let config = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from);
     let places = doma_firefox_look::places(&home, config);
-    let quiet = Duration::from_millis(options.quiet);
-    doma_firefox_look::keep_dressing(&places, &options.sheets, quiet);
+    let [quiet, first] = [options.quiet, options.first].map(Duration::from_millis);
+    doma_firefox_look::keep_dressing(&places, &options.sheets, quiet, first);
     ExitCode::SUCCESS
 }

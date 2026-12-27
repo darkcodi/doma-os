@@ -13,7 +13,9 @@
 //! waits for more until nothing has happened for a second. Firefox writes its list in several steps.
 //!
 //! The very first window has the look only if the links are there a moment after its profile. So this waits longer in a folder
-//! that has no profile yet: Firefox makes the one seconds before the other, and this is quicker than another start of itself.
+//! that has no profile yet, or whose profile has no folder: Firefox makes the one seconds before the other, and this is quicker
+//! than another start of itself. The same goes for the folder around it. systemd starts this when that one comes, and wouldn't
+//! notice what happens right after.
 
 mod profiles;
 mod watch;
@@ -29,9 +31,6 @@ use watch::Watch;
 /// By the names that Firefox looks for: its own window, and its own pages.
 pub const SHEETS: [&str; 2] = ["userChrome.css", "userContent.css"];
 
-/// How long a folder may be there before its first profile, also on a slow computer.
-const FIRST: Duration = Duration::from_secs(60);
-
 /// Where Firefox may have its profiles: in new homes, and in those from before Firefox 147.
 pub fn places(home: &Path, config: Option<PathBuf>) -> [PathBuf; 2] {
     let config = config.filter(|folder| folder.is_absolute());
@@ -43,8 +42,8 @@ pub fn places(home: &Path, config: Option<PathBuf>) -> [PathBuf; 2] {
 }
 
 /// Gives all profiles in these places the style sheets from the folder `sheets`, also those that come until nothing has
-/// happened for as long as `quiet`, or for a minute if a place is still without any.
-pub fn keep_dressing(places: &[PathBuf], sheets: &Path, quiet: Duration) {
+/// happened for as long as `quiet`, or `first` if a place is still without any.
+pub fn keep_dressing(places: &[PathBuf], sheets: &Path, quiet: Duration, first: Duration) {
     let mut dresser = Dresser {
         sheets,
         said: BTreeSet::new(),
@@ -55,8 +54,8 @@ pub fn keep_dressing(places: &[PathBuf], sheets: &Path, quiet: Duration) {
         let there = watch.as_ref().map_or(0, |watch| watch.follow(places));
         let mut patience = quiet;
         for place in places {
-            if !dresser.dress_all(place) && place.is_dir() {
-                patience = FIRST;
+            if !dresser.dress_all(place) && place.parent().is_some_and(Path::is_dir) {
+                patience = first;
             }
         }
         let goes_on = watch.as_ref().is_ok_and(|watch| {
@@ -75,17 +74,18 @@ struct Dresser<'a> {
 }
 
 impl Dresser<'_> {
-    /// Whether there are any.
+    /// Whether there are any, and all of them have their folder.
     fn dress_all(&mut self, place: &Path) -> bool {
         let (profiles, problems) = profiles::in_place(place);
-        let are_any = !profiles.is_empty();
+        let mut are_there = !profiles.is_empty();
         for problem in problems {
             self.say(problem);
         }
         for profile in profiles {
+            are_there &= profile.is_dir();
             self.dress(&profile);
         }
-        are_any
+        are_there
     }
 
     fn dress(&mut self, profile: &Path) {
