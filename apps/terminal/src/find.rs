@@ -6,6 +6,7 @@ use alacritty_terminal::{
     index::{Boundary, Column, Direction, Line, Point, Side},
     term::search::{Match, RegexIter, RegexSearch},
 };
+use unicode_width::UnicodeWidthChar;
 
 /// What is searched for, and where it was found last.
 pub struct Search {
@@ -30,7 +31,13 @@ impl Search {
             .then(|| RegexSearch::new(&literally(text)).ok())
             .flatten();
         // Whoever goes on typing stays where they are, as long as that is right.
-        let from = self.now.as_ref().map_or(from, |now| *now.end());
+        // One more letter may still fit where the last ones did. It begins there and is longer now.
+        let long: usize = text.chars().filter_map(|sign| sign.width()).sum();
+        let end = |now: &Match| {
+            now.start()
+                .add(term, Boundary::Grid, long.saturating_sub(1))
+        };
+        let from = self.now.as_ref().map_or(from, end);
         self.now = None;
         self.now = self.next_from(term, from, Direction::Left);
     }
@@ -157,6 +164,17 @@ mod tests {
         assert_eq!(said(&term, &search.now), "line 20 a.b*c Ten");
         search.go(&term, bottom(&term), false);
         assert_eq!(said(&term, &search.now), "line 0 a.b*c Ten");
+    }
+
+    #[test]
+    fn one_more_letter_stays_at_what_was_found() {
+        let term = screen();
+        let mut search = Search::new();
+        for (text, line) in [("2", 2), ("29", 2), ("2", 2), ("28", 1), ("2", 1)] {
+            search.set(text, &term, bottom(&term));
+            let now = search.now.as_ref().map(|now| now.start().line);
+            assert_eq!(now, Some(Line(line)), "{text}");
+        }
     }
 
     #[test]
