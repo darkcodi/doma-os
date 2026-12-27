@@ -1,5 +1,122 @@
-//! Still written in Python, in `nix/tests/install.nix`.
+//! Acceptance test 8 in docs/TESTING.md, "Install offline": from an image on a USB drive to a computer with its own Doma. The
+//! computer has an empty disk, no network adapter and nothing of this computer's Nix store. Its owner tries Doma, clicks
+//! through the installer, restarts without the drive, and signs in.
+
+use doma_machines::installer::*;
+use doma_machines::*;
+
+const OF_THE_DISK: &str = "open sesame";
+/// The wallpaper: its upper and its lower half.
+const WALLPAPER: [[u8; 3]; 2] = [[200, 80, 40], [30, 110, 90]];
+/// The marked line of the boot menu. Nothing else there has this blue.
+const MARK: [u8; 3] = [0x0a, 0x24, 0x6a];
+
+/// The drive is in the computer from its next start on.
+fn plug_in() {
+    let image = fact("image");
+    qemu_options(Some(&format!(
+        "-device qemu-xhci,id=ports -drive if=none,id=stick,format=raw,readonly=on,file={image}/doma.iso \
+         -device usb-storage,bus=ports.0,drive=stick,removable=on,bootindex=1"
+    )));
+}
+
+/// How far down the marked line of the boot menu is.
+fn marked() -> Option<usize> {
+    let picture = machine().pixels();
+    (0..picture.height).find(|row| picture.at(picture.width / 2, *row) == MARK)
+}
+
+/// Waits until a line below this one is marked. The menu goes on by itself after ten seconds, and reading text from a picture
+/// takes longer than that.
+fn wait_for_mark(below: Option<usize>) -> Option<usize> {
+    let mut row = None;
+    let problem = format!("no boot menu, or its mark stays at {below:?}");
+    wait_until(SOON, &problem, || {
+        row = marked();
+        row > below
+    });
+    row
+}
+
+fn start_live(choice: &str) {
+    machine().start();
+    let first = wait_for_mark(None);
+    if choice == "Install Doma" {
+        machine().send_key("down");
+        wait_for_mark(first);
+    }
+    let word = choice.split(' ').next().unwrap_or(choice);
+    machine().screenshot(&format!("menu-{}", word.to_lowercase()));
+    machine().send_key("ret");
+    desktop_is_up(VISITOR);
+    wait_for_window_of(VISITOR, "taskbar");
+    assert_eq!(machine().succeed("ls /sys/class/net").trim(), "lo");
+}
+
+fn wallpaper_is_there() {
+    screen_settles();
+    let picture = machine().pixels();
+    let some: Vec<_> = picture.pixels().step_by(97).collect();
+    for color in WALLPAPER {
+        let is_alike = |pixel: &&[u8; 3]| pixel.iter().zip(color).all(|(a, b)| a.abs_diff(b) < 8);
+        let alike = some.iter().filter(is_alike).count();
+        assert!(
+            alike * 5 > some.len(),
+            "{color:?}: {alike} of {} pixels",
+            some.len()
+        );
+    }
+}
+
+fn programs_are_there() {
+    for program in ["hello", "foot"] {
+        let found = machine().succeed(format!("readlink -f /run/current-system/sw/bin/{program}"));
+        assert_eq!(found.trim(), format!("{}/bin/{program}", fact(program)));
+    }
+}
 
 pub fn test() {
-    unimplemented!("this test is in nix/tests/install.nix");
+    plug_in();
+
+    subtest("Try Doma shows the desktop, and leaves the disk alone");
+    start_live("Try Doma");
+    wallpaper_is_there();
+    photo("01-try");
+    programs_are_there();
+    disk_is_untouched();
+    machine().crash();
+
+    start_live("Install Doma");
+    install_doma(&fact("passphrase"), OF_THE_DISK);
+
+    subtest("Without the drive, the computer asks for the passphrase and starts from its disk");
+    qemu_options(None);
+    machine().start();
+    asked_for_passphrase();
+    machine().screenshot("08-passphrase");
+    machine().send_chars(format!("{OF_THE_DISK}\n"));
+    sign_in();
+    wallpaper_is_there();
+    photo("09-signed-in");
+
+    subtest("Everything is as on the computer that made the image");
+    machine().succeed("test ! -e /iso");
+    let kinds = machine().succeed("lsblk --noheadings --output FSTYPE /dev/vda");
+    assert!(kinds.contains("crypto_LUKS"), "{kinds}");
+    programs_are_there();
+    let said = amber("hello");
+    assert!(said.contains("Hello, world!"), "{said}");
+    machine().succeed("systemctl is-active cups.socket");
+    assert_eq!(
+        amber("cat Documents/tips.txt Documents/private.txt"),
+        "save often\na letter only for me\n"
+    );
+    let sum = amber("sha256sum .config/doma/assets/two-colors.png");
+    assert_eq!(sum.split(' ').next(), Some(&*fact("colors")));
+    assert_eq!(
+        amber("git -C .config/doma log --format=%s").trim(),
+        "Install Doma"
+    );
+    let failed = machine().succeed("systemctl list-units --failed --no-legend --plain");
+    assert_eq!(failed.trim(), "");
 }
