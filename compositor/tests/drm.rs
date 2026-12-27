@@ -1,6 +1,6 @@
 //! The compositor on displays that a driver of the kernel shows.
 //!
-//! These tests take over the displays, so **they run only in a virtual machine**: `tests/vm/run.py` starts one, and so can the
+//! These tests take over the displays, so **they run only in a virtual machine**: `doma-small-vm` starts one, and so can the
 //! VM test of Nix. Anywhere else they do nothing. What is on the display is checked in the picture that the machine's own
 //! display shows, seen from outside.
 
@@ -55,7 +55,7 @@ fn written(words: &str) -> usize {
 /// A session on the displays, or nothing if this isn't the place for it.
 fn session(change: impl FnOnce(&mut Options)) -> Option<Session> {
     if std::env::var_os("DOMA_TEST_DISPLAYS").is_none() || !Path::new(OUT).exists() {
-        eprintln!("This test needs a virtual machine. Start it with compositor/tests/vm/run.py.");
+        eprintln!("This test needs a virtual machine. Start it with doma-small-vm.");
         return None;
     }
     let _ = tracing_subscriber::fmt()
@@ -278,7 +278,7 @@ fn a_window_shows_on_a_display_without_a_graphics_card() {
         photo.pixel(x + 50, y + 50) == RED
     });
     assert_eq!(photo.width as u32, on[0].width);
-    assert_eq!(photo.pixel(x + 310, y + 50), BLACK);
+    assert_eq!(photo.pixel(x + 310, y + 50), DESK);
     // Only what changed is drawn again, so everything has to be right in every buffer.
     for step in 0..12 {
         session.put("One", 20 * step, 10 * step);
@@ -286,7 +286,7 @@ fn a_window_shows_on_a_display_without_a_graphics_card() {
     }
     Photo::until(0, "the window has moved", |photo| {
         photo.pixel(225, 115) == RED
-            && (0..11).all(|step| photo.pixel(20 * step + 2, 10 * step + 2) == BLACK)
+            && (0..11).all(|step| photo.pixel(20 * step + 2, 10 * step + 2) == DESK)
     });
     let picture = session.picture(&on[0].name);
     assert_eq!(picture.pixel(225, 115), Some(RED));
@@ -675,8 +675,8 @@ fn opengl_shows_the_same_picture() {
             r#"{{"execute":"screendump","arguments":{{"filename":"{photo}","device":"card0","head":0}}}}"#
         ));
         assert_eq!(picture.pixel(100, 100), Some(RED));
-        assert_eq!(picture.pixel(25, 100), Some(BLACK));
-        assert_eq!(picture.pixel(100, 35), Some(BLACK));
+        assert_eq!(picture.pixel(25, 100), Some(DESK));
+        assert_eq!(picture.pixel(100, 35), Some(DESK));
     }
     let first = displays(&session).remove(0);
     session.put("One", first.x + 30, first.y + 40);
@@ -709,7 +709,7 @@ fn opengl_shows_the_same_picture() {
                 (content.y - first.y + y) as u32,
             )
         };
-        at(100, 100) == Some(GREEN) && at(20, 20) == Some(BLACK)
+        at(100, 100) == Some(GREEN) && at(20, 20) == Some(DESK)
     });
 }
 
@@ -734,10 +734,10 @@ fn two_cards_show_one_desktop() {
         session.put("One", edge - 150, 100);
         let (left, right) = ((edge - 100) as usize, 100);
         Photo::until(0, "the left half shows", |photo| {
-            photo.pixel(left, 200) == RED && photo.pixel(left - 100, 200) == BLACK
+            photo.pixel(left, 200) == RED && photo.pixel(left - 100, 200) == DESK
         });
         Photo::until(1, "the right half shows", |photo| {
-            photo.pixel(right, 200) == RED && photo.pixel(right + 100, 200) == BLACK
+            photo.pixel(right, 200) == RED && photo.pixel(right + 100, 200) == DESK
         });
         app.paint("One", GREEN);
         Photo::until(0, "the left half changes", |photo| {

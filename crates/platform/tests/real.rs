@@ -1,7 +1,7 @@
 //! The adapters with the real services of a Linux system, where the stand-ins in `contract` can't be wrong about them.
 //!
 //! They join networks, eject drives and put the computer to sleep, so they only run in a virtual machine, which
-//! `tests/vm/run.py` starts. It has the routers, drives and the password that are named here.
+//! `doma-small-vm` starts. It has the routers, drives and the password that are named here.
 
 use doma_platform::Error;
 use doma_platform::bluetooth::{Answer, Ask, BlueZ, Bluetooth, Radio};
@@ -22,7 +22,7 @@ const DEADLINE: Duration = Duration::from_secs(60);
 async fn system_bus() -> Connection {
     assert!(
         std::env::var_os("DOMA_TEST_VM").is_some(),
-        "this changes the computer it runs on: start it with tests/vm/run.py"
+        "this changes the computer it runs on: start it with doma-small-vm"
     );
     Connection::system().await.unwrap()
 }
@@ -105,7 +105,7 @@ async fn uses(network: &NetworkManager, id: &str, address: &str) {
 }
 
 #[tokio::test]
-#[ignore = "runs in tests/vm/run.py"]
+#[ignore = "runs in doma-small-vm"]
 async fn wifi_with_a_password() {
     let Some(network) = wifi().await else { return };
     let state = network.state();
@@ -142,7 +142,7 @@ async fn wifi_with_a_password() {
 }
 
 #[tokio::test]
-#[ignore = "runs in tests/vm/run.py"]
+#[ignore = "runs in doma-small-vm"]
 async fn wifi_with_wpa3_alone() {
     let Some(network) = wifi().await else { return };
     let wrong = network.join(THREE, Some("wrong password")).await;
@@ -154,7 +154,7 @@ async fn wifi_with_wpa3_alone() {
 
 /// This one has WPA3 alone, too, and nobody can see that before.
 #[tokio::test]
-#[ignore = "runs in tests/vm/run.py"]
+#[ignore = "runs in doma-small-vm"]
 async fn wifi_that_keeps_its_name_to_itself() {
     let Some(network) = wifi().await else { return };
     let near = network.state().borrow().wifi.clone().unwrap().networks;
@@ -168,7 +168,7 @@ async fn wifi_that_keeps_its_name_to_itself() {
 }
 
 #[tokio::test]
-#[ignore = "runs in tests/vm/run.py"]
+#[ignore = "runs in doma-small-vm"]
 async fn wifi_for_everybody() {
     let Some(network) = wifi().await else { return };
     network.join(GUEST, None).await.unwrap();
@@ -178,7 +178,7 @@ async fn wifi_for_everybody() {
 
 /// It turns the routers off as well, because they are in the same machine.
 #[tokio::test]
-#[ignore = "runs in tests/vm/run.py"]
+#[ignore = "runs in doma-small-vm"]
 async fn afterwards_no_wifi() {
     let Some(network) = wifi().await else { return };
     network.join(GUEST, None).await.unwrap();
@@ -190,7 +190,7 @@ async fn afterwards_no_wifi() {
 }
 
 #[tokio::test]
-#[ignore = "runs in tests/vm/run.py"]
+#[ignore = "runs in doma-small-vm"]
 async fn wifi_from_a_router_that_is_broken() {
     let Some(network) = wifi().await else { return };
     let answer = network.join(MUTE, None).await;
@@ -202,7 +202,7 @@ async fn wifi_from_a_router_that_is_broken() {
 }
 
 #[tokio::test]
-#[ignore = "runs in tests/vm/run.py"]
+#[ignore = "runs in doma-small-vm"]
 async fn a_cable() {
     let network = NetworkManager::start(&system_bus().await).await;
     let wired = Some(Through::Wired);
@@ -219,7 +219,7 @@ async fn a_cable() {
 }
 
 #[tokio::test]
-#[ignore = "runs in tests/vm/run.py"]
+#[ignore = "runs in doma-small-vm"]
 async fn a_usb_stick() {
     let drives = UDisks::start(&system_bus().await).await;
     let mut state = drives.state();
@@ -274,7 +274,7 @@ async fn a_usb_stick() {
 }
 
 #[tokio::test]
-#[ignore = "runs in tests/vm/run.py"]
+#[ignore = "runs in doma-small-vm"]
 async fn an_encrypted_drive() {
     let drives = UDisks::start(&system_bus().await).await;
     let mut state = drives.state();
@@ -317,7 +317,7 @@ impl Headphones {
 }
 
 #[tokio::test]
-#[ignore = "runs in tests/vm/run.py"]
+#[ignore = "runs in doma-small-vm"]
 async fn bluetooth_headphones() {
     let bus = system_bus().await;
     if std::env::var_os("DOMA_TEST_BLUETOOTH").is_none() {
@@ -418,7 +418,7 @@ async fn session() -> Logind {
 }
 
 #[tokio::test]
-#[ignore = "runs in tests/vm/run.py"]
+#[ignore = "runs in doma-small-vm"]
 async fn the_session() {
     let login = session().await;
     let state = login.state().borrow().clone();
@@ -440,7 +440,7 @@ async fn the_session() {
 }
 
 #[tokio::test]
-#[ignore = "runs in tests/vm/run.py"]
+#[ignore = "runs in doma-small-vm"]
 async fn afterwards_sleep_which_waits_for_the_lock_screen() {
     let login = session().await;
     login.may(Leave::ShutDown).await.unwrap();
@@ -482,7 +482,7 @@ async fn afterwards_sleep_which_waits_for_the_lock_screen() {
 }
 
 #[tokio::test]
-#[ignore = "runs in tests/vm/run.py"]
+#[ignore = "runs in doma-small-vm"]
 async fn a_computer_without_a_battery() {
     let power = UPower::start(&system_bus().await).await;
     let state = PowerState {
@@ -495,7 +495,7 @@ async fn a_computer_without_a_battery() {
 
 /// The machine starts timedated as NixOS does if the system was built with a time zone.
 #[tokio::test]
-#[ignore = "runs in tests/vm/run.py"]
+#[ignore = "runs in doma-small-vm"]
 async fn a_time_zone_that_is_built_in() {
     let region = SystemRegion::start(&system_bus().await);
     let zones = region.time_zones().await.unwrap();

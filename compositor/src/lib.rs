@@ -88,7 +88,7 @@
 //! `DOMA_ROUNDS=500` makes it go on for a while, and its ignored test says what everyday things cost.
 //!
 //! Never test on the owner's desktop or displays. The nested mode is tested inside a headless compositor of our own, and real
-//! displays in a virtual machine: `tests/vm/run.py` runs `tests/drm.rs` there.
+//! displays in a virtual machine: `doma-small-vm` runs `tests/drm.rs` there.
 
 // The documentation is for people who work on this crate, and leads them to functions that nobody else can call.
 #![allow(rustdoc::private_intra_doc_links)]
