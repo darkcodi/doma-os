@@ -1,5 +1,5 @@
 //! Acceptance test 22 in docs/TESTING.md, "There and back": three versions of a computer, a visit to the first one in History,
-//! and the way back. Systems really are switched, and nothing restarts.
+//! and the way back. Systems really are switched, and nothing restarts. The first two have the same system and other apps.
 //!
 //! Going back by itself after a bad update, and starting an older version, are in `bad_update.rs`.
 
@@ -7,11 +7,7 @@ use doma_machines::*;
 
 /// What is true of the running computer, and not only of its profile.
 fn has(app: bool, service: bool, warm: bool) {
-    let not = if app { "" } else { "! " };
-    machine().wait_until_succeeds_within(
-        format!("{not}test -e /run/current-system/sw/bin/foot"),
-        PATIENCE,
-    );
+    has_program("foot", app, PATIENCE);
     let state = if service { "active" } else { "inactive" };
     machine().wait_until_succeeds_within(
         format!("systemctl show -P ActiveState sshd.service | grep -x {state}"),
@@ -40,17 +36,11 @@ pub fn test() {
     let one = running();
 
     subtest("The second one: an app");
-    open_app("software");
-    shows("software", id("software.search").is("focused", true));
-    machine().send_chars("foot");
-    click("software", id("software.app.foot"));
-    click("software", id("software.install"));
-    shows("software", id("software.state"));
+    install_app("foot");
+    app_is_installed("foot", APP);
     close("software", id("software.search"));
-    activate();
     commit("Terminal");
-    let two = running();
-    assert_ne!(two, one);
+    assert_eq!(running(), one);
 
     subtest("The third one: a service, and a folder that is kept");
     open_page("Services");
@@ -67,7 +57,7 @@ pub fn test() {
     );
     commit("Remote sign-in");
     let three = running();
-    assert!(three != one && three != two, "{three}");
+    assert_ne!(three, one);
     has(true, true, false);
 
     subtest("One more setting, which isn't committed");
@@ -98,14 +88,19 @@ pub fn test() {
     click("history", id("history.version.2"));
     photo("02-history");
     click("history", id("history.go"));
+    let clicked = Instant::now();
     shows(
         "history",
         id("history.visiting").is("value", "Harbor").patience(BUILD),
     );
+    let seconds = clicked.elapsed().as_secs_f32();
+    log(&format!(
+        "TIME on the visit {seconds:.1} s after the click on Go"
+    ));
     has(false, false, false);
     photo("03-on-a-visit");
-    let visited = running();
-    assert!(visited != two && visited != three, "{visited}");
+    // Nothing had to be built: it is the system that this version had.
+    assert_eq!(running(), one);
 
     subtest("And back, with everything as it was");
     click("history", id("history.return"));

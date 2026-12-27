@@ -7,9 +7,9 @@
 
 use doma_machines::*;
 
-/// The version of foot in the running system, such as `foot-1.28.0`.
+/// The version of foot that a session finds, such as `foot-1.28.0`.
 fn foot() -> String {
-    let program = machine().succeed("readlink -f /run/current-system/sw/bin/foot");
+    let program = machine().succeed(format!("readlink -f {APPS}/bin/foot"));
     let package = program
         .split('/')
         .nth(3)
@@ -37,8 +37,7 @@ pub fn test() {
         format!("foot-{}", fact("new-version")),
     );
     let (old_revision, new_revision) = (fact("old-revision"), fact("new-revision"));
-    let runs_foot =
-        |version: &str| format!("readlink -f /run/current-system/sw/bin/foot | grep -F {version}");
+    let runs_foot = |version: &str| format!("readlink -f {APPS}/bin/foot | grep -F {version}");
     machine().start_and_let_it_restart();
     started_after(1);
     let first = fact("first");
@@ -140,6 +139,7 @@ pub fn test() {
     let updated = running();
     assert_eq!(updated, tried, "it isn't the one that was tried out");
     assert_eq!(foot(), new_foot);
+    let new_apps = app_set();
     click("updates", id("updates.close"));
     assert_eq!(pending(), [""; 0]);
     commit("System update");
@@ -170,6 +170,7 @@ pub fn test() {
     );
     machine().wait_until_succeeds_within(runs_foot(&new_foot), PATIENCE);
     assert_eq!((running(), nixpkgs()), (updated.clone(), new_revision));
+    assert_eq!(app_set(), new_apps);
     close("history", id("history.version.0"));
 
     subtest("Another version, and a restart into it");
@@ -235,6 +236,8 @@ pub fn test() {
     restart_and_connect();
     started();
     assert_eq!(running(), updated);
+    // Both have the same nixpkgs and the same apps, so there is nothing to change.
+    assert_eq!(app_set(), new_apps);
     sign_in();
     assert_eq!(amber("cat .config/doma/doma.toml"), profile);
     let waiting = list(&status()["pending"]);

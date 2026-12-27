@@ -2,7 +2,8 @@
 //!
 //! On `desktop`, its owner installs an app, gives it a shortcut, picks a wallpaper, commits, pushes, goes back in History and
 //! returns. Then that computer is switched off. `laptop` has never seen a profile. It opens the repository, and has the same
-//! desktop: the system is worked out and built there, from nothing but the commit.
+//! desktop, from nothing but the commit. Nothing of it needs another system, so neither of the two builds one. In
+//! `two_computers.rs`, both do.
 
 use doma_machines::*;
 
@@ -80,40 +81,22 @@ pub fn test() {
     close_page();
     commit("Connect my repository");
 
-    subtest("Install an app from Software, and watch it being built");
-    menu_has("foot", false, BUILD);
-    open_app("software");
-    shows("software", id("software.search").is("focused", true));
-    machine().send_chars("foot");
-    click("software", id("software.app.foot"));
-    click("software", id("software.install"));
-    shows("software", id("software.state"));
+    subtest("Install an app from Software, and it is in the menu");
+    menu_has("foot", false, PATIENCE);
+    install_app("foot");
+    photo("03-on-its-way");
+    app_is_installed("foot", APP);
+    photo("04-installed");
     click("taskbar", id("taskbar.changes"));
     shows(
         "changes",
-        id("changes.progress.software-apps-foot").patience(BUILD),
-    );
-    photo("03-building");
-    shows(
-        "changes",
-        id("changes.activate").is("disabled", false).patience(BUILD),
-    );
-    photo("04-built");
-    assert_eq!(running(), installed);
-
-    subtest("Activate, and it is in the menu");
-    click("changes", id("changes.activate"));
-    shows(
-        "changes",
-        id("changes.waiting")
-            .is("name", "Everything is active.")
-            .patience(BUILD),
+        id("changes.waiting").is("name", "Everything is active."),
     );
     photo("05-active");
     close("changes", id("changes.message"));
     close("software", id("software.search"));
-    assert_ne!(running(), installed);
-    menu_has("foot", true, BUILD);
+    menu_has("foot", true, PATIENCE);
+    assert_eq!(running(), installed);
 
     subtest("Give it Super + B, and press that");
     open_page("Shortcuts");
@@ -201,7 +184,6 @@ pub fn test() {
     let files = git_host("ls-tree -r --name-only main");
     assert!(!files.contains("letter"), "{files}");
     let setup = whole_setup();
-    let studio = running();
 
     subtest("In History, go to the version before, and return");
     open_app("history");
@@ -216,8 +198,8 @@ pub fn test() {
     );
     // Without one in the profile, it is the picture that comes with Doma.
     wallpaper_is("doma:lake");
-    menu_has("foot", false, BUILD);
-    machine().fail("test -e /run/current-system/sw/bin/foot");
+    menu_has("foot", false, PATIENCE);
+    has_program("foot", false, PATIENCE);
     photo("12-the-version-before");
     click("history", id("history.return"));
     shows(
@@ -225,8 +207,9 @@ pub fn test() {
         id("history.visiting").is("gone", true).patience(BUILD),
     );
     wallpaper_is(WALLPAPER);
-    menu_has("foot", true, BUILD);
-    assert_eq!(running(), studio);
+    menu_has("foot", true, PATIENCE);
+    assert_eq!(running(), installed);
+    let apps = app_set();
     opens_the_app();
     photo("13-returned");
     desktop.shutdown();
@@ -238,7 +221,7 @@ pub fn test() {
     started_after(1);
     sign_in();
     shows("welcome", id("welcome.open-profile"));
-    menu_has("foot", false, BUILD);
+    menu_has("foot", false, PATIENCE);
     show_git_host_the_key();
     close_page();
 
@@ -253,12 +236,14 @@ pub fn test() {
     shows("about", id("use.confirm").is("disabled", false));
     photo("15-the-review");
 
-    subtest("Use it here: the laptop builds the system from the commit, and switches to it");
+    subtest("Use it here: the laptop gets the app, and its system does for this commit");
     let before = running();
     click("about", id("use.confirm"));
     shows("about", id("use.show-changes").patience(BUILD));
     photo("16-in-use-on-the-laptop");
-    assert_ne!(running(), before);
+    assert_eq!(running(), before);
+    // The same apps are the same set on every computer.
+    assert_eq!(app_set(), apps);
     click("about", id("use.show-changes"));
     shows(
         "changes",
@@ -272,7 +257,7 @@ pub fn test() {
 
     subtest("New laptop, same desktop");
     wallpaper_is(WALLPAPER);
-    menu_has("foot", true, BUILD);
+    menu_has("foot", true, PATIENCE);
     opens_the_app();
     photo("17-super-b-on-the-laptop");
     let here = whole_setup();
@@ -295,10 +280,9 @@ pub fn test() {
 
     subtest("And it stays that way after a restart");
     machine().succeed("sync");
-    let studio = running();
     restart_and_connect();
     started();
-    assert_eq!(running(), studio);
+    assert_eq!((running(), app_set()), (before, apps));
     sign_in();
     wallpaper_is(WALLPAPER);
     opens_the_app();

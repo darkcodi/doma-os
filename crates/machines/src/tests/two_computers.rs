@@ -71,6 +71,12 @@ fn save_and_push(message: &str) {
     doma("profile push");
 }
 
+/// The same, if apps are among them. They are there at once, so Doma asks first.
+fn get_changes_with_apps() {
+    doma("profile look");
+    doma_asks("profile get-changes", PATIENCE);
+}
+
 fn get_changes(answers: &[String]) {
     doma("profile look");
     let answers: String = answers
@@ -217,8 +223,10 @@ pub fn test() {
 
     subtest("On the desktop: apps, a shortcut, files and a folder");
     at(&desktop);
-    doma("profile add software.apps tree --here");
-    doma("profile add software.apps foot");
+    // Both apps are there without a build, so Doma asks before a program from outside may get them. The service is for later.
+    doma_asks("profile add software.apps tree --here", PATIENCE);
+    doma_asks("profile add software.apps foot", PATIENCE);
+    doma_asks("profile set services.remote-sign-in true", PATIENCE);
     doma("profile add shortcut Super+B --open foot");
     amber(
         "mkdir -p .aws Projects/film Sample && echo 'buy milk' > notes.txt && echo 'first cut' > Projects/film/a.txt",
@@ -243,7 +251,7 @@ pub fn test() {
     doma("profile commit -m Harbor");
     let said = doma_says_no("profile push");
     assert!(said.contains("newer"), "{said}");
-    get_changes(&[]);
+    get_changes_with_apps();
     doma("profile push");
     at(&desktop);
     get_changes(&[]);
@@ -282,16 +290,20 @@ pub fn test() {
     attic.succeed(format!("{everything} | grep -aF 'buy milk'"));
     attic.fail(format!("{everything} | grep -aF {SECRET}"));
 
-    subtest("Each computer builds its own system, and the apps are where they should be");
-    for computer in [&desktop, &thinkpad] {
+    subtest("The apps are where they should be, and each computer builds its own system");
+    for (computer, apps) in [(&desktop, vec!["foot", "tree"]), (&thinkpad, vec!["foot"])] {
         at(computer);
+        let before = running();
         doma_within("profile build", BUILD);
+        assert_eq!(apps_there(), apps);
+        machine().succeed("! systemctl is-active sshd.service");
         doma_asks("profile activate", BUILD);
-        machine().succeed("test -x /run/current-system/sw/bin/foot");
+        assert_ne!(running(), before);
+        machine().succeed("systemctl is-active sshd.service");
+        assert_eq!(apps_there(), apps);
         assert_eq!(pending(), Vec::<String>::new());
     }
-    machine().fail("test -e /run/current-system/sw/bin/tree");
-    desktop.succeed("test -x /run/current-system/sw/bin/tree");
+    has_program("tree", false, PATIENCE);
     press("meta_l-b");
     wait_for_window("foot");
     photo("04-thinkpad");

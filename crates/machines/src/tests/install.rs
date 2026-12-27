@@ -68,9 +68,11 @@ fn wallpaper_is_there() {
     }
 }
 
-fn programs_are_there() {
+/// Where sessions of this person look for them.
+fn programs_are_there(user: &str) {
     for program in ["hello", "foot"] {
-        let found = machine().succeed(format!("readlink -f /run/current-system/sw/bin/{program}"));
+        let place = format!("/etc/profiles/per-user/{user}/bin/{program}");
+        let found = machine().succeed(format!("readlink -f {place}"));
         assert_eq!(found.trim(), format!("{}/bin/{program}", fact(program)));
     }
 }
@@ -82,7 +84,7 @@ pub fn test() {
     start_live("Try Doma");
     wallpaper_is_there();
     photo("01-try");
-    programs_are_there();
+    programs_are_there(VISITOR);
     disk_is_untouched();
     machine().crash();
 
@@ -103,7 +105,7 @@ pub fn test() {
     machine().succeed("test ! -e /iso");
     let kinds = machine().succeed("lsblk --noheadings --output FSTYPE /dev/vda");
     assert!(kinds.contains("crypto_LUKS"), "{kinds}");
-    programs_are_there();
+    programs_are_there("amber");
     let said = amber("hello");
     assert!(said.contains("Hello, world!"), "{said}");
     machine().succeed("systemctl is-active cups.socket");
@@ -128,4 +130,21 @@ pub fn test() {
     );
     let failed = machine().succeed("systemctl list-units --failed --no-legend --plain");
     assert_eq!(failed.trim(), "");
+
+    subtest("Without a network, apps come and go, and the system stays as it is");
+    let system = running();
+    // Its files are on the disk, because every system has it.
+    machine().fail(format!("test -e {APPS}/bin/less"));
+    write_apps(&["hello", "less"]);
+    has_program("less", true, APP);
+    has_program("foot", false, APP);
+    assert_eq!(apps_there(), ["hello", "less"]);
+    write_apps(&["hello", "foot"]);
+    has_program("less", false, APP);
+    has_program("foot", true, APP);
+    programs_are_there("amber");
+    wait_until(PATIENCE, "something is still under way", || {
+        pending().is_empty()
+    });
+    assert_eq!(running(), system);
 }

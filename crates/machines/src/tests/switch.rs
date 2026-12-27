@@ -166,17 +166,11 @@ pub fn test() {
     press("meta_l-q");
 
     subtest("Somebody writes 19 other apps into the profile instead, and all of them come");
-    let others: Vec<String> = fact("others").split(' ').map(String::from).collect();
+    let others = fact("others");
+    let others: Vec<&str> = others.split(' ').collect();
     assert_eq!(others.len(), 19);
-    let list = Regex::new(r"(?s)apps = \[.*?\]").expect("a mistake");
-    let profile = amber(format!("cat {PROFILE}"));
-    assert_eq!(list.find_iter(&profile).count(), 1, "{profile}");
-    let profile = list.replace(&profile, format!("apps = {}", json!(others)));
+    write_apps(&others);
     let begin = Instant::now();
-    amber(format!(
-        "echo {} | base64 -d > new && mv new {PROFILE}",
-        BASE64_STANDARD.encode(&*profile)
-    ));
     has_program("foot", false, APP);
     let seconds = begin.elapsed().as_secs_f32();
     log(&format!(
@@ -237,6 +231,7 @@ pub fn test() {
     let profile = amber("cat theirs/doma.toml");
     let name = Regex::new("(?m)^name = .*$").expect("a mistake");
     let changed = name.replace(&profile, r#"name = "Theirs""#);
+    let list = Regex::new(r"(?s)apps = \[.*?\]").expect("a mistake");
     let changed = list.replace(&changed, r#"apps = ["tree"]"#);
     // With another service, so that there is a system to build.
     let ssh = "remote-sign-in = true";
