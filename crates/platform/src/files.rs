@@ -17,6 +17,9 @@ pub(crate) const NAMES: WatchFlags = WatchFlags::CREATE
     .union(WatchFlags::DELETE)
     .union(WatchFlags::CLOSE_WRITE);
 
+/// Something that wasn't there before. For the folder above, where others may write all the time.
+pub(crate) const ARRIVALS: WatchFlags = WatchFlags::CREATE.union(WatchFlags::MOVED_TO);
+
 /// Watches some files and folders.
 #[derive(Debug)]
 pub(crate) struct Files {

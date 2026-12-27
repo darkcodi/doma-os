@@ -3,7 +3,7 @@
 use super::wire::{self, Reader, Writer, command};
 use super::{LOUDEST, Sort, Sound, SoundDevice, SoundState, sort, words};
 use crate::client::{PATIENCE, shows};
-use crate::files::{Files, NAMES};
+use crate::files::{ARRIVALS, Files, NAMES};
 use crate::follow::Task;
 use crate::text::shown;
 use crate::{Error, Result};
@@ -182,7 +182,7 @@ fn watch_for(socket: &Path) -> std::io::Result<Files> {
     let folder = socket.parent().unwrap_or(Path::new("/"));
     if let Err(e) = files.watch(folder, NAMES) {
         files
-            .watch(folder.parent().unwrap_or(Path::new("/")), NAMES)
+            .watch(folder.parent().unwrap_or(Path::new("/")), ARRIVALS)
             .map_err(|_| e)?;
         // It may have been made just now.
         let _ = files.watch(folder, NAMES);

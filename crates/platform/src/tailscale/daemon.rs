@@ -8,7 +8,7 @@ use super::{
     sendable, sent_as, server_unreachable, settle, takes_no_files, unfinished, uses_an_exit_node,
 };
 use crate::client::{Client, PATIENCE, shows};
-use crate::files::{Change, Files, NAMES};
+use crate::files::{ARRIVALS, Change, Files, NAMES};
 use crate::follow::Task;
 use crate::{Error, Result};
 use futures_util::FutureExt;
@@ -206,7 +206,7 @@ impl Socket {
         let flags = NAMES | WatchFlags::ATTRIB;
         if let Err(e) = files.watch(folder, flags) {
             files
-                .watch(folder.parent().unwrap_or(Path::new("/")), NAMES)
+                .watch(folder.parent().unwrap_or(Path::new("/")), ARRIVALS)
                 .map_err(|_| e)?;
             // It may have been made just now.
             let _ = files.watch(folder, flags);
