@@ -332,6 +332,9 @@ pub enum Input {
     },
     /// The time asked for with [`InputCx::wake_after`] is over.
     Wake,
+    /// The next picture of the window is about to be drawn, as it asked with [`DrawCx::again`]. So much time has passed since it
+    /// did.
+    Again(Duration),
     /// The item with this number of a menu it opened was chosen. If it doesn't take this, the app is told.
     Chosen(usize),
     /// A menu it opened is gone.

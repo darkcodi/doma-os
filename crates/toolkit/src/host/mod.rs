@@ -167,6 +167,9 @@ pub(crate) struct Win {
     /// Two fingers that scroll, and what goes on by itself after them.
     pub fingers: Option<glide::Fingers>,
     pub glide: Option<glide::Glide>,
+    /// The controls that move by themselves, and when the last picture of them was made.
+    pub again: Vec<u64>,
+    pub again_since: Option<Instant>,
     pub focus: Option<u64>,
     /// The ID that should get the keyboard once it exists.
     pub wants_focus: Option<String>,
@@ -252,6 +255,8 @@ enum Alarm {
     Bar(WinId),
     /// What glides is at the next pixel.
     Glide(WinId),
+    /// The picture of what moves by itself should have come.
+    Again(WinId),
     Tip,
     /// The pointer has stopped on its way to a submenu.
     Menu(WinId),
@@ -517,7 +522,7 @@ impl Host {
             Alarm::Control(win, key) => self.wake_control(win, key),
             Alarm::Bar(win) => self.repeat_bar(win),
             // The next picture moves it.
-            Alarm::Glide(_) => {}
+            Alarm::Glide(_) | Alarm::Again(_) => {}
             Alarm::Look => {}
             Alarm::Tip => self.show_tip(),
             Alarm::Menu(win) => self.menu_waited(win),
@@ -795,6 +800,8 @@ impl Host {
             scroll_rest: (0.0, 0.0),
             fingers: None,
             glide: None,
+            again: Vec::new(),
+            again_since: None,
             focus: None,
             wants_focus: None,
             wish_shown: false,
@@ -819,7 +826,7 @@ impl Host {
             self.records.put(win.spec.key.clone(), record_of(&win));
         }
         self.alarms.retain(
-            |(_, alarm)| !matches!(alarm, Alarm::Control(win, _) | Alarm::Bar(win) | Alarm::Glide(win) if *win == id),
+            |(_, alarm)| !matches!(alarm, Alarm::Control(win, _) | Alarm::Bar(win) | Alarm::Glide(win) | Alarm::Again(win) if *win == id),
         );
         self.requests.push(Request::Close(id));
     }

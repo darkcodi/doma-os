@@ -216,6 +216,13 @@ impl Painter {
                     .draw(text, *at, (*ink, tones), bounds, canvas, &mut pen);
             }
             Op::Cells { row, at } => cells(row, *at, bounds, canvas),
+            Op::Trail { trail, at } => {
+                let (kept, width) = (trail.read(), trail.size().width);
+                for_rows(canvas, bounds, |y, row| {
+                    let from = ((y - at.y) * width + bounds.x - at.x) as usize;
+                    blend(row, &kept.pixels[from..from + bounds.width as usize]);
+                });
+            }
             Op::Upwards { text, rect, ink } => self.upwards(text, *rect, *ink, bounds, canvas),
             Op::Outline { .. } => {
                 // Only the corners are round. Everything between them is copied.
@@ -585,7 +592,7 @@ fn fill(row: &mut [u8], color: [u8; 4]) {
 }
 
 /// Premultiplied pixels over others.
-fn blend(row: &mut [u8], line: &[[u8; 4]]) {
+pub(crate) fn blend(row: &mut [u8], line: &[[u8; 4]]) {
     for (pixel, color) in row.as_chunks_mut::<4>().0.iter_mut().zip(line) {
         match color[3] {
             255 => *pixel = *color,

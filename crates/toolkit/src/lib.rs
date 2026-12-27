@@ -183,6 +183,7 @@ mod strikes;
 mod style;
 mod text;
 mod text_input;
+mod trail;
 mod view;
 
 pub use accesskit::Role as Kit;
@@ -210,4 +211,5 @@ pub use shell::{run, run_once, run_once_with};
 pub use style::*;
 pub use text::*;
 pub use text_input::*;
+pub use trail::Trail;
 pub use view::*;

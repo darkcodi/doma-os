@@ -22,6 +22,7 @@ use crate::{
     look::{Color, IconState, Light, Look, Paint, Part, Picture, State, Type},
     memory::Memory,
     text::{TextEngine, TextLayout, TextSpec},
+    trail::Trail,
     view::View,
 };
 
@@ -74,6 +75,11 @@ pub enum Op {
         row: Arc<RowPicture>,
         at: Point,
     },
+    /// What was stamped so far.
+    Trail {
+        trail: Trail,
+        at: Point,
+    },
     /// A picture in exactly the size of `rect`.
     Picture {
         picture: Arc<Picture>,
@@ -103,6 +109,7 @@ impl Op {
             Op::Text { text, at, .. } => text.ink().translate(at.x, at.y),
             Op::Path { bounds, .. } => *bounds,
             Op::Cells { row, at } => Rect::new(at.x, at.y, row.width(), row.height()),
+            Op::Trail { trail, at } => Rect::from_size(trail.size()).translate(at.x, at.y),
         }
     }
 }
@@ -197,6 +204,15 @@ fn differing_ops(old: &Drawn, new: &Drawn, region: &mut Region) {
                 region.add(part.intersect(own.bounds()).intersect(new.clip));
                 continue;
             }
+            if let (Op::Trail { trail: a, at: from }, Op::Trail { trail: b, at: to }) = (old, own)
+                && from == to
+                && let Some(places) = b.since(a)
+            {
+                for place in places {
+                    region.add(place.translate(to.x, to.y).intersect(new.clip));
+                }
+                continue;
+            }
             region.add(old.bounds().intersect(new.clip));
             region.add(own.bounds().intersect(new.clip));
         }
@@ -283,6 +299,7 @@ pub struct DrawCx<'a> {
     pub(crate) ink: Color,
     pub(crate) text_style: Type,
     pub(crate) ops: Vec<Op>,
+    pub(crate) again: bool,
 }
 
 impl DrawCx<'_> {
@@ -600,6 +617,20 @@ impl DrawCx<'_> {
             color,
             bounds,
         });
+    }
+
+    /// What was stamped so far, with its corner here.
+    pub fn trail(&mut self, trail: &Trail, at: Point) {
+        self.ops.push(Op::Trail {
+            trail: trail.clone(),
+            at,
+        });
+    }
+
+    /// Sends [`Input::Again`](crate::Input::Again) before the next picture of the window, for what moves by itself. That is as
+    /// often as the display shows one, and never while nobody can see the window. It is asked for anew with each picture.
+    pub fn again(&mut self) {
+        self.again = true;
     }
 
     /// Nothing this control draws shows outside of this place.

@@ -68,6 +68,8 @@ impl Host {
     pub fn build(&mut self, id: WinId) -> bool {
         let Some(at) = self.at(id) else { return false };
         self.glide_on(at);
+        self.go_on(at);
+        let Some(at) = self.at(id) else { return false };
         if self.wins[at].mark == Mark::Nothing {
             return !self.wins[at].damage.is_empty();
         }
@@ -408,6 +410,8 @@ impl Host {
         let mut taker = 0..0;
         // Elements whose end hasn't come yet. What is above their children is drawn there.
         let mut open: Vec<usize> = Vec::new();
+        // Those that move by themselves.
+        let mut again: Vec<u64> = Vec::new();
         let Win {
             elements,
             memory,
@@ -465,6 +469,9 @@ impl Host {
                 }
                 if let Some(control) = &element.view.control {
                     control.draw_over(&mut cx);
+                }
+                if cx.again {
+                    again.push(element.key);
                 }
                 if !cx.ops.is_empty() {
                     list.push(Drawn {
@@ -570,6 +577,9 @@ impl Host {
                     cx.focus_ring(part, element.rect);
                 }
             }
+            if cx.again {
+                again.push(element.key);
+            }
             if !cx.ops.is_empty() {
                 list.push(Drawn {
                     key: element.key,
@@ -594,6 +604,9 @@ impl Host {
         let changed = difference(&win.drawn, &list).clipped(whole);
         win.damage.add_all(&changed);
         win.drawn = list;
+        if !win.trial {
+            self.goes_on(at, again);
+        }
     }
 
     /// Everything has to be painted again, for example because the pictures are gone.
@@ -705,6 +718,7 @@ fn cx_for<'a>(
         ink,
         text_style: element.text_style,
         ops: Vec::new(),
+        again: false,
     }
 }
 

@@ -5,7 +5,8 @@
 
 use std::time::{Duration, Instant};
 
-use super::{Alarm, Host, WinId};
+use super::{Alarm, Host, Mark, WinId};
+use crate::control::Input;
 
 /// In this many seconds it slows down to about a third. Apps made with GTK take as long.
 const SLOWS: f64 = 0.25;
@@ -20,6 +21,8 @@ const MOST: f64 = 6000.0;
 const STANDS: f64 = 20.0;
 /// When to look again if a picture should have come and didn't, because what moved looks the same as before.
 const LOOK_AGAIN: Duration = Duration::from_millis(40);
+/// The same for what moves by itself and has not yet got to its next place, because the display is faster than it is.
+const SOON: Duration = Duration::from_millis(4);
 
 /// Two fingers on the touchpad.
 #[derive(Debug, Default)]
@@ -92,6 +95,45 @@ impl Glide {
 }
 
 impl Host {
+    /// These controls want to be asked before the next picture.
+    pub(super) fn goes_on(&mut self, at: usize, mut keys: Vec<u64>) {
+        keys.dedup();
+        let since = (!keys.is_empty()).then(|| self.clock.now());
+        let win = &mut self.wins[at];
+        (win.again, win.again_since) = (keys, since);
+        if since.is_some() {
+            // Where nothing looks different yet, the display asks for no picture.
+            let wait = match win.damage.is_empty() {
+                true => SOON,
+                false => LOOK_AGAIN,
+            };
+            let id = win.id;
+            self.alarm(wait, Alarm::Again(id));
+        }
+    }
+
+    /// Tells the controls that move by themselves how much time has passed. This is done once for each picture.
+    pub(super) fn go_on(&mut self, at: usize) {
+        let win = &mut self.wins[at];
+        let Some(since) = win.again_since else { return };
+        let passed = self.clock.now().saturating_duration_since(since);
+        if passed.is_zero() {
+            return;
+        }
+        let id = win.id;
+        win.again_since = None;
+        for key in std::mem::take(&mut win.again) {
+            if let Some(win) = self.at(id)
+                && let Some(element) = self.wins[win].element(key)
+            {
+                self.dispatch_one(win, element, &Input::Again(passed));
+            }
+            if let Some(win) = self.at(id) {
+                self.wins[win].needs(Mark::Paint);
+            }
+        }
+    }
+
     /// Two fingers moved on the touchpad, in logical pixels. The time is in milliseconds, from any beginning.
     pub fn fingers_moved(&mut self, id: WinId, dx: f64, dy: f64, time: u32) {
         self.stop_gliding(id);
