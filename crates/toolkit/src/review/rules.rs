@@ -359,11 +359,20 @@ impl Found<'_> {
             if own.scroll.is_some() || own.rect.is_empty() || seen.is_written_in(words.element) {
                 continue;
             }
+            let shown = words.ink.intersect(words.clip);
+            if shown.is_empty() {
+                continue;
+            }
+            let air = (AIR * seen.scale).round() as i32;
             let right = words.ink.right() - own.rect.right();
-            let by = right.max(own.rect.x - words.ink.x);
-            if by > (AIR * seen.scale).round() as i32 && !words.ink.intersect(words.clip).is_empty()
-            {
-                let what = format!("is {by} px wider than its place");
+            let wider = right.max(own.rect.x - words.ink.x);
+            let box_around = seen.box_around(words.element);
+            let (by, side) = box_around.map_or((0, ""), |around| beyond(shown, around));
+            if wider > air || by > air {
+                let what = match wider > air {
+                    true => format!("is {wider} px wider than its place"),
+                    false => format!("reaches {by} px out of the box around it {side}"),
+                };
                 self.note(
                     Flaw::Outside,
                     words.element,

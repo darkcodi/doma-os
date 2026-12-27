@@ -592,7 +592,8 @@ impl ViewCx<'_> {
     }
 
     /// Whether nobody will see this view, because it is only made to look for mistakes in the layout, at another scale or
-    /// size. Show what is there, and don't ask for anything else, such as a picture in that size.
+    /// size. Show what is there, and don't ask for anything else, such as a picture in that size. A control that says something
+    /// while it is drawn has to be silent, too.
     pub fn is_trial(&self) -> bool {
         self.trial
     }

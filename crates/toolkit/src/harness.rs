@@ -267,7 +267,10 @@ impl<A: App> Harness<A> {
                         .fill([255, 0, 0, 255]);
                 }
             }
-            let name = format!("{}-{:?}.png", finding.id, finding.flaw).replace(['/', ' '], "_");
+            // Two of a kind can be in the same control.
+            let line = finding.source.map_or(0, |source| source.line());
+            let name = format!("{}-{:?}-{line}.png", finding.id, finding.flaw);
+            let name = name.replace(['/', ' '], "_");
             let path = folder.join(name);
             let picture = Picture {
                 width: size.width as u32,

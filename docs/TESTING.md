@@ -40,7 +40,7 @@ settings.service.ssh, “Lets you in with your key, from the terminal”, and �
     Flaw::Covered, made at apps/settings/src/view/services.rs:27
 ```
 
-The harness lays the window out on trial at all scales that Settings offers, as large as it is and as small as it gets. Then it compares the places of all controls, and the pixels that their letters touch. That is arithmetic and needs no reference picture. It says what is broken and never what is ugly.
+The harness lays the window out on trial at all scales that Settings offers, as large as it is, as small as it gets, and high enough for all of a page that scrolls. Then it compares the places of all controls, and the pixels that their letters touch. That is arithmetic and needs no reference picture. It says what is broken and never what is ugly.
 
 | `Flaw` | What is wrong | What usually helps |
 | --- | --- | --- |
@@ -49,7 +49,7 @@ The harness lays the window out on trial at all scales that Settings offers, as 
 | `Covered` | Two things lie on each other, because one is larger than its place | The same as for `Cut` |
 | `Crowded` | Two words stand together like one | A `.gap()` |
 | `Outside` | Something is out of the window, its box or its place, and no scrolling leads there | The same as for `Cut` |
-| `Crooked` | The words of a row stand 1 to 3 pixels apart | The same height for the words as for the control beside them, or `.align_self(Align::Center)` for a link. `Align::Baseline` is only for a row of labels and links |
+| `Crooked` | The words of a row stand 1 to 3 pixels apart | The same height for the words as for the control beside them, or `.align_self(Align::Center)` for a link. `Align::Baseline` is only for a row of labels and links. A height that you set for a row with a label and a control has to be odd: a label is 16 high, a field 21 and a button 23 |
 | `Ragged` | The edges of two boxes below each other miss by 2 or 3 pixels | The same padding for both |
 | `Scrolls` | Something scrolls by only a few pixels, or to where there is nothing | A height that comes from its rows, or `.clip()` on what is wider than it looks |
 
@@ -58,7 +58,7 @@ The harness lays the window out on trial at all scales that Settings offers, as 
 - **Look at something else first.** `DOMA_REVIEW=off` turns the review off for one run.
 - **A test that makes mistakes on purpose** starts with `Harness::unreviewed`. That is for the toolkit and never for an app.
 
-It sees what the tests show, with every window at rest and scrolled to its beginning. A page that no test opens isn't looked at, and neither is a name that is longer than those in the tests. The rules are in `crates/toolkit/src/review`, and `crates/toolkit/tests/review.rs` has a wrong and a right window for each.
+It sees what the tests show, with every window at rest and every list at its beginning. A page that no test opens isn't looked at, and neither is a name that is longer than those in the tests. The rules are in `crates/toolkit/src/review`, and `crates/toolkit/tests/review.rs` has a wrong and a right window for each.
 
 ## Boot the exact change
 

@@ -231,6 +231,56 @@ fn edges_below_each_other_meet_or_are_far_apart() {
     assert_eq!(flaws(boxes(2.0)), one(Flaw::Ragged, "page.below"));
 }
 
+/// A log has lines of any length, and nobody chose how wide they are.
+#[test]
+fn a_long_text_scrolls_as_far_as_its_longest_line() {
+    for letters in 28..40 {
+        let line = "x".repeat(letters);
+        let log =
+            move |_: &ViewCx| column([long_text("page.log", line.as_str()).name("Log").grow()]);
+        assert_eq!(flaws(log), [], "{letters} letters");
+    }
+}
+
+#[test]
+fn a_page_is_looked_at_down_to_its_end() {
+    let page = |gap: f32| {
+        move |_: &ViewCx| {
+            let rows = (0..20).map(|at| label(format!("page.row.{at}"), "Harbor").rigid());
+            let end = row([label("page.first", "Warmer"), label("page.second", "When")]);
+            let all = column(rows.chain([end.gap(gap).rigid()]));
+            column([scroll("page.scroll", all).bar_when_needed()])
+        }
+    };
+    assert_eq!(flaws(page(8.0)), []);
+    assert_eq!(flaws(page(0.0)), one(Flaw::Crowded, "page.first"));
+}
+
+#[test]
+fn words_stay_in_the_box_around_them() {
+    let boxed = |width: f32, height: f32, words: &'static str| {
+        move |_: &ViewCx| {
+            let words = text(words).id("page.words").rigid();
+            let around = row([words]).surface(Part::Sunk).padding(3.0);
+            column([around.size(width, height).rigid()]).align(Align::Start)
+        }
+    };
+    assert_eq!(flaws(boxed(100.0, 24.0, "Harbor")), []);
+    assert_eq!(
+        flaws(boxed(100.0, 24.0, "Harbor at night in winter")),
+        one(Flaw::Outside, "page.words")
+    );
+    let lines = |high: f32| {
+        move |_: &ViewCx| {
+            let lines = ["one", "two"].map(|id| text("Harbor").id(id).rigid());
+            let around = column(lines).surface(Part::Sunk).height(high);
+            column([around.rigid()])
+        }
+    };
+    assert_eq!(flaws(lines(36.0)), []);
+    assert_eq!(flaws(lines(20.0)), one(Flaw::Outside, "two"));
+}
+
 /// A few pixels bring up no bar, but nothing is lost.
 #[test]
 fn the_end_of_a_list_can_be_reached_at_every_scale() {

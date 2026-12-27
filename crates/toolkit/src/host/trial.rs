@@ -21,7 +21,7 @@ const SCALES: [f32; 4] = [1.0, 1.25, 1.5, 2.0];
 
 impl Host {
     /// The window as it would open with this scale, everything in it at rest and scrolled to its beginning. `size` is in logical
-    /// pixels. A window that is as large as its content takes what it needs.
+    /// pixels. A window that is as large as its content takes what it needs, if that is the size it has now.
     pub fn on_trial(&mut self, id: WinId, scale: f32, size: (f32, f32)) -> Option<Win> {
         let at = self.at(id)?;
         let real = &self.wins[at];
@@ -31,7 +31,7 @@ impl Host {
             Content::Menu => Content::Menu,
             Content::Tip(words) => Content::Tip(words.clone()),
         };
-        let follows = !real.resized && !matches!(spec.size, Extent::Fixed(..));
+        let follows = real.follows() && real.sizes().first() == Some(&size);
         let (next, counts) = (self.next_id, self.counts);
         let mut trial = self.new_win(spec, content, Memory::default());
         self.next_id = next;
@@ -67,7 +67,15 @@ impl Host {
     /// at rest then: words move when a button is pressed, and that is no mistake.
     pub fn review(&mut self, id: WinId) -> Vec<Finding> {
         let mut found: Vec<Finding> = Vec::new();
-        let sizes = self.win(id).map(Win::sizes).unwrap_or_default();
+        let mut sizes = self.win(id).map(Win::sizes).unwrap_or_default();
+        // What is below the edge of something that scrolls isn't drawn. In a window as high as that it is.
+        if let Some(own) = sizes.first().copied()
+            && self.win(id).is_some_and(|win| !win.follows())
+            && let Some(win) = self.on_trial(id, 1.0, own)
+            && let Some(more) = win.more_below()
+        {
+            sizes.push((own.0, own.1 + more));
+        }
         for size in sizes {
             let Some(plain) = self.on_trial(id, 1.0, size) else {
                 continue;
@@ -116,6 +124,26 @@ impl Win {
             }
         }
         hasher.finish()
+    }
+
+    /// Whether it is as large as its content, and not as somebody has said.
+    fn follows(&self) -> bool {
+        !self.resized && !matches!(self.spec.size, Extent::Fixed(..))
+    }
+
+    /// How much higher it has to be to show all of its longest page, in logical pixels. The rows of a list are made when they are
+    /// needed, and one is like the other.
+    fn more_below(&self) -> Option<f32> {
+        /// A page that just fits could still scroll by what was rounded.
+        const SLACK: f32 = 60.0;
+        const MOST: f32 = 4000.0;
+        let pages = self.elements.iter().filter_map(|element| {
+            let scroll = element.view.scroll?;
+            let more = element.scroll.as_ref()?.most().y;
+            (scroll.down && scroll.part.is_none() && more > 0).then_some(more)
+        });
+        let more = pages.max()? as f32 / self.scale;
+        Some((more + SLACK).min(MOST))
     }
 
     /// The sizes in which a person can have this window, in logical pixels: as it is, and as small as it gets.

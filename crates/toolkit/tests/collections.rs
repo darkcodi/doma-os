@@ -484,7 +484,8 @@ fn any_box_can_take_what_is_dropped() {
 #[test]
 fn ten_thousand_rows_cost_no_more_than_fifty() {
     let made = |count: usize| {
-        let mut app = Harness::new(APP, move |_, _| Shelf::huge(count));
+        // The review costs something, too.
+        let mut app = Harness::unreviewed(APP, move |_, _| Shelf::huge(count));
         app.click("shelf.item.Item 000003");
         app.press("Down");
         let before = app.counts();

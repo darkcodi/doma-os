@@ -173,6 +173,11 @@ impl App for Notifications {
         let Some(text_height) = self.measured.get(&notice.id).cloned() else {
             return View::new();
         };
+        // At another scale, the text has another height, and that is no news.
+        let text_height = match cx.is_trial() {
+            true => Height::new(|_| ()),
+            false => text_height,
+        };
         let fold = self.folds.get(&notice.id).copied().unwrap_or_default();
         view::notice(notice, picture, name, text_height, fold, cx)
     }

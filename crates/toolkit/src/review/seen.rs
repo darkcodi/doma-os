@@ -218,6 +218,25 @@ impl<'a> Seen<'a> {
         children(self.elements, at).filter(|child| self.elements[*child].lay.place.is_none())
     }
 
+    /// The box in which the words of this element should stay.
+    pub fn box_around(&self, at: usize) -> Option<Rect> {
+        for around in self.around(at) {
+            let own = &self.elements[around];
+            // The title of a group stands on its upper line.
+            let is_title = around == at && self.role(at) == Some(Kit::Group);
+            if own.view.scroll.is_some() || is_title {
+                return None;
+            }
+            if let Some(found) = self.boxes[around] {
+                return Some(found);
+            }
+            if own.lay.place.is_some() {
+                return None;
+            }
+        }
+        None
+    }
+
     /// The part of the window in which something of this element can show, after everything around it is scrolled there.
     /// `inside` is for what the element itself draws, which it may scroll too.
     pub fn reach(&self, at: usize, inside: bool) -> Rect {
