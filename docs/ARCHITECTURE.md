@@ -42,10 +42,11 @@ flowchart TB
 | Confirmation prompt | You | Asks for your click when a program from outside Doma wants to change the system. There is [no password to type](SECURITY.md#no-passwords-after-sign-in) |
 | Activation helper | Root | Switches to a system you approved |
 | Folder helper | Root | Moves and mounts kept folders. Checks every path, because the list comes from a file you can edit |
+| Radio keeper | Root | Remembers which radios are off, whoever has turned them off, and turns them off again at the next start |
 | Login service | Root | Checks a sign-in from the greeter and starts your session |
 | Preview VM | You | Boots a desktop you [try](#trying-another-desktop), next to your own |
 
-Three pieces run as root. Each has one job and no interface of its own.
+Four pieces run as root. Each has one job and no interface of its own.
 
 Doma has its own compositor, session manager, greeter, lock screen, taskbar, notifications and core apps, all written in Rust. The compositor is built on [Smithay](https://github.com/Smithay/smithay), and the interface is drawn with [a toolkit of Doma's own](#the-toolkit).
 
@@ -350,7 +351,7 @@ design/         the approved design, as a picture that clicks
 docs/
 nix/            NixOS and Home Manager modules, images, VM tests
 profiles/       example profiles, such as amber
-services/       profile service, session manager, app proxy, login service, activation and folder helpers
+services/       profile service, session manager, app proxy, login service, activation and folder helpers, radio keeper
 tests/          cases and fixtures
 AGENTS.md       which commands and tests belong to which component
 ```

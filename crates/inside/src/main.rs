@@ -4,9 +4,11 @@
 //! - `fill-folder FOLDER LABEL` makes a folder with one of everything that a home folder can have in it.
 //! - `look-at [--short] FOLDER...` prints everything about the files in these folders as JSON, `null` for a folder that
 //!   doesn't exist. With `--short`, a checksum in place of all that.
+//! - `use-bluetooth on|off|state` turns Bluetooth on or off as Doma does it, and prints what it is then.
 //! - `use-tailscale WHAT...` does something with Tailscale as Doma does it, and prints what is known then.
 //! - `doma-compositor` starts the compositor, which then answers `ask-screen` (`nix/tests/lib/seen.nix`).
 
+mod bluetooth;
 mod tailscale;
 
 use doma_inside::{fill, look, short};
@@ -30,6 +32,7 @@ fn main() -> ExitCode {
         Some("ask-screen") => ask_screen(),
         Some("fill-folder") => fill_folder(&words),
         Some("look-at") => look_at(&words),
+        Some("use-bluetooth") => bluetooth::command(&words),
         Some("use-tailscale") => tailscale::command(&words),
         Some("doma-compositor") => Err(start_compositor(&called, &words)),
         _ => Err(io::Error::other(

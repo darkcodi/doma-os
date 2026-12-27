@@ -64,6 +64,9 @@ in
         "doma-folder-helper"
         "doma-tidy"
         "doma-activation-helper"
+        # There are no radios.
+        "doma-radio-keeper"
+        "doma-keep-bluetooth"
       ]
       (_: {
         enable = false;

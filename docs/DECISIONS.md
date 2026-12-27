@@ -66,6 +66,7 @@ Nothing right now. New questions go here, with a recommendation and the mileston
 | One profile can hold several computers. They have everything in common by default, and each can have its own apps, settings and overrides. Whoever wants to keep computers apart gives each a repository of its own | [Profiles](PROFILES.md#several-computers) |
 | Installing an app asks which of the owner's computers should have it | [Design](DESIGN.md#software) |
 | Changes from another computer arrive when the owner chooses **Get changes**. If both changed the same setting, Doma asks | [Architecture](ARCHITECTURE.md#getting-changes-from-your-other-computers) |
+| Wi-Fi and Bluetooth stay on or off as they were turned last, whether in Doma, with a key or by another program. The computer remembers that and not the profile, because it belongs to this place and moment. The owner asked for it on 26 December 2026 | [Design](DESIGN.md#settings) |
 | The root filesystem is reset at every boot. Only chosen folders survive. The previous roots stay for 7 days, and Settings can change that | [Below](#how-the-root-is-reset) |
 | A new profile keeps personal folders and app data, through entries you can see and remove | [Profiles](PROFILES.md#what-a-new-profile-keeps) |
 | With History, you go back and forth between versions while the desktop is running. Going back never deletes anything | [Design](DESIGN.md#history) |

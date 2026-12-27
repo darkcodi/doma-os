@@ -196,7 +196,7 @@ A change counts for all your [computers](PROFILES.md#several-computers), unless 
 
 | Page | What you set |
 | --- | --- |
-| Wi-Fi, Bluetooth | [Networks](#networks) and devices, and whether a password is included in your repository, where it is always encrypted |
+| Wi-Fi, Bluetooth | [Networks](#networks) and devices, and whether a password is included in your repository, where it is always encrypted. Whatever you turn off stays off until you turn it on again, also after a restart |
 | Tailscale | The [private network](#tailscale) of your computers and phones: signing in, its devices, and the way to the internet through one of them |
 | Displays | Layout, resolution and night light. After how long displays switch off and the session locks when nobody is there: 10 and 15 minutes at first, and each can be turned off |
 | Date and time | The time zone, by the name of a city, a country or an abbreviation such as PST. Whether the time comes from the internet, which is on at first. When it is off, you set the date and the time yourself |

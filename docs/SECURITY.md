@@ -116,7 +116,7 @@ agenix comes with [two warnings](https://ryantm.github.io/agenix/threat-model-wa
 
 ## Programs with full rights
 
-Three programs run as root: one switches to an approved system, one mounts kept folders and one handles sign-in. [Architecture](ARCHITECTURE.md#the-pieces) describes them. Each does one job, has no interface of its own and treats every request as untrusted. The first one works out for itself which system belongs to the snapshot you approved.
+Four programs run as root: one switches to an approved system, one mounts kept folders, one handles sign-in and one remembers which radios are off. [Architecture](ARCHITECTURE.md#the-pieces) describes them. Each does one job, has no interface of its own and treats every request as untrusted. The first one works out for itself which system belongs to the snapshot you approved. The last one takes no requests at all, and can write to nothing but its own folder and the switches of the radios.
 
 The app proxy runs as you. It passes on everything that third-party apps show and receive, so it talks to nothing but those apps and the compositor.
 

@@ -116,6 +116,8 @@ in
             "doma-tidy"
             "doma-activation-helper"
             "doma-keep-password"
+            "doma-radio-keeper"
+            "doma-keep-bluetooth"
           ]
           (_: {
             enable = false;

@@ -27,6 +27,7 @@
     ./home.nix
     ./nix.nix
     ./options.nix
+    ./radios.nix
     ./secrets.nix
     ./session.nix
     ./setup.nix

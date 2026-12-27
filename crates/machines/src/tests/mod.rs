@@ -24,6 +24,7 @@ mod install;
 mod installer_disks;
 mod kept;
 mod power_cut;
+mod radios;
 mod replace;
 mod retry;
 mod root_reset;
@@ -53,6 +54,7 @@ pub const ALL: &[(&str, fn())] = tests! {
     installer_disks
     kept
     power_cut
+    radios
     replace
     retry
     root_reset

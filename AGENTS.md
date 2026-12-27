@@ -82,7 +82,7 @@ cargo fmt -p doma-explorer
 | `crates/splash` | `doma-splash` | Draws the screen for the passphrase of the disk and the boot menu of an image, while Doma is built. In no system. `nix/splash` has the script that puts the pictures together | Draws all of them |
 | `crates/small-vm` | `doma-small-vm` | Runs the tests that need real drivers and services in a virtual machine with this computer's kernel, without Nix: `displays` for the compositor, `services` for `doma-platform`. `src/main.rs` says how | Those tests |
 | `crates/toolkit` | `doma-toolkit` | Controls, layout, text and windows for every app | Without a display. `crates/toolkit-tests` (`doma-toolkit-tests`) tries it in the real compositor |
-| `crates/switches` | `doma-switches` | The kernel's switches for radios, `/dev/rfkill`, and `fake::Kernel`, which stands in for them | None of its own. `doma-platform` tests it |
+| `crates/switches` | `doma-switches` | The kernel's switches for radios, `/dev/rfkill`, and `fake::Kernel`, which stands in for them | None of its own. `doma-platform` and `doma-radio-keeper` test it |
 | `crates/platform` | `doma-platform` | Wi-Fi, Bluetooth, sound, power, drives, sign-out, Tailscale | One contract for the stand-in and for a mock of the real service |
 | `crates/updates` | `doma-updates` | The app catalog and newer versions | Recorded package lists of nixpkgs. Add `--features make` to test how the catalog is made, too |
 | `crates/preview` | `doma-preview` | Boots somebody's desktop in a virtual machine | With a stand-in for QEMU |
@@ -99,6 +99,7 @@ cargo fmt -p doma-explorer
 | `services/session-manager` | `doma-session-manager` | Starts the parts of a session and keeps them running. [HANDOVER.md](services/session-manager/HANDOVER.md) is its contract with the compositor | The real program with made-up parts |
 | `services/activation-helper` | `doma-activation-helper` | Root. Prepares and switches systems | Stand-ins for Nix, systemd and NixOS |
 | `services/folder-helper` | `doma-folder-helper` | Root. Keeps folders across restarts | Real mounts in a user namespace, and a stop at every step. Takes about three minutes |
+| `services/radio-keeper` | `doma-radio-keeper` | Root. Remembers which radios are off, and turns them off again at the next start. Takes no requests | A made-up kernel, NetworkManager and BlueZ. `vm-radios` tries the real ones |
 | `services/app-proxy` | `doma-app-proxy` | Keeps third-party apps connected while the compositor is replaced | A scripted compositor and app |
 | `services/portal` | `doma-portal` | What third-party apps ask of a desktop: file dialogs, settings, sharing a window | The real portal on a bus of its own, with the compositor in memory |
 | `services/login-service` | | Empty, because greetd does its job. Not in the package | |
