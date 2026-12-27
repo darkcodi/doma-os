@@ -1,4 +1,4 @@
-//! The windows of the design made with the toolkit, to compare them with the pictures in `design/`.
+//! The windows of the design made with the toolkit alone, as pictures.
 //!
 //! ```sh
 //! cargo run -p doma-toolkit --example office -- pictures 1.0     # as PNG files in a folder

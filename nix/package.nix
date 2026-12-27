@@ -36,7 +36,6 @@ let
   codeAndTests = files.unions [
     code
     ../README.md
-    ../design
     ../docs
     ../flake.lock
     ../nix/programs.sh

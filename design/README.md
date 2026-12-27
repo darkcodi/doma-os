@@ -1,17 +1,13 @@
 # The design
 
-This is how Doma looks: a picture of the desktop that clicks, in the spirit of an office PC of the year 2000. The owner [approved it](../docs/DECISIONS.md#the-product) on 26 December 2026.
+This is how Doma looks, in the spirit of an office PC of the year 2000. The owner [approved it](../docs/DECISIONS.md#the-product) on 26 December 2026, by a picture of the desktop that clicked. Since Doma looks like that itself, its own windows are the picture.
 
-Open `index.html` in any browser. It needs no network and contains none of Doma's own code, only data made up for it. The letters are only as crisp as in Doma with `FONTCONFIG_FILE=design/fonts.conf`.
+The colors, edges, sizes, icons and fonts that Doma's programs use are in [`crates/look`](../crates/look), and nowhere else. A change to the look starts with real pictures of Doma to choose from, and the owner chooses. `tests/run-screen.sh` and `doma screen capture` take them, see [Testing](../docs/TESTING.md#virtual-screens).
 
-Add `#` and a name to the address for a scene: `work`, `details`, `properties`, `menu`, `history`, `max` or `signin`.
-
-The colors, edges, sizes, icons and fonts that Doma's programs use are in [`crates/look`](../crates/look). Where a program and this picture differ, the picture is right. A change to the design is made here first, and the owner approves it.
-
-Below are the rules that the picture follows.
+Below are the rules.
 
 ## Colors
-face #D4D0C8, white #FFFFFF, shadow #808080, dark #404040, text #000000, off text #808080 with a white copy one pixel to the lower right, window ground #FFFFFF, selection #0A246A with white text, front title #0A246A to #A6CAF0 from left to right with white bold text, idle title #808080 to #C0C0C0 with text #D4D0C8, desktop #3A6EA5 and nothing on it, tooltips and balloons #FFFFE1 with a black line, links #0033CC underlined. A checker of single pixels, face and white, fills the track of scroll bars and pressed buttons in the bar.
+face #D4D0C8, white #FFFFFF, shadow #808080, dark #404040, text #000000, off text #808080 with a white copy one pixel to the lower right, window ground #FFFFFF, selection #0A246A with white text, front title #0A246A to #A6CAF0 from left to right with white bold text, idle title #808080 to #C0C0C0 with text #D4D0C8, desktop #3A6EA5 where no wallpaper is, tooltips and balloons #FFFFE1 with a black line, links #0033CC underlined. A checker of single pixels, face and white, fills the track of scroll bars and pressed buttons in the bar.
 Doma's own colors appear only in its logo (three houses: blue, yellow, red) and in icons.
 
 ## Edges, always exactly like this (outer line, then inner line; "tl" is top and left, "br" is bottom and right)
@@ -24,10 +20,10 @@ Doma's own colors appear only in its logo (three houses: blue, yellow, red) and 
 - No rounded corners, no soft shadows, no blur, no transparency. Only menus and balloons may have the plain shadow of that time, or none.
 
 ## Type
-fonts/tahoma.ttf and fonts/tahomabd.ttf (family "Interface" in the mock), 12 px everywhere, bold only for front titles, headings in the side pane, the default command of a menu and the Doma button. Nothing smaller than 11 px. Text sits on whole pixels, and icons and text of a row share one middle line.
+Tahoma and Tahoma Bold from [`crates/look/assets/fonts`](../crates/look/assets/fonts), 12 px everywhere, bold only for front titles, headings in the side pane, the default command of a menu and the Doma button. Nothing smaller than 11 px. Text sits on whole pixels, and icons and text of a row share one middle line.
 
 ## Sizes in pixels
-Frame 4, title bar 19, title buttons 16 x 14 (minimize and maximize touch, close has 2 px before it, 2 px to the edge), menu bar 20, tool bar 26 with icons of 16 (text beside some), address row 24, status bar 20, scroll bars 16, list header 19, list rows 18, push buttons 75 x 23 at least, fields 21, check boxes 13, round choices 12, tabs 20 (the front one 2 higher and wider), menu rows 19, separators 9. The bar at the bottom: 30 in all, with a white line below its top edge, buttons 24 high.
+Frame 4, title bar 19, title buttons 16 x 14 (minimize and maximize touch, close has 2 px before it, 2 px to the edge), menu bar 20, tool bar 26 with icons of 16 (text beside some), address row 24, status bar 20, scroll bars 16, list header 19, list rows 18, push buttons 75 x 23 at least, fields 21, check boxes 13, round choices 12, tabs 20 (the front one 2 higher and wider), menu rows 19, separators 9. The bar at the bottom: 40 in all, with a white line below its top edge, buttons 34 high.
 
 ## Shell
 - **Bar**: 40 high, so 60 pixels at a scale of 150%. Doma button (logo 24, bold "Doma"), an etched line and grip, three or four small launch icons, line and grip, the window buttons (all as wide as 180 at most, icon of 24, text cut with dots; the front one pressed, checkered, bold), and at the right the tray. All buttons have the same distance of 3 px.
@@ -43,7 +39,7 @@ It works in one window: Back, Forward, Up, menu bar File, Edit, View, Tools, Hel
 - **Encrypted** is what the encryption attribute was: a check box in Properties under Attributes, and in the right-click menu an entry with a tick. In details, the name of an encrypted item is green (#0B7A0B), as compressed ones were blue there.
 - **Include in repository** is what Sharing was: an entry with a tick, a check box in Properties, "Included" in the column.
 - **Earlier versions** has a tab of its own in Properties, with a list of versions (date, message of the commit, computer) and the buttons View, Copy..., Restore.
-- **Properties** (scene 7) is a property sheet with the tabs General and Earlier versions. General: icon of 32 and a field with the name, a line, Type, Location, Size, Contains, a line, Changed, a line, then "Attributes:" with the check boxes "Keep after restart", "Include in repository" and "Encrypt contents", each with a short grey line below that says what it does ("Without this, it is erased when the computer restarts." and so on), and OK, Cancel, Apply at the bottom right.
+- **Properties** is a property sheet with the tabs General and Earlier versions. General: icon of 32 and a field with the name, a line, Type, Location, Size, Contains, a line, Changed, a line, then "Attributes:" with the check boxes "Keep after restart", "Include in repository" and "Encrypt contents", each with a short grey line below that says what it does ("Without this, it is erased when the computer restarts." and so on), and OK, Cancel, Apply at the bottom right.
 - **What is kept is normal and has no mark. What is temporary has a small badge on its icon** at the lower left, as shortcuts had their arrow: a white 11 px clock with a dark line (7 px on small icons). Temporary and kept items stand in one list in one order.
 - **Side pane** (large icons and details alike, about 176 px, white, its top fading from a very pale blue): the folder's icon of 32 and its name in 18 px bold, a fine navy line that fades out to the right, then text about the selection. Nothing selected: "Select an item to see more about it." and "13 items, 4 of them temporary." With a selection: name in bold, "Folder, 7 items", "Changed today 13:58", a blank line, the clock badge with "Temporary. It will be erased at the next restart." and the link "Keep after restart". At the bottom "See also" with links: Downloads, Projects, Trash.
 - **Large icons** of 32 in cells of about 92 x 74, label below in one or two lines, centered. Selected: the icon tinted navy, the label white on navy with a dotted line.
@@ -55,5 +51,5 @@ It works in one window: Back, Forward, Up, menu bar File, Edit, View, Tools, Hel
 ## Icons: one hand
 Seen from the front, turned a little to the left where that helps, light from the upper left. A fine outline of one pixel: a dark tone of the object's own color at the top and left, black or nearly black at the bottom and right. Fills in two to four tones or a short soft gradient, a white glint along the lit edges. Palette: folder yellow #FFF3B0 #FFDC73 #E8B13C #9C6E12; paper white, #E3ECF7, lines #7F93B5; beige machines #F2EFE6 #D8D3C4 #A39D8B; screens #0A246A to #5AA0E8; blue #2F62B8, green #3E9B46, red #C8372D, gold #F0B429, steel #8FA3B8. Crisp on the pixel grid: horizontal and vertical lines on whole pixels (shape-rendering="crispEdges" where it helps), slants drawn as clean steps or smooth shapes, never blurred. No thick cartoon outline, no isometric boxes, no flat modern glyphs, no emoji.
 Each icon is an SVG with viewBox "0 0 32 32" or "0 0 16 16". The small ones are drawn for their size, with less in them, and never just made smaller.
-The large ones are in `icons32.js`, the small ones in `icons16.js`. Doma needs more than this picture shows. The others follow the same rules and are only in [`crates/look/assets/icons`](../crates/look/assets/icons).
-The Doma logo stays as it is: `logo.js`, small without windows.
+They are all in [`crates/look/assets/icons`](../crates/look/assets/icons).
+The Doma logo stays as it is, small without windows.

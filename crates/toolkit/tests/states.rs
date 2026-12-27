@@ -1,5 +1,4 @@
-//! The controls in all their states, compared pixel by pixel with those of the design. `mock/states.html` puts the same
-//! controls at the same places, and `mock/states.sh` takes its picture, `mock/states.png`.
+//! The controls in all their states, compared pixel by pixel with those of the design in `design/states.png`.
 //!
 //! What differs is written into the folder `states` in the temporary folder of Cargo: what the toolkit draws, and the
 //! differences in red.
@@ -422,7 +421,7 @@ fn all_controls_look_as_in_the_design() {
     if let Ok(folder) = std::env::var("DOMA_PICTURES") {
         write_png(&drawn, std::path::Path::new(&folder).join("states.png")).unwrap();
     }
-    let design = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/mock/states.png");
+    let design = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/design/states.png");
     let design = image::open(design).unwrap().into_rgb8();
     let mut differences = image::RgbImage::new(design.width(), design.height());
     let mut report = Vec::new();

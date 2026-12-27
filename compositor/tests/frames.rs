@@ -155,10 +155,8 @@ fn as_designed(title: &str, outer: (i32, i32), scale: &str) -> (Desk, App) {
     (desk, app)
 }
 
-/// Compares a window with a picture of it in the design, which a browser has made. What is clear there is the inside of the
+/// Compares a window with a picture of it in the design that the owner approved. What is clear there is the inside of the
 /// window. The number of pixels that differ by more than a little is the answer.
-///
-/// The pictures are cut out of the scenes `work`, `properties` and `max` of `design/index.html`.
 fn compare(name: &str, ours: &Picture, (left, top): (i32, i32)) -> usize {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/design/{name}.png"));
     let design = image::open(&path).expect("the picture of the design");

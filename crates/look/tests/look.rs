@@ -58,59 +58,6 @@ fn it_says_what_the_design_says() {
     );
 }
 
-/// Every color of the approved design is in the look, apart from the insides of other people's apps.
-#[test]
-fn every_color_of_the_design_is_there() {
-    let css = fs::read_to_string(assets().join("../../../design/style.css"))
-        .expect("the design is there");
-    let (css, _) = css
-        .split_once("/* ---- Text and terminal")
-        .expect("the part about the terminal");
-    let ours = file().to_lowercase();
-    let mut missing: Vec<&str> = Vec::new();
-    for (at, _) in css.match_indices('#') {
-        let rest = &css[at + 1..];
-        let digits = rest.bytes().take_while(u8::is_ascii_hexdigit).count();
-        if digits == 6
-            && !rest[6..].starts_with(|c: char| c.is_alphanumeric())
-            && !ours.contains(&rest[..6].to_lowercase())
-        {
-            missing.push(&css[at..at + 7]);
-        }
-    }
-    // For icons that nobody has drawn yet.
-    missing.retain(|c| *c != "#E00000");
-    assert!(missing.is_empty(), "{missing:?}");
-}
-
-/// The design counts the frame and the title bar with the window: 8 across and 27 down.
-#[test]
-fn windows_open_as_large_as_in_the_design() {
-    let design = fs::read_to_string(assets().join("../../../design/windows.js"))
-        .expect("the design is there");
-    let open = &Look::built_in().size.open;
-    for (window, ours) in [
-        ("explorer", open.explorer),
-        ("props", open.properties),
-        ("changes", open.changes),
-        ("settings", open.settings),
-        ("about", open.about),
-        ("history", open.history),
-        ("software", open.software),
-    ] {
-        let (_, from) = design
-            .split_once(&format!("WIN.{window} = {{"))
-            .unwrap_or_else(|| panic!("the design has no window {window}"));
-        let (_, from) = from.split_once("size: [").expect("a size");
-        let (size, _) = from.split_once(']').expect("its end");
-        let size: Vec<f32> = size
-            .split(',')
-            .filter_map(|n| n.trim().parse().ok())
-            .collect();
-        assert_eq!(size, [ours[0] + 8.0, ours[1] + 27.0], "{window}");
-    }
-}
-
 #[test]
 fn states_change_only_what_they_name() {
     let look = Look::built_in();

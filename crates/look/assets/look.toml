@@ -754,7 +754,7 @@ language = [20, 16]
 button = 80
 
 
-# The size of a new window, without its frame: 8 less across and 27 less down than in design/windows.js
+# The size of a new window, without its frame, which adds 8 across and 27 down
 [size.open]
 explorer = [744, 413]
 properties = [404, 417]

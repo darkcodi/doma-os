@@ -12,7 +12,7 @@ Nothing right now. New questions go here, with a recommendation and the mileston
 
 | Decision | More |
 | --- | --- |
-| **The owner approved the look of an office PC of 2000 on 26 December 2026.** It replaces an earlier design. What Doma does stays the same, and how it looks and handles is new. Code follows the clickable picture | [The approved design](../design/README.md), [Design](DESIGN.md#the-approved-design) |
+| **The owner approved the look of an office PC of 2000 on 26 December 2026.** It replaces an earlier design. What Doma does stays the same, and how it looks and handles is new. The mock-up that showed it is gone, because the repository has no JavaScript: Doma itself is the picture now | [The approved design](../design/README.md), [Design](DESIGN.md#the-approved-design) |
 | The logo is a street of three houses, blue, yellow and red. The owner chose it on 25 December 2026. Read in Russian, *Doma* means "houses" | [Design](DESIGN.md#the-look) |
 | **The owner has the last word.** Doma starts with safe settings, and then does what its owner decides | [Vision](VISION.md#what-we-hold-to) |
 | Doma OS is one system with a desktop environment of its own, on NixOS. Other desktops, apps tied to them and other distributions aren't supported or tested, and Doma can't be added to an existing NixOS installation | [Vision](VISION.md#what-doma-leaves-out) |

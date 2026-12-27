@@ -1,7 +1,7 @@
 //! Lists, trees and icon views beside the design, pixel by pixel.
 //!
-//! The pictures in `design/` are cut out of `design/index.html`, made by a browser with `design/fonts.conf`: what is in
-//! the window of Explorer, without its bars and its side pane.
+//! The pictures in `design/` beside this file show what is in the window of Explorer, without its bars and its side pane. They
+//! come from the design that the owner approved.
 
 use std::path::Path;
 

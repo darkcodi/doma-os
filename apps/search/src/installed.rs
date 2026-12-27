@@ -189,7 +189,7 @@ impl Places {
     }
 }
 
-/// The apps that the look has a drawing for, by the names in `design/`.
+/// The apps that the look has a drawing for.
 const DRAWN: &[&str] = &[
     "audacity",
     "blender",

@@ -258,7 +258,7 @@ impl Gallery {
         ])
     }
 
-    /// The same window as in `design/`, to be laid beside it.
+    /// The window of History, made of nothing but controls.
     fn history(&self, cx: &ViewCx) -> View {
         const VERSIONS: [(&str, &str, &str, &str); 6] = [
             ("Today", "Warmer evenings", "desktop", "current"),

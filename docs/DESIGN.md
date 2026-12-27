@@ -4,9 +4,9 @@ How Doma looks and handles, what its apps do and what they say. [Architecture](A
 
 ## The approved design
 
-**The owner approved the design on 26 December 2026.** It is in [`design/`](../design/README.md): a picture of the desktop that clicks, in any browser. Its README has the rules for colors, edges, sizes, letters and icons. This page doesn't repeat them.
+**The owner approved the design on 26 December 2026.** [`design/`](../design/README.md) has the rules for colors, edges, sizes, letters and icons. This page doesn't repeat them.
 
-It has the spirit of an office PC of the year 2000: grey windows with a blue title, a bar at the bottom with a button for every window, one menu behind the **Doma** button, and Explorer for files. A change to the look goes into the picture first, and into the code once the owner has approved it. In the code, the look is data in [`crates/look`](../crates/look).
+It has the spirit of an office PC of the year 2000: grey windows with a blue title, a bar at the bottom with a button for every window, one menu behind the **Doma** button, and Explorer for files. A change to the look starts with real pictures of Doma to choose from, and goes into the code once the owner has chosen. In the code, the look is data in [`crates/look`](../crates/look).
 
 **What a change to the design must keep:**
 
@@ -17,7 +17,7 @@ It has the spirit of an office PC of the year 2000: grey windows with a blue tit
 - **It is all of one piece.** An old theme on top of a modern desktop would be something else.
 - **The icons, the logo and the words are Doma's own.** There is one look, and no dark mode.
 
-The rest of this page says what the desktop and its apps do. The sketches show what is in a window, and the picture shows how it looks. The sketches, the words on screen and the details of **Keep after restart**, **Try** and **History** are [proposed](DECISIONS.md#filled-in-by-these-docs).
+The rest of this page says what the desktop and its apps do. The sketches show what is in a window. The sketches, the words on screen and the details of **Keep after restart**, **Try** and **History** are [proposed](DECISIONS.md#filled-in-by-these-docs).
 
 ## How it should feel
 

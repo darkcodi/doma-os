@@ -1,7 +1,6 @@
 //! The approved design as data: colors, sizes, icons, fonts.
 //!
-//! The design is the mock in `design/`. Everything in it that is a value is in `assets/look.toml`, and everything that
-//! is a drawing is an SVG file beside it. [`LookPlace`] finds that folder and reads it. Nothing in here draws controls
+//! Its rules are in `design/`. Every value is in `assets/look.toml`, and every drawing is an SVG file beside it. [`LookPlace`] finds that folder and reads it. Nothing in here draws controls
 //! or knows about windows: that is the toolkit's part.
 //!
 //! ```

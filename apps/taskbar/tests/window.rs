@@ -255,7 +255,7 @@ fn it_looks_like_the_design() {
         let bounds = desk.app.node(id).bounds;
         (bounds.x, bounds.y, bounds.width, bounds.height)
     };
-    // As measured in design/index.html.
+    // As in the approved design.
     assert_eq!(place("taskbar.start"), (2.0, 4.0, 77.0, 34.0));
     assert_eq!(place("taskbar.window.0"), (234.0, 4.0, 180.0, 34.0));
     assert_eq!(place("taskbar.window.3"), (783.0, 4.0, 180.0, 34.0));
