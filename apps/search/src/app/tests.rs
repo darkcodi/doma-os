@@ -337,3 +337,29 @@ fn nothing_happens_at_rest() {
     let after = app.counts();
     assert_eq!((before.frames, before.views), (after.frames, after.views));
 }
+
+#[test]
+fn a_file_leads_to_its_folder() {
+    let (mut app, around) = open();
+    app.type_text("bl");
+    let file = (0..names(&app).len())
+        .find(|row| app.node(&ids::result(*row)).value.as_deref() == Some("file"))
+        .expect("a file fits");
+    app.right_click(&ids::result(file));
+    let menu: Vec<String> = app.open_menu().into_iter().map(|item| item.text).collect();
+    assert_eq!(menu, ["Open", "Open its folder"]);
+    look(&mut app, "file-menu");
+    app.click(&ids::its_folder(file));
+    assert!(app.windows().is_empty());
+    let opened = around.opened().pop().unwrap();
+    assert_eq!(opened.app, "explorer");
+    let files = opened.files;
+    assert!(files[0].starts_with("doma:explorer/show/~/"), "{files:?}");
+    // An app has no folder that anybody wants to see.
+    around.ask(&mut app, Input::Toggle);
+    app.type_text("blender");
+    let first = app.node(&ids::result(0)).value;
+    assert_eq!(first.as_deref(), Some("app"));
+    app.right_click(&ids::result(0));
+    assert!(app.open_menu().is_empty());
+}

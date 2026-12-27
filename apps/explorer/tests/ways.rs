@@ -142,3 +142,34 @@ fn a_name_that_cant_be_stays_and_one_that_is_the_same_does_nothing() {
     assert_eq!(text, "A name can't have a slash in it.");
     assert_eq!(more, "They keep their names.");
 }
+
+#[test]
+fn what_was_found_leads_to_its_folder() {
+    let mut s = Stage::new(&["walk.txt", "film/cuts/walk.mp4", "film/cuts/other"]);
+    s.open("~");
+    s.click("~", "explorer.search");
+    s.files.typed("~", "explorer.search.words", "walk");
+    s.click("~", "explorer.search.start");
+    s.choose("~", "film/cuts/walk.mp4", "explorer.open-its-folder");
+    let key = s.last().key.clone();
+    assert_eq!(s.title(&key), "cuts");
+    let chosen = |s: &Stage, key: &str| -> Vec<String> {
+        let chosen = s.folder(key).chosen().into_iter();
+        chosen.map(|entry| entry.shown_name()).collect()
+    };
+    assert_eq!(chosen(&s, &key), ["walk.mp4"]);
+    // The results are still there, also for something in the folder that was searched.
+    assert_eq!(s.folder("~").count(), 2);
+    s.choose("~", "walk.txt", "explorer.open-its-folder");
+    let key = s.last().key.clone();
+    assert_ne!(key, "~");
+    assert_eq!(
+        (s.title(&key), chosen(&s, &key)),
+        ("Home".into(), vec!["walk.txt".into()])
+    );
+    // It is only there for what was found.
+    assert!(
+        s.item(&key, "walk.txt", "explorer.open-its-folder")
+            .is_none()
+    );
+}

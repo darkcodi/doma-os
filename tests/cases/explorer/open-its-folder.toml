@@ -1,0 +1,63 @@
+# docs/DESIGN.md, "Explorer": what the search has found leads to its folder.
+schema = 1
+title = "A file that was found is shown in its folder"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["explorer", "~/Projects"]
+wait-ready = true
+
+[[step]]
+do = "press"
+keys = "F3"
+
+[[step]]
+do = "wait"
+target = { id = "explorer.search.words" }
+until = { focused = true }
+timeout-ms = 10000
+
+[[step]]
+do = "type"
+text = "script"
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[step]]
+do = "wait"
+target = { window = "explorer", role = "file", name = "script.txt" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { window = "explorer", role = "file", name = "script.txt" }
+button = "right"
+
+[[step]]
+do = "click"
+target = { id = "explorer.open-its-folder" }
+
+[[step]]
+do = "wait"
+target = { window = "explorer", role = "file", name = "script.txt" }
+timeout-ms = 10000
+
+[[step]]
+do = "wait"
+target = { window = "explorer", id = "explorer.status" }
+until = { name = "2 items" }
+timeout-ms = 10000
+
+# It is the one that is selected.
+[[step]]
+do = "press"
+keys = "F2"
+
+[[expect]]
+do = "wait"
+target = { window = "explorer", id = "explorer.rename.name" }
+until = { value = "script.txt" }
+timeout-ms = 10000

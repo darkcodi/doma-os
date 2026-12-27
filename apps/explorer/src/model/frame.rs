@@ -211,7 +211,11 @@ impl Explorer {
     /// Shows a place, in the window that is there already or in a new one.
     pub fn open_place(&mut self, place: Place) {
         self.ask_again_what_is_kept();
-        let there = |window: &Window| window.key != DESK && window.place().as_ref() == Some(&place);
+        // One that searches shows something else.
+        let there = |window: &Window| {
+            let searches = matches!(&window.what, Show::Folder(folder) if folder.finding.is_some());
+            window.key != DESK && !searches && window.place().as_ref() == Some(&place)
+        };
         if let Some(at) = self.windows.iter().position(there) {
             let window = self.windows.remove(at);
             self.raise = Some(window.key.clone());

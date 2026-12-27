@@ -18,6 +18,11 @@ pub fn result(row: usize) -> String {
     format!("search.result.{row}")
 }
 
+/// In the menu of a file: where it is.
+pub fn its_folder(row: usize) -> String {
+    format!("search.open-its-folder.{row}")
+}
+
 /// The row that an ID belongs to.
 pub fn row(id: &str) -> Option<usize> {
     id.strip_prefix("search.result.")?.parse().ok()

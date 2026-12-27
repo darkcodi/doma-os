@@ -247,6 +247,9 @@ impl Explorer {
         let chosen = folder.chosen();
         let mut items = vec![Item::new("explorer.open", "Open", "").bold()];
         items.extend(self.open_with_item(key));
+        if folder.finding.is_some() {
+            items.push(Item::new("explorer.open-its-folder", "Open its folder", ""));
+        }
         if chosen.iter().any(|entry| entry.folder) {
             items.push(Item::new(
                 "explorer.open-in-new-window",

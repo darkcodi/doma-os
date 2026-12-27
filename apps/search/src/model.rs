@@ -65,6 +65,8 @@ pub enum Input {
     Point(usize),
     /// `Return`, or a click on a row.
     Choose(Option<usize>),
+    /// Shows where the file or folder in this row is, instead of opening it.
+    ShowPlace(usize),
 
     Apps(Vec<App>),
     Offers(Vec<Offer>),
@@ -356,6 +358,7 @@ impl Model {
             }
             Input::Point(_) => {}
             Input::Choose(row) => self.choose(row, &mut effects),
+            Input::ShowPlace(row) => self.show_place(row, &mut effects),
 
             Input::Apps(apps) => {
                 self.apps = Apps::new(apps);
@@ -521,6 +524,31 @@ impl Model {
             self.at = (self.at as i64 + i64::from(by)).rem_euclid(rows) as usize;
             self.moved = true;
         }
+    }
+
+    /// The file or folder in a row.
+    pub fn file_in(&self, row: usize) -> Option<&str> {
+        let row = self.rows.get(row)?;
+        match &row.act {
+            Act::Open { files, .. } if matches!(row.kind, Kind::File | Kind::Folder) => {
+                files.first().map(String::as_str)
+            }
+            _ => None,
+        }
+    }
+
+    /// Explorer opens the folder that something is in, and selects it there.
+    fn show_place(&mut self, row: usize, effects: &mut Vec<Effect>) {
+        let Some(file) = self.file_in(row).filter(|_| self.open) else {
+            return;
+        };
+        let files = vec![format!("doma:explorer/show/{file}")];
+        self.close(effects);
+        effects.push(Effect::Open {
+            app: "explorer".into(),
+            files,
+            name: "Doma Explorer".into(),
+        });
     }
 
     fn choose(&mut self, row: Option<usize>, effects: &mut Vec<Effect>) {

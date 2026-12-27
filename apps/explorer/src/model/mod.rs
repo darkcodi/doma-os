@@ -343,14 +343,33 @@ impl Explorer {
         else {
             return;
         };
-        let name = name.to_owned();
+        self.show_in_folder(folder, [name.to_owned()].into());
+    }
+
+    /// Where these are: their folder shows, in a window that is there or in a new one, with them selected.
+    fn show_in_folder(&mut self, folder: PathBuf, names: BTreeSet<OsString>) {
+        let is_it = |open: &&mut Folder| open.path == folder && open.finding.is_none();
         self.open_folder(&folder);
-        for open in self.folders_mut().filter(|open| open.path == folder) {
-            if open.entry(&name).is_some() {
-                open.select([name.clone()]);
+        for open in self.folders_mut().filter(is_it) {
+            if names.iter().all(|name| open.entry(name).is_some()) {
+                open.select(names.clone());
             } else {
-                open.select_next = [name.clone()].into();
+                open.select_next.clone_from(&names);
             }
+        }
+    }
+
+    /// Where the search has found something. What it found stays open beside it.
+    fn open_its_folder(&mut self, key: &str) {
+        let mut folders: BTreeMap<PathBuf, BTreeSet<OsString>> = BTreeMap::new();
+        for path in self.chosen(key) {
+            if let (Some(folder), Some(name)) = (path.parent(), path.file_name()) {
+                let names = folders.entry(folder.to_owned()).or_default();
+                names.insert(name.to_owned());
+            }
+        }
+        for (folder, names) in folders {
+            self.show_in_folder(folder, names);
         }
     }
 
@@ -768,6 +787,7 @@ impl Explorer {
                 }
             }
             "explorer.open" => self.open_chosen(key),
+            "explorer.open-its-folder" => self.open_its_folder(key),
             "explorer.try-again" => {
                 self.ask_again_what_is_kept();
                 if let Some(path) = self.folder(key).map(|folder| folder.path.clone()) {

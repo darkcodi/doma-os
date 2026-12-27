@@ -11,9 +11,9 @@ use crate::rank::Kind;
 use crate::sum::Notation;
 use doma_desktop::{Commands, LockState, ToCompositor, ToProgram, Topic, WindowAction};
 use doma_toolkit::{
-    App, AppInfo, Bar, BarKeyboard, Cx, Event, Extent, Fit, Icon, Key, Kit, Layer, Paint, Part,
-    Picture, RichText, Start, Type, Value, View, ViewCx, What, WindowSpec, button, column, framed,
-    icon, icon_as, image, label, paragraph, rich, row, search_field, text,
+    App, AppInfo, Bar, BarKeyboard, Cx, Event, Extent, Fit, Icon, Key, Kit, Layer, MenuItem, Paint,
+    Part, Picture, RichText, Start, Type, Value, View, ViewCx, What, WindowSpec, button, column,
+    framed, icon, icon_as, image, label, paragraph, rich, row, search_field, text,
 };
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -173,6 +173,10 @@ impl<A: Around> Search<A> {
             .name(row_of.name.as_str())
             .value(value(row_of.kind))
             .selected(chosen);
+        let view = match self.model.file_in(at) {
+            Some(_) => view.with_menu(),
+            None => view,
+        };
         if at == 0 && self.model.has_best() {
             let name = cut(text(row_of.name.as_str()).text(Type::Title), row_of.kind);
             let words = column([name, text(about(row_of)).ink(soft)]).grow();
@@ -334,6 +338,17 @@ impl<A: Around> App for Search<A> {
             .width(size.width)
     }
 
+    /// What a file can do besides opening.
+    fn menu(&self, _: &str, id: &str) -> Vec<MenuItem> {
+        let row = ids::row(id).filter(|row| self.model.file_in(*row).is_some());
+        row.map_or_else(Vec::new, |row| {
+            vec![
+                MenuItem::new(ids::result(row), "Open").bold(),
+                MenuItem::new(ids::its_folder(row), "Open its folder"),
+            ]
+        })
+    }
+
     fn event(&mut self, event: Event, cx: &mut Cx<Msg>) {
         let input = match (event.id.as_str(), event.what) {
             (ids::INPUT, What::Change(Value::Text(typed))) => Input::Type(typed),
@@ -344,9 +359,13 @@ impl<A: Around> App for Search<A> {
             (_, What::Key(press)) if press.is(Key::Down) => Input::Move(1),
             (_, What::Key(press)) if press.is(Key::Up) => Input::Move(-1),
             (ids::RESULTS, What::Part(row)) => Input::Point(row),
-            (id, What::Activate) => match ids::row(id) {
-                Some(row) => Input::Choose(Some(row)),
-                None => return,
+            (id, What::Activate) => match (ids::row(id), id.rsplit_once('.')) {
+                (Some(row), _) => Input::Choose(Some(row)),
+                (None, Some(("search.open-its-folder", row))) => match row.parse() {
+                    Ok(row) => Input::ShowPlace(row),
+                    Err(_) => return,
+                },
+                _ => return,
             },
             _ => return,
         };

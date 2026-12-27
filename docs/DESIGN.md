@@ -218,6 +218,8 @@ You have the last word, even about your SSH keys.
 
 **Columns.** In the details, a right-click on the names of the columns says which of them show. All but the name can go, and **Items** and **Created** are there besides the usual ones. That counts for every window, as their widths do.
 
+**Search** looks for names, in the folder and in everything below it. **Open its folder**, in the menu of what it found, shows the file in its folder, in a window beside the search. The Search of the Start menu has the same.
+
 **Deleting** puts files into the Trash. `Shift+Delete` erases them for good, after a question that says how many they are. It never goes on to another drive that is open in the folder.
 
 **Undo** takes back the last step: a new name, a move, a copy, a new folder, or what went to the Trash or came out of it. What was replaced comes back from the Trash. Some steps can't be taken back, such as merging two folders. The menu says so then, as in **Can't undo merging**, and never offers the step before, which was about something else.
