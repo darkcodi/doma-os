@@ -158,8 +158,8 @@ impl View {
         self.with_control::<Field>(|field| field.select = Some(range))
     }
 
-    /// The click that brings the keyboard selects the whole text, and only the next one puts the cursor somewhere. For an
-    /// address, which is mostly replaced.
+    /// The click that brings the keyboard selects the whole text, and only the next one puts the cursor somewhere. The same
+    /// after `Return`, and when the app shows another text. For an address, which is mostly replaced.
     pub fn click_selects_all(self) -> View {
         self.with_control::<Field>(|field| field.whole = true)
     }
@@ -198,6 +198,7 @@ impl Field {
             secret: self.kind == FieldKind::Password,
             fixed: self.fixed,
             lines: false,
+            whole: self.whole,
         }
     }
 

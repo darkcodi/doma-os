@@ -874,8 +874,10 @@ fn a_click_in_an_address_selects_all_of_it_and_the_next_one_puts_the_cursor() {
             ])
         }
         fn event(&mut self, event: Event, _: &mut Cx<()>) {
-            if let What::Change(Value::Text(text)) = event.what {
-                self.0 = text;
+            match event.what {
+                What::Change(Value::Text(text)) => self.0 = text,
+                What::Submit => self.0.make_ascii_uppercase(),
+                _ => {}
             }
         }
     }
@@ -889,4 +891,19 @@ fn a_click_in_an_address_selects_all_of_it_and_the_next_one_puts_the_cursor() {
     app.press("End");
     app.type_text("/x");
     assert_eq!(app.node("address").value.as_deref(), Some("/tmp/x"));
+
+    // It still has the keyboard after going there. The next address takes the place of this one, with a click or without.
+    for (goes, click) in [("/x", true), ("/y", false), ("/Z", true), ("/a", false)] {
+        app.press("Return");
+        if click {
+            app.click("address");
+        }
+        app.type_text(goes);
+        assert_eq!(app.node("address").value.as_deref(), Some(goes));
+    }
+    // A click while somebody types puts the cursor.
+    app.click("address");
+    app.press("End");
+    app.type_text("b");
+    assert_eq!(app.node("address").value.as_deref(), Some("/ab"));
 }

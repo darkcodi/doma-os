@@ -26,12 +26,14 @@ pub(super) struct Rules {
     pub fixed: bool,
     /// `Return` begins a new line.
     pub lines: bool,
+    /// It is mostly replaced as a whole, as an address is.
+    pub whole: bool,
 }
 
 /// What a field remembers.
 #[derive(Debug, Default)]
 pub(super) struct Edit {
-    /// It got the keyboard, and nobody has clicked in it since.
+    /// It got the keyboard or something new to show, and nobody has clicked or typed in it since.
     pub fresh: bool,
     pub text: String,
     /// What the app showed last.
@@ -106,7 +108,10 @@ impl Edit {
         self.text = shown.to_string();
         self.history.forget();
         self.version += 1;
-        if at_end {
+        if rules.whole {
+            self.select(0, self.text.len());
+            self.fresh = true;
+        } else if at_end {
             self.select(self.text.len(), self.text.len());
         } else {
             let (anchor, head) = (self.fit(self.anchor), self.fit(self.head.index));
@@ -432,6 +437,7 @@ pub(super) fn input(
     let before = edit.text.clone();
     let taken = handle(&mut edit, rules, hand, first, input, cx);
     if edit.text != before {
+        edit.fresh = false;
         tell(&edit.text, cx);
     }
     if taken && cx.is_focused() && !matches!(input, Input::Blur) {
@@ -482,7 +488,7 @@ fn handle(
                 // Typing replaces what is there. A click puts the cursor somewhere right after this.
                 edit.select(0, edit.text.len());
             }
-            edit.fresh = !returned;
+            edit.fresh |= !returned;
             true
         }
         Input::Blur => {
@@ -553,6 +559,11 @@ fn handle(
             edit.preedit.is_some() || act(edit, rules, hand, deed, press.mods.shift, cx)
         }
         Input::Unused(press) if press.key == Key::Return && !rules.fixed => {
+            if rules.whole {
+                // The next one replaces it, whether somebody clicks first or not.
+                edit.select(0, edit.text.len());
+                edit.fresh = true;
+            }
             cx.tell(What::Submit);
             true
         }

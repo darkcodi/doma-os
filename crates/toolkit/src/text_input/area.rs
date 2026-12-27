@@ -143,6 +143,7 @@ impl LongText {
             secret: false,
             fixed: self.fixed,
             lines: true,
+            whole: false,
         }
     }
 
