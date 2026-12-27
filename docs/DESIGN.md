@@ -186,6 +186,8 @@ Explorer shows your folders in one window, and a double-click opens a folder in 
 
 **Kept or temporary.** Everything that Doma erases at the next restart has a small clock on its icon. Everything else is kept and has no mark. All of it stands in one list, in one order. Text says the same: at the left about what you selected, in the status bar as a number, and in the details as **Kept** or **Erased**, below **After restart**.
 
+**Links.** The icon of a link has a small arrow, at the lower left or, if the clock is there, at the lower right. If what it leads to isn't there, its name is pale in a window, and opening it says so and offers to delete the link.
+
 | State | Meaning | Value in tests |
 | --- | --- | --- |
 | Temporary | Gone after the next restart | `temporary` |

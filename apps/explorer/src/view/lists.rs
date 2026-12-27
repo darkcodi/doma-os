@@ -1,6 +1,6 @@
 //! What is in the computer, in the Trash, and in what was cleared away.
 
-use super::folder::{LIST, icon_of};
+use super::folder::{LIST, icon_of, picture};
 use crate::disk::trash::Trashed;
 use crate::home::shown;
 use crate::kinds::{Kind, kind_of};
@@ -96,10 +96,16 @@ pub fn trash(files: &Explorer, list: &TrashList, cx: &ViewCx) -> Parts {
             let deleted =
                 deleted.and_then(|time| cx.now().time_zone().to_zoned_datetime(time).ok());
             let deleted = deleted.map(|time| now.moment(time.timestamp().as_second()));
+            let icon = Icon {
+                name: icon_of(one.kind).into(),
+                size: cx.look().size.icon_small,
+                temporary: false,
+                dims: true,
+            };
             let row = columns.row(
                 cx,
                 [
-                    named(icon_of(one.kind), name.as_str(), false),
+                    named_with(picture(icon, one.link), name.as_str()),
                     text(from.unwrap_or_default()),
                     text(size),
                     text(one.kind.words()),

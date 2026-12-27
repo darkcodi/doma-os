@@ -20,6 +20,7 @@ pub struct Thing_ {
     name: String,
     icon: String,
     temporary: bool,
+    link: bool,
     folder: bool,
     /// It lies in `~/Desktop`, and isn't always there.
     file: bool,
@@ -40,6 +41,7 @@ fn all(files: &Explorer, folder: &Folder) -> Vec<Thing_> {
     let fixed = files.fixed().into_iter().map(|fixed| Thing_ {
         key: fixed.key(),
         temporary: false,
+        link: false,
         file: false,
         folder: fixed.thing == Thing::Trash || files.folder_of(&fixed.thing).is_some(),
         name: fixed.name,
@@ -53,6 +55,7 @@ fn all(files: &Explorer, folder: &Folder) -> Vec<Thing_> {
             kind => kind.icon().into(),
         },
         temporary: folder.state_of(&entry.name).0.is_temporary(),
+        link: entry.link.is_some(),
         folder: entry.folder,
         file: true,
     });
@@ -231,15 +234,16 @@ fn icon_view(
 ) -> View {
     let sizes = &cx.look().size.desk;
     let selected = selection.contains(at);
-    let picture = icon_as(Icon {
+    let icon = Icon {
         name: one.icon.clone(),
         size: cx.look().size.icon,
         temporary: one.temporary,
         dims: true,
-    })
-    // In the middle, and if that is between two pixels, further right. The name as well.
-    .margins(0.0, 0.0, 0.0, 1.0)
-    .selected(selected);
+    };
+    let picture = super::folder::picture(icon, one.link)
+        // In the middle, and if that is between two pixels, further right. The name as well.
+        .margins(0.0, 0.0, 0.0, 1.0)
+        .selected(selected);
     let name = Name {
         text: one.name.clone(),
         // Of several, each has its two lines.

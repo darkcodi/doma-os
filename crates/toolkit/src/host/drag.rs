@@ -7,7 +7,7 @@ use crate::{
     control::Input,
     control::{Control, MeasureCx, Space},
     controls::{
-        Icon, icon_as,
+        Icon, icon_as, link_icon,
         signs::{self, Sign},
         text,
     },
@@ -243,12 +243,16 @@ impl Host {
             parts.push(View::of("", crate::Role::None, Shown(sign)).rigid());
         }
         if !carried.icon.is_empty() {
-            parts.push(icon_as(Icon {
+            let icon = Icon {
                 name: carried.icon.clone(),
                 size: self.look.size.icon_small,
                 temporary: carried.temporary,
                 dims: false,
-            }));
+            };
+            parts.push(match carried.link {
+                true => link_icon(icon),
+                false => icon_as(icon),
+            });
         }
         parts.push(
             text(carried.words.as_str())

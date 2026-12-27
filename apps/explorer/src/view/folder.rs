@@ -44,6 +44,14 @@ pub fn icon_for(home: &Home, folder: &Folder, entry: &Entry, kind: Kind) -> &'st
     }
 }
 
+/// An icon with everything on it that says something about the file: the clock, and the arrow of a link.
+pub fn picture(icon: Icon, link: bool) -> View {
+    match link {
+        true => link_icon(icon),
+        false => icon_as(icon),
+    }
+}
+
 /// What the files in a window are drawn with.
 pub struct Drawing<'a> {
     pub files: &'a Explorer,
@@ -120,20 +128,18 @@ impl Drawing<'_> {
 
     /// The icon of 16 and the name, or the field for it.
     fn named(&self, entry: &Entry, row_: &Row, cx: &ViewCx) -> View {
-        let icon = icon_for(self.files.home(), self.folder, entry, row_.kind);
+        let icon = Icon {
+            name: icon_for(self.files.home(), self.folder, entry, row_.kind).into(),
+            size: cx.look().size.icon_small,
+            temporary: row_.temporary,
+            dims: true,
+        };
+        let icon = picture(icon, row_.link);
         match self.field(entry, cx) {
-            None => named(icon, row_.name.as_str(), row_.temporary)
+            None => named_with(icon, row_.name.as_str())
                 .encrypted(row_.repo == "Encrypted")
                 .when(row_.cut || row_.broken, View::soft),
-            Some(field) => {
-                let icon = icon_as(Icon {
-                    name: icon.into(),
-                    size: cx.look().size.icon_small,
-                    temporary: row_.temporary,
-                    dims: true,
-                });
-                renamed(icon, field)
-            }
+            Some(field) => renamed(icon, field),
         }
     }
 
@@ -178,26 +184,29 @@ impl Drawing<'_> {
             temporary: row_.temporary,
             dims: true,
         };
-        let picture = match row_.kind {
+        let shown = match row_.kind {
             Kind::Image => {
                 let path = self.folder.path.join(&entry.name);
                 let changed = Duration::from_secs(entry.changed.try_into().unwrap_or(0));
                 let changed = SystemTime::UNIX_EPOCH + changed;
                 match self.small.get(cx, &path, changed, size) {
-                    Some(picture) => {
-                        let badge = row_
+                    Some(small) => {
+                        let clock = row_
                             .temporary
                             .then(|| icon("badge-clock", size).at(0.0, 0.0));
-                        stack([thumbnail(Some(picture), icon_)]).children(badge)
+                        let arrow = row_.link.then(|| link_arrow(size, row_.temporary));
+                        stack([thumbnail(Some(small), icon_)])
+                            .children(clock)
+                            .children(arrow)
                     }
-                    None => icon_as(icon_),
+                    None => picture(icon_, row_.link),
                 }
             }
-            _ => icon_as(icon_),
+            _ => picture(icon_, row_.link),
         };
         let cell = match self.field(entry, cx) {
-            Some(field) => renamed_cell(picture, field, cx),
-            None => picture_cell(picture, &row_.name, cx),
+            Some(field) => renamed_cell(shown, field, cx),
+            None => picture_cell(shown, &row_.name, cx),
         };
         cell.when(row_.cut || row_.broken, View::soft)
     }

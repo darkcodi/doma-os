@@ -541,6 +541,7 @@ impl<W: World> ExplorerApp<W> {
                 Carried::files(paths)
                     .icon(folder::icon_of(first.kind))
                     .temporary(folder.state_of(&first.name).0.is_temporary())
+                    .link(first.link.is_some())
                     .words(crate::home::shown(&first.name))
             }
             None => {

@@ -8,6 +8,7 @@ use super::transfer::{self, Answer, Order, Progress, Question, Talk, What};
 use super::{Trouble, exists, free_name, is_folder, look, rename_new};
 use crate::home::Home;
 use crate::kinds::{self, Kind};
+use rustix::fs::FileType;
 use rustix::io::Errno;
 use std::ffi::{OsStr, OsString};
 use std::fs;
@@ -32,6 +33,7 @@ pub struct Trashed {
     pub deleted: String,
     pub kind: Kind,
     pub folder: bool,
+    pub link: bool,
     pub size: u64,
     /// How many things are in a folder.
     pub items: Option<u64>,
@@ -428,6 +430,7 @@ impl Talk for Quiet {
 
 fn describe(trash: &Path, file: &OsStr, stat: &rustix::fs::Stat) -> Trashed {
     let folder = is_folder(stat);
+    let link = FileType::from_raw_mode(stat.st_mode) == FileType::Symlink;
     Trashed {
         trash: trash.to_owned(),
         file: file.to_owned(),
@@ -436,9 +439,11 @@ fn describe(trash: &Path, file: &OsStr, stat: &rustix::fs::Stat) -> Trashed {
         kind: if folder {
             Kind::Folder
         } else {
-            kinds::kind_of(&file.to_string_lossy(), stat.st_mode & 0o111 != 0)
+            // Everybody may run a link, but it is no program.
+            kinds::kind_of(&file.to_string_lossy(), !link && stat.st_mode & 0o111 != 0)
         },
         folder,
+        link,
         size: stat.st_size.try_into().unwrap_or(0),
         items: None,
         rules: None,

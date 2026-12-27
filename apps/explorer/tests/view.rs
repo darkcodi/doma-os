@@ -957,6 +957,81 @@ fn of_two_versions_of_a_day_the_question_names_the_newer_one() {
     );
 }
 
+/// Every picture of a link says that it is one, and says it in a corner of the icon.
+#[test]
+fn a_link_has_an_arrow_wherever_it_shows() {
+    const DATA: Data = &[
+        ("Kept/", 0, "24 10:00"),
+        ("Kept/a.txt", 1_000, "24 10:00"),
+        ("Desktop/", 0, "24 10:00"),
+        ("Desktop/a.txt", 1_000, "24 10:00"),
+        ("Scratch/", 0, "24 10:00"),
+        ("Scratch/a.txt", 1_000, "24 10:00"),
+    ];
+    /// How many pixels of a file are different once it is a link.
+    fn changed(s: &mut Screen, window: &str, link: &Path) -> usize {
+        let list = if window == "desktop" {
+            window
+        } else {
+            "explorer"
+        };
+        let id = format!("{list}.item.a.txt");
+        s.app.wait_until("the file shows", |app| app.has(&id));
+        let look = |app: &mut Harness<ExplorerApp<Fake>>| {
+            let place = app.node(&id).bounds;
+            let picture = app.picture_of(window);
+            let (from, to) = (place.x as u32, (place.x + place.width) as u32);
+            // The clock of a small icon hangs below it, and so does the arrow beside it.
+            let rows = place.y as u32..(place.y + place.height) as u32 + 1;
+            let all = rows.flat_map(|y| (from..to).map(move |x| (x, y)));
+            all.map(|(x, y)| picture.pixel(x, y)).collect::<Vec<_>>()
+        };
+        let file = look(&mut s.app);
+        fs::rename(link, link.with_file_name(".b.txt")).unwrap();
+        std::os::unix::fs::symlink(".b.txt", link).unwrap();
+        s.app
+            .wait_until("the arrow shows", |app| app.has(&id) && look(app) != file);
+        s.look("arrow");
+        let arrow = look(&mut s.app);
+        fs::rename(link.with_file_name(".b.txt"), link).unwrap();
+        s.app.wait_until("it is a file again", |app| {
+            app.has(&id) && look(app) == file
+        });
+        arrow.iter().zip(&file).filter(|(a, b)| a != b).count()
+    }
+    for (folder, kept) in [("Kept", true), ("Scratch", false)] {
+        let mut s = screen("links", DATA, &[&format!("~/{folder}")], |service| {
+            service.keeps(&["~/Kept", "~/Desktop"]);
+        });
+        let link = s.home.join(folder).join("a.txt");
+        let window = s.app.windows()[0].key.clone();
+        for (view, size) in [
+            ("large-icons", 11),
+            ("small-icons", 8),
+            ("list", 8),
+            ("details", 8),
+        ] {
+            let command = format!("explorer.view.{view}");
+            s.app.invoke(&window, &command, "click", None).unwrap();
+            s.app.wait();
+            let count = changed(&mut s, &window, &link);
+            // Most of the square is on the white ground or on a white sheet.
+            assert!(
+                (size * 3..=size * size).contains(&count),
+                "{view}, kept: {kept}: {count}"
+            );
+        }
+    }
+    let mut s = desk("links-desktop", DATA);
+    let link = s.home.join("Desktop/a.txt");
+    s.app.wait_until("the wallpaper is there", |app| {
+        let picture = app.picture_of("desktop");
+        picture.pixel(0, 0) != picture.pixel(picture.width - 1, 0)
+    });
+    let count = changed(&mut s, "desktop", &link);
+    assert!((33..=121).contains(&count), "{count}");
+}
+
 #[test]
 fn a_file_is_sent_to_another_device() {
     let mut s = home("send");

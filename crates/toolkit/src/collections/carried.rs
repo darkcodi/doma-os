@@ -42,6 +42,8 @@ pub struct Carried {
     pub icon: String,
     /// Shows the icon as that of something temporary.
     pub temporary: bool,
+    /// Shows the icon as that of a link.
+    pub link: bool,
     /// Beside the icon, such as a name or `3 items`.
     pub words: String,
 }
@@ -94,6 +96,11 @@ impl Carried {
 
     pub fn temporary(mut self, temporary: bool) -> Carried {
         self.temporary = temporary;
+        self
+    }
+
+    pub fn link(mut self, link: bool) -> Carried {
+        self.link = link;
         self
     }
 

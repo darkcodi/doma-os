@@ -41,6 +41,28 @@ pub fn icon_as(icon: Icon) -> View {
     View::of("", crate::view::Role::None, icon)
 }
 
+/// The icon of a link: like that of what it leads to, with a small arrow at the lower left. If the clock is there, the arrow
+/// is at the lower right.
+#[track_caller]
+pub fn link_icon(icon: Icon) -> View {
+    let mut arrow = link_arrow(icon.size, icon.temporary);
+    if icon.temporary && icon.dims && icon.size <= 16.0 {
+        // As far down as the clock.
+        arrow = arrow.at(0.0, 1.0);
+    }
+    crate::stack([icon_as(icon), arrow]).rigid()
+}
+
+/// The arrow alone, to lie on a picture of this size in a [`stack`](crate::stack).
+#[track_caller]
+pub fn link_arrow(size: f32, beside_clock: bool) -> View {
+    let name = match beside_clock {
+        true => "badge-link-beside",
+        false => "badge-link",
+    };
+    icon(name, size).at(0.0, 0.0)
+}
+
 fn rigid() -> Lay {
     Lay {
         shrink: Some(0.0),

@@ -64,7 +64,7 @@ fn there_is_an_icon_for_everything_the_apps_show() {
         tray-sun-1 tray-sun-2 tray-sun-3 tray-moon-1 tray-moon-2 tray-moon-3 \
         tray-battery tray-battery-high tray-battery-half tray-battery-low \
         tray-battery-empty tray-battery-charging tray-changes tray-screen tray-tailscale tailscale badge-exit badge-problem badge-warning badge-off \
-        properties scan";
+        badge-link badge-link-beside properties scan";
     let missing: Vec<_> = wanted
         .split_whitespace()
         .filter(|name| !there.contains(name))
@@ -152,6 +152,31 @@ fn what_is_temporary_has_a_clock_at_the_lower_left() {
         assert!(changed.len() > 20);
         let inside = |(x, y): &(u32, u32)| *x < reach && *y >= stays.height - reach;
         assert!(changed.iter().all(inside), "at {size}");
+    }
+}
+
+/// Rows and columns that a drawing covers: from where, and to where.
+fn reach(picture: &Picture) -> [u32; 4] {
+    let there = (0..picture.width * picture.height)
+        .map(|i| (i % picture.width, i / picture.width))
+        .filter(|(x, y)| picture.pixel(*x, *y)[3] > 0);
+    there.fold([u32::MAX, u32::MAX, 0, 0], |[l, t, r, b], (x, y)| {
+        [l.min(x), t.min(y), r.max(x + 1), b.max(y + 1)]
+    })
+}
+
+#[test]
+fn the_arrow_of_a_link_is_in_the_corner_of_the_clock_or_beside_it() {
+    let mut icons = icons();
+    for (size, side, clock) in [(16.0, 8, 9), (24.0, 9, 9), (32.0, 11, 12), (48.0, 16, 18)] {
+        let whole = size as u32;
+        let mut at = |name| reach(&icons.icon(name, size, 1.0, NORMAL));
+        assert_eq!(at("badge-link"), [0, whole - side, side, whole]);
+        assert_eq!(
+            at("badge-link-beside"),
+            [whole - side, whole - side, whole, whole]
+        );
+        assert!(at("badge-clock")[2] <= clock + 1, "at {size}");
     }
 }
 

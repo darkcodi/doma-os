@@ -132,6 +132,7 @@ pub struct Row {
     /// The name of its icon.
     pub icon: &'static str,
     pub folder: bool,
+    pub link: bool,
     pub temporary: bool,
     /// `Kept`, `Erased`, or nothing if the profile has no say here.
     pub after_restart: &'static str,
@@ -1081,6 +1082,7 @@ impl Chooser {
             type_: entry.kind.words(),
             kind,
             folder: entry.folder,
+            link: entry.link.is_some(),
             temporary: lasting.is_temporary(),
             after_restart: match lasting {
                 Lasting::Unknown | Lasting::Elsewhere => "",

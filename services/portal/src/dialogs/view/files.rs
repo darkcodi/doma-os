@@ -600,7 +600,17 @@ impl Files {
 
 /// The icon and the name of a file.
 fn named_row(file: &Row) -> View {
-    named(file.icon, file.name.as_str(), file.temporary).encrypted(file.repo == "Encrypted")
+    let icon = Icon {
+        name: file.icon.into(),
+        size: 16.0,
+        temporary: file.temporary,
+        dims: true,
+    };
+    let icon = match file.link {
+        true => link_icon(icon),
+        false => icon_as(icon),
+    };
+    named_with(icon, file.name.as_str()).encrypted(file.repo == "Encrypted")
 }
 
 /// The cells of a file, in the words of Explorer.

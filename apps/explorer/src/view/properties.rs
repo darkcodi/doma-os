@@ -79,13 +79,13 @@ pub fn icon_of(files: &Explorer, properties: &Properties) -> &'static str {
 
 fn picture(files: &Explorer, properties: &Properties) -> View {
     let one = properties.one();
-    icon_as(Icon {
+    let icon = Icon {
         name: icon_of(files, properties).into(),
         size: 32.0,
         temporary: one.is_some_and(|one| files.state(&one.path).0.is_temporary()),
         dims: false,
-    })
-    .rigid()
+    };
+    super::folder::picture(icon, one.is_some_and(|one| one.link.is_some())).rigid()
 }
 
 /// Names and values. An empty value is left out. The ID of each is `properties.` and what it is called here.
