@@ -108,7 +108,7 @@ The helpers that run as root treat every request as hostile. A change there need
 
 ## Apps
 
-What an app decides is in its library and is tested without a window. How it looks and answers is tested with the toolkit's harness, also without a display.
+What an app decides is in its library and is tested without a window. How it looks and answers is tested with the toolkit's harness, also without a display. Such a test also fails if a window it shows has [a mistake in its layout](docs/TESTING.md#the-layout-review) at any scale.
 
 | Folder | Package | What it is |
 | --- | --- | --- |

@@ -4,6 +4,7 @@
 //! clock stands still until a test moves it, and every picture is the same on every computer.
 
 use std::{
+    collections::BTreeSet,
     path::Path,
     sync::{Arc, Condvar, Mutex, PoisonError},
     time::{Duration, Instant},
@@ -204,6 +205,7 @@ impl<A: App> Harness<A> {
             }
             if self.host.is_settled() && !self.host.wants_something() {
                 self.place_menus();
+                self.look_over();
                 return;
             }
         }
@@ -212,9 +214,77 @@ impl<A: App> Harness<A> {
         );
     }
 
+    /// Fails if something in the open windows looks wrong. See [`Harness::review`].
+    fn look_over(&mut self) {
+        // The other tests of the same program begin with the same windows.
+        static FINE: Mutex<BTreeSet<u64>> = Mutex::new(BTreeSet::new());
+        if !self.reviews || std::env::var_os("DOMA_REVIEW").is_some_and(|word| word == "off") {
+            return;
+        }
+        let ids: Vec<WinId> = self.host.wins.iter().map(|win| win.id).collect();
+        for id in ids {
+            let fine = || FINE.lock().unwrap_or_else(PoisonError::into_inner);
+            let Some(state) = self.host.win(id).map(|win| win.fingerprint(self.info.id)) else {
+                continue;
+            };
+            if fine().contains(&state) {
+                continue;
+            }
+            let found = self.host.review(id);
+            if found.is_empty() {
+                fine().insert(state);
+                continue;
+            }
+            let window = self.host.win(id).map_or("", |win| win.spec.key.as_str());
+            let list: String = found
+                .iter()
+                .map(|finding| format!("\n\n{finding}"))
+                .collect();
+            let message = format!(
+                "The layout of the window \"{window}\" has mistakes. docs/TESTING.md says what to do about them.{list}\n"
+            );
+            if let Some(folder) = std::env::var_os("DOMA_REVIEW_PICTURES") {
+                self.show(id, &found, Path::new(&folder));
+            }
+            panic!("{message}");
+        }
+    }
+
+    /// Writes a picture of each finding, with a red line around it.
+    fn show(&mut self, id: WinId, found: &[Finding], folder: &Path) {
+        for finding in found {
+            let sight = finding.at.first();
+            let trial = sight.and_then(|at| self.host.on_trial(id, at.scale, at.size));
+            let Some(win) = trial else { continue };
+            let size = win.canvas_size();
+            let mut pixels = self.host.picture_of(&win).as_chunks::<4>().0.to_vec();
+            let around = finding.place.inset(-3);
+            for part in crate::draw::without(around, around.inset(2)) {
+                let part = part.intersect(Rect::from_size(size));
+                for y in part.y..part.bottom() {
+                    let row = (y * size.width) as usize;
+                    pixels[row + part.x as usize..row + part.right() as usize]
+                        .fill([255, 0, 0, 255]);
+                }
+            }
+            let name = format!("{}-{:?}.png", finding.id, finding.flaw).replace(['/', ' '], "_");
+            let path = folder.join(name);
+            let picture = Picture {
+                width: size.width as u32,
+                height: size.height as u32,
+                pixels: pixels.into(),
+            };
+            match write_png(&picture, &path) {
+                Ok(()) => eprintln!("See {}", path.display()),
+                Err(error) => eprintln!("{} can't be written: {error}", path.display()),
+            }
+        }
+    }
+
     /// What looks wrong in the open windows, as they would be at every scale, as large as they are and as small as they get:
     /// words that are cut off, things that lie on each other, things out of reach. See [`Flaw`](crate::Flaw).
     ///
+    /// Every test looks at everything it shows in this way and fails if there is something, so there is no need to call this.
     /// [`View::on_purpose`] says that something only looks wrong.
     pub fn review(&mut self) -> Vec<Finding> {
         let ids: Vec<WinId> = self.host.wins.iter().map(|win| win.id).collect();

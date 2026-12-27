@@ -389,3 +389,13 @@ fn nobody_notices_the_review() {
     assert!(app.picture() == picture);
     assert_eq!(app.node("page.trial").name, "Real");
 }
+
+#[test]
+#[should_panic(expected = "page.warm, “Warmer”, and “When” stand together like one word")]
+fn a_test_fails_as_soon_as_something_looks_wrong() {
+    let _ = Harness::new(APP, |_, _| Page {
+        size: (200.0, 100.0),
+        least: (200.0, 100.0),
+        show: Box::new(|_| row([label("page.warm", "Warmer"), label("page.when", "When")])),
+    });
+}

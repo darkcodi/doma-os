@@ -14,6 +14,7 @@ Third-party apps are tested from the outside. A few popular ones, such as Firefo
 
 | Change | Shortest useful test |
 | --- | --- |
+| Layout | Show the window in any test of the app. [The layout review](#the-layout-review) does the rest |
 | Colors, fonts, spacing | Reload them in a running app and compare the same window before and after. Pin fonts, locale, clock, seed and scale |
 | Settings or a service | Test the state changes without a compositor. Simulate late replies, denied permission and lost devices. Run the same contract against the real service in a VM |
 | App or shell | Reuse a warm session, [incrementally build](https://doc.rust-lang.org/cargo/reference/profiles.html) the affected package, restart it and replay the failing case |
@@ -26,6 +27,38 @@ Third-party apps are tested from the outside. A few popular ones, such as Firefo
 A **case** is a file with a starting point, a list of steps and what has to be true at the end, on screen and in the profile. The steps are the same actions that `doma screen` offers. A case is named after its place: `explorer.persistence` is in `tests/cases/explorer/`, and `--case explorer` runs everything in that folder.
 
 A **fixture** is the starting point. `temporary-home`, for example, is a home folder with a folder named Sample in it, which contains Projects. Fixtures are in `tests/fixtures/`.
+
+## The layout review
+
+Every test of an app also looks at the layout of each window it shows, without a line of code for it. It fails as soon as something looks wrong:
+
+```
+The layout of the window "main" has mistakes. docs/TESTING.md says what to do about them.
+
+settings.service.ssh, “Lets you in with your key, from the terminal”, and “Only on this computer” lie on each other, 44 × 4 px
+    at 560 × 397: 100% 125% 150% 200%
+    Flaw::Covered, made at apps/settings/src/view/services.rs:27
+```
+
+The harness lays the window out on trial at all scales that Settings offers, as large as it is and as small as it gets. Then it compares the places of all controls, and the pixels that their letters touch. That is arithmetic and needs no reference picture. It says what is broken and never what is ugly.
+
+| `Flaw` | What is wrong | What usually helps |
+| --- | --- | --- |
+| `Cut` | Words end at an edge, and nothing says that there is more | A part that scrolls, `.wrapped()`, or a larger `min_size` for the window |
+| `Shortened` | A button, a link or a tab ends in an ellipsis, or an ellipsis is nearly all that is left of a word | `.rigid()` for words that must not give way |
+| `Covered` | Two things lie on each other, because one is larger than its place | The same as for `Cut` |
+| `Crowded` | Two words stand together like one | A `.gap()` |
+| `Outside` | Something is out of the window, its box or its place, and no scrolling leads there | The same as for `Cut` |
+| `Crooked` | The words of a row stand 1 to 3 pixels apart | The same height for the words as for the control beside them, or `.align_self(Align::Center)` for a link. `Align::Baseline` is only for a row of labels and links |
+| `Ragged` | The edges of two boxes below each other miss by 2 or 3 pixels | The same padding for both |
+| `Scrolls` | Something scrolls by only a few pixels, or to where there is nothing | A height that comes from its rows, or `.clip()` on what is wider than it looks |
+
+- **See it.** `DOMA_REVIEW_PICTURES=/tmp/pictures` and an existing folder there: each finding becomes a picture with a red line around it.
+- **It is meant to be so.** `.on_purpose(Flaw::Covered)` on the view, with a comment that says why. It counts for everything inside, so put it on the smallest one. What has a place of its own, such as a balloon, may cover others anyway.
+- **Look at something else first.** `DOMA_REVIEW=off` turns the review off for one run.
+- **A test that makes mistakes on purpose** starts with `Harness::unreviewed`. That is for the toolkit and never for an app.
+
+It sees what the tests show. A page that no test opens isn't looked at, and neither is a name that is longer than those in the tests. The rules are in `crates/toolkit/src/review`, and `crates/toolkit/tests/review.rs` has a wrong and a right window for each.
 
 ## Boot the exact change
 
