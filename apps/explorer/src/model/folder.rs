@@ -124,6 +124,8 @@ pub struct Folder {
     pub items: Vec<usize>,
     /// It shows what has this in its name, here and in all folders below, instead of what is in here.
     pub finding: Option<String>,
+    /// There is more than what was found.
+    pub more: bool,
     pub(super) rules: InFolder,
     /// What is kept inside of it, although it isn't kept itself.
     pub(super) kept_inside: BTreeMap<OsString, Vec<String>>,
@@ -136,6 +138,9 @@ pub struct Folder {
     /// These get selected as soon as they are there.
     pub(super) select_next: BTreeSet<OsString>,
 }
+
+/// A search shows no more than that. Nobody looks through more.
+pub const MOST_FOUND: usize = 2000;
 
 /// What a row depends on besides its folder.
 pub struct Around<'a> {
@@ -162,6 +167,7 @@ impl Folder {
             look,
             items: Vec::new(),
             finding: None,
+            more: false,
             kept_inside: BTreeMap::new(),
             turn,
             again: false,
@@ -327,7 +333,11 @@ impl Folder {
                 String::new()
             }
             _ if self.finding.is_some() => {
-                words::counted(self.count() as u64, "item found", "items found")
+                let found = words::counted(self.count() as u64, "item found", "items found");
+                match self.more {
+                    true => format!("The first {found}. There are more."),
+                    false => found,
+                }
             }
             (_, 0) => words::items(self.count() as u64),
             (_, temporary) => format!(

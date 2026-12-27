@@ -10,7 +10,7 @@ use crate::disk::trash::{Trash, Trashed};
 use crate::disk::watch::{Changes, Closeness, Watcher};
 use crate::disk::{self, Stop, Trouble, inspect, read};
 use crate::home::Home;
-use crate::model::{Ask, Facts, News, Outcome};
+use crate::model::{Ask, Facts, MOST_FOUND, News, Outcome};
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::fs;
@@ -23,9 +23,6 @@ use std::time::{Duration, Instant};
 
 /// How long the end of Explorer waits for copies to be taken back.
 const ENDING: Duration = Duration::from_secs(3);
-
-/// More than that nobody looks through.
-const MOST_FOUND: usize = 2000;
 
 /// Something to do on a thread. Tells what it finds as it goes.
 pub type Work = Box<dyn FnOnce(&dyn Fn(News)) + Send>;
@@ -165,7 +162,8 @@ impl Hands {
                 let stop = Stop::default();
                 std::mem::replace(&mut *lock(&hands.finding), stop.clone()).now();
                 Box::new(move |tell| {
-                    let found = read::find(&folder, &words, hidden, MOST_FOUND, &stop);
+                    // One more says that there are more.
+                    let found = read::find(&folder, &words, hidden, MOST_FOUND + 1, &stop);
                     tell(News::Read {
                         folder,
                         turn,

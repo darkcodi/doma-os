@@ -25,7 +25,9 @@ pub use ask::*;
 pub use choose::Choose;
 pub use desk::{DESK, Fixed, Thing};
 pub use dialogs::{Alert, AlertButton, Rename, Unlock};
-pub use folder::{Around, Folder, Look, Persistence, Reading, Row, Sort, View, natural};
+pub use folder::{
+    Around, Folder, Look, MOST_FOUND, Persistence, Reading, Row, Sort, View, natural,
+};
 pub use frame::{COMPUTER, Frame, Habits, Node, Place, Search, Step};
 pub use keep::{Keeping, Phase};
 pub use lists::{ClearedList, TrashList};
@@ -1222,6 +1224,10 @@ impl Explorer {
                         .filter_map(|e| Some((&e.name, e.items?)))
                         .collect();
                     let mut entries = entries.clone();
+                    folder.more = folder.finding.is_some() && entries.len() > MOST_FOUND;
+                    if folder.more {
+                        entries.truncate(MOST_FOUND);
+                    }
                     entries.retain(|entry| {
                         !(entry.folder && leftovers.contains(&folder.path.join(&entry.name)))
                     });

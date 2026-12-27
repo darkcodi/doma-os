@@ -304,6 +304,30 @@ fn a_search_goes_through_all_folders_below() {
 }
 
 #[test]
+fn a_search_says_if_there_is_more_than_it_shows() {
+    let mut s = Stage::new(&["many/"]);
+    let file = |s: &Stage, i: usize| {
+        fs::File::create(s.path("~/many").join(format!("file {i}"))).unwrap();
+    };
+    (0..2000).for_each(|i| file(&s, i));
+    s.open("~");
+    let search = |s: &mut Stage| {
+        s.click("~", "explorer.search");
+        s.files.typed("~", "explorer.search.words", "file");
+        s.click("~", "explorer.search.start");
+        let status = s.folder("~").status();
+        s.click("~", "explorer.search.close");
+        status
+    };
+    assert_eq!(search(&mut s), "2,000 items found");
+    file(&s, 2000);
+    assert_eq!(
+        search(&mut s),
+        "The first 2,000 items found. There are more."
+    );
+}
+
+#[test]
 fn what_was_done_to_files_can_be_taken_back() {
     let mut s = home();
     s.open("~");
