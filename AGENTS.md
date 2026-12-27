@@ -138,6 +138,7 @@ What an app decides is in its library and is tested without a window. How it loo
 | `apps/about` | `doma-about` | System Properties: what this computer is, which Doma build and profile run, and the way to somebody else's desktop. `src/sheet.rs` has the tabs. It was called About Doma, and `about` is still its name in profiles and on the bus |
 | `apps/calculator` | `doma-calculator` | Calculator, as in Windows 2000. Its cases are in `src/model/tests.rs` |
 | `apps/minesweeper` | `doma-minesweeper` | Minesweeper, as in Windows 2000. Its rules are in `src/game.rs`, without a window. `--seed 1` always gives the same board |
+| `apps/notepad` | `doma-notepad` | Notepad: a text in a window. `src/lib.rs` says what each file does. The text itself is `Paper` in `crates/toolkit/src/text_input`, which stays quick with 100 MB |
 | `apps/terminal` | `doma-terminal` | Terminal: a shell in a window. `src/lib.rs` says what each file does. What `vim`, `htop` and others have written is in `tests/recordings` |
 | `apps/devices` | `doma-devices` | Device Manager: every device with its driver, and what is wrong with it. `crates/hardware` finds that out |
 | `apps/events` | `doma-events` | Event Viewer: the journal, line by line. `src/lib.rs` says what each file does. On a virtual screen it shows a made-up journal |

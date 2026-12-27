@@ -50,6 +50,7 @@ const OWN_APPS: &[&str] = &[
     "share",
     "about",
     "calculator",
+    "notepad",
     "terminal",
     "devices",
     "minesweeper",

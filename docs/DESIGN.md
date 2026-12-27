@@ -560,6 +560,20 @@ The game of Windows 2000, in the Start menu under **Programs**, **Games**. The w
 - **It remembers** the size, the best time of each level with a name, and whether there are question marks. That is part of Doma's state on this computer and survives a restart, but it isn't in the profile.
 - **It makes no sound.** While nobody can see the window, the time goes on without waking up the computer.
 
+### Notepad
+
+The Notepad of Windows 2000, for a shopping list, a letter that nobody has to print, or `doma.toml`. It is in the Start menu under **Programs**, **System apps**, Search finds it as *text editor*, too, and it opens every file with plain text unless you have chosen another app for them.
+
+- **One window for each file.** No tabs, no line numbers, no colors for code. Whoever writes programs installs an editor for that. Opening a file that is open already shows its window.
+- **A file stays as it is.** Its encoding, its line ends, its rights, its owner and the links to it stay. The status bar says which line you are in, how lines end and what the encoding is. Old encodings are guessed, and **View > Read again as** corrects a wrong guess. **Save as** has both to choose from.
+- **Nothing broken is ever saved.** A picture or a program says that it isn't a text, before anything shows. It can be looked at and not changed. If an encoding doesn't have one of your letters, Notepad names the letter and offers Unicode.
+- **No word gets lost.** The new text is written beside the old one and takes its place only when all of it is on the disk, so a full disk or a pulled USB stick leaves the old text. If another program has changed the file meanwhile, Notepad asks before it replaces that. Closing asks with **Save**, **Don't save** and **Cancel**.
+- **What isn't saved outlives a crash, a sign-out and a restart.** A second after you type, it is in a draft in Doma's own state, which no restart erases. The next time you open Notepad, it is there again. While something isn't saved, shutting down says so first.
+- **Large files work.** A letter takes no longer in 100 MB than in a note. Above 256 MB or 20 million lines, Notepad says that it can't open the file. A line with more than 8,000 letters goes on in the next row, as in Windows 2000, even if long lines aren't wrapped.
+- **Few things to choose,** and all of them are in the menu **View**: whether long lines are wrapped, letters of one width, their size, and the status bar.
+
+The keys are those of the menus, with `Alt`. The same letters work with `Ctrl`, because many hands know them from other systems. The cursor doesn't blink, so nothing wakes up at rest. Doma has no printing yet, so Notepad doesn't offer it.
+
 ### Terminal
 
 A shell in a window, for people who work with commands every day and for those who paste one once a year. It is in the Start menu under **Programs**, **System apps**, beside it as a small icon, and Search finds it as *console* and *cmd*, too. Explorer opens it in the present folder, and apps that need a terminal open in it.

@@ -285,11 +285,14 @@ fn a_file_that_somebody_else_changes_is_never_overwritten_unseen() {
     assert!(says(&app, "notepad.asks.question").starts_with("Another program has changed"));
     app.press("Escape");
     assert_eq!(fs::read(&file).unwrap(), b"soap");
+    assert!(app.windows().len() == 1, "it isn't asked twice");
     app.leave_window("text.1");
+    fs::write(&file, "soap!").unwrap();
     app.activate_window("text.1");
+    app.activate_window("asks.1");
     app.click("notepad.asks.read-again");
     app.wait();
-    assert_eq!(text(&app), "soap");
+    assert_eq!(text(&app), "soap!");
     // Deleted meanwhile: what is in the window is all that is left.
     app.leave_window("text.1");
     fs::remove_file(&file).unwrap();
@@ -297,7 +300,7 @@ fn a_file_that_somebody_else_changes_is_never_overwritten_unseen() {
     assert_eq!(says(&app, "notepad.status"), "Not saved");
     app.press("Alt+S");
     app.wait();
-    assert_eq!(fs::read(&file).unwrap(), b"soap");
+    assert_eq!(fs::read(&file).unwrap(), b"soap!");
 }
 
 #[test]
@@ -422,7 +425,7 @@ fn letters_and_lines_look_as_somebody_wants() {
     let desk = Desk::new();
     let mut app = desk.start(&[]);
     app.type_text("words that go on and on until they reach the end of the window, and then a little further than that");
-    for id in ["wrap", "even", "status", "larger", "larger"] {
+    for id in ["wrap", "even", "status-bar", "larger", "larger"] {
         app.invoke("text.1", &format!("notepad.{id}"), "click", None)
             .unwrap();
     }

@@ -3,7 +3,10 @@
 use std::{
     path::{Path, PathBuf},
     rc::Rc,
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -103,6 +106,8 @@ pub(crate) struct Doc {
     pub format: Format,
     /// What the file was like when it was read or written.
     stamp: Option<Stamp>,
+    /// What somebody was already asked about.
+    seen: Option<Stamp>,
     /// The text and the format that the file has. `None` if it has neither, as after a crash.
     saved: Option<(u64, Format)>,
     pub stage: Stage,
@@ -116,6 +121,7 @@ pub(crate) struct Doc {
     picking: bool,
     /// Closes once it is saved.
     closes: bool,
+    /// The name of its draft.
     draft: String,
     /// The state that is in the draft.
     drafted: Option<u64>,
@@ -123,16 +129,22 @@ pub(crate) struct Doc {
     drafts: bool,
 }
 
+/// Later ones sort behind earlier ones, and none has the name of another.
+fn draft_name() -> String {
+    static COUNT: AtomicU64 = AtomicU64::new(0);
+    let count = COUNT.fetch_add(1, Ordering::Relaxed);
+    format!("{:015}-{count:05}", jiff::Timestamp::now().as_millisecond())
+}
+
 impl Doc {
     fn new(number: u64) -> Doc {
         let paper = Rc::new(Paper::default());
-        // Later ones sort behind earlier ones, and two in one moment have different numbers.
-        let now = jiff::Timestamp::now().as_millisecond();
         Doc {
             number,
             file: None,
             format: Format::default(),
             stamp: None,
+            seen: None,
             saved: Some((paper.state(), Format::default())),
             paper,
             stage: Stage::Ready,
@@ -143,7 +155,7 @@ impl Doc {
             saving: false,
             picking: false,
             closes: false,
-            draft: format!("{now}-{number}"),
+            draft: draft_name(),
             drafted: None,
             drafts: false,
         }
@@ -188,6 +200,12 @@ impl Doc {
     /// A picture or a program, which nobody should write as a text.
     pub fn is_no_text(&self) -> bool {
         self.fixed && self.no_text
+    }
+
+    /// Its draft isn't needed any more, not even one that is being written right now.
+    fn let_draft_go(&mut self, drafts: &Drafts) {
+        drafts.remove(&self.draft);
+        (self.draft, self.drafted) = (draft_name(), None);
     }
 
     fn folder(&self) -> Option<PathBuf> {
@@ -413,7 +431,7 @@ impl Notepad {
         } else {
             Stage::Asking
         };
-        self.drafts.remove(&doc.draft);
+        doc.let_draft_go(&self.drafts);
         if opened.is_text && opened.stamp.is_some() && is_new {
             let (outside, file) = (self.outside.clone(), doc.file.clone().unwrap_or_default());
             cx.work(move || {
@@ -483,6 +501,7 @@ impl Notepad {
                     .unwrap_or_default()
                     .to_string_lossy()
                     .into_owned();
+                doc.seen = Stamp::of(&written.file);
                 doc.asking = Some(match why {
                     Refused::Changed => Asking::Overwrite,
                     Refused::Letter(letter) => Asking::Letter(letter),
@@ -509,9 +528,7 @@ impl Notepad {
         doc.file = Some(written.file);
         let closes = std::mem::take(&mut doc.closes);
         if !doc.is_changed() {
-            self.drafts.remove(&doc.draft);
-            doc.draft = Doc::new(number).draft;
-            doc.drafted = None;
+            doc.let_draft_go(&self.drafts);
         }
         if is_new {
             let (outside, file) = (self.outside.clone(), doc.file.clone().unwrap_or_default());
@@ -609,7 +626,6 @@ impl Notepad {
     /// Something was typed.
     fn touched(&mut self, number: u64, cx: &mut Context) {
         let Some(doc) = self.at(number) else { return };
-        doc.finding.said = None;
         if !doc.drafts {
             doc.drafts = true;
             cx.after(SOON, Msg::Keep(number));
@@ -622,9 +638,8 @@ impl Notepad {
         };
         if !doc.is_changed() {
             doc.drafts = false;
-            if doc.drafted.take().is_some() {
-                self.drafts.remove(&doc.draft);
-                doc.draft = Doc::new(number).draft;
+            if doc.drafted.is_some() {
+                doc.let_draft_go(&self.drafts);
             }
             return;
         }
@@ -686,7 +701,7 @@ impl Notepad {
             return;
         }
         match Stamp::of(file) {
-            Some(now) if now == known => {}
+            Some(now) if now == known || doc.seen == Some(now) => {}
             Some(now) if doc.is_changed() => {
                 doc.stamp = Some(now);
                 doc.asking = Some(Asking::Changed);
@@ -794,7 +809,7 @@ impl Notepad {
             "go-to" => doc.asking = Some(Asking::GoTo(doc.paper.place().0 as f64)),
             "wrap" => self.settings.wrap = !self.settings.wrap,
             "even" => self.settings.even = !self.settings.even,
-            "status" => self.settings.status = !self.settings.status,
+            "status-bar" => self.settings.status = !self.settings.status,
             "larger" => self.settings.size = SIZES[(self.settings.at() + 1).min(SIZES.len() - 1)],
             "smaller" => self.settings.size = SIZES[self.settings.at().saturating_sub(1)],
             "usual-size" => self.settings.size = USUAL,
@@ -890,7 +905,12 @@ impl Notepad {
             ("", What::Close) => self.command(number, "asks.cancel", cx),
             ("", What::Active(true)) if is_main => self.look_at_file(number, cx),
             (_, What::Key(press)) if is_main => self.key(number, &press, cx),
-            (TEXT, What::Custom(news)) if news == Paper::CHANGED => self.touched(number, cx),
+            (TEXT, What::Custom(news)) if news == Paper::CHANGED => {
+                if let Some(doc) = self.at(number) {
+                    doc.finding.said = None;
+                }
+                self.touched(number, cx);
+            }
             (TEXT, What::Paste(text)) => {
                 if let Some(doc) = self.at(number) {
                     doc.paper.insert(&text);

@@ -952,4 +952,5 @@ source = [430, 222]
 include = [402, 200]
 rename = [364, 128]
 devices = [440, 420]      # Device Manager
+notepad = [560, 430]
 device = [404, 417]       # properties, as large as those of a file

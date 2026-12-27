@@ -53,6 +53,8 @@ On screen, Doma calls a commit and the system built from it a **version**. Versi
 
 **Doma Explorer.** Doma's app for files and folders. In a sentence, Explorer is enough. Its command, its name in a profile and on the bus are `explorer`.
 
+**Draft.** A text in Notepad that isn't saved yet, kept in Doma's own state. It is there again after a crash or a restart.
+
 **Export.** What leaves your computer when you share: your setup and the files you included.
 
 **Entry point.** The TOML file Doma reads first. `doma.toml`, unless you name another.
@@ -80,6 +82,8 @@ On screen, Doma calls a commit and the system built from it a **version**. Versi
 **Lock file.** `flake.lock`, which records the exact version of every input.
 
 **Mock.** A picture of a design that clicks. It contains none of Doma's code. The approved one is in `design/`.
+
+**Notepad.** Doma's app for plain text. Its program is `doma-notepad`, and profiles, shortcuts and cases call it `notepad`.
 
 **Preview.** The other desktop that runs while you try it, in a window of its own.
 

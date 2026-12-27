@@ -222,6 +222,7 @@ sizes! {
         welcome: [f32; 2], install: [f32; 2], get_changes: [f32; 2],
         source: [f32; 2], include: [f32; 2],
         rename: [f32; 2],
+        notepad: [f32; 2],
         devices: [f32; 2], events: [f32; 2], device: [f32; 2],
     }
 }

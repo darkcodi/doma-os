@@ -276,10 +276,9 @@ fn pour(from: &Path, to: &Path) -> io::Result<()> {
             old,
             long - old,
         );
-        match more {
-            Err(rustix::io::Errno::NOSPC) => return Err(ErrorKind::StorageFull.into()),
-            // Not every file system can do that.
-            _ => {}
+        // Not every file system can do that.
+        if more == Err(rustix::io::Errno::NOSPC) {
+            return Err(ErrorKind::StorageFull.into());
         }
     }
     io::copy(&mut source, &mut target)?;

@@ -283,6 +283,7 @@ const OWN: &[(&str, &str)] = &[
     ("explorer", "Explorer"),
     ("history", "History"),
     ("minesweeper", "Minesweeper"),
+    ("notepad", "Notepad"),
     ("search", "Search"),
     ("settings", "Control Panel"),
     ("share", "Share"),

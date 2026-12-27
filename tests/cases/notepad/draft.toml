@@ -1,0 +1,72 @@
+# docs/DESIGN.md, "Notepad": what isn't saved outlives the end of the program, also when the desktop is replaced.
+schema = 1
+title = "Unsaved words are there again after Notepad has ended"
+fixture = "studio"
+
+# Opened from the menu, because only what the session started can be started again by it.
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "taskbar.start" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "taskbar.start" }
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "menu.apps" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "menu.apps" }
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "menu.folder.System apps" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "menu.folder.System apps" }
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "menu.system.notepad" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "menu.system.notepad" }
+
+[[step]]
+do = "wait"
+target = { window = "notepad", id = "notepad.text" }
+until = { focused = true }
+timeout-ms = 20000
+
+[[step]]
+do = "type"
+text = "bread, 6 eggs"
+
+[[step]]
+do = "wait"
+target = { window = "notepad", id = "notepad.status" }
+until = { name = "Not saved" }
+timeout-ms = 10000
+
+[[step]]
+do = "restart"
+part = "notepad"
+
+[[expect]]
+do = "wait"
+target = { window = "notepad", id = "notepad.text" }
+until = { value = "bread, 6 eggs" }
+timeout-ms = 20000
+
+[[expect]]
+do = "check"
+target = { window = "notepad", id = "notepad.status" }
+is = { name = "Not saved" }

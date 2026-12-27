@@ -172,6 +172,7 @@ pub fn open_app(name: &str) {
         "changes",
         "share",
         "calculator",
+        "notepad",
         "terminal",
     ];
     if own.contains(&name) {

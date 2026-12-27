@@ -1,0 +1,112 @@
+# docs/DESIGN.md, "Notepad": it is among the apps in the Start menu, a new text gets a name in the dialog that all apps have, and
+# nothing that was typed is lost without a question.
+schema = 1
+title = "A text is written in Notepad, saved, changed and saved again on closing"
+fixture = "studio"
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "taskbar.start" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "taskbar.start" }
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "menu.apps" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "menu.apps" }
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "menu.folder.System apps" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "menu.folder.System apps" }
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "menu.system.notepad" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "menu.system.notepad" }
+
+[[step]]
+do = "wait"
+target = { window = "notepad", id = "notepad.text" }
+until = { focused = true }
+timeout-ms = 20000
+
+[[step]]
+do = "type"
+text = "bread, 6 eggs"
+
+[[step]]
+do = "wait"
+target = { window = "notepad", id = "notepad.status" }
+until = { name = "Not saved" }
+timeout-ms = 10000
+
+[[step]]
+do = "press"
+keys = "Alt+S"
+
+[[step]]
+do = "wait"
+target = { window = "chooser", id = "chooser.name" }
+until = { focused = true }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Ctrl+A"
+
+[[step]]
+do = "type"
+text = "shopping list.txt"
+
+[[step]]
+do = "click"
+target = { window = "chooser", id = "chooser.accept" }
+
+[[step]]
+do = "wait"
+target = { window = "notepad", id = "notepad.status" }
+until = { name = "" }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Ctrl+End"
+
+[[step]]
+do = "type"
+text = " and milk"
+
+[[step]]
+do = "press"
+keys = "Alt+W"
+
+[[step]]
+do = "wait"
+target = { window = "notepad", id = "notepad.asks.question" }
+until = { name = "Save the changes to “shopping list.txt”?" }
+timeout-ms = 10000
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[expect]]
+do = "file"
+path = "~/shopping list.txt"
+contains = "bread, 6 eggs and milk"

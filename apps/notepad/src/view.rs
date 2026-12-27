@@ -81,7 +81,7 @@ impl Notepad {
             // For a file that shows the wrong letters. With changes in it, there would be two texts.
             MenuItem::submenu("notepad.read-as", "Read again as", read_as)
                 .disabled(doc.file.is_none() || doc.is_changed() || !ready),
-            item("status", "Status bar").checked(own.status),
+            item("status-bar", "Status bar").checked(own.status),
         ];
         menu_bar([
             Menu::new("notepad.menu.file", "File", file),
@@ -236,6 +236,7 @@ impl App for Notepad {
 
     fn windows(&self) -> Vec<WindowSpec> {
         let mut windows = Vec::new();
+        let [width, height] = Look::built_in().size.open.notepad;
         for doc in &self.docs {
             let shows = doc.stage != Stage::Asking;
             if shows {
@@ -243,8 +244,8 @@ impl App for Notepad {
                     WindowSpec::new(
                         doc.key(),
                         format!("{} - {}", doc.name(), APP.name),
-                        560.0,
-                        430.0,
+                        width,
+                        height,
                     )
                     .icon("editor")
                     .min_size(510.0, 200.0),
@@ -256,7 +257,7 @@ impl App for Notepad {
                     doc.asks_key(),
                     "Go to line",
                     parent,
-                    220.0,
+                    240.0,
                 )),
                 Some(_) => windows.push(WindowSpec::alert(doc.asks_key(), APP.name, parent)),
                 None => {}

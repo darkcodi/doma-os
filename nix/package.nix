@@ -305,6 +305,7 @@ let
       cp ${../services/session-manager/session.toml} $out/share/doma/session.toml
       cp ${../crates/profile/tests/data/schema.json} $out/share/doma/schema.json
       cp ${../apps/terminal/data/terminal.desktop} $out/share/applications/terminal.desktop
+      cp ${../apps/notepad/data/notepad.desktop} $out/share/applications/notepad.desktop
       cp ${pkgs.writeText "os.doma.conf" policy} $out/share/dbus-1/system.d/os.doma.conf
     ''
     + lib.optionalString (builtins.pathExists ../services/portal/data/doma.portal) ''

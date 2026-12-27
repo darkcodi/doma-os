@@ -119,6 +119,10 @@ name = "events"
 program = "doma-events"
 
 [[app]]
+name = "notepad"
+program = "doma-notepad"
+
+[[app]]
 name = "installer"
 program = "doma-installer"
 

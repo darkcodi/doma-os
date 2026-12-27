@@ -100,6 +100,12 @@ const OWN: &[(&str, &str, &str, &[&str])] = &[
         &["math", "sum", "percent"],
     ),
     (
+        "notepad",
+        "Notepad",
+        "editor",
+        &["text editor", "write", "notes", "wordpad"],
+    ),
+    (
         "terminal",
         "Terminal",
         "terminal",

@@ -186,8 +186,12 @@ fn guess(bytes: &[u8]) -> (&'static Encoding, bool) {
         };
         let (even, odd, most) = (zeros(0), zeros(1), some.len() / 2);
         return match () {
-            () if bytes.len() % 2 == 0 && odd * 2 > most && even * 20 <= odd => (UTF_16LE, true),
-            () if bytes.len() % 2 == 0 && even * 2 > most && odd * 20 <= even => (UTF_16BE, true),
+            () if bytes.len().is_multiple_of(2) && odd * 2 > most && even * 20 <= odd => {
+                (UTF_16LE, true)
+            }
+            () if bytes.len().is_multiple_of(2) && even * 2 > most && odd * 20 <= even => {
+                (UTF_16BE, true)
+            }
             () => (WINDOWS_1252, false),
         };
     }
