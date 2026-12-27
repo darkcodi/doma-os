@@ -633,10 +633,7 @@ let
       ];
     };
     a-system-has-the-finished-programs = {
-      expr = [
-        plain.doma.package
-        plain.services.greetd.package
-      ]
+      expr = [ plain.doma.package ]
       ++ plain.boot.plymouth.themePackages
       ++ [ plain.doma.build.splash.draw ]
       ++ lib.filter (package: lib.getName package == "doma-dress") plain.fonts.packages;

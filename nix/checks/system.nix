@@ -41,9 +41,12 @@ in
         };
         file = name: "${secrets}/${name}";
       };
-      # A greeter for a terminal, so that this test is about the system alone.
-      services.greetd.settings.default_session.command =
-        "${pkgs.greetd}/bin/agreety --cmd /run/current-system/sw/bin/bash";
+      # A greeter for a terminal, so that this test is about the system alone. The console of Doma's greeter has no text.
+      services.greetd.settings = {
+        default_session.command = "${pkgs.greetd}/bin/agreety --cmd /run/current-system/sw/bin/bash";
+        terminal.vt = lib.mkOverride 40 1;
+      };
+      systemd.services."getty@tty1".enable = false;
       environment.systemPackages = [
         pkgs.jq
         pkgs.libsecret

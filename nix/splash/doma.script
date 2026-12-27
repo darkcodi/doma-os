@@ -35,13 +35,14 @@ fun put(image, x, y, z, opacity) {
 # --- The dialog. The one for going down is small
 
 starts = Plymouth.GetMode() == "boot";
+# Nothing here may be called `image`: a Sprite() without one takes that, and shows it in the corner.
 name = "dialog";
 if (Plymouth.GetMode() == "shutdown") name = "shutting-down";
 if (Plymouth.GetMode() == "reboot") name = "restarting";
-image = load(name);
-left = Math.Int((W - image.GetWidth()) / 2 + 0.5);
-top = Math.Int((H - image.GetHeight()) / 2 + 0.5);
-dialog = put(image, 0, 0, 1, 1);
+drawing = load(name);
+left = Math.Int((W - drawing.GetWidth()) / 2 + 0.5);
+top = Math.Int((H - drawing.GetHeight()) / 2 + 0.5);
+dialog = put(drawing, 0, 0, 1, 1);
 
 LAMPS = 8;
 if (starts) {
@@ -61,7 +62,7 @@ fun light(count) {
 
 # The line below the banner. It moves while there is something to wait for.
 strip = load("line");
-line = put(strip.Crop(0, 0, px(396), px(4)), 4, 114, 2, 1);
+line = put(strip.Crop(0, 0, px(396), px(4)), 4, 114, 6, 1);
 shift = 0;
 fun move_line(to) {
   if (to < 0) to = to + 792;
@@ -73,7 +74,7 @@ fun move_line(to) {
     local.piece = strip.Crop(x, 0, 2 * wide - x, px(4));
     line.SetImage(piece);
     line_rest.SetImage(strip.Crop(0, 0, x - wide, px(4)));
-    line_rest.SetPosition(left + px(4) + 2 * wide - x, top + px(114), 2);
+    line_rest.SetPosition(left + px(4) + 2 * wide - x, top + px(114), 6);
     line_rest.SetOpacity(1);
   } else {
     line.SetImage(strip.Crop(x, 0, wide, px(4)));
@@ -92,16 +93,16 @@ if (starts) {
   starting = put(load("starting"), 20, 152, 2, 0);
   field = put(load("field"), 20, 164, 2, 0);
   note = put(load("note"), 96, 181, 6, 0);
-  image = own("computer");
-  if (image) computer = put(image, 96, 196, 2, 1);
-  image = own("keyboard");
-  if (image) keyboard = put(image, 20, 243, 2, 1);
+  drawing = own("computer");
+  if (drawing) computer = put(drawing, 96, 196, 2, 1);
+  drawing = own("keyboard");
+  if (drawing) keyboard = put(drawing, 20, 243, 2, 1);
 
-  image = load("dot");
-  step = image.GetWidth();
+  drawing = load("dot");
+  step = drawing.GetWidth();
   room = Math.Int(px(276) / step);
   for (i = 0; i < room; i++) {
-    dot[i] = put(image, 101, 167, 3, 0);
+    dot[i] = put(drawing, 101, 167, 3, 0);
     dot[i].SetX(left + px(101) + i * step);
   }
   caret = put(load("caret"), 101, 168, 3, 0);

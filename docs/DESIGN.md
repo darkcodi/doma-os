@@ -431,7 +431,9 @@ There is no mouse yet, so there are no buttons, and `Return` is enough. The dial
 
 ### Signing in, the lock screen and the first start
 
-One dialog in the middle of the screen signs you in: your name, your password, the computer and the keyboard layout, with **Restart** and **Shut down** beside it. If there are several layouts, a click on it goes on to the next. A balloon at the field says when the password was wrong or Caps Lock is on, and typing goes on meanwhile. Around the dialog is nothing but the blue of the desktop, from the unlock screen to the first window. There is only one desktop, so nothing asks which session to start.
+One dialog in the middle of the screen signs you in: your name, your password, the computer and the keyboard layout, with **Restart** and **Shut down** beside it. If there are several layouts, a click on it goes on to the next. A balloon at the field says when the password was wrong or Caps Lock is on, and typing goes on meanwhile. Around the dialog is nothing but the blue of the desktop, from the unlock screen on. There is only one desktop, so nothing asks which session to start.
+
+**No display goes dark from the unlock screen until the computer is off.** Each picture stays until the next one is complete: the dialog until the desktop is there with its wallpaper and its taskbar, and the desktop until the screen for going down is there. `Ctrl+Alt+F1` to `Ctrl+Alt+F6` lead to a sign-in in text, and `Ctrl+Alt+F7` leads back.
 
 The lock screen is the same dialog. It says that this computer is locked, by whom, and what time it is. It covers the session until you sign in again, even if the lock screen itself crashes.
 

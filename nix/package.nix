@@ -587,14 +587,7 @@ let
   doma = whole { extras = true; } (lib.attrValues released) // {
     fake = fakeWith releaseToolkit "release";
   };
-  # greetd puts the display into text mode, for greeters that are made of text. That shows a black console, until Doma's
-  # greeter has drawn itself a second or two later.
-  greetd = pkgs.greetd.overrideAttrs (old: {
-    postPatch = (old.postPatch or "") + ''
-      substituteInPlace greetd/src/server.rs greetd/src/session/worker.rs \
-        --replace-fail "KdMode::Text" "KdMode::Graphics"
-    '';
-  });
+
   # What shows while the computer starts.
   splash = pkgs.callPackage ./splash { draw = drawing "doma-splash"; };
   # For other apps: the font of the interface, that of code, and the pointers for those that don't ask the compositor.
@@ -615,7 +608,6 @@ in
     devDeps
     testTools
     doma
-    greetd
     splash
     dress
     ;
@@ -623,7 +615,6 @@ in
   # Everything in a system that nobody but Doma offers ready-made (`nix/programs.sh`).
   finished = [
     doma
-    greetd
     splash.theme
     # Every computer draws its own name with it.
     splash.draw

@@ -5,10 +5,19 @@
 # size.sh [DRM OUT]
 export PATH=/bin LC_ALL=C
 drm=${1:-/sys/class/drm} out=${2:-/run/doma-splash}
+# udev hears of a card a moment before the kernel has made its connectors.
+case ${DEVPATH##*/} in
+  *-*) ;;
+  card*) for _ in {1..50}; do compgen -G "/sys$DEVPATH/card*-*" > /dev/null && break; sleep 0.02; done ;;
+esac
 found=
 for connector in "$drm"/card*-*; do
   # Until somebody asks, the kernel doesn't know what is connected.
   [ -s "$connector/edid" ] || echo detect 2> /dev/null > "$connector/status"
+  # That of a virtual machine answers a moment later.
+  case $connector in
+    *-Virtual-*) for _ in {1..25}; do [ -s "$connector/edid" ] && break; sleep 0.02; done ;;
+  esac
   [ "$(cat "$connector/status" 2> /dev/null)" = connected ] || continue
   # What a display says about itself: its size in centimeters, and first of all the picture that suits it.
   e=($(od -An -v -tu1 -N128 "$connector/edid"))

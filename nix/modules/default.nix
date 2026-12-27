@@ -41,11 +41,11 @@
   doma.finished =
     let
       programs = listed.${pkgs.stdenv.hostPlatform.system} or null;
-      # Those of `finished` in `../package.nix` that are in this system. A preview has no greeter, for example.
+      # Those of `finished` in `../package.nix` that are in this system. A preview has no dialog for a passphrase, for example.
       needs = [
         config.doma.package
       ]
-      ++ lib.optional config.services.greetd.enable config.services.greetd.package
+
       # The program draws the name of the computer when the system is built.
       ++ lib.optionals config.boot.plymouth.enable (
         config.boot.plymouth.themePackages ++ [ config.doma.build.splash.draw ]

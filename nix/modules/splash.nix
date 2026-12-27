@@ -1,5 +1,8 @@
 # What shows until the desktop is there: a dialog with three houses at night that asks for the passphrase of the disk
 # (nix/splash). Plymouth shows it.
+#
+# From there on, no display goes dark. Each program takes over the picture of the one before (compositor/src/backend/drm/stay.rs),
+# and nothing here may come in between.
 {
   config,
   lib,
@@ -47,12 +50,15 @@ in
         "systemd.show_status=auto"
         # Some firmware offers a serial console, and then Plymouth shows only text. Here is always somebody at a display.
         "plymouth.ignore-serial-consoles"
-        # The console shows for a moment between signing in and the desktop, and its cursor would be a dash on the blue ground.
         "vt.global_cursor_default=0"
+        # Consoles 1 to 6 show text, and `Ctrl+Alt+F2` and so on lead there. The greeter and the session are on number 7, which
+        # shows none: when one of them ends, the kernel would put a console in place of its picture.
+        "fbcon=vc:1-6"
       ];
-      # Before Plymouth hears of a display, it is known how large the dialog has to be there.
+      # Before Plymouth hears of a display, it is known how large the dialog has to be there. `RUN` would be too late if Plymouth
+      # starts in the same moment, because it also asks which displays there are, and this one is in that list by then.
       initrd.services.udev.rules = ''
-        ACTION!="remove", SUBSYSTEM=="drm", KERNEL=="card[0-9]*", RUN+="${pkgs.bash}/bin/bash /etc/plymouth/doma-size"
+        ACTION!="remove", SUBSYSTEM=="drm", KERNEL=="card[0-9]*", PROGRAM=="${pkgs.bash}/bin/bash /etc/plymouth/doma-size"
       '';
       initrd.systemd = {
         contents = {
@@ -72,6 +78,8 @@ in
     services.getty.greetingLine = lib.mkOverride 900 "\\e[?25hDoma, \\l";
     environment.etc = {
       "plymouth/doma".source = words;
+      # Plymouth remembers where its font was before the disk was open, and looks there again.
+      "plymouth/fonts".source = config.boot.initrd.systemd.contents."/etc/plymouth/fonts".source;
       "vconsole.conf".source = lib.mkForce vconsole;
     };
 
@@ -79,15 +87,55 @@ in
     # starts, and only ends once somebody can sign in, or once a session has begun that nobody had to sign in to.
     services.greetd = {
       greeterManagesPlymouth = true;
-      package = config.doma.build.greetd;
+      settings.terminal.vt = lib.mkForce 7;
     };
+    # As long as anybody has a graphics card open, it goes on showing its last picture. In between two programs that is
+    # systemd, which keeps it for a service without a process. Not a second card, which may want to sleep.
+    services.udev.extraRules = ''
+      SUBSYSTEM=="drm", KERNEL=="renderD[0-9]*", ATTRS{boot_vga}=="0", GOTO="doma_card_end"
+      SUBSYSTEM=="drm", KERNEL=="renderD[0-9]*", TAG+="systemd", ENV{SYSTEMD_WANTS}+="doma-open-card@$kernel.service"
+      LABEL="doma_card_end"
+    '';
     systemd = {
       services = {
-        greetd.serviceConfig = {
-          # Otherwise it waits until nothing else starts any more, for up to six seconds, and once more for the line below. That
-          # is for programs whose text would mix with that of the system.
-          Type = lib.mkForce "simple";
-          ExecStartPre = [ "-${plymouth} deactivate" ];
+        "doma-open-card@" = {
+          description = "Keeps the picture of the graphics card %I";
+          # Also while the computer goes down.
+          unitConfig.DefaultDependencies = false;
+          bindsTo = [ "dev-dri-%i.device" ];
+          after = [ "dev-dri-%i.device" ];
+          restartIfChanged = false;
+          serviceConfig = {
+            Type = "oneshot";
+            RemainAfterExit = true;
+            ExecStart = "${pkgs.bash}/bin/bash -c 'exec ${config.systemd.package}/bin/systemd-notify --fd=3 --fdname=card 3< /dev/dri/%I'";
+            NotifyAccess = "all";
+            FileDescriptorStoreMax = 1;
+            # One of its own would end with everything else.
+            Slice = "system.slice";
+          };
+        };
+        greetd = {
+          # The first console has a sign-in in text, as the others do, also if there is no greeter. Those start when somebody goes
+          # there, and for this one systemd never does that. Plymouth also leaves it in graphics mode, and nobody could get away
+          # from there.
+          wants = [ "getty@tty1.service" ];
+          before = [ "getty@tty1.service" ];
+          unitConfig = {
+            After = lib.mkForce [ "systemd-user-sessions.service" ];
+            Conflicts = lib.mkForce [ ];
+          };
+          serviceConfig = {
+            # Otherwise it waits until nothing else starts any more, for up to six seconds, and once more for the line below.
+            # That is for programs whose text would mix with that of the system.
+            Type = lib.mkForce "simple";
+            ExecStartPre = [
+              # As long as Plymouth has the display, it lets go of its console without a trace. After that, the kernel would
+              # wait for ever until somebody puts that one into text mode, which shows.
+              "-${pkgs.coreutils}/bin/timeout 3 ${pkgs.kbd}/bin/chvt 7"
+              "-${plymouth} deactivate"
+            ];
+          };
         };
         plymouth-quit = {
           wantedBy = lib.mkForce [ ];
