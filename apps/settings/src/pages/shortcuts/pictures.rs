@@ -81,7 +81,7 @@ const PICTURES: &[(&str, &str, &str)] = &[
     ("XF86LaunchA", "All windows", "shows all windows"),
     ("XF86AppSelect", "All windows", "shows all windows"),
     ("XF86TaskPane", "Next window", "goes to the next window"),
-    ("XF86LaunchB", "All apps", "opens the main menu"),
+    ("XF86LaunchB", "All apps", "opens the Start menu"),
     (
         "XF86NotificationCenter",
         "Notifications",

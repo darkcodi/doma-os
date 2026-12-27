@@ -372,14 +372,11 @@ impl Bar {
             );
         }
         // Those in the menu as well, so that it opens complete.
-        let entries = self.model.menu(&Which::Start);
-        let nested = entries.iter().flat_map(|entry| &entry.children);
-        wanted.extend(
-            entries
-                .iter()
-                .chain(nested)
-                .filter_map(|entry| file(entry.icon.as_ref()?)),
-        );
+        let mut entries = self.model.menu(&Which::Start);
+        while let Some(entry) = entries.pop() {
+            wanted.extend(entry.icon.as_ref().and_then(file));
+            entries.extend(entry.children);
+        }
         let missing = self.pictures.missing(&wanted);
         if !missing.is_empty() {
             self.pictures.begun(&missing);

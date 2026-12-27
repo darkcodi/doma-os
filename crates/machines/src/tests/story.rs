@@ -33,7 +33,7 @@ fn show_git_host_the_key() {
 fn menu_has(app: &str, there: bool) {
     click("taskbar", id("taskbar.start"));
     click("taskbar", id("menu.apps"));
-    shows("taskbar", id("menu.changes"));
+    shows("taskbar", id("menu.folder.System apps"));
     let line = id(format!("menu.{app}"));
     shows("taskbar", line.is("gone", !there).patience(BUILD));
     press("esc");

@@ -24,12 +24,21 @@ target = { window = "taskbar", id = "menu.apps" }
 
 [[step]]
 do = "wait"
-target = { window = "taskbar", id = "menu.terminal" }
+target = { window = "taskbar", id = "menu.folder.System apps" }
 timeout-ms = 10000
 
 [[step]]
 do = "click"
-target = { window = "taskbar", id = "menu.terminal" }
+target = { window = "taskbar", id = "menu.folder.System apps" }
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "menu.system.terminal" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "menu.system.terminal" }
 
 [[step]]
 do = "wait"

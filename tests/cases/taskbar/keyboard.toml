@@ -37,7 +37,7 @@ do = "wait"
 target = { window = "taskbar", id = "menu.explorer" }
 timeout-ms = 10000
 
-# Apps, Recent files, Explorer.
+# Programs, Recent files, Explorer.
 [[step]]
 do = "press"
 keys = "Down"

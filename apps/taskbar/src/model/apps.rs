@@ -1,5 +1,6 @@
 //! Which apps there are, and what a window's app is called.
 
+use super::programs::Group;
 use std::path::PathBuf;
 
 /// A picture for an app.
@@ -28,6 +29,8 @@ pub struct App {
     /// Not in the menu, such as a helper that only opens addresses. Its windows still get their name from it.
     pub hidden: bool,
     pub kind: Option<Kind>,
+    /// What it is for. Several apps of a group have a folder in the Start menu.
+    pub group: Option<Group>,
 }
 
 /// What an app is, as far as the taskbar has a place for one of its kind.
@@ -53,8 +56,8 @@ const OWN: [(&str, &str, &str); 14] = [
     ("preview", "Preview", "window"),
     ("installer", "Install Doma", "installer"),
 ];
-/// Those that have no line of their own in the Start menu, and stand below the installed ones.
-const AMONG_APPS: [&str; 4] = ["calculator", "terminal", "changes", "share"];
+/// Those that nobody opens from a menu: they come by themselves, or when there is something to do for them.
+const BY_THEMSELVES: [&str; 3] = ["welcome", "preview", "installer"];
 
 /// Every app that can be opened.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -89,9 +92,10 @@ impl Catalog {
         Some(own_app(*own))
     }
 
-    /// Doma's own apps that stand among the installed ones.
-    pub fn small() -> impl Iterator<Item = App> {
-        AMONG_APPS.into_iter().filter_map(Catalog::own)
+    /// All of Doma's own apps that a menu can have.
+    pub fn own_apps() -> impl Iterator<Item = App> {
+        let apps = OWN.iter().filter(|own| !BY_THEMSELVES.contains(&own.0));
+        apps.map(|own| own_app(*own))
     }
 
     /// What a small icon beside the Start menu opens: Explorer, a browser and a terminal.
@@ -150,6 +154,7 @@ impl Catalog {
                 class: None,
                 hidden: true,
                 kind: None,
+                group: None,
             }
         })
     }
@@ -169,6 +174,7 @@ fn own_app((id, name, icon): (&str, &str, &str)) -> App {
         class: None,
         hidden: false,
         kind: None,
+        group: None,
     }
 }
 
@@ -192,6 +198,7 @@ mod tests {
             class: None,
             hidden: false,
             kind: None,
+            group: None,
         }
     }
 

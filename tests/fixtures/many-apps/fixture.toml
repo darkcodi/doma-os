@@ -1,0 +1,213 @@
+# Apps of all kinds, as the main menu finds them, for the folders in it. None of them can be started: they are only their entries.
+schema = 1
+title = "A home folder with entries of 18 apps"
+clock = "2026-12-24T14:05:00+01:00"
+language = "en_US.UTF-8"
+seed = 1
+size = "1440x900"
+scale = 1.0
+computer = "desktop"
+folders = [
+  "~/Desktop",
+  "~/Downloads",
+  "~/Documents",
+  "~/Projects",
+]
+
+[[file]]
+path = "~/.local/share/applications/firefox.desktop"
+text = """
+[Desktop Entry]
+Type=Application
+Name=Firefox
+Icon=firefox
+Categories=Network;WebBrowser;
+Exec=firefox
+"""
+
+[[file]]
+path = "~/.local/share/applications/thunderbird.desktop"
+text = """
+[Desktop Entry]
+Type=Application
+Name=Thunderbird
+Icon=thunderbird
+Categories=Network;Email;Chat;
+Exec=thunderbird
+"""
+
+[[file]]
+path = "~/.local/share/applications/org.telegram.desktop.desktop"
+text = """
+[Desktop Entry]
+Type=Application
+Name=Telegram
+Icon=telegram
+Categories=Chat;Network;InstantMessaging;Qt;
+Exec=org.telegram.desktop
+"""
+
+[[file]]
+path = "~/.local/share/applications/writer.desktop"
+text = """
+[Desktop Entry]
+Type=Application
+Name=LibreOffice Writer
+Icon=libreoffice
+Categories=Office;WordProcessor;X-Red-Hat-Base;
+Exec=writer
+"""
+
+[[file]]
+path = "~/.local/share/applications/calc.desktop"
+text = """
+[Desktop Entry]
+Type=Application
+Name=LibreOffice Calc
+Icon=libreoffice
+Categories=Office;Spreadsheet;X-Red-Hat-Base;
+Exec=calc
+"""
+
+[[file]]
+path = "~/.local/share/applications/impress.desktop"
+text = """
+[Desktop Entry]
+Type=Application
+Name=LibreOffice Impress
+Icon=libreoffice
+Categories=Office;Presentation;X-Red-Hat-Base;
+Exec=impress
+"""
+
+[[file]]
+path = "~/.local/share/applications/gimp.desktop"
+text = """
+[Desktop Entry]
+Type=Application
+Name=GNU Image Manipulation Program
+Icon=gimp
+Categories=Graphics;2DGraphics;RasterGraphics;GTK;
+Exec=gimp
+"""
+
+[[file]]
+path = "~/.local/share/applications/org.inkscape.Inkscape.desktop"
+text = """
+[Desktop Entry]
+Type=Application
+Name=Inkscape
+Icon=inkscape
+Categories=Graphics;VectorGraphics;GTK;
+Exec=org.inkscape.Inkscape
+"""
+
+[[file]]
+path = "~/.local/share/applications/org.kde.krita.desktop"
+text = """
+[Desktop Entry]
+Type=Application
+Name=Krita
+Icon=krita
+Categories=Qt;KDE;Graphics;2DGraphics;RasterGraphics;
+Exec=org.kde.krita
+"""
+
+[[file]]
+path = "~/.local/share/applications/blender.desktop"
+text = """
+[Desktop Entry]
+Type=Application
+Name=Blender
+Icon=blender
+Categories=Graphics;3DGraphics;
+Exec=blender
+"""
+
+[[file]]
+path = "~/.local/share/applications/vlc.desktop"
+text = """
+[Desktop Entry]
+Type=Application
+Name=VLC media player
+Icon=vlc
+Categories=AudioVideo;Player;Recorder;
+Exec=vlc
+"""
+
+[[file]]
+path = "~/.local/share/applications/audacity.desktop"
+text = """
+[Desktop Entry]
+Type=Application
+Name=Audacity
+Icon=audacity
+Categories=AudioVideo;Audio;AudioVideoEditing;
+Exec=audacity
+"""
+
+[[file]]
+path = "~/.local/share/applications/steam.desktop"
+text = """
+[Desktop Entry]
+Type=Application
+Name=Steam
+Icon=steam
+Categories=Network;FileTransfer;Game;
+Exec=steam
+"""
+
+[[file]]
+path = "~/.local/share/applications/supertuxkart.desktop"
+text = """
+[Desktop Entry]
+Type=Application
+Name=SuperTuxKart
+Icon=supertuxkart
+Categories=Game;ArcadeGame;
+Exec=supertuxkart
+"""
+
+[[file]]
+path = "~/.local/share/applications/codium.desktop"
+text = """
+[Desktop Entry]
+Type=Application
+Name=VSCodium
+Icon=vscodium
+Categories=Utility;TextEditor;Development;IDE;
+Exec=codium
+"""
+
+[[file]]
+path = "~/.local/share/applications/foot.desktop"
+text = """
+[Desktop Entry]
+Type=Application
+Name=Foot
+Icon=terminal
+Categories=System;TerminalEmulator;
+Exec=foot
+"""
+
+[[file]]
+path = "~/.local/share/applications/org.keepassxc.KeePassXC.desktop"
+text = """
+[Desktop Entry]
+Type=Application
+Name=KeePassXC
+Icon=keepassxc
+Categories=Utility;Security;Qt;
+Exec=org.keepassxc.KeePassXC
+"""
+
+[[file]]
+path = "~/.local/share/applications/gparted.desktop"
+text = """
+[Desktop Entry]
+Type=Application
+Name=GParted
+Icon=gparted
+Categories=GNOME;System;Filesystem;
+Exec=gparted
+"""

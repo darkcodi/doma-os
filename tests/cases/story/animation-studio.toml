@@ -34,7 +34,7 @@ target = { id = "menu.apps" }
 
 [[step]]
 do = "wait"
-target = { id = "menu.changes" }
+target = { id = "menu.folder.System apps" }
 timeout-ms = 10000
 
 [[step]]

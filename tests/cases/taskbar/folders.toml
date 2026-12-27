@@ -1,0 +1,100 @@
+# Below Programs, the apps are in folders by what they are for, and Doma's own have one, too. The keyboard gets everywhere.
+schema = 1
+title = "Programs in the Start menu has folders"
+fixture = "many-apps"
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "taskbar.start" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "taskbar.start" }
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "menu.apps", name = "Programs" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "menu.apps" }
+
+# The entries are read when the menu opens, so the first look can be too early.
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "menu.folder.Graphics" }
+timeout-ms = 10000
+
+# There is only one app for development, and a folder for it would help nobody.
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "menu.codium" }
+timeout-ms = 10000
+
+[[step]]
+do = "check"
+target = { window = "taskbar", id = "menu.blender" }
+until = { gone = true }
+
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "menu.folder.Graphics" }
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "menu.blender" }
+timeout-ms = 10000
+
+# Back, and down to the last folder, which has Doma's own apps: Internet, Office, Sound and video, System apps.
+[[step]]
+do = "press"
+keys = "Left"
+
+[[step]]
+do = "press"
+keys = "Down"
+
+[[step]]
+do = "press"
+keys = "Down"
+
+[[step]]
+do = "press"
+keys = "Down"
+
+[[step]]
+do = "press"
+keys = "Down"
+
+[[step]]
+do = "press"
+keys = "Right"
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "menu.system.explorer" }
+timeout-ms = 10000
+
+# About Doma, Calculator, Control Panel, Explorer.
+[[step]]
+do = "press"
+keys = "Down"
+
+[[step]]
+do = "press"
+keys = "Down"
+
+[[step]]
+do = "press"
+keys = "Down"
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[expect]]
+do = "wait"
+target = { window = "taskbar", id = "taskbar.window.0", name = "Home" }
+timeout-ms = 20000

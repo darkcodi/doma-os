@@ -2,6 +2,7 @@
 //! [desktop files](https://specifications.freedesktop.org/desktop-entry-spec/latest/), and their icons.
 
 use crate::model::apps::{App, Catalog, Icon, Kind};
+use crate::model::programs::Group;
 use crate::model::{Recent, plain};
 use std::collections::BTreeMap;
 use std::ffi::OsString;
@@ -107,6 +108,7 @@ impl Places {
             class: entry.class,
             hidden: entry.hidden,
             kind: entry.kind,
+            group: entry.group,
         })
     }
 
@@ -121,7 +123,11 @@ impl Places {
 
     /// Doma has drawings of its own for well-known apps, in the same hand as everything else.
     fn app_icon(&self, id: &str, name: Option<&str>) -> Icon {
-        let last = |id: &str| id.rsplit('.').next().unwrap_or(id).to_lowercase();
+        // Some IDs end like the name of the file does: `org.telegram.desktop`.
+        let last = |id: &str| {
+            let id = id.strip_suffix(".desktop").unwrap_or(id);
+            id.rsplit('.').next().unwrap_or(id).to_lowercase()
+        };
         let known = |wanted: &str| {
             doma_look::icon_names()
                 .find(|icon| *icon == wanted)
@@ -271,6 +277,7 @@ struct Entry {
     only_with: Option<String>,
     hidden: bool,
     kind: Option<Kind>,
+    group: Option<Group>,
 }
 
 impl Entry {
@@ -299,6 +306,7 @@ impl Entry {
                 "OnlyShowIn" => entry.hidden |= !value.split(';').any(|name| name == "Doma"),
                 "NotShowIn" => entry.hidden |= value.split(';').any(|name| name == "Doma"),
                 "Categories" => {
+                    entry.group = Group::of(value);
                     entry.kind = value.split(';').find_map(|name| match name {
                         "WebBrowser" => Some(Kind::Browser),
                         _ => None,
@@ -396,6 +404,7 @@ mod tests {
             "Name=Firefox Web Browser\nName[de]=Firefox-Webbrowser\nIcon=firefox\nStartupWMClass=firefox\nCategories=Network;WebBrowser;",
         );
         app("system", "example", "Name=Example\\sapp\nIcon=example");
+        app("system", "org.telegram.desktop", "Name=Telegram");
         app("more", "example", "Name=Not this one");
         app("system", "helper", "Name=Opens addresses\nNoDisplay=true");
         app("system", "gnome-only", "Name=For GNOME\nOnlyShowIn=GNOME;");
@@ -430,12 +439,17 @@ mod tests {
                 ("example", "Example app"),
                 ("org.mozilla.firefox", "Firefox-Webbrowser"),
                 ("sub-folder", "In a folder"),
+                ("org.telegram.desktop", "Telegram"),
                 ("there", "There"),
             ]
         );
         assert_eq!(catalog.quick()[1].id, "org.mozilla.firefox");
         assert_eq!(catalog.of_window("helper").name, "Opens addresses");
         assert_eq!(catalog.of_window("firefox").icon, Icon::look("firefox"));
+        let telegram = catalog.of_window("org.telegram.desktop");
+        assert_eq!(telegram.icon, Icon::look("telegram"));
+        let groups: Vec<_> = catalog.installed().filter_map(|app| app.group).collect();
+        assert_eq!(groups, [Group::Internet], "only Firefox says what it is");
         assert_eq!(
             catalog.of_window("example").icon,
             Icon::File(root.join("system/icons/hicolor/16x16/apps/example.png")),

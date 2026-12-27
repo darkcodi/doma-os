@@ -9,6 +9,7 @@ pub mod apps;
 pub mod changes;
 pub mod clock;
 pub mod menu;
+pub mod programs;
 pub mod tray;
 pub mod windows;
 

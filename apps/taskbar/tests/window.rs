@@ -33,6 +33,7 @@ fn catalog() -> Catalog {
         class: None,
         hidden: false,
         kind: None,
+        group: None,
     };
     Catalog::new(vec![
         Installed {
@@ -702,7 +703,7 @@ fn the_menu_opens_apps_and_ends_the_session() {
         names,
         [
             "Doma",
-            "Apps",
+            "Programs",
             "Recent files",
             "Explorer",
             "Software",

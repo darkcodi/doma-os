@@ -129,17 +129,29 @@ pub fn start_fresh() {
     shows("explorer", id("explorer.list"));
 }
 
-/// From the main menu, where Doma's larger apps have a line of their own.
+/// From the Start menu. Doma's own apps are in a folder there.
 pub fn open_app(name: &str) {
     click("taskbar", id("taskbar.start"));
-    if ![
-        "explorer", "software", "settings", "search", "history", "updates", "about",
-    ]
-    .contains(&name)
-    {
-        click("taskbar", id("menu.apps"));
+    click("taskbar", id("menu.apps"));
+    let own = [
+        "explorer",
+        "software",
+        "settings",
+        "search",
+        "history",
+        "updates",
+        "about",
+        "changes",
+        "share",
+        "calculator",
+        "terminal",
+    ];
+    if own.contains(&name) {
+        click("taskbar", id("menu.folder.System apps"));
+        click("taskbar", id(format!("menu.system.{name}")));
+    } else {
+        click("taskbar", id(format!("menu.{name}")));
     }
-    click("taskbar", id(format!("menu.{name}")));
 }
 
 /// A page of Control Panel, by its name there. The address leads to it from wherever that window is.

@@ -21,7 +21,7 @@ fn has(app: bool, service: bool, warm: bool) {
     shows("taskbar", id("tray.night-light").is("value", light));
     click("taskbar", id("taskbar.start"));
     click("taskbar", id("menu.apps"));
-    shows("taskbar", id("menu.changes"));
+    shows("taskbar", id("menu.folder.System apps"));
     shows("taskbar", id("menu.foot").is("gone", !app));
     press("esc");
     press("esc");

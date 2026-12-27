@@ -2,6 +2,7 @@
 
 use super::apps::{App, Icon};
 use super::menu::Kind;
+use super::programs::Group;
 use super::tray::{
     Device, Exit, Internet, ItemEntry, Link, Output, Peer, Picture, Use, Wifi, Wireless,
 };
@@ -22,6 +23,7 @@ fn bar() -> Taskbar {
         class: None,
         hidden: false,
         kind: None,
+        group: None,
     };
     let network = |name: &str, used, ready| Wireless {
         id: format!("net/{name}"),
@@ -137,7 +139,7 @@ fn the_menu_is_that_of_the_mock() {
     assert_eq!(
         lines(&entries),
         [
-            "Apps",
+            "Programs",
             "Recent files",
             "-",
             "Explorer",
@@ -153,23 +155,30 @@ fn the_menu_is_that_of_the_mock() {
             "Shut down…",
         ]
     );
+    let programs = &entries[0].children;
+    assert_eq!(lines(programs), ["System apps", "Firefox", "Text Editor"]);
     assert_eq!(
-        lines(&entries[0].children),
+        lines(&programs[0].children),
         [
-            "Firefox",
-            "Text Editor",
-            "-",
+            "About Doma",
             "Calculator",
+            "Control Panel",
+            "Explorer",
+            "History",
+            "Search",
+            "Share",
+            "Software",
             "Terminal",
+            "Updates",
             "Your changes",
-            "Share"
         ]
     );
     assert_eq!(lines(&entries[1].children), ["(No files yet)"]);
     for id in [
         "menu.explorer",
         "menu.firefox",
-        "menu.share",
+        "menu.system.share",
+        "menu.system.explorer",
         "menu.about",
         "menu.lock",
     ] {
@@ -178,12 +187,9 @@ fn the_menu_is_that_of_the_mock() {
 }
 
 #[test]
-fn without_installed_apps_the_menu_has_no_empty_part() {
+fn without_installed_apps_the_menu_has_those_of_doma() {
     let entries = Taskbar::new(now()).menu(&Menu::Start);
-    assert_eq!(
-        lines(&entries[0].children),
-        ["Calculator", "Terminal", "Your changes", "Share"]
-    );
+    assert_eq!(lines(&entries[0].children), ["System apps"]);
 }
 
 #[test]
@@ -1197,7 +1203,7 @@ fn text_from_outside_is_one_line() {
 #[test]
 fn a_drive_to_install_from_offers_that_first() {
     let mut bar = bar();
-    assert_eq!(bar.menu(&Menu::Start)[0].text, "Apps");
+    assert_eq!(bar.menu(&Menu::Start)[0].text, "Programs");
     bar.hear(News::Apps(Catalog::new(vec![]).on_a_drive(true)));
     assert_eq!(bar.menu(&Menu::Start)[0].text, "Install Doma");
     let (_, order) = one(bar.choose(&Menu::Start, "menu.installer"));
@@ -1214,23 +1220,34 @@ fn more_apps_than_fit_are_in_menus_of_their_own() {
         class: None,
         hidden: false,
         kind: None,
+        group: None,
     };
     let count = |bar: &Taskbar| bar.menu(&Menu::Start)[0].children.len();
-    // Below them are a line and four of Doma's own.
+    // Above them is the folder with Doma's own.
     bar.hear(News::Apps(Catalog::new((0..30).map(app).collect())));
     bar.hear(News::Desktop(Area::new(0.0, 0.0, 1440.0, 900.0)));
-    assert_eq!(count(&bar), 30 + 5);
+    assert_eq!(count(&bar), 1 + 30);
     bar.hear(News::Desktop(Area::new(0.0, 0.0, 1280.0, 600.0)));
-    assert_eq!(count(&bar), 2 + 5);
+    assert_eq!(count(&bar), 1 + 2);
+    let parts = |folder: &Entry| -> Vec<(String, usize)> {
+        let parts = folder.children.iter();
+        let parts = parts.filter(|entry| entry.id.starts_with("menu.part."));
+        parts
+            .map(|entry| (entry.text.clone(), entry.children.len()))
+            .collect()
+    };
+    let three = [("A – G", 20), ("G – N", 20), ("N – T", 20)].map(|(a, b)| (a.to_owned(), b));
     bar.hear(News::Apps(Catalog::new((0..60).map(app).collect())));
+    assert_eq!(parts(&bar.menu(&Menu::Start)[0]), three);
+    // In a folder it is the same.
+    let games = (0..60).map(|n| App {
+        group: Some(Group::Games),
+        ..app(n)
+    });
+    bar.hear(News::Apps(Catalog::new(games.collect())));
     let menu = bar.menu(&Menu::Start);
-    let parts: Vec<_> = menu[0]
-        .children
-        .iter()
-        .filter(|entry| !entry.children.is_empty())
-        .map(|entry| (entry.text.as_str(), entry.children.len()))
-        .collect();
-    assert_eq!(parts, [("A – G", 20), ("G – N", 20), ("N – T", 20)]);
+    let folder = Entry::find(&menu, "menu.folder.Games").unwrap();
+    assert_eq!((menu[0].children.len(), parts(folder)), (2, three.into()));
     assert!(matches!(
         one(bar.choose(&Menu::Start, "menu.app59")).1,
         Order::Open { app, .. } if app == "app59"

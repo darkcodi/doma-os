@@ -2,6 +2,7 @@
 
 use super::apps::{App, Catalog, Icon};
 use super::clock::{self, Month};
+use super::programs::{self, Folder};
 use super::tray::{ItemEntry, Link, Night, Tailscale, Use, Wireless, Wish};
 use super::{Act, ItemUse, Recent, Taskbar};
 use doma_bus::types::{Missed, Shared};
@@ -212,20 +213,16 @@ impl Taskbar {
             let apps = names.iter().filter_map(|name| Catalog::own(name));
             apps.map(open).collect()
         };
-        let mut apps: Vec<Entry> = self.apps.installed().cloned().map(open).collect();
-        if apps.len() > self.room_for_apps() {
-            apps = by_letter(apps);
-        }
-        if !apps.is_empty() {
-            apps.push(Entry::separator());
-        }
-        apps.extend(Catalog::small().map(open));
-
         let mut entries = Vec::new();
         if let Some(app) = self.apps.installer() {
             entries.extend([open(app), Entry::separator()]);
         }
-        entries.push(Entry::submenu("menu.apps", "Apps", "apps", apps));
+        entries.push(Entry::submenu(
+            "menu.apps",
+            "Programs",
+            "programs",
+            self.in_folder(&programs::arrange(&self.apps)),
+        ));
         entries.push(Entry::submenu(
             "menu.recent",
             "Recent files",
@@ -247,16 +244,42 @@ impl Taskbar {
         entries
     }
 
-    /// How many lines are left for installed apps on the display, in a menu beside the Start menu.
+    /// The menu of a folder, and in it those of the folders in there.
+    fn in_folder(&self, folder: &Folder) -> Vec<Entry> {
+        let mut entries: Vec<Entry> = folder
+            .folders
+            .iter()
+            .map(|folder| {
+                let id = format!("menu.folder.{}", folder.path);
+                Entry::submenu(&id, folder.name(), "programs", self.in_folder(folder))
+            })
+            .collect();
+        let apps = folder.apps.iter().map(|app| {
+            // Some of Doma's own apps are in the Start menu itself, too, and every line has an ID of its own.
+            let id = match Catalog::own(&app.id) {
+                Some(_) => format!("menu.system.{}", app.id),
+                None => format!("menu.{}", app.id),
+            };
+            Entry::new(id, app.name.as_str(), Act::Open(app.id.clone())).icon(app.icon.clone())
+        });
+        let apps: Vec<Entry> = apps.collect();
+        let fit = entries.len() + apps.len() <= self.room_for_apps();
+        entries.extend(match fit {
+            true => apps,
+            false => by_letter(apps, &folder.path),
+        });
+        entries
+    }
+
+    /// How many lines a menu beside the Start menu can have on this display.
     fn room_for_apps(&self) -> usize {
         let height = match self.windows.desktop.height {
             height if height > 0.0 => height,
             _ => 900.0,
         };
-        // The bar, the line above Doma's own apps, these apps and the edges of the menu.
-        const REST: f64 = 30.0 + 9.0 + 6.0;
-        let lines = (height - REST) / 20.0 - Catalog::small().count() as f64;
-        lines.max(4.0) as usize
+        // The bar and the edges of the menu.
+        const REST: f64 = 40.0 + 6.0;
+        ((height - REST) / 20.0).max(4.0) as usize
     }
 
     fn more_windows(&self, shown: usize) -> Vec<Entry> {
@@ -688,7 +711,7 @@ fn recent_files(recent: &[Recent]) -> Vec<Entry> {
 }
 
 /// More apps than fit on the display, in menus of their own: `A – F`, `G – P`, `Q – Z`.
-fn by_letter(apps: Vec<Entry>) -> Vec<Entry> {
+fn by_letter(apps: Vec<Entry>, folder: &str) -> Vec<Entry> {
     const MOST: usize = 20;
     let letter = |entry: Option<&Entry>| -> String {
         let first = entry.and_then(|entry| entry.text.chars().next());
@@ -705,11 +728,8 @@ fn by_letter(apps: Vec<Entry>) -> Vec<Entry> {
         } else {
             format!("{first} – {last}")
         };
-        let id = format!("menu.part.{}", parts.len() + 1);
-        let mut entry = Entry::new(id, text, Act::Dismiss).icon(Icon::look("folder"));
-        entry.act = None;
-        entry.children = part;
-        parts.push(entry);
+        let id = format!("menu.part.{folder}{}", parts.len() + 1);
+        parts.push(Entry::submenu(&id, &text, "programs", part));
     }
     parts
 }
