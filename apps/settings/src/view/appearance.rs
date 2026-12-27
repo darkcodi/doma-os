@@ -3,7 +3,7 @@ use crate::desk::Desk;
 use crate::page::{Cx, WINDOW};
 use crate::pages::appearance::{Appearance, LIST, Msg, Thumbnail};
 use doma_toolkit::{
-    Align, Choice, Control, DrawCx, Event, Fit, Kit, Len, List, Paint, Part, Rect, Selection,
+    Align, Choice, Control, DrawCx, Event, Fit, Flaw, Kit, Len, List, Paint, Part, Rect, Selection,
     State, Value, View, ViewCx, What, WindowSpec, button, column, drop_down, heading, image, named,
     row, stack, text,
 };
@@ -77,9 +77,11 @@ fn preview(shown: Option<&Thumbnail>, fit: doma_profile::Fit, cx: &ViewCx) -> Vi
             .map(|at| {
                 let (across, down) = ((at % 3) as f32, (at / 3) as f32);
                 let (wide, high) = ((width / 3.0).ceil(), (height / 3.0).ceil());
+                // The glass cuts off the last ones, as a real screen does.
                 image(picture.clone(), Fit::Stretch)
                     .size(wide, high)
                     .at(across * wide, down * high)
+                    .on_purpose(Flaw::Outside)
             })
             .collect(),
         (Some(picture), doma_profile::Fit::Center) => vec![

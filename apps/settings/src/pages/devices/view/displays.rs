@@ -1,9 +1,9 @@
 //! The page Displays as it looks, and the window that asks whether a new layout stays.
 
 use doma_toolkit::{
-    Countdown, Event, Justify, Key, Kit, MenuItem, Part, Phase, Type, Value, View, ViewCx, What,
-    WindowSpec, button, column, countdown, drop_down, form, group, line, paragraph, radio,
-    radios_across, row, spacer, stack, text,
+    Align, Countdown, Event, Justify, Key, Kit, MenuItem, Part, Phase, Type, Value, View, ViewCx,
+    What, WindowSpec, button, column, countdown, drop_down, form, group, line, paragraph, radio,
+    radios_across, row, stack, text,
 };
 
 use super::instead;
@@ -136,7 +136,6 @@ fn menu(choice: Choice, width: f32) -> View {
     drop_down(choice.id, Some(choice.at), choice.options)
         .name(choice.name)
         .width(width)
-        .rigid()
 }
 
 fn night(model: &Displays, scope: Option<View>) -> View {
@@ -151,9 +150,15 @@ fn night(model: &Displays, scope: Option<View>) -> View {
         let menu = menu(hours, HOURS)
             .enabled(night.is_some_and(|night| night != Night::Off))
             .profile_key("night-light");
-        row([text("When"), menu]).gap(8.0).rigid()
+        // In a narrow window, the menu gives way to the words.
+        row([text("When").rigid(), menu]).gap(8.0).min_width(0.0)
     });
-    let first = row([choices, spacer()].into_iter().chain(hours)).height(21.0);
+    // The words of a round choice stand lower than its middle, on one line with those beside it.
+    let first = row([choices.rigid()].into_iter().chain(hours))
+        .align(Align::Start)
+        .justify(Justify::Between)
+        .gap(12.0)
+        .height(21.0);
     group(
         "settings.night-light.box",
         "Night light",

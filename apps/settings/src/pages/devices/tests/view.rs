@@ -387,6 +387,15 @@ fn a_narrow_window_has_room_for_a_list_and_a_warning() {
     let devices = height(&settings, "settings.bluetooth.devices");
     assert!(devices >= 3.0 * 26.0 + 2.0, "{devices}");
     settings.picture("bluetooth-5-trouble");
+    // As small as it gets, both lists still have something to choose.
+    settings.app.resize("main", 560.0, 397.0);
+    settings.app.wait();
+    let (header, row) = (19.0 + 1.0 + 4.0, 18.0);
+    let devices = height(&settings, "settings.bluetooth.devices");
+    assert!(devices >= header + row, "{devices}");
+    let near = height(&settings, "settings.bluetooth.near");
+    assert!(near >= header + 2.0 * row, "{near}");
+    settings.picture("bluetooth-6-smallest");
 }
 
 #[test]

@@ -4,7 +4,7 @@ use crate::desk::{Desk, Reach};
 use crate::pages::git::Tone;
 use crate::pages::scope::Scope;
 use doma_toolkit::{
-    Choice, Paint, Track, Value, View, What, drop_down, form, label, line, link, row, text,
+    Align, Choice, Paint, Track, Value, View, What, drop_down, form, label, line, link, row, text,
 };
 
 /// What a setting says of itself that isn't the same on the owner's other computers.
@@ -53,7 +53,9 @@ pub fn scope(key: &str, scope: &Scope, desk: &Desk) -> Option<View> {
     let same = scope
         .is_different(desk)
         .then(|| link("settings.same-as-others", "Same as the others"));
-    let line = row([text(words), choice].into_iter().chain(same))
+    let same = same.map(|link| link.align_self(Align::Center).rigid());
+    // In a narrow window, the menu gives way to the words.
+    let line = row([text(words).rigid(), choice].into_iter().chain(same))
         .gap(8.0)
         .rigid();
     Some(line)

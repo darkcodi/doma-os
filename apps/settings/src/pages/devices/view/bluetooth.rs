@@ -21,7 +21,8 @@ const NEARBY: usize = 4;
 pub(crate) fn view(page: &BluetoothPage, cx: &ViewCx) -> View {
     let model = &page.model;
     let devices = match model.body() {
-        Body::Rows(rows) => devices(bluetooth::DEVICES, "Devices", &rows, model.is_dimmed(), cx),
+        Body::Rows(rows) => devices(bluetooth::DEVICES, "Devices", &rows, model.is_dimmed(), cx)
+            .min_height(high(1, cx)),
         Body::Words { text, again } => {
             let again = again.then_some(bluetooth::AGAIN);
             instead("settings.bluetooth.state", text, again, cx)
@@ -45,12 +46,10 @@ pub(crate) fn view(page: &BluetoothPage, cx: &ViewCx) -> View {
 
 fn box_of(near: Near, model: &Bluetooth, cx: &ViewCx) -> View {
     let found = (!near.found.is_empty()).then(|| {
-        let rows = near.found.len().min(NEARBY) as f32;
-        let sizes = &cx.look().size;
-        // The edge has two lines above and two below.
-        let around = sizes.list.header + sizes.list.top + 4.0;
+        let rows = near.found.len().min(NEARBY);
         devices(bluetooth::NEAR, "Near you", &near.found, false, cx)
-            .height(rows * sizes.row + around)
+            .height(high(rows, cx))
+            .min_height(high(1, cx))
     });
     let code = near.code.then(|| {
         row([text_field(bluetooth::CODE, model.code())
@@ -74,6 +73,16 @@ fn box_of(near: Near, model: &Bluetooth, cx: &ViewCx) -> View {
         content.into_iter().flatten(),
     )
     .gap(inner_gap(cx))
+    // Where there isn't enough room, the list in it gives way, and the one above keeps a row.
+    .share(0.0)
+    .min_height(0.0)
+}
+
+/// How high a list with so many rows is.
+fn high(rows: usize, cx: &ViewCx) -> f32 {
+    let sizes = &cx.look().size;
+    // The edge has two lines above and two below.
+    sizes.list.header + sizes.list.top + 4.0 + rows as f32 * sizes.row
 }
 
 /// Does what a click or a key asks for.

@@ -73,7 +73,8 @@ pub fn view(chooser: &Chooser, folders: &Folders, other: Vec<View>, cx: &ViewCx)
     column(
         [
             row([
-                text("Look in"),
+                // As high as the field, so that the words of both stand on one line.
+                text("Look in").height(look.size.field.height),
                 row([
                     icon("folder-open", 16.0),
                     label("settings.chooser.folder", folders.short(chooser.folder()))

@@ -24,7 +24,8 @@ pub fn view(page: &Services, desk: &Desk) -> View {
 
 fn line(service: &Service) -> View {
     let id = format!("settings.service.{}", service.id);
-    let words = column([text(service.name).strong(), text(service.about).soft()]);
+    // Where there isn't enough room, what it is about ends in dots.
+    let words = column([text(service.name).strong(), text(service.about).soft()]).grow();
     let words = row([icon(service.icon, 32.0), words]).gap(8.0);
     let here = service
         .only_here

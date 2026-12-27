@@ -188,9 +188,8 @@ fn about(page: &Computers, desk: &Desk, cx: &ViewCx) -> View {
         .enumerate()
         .map(|(at, line)| parts::words(format!("settings.computer.different.{at}"), line.as_str()));
     // What is different can take several lines, and its label stands beside the first.
-    let beside = (line_height - cx.look().text(Type::Body).line) / 2.0;
     let lines = form([
-        doma_toolkit::line(text("Name").margins(beside, 0.0, 0.0, 0.0), name),
+        doma_toolkit::line(text("Name").height(line_height), name),
         doma_toolkit::line("Different here", column(different).grow()),
     ])
     .label_width(Track::Is(110.0.into()))
