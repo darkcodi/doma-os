@@ -1168,12 +1168,15 @@ dependencies = [
 name = "doma-inside"
 version = "0.1.0"
 dependencies = [
+ "doma-platform",
  "hex",
  "rustix 1.1.7",
  "serde",
  "serde_json",
  "sha2",
  "tempfile",
+ "tokio",
+ "zbus",
 ]
 
 [[package]]

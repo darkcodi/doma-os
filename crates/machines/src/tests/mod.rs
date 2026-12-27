@@ -32,6 +32,7 @@ mod sign_in;
 mod story;
 mod switch;
 mod system;
+mod tailscale;
 mod third_party;
 mod two_computers;
 mod unlock;
@@ -60,6 +61,7 @@ pub const ALL: &[(&str, fn())] = tests! {
     story
     switch
     system
+    tailscale
     third_party
     two_computers
     unlock

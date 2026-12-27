@@ -419,7 +419,7 @@ let
     }).overrideAttrs
       {
         postInstall = ''
-          for name in ask-screen fill-folder look-at; do ln -s doma-inside $out/bin/$name; done
+          for name in ask-screen fill-folder look-at use-tailscale; do ln -s doma-inside $out/bin/$name; done
         '';
       };
   # A page for a browser, and an app that asks to see a window, both for `nix/tests/third-party.nix`. They use nothing of Doma,
