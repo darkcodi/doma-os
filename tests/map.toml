@@ -34,6 +34,7 @@ taskbar = [
   "doma-search",
   "doma-settings",
 ]
+devices = ["doma-devices", "doma-about", "doma-search", "doma-settings", "doma-taskbar"]
 explorer = ["doma-taskbar", "doma-explorer", "doma-notifications"]
 greeter = ["doma-greeter"]
 history = ["doma-history-app"]

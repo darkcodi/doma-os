@@ -20,6 +20,7 @@ pub const OWN_APPS: &[&str] = &[
     "calculator",
     "terminal",
     "confirm",
+    "devices",
     "taskbar",
     "explorer",
     "greeter",

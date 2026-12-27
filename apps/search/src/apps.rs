@@ -100,6 +100,12 @@ const OWN: &[(&str, &str, &str, &[&str])] = &[
         "terminal",
         &["console", "command prompt", "command line", "cmd", "shell"],
     ),
+    (
+        "devices",
+        "Device Manager",
+        "devices",
+        &["drivers", "hardware", "firmware", "devmgmt", "devmgmt.msc"],
+    ),
 ];
 
 /// Windows of Doma that nobody opens by name.

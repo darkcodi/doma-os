@@ -1,0 +1,66 @@
+# docs/DESIGN.md, "Device Manager": found by its old name, it shows what is wrong and says what to do about it. A virtual
+# screen has a made-up laptop with a fingerprint reader that no driver is for.
+schema = 1
+title = "Device Manager shows the device without a driver, and why"
+fixture = "studio"
+
+[[step]]
+do = "settle"
+quiet-ms = 500
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Super"
+
+[[step]]
+do = "wait"
+target = { id = "menu.search" }
+timeout-ms = 20000
+
+[[step]]
+do = "type"
+text = "devmgmt"
+
+[[step]]
+do = "wait"
+target = { window = "search", id = "search.result.0" }
+until = { name = "Device Manager" }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[step]]
+do = "wait"
+target = { window = "devices", id = "devices.sum" }
+until = { name = "1 device has a problem" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "devices.device.1-9" }
+
+[[step]]
+do = "press"
+keys = "Alt+Return"
+
+[[expect]]
+do = "wait"
+target = { id = "device.status" }
+until = { name = "This device has no driver, so it can't be used." }
+timeout-ms = 10000
+
+# Nothing looks again by itself.
+[[expect]]
+do = "settle"
+quiet-ms = 10000
+timeout-ms = 30000
+
+[[expect]]
+do = "stats"
+for-ms = 5000
+program = "devices"
+frames = 0
+wakeups = 0

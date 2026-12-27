@@ -71,7 +71,7 @@ cargo fmt -p doma-explorer
 | --- | --- | --- | --- |
 | `crates/profile` | `doma-profile` | Reads, checks, merges and edits profiles. Files and rules only | Every rule of [Profiles](docs/PROFILES.md), without a desktop. `schema.rs` is the list of settings |
 | `crates/snapshot` | `doma-snapshot` | Turns a source into a snapshot, and a profile into a share | Hostile sources and archives, with real Git repositories |
-| `crates/hardware` | `doma-hardware` | What this computer is and what is built into it, read from `/proc`, `/sys` and the notes of udev. Facts only, no words | A made-up laptop in a folder. The feature `fake` has it for others, too |
+| `crates/hardware` | `doma-hardware` | What this computer is and what is built into it, read from `/proc`, `/sys` and the notes of udev. `devices` is the whole list, with drivers and problems. Facts only, no words | A made-up laptop in a folder. The feature `fake` has it for others, too. `cargo run -p doma-hardware --example devices` prints those of this computer |
 | `crates/history` | `doma-history` | Commit, visit, return, push and get changes | Real repositories, and a stop at every step. Takes about two minutes |
 | `crates/secrets` | `doma-secrets` | Encrypts for the owner's computers and the recovery key | One test needs the program `age`, named in `DOMA_AGE`, and is ignored without it |
 | `crates/bus` | `doma-bus` | The D-Bus interfaces and what travels over them | None of its own. The services test it |
@@ -131,6 +131,7 @@ What an app decides is in its library and is tested without a window. How it loo
 | `apps/share`, `apps/about` | `doma-share`, `doma-about` | Handing over a setup; the Doma build and profile that are running |
 | `apps/calculator` | `doma-calculator` | Calculator, as in Windows 2000. Its cases are in `src/model/tests.rs` |
 | `apps/terminal` | `doma-terminal` | Terminal: a shell in a window. `src/lib.rs` says what each file does. What `vim`, `htop` and others have written is in `tests/recordings` |
+| `apps/devices` | `doma-devices` | Device Manager: every device with its driver, and what is wrong with it. `crates/hardware` finds that out |
 | `apps/taskbar`, `apps/search`, `apps/notifications` | `doma-taskbar`, `doma-search`, `doma-notifications` | Parts of the desktop that are always there: the bar with the main menu and the tray, Search, and the balloons |
 | `apps/confirm` | `doma-confirm` | Asks when a program from outside Doma wants a change |
 | `apps/greeter`, `apps/lock` | `doma-greeter`, `doma-lock` | Signing in and unlocking. They share the card with the password |

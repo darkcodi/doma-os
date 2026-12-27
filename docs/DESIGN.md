@@ -417,6 +417,25 @@ From here you review the diff, commit the changes you pick and push. A right-cli
 └──────────────────────────────────────────────────────────────┘
 ```
 
+### Device Manager
+
+Device Manager shows what is built into this computer and plugged into it, as a tree: batteries, cameras, displays, network adapters and so on, each group closed. **What has a problem has a yellow mark with an exclamation mark, and its group is open.** The status bar says how many devices have one. A radio that is switched off has a red cross, and is no problem. Under **View**, the same devices can stand below what they are plugged into.
+
+A double-click opens the properties of a device. **General** says what it is, who made it, where it is, and in plain words how it is: *This device is working properly.* If something is wrong, it says what, and what helps:
+
+| What is wrong | What it says to do |
+| --- | --- |
+| Linux has no driver for it | Look for an update, or ask on the web with the details |
+| Its driver couldn't start it, or isn't running | Restart, or go back to a version in History in which it worked |
+| The driver didn't find a file with firmware | Look whether `hardware.toml` turns firmware off, or for an update |
+| A USB port was switched off, or what is in it doesn't say what it is | Try another port, a cable, or a hub with a power supply of its own |
+| A battery holds less than half of what it held when it was new | Think about a new one |
+| A disk expects to fail | Copy the files to another disk now |
+
+**Driver** has the name of the driver, its version, its file and its firmware. **Details** has the numbers. **Copy as text** puts all of it on the clipboard, for a question on the web. Serial numbers and addresses are left out, unless you tick them.
+
+A device that is plugged in shows by itself, and at rest the window does nothing. It reads what everybody may read: the files of the kernel, what udev, UDisks and NetworkManager know, and the kernel's messages in the journal. It changes nothing. Wi-Fi and Bluetooth are switched in Control Panel.
+
 ### Share and About Doma
 
 **Share** is a wizard that hands over your setup and the files you included, as a Git repository, a bundle or a bootable image. It asks how, shows everything that goes along, and ends with the link or the file. **About Doma → Sources** shows which Doma build and which profile are running, says whether there is a newer Doma, and lets you change either one. [Sharing](SHARING.md) and [Installer](INSTALLER.md) describe both in full.

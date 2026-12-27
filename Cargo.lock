@@ -1107,6 +1107,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "doma-devices"
+version = "0.1.0"
+dependencies = [
+ "doma-bus",
+ "doma-hardware",
+ "doma-toolkit",
+ "rustix 1.1.7",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "zbus",
+]
+
+[[package]]
 name = "doma-explorer"
 version = "0.1.0"
 dependencies = [

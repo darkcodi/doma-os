@@ -278,6 +278,7 @@ const OWN: &[(&str, &str)] = &[
     ("about", "System Properties"),
     ("calculator", "Calculator"),
     ("changes", "Your changes"),
+    ("devices", "Device Manager"),
     ("explorer", "Explorer"),
     ("history", "History"),
     ("search", "Search"),

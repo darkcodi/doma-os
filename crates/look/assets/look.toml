@@ -807,6 +807,11 @@ line = 1.025              # where the letters stand, from the top of the cell
 rule = 1                  # how thick lines are at this size: those around tables, and below words
 inset = [2, 4]            # between the edge and the cells: above and below, left and right
 
+[size.devices]              # Device Manager
+sum = 176                 # "1 device has a problem", at the bottom
+label = 76                # "Location:", before its value
+fact = 112                # the column with the names of facts
+
 [size.settings]
 padding = [8, 8]          # above and below, left and right
 gap = 15                  # between two boxes
@@ -885,3 +890,5 @@ get-changes = [452, 300]
 source = [430, 222]
 include = [402, 200]
 rename = [364, 128]
+devices = [440, 420]      # Device Manager
+device = [404, 417]       # properties, as large as those of a file

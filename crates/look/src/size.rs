@@ -48,7 +48,7 @@ sizes! {
         wizard: WizardSize, message: MessageSize, taskbar: TaskbarSize, desk: DeskSize, search: SearchSize,
         software: SoftwareSize, changes: ChangesSize, history: HistorySize, diff: DiffSize, terminal: TerminalSize, settings: SettingsSize,
         panel: PanelSize, sheets: SheetsSize, sign_in: SignInSize, calculator: CalculatorSize, open: OpenSize,
-        system: SystemSize,
+        system: SystemSize, devices: DevicesSize,
     }
     /// System Properties.
     SystemSize { picture: f32, left: f32, above: f32, indent: f32, icon: f32, what: f32, line: f32, lines: f32 }
@@ -199,6 +199,10 @@ sizes! {
     CalculatorSize {
         key: [f32; 2], gap: f32, beside_memory: f32, display: f32, sign: f32, above: f32, padding: f32,
     }
+    /// Device Manager.
+    DevicesSize {
+        sum: f32, label: f32, fact: f32,
+    }
     /// The size of a new window, without its frame.
     OpenSize {
         explorer: [f32; 2], properties: [f32; 2], software: [f32; 2], control_panel: [f32; 2], history: [f32; 2],
@@ -208,5 +212,6 @@ sizes! {
         welcome: [f32; 2], install: [f32; 2], get_changes: [f32; 2],
         source: [f32; 2], include: [f32; 2],
         rename: [f32; 2],
+        devices: [f32; 2], device: [f32; 2],
     }
 }
