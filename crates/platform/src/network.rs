@@ -10,6 +10,8 @@ pub use manager::NetworkManager;
 
 use crate::Result;
 use crate::text::shown;
+use std::cmp::Reverse;
+use std::collections::{HashMap, HashSet};
 use std::net::IpAddr;
 use tokio::sync::watch;
 
@@ -70,7 +72,10 @@ pub struct Wifi {
     /// A key or switch on the computer turned it off. [`Network::set_wifi`] can't turn it on then.
     pub blocked: bool,
     /// Those in reach and those this computer knows, by [`WifiNetwork::id`] once each. The one in use comes first, then those
-    /// in reach, each part in the order of their names.
+    /// in reach, the strongest first, and then the others in the order of their names.
+    ///
+    /// The order is calm: it follows [`WifiNetwork::waves`], and of two that have as many, the one that was found first stays
+    /// first. While somebody may be about to click in the list, it still has to be [held still](hold_still).
     pub networks: Vec<WifiNetwork>,
 }
 
@@ -86,6 +91,8 @@ pub struct WifiNetwork {
     pub security: Security,
     /// This computer can join it without asking for anything.
     pub saved: bool,
+    /// This computer knows that it doesn't tell its name. Others only find it if they know that, too.
+    pub hidden: bool,
     pub link: Link,
     /// Only for the network that is in use.
     pub details: Option<Details>,
@@ -224,16 +231,79 @@ fn waves(strength: u64, before: Option<u8>) -> u8 {
     (1..).zip(WAVES).take_while(shown).count() as u8
 }
 
-/// In the order that [`Wifi::networks`] promises.
-fn sort(networks: &mut [WifiNetwork]) {
-    networks.sort_by_cached_key(|network| {
-        (
-            network.link == Link::Off,
-            network.waves.is_none(),
-            network.name.to_lowercase(),
-            network.id.clone(),
-        )
+/// What the signs of a network show, in words: `Strong, secured`. Without waves it isn't in reach.
+pub fn signal_words(waves: Option<u8>, secured: bool) -> String {
+    let strength = match waves {
+        None => "Out of range",
+        Some(0) => "Very weak",
+        Some(1) => "Weak",
+        Some(2) => "Good",
+        Some(3..) => "Strong",
+    };
+    let security = if secured { "secured" } else { "open" };
+    format!("{strength}, {security}")
+}
+
+/// Which networks were found first, so that those that are equally strong never change places.
+#[derive(Debug, Default)]
+struct Found {
+    /// Those in reach, by ID: how many were found before.
+    places: HashMap<String, u64>,
+    count: u64,
+}
+
+impl Found {
+    /// Puts networks into the order that [`Wifi::networks`] promises. `since` has a number for each one in reach, which is lower
+    /// for those that are there for longer. So a program that starts later comes to the same order.
+    fn sort(&mut self, networks: &mut [WifiNetwork], since: &HashMap<String, u64>) {
+        let near = networks.iter().filter(|network| network.waves.is_some());
+        let near: HashSet<&String> = near.map(|network| &network.id).collect();
+        self.places.retain(|id, _| near.contains(id));
+        let mut new: Vec<(u64, &String)> = near
+            .into_iter()
+            .filter(|id| !self.places.contains_key(*id))
+            .map(|id| (since.get(id).copied().unwrap_or(u64::MAX), id))
+            .collect();
+        new.sort_unstable();
+        for (_, id) in new {
+            self.places.insert(id.clone(), self.count);
+            self.count += 1;
+        }
+        networks.sort_by_cached_key(|network| {
+            (
+                match network.link {
+                    Link::On => 0,
+                    Link::Connecting => 1,
+                    Link::Off => 2,
+                },
+                Reverse(network.waves),
+                self.places.get(&network.id).copied(),
+                network.name.to_lowercase(),
+                network.id.clone(),
+            )
+        });
+    }
+}
+
+/// A list while somebody may be about to click in it: what they see stays where it is, whatever the best order is by now. What
+/// isn't there any more keeps its place as well, after `gone` has said so on it. Returns this, and then what is new, in the
+/// order of `now`. It belongs wherever it moves nothing.
+pub fn hold_still<T: Clone, K: PartialEq + ?Sized>(
+    shown: &[T],
+    now: &[T],
+    id: impl Fn(&T) -> &K,
+    gone: impl Fn(&mut T),
+) -> (Vec<T>, Vec<T>) {
+    let find = |list: &[T], wanted: &T| list.iter().find(|one| id(one) == id(wanted)).cloned();
+    let still = shown.iter().map(|old| {
+        find(now, old).unwrap_or_else(|| {
+            let mut old = old.clone();
+            gone(&mut old);
+            old
+        })
     });
+    let new = now.iter().filter(|one| find(shown, one).is_none());
+    (still.collect(), new.cloned().collect())
 }
 
 /// Refuses a password that no network can have, before anybody waits for it. Networks with WPA3 alone take any length.
@@ -250,6 +320,35 @@ fn check_password(password: &str, any_length: bool) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn network(id: &str, waves: Option<u8>) -> WifiNetwork {
+        WifiNetwork {
+            id: id.into(),
+            name: id.into(),
+            waves,
+            security: Security::Open,
+            saved: false,
+            hidden: false,
+            link: Link::Off,
+            details: None,
+        }
+    }
+
+    fn ids(networks: &[WifiNetwork]) -> Vec<String> {
+        networks.iter().map(|network| network.id.clone()).collect()
+    }
+
+    /// The order of networks with these IDs and waves, which were found in this order. The one in use is still connecting.
+    fn sorted(places: &mut Found, found: &[(&str, u8)], used: &str) -> Vec<String> {
+        let since = (0..).zip(found).map(|(at, (id, _))| ((*id).to_owned(), at));
+        let networks = found.iter().map(|(id, waves)| network(id, Some(*waves)));
+        let mut networks: Vec<_> = networks.collect();
+        for network in networks.iter_mut().filter(|network| network.id == used) {
+            network.link = Link::Connecting;
+        }
+        places.sort(&mut networks, &since.collect());
+        ids(&networks)
+    }
 
     #[test]
     fn a_better_signal_has_more_waves() {
@@ -290,20 +389,75 @@ mod tests {
             id(&[0xff], Security::Open),
             id(&[0xfe], Security::Open),
         ];
-        let network = |id: &String| WifiNetwork {
-            id: id.clone(),
-            name: String::new(),
-            waves: None,
-            security: Security::Open,
-            saved: false,
-            link: Link::Off,
-            details: None,
-        };
+        let network = |id: &str| network(id, None);
         assert_eq!(network(&all[0]).exact_name(), Some("Home"));
         assert_eq!(network(&all[3]).exact_name(), None);
         for (i, a) in all.iter().enumerate() {
             assert!(all[i + 1..].iter().all(|b| a != b));
         }
+    }
+
+    #[test]
+    fn the_one_in_use_comes_first_and_then_the_strongest() {
+        let found = [("weak", 0), ("a", 3), ("used", 0), ("best", 3), ("b", 1)];
+        let mut places = Found::default();
+        assert_eq!(
+            sorted(&mut places, &found, "used"),
+            ["used", "a", "best", "b", "weak"]
+        );
+        // Once it isn't in use, it is one of the others.
+        assert_eq!(
+            sorted(&mut places, &found, ""),
+            ["a", "best", "b", "weak", "used"]
+        );
+        // A network that is known and out of reach is behind all others, whatever it is called.
+        let mut networks = [
+            network("Aunt", None),
+            network("aBC", None),
+            network("weak", Some(0)),
+        ];
+        places.sort(&mut networks, &HashMap::new());
+        assert_eq!(ids(&networks), ["weak", "aBC", "Aunt"]);
+    }
+
+    #[test]
+    fn a_new_network_is_the_last_one_of_its_step() {
+        let mut places = Found::default();
+        sorted(&mut places, &[("m", 3), ("n", 1)], "");
+        let found = [("m", 3), ("n", 1), ("a", 3)];
+        assert_eq!(sorted(&mut places, &found, ""), ["m", "a", "n"]);
+        // A program that starts only now comes to the same order.
+        assert_eq!(sorted(&mut Found::default(), &found, ""), ["m", "a", "n"]);
+    }
+
+    #[test]
+    fn the_order_hardly_moves_while_the_strength_goes_up_and_down() {
+        let mut places = Found::default();
+        let mut shown = [None; 6];
+        let mut orders = Vec::new();
+        // The strength of all of them wavers by 6 percent all the time, for some right at the border between two steps.
+        for round in 0..200_u64 {
+            let waver = |seed: u64| (round * 5 + seed * 3) % 7;
+            let strengths = [62, 40, 70, 51, 45, 20].map(|least| least + waver(least));
+            for (shown, strength) in shown.iter_mut().zip(strengths) {
+                *shown = Some(waves(strength, *shown));
+            }
+            let found = ["a", "b", "c", "d", "e", "f"].into_iter().zip(shown);
+            let found: Vec<_> = found.map(|(id, waves)| (id, waves.unwrap())).collect();
+            orders.push(sorted(&mut places, &found, ""));
+        }
+        let moves = orders.windows(2).filter(|two| two[0] != two[1]).count();
+        assert!(moves <= 3, "it moved {moves} times");
+        assert_eq!(orders[199], ["a", "c", "d", "b", "e", "f"]);
+    }
+
+    #[test]
+    fn a_list_that_is_held_still_moves_nothing() {
+        let shown = [("a", 1), ("b", 1), ("c", 1)];
+        let now = [("new", 2), ("c", 2), ("a", 2)];
+        let (still, new) = hold_still(&shown, &now, |one| one.0, |one| one.1 = 0);
+        assert_eq!(still, [("a", 2), ("b", 0), ("c", 2)]);
+        assert_eq!(new, [("new", 2)]);
     }
 
     #[test]

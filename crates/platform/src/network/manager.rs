@@ -1,8 +1,8 @@
 //! Networks through NetworkManager.
 
 use super::{
-    Details as InUse, Link, Network, NetworkState, Online, Security, Through, Wifi, WifiNetwork,
-    Wired, check_password, id, shown, sort, waves,
+    Details as InUse, Found, Link, Network, NetworkState, Online, Security, Through, Wifi,
+    WifiNetwork, Wired, check_password, id, shown, waves,
 };
 use crate::client::{Client, Fault, PATIENCE, shows};
 use crate::follow::{Details, Following, Listener, Plan, Source, part};
@@ -94,7 +94,14 @@ impl NetworkManager {
                 changed: "Updated",
             }),
         };
-        let following = Following::start(system_bus, plan, News(tell));
+        let following = Following::start(
+            system_bus,
+            plan,
+            News {
+                tell,
+                found: Found::default(),
+            },
+        );
         following.known(patience).await;
         NetworkManager {
             client: Client {
@@ -110,15 +117,18 @@ impl NetworkManager {
     }
 }
 
-struct News(watch::Sender<NetworkState>);
+struct News {
+    tell: watch::Sender<NetworkState>,
+    found: Found,
+}
 
 impl Listener for News {
     fn update(&mut self, mirror: Option<&Mirror>) {
         let mut now = match mirror {
-            Some(mirror) => read(mirror, &self.0.borrow()),
+            Some(mirror) => read(mirror, &self.tell.borrow(), &mut self.found),
             None => NetworkState::default(),
         };
-        self.0.send_if_modified(|state| {
+        self.tell.send_if_modified(|state| {
             steady(state, &mut now);
             let changed = *state != now;
             *state = now;
@@ -229,7 +239,7 @@ fn network_in_use(mirror: &Mirror, device: Object<'_>) -> Option<(String, Link)>
 }
 
 /// `before` is what was shown until now.
-fn read(mirror: &Mirror, before: &NetworkState) -> NetworkState {
+fn read(mirror: &Mirror, before: &NetworkState, found: &mut Found) -> NetworkState {
     let manager = mirror.object(ROOT);
     let online = match (
         manager.number(MANAGER, "State"),
@@ -268,20 +278,21 @@ fn read(mirror: &Mirror, before: &NetworkState) -> NetworkState {
         wifi: has_wifi.then(|| Wifi {
             on: manager.flag(MANAGER, "WirelessEnabled"),
             blocked: !manager.flag(MANAGER, "WirelessHardwareEnabled"),
-            networks: networks(mirror, before),
+            networks: networks(mirror, before, found),
         }),
         wired,
     }
 }
 
-fn networks(mirror: &Mirror, before: &NetworkState) -> Vec<WifiNetwork> {
+fn networks(mirror: &Mirror, before: &NetworkState, found: &mut Found) -> Vec<WifiNetwork> {
     let mut networks: BTreeMap<String, WifiNetwork> = BTreeMap::new();
     // Of the best access point of each network, in percent.
     let mut strengths: BTreeMap<String, u64> = BTreeMap::new();
-    let mut add = |ssid: &[u8], security: Security, strength: Option<u64>, saved: bool| {
+    let mut since: HashMap<String, u64> = HashMap::new();
+    let mut add = |ssid: &[u8], security: Security, strength: Option<u64>, saved: Option<bool>| {
         // An access point can keep its name to itself. There is nothing to show then.
         if ssid.iter().all(|byte| *byte == 0) {
-            return;
+            return None;
         }
         let id = id(ssid, security);
         if let Some(strength) = strength {
@@ -294,20 +305,32 @@ fn networks(mirror: &Mirror, before: &NetworkState) -> Vec<WifiNetwork> {
             waves: None,
             security,
             saved: false,
+            hidden: false,
             link: Link::Off,
             details: None,
         });
-        network.saved |= saved;
+        if let Some(hidden) = saved {
+            network.saved = true;
+            network.hidden |= hidden;
+        }
+        Some(network.id.clone())
     };
     for point in mirror.with(ACCESS_POINT) {
         if let Some(ssid) = point.bytes(ACCESS_POINT, "Ssid") {
             let strength = point.number(ACCESS_POINT, "Strength").unwrap_or(0);
-            add(&ssid, protection(point), Some(strength), false);
+            let id = add(&ssid, protection(point), Some(strength), None);
+            // NetworkManager numbers them in the order in which it finds them. The oldest one counts.
+            let number = point.path.rsplit('/').next();
+            if let (Some(id), Some(Ok(number))) = (id, number.map(str::parse)) {
+                let since = since.entry(id).or_insert(number);
+                *since = number.min(*since);
+            }
         }
     }
     for saved in mirror.with(SAVED) {
         if let Some((ssid, security)) = saved_network(saved) {
-            add(&ssid, security, None, true);
+            let hidden = saved.flag(WIFI_PART, "hidden");
+            add(&ssid, security, None, Some(hidden));
         }
     }
     for device in devices(mirror, WIRELESS) {
@@ -331,7 +354,7 @@ fn networks(mirror: &Mirror, before: &NetworkState) -> Vec<WifiNetwork> {
         }
     }
     let mut networks: Vec<WifiNetwork> = networks.into_values().collect();
-    sort(&mut networks);
+    found.sort(&mut networks, &since);
     networks
 }
 

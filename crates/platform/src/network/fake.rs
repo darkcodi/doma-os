@@ -2,12 +2,12 @@
 
 use super::manager::{blocked, check_account, check_name, login, needs_password};
 use super::{
-    Details, Link, Network, NetworkState, Online, Security, Through, Wifi, WifiNetwork, Wired,
-    check_password, id, shown, sort,
+    Details, Found, Link, Network, NetworkState, Online, Security, Through, Wifi, WifiNetwork,
+    Wired, check_password, id, shown,
 };
 use crate::fake::{Script, Stage};
 use crate::{Error, Result};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::net::IpAddr;
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
@@ -28,6 +28,9 @@ struct Air {
     saved: HashMap<String, Option<String>>,
     /// The state from before the service stopped.
     before: Option<NetworkState>,
+    /// The IDs of those that don't tell their names.
+    hidden: HashSet<String>,
+    found: Found,
 }
 
 #[derive(Debug, Clone)]
@@ -97,9 +100,13 @@ impl FakeNetwork {
             waves: waves.min(3),
             hidden,
         };
-        self.air()
-            .routers
-            .insert(id(name.as_bytes(), security), router);
+        let id = id(name.as_bytes(), security);
+        let mut air = self.air();
+        if hidden {
+            air.hidden.insert(id.clone());
+        }
+        air.routers.insert(id, router);
+        drop(air);
         self.refresh(|_| {});
     }
 
@@ -164,7 +171,7 @@ impl FakeNetwork {
 
     /// Changes something and works out the rest from it.
     fn refresh(&self, change: impl FnOnce(&mut NetworkState)) {
-        let air = self.air();
+        let air = &mut *self.air();
         self.stage.change(|state| {
             change(state);
             if let Some(wifi) = &mut state.wifi {
@@ -182,6 +189,7 @@ impl FakeNetwork {
                             waves: Some(router.waves),
                             security: router.security,
                             saved,
+                            hidden: router.hidden,
                             link: link(id),
                             details: (link(id) == Link::On).then_some(Details {
                                 address: Some(IpAddr::from([192, 168, 1, 24])),
@@ -203,12 +211,14 @@ impl FakeNetwork {
                             _ => Security::Open,
                         },
                         saved: true,
+                        hidden: air.hidden.contains(id),
                         link: Link::Off,
                         details: None,
                     });
                 }
                 let mut networks: Vec<WifiNetwork> = networks.into_values().collect();
-                sort(&mut networks);
+                // They come one by one, so nobody has to say since when.
+                air.found.sort(&mut networks, &HashMap::new());
                 wifi.networks = networks;
             }
             connections(state);

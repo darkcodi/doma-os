@@ -29,13 +29,14 @@ trait World: Sync {
 }
 
 contract!(
-    lists_networks_in_a_steady_order,
+    lists_the_strongest_networks_first,
     joins_an_open_network,
     ignores_a_password_where_none_is_needed,
     asks_for_a_password_until_it_is_right,
     refuses_a_password_that_no_network_can_have,
     replaces_a_password_that_became_wrong,
     forgets_a_network,
+    knows_the_password_of_a_network_out_of_reach,
     joins_a_network_that_hides_its_name,
     joins_a_network_with_personal_logins,
     follows_the_cable,
@@ -51,7 +52,7 @@ contract!(
     scans,
 );
 
-async fn lists_networks_in_a_steady_order(world: &dyn World) {
+async fn lists_the_strongest_networks_first(world: &dyn World) {
     let mut state = world.network().state();
     world.router("zebra", Security::Open, None, 3).await;
     world
@@ -74,10 +75,10 @@ async fn lists_networks_in_a_steady_order(world: &dyn World) {
     assert_eq!(
         list,
         [
-            ("Campus", Some(0), Security::Login, false),
+            ("zebra", Some(3), Security::Open, false),
             ("Home", Some(3), Security::Open, false),
             ("Home", Some(1), Security::Password, false),
-            ("zebra", Some(3), Security::Open, false),
+            ("Campus", Some(0), Security::Login, false),
         ]
     );
     assert_eq!(
@@ -248,6 +249,23 @@ async fn forgets_a_network(world: &dyn World) {
     assert_eq!(join, Err(Error::NotFound("Home isn't in reach.".into())));
     // Nothing is left to forget, which is what was asked for.
     assert_eq!(network.forget(id).await, Ok(()));
+}
+
+async fn knows_the_password_of_a_network_out_of_reach(world: &dyn World) {
+    let (network, id) = (world.network(), "password:Home");
+    let mut state = network.state();
+    world
+        .router("Home", Security::Password, Some("correct horse"), 2)
+        .await;
+    until(&mut state, |s| s.network(id).is_some()).await;
+    network.join(id, Some("correct horse")).await.unwrap();
+    world.router_gone(id).await;
+    until(&mut state, |s| {
+        s.network(id).is_some_and(|n| n.waves.is_none() && n.saved)
+    })
+    .await;
+    let password = network.password(id).await.unwrap();
+    assert_eq!(password.as_deref(), Some("correct horse"));
 }
 
 async fn joins_a_network_that_hides_its_name(world: &dyn World) {
@@ -1094,6 +1112,31 @@ async fn others_cannot_pretend_to_be_the_service() {
         real.put("Library", Security::Open, None, 1, false).await;
         let now = until(&mut state, |s| s.network("open:Library").is_some()).await;
         assert_eq!(now.network("open:Cafe").unwrap().waves, Some(0));
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_network_is_where_its_best_access_point_puts_it() {
+    crate::soon(async {
+        let real = Real::new().await;
+        for name in ["Library", "Museum", "Cafe"] {
+            real.put(name, Security::Open, None, 1, false).await;
+        }
+        let mut state = real.network.state();
+        let order = |s: &NetworkState| -> Vec<String> {
+            let networks = &s.wifi.as_ref().unwrap().networks;
+            networks.iter().map(|n| n.name.clone()).collect()
+        };
+        // They are equally strong, so the one that was found first is the first.
+        let found = ["Library", "Museum", "Cafe"];
+        until(&mut state, |s| order(s) == found).await;
+        // On the way to the second floor of the museum.
+        let upstairs = format!("{ROOT}/AccessPoint/900");
+        point(&real.mock, &upstairs, b"Museum", "open:Museum", false, 90).await;
+        until(&mut state, |s| order(s) == ["Museum", "Library", "Cafe"]).await;
+        real.mock.remove(&upstairs).await;
+        until(&mut state, |s| order(s) == found).await;
     })
     .await;
 }
