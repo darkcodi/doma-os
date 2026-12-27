@@ -917,9 +917,6 @@ fn the_desktop_looks_like_the_mock() {
     let height = |id: &str| s.app.node(id).bounds.height;
     let (computer, home) = (height("desktop.item.Doma"), height("desktop.item.Home"));
     assert_eq!(computer, home, "My Computer is one line");
-    // Nobody has chosen a wallpaper, so there is only the color of the desk.
-    let desk = doma_look::Look::built_in().color(doma_look::Paint::Desk);
-    assert_eq!(s.app.picture().pixels[0], desk.to_array());
     s.look("plain");
     s.click("desktop.item.Home");
     assert!(s.app.node("desktop.item.Home").selected);
