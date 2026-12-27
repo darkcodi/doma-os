@@ -4,6 +4,12 @@ This is how Doma looks, in the spirit of an office PC of the year 2000. The owne
 
 The colors, edges, sizes, icons and fonts that Doma's programs use are in [`crates/look`](../crates/look), and nowhere else. A change to the look starts with real pictures of Doma to choose from, and the owner chooses. `tests/run-screen.sh` and `doma screen capture` take them, see [Testing](../docs/TESTING.md#virtual-screens).
 
+![Explorer on the desktop, with the taskbar below](desktop.png)
+
+![The main menu](menu.png)
+
+![Settings, with the page Date and time](settings.png)
+
 Below are the rules.
 
 ## Colors
