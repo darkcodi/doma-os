@@ -1,9 +1,9 @@
 //! Tries new versions out before they get into the profile. This downloads all of them, so it waits for the owner's click.
 //!
-//! The whole system and the set of its apps are built, with the owner's setup and the hardware settings of this computer. So this finds a package that
-//! no longer builds, a setting that a new version doesn't know, and two parts that don't fit together. Then every app is
-//! started for a moment, apart from the owner's session and files. If one of them crashes at once, or misses a library,
-//! nothing changes.
+//! The whole system and the set of its apps are built, with the owner's setup and the hardware settings of this computer. So
+//! this finds a package that no longer builds, a setting that a new version doesn't know, and two parts that don't fit together.
+//! Then every app is started for a moment, apart from the owner's session and files. If one of them crashes at once, misses a
+//! library, or is gone, nothing changes.
 
 use super::run::command;
 use super::{Error, Inside, Proposal, Watch, inside, size, stop};
