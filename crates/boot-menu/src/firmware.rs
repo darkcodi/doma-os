@@ -4,7 +4,7 @@
 //! <https://systemd.io/BOOT_LOADER_INTERFACE/>
 //!
 //! systemd-boot only knows systems. So if somebody has chosen a commit, there is one more variable, with its number, for the
-//! system that starts now (`doma_activation_helper::journal::chosen`). That one is gone as soon, too.
+//! system that starts now (`doma_activation_helper::journal::chosen`). It is gone just as soon.
 //!
 //! **Whatever goes wrong in here, systemd-boot comes next.** So it is loaded before anything else happens, and even a panic
 //! only has to start it. If that isn't possible either, this program ends with an error, and the firmware takes the next one
