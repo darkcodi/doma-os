@@ -21,6 +21,7 @@ use wayland_client::{
 use wayland_protocols::{
     wp::{
         fractional_scale::v1::client::wp_fractional_scale_v1::WpFractionalScaleV1,
+        idle_inhibit::zv1::client::zwp_idle_inhibitor_v1::ZwpIdleInhibitorV1,
         keyboard_shortcuts_inhibit::zv1::client::zwp_keyboard_shortcuts_inhibitor_v1::ZwpKeyboardShortcutsInhibitorV1,
         viewporter::client::wp_viewport::WpViewport,
     },
@@ -62,6 +63,9 @@ pub(super) struct Shown {
     pub configured: bool,
     /// The icon that the compositor knows of, by its name.
     icon: Option<String>,
+    full_screen: bool,
+    /// As long as it is there, the display stays on.
+    awake: Option<ZwpIdleInhibitorV1>,
     /// The last picture isn't on the display yet, so another one would be in vain.
     pub frame_pending: bool,
     /// Draw at once, because the compositor waits for the new size.
@@ -100,6 +104,9 @@ impl Drop for Shown {
         // Before the surface itself, which goes with the role.
         if let Some(inhibitor) = self.inhibitor.take() {
             inhibitor.destroy();
+        }
+        if let Some(awake) = self.awake.take() {
+            awake.destroy();
         }
         if let Some(fraction) = self.fraction.take() {
             fraction.destroy();
@@ -228,6 +235,8 @@ impl Shell {
             scale,
             configured: false,
             icon: None,
+            full_screen: false,
+            awake: None,
             frame_pending: false,
             hurry: false,
             hidden: false,
@@ -561,6 +570,15 @@ impl Shell {
             window.set_min_size(Some(own));
             window.set_max_size(Some(own));
         }
+        if self.shown[at].full_screen != spec.full_screen {
+            match spec.full_screen {
+                true => window.set_fullscreen(None),
+                false => window.unset_fullscreen(),
+            }
+        }
+        let full_screen = spec.full_screen;
+        let awake = self.awake.as_ref().filter(|_| spec.keeps_awake);
+        let awake = awake.map(|manager| (manager, self.shown[at].surface.clone()));
         if self.shown[at].icon != spec.icon
             && let Some(icons) = &self.icons
         {
@@ -578,6 +596,17 @@ impl Shell {
             if self.shown[at].configured {
                 self.shown[at].commit();
             }
+        }
+        self.shown[at].full_screen = full_screen;
+        match (awake, &self.shown[at].awake) {
+            (Some((manager, surface)), None) => {
+                self.shown[at].awake = Some(manager.create_inhibitor(&surface, &self.qh, ()));
+            }
+            (None, Some(awake)) => {
+                awake.destroy();
+                self.shown[at].awake = None;
+            }
+            _ => {}
         }
     }
 

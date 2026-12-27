@@ -28,6 +28,9 @@ use wayland_client::{
 use wayland_protocols::wp::pointer_gestures::zv1::client::zwp_pointer_gesture_hold_v1::{
     self, ZwpPointerGestureHoldV1,
 };
+use wayland_protocols::wp::pointer_gestures::zv1::client::zwp_pointer_gesture_pinch_v1::{
+    self, ZwpPointerGesturePinchV1,
+};
 
 use xkbcommon::xkb;
 
@@ -46,6 +49,9 @@ pub(super) struct Seat {
     pointer: Option<ThemedPointer>,
     /// Says when fingers rest on the touchpad.
     resting: Option<ZwpPointerGestureHoldV1>,
+    pinching: Option<ZwpPointerGesturePinchV1>,
+    /// The window over which two fingers move apart, and how far they were the last time.
+    pinched: Option<(WinId, f64)>,
     pub device: Option<DataDevice>,
     mods: Mods,
     /// For what a key would be with nothing held.
@@ -196,6 +202,8 @@ impl SeatHandler for Shell {
             keyboard: None,
             pointer: None,
             resting: None,
+            pinching: None,
+            pinched: None,
             device,
             mods: Mods::NONE,
             keymap: None,
@@ -234,6 +242,8 @@ impl SeatHandler for Shell {
                         let gestures = self.gestures.as_ref();
                         own.resting = gestures
                             .map(|gestures| gestures.get_hold_gesture(pointer.pointer(), qh, ()));
+                        own.pinching = gestures
+                            .map(|gestures| gestures.get_pinch_gesture(pointer.pointer(), qh, ()));
                         own.pointer = Some(pointer);
                     }
                     Err(error) => tracing::error!("The mouse doesn't work: {error}"),
@@ -262,6 +272,9 @@ impl SeatHandler for Shell {
             }
             Capability::Pointer => {
                 own.pointer = None;
+                if let Some(pinching) = own.pinching.take() {
+                    pinching.destroy();
+                }
                 if let Some(resting) = own.resting.take() {
                     resting.destroy();
                 }
@@ -693,6 +706,37 @@ impl PointerHandler for Shell {
                     }
                 }
             }
+        }
+    }
+}
+
+impl Dispatch<ZwpPointerGesturePinchV1, ()> for Shell {
+    fn event(
+        shell: &mut Shell,
+        _: &ZwpPointerGesturePinchV1,
+        event: zwp_pointer_gesture_pinch_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Shell>,
+    ) {
+        use zwp_pointer_gesture_pinch_v1::Event as Pinch;
+        let begun = match &event {
+            Pinch::Begin { surface, .. } => shell.by_surface(surface),
+            _ => None,
+        };
+        let begun = begun.map(|at| (shell.shown[at].id, 1.0));
+        let Some(seat) = &mut shell.seat else { return };
+        match event {
+            Pinch::Begin { .. } => seat.pinched = begun,
+            // It counts from where the fingers were at the beginning.
+            Pinch::Update { scale, .. } => {
+                if let Some((id, before)) = &mut seat.pinched {
+                    let (id, by) = (*id, scale / *before);
+                    *before = scale;
+                    shell.host.pinched(id, by);
+                }
+            }
+            _ => seat.pinched = None,
         }
     }
 }

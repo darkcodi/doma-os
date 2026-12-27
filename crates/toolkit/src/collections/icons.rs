@@ -45,6 +45,8 @@ pub enum IconView {
     /// Icons of 32 with their names below. Make the items with [`icon_cell`].
     #[default]
     Large,
+    /// Pictures of up to 96 in frames, with their names below. Make the items with [`thumbnail_cell`](crate::thumbnail_cell).
+    Thumbnails,
     /// Icons of 16 with their names beside, row by row. Make the items with [`named`](crate::named).
     Small,
     /// The same column by column, scrolling to the right. Without groups.
@@ -97,6 +99,7 @@ impl Icons {
         let look = cx.look();
         let [width, height] = match self.view {
             IconView::Large => look.size.cells.cell,
+            IconView::Thumbnails => look.size.cells.mounted,
             IconView::Small | IconView::List => [look.size.cells.small, look.size.row],
         };
         let (size, id) = ([width, height], &self.base.id);

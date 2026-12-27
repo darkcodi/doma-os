@@ -20,6 +20,12 @@ struct Album {
 
 struct Arrived;
 
+/// What reads the pictures of this test, started by it.
+#[test]
+fn reads_pictures() {
+    doma_picture_reader::testing::reader();
+}
+
 impl App for Album {
     type Msg = Arrived;
 
@@ -102,6 +108,7 @@ fn small_pictures_come_beside_the_interface_and_stay() {
         "gone.png",
     ];
     let all = photos(folder.path(), &names);
+    doma_picture_reader::testing::read_here("reads_pictures");
     let mut app = Harness::new(APP, move |_, cx| Album {
         photos: all.clone(),
         small: Thumbnails::new(cx, || Arrived),

@@ -53,6 +53,7 @@ use wayland_client::{
 use wayland_protocols::{
     wp::{
         fractional_scale::v1::client::wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1,
+        idle_inhibit::zv1::client::zwp_idle_inhibit_manager_v1::ZwpIdleInhibitManagerV1,
         keyboard_shortcuts_inhibit::zv1::client::zwp_keyboard_shortcuts_inhibit_manager_v1::ZwpKeyboardShortcutsInhibitManagerV1,
         pointer_gestures::zv1::client::zwp_pointer_gestures_v1::ZwpPointerGesturesV1,
         viewporter::client::wp_viewporter::WpViewporter,
@@ -198,6 +199,7 @@ pub(crate) struct Shell {
     importer: Option<ZxdgImporterV2>,
     inhibit: Option<ZwpKeyboardShortcutsInhibitManagerV1>,
     gestures: Option<ZwpPointerGesturesV1>,
+    awake: Option<ZwpIdleInhibitManagerV1>,
     bell: Option<XdgSystemBellV1>,
 
     host: Host,
@@ -346,6 +348,7 @@ fn show_on(
         inhibit: globals.bind(&qh, 1..=1, ()).ok(),
         // Older ones don't know of fingers that rest.
         gestures: globals.bind(&qh, 3..=3, ()).ok(),
+        awake: globals.bind(&qh, 1..=1, ()).ok(),
         bell: globals.bind(&qh, 1..=1, ()).ok(),
         host,
         shown: Vec::new(),

@@ -45,6 +45,10 @@ use wayland_protocols::{
             wp_fractional_scale_manager_v1::{self, WpFractionalScaleManagerV1},
             wp_fractional_scale_v1::{self, WpFractionalScaleV1},
         },
+        idle_inhibit::zv1::client::{
+            zwp_idle_inhibit_manager_v1::{self, ZwpIdleInhibitManagerV1},
+            zwp_idle_inhibitor_v1::{self, ZwpIdleInhibitorV1},
+        },
         keyboard_shortcuts_inhibit::zv1::client::{
             zwp_keyboard_shortcuts_inhibit_manager_v1::{
                 self, ZwpKeyboardShortcutsInhibitManagerV1,
@@ -598,6 +602,8 @@ silent! {
     XdgDialogV1 => xdg_dialog_v1::Event,
     XdgSystemBellV1 => xdg_system_bell_v1::Event,
     ZwpPointerGesturesV1 => zwp_pointer_gestures_v1::Event,
+    ZwpIdleInhibitManagerV1 => zwp_idle_inhibit_manager_v1::Event,
+    ZwpIdleInhibitorV1 => zwp_idle_inhibitor_v1::Event,
     ZwpKeyboardShortcutsInhibitManagerV1 => zwp_keyboard_shortcuts_inhibit_manager_v1::Event,
     ZwpKeyboardShortcutsInhibitorV1 => zwp_keyboard_shortcuts_inhibitor_v1::Event,
 }

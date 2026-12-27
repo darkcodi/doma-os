@@ -101,10 +101,10 @@ impl View {
 
     /// An icon that shows whether its item is selected.
     fn dims(&self) -> bool {
-        self.control
-            .as_ref()
-            .and_then(|control| control.as_any().downcast_ref::<Icon>())
-            .is_some_and(|icon| icon.dims)
+        self.control.as_ref().is_some_and(|control| {
+            let icon = control.as_any().downcast_ref::<Icon>();
+            icon.is_some_and(|icon| icon.dims) || control.as_any().is::<super::Mount>()
+        })
     }
 
     /// Whether there is an [`item_name`] in it, however deep. A row with one gets [`Part::Item`] behind it.

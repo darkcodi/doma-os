@@ -168,6 +168,10 @@ pub struct WindowSpec {
     pub size: Extent,
     pub min_size: (f32, f32),
     pub resizable: bool,
+    /// Covers its display, without a frame and without the taskbar. For a moment, such as a slide show: always leave a way out.
+    pub full_screen: bool,
+    /// Its display stays on while it shows, even if nobody touches anything. For a slide show.
+    pub keeps_awake: bool,
     /// It is a dialog of a window of another program: the handle that `xdg_foreign` gave that one.
     pub of_another: Option<String>,
     /// The icon in the title and in the taskbar, by its name in the look. Without one, it is the icon of the app.
@@ -259,9 +263,23 @@ impl WindowSpec {
             size: Extent::Fixed(width, height),
             min_size: (220.0, 120.0),
             resizable: true,
+            full_screen: false,
+            keeps_awake: false,
             of_another: None,
             icon: None,
         }
+    }
+
+    /// Whether it covers its display now. See [`WindowSpec::full_screen`](field@WindowSpec::full_screen).
+    pub fn full_screen(mut self, on: bool) -> WindowSpec {
+        self.full_screen = on;
+        self
+    }
+
+    /// Whether its display stays on. See [`WindowSpec::keeps_awake`](field@WindowSpec::keeps_awake).
+    pub fn keeps_awake(mut self, on: bool) -> WindowSpec {
+        self.keeps_awake = on;
+        self
     }
 
     /// Another icon in the title and in the taskbar than that of the app, such as the one of the folder it shows.

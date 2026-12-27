@@ -417,10 +417,14 @@ impl Host {
             return;
         }
         let chain = self.chain_at(win, at);
-        if self
-            .dispatch(win, &chain, |at| Input::Wheel { dx, dy, at }, at)
-            .is_some()
-        {
+        let fingers = self.wins[win].fingers.is_some();
+        let wheel = |at| Input::Wheel {
+            dx,
+            dy,
+            at,
+            fingers,
+        };
+        if self.dispatch(win, &chain, wheel, at).is_some() {
             // What it does with that doesn't glide.
             if let Some(win) = self.at(id) {
                 self.wins[win].fingers = None;
@@ -449,6 +453,20 @@ impl Host {
                 }
                 return;
             }
+        }
+    }
+
+    /// Two fingers moved apart or together on the touchpad, since the last time by this much.
+    pub fn pinched(&mut self, id: WinId, by: f64) {
+        self.stop_gliding(id);
+        self.hide_tip();
+        let Some(win) = self.at(id) else { return };
+        let Some(at) = self.wins[win].pointer else {
+            return;
+        };
+        if by.is_finite() && by > 0.0 && by != 1.0 {
+            let chain = self.chain_at(win, at);
+            self.dispatch(win, &chain, |at| Input::Pinch { by, at }, at);
         }
     }
 
@@ -1145,7 +1163,9 @@ impl Host {
         else {
             return false;
         };
-        let Some(scrolled) = elements[element].scroll else {
+        // Where everything shows, these keys are free for the app.
+        let scrolled = elements[element].scroll;
+        let Some(scrolled) = scrolled.filter(|scrolled| scrolled.most().y > 0) else {
             return false;
         };
         let line = px(self.look.size.scroll.step, self.wins[win].scale);

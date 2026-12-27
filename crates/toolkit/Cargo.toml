@@ -19,6 +19,7 @@ shell = ["dep:rustix", "dep:smithay-client-toolkit", "dep:calloop", "dep:wayland
 doma-desktop.workspace = true
 doma-log.workspace = true
 doma-look.workspace = true
+doma-pictures.workspace = true
 doma-screens.workspace = true
 
 accesskit = "0.25.2"
@@ -48,6 +49,7 @@ xkbcommon = { version = "0.8", default-features = false, optional = true }
 zbus = { workspace = true, optional = true }
 
 [dev-dependencies]
+doma-picture-reader.workspace = true
 accesskit_consumer = "0.39.3"
 proptest = "1"
 tempfile.workspace = true

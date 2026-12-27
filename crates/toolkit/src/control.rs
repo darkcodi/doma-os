@@ -311,6 +311,14 @@ pub enum Input {
         dx: i32,
         dy: i32,
         at: Point,
+        /// Two fingers on a touchpad, and not a wheel.
+        fingers: bool,
+    },
+    /// Two fingers move apart or together on a touchpad: what is under them becomes this many times as large. Below 1,
+    /// smaller.
+    Pinch {
+        by: f64,
+        at: Point,
     },
     Key(KeyPress),
     /// The key with this [`KeyPress::code`] was let go. Only a control that asked for [all keys](InputCx::all_keys) hears

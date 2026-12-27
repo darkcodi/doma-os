@@ -3,14 +3,10 @@
 use std::{
     any::Any,
     collections::HashMap,
-    fs::File,
-    io::BufReader,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, MutexGuard, PoisonError},
     time::SystemTime,
 };
-
-use image::{DynamicImage, ImageDecoder, ImageError, ImageReader, Limits, error::LimitErrorKind};
 
 use crate::{
     app::{Cx, ViewCx},
@@ -19,12 +15,11 @@ use crate::{
     view::View,
 };
 
-/// What pictures may take that nobody shows at the moment. About a thousand icons.
-const ROOM: usize = 4 << 20;
-/// How many are made at the same time. A photo takes a lot of memory until it is small.
-const TOGETHER: usize = 2;
-/// Enough for a photo with 80 million pixels. A damaged file may say anything.
-const LARGEST: u64 = 256 << 20;
+/// What pictures may take that nobody shows at the moment: about two hundred thumbnails at a scale of 150%, or as many icons
+/// as there are in any folder. Nothing is kept on the disk (docs/DECISIONS.md).
+const ROOM: usize = 16 << 20;
+/// How many are made at the same time, each in a process of its own. A photo takes a lot of memory until it is small.
+const TOGETHER: usize = 3;
 
 /// Loads small pictures of files, and keeps them for as long as the files stay the same.
 ///
@@ -258,55 +253,15 @@ impl State {
     }
 }
 
-/// Reads a picture and makes it small.
+/// Has a picture read and made small, by a process that has no rights.
 fn small(file: &Path, most: u32) -> Option<Picture> {
-    // Reading anything else might take forever.
-    if !std::fs::metadata(file).ok()?.is_file() {
-        return None;
-    }
-    let read = || -> image::ImageResult<DynamicImage> {
-        let file = BufReader::new(File::open(file)?);
-        let mut reader = ImageReader::new(file).with_guessed_format()?;
-        let mut limits = Limits::default();
-        limits.max_alloc = Some(LARGEST);
-        reader.limits(limits);
-        let mut decoder = reader.into_decoder()?;
-        if decoder.total_bytes() > LARGEST {
-            return Err(ImageError::Limits(
-                LimitErrorKind::InsufficientMemory.into(),
-            ));
-        }
-        // A phone that was held upright only writes down that it was.
-        let turned = decoder.orientation();
-        let mut picture = DynamicImage::from_decoder(decoder)?;
-        if let Ok(turned) = turned {
-            picture.apply_orientation(turned);
-        }
-        Ok(picture)
-    };
-    let picture = read()
-        .inspect_err(|error| tracing::debug!(%error, ?file, "no small picture"))
+    let small = doma_pictures::small(file, most)
+        .inspect_err(|problem| tracing::debug!(?problem, ?file, "no small picture"))
         .ok()?;
-    // Whatever shows through has to fade its color first, or the color of nothing gets into the edges.
-    let picture = if picture.color().has_alpha() {
-        let mut all = picture.into_rgba8();
-        let faded = |color: u8, by: u8| ((u16::from(color) * u16::from(by) + 127) / 255) as u8;
-        for image::Rgba([r, g, b, a]) in all.pixels_mut() {
-            (*r, *g, *b) = (faded(*r, *a), faded(*g, *a), faded(*b, *a));
-        }
-        DynamicImage::from(all)
-    } else {
-        picture
-    };
-    let (width, height) = (picture.width(), picture.height());
-    let by = (f64::from(most) / f64::from(width.max(height).max(1))).min(1.0);
-    let length = |own: u32| (f64::from(own) * by).round().max(1.0) as u32;
-    let small = picture.thumbnail_exact(length(width), length(height));
-    let small = small.into_rgba8();
     Some(Picture {
-        width: small.width(),
-        height: small.height(),
-        pixels: small.pixels().map(|pixel| pixel.0).collect(),
+        width: small.width,
+        height: small.height,
+        pixels: small.pixels.into(),
     })
 }
 
@@ -374,7 +329,14 @@ mod tests {
         }
     }
 
+    /// What reads the pictures of these tests, started by them.
+    #[test]
+    fn reads_pictures() {
+        doma_picture_reader::testing::reader();
+    }
+
     fn album(count: usize, size: f32) -> (Harness<Album>, Arc<Shared>, tempfile::TempDir) {
+        doma_picture_reader::testing::read_here("collections::thumbnails::tests::reads_pictures");
         let folder = tempfile::tempdir().unwrap();
         let files: Vec<PathBuf> = (0..count)
             .map(|at| folder.path().join(format!("{at}.png")))
@@ -433,7 +395,7 @@ mod tests {
         let state = shared.lock();
         let bytes = |held: &Held| held.picture.as_ref().map_or(0, |own| own.pixels.len() * 4);
         let all: usize = state.all.values().map(bytes).sum();
-        assert!(all <= 26 << 20, "{all} bytes");
+        assert!(all <= 38 << 20, "{all} bytes");
         let shown = |held: &&Held| {
             let picture = held.picture.as_ref();
             picture.is_some_and(|own| Arc::strong_count(own) > 1)

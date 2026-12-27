@@ -49,7 +49,7 @@ sizes! {
         software: SoftwareSize, changes: ChangesSize, history: HistorySize, diff: DiffSize, terminal: TerminalSize, settings: SettingsSize,
         solitaire: SolitaireSize,
         panel: PanelSize, sheets: SheetsSize, sign_in: SignInSize, calculator: CalculatorSize, events: EventsSize, open: OpenSize,
-        system: SystemSize, devices: DevicesSize, minesweeper: MinesweeperSize, paint: PaintSize,
+        system: SystemSize, devices: DevicesSize, minesweeper: MinesweeperSize, paint: PaintSize, viewer: ViewerSize,
     }
     /// Solitaire.
     SolitaireSize {
@@ -119,6 +119,7 @@ sizes! {
     /// Large and small icons.
     CellsSize {
         cell: [f32; 2], top: f32, icon_gap: f32, padding: [f32; 2], small: f32, small_padding: [f32; 2], label: f32,
+        thumbnail: f32, mount: f32, mounted: [f32; 2], mounted_icon: f32,
     }
     /// What is beside a list.
     PaneSize {
@@ -208,6 +209,10 @@ sizes! {
     /// Calculator.
     CalculatorSize {
         key: [f32; 2], gap: f32, beside_memory: f32, display: f32, sign: f32, above: f32, padding: f32,
+    }
+    /// Picture Viewer.
+    ViewerSize {
+        window: [f32; 2], least: [f32; 2], row: f32, gap: f32, properties: f32,
     }
     /// Device Manager.
     DevicesSize {

@@ -819,6 +819,18 @@ impl<A: App> Harness<A> {
         }
     }
 
+    /// Moves two fingers apart over the control until what is there should be this many times as large, or together.
+    #[track_caller]
+    pub fn pinch(&mut self, id: &str, by: f64) {
+        self.hover(id);
+        if let Some(id) = self.pointed() {
+            for _ in 0..4 {
+                self.host.pinched(id, by.powf(0.25));
+                self.settle();
+            }
+        }
+    }
+
     /// Moves two fingers on the touchpad this far in 40 ms, and lifts them after they rested for a moment. If that is
     /// short, what they pushed goes on by itself: see [`Harness::pass`].
     #[track_caller]
@@ -1087,6 +1099,14 @@ impl<A: App> Harness<A> {
     /// What is kept so that work is done only once: how many texts and how many letters. It must not grow for ever.
     pub fn kept(&self) -> (usize, usize) {
         self.host.kept()
+    }
+
+    /// Another program wants these files opened, or somebody has started the app a second time.
+    #[cfg(feature = "shell")]
+    pub fn call(&mut self, files: &[&str]) {
+        self.host
+            .called(files.iter().map(|file| file.to_string()).collect());
+        self.settle();
     }
 
     /// Stops the app and starts it again with what it saved.

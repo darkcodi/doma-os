@@ -218,6 +218,7 @@ names! {
         ItemName = "item-name",
         IconLabel = "icon-label",
         DeskLabel = "desk-label",
+        Thumbnail = "thumbnail",
         Naming = "naming",
         Pane = "pane",
         PaneTop = "pane-top",

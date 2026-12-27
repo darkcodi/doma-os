@@ -472,7 +472,7 @@ impl Control for Pane {
                 cx.state::<Hand>().at = None;
                 self.hover(false, cx);
             }
-            Input::Wheel { dx, dy, at } => return self.wheel((*dx, *dy), *at, cx),
+            Input::Wheel { dx, dy, at, .. } => return self.wheel((*dx, *dy), *at, cx),
             Input::Wake => self.wake(cx),
             Input::Paste(text) => cx.tell(What::Paste(text.clone())),
             _ => return false,

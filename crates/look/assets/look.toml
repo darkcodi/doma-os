@@ -411,6 +411,11 @@ text = "label"
 like = "icon-label"
 ink = "@ink-desk"
 idle = { fill = "@select-idle", ink = "@ink" }
+[surface.thumbnail]                                    # the frame around each picture in Thumbnails
+border = "@face"
+fill = "@doc"
+selected = { border = "@select", inner = "@select" }
+idle = { border = "@select-idle", inner = "@select-idle" }
 [surface.naming]                                       # the field in which a name is changed in place
 border = "@ink"
 fill = "@doc"
@@ -722,6 +727,10 @@ padding = [6, 2]          # around all: above, left
 small = 168               # the width of a small icon with its name
 small-padding = [2, 1]
 label = 90                # the most a name takes
+thumbnail = 96            # the longer side of a picture in Thumbnails
+mount = 106               # the frame around it
+mounted = [124, 148]      # the frame with the name below
+mounted-icon = 64         # in the frame of what isn't a picture
 [size.pane]
 width = 186
 sky = 120                 # how far down the pale blue goes
@@ -952,6 +961,13 @@ custom = 268
 best = 330
 time = [92, 88]           # the first two columns of the best times
 name = 330
+
+[size.viewer]             # Picture Viewer
+window = [720, 500]
+least = [420, 240]        # so narrow that all buttons fit
+row = 34                  # the buttons below the picture
+gap = 2                   # between two of them
+properties = 380
 
 [size.sign-in]            # signing in, and the lock screen
 window = [396, 252]       # without its frame
