@@ -165,10 +165,10 @@ fn pane(page: &Tailscale, desk: &Desk) -> View {
             _ => None,
         },
     ];
-    let links = links
-        .into_iter()
-        .flatten()
-        .map(|(id, words)| link(id, words));
+    let links = links.into_iter().flatten().map(|(id, words)| {
+        let about = "An exit node is the device through which everything goes to the internet";
+        link(id, words).when(id == USE_EXIT, |link| link.tooltip(about))
+    });
     let links = [copy].into_iter().chain(links);
     lines.push(column(links).align(Align::Start).gap(2.0));
     side_pane(

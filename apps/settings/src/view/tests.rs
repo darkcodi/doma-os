@@ -1053,6 +1053,7 @@ fn tailscale_is_complete_in_every_state() {
         "alone",
         "exit",
         "exit-gone",
+        "offer",
     ] {
         let mut screen = with(state);
         match state {
@@ -1064,6 +1065,7 @@ fn tailscale_is_complete_in_every_state() {
             "silent" => screen.app.pass(Duration::from_secs(11)),
             "own-server" => screen.click("settings.tailscale.own-server"),
             "browser" => screen.click("settings.tailscale.sign-in"),
+            "offer" => screen.click("settings.tailscale.offer"),
             "exit" | "exit-gone" => {
                 let tailscale = screen.tailscale.clone();
                 tailscale.change(|state| {
@@ -1086,8 +1088,8 @@ fn tailscale_is_complete_in_every_state() {
 #[test]
 fn tailscale_from_signing_in_to_signing_out() {
     let mut screen = tailscale(FakeTailscale::signed_out(), true);
-    screen.press("Tab");
-    assert!(screen.app.node("settings.tailscale.sign-in").focused);
+    // The keyboard is at the list of pages, which leaves the key to the button with the dark frame.
+    assert!(screen.app.node("settings.pages").focused);
     screen.press("Return");
     assert_eq!(screen.kept.lock().unwrap().pages.len(), 1);
     let address = screen.value("settings.tailscale.page");
@@ -1101,7 +1103,16 @@ fn tailscale_from_signing_in_to_signing_out() {
 
     screen.click("settings.tailscale.disconnect");
     assert!(!screen.app.has("settings.tailscale.device.desktop"));
-    screen.click("settings.tailscale.connect");
+    assert!(screen.app.node("settings.tailscale.connect").focused);
+    screen.press("Space");
+    assert!(screen.app.node("settings.tailscale.disconnect").focused);
+    screen.click("settings.tailscale.offer");
+    screen.click("settings.tailscale.offer.allow");
+    let pages = screen.kept.lock().unwrap().pages.clone();
+    assert_eq!(
+        pages.last().unwrap(),
+        "https://login.tailscale.com/admin/machines"
+    );
     screen.click("settings.tailscale.sign-out");
     screen.app.settle();
     // Whoever only presses Return stays.

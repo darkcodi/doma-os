@@ -6,8 +6,8 @@ use super::parts;
 use crate::desk::Desk;
 use crate::page::Cx;
 use crate::pages::tailscale::{
-    AGAIN, CHANGES, CONNECT, COPY_ADDRESS, COPY_NAME, COPY_PAGE, DEVICES, DISCONNECT, INCOMING,
-    INCOMING_KEY, LOCAL, Msg, NO_EXIT, OFFER, OPEN_PAGE, OWN_SERVER, QUESTION, SERVER, SIGN_IN,
+    AGAIN, ALLOW, CHANGES, CONNECT, COPY_ADDRESS, COPY_NAME, COPY_PAGE, DEVICES, DISCONNECT, INCOMING,
+    INCOMING_KEY, LOCAL, Msg, NO_EXIT, OFFER, OPEN_PAGE, OTHER_SERVER, QUESTION, SERVER, SIGN_IN,
     SIGN_OUT, SSH, Scene, TURN_ON, Tailscale, USE_EXIT,
 };
 use doma_bus::types::PendingState;
@@ -104,22 +104,23 @@ fn before(page: &Tailscale, scene: &Scene) -> Option<Before> {
         title: label("settings.tailscale.scene", title).strong().wrapped(),
         words,
         buttons,
-        server: matches!(scene, Scene::SignedOut).then(|| server(page)),
+        server: matches!(scene, Scene::SignedOut | Scene::SigningIn(_)).then(|| server(page)),
     })
 }
 
 /// For whoever runs a server of their own, such as Headscale.
 fn server(page: &Tailscale) -> View {
     let Some(address) = page.server() else {
-        return row([link(OWN_SERVER, "Use a server of your own")]);
+        return row([link(OTHER_SERVER, "Use a server of your own")]);
     };
     let field = text_field(SERVER, address)
         .name("Address of the server")
         .width(196.0);
-    let none = link(OWN_SERVER, "Use none").align_self(Align::Center);
+    let tailscales = row([link(OTHER_SERVER, "Use Tailscale's own server")]);
     column([
         text("Address of the server"),
-        row([field, none.rigid()]).gap(8.0),
+        field,
+        tailscales.margins(3.0, 0.0, 0.0, 0.0),
     ])
     .gap(3.0)
 }
@@ -190,14 +191,16 @@ fn local_network(page: &Tailscale) -> View {
 }
 
 fn offer(page: &Tailscale) -> View {
-    let offer = check_box(
-        OFFER,
-        "Offer this computer as an exit node to my other devices",
-        page.offers(),
-    )
-    // Both at once would go round in circles.
-    .disabled(page.exit().is_some());
-    with_note(offer, "settings.tailscale.offer.note", page.offer_note())
+    let offer = check_box(OFFER, "Offer this computer as an exit node", page.offers())
+        .tooltip("Your other devices can go to the internet through this computer then")
+        // Both at once would go round in circles.
+        .disabled(page.exit().is_some());
+    match page.offer_note() {
+        Some(words) if page.has_admin_page() => row([offer.grow(), link(ALLOW, words).rigid()])
+            .align(Align::Center)
+            .gap(8.0),
+        words => with_note(offer, "settings.tailscale.offer.note", words),
+    }
 }
 
 /// Whether others may connect, which is a setting of the profile.
@@ -292,7 +295,7 @@ pub fn event(page: &mut Tailscale, event: &Event, desk: &Desk, cx: &mut Cx<Msg>)
         (CHANGES, What::Activate) => cx.open("changes", Vec::new()),
         (AGAIN, What::Activate) => page.again(cx),
         (SIGN_IN, What::Activate) | (SERVER, What::Submit) => page.sign_in(cx),
-        (OWN_SERVER, What::Activate) => page.toggle_server(cx),
+        (OTHER_SERVER, What::Activate) => page.toggle_server(cx),
         (SERVER, What::Change(Value::Text(text))) => page.type_server(text.clone()),
         (OPEN_PAGE, What::Activate) => page.open_page(address, cx),
         (COPY_PAGE, What::Activate) => cx.copy(address),
@@ -315,6 +318,7 @@ pub fn event(page: &mut Tailscale, event: &Event, desk: &Desk, cx: &mut Cx<Msg>)
         (NO_EXIT, What::Activate) => page.set_exit(None, cx),
         (LOCAL, What::Change(Value::Bool(on))) => page.set_local_network(*on, cx),
         (OFFER, What::Change(Value::Bool(on))) => page.set_offer(*on, cx),
+        (ALLOW, What::Activate) => page.open_machines(cx),
         (INCOMING, What::Change(Value::Bool(on))) => page.set_incoming(*on, desk, cx),
         ("settings.same-as-others", What::Activate) => page.scope.same_as_others(desk, cx),
         _ => {}

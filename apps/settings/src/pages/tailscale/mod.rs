@@ -14,7 +14,7 @@ use crate::service::Fault;
 use crate::view;
 use crate::words;
 use doma_bus::types::PendingState;
-use doma_platform::tailscale::{Device, Offer, Sort, Status, TailscaleState};
+use doma_platform::tailscale::{Device, OWN_SERVER, Offer, Sort, Status, TailscaleState};
 use doma_profile::Change;
 use doma_toolkit::{Event, MenuItem, Selection, View, ViewCx, WindowSpec};
 use std::sync::Arc;
@@ -24,7 +24,7 @@ pub const TURN_ON: &str = "settings.tailscale.turn-on";
 pub const CHANGES: &str = "settings.tailscale.changes";
 pub const AGAIN: &str = "settings.tailscale.try-again";
 pub const SIGN_IN: &str = "settings.tailscale.sign-in";
-pub const OWN_SERVER: &str = "settings.tailscale.own-server";
+pub const OTHER_SERVER: &str = "settings.tailscale.own-server";
 pub const SERVER: &str = "settings.tailscale.server";
 pub const OPEN_PAGE: &str = "settings.tailscale.open-page";
 pub const COPY_PAGE: &str = "settings.tailscale.copy-page";
@@ -41,11 +41,15 @@ pub const USE_EXIT: &str = "settings.tailscale.use-exit-node";
 pub const NO_EXIT: &str = "settings.tailscale.no-exit-node";
 pub const LOCAL: &str = "settings.tailscale.local-network";
 pub const OFFER: &str = "settings.tailscale.offer";
+/// Where an admin allows it.
+pub const ALLOW: &str = "settings.tailscale.offer.allow";
 pub const INCOMING: &str = "settings.tailscale.incoming";
 /// The question before signing out.
 pub const QUESTION: &str = "tailscale.sign-out";
 
 const KEY: &str = "services.tailscale";
+/// The page about the devices of a network, on Tailscale's own server.
+const MACHINES: &str = "https://login.tailscale.com/admin/machines";
 pub const INCOMING_KEY: &str = "services.tailscale-incoming";
 
 /// So long the service has to start before the page says that it doesn't.
@@ -136,8 +140,9 @@ pub struct Tailscale {
     doing: Option<(u64, Doing)>,
     asked: Latest,
     trouble: Option<String>,
-    /// The address of a server that somebody runs themselves, as far as it is typed.
-    server: Option<String>,
+    /// What was chosen here: the address of a server that somebody runs themselves, as far as it is typed, or with `Some(None)`
+    /// Tailscale's own. Without a choice, it is the one from before.
+    server: Option<Option<String>>,
     asks: bool,
     waits: Latest,
     late: bool,
@@ -178,6 +183,8 @@ impl Tailscale {
         if self.seen.available {
             return match &self.seen.status {
                 Status::SignedOut => Scene::SignedOut,
+                // Another server has another page.
+                Status::SigningIn { .. } if self.server.is_some() => Scene::SignedOut,
                 Status::SigningIn { page } => Scene::SigningIn(page.clone()),
                 Status::Approval => Scene::Approval,
                 Status::Expired => Scene::Expired,
@@ -317,6 +324,24 @@ impl Tailscale {
         (self.seen.offer == Offer::Waiting).then_some("An admin has to allow it first")
     }
 
+    /// Whether there is a web page for that. In a network of one's own, one is the admin without knowing it.
+    pub fn has_admin_page(&self) -> bool {
+        self.seen.server.is_none()
+    }
+
+    /// What the exit node does, for somebody who has never heard of it.
+    pub fn exit_words(&self) -> &'static str {
+        match (self.exit(), &self.seen.status) {
+            (None, Status::On) if self.exits().len() == 1 => {
+                "None of your devices offers itself as one"
+            }
+            (None, Status::On) => "Choose a device to go to the internet through",
+            (None, _) => "Connect to choose one",
+            (Some(_), Status::On) => "Everything goes to the internet through it",
+            (Some(_), _) => "It is used while this computer is connected",
+        }
+    }
+
     /// Whether other devices may connect, as the profile has it.
     pub fn incoming(&self, desk: &Desk) -> Option<bool> {
         Some(super::services::is_on(desk.setup()?, INCOMING_KEY))
@@ -365,7 +390,11 @@ impl Tailscale {
 
     /// What is in the field for the address of a server, if there is one.
     pub fn server(&self) -> Option<&str> {
-        self.server.as_deref()
+        match (&self.server, &self.seen.status) {
+            (Some(chosen), _) => chosen.as_deref(),
+            (None, Status::SigningIn { .. }) => None,
+            (None, _) => self.seen.server.as_deref(),
+        }
     }
 
     // What a person does.
@@ -415,32 +444,31 @@ impl Tailscale {
 
     /// Asks for the page to sign in on, and opens it in the browser. The state follows by itself.
     pub fn sign_in(&mut self, cx: &mut Cx<Msg>) {
-        let server = self.server.as_deref().map(str::trim);
-        let server =
-            server
-                .filter(|server| !server.is_empty())
-                .map(|server| match server.contains("://") {
-                    true => server.to_owned(),
-                    false => format!("https://{server}"),
-                });
+        let server = self.server.as_ref().and_then(|chosen| {
+            match chosen.as_deref().unwrap_or_default().trim() {
+                "" => self.seen.server.is_some().then(|| OWN_SERVER.to_owned()),
+                server if server.contains("://") => Some(server.to_owned()),
+                server => Some(format!("https://{server}")),
+            }
+        });
         self.ask(Doing::SignIn, cx, |network| async move {
             network.sign_in(server.as_deref()).await
         });
     }
 
-    /// Shows the field for the address of another server, or takes it away.
+    /// Shows the field for the address of another server, or goes back to Tailscale's own.
     pub fn toggle_server(&mut self, cx: &mut Cx<Msg>) {
-        self.server = match self.server {
+        self.server = Some(match self.server() {
             None => {
                 cx.focus(SERVER);
                 Some(self.seen.server.clone().unwrap_or_default())
             }
             Some(_) => None,
-        };
+        });
     }
 
     pub fn type_server(&mut self, text: String) {
-        self.server = Some(text);
+        self.server = Some(Some(text));
         self.trouble = None;
     }
 
@@ -452,6 +480,11 @@ impl Tailscale {
                 Err(fault) => Msg::NotOpened(fault.text),
             }
         });
+    }
+
+    /// The page on which an admin allows the exit node.
+    pub fn open_machines(&mut self, cx: &mut Cx<Msg>) {
+        self.open_page(MACHINES.into(), cx);
     }
 
     pub fn ask_to_sign_out(&mut self) {
@@ -667,18 +700,23 @@ impl Page for Tailscale {
             }
             Msg::Seen(state) => self.take(*state),
             Msg::Done(id, result) => {
-                if self.doing.as_ref().is_some_and(|(doing, _)| *doing == id) {
-                    self.doing = None;
-                }
+                let doing = self.doing.take_if(|(doing, _)| *doing == id);
                 // What it has done is in the state already.
                 if let Some(network) = &self.network {
                     let now = network.state().borrow().clone();
                     self.take(now);
                 }
-                match result {
-                    Ok(Some(page)) => self.open_page(page, cx),
-                    Ok(None) => {}
-                    Err(why) => self.trouble = Some(why),
+                match (result, doing) {
+                    (Ok(Some(page)), _) => {
+                        self.server = None;
+                        self.open_page(page, cx);
+                    }
+                    // The other button has taken its place, and the keyboard would be nowhere.
+                    (Ok(None), Some((_, Doing::Connect(on)))) => {
+                        cx.focus(if on { DISCONNECT } else { CONNECT });
+                    }
+                    (Ok(None), _) => {}
+                    (Err(why), _) => self.trouble = Some(why),
                 }
             }
             Msg::NotOpened(why) => self.trouble = Some(why),

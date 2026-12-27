@@ -241,6 +241,7 @@ async fn an_exit_node_is_used_and_says_when_it_is_gone() {
 
     act(&mut bench, |page, _, cx| page.set_offer(true, cx));
     assert!(page(&bench).offers());
+    assert!(page(&bench).has_admin_page());
     assert_eq!(
         page(&bench).offer_note(),
         Some("An admin has to allow it first")
@@ -289,4 +290,19 @@ async fn a_server_of_ones_own() {
             .any(|call| call.contains("https://headscale.example.org")),
         "{calls:?}"
     );
+    // It was the wrong one, and the page that waits for the browser leads to another one, or back.
+    assert!(matches!(scene(&bench), Scene::SigningIn(_)));
+    act(&mut bench, |page, _, cx| page.toggle_server(cx));
+    assert_eq!(scene(&bench), Scene::SignedOut);
+    let typed = page(&bench).server();
+    assert_eq!(typed, Some("https://headscale.example.org"));
+    act(&mut bench, |page, _, cx| {
+        page.toggle_server(cx);
+        page.sign_in(cx);
+    });
+    assert_eq!(page(&bench).state().server, None);
+    let Scene::SigningIn(address) = scene(&bench) else {
+        panic!("{:?}", scene(&bench));
+    };
+    assert!(address.starts_with("https://login.tailscale.com/"));
 }

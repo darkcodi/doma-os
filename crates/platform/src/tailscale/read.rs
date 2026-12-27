@@ -11,10 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::net::IpAddr;
 
 /// Tailscale's own servers. The second one is what people type.
-const OWN: [&str; 2] = [
-    "https://controlplane.tailscale.com",
-    "https://login.tailscale.com",
-];
+const OWN: [&str; 2] = [super::OWN_SERVER, "https://login.tailscale.com"];
 
 /// The routes of an exit node: everything there is.
 pub(super) const EVERYTHING: [&str; 2] = ["0.0.0.0/0", "::/0"];

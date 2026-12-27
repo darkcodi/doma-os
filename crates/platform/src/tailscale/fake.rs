@@ -1,10 +1,10 @@
 //! A private network that exists only in memory.
 
 use super::{
-    Computer, Device, Exit, Offer, Person, Sort, Status, Tailscale, TailscaleState, has_no_place,
-    is_an_exit_node, no_exit_node, no_such_device, nobody_signed_in, not_connected, not_running,
-    only_disconnected, ran_out, sendable, server_unreachable, settle, sort, takes_no_files,
-    unfinished, uses_an_exit_node,
+    Computer, Device, Exit, OWN_SERVER, Offer, Person, Sort, Status, Tailscale, TailscaleState,
+    has_no_place, is_an_exit_node, no_exit_node, no_such_device, nobody_signed_in, not_connected,
+    not_running, only_disconnected, ran_out, sendable, server_unreachable, settle, sort,
+    takes_no_files, unfinished, uses_an_exit_node,
 };
 use crate::fake::{Script, Stage};
 use crate::{Error, Result};
@@ -366,6 +366,7 @@ impl Tailscale for FakeTailscale {
             return Ok(None);
         }
         let server = server.map(str::to_owned).or(state.server);
+        let server = server.filter(|server| server != OWN_SERVER);
         let page = match &server {
             Some(server) => format!("{}/register/1f0e2d3c4b5a", server.trim_end_matches('/')),
             None => PAGE.into(),

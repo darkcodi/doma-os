@@ -2,7 +2,7 @@ use crate::tailscaled::{Daemon, ME, Next};
 use crate::{PATIENCE, contract, until, when};
 use doma_platform::Error;
 use doma_platform::tailscale::{
-    Device, FakeTailscale, Offer, Sort, Status, Tailscale, TailscaleState, Tailscaled,
+    Device, FakeTailscale, OWN_SERVER, Offer, Sort, Status, Tailscale, TailscaleState, Tailscaled,
 };
 use std::any::Any;
 use std::path::Path;
@@ -162,6 +162,11 @@ async fn signs_in_at_a_server_of_ones_own(world: &dyn World) {
     let mut state = tailscale.state();
     let server = "https://headscale.example.org";
     tailscale.sign_out().await.unwrap();
+    // Whoever has typed the wrong one gets back.
+    page(world, Some("https://headscale.example.com")).await;
+    let own = page(world, Some(OWN_SERVER)).await;
+    assert!(!own.contains("headscale"), "{own}");
+    assert_eq!(now(world).server, None);
     let page = page(world, Some(server)).await;
     assert!(page.starts_with(server), "{page}");
     world.signs_in().await;
