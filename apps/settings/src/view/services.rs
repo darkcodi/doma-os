@@ -3,8 +3,10 @@ use crate::desk::Desk;
 use crate::page::Cx;
 use crate::pages::services::{Service, Services};
 use doma_toolkit::{
-    Align, Event, Part, Value, View, What, check_box_with, column, icon, label, row, text,
+    Align, Event, Part, Value, View, What, check_box_with, column, icon, label, link, row, text,
 };
+
+const TAILSCALE: &str = "settings.service.tailscale.page";
 
 pub fn view(page: &Services, desk: &Desk) -> View {
     let switches = page.list(desk);
@@ -35,7 +37,10 @@ fn line(service: &Service) -> View {
         let line = label(format!("{id}{ending}"), words);
         line.text_right()
     });
-    let notes = column(notes).rigid();
+    // Its sign-in and its devices have a page of their own.
+    let page = (service.id == "tailscale").then(|| link(TAILSCALE, "Tailscale settings"));
+    let page = page.map(|link| link.align_self(Align::End));
+    let notes = column(notes.chain(page)).rigid();
     let switch = check_box_with(id, service.name, words, service.on.unwrap_or(false))
         .disabled(service.on.is_none())
         .profile_key(service.key)
@@ -54,6 +59,9 @@ pub fn event(page: &mut Services, event: &Event, desk: &Desk, cx: &mut Cx<()>) {
             if let Some(service) = id.strip_prefix("settings.service.") {
                 page.toggle(service, desk, cx);
             }
+        }
+        What::Activate if id == TAILSCALE => {
+            cx.open("settings", vec!["doma:settings/tailscale".into()]);
         }
         What::Activate if id == "settings.same-as-others" => page.scope.same_as_others(desk, cx),
         _ => {}

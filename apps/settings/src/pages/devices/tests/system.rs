@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use doma_platform::bluetooth::{Bluetooth, FakeBluetooth};
 use doma_platform::network::{FakeNetwork, Network};
 use doma_platform::region::{FakeRegion, Region};
+use doma_platform::tailscale::{FakeTailscale, Tailscale};
 use doma_profile::Display;
 use zeroize::Zeroizing;
 
@@ -20,6 +21,7 @@ pub struct Computer {
     pub network: Arc<FakeNetwork>,
     pub bluetooth: Arc<FakeBluetooth>,
     pub region: Arc<FakeRegion>,
+    pub tailscale: Arc<FakeTailscale>,
     /// `None` until a test starts one.
     pub desktop: Option<Arc<Desktop>>,
     /// Instead of the desktop: screens without a socket.
@@ -32,6 +34,8 @@ pub struct Computer {
 pub struct Kept {
     pub passwords: BTreeMap<String, String>,
     pub displays: Vec<Display>,
+    /// The web pages that the browser has shown.
+    pub pages: Vec<String>,
     pub needs_recovery_key: bool,
     /// The next request is refused with this sentence.
     pub refuse: Option<&'static str>,
@@ -80,6 +84,15 @@ impl System for Computer {
     fn region(&self) -> Answer<Arc<dyn Region>> {
         let region = self.region.clone();
         self.answer(|_| region as Arc<dyn Region>)
+    }
+
+    fn tailscale(&self) -> Answer<Arc<dyn Tailscale>> {
+        let tailscale = self.tailscale.clone();
+        Box::pin(async move { Ok(tailscale as Arc<dyn Tailscale>) })
+    }
+
+    fn open_page(&self, address: String) -> Answer<()> {
+        self.answer(|kept| kept.pages.push(address))
     }
 
     fn screens(&self) -> Answer<Arc<dyn Screens>> {

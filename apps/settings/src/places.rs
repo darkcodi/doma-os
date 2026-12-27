@@ -7,6 +7,7 @@
 pub const PAGES: &[(&str, &str)] = &[
     ("wifi", "Wi-Fi"),
     ("bluetooth", "Bluetooth"),
+    ("tailscale", "Tailscale"),
     ("displays", "Displays"),
     ("time", "Date and time"),
     ("appearance", "Appearance"),
@@ -75,6 +76,30 @@ pub const PLACES: &[Place] = &[
         &["headphones", "headset", "mouse", "keyboard", "pair"],
     ),
     place(
+        "tailscale",
+        "",
+        "Tailscale",
+        &[
+            "private network",
+            "vpn",
+            "remote",
+            "devices",
+            "network places",
+        ],
+    ),
+    place(
+        "tailscale",
+        "exit-node",
+        "Exit node",
+        &["vpn", "tailscale", "private network", "internet"],
+    ),
+    place(
+        "tailscale",
+        "incoming",
+        "Connections from other devices",
+        &["tailscale", "firewall", "private network", "incoming"],
+    ),
+    place(
         "displays",
         "",
         "Displays",
@@ -134,8 +159,8 @@ pub const PLACES: &[Place] = &[
     place(
         "services",
         "tailscale",
-        "Private network",
-        &["vpn", "tailscale"],
+        "Switch for Tailscale",
+        &["vpn", "tailscale", "switch"],
     ),
     place("storage", "", "Storage", &["disk", "space", "free", "full"]),
     place(

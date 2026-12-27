@@ -8,6 +8,7 @@ pub mod parts;
 pub mod services;
 pub mod shortcuts;
 pub mod storage;
+pub mod tailscale;
 #[cfg(test)]
 mod tests;
 pub mod time;

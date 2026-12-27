@@ -5,11 +5,12 @@ use std::os::fd::AsFd;
 use std::sync::Arc;
 use std::time::Duration;
 
-use doma_bus::ProfileProxy;
 use doma_bus::types::Access;
+use doma_bus::{ProfileProxy, SessionProxy};
 use doma_platform::bluetooth::{BlueZ, Bluetooth};
 use doma_platform::network::{Network, NetworkManager};
 use doma_platform::region::{Region, SystemRegion};
+use doma_platform::tailscale::{Tailscale, Tailscaled};
 use doma_profile::Display;
 use tokio::sync::OnceCell;
 use zbus::Connection;
@@ -18,6 +19,7 @@ use zeroize::Zeroizing;
 use super::rehearsal::Rehearsal;
 use super::screens::{Compositor, Screens};
 use super::system::System;
+use crate::pages::tailscale::browser;
 use crate::service::{Answer, Fault, FaultKind};
 
 /// A profile service that says nothing for this long won't. Encrypting for many computers takes a moment.
@@ -92,6 +94,33 @@ impl System for Live {
         })
     }
 
+    fn tailscale(&self) -> Answer<Arc<dyn Tailscale>> {
+        let live = self.clone();
+        Box::pin(async move {
+            if let Some(rehearsal) = &live.rehearsal {
+                return Ok(rehearsal.tailscale() as Arc<dyn Tailscale>);
+            }
+            let machine = live.machine().await?;
+            Ok(Arc::new(Tailscaled::start(&machine).await) as Arc<dyn Tailscale>)
+        })
+    }
+
+    fn open_page(&self, address: String) -> Answer<()> {
+        let live = self.clone();
+        patiently(async move {
+            if let Some(rehearsal) = &live.rehearsal {
+                rehearsal.open_page();
+                return Ok(());
+            }
+            let browser = tokio::task::spawn_blocking(browser::find).await;
+            let missing = "No browser is installed here. Open the address on your phone or another computer, or get one in Software.";
+            let browser = browser.ok().flatten().ok_or_else(|| Fault::new(missing))?;
+            let session = self::session(&live).await?;
+            let opened = session.open(&browser, &[&address], "").await;
+            opened.map(drop).map_err(fault)
+        })
+    }
+
     fn screens(&self) -> Answer<Arc<dyn Screens>> {
         Box::pin(async { Compositor::connect() })
     }
@@ -133,6 +162,12 @@ impl System for Live {
             })
         })
     }
+}
+
+async fn session(live: &Live) -> Result<SessionProxy<'static>, Fault> {
+    let session = live.session.get_or_try_init(Connection::session).await;
+    let session = session.map_err(|_| Fault::gone())?;
+    SessionProxy::new(session).await.map_err(fault)
 }
 
 fn patiently<T: Send + 'static>(

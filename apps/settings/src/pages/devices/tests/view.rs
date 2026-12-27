@@ -512,7 +512,7 @@ fn night_light_can_be_different_here() {
 fn the_screens_stay_in_the_middle_of_windows_of_every_size() {
     let mut settings = Settings::open("displays");
     settings.until("the screens", "settings.displays.screen.2", |_| true);
-    for (width, height) in [(560.0, 420.0), (630.0, 476.0), (1200.0, 800.0)] {
+    for (width, height) in [(560.0, 420.0), (632.0, 475.0), (1200.0, 800.0)] {
         settings.app.resize("main", width, height);
         settings.app.wait();
         let bounds = |id: &str| settings.app.node(id).bounds;

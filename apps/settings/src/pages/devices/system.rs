@@ -5,6 +5,7 @@ use std::sync::Arc;
 use doma_platform::bluetooth::Bluetooth;
 use doma_platform::network::Network;
 use doma_platform::region::Region;
+use doma_platform::tailscale::Tailscale;
 use doma_profile::Display;
 use zeroize::Zeroizing;
 
@@ -20,6 +21,12 @@ pub trait System: Send + Sync + 'static {
 
     /// The clock and its time zone.
     fn region(&self) -> Answer<Arc<dyn Region>>;
+
+    /// The private network.
+    fn tailscale(&self) -> Answer<Arc<dyn Tailscale>>;
+
+    /// Shows a web page in the browser.
+    fn open_page(&self, address: String) -> Answer<()>;
 
     /// A new connection to the compositor.
     fn screens(&self) -> Answer<Arc<dyn Screens>>;

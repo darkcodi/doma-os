@@ -123,6 +123,15 @@ pub fn size(bytes: u64) -> String {
     }
 }
 
+/// With a large first letter, for a word that stands alone.
+pub fn large(text: &str) -> String {
+    let mut chars = text.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => String::new(),
+    }
+}
+
 /// `1 day`, `7 days`.
 pub fn days(days: u32) -> String {
     if days == 1 {

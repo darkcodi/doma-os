@@ -5,12 +5,19 @@ use std::sync::Arc;
 use doma_platform::bluetooth::{Ask, Bluetooth as _, FakeBluetooth, FakeDevice, Sort};
 use doma_platform::network::{FakeNetwork, Network as _, Security};
 use doma_platform::region::{FakeRegion, Region, RegionState};
+use doma_platform::tailscale::FakeTailscale;
+use std::path::PathBuf;
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU32, Ordering};
 use tokio::sync::{OnceCell, watch};
 
 #[derive(Default)]
 pub struct Rehearsal {
     network: OnceCell<Arc<FakeNetwork>>,
     bluetooth: OnceCell<Arc<FakeBluetooth>>,
+    tailscale: OnceLock<Arc<FakeTailscale>>,
+    /// How many times a page was opened.
+    pages: AtomicU32,
 }
 
 impl Rehearsal {
@@ -50,6 +57,25 @@ impl Rehearsal {
             Arc::new(bluetooth)
         });
         bluetooth.await.clone()
+    }
+
+    /// The network that all programs of the screen share. It is off without its folder.
+    pub fn tailscale(&self) -> Arc<FakeTailscale> {
+        let tailscale = self.tailscale.get_or_init(|| {
+            let folder = std::env::var_os("DOMA_PERSISTENT").map(PathBuf::from);
+            folder
+                .and_then(|folder| FakeTailscale::following(folder.join("tailscale")).ok())
+                .unwrap_or_else(|| Arc::new(FakeTailscale::absent()))
+        });
+        tailscale.clone()
+    }
+
+    /// There is no web on a virtual screen. The pretended person signs in when the page is opened a second time, so that
+    /// there is time to see how the page waits.
+    pub fn open_page(&self) {
+        if self.pages.fetch_add(1, Ordering::Relaxed) % 2 == 1 {
+            self.tailscale().signed_in();
+        }
     }
 
     pub fn region(&self) -> Arc<PretendedRegion> {

@@ -8,6 +8,7 @@ pub mod scope;
 pub mod services;
 pub mod shortcuts;
 pub mod storage;
+pub mod tailscale;
 pub mod time;
 
 use crate::folders::Folders;
