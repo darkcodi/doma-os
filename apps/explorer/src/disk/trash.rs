@@ -113,7 +113,7 @@ impl Trash {
             Some(top) => from.strip_prefix(top).unwrap_or(from),
             None => from,
         };
-        let deleted = jiff::ZonedDateTime::now()
+        let deleted = doma_toolkit::local_time()
             .strftime("%Y-%m-%dT%H:%M:%S")
             .to_string();
         let info = write_info(from_text, &deleted, rules);

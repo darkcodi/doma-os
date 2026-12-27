@@ -2,7 +2,7 @@
 
 use crate::card::{Attempt, PATIENCE};
 use crate::checker::{Check, Program};
-use crate::clock::{Clock, until_next_minute};
+use crate::clock::{self, Clock, until_next_minute};
 use crate::cover::{Dialog, Words, cover, version};
 use crate::field::{edit, fixed_field};
 use crate::known::{self, Known};
@@ -36,8 +36,8 @@ pub struct Start {
     pub version: String,
     /// `doma-check-password`, or why there is none.
     pub checker: Result<Program, String>,
-    /// Whether to listen to logind for sleep.
-    pub hears_sleep: bool,
+    /// Whether to listen for sleep and for another time zone.
+    pub hears_system: bool,
 }
 
 impl Start {
@@ -51,7 +51,7 @@ impl Start {
             computer: computer(state_folder().as_deref(), &system),
             version: version(system.release()),
             checker: Program::here(),
-            hears_sleep: true,
+            hears_system: true,
         }
     }
 }
@@ -62,6 +62,8 @@ pub enum Msg {
     TooLong(u64),
     /// The clock is about to be wrong.
     Minute(u32),
+    /// The computer has another time zone.
+    Zone,
     Sleep(sleep::Sleep),
 }
 
@@ -94,8 +96,9 @@ impl LockScreen {
             open: false,
         };
         screen.look_at_the_clock(cx);
-        if start.hears_sleep {
+        if start.hears_system {
             cx.listen(|tell| sleep::listen(move |sleep| tell.send(Msg::Sleep(sleep))));
+            cx.listen(|tell| clock::listen(move || tell.send(Msg::Zone)));
         }
         screen
     }
@@ -218,6 +221,7 @@ impl App for LockScreen {
             }
             Msg::Minute(minute) if minute == self.minute => self.look_at_the_clock(cx),
             Msg::Minute(_) => {}
+            Msg::Zone => self.look_at_the_clock(cx),
             Msg::Sleep(sleep::Sleep::Coming) => {
                 let next = self.lock.falls_asleep();
                 self.follow(next, cx);

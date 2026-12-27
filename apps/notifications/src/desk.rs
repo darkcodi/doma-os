@@ -131,7 +131,7 @@ async fn hear(
         Call::Notify(asked, answer) => {
             let time = clock
                 .cloned()
-                .unwrap_or_else(ZonedDateTime::now)
+                .unwrap_or_else(doma_toolkit::local_time)
                 .strftime("%Y-%m-%dT%H:%M:%S%:z")
                 .to_string();
             let (id, effects) = notices.notify(*asked, now(), time);

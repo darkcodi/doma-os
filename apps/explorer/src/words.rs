@@ -1,7 +1,6 @@
 //! Sizes, days and lists of names, as Explorer says them.
 
 use jiff::civil::Date;
-use jiff::tz::TimeZone;
 use jiff::{Timestamp, ZonedDateTime};
 
 /// `1 KB`, `6.2 MB`, `81 MB`. In steps of a thousand, like the labels on disks and the limits of Git hosts.
@@ -59,7 +58,7 @@ impl Now {
             .ok()
             .or_else(|| {
                 let time: Timestamp = time.parse().ok()?;
-                Some(time.to_zoned_datetime(TimeZone::system()))
+                Some(time.to_zoned_datetime(doma_toolkit::local_zone()))
             })
             .map(Now)
     }

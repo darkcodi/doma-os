@@ -30,7 +30,7 @@ impl Screen {
                 computer: Some("desktop".into()),
                 version: "Version 1.0".into(),
                 checker: checker.clone(),
-                hears_sleep: false,
+                hears_system: false,
             };
             LockScreen::start(start, cx)
         });

@@ -1,5 +1,6 @@
 //! The clock over the card, in words.
 
+use doma_platform::region::{Region, SystemRegion};
 use jiff::ZonedDateTime;
 use std::time::Duration;
 
@@ -29,9 +30,34 @@ pub fn until_next_minute(now: &ZonedDateTime) -> Duration {
     Duration::from_millis(60_000 - into.min(59_999) + 20)
 }
 
+/// Tells whenever the computer gets another time zone, so that the clock is right before the minute is over.
+pub async fn listen(tell: impl Fn() + Send + 'static) {
+    match zbus::Connection::system().await {
+        Ok(bus) => follow(&SystemRegion::start(&bus), tell).await,
+        Err(e) => tracing::info!(
+            "There is no system bus, so another time zone only shows with the next minute: {e}"
+        ),
+    }
+}
+
+/// [`listen`], for any [`Region`].
+pub async fn follow(region: &dyn Region, tell: impl Fn()) {
+    let mut state = region.state();
+    let mut zone = state.borrow_and_update().time_zone.clone();
+    while state.changed().await.is_ok() {
+        let now = state.borrow_and_update().time_zone.clone();
+        if zone != now {
+            zone = now;
+            tell();
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use doma_platform::region::FakeRegion;
+    use std::cell::Cell;
 
     fn at(text: &str) -> ZonedDateTime {
         text.parse().unwrap()
@@ -49,6 +75,25 @@ mod tests {
         let clock = Clock::at(&at("2026-03-01T07:03:00+01:00[Europe/Berlin]"));
         assert_eq!(clock.time, "07:03");
         assert_eq!(clock.date, "Sunday, 1 March");
+    }
+
+    #[tokio::test]
+    async fn another_time_zone_is_heard_and_nothing_else() {
+        let region = FakeRegion::new();
+        let heard = Cell::new(0);
+        let follow = follow(&region, || heard.set(heard.get() + 1));
+        tokio::pin!(follow);
+        assert!(futures_util::poll!(&mut follow).is_pending());
+        for (zone, language, times) in [
+            ("Asia/Tokyo", "en_US.UTF-8", 1),
+            // Only the language.
+            ("Asia/Tokyo", "de_DE.UTF-8", 1),
+            ("UTC", "de_DE.UTF-8", 2),
+        ] {
+            region.change(zone, language);
+            assert!(futures_util::poll!(&mut follow).is_pending());
+            assert_eq!(heard.get(), times, "{zone} {language}");
+        }
     }
 
     #[test]

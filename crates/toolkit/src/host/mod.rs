@@ -264,7 +264,7 @@ impl Clock {
 
     pub fn time(&self) -> jiff::ZonedDateTime {
         match self {
-            Clock::Real => jiff::ZonedDateTime::now(),
+            Clock::Real => crate::local_time(),
             Clock::Screen(time) | Clock::Still { time, .. } => time.clone(),
         }
     }
