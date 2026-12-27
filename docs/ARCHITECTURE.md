@@ -239,7 +239,7 @@ Doma starts every boot with a clean root filesystem.
 | --- | --- | --- |
 | `/` | No | Everything that isn't listed below |
 | `/nix` | Yes | Packages and system generations |
-| `/persistent` | Yes | Kept folders, the profile repository, and system state such as the machine ID, logs, network connections and the sign-ins of services like Tailscale |
+| `/persistent` | Yes | Kept folders, the profile repository, and system state such as the machine ID, logs, the time zone, network connections and the sign-ins of services like Tailscale |
 | `/boot` | Yes | Kernels and boot entries |
 
 [Impermanence](https://github.com/nix-community/impermanence) connects the system state in `/persistent` to its usual place, and the folder helper does the same for the folders in your profile. The profile repository is always kept. [Profiles](PROFILES.md#folders-to-keep) lists what else a new profile keeps.

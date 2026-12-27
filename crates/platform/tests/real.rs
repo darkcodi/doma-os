@@ -493,10 +493,10 @@ async fn a_computer_without_a_battery() {
     assert_eq!(*power.state().borrow(), state);
 }
 
-/// The machine starts timedated as NixOS does if the profile has a time zone.
+/// The machine starts timedated as NixOS does if the system was built with a time zone.
 #[tokio::test]
 #[ignore = "runs in tests/vm/run.py"]
-async fn the_time_zone_of_the_profile() {
+async fn a_time_zone_that_is_built_in() {
     let region = SystemRegion::start(&system_bus().await);
     let zones = region.time_zones().await.unwrap();
     assert!(zones.iter().any(|zone| zone == "Europe/Berlin"));

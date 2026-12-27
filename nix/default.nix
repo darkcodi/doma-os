@@ -316,6 +316,11 @@ in
         diskoPackage = inputs.disko.packages.${system}.disko;
         program = "${buildFor.${system}.virtual-disks}/bin/virtual_disks";
       };
+      vm-clock = import ./checks/clock.nix {
+        pkgs = pkgsFor.${system};
+        inherit nixosSystem;
+        package = buildFor.${system}.doma-quick;
+      };
       preview = import ./checks/preview.nix {
         pkgs = pkgsFor.${system};
         inherit nixosSystem;

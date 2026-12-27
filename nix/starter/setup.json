@@ -55,6 +55,7 @@
     "versions-days": 7
   },
   "system": {
+    "automatic-time": true,
     "kernel": "default",
     "keyboard": "us",
     "language": "en_US.UTF-8",

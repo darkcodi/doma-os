@@ -5,6 +5,7 @@
 
 use crate::apps::{self, Launch, Places};
 use crate::bus::{self, Asked, Caller, View};
+use crate::clock::{self, Clock};
 use crate::handover::{self, FromCompositor, Keys, Ready, ToCompositor};
 use crate::journal;
 use crate::line;
@@ -204,6 +205,8 @@ struct Session {
     /// What [`night::follow`] goes by, and what it said last.
     night_light: watch::Sender<Option<NightLight>>,
     warmth: Option<u32>,
+    /// What [`clock::follow`] goes by.
+    clock: watch::Sender<Clock>,
     no_profile: bool,
     bus: Option<Connection>,
     /// The socket of `bus`, for the next session manager.
@@ -435,12 +438,19 @@ async fn session(
 
     let setup = before.setup.carried();
     let (night_light, light) = watch::channel(setup.night_light.clone());
-    let clock = get("DOMA_CLOCK").filter(|_| is_virtual);
-    let clock = clock.and_then(|clock| night::fixed(clock.to_str()?));
-    tokio::spawn(night::follow(light, clock, {
+    let fixed = get("DOMA_CLOCK").filter(|_| is_virtual);
+    let fixed = fixed.and_then(|clock| night::fixed(clock.to_str()?));
+    tokio::spawn(night::follow(light, fixed, {
         let news = news.clone();
         move |warmth| drop(news.send(News::Warmth(warmth)))
     }));
+    let (clock, wanted) = watch::channel(Clock::default());
+    if real {
+        let persistent = options.persistent.clone();
+        tokio::spawn(clock::follow(wanted, move || {
+            clock::region(persistent.clone())
+        }));
+    }
 
     let mut endings = Endings::new()?;
     // Everything that can go wrong on the way here has gone well.
@@ -474,6 +484,7 @@ async fn session(
         setup,
         night_light,
         warmth: None,
+        clock,
         no_profile: false,
         bus,
         bus_socket,
@@ -627,6 +638,8 @@ async fn watch_profile(bus: Connection, news: mpsc::UnboundedSender<News>) {
                 "display",
                 "night-light",
                 "system.keyboard",
+                "system.time-zone",
+                "system.automatic-time",
             ];
             ours.iter().any(|name| key.starts_with(name)) || key == "system"
         };
@@ -644,16 +657,23 @@ async fn load_setup(bus: Option<Connection>, system: PathBuf) -> Loaded {
     let asked = async {
         let bus = bus.ok_or_else(|| zbus::Error::Failure("no message bus".into()))?;
         let profile = doma_bus::ProfileProxy::new(&bus).await?;
+        // With a mistake in the profile, the answer can be the copy of the running system. The clock of that one is older than
+        // what counts already.
+        let problems = profile.problems().await.unwrap_or_default();
+        let is_whole = matches!(problems.as_str(), "" | "[]");
         let setup = profile.setup().await?;
         // Not worth more than a line in the log: what is plugged in shows up anyway.
         let displays = profile.displays().await;
         let displays =
             displays.inspect_err(|e| tracing::warn!("nobody knows where the displays stand: {e}"));
-        zbus::Result::Ok((setup, displays.ok()))
+        zbus::Result::Ok((setup, displays.ok(), is_whole))
     };
     let problem = match within(PATIENCE, asked).await {
-        Ok((json, displays)) => match Setup::parse(&json) {
+        Ok((json, displays, is_whole)) => match Setup::parse(&json) {
             Ok(mut setup) => {
+                if !is_whole {
+                    setup.clock = Clock::default();
+                }
                 setup.displays = displays.and_then(|json| serde_json::from_str(&json).ok());
                 return Loaded::Profile(setup);
             }
@@ -1774,6 +1794,14 @@ impl Session {
 
     fn set_up(&mut self, loaded: Loaded, first: bool) {
         self.no_profile = matches!(loaded, Loaded::None);
+        // Only this one, for the same reason as in `load_setup`.
+        if let Loaded::Profile(setup) = &loaded {
+            self.clock.send_if_modified(|now| {
+                let changed = *now != setup.clock;
+                now.clone_from(&setup.clock);
+                changed
+            });
+        }
         let setup = match loaded {
             Loaded::Profile(setup) => setup,
             Loaded::None => {

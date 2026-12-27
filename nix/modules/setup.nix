@@ -99,7 +99,6 @@ in
     }
     .${setup.system.kernel};
   i18n.defaultLocale = setup.system.language;
-  time.timeZone = setup.system.time-zone;
   services.xserver.xkb = {
     layout = lib.concatMapStringsSep "," (layout: layout.name) layouts;
     variant = lib.concatMapStringsSep "," (layout: layout.variant) layouts;

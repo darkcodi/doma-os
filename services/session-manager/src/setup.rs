@@ -1,8 +1,10 @@
-//! What the session needs from the profile: shortcuts, what to start at sign-in, the keyboard, displays and the night light.
+//! What the session needs from the profile: shortcuts, what to start at sign-in, the keyboard, displays, the night light
+//! and the clock.
 //!
 //! Only these are read, and anything else is ignored. So a session manager goes on working with the profile service of a
 //! version that knows more settings.
 
+use crate::clock::Clock;
 use crate::names;
 use crate::night::NightLight;
 use anyhow::{Context, Result};
@@ -79,6 +81,7 @@ pub struct Setup {
     pub keyboard: Option<Keyboard>,
     /// `None` while it is off.
     pub night_light: Option<NightLight>,
+    pub clock: Clock,
     /// The displays of this computer, as the profile service gives them. They aren't part of the setup itself, so `None` says
     /// that nobody has asked for them.
     pub displays: Option<Vec<serde_json::Value>>,
@@ -111,6 +114,7 @@ impl Setup {
             startup: startup.into_iter().filter_map(renamed).collect(),
             keyboard: None,
             night_light: None,
+            clock: Clock::default(),
             displays: None,
         }
     }
@@ -158,6 +162,7 @@ impl Setup {
         Ok(Setup {
             keyboard,
             night_light: setup.get("night-light").and_then(NightLight::parse),
+            clock: setup.get("system").map(Clock::parse).unwrap_or_default(),
             ..Setup::new(
                 list("shortcut").filter_map(shortcut).collect(),
                 list("startup").filter_map(action).collect(),

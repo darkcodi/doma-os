@@ -353,7 +353,8 @@ fn take_listener(number: String) -> UnixListener {
     UnixListener::from_std(listener).unwrap()
 }
 
-/// Answers with what the test wrote to `setup.json` and `displays.json`. Without the first, there is no profile.
+/// Answers with what the test wrote to `setup.json` and `displays.json`. Without the first, there is no profile. With a file
+/// `broken`, the profile has a problem, and the setup is the copy of the running system.
 struct Profile {
     root: PathBuf,
 }
@@ -363,6 +364,13 @@ impl Profile {
     fn setup(&self) -> Result<String, doma_bus::Error> {
         std::fs::read_to_string(self.root.join("setup.json"))
             .map_err(|_| doma_bus::Error::NotFound("There is no profile yet.".into()))
+    }
+
+    fn problems(&self) -> &'static str {
+        match self.root.join("broken").exists() {
+            true => r#"[{"text": "unknown key"}]"#,
+            false => "[]",
+        }
     }
 
     fn displays(&self) -> String {

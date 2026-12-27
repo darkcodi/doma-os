@@ -158,9 +158,14 @@ impl Stage {
                 "/org/freedesktop/login1/session/_31",
                 LoginSession { tell: tell.clone() },
             )
+            .serve_at(
+                "/org/freedesktop/timedate1",
+                Timedate { tell: tell.clone() },
+            )
             .serve_at("/org/freedesktop/Notifications", Notifications { tell })
             .name("org.freedesktop.systemd1")
             .name("org.freedesktop.login1")
+            .name("org.freedesktop.timedate1")
             .name("org.freedesktop.Notifications")
             .build()
             .await
@@ -769,6 +774,18 @@ struct LoginSession {
 impl LoginSession {
     fn set_locked_hint(&self, locked: bool) {
         report(&self.tell, "logind", "locked-hint", json!(locked));
+    }
+}
+
+struct Timedate {
+    tell: mpsc::UnboundedSender<Heard>,
+}
+
+#[zbus::interface(name = "org.freedesktop.timedate1")]
+impl Timedate {
+    /// Only heard. What this computer has in `/etc/localtime` stays.
+    fn set_timezone(&self, name: String, _interactive: bool) {
+        report(&self.tell, "timedated", "time-zone", json!(name));
     }
 }
 

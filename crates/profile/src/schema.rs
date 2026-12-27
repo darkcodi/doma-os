@@ -463,8 +463,11 @@ fn current() -> Schema {
             .starts_as(system_defaults.language),
         private("system.keyboard", Rebuild, text(Format::Keyboard))
             .starts_as(system_defaults.keyboard),
-        private("system.time-zone", Rebuild, text(Format::TimeZone))
+        // The session manager follows both.
+        private("system.time-zone", Live, text(Format::TimeZone))
             .starts_as(system_defaults.time_zone),
+        private("system.automatic-time", Live, Kind::Switch)
+            .starts_as(system_defaults.automatic_time),
         system("network.open-ports", Rebuild, list(integer(1, 65535))).sensitive(),
         // The first server is asked first.
         system(

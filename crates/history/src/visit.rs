@@ -478,6 +478,7 @@ mod tests {
             "wifi.Home",
             "account.name",
             "git.private",
+            "system.time-zone",
             "storage.versions-days",
             "storage.cleared-days",
             "changes.automatic",

@@ -256,7 +256,7 @@
       "key": "system.time-zone",
       "scope": "private",
       "storage": "profile",
-      "activation": "rebuild",
+      "activation": "live",
       "sensitive": false,
       "required": false,
       "place": "anywhere",
@@ -264,6 +264,19 @@
       "value": {
         "is": "text",
         "format": "time-zone"
+      }
+    },
+    {
+      "key": "system.automatic-time",
+      "scope": "private",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": true,
+      "value": {
+        "is": "switch"
       }
     },
     {

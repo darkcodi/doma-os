@@ -13,7 +13,7 @@ trait World: Sync {
     fn region(&self) -> &dyn Region;
     /// A new version of the system changes both.
     async fn change(&self, time_zone: &str, language: &str);
-    fn profile_decides(&self);
+    fn is_built_in(&self);
     fn deny(&self);
     fn never(&self);
 }
@@ -22,7 +22,8 @@ contract!(
     knows_the_time_zone_and_the_language,
     changes_the_time_zone,
     notices_a_new_version_of_the_system,
-    says_when_the_profile_decides,
+    says_when_the_system_has_one_built_in,
+    the_clock_is_set_by_hand_or_from_the_internet,
     a_refusal_changes_nothing,
     gives_up_on_an_answer_that_never_comes,
 );
@@ -31,6 +32,7 @@ fn state(time_zone: &str, language: &str) -> RegionState {
     RegionState {
         time_zone: Some(time_zone.into()),
         language: Some(language.into()),
+        automatic: Some(true),
     }
 }
 
@@ -64,15 +66,31 @@ async fn notices_a_new_version_of_the_system(world: &dyn World) {
     until(&mut now, |s| *s == state("Europe/London", "de_DE.UTF-8")).await;
 }
 
-async fn says_when_the_profile_decides(world: &dyn World) {
-    world.profile_decides();
+async fn says_when_the_system_has_one_built_in(world: &dyn World) {
+    world.is_built_in();
     let answer = world.region().set_time_zone("Asia/Tokyo").await;
     assert_eq!(
         answer,
         Err(Error::Refused(
-            "The time zone comes from your profile. Change it there.".into()
+            "The time zone is built into this version of your system, so it can't be changed here."
+                .into()
         ))
     );
+}
+
+async fn the_clock_is_set_by_hand_or_from_the_internet(world: &dyn World) {
+    let region = world.region();
+    let christmas = "2026-12-24T18:00:00Z".parse().unwrap();
+    let refused = Err(Error::Refused(
+        "The time comes from the internet. Turn that off first to set the clock yourself.".into(),
+    ));
+    assert_eq!(region.set_time(christmas).await, refused);
+    region.set_automatic(false).await.unwrap();
+    assert_eq!(region.state().borrow().automatic, Some(false));
+    region.set_time(christmas).await.unwrap();
+    region.set_automatic(true).await.unwrap();
+    assert_eq!(region.state().borrow().automatic, Some(true));
+    assert_eq!(region.set_time(christmas).await, refused);
 }
 
 async fn a_refusal_changes_nothing(world: &dyn World) {
@@ -107,8 +125,9 @@ impl World for Fake {
     async fn change(&self, time_zone: &str, language: &str) {
         self.0.change(time_zone, language);
     }
-    fn profile_decides(&self) {
-        let text = "The time zone comes from your profile. Change it there.";
+    fn is_built_in(&self) {
+        let text =
+            "The time zone is built into this version of your system, so it can't be changed here.";
         self.0.script().fail(Error::Refused(text.into()));
     }
     fn deny(&self) {
@@ -119,13 +138,16 @@ impl World for Fake {
     }
 }
 
-// timedated's stand-in, and a folder that looks like `/etc`. What it does follows its manual page.
+// Stand-ins for timedated and systemd, and a folder that looks like `/etc`. What timedated does follows its manual page, and
+// the two units are those of `nix/modules/clock.nix`.
 
 const TIME: &str = "org.freedesktop.timedate1";
+const SYSTEMD: &str = "org.freedesktop.systemd1";
 
 struct Real {
     _bus: Bus,
     time: Mock,
+    systemd: Mock,
     etc: TempDir,
     region: SystemRegion,
 }
@@ -134,6 +156,7 @@ struct Real {
 fn put(etc: &Path, time_zone: &str) {
     let new = etc.join("new");
     symlink(format!("/etc/zoneinfo/{time_zone}"), &new).unwrap();
+    fs::write(etc.join("localtime.name"), time_zone).unwrap();
     fs::rename(&new, etc.join("localtime")).unwrap();
 }
 
@@ -155,8 +178,42 @@ async fn answer(etc: PathBuf, call: Call) {
             put(&etc, &name);
             call.answer(&()).await;
         }
+        "SetTime" => {
+            let body = call.message.body();
+            let (to, relative, interactive): (i64, bool, bool) = body.deserialize().unwrap();
+            assert_eq!(
+                (to, relative, interactive),
+                (1_798_135_200_000_000, false, false)
+            );
+            if etc.join("clock/automatic").exists() {
+                let name = "org.freedesktop.timedate1.AutomaticTimeSyncEnabled";
+                let text = "Automatic time synchronization is enabled";
+                return call.refuse(name, text).await;
+            }
+            call.answer(&()).await;
+        }
         other => panic!("nobody told the mock about {other}"),
     }
+}
+
+async fn start_unit(etc: PathBuf, call: Call) {
+    let body = call.message.body();
+    let (unit, mode): (String, String) = body.deserialize().unwrap();
+    assert_eq!(mode, "replace");
+    let (from, to) = match (call.what.as_str(), unit.as_str()) {
+        ("Manager.StartUnit", "doma-clock-automatic.service") => ("by-hand", "automatic"),
+        ("Manager.StartUnit", "doma-clock-by-hand.service") => ("automatic", "by-hand"),
+        ("Manager.RestartUnit", "doma-keep-time-zone.service") => {
+            fs::copy(etc.join("localtime.name"), etc.join("clock/zone")).unwrap();
+            let job = zbus::ObjectPath::try_from("/org/freedesktop/systemd1/job/8").unwrap();
+            return call.answer(&job).await;
+        }
+        other => panic!("there is no {other:?}"),
+    };
+    // systemd answers as soon as it has noted the job.
+    let job = zbus::ObjectPath::try_from("/org/freedesktop/systemd1/job/7").unwrap();
+    call.answer(&job).await;
+    fs::rename(etc.join("clock").join(from), etc.join("clock").join(to)).unwrap();
 }
 
 impl Real {
@@ -165,13 +222,20 @@ impl Real {
         let etc = tempfile::tempdir().unwrap();
         put(etc.path(), "Europe/Berlin");
         fs::write(etc.path().join("locale.conf"), "LANG=en_US.UTF-8\n").unwrap();
+        let clock = etc.path().join("clock");
+        fs::create_dir(&clock).unwrap();
+        fs::write(clock.join("automatic"), "").unwrap();
         let folder = etc.path().to_owned();
         let time = Mock::new(TIME, None, move |call| answer(folder.clone(), call));
         time.start(&bus).await;
-        let region = SystemRegion::with(&bus.connect().await, etc.path(), PATIENCE);
+        let folder = etc.path().to_owned();
+        let systemd = Mock::new(SYSTEMD, None, move |call| start_unit(folder.clone(), call));
+        systemd.start(&bus).await;
+        let region = SystemRegion::with(&bus.connect().await, etc.path(), &clock, PATIENCE);
         Real {
             _bus: bus,
             time,
+            systemd,
             etc,
             region,
         }
@@ -189,7 +253,7 @@ impl World for Real {
         fs::write(&new, format!("LANG={language}\n")).unwrap();
         fs::rename(&new, self.etc.path().join("locale.conf")).unwrap();
     }
-    fn profile_decides(&self) {
+    fn is_built_in(&self) {
         // As the real one says it when `SYSTEMD_ETC_LOCALTIME` is in a read-only place, which is how NixOS starts it.
         self.time
             .fail("System.Error.EROFS", "Read-only file system");
@@ -215,6 +279,37 @@ async fn the_time_zone_is_known_without_the_service() {
         until(&mut now, |s| s.time_zone.as_deref() == Some("UTC")).await;
         let answer = real.region.set_time_zone("Asia/Tokyo").await;
         assert!(matches!(answer, Err(Error::Unavailable(_))), "{answer:?}");
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_new_time_zone_is_kept_for_the_next_start() {
+    crate::soon(async {
+        let real = Real::new().await;
+        real.region.set_time_zone("Asia/Tokyo").await.unwrap();
+        let kept = fs::read_to_string(real.etc.path().join("clock/zone"));
+        assert_eq!(kept.unwrap(), "Asia/Tokyo");
+        // One that stays the same is left alone.
+        real.region.set_time_zone("Mars/Base").await.unwrap_err();
+        assert_eq!(real.systemd.calls(), ["Manager.RestartUnit"]);
+    })
+    .await;
+}
+
+/// On a system that gets its time some other way, such as one whose owner has another program for it.
+#[tokio::test]
+async fn a_system_without_the_switch_says_so() {
+    crate::soon(async {
+        let real = Real::new().await;
+        let mut now = real.region.state();
+        fs::remove_file(real.etc.path().join("clock/automatic")).unwrap();
+        until(&mut now, |s| s.automatic.is_none()).await;
+        let text = "Unit doma-clock-by-hand.service not found.";
+        real.systemd
+            .fail("org.freedesktop.systemd1.NoSuchUnit", text);
+        let answer = real.region.set_automatic(false).await;
+        assert!(matches!(answer, Err(Error::Refused(_))), "{answer:?}");
     })
     .await;
 }

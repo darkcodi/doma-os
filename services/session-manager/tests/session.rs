@@ -1450,6 +1450,50 @@ async fn displays_night_light_and_keyboard_follow_the_profile() {
     assert_eq!(sent.data["line"], json!({"type": "night-light"}));
 }
 
+#[tokio::test]
+async fn the_time_zone_follows_the_profile_and_not_the_copy_in_the_system() {
+    let mut stage = Stage::new().await;
+    stage.build("a", LATE);
+    // No computer that runs this is there.
+    let setup = |zone: &str| json!({"system": {"time-zone": zone, "automatic-time": true}});
+    let copy = setup("Antarctica/Troll").to_string();
+    std::fs::write(stage.path("system/doma/setup.json"), copy).unwrap();
+    // The same time twice is always night. The compositor hears of it once the profile has been read.
+    let night = json!({"on": true, "warmth": 2700, "from": "20:00", "to": "20:00"});
+    stage.setup(json!({"night-light": night}));
+    stage.sign_in("a").await;
+    let service = stage.started("profile-service").await;
+    stage.wait("compositor", "night-light").await;
+
+    let mut changed = setup("Antarctica/Vostok");
+    changed["night-light"] = night;
+    stage.setup(changed);
+    stage.order(&service, json!({"changed": ["system.time-zone"]}));
+    let asked = stage.wait("timedated", "time-zone").await;
+    assert_eq!(asked.data, "Antarctica/Vostok");
+}
+
+/// For a profile with a mistake in it, the profile service has the copy of the running system, too.
+#[tokio::test]
+async fn the_time_zone_stays_while_the_profile_has_a_mistake() {
+    let mut stage = Stage::new().await;
+    stage.build("a", LATE);
+    let night = json!({"on": true, "warmth": 2700, "from": "20:00", "to": "20:00"});
+    let setup = |zone: &str| json!({"system": {"time-zone": zone}, "night-light": night});
+    stage.setup(setup("Antarctica/Troll"));
+    std::fs::write(stage.path("broken"), "").unwrap();
+    stage.sign_in("a").await;
+    let service = stage.started("profile-service").await;
+    stage.wait("compositor", "night-light").await;
+
+    // Somebody has repaired it.
+    stage.setup(setup("Antarctica/Vostok"));
+    std::fs::remove_file(stage.path("broken")).unwrap();
+    stage.order(&service, json!({"changed": ["profile"]}));
+    let asked = stage.wait("timedated", "time-zone").await;
+    assert_eq!(asked.data, "Antarctica/Vostok");
+}
+
 // ---- Around it ----
 
 #[tokio::test]
@@ -1561,7 +1605,7 @@ async fn in_a_window_it_leaves_the_desktop_around_it_alone() {
 async fn a_virtual_screen_has_everything_of_its_own() {
     let mut stage = Stage::new().await;
     stage.build("a", EARLY);
-    stage.setup(json!({}));
+    stage.setup(json!({"system": {"time-zone": "Antarctica/Vostok"}}));
     let screen = stage.path("a screen");
     let mut command = stage.command_in_a_window("a");
     command
@@ -1612,7 +1656,8 @@ async fn a_virtual_screen_has_everything_of_its_own() {
     assert!(!taken.await.unwrap());
     session.leave("sign-out").await.unwrap();
     assert!(stage.ended().await);
-    assert!(!stage.has_heard(|h| h.who == "logind" || h.who == "systemd"));
+    let around = ["logind", "systemd", "timedated"];
+    assert!(!stage.has_heard(|h| around.contains(&h.who.as_str())));
 }
 
 #[tokio::test]

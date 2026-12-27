@@ -643,6 +643,10 @@ fn system(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
         let zone = plain(&now.time_zone).replace('_', " ");
         add("system.time-zone", "Time zone", zone);
     }
+    if before.automatic_time != now.automatic_time {
+        let value = on_or_off(now.automatic_time).into();
+        add("system.automatic-time", "Time from the internet", value);
+    }
 }
 
 /// `de_AT.UTF-8` is German (AT). A language that isn't listed keeps its code.

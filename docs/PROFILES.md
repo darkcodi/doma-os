@@ -123,6 +123,7 @@ A setting that declares no scope can't be exported.
 | Apps, services | `system` | `profile` | `rebuild` |
 | Kernel | `system` | `profile` | `reboot` |
 | Folders to keep | `system` | `profile` | `live` |
+| Time zone, and whether the time comes from the internet | `private` | `profile` | `live` |
 | Display layout | `host` | `host` | `live`, with a countdown |
 | How long earlier versions and cleared files stay | `private` | `profile` | `live` |
 | Volume, brightness | `host` | `local` | `immediate` |
@@ -134,6 +135,8 @@ A setting that declares no scope can't be exported.
 | Your account name | `private` | `profile` | `rebuild` |
 
 A clean root would forget your password at every boot. Its hash is therefore kept in persistent storage, and never in the profile.
+
+The time zone is used before you sign in, too, when nobody can read your profile yet. So the last one that counted is kept in persistent storage, together with the switch for the time from the internet. The date and time that you set by hand aren't a setting. They are only on the clock of that computer.
 
 ## Folders to keep
 

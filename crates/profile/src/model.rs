@@ -122,6 +122,8 @@ pub struct System {
     pub language: String,
     pub keyboard: String,
     pub time_zone: String,
+    /// Whether the time comes from the internet.
+    pub automatic_time: bool,
 }
 
 impl Default for System {
@@ -131,6 +133,7 @@ impl Default for System {
             language: "en_US.UTF-8".into(),
             keyboard: "us".into(),
             time_zone: "UTC".into(),
+            automatic_time: true,
         }
     }
 }

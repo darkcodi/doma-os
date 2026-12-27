@@ -85,6 +85,21 @@ let
     };
   };
   names = config: map lib.getName config.environment.systemPackages;
+  # What a system does about its clock.
+  clock =
+    config:
+    let
+      script = config.system.activationScripts.doma-clock.text;
+    in
+    {
+      zone = lib.hasInfix "zone=Europe/Lisbon\n" script;
+      by-hand = lib.hasInfix "touch /persistent/doma/clock/by-hand" script;
+      units = lib.filter (lib.flip lib.elem [
+        "doma-clock-automatic"
+        "doma-clock-by-hand"
+        "doma-keep-time-zone"
+      ]) (lib.attrNames config.systemd.services);
+    };
   kept =
     config:
     map (folder: folder.dirPath) config.environment.persistence."/persistent/system".directories;
@@ -192,15 +207,52 @@ let
         pkgs.linuxPackages_latest.kernel.version
       ];
     };
-    language-and-time = {
+    language = {
+      expr = full.i18n.defaultLocale;
+      expected = "pt_PT.UTF-8";
+    };
+    # The clock counts without a build, so that nothing may be fixed.
+    clock = {
       expr = [
-        full.i18n.defaultLocale
         full.time.timeZone
+        (clock full)
       ];
       expected = [
-        "pt_PT.UTF-8"
-        "Europe/Lisbon"
+        null
+        {
+          zone = true;
+          by-hand = false;
+          units = [
+            "doma-clock-automatic"
+            "doma-clock-by-hand"
+            "doma-keep-time-zone"
+          ];
+        }
       ];
+    };
+    a-clock-that-is-set-by-hand = {
+      expr =
+        (clock (configWith {
+          setup.system.automatic-time = false;
+        })).by-hand;
+      expected = true;
+    };
+    a-profile-from-before-there-was-a-switch-for-the-clock = {
+      expr = (clock (fromFolder ./folders/amber).nixosConfigurations.doma.config).by-hand;
+      expected = false;
+    };
+    a-clock-of-the-owners-own-nix-code = {
+      expr = clock (configWith {
+        more = {
+          time.timeZone = "Asia/Tokyo";
+          services.timesyncd.enable = false;
+        };
+      });
+      expected = {
+        zone = false;
+        by-hand = false;
+        units = [ ];
+      };
     };
     keyboard = {
       expr =
@@ -559,7 +611,7 @@ let
       ];
     };
     a-newer-profile = {
-      expr = refused (fromFolder ./folders/newer).nixosConfigurations.doma.config.time.timeZone;
+      expr = refused (fromFolder ./folders/newer).nixosConfigurations.doma.config.i18n.defaultLocale;
       expected = true;
     };
     a-file-outside-the-profile = {

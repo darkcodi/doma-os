@@ -13,6 +13,7 @@ workspace = true
 [dependencies]
 async-trait = "0.1.92"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
+jiff.workspace = true
 rustix.workspace = true
 serde.workspace = true
 thiserror.workspace = true

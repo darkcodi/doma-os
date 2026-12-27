@@ -60,8 +60,8 @@ pub fn create(service: &Service, name: &str, computer: &str) -> Result<()> {
 }
 
 /// Writes into a new profile what the running system was built with: whose computer it is, its language and time zone, and
-/// the apps and services that came with it. Otherwise the next build would take all of that away. What the session reads
-/// itself, such as the wallpaper, begins with what Doma comes with.
+/// the apps and services that came with it. Otherwise the next build would take all of that away, and the clock would be
+/// another one at once. What only the session reads, such as the wallpaper, begins with what Doma comes with.
 fn take_over(profile: &mut Profile, running: &Json) {
     let value = |setup: &Json, key: &str| {
         let value = key
@@ -76,9 +76,10 @@ fn take_over(profile: &mut Profile, running: &Json) {
         let Some(wanted) = value(running, &entry.key) else {
             continue;
         };
-        if entry.activation < Activation::Rebuild
-            || value(&fresh, &entry.key).as_ref() == Some(&wanted)
-        {
+        // The clock counts without a build, too.
+        let is_of_the_computer =
+            entry.activation >= Activation::Rebuild || entry.key.starts_with("system.");
+        if !is_of_the_computer || value(&fresh, &entry.key).as_ref() == Some(&wanted) {
             continue;
         }
         let change = Change::Set {

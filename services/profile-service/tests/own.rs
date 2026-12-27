@@ -41,7 +41,7 @@ async fn start_fresh_makes_a_profile_for_this_computer() {
     std::fs::write(
         computer.outside("system/doma/setup.json"),
         r#"{"schema":1,"name":"Installed","build":"1.2","account":{"name":"amber","full-name":"Amber"},
-            "software":{"apps":["foot"]},"services":{"printing":true},"system":{"time-zone":"Europe/Lisbon"},
+            "software":{"apps":["foot"]},"services":{"printing":true},"system":{"time-zone":"Europe/Lisbon","automatic-time":false},
             "network":{"certificates":["assets/home.pem"]},"night-light":{"on":true}}"#,
     )
     .unwrap();
@@ -77,6 +77,7 @@ async fn start_fresh_makes_a_profile_for_this_computer() {
     assert_eq!(setup.software.apps, ["foot"]);
     assert_eq!(setup.services.get("printing"), Some(&true));
     assert_eq!(setup.system.time_zone, "Europe/Lisbon");
+    assert!(!setup.system.automatic_time);
     assert!(setup.network.certificates.is_empty() && !setup.night_light.on);
     assert_eq!(
         computer.read(".local/state/doma/local.toml").trim(),

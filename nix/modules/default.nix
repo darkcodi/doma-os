@@ -21,6 +21,7 @@
     inputs.impermanence.nixosModules.impermanence
     ./boot.nix
     ./clipboard.nix
+    ./clock.nix
     ./hardware.nix
     ./helpers.nix
     ./home.nix

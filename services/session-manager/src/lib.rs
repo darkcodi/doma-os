@@ -16,6 +16,7 @@
 //! | [`bus`], [`line`], [`surroundings`], [`apps`], [`setup`] | `os.doma.Session1`, logind and systemd, third-party apps, the profile |
 //! | [`journal`] | Where the session and its parts write what happens |
 //! | [`night`] | When the displays are warmer |
+//! | [`clock`] | The time zone, and where the time comes from |
 //! | [`windows`] | Shortcuts that close or hide a window |
 
 pub mod handover;
@@ -25,6 +26,8 @@ pub mod names;
 pub mod apps;
 #[cfg(feature = "manager")]
 pub mod bus;
+#[cfg(feature = "manager")]
+pub mod clock;
 #[cfg(feature = "manager")]
 pub mod journal;
 #[cfg(feature = "manager")]

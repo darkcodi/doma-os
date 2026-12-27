@@ -461,6 +461,7 @@ pub(crate) fn label(address: &Address) -> String {
         "system.language" => "Language",
         "system.keyboard" => "Keyboard layout",
         "system.time-zone" => "Time zone",
+        "system.automatic-time" => "Time from the internet",
         "network.dns" => "DNS servers",
         "network.proxy" => "Proxy",
         "account.name" => "Account name",
