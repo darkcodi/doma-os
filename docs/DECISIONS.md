@@ -8,10 +8,6 @@ New questions go here, with a recommendation and the milestone that needs an ans
 
 | Question | Recommendation | Needed for |
 | --- | --- | --- |
-| May an installed app be there at once? Today it waits in **Your changes** until you choose **Activate** | Yes. The app layer changes nothing that runs, and going back takes a moment | [M11](ROADMAP.md#m11-apps-without-a-build) |
-| Which apps does an earlier version have, if you start it from the boot menu? | Today's, as with the wallpaper. [History](DESIGN.md#history) takes the system and the apps back together | [M11](ROADMAP.md#m11-apps-without-a-build) |
-| Which apps are isolated from the start? | Downloads and Flathub from the first day. Apps from nixpkgs once the question at the first touch has proved itself | [M13](ROADMAP.md#m13-apps-that-ask) |
-| Where may apps come from, besides nixpkgs? | Flathub, then downloaded files. Neither the AUR nor Homebrew | [M13](ROADMAP.md#m13-apps-that-ask) |
 | Does something of Doma's own replace NixOS? | Decide it after the first three steps to [fast changes](FAST_CHANGES.md#4-does-doma-still-need-nixos). If no reason on that list holds by then, keep NixOS | The end of [M12](ROADMAP.md#m12-one-system-for-everybody) |
 
 ## Settled
@@ -82,6 +78,10 @@ New questions go here, with a recommendation and the milestone that needs an ans
 | **Changes leave the build step by step:** first apps, then services, then the settings that are built into the system. NixOS stays meanwhile, and only after that Doma decides whether it still needs it. The owner agreed on 27 December 2026 | [Fast changes](FAST_CHANGES.md) |
 | **Packages come from nixpkgs, also if Doma leaves NixOS one day.** Doma never builds and patches all of them itself. The owner said so on 27 December 2026 | [Fast changes](FAST_CHANGES.md#4-does-doma-still-need-nixos) |
 | Doma gets an app layer of its own and doesn't use Nami or NamiOS. The owner agreed on 27 December 2026 | [Fast changes](FAST_CHANGES.md#what-else-was-considered) |
+| **With the app layer, an installed app is there at once,** without **Activate**. The owner decided it on 27 December 2026 | [Fast changes](FAST_CHANGES.md#1-apps-get-a-layer-of-their-own) |
+| **An earlier version has the apps that were committed in it,** also when it is started from the boot menu. The owner decided it on 27 December 2026, over keeping today's apps there | [Fast changes](FAST_CHANGES.md#earlier-versions-and-their-apps) |
+| **Apps come from nixpkgs, then from Flathub, then from downloaded files.** Not from the AUR and not from Homebrew. The owner agreed on 27 December 2026 | [App isolation](APP_ISOLATION.md#where-apps-come-from) |
+| **Downloads and apps from Flathub are isolated from the first day.** Apps from nixpkgs follow once the question at the first touch has proved itself. The owner agreed on 27 December 2026 | [App isolation](APP_ISOLATION.md) |
 | **Doma's programs keep the libraries they were made with,** also when the owner's packages are newer. So nobody has to compile Doma after an update. The owner decided it on 26 December 2026 | [Architecture](ARCHITECTURE.md#finished-programs) |
 | **The source has the hashes of Doma's finished programs.** Computers refuse any other program, and notice before they compile when somebody forgot to upload them. The owner wished for it on 26 December 2026 | [Architecture](ARCHITECTURE.md#finished-programs), [Security](SECURITY.md#finished-programs) |
 | **A check for updates downloads nothing.** It says what is new, and everything large waits for a click on **Update**: downloading, building and trying it out. The internet can come from a phone. The owner decided it on 26 December 2026 | [Design](DESIGN.md#updates), [Architecture](ARCHITECTURE.md#what-a-check-for-updates-asks) |
@@ -270,7 +270,8 @@ These details needed a first value before anyone could write code. Nobody has re
 | The numbers in the performance budgets | [Performance](PERFORMANCE.md#budgets) |
 | How the app layer works inside, that it needs no root, and 3 seconds from **Install** to an app that can be opened | [Fast changes](FAST_CHANGES.md#1-apps-get-a-layer-of-their-own) |
 | How services and the remaining settings work without a build | [Fast changes](FAST_CHANGES.md#2-services-become-plain-switches) |
-| All of app isolation: a home folder for each app, the question at the first touch, and the sources | [App isolation](APP_ISOLATION.md) |
+| That the boot menu has an entry for each version, also if two have the same system, and that uncommitted apps belong to the newest one | [Fast changes](FAST_CHANGES.md#earlier-versions-and-their-apps) |
+| How app isolation works: a home folder for each app, and the question at the first touch | [App isolation](APP_ISOLATION.md) |
 | Acceptance tests 14 to 30 | [Testing](TESTING.md#proposed-additions) |
 | What follows the design in milestone 0, and the order from milestone 4 on | [Roadmap](ROADMAP.md#the-milestones) |
 

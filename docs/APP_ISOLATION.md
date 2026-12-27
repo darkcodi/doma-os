@@ -2,7 +2,7 @@
 
 On a phone, an app can't read your photos until you allow it. On a computer, every app you start can read everything that you can. Doma should be closer to the phone.
 
-**All of this is [proposed](DECISIONS.md#filled-in-by-these-docs), and none of it is built.** It builds on the app layer, the first step to [fast changes](FAST_CHANGES.md#1-apps-get-a-layer-of-their-own). What the owner has to answer is under [Open](DECISIONS.md#open).
+**None of it is built yet.** On 27 December 2026, the owner agreed to [the sources](#where-apps-come-from) and [the order](#the-order). How the isolation works is [proposed](DECISIONS.md#filled-in-by-these-docs). It builds on the app layer, the first step to [fast changes](FAST_CHANGES.md#1-apps-get-a-layer-of-their-own).
 
 ## How it should feel
 
@@ -49,7 +49,7 @@ Why read-only at first: `fanotify` doesn't report when a file is deleted or rena
 
 ## Where apps come from
 
-| Source | Proposal | Why |
+| Source | Used | Why |
 | --- | --- | --- |
 | nixpkgs | First, as today | Built and signed by one project, and pinned by `flake.lock` |
 | [Flathub](https://flathub.org/) | Second | Many makers publish there themselves, and every app says what it needs |

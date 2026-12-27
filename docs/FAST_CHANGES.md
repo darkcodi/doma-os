@@ -2,7 +2,7 @@
 
 Installing an app should take as long as its download, and not longer. Today, every app goes through a [build](ARCHITECTURE.md#what-goes-through-a-build) of the whole system. This page is the plan to change that, in four steps. The owner agreed to it on 27 December 2026.
 
-**None of it is built yet.** The steps are settled. How each of them works inside is [proposed](DECISIONS.md#filled-in-by-these-docs), and a prototype may show a better way. What only the owner can answer is under [Open](DECISIONS.md#open).
+**None of it is built yet.** The steps are settled. How each of them works inside is [proposed](DECISIONS.md#filled-in-by-these-docs), and a prototype may show a better way. Only the last step is still [open](DECISIONS.md#open).
 
 ## What is slow
 
@@ -38,7 +38,9 @@ The apps leave the system and get a place beside it, the **app layer**.
 1. **Install** writes the app into `doma.toml`, as it does today. `flake.lock` still says which version that is. So the profile, its format and other computers don't notice anything.
 2. Doma asks Nix about the apps only, and Nix downloads and checks them.
 3. Doma puts links to all programs, menu entries and icons into one new folder, the **app set**.
-4. One link points to the current app set. Doma moves it, and the app is there. Moving it back is the undo.
+4. One link points to the current app set. Doma moves it, and the app is there at once, without **Activate**. Moving it back is the undo.
+
+If another program asks for an app, [the prompt](SECURITY.md#no-passwords-after-sign-in) still comes first.
 
 What helps:
 
@@ -51,14 +53,26 @@ What has to come along:
 | What | Why |
 | --- | --- |
 | Lists of file types and icons | NixOS makes them for the whole system. Without them, no file opens in the new app |
-| [History](DESIGN.md#history) | A version has to know its app set, too |
+| [History](DESIGN.md#history) and the [menu before the start](DESIGN.md#before-the-start) | A version has to know its app set, too, see [below](#earlier-versions-and-their-apps) |
 | The clean start and clearing away | The link has to survive a restart, and Nix must not delete apps that it points to |
 | [Previews](ARCHITECTURE.md#trying-another-desktop), images and the installer | They take the apps out of the system today |
 | Apps that need a part of the system | Steam, and whatever brings a service, a driver rule or a question for the administrator. They still go through a build, and Software says so before |
 
+#### Earlier versions and their apps
+
+An earlier version has the apps that were committed in it, whether you go there in History or start it from the boot menu. So a version is two things together: a system and an app set.
+
+Today, the boot menu has an entry for each system. With the app layer, many versions share one system and differ only in their apps. That changes three things:
+
+- **Each version gets an entry of its own.** It says which system and which app set belong together. The entries of one system share its kernel, so another one takes hardly any space on the partition.
+- **Apps that aren't committed belong to the newest entry.** A restart doesn't take them away.
+- **Clearing away keeps both.** As long as a version is on the disk, its system and its apps are.
+
+As today, starting an earlier version from the menu doesn't touch the profile. **Your changes** shows the difference.
+
 **Later:** a catalog that knows the place of every app in advance would save the remaining 1.5 seconds. The package list that nixpkgs publishes doesn't have these places, so Doma would have to make the catalog for each version of nixpkgs. Several versions of one app side by side need a list of old versions as well, and a test whether old apps run with newer graphics drivers.
 
-**Done when** an app that is already on the disk can be opened 3 seconds after the click on **Install** ([proposed](DECISIONS.md#filled-in-by-these-docs)), a power cut at any moment leaves either the old or the new app set, and a second computer gets exactly the same apps from the commit.
+**Done when** an app that is already on the disk can be opened 3 seconds after the click on **Install** ([proposed](DECISIONS.md#filled-in-by-these-docs)), a power cut at any moment leaves either the old or the new app set, an earlier version starts from the boot menu with the apps that were committed in it, and a second computer gets exactly the same apps from the commit.
 
 ### 2. Services become plain switches
 

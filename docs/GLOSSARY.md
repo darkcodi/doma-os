@@ -67,7 +67,7 @@ On screen, Doma calls a commit and the system built from it a **version**. Versi
 
 **Inherited.** Said of a folder that is kept because a folder above it is.
 
-**Isolated.** Said of an app that has a home folder of its own and has to ask for yours. [Proposed](APP_ISOLATION.md).
+**Isolated.** Said of an app that has a home folder of its own and has to ask for yours. [Planned](APP_ISOLATION.md).
 
 **Kept, or persistent.** Survives a restart. Doma says "kept" on screen, and tests check for `persistent`.
 

@@ -98,7 +98,7 @@ Two more tests failed now and then during the night, and nobody has found out wh
 | M10: Loose ends | Not started. It gathers what is missing below |
 | M11: Apps without a build | Not started. How long Nix needs today [was measured](FAST_CHANGES.md#what-is-slow) |
 | M12: One system for everybody | Not started |
-| M13: Apps that ask | Not started, and only proposed |
+| M13: Apps that ask | Not started |
 
 The first measurements, with a release build on a virtual screen of 5120 × 2160: all of Doma's programs together keep 11 MiB after sign-in and 24 MiB with four windows, and the compositor 4.5 MiB. The [budgets](PERFORMANCE.md#budgets) are 200 and 50.
 

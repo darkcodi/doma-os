@@ -41,7 +41,7 @@ Doma OS is being built. These docs describe it in the present tense, also the pa
 | Page | Covers |
 | --- | --- |
 | [Fast changes](FAST_CHANGES.md) | Four steps to apps, services and settings that need no build, and whether Doma still needs NixOS after that |
-| [App isolation](APP_ISOLATION.md) | Apps that ask before they read your files, and where apps come from. All of it is proposed |
+| [App isolation](APP_ISOLATION.md) | Apps that ask before they read your files, and where apps come from |
 
 ## How to read them
 

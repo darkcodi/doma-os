@@ -315,7 +315,7 @@ Software offers everything in nixpkgs. Well-known apps come first, with a title 
 
 1. Find Blender and choose **Try**. It runs in a temporary session: it can open your files, but its own settings are thrown away when you close it. Your profile doesn't change.
 2. Choose **Install** to keep it. If you have several computers, Doma asks which ones should have it. All of them are ticked at first.
-3. Doma adds Blender to the profile and builds the change. It asks before activating it.
+3. Doma adds Blender to the profile and builds the change. It asks before activating it. With the [app layer](FAST_CHANGES.md#1-apps-get-a-layer-of-their-own), this step falls away: Blender will be there as soon as it is downloaded.
 
 ```text
 ┌────────────────────────────────────┐
