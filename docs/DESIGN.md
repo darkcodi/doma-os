@@ -424,7 +424,7 @@ A desktop you try runs in a window with a plum title that says **Preview**, so n
 
 ### Calculator
 
-The calculator of Windows 2000 in its standard view, in the Start menu under **Apps**. It is small on purpose: no scientific view, no units. Search has [the units](#search).
+The calculator of Windows 2000 in its standard view, in the Start menu under **Programs**, **System apps**. It is small on purpose: no scientific view, no units. Search has [the units](#search).
 
 - **It works as people know it.** It goes from left to right, so 2 + 3 × 4 is 20. **=** again repeats the last operation, and **%** is a part of the first number: 200 + 10 % is 220.
 - **It is exact.** 0.1 + 0.2 is 0.3, and a third times three is one. Up to 32 digits show. What can't be calculated is said in words, such as *Cannot divide by zero*, and **C** goes on.
@@ -433,7 +433,7 @@ The calculator of Windows 2000 in its standard view, in the Start menu under **A
 
 ### Terminal
 
-A shell in a window, for people who work with commands every day and for those who paste one once a year. It is in the Start menu under **Apps**, beside it as a small icon, and Search finds it as *console* and *cmd*, too. Explorer opens it in the present folder, and apps that need a terminal open in it.
+A shell in a window, for people who work with commands every day and for those who paste one once a year. It is in the Start menu under **Programs**, **System apps**, beside it as a small icon, and Search finds it as *console* and *cmd*, too. Explorer opens it in the present folder, and apps that need a terminal open in it.
 
 - **It is calm.** Black on white, as every other window, or light on black. There is a menu bar, the text and nothing else. Tabs show once there are two.
 - **A tab is called after what runs in it,** and otherwise after its folder. A new one begins in the folder of the present one. One where something rang has a mark, and so has the button in the taskbar. Nothing makes a sound.
