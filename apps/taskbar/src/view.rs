@@ -213,6 +213,8 @@ impl Shown<'_> {
             })
             .selected(window.front)
             .id(format!("taskbar.window.{}", window.number))
+            // The compositor has the menu of a window. Without this, that of the taskbar would open, too.
+            .with_menu()
             .role(Kit::Button)
             .name(window.title.as_str())
             .value(value)

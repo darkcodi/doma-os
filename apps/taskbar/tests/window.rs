@@ -1528,7 +1528,10 @@ fn ctrl_alt_del_opens_a_box_in_front_of_everything() {
 #[test]
 fn the_other_mouse_button_on_the_empty_taskbar_opens_its_menu() {
     let mut desk = Desk::new();
-    desk.app.right_click("taskbar");
+    // Right of the last window.
+    desk.app.point_at("taskbar", 0.75, 0.5);
+    desk.app.press_button(MouseButton::Right);
+    desk.app.release_button(MouseButton::Right);
     desk.save("taskbar-menu");
     assert_eq!(desk.app.open_menu().len(), 4);
     desk.app.click("menu.show-desktop");
