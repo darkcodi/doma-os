@@ -4,9 +4,12 @@
 //! own. [`Files`] reads `/proc`, `/sys` and the notes of udev, and [`names`] makes names out of what the lists of all devices
 //! say, for whoever wants to know more than this.
 //!
+//! [`devices`] is the whole list: every device with its driver, and what is wrong with it.
+//!
 //! What a file doesn't say stays empty. Serial numbers are only for root, and nobody needs them here. Names come from the
 //! devices, so whoever shows them must expect anything in them.
 
+pub mod devices;
 mod disks;
 mod displays;
 #[cfg(any(test, feature = "fake"))]
@@ -299,17 +302,7 @@ fn sound(files: &Files) -> Vec<String> {
         if is_on_usb(&files.place(format!("sys/class/sound/card{number}/device"))) {
             continue;
         }
-        let at = format!("proc/asound/card{number}");
-        let mut chips: Vec<String> = files
-            .names(&at)
-            .iter()
-            .filter(|name| name.starts_with("codec#"))
-            .filter_map(|name| {
-                let text = files.read(format!("{at}/{name}"))?;
-                let chip = text.lines().next()?.strip_prefix("Codec:")?;
-                Some(chip.trim().to_string())
-            })
-            .collect();
+        let mut chips = chips(files, number);
         if chips.is_empty() {
             chips.extend(right.split_once(" - ").map(|(_, name)| name.trim().into()));
         }
@@ -318,6 +311,19 @@ fn sound(files: &Files) -> Vec<String> {
     }
     list.dedup();
     list
+}
+
+/// What makes the sound on this card, such as `Realtek ALC293`.
+fn chips(files: &Files, number: &str) -> Vec<String> {
+    let at = format!("proc/asound/card{number}");
+    let names = files.names(&at);
+    let codecs = names.iter().filter(|name| name.starts_with("codec#"));
+    let chips = codecs.filter_map(|name| {
+        let text = files.read(format!("{at}/{name}"))?;
+        let chip = text.lines().next()?.strip_prefix("Codec:")?;
+        Some(chip.trim().to_string())
+    });
+    chips.collect()
 }
 
 fn batteries(files: &Files) -> Vec<Battery> {

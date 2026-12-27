@@ -68,10 +68,22 @@ pub fn device_name(notes: &Notes, is_graphics: bool) -> Option<String> {
 
 /// Many a name begins with its maker already.
 pub fn with_maker(maker: &str, model: &str) -> String {
-    match maker.is_empty() || model.to_lowercase().starts_with(&maker.to_lowercase()) {
+    let first = maker.split(' ').next().unwrap_or_default();
+    match model.to_lowercase().starts_with(&first.to_lowercase()) {
         true => model.into(),
         false => format!("{maker} {model}"),
     }
+}
+
+/// A name that a device says, made safe to show: one line, and nothing in it that turns the text around or hides the rest.
+pub fn plain(name: &str) -> String {
+    let odd = |c: char| {
+        c.is_control()
+            || matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}' | '\u{fffd}')
+    };
+    let name = name.replace(odd, " ");
+    let words: Vec<&str> = name.split_whitespace().collect();
+    words.join(" ").chars().take(200).collect()
 }
 
 /// `Intel Core i5-6300U`, for "Intel(R) Core(TM) i5-6300U CPU @ 2.40GHz".
@@ -125,6 +137,12 @@ mod tests {
         let wifi = "Wi-Fi 6E(802.11ax) AX210/AX1675* 2x2 [Typhoon Peak] (Wi-Fi 6 AX210 160MHz)";
         assert_eq!(short_model(wifi, false), "Wi-Fi 6 AX210 160MHz");
         assert_eq!(short_model("Wireless 8260", false), "Wireless 8260");
+    }
+
+    #[test]
+    fn a_name_cant_turn_the_text_around() {
+        assert_eq!(plain(" USB\u{202e} ksiD\n\u{1b}[2J"), "USB ksiD [2J");
+        assert_eq!(plain(&"x".repeat(500)).len(), 200);
     }
 
     #[test]

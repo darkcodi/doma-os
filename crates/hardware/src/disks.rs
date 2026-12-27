@@ -30,12 +30,26 @@ pub(crate) fn space(folder: &Path) -> Option<Space> {
     })
 }
 
+/// Whether it is a disk, and not something that the kernel or a program made up.
+pub(crate) fn is_real(name: &str) -> bool {
+    let made_up = ["zram", "loop", "ram", "dm-", "md", "sr", "fd", "nbd"];
+    !made_up.iter().any(|start| name.starts_with(start))
+}
+
+/// As its maker calls it.
+pub(crate) fn model(files: &Files, name: &str) -> String {
+    let at = format!("sys/block/{name}");
+    let short = files.read(format!("{at}/device/model")).unwrap_or_default();
+    // Of a longer name, the kernel has only 16 letters for some disks. udev has asked for all of them.
+    let numbers = files.read(format!("{at}/dev")).unwrap_or_default();
+    let long = files.notes(&format!("b{numbers}")).remove("ID_MODEL");
+    let long = long.map(|long| long.replace('_', " "));
+    long.filter(|long| long.starts_with(&short))
+        .unwrap_or(short)
+}
+
 pub(crate) fn all(files: &Files, space: &dyn Fn(&Path) -> Option<Space>) -> Vec<Disk> {
     let used = used(files, space);
-    let is_real = |name: &str| {
-        let made_up = ["zram", "loop", "ram", "dm-", "md", "sr", "fd", "nbd"];
-        !made_up.iter().any(|start| name.starts_with(start))
-    };
     let mut list = Vec::new();
     for name in files.names("sys/block") {
         let at = format!("sys/block/{name}");
@@ -43,14 +57,8 @@ pub(crate) fn all(files: &Files, space: &dyn Fn(&Path) -> Option<Space>) -> Vec<
         if !is_real(&name) || sectors == 0 || is_on_usb(&files.place(&at)) {
             continue;
         }
-        let short = files.read(format!("{at}/device/model")).unwrap_or_default();
-        // Of a longer name, the kernel has only 16 letters for some disks. udev has asked for all of them.
-        let numbers = files.read(format!("{at}/dev")).unwrap_or_default();
-        let long = files.notes(&format!("b{numbers}")).remove("ID_MODEL");
-        let long = long.map(|long| long.replace('_', " "));
-        let long = long.filter(|long| long.starts_with(&short));
         list.push(Disk {
-            name: long.unwrap_or(short),
+            name: model(files, &name),
             size: sectors * 512,
             free: used.get(&name).map(|space| space.free),
         });
