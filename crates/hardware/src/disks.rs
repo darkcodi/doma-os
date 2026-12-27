@@ -1,0 +1,105 @@
+//! The disks that are built in, and how much is free on them.
+
+use crate::files::{Files, last};
+use crate::is_on_usb;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Disk {
+    /// As its maker calls it. Empty for one that says nothing.
+    pub name: String,
+    pub size: u64,
+    /// On the largest part of it that is in use. `None` if none is.
+    pub free: Option<u64>,
+}
+
+/// How large a file system is, in bytes, and how much of it is free.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
+pub struct Space {
+    pub whole: u64,
+    pub free: u64,
+}
+
+/// What the kernel says about the one that this folder is on.
+pub(crate) fn space(folder: &Path) -> Option<Space> {
+    let disk = rustix::fs::statvfs(folder).ok()?;
+    Some(Space {
+        whole: disk.f_blocks.saturating_mul(disk.f_frsize),
+        free: disk.f_bavail.saturating_mul(disk.f_frsize),
+    })
+}
+
+pub(crate) fn all(files: &Files, space: &dyn Fn(&Path) -> Option<Space>) -> Vec<Disk> {
+    let used = used(files, space);
+    let is_real = |name: &str| {
+        let made_up = ["zram", "loop", "ram", "dm-", "md", "sr", "fd", "nbd"];
+        !made_up.iter().any(|start| name.starts_with(start))
+    };
+    let mut list = Vec::new();
+    for name in files.names("sys/block") {
+        let at = format!("sys/block/{name}");
+        let sectors = files.number(format!("{at}/size")).unwrap_or(0);
+        if !is_real(&name) || sectors == 0 || is_on_usb(&files.place(&at)) {
+            continue;
+        }
+        let short = files.read(format!("{at}/device/model")).unwrap_or_default();
+        // Of a longer name, the kernel has only 16 letters for some disks. udev has asked for all of them.
+        let numbers = files.read(format!("{at}/dev")).unwrap_or_default();
+        let long = files.notes(&format!("b{numbers}")).remove("ID_MODEL");
+        let long = long.map(|long| long.replace('_', " "));
+        let long = long.filter(|long| long.starts_with(&short));
+        list.push(Disk {
+            name: long.unwrap_or(short),
+            size: sectors * 512,
+            free: used.get(&name).map(|space| space.free),
+        });
+    }
+    list
+}
+
+/// The largest file system in use on each disk.
+fn used(files: &Files, space: &dyn Fn(&Path) -> Option<Space>) -> BTreeMap<String, Space> {
+    let mut used: BTreeMap<String, Space> = BTreeMap::new();
+    let mut seen = BTreeSet::new();
+    let mounts = files.read("proc/self/mountinfo").unwrap_or_default();
+    for line in mounts.lines() {
+        // 48 1 0:39 /root / rw,relatime shared:1 - btrfs /dev/mapper/system rw,…
+        let Some((left, right)) = line.split_once(" - ") else {
+            continue;
+        };
+        let (Some(folder), Some(device)) = (left.split(' ').nth(4), right.split(' ').nth(1)) else {
+            continue;
+        };
+        if !device.starts_with("/dev/") || !seen.insert(device.to_string()) {
+            continue;
+        }
+        let Some(space) = space(Path::new(&folder.replace("\\040", " "))) else {
+            continue;
+        };
+        for disk in behind(files, device) {
+            let best = used.entry(disk).or_default();
+            *best = (*best).max(space);
+        }
+    }
+    used
+}
+
+/// The disks behind a device such as `/dev/mapper/system`, which can be encrypted and joined on the way.
+fn behind(files: &Files, device: &str) -> Vec<String> {
+    let mut open = vec![last(&files.place(&device[1..])).to_string()];
+    let mut found = Vec::new();
+    while let Some(name) = open.pop() {
+        let at = format!("sys/class/block/{name}");
+        let below = files.names(format!("{at}/slaves"));
+        if !below.is_empty() {
+            open.extend(below);
+        } else if files.has(format!("{at}/partition")) {
+            let place = files.place(&at);
+            found.push(place.parent().map(last).unwrap_or_default().to_string());
+        } else {
+            found.push(name);
+        }
+    }
+    found
+}

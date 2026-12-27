@@ -19,6 +19,7 @@ doma-switches = { path = "crates/switches" }
 doma-toolkit = { path = "crates/toolkit" }
 doma-updates = { path = "crates/updates" }
 doma-dev = { path = "crates/dev" }
+doma-hardware = { path = "crates/hardware" }
 doma-history = { path = "crates/history" }
 doma-inside = { path = "crates/inside" }
 doma-installer = { path = "crates/installer" }

@@ -1,0 +1,22 @@
+[package]
+name = "doma-hardware"
+description = "What this computer is and what is built into it, read from /proc, /sys and the notes of udev"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# A made-up laptop in a folder, for tests and pictures.
+fake = []
+
+[dependencies]
+rustix.workspace = true
+
+[dev-dependencies]
+doma-hardware = { path = ".", features = ["fake"] }
+tempfile.workspace = true

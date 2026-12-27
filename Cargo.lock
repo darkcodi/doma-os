@@ -1200,6 +1200,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "doma-hardware"
+version = "0.1.0"
+dependencies = [
+ "doma-hardware",
+ "rustix 1.1.7",
+ "tempfile",
+]
+
+[[package]]
 name = "doma-history"
 version = "0.1.0"
 dependencies = [

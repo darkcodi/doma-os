@@ -71,6 +71,7 @@ cargo fmt -p doma-explorer
 | --- | --- | --- | --- |
 | `crates/profile` | `doma-profile` | Reads, checks, merges and edits profiles. Files and rules only | Every rule of [Profiles](docs/PROFILES.md), without a desktop. `schema.rs` is the list of settings |
 | `crates/snapshot` | `doma-snapshot` | Turns a source into a snapshot, and a profile into a share | Hostile sources and archives, with real Git repositories |
+| `crates/hardware` | `doma-hardware` | What this computer is and what is built into it, read from `/proc`, `/sys` and the notes of udev. Facts only, no words | A made-up laptop in a folder. The feature `fake` has it for others, too |
 | `crates/history` | `doma-history` | Commit, visit, return, push and get changes | Real repositories, and a stop at every step. Takes about two minutes |
 | `crates/secrets` | `doma-secrets` | Encrypts for the owner's computers and the recovery key | One test needs the program `age`, named in `DOMA_AGE`, and is ignored without it |
 | `crates/bus` | `doma-bus` | The D-Bus interfaces and what travels over them | None of its own. The services test it |
