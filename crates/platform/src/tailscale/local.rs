@@ -88,7 +88,8 @@ impl Local {
     /// Asks, and waits for the beginning of the answer as long as it takes.
     pub async fn open(&self, method: &str, path: &str, body: &[u8]) -> Outcome<Answer> {
         let (rest, mut open) = self.connect(method, path, body.len() as u64).await?;
-        open.write_all(body).await?;
+        // It may have said no already, without reading this. Its answer is there then.
+        let _ = open.write_all(body).await;
         begun(rest, open).await
     }
 
@@ -211,4 +212,40 @@ pub(super) fn escaped(name: &str) -> String {
             _ => format!("%{byte:02X}"),
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::net::UnixListener;
+
+    /// As tailscaled does it for whoever isn't its operator.
+    #[tokio::test]
+    async fn hears_a_refusal_that_comes_before_everything_is_sent() {
+        let folder = tempfile::tempdir().unwrap();
+        let local = Local {
+            socket: folder.path().join("socket"),
+            patience: Duration::from_secs(20),
+        };
+        let listener = UnixListener::bind(&local.socket).unwrap();
+        let server = async {
+            for _ in 0..2 {
+                let (mut client, _) = listener.accept().await.unwrap();
+                let mut head = [0; 32];
+                client.read_exact(&mut head).await.unwrap();
+                let answer = b"HTTP/1.0 403 Forbidden\r\n\r\naccess denied\n";
+                client.write_all(answer).await.unwrap();
+            }
+        };
+        // More than fits into a socket.
+        let long = vec![b' '; 4 << 20];
+        let client = async {
+            let answer = local.ask("POST", "start", &long).await;
+            assert!(answer.as_ref().is_err_and(Fault::denied), "{answer:?}");
+            let (sent, _) = watch::channel(0);
+            let answer = local.put("file-put/x/y", &long[..], 4 << 20, &sent).await;
+            assert!(answer.as_ref().is_err_and(Fault::denied), "{answer:?}");
+        };
+        tokio::join!(server, client);
+    }
 }
