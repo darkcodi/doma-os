@@ -260,6 +260,8 @@ fn network(state: &NetworkState) -> Option<tray::Network> {
                     name: network.name.clone(),
                     used: link(network.link),
                     ready: network.saved || network.security == Security::Open,
+                    secured: network.security != Security::Open,
+                    gone: false,
                     waves: network.waves.unwrap_or(0),
                 })
                 .collect(),

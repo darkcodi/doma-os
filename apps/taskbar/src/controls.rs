@@ -9,6 +9,8 @@ use std::sync::Arc;
 
 /// What a [`Knob`] tells the app when its menu is about to open, so that it can be up to date.
 pub const OPENS: &str = "opens";
+/// What it tells when its menu has closed, before a line that was chosen in it.
+pub const CLOSED: &str = "closed";
 /// What it tells for the middle button, and for the right one where the app does something of its own.
 pub const SECONDARY: &str = "secondary";
 pub const RIGHT: &str = "right";
@@ -157,6 +159,10 @@ impl Control for Knob {
                 if !own && other && cx.id().starts_with("tray.") {
                     self.open(above, cx);
                 }
+                true
+            }
+            (Input::MenuClosed, _) => {
+                cx.tell(What::Custom(json!(CLOSED)));
                 true
             }
             (Input::Key(press), Some(above)) if press.uses() => {

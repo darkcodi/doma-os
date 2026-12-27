@@ -28,6 +28,8 @@ fn bar() -> Taskbar {
         name: name.into(),
         used,
         ready,
+        secured: name != "Harbor Cafe",
+        gone: false,
         waves: 3,
     };
     let device = |name: &str, used| Device {
@@ -339,7 +341,7 @@ fn a_network_is_joined_or_asks_for_its_password_in_settings() {
     let (ticket, order) = one(bar.choose(&Menu::Wifi, "tray.wifi.network.Harbor Cafe"));
     assert_eq!(order, Order::System(Wish::Join("net/Harbor Cafe".into())));
     assert_eq!(bar.signs()[0].value, "Connecting to Harbor Cafe");
-    assert_eq!(lines(&bar.menu(&Menu::Wifi))[4], "Harbor Cafe (connecting)");
+    assert_eq!(lines(&bar.menu(&Menu::Wifi))[2], "Harbor Cafe (connecting)");
     let (_, order) = one(bar.hear(News::Answer(ticket, no("Wrong password."))));
     assert_eq!(bar.signs()[0].value, "Atelier");
     assert_eq!(
@@ -349,6 +351,122 @@ fn a_network_is_joined_or_asks_for_its_password_in_settings() {
             text: "Wrong password.".into()
         }
     );
+}
+
+/// News about networks: name, how it is used, and its waves.
+fn air(networks: &[(&str, Use, u8)]) -> News {
+    let network = |(name, used, waves): &(&str, Use, u8)| Wireless {
+        id: format!("net/{name}"),
+        name: (*name).into(),
+        used: *used,
+        ready: true,
+        secured: true,
+        gone: false,
+        waves: *waves,
+    };
+    News::Network(Some(Network {
+        wifi: Some(Wifi {
+            on: true,
+            networks: networks.iter().map(network).collect(),
+        }),
+        ..Network::default()
+    }))
+}
+
+/// The lines about networks in the menu, with what their signs say.
+fn networks(bar: &Taskbar) -> Vec<String> {
+    let lines = bar.menu(&Menu::Wifi).into_iter();
+    let lines = lines.filter(|line| line.id.starts_with("tray.wifi.network."));
+    lines
+        .map(|line| format!("{}: {}", line.text, line.value.unwrap()))
+        .collect()
+}
+
+#[test]
+fn nothing_changes_its_place_while_the_menu_with_the_networks_is_open() {
+    let mut bar = bar();
+    bar.hear(air(&[
+        ("Atelier", Use::Yes, 1),
+        ("Boat", Use::No, 3),
+        ("Harbor Cafe", Use::No, 2),
+        ("Lindqvist", Use::No, 1),
+    ]));
+    bar.opened(&Menu::Wifi);
+    // Boat is gone, Lindqvist is the strongest by now, and a phone has just begun to share its connection.
+    bar.hear(air(&[
+        ("Atelier", Use::Yes, 1),
+        ("Lindqvist", Use::No, 3),
+        ("Phone", Use::No, 3),
+        ("Harbor Cafe", Use::No, 2),
+    ]));
+    // The menu grows upwards, so everything below the new line is where it was.
+    let open = [
+        "Atelier: Weak, secured",
+        "Phone: Strong, secured",
+        "Boat: Out of range, secured",
+        "Harbor Cafe: Good, secured",
+        "Lindqvist: Strong, secured",
+    ];
+    assert_eq!(networks(&bar), open);
+    let gone = "tray.wifi.network.Boat";
+    let menu = bar.menu(&Menu::Wifi);
+    let line = Entry::find(&menu, gone).unwrap();
+    assert!(!line.enabled);
+    assert_eq!(line.signs, [Some("secured".into()), None]);
+    assert!(bar.choose(&Menu::Wifi, gone).is_empty());
+
+    bar.closed(&Menu::Wifi);
+    bar.opened(&Menu::Wifi);
+    assert_eq!(
+        networks(&bar),
+        [
+            "Atelier: Weak, secured",
+            "Lindqvist: Strong, secured",
+            "Phone: Strong, secured",
+            "Harbor Cafe: Good, secured",
+        ]
+    );
+}
+
+#[test]
+fn an_empty_menu_fills_with_the_strongest_first() {
+    let mut bar = bar();
+    bar.hear(air(&[]));
+    let (looks, order) = one(bar.opened(&Menu::Wifi));
+    assert_eq!(order, Order::LookForNetworks);
+    // They are found one after the other.
+    bar.hear(air(&[("Weak", Use::No, 0)]));
+    bar.hear(air(&[("Strong", Use::No, 3), ("Weak", Use::No, 0)]));
+    let found = ["Strong: Strong, secured", "Weak: Very weak, secured"];
+    assert_eq!(networks(&bar), found);
+    // That was all, and from now on nothing moves.
+    bar.hear(News::Answer(looks, Ok(Reply::Done)));
+    bar.hear(air(&[("Weak", Use::No, 3), ("Strong", Use::No, 0)]));
+    let still = ["Strong: Very weak, secured", "Weak: Strong, secured"];
+    assert_eq!(networks(&bar), still);
+}
+
+#[test]
+fn the_network_that_was_chosen_comes_first_before_anybody_has_answered() {
+    let mut bar = bar();
+    bar.act(Act::Wish(Wish::Join("net/Harbor Cafe".into())));
+    let first = &networks(&bar)[0];
+    assert_eq!(first, "Harbor Cafe (connecting): Strong, open");
+}
+
+#[test]
+fn a_network_that_borrows_a_name_has_a_line_of_its_own() {
+    let mut bar = bar();
+    let News::Network(Some(mut network)) = air(&[("Home", Use::No, 3), ("Home", Use::No, 1)])
+    else {
+        unreachable!()
+    };
+    network.wifi.as_mut().unwrap().networks[0].id = "open:Home".into();
+    bar.hear(News::Network(Some(network)));
+    let (_, order) = one(bar.choose(&Menu::Wifi, "tray.wifi.network.Home"));
+    assert_eq!(order, Order::System(Wish::Join("net/Home".into())));
+    let (_, order) = one(bar.choose(&Menu::Wifi, "tray.wifi.network.Home.2"));
+    assert_eq!(order, Order::System(Wish::Join("open:Home".into())));
 }
 
 #[test]

@@ -2,9 +2,10 @@
 
 use super::apps::{App, Catalog, Icon};
 use super::clock::{self, Month};
-use super::tray::{ItemEntry, Link, Night, Tailscale, Use, Wish};
+use super::tray::{ItemEntry, Link, Night, Tailscale, Use, Wireless, Wish};
 use super::{Act, ItemUse, Recent, Taskbar};
 use doma_bus::types::{Missed, Shared};
+use doma_platform::network::signal_words;
 
 /// Which menu.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -60,6 +61,9 @@ pub struct Entry {
     pub id: String,
     pub text: String,
     pub icon: Option<Icon>,
+    /// Small signs at the right end, each in a column of its own, and what they say in words.
+    pub signs: [Option<String>; 2],
+    pub value: Option<String>,
     pub kind: Kind,
     pub enabled: bool,
     pub act: Option<Act>,
@@ -72,6 +76,8 @@ impl Entry {
             id: id.into(),
             text: text.into(),
             icon: None,
+            signs: [None, None],
+            value: None,
             kind: Kind::Command,
             enabled: true,
             act: Some(act),
@@ -99,6 +105,8 @@ impl Entry {
             id: String::new(),
             text: text.into(),
             icon: None,
+            signs: [None, None],
+            value: None,
             kind,
             enabled: false,
             act: None,
@@ -172,7 +180,7 @@ impl Taskbar {
     pub fn menu(&self, menu: &Menu) -> Vec<Entry> {
         match menu {
             Menu::Doma => self.doma(),
-            Menu::Wifi => self.wifi(),
+            Menu::Wifi => self.wifi(&self.shown_networks()),
             Menu::Tailscale => self.tailscale(),
             Menu::Bluetooth => self.bluetooth(),
             Menu::Volume => self.volume(),
@@ -259,7 +267,7 @@ impl Taskbar {
         .collect()
     }
 
-    fn wifi(&self) -> Vec<Entry> {
+    pub(super) fn wifi(&self, networks: &[Wireless]) -> Vec<Entry> {
         let system = self.system();
         let settings = Entry::new(
             "tray.wifi.settings",
@@ -291,11 +299,11 @@ impl Taskbar {
                 .kind(Kind::Check(wifi.on)),
         );
         entries.push(Entry::separator());
-        if wifi.on && wifi.networks.is_empty() {
+        if wifi.on && networks.is_empty() {
             entries.push(Entry::note("Looking for networks…"));
         }
         // Without the switch above there is nothing to join.
-        for network in wifi.networks.iter().take(MOST_LINES) {
+        for network in networks {
             let used = wifi.on && network.used == Use::Yes;
             let act = if network.ready {
                 Act::Wish(Wish::Join(network.id.clone()))
@@ -307,16 +315,28 @@ impl Taskbar {
                 Use::Connecting if wifi.on => format!("{} (connecting)", network.name),
                 _ => network.name.clone(),
             };
-            let mut line = Entry::new(format!("tray.wifi.network.{}", network.name), text, act)
+            // An open network can borrow the name of another one.
+            let twins = networks.iter().filter(|twin| twin.name == network.name);
+            let id = match twins.filter(|twin| twin.id < network.id).count() {
+                0 => format!("tray.wifi.network.{}", network.name),
+                before => format!("tray.wifi.network.{}.{}", network.name, before + 1),
+            };
+            let mut line = Entry::new(id, text, act)
                 .kind(Kind::Check(used))
-                .enabled(wifi.on);
+                .enabled(wifi.on && !network.gone);
+            let waves = (!network.gone).then_some(network.waves);
+            line.value = Some(signal_words(waves, network.secured));
+            line.signs = [
+                network.secured.then(|| "secured".into()),
+                waves.map(|waves| format!("tray-wifi-{}", waves.min(3))),
+            ];
             if used {
                 // There is nothing left to do.
                 line.act = None;
             }
             entries.push(line);
         }
-        if !(wifi.networks.is_empty() && !wifi.on) {
+        if wifi.on || !networks.is_empty() {
             entries.push(Entry::separator());
         }
         entries.push(settings);
@@ -742,7 +762,7 @@ pub(super) fn in_address(name: &str) -> String {
 /// So many letters of a notification show on one line of the list.
 const FITS: usize = 36;
 /// So that a menu still fits on a small screen. Settings has all of them.
-const MOST_LINES: usize = 12;
+pub(super) const MOST_LINES: usize = 12;
 const MOST_MISSED: usize = 8;
 
 fn item_entries(key: &str, entries: &[ItemEntry]) -> Vec<Entry> {

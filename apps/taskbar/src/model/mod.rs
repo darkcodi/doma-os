@@ -18,6 +18,7 @@ mod tests;
 use apps::Catalog;
 use changes::{Changes, Known, Saying};
 use doma_bus::types::{Job, JobState, Missed, Shared, Status};
+use doma_platform::network::hold_still;
 use doma_profile::Change;
 use jiff::ZonedDateTime;
 use menu::{Entry, Menu};
@@ -25,7 +26,7 @@ use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
 use tray::{
     Battery, Bluetooth, Item, ItemStatus, Key, Network, Night, Opens, Sign, Sound, System,
-    Tailscale, Wish, next_brightness,
+    Tailscale, Use, Wireless, Wish, next_brightness,
 };
 use windows::{Area, Window, WindowRow, Windows};
 
@@ -338,10 +339,20 @@ pub struct Taskbar {
     /// The front window when that happened.
     front_before: Option<u64>,
     asking: Option<Asking>,
+    still: Option<Still>,
     ticket: Ticket,
     waiting: BTreeMap<Ticket, Order>,
     /// What to do once an order is done.
     then: BTreeMap<Ticket, Wish>,
+}
+
+/// The networks in the menu while it is open. A list that moves under the pointer makes somebody join the wrong one.
+#[derive(Debug, Clone, PartialEq)]
+struct Still {
+    networks: Vec<Wireless>,
+    /// There was nothing in the menu that could move, and this is the order to look for networks. Until it is answered they are
+    /// in the best order.
+    looks: Option<Ticket>,
 }
 
 impl Taskbar {
@@ -364,6 +375,7 @@ impl Taskbar {
             by_key: false,
             front_before: None,
             asking: None,
+            still: None,
             ticket: 0,
             waiting: BTreeMap::new(),
             then: BTreeMap::new(),
@@ -588,6 +600,54 @@ impl Taskbar {
         system
     }
 
+    /// All networks in reach, the best first: the one in use or the one that was just chosen, and then the strongest.
+    fn networks(&self) -> Vec<Wireless> {
+        let wifi = self.system().network.and_then(|network| network.wifi);
+        let mut networks = wifi.map(|wifi| wifi.networks).unwrap_or_default();
+        networks.sort_by_key(|network| match network.used {
+            Use::Yes => 0,
+            Use::Connecting => 1,
+            Use::No => 2,
+        });
+        networks
+    }
+
+    /// The networks as the menu shows them. While it is open, none of those that it has changes its place on the display.
+    fn shown_networks(&self) -> Vec<Wireless> {
+        let mut now = self.networks();
+        let Some(still) = self.still.as_ref().filter(|still| still.looks.is_none()) else {
+            now.truncate(menu::MOST_LINES);
+            return now;
+        };
+        let best: Vec<String> = now
+            .iter()
+            .take(menu::MOST_LINES)
+            .map(|n| n.id.clone())
+            .collect();
+        let (mut shown, mut new) = hold_still(
+            &still.networks,
+            &now,
+            |network| network.id.as_str(),
+            |network| {
+                network.gone = true;
+                network.used = Use::No;
+            },
+        );
+        new.retain(|network| best.contains(&network.id));
+        // The menu stands on the taskbar and grows upwards, so what is below a new line stays where it is. Above it is only
+        // the network in use, where a click does nothing.
+        let at = usize::from(shown.first().is_some_and(|first| first.used != Use::No));
+        shown.splice(at..at, new);
+        shown
+    }
+
+    fn keep_still(&mut self) {
+        let networks = self.shown_networks();
+        if let Some(still) = &mut self.still {
+            still.networks = networks;
+        }
+    }
+
     fn send(&mut self, order: Order) -> Sent {
         self.ticket += 1;
         self.waiting.insert(self.ticket, order.clone());
@@ -660,7 +720,10 @@ impl Taskbar {
                 };
                 self.system.night = None;
             }
-            News::Network(network) => self.system.network = network,
+            News::Network(network) => {
+                self.system.network = network;
+                self.keep_still();
+            }
             News::Bluetooth(bluetooth) => self.system.bluetooth = bluetooth,
             News::Tailscale(tailscale) => self.system.tailscale = tailscale,
             News::Sound(sound) => self.system.sound = sound,
@@ -679,6 +742,9 @@ impl Taskbar {
         let Some(order) = self.waiting.remove(&ticket) else {
             return Vec::new();
         };
+        if let Some(still) = &mut self.still {
+            still.looks.take_if(|looks| *looks == ticket);
+        }
         let then = self.then.remove(&ticket);
         let wish = self
             .wishes
@@ -980,14 +1046,20 @@ impl Taskbar {
     pub fn opened(&mut self, menu: &Menu) -> Vec<Sent> {
         match menu {
             Menu::Doma => self.one(Order::ReadApps),
-            Menu::Wifi
-                if self
-                    .system()
-                    .network
-                    .and_then(|n| n.wifi)
-                    .is_some_and(|w| w.on) =>
-            {
-                self.one(Order::LookForNetworks)
+            Menu::Wifi => {
+                let wifi = self.system().network.and_then(|network| network.wifi);
+                let sent = match wifi {
+                    Some(wifi) if wifi.on => self.one(Order::LookForNetworks),
+                    _ => Vec::new(),
+                };
+                let mut networks = self.networks();
+                networks.truncate(menu::MOST_LINES);
+                let looks = sent.first().map(|sent| sent.ticket);
+                self.still = Some(Still {
+                    looks: looks.filter(|_| networks.is_empty()),
+                    networks,
+                });
+                sent
             }
             Menu::Item(key) => self.one(Order::Item(key.clone(), ItemUse::MenuOpens)),
             _ => Vec::new(),
@@ -996,6 +1068,9 @@ impl Taskbar {
 
     /// A menu has closed.
     pub fn closed(&mut self, menu: &Menu) -> Vec<Sent> {
+        if *menu == Menu::Wifi {
+            self.still = None;
+        }
         if *menu == Menu::Missed {
             self.reading = None;
         }
@@ -1011,7 +1086,11 @@ impl Taskbar {
 
     /// The owner has chosen a line in a menu.
     pub fn choose(&mut self, menu: &Menu, id: &str) -> Vec<Sent> {
-        let entries = self.menu(menu);
+        let entries = match menu {
+            // The menu has just closed. What was in it may be one of those that are too many now.
+            Menu::Wifi => self.wifi(&self.networks()),
+            menu => self.menu(menu),
+        };
         match Entry::find(&entries, id) {
             // It may have been switched off while the menu was open.
             Some(entry) if entry.enabled => match entry.act.clone() {

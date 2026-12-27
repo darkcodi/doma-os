@@ -1,6 +1,8 @@
 //! The taskbar as an app: takes what happens to the [`model`](crate::model), and what the model wants to where it is done.
 
-use crate::controls::{CHOOSE, DOWN, MARKED, OPENS, Place, REMOVE, RIGHT, SECONDARY, UNMARKED, UP};
+use crate::controls::{
+    CHOOSE, CLOSED, DOWN, MARKED, OPENS, Place, REMOVE, RIGHT, SECONDARY, UNMARKED, UP,
+};
 use crate::engine::desktop;
 use crate::model::apps::Icon;
 use crate::model::changes::Saying;
@@ -601,6 +603,10 @@ impl Bar {
                     let sent = self.model.opened(&menu);
                     self.send(sent, cx);
                 }
+                (Some(menu @ Which::Wifi), Some(CLOSED)) => {
+                    let sent = self.model.closed(&menu);
+                    self.send(sent, cx);
+                }
                 (Some(Which::Item(key)), Some(SECONDARY)) => {
                     self.act(Act::Item(key, ItemUse::Secondary), cx);
                 }
@@ -849,6 +855,10 @@ fn items(entries: &[Entry], pictures: &Pictures) -> Vec<MenuItem> {
                 None => item,
             };
             let mut item = item.enabled(entry.enabled);
+            if entry.signs.iter().any(Option::is_some) {
+                item.signs = entry.signs.to_vec();
+            }
+            item.value = entry.value.clone();
             item.children = items(&entry.children, pictures);
             item
         })

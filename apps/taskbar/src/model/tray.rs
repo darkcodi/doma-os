@@ -52,6 +52,10 @@ pub struct Wireless {
     pub used: Use,
     /// Its password is stored, or it doesn't need one.
     pub ready: bool,
+    /// Nobody can join it without a password or a user name.
+    pub secured: bool,
+    /// It was in reach when the menu opened, and isn't any more.
+    pub gone: bool,
     /// 0 to 3 waves above the dot, by how well it can be received.
     pub waves: u8,
 }
@@ -715,6 +719,8 @@ mod tests {
                         name: "Atelier".into(),
                         used: Use::Yes,
                         ready: true,
+                        secured: true,
+                        gone: false,
                         waves: 3,
                     }],
                 }),

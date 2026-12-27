@@ -129,6 +129,8 @@ impl Desk {
             name: name.into(),
             used,
             ready,
+            secured: name != "Harbor Cafe",
+            gone: false,
             waves: 3,
         };
         desk.hear(News::Network(Some(Network {
@@ -1126,6 +1128,86 @@ fn tray_menus_open_above_their_signs() {
     assert_eq!(desk.orders(), [Order::System(Wish::Wifi(false))]);
     desk.save("wifi-off");
     assert_eq!(desk.app.node("tray.wifi").value.as_deref(), Some("Off"));
+}
+
+/// The networks in the open menu from top to bottom, and where each of them is on the display.
+fn networks(desk: &Desk) -> Vec<(String, f64)> {
+    let lines = desk.app.open_menu().into_iter().map(|item| item.id);
+    let lines = lines.filter(|id| id.starts_with("tray.wifi.network."));
+    lines
+        .map(|id| {
+            let place = desk.app.node(&id).bounds.y;
+            (id["tray.wifi.network.".len()..].to_owned(), place)
+        })
+        .collect()
+}
+
+#[test]
+fn the_menu_with_the_networks_holds_still_until_it_closes() {
+    let mut desk = Desk::new();
+    let news = |networks: &[(&str, Use, bool, u8)]| {
+        let networks = networks
+            .iter()
+            .map(|(name, used, secured, waves)| Wireless {
+                id: (*name).into(),
+                name: (*name).into(),
+                used: *used,
+                ready: true,
+                secured: *secured,
+                gone: false,
+                waves: *waves,
+            });
+        News::Network(Some(Network {
+            wifi: Some(Wifi {
+                on: true,
+                networks: networks.collect(),
+            }),
+            ..Network::default()
+        }))
+    };
+    desk.app.click("tray.wifi");
+    desk.save("wifi-before");
+    let names =
+        |desk: &Desk| -> Vec<String> { networks(desk).into_iter().map(|(name, _)| name).collect() };
+    assert_eq!(names(&desk), ["Atelier", "Atelier Guests", "Harbor Cafe"]);
+    let line = desk.app.node("tray.wifi.network.Harbor Cafe");
+    assert_eq!(line.value.as_deref(), Some("Strong, open"));
+
+    desk.hear(news(&[
+        ("Atelier", Use::Yes, true, 3),
+        ("Harbor Cafe", Use::No, false, 3),
+        ("Phone", Use::No, true, 2),
+        ("Lindqvist", Use::No, true, 0),
+    ]));
+    desk.save("wifi-later");
+    assert_eq!(
+        names(&desk),
+        [
+            "Atelier",
+            "Phone",
+            "Lindqvist",
+            "Atelier Guests",
+            "Harbor Cafe"
+        ]
+    );
+    assert!(desk.app.node("tray.wifi.network.Atelier Guests").disabled);
+    // They stand as close to the end of the menu as before, and that end stands on the taskbar.
+    let last = |desk: &Desk| desk.app.node("tray.wifi.settings").bounds.y;
+    let from_end = last(&desk) - networks(&desk)[4].1;
+    assert_eq!(from_end, 19.0 + 9.0);
+
+    desk.app.press("Escape");
+    desk.on_the_bar();
+    desk.app.click("tray.wifi");
+    let best = ["Atelier", "Harbor Cafe", "Phone", "Lindqvist"];
+    assert_eq!(names(&desk), best);
+    // Choosing one closes the menu, too.
+    desk.orders();
+    desk.app.click("tray.wifi.network.Phone");
+    assert_eq!(desk.orders(), [Order::System(Wish::Join("Phone".into()))]);
+    desk.on_the_bar();
+    desk.app.click("tray.wifi");
+    assert_eq!(names(&desk)[0], "Phone");
 }
 
 #[test]
