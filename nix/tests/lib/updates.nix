@@ -85,13 +85,4 @@ in
     bad = nodes.bad.system.build.toplevel;
     newer = nodes.newer.system.build.toplevel;
   };
-
-  # The start of a test script in Python, after `boots.py`.
-  script = nodes: ''
-    good = "${nodes.machine.system.build.toplevel}"
-    bad = "${nodes.bad.system.build.toplevel}"
-    newer = "${nodes.newer.system.build.toplevel}"
-
-    ${builtins.readFile ./updates.py}
-  '';
 }

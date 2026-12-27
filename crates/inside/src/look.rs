@@ -14,7 +14,7 @@ use std::path::Path;
 /// What is in a folder, by the path below it.
 pub type Look = BTreeMap<String, Entry>;
 
-/// The fields are in the order of the alphabet, because [`short`] goes by the text of all this and `boots.py` sorts it.
+/// The fields are in the order of the alphabet, because [`short`] goes by the text of all this.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Entry {
     /// Extended attributes, their values in hexadecimal.
