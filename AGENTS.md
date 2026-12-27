@@ -8,6 +8,7 @@ For coding agents and people. This page says where each part of Doma is, how to 
 - **A rule belongs into the repository.** When the owner gives one, write it down here or in [Decisions](docs/DECISIONS.md) in the same step, and not into an agent's own memory, where nobody else sees it.
 - **Whoever changes how something looks shows options first,** as real pictures of Doma, and the owner chooses. What only brings back the approved design needs no question.
 - **Small commits on `main`,** one for each finished piece of work. No branch is left over.
+- **Several fixes at once: an agent and a worktree for each.** Once a few of them are done, `main` is pushed together with the finished programs, so that the owner can try them soon.
 - **No tag and no release** until the owner asks for one. Fixes wait on `main`.
 - **The owner tries everything on a real laptop.** So run the cheap tests, push, and say plainly what nobody has tried. No rehearsal of a whole story in virtual machines unless it is asked for.
 
