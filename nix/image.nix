@@ -20,6 +20,11 @@ in
       default = "20G";
       description = "How large the disk is. The file grows only with what is on it.";
     };
+    passphrase = lib.mkOption {
+      type = lib.types.nullOr lib.types.path;
+      default = null;
+      description = "A file with the passphrase of the disk. Without one, it isn't encrypted. Everyone can read it.";
+    };
   };
 
   config = {
@@ -43,7 +48,8 @@ in
         lib.recursiveUpdate
           ((import ./disk.nix { inherit lib; }).layout {
             device = "/dev/vda";
-            encrypted = false;
+            encrypted = cfg.passphrase != null;
+            passphrase = lib.mapNullable toString cfg.passphrase;
             imageSize = cfg.size;
           })
           {

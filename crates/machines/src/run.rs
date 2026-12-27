@@ -136,6 +136,13 @@ pub(crate) fn remember_console(machine: &str, console: &Arc<Lines>) {
     all.insert(machine.into(), console.clone());
 }
 
+/// Everything that a machine has written on its console so far, also after it is off.
+pub fn console_of(machine: &Machine) -> Vec<String> {
+    let all = CONSOLES.lock().unwrap_or_else(PoisonError::into_inner);
+    all.get(machine.name())
+        .map_or_else(Vec::new, |console| console.last(usize::MAX))
+}
+
 // --- For the program
 
 /// The whole program: `doma-vm-tests NAME PLAN FOLDER` runs one of these tests. Its pictures go to the folder.
