@@ -47,9 +47,9 @@ const OWN: &[(&str, &str, &str, &[&str])] = &[
     ),
     (
         "settings",
-        "Settings",
+        "Control Panel",
         "settings",
-        &["preferences", "options", "control panel"],
+        &["settings", "preferences", "options"],
     ),
     (
         "history",
@@ -194,7 +194,7 @@ mod tests {
     #[test]
     fn no_program_can_pass_for_one_of_domas_own() {
         let apps = Apps::new(vec![app("settings", "Settings!"), app("zed", "Zed")]);
-        assert_eq!(apps.find("settings").unwrap().name, "Settings");
+        assert_eq!(apps.find("settings").unwrap().name, "Control Panel");
         assert_eq!(apps.shown().filter(|a| a.id == "settings").count(), 1);
         assert!(apps.shown().all(|a| a.id != "welcome"));
         assert_eq!(apps.shown().last().unwrap().id, "zed");

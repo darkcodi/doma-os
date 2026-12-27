@@ -318,7 +318,7 @@ async fn without_an_address_a_push_says_where_to_enter_one() {
     let job = computer.proxy().await.push().await.unwrap();
     let end = listener.end_of(&job).await;
     assert_eq!(end.code.as_deref(), Some("no-repository"));
-    assert!(end.error.unwrap().contains("Settings"));
+    assert!(end.error.unwrap().contains("Control Panel"));
 }
 
 #[tokio::test]

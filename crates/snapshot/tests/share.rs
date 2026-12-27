@@ -842,7 +842,7 @@ fn the_name_comes_from_the_request_or_the_profile_and_is_in_the_review() {
     let ready = review(with(Some(" <> ")), &mut go_on).unwrap();
     let error = ready.to_git(&ada.target(), &mut go_on).unwrap_err();
     assert!(
-        error.to_string().contains("Enter it in Settings"),
+        error.to_string().contains("Enter it in your profile"),
         "{error}"
     );
     // No other form knows it.

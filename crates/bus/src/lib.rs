@@ -165,7 +165,7 @@ pub trait Profile {
     fn check_repository(&self, address: &str) -> zbus::Result<String>;
     /// The public half of the SSH key for the Git host, made on first use.
     fn git_key(&self) -> zbus::Result<String>;
-    /// What Settings shows about both repositories and the key that opens them. Returns [`types::GitState`]. Asks nobody
+    /// What Control Panel shows about both repositories and the key that opens them. Returns [`types::GitState`]. Asks nobody
     /// on the network.
     fn git_state(&self) -> zbus::Result<String>;
     /// Uses this SSH key for the Git host from now on: the path of a private key, absolute or starting with `~/`. An

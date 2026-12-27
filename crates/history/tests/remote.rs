@@ -1,4 +1,4 @@
-//! The owner's repository on another computer (docs/DESIGN.md, "Your changes" and "Settings").
+//! The owner's repository on another computer (docs/DESIGN.md, "Your changes" and "Control Panel").
 
 mod common;
 

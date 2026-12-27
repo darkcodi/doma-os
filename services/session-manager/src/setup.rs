@@ -24,7 +24,7 @@ pub enum Action {
 }
 
 /// Shortcuts that Doma has from the start. One of the owner's on the same keys comes first, and `nothing` turns one off.
-/// Settings lists the same ones, except for the keys that have a picture on them of what they do.
+/// Control Panel lists the same ones, except for the keys that have a picture on them of what they do.
 const BUILT_IN: &[(&str, &str)] = &[
     ("Super+Q", "close-window"),
     ("Super+L", "lock"),

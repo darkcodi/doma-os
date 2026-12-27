@@ -1,4 +1,4 @@
-//! A stock Doma, used as its owner does: Firefox, the terminal and Settings. Nothing of what they write into the home folder
+//! A stock Doma, used as its owner does: Firefox, the terminal and Control Panel. Nothing of what they write into the home folder
 //! is gone after a restart if somebody would miss it, so nobody is warned. First with the profile that the image of 0.1.0 made,
 //! which keeps six folders and nothing of apps, and then with a new one.
 //!
@@ -117,7 +117,7 @@ pub fn test() {
         "nobody asked for a change of the profile"
     );
 
-    subtest("Settings has nothing to list");
+    subtest("Control Panel has nothing to list");
     let witness = amber("cat witness; rm witness");
     for page in ["services", "storage"] {
         in_session(format!(

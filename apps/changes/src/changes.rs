@@ -508,9 +508,9 @@ impl Changes {
             "info",
             "Git",
             "There is no repository yet.",
-            "Doma keeps your versions in a private Git repository of yours. Settings connects it.",
+            "Doma keeps your versions in a private Git repository of yours. Control Panel connects it.",
         )
-        .main("Open Settings", Choice::GitSettings)
+        .main("Open Control Panel", Choice::GitSettings)
         .button("Cancel", Choice::Nothing)
     }
 
@@ -645,7 +645,7 @@ impl Changes {
             Choice::ShowInFiles => {
                 asks.push(self.service.call(Call::OpenApp("explorer", Vec::new())))
             }
-            Choice::ShowInSettings => asks.push(self.service.call(Call::OpenApp(
+            Choice::ShowStorage => asks.push(self.service.call(Call::OpenApp(
                 "settings",
                 vec!["doma:settings/storage".into()],
             ))),
@@ -888,7 +888,7 @@ impl Changes {
                 let title = if app == "explorer" {
                     "Explorer"
                 } else {
-                    "Settings"
+                    "Control Panel"
                 };
                 self.failed(title, &failure, asks);
             }

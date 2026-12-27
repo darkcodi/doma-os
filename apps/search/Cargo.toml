@@ -17,7 +17,7 @@ name = "doma_search"
 doma-beside.workspace = true
 doma-bus.workspace = true
 doma-desktop.workspace = true
-# Explorer says what a file is, and Settings what can be found in it.
+# Explorer says what a file is, and Control Panel what can be found in it.
 doma-explorer = { path = "../explorer" }
 doma-look.workspace = true
 doma-profile.workspace = true

@@ -710,7 +710,7 @@ fn the_menu_opens_apps_and_ends_the_session() {
             "Recent files",
             "Explorer",
             "Software",
-            "Settings",
+            "Control Panel",
             "Search",
             "History",
             "Updates",

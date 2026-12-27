@@ -446,7 +446,7 @@ pub(crate) fn question_id(parts: &[&str]) -> String {
         .collect()
 }
 
-/// A setting as Settings calls it.
+/// A setting as Control Panel calls it.
 pub(crate) fn label(address: &Address) -> String {
     let key = address.key();
     let known = match key.as_str() {

@@ -378,7 +378,7 @@ impl Reviewed {
                 let remote = self.target.clone().or(public).ok_or_else(|| {
                     Failure::new(
                         "no-repository",
-                        "You have no public repository yet. Enter its address in Settings, on the page Git.",
+                        "You have no public repository yet. Enter its address in Control Panel, under Git.",
                     )
                 })?;
                 work.say("Sharing your setup", None);

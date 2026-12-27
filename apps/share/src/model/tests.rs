@@ -798,7 +798,7 @@ fn only_what_can_stay_behind_can_be_left_out() {
     assert_eq!(shown(&desktop), [setup]);
 }
 
-/// The wallpaper was left out, and then another one was chosen in Settings. The service refuses to leave out what isn't
+/// The wallpaper was left out, and then another one was chosen in Control Panel. The service refuses to leave out what isn't
 /// there, and Share must not be stuck with that, also after a restart.
 #[test]
 fn choices_that_no_longer_fit_start_from_everything_again() {

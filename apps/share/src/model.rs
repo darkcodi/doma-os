@@ -130,7 +130,7 @@ pub enum Act {
     Unfold(String),
     Publish,
     CopyLink,
-    /// Opens the page in Settings where the public repository is.
+    /// Opens the page in Control Panel where the public repository is.
     ChooseRepository,
     /// Asks where it should go.
     Save,

@@ -144,7 +144,7 @@ impl Desktop {
         });
     }
 
-    /// The rows as a person reads them: `Blender | Apps`, `Bluetooth | Settings | Settings`.
+    /// The rows as a person reads them: `Blender | Apps`, `Bluetooth | Control Panel | Control Panel`.
     pub fn rows(&self) -> Vec<String> {
         let rows = self.model.rows().iter();
         rows.map(|row| match row.detail.as_str() {

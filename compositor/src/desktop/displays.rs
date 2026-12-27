@@ -1,4 +1,4 @@
-//! Displays, for Settings and the profile. Trying a layout and the countdown are in [`crate::backend`].
+//! Displays, for Control Panel and the profile. Trying a layout and the countdown are in [`crate::backend`].
 
 use doma_desktop::ToProgram;
 use doma_screens::protocol::Display;

@@ -69,18 +69,18 @@ pub enum Error {
     NotVisiting,
 
     #[error(
-        "Your profile has no repository to push to yet. Enter its address in Settings, on the page Git."
+        "Your profile has no repository to push to yet. Enter its address in Control Panel, under Git."
     )]
     NoRemote,
     #[error("\"{0}\" isn't an address of a Git repository.")]
     BadAddress(String),
     #[error(
-        "The SSH key {} isn't there. Choose or create one in Settings, on the page Git.",
+        "The SSH key {} isn't there. Choose or create one in Control Panel, under Git.",
         .0.display()
     )]
     NoKey(PathBuf),
     #[error(
-        "{host} didn't let Doma in. Add this computer's SSH key to your account there, and check the address in Settings, on the page Git."
+        "{host} didn't let Doma in. Add this computer's SSH key to your account there, and check the address in Control Panel, under Git."
     )]
     NotLetIn { host: String },
     #[error(

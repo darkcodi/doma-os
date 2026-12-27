@@ -514,7 +514,7 @@ pub struct Asking {
     pub code: String,
 }
 
-/// One of the owner's computers, for the page Computers in Settings.
+/// One of the owner's computers, for the page Computers in Control Panel.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default)]
 pub struct Computer {

@@ -3,7 +3,7 @@
 use doma_lock::person::Person;
 use serde::{Deserialize, Serialize};
 
-/// What the first profile is called. Settings can change it.
+/// What the first profile is called. Control Panel can change it.
 pub const FIRST_PROFILE: &str = "My desktop";
 
 pub const SETTING_UP: &str = "Setting up your desktop…";

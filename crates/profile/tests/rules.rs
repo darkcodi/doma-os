@@ -2150,7 +2150,7 @@ mod amber {
                 "Krita installed",
                 "mpv installed",
                 "Printing on",
-                "Ctrl + Alt + S opens Settings",
+                "Ctrl + Alt + S opens Control Panel",
                 "Super + B opens Blender",
                 "Super + E opens Explorer",
                 "Super + K opens Krita",

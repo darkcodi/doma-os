@@ -121,7 +121,7 @@ impl From<doma_history::Error> for Error {
         use doma_history::Error as E;
         match &error {
             E::Cancelled => Error::cancelled(),
-            // The words of that crate send people to Settings, which isn't there yet during an installation.
+            // The words of that crate send people to Control Panel, which isn't there yet during an installation.
             E::NotLetIn { host } => Error::new(
                 Kind::UnknownKey,
                 format!("{host} didn't let Doma in."),

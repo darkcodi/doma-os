@@ -253,7 +253,7 @@ fn network(state: &NetworkState) -> Option<tray::Network> {
             networks: wifi
                 .networks
                 .iter()
-                // Settings has the ones that are known and far away, too.
+                // Control Panel has the ones that are known and far away, too.
                 .filter(|network| network.waves.is_some() || network.link != Link::Off)
                 .map(|network| tray::Wireless {
                     id: network.id.clone(),

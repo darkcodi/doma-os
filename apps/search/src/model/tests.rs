@@ -21,7 +21,7 @@ fn the_scene_of_the_mock() {
         [
             "Blender | Apps",
             "Blender | Open windows",
-            "Bluetooth | Settings | Settings",
+            "Bluetooth | Control Panel | Control Panel",
             "blueprints | Projects | Folders and files",
             "blocks.blend | Projects | Folders and files",
             "robot.blend | Projects/film | Folders and files",
@@ -57,7 +57,7 @@ fn before_anything_is_typed_there_are_apps() {
             "Explorer | Apps",
             "Terminal | Apps",
             "Software | Apps",
-            "Settings | Apps"
+            "Control Panel | Apps"
         ]
     );
     desktop.press("Return");
@@ -75,11 +75,11 @@ fn every_kind_of_thing_opens_in_its_own_way() {
         ),
         (
             "night",
-            "Night light | Settings, Displays | Settings",
+            "Night light | Control Panel, Displays | Control Panel",
             opened(
                 "settings",
                 &["doma:settings/displays/night-light"],
-                "Settings",
+                "Control Panel",
             ),
         ),
         (
@@ -196,10 +196,10 @@ fn other_words_and_slips_lead_there_too() {
         desktop.rows().first().cloned().unwrap_or_default()
     };
     assert_eq!(first("browser"), "Firefox | Apps");
-    assert_eq!(first("monitor"), "Displays | Settings | Settings");
+    assert_eq!(first("monitor"), "Displays | Control Panel | Control Panel");
     assert_eq!(
         first("background"),
-        "Wallpaper | Settings, Appearance | Settings"
+        "Wallpaper | Control Panel, Appearance | Control Panel"
     );
     assert_eq!(first("blendr"), "Blender | Apps");
     assert_eq!(first("commit"), "Your changes | Apps");
@@ -332,7 +332,11 @@ fn the_arrows_go_around() {
     desktop.press("Return");
     assert_eq!(
         desktop.done,
-        [opened("settings", &["doma:settings/bluetooth"], "Settings")]
+        [opened(
+            "settings",
+            &["doma:settings/bluetooth"],
+            "Control Panel"
+        )]
     );
 }
 
@@ -376,7 +380,7 @@ fn it_learns() {
     desktop.search_for("settings");
     desktop.press("Return");
     desktop.search_for("");
-    assert_eq!(desktop.rows()[0], "Settings | Apps");
+    assert_eq!(desktop.rows()[0], "Control Panel | Apps");
 }
 
 // ---- Others are slow, refuse or vanish ----
@@ -391,7 +395,7 @@ fn apps_and_settings_wait_for_nobody() {
         [
             "Blender | Apps",
             "Blender | Open windows",
-            "Bluetooth | Settings | Settings"
+            "Bluetooth | Control Panel | Control Panel"
         ]
     );
     desktop.press("Return");
@@ -531,7 +535,10 @@ fn a_window_can_close_while_it_is_found() {
     desktop.search_for("bl");
     desktop.press("Down");
     desktop.tell(Input::WindowClosed(7));
-    assert_eq!(desktop.rows()[1], "Bluetooth | Settings | Settings");
+    assert_eq!(
+        desktop.rows()[1],
+        "Bluetooth | Control Panel | Control Panel"
+    );
     assert_eq!(desktop.model.at(), 0);
     // The app in front is gone, and its commands with it.
     desktop.tell(Input::Commands {
@@ -562,7 +569,7 @@ fn an_empty_desktop_is_enough() {
     let mut model = Model::new(None, Notation::Point);
     model.handle(Input::Toggle, NOW);
     let names: Vec<&str> = model.rows().iter().map(|r| r.name.as_str()).collect();
-    assert_eq!(names, ["Explorer", "Software", "Settings"]);
+    assert_eq!(names, ["Explorer", "Software", "Control Panel"]);
     model.handle(Input::Type("wall".into()), NOW);
     assert_eq!(model.rows()[0].kind, Kind::Setting);
 }

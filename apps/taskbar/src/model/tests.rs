@@ -143,7 +143,7 @@ fn the_menu_is_that_of_the_mock() {
             "-",
             "Explorer",
             "Software",
-            "Settings",
+            "Control Panel",
             "-",
             "Search",
             "History",
@@ -331,7 +331,7 @@ fn a_network_is_joined_or_asks_for_its_password_in_settings() {
             app: "settings".into(),
             files: vec!["doma:settings/wifi/network/Atelier%20Guests".into()]
         },
-        "Settings shows the one that was chosen"
+        "Control Panel shows the one that was chosen"
     );
     let (_, order) = one(bar.choose(&Menu::Wifi, "tray.wifi.settings"));
     assert!(

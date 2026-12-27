@@ -142,7 +142,7 @@ pub enum Gesture {
 /// The keys that were asked for don't exist.
 #[derive(Debug, thiserror::Error)]
 #[error(
-    "The keyboard layout \"{0}\" doesn't exist, so the one from before stays. Choose another one in Settings."
+    "The keyboard layout \"{0}\" doesn't exist, so the one from before stays. Choose another one in your profile."
 )]
 pub struct NoSuchLayout(pub String);
 

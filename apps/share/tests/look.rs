@@ -217,7 +217,7 @@ fn a_failure_is_readable() {
     click(&mut app, "share.publish");
     service.fail(
         "not-reachable",
-        "codeberg.org doesn’t know the key of this computer. Add it there, or choose another one in Settings.",
+        "codeberg.org doesn’t know the key of this computer. Add it there, or choose another one in Control Panel.",
     );
     app.wait();
     picture(&mut app, "share-failed");

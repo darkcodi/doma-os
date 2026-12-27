@@ -346,7 +346,7 @@ impl Services {
             Ask::About => failed("About Doma", self.start("about", &[]).await)?,
             Ask::Installer => failed("The installer", self.start("installer", &[]).await)?,
             Ask::Settings(page) => failed(
-                "Settings",
+                "Control Panel",
                 self.start("settings", &[format!("doma:settings/{page}")])
                     .await,
             )?,

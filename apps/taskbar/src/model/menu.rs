@@ -308,7 +308,7 @@ impl Taskbar {
             let act = if network.ready {
                 Act::Wish(Wish::Join(network.id.clone()))
             } else {
-                // Settings asks for the password.
+                // Control Panel asks for the password.
                 Act::Settings(format!("wifi/network/{}", in_address(&network.name)))
             };
             let text = match network.used {
@@ -761,7 +761,7 @@ pub(super) fn in_address(name: &str) -> String {
 
 /// So many letters of a notification show on one line of the list.
 const FITS: usize = 36;
-/// So that a menu still fits on a small screen. Settings has all of them.
+/// So that a menu still fits on a small screen. Control Panel has all of them.
 pub(super) const MOST_LINES: usize = 12;
 const MOST_MISSED: usize = 8;
 

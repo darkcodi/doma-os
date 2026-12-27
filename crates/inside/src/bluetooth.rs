@@ -1,4 +1,4 @@
-//! What a person does with Bluetooth in the tray and in Settings, as a command. It asks the same adapter as they do.
+//! What a person does with Bluetooth in the tray and in Control Panel, as a command. It asks the same adapter as they do.
 
 use doma_platform::bluetooth::{BlueZ, Bluetooth};
 use std::ffi::OsString;

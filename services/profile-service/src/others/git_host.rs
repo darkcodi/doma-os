@@ -51,7 +51,7 @@ pub fn note_shared(places: &Places, time: String) -> Result<()> {
     note(places, |notes| notes.shared = Some(time))
 }
 
-/// What Settings shows about both repositories. Asks nobody on the network, and makes no key.
+/// What Control Panel shows about both repositories. Asks nobody on the network, and makes no key.
 pub fn state(places: &Places) -> GitState {
     let notes = notes(places);
     GitState {

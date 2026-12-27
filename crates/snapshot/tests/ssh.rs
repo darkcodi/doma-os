@@ -69,7 +69,7 @@ fn a_private_repository_opens_with_the_key_doma_made() {
     assert!(lines.contains(&"git@host.example"));
     assert!(!text.contains("PRIVATE_TOKEN"));
 
-    // Another key from Settings.
+    // Another key from Control Panel.
     std::fs::remove_file(&noted).unwrap();
     let other = place.write("other key", "a key");
     let options = Options {

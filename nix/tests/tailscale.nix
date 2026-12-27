@@ -70,7 +70,7 @@ in
     thinkpad =
       let
         network.dns = [ router ];
-        # What a build is after somebody has changed a switch in Settings.
+        # What a build is after somebody has changed a switch in Control Panel.
         changed = services: {
           configuration.doma.setup = lib.mkOverride 40 (setup services network);
         };

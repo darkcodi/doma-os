@@ -2039,7 +2039,7 @@ impl Review {
         let sources = self.begin(&[Form::Git])?;
         let author = self.listing.author.as_deref().ok_or_else(|| {
             Error::Refused(
-                "A shared version carries your name, and Doma doesn't know it yet. Enter it in Settings.".into(),
+                "A shared version carries your name, and Doma doesn't know it yet. Enter it in your profile.".into(),
             )
         })?;
         let remote = target.remote.as_deref().map(Remote::parse).transpose();

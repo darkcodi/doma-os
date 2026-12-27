@@ -12,7 +12,7 @@ use crate::sum::{self, Notation};
 use doma_explorer::home::icon_in_home;
 use doma_explorer::kinds::{self, kind_of};
 use doma_profile::{FolderState, folder_state};
-use doma_settings::places::PLACES;
+use doma_settings::{panel::HOME as CONTROL_PANEL, places::PLACES};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::ops::Range;
@@ -84,7 +84,7 @@ pub enum Input {
         keep: Vec<String>,
         /// The apps that the owner chose.
         apps: Vec<String>,
-        /// Whether files may be indexed. A switch in Settings.
+        /// Whether files may be indexed. A switch in Control Panel.
         index: bool,
     },
     /// The session is locked, or open again.
@@ -551,7 +551,7 @@ impl Model {
                 files,
                 // What would be missing is the app that shows it.
                 name: match row.kind {
-                    Kind::Setting => "Settings".into(),
+                    Kind::Setting => CONTROL_PANEL.into(),
                     Kind::Offer => "Software".into(),
                     _ => row.name,
                 },
@@ -731,8 +731,13 @@ impl Model {
     fn find_settings(&self, rows: &mut Vec<Row>) {
         for place in PLACES {
             let page = place.page_name();
-            let Some(fit) = self.fit(place.title, &format!("Settings {page}"), place.words, true)
-            else {
+            let Some(fit) = self.fit(
+                place.title,
+                // Its old name still leads there.
+                &format!("{CONTROL_PANEL} Settings {page}"),
+                place.words,
+                true,
+            ) else {
                 continue;
             };
             rows.push(Row {
@@ -741,9 +746,9 @@ impl Model {
                 name: place.title.into(),
                 marks: self.query.marks(place.title),
                 detail: if place.place.is_empty() {
-                    "Settings".into()
+                    CONTROL_PANEL.into()
                 } else {
-                    format!("Settings, {page}")
+                    format!("{CONTROL_PANEL}, {page}")
                 },
                 temporary: false,
                 act: Act::Open {

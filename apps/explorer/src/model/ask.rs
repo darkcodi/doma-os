@@ -117,7 +117,7 @@ pub enum Ask {
     Terminal(PathBuf),
     /// Shows an app in Software, or all of them.
     Software(Option<String>),
-    /// The page in Settings about how long files stay.
+    /// The page in Control Panel about how long files stay.
     Settings(String),
     /// Opens About Doma.
     About,

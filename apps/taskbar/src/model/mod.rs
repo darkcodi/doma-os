@@ -202,7 +202,7 @@ pub enum ItemUse {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Act {
     Open(String),
-    /// A page of Settings.
+    /// A page of Control Panel.
     Settings(String),
     /// Opens Search with this text.
     Search(String),
@@ -298,7 +298,7 @@ impl Risk {
                 "Keep it, or let it go without a warning from now on."
             }
             _ => {
-                "Keep them, or let them go without a warning from now on. Storage in Settings lists them one by one."
+                "Keep them, or let them go without a warning from now on. Storage in Control Panel lists them one by one."
             }
         }
     }

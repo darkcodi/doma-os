@@ -1,6 +1,6 @@
 //! What a restart does to the home folder: what stays, what comes back by itself, and what somebody would miss.
 //!
-//! The question before a restart, Settings, Explorer and the folder helper's list all get their answer here, so they
+//! The question before a restart, Control Panel, Explorer and the folder helper's list all get their answer here, so they
 //! can't disagree (docs/PROFILES.md, "What is kept without an entry").
 
 use crate::folders::{ALWAYS, is_in, names};

@@ -41,7 +41,7 @@ pub enum Kind {
 const OWN: [(&str, &str, &str); 12] = [
     ("explorer", "Explorer", "explorer"),
     ("software", "Software", "software"),
-    ("settings", "Settings", "settings"),
+    ("settings", "Control Panel", "settings"),
     ("search", "Search", "search"),
     ("history", "History", "history"),
     ("updates", "Updates", "updates"),

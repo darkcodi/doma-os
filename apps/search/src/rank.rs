@@ -373,7 +373,7 @@ impl Kind {
             Kind::Sum => "Sums",
             Kind::App => "Apps",
             Kind::Window => "Open windows",
-            Kind::Setting => "Settings",
+            Kind::Setting => "Control Panel",
             Kind::Folder | Kind::File => "Folders and files",
             Kind::Command => "Commands",
             Kind::Offer => "In Software",
