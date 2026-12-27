@@ -8,7 +8,7 @@
 
 use doma_updates::catalog::make::{Listings, Maker};
 use doma_updates::updates::world::Latest;
-use doma_updates::updates::{Error, Fixes, Internet, Quiet, World};
+use doma_updates::updates::{Error, Fixes, Internet, Quiet, Watch, World};
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::path::Path;
@@ -89,6 +89,9 @@ fn server() -> String {
                 {
                     let list = "<IsTruncated>false</IsTruncated><Contents><Key>nixos/26.11/nixos-26.11.3468.a70507a5bf7d</Key></Contents>";
                     ("200 OK", String::new(), list.into())
+                }
+                "/mira/doma/raw/a70507a5bf7d2cf17e49402ec3da4471a4d2867d/flake.lock" => {
+                    ("200 OK", String::new(), b"{}".to_vec())
                 }
                 "/mira/doma/commits/big/%C3%A4%23.atom" => {
                     ("200 OK", String::new(), COMMITS.as_bytes().into())
@@ -172,6 +175,8 @@ fn the_latest_commits_of_a_branch_on_github() {
     assert_eq!(commits[0].time.as_deref(), Some("2026-12-26T10:09:49Z"));
     assert_eq!(commits[1].title, "Harmless <b>1.0</b>[2K");
     assert_eq!(commits[1].time, None);
+    let file = world.file(fork, REVISION, "flake.lock", &Quiet).unwrap();
+    assert_eq!(file.as_deref(), Some(&b"{}"[..]));
     // A branch that isn't there, and a host that has no such feed.
     assert_eq!(world.latest(fork, Latest::Commits("x")).unwrap(), []);
     world.github = "http://127.0.0.1:1".into();
@@ -223,24 +228,49 @@ fn what_people_wrote_between_two_versions() {
     commit("curl: 8.16.0 -> 8.17.0\n\nCVE-2026-0001");
     let from = commit("hello: init");
     commit("curl: 8.17.0 -> 8.18.0\n\nCVE-2026-0002 and\n\nCVE-2026-0003");
-    let to = commit("vlc: 3 -> 4");
+    // Every merge leads back to what was there before.
+    git(&there, &["checkout", "--quiet", "-b", "side", "HEAD~2"]);
+    commit("vlc: 3 -> 4");
+    git(&there, &["checkout", "--quiet", "main"]);
+    git(&there, &["merge", "--quiet", "-m", "Merge side", "side"]);
+    let to = git(&there, &["rev-parse", "HEAD"]);
     let mut world = internet(folder.path());
     world.nixpkgs = there.display().to_string();
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap();
-    let messages = world
-        .messages(&from, &to, now.as_secs() as i64, &Quiet)
-        .unwrap();
-    assert_eq!(messages.len(), 2, "{messages:?}");
-    let fixes = Fixes::read(messages.iter().map(String::as_str));
+    let commits = |from: Option<&str>, to: &str| {
+        let mut commits = world.commits(from, to, &Quiet).unwrap();
+        commits.sort_by_key(|commit| commit.message.clone());
+        commits
+    };
+    let between = commits(Some(&from), &to);
+    let messages: Vec<&str> = between.iter().map(|c| c.message.as_str()).collect();
+    assert_eq!(messages.len(), 3, "{messages:?}");
+    assert!(messages[0] == "Merge side" && between[0].is_merge && between[0].id == to);
+    assert!(messages[1].starts_with("curl: 8.17.0") && messages[2] == "vlc: 3 -> 4");
+    assert!(between.iter().all(|commit| commit.time > 1_700_000_000));
+    let fixes = Fixes::read(messages);
     assert_eq!(fixes.of("curl", "8.18.0").unwrap().holes.len(), 2);
+    // An older version has nothing new, and without another one it is alone.
+    assert_eq!(commits(Some(&to), &from), []);
+    let alone = commits(None, &to);
+    assert_eq!((alone.len(), &alone[0].id), (1, &to));
+    assert!(world.commits(Some("--upload-pack=x"), &to, &Quiet).is_err());
+    let nowhere = world.commits(Some(&"0".repeat(40)), &to, &Quiet);
+    assert!(nowhere.is_err());
 
-    assert!(world.messages("--upload-pack=x", &to, 0, &Quiet).is_err());
     git(&there, &["branch", "an-earlier-name"]);
     let branches = world.branches(&world.nixpkgs, &Quiet).unwrap();
     assert!(branches.contains(&("refs/heads/main".into(), to.clone())));
     assert!(branches.contains(&("HEAD".into(), to)));
+    std::fs::create_dir(there.join("nix")).unwrap();
+    std::fs::write(there.join("nix/programs.json"), "{}").unwrap();
+    git(&there, &["add", "."]);
+    let with_files = commit("Files");
+    let file = |path: &str| {
+        let file = world.file(&world.nixpkgs, &with_files, path, &Quiet);
+        file.unwrap()
+    };
+    assert_eq!(file("nix/programs.json").as_deref(), Some(&b"{}"[..]));
+    assert_eq!(file("flake.lock"), None);
     assert_eq!(
         branches[0].0, "refs/heads/main",
         "it counts if nobody names one"
@@ -286,10 +316,9 @@ fn the_real_world() {
     let own = doma_profile::OFFICIAL_REPOSITORY;
     let commits = world.latest(own, Latest::Commits("main")).unwrap();
     assert!(commits.len() > 1 && commits.iter().all(|commit| commit.time.is_some()));
-    let messages = world
-        .messages(old, &newest.revision, 1_797_400_000, &Quiet)
-        .unwrap();
-    let fixes = Fixes::read(messages.iter().map(String::as_str));
+    let commits = world.commits(Some(old), &newest.revision, &Quiet).unwrap();
+    let messages: Vec<&str> = commits.iter().map(|c| c.message.as_str()).collect();
+    let fixes = Fixes::read(messages.iter().copied());
     println!(
         "{} messages after {:.1?}, fixes for {:?}",
         messages.len(),
@@ -309,4 +338,53 @@ fn the_real_world() {
             .unwrap_err();
         println!("{missing}");
     }
+}
+
+/// Whoever stops an update wants the network for something else.
+#[test]
+fn a_program_that_nobody_waits_for_ends_with_all_it_has_started() {
+    #[derive(Default)]
+    struct Stops(std::sync::Mutex<Vec<Box<dyn FnOnce() + Send>>>);
+    impl Watch for Stops {
+        fn say(&self, _: &str, _: Option<u8>) {}
+        fn is_cancelled(&self) -> bool {
+            false
+        }
+        fn when_cancelled(&self, what: Box<dyn FnOnce() + Send>) {
+            self.0.lock().unwrap().push(what);
+        }
+    }
+    let folder = tempfile::tempdir().unwrap();
+    let nix = folder.path().join("nix");
+    let begun = folder.path().join("begun");
+    // Like Git and Nix, it leaves the work to somebody else, who says nothing and keeps the line open.
+    let script = format!(
+        "#!/bin/sh\nmkfifo '{0}'\nsleep 1000 &\necho $! > '{0}'\nwait\n",
+        begun.display()
+    );
+    std::fs::write(&nix, script).unwrap();
+    std::fs::set_permissions(&nix, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let mut world = internet(folder.path());
+    world.nix = nix;
+    let watch = std::sync::Arc::new(Stops::default());
+    let its_watch = std::sync::Arc::clone(&watch);
+    let work = std::thread::spawn(move || {
+        let original = serde_json::json!({"owner": "a", "repo": "b", "type": "github"});
+        world.pin(&original, None, REVISION, &*its_watch)
+    });
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while !begun.exists() {
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::yield_now();
+    }
+    let sleeper = std::fs::read_to_string(&begun).unwrap();
+    let sleeper = Path::new("/proc").join(sleeper.trim()).join("stat");
+    assert!(sleeper.exists());
+    for stop in std::mem::take(&mut *watch.0.lock().unwrap()) {
+        stop();
+    }
+    assert!(work.join().unwrap().is_err());
+    // Whoever has ended stays in the list until somebody asks for it.
+    let state = std::fs::read_to_string(sleeper).unwrap_or_default();
+    assert!(state.is_empty() || state.contains(") Z "), "{state}");
 }

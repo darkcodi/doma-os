@@ -1,22 +1,30 @@
 //! What Doma asks the world outside when it looks for updates. Tests ask a recorded one.
 //!
-//! | Question | Who answers |
-//! | --- | --- |
-//! | Which version of nixpkgs is the newest that NixOS has built and tested? | `channels.nixos.org` |
-//! | What is in it? | The package list beside it, 11 MB. Nix isn't needed for that, and neither is a gigabyte of memory |
-//! | What do people say about the changes? | The messages of the commits, without any files: about 4 MB for a month |
-//! | Is there a newer Doma? | Its repository |
-//! | What has changed in it, and when was it released? | The Atom feeds of the repository, if it is on GitHub |
-//! | Which content belongs to a version? | Nix, which downloads it |
+//! | Question | Who answers | How much that is |
+//! | --- | --- | --- |
+//! | Is there a newer Doma? | Its repository | Less than a kilobyte |
+//! | What was it made with, and how large are its programs? | Two files from its repository | 15 KB |
+//! | What has changed in it, and when was it released? | The Atom feeds of the repository, if it is on GitHub | 20 KB |
+//! | Which version of nixpkgs is the newest that NixOS has built and tested? | `channels.nixos.org` | 40 bytes |
+//! | What do people say about the changes in it? | The messages of the commits, without any files | 40 KB for a day |
+//!
+//! That is all a check asks for. The rest is for somebody who wants the new versions:
+//!
+//! | Question | Who answers | How much that is |
+//! | --- | --- | --- |
+//! | What is in a version of nixpkgs? | The package list beside it. Nix isn't needed for that, and neither is a gigabyte of memory | 11 MB |
+//! | Which content belongs to a version? | Nix, which downloads it | 7 MB for Doma, 50 MB for nixpkgs |
 //!
 //! None of them is told anything about this computer or what is installed on it.
 
-use super::run::{git, nix, run};
-use super::{Error, Watch};
+use super::run::{git, nix, run, run_and_read};
+use super::{Error, Watch, size};
 use crate::catalog::make::{Package, clean, push_entity, read_packages, unpacked};
+use doma_activation_helper::nix::Transfers;
 use doma_profile::{Origin, repository_name};
 use jiff::Timestamp;
 use quick_xml::events::Event;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -26,7 +34,8 @@ use ureq::Agent;
 use ureq::tls::{RootCerts, TlsConfig};
 
 /// One version of a channel.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Release {
     /// The commit of nixpkgs.
     pub revision: String,
@@ -62,6 +71,17 @@ pub struct Entry {
     pub time: Option<String>,
 }
 
+/// One change of nixpkgs.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Commit {
+    pub id: String,
+    /// In seconds since 1970.
+    pub time: i64,
+    /// It only brings others together.
+    pub is_merge: bool,
+    pub message: String,
+}
+
 /// Every method can take a while, and blocks.
 pub trait World {
     /// The newest version of a channel such as `nixos-26.11`.
@@ -75,14 +95,22 @@ pub trait World {
         take: &mut dyn FnMut(Package),
         watch: &dyn Watch,
     ) -> Result<(), Error>;
-    /// The messages of all commits of nixpkgs between two of them. The first one is from `time`.
-    fn messages(
+    /// The commits of nixpkgs that are in `to` and not in `from`, in no order. None if `to` is the older one. Without
+    /// `from`, only `to` itself.
+    fn commits(
         &self,
-        from: &str,
+        from: Option<&str>,
         to: &str,
-        time: i64,
         watch: &dyn Watch,
-    ) -> Result<Vec<String>, Error>;
+    ) -> Result<Vec<Commit>, Error>;
+    /// One file of one commit of a repository. `None` if it has no such file.
+    fn file(
+        &self,
+        url: &str,
+        commit: &str,
+        path: &str,
+        watch: &dyn Watch,
+    ) -> Result<Option<Vec<u8>>, Error>;
     /// The branches and tags of a repository, each with its commit. The branch that counts if nobody names one is `HEAD`,
     /// and of the branches it comes first.
     fn branches(&self, url: &str, watch: &dyn Watch) -> Result<Vec<(String, String)>, Error>;
@@ -408,51 +436,113 @@ impl World for Internet {
                 release.place
             )));
         };
-        read_packages(unpacked(Until { body, watch }), take).map_err(|error| {
-            match watch.is_cancelled() {
-                true => Error::Cancelled,
-                false => Error::Failed(error.to_string()),
-            }
+        let body = Until {
+            body,
+            watch,
+            read: 0,
+        };
+        read_packages(unpacked(body), take).map_err(|error| match watch.is_cancelled() {
+            true => Error::Cancelled,
+            false => Error::Failed(error.to_string()),
         })
     }
 
-    fn messages(
+    fn commits(
         &self,
-        from: &str,
+        from: Option<&str>,
         to: &str,
-        time: i64,
         watch: &dyn Watch,
-    ) -> Result<Vec<String>, Error> {
-        if !is_commit(from) || !is_commit(to) {
+    ) -> Result<Vec<Commit>, Error> {
+        const DOING: &str = "read what has changed in nixpkgs";
+        if !from.is_none_or(is_commit) || !is_commit(to) {
             return Err(Error::Failed("Only whole commits can be compared.".into()));
         }
         let folder = folder(&self.scratch)?;
-        let mut start = git(&self.git, folder.path());
-        start.args(["init", "--quiet", "--bare", "--template="]);
-        run(start, "read what has changed in nixpkgs", watch)?;
-        // A fix can be written weeks before it gets into the release, together with many others.
-        let since = time - 60 * 24 * 60 * 60;
-        let mut fetch = git(&self.git, folder.path());
-        fetch
-            .args(["fetch", "--no-tags", "--progress", "--filter=tree:0"])
-            .arg(format!("--shallow-since=@{since}"))
-            .args(["--", &self.nixpkgs, to]);
-        run(fetch, "read what has changed in nixpkgs", watch)?;
-        let mut log = git(&self.git, folder.path());
-        log.args([
-            "log",
-            "--no-merges",
-            "--format=%B%x00",
-            &format!("{from}..{to}"),
-            "--",
-        ]);
-        let messages = run(log, "read what has changed in nixpkgs", watch)?;
-        let messages = String::from_utf8_lossy(&messages);
-        let messages = messages.split('\0').map(str::trim);
-        Ok(messages
-            .filter(|message| !message.is_empty())
-            .map(str::to_owned)
-            .collect())
+        // Git gets what is missing whenever it stumbles over it. Here, everything that is missing stays there.
+        let git = |words: &[&str]| {
+            let mut git = git_from(&self.git, folder.path(), &self.nixpkgs);
+            git.env("GIT_NO_LAZY_FETCH", "1").args(words);
+            git
+        };
+        let fetch = |more: &[&str], commit: &str| {
+            let mut fetch = git(&["fetch", "--quiet", "--no-tags", "--filter=tree:0"]);
+            fetch.args(more).args(["--", THERE, commit]);
+            run(fetch, DOING, watch).map_err(|error| unreadable(&self.nixpkgs, error))
+        };
+        run(
+            git(&["init", "--quiet", "--bare", "--template="]),
+            DOING,
+            watch,
+        )?;
+        fetch(&["--depth=1"], from.unwrap_or(to))?;
+        if let Some(from) = from {
+            // Now Git says that it has this commit and all before it, and is sent only what came after. If it said that it
+            // has nothing before it, it would be sent the whole history, because every merge leads back there.
+            let cut = folder.path().join("shallow");
+            std::fs::remove_file(&cut).map_err(Error::io(&cut))?;
+            run(git(&["update-ref", "refs/heads/from", from]), DOING, watch)?;
+            match fetch(&[], to) {
+                // Everything before `from` counts as being here already, and so nobody has sent it.
+                Err(Error::Failed(said)) if said.contains("did not send all") => {
+                    return Ok(Vec::new());
+                }
+                done => done?,
+            };
+        }
+        let all = git(&["cat-file", "--batch-all-objects", "--batch"]);
+        let mut commits = commits_in(&run(all, DOING, watch)?);
+        commits.retain(|commit| Some(commit.id.as_str()) != from);
+        Ok(commits)
+    }
+
+    fn file(
+        &self,
+        url: &str,
+        commit: &str,
+        path: &str,
+        watch: &dyn Watch,
+    ) -> Result<Option<Vec<u8>>, Error> {
+        /// No file that a check reads is larger.
+        const LARGEST: u64 = 4 * 1024 * 1024;
+        if !is_commit(commit) {
+            return Err(Error::Failed("Only whole commits can be read.".into()));
+        }
+        if let Some((owner, name)) = Origin::of(url).on_github() {
+            let address = format!("{}/{owner}/{name}/raw/{commit}/{path}", self.github);
+            if let Some((_, text)) = self.text_within(&address, LARGEST, FEED)? {
+                return Ok(Some(text.into_bytes()));
+            }
+            // It isn't there, or not everybody may see it.
+        }
+        let folder = folder(&self.scratch)?;
+        let doing = format!("read {url}");
+        let git = |words: &[&str]| {
+            let mut git = git_from(&self.git, folder.path(), url);
+            git.args(words);
+            git
+        };
+        run(
+            git(&["init", "--quiet", "--bare", "--template="]),
+            &doing,
+            watch,
+        )?;
+        let fetch = [
+            "fetch",
+            "--quiet",
+            "--no-tags",
+            "--depth=1",
+            "--filter=tree:0",
+        ];
+        let mut fetch = git(&fetch);
+        fetch.args(["--", THERE, commit]);
+        run(fetch, &doing, watch).map_err(|error| unreadable(url, error))?;
+        // Gets the folder and the file by itself, and nothing else.
+        let there = git(&["ls-tree", "--name-only", commit, "--", path]);
+        if run(there, &doing, watch)?.is_empty() {
+            return Ok(None);
+        }
+        let file = git(&["cat-file", "blob", &format!("{commit}:{path}")]);
+        run(file, &doing, watch).map(Some)
     }
 
     fn branches(&self, url: &str, watch: &dyn Watch) -> Result<Vec<(String, String)>, Error> {
@@ -510,16 +600,81 @@ impl World for Internet {
             ],
         );
         prefetch.arg(&address);
-        let answer = run(prefetch, "download the new versions", watch)?;
+        let what = match original["repo"].as_str() {
+            Some("nixpkgs") => "Downloading the package set",
+            _ => "Downloading the source of Doma",
+        };
+        watch.say(what, None);
+        let mut transfers = Transfers::default();
+        let mut told = 0;
+        let line = &mut |line: &str| {
+            transfers.line(line);
+            // Nobody says how much it is going to be: GitHub packs it only now.
+            let done = transfers.done() / 1_000_000;
+            if done > told {
+                told = done;
+                watch.say(&format!("{what}, {} so far", size(transfers.done())), None);
+            }
+        };
+        let answer = run_and_read(prefetch, "download the new versions", watch, line)?;
         pinned(&answer)
             .ok_or_else(|| Error::Failed("Nix didn't say what it has downloaded.".into()))
     }
+}
+
+/// What Git calls the repository that it asks.
+const THERE: &str = "there";
+
+/// Git, for a repository in which most things are missing. It has to know where they are.
+fn git_from(program: &Path, folder: &Path, url: &str) -> std::process::Command {
+    let mut git = git(program, folder);
+    git.arg("-c").arg(format!("remote.{THERE}.url={url}"));
+    git
+}
+
+/// What `git cat-file --batch` says about commits: `<id> commit <size>`, and then the commit itself.
+fn commits_in(answer: &[u8]) -> Vec<Commit> {
+    let mut commits = Vec::new();
+    let mut rest = answer;
+    while let Some(end) = rest.iter().position(|byte| *byte == b'\n') {
+        let head = String::from_utf8_lossy(&rest[..end]);
+        let mut head = head.split(' ');
+        let (id, kind, size) = (head.next(), head.next(), head.next());
+        let size = size.and_then(|size| size.parse::<usize>().ok());
+        let (Some(id), Some(kind), Some(size)) = (id, kind, size) else {
+            break;
+        };
+        let Some(content) = rest.get(end + 1..end + 1 + size) else {
+            break;
+        };
+        rest = rest.get(end + 2 + size..).unwrap_or_default();
+        if kind != "commit" {
+            continue;
+        }
+        let content = String::from_utf8_lossy(content);
+        let (head, message) = content.split_once("\n\n").unwrap_or((&content, ""));
+        let time = head.lines().find_map(|line| {
+            // `committer Ada <ada@example.org> 1797992934 +0000`
+            let line = line.strip_prefix("committer ")?;
+            line.rsplit(' ').nth(1)?.parse().ok()
+        });
+        let parents = head.lines().filter(|line| line.starts_with("parent "));
+        commits.push(Commit {
+            id: id.into(),
+            time: time.unwrap_or(0),
+            is_merge: parents.count() > 1,
+            message: message.trim().into(),
+        });
+    }
+    commits
 }
 
 /// Ends a download that nobody wants any more.
 struct Until<'a, R> {
     body: R,
     watch: &'a dyn Watch,
+    /// The bytes up to now.
+    read: u64,
 }
 
 impl<R: Read> Read for Until<'_, R> {
@@ -527,7 +682,14 @@ impl<R: Read> Read for Until<'_, R> {
         if self.watch.is_cancelled() {
             return Err(std::io::ErrorKind::ConnectionAborted.into());
         }
-        self.body.read(buffer)
+        let read = self.body.read(buffer)?;
+        let before = self.read / 1_000_000;
+        self.read += read as u64;
+        if self.read / 1_000_000 > before {
+            let text = format!("Downloading what is new, {} so far", size(self.read));
+            self.watch.say(&text, None);
+        }
+        Ok(read)
     }
 }
 

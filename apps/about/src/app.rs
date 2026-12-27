@@ -295,6 +295,7 @@ impl AboutApp {
             ids::VERSIONS => Act::Versions,
             ids::CHECK => Act::Check,
             ids::UPDATE => Act::Update,
+            ids::STOP => Act::StopUpdate,
             ids::THEIRS => Act::RunOn(key, Build::Theirs),
             ids::MINE => Act::RunOn(key, Build::Mine),
             ids::SAVE_AS | ids::PREVIEW_SAVE_AS => Act::SaveAs(key),

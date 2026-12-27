@@ -3,8 +3,10 @@
 use super::{Error, Watch};
 use std::ffi::OsStr;
 use std::io::{BufRead, BufReader, Read};
+use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex, PoisonError};
 
 /// What a program needs of its surroundings: other programs, the network and its certificates. Nothing else gets through.
 const PASSED_ON: [&str; 16] = [
@@ -87,18 +89,44 @@ pub(super) fn git(program: &Path, folder: &Path) -> Command {
 
 /// Runs a program to its end and returns what it answered. `doing` completes the sentence "Doma couldn't …".
 ///
-/// Whenever the program says something, `watch` is asked whether anyone still wants the answer.
-pub(super) fn run(mut command: Command, doing: &str, watch: &dyn Watch) -> Result<Vec<u8>, Error> {
+/// Once nobody wants the answer any more, the program ends, and with it everything that it has started.
+pub(super) fn run(command: Command, doing: &str, watch: &dyn Watch) -> Result<Vec<u8>, Error> {
+    run_and_read(command, doing, watch, &mut |_| {})
+}
+
+/// The same, and passes on each line that the program says beside its answer.
+pub(super) fn run_and_read(
+    mut command: Command,
+    doing: &str,
+    watch: &dyn Watch,
+    each: &mut dyn FnMut(&str),
+) -> Result<Vec<u8>, Error> {
+    if watch.is_cancelled() {
+        return Err(Error::Cancelled);
+    }
     let failed = |why: &str| Error::Failed(format!("Doma couldn't {doing}: {why}"));
     let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
+        // Git leaves the network to a program of its own, which has to end with it.
+        .process_group(0)
         .spawn()
         .map_err(|error| {
             let program = Path::new(command.get_program());
             failed(&format!("{}: {error}", program.display()))
         })?;
+    // `None` once it has ended, because then the number can belong to somebody else.
+    let pid = rustix::process::Pid::from_child(&child);
+    let group = Arc::new(Mutex::new(Some(pid)));
+    let its_group = Arc::clone(&group);
+    watch.when_cancelled(Box::new(move || {
+        let group = its_group.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(group) = *group {
+            let end = rustix::process::Signal::KILL;
+            let _ = rustix::process::kill_process_group(group, end);
+        }
+    }));
     let (Some(stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
         return Err(failed("a program was started without its output."));
     };
@@ -108,20 +136,15 @@ pub(super) fn run(mut command: Command, doing: &str, watch: &dyn Watch) -> Resul
         read.map(|_| answer)
     });
     let mut said: Vec<String> = Vec::new();
-    let mut cancelled = false;
     let mut stderr = BufReader::new(stderr);
     let mut line = Vec::new();
     while matches!(
         stderr.by_ref().take(16 * 1024).read_until(b'\n', &mut line),
         Ok(1..)
     ) {
-        if watch.is_cancelled() && !cancelled {
-            cancelled = true;
-            // It may have ended by itself in the meantime.
-            let _ = child.kill();
-        }
         let text = String::from_utf8_lossy(&line).trim().to_owned();
         if !text.is_empty() {
+            each(&text);
             if said.len() == 40 {
                 said.remove(0);
             }
@@ -129,9 +152,13 @@ pub(super) fn run(mut command: Command, doing: &str, watch: &dyn Watch) -> Resul
         }
         line.clear();
     }
+    // Its number stays its own until somebody has asked how it ended.
+    let over = rustix::process::WaitIdOptions::EXITED | rustix::process::WaitIdOptions::NOWAIT;
+    let _ = rustix::process::waitid(rustix::process::WaitId::Pid(pid), over);
+    *group.lock().unwrap_or_else(PoisonError::into_inner) = None;
     let status = child.wait().map_err(|error| failed(&error.to_string()))?;
     let answer = answer.join();
-    if cancelled {
+    if watch.is_cancelled() {
         return Err(Error::Cancelled);
     }
     if !status.success() {

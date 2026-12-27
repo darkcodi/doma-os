@@ -151,11 +151,12 @@ pub mod fake {
                 title: "Doma".into(),
                 from: "1.0".into(),
                 to: "1.0.1".into(),
-                tested: true,
                 text: Some("Fixes the slider for the volume.".into()),
+                download: Some(130_000_000),
                 ..Update::default()
             }],
-            compiles: false,
+            download: Some(130_000_000),
+            ..Updates::default()
         }
     }
 

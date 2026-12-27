@@ -1,9 +1,12 @@
 //! What the last look found: kept on the disk, shown to the owner, and taken into the profile once it has passed its test.
 
+use super::news::Read;
+use super::world::Release;
 use super::{Error, Places};
 use doma_bus::types::{Update, Updates};
 use doma_profile::{Change, Computers, Profile};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
@@ -23,12 +26,12 @@ pub struct Found {
     base: String,
     /// The Doma build that the profile named.
     base_build: String,
-    /// The first `flake.lock` of a profile that had none.
-    first: Option<String>,
     /// A newer Doma build, if it has a name of its own: a release, or the address of one. A branch keeps its address.
     build: Option<String>,
-    /// The new `flake.lock`. `None` if there is nothing newer.
-    lock: Option<String>,
+    /// What there is to download. `None` if there is nothing newer.
+    pub(super) next: Option<Next>,
+    /// The new `flake.lock`. It can only be written once everything it names was downloaded, so that waits for the owner.
+    pub(super) lock: Option<String>,
     pub list: Vec<Update>,
     /// The new versions were built and started together.
     tested: bool,
@@ -36,6 +39,35 @@ pub struct Found {
     trouble: Option<String>,
     /// They weren't tried out, because that would compile Doma.
     compiles: bool,
+    /// The bytes of `update`, as far as they are known.
+    pub(super) download: Option<Download>,
+    /// What people wrote about the new versions. The next look only asks for the rest.
+    pub(super) read: Option<Read>,
+}
+
+/// The new versions by their names. A look asks for no more than that.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+pub(super) struct Next {
+    pub doma: Option<Commit>,
+    /// The package set, if it isn't the one that Doma brings.
+    pub packages: Option<Release>,
+}
+
+/// One version of Doma.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(super) struct Commit {
+    /// Its address in a lock file.
+    pub original: Value,
+    pub commit: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct Download {
+    /// Of Doma's own programs.
+    pub doma: u64,
+    /// Nothing else changes.
+    pub all: bool,
 }
 
 /// A new version of everything, ready to be a change of the profile.
@@ -65,21 +97,27 @@ impl Found {
         }
     }
 
-    pub(super) fn begin_with(&mut self, lock: Vec<u8>) {
-        self.base = hash(Some(&lock));
-        self.first = String::from_utf8(lock).ok();
+    pub(super) fn offer(&mut self, build: Option<String>, next: Next, list: Vec<Update>) {
+        self.build = build;
+        self.next = Some(next);
+        self.list = list;
     }
 
-    pub(super) fn offer(&mut self, build: Option<String>, lock: Vec<u8>, list: Vec<Update>) {
-        self.build = build;
+    /// Everything was downloaded that says exactly what is new.
+    pub(super) fn is_exactly(&mut self, lock: Vec<u8>, list: Vec<Update>) {
         self.lock = String::from_utf8(lock).ok();
         self.list = list;
     }
 
-    /// A lock file for a profile that has none, with the versions that its Doma build was released with. The profile uses
-    /// those anyway, so this one needs no approval: it only writes them down.
-    pub fn first_lock(&self) -> Option<&[u8]> {
-        self.first.as_ref().map(|lock| lock.as_bytes())
+    /// It turned out that nothing is newer.
+    pub(super) fn is_nothing(&mut self) {
+        (self.next, self.lock) = (None, None);
+        self.list.clear();
+    }
+
+    /// There is something newer.
+    pub fn is_offer(&self) -> bool {
+        self.next.is_some() || self.lock.is_some()
     }
 
     /// Reads what was found last. A file that makes no sense counts as none: the next look writes a new one.
@@ -99,8 +137,7 @@ impl Found {
 
     /// Whether this is about the profile as it is now.
     pub fn is_about(&self, build: &str, lock: Option<&[u8]>) -> bool {
-        let same = self.base == hash(lock) || (lock.is_none() && self.first.is_some());
-        same && self.base_build == build
+        self.base == hash(lock) && self.base_build == build
     }
 
     /// The profile has what was found.
@@ -111,38 +148,53 @@ impl Found {
 
     /// The same versions for the same profile.
     pub fn is_the_same_offer(&self, other: &Found) -> bool {
-        self.lock.is_some()
-            && (&self.lock, &self.build) == (&other.lock, &other.build)
+        let same = match (&self.next, &other.next) {
+            // Written by an earlier Doma.
+            (None, None) => self.lock.is_some() && self.lock == other.lock,
+            (one, other) => one == other,
+        };
+        same && self.build == other.build
             && (&self.base, &self.base_build) == (&other.base, &other.base_build)
     }
 
-    /// Tells one offer from another.
-    pub fn candidate_id(&self) -> String {
-        hash(self.lock.as_ref().map(|lock| lock.as_bytes()))
-    }
-
-    /// What was tried out after an earlier look doesn't have to be tried again. Only good news is kept: what didn't work
-    /// can work by now, such as programs that were still missing.
-    pub(super) fn remember(&mut self, before: &Found) {
-        if !before.tested || !self.is_the_same_offer(before) {
+    /// What was downloaded and tried out after an earlier look doesn't have to be done again. Only good news is kept: what
+    /// didn't work can work by now, such as programs that were still missing. `is_there`: the finished system is still on
+    /// the disk.
+    pub(super) fn remember(&mut self, before: &Found, is_there: bool) {
+        if before.lock.is_none() || !self.is_the_same_offer(before) {
             return;
         }
-        self.tested = true;
-        for update in &mut self.list {
-            let known = before.list.iter().find(|known| known.name == update.name);
-            if let Some(known) = known.filter(|known| known.to == update.to) {
-                update.tested = known.tested;
-                update.text.clone_from(&known.text);
-            }
+        self.lock.clone_from(&before.lock);
+        // What is said about Doma is newer here.
+        let doma = self
+            .list
+            .iter()
+            .find(|update| update.name == "doma")
+            .cloned();
+        self.list.clone_from(&before.list);
+        let known = self.list.iter_mut().find(|update| update.name == "doma");
+        if let (Some(known), Some(doma)) = (known, doma) {
+            known.text = doma.text;
+        }
+        self.tested = before.tested && is_there;
+        if !self.tested {
+            self.list
+                .iter_mut()
+                .for_each(|update| update.tested = false);
         }
     }
 
     /// There is something newer, and nobody knows yet whether it works.
     pub fn needs_test(&self) -> bool {
-        self.lock.is_some() && !self.tested && self.trouble.is_none()
+        self.is_offer() && !self.tested
     }
 
-    /// Why the new versions aren't offered, if they don't work together.
+    /// The owner has been told that this compiles Doma, and wants it all the same.
+    pub fn may_compile(&self) -> bool {
+        self.compiles
+    }
+
+    /// Why the new versions don't work together, if somebody has tried.
     pub fn trouble(&self) -> Option<&str> {
         self.trouble.as_deref()
     }
@@ -157,24 +209,29 @@ impl Found {
         if shown.checked.is_some() && !is_taken {
             shown.list.clone_from(&self.list);
             shown.compiles = self.compiles;
+            shown.trouble.clone_from(&self.trouble);
+            if let Some(download) = self.download.filter(|_| !self.tested) {
+                shown.download = download.all.then_some(download.doma);
+                let doma = shown.list.iter_mut().find(|update| update.name == "doma");
+                if let Some(doma) = doma {
+                    doma.download = Some(download.doma);
+                }
+            }
         }
         shown
     }
 
-    /// Notes that the new versions were built and started together on this computer. `here` are the apps it has, and
-    /// `apps` those of all computers.
-    pub fn passed(&mut self, here: &[String], apps: &[String]) {
+    /// Notes that the new versions were built and started together on this computer.
+    pub fn passed(&mut self) {
         self.tested = true;
         self.trouble = None;
+        self.compiles = false;
         for update in &mut self.list {
-            update.tested = here.contains(&update.name) || !apps.contains(&update.name);
-            if !update.tested && update.text.is_none() {
-                update.text = Some("Isn't on this computer. The ones that have it build it when they get the changes.".into());
-            }
+            update.tested = !update.elsewhere;
         }
     }
 
-    /// Notes that they don't work together. They aren't offered, and a later look can find better ones.
+    /// Notes that they don't work together. The owner can try again, and a later look can find better ones.
     pub fn failed(&mut self, why: &str) {
         self.tested = false;
         self.trouble = Some(why.into());
@@ -183,10 +240,10 @@ impl Found {
         }
     }
 
-    /// Notes that the finished programs of the new Doma aren't there. The owner can take the new versions without a test,
-    /// and compile them.
+    /// Notes that the finished programs of the new Doma aren't there. The owner can have them compiled.
     pub fn unfinished(&mut self) {
         self.compiles = true;
+        self.trouble = None;
     }
 
     /// The new versions as a change, whether they were tested or not. For the test itself.
@@ -201,22 +258,28 @@ impl Found {
         })
     }
 
-    /// The tested versions, or those that wait for the owner to compile them, as a change to the profile that `build` and `lock` are from.
+    /// The tested versions as a change to the profile that `build` and `lock` are from.
     pub fn proposal(&self, build: &str, lock: Option<&[u8]>) -> Result<Proposal, Error> {
-        let Some(proposal) = self.candidate().filter(|_| !self.is_taken(lock)) else {
-            return Err(Error::Refused("Everything is up to date.".into()));
-        };
-        if !self.is_about(build, lock) {
-            return Err(Error::Changed);
-        }
-        match (&self.trouble, self.tested) {
-            (Some(why), _) => Err(Error::Refused(format!(
+        self.can_be_taken(build, lock)?;
+        match (&self.trouble, self.candidate().filter(|_| self.tested)) {
+            (_, Some(proposal)) => Ok(proposal),
+            (Some(why), None) => Err(Error::Refused(format!(
                 "The new versions don't work together yet. {why}"
             ))),
-            (None, false) if !self.compiles => Err(Error::Refused(
-                "The new versions are still being tested.".into(),
+            (None, None) => Err(Error::Refused(
+                "The new versions haven't been tested.".into(),
             )),
-            (None, _) => Ok(proposal),
+        }
+    }
+
+    /// Whether there is something newer for this profile. Says why not.
+    pub fn can_be_taken(&self, build: &str, lock: Option<&[u8]>) -> Result<(), Error> {
+        if !self.is_offer() || self.is_taken(lock) {
+            return Err(Error::Refused("Everything is up to date.".into()));
+        }
+        match self.is_about(build, lock) {
+            true => Ok(()),
+            false => Err(Error::Changed),
         }
     }
 }

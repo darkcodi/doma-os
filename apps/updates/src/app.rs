@@ -112,6 +112,7 @@ impl App for UpdatesApp {
             ("updates.close", What::Activate) => return cx.quit(),
             ("updates.about", What::Activate) => model.open_about(),
             ("updates.check", What::Activate) => model.check(),
+            ("updates.stop", What::Activate) => model.stop(),
             (
                 "updates.install" | "updates.build" | "updates.activate" | "updates.retry",
                 What::Activate,

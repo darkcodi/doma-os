@@ -272,14 +272,14 @@ impl FakeDoma {
                 from: from.to_string(),
                 to: to.to_string(),
                 security: i < 2,
-                tested: true,
                 text: (i == 0)
                     .then(|| "Closes a hole that let a web page read memory it shouldn't.".into()),
+                ..Update::default()
             });
         Updates {
             checked: Some("2026-12-24T13:30:00+01:00".into()),
             list: list.collect(),
-            compiles: false,
+            ..Updates::default()
         }
     }
 

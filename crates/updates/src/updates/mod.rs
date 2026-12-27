@@ -3,20 +3,23 @@
 //! All computers of a profile use the same versions, because there is one `flake.lock`. So an update is one new lock file,
 //! an ordinary change of the profile that the owner commits, and that the other computers get like any other.
 //!
-//! 1. [`look`] asks whether there is a newer Doma build or package set, and what it would change here. It costs some
-//!    megabytes to download and no memory to speak of: Nix, the expensive neighbor, isn't asked to work anything out.
-//! 2. [`trial::try_out`] builds the whole system with the new versions and starts what is in it, apart from the running
-//!    system. Only what has passed is offered. Doma itself is never compiled for that: if its finished programs aren't
-//!    there, the owner hears it and decides.
-//! 3. [`Found::proposal`] is the change. Until the owner takes it, nothing in the profile is different.
+//! 1. [`look`] asks whether there is a newer Doma build or package set, and what people wrote about it. That is some hundred
+//!    kilobytes at most, because the owner may be on the internet through a phone.
+//! 2. [`prepare`] downloads what the new versions are made of, and says exactly what they change here.
+//! 3. [`trial::try_out`] builds the whole system with the new versions and starts what is in it, apart from the running
+//!    system. Only what has passed gets into the profile. Doma itself is never compiled for that: if its finished programs
+//!    aren't there, the owner hears it and decides.
+//! 4. [`Found::proposal`] is the change. Until then, nothing in the profile is different.
 //!
-//! Nothing here happens by itself. Whoever has a reason to look, such as a sign-in, asks [`is_due`] first.
+//! Only the first of them ever happens without the owner, and nothing here happens by itself. Whoever has a reason to look,
+//! such as a sign-in, asks [`is_due`] first.
 
 mod builds;
 mod compare;
 mod fixes;
 mod found;
 mod lock;
+mod news;
 mod parts;
 mod run;
 pub mod trial;
@@ -34,13 +37,22 @@ use crate::catalog::make::{Listings, Maker};
 use doma_bus::types::Update;
 use doma_profile::{At, OFFICIAL_REPOSITORY, Origin, is_official_build};
 use doma_snapshot::Source;
+use found::{Download, Next};
 use jiff::Timestamp;
+use news::{News, Read};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use world::{Latest, Release};
 
 /// One look a day is enough, however often somebody signs in.
 const EVERY: i64 = 20 * 60 * 60;
+
+/// In seconds. What people write about nixpkgs in one day is some 60 KB. After more days than this, a check says only that
+/// there is something newer.
+const FAR: i64 = 14 * 24 * 60 * 60;
+
+/// In the source of a Doma build: what its finished programs are, and how large (`nix/programs.sh`).
+const PROGRAMS: &str = "nix/programs.json";
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -81,6 +93,8 @@ pub trait Watch: Sync {
     /// `percent` is `None` while nobody knows.
     fn say(&self, text: &str, percent: Option<u8>);
     fn is_cancelled(&self) -> bool;
+    /// Does this as soon as nobody wants the work any more. At once, if that is so already.
+    fn when_cancelled(&self, _what: Box<dyn FnOnce() + Send>) {}
 }
 
 /// Nobody is watching.
@@ -113,6 +127,8 @@ pub struct Now<'a> {
     pub lock: Option<&'a [u8]>,
     /// The apps of all computers, by their names in nixpkgs.
     pub apps: &'a [String],
+    /// Those of this one.
+    pub here: &'a [String],
     /// What the running system is made of. Empty if nobody knows: then only apps are compared.
     pub running: &'a Inside,
 }
@@ -135,7 +151,7 @@ pub fn inside(nix: &Path, system: &Path) -> Result<Inside, Error> {
 }
 
 /// Looks for a newer Doma build and package set, and notes what was found in [`Places::state`]. Blocks while it asks the
-/// network. The profile stays as it is.
+/// network, and downloads nothing but the answers. The profile stays as it is.
 pub fn look(
     now: &Now,
     at: Timestamp,
@@ -144,13 +160,14 @@ pub fn look(
     watch: &dyn Watch,
 ) -> Result<Found, Error> {
     let mut found = Found::new(at.to_string(), now.build, now.lock);
+    let before = Found::load(places);
     watch.say("Looking for a newer Doma", None);
     let locked = now.lock.map(Lock::parse).transpose()?;
     let newer = newer_build(now.build, locked.as_ref(), world, watch);
     let present = match locked {
         Some(locked) => locked,
         // Until its first update, a profile uses the versions that its build was released with.
-        None => build_lock(&this_build(now.build, world, watch)?, world, watch)?,
+        None => sketch(&this_build(now.build, world, watch)?, world, watch)?,
     };
     // Without a way to that repository, there still can be fixes for everything else.
     let newer = newer.unwrap_or_else(|error| {
@@ -158,44 +175,101 @@ pub fn look(
         None
     });
     stop(watch)?;
-    let mut next = match &newer {
-        Some(build) => build_lock(build, world, watch)?,
+    let next = match &newer {
+        Some(build) => sketch(build, world, watch).unwrap_or_else(|error| {
+            tracing::warn!(%error, "what the newer Doma was made with");
+            present.clone()
+        }),
         None => present.clone(),
     };
-
-    watch.say("Looking for new versions", None);
-    let release = newest_packages(&mut next, world, watch)?;
     stop(watch)?;
 
-    if now.lock.is_none() {
-        found.begin_with(present.to_bytes());
-    }
-    if next == present {
+    watch.say("Looking for new versions", None);
+    let mut known = before.as_ref().and_then(|before| before.read.clone());
+    let packages = newest_packages(&present, &next, &mut known, at, world, watch)?;
+    stop(watch)?;
+    let revision = |lock: &Lock| lock.packages()?.revision().map(str::to_owned);
+    let same_packages = packages.is_none() && revision(&next) == revision(&present);
+
+    if newer.is_none() && same_packages {
         // What was tried earlier is running by now, or was given up. Nix can clear it away.
         let _ = std::fs::remove_file(trial::link(&places.state));
     } else {
-        let list = differences(
-            now,
-            &present,
-            &next,
-            release.as_ref(),
-            newer.as_ref(),
-            places,
-            world,
-            watch,
-        )?;
+        let mut list: Vec<Update> = newer.iter().map(Build::line).collect();
+        if !same_packages && let Some(from) = present.packages() {
+            let to = packages.as_ref().map(|release| release.revision.clone());
+            let to = to.or_else(|| revision(&next)).unwrap_or_default();
+            // Doma can bring a package set that isn't in the channel yet.
+            let read = known.take().filter(|read| read.to == to);
+            let read = read.or_else(|| read_news(&from, &to, None, at, world, watch).ok());
+            stop(watch)?;
+            list.extend(rough_differences(now, &from, read.as_ref(), places));
+            compare::arrange(&mut list);
+            known = read;
+        }
+        found.download = newer.as_ref().and_then(|build| {
+            let doma = download_size(build, world, watch)?;
+            let all = same_packages;
+            Some(Download { doma, all })
+        });
         stop(watch)?;
-        let build = newer.and_then(|build| build.name);
-        found.offer(build, next.to_bytes(), list);
-        // As long as it is still on the disk.
-        if trial::link(&places.state).exists()
-            && let Some(before) = Found::load(places)
-        {
-            found.remember(&before);
+        let doma = newer.as_ref().map(|build| found::Commit {
+            original: build.original.clone(),
+            commit: build.commit.clone(),
+        });
+        let name = newer.and_then(|build| build.name);
+        found.offer(name, Next { doma, packages }, list);
+        if let Some(before) = &before {
+            found.remember(before, trial::link(&places.state).exists());
         }
     }
+    found.read = known;
     found.save(places)?;
     Ok(found)
+}
+
+/// Downloads what the new versions are made of, writes the lock file for them, and says exactly what they change. That are
+/// some seventy megabytes, so it waits until the owner wants the new versions. Blocks, and the profile stays as it is.
+pub fn prepare(
+    now: &Now,
+    found: &mut Found,
+    places: &Places,
+    world: &dyn World,
+    watch: &dyn Watch,
+) -> Result<(), Error> {
+    found.can_be_taken(now.build, now.lock)?;
+    let Some(next) = found.next.clone().filter(|_| found.lock.is_none()) else {
+        return Ok(());
+    };
+    let present = match now.lock {
+        Some(lock) => Lock::parse(lock)?,
+        None => build_lock(&this_build(now.build, world, watch)?, world, watch)?,
+    };
+    let mut lock = match &next.doma {
+        Some(found::Commit { original, commit }) => {
+            let build = Build::at(original.clone(), commit.clone(), now.build);
+            build_lock(&build, world, watch)?
+        }
+        None => present.clone(),
+    };
+    if let Some(release) = &next.packages {
+        pin_packages(&mut lock, release, world, watch)?;
+    }
+    stop(watch)?;
+    if lock == present {
+        found.is_nothing();
+        found.save(places)?;
+        return found.can_be_taken(now.build, now.lock);
+    }
+    let doma = found.list.iter().find(|update| update.name == "doma");
+    let mut list: Vec<Update> = doma.cloned().into_iter().collect();
+    list.extend(differences(
+        now, &present, &lock, &next, found, places, world, watch,
+    )?);
+    compare::arrange(&mut list);
+    stop(watch)?;
+    found.is_exactly(lock.to_bytes(), list);
+    found.save(places)
 }
 
 fn stop(watch: &dyn Watch) -> Result<(), Error> {
@@ -217,6 +291,31 @@ struct Build {
     to: String,
     /// What it changes.
     news: Option<String>,
+}
+
+impl Build {
+    /// One that goes by its present name.
+    fn at(original: Value, commit: String, name: &str) -> Build {
+        Build {
+            name: None,
+            original,
+            commit,
+            from: name.into(),
+            to: name.into(),
+            news: None,
+        }
+    }
+
+    fn line(&self) -> Update {
+        Update {
+            name: "doma".into(),
+            title: "Doma".into(),
+            from: self.from.clone(),
+            to: self.to.clone(),
+            text: self.news.clone(),
+            ..Update::default()
+        }
+    }
 }
 
 /// What the build of a profile stands for, if that is a place that can be asked for newer versions.
@@ -351,14 +450,7 @@ fn this_build(build: &str, world: &dyn World, watch: &dyn Watch) -> Result<Build
             repository(&origin)
         ))
     })?;
-    Ok(Build {
-        name: None,
-        commit: commit.into(),
-        original: original(&origin),
-        from: build.into(),
-        to: build.into(),
-        news: None,
-    })
+    Ok(Build::at(original(&origin), commit.into(), build))
 }
 
 /// A newer version of the build that the profile names: the next release of the same repository, or what was added to its
@@ -561,9 +653,56 @@ pub fn lock_for(
     Ok(lock.to_bytes())
 }
 
+/// What stands for a build in a repository.
+fn place_of(build: &Build) -> Option<String> {
+    let text = |key: &str| build.original[key].as_str();
+    match text("type")? {
+        "github" => Some(format!(
+            "https://github.com/{}/{}",
+            text("owner")?,
+            text("repo")?
+        )),
+        _ => text("url").map(str::to_owned),
+    }
+}
+
+/// One file of a build, without downloading the build.
+fn file_of(
+    build: &Build,
+    path: &str,
+    world: &dyn World,
+    watch: &dyn Watch,
+) -> Result<Vec<u8>, Error> {
+    let place = place_of(build).unwrap_or_default();
+    let file = world.file(&place, &build.commit, path, watch)?;
+    file.ok_or_else(|| Error::Refused(format!("This Doma build can't be used: it has no {path}.")))
+}
+
+/// The versions that a build was made with, only to compare them. Nix wouldn't take this one: nobody has downloaded the
+/// build yet, so its hash isn't known.
+fn sketch(build: &Build, world: &dyn World, watch: &dyn Watch) -> Result<Lock, Error> {
+    let own = file_of(build, found::LOCK, world, watch)?;
+    let locked = json!({"rev": build.commit});
+    Lock::of_build(&own, build.original.clone(), locked)
+}
+
+/// How much the finished programs of a build are that aren't on this computer yet, in bytes. `None` if its source doesn't say.
+fn download_size(build: &Build, world: &dyn World, watch: &dyn Watch) -> Option<u64> {
+    let text = file_of(build, PROGRAMS, world, watch);
+    let text = text
+        .inspect_err(|error| tracing::info!(%error, "how large the newer Doma is"))
+        .ok()?;
+    let listed: Value = serde_json::from_slice(&text).ok()?;
+    let platform = format!("{}-linux", std::env::consts::ARCH);
+    let missing = listed.get(platform)?.as_object()?.iter();
+    let missing = missing.filter(|(path, _)| !Path::new(path).exists());
+    let sizes = missing.map(|(_, program)| program["fileSize"].as_u64());
+    let all: u64 = sizes.collect::<Option<Vec<u64>>>()?.iter().sum();
+    (all > 0).then_some(all)
+}
+
 /// Downloads a build and takes over the versions that it was made with.
 fn build_lock(build: &Build, world: &dyn World, watch: &dyn Watch) -> Result<Lock, Error> {
-    watch.say("Downloading Doma", None);
     let pinned = world.pin(&build.original, None, &build.commit, watch)?;
     let path = pinned.folder.join(found::LOCK);
     let own = std::fs::read(&path).map_err(|_| {
@@ -572,100 +711,244 @@ fn build_lock(build: &Build, world: &dyn World, watch: &dyn Watch) -> Result<Loc
     Lock::of_build(&own, build.original.clone(), pinned.locked)
 }
 
-/// Moves the package set of a lock to the newest version of its channel. Returns that version if NixOS lists it.
+/// The newest version in the channel of the package set, if it is newer than the one that comes with `next`. What was read
+/// about it is `known` afterwards.
 fn newest_packages(
-    lock: &mut Lock,
+    present: &Lock,
+    next: &Lock,
+    known: &mut Option<Read>,
+    at: Timestamp,
     world: &dyn World,
     watch: &dyn Watch,
 ) -> Result<Option<Release>, Error> {
-    let Some(packages) = lock.packages() else {
+    let (Some(from), Some(own)) = (present.packages(), next.packages()) else {
         return Ok(None);
     };
-    let Some(channel) = lock::channel(&packages.original) else {
+    let Some(channel) = lock::channel(&own.original) else {
         tracing::info!(
             "the package set of this Doma build follows no channel, so it changes only with the build"
         );
         return Ok(None);
     };
     let release = world.newest(&channel)?;
-    if packages.is_at(&release.revision) {
-        return Ok(Some(release));
-    }
-    watch.say("Downloading the list of new versions", None);
-    let pinned = world.pin(&packages.original, Some(&release), &release.revision, watch)?;
-    // A new Doma can be ahead of the channel. Nobody gets older versions as an update. An archive says nothing about its
-    // time, but it only ever comes from the channel itself.
-    let time = pinned.locked["lastModified"].as_i64().unwrap_or(0);
-    if pinned.locked["type"] != "tarball" && time <= packages.time() {
+    if own.is_at(&release.revision) {
         return Ok(None);
     }
-    lock.pin(&packages, &pinned.locked);
-    Ok(Some(release))
+    watch.say("Reading what is new", None);
+    // Another channel has a history of its own.
+    let same = lock::channel(&from.original).as_ref() == Some(&channel);
+    let read = match same {
+        true => read_news(&from, &release.revision, known.take(), at, world, watch),
+        false => only_the_time(&from, &release.revision, world, watch),
+    };
+    let read = match read {
+        Ok(read) => read,
+        Err(Error::Cancelled) => return Err(Error::Cancelled),
+        Err(error) => {
+            // They are newer all the same, as a channel only goes forward. It just isn't known what they are.
+            tracing::warn!(%error, "what has changed in nixpkgs");
+            return Ok(Some(release));
+        }
+    };
+    // A new Doma can be ahead of the channel. Nobody gets older versions as an update. An archive says nothing about its
+    // time, but it only ever comes from the channel itself.
+    let is_archive = own.locked["type"] == "tarball";
+    let newer = is_archive || read.time.is_some_and(|time| time > own.time());
+    *known = Some(read);
+    Ok(newer.then_some(release))
 }
 
-/// What the new versions change, in lines for the owner.
+/// Reads what people wrote about the changes since a version of the package set. What is `known` from the last look isn't
+/// asked for again.
+fn read_news(
+    from: &Input,
+    to: &str,
+    known: Option<Read>,
+    at: Timestamp,
+    world: &dyn World,
+    watch: &dyn Watch,
+) -> Result<Read, Error> {
+    let first = from.revision().unwrap_or_default();
+    let known = known.filter(|known| known.from == first && known.whole && known.time.is_some());
+    let mut read = match known {
+        Some(known) if known.to == to => return Ok(known),
+        Some(known) => known,
+        None => Read {
+            from: first.into(),
+            to: first.into(),
+            time: Some(from.time()),
+            whole: true,
+            news: News::default(),
+        },
+    };
+    let since = read.time.unwrap_or(0);
+    if !world::is_commit(&read.to) || at.as_second() - since > FAR {
+        return only_the_time(from, to, world, watch);
+    }
+    let commits = world.commits(Some(&read.to), to, watch)?;
+    let newest = commits.iter().find(|commit| commit.id == to);
+    read.time = newest.map(|commit| commit.time);
+    read.news.add(&commits);
+    read.to = to.into();
+    Ok(read)
+}
+
+/// For versions that lie too far apart to read everything in between.
+fn only_the_time(
+    from: &Input,
+    to: &str,
+    world: &dyn World,
+    watch: &dyn Watch,
+) -> Result<Read, Error> {
+    let commits = world.commits(None, to, watch)?;
+    Ok(Read {
+        from: from.revision().unwrap_or_default().into(),
+        to: to.into(),
+        time: commits.first().map(|commit| commit.time),
+        whole: false,
+        news: News::default(),
+    })
+}
+
+/// Pins the package set of a lock to a version of its channel.
+fn pin_packages(
+    lock: &mut Lock,
+    release: &Release,
+    world: &dyn World,
+    watch: &dyn Watch,
+) -> Result<(), Error> {
+    let Some(packages) = lock.packages() else {
+        return Ok(());
+    };
+    if packages.is_at(&release.revision) {
+        return Ok(());
+    }
+    let pinned = world.pin(&packages.original, Some(release), &release.revision, watch)?;
+    let time = pinned.locked["lastModified"].as_i64().unwrap_or(0);
+    // The look knew that already, unless nobody could tell it.
+    if pinned.locked["type"] == "tarball" || time > packages.time() {
+        lock.pin(&packages, &pinned.locked);
+    }
+    Ok(())
+}
+
+/// What the new versions change, in lines for the owner, by what people wrote about them.
+fn rough_differences(now: &Now, from: &Input, read: Option<&Read>, places: &Places) -> Vec<Update> {
+    let Some(read) = read.filter(|read| read.whole) else {
+        let day = |time: Option<i64>| {
+            let time = Timestamp::from_second(time.filter(|time| *time > 1_000_000_000)?);
+            Some(time.ok()?.strftime("%-d %B").to_string())
+        };
+        let time = read.and_then(|read| read.time);
+        return vec![Update {
+            name: PACKAGES.into(),
+            title: "Apps and the system".into(),
+            from: day(Some(from.time())).unwrap_or_else(|| "Older".into()),
+            to: day(time).unwrap_or_else(|| "Newer".into()),
+            text: Some("Update finds out which ones they are.".into()),
+            ..Update::default()
+        }];
+    };
+    let old = known_catalog(from, places);
+    let sides = compare::Sides {
+        old: old.as_ref(),
+        new: compare::New::Said(&read.news),
+        apps: now.apps,
+        running: now.running,
+        fixes: &read.news.fixes,
+    };
+    mark(sides.list(), now)
+}
+
+/// What a package set as a whole is called in the list.
+const PACKAGES: &str = "nixpkgs";
+
+/// Says which apps aren't on this computer.
+fn mark(mut list: Vec<Update>, now: &Now) -> Vec<Update> {
+    for update in &mut list {
+        update.elsewhere = now.apps.contains(&update.name) && !now.here.contains(&update.name);
+        if update.elsewhere && update.text.is_none() {
+            update.text = Some(
+                "Isn't on this computer. The ones that have it build it when they get the changes."
+                    .into(),
+            );
+        }
+    }
+    list
+}
+
+/// What the new versions change, in lines for the owner, by the list of everything that is in them.
 #[allow(clippy::too_many_arguments)]
 fn differences(
     now: &Now,
     present: &Lock,
     next: &Lock,
-    release: Option<&Release>,
-    newer: Option<&Build>,
+    wanted: &Next,
+    found: &Found,
     places: &Places,
     world: &dyn World,
     watch: &dyn Watch,
 ) -> Result<Vec<Update>, Error> {
-    let mut list = Vec::new();
-    if let Some(build) = newer {
-        list.push(Update {
-            name: "doma".into(),
-            title: "Doma".into(),
-            from: build.from.clone(),
-            to: build.to.clone(),
-            text: build.news.clone(),
-            ..Update::default()
-        });
-    }
     let (Some(from), Some(to)) = (present.packages(), next.packages()) else {
-        return Ok(list);
+        return Ok(Vec::new());
     };
     if from.locked == to.locked {
-        return Ok(list);
+        return Ok(Vec::new());
     }
-    let Some(new) = catalog(&to, release, places, world, watch)? else {
-        return Ok(list);
+    let Some(new) = catalog(&to, wanted.packages.as_ref(), places, world, watch)? else {
+        return Ok(Vec::new());
     };
-    // What is installed can also be seen in the running system.
-    let old = catalog(&from, None, places, world, watch).unwrap_or_else(|error| {
-        tracing::warn!(%error, "the versions before the update");
-        None
-    });
     stop(watch)?;
-    watch.say("Looking for security fixes", None);
-    let earlier = match &old {
-        Some(old) => old.revision(),
-        None => from.revision().unwrap_or_default(),
+    // What is installed can also be seen in the running system.
+    let old = known_catalog(&from, places);
+    let known = found
+        .read
+        .clone()
+        .filter(|read| read.whole && read.to == new.revision());
+    let read = match known {
+        Some(read) => Ok(read.news),
+        None => {
+            let earlier = old.as_ref().map(Catalog::revision).or(from.revision());
+            let commits = world.commits(earlier, new.revision(), watch);
+            commits.map(|commits| News::read(&commits))
+        }
     };
-    let messages = world.messages(earlier, new.revision(), from.time(), watch);
-    let messages = match messages {
-        Ok(messages) => messages,
+    let news = match read {
+        Ok(news) => news,
         Err(Error::Cancelled) => return Err(Error::Cancelled),
         // The new versions close the holes all the same. It just isn't known which.
         Err(error) => {
             tracing::warn!(%error, "which updates are security fixes");
-            Vec::new()
+            News::default()
         }
     };
     let sides = compare::Sides {
         old: old.as_ref(),
-        new: &new,
+        new: compare::New::Listed(&new),
         apps: now.apps,
         running: now.running,
-        fixes: &Fixes::read(messages.iter().map(String::as_str)),
+        fixes: &news.fixes,
     };
-    list.extend(sides.list());
-    compare::arrange(&mut list);
-    Ok(list)
+    Ok(mark(sides.list(), now))
+}
+
+/// Bytes in words: `45 MB`, `1.3 GB`.
+pub fn size(bytes: u64) -> String {
+    match bytes as f64 / 1e6 {
+        large if large >= 999.5 => format!("{:.1} GB", large / 1e3),
+        mega => format!("{:.0} MB", mega.max(1.0)),
+    }
+}
+
+/// The catalog of a version of the package set, if it is on this computer.
+fn known_catalog(packages: &Input, places: &Places) -> Option<Catalog> {
+    let known = [
+        places.cache.join(waiting(packages.revision()?)),
+        places.cache.join(crate::catalog::FILE),
+        places.shipped.join(crate::catalog::FILE),
+    ];
+    let mut known = known.iter().filter_map(|path| Catalog::open(path).ok());
+    known.find(|catalog| packages.is_at(catalog.revision()))
 }
 
 /// The catalog of one version of the package set: one that is here already, or a new one in the cache.
@@ -676,19 +959,13 @@ fn catalog(
     world: &dyn World,
     watch: &dyn Watch,
 ) -> Result<Option<Catalog>, Error> {
+    if let Some(known) = known_catalog(packages, places) {
+        return Ok(Some(known));
+    }
     let Some(revision) = packages.revision() else {
         return Ok(None);
     };
     let own = places.cache.join(waiting(revision));
-    let known = [
-        own.clone(),
-        places.cache.join(crate::catalog::FILE),
-        places.shipped.join(crate::catalog::FILE),
-    ];
-    let mut known = known.iter().filter_map(|path| Catalog::open(path).ok());
-    if let Some(catalog) = known.find(|catalog| packages.is_at(catalog.revision())) {
-        return Ok(Some(catalog));
-    }
     let earlier;
     let release = match release {
         Some(release) => release,
@@ -703,7 +980,7 @@ fn catalog(
             }
         }
     };
-    watch.say("Reading the list of new versions", None);
+    watch.say("Downloading what is new", None);
     let failed = |error: crate::catalog::make::Error| Error::Failed(error.to_string());
     let maker = match Catalog::newest(&places.shipped, &places.cache) {
         Ok(known) => Maker::after(&known),

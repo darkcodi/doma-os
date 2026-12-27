@@ -5,6 +5,7 @@ use super::*;
 use crate::offers::{self, Place};
 use doma_bus::types::BuildsAt;
 use doma_profile::{At, OFFICIAL_REPOSITORY, Origin, repository_address, repository_name};
+use doma_share::words::size;
 use jiff::{Timestamp, ZonedDateTime};
 
 /// What a menu can show without becoming a book.
@@ -12,6 +13,8 @@ const MOST: usize = 20;
 const MOST_BRANCHES: usize = 200;
 /// About the changes on a branch, in letters.
 const LONGEST_NEWS: usize = 160;
+/// Why something didn't work, in letters.
+const LONGEST_REASON: usize = 220;
 /// Said before somebody chooses that.
 const COMPILES: &str = "Update compiles Doma on this computer, which takes long.";
 
@@ -77,8 +80,10 @@ pub struct Newer {
     pub title: String,
     pub text: String,
     pub busy: bool,
-    /// How far the trial of the new version is.
+    /// How far the new version is on its way.
     pub percent: Option<u8>,
+    /// That can be stopped. `Some(false)` if somebody has done so already.
+    pub stop: Option<bool>,
     pub others: bool,
     pub check: bool,
     pub update: bool,
@@ -442,15 +447,17 @@ impl About {
                 ..Newer::default()
             })
         };
-        if self.taking {
-            let Some((doing, percent)) = &self.trying else {
-                return busy("Taking the new version", "You can go on working.".into());
+        if self.taking || self.getting.is_some() {
+            let title = "Getting the new version";
+            let Some(getting) = &self.getting else {
+                return busy(title, "You can go on working.".into());
             };
-            let mut newer = busy(
-                "Taking the new version",
-                format!("Doma tries it out first: {doing}. You can go on working."),
-            )?;
-            newer.percent = *percent;
+            let mut newer = match self.stopping {
+                true => busy(title, "Stopping.".into()),
+                false => busy(title, format!("{}. You can go on working.", getting.text)),
+            }?;
+            newer.percent = getting.percent;
+            newer.stop = Some(!self.stopping);
             return Some(newer);
         }
         if matches!(at, At::Commit(_)) {
@@ -505,23 +512,30 @@ impl About {
             newer.title += &format!(", but {whose} finished programs aren’t there yet.");
         }
         let news = update.text.as_deref().map(|text| cut(text, LONGEST_NEWS));
-        let text = match (update.tested, &self.trying) {
-            (true, _) => vec![news, checked],
-            // Updating waits for it, so nobody else has to.
-            (false, Some((doing, percent))) => {
-                newer.percent = *percent;
-                newer.update = true;
-                vec![news, Some(format!("Doma tries it out: {doing}."))]
-            }
-            (false, None) if updates.compiles => vec![Some(COMPILES.into()), checked],
-            (false, None) => {
-                let not_yet = "It hasn’t passed its test on this computer yet.";
-                vec![Some(not_yet.into()), checked]
-            }
+        // Other things that are newer come along, and nobody knows how much they are.
+        let download = match (updates.download, update.download) {
+            (Some(all), _) => Some(format!("The download is about {}.", size(all))),
+            (None, Some(doma)) => Some(format!(
+                "Doma’s part of the download is about {}.",
+                size(doma)
+            )),
+            (None, None) => None,
+        };
+        let text = if updates.compiles {
+            vec![Some(COMPILES.into()), checked]
+        } else if let Some(why) = &updates.trouble {
+            let why = cut(&plain(why), LONGEST_REASON);
+            let why = why.trim_end_matches('.');
+            let again = "Nothing has changed, and Update tries it again.";
+            vec![Some(format!(
+                "It didn’t work on this computer: {why}. {again}"
+            ))]
+        } else {
+            vec![news, download, checked]
         };
         let text: Vec<String> = text.into_iter().flatten().collect();
         newer.text = text.join(" ");
-        newer.update |= update.tested || updates.compiles;
+        newer.update = true;
         Some(newer)
     }
 
@@ -750,7 +764,11 @@ impl About {
     // Newer and other versions
 
     pub(super) fn check(&mut self) {
-        if !self.checking && !self.taking && self.running_place().is_some() {
+        if !self.checking
+            && !self.taking
+            && self.getting.is_none()
+            && self.running_place().is_some()
+        {
             self.note = None;
             self.checking = true;
             self.looking = None;
@@ -758,12 +776,20 @@ impl About {
         }
     }
 
-    /// Takes the newer version into the profile. Building it comes next.
+    /// Gets the newer version: downloads it, tries it out and takes it into the profile. Activating it comes next.
     pub(super) fn update(&mut self) {
-        if !self.checking && !self.taking {
+        if !self.checking && !self.taking && self.getting.is_none() {
             self.note = None;
             self.taking = true;
             self.ask_offers(offers::Ask::Update);
+        }
+    }
+
+    /// **Stop**, while the newer version is being downloaded and tried out. Nothing has changed by then.
+    pub(super) fn stop(&mut self) {
+        if let Some(job) = self.getting.as_ref().filter(|_| !self.stopping) {
+            self.stopping = true;
+            self.desk.ask(Why::Stop, Ask::Cancel(job.id.clone()));
         }
     }
 
@@ -842,8 +868,7 @@ impl About {
         }
     }
 
-    /// The job of [`offers::Ask::Look`] or [`offers::Ask::Update`] moved on, or the trial of what was found. Other windows
-    /// can begin one, too.
+    /// The job of [`offers::Ask::Look`] or [`offers::Ask::Update`] moved on. Other windows can begin one, too.
     pub(super) fn versions_moved(&mut self, job: Job) {
         let over = !matches!(job.state, JobState::Running | JobState::Waiting);
         let done = job.state == JobState::Done;
@@ -859,19 +884,24 @@ impl About {
             if was && job.state == JobState::Failed {
                 self.note = Some(error(job));
             }
-        } else if job.kind == "try-updates" {
-            self.trying = (!over).then(|| (plain(&job.text), job.percent));
-            if over {
-                self.ask_offers(offers::Ask::Updates);
+        } else if !over {
+            self.getting = Some(Job {
+                text: plain(&job.text),
+                ..job
+            });
+        } else {
+            self.getting = None;
+            self.stopping = false;
+            // Now it is known what is in it, or why it didn't work.
+            self.ask_offers(offers::Ask::Updates);
+            // Whoever stopped it knows that nothing has changed.
+            if !std::mem::take(&mut self.taking) || job.state == JobState::Cancelled {
+                return;
             }
-            // Whoever waits for it hears it from the update.
-            if job.state == JobState::Failed && !self.taking {
-                self.note = Some(error(job));
-            }
-        } else if over && std::mem::take(&mut self.taking) {
+            let is_said_below = matches!(job.code.as_deref(), Some("unfinished" | "not-together"));
             if done {
                 self.desk.ask_anew(Why::Build, Ask::Build);
-            } else if job.state == JobState::Failed {
+            } else if !is_said_below {
                 self.note = Some(error(job));
             }
         }

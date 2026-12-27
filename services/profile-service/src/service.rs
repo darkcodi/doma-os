@@ -431,6 +431,24 @@ impl Service {
         self.system.get_or_init(connect).await.as_ref()
     }
 
+    /// Whether every byte may cost the owner money, such as on the internet through a phone. NetworkManager finds that out by
+    /// itself most of the time, and the owner can tell it. Whatever Doma does without a click waits for another network.
+    pub async fn is_metered(&self) -> bool {
+        const NETWORK: &str = "org.freedesktop.NetworkManager";
+        /// `NM_METERED_YES` and `NM_METERED_GUESS_YES`
+        const COSTS: [u32; 2] = [1, 3];
+        let Some(bus) = self.system_bus().await else {
+            return false;
+        };
+        let asked = async {
+            let path = "/org/freedesktop/NetworkManager";
+            let network = zbus::Proxy::new(bus, NETWORK, path, NETWORK).await?;
+            network.get_property::<u32>("Metered").await
+        };
+        // Without NetworkManager, nobody knows.
+        asked.await.is_ok_and(|metered| COSTS.contains(&metered))
+    }
+
     /// The bus, if somebody there has this name or can be started for it. Doma without NixOS has no helpers: on a
     /// developer's computer and in some tests.
     pub async fn helper(&self, name: doma_bus::types::Name) -> Result<Option<zbus::Connection>> {

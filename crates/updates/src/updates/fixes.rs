@@ -3,10 +3,11 @@
 //! nixpkgs describes each change in one line that begins with the package: `curl: 8.17.0 -> 8.18.0`. A change that closes a
 //! security hole names it, by its number in one of the public lists.
 
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The security fixes of one package.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Fix {
     /// The holes that are closed, by their numbers.
     pub holes: BTreeSet<String>,
@@ -24,22 +25,26 @@ impl Fix {
 }
 
 /// Fixes by the name of the package, as the messages write it.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Fixes(BTreeMap<String, Fix>);
 
 impl Fixes {
     /// Reads the messages of all commits between two versions of nixpkgs.
     pub fn read<'a>(messages: impl IntoIterator<Item = &'a str>) -> Fixes {
-        let mut fixes: BTreeMap<String, Fix> = BTreeMap::new();
+        let mut fixes = Fixes::default();
+        fixes.add(messages);
+        fixes
+    }
+
+    pub(super) fn add<'a>(&mut self, messages: impl IntoIterator<Item = &'a str>) {
         for message in messages {
             let Some((names, holes)) = fix(message) else {
                 continue;
             };
             for name in names {
-                fixes.entry(name).or_default().holes.extend(holes.clone());
+                self.0.entry(name).or_default().holes.extend(holes.clone());
             }
         }
-        Fixes(fixes)
     }
 
     /// The fix for a package, by its name in nixpkgs and the version it has afterwards. `openssl` 3.5.9 also is
@@ -79,8 +84,8 @@ impl Fixes {
     }
 }
 
-/// The packages and holes of one message, if it is about a fix.
-fn fix(message: &str) -> Option<(Vec<String>, BTreeSet<String>)> {
+/// What stands before and after the colon of a message, if it is about a package.
+pub(super) fn change_of(message: &str) -> Option<(&str, &str)> {
     let subject = message.lines().next()?.trim();
     // `[Backport release-26.11] curl: …`
     let subject = match subject.strip_prefix('[') {
@@ -88,12 +93,27 @@ fn fix(message: &str) -> Option<(Vec<String>, BTreeSet<String>)> {
         None => subject,
     };
     let (names, change) = subject.split_once(':')?;
-    let change = change.trim().to_ascii_lowercase();
+    let is_package = !names.starts_with("Revert") && !names.contains("nixos/");
+    is_package.then_some((names, change.trim()))
+}
+
+/// The names of the packages in front of the colon.
+pub(super) fn names_of(names: &str) -> Vec<String> {
+    spelled_out(names)
+        .iter()
+        .map(|name| name.trim().rsplit('.').next().unwrap_or_default())
+        .map(|name| name.strip_suffix("-unwrapped").unwrap_or(name).to_owned())
+        .filter(|name| !name.is_empty() && !name.contains([' ', '/']))
+        .collect()
+}
+
+/// The packages and holes of one message, if it is about a fix.
+fn fix(message: &str) -> Option<(Vec<String>, BTreeSet<String>)> {
+    let (names, change) = change_of(message)?;
+    let change = change.to_ascii_lowercase();
     // Saying that a hole is there doesn't close it, and neither does cleaning up after a fix.
     let other = ["known", "insecure", "obsolete", "revert"];
-    if names.starts_with("Revert")
-        || names.contains("nixos/")
-        || other.iter().any(|word| change.contains(word))
+    if other.iter().any(|word| change.contains(word))
         || ["remove", "drop"]
             .iter()
             .any(|word| change.starts_with(word))
@@ -112,12 +132,7 @@ fn fix(message: &str) -> Option<(Vec<String>, BTreeSet<String>)> {
     if holes.is_empty() && !said.iter().any(|words| lower.contains(words)) {
         return None;
     }
-    let names: Vec<String> = spelled_out(names)
-        .iter()
-        .map(|name| name.trim().rsplit('.').next().unwrap_or_default())
-        .map(|name| name.strip_suffix("-unwrapped").unwrap_or(name).to_owned())
-        .filter(|name| !name.is_empty() && !name.contains([' ', '/']))
-        .collect();
+    let names = names_of(names);
     (!names.is_empty()).then_some((names, holes))
 }
 

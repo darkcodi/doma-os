@@ -313,6 +313,53 @@ async fn a_computer_that_does_it_alone_stops_only_for_questions_and_restarts() {
     assert!(!helper.calls().iter().any(|call| call == "switch next-boot"));
 }
 
+/// NetworkManager, as far as the service asks it.
+struct Network(std::sync::Arc<std::sync::atomic::AtomicU32>);
+
+#[zbus::interface(name = "org.freedesktop.NetworkManager")]
+impl Network {
+    #[zbus(property)]
+    fn metered(&self) -> u32 {
+        self.0.load(std::sync::atomic::Ordering::Relaxed)
+    }
+}
+
+/// The owner may be on the internet through a phone (docs/DECISIONS.md).
+#[tokio::test]
+async fn where_every_byte_costs_nothing_is_asked_without_a_click() {
+    let mut two = Two::with(PROFILE).await;
+    two.there("Krita", "firefox", "krita");
+    let metered = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(3));
+    let network = two.computer.other().await;
+    let place = "/org/freedesktop/NetworkManager";
+    let its_place = network.object_server();
+    let stand_in = Network(std::sync::Arc::clone(&metered));
+    its_place.at(place, stand_in).await.unwrap();
+    let name = "org.freedesktop.NetworkManager";
+    network.request_name(name).await.unwrap();
+    two.computer.start().await;
+    let connected = || network.emit_signal(None::<&str>, place, name, "StateChanged", &70_u32);
+    // By the time it answers, it follows the network.
+    two.computer.status().await;
+    connected().await.unwrap();
+    assert_eq!(two.computer.status().await.looked, None);
+    // At home again. The first signal can come before the service listens.
+    metered.store(4, std::sync::atomic::Ordering::Relaxed);
+    let service = two.computer.proxy().await;
+    in_time(async {
+        loop {
+            connected().await.unwrap();
+            let status = in_time(service.status()).await.unwrap();
+            let status: doma_bus::types::Status = serde_json::from_str(&status).unwrap();
+            if status.looked.is_some() {
+                assert_eq!(status.incoming[0].versions, 1);
+                break;
+            }
+        }
+    })
+    .await;
+}
+
 #[tokio::test]
 async fn getting_changes_waits_for_the_end_of_a_visit() {
     let mut two = Two::with(PROFILE).await;

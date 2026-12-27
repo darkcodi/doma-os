@@ -119,23 +119,19 @@ fn it_looks_like_the_design() {
 }
 
 #[test]
-fn a_newer_doma_shows_at_once_and_how_far_its_trial_is() {
-    let offers = offered();
-    offers.with(|fake| fake.updates.as_mut().unwrap().list[0].tested = false);
-    let (mut app, service) = start_with(Fake::default(), offers, &[]);
-    let trial = json!({
-        "id": "try-1", "kind": "try-updates", "state": "running", "text": "Downloading Settings", "percent": 40,
+fn a_newer_doma_on_its_way_shows_how_far_it_is_and_a_button_to_stop() {
+    let (mut app, service) = start_with(Fake::default(), offered(), &[]);
+    let getting = json!({
+        "id": "update-1", "kind": "update", "state": "running", "text": "Downloading, 52 MB of 130 MB", "percent": 40,
     });
-    service.tell(News::Job(serde_json::from_value(trial).unwrap()));
+    service.tell(News::Job(serde_json::from_value(getting).unwrap()));
     app.wait();
-    picture(&mut app, "about-trying");
-    assert_eq!(app.node("about.newer").name, "Doma 1.0.1 is available");
+    picture(&mut app, "about-getting");
+    assert_eq!(app.node("about.newer").name, "Getting the new version");
     let text = app.node("about.newer-text").name;
-    assert!(
-        text.ends_with("Doma tries it out: Downloading Settings."),
-        "{text}"
-    );
-    assert!(app.has("about.trying") && !app.node("about.update").disabled);
+    assert!(text.starts_with("Downloading, 52 MB of 130 MB."), "{text}");
+    assert!(app.has("about.getting") && !app.has("about.update"));
+    assert!(!app.node("about.stop").disabled);
 }
 
 #[test]
@@ -144,7 +140,6 @@ fn a_doma_without_finished_programs_says_so_before_the_click() {
     offers.with(|fake| {
         let updates = fake.updates.as_mut().unwrap();
         updates.compiles = true;
-        updates.list[0].tested = false;
     });
     let (mut app, _) = start_with(Fake::default(), offers, &[]);
     picture(&mut app, "about-compiles");

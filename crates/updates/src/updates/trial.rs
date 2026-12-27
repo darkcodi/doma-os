@@ -1,20 +1,18 @@
-//! Tries new versions out before anybody is offered them.
+//! Tries new versions out before they get into the profile. This downloads all of them, so it waits for the owner's click.
 //!
 //! The whole system is built, with the owner's setup and the hardware settings of this computer. So this finds a package that
 //! no longer builds, a setting that a new version doesn't know, and two parts that don't fit together. Then every app is
-//! started for a moment, apart from the owner's session and files. An app that crashes at once, or misses a library, isn't
-//! offered as an update.
-//!
-//! When the owner takes the update, all of it is on the disk already.
+//! started for a moment, apart from the owner's session and files. If one of them crashes at once, or misses a library,
+//! nothing changes.
 
 use super::run::command;
-use super::{Error, Inside, Proposal, Watch, inside, stop};
+use super::{Error, Inside, Proposal, Watch, inside, size, stop};
 use crate::Catalog;
 use doma_activation_helper::flake::{Flake, Machine};
-use doma_activation_helper::nix::Nix;
+use doma_activation_helper::nix::{Nix, Progress};
 use doma_activation_helper::places::Units;
 use doma_profile::Profile;
-use doma_snapshot::{Computer, Options, Snapshot, Source, resolve_with};
+use doma_snapshot::{Computer, Limits, Options, Snapshot, Source, Wanted, resolve_with};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
@@ -59,42 +57,79 @@ pub fn link(state: &Path) -> PathBuf {
     state.join("tried-update")
 }
 
-/// Builds and starts what a look has found. An error of the kind [`Error::Refused`] means that the new versions don't work
+/// How far the download of everything is. Nix does it in several runs.
+struct Downloading<'a> {
+    watch: &'a dyn Watch,
+    /// All of it, if somebody could say, in bytes.
+    all: Option<u64>,
+    /// What the runs before this one have brought.
+    before: u64,
+    now: u64,
+}
+
+impl Downloading<'_> {
+    fn next_run(&mut self) {
+        self.before += std::mem::take(&mut self.now);
+    }
+
+    fn say(&mut self, now: &Progress) {
+        self.now = self.now.max(now.downloaded);
+        let done = self.before + self.now;
+        match self.all.filter(|all| *all > 0) {
+            // Nix answers questions about packages with some bytes, too.
+            Some(all) if now.text.starts_with("Downloading") => {
+                let done = done.min(all);
+                let text = format!("Downloading, {} of {}", size(done), size(all));
+                let percent = (u128::from(done) * 100 / u128::from(all)) as u8;
+                self.watch.say(&text, Some(percent));
+            }
+            _ => self.watch.say(&now.text, now.percent),
+        }
+    }
+}
+
+/// Builds and starts what a look has found. Doma itself is only compiled if `compile` says so. An error of the kind [`Error::Refused`] means that the new versions don't work
 /// together, and says why. [`Error::Unfinished`] means that Doma would have to be compiled first. Dropping the future ends
 /// everything.
 pub async fn try_out(
     bench: &Bench<'_>,
     found: &super::Found,
+    compile: bool,
     watch: &dyn Watch,
 ) -> Result<Tried, Error> {
     let proposal = found
         .candidate()
         .ok_or_else(|| Error::Refused("Everything is up to date.".into()))?;
-    watch.say("Working out the new versions", None);
+    watch.say("Working out what is needed", None);
     let folder = Folder::new(bench.state)?;
     let frozen = freeze(bench, proposal, &folder.0);
     let (snapshot, flake) = frozen.await?;
     stop(watch)?;
     let plan = bench.nix.evaluate(&flake).await.map_err(of_nix)?;
     stop(watch)?;
-    watch.say("Building the new versions", None);
+    let mut downloading = Downloading {
+        watch,
+        all: bench.nix.download_size(&plan).await,
+        before: 0,
+        now: 0,
+    };
+    stop(watch)?;
     let keep_at = link(bench.state);
-    let progress = |now: doma_activation_helper::nix::Progress| watch.say(&now.text, now.percent);
     // Whoever uses the source in a folder has chosen to compile it.
-    let from_a_folder = local_build(bench.state).is_some();
-    if !from_a_folder
-        && !bench
+    let compile = compile || local_build(bench.state).is_some();
+    if !compile {
+        let programs = bench
             .nix
-            .download_programs(&plan, progress)
-            .await
-            .map_err(of_nix)?
-    {
-        return Err(Error::Unfinished);
+            .download_programs(&plan, |now| downloading.say(&now));
+        if !programs.await.map_err(of_nix)? {
+            return Err(Error::Unfinished);
+        }
     }
     stop(watch)?;
+    downloading.next_run();
     let system = bench
         .nix
-        .build(&plan, Some(&keep_at), progress)
+        .build(&plan, Some(&keep_at), |now| downloading.say(&now))
         .await
         .map_err(of_nix)?;
     stop(watch)?;
@@ -156,6 +191,8 @@ async fn freeze(
     let store = bench.state.join("snapshots");
     let ssh_key = bench.ssh_key.map(Path::to_owned);
     let local = local_build(bench.state);
+    // The Doma of a fork can still have to come over the network. Dropping this future ends that, too.
+    let (wanted, _kept) = Wanted::while_kept().map_err(Error::io(bench.state))?;
     let work = tokio::task::spawn_blocking(move || {
         lay_out(&profile, &copy)?;
         proposal.write(&copy)?;
@@ -175,6 +212,10 @@ async fn freeze(
             },
             build: local.as_deref(),
             ssh_key: ssh_key.as_deref(),
+            limits: Limits {
+                wanted,
+                ..Limits::default()
+            },
             ..Options::default()
         };
         // A profile that can't be read right now says nothing about the new versions.
@@ -405,12 +446,12 @@ fn judge(status: ExitStatus, said: &str) -> Result<(), String> {
 }
 
 /// Keeps the result of a test in what was found, for the owner to see.
-pub fn note(found: &mut super::Found, result: &Result<Tried, Error>, apps: &[String]) {
+pub fn note(found: &mut super::Found, result: &Result<Tried, Error>) {
     match result {
-        Ok(tried) => found.passed(&tried.apps, apps),
+        Ok(_) => found.passed(),
         Err(Error::Refused(why)) => found.failed(why),
         Err(Error::Unfinished) => found.unfinished(),
-        // Nothing is known about versions that couldn't be tried. The next look tries them again.
+        // Nothing is known about versions that couldn't be tried, or if the owner has stopped it.
         Err(_) => {}
     }
 }

@@ -1377,7 +1377,7 @@ fn lock_of(commit: &str) -> String {
 mod world {
     use super::{RELEASED, Release, input};
     use doma_updates::catalog::make::Package;
-    use doma_updates::updates::world::{Entry, Latest, Pinned, Release as Version};
+    use doma_updates::updates::world::{Commit, Entry, Latest, Pinned, Release as Version};
     use doma_updates::updates::{Error, Watch, World};
     use serde_json::Value;
 
@@ -1417,7 +1417,10 @@ mod world {
         ) -> Result<(), Error> {
             unreachable!("nobody looks for updates")
         }
-        fn messages(&self, _: &str, _: &str, _: i64, _: &dyn Watch) -> Result<Vec<String>, Error> {
+        fn commits(&self, _: Option<&str>, _: &str, _: &dyn Watch) -> Result<Vec<Commit>, Error> {
+            unreachable!("nobody looks for updates")
+        }
+        fn file(&self, _: &str, _: &str, _: &str, _: &dyn Watch) -> Result<Option<Vec<u8>>, Error> {
             unreachable!("nobody looks for updates")
         }
     }

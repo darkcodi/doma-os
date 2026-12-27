@@ -83,15 +83,16 @@ async fn only_tested_versions_are_taken() {
     let updates = shown(&computer).await;
     assert_eq!(updates.checked.as_deref(), Some("2026-12-24T14:05:00Z"));
     assert!(updates.list[0].security && !updates.list[0].tested);
+    // Nobody can try them out here, because there is no Nix that works.
+    script(&computer, "nix", "echo 'error: out of order' >&2; exit 1");
     let job = in_time(service.update()).await.unwrap();
     let failed = listener.end_of(&job).await;
-    assert!(failed.error.unwrap().contains("tested"));
+    assert!(failed.error.unwrap().contains("out of order"));
+    assert_eq!(failed.code.as_deref(), Some("not-together"));
     assert_eq!(computer.read(".config/doma/flake.lock"), old);
-
-    // Its finished programs aren't there. That is the only thing that needs no test.
-    let unfinished = found(&old, false).replacen('{', "{\"compiles\":true,", 1);
-    computer.write(state, unfinished);
-    assert!(shown(&computer).await.compiles);
+    // Every window can say why.
+    let trouble = shown(&computer).await.trouble.unwrap();
+    assert!(trouble.contains("out of order"), "{trouble}");
 
     computer.write(state, found(&old, true));
     let job = in_time(service.update()).await.unwrap();
@@ -157,6 +158,14 @@ async fn nobody_waits_for_a_repository_that_doesnt_answer() {
     assert!(text.contains("127.0.0.1"), "{text}");
 }
 
+/// Puts a stand-in for a program in front of the real one.
+fn script(computer: &Computer, name: &str, text: &str) {
+    let path = computer.outside("bin").join(name);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, format!("#!/bin/sh\n{text}\n")).unwrap();
+    std::fs::set_permissions(&path, PermissionsExt::from_mode(0o755)).unwrap();
+}
+
 /// Stand-ins for Git and Nix: Doma's repository with its releases 1.0 and 1.1, and what Nix downloads from there. Git
 /// does everything else as always.
 fn network(computer: &Computer) {
@@ -194,11 +203,156 @@ fn network(computer: &Computer) {
             ),
         ),
     ] {
-        let path = computer.outside("bin").join(name);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
-        std::fs::set_permissions(&path, PermissionsExt::from_mode(0o755)).unwrap();
+        self::script(computer, name, &script);
     }
+}
+
+const SYSTEM: &str = "/nix/store/2zwi6bgrgmvrb4z318v1xwxyv4rm8fl6-nixos-system";
+
+/// A fork with something new on its branch, and a Nix that writes down what it is asked. As long as the file `slow` is there,
+/// its downloads never end. Returns the older commit and the newer one.
+fn fork(computer: &Computer) -> [String; 2] {
+    let at = |name: &str| computer.outside(name).display().to_string();
+    let source = computer.outside("source");
+    std::fs::create_dir_all(source.join("nix")).unwrap();
+    let git = |words: &[&str]| common::git(&source, words);
+    git(&["init", "--quiet", "--initial-branch", "main"]);
+    git(&["config", "uploadpack.allowFilter", "true"]);
+    let commit = |message: &str| {
+        git(&["add", "--all"]);
+        git(&["commit", "--quiet", "--message", message]);
+        git(&["rev-parse", "HEAD"]).trim().to_owned()
+    };
+    // No channel, so nobody is asked about newer packages.
+    let own: Value = serde_json::from_str(&lock(REVISIONS[0])).unwrap();
+    let own = json!({
+        "nodes": {"nixpkgs": own["nodes"]["nixpkgs"], "root": {"inputs": {"nixpkgs": "nixpkgs"}}},
+        "root": "root", "version": 7,
+    });
+    std::fs::write(source.join("flake.nix"), "{ }").unwrap();
+    std::fs::write(source.join("flake.lock"), own.to_string()).unwrap();
+    let old = commit("Doma");
+    let program = json!({"narHash": "sha256-A", "narSize": 9, "fileSize": 130_000_000});
+    let platform = format!("{}-linux", std::env::consts::ARCH);
+    let programs = json!({platform: {"/nix/store/x-doma": program}});
+    std::fs::write(source.join("nix/programs.json"), programs.to_string()).unwrap();
+    let new = commit("Bigger icons");
+    // The real Git, which finds the fork on this computer.
+    let path = std::env::var_os("PATH").unwrap();
+    let mut programs = std::env::split_paths(&path).map(|folder| folder.join("git"));
+    let program = programs.find(|git| git.is_file()).unwrap();
+    let git = format!(
+        "export GIT_ALLOW_PROTOCOL=file\nexec '{}' -c 'url.file://{}.insteadOf=https://git.example.org/mira/doma' \"$@\"",
+        program.display(),
+        source.display()
+    );
+    script(computer, "git", &git);
+    let pinned = json!({
+        "hash": "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+        "locked": {"type": "git", "url": "https://git.example.org/mira/doma", "rev": new},
+        "storePath": source,
+    });
+    let nix = format!(
+        "echo \"$*\" >> '{asked}'\n\
+         case \"$*\" in\n\
+         *prefetch*) echo '{pinned}';;\n\
+         eval*) echo '\"{SYSTEM}.drv\"';;\n\
+         *--dry-run*) echo '[]';;\n\
+         build*) if [ -e '{slow}' ]; then sleep 1000 & echo $! > '{begun}'; wait; fi\n\
+         echo '[{{\"outputs\":{{\"out\":\"{SYSTEM}\"}}}}]';;\n\
+         path-info*|store*) ;;\n\
+         *) echo \"error: not expected: $*\" >&2; exit 1;; esac",
+        asked = at("asked"),
+        slow = at("slow"),
+        begun = at("begun"),
+    );
+    script(computer, "nix", &nix);
+    [old, new]
+}
+
+/// The owner may be on the internet through a phone (docs/DECISIONS.md).
+#[tokio::test]
+async fn a_check_only_asks_and_an_update_can_be_stopped() {
+    let mut computer = Computer::empty().await;
+    let [first, second] = fork(&computer);
+    let build = "https://git.example.org/mira/doma#main";
+    let profile = common::PROFILE.replace("\"1.0\"", &format!("{build:?}"));
+    computer.write(".config/doma/doma.toml", &profile);
+    let mut old: Value = serde_json::from_str(&lock(&first)).unwrap();
+    let address = json!({"type": "git", "url": "https://git.example.org/mira/doma", "ref": "main"});
+    old["nodes"]["doma"]["original"] = address;
+    old["nodes"]["nixpkgs"] =
+        serde_json::from_str::<Value>(&lock(REVISIONS[0])).unwrap()["nodes"]["nixpkgs"].clone();
+    computer.write(".config/doma/flake.lock", old.to_string());
+    computer.start().await;
+    let helper = Activation::default();
+    let _helper = helper.on(&computer).await;
+    let service = computer.proxy().await;
+    let mut listener = computer.listen().await;
+    let asked = || std::fs::read_to_string(computer.outside("asked")).unwrap_or_default();
+    let is_ended = |job: &doma_bus::types::Job| job.state != JobState::Running;
+
+    let job = in_time(service.look_for_updates()).await.unwrap();
+    let done = listener.end_of(&job).await;
+    assert_eq!(done.state, JobState::Done, "{done:?}");
+    let found = shown(&computer).await;
+    let doma = &found.list[0];
+    assert_eq!((&*doma.name, &*doma.to), ("doma", &second[..7]));
+    assert_eq!(found.download, Some(130_000_000));
+    // The running system is on the disk. Nothing else was asked, and nothing goes on after it.
+    let only_looked = |asked: &str| asked.lines().all(|line| line.starts_with("path-info"));
+    assert!(only_looked(&asked()), "{}", asked());
+
+    std::fs::write(computer.outside("slow"), "").unwrap();
+    let made = std::process::Command::new("mkfifo")
+        .arg(computer.outside("begun"))
+        .status();
+    assert!(made.unwrap().success());
+    let job = in_time(service.update()).await.unwrap();
+    // Whoever opens it waits until the stand-in has begun.
+    let begun = computer.outside("begun");
+    let (tell, told) = tokio::sync::oneshot::channel();
+    std::thread::spawn(move || tell.send(std::fs::read_to_string(begun).unwrap()));
+    let sleeper = tokio::select! {
+        sleeper = told => sleeper.unwrap(),
+        ended = listener.end_of(&job) => panic!("{ended:?}\n{}", asked()),
+    };
+    // Another window that wants the same waits for the same job.
+    assert_eq!(in_time(service.update()).await.unwrap(), job);
+    in_time(service.cancel(&job)).await.unwrap();
+    let stopped = listener.end_of(&job).await;
+    assert!(is_ended(&stopped));
+    assert_eq!((stopped.state, stopped.error), (JobState::Cancelled, None));
+    // Everything is as before the click.
+    assert_eq!(computer.read(".config/doma/flake.lock"), old.to_string());
+    assert_eq!(computer.doma_toml(), profile);
+    assert!(computer.status().await.pending.is_empty());
+    let after = shown(&computer).await;
+    assert_eq!((&after.trouble, after.compiles), (&None, false));
+    assert_eq!((&after.list, after.download), (&found.list, found.download));
+    assert!(helper.calls().is_empty());
+    let sleeper = std::path::Path::new("/proc").join(sleeper.trim());
+    in_time(async {
+        while std::fs::read_to_string(sleeper.join("stat")).is_ok_and(|it| !it.contains(") Z ")) {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await;
+
+    // It can be started again, and what is here by now isn't downloaded twice.
+    std::fs::remove_file(computer.outside("slow")).unwrap();
+    let job = in_time(service.update()).await.unwrap();
+    let done = listener.end_of(&job).await;
+    assert_eq!(done.state, JobState::Done, "{done:?}");
+    assert_eq!(asked().matches("prefetch").count(), 1);
+    let now: Value = serde_json::from_str(&computer.read(".config/doma/flake.lock")).unwrap();
+    assert_eq!(now["nodes"]["doma"]["locked"]["rev"], *second);
+    // It was made ready before it got into the profile.
+    let status = computer
+        .status_until(|status| status.pending.iter().any(|p| p.snapshot.is_some()))
+        .await;
+    assert_eq!(status.pending[0].difference.key, "lock");
+    assert_eq!(helper.calls(), ["prepare"]);
 }
 
 /// **Change…** and **Other versions…** in About Doma only name another build. The lock file says which code it is, so it

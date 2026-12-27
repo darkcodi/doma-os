@@ -78,6 +78,9 @@ fn heading(window: &Window) -> View {
         Some(percent) => parts::percent("updates.progress", &window.title, percent),
         None => button("updates.check", "Check now").enabled(window.can_check),
     };
+    let stop = window
+        .stop
+        .map(|can| button("updates.stop", "Stop").enabled(can));
     row([
         icon("updates", 32.0),
         column([
@@ -86,7 +89,9 @@ fn heading(window: &Window) -> View {
         ])
         .grow(),
         right,
-    ])
+    ]
+    .into_iter()
+    .chain(stop))
     .gap(12.0)
     .rigid()
 }
@@ -105,8 +110,8 @@ fn list(app: &UpdatesApp, window: &Window, cx: &ViewCx) -> View {
         .columns(&columns)
         .show(cx, |at| {
             let line = &window.rows[at];
-            // All that is tested goes in together, so nobody can take a tick away.
-            let tick = check_box(format!("updates.tick.{}", line.name), "", line.goes_in)
+            // They are tested together and go in together, so nobody can take a tick away.
+            let tick = check_box(format!("updates.tick.{}", line.name), "", true)
                 .name(format!("{} goes in", line.title))
                 .disabled(true)
                 .width(13.0);

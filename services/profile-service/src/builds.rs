@@ -152,6 +152,20 @@ pub struct Ready {
     pub made: String,
 }
 
+impl Ready {
+    fn of(prepared: &Prepared) -> Ready {
+        Ready {
+            snapshot: prepared.snapshot.clone(),
+            prepared: prepared.id.clone(),
+            system: prepared.system.clone().into(),
+            needs_restart: prepared.needs_restart,
+            reasons: prepared.reasons.clone(),
+            waits_since: None,
+            made: timestamp(),
+        }
+    }
+}
+
 type Systems = BTreeMap<String, Ready>;
 
 fn systems_path(places: &Places) -> PathBuf {
@@ -627,6 +641,12 @@ pub async fn build(service: &Arc<Service>) -> Result<String> {
         // It may have ended a moment ago, which is just as good.
         let _ = service.jobs.cancel(&going.job);
     }
+    let ready = systems(&service.places).remove(&key);
+    if let Some(ready) = ready.filter(|ready| ready.system.exists()) {
+        // Such as after an update, which was built before it got into the profile.
+        let result = json!({"snapshot": ready.snapshot});
+        return Ok(service.jobs.done("build", "Ready to activate", result));
+    }
     let text = match not_active(&service.places, &loaded)?.as_slice() {
         [] => "Building your system".to_owned(),
         [one] => format!("Building: {}", one.text),
@@ -700,15 +720,7 @@ pub async fn build_now(service: &Arc<Service>, job: &Handle, wanted: &Wanted) ->
     let prepared = job
         .unless_cancelled(prepare(service, job, &wanted.snapshot, &wanted.machine))
         .await?;
-    let ready = Ready {
-        snapshot: prepared.snapshot.clone(),
-        prepared: prepared.id.clone(),
-        system: prepared.system.clone().into(),
-        needs_restart: prepared.needs_restart,
-        reasons: prepared.reasons.clone(),
-        waits_since: None,
-        made: timestamp(),
-    };
+    let ready = Ready::of(&prepared);
     let key = wanted.key.clone();
     service
         .apart(move |service| {
@@ -726,9 +738,20 @@ fn no_helper() -> Failure {
     )
 }
 
+/// Notes that the system of a snapshot is ready, if it is the one that the present profile leads to.
+pub fn is_ready(service: &Service, snapshot: &str, prepared: &Prepared) -> Result<()> {
+    let wanted = wanted(service)?;
+    if wanted.snapshot.id == snapshot {
+        remember(&service.places, |systems| {
+            systems.insert(wanted.key, Ready::of(prepared));
+        })?;
+    }
+    Ok(())
+}
+
 /// Has the activation helper make a system ready. Dropping this stops it, because the helper stops when the connection
 /// of whoever asked is gone.
-async fn prepare(
+pub async fn prepare(
     service: &Arc<Service>,
     job: &Handle,
     snapshot: &Snapshot,

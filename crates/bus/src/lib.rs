@@ -152,9 +152,12 @@ pub trait Profile {
     fn try_app(&self, app: &str) -> zbus::Result<String>;
     /// What the last look for updates found, without looking again. Returns [`types::Updates`].
     fn updates(&self) -> zbus::Result<String>;
-    /// Looks for security fixes and newer versions. Returns a job ID.
+    /// Looks for security fixes and newer versions. Returns a job ID. Downloads nothing but the answer.
     fn look_for_updates(&self) -> zbus::Result<String>;
-    /// Takes the tested update into the profile. Returns a job ID. Nothing is built yet: ask for `build`.
+    /// Downloads what the last look has found, tries it out, and takes it into the profile. Returns a job ID, and the same one
+    /// to whoever asks while that goes on. Until it is done nothing has changed, and `cancel` ends it. Its code is
+    /// `not-together` if the new versions didn't pass, and `unfinished` if Doma would have to be compiled: asking once more
+    /// does that. Afterwards ask for `build`, which has nothing left to do most of the time.
     fn update(&self) -> zbus::Result<String>;
     /// Returns [`types::Repository`]: whether an address can be reached, and whether strangers can read it.
     fn check_repository(&self, address: &str) -> zbus::Result<String>;

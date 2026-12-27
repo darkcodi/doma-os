@@ -358,6 +358,13 @@ impl Work {
         self.look();
     }
 
+    /// What was begun was stopped before anything had changed.
+    pub fn stopped(&mut self) {
+        self.rebuild = None;
+        self.doing = None;
+        self.look();
+    }
+
     /// What was begun is done, and shows with the next look.
     pub fn settle(&mut self) {
         let until = Some(self.look());

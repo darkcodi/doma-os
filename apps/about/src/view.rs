@@ -29,6 +29,7 @@ pub mod ids {
     pub const VERSIONS: &str = "about.versions";
     pub const CHECK: &str = "about.check";
     pub const UPDATE: &str = "about.update";
+    pub const STOP: &str = "about.stop";
 
     pub const OFFICIAL: &str = "origin.official";
     pub const MAIN: &str = "origin.main";
@@ -361,6 +362,9 @@ fn newer_view(newer: Newer) -> View {
     if newer.update {
         all.push(button(ids::UPDATE, "Update"));
     }
+    if let Some(can) = newer.stop {
+        all.push(button(ids::STOP, "Stop").enabled(can));
+    }
     let mut parts = vec![
         label("about.newer", newer.title).wrapped(),
         label("about.newer-text", newer.text)
@@ -368,7 +372,7 @@ fn newer_view(newer: Newer) -> View {
             .busy(newer.busy),
     ];
     if let Some(percent) = newer.percent {
-        parts.push(how_far("about.trying", percent).margins(6.0, 0.0, 0.0, 0.0));
+        parts.push(how_far("about.getting", percent).margins(6.0, 0.0, 0.0, 0.0));
     }
     if !all.is_empty() {
         parts.push(buttons(all).margins(8.0, 0.0, 0.0, 0.0));

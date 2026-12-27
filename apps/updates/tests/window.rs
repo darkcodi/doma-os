@@ -255,9 +255,6 @@ fn long_names_and_small_windows_look_right() {
 fn a_doma_that_would_be_compiled_says_so() {
     let mut doma = FakeDoma::new();
     doma.updates.compiles = true;
-    for update in &mut doma.updates.list {
-        update.tested = false;
-    }
     let mut window = Window::open(doma);
     let note = window.app.node("updates.note").name;
     assert!(note.ends_with("which takes long."), "{note}");
@@ -266,33 +263,39 @@ fn a_doma_that_would_be_compiled_says_so() {
 }
 
 #[test]
+fn an_update_on_its_way_has_a_button_that_stops_it() {
+    let mut doma = FakeDoma::new();
+    doma.updates.download = Some(130_000_000);
+    let mut window = Window::open(doma);
+    window.picture("size");
+    assert!(!window.app.has("updates.stop"));
+    window.click("updates.install");
+    window
+        .fake
+        .doma(|doma| doma.progress("job-1", 40, "Downloading, 52 MB of 130 MB"));
+    window.app.wait();
+    window.picture("getting");
+    assert!(!window.app.node("updates.stop").disabled);
+    // Somebody who presses Escape means something else.
+    window.app.press("Escape");
+    assert!(window.app.has("updates.stop"));
+    window.click("updates.stop");
+    assert!(!window.app.has("updates.stop"));
+    assert!(!window.app.node("updates.install").disabled);
+}
+
+#[test]
 fn a_long_reason_has_room() {
     let mut doma = FakeDoma::new();
-    for update in &mut doma.updates.list {
-        update.tested = false;
-    }
+    let why = "error: builder for krita-5.3.0.drv failed with exit code 2;\n  last 25 log lines:\n";
+    doma.updates.trouble = Some(why.repeat(9));
     let mut window = Window::open(doma);
-    assert_eq!(
-        window.app.node("updates.tick.firefox").checked,
-        Some(false),
-        "it doesn't go in"
-    );
-    window.click("updates.check");
-    let why = "error: builder for krita-5.3.0.drv failed with exit code 2;\n  last 25 log lines:\n"
-        .repeat(9);
-    window.finish("job-1", JobState::Done, None);
-    window.fake.doma(|doma| {
-        doma.job("try-updates");
-        let job = doma.jobs.get_mut("job-2").expect("the trial");
-        job.result = Some(serde_json::json!({ "trouble": why }));
-    });
-    window.finish("job-2", JobState::Done, None);
     let note = window.app.node("updates.note").name;
     assert!(
-        note.starts_with("These don't work together yet. error: builder for krita")
-            && note.ends_with("Doma offers them once they do."),
+        note.contains("on this computer. error: builder for krita")
+            && note.ends_with("Update tries it again."),
         "{note}"
     );
-    assert!(window.app.node("updates.install").disabled);
+    assert!(!window.app.node("updates.install").disabled);
     window.picture("not-together");
 }

@@ -31,6 +31,7 @@ updates = [
   "dep:doma-bus",
   "dep:doma-snapshot",
   "dep:jiff",
+  "dep:rustix",
   "dep:rustls",
   "dep:sha2",
   "dep:tempfile",
@@ -66,6 +67,7 @@ doma-activation-helper = { path = "../../services/activation-helper", optional =
 doma-bus = { workspace = true, optional = true }
 doma-snapshot = { workspace = true, optional = true }
 jiff = { workspace = true, optional = true }
+rustix = { workspace = true, optional = true }
 # Only to choose the cryptography behind ureq, as in doma-snapshot.
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"], optional = true }
 sha2 = { workspace = true, optional = true }

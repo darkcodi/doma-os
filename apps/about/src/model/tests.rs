@@ -385,34 +385,41 @@ fn a_newer_version_is_taken_and_then_built() {
     desk.news(News::Job(job("look-1", "look-for-updates", JobState::Done)));
     let newer_one = desk.about.newer(&now).unwrap();
     assert_eq!(newer_one.title, "Doma 1.0.1 is available");
-    let text = "Fixes the slider for the volume. Checked today 14:03.";
+    let text =
+        "Fixes the slider for the volume. The download is about 130 MB. Checked today 14:03.";
     assert_eq!((newer_one.text.as_str(), newer_one.update), (text, true));
 
-    // It is known after a moment, and tried out after that. Nobody has to wait for it.
-    let mut untested = newer();
-    untested.list[0].tested = false;
-    desk.offers.updates = Some(untested);
-    let mut trial = job("try-1", "try-updates", JobState::Running);
-    trial.text = "Downloading Settings".into();
-    trial.percent = Some(40);
-    desk.news(News::Job(trial.clone()));
+    assert_eq!((newer_one.percent, newer_one.stop), (None, None));
+
+    // Other things are newer, too, and nobody knows how much they are.
+    desk.offers.updates = Some(Updates {
+        download: None,
+        ..newer()
+    });
+    desk.news(News::StatusChanged);
+    let text = desk.about.newer(&now).unwrap().text;
+    assert!(
+        text.contains("Doma’s part of the download is about 130 MB."),
+        "{text}"
+    );
+
+    // It was tried, and it didn't work. That can be different the next time.
+    desk.offers.updates = Some(Updates {
+        trouble: Some("The new Krita doesn't start: it crashes at once.".into()),
+        ..newer()
+    });
     desk.news(News::StatusChanged);
     let newer_one = desk.about.newer(&now).unwrap();
-    let text = "Fixes the slider for the volume. Doma tries it out: Downloading Settings.";
     assert_eq!(
-        (newer_one.text.as_str(), newer_one.percent),
-        (text, Some(40))
+        newer_one.text,
+        "It didn’t work on this computer: The new Krita doesn't start: it crashes at once. Nothing has changed, and \
+         Update tries it again."
     );
-    assert!(newer_one.update && newer_one.check && !newer_one.busy);
-    trial.state = JobState::Done;
-    desk.offers.updates = Some(newer());
-    desk.news(News::Job(trial));
-    assert_eq!(desk.about.newer(&now).unwrap().percent, None);
+    assert!(newer_one.update);
 
     // Nobody has uploaded its finished programs. The owner hears that first, and can take it all the same.
     let mut unfinished = newer();
     unfinished.compiles = true;
-    unfinished.list[0].tested = false;
     desk.offers.updates = Some(unfinished);
     desk.news(News::StatusChanged);
     let newer_one = desk.about.newer(&now).unwrap();
@@ -452,6 +459,44 @@ fn a_newer_version_is_taken_and_then_built() {
     let newer_one = desk.about.newer(&now).unwrap();
     assert_eq!(newer_one.title, "Doma is up to date");
     assert!(!newer_one.update);
+}
+
+#[test]
+fn a_newer_version_on_its_way_can_be_stopped() {
+    let now = at("2026-12-24T14:05:00+01:00[Europe/Vienna]");
+    let mut desk = Desk::new();
+    desk.offers.updates = Some(newer());
+    desk.news(News::StatusChanged);
+    let before = desk.about.newer(&now);
+    let mut getting = job("update-1", "update", JobState::Running);
+    getting.text = "Downloading, 52 MB of 130 MB".into();
+    getting.percent = Some(40);
+    // The second time, another window has begun it.
+    for mine in [true, false] {
+        if mine {
+            desk.act(Act::Update);
+        }
+        desk.news(News::Job(getting.clone()));
+        let newer_one = desk.about.newer(&now).unwrap();
+        assert_eq!(
+            newer_one.text,
+            "Downloading, 52 MB of 130 MB. You can go on working."
+        );
+        assert_eq!((newer_one.percent, newer_one.stop), (Some(40), Some(true)));
+        assert!(!newer_one.update && !newer_one.check);
+        if mine {
+            desk.act(Act::StopUpdate);
+            assert_eq!(desk.fake.done, [Ask::Cancel("update-1".into())]);
+            assert_eq!(desk.about.newer(&now).unwrap().stop, Some(false));
+        }
+        getting.state = JobState::Cancelled;
+        desk.news(News::Job(getting.clone()));
+        // As before the click, without a word about an error.
+        assert_eq!(desk.about.newer(&now), before);
+        assert_eq!(desk.about.trouble(), None);
+        (getting.state, getting.id) = (JobState::Running, "update-2".into());
+    }
+    assert!(!desk.fake.done.contains(&Ask::Build));
 }
 
 #[test]

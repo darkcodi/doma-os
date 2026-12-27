@@ -3,7 +3,7 @@
 use doma_bus::types::{Job, JobState, Update, Updates};
 use doma_software::parts::shorten;
 use doma_software::service::{Ask, Kind, Reply, State, Told, Trouble};
-use doma_software::words::number;
+use doma_software::words::{number, size};
 use doma_software::work::{Going, News, Work, over};
 use jiff::ZonedDateTime;
 use serde::{Deserialize, Serialize};
@@ -28,6 +28,8 @@ pub struct Window {
     pub under: String,
     /// Shows a bar in place of **Check now**. `Some(None)` while nobody knows how far it is.
     pub progress: Option<Option<u8>>,
+    /// Shows **Stop** beside the bar. `Some(false)` if it was clicked already.
+    pub stop: Option<bool>,
     pub can_check: bool,
     pub rows: Vec<Line>,
     /// What stands in the list if there is nothing to list.
@@ -61,8 +63,6 @@ pub struct Line {
     pub from: String,
     pub to: String,
     pub kind: &'static str,
-    /// The button takes it. All that is tested goes in together.
-    pub goes_in: bool,
 }
 
 /// What is kept while the app isn't running.
@@ -72,20 +72,14 @@ struct Saved {
     selected: Option<String>,
     /// The new versions on their way into the system. The service lists only what is newer than those.
     taken: Vec<Update>,
-    reason: Option<Reason>,
-}
-
-/// Why the new versions don't work together. Only the job of a look says it, so it is kept with the time of that look.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case", default)]
-struct Reason {
-    checked: Option<String>,
-    text: String,
 }
 
 /// Said before somebody chooses that, whatever is selected.
 const COMPILES: &str = "There are newer changes, but their finished programs aren't there yet. Update compiles Doma on \
     this computer, which takes long.";
+
+/// While that goes on.
+const GETTING: &str = "Getting the new versions";
 
 /// More than a sentence or two is the output of a build, and nobody reads that in here.
 const REASON: usize = 220;
@@ -101,13 +95,12 @@ pub struct Model {
     asking_again: bool,
     checking: bool,
     checked_now: bool,
-    /// The new versions are being tried out: what is going on, and how far it is.
-    trying: Option<(String, Option<u8>)>,
-    /// What the last look said about versions that don't work together, until its list is there.
-    heard: Option<String>,
-    reason: Option<Reason>,
-    /// The new versions are being written into the profile.
+    /// The new versions are being downloaded, tried out and taken into the profile. Another window can have begun that.
+    update: Option<Job>,
+    /// This one has begun it, and goes on with it afterwards.
     taking: bool,
+    /// **Stop** was clicked, and it hasn't ended yet.
+    stopping: bool,
     taken: Vec<Update>,
     selected: Option<String>,
     /// Asks whether to keep the version on the visit first.
@@ -122,7 +115,6 @@ impl Model {
         Model {
             selected: saved.selected,
             taken: saved.taken,
-            reason: saved.reason,
             ..Model::default()
         }
     }
@@ -131,7 +123,6 @@ impl Model {
         let saved = Saved {
             selected: self.selected.clone(),
             taken: self.taken.clone(),
-            reason: self.reason.clone(),
         };
         serde_json::to_value(saved).unwrap_or_default()
     }
@@ -151,7 +142,8 @@ impl Model {
             }
             Some(News::Gone) => {
                 self.checking = false;
-                self.trying = None;
+                self.update = None;
+                self.stopping = false;
                 self.taking = false;
                 self.asking = false;
             }
@@ -166,16 +158,6 @@ impl Model {
             }
             Some(News::Kept) => self.take(),
             Some(News::Job(job)) => match job.kind.as_str() {
-                "try-updates" if over(&job) => {
-                    self.heard = reason(&job);
-                    self.trying = None;
-                    // Whoever waits for it hears it from the update.
-                    if let Some(error) = job.error.filter(|_| !self.taking) {
-                        self.work.complain(None, error);
-                    }
-                    self.ask_updates();
-                }
-                "try-updates" => self.trying = Some((job.text, job.percent)),
                 "look-for-updates" if over(&job) => {
                     // Its end can be told twice, by itself and in the late answer.
                     if std::mem::take(&mut self.checking) {
@@ -188,17 +170,37 @@ impl Model {
                 }
                 // One that began in another window counts too.
                 "look-for-updates" => self.checking = true,
-                "update" if over(&job) && std::mem::take(&mut self.taking) => match job.state {
-                    JobState::Done => self.work.settle_and_build(),
-                    _ => {
-                        let text = job.error.unwrap_or_else(|| "Nothing was updated.".into());
-                        self.work.refused(Trouble::new(Kind::Refused, text));
-                    }
-                },
+                "update" if over(&job) => self.updated(job),
+                "update" => self.update = Some(job),
                 _ => {}
             },
             Some(News::Answer { ask, reply }) => self.answered(ask, reply),
             Some(News::Refused) | None => {}
+        }
+    }
+
+    /// The job of **Update** has ended.
+    fn updated(&mut self, job: Job) {
+        self.update = None;
+        self.stopping = false;
+        // Now it is known what is in it, or why it didn't work.
+        self.ask_updates();
+        if !std::mem::take(&mut self.taking) {
+            return;
+        }
+        let is_said_below = matches!(job.code.as_deref(), Some("unfinished" | "not-together"));
+        match job.state {
+            JobState::Done => self.work.settle_and_build(),
+            // Nothing has changed, and everything is offered as before.
+            _ if job.state == JobState::Cancelled || is_said_below => {
+                self.taken.clear();
+                self.work.stopped();
+            }
+            _ => {
+                let text = job.error.unwrap_or_else(|| "Nothing was updated.".into());
+                self.taken.clear();
+                self.work.refused(Trouble::new(Kind::Refused, tidy(&text)));
+            }
         }
     }
 
@@ -208,11 +210,6 @@ impl Model {
                 self.asking = false;
                 match reply {
                     Ok(Reply::Updates(updates)) => {
-                        // If something happened since it was asked, this can still be the list from before the look.
-                        if let Some(text) = self.heard.take_if(|_| !self.asking_again) {
-                            let checked = updates.checked.clone();
-                            self.reason = Some(Reason { checked, text });
-                        }
                         self.updates = Some(updates);
                         self.unknown = None;
                     }
@@ -236,6 +233,8 @@ impl Model {
                 self.work.refused(trouble);
             }
             (Ask::Open(_), Err(trouble)) => self.work.complain(None, trouble.text),
+            // It is over, or about to be.
+            (Ask::Cancel(_), Err(_)) => self.stopping = false,
             _ => {}
         }
     }
@@ -255,7 +254,7 @@ impl Model {
 impl Model {
     /// **Check now**.
     pub fn check(&mut self) {
-        if self.work.is_there() && !self.checking && self.work.going(LOCK).is_none() {
+        if self.can_check() {
             self.work.forget_trouble();
             self.checking = true;
             self.checked_now = false;
@@ -277,18 +276,25 @@ impl Model {
         }
     }
 
+    fn can_check(&self) -> bool {
+        let busy = self.checking || self.update.is_some() || self.work.going(LOCK).is_some();
+        self.work.is_there() && !busy
+    }
+
     fn take(&mut self) {
         self.taking = true;
         if let Some(updates) = &self.updates {
-            self.taken = updates
-                .list
-                .iter()
-                .filter(|update| update.tested || updates.compiles || self.trying.is_some())
-                .cloned()
-                .collect();
+            self.taken.clone_from(&updates.list);
         }
-        self.work
-            .begin(LOCK, "Building and testing", Ask::Update, false);
+        self.work.begin(LOCK, GETTING, Ask::Update, false);
+    }
+
+    /// **Stop**, while the new versions are being downloaded and tried out. Nothing has changed by then.
+    pub fn stop(&mut self) {
+        if let Some(job) = self.update.as_ref().filter(|_| !self.stopping) {
+            self.stopping = true;
+            self.work.ask(Ask::Cancel(job.id.clone()));
+        }
     }
 
     /// Takes a failed update back out of the profile. Once it is committed, the way back leads through History.
@@ -374,11 +380,9 @@ impl Model {
         let free = self.work.is_free();
         match self.work.going(LOCK) {
             None => {
-                let tested = self.shown().iter().any(|update| update.tested);
-                (
-                    Main::Update,
-                    free && (tested || self.compiles() || self.trying.is_some()) && !self.checking,
-                )
+                let there = !self.shown().is_empty();
+                let busy = self.checking || self.update.is_some();
+                (Main::Update, free && there && !busy)
             }
             Some(Going::Working { text, .. }) if text == "Activating" => (Main::Activate, false),
             Some(Going::Working { .. }) => (Main::Update, false),
@@ -393,12 +397,13 @@ impl Model {
         let going = self.work.going(LOCK);
         let list = self.shown();
         let (main, can_main) = self.button();
-        let progress = match &going {
-            Some(Going::Working { percent, .. }) => Some(*percent),
-            None => self.trying.as_ref().map(|(_, percent)| *percent),
+        let progress = match (&going, &self.update) {
+            (_, Some(update)) => Some(update.percent),
+            (Some(Going::Working { percent, .. }), None) => Some(*percent),
             _ => None,
         };
         let title = match &going {
+            _ if self.update.is_some() => GETTING.into(),
             Some(Going::Working { text, .. }) if text == "Building" => {
                 "Building and testing".into()
             }
@@ -419,23 +424,19 @@ impl Model {
             Some(Going::Built { changes, .. }) => also(changes),
             _ => None,
         };
-        let taken = going.is_some() && !self.taken.is_empty();
-        let some_tested = list.iter().any(|update| update.tested);
-        let untested = going.is_none() && !list.is_empty() && !some_tested && !self.checking;
-        let untested = (untested && self.trying.is_none()).then(|| match self.reason() {
-            Some(why) => {
-                format!("These don't work together yet. {why} Doma offers them once they do.")
-            }
-            None => {
-                "These didn't pass their test on this computer yet. Doma offers them once they do."
-                    .into()
-            }
+        let idle = going.is_none() && self.update.is_none() && !self.checking;
+        let updates = self.updates.as_ref().filter(|_| idle && !list.is_empty());
+        let trouble = updates.and_then(|updates| updates.trouble.as_deref());
+        let trouble = trouble.map(|why| {
+            format!(
+                "These didn't work together on this computer. {} Nothing has changed, and Update tries it again.",
+                tidy(why)
+            )
         });
-        let compiles = going.is_none() && self.compiles() && !self.checking;
-        let compiles = compiles.then(|| COMPILES.to_owned());
+        let compiles = (idle && self.compiles()).then(|| COMPILES.to_owned());
         let selected = self.selected().map(|row| &list[row]);
         let versions = selected.map(|update| {
-            let line = line(update, some_tested, false);
+            let line = line(update);
             format!(
                 "{} {} comes in place of {}.",
                 line.title, line.to, line.from
@@ -444,23 +445,22 @@ impl Model {
         let selected = selected.and_then(|update| update.text.clone());
         let sign = if matches!(going, Some(Going::Built { .. })) && first.is_some() {
             Sign::Restart
-        } else if first.is_some()
-            || compiles.is_some()
-            || (selected.is_none() && untested.is_some())
+        } else if first.is_some() || compiles.is_some() || (selected.is_none() && trouble.is_some())
         {
             Sign::Info
         } else {
             Sign::Nothing
         };
-        let mut trouble = self.work.trouble(LOCK).map(String::from);
-        if let Some(Going::Failed { text, .. }) = &going {
-            trouble = Some(text.clone());
-        }
+        let failed = match &going {
+            Some(Going::Failed { text, .. }) => Some(text.clone()),
+            _ => self.work.trouble(LOCK).map(String::from),
+        };
         Window {
             title,
             under: self.under(now),
             progress,
-            can_check: self.work.is_there() && !self.checking && going.is_none(),
+            stop: self.update.as_ref().map(|_| !self.stopping),
+            can_check: self.can_check(),
             nothing: list.is_empty().then(|| match (&self.updates, &going) {
                 (_, Some(_)) => "New versions of Doma and what comes with it".into(),
                 // It stands across the window already.
@@ -474,30 +474,20 @@ impl Model {
                 }
                 (Some(_), None) => "Nothing new".into(),
             }),
-            rows: list
-                .iter()
-                .map(|update| line(update, some_tested, taken || self.compiles()))
-                .collect(),
+            rows: list.iter().map(line).collect(),
             sign,
             note: match (
                 first,
-                compiles.or(selected).or(note).or(untested).or(versions),
+                compiles.or(selected).or(note).or(trouble).or(versions),
             ) {
                 (Some(first), Some(note)) => Some(format!("{first} {note}")),
                 (first, note) => first.or(note),
             },
-            trouble,
+            trouble: failed,
             main,
             can_main,
             can_undo: main == Main::Retry && can_main,
         }
-    }
-
-    /// Why what is listed now isn't offered, if this window was there when somebody looked.
-    fn reason(&self) -> Option<&str> {
-        let checked = &self.updates.as_ref()?.checked;
-        let reason = self.reason.as_ref()?;
-        (reason.checked == *checked).then_some(&reason.text)
     }
 
     /// `2 security fixes and 8 new versions`.
@@ -536,8 +526,11 @@ impl Model {
         if self.checking {
             return "Checking".into();
         }
-        if let Some((doing, _)) = &self.trying {
-            return format!("Doma tries them out on this computer: {doing}");
+        if let Some(update) = &self.update {
+            return match self.stopping {
+                true => "Stopping".into(),
+                false => update.text.clone(),
+            };
         }
         let checked = self
             .updates
@@ -554,22 +547,27 @@ impl Model {
             }
             None => return String::new(),
         };
-        if self.work.computers().len() > 1 {
+        let list = self
+            .updates
+            .as_ref()
+            .filter(|_| self.work.going(LOCK).is_none());
+        if let Some(download) = list.and_then(|updates| updates.download) {
+            text.push_str(&format!(" The download is about {}.", size(download)));
+        } else if self.work.computers().len() > 1 {
             text.push_str(" All your computers get them.");
         }
         text.trim_start().into()
     }
 }
 
-/// What the job of a trial says about new versions that don't work together, as one or two sentences.
-fn reason(job: &Job) -> Option<String> {
-    let text = job.result.as_ref()?.get("trouble")?.as_str()?;
+/// What didn't work, as one or two sentences.
+fn tidy(text: &str) -> String {
     let words: Vec<&str> = text.split_whitespace().collect();
     let mut text = shorten(&words.join(" "), REASON);
     if !text.ends_with(['.', '!', '?', '\u{2026}']) {
         text.push('.');
     }
-    (!words.is_empty()).then_some(text)
+    text
 }
 
 /// Other changes that were built together with the update take effect with it.
@@ -582,8 +580,7 @@ fn also(changes: &[String]) -> Option<String> {
     (!others.is_empty()).then(|| format!("Takes effect with it: {}.", others.join(", ")))
 }
 
-/// `some_tested`: the new versions were tried out together, so one that wasn't tested isn't on this computer.
-fn line(update: &Update, some_tested: bool, compiles: bool) -> Line {
+fn line(update: &Update) -> Line {
     Line {
         name: update.name.clone(),
         title: if update.title.is_empty() {
@@ -595,14 +592,11 @@ fn line(update: &Update, some_tested: bool, compiles: bool) -> Line {
         to: update.to.clone(),
         kind: if update.security {
             "Security fix"
-        } else if update.tested {
-            "Tested"
-        } else if some_tested {
+        } else if update.elsewhere {
             "On the others"
         } else {
-            "Not ready yet"
+            "New version"
         },
-        goes_in: update.tested || compiles,
     }
 }
 

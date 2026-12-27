@@ -1,5 +1,7 @@
-//! Updates: looking for newer versions, trying them out, and taking them into the profile (docs/DESIGN.md, "Updates").
-//! What makes an update is the work of `doma-updates`.
+//! Updates: looking for newer versions, and once the owner wants them, downloading them, trying them out and taking them into
+//! the profile (docs/DESIGN.md, "Updates"). What makes an update is the work of `doma-updates`.
+//!
+//! The owner may be on the internet through a phone. So a look only asks what is new, and everything large waits for a click.
 
 use super::nix;
 use crate::builds::{self, Running};
@@ -7,23 +9,21 @@ use crate::jobs::{Handle, Order};
 use crate::places::Places;
 use crate::service::{Loaded, News, Now, Service};
 use crate::{Failure, Result};
-use doma_bus::types::{JobState, Updates};
+use doma_bus::types::{Prepared, Updates};
 use doma_profile::is_official_build;
+use doma_snapshot::Snapshot;
 use doma_updates::Catalog;
 use doma_updates::updates::trial::{self, Bench};
 use doma_updates::updates::{self, Error, Found, Inside, Internet, Now as Versions, Watch};
 use futures_util::StreamExt;
 use serde_json::{Value, json};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
 const LOCK: &str = "flake.lock";
 
-/// The kind of job that tries out what a look has found.
-const TRY: &str = "try-updates";
-
-/// After signing in or waking up, the computer belongs to its owner for a while. Trying out new versions is a lot of work.
+/// After signing in or waking up, the computer belongs to its owner for a while.
 const FIRST: Duration = Duration::from_secs(10 * 60);
 
 /// How long a computer that stays on waits until it asks again whether a look is due.
@@ -34,7 +34,8 @@ impl From<Error> for Failure {
         let code = match &error {
             Error::Offline(_) => "not-reachable",
             Error::Missing(_) => "not-found",
-            Error::Refused(_) | Error::Unfinished => "refused",
+            Error::Refused(_) => "refused",
+            Error::Unfinished => "unfinished",
             Error::Changed => "changed",
             Error::Cancelled => return Failure::cancelled(),
             Error::Failed(_) | Error::Io { .. } => "failed",
@@ -49,6 +50,9 @@ impl Watch for Handle {
     }
     fn is_cancelled(&self) -> bool {
         self.stop.is_set()
+    }
+    fn when_cancelled(&self, what: Box<dyn FnOnce() + Send>) {
+        self.stop.then(what);
     }
 }
 
@@ -69,6 +73,8 @@ struct Present {
     loaded: Arc<Loaded>,
     lock: Option<Vec<u8>>,
     apps: Vec<String>,
+    /// What the running system is made of.
+    running: Inside,
 }
 
 impl Present {
@@ -80,7 +86,34 @@ impl Present {
             Err(error) => return Err(Failure::io(LOCK)(error)),
         };
         let apps = crate::own::apps(&loaded)?.into_keys().collect();
-        Ok(Present { loaded, lock, apps })
+        Ok(Present {
+            loaded,
+            lock,
+            apps,
+            running: Inside::default(),
+        })
+    }
+
+    /// The same, and with a look into the running system. Without it, only apps are compared.
+    fn with_the_system(service: &Service, nix: &Path) -> Result<Present> {
+        let running = updates::inside(nix, &service.places.system).unwrap_or_else(|error| {
+            tracing::warn!("Nobody knows what the running system is made of: {error}");
+            Inside::default()
+        });
+        Ok(Present {
+            running,
+            ..Present::of(service)?
+        })
+    }
+
+    fn versions(&self) -> Versions<'_> {
+        Versions {
+            build: self.build(),
+            lock: self.lock.as_deref(),
+            apps: &self.apps,
+            here: &self.loaded.setup.software.apps,
+            running: &self.running,
+        }
     }
 
     fn build(&self) -> &str {
@@ -123,6 +156,10 @@ pub async fn follow(service: Arc<Service>) {
 }
 
 async fn look_if_due(service: &Arc<Service>) -> Result<()> {
+    if service.is_metered().await {
+        // The owner can still click.
+        return Ok(());
+    }
     if !matches!(service.now(), Now::Good(_)) || nix::nix(&service.places).is_err() {
         // Without Nix there is nothing that an update could change.
         return Ok(());
@@ -187,99 +224,28 @@ pub async fn known(service: &Arc<Service>) -> Result<Updates> {
     service.apart(known).await
 }
 
-/// Looks for security fixes and newer versions. Returns the ID of the job, which takes a few seconds. What is new is then
-/// tried out in another one.
+/// Looks for security fixes and newer versions. Returns the ID of the job, which takes a few seconds and downloads nothing
+/// but the answer.
 pub async fn look(service: &Arc<Service>) -> Result<String> {
     // Without a profile there is nothing to update, and nobody has to wait to hear that.
     service.loaded()?;
     let order = Order::new("look-for-updates", "Looking for updates").about("updates");
     let service = Arc::clone(service);
     Ok(Arc::clone(&service.jobs).start(order, |handle| async move {
-        let nix = nix::nix(&service.places)?;
-        let program = nix.places.nix.join("nix");
+        let nix = nix::nix(&service.places)?.places.nix.join("nix");
         let watch = handle.clone();
-        let (found, present) = service
-            .apart(move |service| {
-                let places = &service.places;
-                let present = Present::of(service)?;
-                // Without it, only apps are compared.
-                let running = updates::inside(&program, &places.system).unwrap_or_else(|error| {
-                    tracing::warn!("Nobody knows what the running system is made of: {error}");
-                    Inside::default()
-                });
-                let versions = Versions {
-                    build: present.build(),
-                    lock: present.lock.as_deref(),
-                    apps: &present.apps,
-                    running: &running,
-                };
-                let world = Internet::new("git".into(), program, places.state.clone());
-                let at = jiff::Timestamp::now();
-                let folders = folders(places);
-                let found = updates::look(&versions, at, &folders, &world, &watch)?;
-                Ok((found, present))
-            })
-            .await?;
-        if let (None, Some(first)) = (&present.lock, found.first_lock()) {
-            // These are the versions that the profile uses anyway.
-            write_first(&service, first.to_vec()).await?;
-        }
+        let looking = service.apart(move |service| {
+            let places = &service.places;
+            let present = Present::with_the_system(service, &nix)?;
+            let world = Internet::new("git".into(), nix, places.state.clone());
+            let at = jiff::Timestamp::now();
+            let found = updates::look(&present.versions(), at, &folders(places), &world, &watch)?;
+            Ok(found.list.len())
+        });
+        let count = handle.unless_cancelled(looking).await?;
         service.tell(News::Status);
-        let count = found.list.len();
-        if found.needs_test() {
-            // That downloads and builds a whole system. The owner knows by now what there is, and doesn't wait for it.
-            try_out(&service, found, present);
-        }
         Ok(json!({"updates": count}))
     }))
-}
-
-/// Tries out what a look has found, in a job of its own.
-fn try_out(service: &Arc<Service>, found: Found, present: Present) {
-    let earlier = service.jobs.running(TRY);
-    let offer = found.candidate_id();
-    let order = Order::new(TRY, "Working out the new versions").about(offer);
-    let its_service = Arc::clone(service);
-    let job = Arc::clone(&service.jobs).start(order, |handle| async move {
-        let service = its_service;
-        let nix = nix::nix(&service.places)?;
-        let result = test(&service, &nix, &found, &present, &handle).await;
-        let folders = folders(&service.places);
-        // Another look may have found something else in the meantime.
-        let now = Found::load(&folders).filter(|now| now.is_the_same_offer(&found));
-        if let Some(mut now) = now {
-            trial::note(&mut now, &result, &present.apps);
-            now.save(&folders)?;
-        }
-        service.tell(News::Status);
-        match result {
-            Ok(_) => Ok(json!({})),
-            // It is noted down, and the window says it.
-            Err(Error::Refused(why)) => Ok(json!({ "trouble": why })),
-            Err(Error::Unfinished) => Ok(json!({})),
-            Err(error) => Err(error.into()),
-        }
-    });
-    // What is older by now doesn't have to be tried any more.
-    if let Some(earlier) = earlier.filter(|earlier| *earlier != job)
-        && let Err(failure) = service.jobs.cancel(&earlier)
-    {
-        tracing::warn!("Older versions are still being tried out: {failure}");
-    }
-}
-
-async fn write_first(service: &Arc<Service>, lock: Vec<u8>) -> Result<()> {
-    let write = move |service: &Arc<Service>| {
-        let writer = service.write()?;
-        let path = service.places.profile.join(LOCK);
-        // Somebody else may have been faster.
-        if writer.loaded().is_ok() && !path.exists() {
-            super::use_here::write(&path, &lock)?;
-            writer.reload();
-        }
-        Ok(())
-    };
-    service.apart(write).await
 }
 
 /// Makes the lock file fit the Doma build that the profile names. Whoever chooses another build only changes its name, and
@@ -363,52 +329,139 @@ async fn test(
         catalog: catalog.as_ref(),
     };
     tokio::select! {
-        tried = trial::try_out(&bench, found, handle) => tried,
+        tried = trial::try_out(&bench, found, found.may_compile(), handle) => tried,
         () = handle.stop.set() => Err(Error::Cancelled),
     }
 }
 
-/// Takes the tested versions into the profile, as a change like any other. Returns the ID of the job. Nothing is built.
+/// Gets the new versions, because the owner wants them: downloads them, tries them out, and takes them into the profile, as
+/// a change like any other. Returns the ID of the job. Until its last moment nothing has changed, and it can be stopped.
 pub async fn take(service: &Arc<Service>) -> Result<String> {
     service.loaded()?;
-    let order = Order::new("update", "Taking the new versions").about("update");
+    let order = Order::new("update", "Getting the new versions").about("update");
     let service = Arc::clone(service);
     Ok(Arc::clone(&service.jobs).start(order, |handle| async move {
-        if let Some(trial) = service.jobs.running(TRY) {
-            handle.say("Trying out the new versions first", None);
-            let over = async {
-                service.jobs.over(&[TRY]).await;
-                Ok(())
-            };
-            handle.unless_cancelled(over).await?;
-            // Otherwise it would only be said that they weren't tried out.
-            let ended = service.jobs.get(&trial)?;
-            if let (JobState::Failed, Some(why)) = (ended.state, ended.error) {
-                return Err(Failure::failed(why));
+        let mut found = handle
+            .unless_cancelled(service.apart(wanted))
+            .await?;
+        let mut ready = None;
+        if found.needs_test() {
+            let nix = nix::nix(&service.places)?;
+            let present;
+            (found, present) = prepare(&service, &nix, found, &handle).await?;
+            let result = test(&service, &nix, &found, &present, &handle).await;
+            handle.check()?;
+            trial::note(&mut found, &result);
+            // Another look may have found something else in the meantime.
+            let folders = folders(&service.places);
+            if Found::load(&folders).is_some_and(|now| now.is_the_same_offer(&found)) {
+                found.save(&folders)?;
+            }
+            service.tell(News::Status);
+            match result {
+                Ok(tried) => ready = make_ready(&service, &tried, &present, &handle).await?,
+                Err(Error::Refused(why)) => {
+                    let text = format!("The new versions don't work together yet. {why}");
+                    return Err(Failure::new("not-together", text));
+                }
+                Err(error) => return Err(error.into()),
             }
         }
-        let files = service
-            .apart(|service| {
-                let writer = service.write()?;
-                // Also refuses on a visit, and while the profile has a mistake in it.
-                let loaded = writer.loaded()?;
-                // Without NixOS underneath, this notes down which versions are running before they change.
-                builds::not_active(&service.places, &loaded)?;
-                let present = Present::of(service)?;
-                let found = Found::load(&folders(&service.places)).ok_or_else(|| {
-                    Failure::refused("Doma hasn't looked for updates yet. Look for them first.")
-                })?;
-                let proposal = found.proposal(present.build(), present.lock.as_deref())?;
-                let files = proposal.write(&service.places.profile)?;
-                writer.reload();
-                settle(&service.places);
-                Ok(files)
-            })
-            .await?;
+        handle.keeps_going("Doma is writing the new versions into your profile.")?;
+        let files = service.apart(move |service| write(service, ready)).await?;
         // The lock file isn't one of the files that make up the setup, so nobody else would say so.
         service.tell(News::Status);
         Ok::<Value, Failure>(json!({"files": files}))
     }))
+}
+
+/// What the owner wants, if it can be had.
+fn wanted(service: &Arc<Service>) -> Result<Found> {
+    let writer = service.write()?;
+    // Also refuses on a visit, and while the profile has a mistake in it.
+    let loaded = writer.loaded()?;
+    // Without NixOS underneath, this notes down which versions are running before they change.
+    builds::not_active(&service.places, &loaded)?;
+    let present = Present::of(service)?;
+    let found = Found::load(&folders(&service.places)).ok_or_else(|| {
+        Failure::refused("Doma hasn't looked for updates yet. Look for them first.")
+    })?;
+    found.can_be_taken(present.build(), present.lock.as_deref())?;
+    Ok(found)
+}
+
+/// Downloads what the new versions are made of, unless that is here already.
+async fn prepare(
+    service: &Arc<Service>,
+    nix: &doma_activation_helper::nix::Nix,
+    mut found: Found,
+    handle: &Handle,
+) -> Result<(Found, Present)> {
+    let (program, watch) = (nix.places.nix.join("nix"), handle.clone());
+    let work = service.apart(move |service| {
+        let places = &service.places;
+        let present = Present::with_the_system(service, &program)?;
+        let world = Internet::new("git".into(), program, places.state.clone());
+        let versions = present.versions();
+        updates::prepare(&versions, &mut found, &folders(places), &world, &watch)?;
+        Ok((found, present))
+    });
+    let done = handle.unless_cancelled(work).await?;
+    // What they change is known exactly now.
+    service.tell(News::Status);
+    Ok(done)
+}
+
+/// What was tried out, ready to be activated.
+struct Ready {
+    snapshot: String,
+    prepared: Prepared,
+}
+
+/// Has the activation helper make the tried system ready as well. That is the last thing that takes a while, and like all
+/// before it, it can still be stopped. `None` without a helper, because then nothing can be activated anyway.
+async fn make_ready(
+    service: &Arc<Service>,
+    tried: &trial::Tried,
+    present: &Present,
+    handle: &Handle,
+) -> Result<Option<Ready>> {
+    if service.helper(doma_bus::ACTIVATION).await?.is_none() {
+        return Ok(None);
+    }
+    handle.say("Getting ready to activate them", None);
+    let snapshot = tried.snapshot.clone();
+    let snapshot = service.apart(move |service| {
+        let store = service.places.snapshots();
+        Ok(Snapshot::open(&store, &snapshot)?)
+    });
+    let snapshot = snapshot.await?;
+    let machine = builds::machine(&service.places, &present.loaded);
+    let prepared = builds::prepare(service, handle, &snapshot, &machine);
+    Ok(Some(Ready {
+        prepared: handle.unless_cancelled(prepared).await?,
+        snapshot: snapshot.id,
+    }))
+}
+
+/// Writes the tested versions into the profile. Returns the files that have changed.
+fn write(service: &Arc<Service>, ready: Option<Ready>) -> Result<Vec<String>> {
+    let writer = service.write()?;
+    writer.loaded()?;
+    let present = Present::of(service)?;
+    let found = Found::load(&folders(&service.places)).ok_or(Error::Changed)?;
+    let proposal = found.proposal(present.build(), present.lock.as_deref())?;
+    let files = proposal.write(&service.places.profile)?;
+    writer.reload();
+    settle(&service.places);
+    drop(writer);
+    if let Some(ready) = ready {
+        // If something else has changed since, the system that was tried out isn't the one that is wanted now.
+        if let Err(failure) = builds::is_ready(service, &ready.snapshot, &ready.prepared) {
+            tracing::warn!("The new system has to be built once more: {failure}");
+        }
+    }
+    Ok(files)
 }
 
 #[cfg(test)]

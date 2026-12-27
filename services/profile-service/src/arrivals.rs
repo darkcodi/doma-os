@@ -394,6 +394,10 @@ async fn look_quietly(service: &Arc<Service>) -> bool {
     if !address {
         return false;
     }
+    if service.is_metered().await {
+        // It waits for another network.
+        return true;
+    }
     match look_now(service, &Handle::nobodys(&service.jobs)).await {
         Ok(found) => {
             if found > 0 && automatic {

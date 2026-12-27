@@ -73,6 +73,8 @@ pub enum Act {
     /// Looks for a newer version.
     Check,
     Update,
+    /// Ends that, before anything has changed.
+    StopUpdate,
     /// The menu of **Other versions…** opens.
     Versions,
     /// The build of one of them.
@@ -310,6 +312,8 @@ enum Why {
     Use(Key),
     Name,
     Folder,
+    /// **Stop** beside the newer version.
+    Stop,
     Aside,
 }
 
@@ -328,10 +332,12 @@ pub struct About {
     checking: bool,
     /// What the look is doing now.
     looking: Option<String>,
-    /// The newer version is being tried out: what is going on, and how far it is.
-    trying: Option<(String, Option<u8>)>,
-    /// The newer version is being written into the profile.
+    /// The newer version is being downloaded, tried out and taken into the profile. Another window can have begun that.
+    getting: Option<Job>,
+    /// This one has begun it, and goes on with it afterwards.
     taking: bool,
+    /// **Stop** was clicked, and it hasn't ended yet.
+    stopping: bool,
     status: Status,
     setup: Option<Box<Setup>>,
     dialog: Option<SourceDialog>,
@@ -399,8 +405,9 @@ impl About {
             next_offer: 1,
             checking: false,
             looking: None,
-            trying: None,
+            getting: None,
             taking: false,
+            stopping: false,
             status: Status::default(),
             setup: None,
             dialog: None,
@@ -887,6 +894,7 @@ impl About {
             Act::UseSource => self.use_source(),
             Act::Check => self.check(),
             Act::Update => self.update(),
+            Act::StopUpdate => self.stop(),
             Act::Versions => self.look_for_versions(),
             Act::Version(build) => self.use_version(build),
             Act::Drop(address) => {
@@ -1438,6 +1446,8 @@ impl About {
                     });
                 }
             }
+            // It is over, or about to be. Its job says how.
+            (Why::Stop, reply) => self.stopping &= reply.is_ok(),
             (Why::Aside, Err(failure)) => self.note = Some(failure),
             (Why::Aside, Ok(_)) => {}
         }
@@ -1661,7 +1671,7 @@ impl About {
             self.set_use(key, state);
             return;
         }
-        if matches!(&*job.kind, "look-for-updates" | "try-updates" | "update") {
+        if matches!(&*job.kind, "look-for-updates" | "update") {
             self.versions_moved(job);
         } else if job.kind == "build" || job.kind == "activate" {
             if job.state == JobState::Failed {
@@ -1775,8 +1785,9 @@ impl About {
         self.gone = true;
         // Its jobs ended with it.
         self.checking = false;
-        self.trying = None;
+        self.getting = None;
         self.taking = false;
+        self.stopping = false;
         for why in self.desk.give_up() {
             match why {
                 Why::Open | Why::Apply => {
@@ -1817,6 +1828,7 @@ impl About {
                 | Why::Check(_)
                 | Why::Name
                 | Why::Folder
+                | Why::Stop
                 | Why::Aside => {}
             }
         }

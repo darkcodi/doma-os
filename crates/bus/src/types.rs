@@ -188,8 +188,7 @@ pub struct Answer {
 #[serde(rename_all = "kebab-case")]
 pub struct Job {
     pub id: String,
-    /// `keep`, `build`, `activate`, `push`, `look`, `get-changes`, `visit`, `try`, `try-app`, `look-for-updates`, `try-updates`,
-    /// `update`,
+    /// `keep`, `build`, `activate`, `push`, `look`, `get-changes`, `visit`, `try`, `try-app`, `look-for-updates`, `update`,
     /// `share`, `use`.
     pub kind: String,
     pub state: JobState,
@@ -223,9 +222,13 @@ pub struct Updates {
     pub checked: Option<String>,
     /// Newer versions of what is installed, security fixes first. Empty if everything is up to date.
     pub list: Vec<Update>,
-    /// The finished programs of the new Doma aren't there yet, so nothing in the list was tested. `update` takes it anyway,
-    /// and the next build then compiles Doma on this computer. Whoever offers that says so first.
+    /// The finished programs of the new Doma aren't there yet. That is known once somebody has asked for the new versions.
+    /// Asking once more compiles Doma on this computer. Whoever offers that says so first.
     pub compiles: bool,
+    /// Why the new versions didn't work together on this computer, if somebody has asked for them. They can be tried again.
+    pub trouble: Option<String>,
+    /// How much `update` downloads, in bytes. `None` if nobody can know that before.
+    pub download: Option<u64>,
 }
 
 /// A newer version of one app, or of one part of the system.
@@ -239,8 +242,12 @@ pub struct Update {
     pub from: String,
     pub to: String,
     pub security: bool,
-    /// It has been built and started together with the others. `update` takes only what is tested.
+    /// It has been built and started together with the others.
     pub tested: bool,
+    /// None of its computers is this one. They build it when they get the changes.
+    pub elsewhere: bool,
+    /// How much of it has to be downloaded, in bytes, if that is known.
+    pub download: Option<u64>,
     /// What changes, in plain words, if anyone has said it.
     pub text: Option<String>,
 }
