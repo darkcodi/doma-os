@@ -663,6 +663,55 @@ fn a_frame_around_files_selects_them() {
     assert_eq!(s.status().0, "13 items, 4 of them temporary.");
 }
 
+/// The names of what shows, as far as they are in the window.
+#[test]
+fn a_list_that_was_scrolled_sideways_begins_at_its_names_again() {
+    let mut s = home("sideways");
+    let window = s.app.windows()[0].key.clone();
+    s.app.resize(&window, 420.0, 300.0);
+    let many = s.home.join("Documents");
+    for i in 0..120 {
+        fs::write(many.join(format!("page {i}")), "x").unwrap();
+    }
+    // The part of the first column that isn't cut off.
+    let names = |s: &Screen| {
+        let column = "explorer.list.column.name";
+        s.app.has(column).then(|| s.app.node(column).bounds.width)
+    };
+    let shape = |s: &mut Screen, name: &str| {
+        s.app
+            .invoke(&window, &format!("explorer.view.{name}"), "click", None)
+            .unwrap();
+        s.app.wait();
+    };
+    s.app.double_click("explorer.item.Documents");
+    s.app.wait();
+    shape(&mut s, "list");
+    s.press("End");
+    assert!(!s.app.has("explorer.item.page 0"), "it is far to the right");
+    // In the same folder, in another view.
+    shape(&mut s, "details");
+    assert!(names(&s) >= Some(130.0), "{:?}", names(&s));
+    shape(&mut s, "list");
+    s.press("End");
+    // In another folder, whose details only get too wide in a smaller window, or with the search.
+    s.app.resize(&window, 900.0, 300.0);
+    s.press("Alt+Left");
+    shape(&mut s, "details");
+    s.press("Alt+Right");
+    s.press("End");
+    s.press("Alt+Left");
+    s.app.resize(&window, 420.0, 300.0);
+    assert!(names(&s) >= Some(130.0), "{:?}", names(&s));
+    s.app.resize(&window, 900.0, 300.0);
+    s.press("F3");
+    s.app.type_text("walk");
+    s.press("Return");
+    assert_eq!(s.app.node("explorer.status").name, "2 items found");
+    s.look("found");
+    assert!(names(&s) >= Some(130.0), "{:?}", names(&s));
+}
+
 #[test]
 fn search_finds_what_only_the_menu_of_a_folder_has() {
     let mut s = home("commands");

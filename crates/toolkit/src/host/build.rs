@@ -345,7 +345,8 @@ impl Host {
         self.scroll_to(at, element, x, y)
     }
 
-    /// Scrolls to this place, as far as it goes. False if it was there already.
+    /// Scrolls to this place, as far as it goes. False if it was there already. It is remembered in any case: what was further
+    /// away while there was more would come back with the next content that is as large.
     pub(super) fn scroll_to(&mut self, at: usize, element: usize, x: i32, y: i32) -> bool {
         let win = &mut self.wins[at];
         let Some(scrolled) = win.elements[element].scroll else {
@@ -353,10 +354,6 @@ impl Host {
         };
         let most = scrolled.most();
         let (x, y) = (x.clamp(0, most.x), y.clamp(0, most.y));
-        if (x, y) == (scrolled.at.x, scrolled.at.y) {
-            return false;
-        }
-        win.glide = None;
         let scale = f64::from(win.scale);
         let (key, id) = (
             win.elements[element].key,
@@ -366,6 +363,10 @@ impl Host {
             x: f64::from(x) / scale,
             y: f64::from(y) / scale,
         };
+        if (x, y) == (scrolled.at.x, scrolled.at.y) {
+            return false;
+        }
+        win.glide = None;
         win.needs(Mark::Layout);
         self.worth_saving();
         true

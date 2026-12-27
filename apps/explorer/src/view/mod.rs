@@ -189,8 +189,8 @@ pub struct ExplorerApp<W: World> {
     pictures: Pictures,
     /// How wide the tree is, if somebody has pulled it.
     split: Option<f32>,
-    /// Where each window was, and which name was being typed there, when somebody looked last.
-    were: HashMap<String, (Place, bool)>,
+    /// How each window was when somebody looked last.
+    were: HashMap<String, Was>,
     /// Windows that went somewhere, until what is there has been read.
     fresh: HashSet<String>,
     /// The window follows the tree, which keeps the keyboard.
@@ -207,6 +207,15 @@ pub struct ExplorerApp<W: World> {
 pub const DESKTOP: &str = "--desktop";
 /// How long the desktop waits for its wallpaper when it starts. Making one takes a fraction of a second.
 const WALLPAPER_WITHIN: Duration = Duration::from_secs(3);
+
+/// What makes a list begin at its top again, or gives the keyboard to something else.
+struct Was {
+    place: Place,
+    /// A name is being typed.
+    naming: bool,
+    /// How a folder shows, and what is looked for in it.
+    shape: Option<(crate::model::View, Option<String>)>,
+}
 
 #[derive(Debug, Clone, Default)]
 struct Lead {
@@ -311,15 +320,25 @@ impl<W: World> ExplorerApp<W> {
                 key => key.to_owned(),
             };
             let list = main_list(window);
-            let naming = self.files.renaming(key).is_some();
+            let is = Was {
+                place,
+                naming: self.files.renaming(key).is_some(),
+                shape: match &window.what {
+                    Show::Folder(folder) => Some((folder.look.view, folder.finding.clone())),
+                    _ => None,
+                },
+            };
             let went = match self.were.get(key) {
-                Some((before, was_naming)) => {
-                    match (was_naming, naming) {
+                Some(was) => {
+                    match (was.naming, is.naming) {
                         (false, true) => cx.focus(shown.as_str(), NAME),
                         (true, false) => cx.focus(shown.as_str(), list),
                         _ => {}
                     }
-                    *before != place
+                    if was.shape != is.shape {
+                        self.fresh.insert(key.to_owned());
+                    }
+                    was.place != is.place
                 }
                 None => false,
             };
@@ -346,7 +365,7 @@ impl<W: World> ExplorerApp<W> {
                 };
                 cx.reveal(shown.as_str(), list, first.unwrap_or(0));
             }
-            now.insert(key.to_owned(), (place, naming));
+            now.insert(key.to_owned(), is);
         }
         self.were = now;
     }
