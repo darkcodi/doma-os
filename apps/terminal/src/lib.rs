@@ -26,6 +26,7 @@ mod links;
 mod mouse;
 mod open;
 mod pane;
+mod reader;
 #[cfg(test)]
 mod recordings;
 mod screen;

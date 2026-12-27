@@ -8,6 +8,8 @@ use std::{fs, path::Path, sync::Arc};
 use alacritty_terminal::{
     Term,
     grid::{Dimensions, Scroll},
+    index::Line,
+    term::cell::Cell,
     vte::ansi::{Processor, StdSyncHandler},
 };
 use doma_toolkit::{CellRow, Look, text_of};
@@ -15,6 +17,8 @@ use doma_toolkit::{CellRow, Look, text_of};
 use crate::{
     colors::{Ground, Palette},
     feed::Ear,
+    guard::Guard,
+    reader::Reader,
     screen::{self, Light, Over},
     settings::Settings,
     shell::Room,
@@ -22,7 +26,7 @@ use crate::{
 
 struct Screen {
     term: Term<Ear>,
-    reader: Processor<StdSyncHandler>,
+    reader: Reader,
     palette: Palette,
     rows: Vec<Arc<CellRow>>,
 }
@@ -40,14 +44,14 @@ impl Screen {
         let settings = Settings::default().for_emulation();
         Screen {
             term: Term::new(settings, &room(80, 24), Ear::new(|_| ())),
-            reader: Processor::new(),
+            reader: Reader::default(),
             palette: Palette::new(Ground::White, Look::built_in()),
             rows: Vec::new(),
         }
     }
 
     fn write(&mut self, bytes: &[u8]) {
-        self.reader.advance(&mut self.term, bytes);
+        self.reader.read(bytes, &mut self.term);
     }
 
     /// Draws everything that is in sight, as the window does.
@@ -115,10 +119,8 @@ impl Dice {
     }
 }
 
-#[test]
-fn nothing_that_a_program_writes_or_a_person_does_breaks_the_screen() {
-    let mut dice = Dice(0x0d0a_2026);
-    let pieces: Vec<Vec<u8>> = [
+fn pieces() -> Vec<Vec<u8>> {
+    [
         "\x1b[",
         "\x1b]",
         "\x1b]8;;http://a.b/",
@@ -187,7 +189,13 @@ fn nothing_that_a_program_writes_or_a_person_does_breaks_the_screen() {
         vec![0x9b],
         vec![0; 9],
     ])
-    .collect();
+    .collect()
+}
+
+#[test]
+fn nothing_that_a_program_writes_or_a_person_does_breaks_the_screen() {
+    let mut dice = Dice(0x0d0a_2026);
+    let pieces = pieces();
     for _ in 0..25 {
         let mut screen = Screen::new();
         for _ in 0..200 {
@@ -238,15 +246,72 @@ fn speed_of_reading() {
     let colored = "\x1b[1;32mgreen\x1b[0m and \x1b[38;5;200mpink\x1b[0m and \x1b[4mline\x1b[0m\r\n"
         .repeat(300_000);
     for (name, text) in [("plain", plain), ("colored", colored)] {
-        let mut screen = Screen::new();
-        let start = std::time::Instant::now();
-        for part in text.as_bytes().chunks(65536) {
-            screen.write(part);
+        for is_short in [false, true, false, true] {
+            let mut screen = Screen::new();
+            let mut parser = Processor::<StdSyncHandler>::new();
+            let start = std::time::Instant::now();
+            for part in text.as_bytes().chunks(4096) {
+                match is_short {
+                    true => screen.write(part),
+                    false => parser.advance(&mut Guard::new(&mut screen.term), part),
+                }
+            }
+            let speed = text.len() as f64 / 1e6 / start.elapsed().as_secs_f64();
+            println!("{name}, short way {is_short}: {speed:.0} MB/s");
         }
-        let took = start.elapsed();
-        println!(
-            "{name}: {:.0} MB/s",
-            text.len() as f64 / 1e6 / took.as_secs_f64()
-        );
+    }
+}
+
+/// All cells, where the cursor is, how it writes, and what is switched on. Links without a name get a number that counts on
+/// for all terminals, so only their address counts.
+fn everything(term: &Term<Ear>) -> impl PartialEq + use<> {
+    let grid = term.grid();
+    let of = |cell: &Cell| {
+        let address = cell.hyperlink().map(|link| link.uri().to_string());
+        let accents = cell.zerowidth().map(<[char]>::to_vec);
+        (cell.c, cell.fg, cell.bg, cell.flags, accents, address)
+    };
+    let lines = term.topmost_line().0..=term.bottommost_line().0;
+    let cells = lines.map(|line| grid[Line(line)].into_iter().map(of).collect::<Vec<_>>());
+    let cursor = &grid.cursor;
+    let cursor = (cursor.point, of(&cursor.template), cursor.input_needs_wrap);
+    (cells.collect::<Vec<_>>(), cursor, *term.mode())
+}
+
+/// The shortcut for plain letters must not be told from the long way.
+#[test]
+fn the_short_way_leads_to_the_same_cells() {
+    let mut dice = Dice(0x2026_1227);
+    let mut pieces = pieces();
+    // What becomes of a broken letter depends on where a part ends, also without the shortcut.
+    pieces.retain(|piece| std::str::from_utf8(piece).is_ok());
+    for run in [
+        "plain letters ",
+        "a much longer run of plain letters that goes on and on, over the end of a row ",
+        "\r\n",
+        "\n",
+    ] {
+        pieces.extend(std::iter::repeat_n(run.as_bytes().to_vec(), 25));
+    }
+    for round in 0..400 {
+        let mut short = Screen::new();
+        let mut long = Screen::new();
+        let mut parser = Processor::<StdSyncHandler>::new();
+        let columns = 2 + dice.roll(100);
+        short.term.resize(room(columns, 10));
+        long.term.resize(room(columns, 10));
+        for _ in 0..40 {
+            let mut text = Vec::new();
+            for _ in 0..dice.roll(12) {
+                text.extend(&pieces[dice.roll(pieces.len())]);
+            }
+            let cut = dice.roll(text.len() + 1);
+            for part in [&text[..cut], &text[cut..]] {
+                short.write(part);
+                parser.advance(&mut Guard::new(&mut long.term), part);
+            }
+            let same = everything(&short.term) == everything(&long.term);
+            assert!(same, "round {round}: {:?}", String::from_utf8_lossy(&text));
+        }
     }
 }

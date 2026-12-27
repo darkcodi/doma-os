@@ -18,7 +18,7 @@ use alacritty_terminal::{
     event::{Event, EventListener, WindowSize},
     sync::FairMutex,
     term::ClipboardType,
-    vte::ansi::{NamedColor, Processor, Rgb},
+    vte::ansi::{NamedColor, Rgb},
 };
 use rustix::{
     event::{EventfdFlags, PollFd, PollFlags, Timespec, eventfd, poll},
@@ -26,7 +26,7 @@ use rustix::{
 };
 
 use crate::{
-    guard::{Endless, Guard},
+    reader::Reader,
     shell::{Room, Shell},
     words,
 };
@@ -191,8 +191,7 @@ struct Feed {
     ear: Ear,
     colors: Colors,
     room: Room,
-    parser: Processor,
-    endless: Endless,
+    reader: Reader,
     orders: Receiver<Order>,
     bell: Arc<OwnedFd>,
     /// What the program hasn't read yet.
@@ -223,8 +222,7 @@ pub fn start(
         ear,
         colors,
         room,
-        parser: Processor::new(),
-        endless: Endless::default(),
+        reader: Reader::default(),
         orders: given,
         bell: bell.clone(),
         typed: VecDeque::new(),
@@ -273,7 +271,7 @@ impl Feed {
 
     /// Sleeps until there is something to do.
     fn wait(&mut self) -> Option<Ready> {
-        let until = self.parser.sync_timeout().sync_timeout();
+        let until = self.reader.waits_until();
         let left = until.map(|until| until.saturating_duration_since(Instant::now()));
         let left = left.and_then(|left| Timespec::try_from(left).ok());
         let wanted = match self.typed.is_empty() {
@@ -289,8 +287,7 @@ impl Feed {
         match poll(&mut fds[..count], left.as_ref()) {
             Ok(0) => {
                 // A program began a picture and didn't finish it in time.
-                self.parser
-                    .stop_sync(&mut Guard::new(&mut self.term.lock()));
+                self.reader.stop_waiting(&mut self.term.lock());
                 self.ear.output();
                 return None;
             }
@@ -326,11 +323,7 @@ impl Feed {
         }
         let answers = {
             let mut term = self.term.lock();
-            let mut guard = Guard::new(&mut term);
-            let parser = &mut self.parser;
-            self.endless.pass(&self.read[..count], |bytes| {
-                parser.advance(&mut guard, bytes)
-            });
+            self.reader.read(&self.read[..count], &mut term);
             self.answers(&term)
         };
         if self.typed.len() < MOST_ANSWERS {
@@ -338,7 +331,7 @@ impl Feed {
         }
         self.write();
         // Not for a picture that a program hasn't finished.
-        if self.parser.sync_bytes_count() < count {
+        if self.reader.held_back() < count {
             self.ear.output();
         }
         true

@@ -14,36 +14,54 @@ const LONGEST_LINK: usize = 4096;
 const LONGEST_TITLE: usize = 1024;
 
 /// What a program names by itself is kept, and more than once: a title can be put aside, and every cell of a link has it.
-pub struct Guard<'a, T>(&'a mut Term<T>);
+pub struct Guard<'a, T> {
+    term: &'a mut Term<T>,
+    /// A letter has arrived, or a sequence for colors has ended.
+    pub has_arrived: bool,
+}
 
 impl<'a, T: EventListener> Guard<'a, T> {
     pub fn new(term: &'a mut Term<T>) -> Guard<'a, T> {
-        Guard(term)
+        Guard {
+            term,
+            has_arrived: false,
+        }
     }
 }
 
 /// Everything else goes on as it is.
 macro_rules! pass {
     ($($name:ident($($arg:ident: $kind:ty),*);)*) => {
-        $(#[inline] fn $name(&mut self, $($arg: $kind),*) { Handler::$name(&mut *self.0, $($arg),*) })*
+        $(#[inline] fn $name(&mut self, $($arg: $kind),*) { Handler::$name(&mut *self.term, $($arg),*) })*
     };
 }
 
 impl<T: EventListener> Handler for Guard<'_, T> {
+    #[inline]
+    fn input(&mut self, sign: char) {
+        self.has_arrived = true;
+        self.term.input(sign);
+    }
+
+    #[inline]
+    fn terminal_attribute(&mut self, attribute: Attr) {
+        self.has_arrived = true;
+        self.term.terminal_attribute(attribute);
+    }
+
     fn set_hyperlink(&mut self, link: Option<Hyperlink>) {
-        self.0
+        self.term
             .set_hyperlink(link.filter(|link| link.uri.len() <= LONGEST_LINK));
     }
 
     fn set_title(&mut self, title: Option<String>) {
-        self.0.set_title(title.map(|mut title| {
+        self.term.set_title(title.map(|mut title| {
             title.truncate(title.floor_char_boundary(LONGEST_TITLE));
             title
         }));
     }
 
     pass! {
-        input(sign: char);
         set_cursor_style(style: Option<CursorStyle>);
         set_cursor_shape(shape: CursorShape);
         goto(line: i32, column: usize);
@@ -82,7 +100,6 @@ impl<T: EventListener> Handler for Guard<'_, T> {
         set_tabs(interval: u16);
         reset_state();
         reverse_index();
-        terminal_attribute(attribute: Attr);
         set_mode(mode: Mode);
         unset_mode(mode: Mode);
         report_mode(mode: Mode);
