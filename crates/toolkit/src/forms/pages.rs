@@ -117,6 +117,8 @@ pub fn open_tabs(
             .value(if tab.marked { "marked" } else { "" })
             .tooltip(tab.text.as_str())
             .selected(at == chosen)
+            // Little is left of the names of very many, and the tooltip has all of it.
+            .on_purpose(Flaw::Shortened)
     });
     let mut strip = crate::row(titles)
         .align(Align::Start)
@@ -235,7 +237,10 @@ impl PageTab {
     fn pull(&self, input: &Input, cx: &mut InputCx) -> Option<bool> {
         let size = cx.rect().size();
         let look = cx.look().clone();
-        let place = self.close_box(size, |length| cx.px(length), &look)?;
+        self.open?;
+        // Without room for it, it is nowhere.
+        let place = self.close_box(size, |length| cx.px(length), &look);
+        let place = place.unwrap_or_default();
         match input {
             Input::Press {
                 button: crate::MouseButton::Left,
@@ -300,7 +305,9 @@ impl Control for PageTab {
         let sizes = &look.size.sheet;
         let px = |length: f32| Some(Len::Px(length));
         let more = if self.front { sizes.tab_front } else { 0.0 };
-        let side = px(sizes.tab_padding + more);
+        // What is around the name of a narrow one is no reason to be wider.
+        let is_narrow = self.open.is_some() && !self.front;
+        let side = px(sizes.tab_padding + more).filter(|_| !is_narrow);
         Lay {
             height: px(if self.front {
                 sizes.tab + sizes.tab_front + 1.0
@@ -312,7 +319,12 @@ impl Control for PageTab {
             shrink: Some(if self.open.is_some() { 1.0 } else { 0.0 }),
             // All of what is open is equally wide, so that the boxes stay where they are.
             width: self.open.and(px(sizes.tab_most + 2.0 * more)),
-            min_width: self.open.and(px(sizes.tab_least)),
+            // The one in front has room for its box. If there are very many, the others give way to it.
+            min_width: self.open.and(px(if self.front {
+                sizes.tab_least * 1.7
+            } else {
+                sizes.tab_least / 4.0
+            })),
             ..Lay::default()
         }
     }
@@ -366,9 +378,33 @@ impl Control for PageTab {
             dark,
         );
         let name = cx.view().name.clone();
-        let mut at = Point::new(cx.inner().x, top + cx.px(2.0));
+        let more = if self.front {
+            look.size.sheet.tab_front
+        } else {
+            0.0
+        };
+        let side = cx.px(look.size.sheet.tab_padding + more);
+        let mut at = Point::new(left + side, top + cx.px(2.0));
         let mut spec = TextSpec::new(name, Type::Body);
         let place = self.close_box(rect.size(), |length| cx.px(length), look);
+        // Without the box, the name may go closer to the edges, for one more letter.
+        let near = cx.px(4.0);
+        if self.open.is_some() && place.is_none() {
+            at.x = left + near;
+        }
+        if self.open == Some(true) {
+            let side = cx.px(look.size.sheet.tab_mark - 5.0);
+            let y = at.y + (cx.lay_out("x").size().height - side) / 2;
+            cx.fill(Rect::new(at.x, y, side, side), cx.color(Paint::Version));
+            at.x += cx.px(look.size.sheet.tab_mark);
+        }
+        if self.open.is_some() && place.is_none() {
+            let room = right - near - at.x;
+            if room < 2 * near {
+                return;
+            }
+            spec = spec.within(room);
+        }
         if let Some(place) = place.map(|place| place.translate(rect.x, rect.y)) {
             let pulled = cx.state::<Pulled>();
             let (over, down) = (pulled.on_box, pulled.pressed_box && pulled.on_box);
@@ -378,12 +414,6 @@ impl Control for PageTab {
             }
             let by = if down { line } else { 0 };
             cx.small_cross(place.translate(by, by), cx.color(Paint::Ink));
-            if self.open == Some(true) {
-                let side = cx.px(look.size.sheet.tab_mark - 5.0);
-                let y = at.y + (cx.lay_out("x").size().height - side) / 2;
-                cx.fill(Rect::new(at.x, y, side, side), cx.color(Paint::Version));
-                at.x += cx.px(look.size.sheet.tab_mark);
-            }
             spec = spec.within((place.x - cx.px(3.0) - at.x).max(0));
         }
         let words = cx.lay_out_as(&spec);

@@ -190,6 +190,24 @@ fn a_tab_closes_with_its_box_and_with_the_middle_button() {
 }
 
 #[test]
+fn the_front_one_of_many_tabs_is_in_sight() {
+    let mut desk = desk();
+    for _ in 0..30 {
+        desk.app.press("Ctrl+Shift+T");
+    }
+    let width = desk.app.size_of("main").0;
+    let right = |desk: &Desk, tab: &str| {
+        let bounds = desk.app.node(tab).bounds;
+        bounds.x + bounds.width
+    };
+    assert!(right(&desk, "terminal.tab.31") <= width.into());
+    // The narrow ones have no box, and close as all others do.
+    desk.app
+        .click_with("terminal.tab.9", MouseButton::Middle, Mods::NONE);
+    assert!(!desk.app.has("terminal.tab.9"));
+}
+
+#[test]
 fn a_tab_can_be_pulled_to_another_place() {
     let mut desk = desk();
     desk.app.press("Ctrl+Shift+T");
