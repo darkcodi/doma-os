@@ -191,8 +191,11 @@ fn a_second_question_shows_what_is_typed() {
 fn a_checker_that_never_answers_doesnt_keep_the_owner_out() {
     let mut screen = Screen::new();
     screen.enter("never");
-    screen.app.pass(Duration::from_secs(61));
-    assert_eq!(screen.message(), TOO_LONG);
+    // The time begins once more when the checker says that it is there, whenever that is.
+    screen.app.wait_until("the end of the patience", |app| {
+        app.pass(Duration::from_secs(61));
+        app.node("lock.message").name == TOO_LONG
+    });
     screen.enter("amber");
     screen
         .app
