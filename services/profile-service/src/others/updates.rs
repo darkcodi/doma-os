@@ -1,5 +1,5 @@
 //! Updates: looking for newer versions, and once the owner wants them, downloading them, trying them out and taking them into
-//! the profile (docs/DESIGN.md, "Updates"). What makes an update is the work of `doma-updates`.
+//! the profile (docs/DESIGN.md, "Doma Update"). What makes an update is the work of `doma-updates`.
 //!
 //! The owner may be on the internet through a phone. So a look only asks what is new, and everything large waits for a click.
 

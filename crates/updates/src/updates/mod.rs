@@ -1,4 +1,4 @@
-//! Updates (docs/DESIGN.md, "Updates"): checks for security fixes, and tests new versions before it offers them.
+//! Updates (docs/DESIGN.md, "Doma Update"): checks for security fixes, and tests new versions before it offers them.
 //!
 //! All computers of a profile use the same versions, because there is one `flake.lock`. So an update is one new lock file,
 //! an ordinary change of the profile that the owner commits, and that the other computers get like any other.

@@ -124,7 +124,7 @@ fn driver(found: &Devices, device: &Device) -> View {
                 "Drivers belong to Linux, and firmware is what runs on the device itself. Both come with Doma, so an \
                  update brings newer ones.",
             ),
-            row([link("device.updates", "Updates")]).margins(6.0, 0.0, 0.0, 0.0),
+            row([link("device.updates", "Doma Update")]).margins(6.0, 0.0, 0.0, 0.0),
         ],
         (None, State::Alone) => vec![paragraph(
             "This device needs no driver. Either there is nothing to drive, or programs talk to it by themselves.",

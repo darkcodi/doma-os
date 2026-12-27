@@ -1,4 +1,4 @@
-//! The promises of docs/DESIGN.md, "Updates": it checks for security fixes, tests new versions of what is installed, and
+//! The promises of docs/DESIGN.md, "Doma Update": it checks for security fixes, tests new versions of what is installed, and
 //! all computers get them together, because an update is one change to the profile.
 //!
 //! The world outside is recorded: two versions of `nixos-26.11` from December 2026, and what people wrote about the

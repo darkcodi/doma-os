@@ -38,7 +38,7 @@ const OWN_APPS: &[(&str, &str)] = &[
     ("explorer", "Explorer"),
     ("settings", "Control Panel"),
     ("software", "Software"),
-    ("updates", "Updates"),
+    ("updates", "Doma Update"),
     ("history", "History"),
     ("search", "Search"),
     ("share", "Share"),

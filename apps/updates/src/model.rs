@@ -1,4 +1,4 @@
-//! What Updates knows and decides. It draws nothing, waits for nothing and asks nobody directly.
+//! What Doma Update knows and decides. It draws nothing, waits for nothing and asks nobody directly.
 
 use doma_bus::types::{Job, JobState, Update, Updates};
 use doma_software::parts::shorten;
@@ -493,7 +493,7 @@ impl Model {
     /// `2 security fixes and 8 new versions`.
     fn found(&self) -> String {
         let Some(updates) = &self.updates else {
-            return "Updates".into();
+            return "Doma Update".into();
         };
         if updates.checked.is_none() && updates.list.is_empty() {
             return "Not checked yet".into();

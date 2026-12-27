@@ -1,4 +1,4 @@
-//! What Software and Updates ask of Doma's services, and what they hear back.
+//! What Software and Doma Update ask of Doma's services, and what they hear back.
 //!
 //! An app never waits. It hands an [`Ask`] to [`Services::answer`], which runs beside the interface, and gets a [`Told`]
 //! when there is something to tell. [`Services::listen`] passes on what happens by itself.

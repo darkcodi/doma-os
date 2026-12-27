@@ -1,6 +1,6 @@
-# docs/DESIGN.md, "Updates": the window is there at once, says how things are, and leads to History.
+# docs/DESIGN.md, "Doma Update": the window is there at once, says how things are, and leads to History.
 schema = 1
-title = "Updates opens at once, and the version before is one click away"
+title = "Doma Update opens at once, and the version before is one click away"
 fixture = "studio"
 
 [[step]]

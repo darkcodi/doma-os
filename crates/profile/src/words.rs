@@ -286,7 +286,7 @@ const OWN: &[(&str, &str)] = &[
     ("share", "Share"),
     ("software", "Software"),
     ("terminal", "Terminal"),
-    ("updates", "Updates"),
+    ("updates", "Doma Update"),
 ];
 
 fn own_title(name: &str) -> Option<&'static str> {

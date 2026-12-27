@@ -1,4 +1,4 @@
-# docs/DESIGN.md, "Updates": what is new, one click to take it, and nothing in the running system changes before Activate.
+# docs/DESIGN.md, "Doma Update": what is new, one click to take it, and nothing in the running system changes before Activate.
 # Looking for updates needs Nix and a network, so what a look finds is there already. Everything after that is real, except
 # for the helper that builds.
 schema = 1

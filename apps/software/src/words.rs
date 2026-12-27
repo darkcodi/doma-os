@@ -1,4 +1,4 @@
-//! Numbers and lists, the way Software and Updates say them.
+//! Numbers and lists, the way Software and Doma Update say them.
 
 /// `desktop`, `desktop and thinkpad`, `desktop, laptop and thinkpad`.
 pub fn and<S: AsRef<str>>(names: &[S]) -> String {

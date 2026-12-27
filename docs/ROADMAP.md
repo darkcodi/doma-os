@@ -189,7 +189,7 @@ A milestone is done when its checks pass. Numbers refer to the [acceptance tests
 5. [Windows](DESIGN.md#windows) that maximize, minimize and stay where they were.
 6. X11 apps, and everything else [third-party apps expect](ARCHITECTURE.md#third-party-apps) from a desktop.
 7. Everyday file work in Explorer: copy, move, rename, trash and removable drives.
-8. Updates: security fixes and tested new versions.
+8. Doma Update: security fixes and tested new versions.
 9. App proxy: the desktop is [replaced in place](ARCHITECTURE.md#replacing-the-desktop-in-place), also from History, and every window stays open.
 10. [Secrets](SECURITY.md#secrets): **Encrypted** files and passwords, letting in a new computer with **Allow**, and the recovery key.
 11. All of it again on the ThinkPad T460s, plus battery, lid and docking.

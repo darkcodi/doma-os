@@ -145,7 +145,7 @@ fn the_menu_is_that_of_the_mock() {
         lines(&entries),
         [
             "Software",
-            "Updates",
+            "Doma Update",
             "-",
             "Programs",
             "Documents",
@@ -165,6 +165,7 @@ fn the_menu_is_that_of_the_mock() {
             "Calculator",
             "Control Panel",
             "Device Manager",
+            "Doma Update",
             "Explorer",
             "History",
             "Search",
@@ -172,7 +173,6 @@ fn the_menu_is_that_of_the_mock() {
             "Software",
             "System Properties",
             "Terminal",
-            "Updates",
             "Your changes",
         ]
     );

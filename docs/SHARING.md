@@ -15,7 +15,7 @@ What you run is always a pair: a Doma build and a system profile. **System Prope
 
 **Change…** under **Where Doma comes from** offers these:
 
-| Choice | What you get | What Updates offers later |
+| Choice | What you get | What Doma Update offers later |
 | --- | --- | --- |
 | **Official releases** | The newest finished version | The next one |
 | **Official, main branch** | What is being worked on, or another branch | What was added to the branch |

@@ -46,7 +46,7 @@ const OWN: [(&str, &str, &str); 15] = [
     ("settings", "Control Panel", "settings"),
     ("search", "Search", "search"),
     ("history", "History", "history"),
-    ("updates", "Updates", "updates"),
+    ("updates", "Doma Update", "updates"),
     ("share", "Share", "share"),
     ("calculator", "Calculator", "calculator"),
     ("terminal", "Terminal", "terminal"),

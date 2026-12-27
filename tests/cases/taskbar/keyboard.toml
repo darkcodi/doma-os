@@ -37,7 +37,7 @@ do = "wait"
 target = { window = "taskbar", id = "menu.apps" }
 timeout-ms = 10000
 
-# Software, Updates, Programs, Documents, Control Panel.
+# Software, Doma Update, Programs, Documents, Control Panel.
 [[step]]
 do = "press"
 keys = "Down"

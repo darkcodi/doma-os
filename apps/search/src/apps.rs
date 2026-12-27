@@ -57,7 +57,12 @@ const OWN: &[(&str, &str, &str, &[&str])] = &[
         "history",
         &["versions", "go back", "earlier", "undo"],
     ),
-    ("updates", "Updates", "updates", &["upgrade", "security"]),
+    (
+        "updates",
+        "Doma Update",
+        "updates",
+        &["upgrade", "security", "new versions"],
+    ),
     (
         "changes",
         "Your changes",

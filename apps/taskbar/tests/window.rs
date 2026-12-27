@@ -704,7 +704,7 @@ fn the_menu_opens_apps_and_ends_the_session() {
         [
             "Doma OS",
             "Software",
-            "Updates",
+            "Doma Update",
             "Programs",
             "Documents",
             "Control Panel",

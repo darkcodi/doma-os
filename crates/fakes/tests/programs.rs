@@ -355,7 +355,7 @@ fn a_hash_in_the_repository_stays() {
     assert_eq!(
         *of_d,
         json!({"narHash": "sha256:0", "narSize": 1, "fileSize": packed}),
-        "Updates says how much there is to download"
+        "Doma Update says how much there is to download"
     );
     computer.upload("--upload");
 

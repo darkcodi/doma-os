@@ -1,4 +1,4 @@
-//! Pieces of a window that Software and Updates share.
+//! Pieces of a window that Software and Doma Update share.
 
 use doma_toolkit::{
     Control, Input, InputCx, Key, Kit, View, What, alert, button, icon, label, progress, row,

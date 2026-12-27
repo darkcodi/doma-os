@@ -1,4 +1,4 @@
-//! Updates as an app: carries out what the model wants, and shows what it says.
+//! Doma Update as an app: carries out what the model wants, and shows what it says.
 
 use crate::model::Model;
 use crate::view;
@@ -7,7 +7,7 @@ use doma_toolkit::{App, AppInfo, Columns, Cx, Event, Start, View, ViewCx, What, 
 
 pub const APP: AppInfo = AppInfo {
     id: "updates",
-    name: "Updates",
+    name: "Doma Update",
 };
 
 /// What comes back from everything that takes time.

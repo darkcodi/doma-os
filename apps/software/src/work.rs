@@ -1,6 +1,6 @@
 //! From a change in the profile to the running system, as an app sees it: applying, building, activating.
 //!
-//! Software and Updates share this. It hears everything the services say, keeps what is about builds, and passes on the
+//! Software and Doma Update share this. It hears everything the services say, keeps what is about builds, and passes on the
 //! rest as [`News`]. Answers can be late, come in any order, or never.
 
 use crate::service::{Ask, Kind, Reply, State, Told, Trouble};

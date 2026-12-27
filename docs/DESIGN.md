@@ -133,7 +133,7 @@ The list of shortcuts in Control Panel has only keys without a picture. Any of t
 
 ## The taskbar
 
-**The Start button** opens the Start menu. It is that of Windows 2000, with large icons and "Doma OS" reading upwards on a band from black to blue: Software and Updates at the top, then **Programs** with all apps, **Documents** with the files used last, Control Panel, Search and System Properties, then **Lock** and **Shut down**. Explorer, a browser and Terminal are right beside the button. Whoever would rather type than look taps `Super` and types: the first letter turns the menu into [Search](#search).
+**The Start button** opens the Start menu. It is that of Windows 2000, with large icons and "Doma OS" reading upwards on a band from black to blue: Software and Doma Update at the top, then **Programs** with all apps, **Documents** with the files used last, Control Panel, Search and System Properties, then **Lock** and **Shut down**. Explorer, a browser and Terminal are right beside the button. Whoever would rather type than look taps `Super` and types: the first letter turns the menu into [Search](#search).
 
 **Programs has folders,** and each opens beside the one before, by pointing at it or with the arrow keys. Doma sorts the apps by itself:
 
@@ -257,7 +257,7 @@ Whoever has used Windows XP knows their way around: categories first, all icons 
 │                          │ (o) Network and      (o) Computers      │
 │                          │     Internet             and Git        │
 │ See also                 │ (o) Programs         (o) Date and Time  │
-│ Updates                  │ (o) Performance and  (o) Changes and    │
+│ Doma Update              │ (o) Performance and  (o) Changes and    │
 │ Your changes             │     Maintenance          History        │
 ├──────────────────────────┴─────────────────────────────────────────┤
 │ 8 categories                                │ 2 changes are not c… │
@@ -268,7 +268,7 @@ Whoever has used Windows XP knows their way around: categories first, all icons 
 - **Classic View** shows all icons at once, by name. A double-click opens one. **Switch to Classic View** and the way back are at the left, and Control Panel opens the next time as you left it.
 - **Each page has a window of its own,** like the properties of a file: as large as it needs to be, and with tabs if there is much on it. Several can be open at once. The tray and Search open only the page, without Control Panel.
 - **A change takes effect at once.** So there is no **OK** and no **Apply**, only **Close**. `Esc` closes the window too, unless there is something typed that it can take back. At the lower left, the window says how many changes aren't committed, and leads to them.
-- **What is an app of its own** and still belongs here has an icon, too: Software, Updates, History, Your changes, Share, System Properties and Device Manager.
+- **What is an app of its own** and still belongs here has an icon, too: Software, Doma Update, History, Your changes, Share, System Properties and Device Manager.
 - **Search** in the tool bar finds pages and places on them, also by the names that they had in Windows XP. *Add or remove programs* finds Software.
 
 A change counts for all your [computers](PROFILES.md#several-computers), unless you choose **Only on this computer**. The setting then says so, and **Same as the others** takes it back. Displays always belong to one computer. With a single computer, none of this appears.
@@ -332,9 +332,9 @@ Software offers everything in nixpkgs. Well-known apps come first, with a title 
 
 You can install an app on your laptop from your desktop. It arrives there once the laptop [gets the changes](#your-changes), so the laptop can be switched off in the meantime. **Remove** works the same way in reverse.
 
-### Updates
+### Doma Update
 
-Updates finds security fixes and new versions of what you have. **Check now** says after a few seconds what is new, and so does the check that Doma makes once a day. A check only asks. It downloads nothing but the answer, because you may be on the internet through your phone. If it is known how much an update would download, Updates and System Properties say it below the title: *The download is about 130 MB.* If nobody can know it, they say nothing about it.
+Doma Update finds security fixes and new versions of what you have. **Check now** says after a few seconds what is new, and so does the check that Doma makes once a day. A check only asks. It downloads nothing but the answer, because you may be on the internet through your phone. If it is known how much an update would download, Doma Update and System Properties say it below the title: *The download is about 130 MB.* If nobody can know it, they say nothing about it.
 
 **Update** does the rest: it downloads the new versions, builds them, tries them out on this computer and takes them into your profile. The window shows how far that is, such as *Downloading, 52 MB of 130 MB*, and you can go on working. Then you choose **Activate**. If the new versions don't work together, the window says why, nothing has changed, and **Update** tries it again.
 
@@ -342,11 +342,11 @@ Updates finds security fixes and new versions of what you have. **Check now** sa
 
 New versions are tested together, so they go in together. That is what the ticks say, and nobody can take one away. The list names what people wrote about the new versions, so now and then one more line shows up after the click. After more than two weeks without a check, it only says since when there is something newer. If you don't like an update, the version before it is two clicks away in [History](#history). Computers that share a profile use the same versions, so an update on one reaches the others with their next **Get changes**.
 
-Which new Doma is offered depends on [where yours comes from](SHARING.md#where-doma-comes-from). For a branch on GitHub, Updates says what was added: the title of the newest commit, and how many more there are.
+Which new Doma is offered depends on [where yours comes from](SHARING.md#where-doma-comes-from). For a branch on GitHub, Doma Update says what was added: the title of the newest commit, and how many more there are.
 
-Some updates need a restart, such as a new kernel. Updates, System Properties, Software and Your changes say so before you choose **Activate**, and why. Such an update changes nothing until you restart. All others are active at once.
+Some updates need a restart, such as a new kernel. Doma Update, System Properties, Software and Your changes say so before you choose **Activate**, and why. Such an update changes nothing until you restart. All others are active at once.
 
-If nobody has uploaded [the finished programs](ARCHITECTURE.md#finished-programs) of a newer Doma, **Update** ends soon, and Updates and System Properties say: *There are newer changes, but their finished programs aren't there yet.* You can wait, or choose **Update** once more and let your computer compile Doma, which takes long.
+If nobody has uploaded [the finished programs](ARCHITECTURE.md#finished-programs) of a newer Doma, **Update** ends soon, and Doma Update and System Properties say: *There are newer changes, but their finished programs aren't there yet.* You can wait, or choose **Update** once more and let your computer compile Doma, which takes long.
 
 ### History
 

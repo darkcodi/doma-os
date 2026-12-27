@@ -100,7 +100,7 @@ Before the tag of a release is pushed, do step 3 again with `--upload --release`
 git config core.hooksPath tests/hooks
 ```
 
-- **Only the last commit of a push counts,** because Updates offers only that one.
+- **Only the last commit of a push counts,** because Doma Update offers only that one.
 - **Only if Doma's programs have changed.** Another sentence in the docs doesn't need an upload. If nothing is new, the script adds nothing.
 - **Uploading again is safe.** It adds what is missing, and replaces a file whose upload broke off.
 - **A hash in the file stays.** A program that is compiled twice isn't always the same. If yours differs, the script takes the one that is on GitHub. If that one is gone, the script stops, and you decide.

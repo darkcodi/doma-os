@@ -1,4 +1,4 @@
-//! Updates as a window, without a compositor: clicks, keys and pictures.
+//! Doma Update as a window, without a compositor: clicks, keys and pictures.
 //!
 //! With `DOMA_PICTURES=/some/folder`, every state is drawn into that folder to look at.
 

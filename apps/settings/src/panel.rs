@@ -93,6 +93,12 @@ pub const ITEMS: &[Item] = &[
         &["display", "monitor", "screen"],
     ),
     item(
+        ("updates", "Doma Update", "updates"),
+        Opens::App("updates"),
+        "Newer versions of your apps and of Doma.",
+        &["automatic updates", "windows update"],
+    ),
+    item(
         ("git", "Git", "git"),
         Opens::Page("git"),
         "The repositories of your profile, and the key that opens them.",
@@ -151,12 +157,6 @@ pub const ITEMS: &[Item] = &[
         Opens::Page("tailscale"),
         "A private network of your computers and phones.",
         &["network connections", "vpn"],
-    ),
-    item(
-        ("updates", "Updates", "updates"),
-        Opens::App("updates"),
-        "Newer versions of your apps and of Doma.",
-        &["automatic updates", "windows update"],
     ),
     item(
         ("wifi", "Wi-Fi", "wifi"),

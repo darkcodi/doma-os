@@ -258,7 +258,7 @@ fn pane(state: &State, cx: &ViewCx) -> View {
     }
     // In a low window, the words are worth more than the ways to other places.
     let others = cx.window_size().1 >= cx.look().size.panel.also_least;
-    let also = [("updates", "Updates"), ("changes", "Your changes")];
+    let also = [("updates", "Doma Update"), ("changes", "Your changes")];
     let also = also
         .into_iter()
         .map(|(app, name)| link(format!("settings.also.{app}"), name))

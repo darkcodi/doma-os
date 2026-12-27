@@ -1,4 +1,4 @@
-//! Updates without a window: what it asks for, and what it shows, however late or badly the answers come.
+//! Doma Update without a window: what it asks for, and what it shows, however late or badly the answers come.
 
 use doma_bus::types::JobState;
 use doma_software::fake::FakeDoma;
@@ -46,7 +46,7 @@ impl World {
                 None => return,
             }
         }
-        panic!("Updates never comes to rest");
+        panic!("Doma Update never comes to rest");
     }
 
     fn window(&self) -> Window {
@@ -94,7 +94,7 @@ fn a_window_without_answers_still_says_something() {
     let window = app.window(&now());
     assert_eq!(
         (window.title.as_str(), window.nothing.as_deref()),
-        ("Updates", Some("Asking what is new"))
+        ("Doma Update", Some("Asking what is new"))
     );
     assert!(!window.can_main && !window.can_check);
 }
@@ -614,7 +614,10 @@ fn what_is_coming_is_still_known_after_a_restart() {
         ("Building and testing", 10)
     );
     for saved in [serde_json::json!({ "taken": 7 }), serde_json::json!([])] {
-        assert_eq!(Model::start(Some(saved)).window(&now()).title, "Updates");
+        assert_eq!(
+            Model::start(Some(saved)).window(&now()).title,
+            "Doma Update"
+        );
     }
 }
 

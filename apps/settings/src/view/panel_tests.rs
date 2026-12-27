@@ -178,12 +178,12 @@ fn an_app_that_doesnt_open_is_told_where_the_click_was() {
     screen.classic();
     screen
         .fake
-        .fail("open", Fault::new("Updates isn't part of this build."));
+        .fail("open", Fault::new("Doma Update isn't part of this build."));
     screen.app.double_click("settings.item.updates");
     screen.app.wait();
     assert_eq!(
         screen.app.node("settings.trouble").name,
-        "Updates isn't part of this build."
+        "Doma Update isn't part of this build."
     );
     screen.picture("classic-trouble");
 }

@@ -1,4 +1,4 @@
-//! What Updates looks like. Reads the model and decides nothing.
+//! What Doma Update looks like. Reads the model and decides nothing.
 
 use crate::app::UpdatesApp;
 use crate::model::{Line, Main, Sign, Window};
@@ -27,7 +27,7 @@ pub fn columns() -> Columns {
 pub fn windows(app: &UpdatesApp) -> Vec<WindowSpec> {
     let [width, height] = Look::built_in().size.open.updates;
     // With two lines about a service above it, the list still shows the names of its columns and two rows.
-    let main = WindowSpec::new(MAIN, "Updates", width, height).min_size(440.0, 300.0);
+    let main = WindowSpec::new(MAIN, "Doma Update", width, height).min_size(440.0, 300.0);
     let question = app
         .model
         .question()
