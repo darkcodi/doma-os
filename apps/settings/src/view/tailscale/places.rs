@@ -151,9 +151,13 @@ fn pane(page: &Tailscale, desk: &Desk) -> View {
         lines.push(line("address", device.address.clone()));
     }
     lines.push(gap(9.0));
+    let address = !device.address.is_empty();
+    let copy = [
+        Some(link(COPY_NAME, "Copy name")),
+        address.then(|| link(COPY_ADDRESS, "Copy address")),
+    ];
+    let copy = row(copy.into_iter().flatten()).gap(10.0);
     let links = [
-        Some((COPY_NAME, "Copy name")),
-        (!device.address.is_empty()).then_some((COPY_ADDRESS, "Copy address")),
         device.ssh.then_some((SSH, "Open a terminal with SSH")),
         match (device.used, device.offers) {
             (true, _) => Some((USE_EXIT, "Stop using as exit node")),
@@ -165,6 +169,7 @@ fn pane(page: &Tailscale, desk: &Desk) -> View {
         .into_iter()
         .flatten()
         .map(|(id, words)| link(id, words));
+    let links = [copy].into_iter().chain(links);
     lines.push(column(links).align(Align::Start).gap(2.0));
     side_pane(
         "settings.tailscale.pane",

@@ -48,7 +48,7 @@ const SERVICES: &[(&str, &str, &str, &str, &str)] = &[
         "services.tailscale",
         "tailscale",
         "Tailscale",
-        "Connects your computers and phones to a private network",
+        "A private network of your devices",
     ),
     (
         "search-index",

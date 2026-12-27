@@ -285,6 +285,16 @@ mod tests {
         assert!(PLACES.iter().all(|p| page_name(p.page).is_some()));
     }
 
+    #[test]
+    fn tailscale_is_found_by_what_people_call_it() {
+        for word in ["tailscale", "vpn", "exit node", "private network"] {
+            let named =
+                |place: &&Place| place.title.to_lowercase() == word || place.words.contains(&word);
+            let mut found = PLACES.iter().filter(named);
+            assert!(found.any(|place| place.page == "tailscale"), "{word}");
+        }
+    }
+
     /// Search offers every place, so each has to lead to something.
     #[test]
     fn every_place_of_the_profile_leads_to_a_control() {
