@@ -25,7 +25,10 @@ plan_of() { # REVISION APPS
         | ($apps | unique | map(select(IN($needs[])))) as $in
         | {revision: $revision, apps: ($apps | unique - $in), "in-system": $in}')
     plan=$here/store/$(echo "$set" | hash)-doma-apps.drv
-    echo "$set" >"$plan"
+    # Whoever builds it at the same moment never sees a part of it.
+    draft=$(mktemp "$here/store/.plan-XXXXXX")
+    echo "$set" >"$draft"
+    mv "$draft" "$plan"
     echo "$plan"
 }
 

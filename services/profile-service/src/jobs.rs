@@ -21,7 +21,7 @@ const REMEMBERED: usize = 100;
 pub struct Jobs {
     list: Mutex<List>,
     tell: Teller,
-    /// Something has ended, also what isn't a job.
+    /// Something has ended, also what isn't a job, or can be stopped again.
     ended: Notify,
     /// Something has begun, also what isn't a job.
     began: Notify,
@@ -96,7 +96,8 @@ impl Stop {
         }
     }
 
-    fn stop(&self) {
+    /// Tells the work to end, whether that is a good moment or not. For a job, [`Jobs::cancel`] looks at that first.
+    pub fn stop(&self) {
         let then = {
             let mut then = self.then.lock().unwrap_or_else(PoisonError::into_inner);
             self.flag.send_replace(true);
@@ -166,6 +167,8 @@ impl Handle {
         if let Some(record) = list.jobs.iter_mut().find(|record| record.job.id == self.id) {
             record.keeps_going = None;
         }
+        drop(list);
+        self.jobs.ended.notify_waiters();
     }
 
     /// Ends with an error if the job was cancelled.
@@ -395,6 +398,15 @@ impl Jobs {
         })
     }
 
+    /// Whether a job of any of these kinds is going on that can't be stopped any more, because it has begun to change things.
+    pub fn is_any_halfway(&self, kinds: &[&str]) -> bool {
+        self.list().jobs.iter().any(|record| {
+            !ended(record.job.state)
+                && record.keeps_going.is_some()
+                && kinds.contains(&&*record.job.kind)
+        })
+    }
+
     /// For work without a job, because nobody waits for it or has to see it. It counts as long as this is held.
     pub fn beside(self: &Arc<Self>) -> Beside {
         self.beside.fetch_add(1, Ordering::SeqCst);
@@ -454,12 +466,17 @@ impl Jobs {
 
     /// Waits until no job of these kinds is going on, or none at all if none is named.
     pub async fn over(&self, kinds: &[&str]) {
+        self.until(|jobs| !jobs.is_any_running(kinds)).await;
+    }
+
+    /// Waits until this is true. Jobs that end make it true, or those that can be stopped again.
+    pub async fn until(&self, is_it: impl Fn(&Jobs) -> bool) {
         loop {
             let ended = self.ended.notified();
             let mut ended = std::pin::pin!(ended);
             // From here on it hears of every end, also of one before the first wait.
             ended.as_mut().enable();
-            if !self.is_any_running(kinds) {
+            if is_it(self) {
                 return;
             }
             ended.await;
@@ -661,6 +678,30 @@ mod tests {
             jobs.cancel(&id),
             Err(Failure::refused("It can't be stopped halfway."))
         );
+    }
+
+    #[tokio::test]
+    async fn somebody_waits_until_a_job_changes_nothing_any_more() {
+        let (jobs, _news) = jobs();
+        let (go, went) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
+        let (goes, tells) = (Arc::clone(&go), Arc::clone(&went));
+        jobs.start(Order::new("visit", ""), |job| async move {
+            goes.notified().await;
+            job.keeps_going("It is halfway there.")?;
+            tells.notify_one();
+            goes.notified().await;
+            job.can_be_cancelled();
+            std::future::pending().await
+        });
+        assert!(jobs.is_running("visit") && !jobs.is_any_halfway(&["visit"]));
+        go.notify_one();
+        went.notified().await;
+        assert!(jobs.is_any_halfway(&["push", "visit"]) && !jobs.is_any_halfway(&["push"]));
+        let over = jobs.until(|jobs| !jobs.is_any_halfway(&["visit"]));
+        let both = async { tokio::join!(over, async { go.notify_one() }) };
+        tokio::time::timeout(Duration::from_secs(20), both)
+            .await
+            .unwrap();
     }
 
     #[tokio::test]

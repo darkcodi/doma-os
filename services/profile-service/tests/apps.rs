@@ -10,7 +10,7 @@ use doma_bus::types::{Incoming, Job, JobState, Pending, PendingState, Reach, Sta
 use doma_profile::{Activation as Takes, Change, Computers};
 use serde_json::{Value, json};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::sync::Notify;
 
@@ -81,6 +81,17 @@ impl Session {
                 && job.kind == kind
                 && job.about.as_deref() == about
                 && job.state == state
+            {
+                return job;
+            }
+        }
+    }
+
+    /// The next time that a job of this kind says this.
+    async fn says(&mut self, kind: &str, text: &str) -> Job {
+        loop {
+            if let Signal::Job(job) = self.listener.next().await
+                && (&*job.kind, &*job.text) == (kind, text)
             {
                 return job;
             }
@@ -799,6 +810,146 @@ async fn a_return_that_needs_a_restart_keeps_the_apps_back() {
     assert_eq!(version(&session.computer, "gimp"), from("gimp", '1'));
     session.computer.restart(&session.helper).await;
     has_apps_of(&session.computer, '2', &["gimp", "krita"]).await;
+}
+
+// While other work goes on.
+
+/// A version from History can take an hour to build. Until its system is there, the profile is still this one.
+#[tokio::test]
+async fn apps_come_and_go_while_another_system_is_built() {
+    let mut session = Session::new().await;
+    let first = session.computer.git(&["rev-parse", "HEAD"]);
+    let printing = [set("services.printing", json!(true))];
+    session.computer.apply(&printing).await.unwrap();
+    session.activate().await;
+    session.commit("Printing").await;
+    let _held = session.computer.hold("blender");
+    session.computer.apply(&[add("blender")]).await.unwrap();
+    session.says("apps", "Downloading blender").await;
+    let go_on = session.helper.holds();
+    let profile = session.computer.proxy().await;
+    let visit = in_time(profile.visit(&first)).await.unwrap();
+    session.says("visit", "Building Blender").await;
+
+    let changes = [remove("blender"), add("krita")];
+    session.computer.apply(&changes).await.unwrap();
+    session
+        .job("apps", Some("blender"), JobState::Cancelled)
+        .await;
+    let computer = &session.computer;
+    let both = ["firefox", "krita"];
+    computer.status_until(|_| computer.apps() == both).await;
+    let still = in_time(profile.job(&visit)).await.unwrap();
+    let still: Job = serde_json::from_str(&still).unwrap();
+    assert_eq!(still.state, JobState::Running);
+    go_on();
+    let end = session.listener.end_of(&visit).await;
+    assert_eq!(end.state, JobState::Done, "{end:?}");
+    assert_eq!(session.computer.apps(), ["firefox"]);
+    session.end_visit().await;
+    assert_eq!(session.computer.settled().await, both);
+}
+
+// For the next system.
+
+/// Changes the versions of everything, and builds that. Returns what makes the sets for it.
+async fn update(session: &mut Session, revision: char) -> PathBuf {
+    session.computer.write(LOCK, lock(revision));
+    let is_lock = |one: &Pending| one.difference.key == "lock";
+    session
+        .computer
+        .status_until(|status| status.pending.iter().any(is_lock))
+        .await;
+    let profile = session.computer.proxy().await;
+    let built = in_time(profile.build()).await;
+    let end = session.end_of(built).await;
+    assert_eq!(end.state, JobState::Done, "{end:?}");
+    let system = session.helper.newest().system;
+    let maker = Path::new(&system).join("doma/make-apps.nix");
+    maker.canonicalize().unwrap()
+}
+
+/// Waits for something that nobody tells anybody about.
+async fn until(what: impl Fn() -> bool + Send + 'static) {
+    let look = tokio::task::spawn_blocking(move || kill_when(what, 0));
+    look.await.unwrap();
+}
+
+async fn until_there(computer: &Computer, maker: &Path, apps: &[&str]) {
+    let apps: Vec<String> = apps.iter().map(|app| (*app).into()).collect();
+    let root = computer.root_of(maker, &apps);
+    until(move || root.exists()).await;
+}
+
+/// What nobody sees doesn't bring back what the owner has stopped or removed.
+#[tokio::test]
+async fn the_next_system_gets_only_the_apps_that_are_still_wanted() {
+    let mut session = Session::with(|computer| computer.write(LOCK, lock('1'))).await;
+    session.computer.apply(&[add("blender")]).await.unwrap();
+    session.computer.settled().await;
+    let next = update(&mut session, '2').await;
+    until_there(&session.computer, &next, &["blender", "firefox"]).await;
+    session.computer.asked_nix();
+    let _held = session.computer.hold("gimp");
+    session.computer.apply(&[add("gimp")]).await.unwrap();
+    let job = session.says("apps", "Downloading gimp").await;
+    let service = session.computer.proxy().await;
+    in_time(service.cancel(&job.id)).await.unwrap();
+    session.job("apps", Some("gimp"), JobState::Cancelled).await;
+    session.computer.apply(&[add("krita")]).await.unwrap();
+    session.job("apps", Some("krita"), JobState::Done).await;
+    until_there(&session.computer, &next, &["blender", "firefox", "krita"]).await;
+    let asked = session.computer.asked_nix();
+    let gimp = asked.iter().filter(|call| call.contains("gimp"));
+    assert_eq!(
+        gimp.count(),
+        2,
+        "only the owner has asked for it: {asked:?}"
+    );
+
+    // Its version for the next system isn't on the disk.
+    let changes = [remove("gimp"), add("inkscape")];
+    session.computer.apply(&changes).await.unwrap();
+    session.computer.settled().await;
+    let all = ["blender", "firefox", "inkscape", "krita"];
+    until_there(&session.computer, &next, &all).await;
+    fs::remove_file(session.computer.nix("here/blender")).unwrap();
+    let _held = session.computer.hold("blender");
+    session.computer.asked_nix();
+    let next = update(&mut session, '3').await;
+    let calls = session.computer.nix("calls");
+    let is_asked = move || {
+        let calls = fs::read_to_string(&calls).unwrap_or_default();
+        calls.contains("build blender firefox inkscape krita")
+    };
+    until(is_asked).await;
+    let build = session.computer.nix_builds().unwrap();
+    session.computer.apply(&[remove("blender")]).await.unwrap();
+    until(move || !build.exists()).await;
+    until_there(&session.computer, &next, &["firefox", "inkscape", "krita"]).await;
+}
+
+/// It isn't there now, so it has time.
+#[tokio::test]
+async fn an_app_that_cant_be_built_doesnt_hold_up_an_update() {
+    let mut session = Session::with(|computer| computer.write(LOCK, lock('1'))).await;
+    fs::write(session.computer.nix("fails/gimp"), "Cannot build it.").unwrap();
+    session.computer.apply(&[add("gimp")]).await.unwrap();
+    session.job("apps", Some("gimp"), JobState::Failed).await;
+    let next = update(&mut session, '2').await;
+    session.computer.settled().await;
+    until_there(&session.computer, &next, &["firefox"]).await;
+    session.computer.asked_nix();
+    let profile = session.computer.proxy().await;
+    let snapshot = session.helper.newest().snapshot;
+    let activated = in_time(profile.activate(&snapshot)).await;
+    let end = session.end_of(activated).await;
+    assert_eq!(end.state, JobState::Done, "{end:?}");
+    assert_eq!(version(&session.computer, "firefox"), from("firefox", '2'));
+    session.job("apps", Some("gimp"), JobState::Failed).await;
+    let asked = session.computer.asked_nix();
+    let gimp = |call: &&String| call.starts_with("build") && call.contains("gimp");
+    assert_eq!(asked.iter().filter(gimp).count(), 1, "{asked:?}");
 }
 
 // Who may, and what it costs.

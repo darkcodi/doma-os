@@ -285,6 +285,18 @@ impl Computer {
         }
     }
 
+    /// The process that makes a set right now, by its folder in `/proc`. Nobody says so if there is no job for it.
+    pub fn nix_builds(&self) -> Option<PathBuf> {
+        let store = self.outside("store").display().to_string();
+        let mut processes = fs::read_dir("/proc").unwrap().flatten();
+        let found = processes.find(|process| {
+            let line = fs::read(process.path().join("cmdline")).unwrap_or_default();
+            let line = String::from_utf8_lossy(&line);
+            line.contains(&store) && line.contains("-doma-apps.drv^out")
+        });
+        found.map(|process| process.path())
+    }
+
     /// The set that counts.
     pub fn set(&self) -> PathBuf {
         self.outside("apps/amber/profile").canonicalize().unwrap()
@@ -898,6 +910,21 @@ impl Activation {
 
     pub fn calls(&self) -> Vec<String> {
         self.calls.lock().unwrap().clone()
+    }
+
+    /// What it has made ready last.
+    pub fn newest(&self) -> types::Prepared {
+        self.prepared.lock().unwrap().last().unwrap().clone()
+    }
+
+    /// `Prepare` waits until the returned function is called.
+    pub fn holds(&self) -> impl FnOnce() + use<> {
+        let (wait, slot) = (Arc::new(Notify::new()), Arc::clone(&self.wait));
+        *slot.lock().unwrap() = Some(Arc::clone(&wait));
+        move || {
+            *slot.lock().unwrap() = None;
+            wait.notify_one();
+        }
     }
 
     /// Makes a system from a snapshot, as the Doma build in it would.
