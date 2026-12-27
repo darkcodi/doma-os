@@ -228,6 +228,16 @@ impl Interface {
         Ok(others::update(&self.service).await?)
     }
 
+    async fn install_updates(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] bus: &zbus::Connection,
+        known: Vec<String>,
+    ) -> Result<String, Error> {
+        let caller = Caller::new(bus, &header);
+        Ok(others::install_updates(&self.service, &caller, known).await?)
+    }
+
     async fn check_repository(&self, address: String) -> Result<String, Error> {
         json(others::check_repository(&self.service, &address).await?)
     }

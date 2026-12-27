@@ -1021,59 +1021,98 @@ async fn take_back_what_waits(
 
 /// Activates what was built from this snapshot. Returns the job.
 pub async fn activate(service: &Arc<Service>, caller: &Caller, snapshot: &str) -> Result<String> {
-    let id = snapshot.to_owned();
-    let (key, frozen, machine, running, changes) = service
-        .apart(move |service| {
-            if service.visiting()?.is_some() {
-                return Err(Failure::on_a_visit());
-            }
-            let places = &service.places;
-            let ready = systems(places)
-                .into_iter()
-                .find(|(_, ready)| ready.snapshot == id);
-            let (key, _) = ready.ok_or_else(|| {
-                Failure::refused(
-                    "This version isn't built yet. Build it first, and then activate it.",
-                )
-            })?;
-            let loaded = service.loaded()?;
-            let machine = machine(places, &loaded);
-            let wanted = self::key(places, &places.profile, &loaded.setup, &machine)?;
-            let frozen = Snapshot::open(&places.snapshots(), &id)?;
-            // The settings of the session may have moved on since the build. If anything else has, this is an older
-            // state of the profile, and Your changes shows the difference.
-            let running = Running {
-                setup: match wanted == key {
-                    true => loaded.setup.clone(),
-                    false => frozen.setup.clone(),
-                },
-                lock: std::fs::read(frozen.folder.join("flake.lock"))
-                    .ok()
-                    .map(|lock| hash(&lock)),
-                hardware: Some(machine.hardware.clone()),
-                from_folder: frozen.manifest()?.build == doma_snapshot::Build::Folder,
-            };
-            // What will really happen, and not what the profile says by now.
-            let changes = between(&Running::read(places, &loaded)?, &running);
-            Ok((key, frozen, machine, running, changes))
-        })
-        .await?;
+    let step = Step::to(service, snapshot).await?;
+    let changes = step.changes.clone();
     caller
         .confirm(&service.places, "activate a new version", changes)
         .await?;
-    let order = Order::new("activate", "Activating").about(snapshot);
-    let service = Arc::clone(service);
-    Ok(Arc::clone(&service.jobs).start(order, |job| async move {
-        // It is there already, unless somebody has cleaned up. The helper also looks again what a switch would do.
-        let prepared = prepare(&service, &job, &frozen, &machine);
-        let prepared = job.unless_cancelled(prepared).await?;
-        job.keeps_going(
-            "Doma is switching to the new version, and that can't be stopped halfway.",
-        )?;
-        job.say("Switching to the new version", None);
-        let switched = switch(&service, &prepared, &key, running).await?;
-        Ok(switched.result())
-    }))
+    Ok(step.take(service))
+}
+
+/// The same as a part of something that the owner has agreed to already.
+pub async fn activate_as_agreed(service: &Arc<Service>, snapshot: &str) -> Result<String> {
+    Ok(Step::to(service, snapshot).await?.take(service))
+}
+
+/// From the running system to one that is built.
+struct Step {
+    key: String,
+    frozen: Snapshot,
+    machine: Machine,
+    running: Running,
+    /// What will really happen, and not what the profile says by now.
+    changes: Vec<Difference>,
+}
+
+impl Step {
+    async fn to(service: &Arc<Service>, snapshot: &str) -> Result<Step> {
+        let id = snapshot.to_owned();
+        service
+            .apart(move |service| {
+                if service.visiting()?.is_some() {
+                    return Err(Failure::on_a_visit());
+                }
+                let places = &service.places;
+                let ready = systems(places)
+                    .into_iter()
+                    .find(|(_, ready)| ready.snapshot == id);
+                let (key, _) = ready.ok_or_else(|| {
+                    Failure::refused(
+                        "This version isn't built yet. Build it first, and then activate it.",
+                    )
+                })?;
+                let loaded = service.loaded()?;
+                let machine = machine(places, &loaded);
+                let wanted = self::key(places, &places.profile, &loaded.setup, &machine)?;
+                let frozen = Snapshot::open(&places.snapshots(), &id)?;
+                // The settings of the session may have moved on since the build. If anything else has, this is an older
+                // state of the profile, and Your changes shows the difference.
+                let running = Running {
+                    setup: match wanted == key {
+                        true => loaded.setup.clone(),
+                        false => frozen.setup.clone(),
+                    },
+                    lock: std::fs::read(frozen.folder.join("flake.lock"))
+                        .ok()
+                        .map(|lock| hash(&lock)),
+                    hardware: Some(machine.hardware.clone()),
+                    from_folder: frozen.manifest()?.build == doma_snapshot::Build::Folder,
+                };
+                let changes = between(&Running::read(places, &loaded)?, &running);
+                Ok(Step {
+                    key,
+                    frozen,
+                    machine,
+                    running,
+                    changes,
+                })
+            })
+            .await
+    }
+
+    /// Returns the job.
+    fn take(self, service: &Arc<Service>) -> String {
+        let Step {
+            key,
+            frozen,
+            machine,
+            running,
+            ..
+        } = self;
+        let order = Order::new("activate", "Activating").about(&frozen.id);
+        let service = Arc::clone(service);
+        Arc::clone(&service.jobs).start(order, |job| async move {
+            // It is there already, unless somebody has cleaned up. The helper also looks again what a switch would do.
+            let prepared = prepare(&service, &job, &frozen, &machine);
+            let prepared = job.unless_cancelled(prepared).await?;
+            job.keeps_going(
+                "Doma is switching to the new version, and that can't be stopped halfway.",
+            )?;
+            job.say("Switching to the new version", None);
+            let switched = switch(&service, &prepared, &key, running).await?;
+            Ok(switched.result())
+        })
+    }
 }
 
 // Going back to what runs.

@@ -5,11 +5,12 @@
 
 use super::nix;
 use crate::builds::{self, Running};
+use crate::caller::Caller;
 use crate::jobs::{Handle, Order};
 use crate::places::Places;
 use crate::service::{Loaded, News, Now, Service};
 use crate::{Failure, Result};
-use doma_bus::types::{Prepared, Updates};
+use doma_bus::types::{PendingState, Prepared, Updates};
 use doma_profile::is_official_build;
 use doma_snapshot::Snapshot;
 use doma_updates::Catalog;
@@ -17,6 +18,7 @@ use doma_updates::updates::trial::{self, Bench};
 use doma_updates::updates::{self, Error, Found, Inside, Internet, Now as Versions, Watch};
 use futures_util::StreamExt;
 use serde_json::{Value, json};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -37,6 +39,7 @@ impl From<Error> for Failure {
             Error::Refused(_) => "refused",
             Error::Unfinished => "unfinished",
             Error::Changed => "changed",
+            Error::Full => "disk-full",
             Error::Cancelled => return Failure::cancelled(),
             Error::Failed(_) | Error::Io { .. } => "failed",
         };
@@ -172,9 +175,46 @@ async fn look_if_due(service: &Arc<Service>) -> Result<()> {
                 && updates::is_due(found.as_ref(), jiff::Timestamp::now()))
         };
     if service.apart(is_due).await? {
-        look(service).await?;
+        look_and(service, true).await?;
     }
     Ok(())
+}
+
+/// Tells the owner in a balloon that there are new versions. A click opens Doma Update.
+async fn tell_the_owner(service: &Service, count: usize) {
+    let text = match count {
+        1 => "1 update is ready.".to_owned(),
+        n => format!("{n} updates are ready."),
+    };
+    let hints = HashMap::from([
+        ("desktop-entry", zbus::Variant::from("updates")),
+        ("x-doma-address", "doma:updates/".into()),
+    ]);
+    let actions: [&str; 0] = [];
+    let body = (
+        "Doma Update",
+        0u32,
+        "updates",
+        "Doma Update",
+        text,
+        &actions[..],
+        hints,
+        -1i32,
+    );
+    let call = async {
+        let call = service.session_bus()?.call_method(
+            Some("org.freedesktop.Notifications"),
+            "/org/freedesktop/Notifications",
+            Some("org.freedesktop.Notifications"),
+            "Notify",
+            &body,
+        );
+        call.await?;
+        Ok::<(), Failure>(())
+    };
+    if let Err(failure) = call.await {
+        tracing::info!("Nobody was told about the updates: {failure}");
+    }
 }
 
 /// Tells when the computer has woken up.
@@ -227,6 +267,11 @@ pub async fn known(service: &Arc<Service>) -> Result<Updates> {
 /// Looks for security fixes and newer versions. Returns the ID of the job, which takes a few seconds and downloads nothing
 /// but the answer.
 pub async fn look(service: &Arc<Service>) -> Result<String> {
+    look_and(service, false).await
+}
+
+/// `tell`: nobody has asked for it, so the owner hears of something new.
+async fn look_and(service: &Arc<Service>, tell: bool) -> Result<String> {
     // Without a profile there is nothing to update, and nobody has to wait to hear that.
     service.loaded()?;
     let order = Order::new("look-for-updates", "Looking for updates").about("updates");
@@ -239,11 +284,15 @@ pub async fn look(service: &Arc<Service>) -> Result<String> {
             let present = Present::with_the_system(service, &nix)?;
             let world = Internet::new("git".into(), nix, places.state.clone());
             let at = jiff::Timestamp::now();
+            let before = Found::load(&folders(places));
             let found = updates::look(&present.versions(), at, &folders(places), &world, &watch)?;
-            Ok(found.list.len())
+            Ok((found.list.len(), found.is_worth_telling(before.as_ref())))
         });
-        let count = handle.unless_cancelled(looking).await?;
+        let (count, is_new) = handle.unless_cancelled(looking).await?;
         service.tell(News::Status);
+        if tell && is_new {
+            tell_the_owner(&service, count).await;
+        }
         Ok(json!({"updates": count}))
     }))
 }
@@ -337,6 +386,24 @@ async fn test(
 /// Gets the new versions, because the owner wants them: downloads them, tries them out, and takes them into the profile, as
 /// a change like any other. Returns the ID of the job. Until its last moment nothing has changed, and it can be stopped.
 pub async fn take(service: &Arc<Service>) -> Result<String> {
+    get(service, None).await
+}
+
+/// The same, and activates them. `known` are the keys of the changes that the owner knows to take effect with them.
+pub async fn install(
+    service: &Arc<Service>,
+    caller: &Caller,
+    known: Vec<String>,
+) -> Result<String> {
+    let waiting = |service: &Arc<Service>| builds::not_active(&service.places, &*service.loaded()?);
+    let differences = service.apart(waiting).await?;
+    caller
+        .confirm(&service.places, "install new versions", differences)
+        .await?;
+    get(service, Some(known)).await
+}
+
+async fn get(service: &Arc<Service>, known: Option<Vec<String>>) -> Result<String> {
     service.loaded()?;
     let order = Order::new("update", "Getting the new versions").about("update");
     let service = Arc::clone(service);
@@ -373,8 +440,37 @@ pub async fn take(service: &Arc<Service>) -> Result<String> {
         let files = writing.await?;
         // The lock file isn't one of the files that make up the setup, so nobody else would say so.
         service.tell(News::Status);
-        Ok::<Value, Failure>(json!({"files": files}))
+        let mut result = json!({"files": files});
+        if let Some(known) = known
+            && let Some(job) = go_on(&service, &known).await
+        {
+            result["activate"] = json!(job);
+        }
+        Ok::<Value, Failure>(result)
     }))
+}
+
+/// Activates what was just taken into the profile. `None` if that has to wait for the owner, such as because something else
+/// was changed meanwhile that would take effect with it.
+async fn go_on(service: &Arc<Service>, known: &[String]) -> Option<String> {
+    let built = |service: &Arc<Service>| {
+        let pending = builds::pending(service, &*service.loaded()?)?;
+        Ok(pending)
+    };
+    let pending = service.apart(built).await;
+    let pending = pending
+        .inspect_err(|failure| tracing::warn!("The new versions wait for the owner: {failure}"))
+        .ok()?;
+    let is_known = |key: &str| ["lock", "build"].contains(&key) || known.iter().any(|k| k == key);
+    if !pending.iter().all(|one| is_known(&one.difference.key)) {
+        return None;
+    }
+    let built = pending
+        .iter()
+        .find(|one| one.state == PendingState::Built)?;
+    let done = builds::activate_as_agreed(service, built.snapshot.as_ref()?).await;
+    done.inspect_err(|failure| tracing::warn!("The new versions wait for the owner: {failure}"))
+        .ok()
 }
 
 /// What the owner wants, if it can be had.

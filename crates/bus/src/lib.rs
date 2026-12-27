@@ -162,6 +162,12 @@ pub trait Profile {
     /// `not-together` if the new versions didn't pass, and `unfinished` if Doma would have to be compiled: asking once more
     /// does that. Afterwards ask for `build`, which has nothing left to do most of the time.
     fn update(&self) -> zbus::Result<String>;
+    /// Does what `update` does, and activates the new versions right after that. Returns the ID of a job of the same kind. Its
+    /// result names the job that activates them, as `activate`.
+    ///
+    /// Everything that isn't active yet takes effect with it. `known` are the keys of the changes that the owner has heard of
+    /// before the click. If there is another one by then, `activate` is missing, and the new versions wait for the owner.
+    fn install_updates(&self, known: Vec<String>) -> zbus::Result<String>;
     /// Returns [`types::Repository`]: whether an address can be reached, and whether strangers can read it.
     fn check_repository(&self, address: &str) -> zbus::Result<String>;
     /// The public half of the SSH key for the Git host, made on first use.

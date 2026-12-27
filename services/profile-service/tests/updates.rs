@@ -355,6 +355,77 @@ async fn a_check_only_asks_and_an_update_can_be_stopped() {
     assert_eq!(helper.calls(), ["prepare"]);
 }
 
+/// One click in Doma Update does everything, and brings nothing along that the owner hasn't heard of.
+#[tokio::test]
+async fn new_versions_are_installed_with_one_request() {
+    for meanwhile in [false, true] {
+        let mut computer = Computer::empty().await;
+        let [first, _] = fork(&computer);
+        let build = "https://git.example.org/mira/doma#main";
+        let profile = common::PROFILE.replace("\"1.0\"", &format!("{build:?}"));
+        computer.write(".config/doma/doma.toml", &profile);
+        let mut old: Value = serde_json::from_str(&lock(&first)).unwrap();
+        old["nodes"]["doma"]["original"] =
+            json!({"type": "git", "url": "https://git.example.org/mira/doma", "ref": "main"});
+        computer.write(".config/doma/flake.lock", old.to_string());
+        computer.start().await;
+        let helper = Activation::default();
+        let _helper = helper.on(&computer).await;
+        // This test isn't one of Doma's own programs, so the owner is asked.
+        let (prompt, _prompt) = common::Prompt::on(&computer, "yes").await;
+        let service = computer.proxy().await;
+        let mut listener = computer.listen().await;
+        computer.status().await;
+        let job = in_time(service.look_for_updates()).await.unwrap();
+        assert_eq!(listener.end_of(&job).await.state, JobState::Done);
+        let app = |app: &str| Change::AddApp {
+            app: app.into(),
+            computers: Computers::All,
+        };
+        computer.apply(&[app("krita")]).await.unwrap();
+        if meanwhile {
+            computer.apply(&[app("blender")]).await.unwrap();
+        }
+        let known = vec!["software.apps.krita".to_owned()];
+        let job = in_time(service.install_updates(known)).await.unwrap();
+        let done = listener.end_of(&job).await;
+        assert_eq!(
+            (done.state, &*done.kind),
+            (JobState::Done, "update"),
+            "{done:?}"
+        );
+        assert_eq!(prompt.asked()[0].wants, "install new versions");
+        let next = done.result.unwrap()["activate"].as_str().map(str::to_owned);
+        assert_eq!(next.is_none(), meanwhile);
+        match next {
+            Some(next) => {
+                let done = listener.end_of(&next).await;
+                assert_eq!(
+                    (done.state, &*done.kind),
+                    (JobState::Done, "activate"),
+                    "{done:?}"
+                );
+                assert!(computer.status().await.pending.is_empty());
+            }
+            // It is ready, and waits for the owner.
+            None => {
+                let pending = computer.status().await.pending;
+                assert_eq!(pending.len(), 3, "{pending:?}");
+                assert!(pending.iter().all(|one| one.snapshot.is_some()));
+                assert_eq!(helper.calls(), ["prepare"]);
+            }
+        }
+    }
+
+    // Whoever isn't trusted gets nothing.
+    let mut computer = Computer::empty().await;
+    computer.write(".config/doma/doma.toml", common::PROFILE);
+    computer.start().await;
+    let _prompt = common::Prompt::on(&computer, "no").await;
+    let refused = in_time(computer.proxy().await.install_updates(Vec::new())).await;
+    assert_eq!(error(refused).0, "Denied");
+}
+
 /// **Change…** and **Other versions…** in System Properties only name another build. The lock file says which code it is, so it
 /// has to follow. Otherwise the old code would run under the new name.
 #[tokio::test]

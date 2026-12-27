@@ -825,6 +825,14 @@ pub async fn update(service: &Arc<Service>) -> Result<String> {
     super::updates::take(service).await
 }
 
+pub async fn install_updates(
+    service: &Arc<Service>,
+    caller: &Caller,
+    known: Vec<String>,
+) -> Result<String> {
+    super::updates::install(service, caller, known).await
+}
+
 pub async fn try_desktop(service: &Arc<Service>, snapshot: &str) -> Result<String> {
     previews::start(service, snapshot).await
 }
