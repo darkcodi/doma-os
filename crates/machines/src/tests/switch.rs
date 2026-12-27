@@ -1,9 +1,12 @@
-//! Installing an app the way its owner does it, on a computer that builds and switches by itself: Software, Install, Activate,
-//! and the app opens. Nothing is made up here. The profile service freezes the profile, the activation helper works out what
-//! it leads to and has Nix build it, without a network, and the running system becomes that version.
+//! Installing an app the way its owner does it, on a computer that gets apps, builds and switches by itself: Software, Install,
+//! and the app opens. The system stays as it is, and so does the menu before the start. Then a service, which is a part of the
+//! system: it is built, and Activate switches to it. Nothing is made up here. The profile service has Nix make the set of apps,
+//! the activation helper has it build the system, and both do it without a network.
 //!
 //! It is a terminal, because Blender needs 4.8 GB. The files of the app itself are on the disk already, in place of a package
-//! cache. The system around it is built during the test.
+//! cache. What is put together from them, the set of apps and the system, is made during the test.
+//!
+//! It also says how long an app takes, from the click to its window: as the first one, and beside 19 others.
 //!
 //! At the end, somebody else's profile whose lock file names another source of Doma: first on the owner's build, and then on
 //! the one of its author.
@@ -13,6 +16,32 @@ use base64::prelude::BASE64_STANDARD;
 use doma_machines::*;
 
 const NIX: &str = "nix --extra-experimental-features nix-command";
+const PROFILE: &str = ".config/doma/doma.toml";
+
+/// Installs foot in Software and opens it from the Start menu. Says how long each part took. Nothing else may change: not the
+/// system, and not the menu before the start.
+fn install_foot(picture: &str) {
+    let (system, versions, menu) = (running(), generations(), boot_menu());
+    let clicked = install_app("foot");
+    let after = |what: &str| {
+        let seconds = clicked.elapsed().as_secs_f32();
+        log(&format!(
+            "TIME {what} {seconds:.1} s after the click on Install"
+        ));
+    };
+    app_is_installed("foot", APP);
+    after("foot is installed");
+    open_app("foot");
+    wait_for_window("foot");
+    after("its window is there");
+    photo(picture);
+    after("a picture of it is there");
+    assert_eq!(
+        (running(), generations(), boot_menu()),
+        (system, versions, menu)
+    );
+    assert_eq!(pending(), [""; 0]);
+}
 
 /// Use on This Machine, for the profile in `~/theirs`. Returns the lock file that the running system was made with.
 fn use_theirs(build: &str) -> Value {
@@ -52,50 +81,69 @@ pub fn test() {
     start_fresh();
     assert_eq!(pending(), [""; 0]);
 
-    subtest("Software finds the app, and Install puts one line into the profile");
-    open_app("software");
-    shows("software", id("software.search").is("focused", true));
-    machine().send_chars("foot");
-    click("software", id("software.app.foot"));
-    shows("software", id("software.title").is("name", "foot"));
-    photo("01-software");
-    click("software", id("software.install"));
-    shows("software", id("software.state"));
-    // The window says that it is being installed as soon as it has asked.
-    machine().wait_until_succeeds_within(
-        r#"grep -F '"foot"' /home/amber/.config/doma/doma.toml"#,
-        PATIENCE,
+    subtest("Install in Software, and the app is there, without a build and without Activate");
+    // The system has brought a set along, with nothing in it.
+    let empty = app_set();
+    assert_eq!(
+        empty,
+        machine()
+            .succeed(format!("readlink -f {first}/doma/apps"))
+            .trim()
     );
+    has_program("foot", false, PATIENCE);
+    menu_has("foot", false, PATIENCE);
+    install_foot("01-the-first-app");
+    machine().send_chars("cat /etc/hostname > typed-here\n");
+    machine().wait_until_succeeds_within("grep -x vm /home/amber/typed-here", PATIENCE);
+    press("meta_l-q");
+    photo("02-software");
+    machine().succeed(format!(r#"grep -F '"foot"' /home/amber/{PROFILE}"#));
+    has_program("foot", true, PATIENCE);
+    assert_eq!(apps_there(), ["foot"]);
+    // Nix keeps it, and the menu has it.
+    let set = app_set();
+    assert_ne!(set, empty);
+    machine().succeed(format!(
+        "nix-store --query --roots {set} | grep -F /per-user/amber/"
+    ));
+    close("software", id("software.search"));
+    menu_has("foot", true, PATIENCE);
 
-    subtest("It is built, and nothing changes until Activate");
-    photo("02-building");
+    subtest("A service is built, and nothing changes until Activate");
+    let session = machine().succeed("loginctl list-sessions --no-legend");
+    open_page("Services");
+    click("settings", id("settings.service.ssh"));
+    shows("settings", id("settings.service.ssh").is("checked", true));
+    close_page();
+    click("taskbar", id("taskbar.changes"));
     shows(
-        "software",
-        id("software.state").is("value", "built").patience(BUILD),
+        "changes",
+        id("changes.activate").is("disabled", false).patience(BUILD),
     );
     photo("03-built");
     assert_eq!(running(), first);
-    machine().fail("test -e /run/current-system/sw/bin/foot");
+    machine().succeed("! systemctl is-active sshd.service");
 
-    subtest("Activate switches the running system");
-    let session = machine().succeed("loginctl list-sessions --no-legend");
-    click("software", id("software.activate"));
-    shows(
-        "software",
-        id("software.app.foot")
-            .is("value", "Installed")
-            .patience(BUILD),
-    );
-    photo("04-installed");
+    subtest("Activate switches the running system, and the apps stay as they are");
+    close("changes", id("changes.message"));
+    activate();
     let second = running();
     assert_ne!(second, first);
-    machine().succeed(format!("test -x {second}/sw/bin/foot"));
+    machine().succeed("systemctl is-active sshd.service");
     let expected = BTreeMap::from([(2, (true, false)), (1, (false, true))]);
     assert_eq!(generations(), expected);
     assert_eq!(pending(), [""; 0]);
+    assert_eq!(app_set(), set);
+    // It has no apps in it, and would make the same sets.
+    machine().fail(format!(
+        "test -e {second}/sw/bin/foot || test -e {second}/doma/apps"
+    ));
+    let maker =
+        |system: &str| machine().succeed(format!("readlink -f {system}/doma/make-apps.nix"));
+    assert_eq!(maker(&second), maker(&first));
     // The version says what it was made from, and the menu at the start of the computer offers both.
     let setup = json(&machine().succeed(format!("cat {second}/doma/setup.json")));
-    assert_eq!(setup["software"]["apps"], json!(["foot"]));
+    assert_eq!(setup["services"]["remote-sign-in"], true);
     let tries = counters();
     assert_eq!(tries[&2], "+3", "{tries:?}");
     assert_eq!(
@@ -104,13 +152,6 @@ pub fn test() {
         "somebody was signed out"
     );
 
-    subtest("The app is in the menu and opens");
-    open_app("foot");
-    wait_for_window("foot");
-    machine().send_chars("cat /etc/hostname > typed-here\n");
-    machine().wait_until_succeeds_within("grep -x vm /home/amber/typed-here", PATIENCE);
-    photo("05-the-app");
-
     subtest("After a restart, the computer has this version, and it counts as good");
     machine().succeed("sync");
     restart_and_connect();
@@ -118,10 +159,53 @@ pub fn test() {
     assert_eq!(running(), second);
     sign_in();
     marked_good(2);
+    assert_eq!(app_set(), set);
     open_app("foot");
     wait_for_window("foot");
-    photo("06-after-a-restart");
+    photo("04-after-a-restart");
     press("meta_l-q");
+
+    subtest("Somebody writes 19 other apps into the profile instead, and all of them come");
+    let others: Vec<String> = fact("others").split(' ').map(String::from).collect();
+    assert_eq!(others.len(), 19);
+    let list = Regex::new(r"(?s)apps = \[.*?\]").expect("a mistake");
+    let profile = amber(format!("cat {PROFILE}"));
+    assert_eq!(list.find_iter(&profile).count(), 1, "{profile}");
+    let profile = list.replace(&profile, format!("apps = {}", json!(others)));
+    let begin = Instant::now();
+    amber(format!(
+        "echo {} | base64 -d > new && mv new {PROFILE}",
+        BASE64_STANDARD.encode(&*profile)
+    ));
+    has_program("foot", false, APP);
+    let seconds = begin.elapsed().as_secs_f32();
+    log(&format!(
+        "TIME foot is gone {seconds:.1} s after the profile has changed"
+    ));
+    wait_until(BUILD, "not all apps are there", || {
+        apps_there().len() == others.len()
+    });
+    let seconds = begin.elapsed().as_secs_f32();
+    log(&format!(
+        "TIME 19 apps are there {seconds:.1} s after the profile has changed"
+    ));
+    assert_eq!(apps_there(), others);
+    wait_until(PATIENCE, "something is still under way", || {
+        pending().is_empty()
+    });
+    assert_eq!(running(), second);
+
+    subtest("One more app beside those 19, on a computer that has just started");
+    machine().succeed("sync");
+    restart_and_connect();
+    started();
+    assert_eq!(running(), second);
+    sign_in();
+    assert_eq!(apps_there(), others);
+    install_foot("05-one-more-app");
+    press("meta_l-q");
+    close("software", id("software.search"));
+    assert_eq!(apps_there().len(), others.len() + 1);
 
     subtest(
         "Somebody's profile comes with a Doma of its author's, which is on this computer as well",
@@ -153,17 +237,19 @@ pub fn test() {
     let profile = amber("cat theirs/doma.toml");
     let name = Regex::new("(?m)^name = .*$").expect("a mistake");
     let changed = name.replace(&profile, r#"name = "Theirs""#);
-    // Without the app, so that there is a system to build.
-    let app = Regex::new(r#""foot",?"#).expect("a mistake");
-    let changed = app.replace_all(&changed, "");
+    let changed = list.replace(&changed, r#"apps = ["tree"]"#);
+    // With another service, so that there is a system to build.
+    let ssh = "remote-sign-in = true";
+    let changed = changed
+        .replace("bluetooth = false\n", "")
+        .replace(ssh, &format!("{ssh}\nbluetooth = true"));
     assert!(
-        changed.contains(r#""Theirs""#) && !changed.contains("foot"),
+        changed.contains(r#""Theirs""#)
+            && changed.contains("bluetooth")
+            && !changed.contains("foot"),
         "{changed}"
     );
-    for (name, content) in [
-        ("flake.lock", theirs.to_string()),
-        ("doma.toml", changed.into_owned()),
-    ] {
+    for (name, content) in [("flake.lock", theirs.to_string()), ("doma.toml", changed)] {
         let content = BASE64_STANDARD.encode(content);
         amber(format!("echo {content} | base64 -d > theirs/{name}"));
     }
@@ -172,6 +258,8 @@ pub fn test() {
     let setup = json(&machine().succeed(format!("cat {second}/doma/setup.json")));
     let made_from = use_theirs(&format!("--build {}", text(&setup["build"])));
     assert_eq!(source_in(&made_from), my_source);
+    // The apps have come with it.
+    assert_eq!(apps_there(), ["tree"]);
     assert!(!made_from.to_string().contains(their_source), "{made_from}");
     assert_eq!(pending(), [""; 0]);
     machine().fail("test -e /run/current-system/etc/made-with");
@@ -199,6 +287,6 @@ pub fn test() {
         id("changes.state.next-start-initrd").is("name", "Starts after a restart"),
     );
     shows("changes", id("changes.restart").is("disabled", false));
-    photo("07-shows-at-the-next-start");
+    photo("06-shows-at-the-next-start");
     assert_eq!(pending(), ["What starts the computer"]);
 }

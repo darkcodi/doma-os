@@ -1,13 +1,13 @@
 //! For tests that build versions and go from one to another, on a computer from `installed.nix`.
 
-use crate::boots::{PATIENCE, activation, json, list, text};
+use crate::boots::{PATIENCE, activation, json, list, text, texts};
 use crate::hands::{click, close, id, press, shows, sign_in, write_into};
 use crate::machine::quote;
 use crate::run::machine;
 use regex::Regex;
 use serde_json::Value;
 use std::collections::BTreeMap;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// For working out a version and building it, on two slow processors.
 pub const BUILD: Duration = Duration::from_secs(600);
@@ -20,6 +20,28 @@ pub fn running() -> String {
         .succeed("readlink -f /run/current-system")
         .trim()
         .into()
+}
+
+/// Where every session of the owner finds the apps that need no part of the system.
+pub const APPS: &str = "/etc/profiles/per-user/amber";
+
+/// The set of apps that counts, in the store.
+pub fn app_set() -> String {
+    let set = machine().succeed(format!("readlink -f {APPS}"));
+    let set = set.trim();
+    assert!(set.ends_with("-doma-apps"), "{APPS} leads to {set}");
+    set.into()
+}
+
+/// The apps in the set that counts, as it says itself.
+pub fn apps_there() -> Vec<String> {
+    texts(&json(&machine().succeed(format!("cat {APPS}/doma/apps.json")))["apps"])
+}
+
+/// Waits until sessions find this program of an app, or don't find it any more.
+pub fn has_program(name: &str, there: bool, patience: Duration) {
+    let not = if there { "" } else { "! " };
+    machine().wait_until_succeeds_within(format!("{not}test -x {APPS}/bin/{name}"), patience);
 }
 
 /// By generation: the ID of its entry, and what the name says about its starts. `+3` has three tries left, `+1-2` has one
@@ -187,6 +209,23 @@ pub fn open_app(name: &str) {
     }
 }
 
+/// Finds an app in Software and clicks **Install**. The window stays open.
+pub fn install_app(name: &str) -> Instant {
+    open_app("software");
+    shows("software", id("software.search").is("focused", true));
+    machine().send_chars(name);
+    click("software", id(format!("software.app.{name}")));
+    shows("software", id("software.title").is("name", name));
+    click("software", id("software.install"));
+    Instant::now()
+}
+
+/// Waits until Software says that an app is there. Nobody has to activate it.
+pub fn app_is_installed(name: &str, patience: Duration) {
+    let line = id(format!("software.app.{name}")).is("value", "Installed");
+    shows("software", line.patience(patience));
+}
+
 /// A page of Control Panel, by its name there. The address leads to it from wherever that window is.
 pub fn open_page(name: &str) {
     open_app("settings");
@@ -213,6 +252,9 @@ pub fn commit(message: &str) {
     shows("changes", id("changes.commit").is("disabled", true));
     close("changes", id("changes.message"));
 }
+
+/// For an app whose files are on the disk already.
+pub const APP: Duration = Duration::from_secs(120);
 
 /// Waits for the build that began by itself, and switches to what came out of it.
 pub fn activate() {
