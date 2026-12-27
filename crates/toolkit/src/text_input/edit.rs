@@ -148,6 +148,7 @@ const DOT: &str = "•";
 
 impl Edit {
     /// The same, and what was selected at first is so again as soon as the app shows other words: they are about something else.
+    /// Unless somebody has typed since: then the app has only corrected that, such as a capital letter to a small one.
     pub fn follow_first(
         &mut self,
         shown: &Words,
@@ -156,10 +157,16 @@ impl Edit {
         first: Option<&Range<usize>>,
     ) {
         let before = self.version;
+        let typed = self.seen.as_ref().is_some_and(|seen| **seen != *self.text);
         self.follow(shown, settled, rules);
-        if let Some(first) = first.filter(|_| self.version != before) {
+        if let Some(first) = first.filter(|_| self.version != before && !typed) {
             self.select(self.fit(first.start), self.fit(first.end));
         }
+    }
+
+    /// What was typed is finished, so other words are about something else.
+    pub fn done(&mut self) {
+        self.seen = Some(self.text.as_str().into());
     }
 
     /// Takes over what the app shows. `settled` means that the app has seen every change that was made here.

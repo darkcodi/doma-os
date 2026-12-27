@@ -328,6 +328,8 @@ impl Control for Field {
             && press.key == crate::Key::Tab
             && (press.mods.is_none() || press.mods == crate::Mods::SHIFT)
         {
+            // What comes next is another name, however fast somebody types.
+            cx.state::<Edit>().done();
             cx.tell(crate::What::Key(press.clone()));
             return true;
         }
