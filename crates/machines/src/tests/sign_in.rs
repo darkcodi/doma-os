@@ -5,6 +5,9 @@
 use doma_machines::*;
 use std::thread::sleep;
 
+/// What shows until the wallpaper is there: `desk` in look.toml.
+const DESK: [u8; 3] = [0x3a, 0x6e, 0xa5];
+
 /// Waits until all of them are. The profile says so first, and then the folders move.
 fn are_kept(folders: &[&str]) {
     let begin = Instant::now();
@@ -56,12 +59,14 @@ pub fn test() {
         let (at, picture) = (begin.elapsed().as_secs_f32(), machine().pixels());
         // The upper right corner, where neither the dialog nor an icon is.
         seen.push((at, picture.at(1200, 0)));
-        // The upper left one, where a console has its cursor.
+        // The upper left one, where a console has its cursor. Once the wallpaper is there, it has a pattern of its own.
         let corner = picture.part(0, 0, 8, 16);
-        if corner
-            .bytes
-            .chunks(8 * 3)
-            .any(|row| row != &corner.bytes[..8 * 3])
+        let before_the_desktop = [[0, 0, 0], DESK].contains(&picture.at(1200, 0));
+        if before_the_desktop
+            && corner
+                .bytes
+                .chunks(8 * 3)
+                .any(|row| row != &corner.bytes[..8 * 3])
         {
             machine().save(&picture, &format!("02-console-{:03}", seen.len()));
             cursors.push(at);
