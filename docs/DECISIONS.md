@@ -225,6 +225,7 @@ These details needed a first value before anyone could write code. Nobody has re
 | When Doma looks for changes from other computers, the steps for getting them, and doing so without a click | [Architecture](ARCHITECTURE.md#getting-changes-from-your-other-computers) |
 | That you share the setup of one computer, without the names of any | [Sharing](SHARING.md#5-share) |
 | Encrypting secrets again when a computer leaves the profile | [Security](SECURITY.md#secrets) |
+| That the folders in the Start menu are in the profile, with one entry for each app that isn't where Doma puts it | [Profiles](PROFILES.md#the-start-menu) |
 | How Doma edits a profile, and what happens when its format changes | [Profiles](PROFILES.md#how-doma-edits-a-profile) |
 | Which programs run as root, which NixOS services Doma builds on, how the pieces talk to each other, and Home Manager as a NixOS module | [Architecture](ARCHITECTURE.md#the-pieces) |
 | What the toolkit has to get right from the start | [Architecture](ARCHITECTURE.md#the-toolkit) |

@@ -2583,3 +2583,54 @@ mod generated {
         }
     }
 }
+
+mod the_start_menu {
+    use super::*;
+
+    fn place(app: &str, folder: &str) -> Change {
+        set(&format!("start-menu.{app}"), json!(folder), Computers::All)
+    }
+
+    #[test]
+    fn an_app_has_one_line_that_says_where_it_is() {
+        let mut fixture = Fixture::new(&[("doma.toml", "")]);
+        let before = fixture.profile.setup(None).unwrap();
+        fixture.click(place("blender", "Work"));
+        fixture.click(place("org.inkscape.Inkscape", "Work/Drawing"));
+        fixture.click(place("Proton 9.0", ""));
+        assert_eq!(
+            fixture.shared(),
+            "\n[start-menu]\nblender = \"Work\"\n\"org.inkscape.Inkscape\" = \"Work/Drawing\"\n\"Proton 9.0\" = \"\"\n"
+        );
+        let says: Vec<String> = differences(&before, &fixture.profile.setup(None).unwrap())
+            .into_iter()
+            .map(|difference| difference.text)
+            .collect();
+        assert_eq!(
+            says,
+            [
+                "Proton 9.0 is in no folder of the Start menu",
+                "Blender is in Work in the Start menu",
+                "Inkscape is in Work › Drawing in the Start menu",
+            ]
+        );
+        fixture.click(place("blender", "Pictures"));
+        fixture.click(unset("start-menu.org.inkscape.Inkscape", Computers::All));
+        let setup = fixture.profile.setup(None).unwrap();
+        let folders: Vec<_> = setup.start_menu.into_iter().collect();
+        let line = |app: &str, folder: &str| (app.to_owned(), folder.to_owned());
+        assert_eq!(
+            folders,
+            [line("Proton 9.0", ""), line("blender", "Pictures")]
+        );
+    }
+
+    #[test]
+    fn a_name_that_no_menu_can_show_is_refused() {
+        let mut fixture = Fixture::new(&[("doma.toml", "")]);
+        let long = "a".repeat(41);
+        for folder in ["/", "a//b", " a", "a/", "a/b/c/d", "a\nb", long.as_str()] {
+            fixture.refused(place("blender", folder));
+        }
+    }
+}

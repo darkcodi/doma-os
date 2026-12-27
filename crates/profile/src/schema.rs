@@ -163,6 +163,8 @@ pub enum Format {
     Wifi,
     /// A file in `secrets/`, without `.age`.
     Secret,
+    /// A folder in the Start menu, such as `Work/Drawing`. Empty for none.
+    MenuFolder,
     Device,
     /// The name of a driver or kernel module.
     Module,
@@ -455,6 +457,15 @@ fn current() -> Schema {
         system("night-light.from", Live, text(Format::Clock)).starts_as(defaults.from),
         system("night-light.to", Live, text(Format::Clock)).starts_as(defaults.to),
         system("software.apps", Rebuild, list(text(Format::App))),
+        // An app by the ID of its desktop file, which is any name that a file can have.
+        system(
+            "start-menu",
+            Live,
+            Kind::Map {
+                keys: Format::Line,
+                of: Box::new(text(Format::MenuFolder)),
+            },
+        ),
     ];
     profile.extend(SERVICES.iter().map(|&(name, on, sensitive)| Entry {
         sensitive,
@@ -768,6 +779,9 @@ impl Format {
             Format::Secret => "the name of a file in secrets/, without the folder and without .age",
             Format::Device => "a path such as \"/dev/disk/by-id/…\"",
             Format::Module => "the name of a driver such as \"amdgpu\"",
+            Format::MenuFolder => {
+                "a folder of the Start menu such as \"Work\" or \"Work/Drawing\", or \"\" for none"
+            }
         }
     }
 
@@ -824,10 +838,20 @@ impl Format {
             let odd = |c: char| (c.is_control() && c != '\n' && c != '\t') || reorders_text(c);
             return !text.trim().is_empty() && !text.contains(odd);
         }
+        if self == Format::MenuFolder && text.is_empty() {
+            return true;
+        }
         if text.trim().is_empty() || text.contains(|c: char| c.is_control() || reorders_text(c)) {
             return false;
         }
         match self {
+            // Each of them is one more menu, and they have to fit beside each other.
+            Format::MenuFolder => {
+                text.split('/').count() <= 3
+                    && text.split('/').all(|name| {
+                        !name.is_empty() && name.trim() == name && name.chars().count() <= 40
+                    })
+            }
             Format::Line | Format::Asset | Format::Unknown => true,
             Format::Picture => !text.starts_with(FROM_DOMA) || from_doma(text).is_some(),
             // These have checks of their own.

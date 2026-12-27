@@ -119,7 +119,7 @@ A setting that declares no scope can't be exported.
 
 | Setting | Scope | Storage | Activation |
 | --- | --- | --- | --- |
-| Keyboard shortcuts, night light, wallpaper | `system` | `profile` | `live` |
+| Keyboard shortcuts, night light, wallpaper, folders in the Start menu | `system` | `profile` | `live` |
 | Apps, services | `system` | `profile` | `rebuild` |
 | Kernel | `system` | `profile` | `reboot` |
 | Folders to keep | `system` | `profile` | `live` |
@@ -214,6 +214,19 @@ Doma's own apps are `explorer`, `changes`, `settings`, `software`, `updates`, `h
 | `open = "files"`, `open = "tray"` | `explorer`, `changes` |
 | `do = "hide-window"`, `do = "zoom-window"` | `minimize-window`, `maximize-window` |
 | `do = "workspace-1"` to `"workspace-9"` | Nothing happens |
+
+## The Start menu
+
+Doma sorts the apps into [folders](DESIGN.md#the-taskbar) by itself. An entry under `[start-menu]` puts one somewhere else:
+
+```toml
+[start-menu]
+blender = "Work"
+"org.inkscape.Inkscape" = "Work/Drawing"
+steam = ""
+```
+
+Here, Blender is in the folder Work, Inkscape in a folder inside of that, and Steam in none. The app is named by its desktop file, without the ending, or as one of Doma's own. A folder is there as long as an app is in it, so an empty one can't be kept. An entry for an app that isn't installed on a computer does nothing there. ([Proposed](DECISIONS.md#filled-in-by-these-docs): the names of the keys)
 
 ## Files in your repository
 

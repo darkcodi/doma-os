@@ -388,6 +388,7 @@ fn compare(old: &Setup, new: &Setup, titles: Titles) -> Vec<Said> {
     shortcuts(old, new, titles, out);
     startup(old, new, titles, out);
     looks(old, new, out);
+    start_menu(old, new, titles, out);
     system(old, new, out);
     network(old, new, out);
     folders(old, new, out);
@@ -517,6 +518,34 @@ fn shortcuts(old: &Setup, new: &Setup, titles: Titles, out: &mut Vec<Said>) {
             rank::SHORTCUT,
             what,
         ));
+    }
+}
+
+fn start_menu(old: &Setup, new: &Setup, titles: Titles, out: &mut Vec<Said>) {
+    let (old, new) = (&old.start_menu, &new.start_menu);
+    let apps: BTreeSet<&String> = old.keys().chain(new.keys()).collect();
+    for app in apps
+        .into_iter()
+        .filter(|app| old.get(*app) != new.get(*app))
+    {
+        let id = app.strip_suffix(".desktop").unwrap_or(app);
+        let app_title = match id.matches('.').count() {
+            0 => opens(id, titles),
+            // `Proton 9.0`
+            1 => capital(id),
+            // `org.inkscape.Inkscape`
+            _ => opens(id.rsplit('.').next().unwrap_or(id), titles),
+        };
+        let what = match new.get(app).map(String::as_str) {
+            None => format!("{app_title} is where Doma puts it in the Start menu"),
+            Some("") => format!("{app_title} is in no folder of the Start menu"),
+            Some(folder) => format!(
+                "{app_title} is in {} in the Start menu",
+                plain(folder).replace('/', " › ")
+            ),
+        };
+        let key = format!("start-menu.{app}");
+        out.push(Said::new(key, rank::LOOK, what));
     }
 }
 

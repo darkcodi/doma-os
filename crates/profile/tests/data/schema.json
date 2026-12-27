@@ -156,6 +156,23 @@
       }
     },
     {
+      "key": "start-menu",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "value": {
+        "is": "map",
+        "keys": "line",
+        "of": {
+          "is": "text",
+          "format": "menu-folder"
+        }
+      }
+    },
+    {
       "key": "services.printing",
       "scope": "system",
       "storage": "profile",

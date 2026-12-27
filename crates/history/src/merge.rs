@@ -479,6 +479,7 @@ pub(crate) fn label(address: &Address) -> String {
         ("files" | "keep.folders", Some(path)) => path.into(),
         ("software.apps", Some(app)) => app_title(app),
         ("wifi", Some(name)) => format!("Wi-Fi {name}"),
+        ("start-menu", Some(app)) => format!("{app} in the Start menu"),
         ("display", Some(name)) => format!("Display {name}"),
         ("nix.caches", Some(url)) => format!("Package cache {url}"),
         (_, None) if !known.is_empty() => known.into(),

@@ -22,6 +22,10 @@ pub struct Setup {
     pub night_light: NightLight,
     #[serde(default)]
     pub software: Software,
+    /// Where an app is in the Start menu, by the ID of its desktop file: `Work/Drawing`, or empty for no folder. Doma sorts
+    /// the others.
+    #[serde(default)]
+    pub start_menu: BTreeMap<String, String>,
     /// Switches that the Doma build offers, such as `printing`.
     #[serde(default)]
     pub services: BTreeMap<String, bool>,
