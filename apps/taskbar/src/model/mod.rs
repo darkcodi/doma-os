@@ -356,6 +356,8 @@ enum Asking {
     Leaving(Leaving),
     Busy(How, String),
     CantLeave(How, String),
+    /// Nothing is asked any more. It says what happens, until the screen for going down is there.
+    Going(How),
     /// The change to make once the version is kept, and what that version is called.
     Visit(Wish, String),
     Folder(Naming),
@@ -1034,7 +1036,7 @@ impl Taskbar {
             Act::LeaveAnyway(how) => {
                 // After the dialog, a program can still ask to wait. After that question, nothing is asked any more.
                 let anyway = matches!(self.asking, Some(Asking::Busy(..)));
-                self.asking = None;
+                self.asking = Some(Asking::Going(how));
                 self.one(Order::Leave { how, anyway })
             }
             Act::ShowFiles => {
@@ -1181,7 +1183,7 @@ impl Taskbar {
             // A second press asks nothing new, and answers nothing.
             return match self.asking {
                 None | Some(Asking::Visit(..) | Asking::Folder(_)) => self.act(Act::AskToLeave),
-                Some(Asking::Leaving(_) | Asking::Busy(..) | Asking::CantLeave(..)) => Vec::new(),
+                Some(_) => Vec::new(),
             };
         }
         let system = self.system();
@@ -1410,6 +1412,18 @@ impl Taskbar {
                     ..button("alert.ok", "OK", Act::Dismiss)
                 }],
             ),
+            Asking::Going(how) => Question {
+                icon: "shutdown",
+                ..question(
+                    *how,
+                    match how {
+                        How::Restart => "Restarting",
+                        How::ShutDown => "Shutting down",
+                    },
+                    vec!["Saving your settings and closing your programs.".into()],
+                    vec![],
+                )
+            },
             Asking::Visit(_, version) => Question {
                 icon: "history",
                 title: "Keep this version?".into(),

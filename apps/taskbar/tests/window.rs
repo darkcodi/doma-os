@@ -769,6 +769,9 @@ fn the_menu_opens_apps_and_ends_the_session() {
     desk.save("busy");
     desk.app.click("alert.restart");
     assert_eq!(desk.orders(), [leave(true)]);
+    // Until the session ends, it says what goes on, and there is nothing more to choose.
+    assert_eq!(desk.app.node("alert.question").name, "Restarting");
+    desk.save("going");
 }
 
 #[test]

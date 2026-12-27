@@ -29,6 +29,9 @@ use tokio::io::unix::AsyncFd;
 use tokio::sync::{OnceCell, mpsc, oneshot, watch};
 use zbus::Connection;
 
+/// How long the taskbar needs to say that the computer goes down.
+const SHOWN_WITHIN: Duration = Duration::from_millis(150);
+
 /// Takes the news to where the model is. Called from many tasks, and never waits.
 pub type Tell = Arc<dyn Fn(News) + Send + Sync>;
 
@@ -209,6 +212,8 @@ impl Hands {
                     (How::ShutDown, false) => "shut-down",
                     (How::ShutDown, true) => "shut-down-anyway",
                 };
+                // From then on, the display keeps the picture that it has, and that should be the one that says so.
+                tokio::time::sleep(SHOWN_WITHIN).await;
                 services::leave(self.bus()?, word).await.map(done)
             }
             Order::Apply(changes) => services::apply(self.bus()?, &changes).await.map(done),
