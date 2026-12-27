@@ -148,7 +148,7 @@ A milestone is done when its checks pass. Numbers refer to the [acceptance tests
 
 **Goal:** everything in the README's example works in a VM.
 
-1. Taskbar, main menu and Search.
+1. Taskbar, Start menu and Search.
 2. Control Panel: wallpaper and shortcuts, without a build. Services, storage and Git.
 3. Activation: build, ask and switch, with the confirmation prompt.
 4. Going back from the boot menu, and by itself when the greeter doesn't start.

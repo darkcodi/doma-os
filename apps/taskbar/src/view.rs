@@ -73,7 +73,7 @@ impl Shown<'_> {
         left.extend([near(), line(), gap(sizes.button_gap + 1.0)]);
         // The start button, the two lines and the gaps between them.
         let quick = left.len() as f32 - 7.0;
-        let start = sizes.start_padding.iter().sum::<f32>() + sizes.icon + sizes.start_gap + 36.0;
+        let start = sizes.start_padding.iter().sum::<f32>() + sizes.icon + sizes.start_gap + 33.0;
         let left_width = start + 2.0 * 7.0 + 4.0 * sizes.button_gap + 1.0 + quick * sizes.quick;
         let (tray, tray_width) = self.tray(cx);
         let room =
@@ -91,7 +91,7 @@ impl Shown<'_> {
     fn start(&self, cx: &ViewCx) -> View {
         let face = Face {
             icon: Drawing::Icon("doma".into()),
-            words: "Doma".into(),
+            words: "Start".into(),
         };
         let start = Knob {
             menu: Some(0.0),
@@ -108,8 +108,8 @@ impl Shown<'_> {
             .surface(Part::Start)
             .id("taskbar.start")
             .role(Kit::Button)
-            .name("Doma")
-            .tooltip("Begin here")
+            .name("Start")
+            .tooltip("Click here to begin")
             .with_menu()
     }
 

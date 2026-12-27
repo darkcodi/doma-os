@@ -25,7 +25,7 @@ pub const APP: AppInfo = AppInfo {
 };
 
 const BAR: &str = "taskbar";
-/// The button with the main menu.
+/// The button with the Start menu.
 const START: &str = "taskbar.start";
 const QUESTION: &str = "question";
 /// The dialog before the computer goes off.
@@ -292,10 +292,10 @@ impl Bar {
             Shows::Wifi => Which::Wifi,
             Shows::Bluetooth => Which::Bluetooth,
             // No menu has these.
-            Shows::Light | Shows::Microphone | Shows::Touchpad(_) | Shows::Radios => Which::Doma,
+            Shows::Light | Shows::Microphone | Shows::Touchpad(_) | Shows::Radios => Which::Start,
         };
         let open = self.popup.as_ref().map(|popup| &popup.menu);
-        if same != Which::Doma && open == Some(&same) {
+        if same != Which::Start && open == Some(&same) {
             return;
         }
         self.level = Some(shows);
@@ -372,7 +372,7 @@ impl Bar {
             );
         }
         // Those in the menu as well, so that it opens complete.
-        let entries = self.model.menu(&Which::Doma);
+        let entries = self.model.menu(&Which::Start);
         let nested = entries.iter().flat_map(|entry| &entry.children);
         wanted.extend(
             entries
@@ -586,7 +586,7 @@ impl Bar {
         }
         match event.what {
             What::Cancel => self.model.let_go(),
-            // Typing in the main menu means searching. The compositor holds back what follows until Search shows.
+            // Typing in the Start menu means searching. The compositor holds back what follows until Search shows.
             What::Key(press) if id == START => {
                 if let Key::Char(letter) = press.key {
                     self.act(Act::Search(letter.to_string()), cx);
@@ -779,7 +779,7 @@ impl App for Bar {
             return Vec::new();
         };
         let mut items = items(&self.model.menu(&menu), &self.pictures);
-        if menu == Which::Doma {
+        if menu == Which::Start {
             for item in &mut items {
                 item.big = item.kind == MenuKind::Item;
             }
@@ -865,7 +865,7 @@ impl App for Bar {
         if *line == ToProgram::Super {
             // The compositor has just given the bar the keyboard for this.
             self.close_popup(cx);
-            let sent = self.model.opened(&Which::Doma);
+            let sent = self.model.opened(&Which::Start);
             self.send(sent, cx);
             cx.open_menu(BAR, START);
         }

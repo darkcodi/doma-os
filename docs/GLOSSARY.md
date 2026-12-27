@@ -67,8 +67,6 @@ On screen, Doma calls a commit and the system built from it a **version**. Versi
 
 **Lock file.** `flake.lock`, which records the exact version of every input.
 
-**Main menu.** The menu behind the Doma button. `Super` opens it, too.
-
 **Mock.** A picture of a design that clicks. It contains none of Doma's code. The approved one is in `design/`.
 
 **Preview.** The other desktop that runs while you try it, in a window of its own.
@@ -89,7 +87,9 @@ On screen, Doma calls a commit and the system built from it a **version**. Versi
 
 **Setup.** The part of a profile that you can share: apps, services, shortcuts and settings.
 
-**Taskbar.** The bar at the bottom of the screen: the Doma button, a button for every open window, and the tray.
+**Start menu.** The menu behind the Start button. `Super` opens it, too. The code also calls it the Start menu.
+
+**Taskbar.** The bar at the bottom of the screen: the Start button, a button for every open window, and the tray.
 
 **Temporary.** Gone after the next restart.
 

@@ -255,9 +255,9 @@ fn it_looks_like_the_design() {
         (bounds.x, bounds.y, bounds.width, bounds.height)
     };
     // As in the approved design.
-    assert_eq!(place("taskbar.start"), (2.0, 4.0, 77.0, 34.0));
-    assert_eq!(place("taskbar.window.0"), (234.0, 4.0, 180.0, 34.0));
-    assert_eq!(place("taskbar.window.3"), (783.0, 4.0, 180.0, 34.0));
+    assert_eq!(place("taskbar.start"), (2.0, 4.0, 74.0, 34.0));
+    assert_eq!(place("taskbar.window.0"), (231.0, 4.0, 180.0, 34.0));
+    assert_eq!(place("taskbar.window.3"), (780.0, 4.0, 180.0, 34.0));
     // The signs are 24 apart, and the last one is beside the time.
     assert_eq!(place("tray.wifi").0, place("taskbar.changes").0 + 24.0);
     assert_eq!(desk.app.node("taskbar.clock").name, "14:05");

@@ -6,7 +6,7 @@ How Doma looks and handles, what its apps do and what they say. [Architecture](A
 
 **The owner approved the design on 26 December 2026.** [`design/`](../design/README.md) has the rules for colors, edges, sizes, letters and icons. This page doesn't repeat them.
 
-It has the spirit of an office PC of the year 2000: grey windows with a blue title, a bar at the bottom with a button for every window, one menu behind the **Doma** button, and Explorer for files. A change to the look starts with real pictures of Doma to choose from, and goes into the code once the owner has chosen. In the code, the look is data in [`crates/look`](../crates/look).
+It has the spirit of an office PC of the year 2000: grey windows with a blue title, a bar at the bottom with a button for every window, one menu behind the **Start** button, and Explorer for files. A change to the look starts with real pictures of Doma to choose from, and goes into the code once the owner has chosen. In the code, the look is data in [`crates/look`](../crates/look).
 
 **What a change to the design must keep:**
 
@@ -36,7 +36,7 @@ Signing in, the lock screen, the taskbar and the apps share one design.
 | --- | --- |
 | Logo | Three houses on one street: blue, yellow and red. *Дома* is Russian for "houses". Small, they have no windows |
 | Windows | A raised grey frame and a title bar over the full width: blue in front, grey behind. Third-party apps get the same one |
-| Taskbar | One bar at the bottom: the Doma button, small icons to start apps, a button for every window, and the tray with the clock |
+| Taskbar | One bar at the bottom: the Start button, small icons to start apps, a button for every window, and the tray with the clock |
 | Desktop | The wallpaper Lake with a few icons: My Computer, Home, Projects, Trash. You can choose another picture, or plain blue |
 | Controls | Compact, so a window shows its content and little else |
 | Colors, fonts, edges and spacing | Data in one small file that comes with Doma. Changing it never needs a compiler |
@@ -85,7 +85,7 @@ In this sketch, `(t)` stands for the small clock on the icon of a temporary item
 | `Alt` alone, `F10` | Open the first menu of the window, and go on with the arrow keys |
 | `Super+Up`, `Super+Down` | Maximize, and restore or minimize |
 | `Super+D` | Show the desktop, and bring the windows back |
-| `Super` | Open the main menu |
+| `Super` | Open the Start menu |
 | `Super+E` | Open Explorer |
 | `Super+L` | Lock |
 | `Print` | Take a picture of the screen, into Pictures |
@@ -107,7 +107,7 @@ Keys do what their picture shows, on a laptop as on any other keyboard. They wor
 | Gear | Opens Control Panel |
 | Magnifier | Opens [Search](#search), or closes it |
 | A row of windows | Shows all windows in the box of `Alt+Tab`. It stays until one is chosen with the arrow keys and `Return`, or with a click. The same key or `Esc` closes it |
-| Tiles, for all apps | Opens the main menu |
+| Tiles, for all apps | Opens the Start menu |
 | Folder | Opens Explorer |
 | Globe, envelope, note, calendar, calculator | Opens the app for it. If there is none, nothing happens |
 | Padlock, camera or scissors | Locks, or takes a picture of the screen |
@@ -122,7 +122,7 @@ The list of shortcuts in Control Panel has only keys without a picture. Any of t
 
 ### The power button
 
-**A press asks what the computer should do,** with the same question as **Shut down…** in the main menu, in front of everything. It only counts once: a second press opens nothing more and answers nothing.
+**A press asks what the computer should do,** with the same question as **Shut down…** in the Start menu, in front of everything. It only counts once: a second press opens nothing more and answers nothing.
 
 - **At the sign-in and on the lock screen** there is a small question as well, with **Shut down**, **Restart** and **Cancel**. The lock screen doesn't say which files would be gone, or what is in the way if the computer has to stay on.
 - **Where nobody can ask,** the press turns the computer off in an orderly way: while the passphrase of the disk is asked for, on a text console, and if the taskbar is missing. A preview turns itself off, too, because its window presses the button when it closes.
@@ -131,7 +131,7 @@ The list of shortcuts in Control Panel has only keys without a picture. Any of t
 
 ## The taskbar
 
-**The Doma button** opens the main menu. It has everything in one place: all apps, recent files, Explorer, Software, Control Panel, Search, History, Updates, About Doma, **Lock** and **Shut down**. Whoever would rather type than look taps `Super` and types: the first letter turns the menu into [Search](#search).
+**The Start button** opens the Start menu. It has everything in one place: all apps, recent files, Explorer, Software, Control Panel, Search, History, Updates, About Doma, **Lock** and **Shut down**. Whoever would rather type than look taps `Super` and types: the first letter turns the menu into [Search](#search).
 
 **The buttons in the middle** are the open windows, in the order in which they were opened. A click brings a window to the front. A click on the one in front minimizes it.
 
@@ -155,7 +155,7 @@ A right-click on the clock has **Adjust date and time**, which opens that page o
 
 ## Search
 
-Tap `Super` and type, or choose **Search** in the main menu. Search finds:
+Tap `Super` and type, or choose **Search** in the Start menu. Search finds:
 
 - apps, whether they are running or not
 - open windows
@@ -164,7 +164,7 @@ Tap `Super` and type, or choose **Search** in the main menu. Search finds:
 - files and folders
 - the result of a sum
 
-Search opens in the corner where the main menu was. The best match is large and at the top, and the others follow in groups. `Return` opens it, or copies the result of a sum. `Esc` or a click elsewhere puts Search away.
+Search opens in the corner where the Start menu was. The best match is large and at the top, and the others follow in groups. `Return` opens it, or copies the result of a sum. `Esc` or a click elsewhere puts Search away.
 
 ## The apps
 
@@ -338,7 +338,7 @@ If nobody has uploaded [the finished programs](ARCHITECTURE.md#finished-programs
 
 ### History
 
-History shows how your desktop got here. Every commit is a version. It shows its message, the computer it came from and what it changed, in plain words. History is in the main menu.
+History shows how your desktop got here. Every commit is a version. It shows its message, the computer it came from and what it changed, in plain words. History is in the Start menu.
 
 1. Click a version. History shows what would change, and whether that works right away or needs a restart.
 2. Choose **Go to this version**, and the desktop changes while you watch. **Back** and **Forward** move one version at a time.
@@ -416,7 +416,7 @@ A desktop you try runs in a window with a plum title that says **Preview**, so n
 
 ### Calculator
 
-The calculator of Windows 2000 in its standard view, in the main menu under **Apps**. It is small on purpose: no scientific view, no units. Search has [the units](#search).
+The calculator of Windows 2000 in its standard view, in the Start menu under **Apps**. It is small on purpose: no scientific view, no units. Search has [the units](#search).
 
 - **It works as people know it.** It goes from left to right, so 2 + 3 × 4 is 20. **=** again repeats the last operation, and **%** is a part of the first number: 200 + 10 % is 220.
 - **It is exact.** 0.1 + 0.2 is 0.3, and a third times three is one. Up to 32 digits show. What can't be calculated is said in words, such as *Cannot divide by zero*, and **C** goes on.
@@ -425,7 +425,7 @@ The calculator of Windows 2000 in its standard view, in the main menu under **Ap
 
 ### Terminal
 
-A shell in a window, for people who work with commands every day and for those who paste one once a year. It is in the main menu under **Apps**, beside it as a small icon, and Search finds it as *console* and *cmd*, too. Explorer opens it in the present folder, and apps that need a terminal open in it.
+A shell in a window, for people who work with commands every day and for those who paste one once a year. It is in the Start menu under **Apps**, beside it as a small icon, and Search finds it as *console* and *cmd*, too. Explorer opens it in the present folder, and apps that need a terminal open in it.
 
 - **It is calm.** Black on white, as every other window, or light on black. There is a menu bar, the text and nothing else. Tabs show once there are two.
 - **A tab is called after what runs in it,** and otherwise after its folder. A new one begins in the folder of the present one. One where something rang has a mark, and so has the button in the taskbar. Nothing makes a sound.

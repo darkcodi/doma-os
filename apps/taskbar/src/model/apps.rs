@@ -53,7 +53,7 @@ const OWN: [(&str, &str, &str); 14] = [
     ("preview", "Preview", "window"),
     ("installer", "Install Doma", "installer"),
 ];
-/// Those that have no line of their own in the main menu, and stand below the installed ones.
+/// Those that have no line of their own in the Start menu, and stand below the installed ones.
 const AMONG_APPS: [&str; 4] = ["calculator", "terminal", "changes", "share"];
 
 /// Every app that can be opened.
@@ -94,7 +94,7 @@ impl Catalog {
         AMONG_APPS.into_iter().filter_map(Catalog::own)
     }
 
-    /// What a small icon beside the main menu opens: Explorer, a browser and a terminal.
+    /// What a small icon beside the Start menu opens: Explorer, a browser and a terminal.
     pub fn quick(&self) -> Vec<App> {
         // Firefox if it is there, and otherwise the first that says it is one.
         let usual = self.installed().find(|app| app.id.contains("firefox"));

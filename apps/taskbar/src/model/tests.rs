@@ -133,7 +133,7 @@ fn lines(entries: &[Entry]) -> Vec<String> {
 
 #[test]
 fn the_menu_is_that_of_the_mock() {
-    let entries = bar().menu(&Menu::Doma);
+    let entries = bar().menu(&Menu::Start);
     assert_eq!(
         lines(&entries),
         [
@@ -179,7 +179,7 @@ fn the_menu_is_that_of_the_mock() {
 
 #[test]
 fn without_installed_apps_the_menu_has_no_empty_part() {
-    let entries = Taskbar::new(now()).menu(&Menu::Doma);
+    let entries = Taskbar::new(now()).menu(&Menu::Start);
     assert_eq!(
         lines(&entries[0].children),
         ["Calculator", "Terminal", "Your changes", "Share"]
@@ -189,7 +189,7 @@ fn without_installed_apps_the_menu_has_no_empty_part() {
 #[test]
 fn an_app_opens_and_a_refusal_is_told() {
     let mut bar = bar();
-    let (ticket, order) = one(bar.choose(&Menu::Doma, "menu.firefox"));
+    let (ticket, order) = one(bar.choose(&Menu::Start, "menu.firefox"));
     assert_eq!(
         order,
         Order::Open {
@@ -783,7 +783,7 @@ fn at_risk(folders: &[&str]) -> Result<Reply, Refusal> {
 
 /// The dialog before a restart, as soon as it is known what would be gone.
 fn leaving(bar: &mut Taskbar, answer: Result<Reply, Refusal>) -> Leaving {
-    let (ticket, order) = one(bar.choose(&Menu::Doma, "menu.shut-down"));
+    let (ticket, order) = one(bar.choose(&Menu::Start, "menu.shut-down"));
     assert_eq!(order, Order::AtRisk);
     assert!(bar.hear(News::Answer(ticket, answer)).is_empty());
     bar.leaving().unwrap().clone()
@@ -1178,7 +1178,7 @@ fn a_new_system_may_have_new_apps() {
 fn a_menu_that_opens_gets_fresh_news() {
     let mut bar = bar();
     assert_eq!(one(bar.opened(&Menu::Wifi)).1, Order::LookForNetworks);
-    assert_eq!(one(bar.opened(&Menu::Doma)).1, Order::ReadApps);
+    assert_eq!(one(bar.opened(&Menu::Start)).1, Order::ReadApps);
     bar.act(Act::Wish(Wish::Wifi(false)));
     assert!(
         bar.opened(&Menu::Wifi).is_empty(),
@@ -1197,10 +1197,10 @@ fn text_from_outside_is_one_line() {
 #[test]
 fn a_drive_to_install_from_offers_that_first() {
     let mut bar = bar();
-    assert_eq!(bar.menu(&Menu::Doma)[0].text, "Apps");
+    assert_eq!(bar.menu(&Menu::Start)[0].text, "Apps");
     bar.hear(News::Apps(Catalog::new(vec![]).on_a_drive(true)));
-    assert_eq!(bar.menu(&Menu::Doma)[0].text, "Install Doma");
-    let (_, order) = one(bar.choose(&Menu::Doma, "menu.installer"));
+    assert_eq!(bar.menu(&Menu::Start)[0].text, "Install Doma");
+    let (_, order) = one(bar.choose(&Menu::Start, "menu.installer"));
     assert!(matches!(order, Order::Open { app, .. } if app == "installer"));
 }
 
@@ -1215,7 +1215,7 @@ fn more_apps_than_fit_are_in_menus_of_their_own() {
         hidden: false,
         kind: None,
     };
-    let count = |bar: &Taskbar| bar.menu(&Menu::Doma)[0].children.len();
+    let count = |bar: &Taskbar| bar.menu(&Menu::Start)[0].children.len();
     // Below them are a line and four of Doma's own.
     bar.hear(News::Apps(Catalog::new((0..30).map(app).collect())));
     bar.hear(News::Desktop(Area::new(0.0, 0.0, 1440.0, 900.0)));
@@ -1223,7 +1223,7 @@ fn more_apps_than_fit_are_in_menus_of_their_own() {
     bar.hear(News::Desktop(Area::new(0.0, 0.0, 1280.0, 600.0)));
     assert_eq!(count(&bar), 2 + 5);
     bar.hear(News::Apps(Catalog::new((0..60).map(app).collect())));
-    let menu = bar.menu(&Menu::Doma);
+    let menu = bar.menu(&Menu::Start);
     let parts: Vec<_> = menu[0]
         .children
         .iter()
@@ -1232,7 +1232,7 @@ fn more_apps_than_fit_are_in_menus_of_their_own() {
         .collect();
     assert_eq!(parts, [("A – G", 20), ("G – N", 20), ("N – T", 20)]);
     assert!(matches!(
-        one(bar.choose(&Menu::Doma, "menu.app59")).1,
+        one(bar.choose(&Menu::Start, "menu.app59")).1,
         Order::Open { app, .. } if app == "app59"
     ));
 }

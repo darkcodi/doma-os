@@ -6,7 +6,7 @@ The colors, edges, sizes, icons and fonts that Doma's programs use are in [`crat
 
 ![Explorer on the desktop, with the taskbar below](desktop.png)
 
-![The main menu](menu.png)
+![The Start menu](menu.png)
 
 ![Control Panel, with its categories](control-panel.png)
 
@@ -28,16 +28,16 @@ Doma's own colors appear only in its logo (three houses: blue, yellow, red) and 
 - No rounded corners, no soft shadows, no blur, no transparency. Only menus and balloons may have the plain shadow of that time, or none.
 
 ## Type
-Tahoma and Tahoma Bold from [`crates/look/assets/fonts`](../crates/look/assets/fonts), 12 px everywhere, bold only for front titles, headings in the side pane, the default command of a menu and the Doma button. Nothing smaller than 11 px. Text sits on whole pixels, and icons and text of a row share one middle line.
+Tahoma and Tahoma Bold from [`crates/look/assets/fonts`](../crates/look/assets/fonts), 12 px everywhere, bold only for front titles, headings in the side pane, the default command of a menu and the Start button. Nothing smaller than 11 px. Text sits on whole pixels, and icons and text of a row share one middle line.
 
 ## Sizes in pixels
 Frame 4, title bar 19, title buttons 16 x 14 (minimize and maximize touch, close has 2 px before it, 2 px to the edge), menu bar 20, tool bar 26 with icons of 16 (text beside some), address row 24, status bar 20, scroll bars 16, list header 19, list rows 18, push buttons 75 x 23 at least, fields 21, check boxes 13, round choices 12, tabs 20 (the front one 2 higher and wider), menu rows 19, separators 9. The bar at the bottom: 40 in all, with a white line below its top edge, buttons 34 high.
 
 ## Shell
-- **Bar**: 40 high, so 60 pixels at a scale of 150%. Doma button (logo 24, bold "Doma"), an etched line and grip, three or four small launch icons, line and grip, the window buttons (all as wide as 180 at most, icon of 24, text cut with dots; the front one pressed, checkered, bold), and at the right the tray. All buttons have the same distance of 3 px.
+- **Bar**: 40 high, so 60 pixels at a scale of 150%. Start button (logo 24, bold "Start"), an etched line and grip, three or four small launch icons, line and grip, the window buttons (all as wide as 180 at most, icon of 24, text cut with dots; the front one pressed, checkered, bold), and at the right the tray. All buttons have the same distance of 3 px.
 - **The lower right corner** is nothing but the tray, one sunken panel: icons of 16 at an even distance of 24 from middle to middle, in one style and of the same visual weight, then the time "14:05" with the date "24 Dec" below it. All on one middle line, equal gaps at both ends, 2 px to the edge of the screen. "2 changes" (uncommitted changes of the setup) is one more icon there: a page with a pencil and a small number, and it can speak in a balloon.
 - **Balloon**, pale yellow with a small tail to its icon: a 16 px sign, a bold line "2 changes are not committed", a line "Click here to look at them, then commit and push."
-- **Main menu**: a navy stripe at the left (22 px, "Doma" bold and white, reading upwards, with the version thinner), rows of 32 with icons of 24 or 32: Apps, Recent files, then Explorer, Software, Control Panel, then Search, History, Updates, About Doma, then Lock, Shut down. Submenus with rows of 20 and icons of 16.
+- **Start menu**: a navy stripe at the left (22 px, "Doma" bold and white, reading upwards, with the version thinner), rows of 32 with icons of 24 or 32: Apps, Recent files, then Explorer, Software, Control Panel, then Search, History, Updates, About Doma, then Lock, Shut down. Submenus with rows of 20 and icons of 16.
 - **Windows**: icon, bold title, three title buttons. Maximize, restore and close stand in the middle of their button, and minimize is 4 px from its left and 6 from its right. Lines that go across or down are whole pixels at every scale, and slanted ones are smooth from 125% on. A button that is off has the same sign in the color of off text, without the white copy that words have. Every window stands alone. There are no stacks, groups or shared title bars.
 - **Third-party apps** keep their inside. The browser looks like today's real Firefox in its light look (rounded active tab on a light grey strip, address field in the middle), in our frame.
 

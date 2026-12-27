@@ -29,7 +29,7 @@ Nothing right now. New questions go here, with a recommendation and the mileston
 | --- | --- |
 | One look, no dark mode, and no custom themes, docks or panels | [Design](DESIGN.md#the-look) |
 | **Every window stands alone.** No stacked or grouped windows, and no workspaces. The owner decided it on 26 December 2026 | [Design](DESIGN.md#windows) |
-| **One bar at the bottom,** the taskbar, with the main menu, a button for every window, and the tray. No bar at a side. The owner decided it on 26 December 2026 | [Design](DESIGN.md#the-taskbar) |
+| **One bar at the bottom,** the taskbar, with the Start menu, a button for every window, and the tray. No bar at a side. The owner decided it on 26 December 2026 | [Design](DESIGN.md#the-taskbar) |
 | **The app for files is Explorer.** It works in one window, with Back, Forward, Up and an address. What Doma adds, such as **Keep after restart**, sits where an office PC of 2000 had something of the same kind. The owner decided it on 26 December 2026 | [Design](DESIGN.md#explorer) |
 | **The icon for this computer is My Computer, and the button with the menu is Start,** as in Windows 2000. The product is still called Doma. The owner decided it on 26 December 2026 | [Design](DESIGN.md#the-taskbar) |
 | **Only temporary items have a mark,** a small clock on the icon. What is kept looks normal, and both stand in one list without zones or shading. The owner decided it on 26 December 2026 | [Design](DESIGN.md#explorer) |
@@ -48,11 +48,11 @@ Nothing right now. New questions go here, with a recommendation and the mileston
 | **Doma has a terminal of its own,** and no other one comes with it. Its emulation is [`alacritty_terminal`](https://github.com/alacritty/alacritty/tree/master/alacritty_terminal), which thousands of programs are tried with, and everything around it is Doma's: the window, the letters, the keys. Left out on purpose are panes, pictures, ligatures, themes and a color editor, profiles, sessions that survive a restart, plugins, a start page, transparency, groups of tabs and a status bar. The owner decided it on 27 December 2026 | [Design](DESIGN.md#terminal) |
 | Terminal says that it is `xterm-256color`. Every computer that somebody signs in to with SSH knows that name, and `vim` or `htop` there work at once. A name of its own would have to be installed on each of them first. What goes beyond it, programs find out by asking | [Design](DESIGN.md#terminal) |
 | Every key with a picture does what it shows, as on a ThinkPad T460s and other popular keyboards. The kernel alone turns the radios, so that nothing happens twice. The owner asked for the keys on 26 December 2026, and what each one does is proposed | [Design](DESIGN.md#keys-with-a-picture) |
-| The power button asks what the computer should do, with the question of the main menu. Where nobody can ask, it turns the computer off. The owner asked for the question on 27 December 2026 | [Design](DESIGN.md#the-power-button) |
+| The power button asks what the computer should do, with the question of the Start menu. Where nobody can ask, it turns the computer off. The owner asked for the question on 27 December 2026 | [Design](DESIGN.md#the-power-button) |
 | Doma has its own compositor, session manager, greeter, lock screen, taskbar, notifications and core apps, in Rust | [Architecture](ARCHITECTURE.md#the-pieces) |
 | The desktop is written on Smithay, with a toolkit of its own. That gives full control over the design, and makes the road to the first window longer | [Architecture](ARCHITECTURE.md#the-toolkit) |
 | The toolkit stands on existing Rust libraries, if the trial in M0 confirms them | [Below](#what-the-toolkit-is-built-from) |
-| Tapping `Super` opens the main menu, and the first letter you type there opens Search | [Design](DESIGN.md#search) |
+| Tapping `Super` opens the Start menu, and the first letter you type there opens Search | [Design](DESIGN.md#search) |
 | Every window gets Doma's frame and title bar, those of third-party apps too | [Design](DESIGN.md#windows) |
 | Third-party apps run through Wayland and XWayland, with [xwayland-satellite](https://github.com/Supreeeme/xwayland-satellite) for X11 apps | [Architecture](ARCHITECTURE.md#third-party-apps) |
 | The desktop is replaced in place while windows stay open | [Architecture](ARCHITECTURE.md#replacing-the-desktop-in-place) |

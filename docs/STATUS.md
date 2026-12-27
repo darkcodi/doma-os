@@ -8,7 +8,7 @@ What works on 26 December 2026, what doesn't, and what only the owner can try. T
 
 ## What is new, and what has to be checked again
 
-New are the taskbar with its main menu and its tray, Explorer in one window with an address, a side pane and a tree, windows that each stand alone, property sheets, balloons, small pixel letters, all icons, and the screens for unlocking the disk, signing in and locking. The picture in the [README](../README.md) is from a virtual screen with these programs: Explorer, **Your changes** with three changes, and the taskbar.
+New are the taskbar with its Start menu and its tray, Explorer in one window with an address, a side pane and a tree, windows that each stand alone, property sheets, balloons, small pixel letters, all icons, and the screens for unlocking the disk, signing in and locking. The picture in the [README](../README.md) is from a virtual screen with these programs: Explorer, **Your changes** with three changes, and the taskbar.
 
 Profiles from before go on working. Old names in shortcuts, such as `open = "files"`, [mean the new apps](PROFILES.md#shortcuts).
 

@@ -426,12 +426,12 @@ impl Taskbar {
         self.windows.rows(&self.apps)
     }
 
-    /// `1.0`, beside the name in the main menu. Empty for a build that isn't a release.
+    /// `1.0`, beside the name in the Start menu. Empty for a build that isn't a release.
     pub fn version(&self) -> &str {
         &self.version
     }
 
-    /// The small icons beside the main menu.
+    /// The small icons beside the Start menu.
     pub fn quick(&self) -> Vec<apps::App> {
         self.apps.quick()
     }
@@ -712,7 +712,7 @@ impl Taskbar {
             News::Time(now) => self.now = now,
             News::Windows(windows) => self.windows.set(windows),
             News::Window(window) => {
-                // An app that was installed since the last look, or its icon beside the main menu would come much later.
+                // An app that was installed since the last look, or its icon beside the Start menu would come much later.
                 let is_new = self.windows.get(window.id).is_none();
                 let is_unknown = is_new && self.apps.find(&window.app).is_none();
                 self.windows.change(window);
@@ -1187,7 +1187,7 @@ impl Taskbar {
     /// A menu has opened. Some of them get news for it.
     pub fn opened(&mut self, menu: &Menu) -> Vec<Sent> {
         match menu {
-            Menu::Doma => self.one(Order::ReadApps),
+            Menu::Start => self.one(Order::ReadApps),
             Menu::Wifi => {
                 let wifi = self.system().network.and_then(|network| network.wifi);
                 let sent = match wifi {
@@ -1247,7 +1247,7 @@ impl Taskbar {
     /// [`Menu::Clock`].
     pub fn menu_of(&self, control: &str) -> Option<Menu> {
         Some(match control {
-            "taskbar.start" => Menu::Doma,
+            "taskbar.start" => Menu::Start,
             "tray.wifi" => Menu::Wifi,
             "tray.bluetooth" => Menu::Bluetooth,
             "tray.tailscale" => Menu::Tailscale,

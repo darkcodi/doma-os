@@ -10,8 +10,8 @@ use doma_platform::network::signal_words;
 /// Which menu.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Menu {
-    /// The main menu: all apps, and the way out.
-    Doma,
+    /// The Start menu: all apps, and the way out.
+    Start,
     /// The windows whose buttons don't fit on the bar any more. The first so many do.
     More(usize),
     Wifi,
@@ -179,7 +179,7 @@ impl Taskbar {
     /// What is in a menu right now. An open menu asks again whenever something changes.
     pub fn menu(&self, menu: &Menu) -> Vec<Entry> {
         match menu {
-            Menu::Doma => self.doma(),
+            Menu::Start => self.start(),
             Menu::Wifi => self.wifi(&self.shown_networks()),
             Menu::Tailscale => self.tailscale(),
             Menu::Bluetooth => self.bluetooth(),
@@ -204,7 +204,7 @@ impl Taskbar {
         }
     }
 
-    fn doma(&self) -> Vec<Entry> {
+    fn start(&self) -> Vec<Entry> {
         let open = |app: App| {
             Entry::new(format!("menu.{}", app.id), app.name, Act::Open(app.id)).icon(app.icon)
         };
@@ -247,7 +247,7 @@ impl Taskbar {
         entries
     }
 
-    /// How many lines are left for installed apps on the display, in a menu beside the main menu.
+    /// How many lines are left for installed apps on the display, in a menu beside the Start menu.
     fn room_for_apps(&self) -> usize {
         let height = match self.windows.desktop.height {
             height if height > 0.0 => height,

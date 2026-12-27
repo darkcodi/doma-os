@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 /// [`pictures`]. The session manager has the first ones (`setup.rs`), the compositor the rest
 /// (`seat/shortcuts.rs`).
 const BUILT_IN: &[(&str, &[&str], &str)] = &[
-    ("Super", &["Super"], "Open the main menu"),
+    ("Super", &["Super"], "Open the Start menu"),
     ("Super+E", &["Super+E"], "Opens Explorer"),
     ("Super+L", &["Super+L"], "Lock the screen"),
     ("Super+D", &["Super+D"], "Show the desktop"),
@@ -523,7 +523,7 @@ mod tests {
             [
                 ("Super+E", "Opens Explorer"),
                 ("Super+Return", "Opens Software"),
-                ("Super", "Open the main menu"),
+                ("Super", "Open the Start menu"),
                 ("Super+L", "Lock the screen"),
                 ("Super+D", "Show the desktop"),
                 ("Super+Up", "Maximize the window"),
