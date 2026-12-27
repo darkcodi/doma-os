@@ -29,6 +29,8 @@ pub(crate) struct Rules {
     computer: Option<String>,
     /// The folders to keep, or `None` if there is no list.
     pub keep: Option<Vec<String>>,
+    /// What may go at a restart.
+    pub may_go: Vec<String>,
 }
 
 /// A file in the repository.
@@ -74,6 +76,7 @@ impl Rules {
                     ("keep.folders", Some(folder)) => {
                         rules.keep.get_or_insert_default().push(folder.clone());
                     }
+                    ("keep.temporary", Some(path)) => rules.may_go.push(path.clone()),
                     _ => {}
                 }
             }

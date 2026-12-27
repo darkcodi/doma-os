@@ -163,15 +163,20 @@ impl Turn<'_> {
             plan.folder = theirs.clone();
             plan.files = home.find(&mut plan.folder, &plan.decided, &mut plan.questions)?;
             if let Some(before) = &before {
-                let after = self.rules(store, &theirs)?.keep;
+                let after = self.rules(store, &theirs)?;
+                let has_list = after.keep.is_some();
+                // The folders of apps are kept there without an entry, too.
+                let after = doma_profile::Keep {
+                    folders: after.keep.unwrap_or_default(),
+                    temporary: after.may_go,
+                };
+                let after = after.all();
                 let kept = self.setup(before).keep.all().into_iter();
-                let lost = kept.filter(|folder| {
-                    let after = after.as_deref().unwrap_or_default();
-                    folder_state(after, folder) == FolderState::Temporary
-                });
+                let lost =
+                    kept.filter(|folder| folder_state(&after, folder) == FolderState::Temporary);
                 plan.keep = lost.collect();
                 // Without any list, the newer Doma only calls it something else.
-                if after.is_some() && !plan.keep.is_empty() {
+                if has_list && !plan.keep.is_empty() {
                     plan.notes.push(goes_on_keeping(&from_all, &plan.keep));
                 }
             }

@@ -130,8 +130,13 @@ async fn next(heard: &mut UnboundedReceiver<Input>) -> Input {
 }
 
 fn profile(keep: &[&str]) -> Input {
+    // The folders of apps are kept without an entry.
+    let keep = doma_profile::Keep {
+        folders: keep.iter().map(|k| (*k).into()).collect(),
+        temporary: Vec::new(),
+    };
     Input::Profile {
-        keep: keep.iter().map(|k| (*k).into()).collect(),
+        keep: keep.all(),
         apps: vec!["firefox".into()],
         index: true,
     }

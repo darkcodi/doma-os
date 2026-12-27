@@ -238,7 +238,15 @@ fn somebody_elses_desktop_offline() {
     assert_eq!(list["carried"], serde_json::json!(["~/tips.txt"]));
     assert_eq!(
         list["folders"],
-        serde_json::json!(["~/.config", "~/.local/state", "~/.ssh", "~/Documents"])
+        // The last two have no entry in that profile. Every Doma keeps them.
+        serde_json::json!([
+            "~/.config",
+            "~/.local/state",
+            "~/.ssh",
+            "~/Documents",
+            "~/.local/share",
+            "~/.gnupg"
+        ])
     );
     assert_eq!(
         (&list["user"], &list["cleared-days"]),
