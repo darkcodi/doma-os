@@ -2,9 +2,11 @@
 
 use std::{
     ffi::OsStr,
+    future::Future,
     io::Write,
     os::unix::ffi::{OsStrExt, OsStringExt},
     path::{Path, PathBuf},
+    pin::Pin,
     process::{Command, Stdio},
 };
 
@@ -32,7 +34,13 @@ pub trait Outside: Send + Sync + 'static {
         folder: Option<PathBuf>,
         handle: String,
     ) -> Result<Chosen, String>;
+    /// Has the desktop ask before the computer shuts down, for this reason, as long as what comes back is kept.
+    fn hold(&self, why: String) -> Holding;
 }
+
+/// Keeps the computer from shutting down without a question.
+pub type Hold = zbus::OwnedFd;
+type Holding = Pin<Box<dyn Future<Output = Result<Hold, String>> + Send>>;
 
 pub struct Desk;
 
@@ -60,6 +68,25 @@ impl Outside for Desk {
             .wait_with_output()
             .map_err(|error| error.to_string())?;
         answered(&answer.stdout).ok_or("The window for files has ended without an answer.".into())
+    }
+
+    fn hold(&self, why: String) -> Holding {
+        Box::pin(async move {
+            let asked = async {
+                let bus = zbus::Connection::system().await?;
+                let answer = bus
+                    .call_method(
+                        Some("org.freedesktop.login1"),
+                        "/org/freedesktop/login1",
+                        Some("org.freedesktop.login1.Manager"),
+                        "Inhibit",
+                        &("shutdown", "Paint", why.as_str(), "block"),
+                    )
+                    .await?;
+                answer.body().deserialize::<Hold>()
+            };
+            asked.await.map_err(|error: zbus::Error| error.to_string())
+        })
     }
 }
 

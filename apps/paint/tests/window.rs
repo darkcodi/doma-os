@@ -4,7 +4,9 @@
 //! `DOMA_PICTURES=folder cargo test -p doma-paint --test window` writes pictures of it.
 
 use std::{
+    future::Future,
     path::{Path, PathBuf},
+    pin::Pin,
     sync::{Arc, Mutex},
 };
 
@@ -12,7 +14,7 @@ use doma_paint::{
     APP, MARK, Paint,
     files::{self, Form},
     image::{Flat, Image, Pixel},
-    outside::{Chosen, Outside, Wanted},
+    outside::{Chosen, Hold, Outside, Wanted},
 };
 use doma_toolkit::*;
 
@@ -25,12 +27,19 @@ const WHITE: Pixel = [255; 4];
 struct Hand {
     chooses: Mutex<Chosen>,
     asked: Mutex<Vec<(Wanted, String)>>,
+    /// Why the computer shouldn't shut down.
+    holds: Mutex<Vec<String>>,
 }
 
 impl Outside for Hand {
     fn choose(&self, wanted: Wanted, _: Option<PathBuf>, handle: String) -> Result<Chosen, String> {
         self.asked.lock().unwrap().push((wanted, handle));
         Ok(self.chooses.lock().unwrap().clone())
+    }
+
+    fn hold(&self, why: String) -> Pin<Box<dyn Future<Output = Result<Hold, String>> + Send>> {
+        self.holds.lock().unwrap().push(why);
+        Box::pin(async { Err("There is no computer to hold back in a test.".into()) })
     }
 }
 
@@ -436,6 +445,8 @@ fn a_changed_picture_asks_before_it_closes() {
     let path = desk.path("Screen 2026-12-27 10.41.07.png");
     let before = std::fs::read(&path).unwrap();
     desk.pull((1000.0, 690.0), (1200.0, 785.0));
+    let held = desk.hand.holds.lock().unwrap().clone();
+    assert_eq!(held, ["Screen 2026-12-27 10.41.07.png isn't saved"]);
     desk.app.close("paint");
     assert!(desk.app.windows().len() == 2, "it asks");
     desk.picture_of("paint.dialog", "question.png");

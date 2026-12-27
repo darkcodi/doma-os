@@ -14,7 +14,7 @@ use crate::{
     dialogs::{Dialog, Outcome},
     files::{self, Form},
     image::{Flat, Image, Turn},
-    outside::{Chosen, Desk, Outside, Wanted, called},
+    outside::{Chosen, Desk, Hold, Outside, Wanted, called},
     sheet::{NEW, Next, Sheet},
     tools::{ERASERS, LETTERS, SPRAYS, Tool, Tools, first_palette},
     view::{self, CANVAS, VIEW},
@@ -49,6 +49,9 @@ pub struct Paint {
     /// These windows close when it is there.
     closing: Vec<String>,
     outside: Arc<dyn Outside>,
+    /// Why the computer shouldn't shut down without a question, and what makes it ask.
+    unsaved: Option<String>,
+    hold: Option<Hold>,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -68,6 +71,8 @@ pub enum Msg {
     Written(String, u64, PathBuf, Option<Next>, Result<(), String>),
     Puff(String, u64),
     AboutOpened(zbus::Result<u32>),
+    /// With the reason it was asked for.
+    Held(String, Result<Hold, String>),
 }
 
 impl Paint {
@@ -85,6 +90,8 @@ impl Paint {
             copying: false,
             closing: Vec::new(),
             outside,
+            unsaved: None,
+            hold: None,
         };
         paint.open(start.args, cx);
         paint
@@ -478,8 +485,31 @@ impl Paint {
         self.write(at, path, then, cx);
     }
 
-    /// Scrolls after the picture has got another size on the screen.
+    /// Has the desktop ask before the computer shuts down, as long as something isn't saved.
+    fn hold(&mut self, cx: &mut Cx<Msg>) {
+        let mut changed = self.sheets.iter().filter(|sheet| sheet.is_changed());
+        let why = match (changed.next(), changed.count()) {
+            (None, _) => None,
+            (Some(one), 0) => Some(format!("{} isn't saved", one.name())),
+            (Some(_), more) => Some(format!("{} pictures aren't saved", more + 1)),
+        };
+        if why == self.unsaved {
+            return;
+        }
+        self.unsaved.clone_from(&why);
+        match why {
+            Some(why) => {
+                let held = self.outside.hold(why.clone());
+                cx.spawn(async move { Msg::Held(why, held.await) });
+            }
+            None => self.hold = None,
+        }
+    }
+
+    /// What follows from every change: the desktop knows whether something isn't saved, and the view scrolls after the picture
+    /// has got another size on the screen.
     fn follow(&mut self, cx: &mut Cx<Msg>) {
+        self.hold(cx);
         for sheet in &mut self.sheets {
             if let Some(by) = sheet.scroll_by.take() {
                 cx.scroll_by(sheet.key.as_str(), VIEW, by);
@@ -681,6 +711,14 @@ impl App for Paint {
                     cx.after(PUFF, Msg::Puff(key, spray));
                 }
             }
+            Msg::Held(why, held) => match held {
+                Ok(hold) if self.unsaved.as_ref() == Some(&why) => self.hold = Some(hold),
+                // Everything is saved by now, or there is another reason.
+                Ok(_) => {}
+                Err(error) => {
+                    tracing::warn!("Nobody will ask before the computer shuts down: {error}");
+                }
+            },
             Msg::AboutOpened(opened) => {
                 if let Err(error) = opened {
                     tracing::warn!("System Properties can't be opened: {error}");
