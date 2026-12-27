@@ -630,3 +630,38 @@ fn stopping_says_what_becomes_of_the_disk() {
         words.contains("The disk isn't complete")
     });
 }
+
+/// Whoever is about to click must not hit another network because the list has moved.
+#[test]
+fn the_networks_hold_still_under_the_pointer() {
+    use doma_platform::network::Security;
+    let network = Arc::new(fake::networks());
+    let own = network.clone();
+    let networks = Networks::new(move || {
+        let own = own.clone();
+        async move { Some(own as Arc<dyn Network>) }
+    });
+    let (mut app, _) = open_with(quick("repository"), networks);
+    app.wait();
+    app.click(ids::SOURCE_REPOSITORY);
+    app.click(ids::NEXT);
+    app.wait_until("the networks", |app| app.has(ids::NETWORK_LIST));
+    let names = |app: &App| -> Vec<String> {
+        let rows = app.node(ids::NETWORK_LIST).children.into_iter();
+        rows.map(|row| row.name).collect()
+    };
+    let before = names(&app);
+    let last = app
+        .node(ids::NETWORK_LIST)
+        .children
+        .pop()
+        .expect("a network");
+    app.hover(&last.id);
+    network.router("Phone", Security::Password, Some("correct horse"), 3);
+    app.wait_until("the new one", |app| names(app).len() > before.len());
+    let mut now = names(&app);
+    assert_eq!(now.pop().as_deref(), Some("Phone"));
+    assert_eq!(now, before);
+    app.hover(ids::NEXT);
+    assert_ne!(names(&app).last().map(String::as_str), Some("Phone"));
+}

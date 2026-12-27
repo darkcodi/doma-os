@@ -90,6 +90,7 @@ impl Default for Tables {
             ]),
             networks: of(vec![
                 Column::growing("network", "Network", 120.0),
+                Column::new("signal", "Signal", 56.0),
                 Column::new("state", "State", 190.0),
             ]),
             versions: of(vec![

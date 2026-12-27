@@ -10,7 +10,7 @@ pub use saved::Saved;
 
 use crate::engine::*;
 use crate::words;
-use doma_platform::network::{Link, NetworkState, Online, Security, WifiNetwork};
+use doma_platform::network::{Link, NetworkState, Online, Security, WifiNetwork, hold_still};
 use std::collections::BTreeSet;
 
 /// Names one request. An answer with an older ticket than the one a request holds is too late, and is ignored.
@@ -296,6 +296,10 @@ pub struct Model {
     pub drive: Load<Drive>,
     /// `None` until somebody has looked.
     pub network: Option<NetworkState>,
+    /// The Wi-Fi networks as the list has them. It holds still while the pointer or the keyboard is in it.
+    networks: Vec<WifiNetwork>,
+    pointer_in_networks: bool,
+    keyboard_in_networks: bool,
 
     pub source: Source,
     pub picked_network: Option<String>,
@@ -824,9 +828,38 @@ impl Model {
         self.restarting.lose(ticket);
     }
 
+    pub fn pointer_in_networks(&mut self, there: bool) {
+        self.pointer_in_networks = there;
+        self.arrange_networks();
+    }
+
+    pub fn keyboard_in_networks(&mut self, there: bool) {
+        self.keyboard_in_networks = there;
+        self.arrange_networks();
+    }
+
+    fn arrange_networks(&mut self) {
+        let wifi = self
+            .network
+            .as_ref()
+            .and_then(|network| network.wifi.as_ref());
+        let now = wifi.map_or(&[][..], |wifi| &wifi.networks);
+        self.networks = if self.pointer_in_networks || self.keyboard_in_networks {
+            let gone = |network: &mut WifiNetwork| {
+                network.waves = None;
+                network.link = Link::Off;
+            };
+            let (still, new) = hold_still(&self.networks, now, |network| network.id.as_str(), gone);
+            [still, new].concat()
+        } else {
+            now.to_vec()
+        };
+    }
+
     fn hear_network(&mut self, network: NetworkState) {
         let was_online = self.is_online();
         self.network = Some(network);
+        self.arrange_networks();
         if self
             .picked_network
             .as_deref()

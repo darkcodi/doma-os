@@ -8,7 +8,7 @@ use crate::engine::{
 use crate::ids;
 use crate::model::{Load, Mark, Model, Outline, Page, Question, Source, Work};
 use crate::words::{self, contents, count, size, some_of};
-use doma_platform::network::{Link, Online, Security};
+use doma_platform::network::{Link, Online, Security, signal_words};
 use doma_toolkit::*;
 
 /// What has the keyboard when a page opens. `Return` goes on from all of them, once the page is done.
@@ -409,6 +409,7 @@ fn network(model: &Model, tables: &Tables, cx: &ViewCx) -> Parts {
     if has_wifi {
         parts.push(
             List::new(ids::NETWORK_LIST, networks.len())
+                .tells_use()
                 .name("Wi-Fi networks")
                 .columns(tables.get(ids::NETWORK_LIST))
                 .selection(&Selection::maybe(picked))
@@ -422,10 +423,16 @@ fn network(model: &Model, tables: &Tables, cx: &ViewCx) -> Parts {
                         (_, Security::Password) => "Needs a password",
                         (_, Security::Login) => "Needs a name and a password",
                     };
+                    let secured = wifi.security != Security::Open;
+                    let words = signal_words(wifi.waves, secured);
                     let waves = wifi
                         .waves
                         .map(|waves| icon(format!("tray-wifi-{}", waves.min(3)), 16.0));
-                    let cells = [named_with(sign(waves), wifi.name.as_str()), text(state)];
+                    let signs = row([sign(secured.then(|| icon("secured", 16.0))), sign(waves)])
+                        .role(Kit::Image)
+                        .tooltip(words.as_str())
+                        .name(words);
+                    let cells = [item_name(wifi.name.as_str()), signs, text(state)];
                     tables
                         .get(ids::NETWORK_LIST)
                         .row(cx, cells)

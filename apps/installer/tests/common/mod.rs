@@ -180,6 +180,7 @@ pub fn network(online: bool) -> News {
         waves: Some(waves),
         security,
         saved: false,
+        hidden: false,
         link: if online && name == "Atelier" {
             Link::On
         } else {

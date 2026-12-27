@@ -31,6 +31,8 @@ pub struct Installer {
     network: Networks,
     /// Where the keyboard is in the list of apps.
     app: Selection,
+    /// The pointer is over the list of networks.
+    over_networks: bool,
     tables: Tables,
     closed: bool,
 }
@@ -65,6 +67,7 @@ impl Installer {
             runner,
             network,
             app: Selection::none(),
+            over_networks: false,
             tables: Tables::default(),
             closed: false,
         };
@@ -169,6 +172,18 @@ impl App for Installer {
         }
         if self.in_the_apps(&event, cx) {
             return;
+        }
+        if event.id == ids::NETWORK_LIST {
+            match event.what {
+                What::Hover(over) => {
+                    self.over_networks = over;
+                    self.model.pointer_in_networks(over);
+                }
+                What::Leave => self.model.keyboard_in_networks(false),
+                // The arrow keys. A click has the pointer there already.
+                What::Select(_) if !self.over_networks => self.model.keyboard_in_networks(true),
+                _ => {}
+            }
         }
         if let Some(act) = act_of(&self.model, &event) {
             self.act(act, cx);

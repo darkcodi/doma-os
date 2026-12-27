@@ -253,11 +253,7 @@ impl Model {
     }
 
     pub fn wifi_networks(&self) -> &[WifiNetwork] {
-        let wifi = self
-            .network
-            .as_ref()
-            .and_then(|network| network.wifi.as_ref());
-        wifi.map_or(&[], |wifi| &wifi.networks)
+        &self.networks
     }
 
     pub fn wifi_network(&self, id: &str) -> Option<&WifiNetwork> {
