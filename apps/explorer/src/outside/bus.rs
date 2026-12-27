@@ -10,7 +10,7 @@ use crate::home::{Home, name_of};
 use crate::model::{Ask, Moving, News, NotOpened, Sent};
 use doma_bus::{FoldersProxy, ProfileProxy, SessionProxy, types};
 use doma_platform::drives::{Access, Drives, DrivesState, FakeDrives, Sort, UDisks};
-use doma_platform::tailscale::{FakeTailscale, Tailscale};
+use doma_platform::tailscale::{FakeTailscale, Tailscale, Tailscaled};
 use doma_profile::Setup;
 use futures_util::StreamExt;
 use serde::de::DeserializeOwned;
@@ -109,7 +109,8 @@ impl Services {
                         _ => Arc::new(FakeTailscale::absent()),
                     });
                 }
-                Err("the real one is missing".to_owned())
+                let bus = self.system_bus().await?;
+                Ok(Arc::new(Tailscaled::start(bus).await) as Arc<dyn Tailscale>)
             })
             .await
     }
