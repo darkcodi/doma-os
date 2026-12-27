@@ -18,6 +18,9 @@ const WAITING: usize = 4;
 /// Below this width, a name doesn't fit beside three buttons.
 const NARROW: f32 = 420.0;
 
+/// How high a line of words is.
+const WORDS: f32 = 16.0;
+
 pub struct YourChanges {
     changes: Changes,
     link: Link,
@@ -166,10 +169,18 @@ impl YourChanges {
 
     fn least(&self) -> f32 {
         let look = Look::built_in();
-        // A name with its buttons and two lines about what went wrong.
-        let lines = self.changes.there().waiting.min(3);
-        let line = lines as f32 * look.size.changes.line;
-        least_height(look) + self.beside_the_list() + line
+        let sizes = &look.size.changes;
+        // A name and two lines about what went wrong. The buttons are below them in a window as narrow as that.
+        let there = self.changes.there();
+        let lines = there.waiting.min(3) + usize::from(there.failed);
+        let gaps = lines.saturating_sub(1) as f32 * sizes.line_gap;
+        let least = least_height(look)
+            + self.beside_the_list()
+            + lines as f32 * sizes.line
+            + gaps
+            + there.wrapped as f32 * WORDS;
+        // In the usual width, sentences take less room.
+        least.min(self.height())
     }
 }
 
@@ -179,7 +190,7 @@ fn least_height(look: &Look) -> f32 {
     look.size.tool.bar
         + look.size.list.status
         + 2.0 * sizes.padding
-        + 16.0
+        + WORDS
         + sizes.heading_below
         + sizes.list_min
         + sizes.message_above
@@ -276,15 +287,17 @@ fn not_active(shown: &Shown, most: usize, cx: &ViewCx) -> View {
         1 + 2 * usize::from(waiting.error.is_some()) + usize::from(waiting.note.is_some())
     };
     let lines = shown.waiting.iter().map(tall).sum::<usize>();
-    let content = if lines > most {
-        scroll("changes.waiting", rows)
-            .height(most as f32 * sizes.line)
-            .bar_when_needed()
-            .rigid()
-    } else {
-        rows.id("changes.waiting")
-    };
+    // Nobody knows how long an error is. If the window is too low for it, it scrolls and doesn't push the rest out.
+    let content = scroll("changes.waiting", rows)
+        .bar_when_needed()
+        .share(0.0)
+        .when(lines > most, |view| {
+            view.max_height(most as f32 * sizes.line)
+        });
+    let [top, _, bottom, _] = sizes.box_padding;
     boxed("changes.waiting.box", "Not active yet", vec![content], cx)
+        .min_height(top + sizes.line + bottom)
+        .share(0.0)
 }
 
 /// One change that isn't active yet: its name, where it stands, and what can be done now.
@@ -312,7 +325,8 @@ fn waits(waiting: &Waiting, cx: &ViewCx) -> View {
             .iter()
             .map(|b| button(b.id.as_str(), b.label)),
     );
-    let line = row(line).gap(6.0).min_height(sizes.line).rigid();
+    // One line and no more. In a height that is only the least, its words are rounded another way than the name.
+    let line = row(line).gap(6.0).height(sizes.line).rigid();
     // Three buttons and a name are too much for one line in a narrow window. Then the buttons get one of their own.
     let mut lines = if waiting.buttons.len() > 2 && cx.window_size().0 < NARROW {
         vec![what.min_height(sizes.line), line.justify(Justify::End)]
@@ -353,7 +367,8 @@ fn status(shown: &Shown) -> View {
     if !shown.not_pushed.boxed {
         words.push(label("changes.not-pushed", shown.not_pushed.text.as_str()).grow());
     }
-    let mut parts = vec![row(words).gap(4.0)];
+    // In a narrow window, the end of the words gives way to what stands beside them.
+    let mut parts = vec![row(words).gap(4.0).max_width(Len::Part(1.0))];
     if !shown.new.boxed && !shown.new.text.is_empty() {
         parts.push(label("changes.new", shown.new.text.as_str()));
     }

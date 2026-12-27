@@ -146,15 +146,20 @@ pub struct DiffShown {
 pub struct There {
     /// Lines of what isn't active yet.
     pub waiting: usize,
+    /// One of them couldn't be built.
+    pub failed: bool,
     pub not_pushed: bool,
     pub new: bool,
     /// Strips above everything.
     pub strips: usize,
+    /// More lines than one that the sentences in the strips and bad news can take in a narrow window.
+    pub wrapped: usize,
 }
 
 impl Changes {
     pub fn there(&self) -> There {
         let status = self.status.as_ref();
+        let trouble = self.look_trouble.is_some() && !self.looking();
         let tall = |pending: &Pending| match pending.state {
             PendingState::Failed => 3,
             PendingState::Built if status.is_some_and(|status| status.restart.is_some()) => 2,
@@ -162,9 +167,17 @@ impl Changes {
         };
         There {
             waiting: self.pending().iter().map(tall).sum(),
+            failed: self
+                .pending()
+                .iter()
+                .any(|pending| pending.state == PendingState::Failed),
             not_pushed: status.is_some_and(|status| !status.unpushed.is_empty()),
-            new: self.incoming() > 0 || (self.look_trouble.is_some() && !self.looking()),
+            new: self.incoming() > 0 || trouble,
             strips: usize::from(self.visiting().is_some()) + usize::from(self.notice().is_some()),
+            // The title of a version is shortened to two lines. Nobody shortens what went wrong, and four are enough for it.
+            wrapped: usize::from(self.visiting().is_some())
+                + 3 * usize::from(self.notice().is_some())
+                + 3 * usize::from(trouble && self.incoming() == 0),
         }
     }
 

@@ -3,7 +3,7 @@
 use super::*;
 use crate::fake::World;
 use crate::fake_bus::Stage;
-use crate::service::Call;
+use crate::service::{Call, Code, Failure};
 use doma_bus::types::{Pending, PendingState, Question};
 use doma_screens::protocol::Node;
 
@@ -464,4 +464,48 @@ fn all_changes_go_with_one_question() {
     app.click("changes.discard-all");
     app.click("alert.discard");
     app.wait_until("the end of all changes", |app| app.has("changes.nothing"));
+}
+
+/// The harness looks at each window in its least size, too, so nothing is compared here.
+fn show_bad_news(name: &str, shows: &str, change: impl Fn(&mut World)) {
+    let mut world = World::studio();
+    change(&mut world);
+    let stage = Stage::new(world);
+    let mut app = open(&stage);
+    assert!(app.has(shows), "{name}");
+    picture(&mut app, name);
+    let (width, height) = app.windows()[0].min_size;
+    app.resize("main", width, height);
+    app.settle();
+    picture(&mut app, &format!("{name}-small"));
+}
+
+#[test]
+fn long_bad_news_fit_into_a_small_window() {
+    let unread = |world: &mut World| {
+        let text = "Your profile can't be read, so this session uses the copy from when this version \
+            was built. common.toml, line 12: \"warmth\" has to be a number.";
+        world.notice = Some(text.into());
+    };
+    let offline = |world: &mut World| {
+        let text = "The Git host can't be reached: Could not resolve hostname github.com: Name or \
+            service not known.";
+        let failure = Failure::new(Code::Timeout, text);
+        world.remote.clear();
+        world.refuse.push((Call::Look, failure));
+    };
+    let failed = |world: &mut World| {
+        let text = "This version couldn't be built. The running system is unchanged. ".repeat(5);
+        world.wait_for("software.apps.blender", PendingState::Failed);
+        world.pending[0].error = Some(text);
+        world.pending[0].log = Some("error: builder failed".into());
+    };
+    show_bad_news("changes-unread", "changes.notice", unread);
+    show_bad_news("changes-offline", "changes.new.button", offline);
+    show_bad_news("changes-long-error", "changes.retry", failed);
+    show_bad_news("changes-all-bad", "changes.notice", |world| {
+        unread(world);
+        offline(world);
+        failed(world);
+    });
 }
