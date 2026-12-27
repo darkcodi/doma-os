@@ -226,14 +226,16 @@ pub fn app_is_installed(name: &str, patience: Duration) {
     shows("software", line.patience(patience));
 }
 
-/// Writes into the profile by hand which apps there should be, all at once.
+/// Writes into the profile by hand which apps there should be, all at once. It is on the disk then.
 pub fn write_apps(apps: &[&str]) {
     let list = Regex::new(r"(?s)\napps = \[.*?\]").expect("a mistake");
     let profile = amber("cat .config/doma/doma.toml");
     assert_eq!(list.find_iter(&profile).count(), 1, "{profile}");
     let changed = list.replace(&profile, format!("\napps = {}", Value::from(apps)));
     machine().write_file("/tmp/doma.toml", changed.as_bytes());
-    amber("cp /tmp/doma.toml new && mv new .config/doma/doma.toml");
+    amber(
+        "cp /tmp/doma.toml new && sync new && mv new .config/doma/doma.toml && sync .config/doma",
+    );
 }
 
 /// A page of Control Panel, by its name there. The address leads to it from wherever that window is.
