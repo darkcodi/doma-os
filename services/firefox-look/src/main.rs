@@ -9,8 +9,8 @@ use std::time::Duration;
 #[derive(Parser)]
 #[command(version)]
 struct Options {
-    /// The folder with Doma's userChrome.css and userContent.css
-    #[arg(long, default_value = "/etc/firefox/doma")]
+    /// The folder with Doma's userChrome.css and userContent.css. The links lead there
+    #[arg(long)]
     sheets: PathBuf,
     /// Ends once nothing has happened for this many milliseconds
     #[arg(long, default_value_t = 1000)]

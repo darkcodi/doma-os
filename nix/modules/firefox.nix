@@ -4,6 +4,7 @@
 let
   inherit (config.doma) package;
   look = import ../firefox { inherit lib; };
+  folder = lib.removePrefix "/etc/" look.folder;
 
   policies = {
     DisableAppUpdate = true;
@@ -22,13 +23,16 @@ in
 {
   environment.etc = {
     # Where the links in the profiles lead, whatever version of Doma is running.
-    "firefox/doma/userChrome.css".text = look.chrome;
-    "firefox/doma/userContent.css".text = look.content;
+    "${folder}/userChrome.css".text = look.chrome;
+    "${folder}/userContent.css".text = look.content;
     # Every Firefox reads this, whichever package it is from.
     "firefox/policies/policies.json" = lib.mkIf (!config.programs.firefox.enable) {
       text = builtins.toJSON { inherit policies; };
     };
-  };
+  }
+  // lib.mapAttrs' (
+    name: path: lib.nameValuePair "${folder}/icons/${name}.svg" { source = path; }
+  ) look.icons;
   # With this module of NixOS, that file has its policies. Each value of the owner takes the place of one from here.
   programs.firefox.policies = lib.mapAttrs (
     _: value: if lib.isAttrs value then lib.mapAttrs (_: lib.mkDefault) value else lib.mkDefault value
@@ -54,7 +58,7 @@ in
     serviceConfig = {
       # It waits a second for more to happen, and nobody has to wait for that.
       Type = "exec";
-      ExecStart = "${package}/bin/doma-firefox-look";
+      ExecStart = "${package}/bin/doma-firefox-look --sheets ${look.folder}";
       Slice = "session.slice";
     };
   };

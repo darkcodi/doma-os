@@ -608,6 +608,8 @@ let
             "userChrome"
             "userContent"
           ];
+          # The page with the extensions takes them only from files.
+          has-icons = lib.any (lib.hasPrefix "firefox/doma/icons/") (lib.attrNames etc);
           started = map (unit: lib.elem "doma-session.target" unit.wantedBy) [
             user.paths.doma-firefox-look
             user.services.doma-firefox-look
@@ -636,6 +638,7 @@ let
           true
           true
         ];
+        has-icons = true;
         started = [
           true
           true

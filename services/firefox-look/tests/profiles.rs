@@ -45,7 +45,7 @@ impl Home {
 
     fn program(&self, quiet: &str) -> Child {
         let mut command = Command::new(env!("CARGO_BIN_EXE_doma-firefox-look"));
-        command.args(["--quiet", quiet]);
+        command.args(["--sheets", "/etc/firefox/doma", "--quiet", quiet]);
         command.env("HOME", self.0.path());
         command.env_remove("XDG_CONFIG_HOME").env_remove("RUST_LOG");
         command.stderr(Stdio::piped()).spawn().unwrap()
