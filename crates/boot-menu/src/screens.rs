@@ -53,7 +53,7 @@ pub const ROWS: usize = 7;
 const ROW: i32 = 18;
 
 const QUESTION: &str = "Which version do you want to start?";
-const WHAT_STAYS: &str = "Only the system changes. Your files stay as they are.";
+const WHAT_STAYS: &str = "Your files stay as they are.";
 
 /// The versions, below the houses, which stay where they are.
 pub fn menu<'a>(kit: &'a Kit, (width, height): Size, menu: &Menu) -> Drawn<'a> {

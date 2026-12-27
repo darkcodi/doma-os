@@ -20,6 +20,9 @@ pub struct Entry {
     pub version: String,
     /// What starts it: a file, or nothing if it comes from the network.
     pub loader: Option<String>,
+    /// The first program of the system that it starts, as the kernel gets to know it: `init=/nix/store/…/init`. Entries with the
+    /// same one lead to the same system.
+    init: Option<String>,
     sort_key: String,
     machine: String,
 }
@@ -39,6 +42,7 @@ impl Entry {
             title: String::new(),
             version: String::new(),
             loader: None,
+            init: None,
             sort_key: String::new(),
             machine: String::new(),
         };
@@ -51,6 +55,12 @@ impl Entry {
                 "machine-id" => entry.machine = value.into(),
                 "linux" | "efi" | "uki" => entry.loader = Some(value.replace('/', "\\")),
                 "uki-url" => network = true,
+                // The last one counts, as for the kernel.
+                "options" => {
+                    let mut words = value.split_whitespace();
+                    let init = words.rfind(|word| word.starts_with("init="));
+                    entry.init = init.map(String::from).or(entry.init);
+                }
                 _ => {}
             }
         }
@@ -61,6 +71,11 @@ impl Entry {
     pub fn number(&self) -> Option<u32> {
         let rest = self.version.strip_prefix("Generation ")?;
         rest.split(' ').next()?.parse().ok()
+    }
+
+    /// Whether both start the same system. NixOS writes an entry for each time that a system became the current one.
+    pub fn same_system(&self, other: &Entry) -> bool {
+        self.id == other.id || (self.init.is_some() && self.init == other.init)
     }
 
     /// systemd-boot doesn't take it by itself any more.
@@ -220,6 +235,28 @@ mod tests {
             assert_eq!(Entry::read(name, "linux /k\n"), None);
         }
         assert_eq!(Entry::read("a.conf", "title Nothing to start\n"), None);
+    }
+
+    #[test]
+    fn two_entries_can_have_the_same_system() {
+        let of =
+            |name: &str, options: &str| Entry::read(name, &format!("linux /k\n{options}")).unwrap();
+        let one = of("a.conf", "options init=/nix/store/1-x/init quiet\n");
+        assert!(one.same_system(&of(
+            "b+3.conf",
+            "options quiet\noptions  a=b init=/nix/store/1-x/init\n"
+        )));
+        assert!(one.same_system(&of("a+0-3.conf", "")));
+        for options in [
+            "options init=/nix/store/2-x/init",
+            "options rd.init=/nix/store/1-x/init",
+            "options quiet",
+            "",
+        ] {
+            assert!(!one.same_system(&of("b.conf", options)), "{options}");
+        }
+        // Whoever doesn't say what it is isn't the same as others that don't.
+        assert!(!of("a.conf", "").same_system(&of("b.conf", "")));
     }
 
     #[test]

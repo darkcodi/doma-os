@@ -1337,6 +1337,7 @@ version = "0.2.1"
 dependencies = [
  "clap",
  "doma-activation-helper",
+ "doma-boot-menu",
  "doma-bus",
  "doma-look",
  "doma-profile",

@@ -22,6 +22,8 @@ pub struct State {
     pub rested: bool,
     /// The ID of the version that was started last.
     pub last: Option<String>,
+    /// The number of the commit that was started with it, if it was one. A menu from before there were any doesn't write it.
+    pub commit: Option<u32>,
     /// How long the start took longer because of the menu, in milliseconds, without the time it waits for a key. For people
     /// who want to know: nothing reads it.
     pub took: Option<u64>,
@@ -36,6 +38,7 @@ impl State {
                 "stuck" => state.stuck = value.parse().unwrap_or(0),
                 "rested" => state.rested = true,
                 "last" => state.last = Some(value.into()),
+                "commit" => state.commit = value.parse().ok(),
                 _ => {}
             }
         }
@@ -50,6 +53,9 @@ impl State {
         let short = text.len();
         if let Some(last) = &self.last {
             text += &alloc::format!("last {last}\n");
+        }
+        if let Some(commit) = self.commit {
+            text += &alloc::format!("commit {commit}\n");
         }
         if let Some(took) = self.took {
             text += &alloc::format!("took {took}\n");
@@ -93,6 +99,7 @@ mod tests {
             stuck: 1,
             rested: true,
             last: Some("nixos-abc.conf".into()),
+            commit: Some(57),
             took: None,
         };
         assert_eq!(State::read(&state.write()), state);
@@ -102,9 +109,21 @@ mod tests {
             State::read(&state.write()),
             State {
                 last: None,
+                commit: None,
                 ..state
             }
         );
+        // One that the menu of an earlier Doma has written, and how that one reads a new one: it skips what it doesn't know.
+        let before = State::read(b"stuck 0\nlast nixos-abc.conf\ntook 412\n\n\n");
+        assert_eq!(
+            (before.last.as_deref(), before.commit),
+            (Some("nixos-abc.conf"), None)
+        );
+        state.last = Some(alloc::format!("nixos-{}.conf", "a".repeat(64)));
+        (state.commit, state.took) = (Some(u32::MAX), Some(u64::MAX));
+        let all = state.write();
+        assert_eq!(State::read(&all).last, state.last);
+        assert!(all.starts_with(b"stuck 1\nrested yes\nlast nixos-aaa"));
         // A new or a broken file.
         for broken in [
             &[b'\n'; SIZE][..],

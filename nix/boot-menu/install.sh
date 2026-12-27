@@ -36,11 +36,17 @@ put() {
   fi
 }
 
-# What the menu reads: its size, and a line for each version. Anybody can read it, because the partition isn't encrypted. So
-# there is nothing in it but what NOTES has and the numbers, times and names of the versions (docs/SECURITY.md).
+# What the menu reads: its size, and a line for each commit and for each version of the system. Anybody can read it, because the
+# partition isn't encrypted. So there is nothing in it but what NOTES has and the numbers, times and names of the versions
+# (docs/SECURITY.md).
 put_names() {
   cp "$notes" "$work/menu.conf"
-  if [ -r "$versions" ]; then head --bytes=60000 "$versions" | grep '^version ' >> "$work/menu.conf" || true; fi
+  if [ -r "$versions" ]; then
+    cat "$versions" > "$work/versions"
+    # The menu reads no more than 64 KiB. The commits come first, because without them, a choice only leads to a system.
+    { grep --text -E '^(here|commit) ' "$work/versions"; grep --text '^version ' "$work/versions"; } |
+      head --bytes=60000 >> "$work/menu.conf" || true
+  fi
   put "$work/menu.conf" "$folder/menu.conf"
 }
 

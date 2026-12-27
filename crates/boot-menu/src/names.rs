@@ -1,14 +1,21 @@
-//! What Doma has written down for the menu, in `EFI/doma/menu.conf`: when each version was made and what it is called, and
-//! how large things are.
+//! What Doma has written down for the menu, in `EFI/doma/menu.conf`: which commits there are, when each was made and what it is
+//! called, and how large things are.
 //!
 //! ```text
 //! scale 150
 //! wait 1000
 //! version 12 2026-12-26 14:05 Remote sign-in
 //! version 13 2026-12-26 17:48
+//! here 57
+//! commit 57 13 2026-12-27 09:30 Add Blender
+//! commit 56 13 2026-12-26 17:50 Warmer night light
 //! ```
 //!
-//! Nothing in here decides what can be started. A line that isn't understood is skipped, and nothing is private but the names
+//! A `version` is one of the system, by the number that NixOS has given it. A `commit` is one of History: a number of its own,
+//! the version that has its system, and the rest as in the line of a version. `here` is the one where the computer was left.
+//! 0 stands for changes that aren't committed yet.
+//!
+//! Nothing in here decides what can be started: a commit whose version isn't among the files in `loader/entries` is left out. A line that isn't understood is skipped, and nothing is private but the names
 //! (docs/SECURITY.md, "What anybody can read").
 //!
 //! A name is text that somebody else may have written: whoever can write to the repository. So it is cleaned here, although
@@ -25,6 +32,18 @@ pub struct Notes {
     /// How long the quiet picture waits for a key, in milliseconds.
     pub wait: u32,
     pub versions: Vec<Words>,
+    /// In the order of the timeline. Empty if whatever has written this doesn't know about them.
+    pub commits: Vec<Commit>,
+    /// The number of the commit that a start without a choice leads to.
+    pub here: Option<u32>,
+}
+
+/// A version of History, with its settings and its apps. Many of them can have the same system.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Commit {
+    pub number: u32,
+    /// Its name and its time, with the number of the version that has its system.
+    pub words: Words,
 }
 
 /// How a version is called in History.
@@ -48,6 +67,8 @@ impl Notes {
             scale: None,
             wait: 1000,
             versions: Vec::new(),
+            commits: Vec::new(),
+            here: None,
         };
         for (key, value) in lines(content) {
             match key {
@@ -57,6 +78,14 @@ impl Notes {
                 "version" if notes.versions.len() < MOST => {
                     notes.versions.extend(Words::read(value));
                 }
+                "commit" if notes.commits.len() < MOST => {
+                    let commit = Commit::read(value);
+                    // A number is what the menu hands on, so it has to stand for one.
+                    let new = commit
+                        .filter(|new| notes.commits.iter().all(|one| one.number != new.number));
+                    notes.commits.extend(new);
+                }
+                "here" => notes.here = value.parse().ok(),
                 _ => {}
             }
         }
@@ -67,6 +96,16 @@ impl Notes {
         self.versions
             .iter()
             .find(|version| version.number == number)
+    }
+}
+
+impl Commit {
+    fn read(line: &str) -> Option<Commit> {
+        let (number, words) = line.split_once(' ')?;
+        Some(Commit {
+            number: number.parse().ok()?,
+            words: Words::read(words)?,
+        })
     }
 }
 
@@ -175,6 +214,36 @@ mod tests {
         assert_eq!(Notes::read("wait 4000000000").wait, 10_000);
         assert_eq!(Notes::read("wait 99999999999999").wait, 1000);
         assert!(Notes::read("").versions.is_empty());
+    }
+
+    #[test]
+    fn commits_are_in_the_order_of_the_file() {
+        let notes = Notes::read(
+            "version 12 2026-12-26 14:05 System update\nhere 57\ncommit 0 12 2026-12-27 10:00 Not committed yet\n\
+             commit 57 12 2026-12-27 09:30 commit 58 12 2026-12-27 09:31 Mine\ncommit 56 11 2026-12-26 17:50\n\
+             commit 57 11 2026-12-27 09:30 The same number again\ncommit -1 12 2026-12-27 09:30 No number\n\
+             commit 55 x 2026-12-27 09:30 No version\ncommit 54 12 2026-12-27 No time\ncommit 53 12\ncommit 52\ncommit\n",
+        );
+        let all: Vec<_> = notes
+            .commits
+            .iter()
+            .map(|one| (one.number, one.words.number, &*one.words.words))
+            .collect();
+        assert_eq!(
+            all,
+            [
+                (0, 12, "Not committed yet"),
+                (57, 12, "commit 58 12 2026-12-27 09:31 Mine"),
+                (56, 11, "")
+            ]
+        );
+        assert_eq!(notes.commits[2].words.made, "26 Dec, 17:50");
+        assert_eq!((notes.here, notes.versions.len()), (Some(57), 1));
+        assert_eq!(Notes::read("here soon\n").here, None);
+        let many: String = (0..5000)
+            .map(|number| format!("commit {number} 1 2026-12-06 14:05 x\n"))
+            .collect();
+        assert_eq!(Notes::read(&many).commits.len(), MOST);
     }
 
     #[test]

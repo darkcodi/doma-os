@@ -3,10 +3,14 @@
 //! What it says to systemd-boot is gone when the computer is switched off, so a wish can never outlive the start it is for.
 //! <https://systemd.io/BOOT_LOADER_INTERFACE/>
 //!
+//! systemd-boot only knows systems. So if somebody has chosen a commit, there is one more variable, with its number, for the
+//! system that starts now (`doma_activation_helper::journal::chosen`). That one is gone as soon, too.
+//!
 //! **Whatever goes wrong in here, systemd-boot comes next.** So it is loaded before anything else happens, and even a panic
 //! only has to start it. If that isn't possible either, this program ends with an error, and the firmware takes the next one
 //! on its list, which is systemd-boot again.
 
+use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::ffi::c_void;
@@ -42,6 +46,10 @@ const LOADER: VariableVendor = VariableVendor(guid!("4a67b082-0a4c-41cf-b6c7-440
 const TIMEOUT: &CStr16 = cstr16!("LoaderConfigTimeout");
 const ONCE: &CStr16 = cstr16!("LoaderEntryOneShot");
 
+const DOMA: VariableVendor = VariableVendor(guid!("6f0e5b1c-5a0d-4f6b-9d1e-3c2b7a8e4d10"));
+/// The number of the commit that somebody has chosen, in digits.
+const VERSION: &CStr16 = cstr16!("DomaVersion");
+
 /// If this program or the firmware gets stuck, the computer restarts after so many seconds.
 const WATCHDOG: usize = 30;
 /// What a firmware gives everything that it starts.
@@ -61,8 +69,8 @@ enum Way {
     /// If nobody has pressed a key in here (`alone`), it still looks for one itself, for a tenth of a second. It knows more
     /// keyboards than this program, and a key that comes a moment too late opens its plain menu.
     GoOn { alone: bool },
-    /// Without its menu, and with this version.
-    Start(CString16),
+    /// Without its menu, and with this version of the system. If it was chosen as a commit, with the number of that.
+    Start(CString16, Option<u32>),
 }
 
 #[uefi::entry]
@@ -111,18 +119,38 @@ fn hand_over(way: Way) -> Status {
         set(TIMEOUT, cstr16!("menu-force"));
         forget_once();
     };
+    // Only a choice leaves one, and only for this start.
+    let forget_version = || {
+        if runtime::variable_exists(VERSION, &DOMA).unwrap_or(false) {
+            _ = runtime::delete_variable(VERSION, &DOMA);
+        }
+    };
+    forget_version();
     match &way {
         Way::Plain => {}
         Way::Others => ask(),
         Way::GoOn { alone: true } => set(TIMEOUT, cstr16!("menu-hidden")),
         Way::GoOn { alone: false } => set(TIMEOUT, cstr16!("menu-disabled")),
-        Way::Start(id) => {
+        Way::Start(id, commit) => {
             set(TIMEOUT, cstr16!("menu-disabled"));
             forget_once();
             set(ONCE, id);
+            if let Some(commit) = commit {
+                let attributes =
+                    VariableAttributes::BOOTSERVICE_ACCESS | VariableAttributes::RUNTIME_ACCESS;
+                // If the firmware doesn't take it, the system starts all the same, and with what it had.
+                _ = runtime::set_variable(
+                    VERSION,
+                    &DOMA,
+                    attributes,
+                    format!("{commit}").as_bytes(),
+                );
+            }
         }
     }
     let status = start_systemd_boot();
+    // It has started nothing. Whatever starts after this isn't what somebody has chosen.
+    forget_version();
     if status == Status::SUCCESS || matches!(way, Way::Plain | Way::Others) {
         return status;
     }
@@ -222,9 +250,9 @@ fn show(disk: &mut Directory, file: &mut StateFile, state: &mut State, began: u6
         default: variable(cstr16!("LoaderEntryDefault")),
     };
     let conf = text(disk, cstr16!("\\loader\\loader.conf")).unwrap_or_default();
-    let default = entries::default(&entries, &wishes, &conf);
+    let takes = entries::default(&entries, &wishes, &conf);
     let has = |letter| kit.fonts[0].has(letter);
-    let mut menu = Menu::new(&entries, default, state.last.as_deref(), &notes, has);
+    let mut menu = Menu::new(&entries, takes, state, &notes, has);
     menu.has_firmware = has_firmware_settings();
     menu.room_for(screens::ROWS);
     // `systemctl reboot --boot-loader-menu=20` asks for the menu.
@@ -259,24 +287,20 @@ fn show(disk: &mut Directory, file: &mut StateFile, state: &mut State, began: u6
     };
     watch(WATCHDOG);
 
-    let started = match action {
-        Action::Start(number) => Some(number),
-        Action::GoOn => Some(menu.default),
-        _ => None,
-    };
-    let id = started.and_then(|number| Some(menu.versions.get(number)?.id.clone()));
-    if id.is_some() {
-        state.last.clone_from(&id);
+    let start = menu.start(&action);
+    if let Some(start) = &start {
+        (state.last, state.commit) = (Some(start.id.clone()), start.commit);
         // The menu is larger than the dialog that comes after it.
         if opens {
             display.clear();
         }
         display.show(&screens::quiet(&kit, size, false));
     }
-    let id = id.and_then(|id| CString16::try_from(id.as_str()).ok());
-    Some(match (action, id) {
+    let start =
+        start.and_then(|start| Some((CString16::try_from(start.id.as_str()).ok()?, start.commit)));
+    Some(match (action, start) {
         (Action::GoOn, _) => Way::GoOn { alone },
-        (Action::Start(_), Some(id)) => Way::Start(id),
+        (Action::Start(_), Some((id, commit))) => Way::Start(id, commit),
         (Action::Firmware, _) => {
             state.passed();
             _ = file.write(state);

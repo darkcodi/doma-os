@@ -9,6 +9,7 @@ use doma_boot_menu::menu::{Key, Menu};
 use doma_boot_menu::names::Notes;
 use doma_boot_menu::scale::SIZES;
 use doma_boot_menu::screens::{self, Drawn};
+use doma_boot_menu::trust::State;
 use doma_splash::assets::Assets;
 use doma_splash::pen::{BOLD, PLAIN, Pen};
 use std::path::Path;
@@ -61,6 +62,15 @@ fn entries(newest: &str) -> Vec<Entry> {
         .collect();
     sort(&mut entries);
     entries
+}
+
+/// What the menu has written down at the last start.
+fn last(version: u32, commit: Option<u32>) -> State {
+    State {
+        last: Some(format!("nixos-{version}.conf")),
+        commit,
+        ..State::default()
+    }
 }
 
 /// The largest difference of a color between two pictures, and how many pixels have one of more than 40.
@@ -130,7 +140,7 @@ fn everything_fits() {
     save("quiet", &screens::quiet(&kit, display, true), display);
 
     let good = entries("");
-    let mut menu = Menu::new(&good, 0, Some("nixos-9.conf"), &notes, has);
+    let mut menu = Menu::new(&good, 0, &last(9, None), &notes, has);
     menu.has_firmware = true;
     menu.room_for(screens::ROWS);
     save("menu", &screens::menu(&kit, display, &menu), display);
@@ -142,11 +152,48 @@ fn everything_fits() {
         display,
     );
     let broken = entries("+0-3");
-    let mut menu = Menu::new(&broken, 1, Some("nixos-9.conf"), &notes, has);
+    let mut menu = Menu::new(&broken, 1, &last(9, None), &notes, has);
     menu.room_for(screens::ROWS);
     assert!(menu.opens_by_itself());
     save(
         "menu-trouble",
+        &screens::menu(&kit, display, &menu),
+        display,
+    );
+
+    // The commits of three systems, with something that isn't one yet, and two systems from before.
+    let commits = Notes::read(
+        "version 1 2026-12-19 18:20 Harbor\nversion 2 2026-12-20 09:12 System update\nhere 0\n\
+         commit 0 9 2026-12-27 10:12 Not committed yet\ncommit 57 9 2026-12-27 09:30 Add Blender\n\
+         commit 56 9 2026-12-26 17:48 Warmer night light\ncommit 55 9 2026-12-26 14:05 Remote sign-in\n\
+         commit 54 8 2026-12-26 10:15 Set up my animation tools, with Blender and a large tablet beside it\n\
+         commit 53 8 2026-12-24 16:47 Kalender für Köln, Київ, Łódź\ncommit 52 3 2026-12-23 19:33 Another wallpaper\n",
+    );
+    let some = |newest: &str| -> Vec<Entry> {
+        let all = entries(newest).into_iter();
+        all.filter(|entry| matches!(entry.number(), Some(9 | 8 | 3 | 2 | 1)))
+            .collect()
+    };
+    let mut menu = Menu::new(&some(""), 0, &last(9, Some(0)), &commits, has);
+    menu.has_firmware = true;
+    menu.room_for(screens::ROWS);
+    save("commits", &screens::menu(&kit, display, &menu), display);
+    menu.press(Key::End);
+    menu.press(Key::Up);
+    save(
+        "commits-further",
+        &screens::menu(&kit, display, &menu),
+        display,
+    );
+    let words: Vec<&str> = menu.versions.iter().map(|one| &*one.words).collect();
+    assert_eq!(
+        (words.len(), words[0], words[7], words[8]),
+        (9, "Not committed yet", "System update", "Harbor")
+    );
+    let mut menu = Menu::new(&some("+0-3"), 1, &last(9, Some(0)), &commits, has);
+    menu.room_for(screens::ROWS);
+    save(
+        "commits-trouble",
         &screens::menu(&kit, display, &menu),
         display,
     );
@@ -184,7 +231,7 @@ fn names_that_somebody_else_has_chosen() {
         .map(|(number, name)| format!("version {number} 2026-12-20 09:12 {name}\n"))
         .collect();
     let notes = Notes::read(&lines);
-    let mut menu = Menu::new(&entries("+0-3"), 8, Some("nixos-1.conf"), &notes, has);
+    let mut menu = Menu::new(&entries("+0-3"), 8, &last(1, None), &notes, has);
     let shown: Vec<&str> = menu.versions.iter().map(|one| &*one.words).collect();
     assert_eq!(
         shown[..8],

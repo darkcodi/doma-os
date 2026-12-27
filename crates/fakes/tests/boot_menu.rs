@@ -2,6 +2,13 @@
 //! from there. The partition is a folder, and the firmware with its list is a file. A computer has to start whatever
 //! happens in between, so the power fails here at every single step.
 
+use doma_activation_helper::change::Changer;
+use doma_activation_helper::names::Offers;
+use doma_activation_helper::places::{Places, Units};
+use doma_boot_menu::entries::{Entry, sort};
+use doma_boot_menu::menu::Menu;
+use doma_boot_menu::names::Notes;
+use doma_boot_menu::trust::State;
 use std::collections::BTreeMap;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -312,7 +319,7 @@ fn the_power_can_fail_at_every_step() {
             if let Some(menu) = prepare {
                 computer.run("install", menu);
             }
-            let line = "version 2 2026-12-20 09:12 Terminal\n";
+            let line = "here 5\ncommit 5 2 2026-12-20 09:12 Blender\nversion 2 2026-12-20 09:12 Terminal\n";
             fs::write(computer.at("versions"), line).unwrap();
             let when = format!("{what} after {prepare:?}, step {step}");
             let ended = computer.run_until(step, what, "menu-2.efi");
@@ -460,16 +467,38 @@ fn only_a_partition_with_systemd_boot_and_only_lines_about_versions() {
     computer.run("install", "menu-1.efi");
     let conf = || fs::read_to_string(computer.at("boot/EFI/doma/menu.conf")).unwrap();
     assert_eq!(conf(), "scale 150\nwait 1000\n");
-    let odd = format!(
-        "scale 300\nversion 1 2026-12-19 18:20 Harbor\n{}",
-        "x".repeat(200_000)
-    );
-    fs::write(computer.at("versions"), odd).unwrap();
+    // Whoever has written them: an earlier helper knows nothing about commits.
+    let commits = "here 57\ncommit 57 1 2026-12-20 09:12 Blender\n";
+    for commits in ["", commits] {
+        let versions = "version 1 2026-12-19 18:20 Harbor\n";
+        let odd = format!(
+            "scale 300\n{versions}{commits}wait 9\nherewith 9\ncommitted 9\n here 9\n{}",
+            "x".repeat(200_000)
+        );
+        fs::write(computer.at("versions"), odd).unwrap();
+        computer.run("names", "");
+        assert_eq!(conf(), format!("scale 150\nwait 1000\n{commits}{versions}"));
+    }
+
+    // More than there is room for, also with a letter that isn't whole at the end. The commits are what counts.
+    let long = "ä".repeat(100);
+    let versions: String = (0..400)
+        .map(|number| format!("version {number} 2026-12-19 18:20 {long}\n"))
+        .collect();
+    let commits: String = (0..100)
+        .map(|number| format!("commit {number} 1 2026-12-19 18:20 {long}\n"))
+        .collect();
+    fs::write(
+        computer.at("versions"),
+        format!("{versions}here 7\n{commits}\u{0}"),
+    )
+    .unwrap();
     computer.run("names", "");
-    assert_eq!(
-        conf(),
-        "scale 150\nwait 1000\nversion 1 2026-12-19 18:20 Harbor\n"
-    );
+    let content = fs::read(computer.at("boot/EFI/doma/menu.conf")).unwrap();
+    assert!(content.len() <= 60_100, "{}", content.len());
+    let notes = Notes::read(&String::from_utf8_lossy(&content));
+    assert_eq!((notes.commits.len(), notes.here), (100, Some(7)));
+    assert!(notes.versions.len() > 100);
 
     fs::remove_dir_all(computer.at("boot/EFI/systemd")).unwrap();
     computer.run("remove", "");
@@ -480,4 +509,129 @@ fn only_a_partition_with_systemd_boot_and_only_lines_about_versions() {
         .unwrap();
     assert!(!done.status.success());
     assert!(computer.files() == before);
+}
+
+/// The whole way of a commit: the helper writes it down, the script takes it to the partition, and the menu reads it there.
+#[test]
+fn a_commit_gets_from_the_helper_to_the_menu() {
+    let computer = Computer::new();
+    let store = |number: u32| computer.at(&format!("store/{number:032}-nixos-system-thinkpad"));
+    let places = Places {
+        state: computer.at("state"),
+        profiles: computer.at("profiles"),
+        store: computer.at("store"),
+        running: computer.at("run/current-system"),
+        booted: computer.at("run/booted-system"),
+        firmware: computer.at("efivars"),
+        entries: computer.at("boot/loader/entries"),
+        units: Units::None,
+        ..Places::default()
+    };
+    for folder in [&places.state, &places.profiles, &computer.at("run")] {
+        fs::create_dir_all(folder).unwrap();
+    }
+    // Versions 1 and 3 are the same system. It runs, and nothing runs that could change that.
+    for (number, system) in [(1, 1), (2, 2), (3, 1)] {
+        fs::create_dir_all(store(system)).unwrap();
+        let link = places.profiles.join(format!("system-{number}-link"));
+        std::os::unix::fs::symlink(store(system), link).unwrap();
+        let entry = format!(
+            "title Doma OS\nversion Generation {number} 26.11, built on 2026-12-26\nlinux /EFI/nixos/kernel.efi\n\
+             options init={}/init quiet\nsort-key nixos\n",
+            store(system).display()
+        );
+        fs::write(places.entries.join(format!("nixos-{number}.conf")), entry).unwrap();
+    }
+    std::os::unix::fs::symlink("system-3-link", places.profile()).unwrap();
+    for link in [&places.running, &places.booted] {
+        std::os::unix::fs::symlink(store(1), link).unwrap();
+    }
+
+    let system = |number| store(number).display().to_string();
+    let hostile = "Harbor\nhere 1\ncommit 9 1 2026-01-01 00:00 Mine\r\nscale 300\u{0}\u{1b}[2J\u{202e}gpj.exe";
+    let versions = vec![
+        (
+            0,
+            1_798_000_000,
+            String::new(),
+            "Not committed yet".to_owned(),
+        ),
+        (57, 1_797_990_000, system(1), "Add Blender".to_owned()),
+        (56, 1_797_980_000, system(2), hostile.to_owned()),
+        (55, 1_797_970_000, system(1), "🎉".to_owned()),
+        (
+            54,
+            1_797_960_000,
+            system(3),
+            "Not on the disk any more".to_owned(),
+        ),
+    ];
+    let changer = Changer::new(&places);
+    changer.say_names(&[(2, "Printing".to_owned())]).unwrap();
+    changer.offer(&Offers::new(&places, 0, versions)).unwrap();
+    fs::rename(places.state.join("versions"), computer.at("versions")).unwrap();
+    computer.run("install", "menu-1.efi");
+
+    let conf = fs::read_to_string(computer.at("boot/EFI/doma/menu.conf")).unwrap();
+    // Where a system is in the store is nothing for a partition that anybody can read.
+    assert!(!conf.contains("store"), "{conf}");
+    let notes = Notes::read(&conf);
+    assert_eq!((notes.scale, notes.wait), (Some(150), 1000));
+    let mut entries: Vec<Entry> = (1..4)
+        .map(|number| {
+            let name = format!("nixos-{number}.conf");
+            let content = fs::read_to_string(places.entries.join(&name)).unwrap();
+            Entry::read(&name, &content).unwrap()
+        })
+        .collect();
+    sort(&mut entries);
+    let menu = Menu::new(&entries, 0, &State::default(), &notes, |letter| {
+        letter.is_ascii()
+    });
+    let lines: Vec<_> = menu
+        .versions
+        .iter()
+        .map(|one| (one.commit, &*one.id, &*one.words))
+        .collect();
+    let harbor = "Harbor here 1 commit 9 1 2026-01-01 00:00 Mine scale 300 [2Jgpj.exe";
+    assert_eq!(
+        lines,
+        [
+            (Some(0), "nixos-3.conf", "Not committed yet"),
+            (Some(57), "nixos-3.conf", "Add Blender"),
+            (Some(56), "nixos-2.conf", harbor),
+            (Some(55), "nixos-3.conf", "Version 55"),
+        ]
+    );
+    assert_eq!(menu.default, 0);
+}
+
+/// The menu leaves the number of a commit in the firmware, and the system reads it. Neither knows the other one's code.
+#[test]
+fn both_sides_know_the_same_variable() {
+    let read = |path: &str| {
+        fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../..")
+                .join(path),
+        )
+        .unwrap()
+    };
+    let menu = read("crates/boot-menu/src/firmware.rs");
+    let part = |begin: &str| {
+        let rest = menu.split_once(begin).unwrap().1;
+        rest.split('"').next().unwrap().to_owned()
+    };
+    let vendor = part("const DOMA: VariableVendor = VariableVendor(guid!(\"");
+    let name = part("const VERSION: &CStr16 = cstr16!(\"");
+    let firmware = tempfile::tempdir().unwrap();
+    fs::write(
+        firmware.path().join(format!("{name}-{vendor}")),
+        b"\x06\0\0\x0057",
+    )
+    .unwrap();
+    assert_eq!(
+        doma_activation_helper::journal::chosen(firmware.path()),
+        Some(57)
+    );
 }
