@@ -21,7 +21,8 @@
   "keep": {
     "folders": [
       "~/Documents"
-    ]
+    ],
+    "temporary": []
   },
   "name": "A small desktop",
   "network": {

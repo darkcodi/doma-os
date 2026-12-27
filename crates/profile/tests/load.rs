@@ -224,6 +224,25 @@ mod the_docs {
 }
 
 /// The profile in the repository that everybody tries things with.
+/// Images are made from these folders, and each has the setup beside the profile, so that no Doma has to run for it. A new
+/// setting belongs into both.
+#[test]
+fn the_setups_beside_profiles_are_what_they_lead_to() {
+    for folder in ["nix/starter", "nix/tests/lib/drive"] {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join(folder);
+        let profile = Profile::load(&root, None).unwrap_or_else(|p| panic!("{p}"));
+        let mut leads_to = serde_json::to_value(profile.setup(None).unwrap()).unwrap();
+        // The person who installs it isn't in an image.
+        leads_to.as_object_mut().unwrap().remove("account");
+        let beside = std::fs::read(root.join("setup.json")).unwrap();
+        let mut beside: serde_json::Value = serde_json::from_slice(&beside).unwrap();
+        beside.as_object_mut().unwrap().remove("account");
+        assert_eq!(beside, leads_to, "{folder}/setup.json");
+    }
+}
+
 #[test]
 fn amber_is_fine() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../profiles/amber");
