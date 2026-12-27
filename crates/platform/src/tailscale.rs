@@ -21,6 +21,9 @@ use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use tokio::sync::watch;
 
+/// The server that everybody uses who doesn't run one.
+pub const OWN_SERVER: &str = "https://controlplane.tailscale.com";
+
 /// Everything about the private network that Doma shows.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct TailscaleState {
@@ -207,7 +210,7 @@ pub trait Tailscale: Send + Sync {
     /// `None` if the network has let this computer in without a page.
     ///
     /// `server` is the address of a server that somebody runs themselves, such as Headscale. `None` is the one from before, and
-    /// Tailscale's own if there was none.
+    /// Tailscale's own if there was none. [`OWN_SERVER`] leads back to Tailscale's own from another one.
     async fn sign_in(&self, server: Option<&str>) -> Result<Option<String>>;
 
     /// Leaves the network. Coming back needs a new sign-in, and what was chosen here is gone, such as the exit node. Without its
@@ -316,6 +319,36 @@ fn sendable(file: &Path) -> Result<u64> {
     }
 }
 
+/// The name under which a file is sent. Tailscale refuses what Windows doesn't allow in names, such as the colon in
+/// `Screenshot 21:04.png`, and what can't be seen. The other device also needs some room behind it until everything is there.
+fn sent_as(name: &str) -> String {
+    let refused = |c: char| {
+        c.is_control()
+            || matches!(
+                c,
+                '\\' | ':' | '*' | '"' | '<' | '>' | '|' | '\u{ad}' | '\u{feff}'
+            )
+            || matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}')
+    };
+    let name = name.replace(refused, "_");
+    let (stem, ending) = parts(name.trim());
+    fitting(stem, ending, 200)
+}
+
+/// `notes` and `.txt`. What is very long is no ending.
+fn parts(name: &str) -> (&str, &str) {
+    match name.rfind('.') {
+        Some(dot) if dot > 0 && name.len() - dot < 50 => name.split_at(dot),
+        _ => (name, ""),
+    }
+}
+
+/// Both together, with as much of the first one as so many bytes have room for.
+fn fitting(stem: &str, after: &str, most: usize) -> String {
+    let room = stem.floor_char_boundary(most - after.len());
+    format!("{}{after}", &stem[..room])
+}
+
 /// Explorer never shows what begins like this (`UNFINISHED` in `apps/explorer/src/disk`).
 const UNFINISHED: &str = ".doma-unfinished-";
 /// The most bytes that the name of a file can have.
@@ -334,21 +367,12 @@ fn settle(whole: &Path, folder: &Path, name: &str) -> std::io::Result<PathBuf> {
     let path = name.is_empty() || name == "." || name == ".." || name.contains(['/', '\0']);
     let plain = !path && !name.starts_with(UNFINISHED);
     let name = if plain { name } else { "Received file" };
-    let (stem, ending) = match name.rsplit_once('.') {
-        Some((stem, ending)) if !stem.is_empty() && ending.len() < 50 => {
-            (stem, format!(".{ending}"))
-        }
-        _ => (name, String::new()),
-    };
+    let (stem, ending) = parts(name);
     let mut number = 1;
     loop {
         let to = folder.join(match number {
             1 => name.to_owned(),
-            _ => {
-                let after = format!(" {number}{ending}");
-                let room = stem.floor_char_boundary(LONGEST - after.len());
-                format!("{}{after}", &stem[..room])
-            }
+            _ => fitting(stem, &format!(" {number}{ending}"), LONGEST),
         });
         let moved = match rustix::fs::renameat_with(CWD, whole, CWD, &to, RenameFlags::NOREPLACE) {
             // Some drives can't promise it. Looking first is the best that is left.
@@ -403,6 +427,20 @@ mod tests {
             };
             assert_eq!(state.reach(&device), expected);
         }
+    }
+
+    #[test]
+    fn a_file_is_sent_under_a_name_that_tailscale_takes() {
+        for (name, expected) in [
+            ("a caf\u{e9}.tar.gz", "a caf\u{e9}.tar.gz"),
+            ("Screenshot 21:04.png", "Screenshot 21_04.png"),
+            (" what\n*\u{202e}.txt ", "what___.txt"),
+            (".profile", ".profile"),
+        ] {
+            assert_eq!(sent_as(name), expected);
+        }
+        let long = sent_as(&("\u{fc}".repeat(125) + ".text"));
+        assert_eq!(long, "\u{fc}".repeat(97) + ".text");
     }
 
     #[test]

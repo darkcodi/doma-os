@@ -5,7 +5,7 @@ use super::read::{self, EVERYTHING, Seen};
 use super::{
     Offer, Status, Tailscale, TailscaleState, has_no_place, is_an_exit_node, no_exit_node,
     no_such_device, nobody_signed_in, not_connected, not_running, only_disconnected, ran_out,
-    sendable, server_unreachable, settle, takes_no_files, unfinished, uses_an_exit_node,
+    sendable, sent_as, server_unreachable, settle, takes_no_files, unfinished, uses_an_exit_node,
 };
 use crate::client::{Client, PATIENCE, shows};
 use crate::files::{Change, Files, NAMES};
@@ -706,7 +706,7 @@ impl Tailscale for Tailscaled {
         let name = file.file_name().unwrap_or_default().to_string_lossy();
         let unreadable = |e| Error::Failed(format!("{name} can't be read: {e}"));
         let content = tokio::fs::File::open(file).await.map_err(unreadable)?;
-        let path = format!("file-put/{}/{}", escaped(id), escaped(&name));
+        let path = format!("file-put/{}/{}", escaped(id), escaped(&sent_as(&name)));
         let mut answer = self.local.put(&path, content, size, sent).await;
         if answer.as_ref().is_err_and(Fault::denied) && self.becomes_operator().await {
             let content = tokio::fs::File::open(file).await.map_err(unreadable)?;
