@@ -120,7 +120,7 @@ What an app decides is in its library and is tested without a window. How it loo
 | Folder | Package | What it is |
 | --- | --- | --- |
 | `apps/explorer` | `doma-explorer` | Explorer: folders and **Keep after restart**. With `--desktop`, the wallpaper and the icons on it |
-| `apps/settings` | `doma-settings` | Settings. A page about devices uses `crates/platform` |
+| `apps/settings` | `doma-settings` | Control Panel. A page about devices uses `crates/platform` |
 | `apps/software`, `apps/updates` | `doma-software`, `doma-updates-app` | Apps to install, and newer versions |
 | `apps/changes` | `doma-changes` | Your changes: activate, commit, push, get |
 | `apps/history` | `doma-history-app` | Going back and forth between versions |

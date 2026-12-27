@@ -38,7 +38,7 @@ M6 and M7 can be built in either order. Only previews on the graphics card and t
 | [M2: One regression](#m2-one-regression) | The loop from a failing case to a commit | Let an agent fix a bug from start to finish |
 | [M3: Two agents](#m3-two-agents) | Isolated sessions and a check of the combined result | Split the work |
 | [M4: First boot](#m4-first-boot) | Doma as a system in a VM, with a greeter and kept folders | Sign in to Doma |
-| [M5: Clicks become a commit](#m5-clicks-become-a-commit) | Taskbar, Your changes, Settings, Software, History and activation | Record the first demo |
+| [M5: Clicks become a commit](#m5-clicks-become-a-commit) | Taskbar, Your changes, Control Panel, Software, History and activation | Record the first demo |
 | [M6: A desktop from a link](#m6-a-desktop-from-a-link) | Opening, trying, saving, using and sharing profiles | Let other people try it in a VM |
 | [M7: Real hardware](#m7-real-hardware) | Support for the owner's PC and laptop, lock screen, updates and secrets | Use Doma every day |
 | [M8: New laptop, same desktop](#m8-new-laptop-same-desktop) | Installer, bootable images and a complete move | Give Doma to anyone, or move to a new computer |
@@ -62,7 +62,7 @@ M6 and M7 can be built in either order. Only previews on the graphics card and t
 | 11 | Folder helper | M4 | |
 | 12 | Taskbar and Your changes | M5 | M7: network, sound, battery, **Get changes** |
 | 13 | Search | M5: apps, open windows and settings | M7: files, sums, and commands in menus |
-| 14 | Settings | M5: wallpaper, shortcuts, services, storage and Git | M7: displays, Wi-Fi, Bluetooth, computers. M10: hours of the night light, locking after a while |
+| 14 | Control Panel | M5: wallpaper, shortcuts, services, storage and Git | M7: displays, Wi-Fi, Bluetooth, computers. M10: hours of the night light, locking after a while |
 | 15 | Activation helper, confirmation prompt | M5 | M7: updates |
 | 16 | Software | M5: Try, Install, Remove | M7: asks which computers should have an app |
 | 17 | History | M5: settings, apps and services | M7: versions of the desktop itself |
@@ -149,7 +149,7 @@ A milestone is done when its checks pass. Numbers refer to the [acceptance tests
 **Goal:** everything in the README's example works in a VM.
 
 1. Taskbar, main menu and Search.
-2. Settings: wallpaper and shortcuts, without a build. Services, storage and Git.
+2. Control Panel: wallpaper and shortcuts, without a build. Services, storage and Git.
 3. Activation: build, ask and switch, with the confirmation prompt.
 4. Going back from the boot menu, and by itself when the greeter doesn't start.
 5. Software: Try, Install and Remove, with a catalog of apps.
@@ -227,12 +227,12 @@ New features:
 
 1. Showing an agent [one live window](SECURITY.md#showing-an-agent-one-live-window), read-only. That takes a broker between the desktop and the agent's sandbox. The time limit and the separate consent for the names and values of controls belong there too.
 2. Reading the controls of third-party apps, so that an agent can press a button in Firefox by its name. The other way round, screen readers can read Doma's own controls.
-3. Displays switch off and the session locks when nobody is there, but not while a video plays. By default after 10 and 15 minutes. [Settings](DESIGN.md#settings) changes both times or turns them off.
+3. Displays switch off and the session locks when nobody is there, but not while a video plays. By default after 10 and 15 minutes. [Control Panel](DESIGN.md#control-panel) changes both times or turns them off.
 4. Installing apps inside a preview.
 
 Smaller gaps:
 
-5. Settings changes the hours of the night light.
+5. Control Panel changes the hours of the night light.
 6. Middle-click paste in Doma's own text fields.
 7. Dragging between X11 and Wayland apps, and dropping text and pictures from other apps onto Explorer.
 

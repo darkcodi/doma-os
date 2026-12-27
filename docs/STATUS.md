@@ -108,7 +108,7 @@ The first measurements, with a release build on a virtual screen of 5120 × 2160
 - **Reading the controls of third-party apps,** and screen readers for Doma's own.
 - **Locking by itself.** Displays never switch off, and the session never locks, when nobody is there.
 - **Dragging** between an X11 app and a Wayland app does nothing. Explorer takes only files, not text or pictures from other apps.
-- **Middle-click paste** doesn't work in Doma's own fields, and Settings can't change the hours of the night light.
+- **Middle-click paste** doesn't work in Doma's own fields, and Control Panel can't change the hours of the night light.
 - **After Doma's desktop was replaced,** the middle-click selection comes back only once its app has the keyboard again.
 - **Computers with ARM processors** were never built for. Images start only with UEFI.
 

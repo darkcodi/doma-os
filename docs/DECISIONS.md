@@ -36,12 +36,13 @@ Nothing right now. New questions go here, with a recommendation and the mileston
 | The unlock screen is night and day: dark houses, a light for each letter, and day breaks when the disk opens. The owner chose it on 26 December 2026 | [Design](DESIGN.md#unlocking-the-disk) |
 | The wallpaper is the lake until somebody chooses another one. Plain blue stays in the list. The owner chose it on 26 December 2026 | [Design](DESIGN.md#the-look) |
 | **The underscore on the button that minimizes stays left of the middle and low,** as in Windows 2000: 4 pixels before it and 6 behind it. The other signs in a title stand in the middle. The owner decided it on 26 December 2026 | [The rules](../design/README.md#shell) |
+| **What was called Settings is Control Panel, after Windows XP:** categories first, **Classic View** with all icons behind them, and a window of its own for each page. The owner chose it out of three on 26 December 2026. A change still takes effect at once, without **OK** or **Apply**, and the look stays Doma's own | [Design](DESIGN.md#control-panel) |
 | Tailscale sends no logs to its makers, and no switch in Doma turns that on. The owner decided it on 26 December 2026 | [Security](SECURITY.md#the-private-network) |
 | Tailscale shows its devices as icons, as My Network Places did, and has a sign of its own in the tray. The owner chose both on 26 December 2026 | [Design](DESIGN.md#tailscale) |
 | The icon of Tailscale is the sign that people know from Tailscale itself, drawn by ourselves. It names their service and nothing else. It is a registered mark of Tailscale Inc., so nobody uses it for Doma itself. The owner chose it on 26 December 2026 | [Design](DESIGN.md#the-taskbar) |
 | The taskbar is as high as in Windows 10: 40 pixels, and 60 at a scale of 150%. The first 30 were too small on a laptop. The owner chose it on 26 December 2026 | [The rules](../design/README.md#shell) |
 | The keys for the volume and the brightness show their slider at the bottom of the display, above the taskbar. The owner chose the place on 26 December 2026 | [Design](DESIGN.md#how-it-should-feel) |
-| **The clock leads to the date and time.** A right-click on it has **Adjust date and time**, which opens that page of Settings. A click still shows the month, with the same line below. The owner asked for the right-click on 26 December 2026 | [Design](DESIGN.md#the-taskbar) |
+| **The clock leads to the date and time.** A right-click on it has **Adjust date and time**, which opens that page of Control Panel. A click still shows the month, with the same line below. The owner asked for the right-click on 26 December 2026 | [Design](DESIGN.md#the-taskbar) |
 | Doma has its own compositor, session manager, greeter, lock screen, taskbar, notifications and core apps, in Rust | [Architecture](ARCHITECTURE.md#the-pieces) |
 | The desktop is written on Smithay, with a toolkit of its own. That gives full control over the design, and makes the road to the first window longer | [Architecture](ARCHITECTURE.md#the-toolkit) |
 | The toolkit stands on existing Rust libraries, if the trial in M0 confirms them | [Below](#what-the-toolkit-is-built-from) |
@@ -49,7 +50,7 @@ Nothing right now. New questions go here, with a recommendation and the mileston
 | Every window gets Doma's frame and title bar, those of third-party apps too | [Design](DESIGN.md#windows) |
 | Third-party apps run through Wayland and XWayland, with [xwayland-satellite](https://github.com/Supreeeme/xwayland-satellite) for X11 apps | [Architecture](ARCHITECTURE.md#third-party-apps) |
 | The desktop is replaced in place while windows stay open | [Architecture](ARCHITECTURE.md#replacing-the-desktop-in-place) |
-| When nobody is there, displays switch off after 10 minutes and the session locks after 15. Settings changes both. Not while a video plays | [Design](DESIGN.md#settings), [Roadmap](ROADMAP.md#m10-loose-ends) |
+| When nobody is there, displays switch off after 10 minutes and the session locks after 15. Control Panel changes both. Not while a video plays | [Design](DESIGN.md#control-panel), [Roadmap](ROADMAP.md#m10-loose-ends) |
 
 ### The system
 
@@ -66,11 +67,11 @@ Nothing right now. New questions go here, with a recommendation and the mileston
 | One profile can hold several computers. They have everything in common by default, and each can have its own apps, settings and overrides. Whoever wants to keep computers apart gives each a repository of its own | [Profiles](PROFILES.md#several-computers) |
 | Installing an app asks which of the owner's computers should have it | [Design](DESIGN.md#software) |
 | Changes from another computer arrive when the owner chooses **Get changes**. If both changed the same setting, Doma asks | [Architecture](ARCHITECTURE.md#getting-changes-from-your-other-computers) |
-| Wi-Fi and Bluetooth stay on or off as they were turned last, whether in Doma, with a key or by another program. The computer remembers that and not the profile, because it belongs to this place and moment. The owner asked for it on 26 December 2026 | [Design](DESIGN.md#settings) |
-| The root filesystem is reset at every boot. Only chosen folders survive. The previous roots stay for 7 days, and Settings can change that | [Below](#how-the-root-is-reset) |
+| Wi-Fi and Bluetooth stay on or off as they were turned last, whether in Doma, with a key or by another program. The computer remembers that and not the profile, because it belongs to this place and moment. The owner asked for it on 26 December 2026 | [Design](DESIGN.md#control-panel) |
+| The root filesystem is reset at every boot. Only chosen folders survive. The previous roots stay for 7 days, and Control Panel can change that | [Below](#how-the-root-is-reset) |
 | A new profile keeps personal folders and app data, through entries you can see. App data is kept without an entry, too, unless you say that it may go | [Profiles](PROFILES.md#what-a-new-profile-keeps) |
 | With History, you go back and forth between versions while the desktop is running. Going back never deletes anything | [Design](DESIGN.md#history) |
-| Earlier versions stay on the disk for 7 days, and Settings can change that | [Design](DESIGN.md#settings) |
+| Earlier versions stay on the disk for 7 days, and Control Panel can change that | [Design](DESIGN.md#control-panel) |
 | Going to an earlier version never asks for a password | [Security](SECURITY.md#no-passwords-after-sign-in) |
 | When a new version fails to boot several times, Doma goes back by itself | [Architecture](ARCHITECTURE.md#when-something-fails) |
 | Software offers every package in nixpkgs, by its name there, with well-known apps first | [Design](DESIGN.md#software) |
@@ -91,7 +92,7 @@ Nothing right now. New questions go here, with a recommendation and the mileston
 | Doma comes from one of five sources: official releases, the official main branch, the releases of a fork, a fork's main branch, or a folder | [Sharing](SHARING.md#where-doma-comes-from) |
 | One resolver makes the snapshot that is previewed, tested, activated and installed | [Architecture](ARCHITECTURE.md#one-resolver-one-snapshot) |
 | Secrets are encrypted with age and agenix, with a recovery key stored away from the devices | [Security](SECURITY.md#secrets) |
-| Doma signs in to your Git host with an SSH key it creates on each computer. Settings can change the key | [Design](DESIGN.md#settings) |
+| Doma signs in to your Git host with an SSH key it creates on each computer. Control Panel can change the key | [Design](DESIGN.md#control-panel) |
 | Agents have no access to the live desktop by default. You can show one a single window. Letting them control the desktop is deferred | [Security](SECURITY.md#showing-an-agent-one-live-window) |
 
 ### Computers and installation
@@ -102,7 +103,7 @@ Nothing right now. New questions go here, with a recommendation and the mileston
 | The brightness of a built-in screen shares one sign in the tray with the night light: a sun, or a moon while the night light is on | [Design](DESIGN.md#the-taskbar) |
 | The signs in the tray show how much there is: Wi-Fi is a dot with up to three waves, the speaker has up to three waves, and the sun has more rays the brighter the screen is. The owner asked for that on 26 December 2026 | [Design](DESIGN.md#the-taskbar) |
 | The icon of Wi-Fi is the dot with three waves everywhere, as in the tray, and no router. The owner chose it on 26 December 2026 | [Design](DESIGN.md#the-taskbar) |
-| Wi-Fi networks are sorted by strength, the one in use always first, and the list doesn't move under the pointer. A small lock and the signal stand in every line, in the menu of the tray as in Settings. The password of every network that is remembered can be included, also out of range. The owner asked for all of that on 26 December 2026 | [Design](DESIGN.md#networks) |
+| Wi-Fi networks are sorted by strength, the one in use always first, and the list doesn't move under the pointer. A small lock and the signal stand in every line, in the menu of the tray as in Control Panel. The password of every network that is remembered can be included, also out of range. The owner asked for all of that on 26 December 2026 | [Design](DESIGN.md#networks) |
 | Wi-Fi gets its waves at the signal strengths where Android has its steps: -77, -66 and -55 dBm | `crates/platform/src/network.rs` |
 | Disks are encrypted by default. Secure Boot has to be off, and dual boot isn't supported | [Installer](INSTALLER.md#installing) |
 | disko lays out disks | [Installer](INSTALLER.md#installing) |
@@ -198,7 +199,7 @@ These details needed a first value before anyone could write code. Nobody has re
 | Detail | Where |
 | --- | --- |
 | Who Doma is for, what it holds to and what it leaves out | [Vision](VISION.md#who-it-is-for) |
-| The warning when strangers can read your private repository | [Design](DESIGN.md#settings) |
+| The warning when strangers can read your private repository | [Design](DESIGN.md#control-panel) |
 | The words on screen, taking the tick from **Keep after restart**, what an app can see during **Try**, and how a visit in **History** works | [Design](DESIGN.md#words-on-screen) |
 | **Cleared away**, where Explorer lists temporary files from earlier starts | [Design](DESIGN.md#explorer) |
 | The keys for windows, and what a click on each sign in the tray opens | [Design](DESIGN.md#windows) |
@@ -214,7 +215,7 @@ These details needed a first value before anyone could write code. Nobody has re
 | How a profile is split into several files | [Profiles](PROFILES.md#imports-and-assets) |
 | That a snapshot is for one computer, and leaves out its hardware settings | [Profiles](PROFILES.md#snapshots) |
 | A folder for every computer in the profile, and the rules for putting files together | [Profiles](PROFILES.md#several-computers) |
-| That all computers are ticked at first when you install an app, and **Only on this computer** in Settings | [Design](DESIGN.md#software) |
+| That all computers are ticked at first when you install an app, and **Only on this computer** in Control Panel | [Design](DESIGN.md#software) |
 | When Doma looks for changes from other computers, the steps for getting them, and doing so without a click | [Architecture](ARCHITECTURE.md#getting-changes-from-your-other-computers) |
 | That you share the setup of one computer, without the names of any | [Sharing](SHARING.md#5-share) |
 | Encrypting secrets again when a computer leaves the profile | [Security](SECURITY.md#secrets) |

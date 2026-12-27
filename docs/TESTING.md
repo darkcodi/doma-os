@@ -16,7 +16,7 @@ Third-party apps are tested from the outside. A few popular ones, such as Firefo
 | --- | --- |
 | Layout | Show the window in any test of the app. [The layout review](#the-layout-review) does the rest |
 | Colors, fonts, spacing | Reload them in a running app and compare the same window before and after. Pin fonts, locale, clock, seed and scale |
-| Settings or a service | Test the state changes without a compositor. Simulate late replies, denied permission and lost devices. Run the same contract against the real service in a VM |
+| Control Panel or a service | Test the state changes without a compositor. Simulate late replies, denied permission and lost devices. Run the same contract against the real service in a VM |
 | App or shell | Reuse a warm session, [incrementally build](https://doc.rust-lang.org/cargo/reference/profiles.html) the affected package, restart it and replay the failing case |
 | Compositor | Restart only the test session. Try focus, scaling, hotplug and input isolation |
 | Speed and memory | Count frames, wakeups and memory on a virtual screen. Measure time and power [on real hardware](PERFORMANCE.md#how-it-is-measured) |
@@ -40,7 +40,7 @@ settings.service.ssh, “Lets you in with your key, from the terminal”, and �
     Flaw::Covered, made at apps/settings/src/view/services.rs:27
 ```
 
-The harness lays the window out on trial at all scales that Settings offers, as large as it is, as small as it gets, and high enough for all of a page that scrolls. Then it compares the places of all controls, and the pixels that their letters touch. That is arithmetic and needs no reference picture. It says what is broken and never what is ugly.
+The harness lays the window out on trial at all scales that Control Panel offers, as large as it is, as small as it gets, and high enough for all of a page that scrolls. Then it compares the places of all controls, and the pixels that their letters touch. That is arithmetic and needs no reference picture. It says what is broken and never what is ugly.
 
 | `Flaw` | What is wrong | What usually helps |
 | --- | --- | --- |

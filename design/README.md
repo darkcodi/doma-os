@@ -8,7 +8,9 @@ The colors, edges, sizes, icons and fonts that Doma's programs use are in [`crat
 
 ![The main menu](menu.png)
 
-![Settings, with the page Date and time](settings.png)
+![Control Panel, with its categories](control-panel.png)
+
+![All of its icons, and two pages in windows of their own](pages.png)
 
 Below are the rules.
 
@@ -35,7 +37,7 @@ Frame 4, title bar 19, title buttons 16 x 14 (minimize and maximize touch, close
 - **Bar**: 40 high, so 60 pixels at a scale of 150%. Doma button (logo 24, bold "Doma"), an etched line and grip, three or four small launch icons, line and grip, the window buttons (all as wide as 180 at most, icon of 24, text cut with dots; the front one pressed, checkered, bold), and at the right the tray. All buttons have the same distance of 3 px.
 - **The lower right corner** is nothing but the tray, one sunken panel: icons of 16 at an even distance of 24 from middle to middle, in one style and of the same visual weight, then the time "14:05" with the date "24 Dec" below it. All on one middle line, equal gaps at both ends, 2 px to the edge of the screen. "2 changes" (uncommitted changes of the setup) is one more icon there: a page with a pencil and a small number, and it can speak in a balloon.
 - **Balloon**, pale yellow with a small tail to its icon: a 16 px sign, a bold line "2 changes are not committed", a line "Click here to look at them, then commit and push."
-- **Main menu**: a navy stripe at the left (22 px, "Doma" bold and white, reading upwards, with the version thinner), rows of 32 with icons of 24 or 32: Apps, Recent files, then Explorer, Software, Settings, then Search, History, Updates, About Doma, then Lock, Shut down. Submenus with rows of 20 and icons of 16.
+- **Main menu**: a navy stripe at the left (22 px, "Doma" bold and white, reading upwards, with the version thinner), rows of 32 with icons of 24 or 32: Apps, Recent files, then Explorer, Software, Control Panel, then Search, History, Updates, About Doma, then Lock, Shut down. Submenus with rows of 20 and icons of 16.
 - **Windows**: icon, bold title, three title buttons. Maximize, restore and close stand in the middle of their button, and minimize is 4 px from its left and 6 from its right. Lines that go across or down are whole pixels at every scale, and slanted ones are smooth from 125% on. A button that is off has the same sign in the color of off text, without the white copy that words have. Every window stands alone. There are no stacks, groups or shared title bars.
 - **Third-party apps** keep their inside. The browser looks like today's real Firefox in its light look (rounded active tab on a light grey strip, address field in the middle), in our frame.
 
@@ -53,6 +55,12 @@ It works in one window: Back, Forward, Up, menu bar File, Edit, View, Tools, Hel
 - **Folders** (a tree instead of the side pane): a small header "Folders" with an x, dotted lines, plus and minus boxes.
 - Tool bar: Back, Forward, Up, line, Search, Folders, line, Copy, Move, Delete, Undo, line, Views. Text only beside Back, Search and Folders. Colorful when usable, grey and embossed when not. Address row: "Address", a field with icon and place, a drop button, "Go".
 - Status bar: "13 items (4 temporary)", free space, and a small icon with "This computer".
+
+## Control Panel, after Windows XP
+Its order is that of XP, and its look is Explorer's: the same bars, side pane and status bar, no colors of its own and nothing round.
+- **Category View**: "Pick a category" in 18 px bold, then two columns of icons of 48 with a link and a line in #404040 beside each. In a category: "Pick a task" and links with the green arrow of "Go" before them, "or pick an icon" and icons of 32 with a link beside them.
+- **Classic View**: the large icons of Explorer, by name, six in a row.
+- **The window of a page** is a property sheet: only the button to close in its title, tabs, the page on the raised sheet, and "Close" at the lower right. It is never higher than 473, so that it fits on 1920 × 1080 at a scale of 200%.
 
 ## Icons: one hand
 Seen from the front, turned a little to the left where that helps, light from the upper left. A fine outline of one pixel: a dark tone of the object's own color at the top and left, black or nearly black at the bottom and right. Fills in two to four tones or a short soft gradient, a white glint along the lit edges. Palette: folder yellow #FFF3B0 #FFDC73 #E8B13C #9C6E12; paper white, #E3ECF7, lines #7F93B5; beige machines #F2EFE6 #D8D3C4 #A39D8B; screens #0A246A to #5AA0E8; blue #2F62B8, green #3E9B46, red #C8372D, gold #F0B429, steel #8FA3B8. Crisp on the pixel grid: horizontal and vertical lines on whole pixels (shape-rendering="crispEdges" where it helps), slants drawn as clean steps or smooth shapes, never blurred. No thick cartoon outline, no isometric boxes, no flat modern glyphs, no emoji.

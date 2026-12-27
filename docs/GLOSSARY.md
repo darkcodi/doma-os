@@ -35,6 +35,8 @@ On screen, Doma calls a commit and the system built from it a **version**. Versi
 
 **Compositor.** The program that draws all windows and passes input to them. On Wayland it is also the window manager.
 
+**Control Panel.** Where everything is set. Its package, its program, its names on the bus and every address such as `doma:settings/wifi` are called `settings`, because profiles, pins and running sessions use them.
+
 **Desktop environment.** Everything between the system and your apps: compositor, taskbar, greeter, lock screen, settings and core apps. Doma OS has one, its own.
 
 **Doma build.** A version of Doma itself: a release or a branch, from the official repository or a fork, or a local source folder.

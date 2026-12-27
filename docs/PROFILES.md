@@ -85,7 +85,7 @@ Here, Blender is only on the desktop, because the laptop is too slow for it. The
 - **Lists add up.** The desktop has the shared apps and Blender. Shortcuts, folders to keep and [files](#files-in-your-repository) work the same way.
 - **Everything else is replaced.** The laptop shows its own wallpaper instead of the shared one. A shortcut on the same keys counts as the same setting, so the computer's own one wins.
 - **Nothing is subtracted.** If one computer shouldn't have an app, the app isn't in `doma.toml` but in the files of the computers that do have it. Doma moves such entries for you.
-- **The folder has the computer's name,** which is also its hostname. You choose it when you install Doma, and can change it in Settings.
+- **The folder has the computer's name,** which is also its hostname. You choose it when you install Doma, and can change it in Control Panel.
 - **All computers use the same versions,** because there is one `flake.lock`.
 
 Each computer builds its own system, so a change for the laptop rebuilds nothing on the desktop. ([Proposed](DECISIONS.md#filled-in-by-these-docs): the folders and these rules)
@@ -180,7 +180,7 @@ The image of 0.1.0 made profiles with the personal folders alone. Firefox forgot
 | What programs make again: `~/.cache`, `~/.npm`, `~/.nv` and files such as `~/.Xauthority` | Erased, without a warning |
 | Everything else | Erased, after a warning |
 
-The list is in `crates/profile/src/restart.rs` and nowhere else. Explorer, Settings, the question before a restart and the folder helper all go by it.
+The list is in `crates/profile/src/restart.rs` and nowhere else. Explorer, Control Panel, the question before a restart and the folder helper all go by it.
 
 You have the last word. Take the tick from **Keep after restart** on `~/.config`, and it goes into the list of what may go:
 
@@ -193,7 +193,7 @@ Doma erases what is in there without a warning. **Don't warn again** puts a fold
 
 ### What nobody knows
 
-Some apps store their data somewhere else, such as `~/.thunderbird`. To make sure you don't find out too late, Doma lists the temporary folders and files that are new before every restart, and in [Settings](DESIGN.md#settings) under **Storage**. In both places, one click keeps a folder, or stops the warnings about it.
+Some apps store their data somewhere else, such as `~/.thunderbird`. To make sure you don't find out too late, Doma lists the temporary folders and files that are new before every restart, and in [Control Panel](DESIGN.md#control-panel) under **Storage**. In both places, one click keeps a folder, or stops the warnings about it.
 
 ## Shortcuts
 
@@ -233,7 +233,7 @@ A profile can hold files from your home folder, too. Every file or folder has tw
 | `include = true` | As it is | Yes | Goes along | Can be read |
 | `include = true, encrypted = true` | Encrypted | Yes | Stays behind | Can't be read |
 
-Nothing in your home folder is included until you say so. If others shouldn't see an included file, such as personal notes, encrypt it. Passwords you enter in Settings, such as those for Wi-Fi, are always encrypted.
+Nothing in your home folder is included until you say so. If others shouldn't see an included file, such as personal notes, encrypt it. Passwords you enter in Control Panel, such as those for Wi-Fi, are always encrypted.
 
 In Explorer, the switches are called **Include in repository** and **Encrypted**. In a terminal:
 

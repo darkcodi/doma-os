@@ -43,7 +43,7 @@ Doma checks the profile against the schema of the build it was made with. That s
 
 **Only try something from someone you trust.** Trying is how you say that you do. Nothing asks you a second time.
 
-Doma shows how the setup differs from yours. **Try** then boots it in a virtual machine next to your own desktop, in a window with a plum title that says **Preview**. Inside, Settings and Software work as usual, so you can change whatever you like.
+Doma shows how the setup differs from yours. **Try** then boots it in a virtual machine next to your own desktop, in a window with a plum title that says **Preview**. Inside, Control Panel and Software work as usual, so you can change whatever you like.
 
 A preview works like a real desktop. It has your internet connection, network, graphics card, sound, camera, USB devices and clipboard. It can also read a copy of the files you [included without encryption](PROFILES.md#files-in-your-repository). The originals never change.
 

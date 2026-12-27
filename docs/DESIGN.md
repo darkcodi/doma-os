@@ -26,7 +26,7 @@ The rest of this page says what the desktop and its apps do. The sketches show w
 - **Slow changes say where they stand.** Installing an app needs a build. **Your changes** lists it as not active until you activate it.
 - **Risky changes undo themselves.** If you don't confirm a new display layout in time, the previous one comes back.
 - **Nothing disappears by surprise.** Explorer shows what won't survive a restart, before the restart.
-- **Words are plain.** Apps are called **Explorer**, **Settings** and **Software**. Nix vocabulary stays out of the interface.
+- **Words are plain.** Apps are called **Explorer**, **Control Panel** and **Software**. Nix vocabulary stays out of the interface.
 
 ## The look
 
@@ -89,13 +89,13 @@ In this sketch, `(t)` stands for the small clock on the icon of a temporary item
 | `Super+E` | Open Explorer |
 | `Super+L` | Lock |
 
-Your own shortcuts come first, and Settings can turn off any of these.
+Your own shortcuts come first, and Control Panel can turn off any of these.
 
 Doma asks apps that draw their own title bar to hide it. An app that doesn't listen shows both.
 
 ## The taskbar
 
-**The Doma button** opens the main menu. It has everything in one place: all apps, recent files, Explorer, Software, Settings, Search, History, Updates, About Doma, **Lock** and **Shut down**. Whoever would rather type than look taps `Super` and types: the first letter turns the menu into [Search](#search).
+**The Doma button** opens the main menu. It has everything in one place: all apps, recent files, Explorer, Software, Control Panel, Search, History, Updates, About Doma, **Lock** and **Shut down**. Whoever would rather type than look taps `Super` and types: the first letter turns the menu into [Search](#search).
 
 **The buttons in the middle** are the open windows, in the order in which they were opened. A click brings a window to the front. A click on the one in front minimizes it.
 
@@ -113,7 +113,7 @@ Doma asks apps that draw their own title bar to hide it. An app that doesn't lis
 | Bell | Notifications that you missed |
 | Signs of third-party apps | Whatever the app has there |
 
-A right-click on the clock has **Adjust date and time**, which opens that page of [Settings](#settings).
+A right-click on the clock has **Adjust date and time**, which opens that page of [Control Panel](#control-panel).
 
 **Balloons.** A notification, of Doma or of any other app, is a pale yellow balloon above the tray. There is one at a time, and the next one follows. What you missed is behind the bell. That there are changes to commit is said once, and then the number in the tray is enough.
 
@@ -188,9 +188,40 @@ Files from your other devices land in Downloads. A balloon says so, and a click 
 └────────────────────────────────────────────────┘
 ```
 
-**Cleared away.** Forgot to keep something? Temporary files from earlier starts stay on the disk for 7 days, unless you change that in Settings. **Cleared away** in the menu **Tools** lists them. There you can bring them back or erase them now.
+**Cleared away.** Forgot to keep something? Temporary files from earlier starts stay on the disk for 7 days, unless you change that in Control Panel. **Cleared away** in the menu **Tools** lists them. There you can bring them back or erase them now.
 
-### Settings
+### Control Panel
+
+Whoever has used Windows XP knows their way around: categories first, all icons behind them, and a small window for each thing that can be set.
+
+```text
+┌────────────────────────────────────────────────────────────────────┐
+│ Control Panel                                                _ □ × │
+├────────────────────────────────────────────────────────────────────┤
+│ File  View  Tools  Help                                            │
+│ < Back   >   ^  |  Search  |  Views                                │
+│ Address  Control Panel                                 [ Go ]      │
+├──────────────────────────┬─────────────────────────────────────────┤
+│ Control Panel            │ Pick a category                         │
+│                          │                                         │
+│ Switch to Classic View   │ (o) Appearance and   (o) Printers and   │
+│                          │     Displays             Other Devices  │
+│                          │ (o) Network and      (o) Computers      │
+│                          │     Internet             and Git        │
+│ See also                 │ (o) Programs         (o) Date and Time  │
+│ Updates                  │ (o) Performance and  (o) Changes and    │
+│ Your changes             │     Maintenance          History        │
+├──────────────────────────┴─────────────────────────────────────────┤
+│ 8 categories                                │ 2 changes are not c… │
+└────────────────────────────────────────────────────────────────────┘
+```
+
+- **Category View** comes first. A category has tasks in plain words, such as **Change the wallpaper** or **Choose another time zone**, and its icons below them. A click on a task opens the right place.
+- **Classic View** shows all icons at once, by name. A double-click opens one. **Switch to Classic View** and the way back are at the left, and Control Panel opens the next time as you left it.
+- **Each page has a window of its own,** like the properties of a file: as large as it needs to be, and with tabs if there is much on it. Several can be open at once. The tray and Search open only the page, without Control Panel.
+- **A change takes effect at once.** So there is no **OK** and no **Apply**, only **Close**. `Esc` closes the window too, unless there is something typed that it can take back. At the lower left, the window says how many changes aren't committed, and leads to them.
+- **What is an app of its own** and still belongs here has an icon, too: Software, Updates, History, Your changes, Share and About Doma.
+- **Search** in the tool bar finds pages and places on them, also by the names that they had in Windows XP. *Add or remove programs* finds Software.
 
 A change counts for all your [computers](PROFILES.md#several-computers), unless you choose **Only on this computer**. The setting then says so, and **Same as the others** takes it back. Displays always belong to one computer. With a single computer, none of this appears.
 
@@ -207,15 +238,13 @@ A change counts for all your [computers](PROFILES.md#several-computers), unless 
 | Computers | The names of your computers and what is different on each. Whether this one gets changes by itself, which is off at first. Here you also remove a computer you no longer have |
 | Git | The addresses of your private profile repository and of the public one for sharing, and the SSH key that opens them. Doma creates a key, and you can choose another. If strangers can read the private one, Doma warns you before the first push |
 
-The pages are in a list at the left, each with its icon. A change takes effect at once, so there is no **OK**. The status bar says how many changes aren't committed.
-
 Moving a display applies the new layout at once and starts a countdown. Without a confirmation, the previous layout returns, so a layout you can't see is never a trap.
 
 #### Networks
 
 The menu in the tray and the page Wi-Fi have one order. The network in use comes first, always, also while it is still connecting. Then come the others in range, the strongest first. What counts is the number of waves, not the percent, and of two networks with as many waves, the one that was found first stays first.
 
-**Nobody hits another network because the list has moved.** In the open menu, and in Settings while the pointer or the keyboard is in the list, no network changes its place. One that vanishes turns gray and stays. A new one goes where it moves nothing: at the end of the list in Settings, and right below the network in use in the menu, because that grows upwards. The next time the menu opens, and as soon as nobody is in the list, everything is in its order again.
+**Nobody hits another network because the list has moved.** In the open menu, and in Control Panel while the pointer or the keyboard is in the list, no network changes its place. One that vanishes turns gray and stays. A new one goes where it moves nothing: at the end of the list in Control Panel, and right below the network in use in the menu, because that grows upwards. The next time the menu opens, and as soon as nobody is in the list, everything is in its order again.
 
 At the right end of each line, a small lock says that a network needs a password or a sign-in, and beside it is the signal. A tick is before the network in use.
 
@@ -226,9 +255,10 @@ Below **Not in range**, the page Wi-Fi has the other networks that this computer
 The page has one thing to do at a time: **Turn on**, **Your changes** until that is active, **Sign in…**, and then the devices.
 
 - **Signing in** happens in the browser, and the page goes on by itself when it is done. Its address is on the page, too, so that a phone will do. **Use a server of your own** is for whoever runs one, such as Headscale. It is there while the page waits for the browser, too, and leads back to Tailscale's own server. If an admin has to let the computer in, or the sign-in has run out, the page says so.
-- **This computer** is at the top, with its name in the network, who has signed in, and **Disconnect** or **Connect**. That keeps the sign-in. **Sign out…** asks first, because what was chosen here is forgotten.
+- **At the top** is who has signed in, and **Disconnect** or **Connect**. That keeps the sign-in. **Sign out…** asks first, because what was chosen here is forgotten.
 - **The devices** have a name, an address, and when they were last seen. Whose they are shows only if there are some of other people. Those that are offline are pale. **Copy name**, **Copy address** and **Open a terminal with SSH** are buttons and in the right-click menu, and a double-click opens the terminal.
 - **The exit node** is the device through which everything goes to the internet, or **None**. If it goes offline, nothing reaches the internet, and the page says that. Printers and others in the local network can stay reachable meanwhile. This computer can offer itself as one, but not while it uses another. An admin of the network has to allow that first, and those words lead to the page of Tailscale for it. It also only works if the other devices may connect to this computer, and the page says so if not.
+- **The tab This computer** has what this one is for the others: whether it offers itself as an exit node, and whether they may connect to it.
 - **Let the other devices connect to this computer** is part of the profile, as is the switch that turns Tailscale on. Everything else stays with Tailscale on this computer, and so does the sign-in.
 
 ### Software
@@ -303,7 +333,7 @@ Going back is a visit. Newer versions stay on the timeline, and Your changes say
 
 Changes you hadn't committed become a version of their own before you leave, so you can return to them too. If you change a setting during a visit, Doma asks whether to keep this version first.
 
-Earlier versions stay on the disk for 7 days, unless you change that in Settings, and the one before the current version always stays. Older ones remain on the timeline. Going there takes longer, because Doma has to download or build them again.
+Earlier versions stay on the disk for 7 days, unless you change that in Control Panel, and the one before the current version always stays. Older ones remain on the timeline. Going there takes longer, because Doma has to download or build them again.
 
 Some things stay as they are, whichever version you visit:
 

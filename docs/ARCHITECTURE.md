@@ -265,7 +265,7 @@ Doma starts every boot with a clean root filesystem.
 
 [Impermanence](https://github.com/nix-community/impermanence) connects the system state in `/persistent` to its usual place, and the folder helper does the same for the folders in your profile. The profile repository is always kept. [Profiles](PROFILES.md#what-is-kept-without-an-entry) lists what else is kept, and which files right in Home the folder helper brings over.
 
-Every boot starts with an [empty Btrfs subvolume](DECISIONS.md#how-the-root-is-reset) as its root. The previous roots stay for 7 days, unless you change that in Settings.
+Every boot starts with an [empty Btrfs subvolume](DECISIONS.md#how-the-root-is-reset) as its root. The previous roots stay for 7 days, unless you change that in Control Panel.
 
 **Keep after restart** never loses a file on the way. ([Proposed](DECISIONS.md#filled-in-by-these-docs) steps)
 
