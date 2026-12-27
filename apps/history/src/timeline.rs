@@ -709,7 +709,7 @@ impl Timeline {
                 Err(failure) => self.failed("Keep this version", &failure, asks),
             },
             (Call::Restart { .. }, Ok(_)) => self.before = None,
-            (Call::OpenApp(..), Err(failure)) => self.failed("Explorer", &failure, asks),
+            (Call::OpenApp(..), Err(failure)) => self.failed("Doma Explorer", &failure, asks),
             _ => {}
         }
     }

@@ -35,7 +35,7 @@ pub struct App {
 const OWN: &[(&str, &str, &str, &[&str])] = &[
     (
         "explorer",
-        "Explorer",
+        "Doma Explorer",
         "explorer",
         &["folders", "documents", "home", "explorer"],
     ),
@@ -220,7 +220,7 @@ mod tests {
         assert_eq!(name("firefox.desktop"), Some("Firefox"));
         assert_eq!(name("kdePackages.kate"), Some("Kate"));
         assert_eq!(name("blender"), Some("Blender"));
-        assert_eq!(name("explorer"), Some("Explorer"));
+        assert_eq!(name("explorer"), Some("Doma Explorer"));
         assert_eq!(name("welcome"), Some("Welcome to Doma"));
         assert_eq!(name("gimp"), None);
         assert_eq!(name(""), None);

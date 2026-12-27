@@ -49,7 +49,7 @@ On screen, Doma calls a commit and the system built from it a **version**. Versi
 
 **Doma build.** A version of Doma itself: a release or a branch, from the official repository or a fork, or a local source folder.
 
-**Explorer.** Doma's app for files and folders.
+**Doma Explorer.** Doma's app for files and folders. In a sentence, Explorer is enough. Its command, its name in a profile and on the bus are `explorer`.
 
 **Export.** What leaves your computer when you share: your setup and the files you included.
 

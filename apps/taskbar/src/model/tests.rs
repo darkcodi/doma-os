@@ -167,6 +167,7 @@ fn the_menu_is_that_of_the_mock() {
             "Device Manager",
             "Doma Update",
             "Explorer",
+            "Doma Explorer",
             "History",
             "Search",
             "Share",

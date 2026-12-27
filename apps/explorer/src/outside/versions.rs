@@ -61,7 +61,7 @@ pub async fn ask_where(path: &str) -> Result<Option<PathBuf>, String> {
     let name = path.rsplit('/').next().unwrap_or(path);
     let question = serde_json::json!({
         "dialog": "files",
-        "asking": { "id": "explorer", "name": "Explorer" },
+        "asking": { "id": "explorer", "name": "Doma Explorer" },
         "title": "Copy an earlier version",
         "purpose": { "save": { "name": name } },
     });

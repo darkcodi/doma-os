@@ -35,7 +35,7 @@ const BUILT_IN: &[(&str, &[&str], &str)] = &[
 
 /// Doma's own apps that a shortcut can open, by the names that the profile has for them.
 const OWN_APPS: &[(&str, &str)] = &[
-    ("explorer", "Explorer"),
+    ("explorer", "Doma Explorer"),
     ("settings", "Control Panel"),
     ("software", "Software"),
     ("updates", "Doma Update"),
@@ -325,6 +325,14 @@ fn app_name(app: &str) -> String {
     }
 }
 
+/// The same in a sentence, where Explorer is enough.
+fn app_in_words(app: &str) -> String {
+    match app {
+        "explorer" => "Explorer".into(),
+        app => app_name(app),
+    }
+}
+
 fn action_name(action: &str) -> String {
     if let Some((_, words)) = ACTIONS.iter().find(|(name, _)| *name == action) {
         return (*words).into();
@@ -336,7 +344,7 @@ fn action_name(action: &str) -> String {
 /// What a shortcut does, for the list, and the app whose icon goes with it.
 fn says(shortcut: &Shortcut) -> (Option<String>, String) {
     match (&shortcut.open, &shortcut.action, &shortcut.run) {
-        (Some(app), ..) => (Some(app.clone()), format!("Opens {}", app_name(app))),
+        (Some(app), ..) => (Some(app.clone()), format!("Opens {}", app_in_words(app))),
         (_, Some(action), _) => (None, action_name(action)),
         (.., Some(command)) => (None, format!("Runs {command}")),
         _ => (None, String::new()),
@@ -347,7 +355,7 @@ fn says(shortcut: &Shortcut) -> (Option<String>, String) {
 fn in_use(setup: &Setup, keys: &str) -> Option<String> {
     if let Some(there) = setup.shortcuts.iter().find(|s| s.keys == keys) {
         return Some(match (&there.open, &there.action, &there.run) {
-            (Some(app), ..) => format!("opens {}", app_name(app)),
+            (Some(app), ..) => format!("opens {}", app_in_words(app)),
             (_, Some(action), _) => does_words(action),
             (.., Some(command)) => format!("runs {command}"),
             _ => return None,
@@ -793,7 +801,7 @@ mod tests {
         let bench = bench();
         let choices = bench.page::<Shortcuts>().choices(bench.frame.desk());
         let names: Vec<String> = choices.iter().map(Does::name).collect();
-        assert_eq!(names[..3], ["Firefox", "Explorer", "Control Panel"]);
+        assert_eq!(names[..3], ["Firefox", "Doma Explorer", "Control Panel"]);
         assert!(names.contains(&"Lock the screen".to_string()));
         for does in choices {
             assert_eq!(Does::from_id(&does.id()), does);

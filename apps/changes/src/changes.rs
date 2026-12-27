@@ -886,7 +886,7 @@ impl Changes {
             },
             (Call::OpenApp(app, _), Err(failure)) => {
                 let title = if app == "explorer" {
-                    "Explorer"
+                    "Doma Explorer"
                 } else {
                     "Control Panel"
                 };

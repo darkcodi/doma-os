@@ -38,7 +38,7 @@ To see it, run `nix run .#vm`, or [a session without a monitor](../AGENTS.md#see
 
 ## The checks
 
-`nix run .#check` runs them all: format, clippy, more than 4,000 tests, the NixOS modules and the tests in virtual machines. On a computer without Nix, it is `tests/nix.sh run .#check`. The 115 cases on virtual screens are extra, with `doma test`.
+`nix run .#check` runs them all: format, clippy, more than 4,000 tests, the NixOS modules and the tests in virtual machines. On a computer without Nix, it is `tests/nix.sh run .#check`. The 120 cases on virtual screens are extra, with `doma test`.
 
 On 25 December, commit 94da51f passed all of it, in 87 minutes on the owner's PC. A fresh clone of e4e4efa had passed before. Of the cases, 110 passed on that day's build, and `lock.keyboard-layout` failed once and then passed 22 times. Most likely, a shortcut that is pressed in the moment when the keyboard layout loads gets lost.
 

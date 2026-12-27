@@ -41,7 +41,7 @@ pub enum Kind {
 
 /// Doma's own apps: short name, name and icon.
 const OWN: [(&str, &str, &str); 15] = [
-    ("explorer", "Explorer", "explorer"),
+    ("explorer", "Doma Explorer", "explorer"),
     ("software", "Software", "software"),
     ("settings", "Control Panel", "settings"),
     ("search", "Search", "search"),
@@ -211,7 +211,7 @@ mod tests {
         gimp.class = Some("Gimp-3.0".into());
         let catalog = Catalog::new(vec![gimp, app("org.mozilla.Thunderbird", "Thunderbird")]);
         let name = |id: &str| catalog.of_window(id).name;
-        assert_eq!(name("explorer"), "Explorer");
+        assert_eq!(name("explorer"), "Doma Explorer");
         assert_eq!(name("GIMP"), "GIMP");
         assert_eq!(name("gimp-3.0"), "GIMP");
         assert_eq!(name("thunderbird"), "Thunderbird");

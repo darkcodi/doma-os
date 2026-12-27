@@ -26,7 +26,7 @@ The rest of this page says what the desktop and its apps do. The sketches show w
 - **Slow changes say where they stand.** Installing an app needs a build. **Your changes** lists it as not active until you activate it.
 - **Risky changes undo themselves.** If you don't confirm a new display layout in time, the previous one comes back.
 - **Nothing disappears by surprise.** Explorer shows what won't survive a restart, before the restart.
-- **Words are plain.** Apps are called **Explorer**, **Control Panel** and **Software**. Nix vocabulary stays out of the interface.
+- **Words are plain.** Apps are called **Doma Explorer**, **Control Panel** and **Software**. Nix vocabulary stays out of the interface.
 
 ## The look
 
@@ -182,7 +182,7 @@ An app has the menus **File**, **Edit**, **View**, **Tools** and **Help**, as fa
 
 ### Explorer
 
-Explorer shows your folders in one window, and a double-click opens a folder in the same one. **Back**, **Forward** and **Up** lead through them, and the address says where you are. **Open in new window** is there for when you need two, and so is the middle button of the mouse on a folder, in the tree and on the desktop as well. The buttons at the side of a mouse go back and forward, here, in Control Panel and in History. The view is large icons, small icons, a list or details. At the left is text about what you selected, or the tree of all folders.
+**Doma Explorer** is its whole name, in the Start menu, in Search and wherever programs are listed. In a sentence, Explorer is enough. It shows your folders in one window, and a double-click opens a folder in the same one. **Back**, **Forward** and **Up** lead through them, and the address says where you are. **Open in new window** is there for when you need two, and so is the middle button of the mouse on a folder, in the tree and on the desktop as well. The buttons at the side of a mouse go back and forward, here, in Control Panel and in History. The view is large icons, small icons, a list or details. At the left is text about what you selected, or the tree of all folders.
 
 **Kept or temporary.** Everything that Doma erases at the next restart has a small clock on its icon. Everything else is kept and has no mark. All of it stands in one list, in one order. Text says the same: at the left about what you selected, in the status bar as a number, and in the details as **Kept** or **Erased**, below **After restart**.
 

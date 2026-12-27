@@ -33,7 +33,7 @@ use window::{ADDRESS, SEARCH, SPLIT, TREE, menu_item};
 
 pub const APP: AppInfo = AppInfo {
     id: "explorer",
-    name: "Explorer",
+    name: "Doma Explorer",
 };
 
 /// The names of the columns, all together.

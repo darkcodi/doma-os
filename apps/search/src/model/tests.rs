@@ -54,7 +54,7 @@ fn before_anything_is_typed_there_are_apps() {
         [
             "Firefox | Apps",
             "Blender | Apps",
-            "Explorer | Apps",
+            "Doma Explorer | Apps",
             "Terminal | Apps",
             "Software | Apps",
             "Control Panel | Apps"
@@ -158,11 +158,14 @@ fn the_menus_of_the_app_in_front_are_searched() {
     home.active = true;
     desktop.tell(Input::WindowChanged(home));
     desktop.search_for("new f");
-    assert_eq!(desktop.rows(), ["New folder | Explorer, File | Commands"]);
+    assert_eq!(
+        desktop.rows(),
+        ["New folder | Doma Explorer, File | Commands"]
+    );
     desktop.search_for("prop");
     let rows = [
         "System Properties | Apps",
-        "Properties | Explorer, File | Commands",
+        "Properties | Doma Explorer, File | Commands",
     ];
     assert_eq!(desktop.rows(), rows);
     desktop.press("Down");
@@ -186,7 +189,10 @@ fn the_app_in_front_stays_that_while_search_has_the_keyboard() {
     // Closed and opened again, before the compositor has said that Home is active again.
     desktop.press("Super");
     desktop.search_for("new f");
-    assert_eq!(desktop.rows(), ["New folder | Explorer, File | Commands"]);
+    assert_eq!(
+        desktop.rows(),
+        ["New folder | Doma Explorer, File | Commands"]
+    );
 
     desktop.tell(Input::WindowClosed(2));
     desktop.search_for("new f");
@@ -201,6 +207,10 @@ fn other_words_and_slips_lead_there_too() {
         desktop.rows().first().cloned().unwrap_or_default()
     };
     assert_eq!(first("browser"), "Firefox | Apps");
+    // Under both of its names.
+    for typed in ["explorer", "exp", "doma ex"] {
+        assert_eq!(first(typed), "Doma Explorer | Apps", "{typed}");
+    }
     assert_eq!(first("monitor"), "Displays | Control Panel | Control Panel");
     assert_eq!(
         first("background"),
@@ -594,7 +604,10 @@ fn an_empty_desktop_is_enough() {
     let mut model = Model::new(None, Notation::Point);
     model.handle(Input::Toggle, NOW);
     let names: Vec<&str> = model.rows().iter().map(|r| r.name.as_str()).collect();
-    assert_eq!(names, ["Explorer", "Terminal", "Software", "Control Panel"]);
+    assert_eq!(
+        names,
+        ["Doma Explorer", "Terminal", "Software", "Control Panel"]
+    );
     model.handle(Input::Type("wall".into()), NOW);
     assert_eq!(model.rows()[0].kind, Kind::Setting);
 }
