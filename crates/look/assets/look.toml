@@ -6,6 +6,13 @@
 # A running program reads this file again when it changes (DOMA_LOOK names the folder it is in), so a new
 # color never needs a compiler. A mistake here is reported with its line, and the last good look stays.
 
+# What Paint offers to draw with, as Windows 2000 did: a row of dark colors, and the light ones below. They belong into
+# pictures. The interface itself never uses them.
+palette = [
+  "#000000", "#808080", "#800000", "#808000", "#008000", "#008080", "#000080", "#800080", "#808040", "#004040", "#0080ff", "#004080", "#4000ff", "#804000",
+  "#ffffff", "#c0c0c0", "#ff0000", "#ffff00", "#00ff00", "#00ffff", "#0000ff", "#ff00ff", "#ffff80", "#00ff80", "#80ffff", "#8080ff", "#ff0080", "#ff8040",
+]
+
 [color]
 # Surfaces: one grey, its light side and its two shadows
 face = "#d4d0c8"          # windows, buttons, bars
@@ -222,6 +229,9 @@ pressed = { border = "@shadow", inner = {}, core = {} }
 border = { start = "@shadow", end = "@light" }
 fill = "@doc"
 inner = { start = "@dark", end = "@face" }
+[surface.ground]                                       # the same around a picture that doesn't fill it
+like = "sunk"
+fill = "@shadow"
 [surface.panel]                                        # a flat hollow of one line: in a status bar, the tray
 border = { start = "@shadow", end = "@light" }
 [surface.flat]                                         # raised by one line: a tool under the pointer, a grip
@@ -910,6 +920,16 @@ services = [452, 250]
 storage = [466, 340]
 computers = [452, 372]
 git = [452, 308]
+
+[size.paint]
+tool = 25                 # a tool of the box at the left, as wide as high. There are two beside each other
+options = [50, 92]        # the field below them, with the sizes of the tool
+line = 14                 # one of them, if they are below each other
+color = 16                # one of the colors in the bar below the picture
+chosen = [34, 32]         # the two that are drawn with, before them
+bar = 44                  # the bar with the colors
+mixer = [192, 128]        # all colors, in the window to mix one
+strip = 14                # beside it, from dark to light
 
 [size.calculator]
 key = [41, 29]            # wide enough that the longest number fits into the display

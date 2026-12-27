@@ -167,6 +167,7 @@ names! {
         Button = "button",
         ButtonDefault = "button-default",
         Sunk = "sunk",
+        Ground = "ground",
         Panel = "panel",
         Flat = "flat",
         Held = "held",

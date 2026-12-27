@@ -16,6 +16,8 @@ use crate::{Color, Paint, Part, State, Surface, Type};
 pub struct Look {
     pub font: Fonts,
     pub size: Sizes,
+    /// The colors that Paint offers, row by row. They are for pictures and not for the interface.
+    pub palette: Vec<Color>,
     colors: Vec<Color>,
     texts: Vec<TextStyle>,
     /// For every part one per state.
@@ -140,6 +142,8 @@ struct File {
     text: BTreeMap<Spanned<String>, TextStyle>,
     surface: BTreeMap<Spanned<String>, SurfaceTable>,
     size: Sizes,
+    #[serde(default)]
+    palette: Vec<Color>,
 }
 
 /// `Changes` once more, because serde can't refuse unknown keys in a flattened struct.
@@ -276,6 +280,7 @@ impl Look {
         Ok(Look {
             font: file.font,
             size: file.size,
+            palette: file.palette,
             colors,
             texts,
             surfaces,

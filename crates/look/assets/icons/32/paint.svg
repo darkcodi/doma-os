@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+<defs><linearGradient id="paint-32-10" x2="1" y2="1"><stop stop-color="#FBE3BC"/><stop offset="0.5" stop-color="#EBBF84"/><stop offset="1" stop-color="#C98F4E"/></linearGradient><linearGradient id="paint-32-11" x2="1" y2="1"><stop offset="0.4" stop-color="#8A5A26"/><stop offset="0.6" stop-color="#3A220A"/></linearGradient><linearGradient id="paint-32-12" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#F6C98E"/><stop offset="1" stop-color="#9A5A22"/></linearGradient><linearGradient id="paint-32-13" x2="1" y2="1"><stop stop-color="#FFFFFF"/><stop offset="1" stop-color="#8E8A80"/></linearGradient></defs>
+<path d="M14 7.5c7.500 0 13.500 4 13.500 10 0 7-6.500 11-13 11-7 0-13-4-13-10.500C1.500 12 7 7.500 14 7.500ZM17.500 21c-2 0-3.500 1-3.500 2.500s1.500 2.500 3.500 2.500 3.500-1 3.500-2.500-1.500-2.500-3.500-2.500Z" fill="url(#paint-32-10)" fill-rule="evenodd" stroke="url(#paint-32-11)" stroke-linejoin="round"/>
+<path d="M2.700 17.500C3 12.500 8 8.700 14 8.700c3 0 6 .7 8.500 2.200" fill="none" stroke="#FFF6E4"/>
+<ellipse cx="9" cy="13" rx="2.800" ry="2" fill="#C8372D"/><path d="M7 12.500c.5-.8 1.500-1.200 2.500-1" fill="none" stroke="#F6B8AE" stroke-width=".9"/>
+<ellipse cx="16" cy="11.700" rx="2.600" ry="1.800" fill="#F0B429"/><path d="M14.200 11.200c.5-.7 1.400-1 2.300-.9" fill="none" stroke="#FFF0B8" stroke-width=".9"/>
+<ellipse cx="5.800" cy="18.500" rx="2.500" ry="2" fill="#2F62B8"/><path d="M4.200 18c.4-.8 1.200-1.200 2-1.100" fill="none" stroke="#A9C6F2" stroke-width=".9"/>
+<ellipse cx="9" cy="23.500" rx="2.700" ry="1.900" fill="#3E9B46"/><path d="M7.200 23c.5-.7 1.400-1 2.200-.9" fill="none" stroke="#B4E2B6" stroke-width=".9"/>
+<path d="M30.500 1.500c.8.800.6 2-.2 3L20 16.500l-3-2.700L27.500 2.200c.9-.9 2.200-1.500 3-.7Z" fill="url(#paint-32-12)" stroke="url(#paint-32-11)" stroke-linejoin="round"/>
+<path d="M17 13.800l3 2.700-2.500 2.700-3-2.700Z" fill="url(#paint-32-13)" stroke="#4F4A3E" stroke-linejoin="round"/>
+<path d="M14.500 16.500l3 2.700c-.7 2.600-3.500 3.800-7 3.300 1.800-1 1.700-4.700 4-6Z" fill="#C8372D" stroke="#6E1510" stroke-linejoin="round"/>
+<path d="M14.700 17.700c-1.200.9-1.500 2.400-2 3.500" fill="none" stroke="#F0A095" stroke-width=".9"/>
+</svg>

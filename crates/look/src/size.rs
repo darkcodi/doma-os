@@ -49,7 +49,7 @@ sizes! {
         software: SoftwareSize, changes: ChangesSize, history: HistorySize, diff: DiffSize, terminal: TerminalSize, settings: SettingsSize,
         solitaire: SolitaireSize,
         panel: PanelSize, sheets: SheetsSize, sign_in: SignInSize, calculator: CalculatorSize, events: EventsSize, open: OpenSize,
-        system: SystemSize, devices: DevicesSize, minesweeper: MinesweeperSize,
+        system: SystemSize, devices: DevicesSize, minesweeper: MinesweeperSize, paint: PaintSize,
     }
     /// Solitaire.
     SolitaireSize {
@@ -200,6 +200,10 @@ sizes! {
     /// Signing in and the lock screen.
     SignInSize {
         window: [f32; 2], banner: f32, padding: [f32; 4], label: f32, line_gap: f32, language: [f32; 2], button: f32,
+    }
+    /// Paint.
+    PaintSize {
+        tool: f32, options: [f32; 2], line: f32, color: f32, chosen: [f32; 2], bar: f32, mixer: [f32; 2], strip: f32,
     }
     /// Calculator.
     CalculatorSize {
