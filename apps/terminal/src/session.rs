@@ -130,7 +130,7 @@ impl Session {
         let term = Arc::new(FairMutex::new(term));
         let colors: Colors = Arc::new(Mutex::new(screen::answers(palette.clone())));
         let way = feed::start(shell, room, term.clone(), ear.clone(), colors.clone())?;
-        Ok(Session {
+        let session = Session {
             number,
             term,
             ear,
@@ -152,7 +152,10 @@ impl Session {
             link: RefCell::default(),
             unfinished: RefCell::default(),
             held: RefCell::default(),
-        })
+        };
+        // It has a name from the first moment on.
+        session.look_inside();
+        Ok(session)
     }
 
     pub fn set(&self, settings: &Settings, palette: &Palette) {
