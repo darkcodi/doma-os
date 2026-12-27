@@ -237,15 +237,20 @@ pub fn about_view(about: &About, beside: &Beside, cx: &ViewCx) -> View {
     ];
     let facts = facts.into_iter().flat_map(|(what, is)| [text(what), is]);
 
-    // A name in bold, what it is now, and a button at the right.
+    // A name in bold, what it is now, and a button at the right. As long as nobody knows what it is, the name stands on
+    // the line of the button.
+    let look = cx.look();
+    let is_known = !about.build().0.is_empty();
     let source = |name: &str, now: [View; 2], change: &str| {
-        let now = row(now).gap(0.0);
-        row([
-            column([text(name).strong(), now]).grow(),
-            button(change, "Change…"),
-        ])
-        .align(Align::Start)
-        .gap(10.0)
+        let name = text(name).strong();
+        let words = match is_known {
+            true => column([name, row(now).gap(0.0)]),
+            false => column([name.height(look.size.control)])
+                .min_height(2.0 * look.text(Type::Body).line),
+        };
+        row([words.grow(), button(change, "Change…")])
+            .align(Align::Start)
+            .gap(10.0)
     };
     let mut sources = Vec::new();
     if let Some(trouble) = about.trouble() {
@@ -918,7 +923,8 @@ pub fn question_view(about: &About, question: &Question, cx: &ViewCx) -> View {
                 )
                 .disabled(*taking)
                 .grow(),
-                text(size(file.size)),
+                // In the type of the check box, so that the words of both stand on one line.
+                text(size(file.size)).text(Type::Control),
             ])
             .height(cx.look().size.row)
             .paddings(0.0, 5.0, 0.0, 3.0)
