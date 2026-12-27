@@ -136,7 +136,7 @@ impl Explorer {
         self.apply(paths, changes);
     }
 
-    fn apply(&mut self, paths: &[PathBuf], changes: Vec<Change>) {
+    pub(super) fn apply(&mut self, paths: &[PathBuf], changes: Vec<Change>) {
         if !changes.is_empty() {
             let names: Vec<String> = paths.iter().map(|path| name_of(path)).collect();
             self.ask(Ask::Apply {

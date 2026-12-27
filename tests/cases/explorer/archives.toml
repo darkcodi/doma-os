@@ -1,0 +1,84 @@
+# docs/DESIGN.md, "Explorer": Compress makes a ZIP, a double-click extracts it, and Undo takes both back.
+schema = 1
+title = "A folder becomes a ZIP, comes out of it again, and Undo takes that back"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["bash", "-c", "mkdir -p ~/Documents/Trip && echo Harbor > ~/Documents/Trip/first.txt && echo Lake > ~/Documents/Trip/second.txt"]
+
+[[step]]
+do = "run"
+command = ["explorer", "~/Documents"]
+wait-ready = true
+
+[[step]]
+do = "click"
+target = { window = "explorer", name = "Trip" }
+button = "right"
+
+[[step]]
+do = "click"
+target = { id = "explorer.compress" }
+
+# Its name is a field, as that of a new folder.
+[[step]]
+do = "wait"
+target = { id = "explorer.rename.name" }
+until = { focused = true }
+timeout-ms = 20000
+
+[[step]]
+do = "type"
+text = "Summer"
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[step]]
+do = "file"
+path = "~/Documents/Summer.zip"
+exists = true
+timeout-ms = 10000
+
+# The first time, a double-click asks.
+[[step]]
+do = "open"
+target = { window = "explorer", name = "Summer.zip" }
+
+[[step]]
+do = "wait"
+target = { id = "alert.text" }
+until = { name = "Extract Summer.zip here?" }
+timeout-ms = 10000
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[step]]
+do = "file"
+path = "~/Documents/Trip 2/second.txt"
+contains = "Lake"
+timeout-ms = 20000
+
+[[step]]
+do = "wait"
+target = { window = "explorer", name = "Trip 2" }
+timeout-ms = 10000
+
+[[step]]
+do = "press"
+keys = "Alt+Z"
+
+[[expect]]
+do = "file"
+path = "~/Documents/Trip 2"
+exists = false
+timeout-ms = 10000
+
+[[expect]]
+do = "file"
+path = "~/Documents/Trip/first.txt"
+contains = "Harbor"

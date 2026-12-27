@@ -16,6 +16,8 @@ pub(super) enum Then {
     SetFiles(Vec<PathBuf>, bool),
     Software(Option<String>),
     Trash(Vec<PathBuf>),
+    /// This archive, and every later one with a double-click.
+    Extract(PathBuf),
     /// Exactly these, and nothing that came in since the question.
     Erase(Vec<Trashed>),
     EraseCleared(Vec<String>),
@@ -90,11 +92,19 @@ pub struct Rename {
     pub busy: bool,
 }
 
-/// The question for the password of a drive.
+/// What has a password.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Locked {
+    /// By its ID.
+    Drive(String),
+    /// And the folder it is extracted to.
+    Archive { archive: PathBuf, into: PathBuf },
+}
+
+/// The question for the password of a drive or an archive.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Unlock {
-    /// The drive's ID, and what it is called.
-    pub drive: String,
+    pub what: Locked,
     pub title: String,
     pub password: Password,
     /// Why the last one didn't work.
@@ -155,6 +165,7 @@ impl Explorer {
             }
             Then::Software(app) => self.ask(Ask::Software(app)),
             Then::Trash(paths) => self.throw_away(parent.as_deref(), paths),
+            Then::Extract(archive) => self.extract_from_now_on(archive, parent.as_deref()),
             Then::Erase(items) => self.erase(items),
             Then::EraseCleared(ids) => self.ask(Ask::EraseCleared(ids)),
             Then::EraseFiles(paths) => self.erase_files(parent.as_deref(), paths),
@@ -214,6 +225,9 @@ impl Explorer {
                 return self.sorry(&name, text, &sentence(&why));
             }
         };
+        if crate::kinds::is_archive(&name) {
+            return self.open_archive(path);
+        }
         let app = match kind {
             Kind::Model => Some(("Blender", "blender")),
             Kind::Table | Kind::Document | Kind::Slides => Some(("LibreOffice", "libreoffice")),
@@ -249,7 +263,7 @@ impl Explorer {
             return;
         }
         let what = Show::Unlock(Unlock {
-            drive: drive.id.clone(),
+            what: Locked::Drive(drive.id.clone()),
             title: drive.title(),
             password: Password::default(),
             problem: None,
@@ -269,11 +283,15 @@ impl Explorer {
         match id {
             "unlock.open" if !unlock.password.is_empty() && !unlock.busy => {
                 unlock.busy = true;
-                let ask = Ask::Unlock {
-                    drive: unlock.drive.clone(),
-                    password: unlock.password.clone(),
-                };
-                self.ask(ask);
+                let password = unlock.password.clone();
+                match unlock.what.clone() {
+                    Locked::Drive(drive) => self.ask(Ask::Unlock { drive, password }),
+                    Locked::Archive { archive, into } => {
+                        let parent = self.window(key).and_then(|window| window.parent.clone());
+                        self.close(key);
+                        self.extract(archive, into, Some(password), parent.as_deref());
+                    }
+                }
             }
             "unlock.cancel" => self.close(key),
             _ => {}
@@ -282,7 +300,9 @@ impl Explorer {
 
     pub(super) fn unlocked(&mut self, drive: &str, result: Result<(), String>) {
         let Some(key) = self.windows.iter().find_map(|window| match &window.what {
-            Show::Unlock(unlock) if unlock.drive == drive => Some(window.key.clone()),
+            Show::Unlock(unlock) if unlock.what == Locked::Drive(drive.into()) => {
+                Some(window.key.clone())
+            }
             _ => None,
         }) else {
             return;

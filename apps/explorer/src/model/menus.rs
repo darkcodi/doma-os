@@ -262,6 +262,7 @@ impl Explorer {
             "Open in Terminal",
             "",
         ));
+        items.extend(self.extract_items(key));
         let states: Vec<(Lasting, Repo)> = chosen
             .iter()
             .map(|entry| folder.state_of(&entry.name))
@@ -307,6 +308,7 @@ impl Explorer {
             Item::line(),
             Item::new("explorer.rename", "Rename", ""),
             Item::new("explorer.duplicate", "Duplicate", ""),
+            Item::new("explorer.compress", "Compress", ""),
             Item::new("explorer.move-to-trash", "Move to Trash", ""),
             Item::line(),
             Item::new("explorer.properties", "Properties", ""),

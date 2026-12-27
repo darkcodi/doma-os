@@ -22,6 +22,10 @@ pub enum WorkKind {
     Send,
     /// For good.
     Erase,
+    /// Out of an archive.
+    Extract,
+    /// Into a ZIP.
+    Compress,
 }
 
 /// Something that copies or moves files right now.
@@ -76,6 +80,8 @@ impl Job {
             WorkKind::Trash => format!("Move {what} to the Trash"),
             WorkKind::Send => format!("Send {what} to {}", self.device.name),
             WorkKind::Erase => format!("Erase {what}"),
+            WorkKind::Extract => format!("Extract {what}"),
+            WorkKind::Compress => format!("Compress {what}"),
         }
     }
 
@@ -99,6 +105,11 @@ impl Job {
     /// The line below the bar.
     pub fn amount(&self) -> String {
         let p = &self.progress;
+        if !p.counting && p.files == 0 && p.files_done > 0 {
+            // A tar doesn't say how many there are.
+            let files = words::counted(p.files_done, "file", "files");
+            return format!("{files} so far");
+        }
         if p.counting || p.files == 0 {
             return String::new();
         }
@@ -765,6 +776,9 @@ impl Explorer {
         if work.undoes.is_some() || work.whence == Whence::Undo {
             return None;
         }
+        if matches!(work.kind, WorkKind::Extract | WorkKind::Compress) {
+            return Self::made(work.kind, done);
+        }
         // What was merged can't be told apart any more.
         let is_new = |(_, to): &(PathBuf, PathBuf)| !done.merged.contains(to);
         if !done.merged.is_empty() {
@@ -812,6 +826,8 @@ impl Explorer {
         let Some(work) = self.works.remove(&id) else {
             return;
         };
+        let took_long = |window: &Window| matches!(window.what, Show::Progress(work) if work == id);
+        let took_long = self.windows.iter().any(took_long);
         self.windows.retain(
             |window| !matches!(window.what, Show::Question(w) | Show::Progress(w) if w == id),
         );
@@ -854,8 +870,22 @@ impl Explorer {
                     self.entries_leave(path);
                 }
             }
+            WorkKind::Extract => self.copies_stay_closed(done.landed.clone()),
+            WorkKind::Compress => {
+                if let Some((_, zip)) = done.landed.first() {
+                    // Its name can be typed at once, as that of a new folder. Later on, nobody expects a field to open.
+                    if let Some(key) = work.parent.clone().filter(|_| !took_long) {
+                        self.new_item = Some((key, zip.clone()));
+                    }
+                    let items = done.landed.iter().map(|(item, _)| item.clone());
+                    self.zip_stays_closed(&items.collect::<Vec<_>>(), zip);
+                }
+            }
             // That ends with `has_sent`.
             WorkKind::Send => return,
+        }
+        if let Some((archive, why)) = done.refused.clone() {
+            return self.was_refused(&work, archive, why);
         }
         if work.whence == Whence::Clipboard {
             self.clip = None;
@@ -905,9 +935,10 @@ impl Explorer {
                 true => format!("{} stayed where {they}.", words::those(&work.names)),
                 false => "Not everything went as planned.".into(),
             };
+            let made = super::undo::was_made(words.unwrap_or_default());
             let changed =
-                "it was changed after it was copied. It is in the Trash, with the changes";
-            let changed = done.changed.iter().map(|path| (path, changed));
+                format!("it was changed after it was {made}. It is in the Trash, with the changes");
+            let changed = done.changed.iter().map(|path| (path, changed.as_str()));
             let notes = done.notes.iter().map(|(path, why)| (path, why.as_str()));
             let notes: Vec<String> = notes
                 .chain(changed)

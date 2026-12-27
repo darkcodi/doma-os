@@ -5,10 +5,12 @@
 //! doma-explorer --desktop
 //! ```
 //!
-//! The second one is a part of the session: it shows the wallpaper and the icons on it.
+//! The second one is a part of the session: it shows the wallpaper and the icons on it. With `--archive`, it is the helper that
+//! Explorer starts for one archive, see [`archive`].
 //!
 //! There is one Explorer in a session. A second one hands over what it should open, and ends.
 
+use doma_explorer::disk::archive;
 use doma_explorer::home::Home;
 use doma_explorer::outside::bus::hand_over;
 use doma_explorer::view::{APP, DESKTOP, ExplorerApp, RealWorld};
@@ -17,6 +19,9 @@ use std::process::ExitCode;
 
 fn main() -> ExitCode {
     let names: Vec<String> = std::env::args().skip(1).collect();
+    if names.first().is_some_and(|name| name == archive::HELPER) {
+        return archive::help();
+    }
     let names: Vec<String> = names.iter().map(|name| absolute(name)).collect();
     let desktop = names.iter().any(|name| name == DESKTOP);
     let Some(home) = home() else {

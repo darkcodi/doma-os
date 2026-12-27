@@ -325,7 +325,7 @@ pub fn choose(files: &Explorer, shown: &Window, cx: &ViewCx) -> View {
         .iter()
         .map(|path| crate::home::name_of(path))
         .collect();
-    let does = if choose.copy { "Copy" } else { "Move" };
+    let does = choose.bring.words();
     let words = format!("{does} {} to this folder:", crate::words::those(&names));
     column([
         label("choose.text", words).wrapped(),

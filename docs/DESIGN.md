@@ -230,6 +230,12 @@ You have the last word, even about your SSH keys.
 
 A choice for always is part of your [profile](PROFILES.md#which-app-opens-a-file), so your other computers do the same, and so do other programs, such as Firefox. Without a choice, texts open with Notepad and pictures with the Picture Viewer, and everything else with the first app that says it can. If there is none, Explorer leads to Software.
 
+**Archives.** **Extract here** makes a folder beside the archive, with its name. If there is just one folder or file in the archive, that is all you get, without a second folder around it. **Extract to…** asks for another place. **Compress** makes a ZIP of what is selected, and its name can be typed at once. All three show how far they are, can be stopped, and Undo takes them back. Explorer extracts ZIP, 7z, tar, and what gzip, xz, zstd and bzip2 have packed, and asks for a password where there is one. RAR is the format of one company. Explorer doesn't know it, says so and leads to Software.
+
+A double-click on an archive does the same as **Extract here**, unless an app is there that opens archives. The first time, Explorer asks. An archive is never shown as if it were a folder.
+
+Archives can come from anybody. So nothing is written outside of the new folder and nothing is replaced. What would lead outside, devices and names that no file can have are left out, and a message names them. An archive that would fill the disk ends before that. [Security](SECURITY.md#archives) says more.
+
 **Send to.** If this computer is connected to [Tailscale](#tailscale), the menu of a file has **Send to** with your other devices that are online. Several files can go at once, with the same progress as copying. Tailscale only sends files, so for a folder the menu says that. If something didn't arrive, a message says what and why.
 
 Files from your other devices land in Downloads. A balloon says so, and a click on it shows the file. Nothing there is ever replaced: the second `notes.txt` is called `notes 2.txt`. Tailscale doesn't tell which device a file came from, so Doma can't say it either.

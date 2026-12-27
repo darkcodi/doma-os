@@ -4,6 +4,7 @@
 //! the world answers ([`Explorer::news`]). It says what it wants from the world with [`Explorer::asks`]. Nothing in here waits,
 //! reads a clock or touches a disk, so every order of events can be played through in a test.
 
+mod archives;
 mod ask;
 mod choose;
 mod columns;
@@ -24,10 +25,10 @@ mod undo;
 mod work;
 
 pub use ask::*;
-pub use choose::Choose;
+pub use choose::{Bring, Choose};
 pub use columns::{COLUMNS, ColumnOf};
 pub use desk::{DESK, Fixed, Thing};
-pub use dialogs::{Alert, AlertButton, Rename, Unlock};
+pub use dialogs::{Alert, AlertButton, Locked, Rename, Unlock};
 pub use folder::{
     Around, Folder, Look, MOST_FOUND, Persistence, Reading, Row, Sort, View, natural,
 };
@@ -288,11 +289,14 @@ impl Explorer {
                 .map(|place| self.name_of_place(&place))
                 .unwrap_or_default(),
             Show::Properties(properties) => self.title_of_properties(properties),
-            Show::Choose(choose) => choose.title().into(),
+            Show::Choose(choose) => choose.title(),
             Show::OpenWith(_) => "Open With".into(),
             Show::Include(include) => format!("Include {}", include.name()),
             Show::Alert(alert) => alert.title.clone(),
-            Show::Unlock(unlock) => format!("Open {}", unlock.title),
+            Show::Unlock(unlock) => match unlock.what {
+                Locked::Drive(_) => format!("Open {}", unlock.title),
+                Locked::Archive { .. } => format!("Extract {}", unlock.title),
+            },
             Show::Progress(work) | Show::Question(work) => {
                 self.works.get(work).map(Work::title).unwrap_or_default()
             }
@@ -801,8 +805,15 @@ impl Explorer {
             "explorer.duplicate" => self.duplicate(key),
             "explorer.move-to-trash" | "explorer.delete" => self.trash_chosen(key),
             "explorer.erase" => self.ask_to_erase(key),
-            "explorer.copy-to" | "explorer.copy-to-folder" => self.choose_folder(key, true),
-            "explorer.move-to" | "explorer.move-to-folder" => self.choose_folder(key, false),
+            "explorer.copy-to" | "explorer.copy-to-folder" => {
+                self.choose_folder(key, Bring::Copy);
+            }
+            "explorer.move-to" | "explorer.move-to-folder" => {
+                self.choose_folder(key, Bring::Move);
+            }
+            "explorer.extract-here" => self.extract_here(key),
+            "explorer.extract-to" => self.choose_folder(key, Bring::Extract),
+            "explorer.compress" => self.compress(key),
             "explorer.properties" => self.show_properties(key),
             "explorer.cut" => self.take(key, true),
             "explorer.copy" => self.take(key, false),

@@ -4,13 +4,14 @@
 //! called where windows are drawn.
 
 use super::apps::Apps;
+use crate::disk::archive::{self, Made, Refused};
 use crate::disk::back::{self, Like, Thing};
 use crate::disk::transfer::{self, Answer, Copied, Done, Order, Progress, Question, Talk, What};
 use crate::disk::trash::{Trash, Trashed};
 use crate::disk::watch::{Changes, Closeness, Watcher};
 use crate::disk::{self, Stop, Trouble, inspect, many, read};
 use crate::home::Home;
-use crate::model::{Ask, Astray, Facts, MOST_FOUND, News, Outcome};
+use crate::model::{Ask, Astray, Facts, MOST_FOUND, News, Outcome, Password};
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::fs;
@@ -19,7 +20,7 @@ use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
 /// How long the end of Explorer waits for copies to be taken back.
@@ -51,6 +52,7 @@ struct Inner {
     /// The list of folders to watch that was asked for last.
     watch_turn: AtomicU64,
     watch_done: Mutex<u64>,
+    helper: OnceLock<PathBuf>,
 }
 
 /// The way to a transfer that is going on.
@@ -118,7 +120,14 @@ impl Hands {
             guessing: Mutex::default(),
             watch_turn: AtomicU64::new(0),
             watch_done: Mutex::new(0),
+            helper: OnceLock::new(),
         }))
+    }
+
+    /// Has another program work on archives. A test isn't Explorer, so it names one.
+    pub fn helped_by(self, program: PathBuf) -> Self {
+        let _ = self.0.helper.set(program);
+        self
     }
 
     /// Says where drives are mounted.
@@ -273,6 +282,35 @@ impl Hands {
             Ask::TakeBack { work, things } => {
                 let (stop, answers) = hands.begin(work);
                 Box::new(move |tell| hands.take_back(work, things, stop, answers, tell))
+            }
+            Ask::Extract {
+                work,
+                archive,
+                into,
+                password,
+            } => {
+                let (stop, answers) = hands.begin(work);
+                Box::new(move |tell| {
+                    let password = password.as_ref().map(Password::reveal);
+                    let from = vec![archive.clone()];
+                    hands.make(work, from, stop, answers, tell, &|program, line| {
+                        archive::unpack(&archive, &into, password, program, line)
+                    });
+                })
+            }
+            Ask::Compress {
+                work,
+                items,
+                into,
+                name,
+            } => {
+                let (stop, answers) = hands.begin(work);
+                Box::new(move |tell| {
+                    let from = items.clone();
+                    hands.make(work, from, stop, answers, tell, &|program, line| {
+                        archive::pack(&items, &into, name.as_ref(), program, line)
+                    });
+                })
             }
             Ask::Finish(work) => Box::new(move |tell| {
                 let Some(held) = lock(&hands.held).remove(&work) else {
@@ -500,6 +538,49 @@ impl Inner {
             }
         }
         self.is_over(work);
+        tell(News::Transferred { work, done });
+    }
+
+    /// Extracts or compresses `from`. What came of it is one file or folder.
+    fn make(
+        &self,
+        work: u64,
+        from: Vec<PathBuf>,
+        stop: Stop,
+        answers: Receiver<(Answer, bool)>,
+        tell: &dyn Fn(News),
+        make: &dyn Fn(&Path, &mut dyn Talk) -> Result<Made, Refused>,
+    ) {
+        let mut line = Line {
+            work,
+            tell,
+            stop,
+            answers,
+        };
+        // This program once more. By its file it could be another one, after an update.
+        let program = self.helper.get();
+        let program = program.map_or(Path::new("/proc/self/exe"), PathBuf::as_path);
+        let made = make(program, &mut line);
+        self.is_over(work);
+        let done = match made {
+            Ok(made) => Outcome {
+                like: Like::now(&made.path)
+                    .map(|like| (made.path.clone(), like))
+                    .into_iter()
+                    .collect(),
+                landed: from
+                    .into_iter()
+                    .map(|from| (from, made.path.clone()))
+                    .collect(),
+                notes: made.notes,
+                ..Outcome::default()
+            },
+            Err(why) => Outcome {
+                stopped: why == Refused::Stopped,
+                refused: from.into_iter().next().map(|from| (from, why)),
+                ..Outcome::default()
+            },
+        };
         tell(News::Transferred { work, done });
     }
 

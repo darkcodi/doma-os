@@ -153,7 +153,10 @@ impl Explorer {
                     into: match work.kind {
                         WorkKind::Trash | WorkKind::Erase => String::new(),
                         WorkKind::Send => work.device.name.clone(),
-                        WorkKind::Copy | WorkKind::Move => self.home.key(&work.into),
+                        WorkKind::Copy
+                        | WorkKind::Move
+                        | WorkKind::Extract
+                        | WorkKind::Compress => self.home.key(&work.into),
                     },
                     unfinished: work
                         .progress
@@ -236,14 +239,21 @@ impl Explorer {
         };
         let (does, done) = match work.kind {
             WorkKind::Copy => ("Copy", "copied"),
+            WorkKind::Extract => ("Extract", "extracted"),
+            WorkKind::Compress => ("Compress", "compressed"),
             _ => ("Move", "moved"),
         };
+        let makes = matches!(work.kind, WorkKind::Extract | WorkKind::Compress);
         let text = match work.names.as_slice() {
+            [one] if makes => format!("{one} wasn't {done}."),
+            _ if makes => format!("The {} items weren't {done}.", work.names.len()),
             [one] => format!("{one} wasn't {done} to {place}."),
             _ => format!("Not everything was {done} to {place}."),
         };
         let rest = match work.kind {
             WorkKind::Copy => "The originals are as they were. Copy what is missing once more.",
+            WorkKind::Extract => "The archive is as it was. Extract it once more.",
+            WorkKind::Compress => "The originals are as they were. Compress them once more.",
             _ => "What isn't there yet is still where it was. Move it once more.",
         };
         self.ask(Ask::CleanUp { into, unfinished });

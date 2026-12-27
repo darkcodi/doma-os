@@ -44,12 +44,15 @@ impl World for Fake {
         let sender = cx.sender();
         let data = self.home.path().join(".local/share");
         let changed = move |changes| sender.send(Msg::News(News::Changed(changes)));
-        self.hands = Some(Hands::new(
-            self.home.clone(),
-            &data,
-            common::apps_in(self.home.path()),
-            changed,
-        ));
+        self.hands = Some(
+            Hands::new(
+                self.home.clone(),
+                &data,
+                common::apps_in(self.home.path()),
+                changed,
+            )
+            .helped_by(env!("CARGO_BIN_EXE_doma-explorer").into()),
+        );
     }
 
     fn drives(&self, _: Vec<PathBuf>) {}
@@ -280,6 +283,7 @@ fn home_looks_like_the_mock() {
             "",
             "Rename",
             "Duplicate",
+            "Compress",
             "Move to Trash",
             "",
             "Properties",
@@ -552,6 +556,34 @@ fn the_keyboard_picks_single_files() {
         s.press(if shape == "details" { "Down" } else { "Right" });
         assert_eq!(chosen(&s), ["Downloads"]);
     }
+}
+
+#[test]
+fn an_archive_can_be_extracted_from_its_menu() {
+    let mut s = home("archives");
+    let locked = include_bytes!("data/locked.zip");
+    fs::write(s.home.join("plan.zip"), locked).unwrap();
+    s.press("F5");
+    s.app.right_click("explorer.item.plan.zip");
+    s.app.wait();
+    s.look("menu");
+    s.click("explorer.extract-here");
+    assert_eq!(s.app.windows()[1].title, "Extract plan.zip");
+    s.look("password");
+    s.app.type_text("harbor");
+    s.press("Return");
+    assert!(s.home.join("plan.txt").exists());
+    assert_eq!(s.app.windows().len(), 1);
+    s.menu("explorer.item.plan.zip", "explorer.extract-to");
+    s.look("to");
+    s.press("Escape");
+
+    // The name of a new one can be typed at once.
+    s.menu("explorer.item.Documents", "explorer.compress");
+    s.look("name");
+    s.app.type_text("Papers");
+    s.press("Return");
+    assert!(s.home.join("Papers.zip").exists());
 }
 
 #[test]

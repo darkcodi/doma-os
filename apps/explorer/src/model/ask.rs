@@ -1,5 +1,6 @@
 //! What the model wants from the world, and what the world has to say.
 
+use crate::disk::archive::Refused;
 use crate::disk::back::{Like, Older, Thing};
 use crate::disk::drives::Drive;
 use crate::disk::inspect::Found;
@@ -85,6 +86,20 @@ pub enum Ask {
     EraseFiles {
         work: u64,
         items: Vec<(PathBuf, Vec<PathBuf>)>,
+    },
+    /// Unpacks an archive into a new folder in this one. Shows progress and can be stopped, and so does the next one.
+    Extract {
+        work: u64,
+        archive: PathBuf,
+        into: PathBuf,
+        password: Option<Password>,
+    },
+    /// Makes a ZIP of these.
+    Compress {
+        work: u64,
+        items: Vec<PathBuf>,
+        into: PathBuf,
+        name: String,
     },
     /// Removes the originals that a transfer has held back.
     Finish(u64),
@@ -505,4 +520,6 @@ pub struct Outcome {
     /// Originals wait for [`Ask::Finish`].
     pub held: bool,
     pub stopped: bool,
+    /// Why nothing came out of [`Ask::Extract`] or [`Ask::Compress`], and the archive.
+    pub refused: Option<(PathBuf, Refused)>,
 }

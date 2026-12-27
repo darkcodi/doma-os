@@ -346,7 +346,8 @@ impl Stage {
             move |changes| {
                 let _ = changed.send(News::Changed(changes));
             },
-        );
+        )
+        .helped_by(env!("CARGO_BIN_EXE_doma-explorer").into());
         let mut stage = Stage {
             dir,
             apps,

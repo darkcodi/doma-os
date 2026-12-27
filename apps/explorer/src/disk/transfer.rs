@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 /// How much is copied before the next look at whether somebody has stopped it.
 const BLOCK: usize = 4 << 20;
 /// How often progress is told. More than a display shows would only cost time.
-const EVERY: Duration = Duration::from_millis(50);
+pub(super) const EVERY: Duration = Duration::from_millis(50);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum What {

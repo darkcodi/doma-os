@@ -191,6 +191,9 @@ const ENDINGS: &[(&str, Kind, &str)] = &[
     ("tar", Kind::Archive, "application/x-tar"),
     ("gz", Kind::Archive, "application/gzip"),
     ("tgz", Kind::Archive, "application/x-compressed-tar"),
+    ("txz", Kind::Archive, "application/x-xz-compressed-tar"),
+    ("tzst", Kind::Archive, "application/x-zstd-compressed-tar"),
+    ("tbz2", Kind::Archive, "application/x-bzip2-compressed-tar"),
     ("xz", Kind::Archive, "application/x-xz"),
     ("zst", Kind::Archive, "application/zstd"),
     ("bz2", Kind::Archive, "application/x-bzip2"),
@@ -245,6 +248,11 @@ pub fn kind_of(name: &str, runs: bool) -> Kind {
     } else {
         Kind::Other
     }
+}
+
+/// Whether Explorer offers to extract this. RAR is one of them, although Doma can't: then it says why.
+pub fn is_archive(name: &str) -> bool {
+    by_ending(name).is_some_and(|(ending, kind, _)| *kind == Kind::Archive && *ending != "doma")
 }
 
 /// The MIME type by name, for finding the app that opens it. `head` is the beginning of the file.
@@ -322,6 +330,16 @@ mod tests {
         }
         assert_eq!(kind_of("render", true), Kind::Program);
         assert_eq!(kind_of("render.py", true), Kind::Text);
+    }
+
+    #[test]
+    fn archives_are_offered_to_be_extracted() {
+        for name in ["a.zip", "b.TAR.GZ", "c.tgz", "d.7z", "e.rar", "f.txt.xz"] {
+            assert!(is_archive(name), "{name}");
+        }
+        for name in ["a.doma", "b.docx", "zip", ".zip", "c.iso"] {
+            assert!(!is_archive(name), "{name}");
+        }
     }
 
     #[test]

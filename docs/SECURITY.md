@@ -163,6 +163,23 @@ A crash also leaves the memory and the environment of an app on the disk, with w
 
 Text in the journal comes from any program. Event Viewer takes characters out that could hide something or turn the direction of writing, cuts a line after 4 KB, and opens no links. A line belongs to a log by what the journal itself knows about its writer, so an app can't write itself into Security.
 
+## Archives
+
+An archive from the internet can say anything about itself. Explorer has one rule for each of its tricks:
+
+| What an archive can try | What happens |
+| --- | --- |
+| Names with `..`, and links that lead outside, also several of them together | Left out, and named in a message. The kernel checks every path |
+| Writing a file through a link | Links are made last, when everything else is written |
+| A path from the root, such as `/etc/passwd` | It begins in the new folder |
+| Two files with one name, or a file where a folder should be | The second one gets a number, or is left out. Nothing is replaced |
+| Devices, and programs that run as somebody else | Devices are left out, and that right is taken away |
+| Names that are too long, or have letters that nobody sees | Left out, or with `_` in place of those letters |
+| A few kilobytes that become petabytes, or millions of files | It ends while 5% of the disk, at most 512 MB, are still free, and after 2,000,000 files |
+| Mistakes in the libraries that read it | It is read in a process of its own, with a limit for its memory. If that ends, Explorer goes on |
+
+Until everything is there, it is in a hidden folder. **Cancel** ends the process and removes that folder. The libraries are all written in Rust. The process isn't in a sandbox, so a mistake that lets an archive run code would have the rights of Explorer.
+
 ## Agents and tests
 
 Each agent task runs in a sandbox together with its test processes. It gets its own home folder, compositor, message bus, clipboard, browser profile and input devices. It can't reach the host's input devices, session sockets or credentials, and Git metadata is managed from outside.

@@ -4,7 +4,7 @@ use super::window::{Extra, app_icon};
 use crate::disk::transfer::{Question, Side};
 use crate::home::name_of;
 use crate::model::{
-    Alert, COMPUTER, Explorer, Include, OpenWith, Show, Unlock, Window, Work, WorkKind,
+    Alert, COMPUTER, Explorer, Include, Locked, OpenWith, Show, Unlock, Window, Work, WorkKind,
 };
 use crate::words::{self, Now};
 use doma_toolkit::*;
@@ -198,10 +198,20 @@ fn unlock_view(unlock: &Unlock, _: &ViewCx) -> View {
     dialog(
         "key",
         [
-            paragraph(format!(
-                "{} is encrypted. Type its password to open it.",
-                unlock.title
-            ))
+            paragraph(match unlock.what {
+                Locked::Drive(_) => {
+                    format!(
+                        "{} is encrypted. Type its password to open it.",
+                        unlock.title
+                    )
+                }
+                Locked::Archive { .. } => {
+                    format!(
+                        "{} has a password. Type it to extract the files.",
+                        unlock.title
+                    )
+                }
+            })
             .id("unlock.text"),
             password_field("unlock.password", unlock.password.reveal())
                 .name("Password")
@@ -224,12 +234,17 @@ fn on_its_way(work: &Work) -> View {
         WorkKind::Trash => "trash",
         WorkKind::Erase => "delete",
         WorkKind::Send => work.device.icon,
-        WorkKind::Copy | WorkKind::Move => "folder",
+        WorkKind::Copy | WorkKind::Move | WorkKind::Extract => "folder",
+        WorkKind::Compress => "archive",
+    };
+    let from = match work.kind {
+        WorkKind::Extract => "archive",
+        _ => "folder-open",
     };
     const WAY: f32 = 236.0;
     let at = 34.0 + (WAY - 100.0) * f32::from(work.percent().min(100)) / 100.0;
     stack([
-        icon("folder-open", 32.0).at(0.0, 4.0),
+        icon(from, 32.0).at(0.0, 4.0),
         icon(to, 32.0).at(WAY - 32.0, 4.0),
         icon("file", 32.0).at(at.round(), 0.0),
     ])
@@ -243,6 +258,8 @@ fn progress(work: &Work, _: &ViewCx) -> View {
         WorkKind::Copy => "Copying",
         WorkKind::Move => "Moving",
         WorkKind::Send => "Sending",
+        WorkKind::Extract => "Extracting",
+        WorkKind::Compress => "Compressing",
     };
     column([
         row([on_its_way(work)]).margins(0.0, 0.0, 6.0, 0.0),
@@ -268,6 +285,8 @@ fn question(work: &Work, cx: &ViewCx) -> View {
     let now = Now(cx.now().clone());
     let doing = match work.kind {
         WorkKind::Copy => "copied",
+        // They ask nothing on their way.
+        WorkKind::Extract | WorkKind::Compress => "read",
         WorkKind::Move | WorkKind::Trash => "moved",
         WorkKind::Send => "sent",
         WorkKind::Erase => "erased",

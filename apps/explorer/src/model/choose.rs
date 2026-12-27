@@ -1,19 +1,37 @@
-//! **Copy to** and **Move to**: a small window with the tree of folders, to choose one.
+//! **Copy to**, **Move to** and **Extract to**: a small window with the tree of folders, to choose one.
 
 use super::*;
+
+/// What happens in the folder that is chosen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Bring {
+    Copy,
+    Move,
+    Extract,
+}
+
+impl Bring {
+    pub fn words(self) -> &'static str {
+        match self {
+            Bring::Copy => "Copy",
+            Bring::Move => "Move",
+            Bring::Extract => "Extract",
+        }
+    }
+}
 
 /// The question where something goes.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Choose {
-    pub copy: bool,
+    pub bring: Bring,
     pub paths: Vec<PathBuf>,
     /// The folder that is chosen.
     pub at: Place,
 }
 
 impl Choose {
-    pub fn title(&self) -> &'static str {
-        if self.copy { "Copy to" } else { "Move to" }
+    pub fn title(&self) -> String {
+        format!("{} to", self.bring.words())
     }
 
     /// Whether files can go there.
@@ -24,14 +42,14 @@ impl Choose {
         // Not into themselves, and a move to where they are changes nothing.
         let inside = self.paths.iter().any(|path| is_in(to, path));
         let here = self.paths.iter().any(|path| path.parent() == Some(to));
-        !inside && (self.copy || !here)
+        !inside && (self.bring != Bring::Move || !here)
     }
 }
 
 const KEY: &str = "choose";
 
 impl Explorer {
-    pub(super) fn choose_folder(&mut self, key: &str, copy: bool) {
+    pub(super) fn choose_folder(&mut self, key: &str, bring: Bring) {
         let paths = self.chosen(key);
         let Some(at) = self.place(key).filter(|_| !paths.is_empty()) else {
             return;
@@ -54,7 +72,7 @@ impl Explorer {
         self.windows.push(Window {
             key: KEY.into(),
             parent: Some(key.to_owned()),
-            what: Show::Choose(Choose { copy, paths, at }),
+            what: Show::Choose(Choose { bring, paths, at }),
         });
         self.look_into_branches(KEY);
     }
@@ -77,8 +95,18 @@ impl Explorer {
                 let choose = choose.clone();
                 let parent = self.window(key).and_then(|window| window.parent.clone());
                 self.close(key);
-                if let Place::Folder(into) = choose.at {
-                    self.bring_into(parent.as_deref(), choose.paths, into, choose.copy);
+                let (Place::Folder(into), parent) = (choose.at, parent.as_deref()) else {
+                    return;
+                };
+                match choose.bring {
+                    Bring::Extract => {
+                        for archive in choose.paths {
+                            self.extract(archive, into.clone(), None, parent);
+                        }
+                    }
+                    bring => {
+                        self.bring_into(parent, choose.paths, into, bring == Bring::Copy);
+                    }
                 }
             }
             "choose.cancel" => self.close(key),

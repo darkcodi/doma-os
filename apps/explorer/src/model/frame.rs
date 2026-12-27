@@ -90,6 +90,9 @@ pub struct Habits {
     /// Which columns show, by their names, where that isn't as usual.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub columns_chosen: BTreeMap<String, bool>,
+    /// A double-click on an archive extracts it, and doesn't ask any more.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub extracts: bool,
 }
 
 impl Explorer {

@@ -12,6 +12,8 @@ use crate::words;
 const MOST: usize = 20;
 
 const NEW_FOLDER: &str = "Undo new folder";
+const EXTRACT: &str = "Undo extract";
+const COMPRESS: &str = "Undo compress";
 pub(super) const ERASING: &str = "Can't undo erasing";
 pub(super) const BRINGING_BACK: &str = "Can't undo bringing back";
 
@@ -28,6 +30,9 @@ pub(super) enum Done {
     Copied(Vec<Placed>),
     NewFolder(PathBuf),
     NewFile(PathBuf),
+    /// What came out of an archive, and an archive that was made.
+    Extracted(Placed),
+    Compressed(Placed),
     Trashed(Vec<Trashed>),
     /// Out of the Trash, and where it is now.
     PutBack(Vec<PathBuf>),
@@ -68,7 +73,12 @@ impl Explorer {
             Done::Trashed(files) => files.is_empty(),
             Done::RenamedAll(files) => files.is_empty(),
             Done::PutBack(files) => files.is_empty(),
-            Done::Renamed { .. } | Done::NewFolder(_) | Done::NewFile(_) | Done::Final(_) => false,
+            Done::Renamed { .. }
+            | Done::NewFolder(_)
+            | Done::NewFile(_)
+            | Done::Extracted(_)
+            | Done::Compressed(_)
+            | Done::Final(_) => false,
         };
         if empty {
             return;
@@ -128,6 +138,9 @@ impl Explorer {
                 self.take_back(WorkKind::Move, files, words, key);
             }
             Done::Copied(files) => self.take_back(WorkKind::Trash, files, words, key),
+            Done::Extracted(made) | Done::Compressed(made) => {
+                self.take_back(WorkKind::Trash, vec![made], words, key);
+            }
             Done::NewFolder(folder) => {
                 let new = Placed::new(folder, Some(Like::Empty));
                 self.take_back(WorkKind::Trash, vec![new], words, key);
@@ -239,7 +252,7 @@ impl Explorer {
                 "It is in the Trash, with everything in it.",
             ),
             [_] => (
-                format!("{text} was changed after it was copied."),
+                format!("{text} was changed after it was {}.", was_made(words)),
                 "It is in the Trash, with the changes.",
             ),
             _ => (
@@ -251,6 +264,15 @@ impl Explorer {
     }
 }
 
+/// How something got there that this takes back.
+pub(super) fn was_made(words: &str) -> &'static str {
+    match words {
+        EXTRACT => "extracted",
+        COMPRESS => "made",
+        _ => "copied",
+    }
+}
+
 impl Done {
     fn words(&self) -> &'static str {
         match self {
@@ -259,6 +281,8 @@ impl Done {
             Done::Copied(_) => "Undo copy",
             Done::NewFolder(_) => NEW_FOLDER,
             Done::NewFile(_) => "Undo new text file",
+            Done::Extracted(_) => EXTRACT,
+            Done::Compressed(_) => COMPRESS,
             Done::Trashed(_) => "Undo delete",
             Done::PutBack(_) => "Undo put back",
             Done::Final(why) => why,
@@ -268,7 +292,7 @@ impl Done {
 
 impl Placed {
     /// Something that was nowhere before.
-    fn new(to: PathBuf, like: Option<Like>) -> Self {
+    pub fn new(to: PathBuf, like: Option<Like>) -> Self {
         Placed {
             from: PathBuf::new(),
             to,
