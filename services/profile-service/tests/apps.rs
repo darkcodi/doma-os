@@ -8,6 +8,9 @@ use common::{
 };
 use doma_bus::types::{Incoming, Job, JobState, Pending, PendingState, Reach, Status, Version};
 use doma_profile::{Activation as Takes, Change, Computers};
+use doma_profile_service::builds::{self, Keys};
+use doma_profile_service::places::Places;
+use doma_profile_service::service::Loaded;
 use serde_json::{Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -810,6 +813,63 @@ async fn a_return_that_needs_a_restart_keeps_the_apps_back() {
     assert_eq!(version(&session.computer, "gimp"), from("gimp", '1'));
     session.computer.restart(&session.helper).await;
     has_apps_of(&session.computer, '2', &["gimp", "krita"]).await;
+}
+
+/// Where the service would note the system of the present profile.
+fn keys(computer: &Computer) -> Keys {
+    let places = Places {
+        home: computer.home(""),
+        profile: computer.home(".config/doma"),
+        state: computer.home(".local/state/doma"),
+        system: computer.outside("system"),
+        about: computer.outside("system.json"),
+        greeter: computer.outside("greeter"),
+        programs: computer.outside("build/bin"),
+        apps: computer.outside("apps/amber"),
+        profiles: computer.outside("profiles"),
+        firmware: computer.outside("efivars"),
+    };
+    let loaded = Loaded::read(&places).unwrap().unwrap();
+    let machine = builds::machine(&places, &loaded);
+    builds::keys(&places, &places.profile, &loaded.setup, &machine).unwrap()
+}
+
+/// Doma 0.2.1 notes a system by all of its apps. It has built the first one that leaves them out.
+#[tokio::test]
+async fn a_system_that_an_older_doma_has_built_is_found_with_other_apps() {
+    let mut session = Session::with(|computer| computer.write(LOCK, lock('1'))).await;
+    update(&mut session, '2').await;
+    session.activate().await;
+    session.commit("Two").await;
+    session.computer.stop().await;
+    let path = ".local/state/doma/systems.json";
+    let keys = keys(&session.computer);
+    let mut systems: Value = serde_json::from_str(&session.computer.read(path)).unwrap();
+    let noted = systems.as_object_mut().unwrap();
+    let ready = noted.remove(&keys.apart).unwrap();
+    noted.insert(keys.inside, ready);
+    session.computer.write(path, systems.to_string());
+    session.computer.start().await;
+    session.listener = session.computer.listen().await;
+
+    session.computer.apply(&[add("krita")]).await.unwrap();
+    session.computer.settled().await;
+    let krita = session.commit("Krita").await;
+    update(&mut session, '3').await;
+    session.activate().await;
+    session.commit("Three").await;
+    let all = versions(&session.computer).await;
+    assert_eq!(
+        (&*all[1].message, all[1].reach),
+        ("Krita", Reach::RightAway)
+    );
+    let calls = session.helper.calls().len();
+    session.visit(&krita).await;
+    let calls = session.helper.calls().split_off(calls);
+    assert_eq!(calls, ["prepare", "switch now"]);
+    let generations = session.helper.generations.lock().unwrap();
+    let systems: Vec<&str> = generations.iter().map(|one| &*one.system).collect();
+    assert_eq!(systems[0], systems[2]);
 }
 
 // While other work goes on.

@@ -883,6 +883,30 @@ fn note(places: &Places, keys: &Keys, ready: Ready) -> Result<()> {
     })
 }
 
+/// Doma 0.2.1 only knew systems with all apps in them, and has noted the first one that leaves them out like that. From now on, the
+/// running system is found whatever apps the profile has.
+fn adopt(service: &Service) -> Result<()> {
+    let places = &service.places;
+    let system = places.system.canonicalize();
+    let systems = systems(places);
+    let mut its = systems
+        .iter()
+        .filter(|(_, ready)| system.as_ref().is_ok_and(|system| ready.system == *system));
+    let (Some((key, ready)), None) = (its.next(), its.next()) else {
+        return Ok(());
+    };
+    if sets::maker(&ready.system).is_none() {
+        return Ok(());
+    }
+    let frozen = Snapshot::open(&places.snapshots(), &ready.snapshot)?;
+    let machine = machine(places, &*service.loaded()?);
+    let keys = keys(places, &frozen.folder, &frozen.setup, &machine)?;
+    match keys.inside == *key {
+        true => note(places, &keys, ready.clone()),
+        false => Ok(()),
+    }
+}
+
 /// Makes a system ready that was built earlier, with the snapshot that it was built from. A new one would lead to another
 /// system, although nothing in it differs.
 pub async fn once_more(
@@ -1229,6 +1253,9 @@ pub async fn running_generation(service: &Arc<Service>) -> Result<Option<Generat
 /// Sees to it that a version doesn't start next that the owner has taken back while it waited for a restart, with Undo,
 /// by hand or in any other way. Never ends.
 pub async fn follow(service: Arc<Service>) {
+    if let Err(failure) = service.apart(|service| adopt(service)).await {
+        tracing::info!("Nobody knows from what the running system was built: {failure}");
+    }
     let mut last = None;
     loop {
         match take_back_what_waits(&service, last.take()).await {
