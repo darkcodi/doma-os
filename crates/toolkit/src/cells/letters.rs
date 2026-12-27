@@ -175,7 +175,13 @@ impl TextEngine {
         look: &Look,
     ) -> Arc<RowPicture> {
         let mut own = std::mem::take(&mut self.cells);
-        if own.size != Some(place.size) || own.stamps.list.len() > MOST {
+        // Signs that nobody sees have no stamp, and there is no end of ways to put some together.
+        let known = own
+            .stamps
+            .list
+            .len()
+            .max(own.others.len() + own.joined.len());
+        if own.size != Some(place.size) || known > MOST {
             // Rows of the last picture have these letters still.
             own.stamps = Arc::default();
             own.plain = vec![[0; 128]; 4];
