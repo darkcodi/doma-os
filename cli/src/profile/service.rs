@@ -1,10 +1,11 @@
 //! Talks to the profile service, the only program that writes a profile.
 
+use super::words;
 use crate::error::{Error, Result, from_bus};
 use crate::output::note;
 use doma_bus::types::{
-    Answer, Applied, Folder, Incoming, Job, JobState, Opened, ShareRequest, ShareReview, Status,
-    Version, Visit,
+    Answer, Applied, Folder, Incoming, Job, JobState, Opened, Pending, PendingState, ShareRequest,
+    ShareReview, Status, Version, Visit,
 };
 use doma_bus::{PROFILE, ProfileProxy};
 use doma_profile::{Change, Setup};
@@ -13,6 +14,7 @@ use serde::de::DeserializeOwned;
 use std::fs::File;
 use std::io::{Seek, Write};
 use std::os::fd::AsFd;
+use zbus::proxy::OwnerChangedStream;
 
 pub struct Service {
     proxy: ProfileProxy<'static>,
@@ -148,6 +150,43 @@ impl Service {
         read(self.proxy.review_share(&request, words).await)
     }
 
+    /// Who has the name of the service, whenever that changes. `None` without a bus.
+    async fn owners(&self) -> Result<Option<OwnerChangedStream<'_>>> {
+        if !self.on_a_bus {
+            return Ok(None);
+        }
+        let owners = self.proxy.inner().receive_owner_changed().await;
+        owners.map(Some).map_err(|e| from_bus(&e))
+    }
+
+    /// Waits until no app of the set is on its way any more, and returns how things are then. One that nobody works on
+    /// doesn't come.
+    pub async fn when_apps_are_there(&self) -> Result<Status> {
+        let news = self.proxy.receive_status_changed().await;
+        let mut news = news.map_err(|e| from_bus(&e))?;
+        let mut owners = self.owners().await?;
+        let mut said = Vec::new();
+        loop {
+            let status = self.status().await?;
+            let coming = status.pending.iter().filter(|pending| {
+                pending.app_of_the_set().is_some() && pending.state == PendingState::Building
+            });
+            let coming: Vec<String> = coming.map(words::pending).collect();
+            // A service in this very program gets nothing.
+            if coming.is_empty() || !self.on_a_bus {
+                return Ok(status);
+            }
+            if coming != said {
+                note(&coming.join("\n"));
+                said = coming;
+            }
+            tokio::select! {
+                Some(_) = news.next() => {}
+                () = until_it_ends(&mut owners) => return Err(gone()),
+            }
+        }
+    }
+
     /// Starts a job and waits for its end. What it says on the way goes to stderr.
     pub async fn run(&self, start: Start<'_>, wait: bool) -> Result<Job> {
         // First the ears, then the question. A job can be over before its number is here.
@@ -156,13 +195,7 @@ impl Service {
             .receive_job_changed()
             .await
             .map_err(|e| from_bus(&e))?;
-        let mut owners = match self.on_a_bus {
-            true => {
-                let owners = self.proxy.inner().receive_owner_changed().await;
-                Some(owners.map_err(|e| from_bus(&e))?)
-            }
-            false => None,
-        };
+        let mut owners = self.owners().await?;
         let id = self.start(start).await.map_err(|e| from_bus(&e))?;
         let mut job: Job = read(self.proxy.job(&id).await)?;
         // A job in this very program would end with it.
@@ -189,17 +222,8 @@ impl Service {
                         job = news;
                     }
                 }
-                owner = async {
-                    match &mut owners {
-                        Some(owners) => owners.next().await,
-                        None => std::future::pending().await,
-                    }
-                } => {
-                    // It ended in the middle of the job. A new one knows nothing about it.
-                    if !matches!(owner, Some(Some(_))) {
-                        return Err(gone());
-                    }
-                }
+                // It ended in the middle of the job. A new one knows nothing about it.
+                () = until_it_ends(&mut owners) => return Err(gone()),
             }
         }
     }
@@ -227,6 +251,22 @@ impl Service {
             Start::Share(review) => proxy.share(review).await,
         }
     }
+}
+
+async fn until_it_ends(owners: &mut Option<OwnerChangedStream<'_>>) {
+    let Some(owners) = owners else {
+        return std::future::pending().await;
+    };
+    while let Some(Some(_)) = owners.next().await {}
+}
+
+/// The apps of the set that couldn't be had, each with the reason.
+pub fn not_there(status: &Status) -> Option<Error> {
+    let failed = status.pending.iter().filter(|pending: &&Pending| {
+        pending.app_of_the_set().is_some() && pending.state == PendingState::Failed
+    });
+    let failed: Vec<String> = failed.map(words::pending).collect();
+    (!failed.is_empty()).then(|| Error::new("build-failed", failed.join("\n")))
 }
 
 /// Everything that takes a while.

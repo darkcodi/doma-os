@@ -107,8 +107,19 @@ pub fn status(status: &Status) -> String {
     out
 }
 
-fn pending(pending: &Pending) -> String {
+/// `Blender installed: downloading`
+pub fn pending(pending: &Pending) -> String {
+    let of_the_set = pending.app_of_the_set().is_some();
     let state = match (pending.state, &pending.snapshot) {
+        (PendingState::Waiting, _) if of_the_set => {
+            "waiting, go on with \"doma profile build\"".into()
+        }
+        (PendingState::Building, _) if of_the_set => {
+            match pending.difference.text.ends_with(" removed") {
+                true => "being removed".into(),
+                false => "downloading".into(),
+            }
+        }
         (PendingState::Waiting, _) => "not built yet".into(),
         (PendingState::Building, _) => "being built".into(),
         (PendingState::Built, Some(id)) => {
@@ -126,6 +137,22 @@ fn pending(pending: &Pending) -> String {
         (PendingState::NeedsSignIn, _) => "needs a new sign-in".into(),
     };
     format!("{}: {state}", said(&pending.difference))
+}
+
+/// What `activate` says if nothing waits for it. Apps that are only links in the set of apps are there by themselves.
+pub fn nothing_to_activate(status: &Status) -> String {
+    let coming = status.pending.iter();
+    let coming = coming.filter(|pending| pending.app_of_the_set().is_some());
+    let mut out = String::new();
+    section(
+        &mut out,
+        "Nothing has to be activated. Not active yet",
+        coming.map(self::pending),
+    );
+    if out.is_empty() {
+        out = "Everything in your profile is active already.".into();
+    }
+    out
 }
 
 /// Enough of an ID to name it again: 8 digits or more are. The name of an opened profile has two parts.
@@ -308,6 +335,51 @@ pub fn review(review: &ShareReview) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_app_of_the_set_is_never_built() {
+        let status = |key: &str, text: &str, state| {
+            let difference = Difference {
+                key: format!("software.apps.{key}"),
+                text: text.into(),
+                activation: doma_profile::activation_of(&format!("software.apps.{key}")).unwrap(),
+                sensitive: false,
+                computers: Vec::new(),
+            };
+            Status {
+                pending: vec![Pending {
+                    difference,
+                    state,
+                    snapshot: None,
+                    error: None,
+                    log: None,
+                }],
+                ..Status::default()
+            }
+        };
+        use PendingState::{Building, Waiting};
+        for (key, text, state, said) in [
+            ("blender", "Blender installed", Building, "downloading"),
+            ("krita", "Krita removed", Building, "being removed"),
+            (
+                "blender",
+                "Blender installed",
+                Waiting,
+                "waiting, go on with \"doma profile build\"",
+            ),
+            ("steam", "Steam installed", Building, "being built"),
+            ("steam", "Steam installed", Waiting, "not built yet"),
+        ] {
+            let status = status(key, text, state);
+            let line = format!("Not active yet:\n  {text}: {said}\n");
+            assert_eq!(self::status(&status), line);
+            let nothing = match key {
+                "steam" => "Everything in your profile is active already.".into(),
+                _ => format!("Nothing has to be activated. {line}"),
+            };
+            assert_eq!(nothing_to_activate(&status), nothing);
+        }
+    }
 
     #[test]
     fn sizes_are_short() {

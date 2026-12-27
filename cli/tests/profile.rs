@@ -14,7 +14,7 @@ fn one_added_app_is_one_added_line() {
         .ok();
     assert_eq!(
         done.json(),
-        json!({"changed": true, "activation": "rebuild", "files": ["doma.toml"]})
+        json!({"changed": true, "activation": "live", "files": ["doma.toml"]})
     );
     let expected = STUDIO.replace(
         "  \"firefox\",  # the web\n",
@@ -291,7 +291,6 @@ fn mistakes_have_exit_codes() {
         ("profile end-visit", 3, "refused"),
         ("profile push", 4, "no-repository"),
         ("profile activate 12", 4, "not-found"),
-        ("profile activate", 4, "not-found"),
         ("profile build", 9, "unavailable"),
         ("profile open .", 7, "invalid-profile"),
         ("include nowhere.txt", 4, "not-found"),

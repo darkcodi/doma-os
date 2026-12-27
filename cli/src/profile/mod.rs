@@ -172,9 +172,9 @@ enum Command {
         #[command(flatten)]
         wait: Wait,
     },
-    /// Build what isn't active yet
+    /// Build what isn't active yet, and get the apps that are missing
     Build(Wait),
-    /// Activate what was built
+    /// Activate what was built. Most apps need neither
     Activate {
         /// The newest build of your profile, unless given
         snapshot: Option<String>,
@@ -426,12 +426,18 @@ fn said(job: &Job) -> String {
         let result = result.get("link").or_else(|| result.get("path"))?;
         result.as_str().map(String::from)
     });
-    let mut text = if job.text.is_empty() {
+    // There is nothing to activate if only apps were missing that are links in the set of apps.
+    let built = job
+        .result
+        .as_ref()
+        .and_then(|result| result.get("snapshot"));
+    let built = built.is_some_and(|snapshot| snapshot.is_string());
+    let mut text = if job.text.is_empty() || (job.kind == "build" && !built) {
         "Done.".into()
     } else {
         job.text.clone()
     };
-    if job.kind == "build" {
+    if job.kind == "build" && built {
         text += "\nActivate it with \"doma profile activate\".";
     }
     if let Some(link) = link.filter(|link| !text.contains(link.as_str())) {
@@ -586,11 +592,28 @@ async fn work(args: Args) -> Result<Said> {
             }
             way.run(Start::GetChanges(&all), wait).await?
         }
-        Command::Build(wait) => way.run(Start::Build, wait).await?,
+        Command::Build(wait) => {
+            let said = way.run(Start::Build, wait).await?;
+            if !wait.no_wait {
+                // A build of the system can end before them.
+                let status = service.when_apps_are_there().await?;
+                if let Some(error) = service::not_there(&status) {
+                    return Err(error);
+                }
+            }
+            said
+        }
         Command::Activate { snapshot, wait } => {
             let snapshot = match snapshot {
                 Some(snapshot) => whole_id(&snapshot)?,
-                None => ready(&way.status().await?)?,
+                None => {
+                    let status = way.status().await?;
+                    let Some(snapshot) = ready(&status)? else {
+                        let text = words::nothing_to_activate(&status);
+                        return Ok(Said::new(&json!({"job": null}), text));
+                    };
+                    snapshot
+                }
             };
             way.run(Start::Activate(&snapshot), wait).await?
         }
@@ -703,25 +726,29 @@ async fn work(args: Args) -> Result<Said> {
     })
 }
 
-/// The build of the profile as it is now.
-fn ready(status: &Status) -> Result<String> {
+/// The build of the profile as it is now. `None` if nothing has to be activated.
+fn ready(status: &Status) -> Result<Option<String>> {
     let built = status.pending.iter().find_map(|p| p.snapshot.clone());
-    built.ok_or_else(|| {
-        let building = |p: &Pending| p.state == PendingState::Building;
-        // What only shows at the next start is active already.
-        let waits = status.pending.iter();
-        let waits: Vec<&Pending> = waits.filter(|p| !p.shows_at_next_start()).collect();
-        match &waits[..] {
-            [] => Error::not_found("Everything in your profile is active already."),
-            some if some.iter().copied().any(building) => Error::new(
+    if built.is_some() {
+        return Ok(built);
+    }
+    // What only shows at the next start is active already, and most apps are there as soon as they can be.
+    let counts = |p: &&Pending| !p.shows_at_next_start() && p.app_of_the_set().is_none();
+    let waits: Vec<&Pending> = status.pending.iter().filter(counts).collect();
+    if waits.is_empty() {
+        return Ok(None);
+    }
+    Err(
+        match waits.iter().any(|p| p.state == PendingState::Building) {
+            true => Error::new(
                 "busy",
                 "It is still being built. \"doma profile build\" waits for its end.",
             ),
-            _ => Error::not_found(
+            false => Error::not_found(
                 "Your profile isn't built yet as it is now. Run \"doma profile build\" first.",
             ),
-        }
-    })
+        },
+    )
 }
 
 fn name_of(value: impl ValueEnum) -> String {

@@ -3,11 +3,15 @@
 mod common;
 
 use common::{Bus, Computer, STUDIO};
+use doma_bus::types::{Pending, PendingState, Status};
+use doma_profile::{Activation, Difference};
 use futures_util::StreamExt;
 use serde_json::json;
 use std::fs;
 use std::path::Path;
 use std::process::{Child, Stdio};
+use std::sync::Mutex;
+use zbus::object_server::SignalEmitter;
 
 /// A computer with a session: a bus, and the profile service on it.
 struct Session {
@@ -192,4 +196,129 @@ fn another_profile_is_none_of_the_services_business() {
         .shell("doma profile --profile .config/doma add software.apps blender")
         .ok();
     assert!(computer.profile().contains("blender"));
+}
+
+/// A service that has built the system already, while an app of the set is still on its way. Each look at the status sees the
+/// next of these states.
+struct Pretend(Mutex<Vec<Vec<Pending>>>);
+
+#[zbus::interface(name = "os.doma.Profile1")]
+impl Pretend {
+    async fn status(
+        &self,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+    ) -> zbus::fdo::Result<String> {
+        let (pending, more) = {
+            let mut states = self.0.lock().unwrap();
+            let pending = states[0].clone();
+            let more = states.len() > 1;
+            if more {
+                states.remove(0);
+            }
+            (pending, more)
+        };
+        if more {
+            Self::status_changed(&emitter).await?;
+        }
+        let status = Status {
+            pending,
+            ..Status::default()
+        };
+        Ok(serde_json::to_string(&status).unwrap())
+    }
+
+    fn build(&self) -> String {
+        "job-1".into()
+    }
+
+    #[zbus(name = "Job")]
+    fn job_now(&self, id: &str) -> String {
+        let done = json!({
+            "id": id, "kind": "build", "state": "done", "text": "Building", "percent": null, "error": null,
+            "result": {"snapshot": "sha256-1234"},
+        });
+        done.to_string()
+    }
+
+    #[zbus(signal)]
+    async fn status_changed(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;
+}
+
+fn blender(state: PendingState) -> Pending {
+    Pending {
+        difference: Difference {
+            key: "software.apps.blender".into(),
+            text: "Blender installed".into(),
+            activation: Activation::Live,
+            sensitive: false,
+            computers: Vec::new(),
+        },
+        state,
+        snapshot: None,
+        error: (state == PendingState::Failed).then(|| "The download broke off.".into()),
+        log: None,
+    }
+}
+
+/// What a command says while the service goes through these states.
+fn with_states(states: Vec<Vec<Pending>>, line: &str) -> common::Answer {
+    let mut computer = Computer::with_profile();
+    computer.bus = Some(Bus::started(computer.dir.path()));
+    let address = computer.bus.as_ref().unwrap().address.clone();
+    let line = line.to_owned();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let name = doma_bus::PROFILE;
+        let bus = zbus::connection::Builder::address(address.as_str())
+            .serve_at(name.path, Pretend(Mutex::new(states)))
+            .name(name.bus);
+        let _service = bus.build().await.unwrap();
+        let command = tokio::task::spawn_blocking(move || computer.shell(&line));
+        command.await.unwrap()
+    })
+}
+
+#[test]
+fn a_build_waits_for_the_apps_beside_it() {
+    let coming = || vec![blender(PendingState::Building)];
+    let done = with_states(vec![coming(), coming(), Vec::new()], "doma profile build").ok();
+    assert_eq!(
+        done.out,
+        "Building\nActivate it with \"doma profile activate\".\n"
+    );
+    assert_eq!(done.err, "Blender installed: downloading\n");
+
+    let failed = vec![blender(PendingState::Failed)];
+    let answer = with_states(vec![coming(), failed], "doma profile build --json");
+    assert_eq!(
+        (answer.exit, answer.error().as_str()),
+        (8, "build-failed"),
+        "{}",
+        answer.out
+    );
+    assert!(
+        answer
+            .out
+            .contains("Blender installed: failed: The download broke off."),
+        "{}",
+        answer.out
+    );
+}
+
+#[test]
+fn with_nothing_to_activate_the_command_ends_well() {
+    let line = "doma profile activate";
+    let done = with_states(vec![Vec::new()], line).ok();
+    assert_eq!(done.out, "Everything in your profile is active already.\n");
+    let done = with_states(vec![vec![blender(PendingState::Building)]], line).ok();
+    assert_eq!(
+        done.out,
+        "Nothing has to be activated. Not active yet:\n  Blender installed: downloading\n"
+    );
+    let mut steam = blender(PendingState::Waiting);
+    steam.difference.activation = Activation::Rebuild;
+    assert_eq!(with_states(vec![vec![steam]], line).exit, 4);
 }
