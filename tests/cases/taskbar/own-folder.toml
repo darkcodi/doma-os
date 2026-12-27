@@ -1,0 +1,111 @@
+# A right-click on an app in the Start menu puts it into a new folder. That is a change of the profile, and the menu follows.
+schema = 1
+title = "An app goes into a folder of one's own"
+fixture = "many-apps"
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "taskbar.start" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "taskbar.start" }
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "menu.apps" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "menu.apps" }
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "menu.folder.Graphics" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "menu.folder.Graphics" }
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "menu.blender" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "menu.blender" }
+button = "right"
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "menu.blender.move" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "menu.blender.move" }
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "menu.blender.new-folder" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "menu.blender.new-folder" }
+
+[[step]]
+do = "wait"
+target = { id = "folder.name" }
+until = { focused = true }
+timeout-ms = 10000
+
+[[step]]
+do = "type"
+text = "Work"
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[expect]]
+do = "profile"
+key = "start-menu.blender"
+is = "Work"
+timeout-ms = 10000
+
+# The folder is in the menu, with the app in it.
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "taskbar.start" }
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "menu.apps" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "menu.apps" }
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "menu.folder.Work" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "menu.folder.Work" }
+
+[[expect]]
+do = "wait"
+target = { window = "taskbar", id = "menu.blender" }
+timeout-ms = 10000
+
+[[expect]]
+do = "profile"
+changed = ["start-menu.blender"]

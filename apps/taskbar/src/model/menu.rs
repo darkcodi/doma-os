@@ -2,7 +2,7 @@
 
 use super::apps::{App, Catalog, Icon};
 use super::clock::{self, Month};
-use super::programs::{self, Folder};
+use super::programs::{Folder, Named};
 use super::tray::{ItemEntry, Link, Night, Tailscale, Use, Wireless, Wish};
 use super::{Act, ItemUse, Recent, Taskbar};
 use doma_bus::types::{Missed, Shared};
@@ -69,6 +69,8 @@ pub struct Entry {
     pub enabled: bool,
     pub act: Option<Act>,
     pub children: Vec<Entry>,
+    /// What a right-click on it opens. The first one is what a click does.
+    pub more: Vec<Entry>,
 }
 
 impl Entry {
@@ -83,6 +85,7 @@ impl Entry {
             enabled: true,
             act: Some(act),
             children: Vec::new(),
+            more: Vec::new(),
         }
     }
 
@@ -112,6 +115,7 @@ impl Entry {
             enabled: false,
             act: None,
             children: Vec::new(),
+            more: Vec::new(),
         }
     }
 
@@ -150,6 +154,7 @@ impl Entry {
             (entry.id == id)
                 .then_some(entry)
                 .or_else(|| Entry::find(&entry.children, id))
+                .or_else(|| Entry::find(&entry.more, id))
         })
     }
 }
@@ -217,11 +222,12 @@ impl Taskbar {
         if let Some(app) = self.apps.installer() {
             entries.extend([open(app), Entry::separator()]);
         }
+        let programs = self.programs();
         entries.push(Entry::submenu(
             "menu.apps",
             "Programs",
             "programs",
-            self.in_folder(&programs::arrange(&self.apps)),
+            self.in_folder(&programs, &programs.paths()),
         ));
         entries.push(Entry::submenu(
             "menu.recent",
@@ -244,14 +250,18 @@ impl Taskbar {
         entries
     }
 
-    /// The menu of a folder, and in it those of the folders in there.
-    fn in_folder(&self, folder: &Folder) -> Vec<Entry> {
+    /// The menu of a folder, and in it those of the folders in there. `all` are the paths of every folder there is.
+    fn in_folder(&self, folder: &Folder, all: &[String]) -> Vec<Entry> {
         let mut entries: Vec<Entry> = folder
             .folders
             .iter()
             .map(|folder| {
                 let id = format!("menu.folder.{}", folder.path);
-                Entry::submenu(&id, folder.name(), "programs", self.in_folder(folder))
+                let inside = self.in_folder(folder, all);
+                Entry {
+                    more: about_folder(&id, folder),
+                    ..Entry::submenu(&id, folder.name(), "programs", inside)
+                }
             })
             .collect();
         let apps = folder.apps.iter().map(|app| {
@@ -260,7 +270,12 @@ impl Taskbar {
                 Some(_) => format!("menu.system.{}", app.id),
                 None => format!("menu.{}", app.id),
             };
-            Entry::new(id, app.name.as_str(), Act::Open(app.id.clone())).icon(app.icon.clone())
+            let chosen = self.places.contains_key(&app.id);
+            Entry {
+                more: about_app(&id, app, &folder.path, all, chosen),
+                icon: Some(app.icon.clone()),
+                ..Entry::new(id, app.name.as_str(), Act::Open(app.id.clone()))
+            }
         });
         let apps: Vec<Entry> = apps.collect();
         let fit = entries.len() + apps.len() <= self.room_for_apps();
@@ -691,6 +706,56 @@ fn exits(tailscale: &Tailscale) -> Vec<Entry> {
         entries.push(entry(&exit.name, &exit.name, Some(exit.id.clone())));
     }
     entries
+}
+
+/// What can be done with an app in **Programs**: open it, and put it into another folder.
+fn about_app(id: &str, app: &App, folder: &str, all: &[String], chosen: bool) -> Vec<Entry> {
+    let to = |path: &str, name: String| {
+        let act = Act::Place(app.id.clone(), Some(path.to_owned()));
+        Entry::new(format!("{id}.to.{path}"), name, act).kind(Kind::Radio(path == folder))
+    };
+    let mut places = vec![to("", "Programs".into())];
+    places.extend(all.iter().map(|path| to(path, folder_name(path))));
+    places.push(Entry::separator());
+    let new = Act::NameFolder(Named::NewFor(app.id.clone()));
+    places.push(Entry::new(format!("{id}.new-folder"), "New folder…", new));
+    if chosen {
+        let decide = Act::Place(app.id.clone(), None);
+        places.push(Entry::new(format!("{id}.unset"), "Let Doma decide", decide));
+    }
+    vec![
+        Entry::new(format!("{id}.open"), "Open", Act::Open(app.id.clone())),
+        Entry::separator(),
+        Entry {
+            icon: None,
+            ..Entry::submenu(&format!("{id}.move"), "Move to", "", places)
+        },
+    ]
+}
+
+/// What can be done with a folder of the owner's. Those that Doma makes come and go with the apps.
+fn about_folder(id: &str, folder: &Folder) -> Vec<Entry> {
+    if folder.by_doma {
+        return Vec::new();
+    }
+    let path = || folder.path.clone();
+    let rename = Act::NameFolder(Named::Folder(path()));
+    vec![
+        Entry::new(format!("{id}.rename"), "Rename…", rename),
+        Entry::new(
+            format!("{id}.remove"),
+            "Remove folder",
+            Act::RemoveFolder(path()),
+        ),
+    ]
+}
+
+/// `Work › Drawing`
+pub fn folder_name(path: &str) -> String {
+    match path {
+        "" => "Programs".into(),
+        path => path.replace('/', " › "),
+    }
 }
 
 /// The files that were opened last, the latest first.

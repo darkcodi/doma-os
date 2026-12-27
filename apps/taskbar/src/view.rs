@@ -4,7 +4,8 @@ use crate::controls::{Cross, Drawing, Face, Knob, Mark, Marked, Place, Progress}
 use crate::model::apps::Icon;
 use crate::model::changes::Saying;
 use crate::model::clock::{Month, WEEKDAYS};
-use crate::model::menu::{Entry, Kind as Sort, Menu as Which};
+use crate::model::menu::{Entry, Kind as Sort, Menu as Which, folder_name};
+use crate::model::programs::{Named, Naming};
 use crate::model::tray::{Item, ItemStatus, Opens, Picture as ItemPicture, Shows, Sign};
 use crate::model::windows::WindowRow;
 use crate::model::{How, Leaving, Question, Risk, Taskbar};
@@ -622,6 +623,31 @@ impl Shown<'_> {
                 .when(!safe, |view| view.on_return().first_focus()),
         ]);
         dialog("shutdown", lines, buttons)
+    }
+
+    /// Asks what a folder of the Start menu is called, and for a new one also where it goes.
+    pub fn naming(&self, naming: &Naming) -> View {
+        let name = text_field("folder.name", naming.name.as_str())
+            .first_focus()
+            .grow();
+        let mut lines = vec![line("Name", name)];
+        if matches!(naming.what, Named::NewFor(_)) {
+            let at = naming.others.iter().position(|path| *path == naming.within);
+            let paths = std::iter::once("").chain(naming.others.iter().map(String::as_str));
+            let places = drop_down(
+                "folder.in",
+                Some(at.map_or(0, |at| at + 1)),
+                paths.map(folder_name),
+            );
+            lines.push(line("In", places.grow()));
+        }
+        let buttons = [
+            button("folder.ok", "OK")
+                .enabled(naming.is_ready())
+                .on_return(),
+            button("folder.cancel", "Cancel").on_escape(),
+        ];
+        dialog("programs", [form(lines)], buttons)
     }
 
     /// What there is to say about changes, above their sign, which is this far from the right end of the balloon.

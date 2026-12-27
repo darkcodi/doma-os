@@ -125,6 +125,7 @@ pub fn change_icon(key: &str) -> &'static str {
         "services" => "services",
         "storage" => "storage",
         "keep" => "folder",
+        "start-menu" => "programs",
         "files" => "text",
         "file" => "toml",
         "secrets" => "key",

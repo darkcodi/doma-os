@@ -131,7 +131,15 @@ The list of shortcuts in Control Panel has only keys without a picture. Any of t
 
 ## The taskbar
 
-**The Start button** opens the Start menu. It has everything in one place: all apps, recent files, Explorer, Software, Control Panel, Search, History, Updates, About Doma, **Lock** and **Shut down**. Whoever would rather type than look taps `Super` and types: the first letter turns the menu into [Search](#search).
+**The Start button** opens the Start menu. It has everything in one place: **Programs** with all apps, recent files, Explorer, Software, Control Panel, Search, History, Updates, About Doma, **Lock** and **Shut down**. Whoever would rather type than look taps `Super` and types: the first letter turns the menu into [Search](#search).
+
+**Programs has folders,** and each opens beside the one before, by pointing at it or with the arrow keys. Doma sorts the apps by itself:
+
+- **System apps** has all of Doma's own.
+- **Accessories, Development, Games, Graphics, Internet, Office** and **Sound and video** have the others, by what they say about themselves. If there is only one app for a folder, it stands below the folders instead.
+- More than fit on the display are in parts by letter, such as **A – G**.
+
+**Folders of your own.** Right-click an app there and choose **Move to**, then a folder, **Programs** for none, or **New folder…**. A folder can be in another one. **Let Doma decide** puts the app back where it was. A right-click on a folder of yours has **Rename…** and **Remove folder**, which keeps the apps. All of that is part of your [profile](PROFILES.md#the-start-menu), so your other computers have the same menu.
 
 **The buttons in the middle** are the open windows, in the order in which they were opened. A click brings a window to the front. A click on the one in front minimizes it.
 

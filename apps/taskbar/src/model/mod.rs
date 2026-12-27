@@ -23,6 +23,7 @@ use doma_platform::network::hold_still;
 use doma_profile::Change;
 use jiff::ZonedDateTime;
 use menu::{Entry, Menu};
+use programs::{Named, Naming, Places};
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
 use tray::{
@@ -57,6 +58,8 @@ pub enum News {
     /// Which release of Doma this is.
     Version(String),
     Night(Night),
+    /// Where the owner has put apps in the Start menu.
+    Places(Places),
     Status(Box<Status>),
     Job(Box<Job>),
     /// The profile service has stopped, and hasn't come back.
@@ -245,6 +248,16 @@ pub enum Act {
     Copy(String),
     Ssh(String),
     KeepVersion,
+    /// Puts an app into a folder of the Start menu, into none, or with `None` where Doma has it.
+    Place(String, Option<String>),
+    /// The dialog that asks for the name of a folder.
+    NameFolder(Named),
+    /// What has been typed in it, and the folder that the new one goes into.
+    Name(String),
+    Within(String),
+    /// Its button **OK**.
+    NameDone,
+    RemoveFolder(String),
     Dismiss,
     Item(String, ItemUse),
     /// Unfolds a notification in the list, or folds it again.
@@ -345,6 +358,7 @@ enum Asking {
     CantLeave(How, String),
     /// The change to make once the version is kept, and what that version is called.
     Visit(Wish, String),
+    Folder(Naming),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -352,6 +366,7 @@ pub struct Taskbar {
     now: ZonedDateTime,
     windows: Windows,
     apps: Catalog,
+    places: Places,
     known: Known,
     system: System,
     wishes: Vec<(Ticket, Wish)>,
@@ -393,6 +408,7 @@ impl Taskbar {
             now,
             windows: Windows::default(),
             apps: Catalog::default(),
+            places: Places::new(),
             known: Known::default(),
             system: System::default(),
             wishes: Vec::new(),
@@ -732,6 +748,7 @@ impl Taskbar {
             News::Recent(recent) => self.recent = recent,
             News::Version(version) => self.version = plain(&version, 10),
             News::Night(night) => self.system.night = Some(night),
+            News::Places(places) => self.places = places,
             News::Status(status) => {
                 self.known.status = Some(*status);
                 self.known.gone = false;
@@ -877,7 +894,14 @@ impl Taskbar {
             Order::System(Wish::Tailscale(true)) => "Tailscale didn't connect".into(),
             Order::System(Wish::Tailscale(false)) => "Tailscale didn't disconnect".into(),
             Order::System(Wish::Exit(_)) => "The exit node didn't change".into(),
-            Order::Apply(_) => "Night light didn't change".into(),
+            Order::Apply(changes) => match changes.first() {
+                Some(Change::Set { key, .. } | Change::Unset { key, .. })
+                    if key.starts_with("start-menu.") =>
+                {
+                    "The Start menu didn't change".into()
+                }
+                _ => "Night light didn't change".into(),
+            },
             Order::KeepVersion => "This version wasn't kept".into(),
             Order::Keep(_) => "The folders aren't kept".into(),
             Order::LetGo(_) => "Doma goes on asking".into(),
@@ -1037,6 +1061,34 @@ impl Taskbar {
                 self.asking = None;
                 Vec::new()
             }
+            Act::Place(app, folder) => {
+                self.one(Order::Apply(vec![programs::place(&app, folder.as_deref())]))
+            }
+            Act::NameFolder(what) => {
+                self.asking = Some(Asking::Folder(Naming::new(what, &self.programs())));
+                Vec::new()
+            }
+            Act::Name(name) => {
+                if let Some(Asking::Folder(naming)) = &mut self.asking {
+                    naming.name = name;
+                }
+                Vec::new()
+            }
+            Act::Within(folder) => {
+                if let Some(Asking::Folder(naming)) = &mut self.asking {
+                    naming.within = folder;
+                }
+                Vec::new()
+            }
+            Act::NameDone => {
+                let Some(naming) = self.naming().filter(|naming| naming.is_ready()) else {
+                    return Vec::new();
+                };
+                let changes = naming.changes(&self.places);
+                self.asking = None;
+                self.rearrange(changes)
+            }
+            Act::RemoveFolder(folder) => self.rearrange(programs::removed(&self.places, &folder)),
             Act::Item(key, what) => self.one(Order::Item(key, what)),
             Act::ReadMissed(id) => {
                 self.reading = (self.reading != Some(id)).then_some(id);
@@ -1123,7 +1175,7 @@ impl Taskbar {
         if key == Key::Power {
             // A second press asks nothing new, and answers nothing.
             return match self.asking {
-                None | Some(Asking::Visit(..)) => self.act(Act::AskToLeave),
+                None | Some(Asking::Visit(..) | Asking::Folder(_)) => self.act(Act::AskToLeave),
                 Some(Asking::Leaving(_) | Asking::Busy(..) | Asking::CantLeave(..)) => Vec::new(),
             };
         }
@@ -1284,6 +1336,26 @@ impl Taskbar {
         }
     }
 
+    /// The dialog that asks for the name of a folder, while it is open.
+    pub fn naming(&self) -> Option<&Naming> {
+        match &self.asking {
+            Some(Asking::Folder(naming)) => Some(naming),
+            _ => None,
+        }
+    }
+
+    /// Everything below **Programs** in the Start menu.
+    fn programs(&self) -> programs::Folder {
+        programs::arrange(&self.apps, &self.places)
+    }
+
+    fn rearrange(&mut self, changes: Vec<Change>) -> Vec<Sent> {
+        match changes.is_empty() {
+            true => Vec::new(),
+            false => self.one(Order::Apply(changes)),
+        }
+    }
+
     /// What to ask the owner in a window of its own. Closing that window is [`Act::Dismiss`].
     pub fn question(&self) -> Option<Question> {
         let button = |id, text: &str, act| Button {
@@ -1311,7 +1383,7 @@ impl Taskbar {
             buttons,
         };
         Some(match self.asking.as_ref()? {
-            Asking::Leaving(_) => return None,
+            Asking::Leaving(_) | Asking::Folder(_) => return None,
             Asking::Busy(how, text) => question(
                 *how,
                 text,

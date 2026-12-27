@@ -774,6 +774,32 @@ fn the_menu_opens_apps_and_ends_the_session() {
 }
 
 #[test]
+fn a_right_click_on_an_app_leads_to_a_folder_for_it() {
+    let mut desk = Desk::new();
+    desk.app.click("taskbar.start");
+    desk.app.click("menu.apps");
+    desk.app.right_click("menu.blender");
+    desk.app.click("menu.blender.move");
+    desk.save("menu-move");
+    desk.app.click("menu.blender.new-folder");
+    desk.orders();
+    assert_eq!(desk.app.active_window(), "folder");
+    assert!(desk.app.node("folder.ok").disabled);
+    desk.app.type_text("Work");
+    desk.save("menu-new-folder");
+    desk.app.click("folder.in");
+    desk.app.click("folder.in.1");
+    desk.app.press("Return");
+    let place = doma_profile::Change::Set {
+        key: "start-menu.blender".into(),
+        value: "System apps/Work".into(),
+        computers: doma_profile::Computers::All,
+    };
+    assert_eq!(desk.orders(), [Order::Apply(vec![place])]);
+    assert_eq!(desk.app.windows().len(), 1);
+}
+
+#[test]
 fn super_opens_the_menu_and_a_letter_there_opens_search() {
     let mut desk = Desk::new();
     desk.says(ToProgram::Super);

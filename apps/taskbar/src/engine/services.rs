@@ -65,7 +65,10 @@ pub async fn follow_profile(bus: Connection, tell: Tell, patience: Duration) {
                 }
                 answer = answered(&mut setup_answer) => {
                     match answer.map(|text| parse::<Setup>(&text)) {
-                        Ok(Some(setup)) => tell(News::Night(Night::of(&setup.night_light))),
+                        Ok(Some(setup)) => {
+                            tell(News::Night(Night::of(&setup.night_light)));
+                            tell(News::Places(setup.start_menu));
+                        }
                         Ok(None) => {}
                         // Before there is a profile, there is no night light either.
                         Err(e) => tracing::info!("nothing is known about night light: {}", why(e).text),
@@ -81,7 +84,7 @@ pub async fn follow_profile(bus: Connection, tell: Tell, patience: Duration) {
                 Some(change) = changed.next() => {
                     read_setup |= change
                         .args()
-                        .map_or(true, |args| args.keys.iter().any(|key| concerns_night(key)));
+                        .map_or(true, |args| args.keys.iter().any(|key| concerns_us(key)));
                 }
                 Some(job) = jobs.next() => {
                     if let Ok(args) = job.args()
@@ -125,8 +128,9 @@ async fn answered(waiting: &mut Option<Answer<'_>>) -> zbus::Result<String> {
 }
 
 /// A key names a setting, a whole section, or with `profile` everything, when there is one now or none any more.
-fn concerns_night(key: &str) -> bool {
-    key.is_empty() || key == "profile" || key == "night-light" || key.starts_with("night-light.")
+fn concerns_us(key: &str) -> bool {
+    let section = key.split('.').next().unwrap_or_default();
+    ["", "profile", "night-light", "start-menu"].contains(&section)
 }
 
 /// Says once which release this is. The next one brings a taskbar of its own.

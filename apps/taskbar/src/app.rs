@@ -7,6 +7,7 @@ use crate::engine::desktop;
 use crate::model::apps::Icon;
 use crate::model::changes::Saying;
 use crate::model::menu::{Entry, Kind as Sort, Menu as Which};
+use crate::model::programs::Named;
 use crate::model::tray::{DARKEST, Key as Pressed, Picture as ItemPicture, Shows, Wish};
 use crate::model::{Act, How, ItemUse, News, Order, Reply, Sent, Taskbar};
 use crate::pictures::{self, Pictures};
@@ -30,6 +31,8 @@ const START: &str = "taskbar.start";
 const QUESTION: &str = "question";
 /// The dialog before the computer goes off.
 const LEAVING: &str = "leaving";
+/// The dialog that asks for the name of a folder.
+const FOLDER: &str = "folder";
 /// The slider that shows while a key moves it.
 const LEVEL: &str = "taskbar.level";
 /// What there is to say about changes.
@@ -689,6 +692,7 @@ impl App for Bar {
             keyboard: if self.model.is_by_key()
                 && self.model.question().is_none()
                 && self.model.leaving().is_none()
+                && self.model.naming().is_none()
             {
                 BarKeyboard::Exclusive
             } else {
@@ -734,6 +738,13 @@ impl App for Bar {
         if let Some(leaving) = self.model.leaving() {
             windows.push(WindowSpec::alert(LEAVING, leaving.how.words(), "").icon("shutdown"));
         }
+        if let Some(naming) = self.model.naming() {
+            let title = match naming.what {
+                Named::NewFor(_) => "New folder",
+                Named::Folder(_) => "Rename folder",
+            };
+            windows.push(WindowSpec::alert(FOLDER, title, "").icon("programs"));
+        }
         if let Some(question) = self.model.question() {
             windows.push(WindowSpec::alert(QUESTION, question.title, "").icon(question.icon));
         }
@@ -756,6 +767,10 @@ impl App for Bar {
             (QUESTION, _, Some(question)) => shown.question(&question),
             (LEAVING, ..) => match self.model.leaving() {
                 Some(leaving) => shown.leaving(leaving),
+                None => View::new(),
+            },
+            (FOLDER, ..) => match self.model.naming() {
+                Some(naming) => shown.naming(naming),
                 None => View::new(),
             },
             (BALLOON, ..) => match &self.balloon {
@@ -811,6 +826,26 @@ impl App for Bar {
                     (What::Activate, "alert.keep") => Some(Act::KeepRisky),
                     (What::Activate, "alert.let-go") => Some(Act::LetGoRisky),
                     (What::Activate, "alert.cancel") | (What::Close, _) => Some(Act::Dismiss),
+                    _ => None,
+                };
+                if let Some(act) = act {
+                    self.act(act, cx);
+                }
+            }
+            FOLDER => {
+                let within = |at: usize| {
+                    let naming = self.model.naming()?;
+                    // The first one is Programs itself.
+                    let folder = at.checked_sub(1).and_then(|at| naming.others.get(at));
+                    Some(Act::Within(folder.cloned().unwrap_or_default()))
+                };
+                let act = match (event.what, event.id.as_str()) {
+                    (What::Change(Value::Text(name)), "folder.name") => {
+                        Some(Act::Name(name.as_str().into()))
+                    }
+                    (What::Change(Value::Choice(at)), "folder.in") => within(at),
+                    (What::Activate, "folder.ok") => Some(Act::NameDone),
+                    (What::Activate, "folder.cancel") | (What::Close, _) => Some(Act::Dismiss),
                     _ => None,
                 };
                 if let Some(act) = act {
@@ -909,6 +944,13 @@ fn items(entries: &[Entry], pictures: &Pictures) -> Vec<MenuItem> {
             }
             item.value = entry.value.clone();
             item.children = items(&entry.children, pictures);
+            item.more = items(&entry.more, pictures);
+            // What a click does is bold, as in every menu of a right-click.
+            if let Some(first) = item.more.first_mut()
+                && entry.act.is_some()
+            {
+                first.bold = true;
+            }
             item
         })
         .collect()

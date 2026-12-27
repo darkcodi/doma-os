@@ -1200,6 +1200,108 @@ fn text_from_outside_is_one_line() {
     assert_eq!(plain("äöüß", 2), "äö…");
 }
 
+/// What a click in the menu of an app or a folder does to the profile: `blender = Work`, and nothing after the sign for
+/// where Doma puts it.
+#[track_caller]
+fn places(sent: Vec<Sent>) -> Vec<String> {
+    let (_, Order::Apply(changes)) = one(sent) else {
+        panic!("the profile stays as it is");
+    };
+    let changes = changes.into_iter().map(|change| match change {
+        Change::Set { key, value, .. } => format!("{key} = {}", value.as_str().unwrap()),
+        Change::Unset { key, .. } => format!("{key} ="),
+        other => panic!("{other:?}"),
+    });
+    changes.collect()
+}
+
+#[test]
+fn an_app_goes_into_a_folder_that_its_owner_makes() {
+    let mut bar = bar();
+    let about = |bar: &Taskbar, id: &str| {
+        let menu = bar.menu(&Menu::Start);
+        lines(&Entry::find(&menu, id).unwrap().more)
+    };
+    let to = |bar: &Taskbar, app: &str| {
+        let menu = bar.menu(&Menu::Start);
+        lines(
+            &Entry::find(&menu, &format!("menu.{app}.move"))
+                .unwrap()
+                .children,
+        )
+    };
+    assert_eq!(about(&bar, "menu.firefox"), ["Open", "-", "Move to"]);
+    assert_eq!(
+        to(&bar, "firefox"),
+        ["[x] Programs", "System apps", "-", "New folder…"]
+    );
+    assert!(about(&bar, "menu.folder.System apps").is_empty());
+
+    // The dialog asks for a name.
+    assert!(
+        bar.choose(&Menu::Start, "menu.firefox.new-folder")
+            .is_empty()
+    );
+    assert!(bar.question().is_none());
+    assert_eq!(bar.naming().unwrap().others, ["System apps"]);
+    assert!(bar.act(Act::NameDone).is_empty(), "it has no name yet");
+    bar.act(Act::Name("Work".into()));
+    let sent = bar.act(Act::NameDone);
+    assert_eq!(places(sent), ["start-menu.firefox = Work"]);
+    assert!(bar.naming().is_none());
+
+    let here = [("firefox", "Work"), ("terminal", "Work/Tools")];
+    let here = here.map(|(app, path)| (app.to_owned(), path.to_owned()));
+    bar.hear(News::Places(here.into()));
+    let menu = bar.menu(&Menu::Start);
+    assert_eq!(
+        lines(&menu[0].children),
+        ["System apps", "Work", "Text Editor"]
+    );
+    assert_eq!(
+        to(&bar, "firefox"),
+        [
+            "Programs",
+            "System apps",
+            "[x] Work",
+            "Work › Tools",
+            "-",
+            "New folder…",
+            "Let Doma decide",
+        ]
+    );
+    let sent = bar.choose(&Menu::Start, "menu.editor.to.Work/Tools");
+    assert_eq!(places(sent), ["start-menu.editor = Work/Tools"]);
+    let sent = bar.choose(&Menu::Start, "menu.firefox.to.");
+    assert_eq!(places(sent), ["start-menu.firefox = "]);
+    let sent = bar.choose(&Menu::Start, "menu.firefox.unset");
+    assert_eq!(places(sent), ["start-menu.firefox ="]);
+    let sent = bar.choose(&Menu::Start, "menu.folder.Work.remove");
+    assert_eq!(
+        places(sent),
+        ["start-menu.firefox =", "start-menu.terminal ="]
+    );
+
+    // The power button comes before a name.
+    bar.choose(&Menu::Start, "menu.folder.Work/Tools.rename");
+    bar.hear(News::Key(Key::Power));
+    assert!(bar.naming().is_none() && bar.leaving().is_some());
+    bar.act(Act::Dismiss);
+    bar.choose(&Menu::Start, "menu.folder.Work/Tools.rename");
+    assert_eq!(bar.naming().unwrap().name, "Tools");
+    bar.act(Act::Name("Gear".into()));
+    let (ticket, order) = one(bar.act(Act::NameDone));
+    assert!(matches!(order, Order::Apply(_)));
+    let (_, order) = one(bar.hear(News::Answer(ticket, no("The disk is full."))));
+    assert_eq!(
+        order,
+        Order::Tell {
+            title: "The Start menu didn't change".into(),
+            text: "The disk is full.".into()
+        }
+    );
+}
+
 #[test]
 fn a_drive_to_install_from_offers_that_first() {
     let mut bar = bar();
