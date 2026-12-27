@@ -114,9 +114,10 @@ impl Notice {
         self.default || self.address.is_some() || self.entry.is_some()
     }
 
-    /// Its app is gone, or was told that this is over. Nobody hears a button any more.
+    /// Its app is gone, or was told that this is over. Nobody hears a button any more. Those that are an address don't need
+    /// anybody.
     fn let_go(&mut self) {
-        self.buttons.clear();
+        self.buttons.retain(|button| app_of(&button.key).is_some());
         self.default = false;
         self.sender.clear();
     }
@@ -613,7 +614,12 @@ fn answer(notice: &Notice, key: &str) -> Vec<Effect> {
         key => notice.buttons.iter().any(|button| button.key == key),
     };
     let key = if key.is_empty() { "default" } else { key };
-    let first = if known {
+    let first = if let Some(app) = app_of(key).filter(|_| known) {
+        Some(Effect::Open {
+            app,
+            files: vec![key.to_owned()],
+        })
+    } else if known {
         Some(Effect::Chosen {
             sender: notice.sender.clone(),
             id: notice.id,
@@ -633,6 +639,8 @@ fn answer(notice: &Notice, key: &str) -> Vec<Effect> {
         .collect()
 }
 
+/// Also of the key of a button. One like that leads there by itself, without the program that sent it.
+///
 /// `explorer` for `doma:explorer/show/~/Downloads/notes.txt`.
 fn app_of(address: &str) -> Option<String> {
     let (app, _) = address.strip_prefix("doma:")?.split_once('/')?;
@@ -1030,6 +1038,24 @@ mod tests {
             // Whoever sent it may be gone.
             desk.notices.left(":1.5");
             assert_eq!(desk.notices.choose(id, ""), Vec::from_iter(leads));
+        }
+        // A button can lead somewhere, too, and also from the list of those that were missed.
+        let button = "doma:paint/mark/~/Pictures/a b.png";
+        for is_missed in [false, true] {
+            let id = desk.notify(Asked {
+                actions: vec![
+                    (button.into(), "Edit".into()),
+                    ("reply".into(), "Reply".into()),
+                ],
+                ..asked("f")
+            });
+            desk.notices.left(":1.5");
+            if is_missed {
+                desk.notices.lock(true);
+                desk.notices.lock(false);
+            }
+            let led = desk.notices.answer(id, button).unwrap();
+            assert_eq!(led[0], open("paint", &[button]));
         }
         let id = desk.notify(asked("d"));
         assert_eq!(desk.notices.dismiss(id), [over(id, Reason::Dismissed)]);

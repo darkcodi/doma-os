@@ -1,0 +1,77 @@
+# docs/DESIGN.md, "Paint": the way it is made for. A picture of the screen, a click on the balloon, a red ellipse with one pull,
+# and Ctrl+C. What was copied is still there after the window is closed.
+schema = 1
+title = "A red circle on a picture of the screen, and on the clipboard"
+fixture = "temporary-home"
+
+# As the session manager starts it for the key. The socket for apps shows no pictures.
+[[step]]
+do = "run"
+command = ["env", "-u", "WAYLAND_DISPLAY", "doma-portal", "picture"]
+
+[[step]]
+do = "wait"
+target = { window = "notifications.1", id = "notifications.item.1", name = "Picture taken" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "notifications.1", id = "notifications.item.1" }
+
+# Everything is ready to mark something.
+[[step]]
+do = "wait"
+target = { window = "paint", id = "paint.tool.ellipse" }
+until = { checked = true }
+timeout-ms = 20000
+
+[[step]]
+do = "wait"
+target = { window = "paint", id = "paint.colors" }
+until = { value = "#ff0000 #ffffff" }
+timeout-ms = 5000
+
+# From the middle of the picture to its left edge.
+[[step]]
+do = "drag"
+from = { window = "paint", id = "paint.canvas" }
+to = { window = "paint", id = "paint.tool.pencil" }
+
+[[step]]
+do = "press"
+keys = "Ctrl+C"
+
+[[step]]
+do = "press"
+keys = "Alt+F4"
+
+# It has changed, so nothing goes without a question. The picture stays as it was taken.
+[[step]]
+do = "click"
+target = { window = "paint", id = "paint.ask.dont-save" }
+
+[[step]]
+do = "wait"
+target = { window = "paint", id = "paint.canvas" }
+until = { gone = true }
+timeout-ms = 10000
+
+[[step]]
+do = "run"
+command = ["paint"]
+
+[[step]]
+do = "wait"
+target = { window = "paint", id = "paint.dimensions" }
+until = { name = "960 × 640" }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Ctrl+V"
+
+[[expect]]
+do = "wait"
+target = { window = "paint", id = "paint.dimensions" }
+until = { name = "1440 × 900" }
+timeout-ms = 20000

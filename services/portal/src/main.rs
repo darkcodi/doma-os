@@ -63,18 +63,23 @@ fn clipboard() -> ExitCode {
     }
 }
 
-/// Takes a picture of the screen, and tells the owner where it is.
+/// Takes a picture of the screen, and tells the owner where it is. A click on that opens it in Paint, ready to mark something.
 fn picture() -> ExitCode {
     let home = std::env::var_os("HOME").unwrap_or_default();
     let taken = for_the_owner(&Places::default(), home.as_ref());
-    let (title, text) = match &taken {
+    let (title, text, edit) = match &taken {
         Ok(path) => {
             let name = path.file_name().unwrap_or_default().to_string_lossy();
-            ("Picture taken", format!("{name} is in Pictures."))
+            let text = format!("{name} is in Pictures.");
+            (
+                "Picture taken",
+                text,
+                Some(format!("doma:paint/mark/{}", path.display())),
+            )
         }
-        Err(why) => ("No picture was taken", why.clone()),
+        Err(why) => ("No picture was taken", why.clone(), None),
     };
-    if let Err(error) = tell(title, &text) {
+    if let Err(error) = tell(title, &text, edit.as_deref()) {
         eprintln!("{title}. {text} There is no notification: {error}");
     }
     match taken {
@@ -83,14 +88,16 @@ fn picture() -> ExitCode {
     }
 }
 
-fn tell(title: &str, text: &str) -> Result<(), Box<dyn std::error::Error>> {
+/// `leads` is an address in one of Doma's apps. The notification leads there by itself, so nobody has to wait for a click.
+fn tell(title: &str, text: &str, leads: Option<&str>) -> Result<(), Box<dyn std::error::Error>> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
     runtime.block_on(async {
         let bus = zbus::Connection::session().await?;
-        let hints: std::collections::HashMap<&str, zbus::Variant<'_>> = Default::default();
-        let actions: [&str; 0] = [];
+        let hint = leads.map(|address| ("x-doma-address", zbus::Variant::from(address)));
+        let hints: std::collections::HashMap<&str, zbus::Variant<'_>> = hint.into_iter().collect();
+        let actions = leads.map_or(Vec::new(), |address| vec![address, "Edit"]);
         let body = ("Doma", 0u32, "", title, text, &actions[..], hints, -1i32);
         let call = bus.call_method(
             Some("org.freedesktop.Notifications"),
