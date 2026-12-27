@@ -335,6 +335,7 @@ pub fn commit(service: &Service, message: &str, changes: &[String]) -> Result<St
         }
     }
     let version = repository.commit(message, changes)?;
+    service.names_matter.notify_one();
     service.tell(News::Status);
     Ok(version)
 }

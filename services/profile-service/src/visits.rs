@@ -26,7 +26,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 /// For how many versions of the timeline somebody looks whether their system is still on the disk. Working that out
 /// means putting the version together with what is here today, which takes a moment for each.
-const LOOKED_AT: usize = 60;
+pub const LOOKED_AT: usize = 60;
 /// For so many of them, the timeline waits. The rest follows.
 const AT_ONCE: usize = 8;
 
@@ -92,6 +92,12 @@ impl Known {
             .get(&(version.to_owned(), present.to_owned()))
             .cloned()
     }
+}
+
+/// The same as [`find_out`], if nobody has done it yet.
+pub fn system_of(service: &Service, version: &str, present: &str) -> Option<String> {
+    let known = service.known_systems.get(version, present);
+    known.unwrap_or_else(|| find_out(service, version, present))
 }
 
 /// Which system a version leads to here. `None` if it can't be used here. Going there says why.
@@ -305,7 +311,7 @@ fn busy() -> Failure {
     )
 }
 
-fn first_line(message: &str) -> &str {
+pub fn first_line(message: &str) -> &str {
     message.lines().next().unwrap_or_default()
 }
 
@@ -582,6 +588,7 @@ pub fn keep_version(service: &Service) -> Result<String> {
         gather(&writer, &loaded)?;
     }
     let version = service.repository()?.keep_version()?;
+    service.names_matter.notify_one();
     Origin::forget(&service.places);
     moved(&writer);
     Ok(version)

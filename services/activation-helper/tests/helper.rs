@@ -783,3 +783,37 @@ async fn a_helper_without_work_ends_by_itself() {
     assert!(computer.ended().await);
     assert!(computer.calls().is_empty());
 }
+
+#[tokio::test]
+async fn the_menu_before_the_start_gets_the_names_that_the_owner_says() {
+    let computer = Computer::started().await;
+    let proxy = computer.proxy().await;
+    let names = [
+        (1, "Harbor"),
+        (2, "Terminal\nversion 9 2026-01-01 00:00 Mine"),
+        (3, "Not made yet"),
+    ];
+    proxy.name_versions(&names).await.unwrap();
+    let list = |place: &str| -> Vec<String> {
+        // Without the day and the time.
+        let line = |line: &str| {
+            let words: Vec<&str> = line.split(' ').collect();
+            [&words[..2], &words[4..]].concat().join(" ")
+        };
+        computer.read(place).lines().map(line).collect()
+    };
+    let two = "version 2 Terminal version 9 2026-01-01 00:00 Mine";
+    assert_eq!(list("state/versions"), [two, "version 1 Harbor"]);
+
+    // The menu is written during a switch, so the new version has to be in the list before that.
+    computer.new_version("next").await;
+    assert_eq!(
+        list("boot-menu-names"),
+        ["version 3", two, "version 1 Harbor"]
+    );
+    proxy.name_versions(&[(3, "Printing")]).await.unwrap();
+    assert_eq!(
+        list("state/versions"),
+        ["version 3 Printing", two, "version 1 Harbor"]
+    );
+}

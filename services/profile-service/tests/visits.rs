@@ -413,3 +413,50 @@ async fn another_build_of_the_desktop_takes_over_and_this_service_makes_room() {
     assert!(heard.try_recv().is_err(), "once is enough");
     assert!(session.computer.ends().await.success());
 }
+
+#[tokio::test]
+async fn the_menu_before_the_start_has_the_names_of_history() {
+    let mut session = Session::new().await;
+    let names = async |session: &Session, wanted: &[(u64, &str)]| {
+        let wanted: Vec<(u64, String)> = wanted
+            .iter()
+            .map(|(n, name)| (*n, (*name).into()))
+            .collect();
+        let heard = async {
+            while *session.helper.names.lock().unwrap() != wanted {
+                session.helper.named.notified().await;
+            }
+        };
+        let done = tokio::time::timeout(std::time::Duration::from_secs(20), heard).await;
+        let now = session.helper.names.lock().unwrap().clone();
+        assert!(done.is_ok(), "{now:?} instead of {wanted:?}");
+    };
+    // Activated first and committed later, as most people do it.
+    session.computer.apply(&[add_app("blender")]).await.unwrap();
+    session.activate().await;
+    session.commit("Add Blender\n\nFor the film").await;
+    names(&session, &[(1, "Add Blender")]).await;
+
+    // The other way around.
+    session.computer.apply(&[add_app("gimp")]).await.unwrap();
+    session.commit("Add GIMP").await;
+    session.activate().await;
+    names(&session, &[(1, "Add Blender"), (2, "Add GIMP")]).await;
+
+    // No other system, and no other name.
+    session
+        .computer
+        .apply(&[set("night-light.on", json!(true))])
+        .await
+        .unwrap();
+    session.commit("Night light").await;
+    session
+        .computer
+        .apply(&[add_app("inkscape")])
+        .await
+        .unwrap();
+    session.activate().await;
+    session.commit("Add Inkscape").await;
+    let all = [(1, "Add Blender"), (2, "Add GIMP"), (3, "Add Inkscape")];
+    names(&session, &all).await;
+}

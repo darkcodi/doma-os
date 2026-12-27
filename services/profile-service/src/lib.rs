@@ -12,6 +12,7 @@
 //! | [`changes`] | What isn't committed, pushed or active yet: Your changes, commits, pushes |
 //! | [`builds`] | Building and activating, with the activation helper |
 //! | [`visits`] | History: the timeline, going to a version and back |
+//! | [`names`] | What the menu before the start calls the versions |
 //! | [`arrivals`] | **Get changes** from the owner's other computers |
 //! | [`upkeep`] | What the greeter knows, and clearing old versions away |
 //! | [`others`] | Everything with other people and computers: open, try, use, share, secrets, updates |
@@ -31,6 +32,7 @@ pub mod folders;
 pub mod included;
 pub mod jobs;
 pub mod layers;
+pub mod names;
 pub mod others;
 pub mod own;
 pub mod places;

@@ -12,6 +12,8 @@ switch | boot)
     # Code 1 means that the boot menu couldn't be written.
     [ "$(cat "$system/ends-$1" 2>/dev/null)" = 1 ] ||
         (readlink "$here/profiles/system"; ls "$here/profiles" | grep link) >"$here/boot-menu"
+    # What `nix/boot-menu/install.sh` copies.
+    cp "$here/state/versions" "$here/boot-menu-names"
     ;;
 esac
 [ ! -e "$system/dies-$1" ] || kill -9 "$PPID"

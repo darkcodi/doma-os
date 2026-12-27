@@ -102,6 +102,8 @@ pub struct Service {
     pub(crate) system_matters: Notify,
     /// Another system runs now.
     pub(crate) switched: Notify,
+    /// A version of the system may have a name now, or another one. See [`crate::names`].
+    pub(crate) names_matter: Notify,
     /// Whether the session began with another session manager than the one of this build. See [`crate::desktop`].
     pub(crate) waits_for_sign_in: OnceCell<bool>,
 }
@@ -237,6 +239,7 @@ impl Service {
             folders_changed: Notify::new(),
             system_matters: Notify::new(),
             switched: Notify::new(),
+            names_matter: Notify::new(),
             waits_for_sign_in: OnceCell::new(),
         };
         (Arc::new(service), news)

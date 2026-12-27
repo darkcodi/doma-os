@@ -13,6 +13,7 @@ use crate::error::{Error, Kind, Result};
 use crate::generations::{self, Generation};
 use crate::journal::Journal;
 use crate::machine;
+use crate::names::Names;
 use crate::places::Places;
 use jiff::Timestamp;
 use rustix::fs::FlockOperation;
@@ -313,6 +314,10 @@ impl<'a> Changer<'a> {
 
     /// Runs NixOS's own program for switching, the one of the system in question.
     fn activate(&self, system: &Path, action: &str) -> Result<Ended> {
+        // That also writes the menu before the start, which takes the versions from this list. Without it, they have numbers.
+        if let Err(error) = self.name(&[]) {
+            tracing::warn!("The list of versions for the menu: {error}");
+        }
         let program = switcher(system);
         tracing::info!("{} {action}", program.display());
         self.run(Command::new(&program).arg(action))
@@ -359,6 +364,20 @@ impl<'a> Changer<'a> {
         }
         std::fs::remove_file(&place).map_err(|error| Error::io(&place, error))?;
         Ok(Outcome::Removed(gone))
+    }
+
+    /// Notes what versions are called, and writes the list for the menu before the start. Only with the lock.
+    fn name(&self, names: &[(u64, String)]) -> Result<()> {
+        let all = generations::all(self.places)?;
+        let mut known = Names::read(self.places);
+        known.say(&all, names);
+        known.write(self.places, &all)
+    }
+
+    /// The same for the helper. The menu gets the list from there (`nix/modules/boot-menu.nix`).
+    pub fn say_names(&self, names: &[(u64, String)]) -> Result<()> {
+        let _lock = self.lock()?;
+        self.name(names)
     }
 
     /// Finishes what a program that was killed has left half done. Once, and then the way is free again.
@@ -677,11 +696,16 @@ fn switcher(system: &Path) -> PathBuf {
 
 /// Replaces a file in one step, so that it is never there by half.
 pub fn write_whole(place: &Path, contents: &impl Serialize) -> Result<()> {
-    let text = serde_json::to_vec(contents).map_err(|error| Error::failed(error.to_string()))?;
+    let text = serde_json::to_string(contents).map_err(|error| Error::failed(error.to_string()))?;
+    write_text(place, &text)
+}
+
+/// The same for a text.
+pub fn write_text(place: &Path, text: &str) -> Result<()> {
     let beside = place.with_extension("new");
     let write = || {
         let mut file = File::create(&beside)?;
-        file.write_all(&text)?;
+        file.write_all(text.as_bytes())?;
         file.sync_all()?;
         std::fs::rename(&beside, place)
     };

@@ -27,6 +27,7 @@ pub mod helper;
 pub mod initrd;
 mod journal;
 pub mod machine;
+pub mod names;
 mod nar;
 pub mod nix;
 pub mod places;

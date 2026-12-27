@@ -496,6 +496,12 @@ impl Activation {
         self.shared.calls.note("GoTo", arguments, done)
     }
 
+    async fn name_versions(&self, names: Vec<(u64, String)>) -> Result<(), Error> {
+        self.shared
+            .calls
+            .note("NameVersions", json!([names]), Ok(()))
+    }
+
     async fn tidy(&self, days: u32) -> Result<u32, Error> {
         let removed = self.shared.tidy(days);
         self.shared

@@ -6,7 +6,7 @@
 //! **Preparing runs nothing of the new system.** Nix builds it in its sandbox, and this program only reads what came
 //! out. The first program of the new system runs in [`Interface::switch`], after the owner's click.
 
-use crate::change::{Outcome, When};
+use crate::change::{Changer, Outcome, When};
 use crate::error::{Error, Kind, Result};
 use crate::flake::{Flake, Machine, Passwords};
 use crate::nix::{Nix, Progress};
@@ -385,6 +385,13 @@ impl Helper {
         Ok(())
     }
 
+    /// Notes what versions are called in History.
+    pub async fn name_versions(&self, names: Vec<(u64, String)>) -> Result<()> {
+        let places = self.places.clone();
+        // A change can hold the lock for minutes.
+        apart(move || Changer::new(&places).say_names(&names)).await
+    }
+
     /// Removes versions that were replaced more than this many days ago, and returns how many.
     pub async fn tidy(self: &Arc<Self>, days: u32) -> Result<u32> {
         let arguments = vec!["tidy".into(), "--days".into(), days.to_string().into()];
@@ -743,6 +750,17 @@ impl Interface {
         let _counted = self.helper.count();
         self.check(&header, connection).await?;
         Ok(self.helper.go_to(generation, &when).await?)
+    }
+
+    async fn name_versions(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] connection: &zbus::Connection,
+        names: Vec<(u64, String)>,
+    ) -> std::result::Result<(), doma_bus::Error> {
+        let _counted = self.helper.count();
+        self.check(&header, connection).await?;
+        Ok(self.helper.name_versions(names).await?)
     }
 
     async fn tidy(

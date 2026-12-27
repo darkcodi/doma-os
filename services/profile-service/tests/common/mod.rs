@@ -527,6 +527,9 @@ pub struct Activation {
     pub reasons: Arc<Mutex<Option<Vec<String>>>>,
     /// The stored passwords that came along with each build that had any.
     pub passwords: Arc<Mutex<Vec<serde_json::Value>>>,
+    /// What the versions are called, as it was said last, and a ring for each time.
+    pub names: Arc<Mutex<Vec<(u64, String)>>>,
+    pub named: Arc<Notify>,
     prepared: Arc<Mutex<Vec<types::Prepared>>>,
     generations: Arc<Mutex<Vec<types::Generation>>>,
 }
@@ -648,6 +651,11 @@ impl Activation {
         self.tidied.lock().unwrap().push(days);
         self.changed.notify_one();
         0
+    }
+
+    async fn name_versions(&self, names: Vec<(u64, String)>) {
+        *self.names.lock().unwrap() = names;
+        self.named.notify_one();
     }
 
     async fn go_to(&self, generation: u64, when: String) {
