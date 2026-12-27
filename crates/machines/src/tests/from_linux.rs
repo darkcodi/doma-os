@@ -14,6 +14,8 @@ fn go_to_doma(choice: &str) {
     machine().send_command(&format!(
         "echo | bash /drive/start-from-linux.sh {choice} >&2 &"
     ));
+    // It reads the whole image first, and that takes minutes. The start itself is quick.
+    machine().wait_for_console_text("Starting new kernel", BUILD);
     machine().reconnect();
     desktop_is_up(VISITOR);
     wait_for_window_of(VISITOR, "taskbar");
