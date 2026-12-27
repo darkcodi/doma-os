@@ -335,20 +335,6 @@ impl Tailscale {
     pub fn has_admin_page(&self) -> bool {
         self.seen.incoming && self.seen.server.is_none()
     }
-
-    /// What the exit node does, for somebody who has never heard of it.
-    pub fn exit_words(&self) -> &'static str {
-        match (self.exit(), &self.seen.status) {
-            (None, Status::On) if self.exits().len() == 1 => {
-                "None of your devices offers itself as one"
-            }
-            (None, Status::On) => "Choose a device to go to the internet through",
-            (None, _) => "Connect to choose one",
-            (Some(_), Status::On) => "Everything goes to the internet through it",
-            (Some(_), _) => "It is used while this computer is connected",
-        }
-    }
-
     /// Whether other devices may connect, as the profile has it.
     pub fn incoming(&self, desk: &Desk) -> Option<bool> {
         Some(super::services::is_on(desk.setup()?, INCOMING_KEY))

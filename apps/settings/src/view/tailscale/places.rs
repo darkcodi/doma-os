@@ -108,8 +108,13 @@ fn picture(device: &Row, cx: &ViewCx) -> View {
         dims: true,
     })
     .disabled(!device.online);
+    // The same two as in the tray.
+    let badge = match device.online {
+        true => "badge-exit",
+        false => "badge-problem",
+    };
     match device.used {
-        true => stack([picture]).children([icon("badge-exit", size).at(0.0, 0.0)]),
+        true => stack([picture]).children([icon(badge, size).at(0.0, 0.0)]),
         false => picture,
     }
 }

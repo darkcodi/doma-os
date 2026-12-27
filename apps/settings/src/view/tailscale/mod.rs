@@ -6,9 +6,9 @@ use super::parts;
 use crate::desk::Desk;
 use crate::page::Cx;
 use crate::pages::tailscale::{
-    AGAIN, ALLOW, CHANGES, CONNECT, COPY_ADDRESS, COPY_NAME, COPY_PAGE, DEVICES, DISCONNECT, INCOMING,
-    INCOMING_KEY, LOCAL, Msg, NO_EXIT, OFFER, OPEN_PAGE, OTHER_SERVER, QUESTION, SERVER, SIGN_IN,
-    SIGN_OUT, SSH, Scene, TURN_ON, Tailscale, USE_EXIT,
+    AGAIN, ALLOW, CHANGES, CONNECT, COPY_ADDRESS, COPY_NAME, COPY_PAGE, DEVICES, DISCONNECT,
+    INCOMING, INCOMING_KEY, LOCAL, Msg, NO_EXIT, OFFER, OPEN_PAGE, OTHER_SERVER, QUESTION, SERVER,
+    SIGN_IN, SIGN_OUT, SSH, Scene, TURN_ON, Tailscale, USE_EXIT,
 };
 use doma_bus::types::PendingState;
 use doma_toolkit::{
