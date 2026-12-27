@@ -855,10 +855,10 @@ fn rough_differences(now: &Now, from: &Input, read: Option<&Read>, places: &Plac
     let old = known_catalog(from, places);
     let sides = compare::Sides {
         old: old.as_ref(),
-        new: compare::New::Said(&read.news),
+        new: None,
+        news: &read.news,
         apps: now.apps,
         running: now.running,
-        fixes: &read.news.fixes,
     };
     mark(sides.list(), now)
 }
@@ -927,10 +927,10 @@ fn differences(
     };
     let sides = compare::Sides {
         old: old.as_ref(),
-        new: compare::New::Listed(&new),
+        new: Some(&new),
+        news: &news,
         apps: now.apps,
         running: now.running,
-        fixes: &news.fixes,
     };
     Ok(mark(sides.list(), now))
 }

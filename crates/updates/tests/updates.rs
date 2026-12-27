@@ -825,9 +825,14 @@ fn the_earlier_versions_are_known_or_seen() {
     let other = catalog(false, &"5".repeat(40), NEW_TIME);
     fs::write(&shipped, &other).unwrap();
     let world = Recorded::new();
-    // The running system says what it has. Nobody downloads a second list for that.
+    // The running system says what it has. Nobody downloads a second list for that. The next version can be there already.
+    let owner = Owner {
+        running: Inside::of(["mesa-26.3.2", "mesa-26.3.2-drivers", "mesa-26.3.3-drivers"]),
+        ..owner
+    };
     let found = owner.look(&world).unwrap();
-    assert_eq!(one(&found.list, "mesa").from, "26.3.2");
+    let mesa = one(&found.list, "mesa");
+    assert_eq!((&*mesa.from, &*mesa.to), ("26.3.2", "26.3.3"));
     let found = owner.get(&world).unwrap();
     assert_eq!(one(&found.list, "mesa").from, "26.3.2");
     assert_eq!((world.times("earlier"), world.times("packages")), (0, 1));

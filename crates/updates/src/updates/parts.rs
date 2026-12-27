@@ -79,9 +79,25 @@ impl Inside {
             .is_some_and(|versions| versions.contains(version))
     }
 
-    /// The version of a package. The last one by name if there are several.
+    pub fn versions(&self, package: &str) -> impl Iterator<Item = &str> {
+        self.0
+            .get(package)
+            .into_iter()
+            .flatten()
+            .map(String::as_str)
+    }
+
+    /// The version of a package. If there are several, the last one by name that isn't a piece of another.
     pub fn version(&self, package: &str) -> Option<&str> {
-        self.0.get(package)?.last().map(String::as_str)
+        let is_piece = |version: &&str| {
+            self.versions(package).any(|other| {
+                let rest = version.strip_prefix(other);
+                rest.is_some_and(|rest| rest.starts_with('-'))
+            })
+        };
+        self.versions(package)
+            .filter(|version| !is_piece(version))
+            .last()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -128,6 +144,8 @@ mod tests {
             "/nix/store/1zwi6bgrgmvrb4z318v1xwxyv4rm8fla-etc",
             "/nix/store/1zwi6bgrgmvrb4z318v1xwxyv4rm8flb-wpa_supplicant-2.12",
             "curl-8.18.0",
+            "/nix/store/1zwi6bgrgmvrb4z318v1xwxyv4rm8flc-foot-1.28.0",
+            "/nix/store/1zwi6bgrgmvrb4z318v1xwxyv4rm8fld-foot-1.28.0-themes",
             "",
             "-1",
             "/",
@@ -137,6 +155,8 @@ mod tests {
         assert_eq!(inside.version("linux-firmware"), Some("20261207"));
         assert_eq!(inside.version("wpa_supplicant"), Some("2.12"));
         assert_eq!(inside.version("curl"), Some("8.18.0"));
+        assert_eq!(inside.version("foot"), Some("1.28.0"));
+        assert_eq!(inside.versions("foot").count(), 2);
         assert!(!inside.has("etc"));
         assert!(!inside.has(""));
     }
