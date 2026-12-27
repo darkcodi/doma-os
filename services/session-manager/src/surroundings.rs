@@ -3,6 +3,7 @@
 //! All of it exists only in a real session. A session in a window or on a virtual screen never touches the computer it runs on.
 
 use crate::machine::{Code, How, Refusal};
+use crate::process;
 use anyhow::{Context, Result};
 use futures_util::StreamExt;
 use std::collections::{BTreeMap, HashMap};
@@ -84,6 +85,21 @@ trait UserManager {
         properties: &[(&str, Variant<'_>)],
         aux: &[(&str, &[(&str, Variant<'_>)])],
     ) -> zbus::Result<OwnedObjectPath>;
+    fn attach_processes_to_unit(
+        &self,
+        unit: &str,
+        subgroup: &str,
+        pids: &[u32],
+    ) -> zbus::Result<()>;
+    fn subscribe(&self) -> zbus::Result<()>;
+    #[zbus(signal)]
+    fn job_removed(
+        &self,
+        id: u32,
+        job: OwnedObjectPath,
+        unit: String,
+        result: String,
+    ) -> zbus::Result<()>;
 }
 
 /// Waits for an answer, but not forever.
@@ -318,7 +334,10 @@ impl Shared {
         before: BTreeMap<String, Option<String>>,
     ) -> Result<Shared> {
         let systemd = if with_systemd {
-            Some(UserManagerProxy::new(bus).await?)
+            let systemd = UserManagerProxy::new(bus).await?;
+            // It says when a scope is there only if somebody wants to know.
+            let _ = within(PATIENCE, systemd.subscribe()).await;
+            Some(systemd)
         } else {
             None
         };
@@ -403,7 +422,10 @@ impl Shared {
         }
     }
 
-    /// Puts an app into a scope of its own, so that running out of memory ends that app and not the session.
+    /// Puts an app into a scope of its own, so that running out of memory ends that app and not the session, and so that Doma can
+    /// see and lower all of an app at once.
+    ///
+    /// The app runs already. What it has started before the scope was there stays where it was, so those are fetched afterwards.
     pub async fn separate(&self, app: &str, pid: u32) {
         let Some(systemd) = &self.systemd else { return };
         let name: String = app
@@ -419,11 +441,36 @@ impl Shared {
             ("PIDs", Variant::from(vec![pid])),
             ("Slice", Variant::from("app.slice")),
             ("CollectMode", Variant::from("inactive-or-failed")),
+            // Or systemd takes nobody in later.
+            ("Delegate", Variant::from(true)),
         ];
         let unit = format!("app-doma-{name}-{pid}.scope");
-        let started = systemd.start_transient_unit(&unit, "fail", &properties, &[]);
+        let started = async {
+            let mut done = systemd.receive_job_removed().await?;
+            let job = systemd
+                .start_transient_unit(&unit, "fail", &properties, &[])
+                .await?;
+            while let Some(removed) = done.next().await {
+                if removed.args()?.job == job {
+                    break;
+                }
+            }
+            Ok(())
+        };
         if let Err(e) = within(PATIENCE, started).await {
-            tracing::debug!("{unit} doesn't start: {e}");
+            return tracing::debug!("{unit} doesn't start: {e}");
+        }
+        // Those may have started others meanwhile. What starts from now on is in the scope by itself.
+        for _ in 0..3 {
+            let looking = tokio::task::spawn_blocking(move || process::started_by(pid));
+            let left = looking.await.unwrap_or_default();
+            if left.is_empty() {
+                break;
+            }
+            let attached = systemd.attach_processes_to_unit(&unit, "", &left);
+            if let Err(e) = within(PATIENCE, attached).await {
+                return tracing::debug!("{left:?} don't get into {unit}: {e}");
+            }
         }
     }
 }

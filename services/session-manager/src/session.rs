@@ -621,7 +621,10 @@ async fn tell_surroundings(mut shared: Shared, mut tasks: mpsc::UnboundedReceive
             Tell::Set(variables) => shared.set(&variables).await,
             Tell::Up => shared.desktop_is_up().await,
             Tell::Going => shared.desktop_is_going().await,
-            Tell::Separate(app, pid) => shared.separate(&app, pid).await,
+            Tell::Separate(app, pid) => {
+                let shared = shared.clone();
+                tokio::spawn(async move { shared.separate(&app, pid).await });
+            }
             Tell::Before(tell) => drop(tell.send(shared.before())),
             Tell::Restore(done) => {
                 shared.restore().await;

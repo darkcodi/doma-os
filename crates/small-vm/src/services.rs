@@ -134,19 +134,9 @@ const LINKS: [(&str, &str); 6] = [
 impl Services {
     pub fn run(self) -> Result<bool> {
         let shared = Shared::new(self.common.keep.as_deref())?;
-        shared.write("start", "#!/usr/bin/bash\nexec /usr/lib/systemd/systemd\n")?;
+        a_person(&shared, &self.common.name)?;
         shared.write("setup", include_str!("services/setup.sh"))?;
         shared.write("tests", include_str!("services/tests.sh"))?;
-        shared.write("last", include_str!("services/last.sh"))?;
-        shared.write("arguments", &self.common.name)?;
-        for (name, content) in ETC {
-            shared.write(format!("etc/{name}"), content)?;
-        }
-        for (name, target) in LINKS {
-            shared.link(format!("etc/systemd/system/{name}"), target)?;
-        }
-        nobody_is_asked(&shared)?;
-        shared.copy("/etc/ld.so.cache", "etc/ld.so.cache")?;
         shared.copy(&self.real, "real")?;
         shared.copy(&self.contract, "contract")?;
         if let Some(module) = &self.hwsim {
@@ -176,6 +166,21 @@ impl Services {
         }
         machine.run(shared, self.common.time, true)
     }
+}
+
+/// systemd, and somebody who signs in and starts `tests`. `name` is what the tests get as their argument.
+pub fn a_person(shared: &Shared, name: &str) -> Result {
+    shared.write("start", "#!/usr/bin/bash\nexec /usr/lib/systemd/systemd\n")?;
+    shared.write("last", include_str!("services/last.sh"))?;
+    shared.write("arguments", name)?;
+    for (name, content) in ETC {
+        shared.write(format!("etc/{name}"), content)?;
+    }
+    for (name, target) in LINKS {
+        shared.link(format!("etc/systemd/system/{name}"), target)?;
+    }
+    nobody_is_asked(shared)?;
+    shared.copy("/etc/ld.so.cache", "etc/ld.so.cache")
 }
 
 /// Doma's owner isn't asked for a password (nix/modules/session.nix). Here that is said by the actions themselves.

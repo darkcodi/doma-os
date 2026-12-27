@@ -26,6 +26,7 @@ manager = [
   "dep:clap",
   "dep:doma-bus",
   "dep:doma-platform",
+  "dep:doma-processes",
   "dep:futures-util",
   "dep:jiff",
   "dep:libc",
@@ -43,6 +44,7 @@ clap = { workspace = true, optional = true }
 doma-beside.workspace = true
 doma-bus = { workspace = true, optional = true }
 doma-platform = { workspace = true, optional = true }
+doma-processes = { workspace = true, optional = true }
 futures-util = { version = "0.3", default-features = false, optional = true }
 jiff = { workspace = true, optional = true }
 libc = { workspace = true, optional = true }

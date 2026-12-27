@@ -78,12 +78,19 @@ impl Shared {
 
     pub fn copy(&self, from: impl AsRef<Path>, name: impl AsRef<Path>) -> Result {
         let from = from.as_ref();
+        if let Some(folder) = name.as_ref().parent() {
+            fs::create_dir_all(self.work.join(folder))?;
+        }
         fs::copy(from, self.work.join(name)).map_err(|e| format!("{}: {e}", from.display()))?;
         Ok(())
     }
 
     pub fn link(&self, name: impl AsRef<Path>, target: &str) -> io::Result<()> {
-        symlink(target, self.work.join(name))
+        let name = self.work.join(name);
+        if let Some(folder) = name.parent() {
+            fs::create_dir_all(folder)?;
+        }
+        symlink(target, name)
     }
 
     /// The end of a file that came out, or nothing.

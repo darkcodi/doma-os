@@ -10,9 +10,13 @@
 //!
 //! cargo test -p doma-platform --no-run                  # The paths of both programs
 //! cargo run -p doma-small-vm -- services target/debug/deps/real-… target/debug/deps/contract-… [name of a test]
+//!
+//! cargo test -p doma-session-manager --test groups --no-run
+//! cargo run -p doma-small-vm -- groups target/debug/deps/groups-… [name of a test]
 //! ```
 
 mod displays;
+mod groups;
 mod machine;
 mod services;
 
@@ -39,6 +43,8 @@ enum Tests {
     Displays(displays::Displays),
     /// The adapters for Wi-Fi, drives, power and so on with the real services: crates/platform/tests/real.rs
     Services(services::Services),
+    /// The groups of apps with the real systemd: services/session-manager/tests/groups.rs
+    Groups(groups::Groups),
 }
 
 #[derive(Debug, Args)]
@@ -58,6 +64,7 @@ fn main() -> ExitCode {
     let done = match Arguments::parse().tests {
         Tests::Displays(displays) => displays.run(),
         Tests::Services(services) => services.run(),
+        Tests::Groups(groups) => groups.run(),
     };
     match done {
         Ok(true) => ExitCode::SUCCESS,

@@ -52,6 +52,12 @@ Doma has its own compositor, session manager, greeter, lock screen, taskbar, not
 
 Underneath, Doma puts an interface on services NixOS already has: NetworkManager for Wi-Fi, BlueZ for Bluetooth, PipeWire for sound, logind for sessions and sleep, polkit for authorization, and tailscaled for the private network of Tailscale. The pieces talk to each other over D-Bus. ([Proposed](DECISIONS.md#filled-in-by-these-docs))
 
+### Groups of apps
+
+The session manager puts each third-party app into a group of its own, with everything that it starts: a scope of systemd's user manager, `app-doma-firefox-4123.scope`. So running out of memory ends that app and not the session, the portals know which app is asking, and the watcher can lower all of an app at once. The group is made right after the app has started, and takes in what the app has started until then. A program that makes a group for itself, as browsers do, keeps it.
+
+The group belongs to the user manager and not to the session manager. So an app stays when Doma is replaced while it runs. Doma's own apps, and everything that is started in Terminal, stay in the group of the session.
+
 ## The toolkit
 
 Every app, the taskbar, the greeter and the lock screen are drawn with the same toolkit. It grows with them. [Milestone 1](ROADMAP.md#m1-one-window) needs a window, text, a list and a menu, and nothing more.

@@ -677,12 +677,13 @@ impl Systemd {
         OwnedObjectPath::try_from("/job/2").unwrap()
     }
 
-    fn start_transient_unit(
+    async fn start_transient_unit(
         &self,
         name: String,
         _mode: String,
         properties: Vec<(String, zbus::OwnedVariant)>,
         _aux: Vec<(String, Vec<(String, zbus::OwnedVariant)>)>,
+        #[zbus(signal_emitter)] signals: zbus::object_server::SignalEmitter<'_>,
     ) -> OwnedObjectPath {
         let names: Vec<_> = properties.iter().map(|(name, _)| name).collect();
         report(
@@ -691,8 +692,22 @@ impl Systemd {
             "scope",
             json!({"name": name, "properties": names}),
         );
-        OwnedObjectPath::try_from("/job/3").unwrap()
+        let job = OwnedObjectPath::try_from("/job/3").unwrap();
+        let done = Systemd::job_removed(&signals, 3, job.clone(), name, "done".into());
+        done.await.unwrap();
+        job
     }
+
+    fn subscribe(&self) {}
+
+    #[zbus(signal)]
+    async fn job_removed(
+        signals: &zbus::object_server::SignalEmitter<'_>,
+        id: u32,
+        job: OwnedObjectPath,
+        unit: String,
+        result: String,
+    ) -> zbus::Result<()>;
 }
 
 struct Login {
