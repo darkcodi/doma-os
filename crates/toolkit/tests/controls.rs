@@ -3,6 +3,8 @@
 #[path = "gallery/show.rs"]
 mod show;
 
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::time::Duration;
 
 use doma_toolkit::*;
@@ -796,4 +798,135 @@ fn the_keyboard_waits_for_a_control_that_is_still_turned_off() {
         app.pass(Duration::from_secs(2));
         assert_eq!(app.node("wifi.join").focused, !goes_elsewhere);
     }
+}
+
+#[test]
+fn the_pointer_may_cross_other_lines_on_its_way_to_a_submenu() {
+    struct Bar;
+    impl App for Bar {
+        type Msg = ();
+        fn windows(&self) -> Vec<WindowSpec> {
+            vec![WindowSpec::new("main", "Bar", 300.0, 60.0).min_size(300.0, 60.0)]
+        }
+        fn view(&self, _: &str, _: &ViewCx) -> View {
+            tool("bar.start", "doma").words("Start").only_drop()
+        }
+        fn menu(&self, _: &str, _: &str) -> Vec<MenuItem> {
+            let folder = |name: &str| {
+                let app = |n: i32| MenuItem::new(format!("bar.{name}.{n}"), format!("App {n}"));
+                MenuItem::submenu(format!("bar.{name}"), name, (0..8).map(app))
+            };
+            ["games", "office", "work"].map(folder).to_vec()
+        }
+        fn event(&mut self, _: Event, _: &mut Cx<()>) {}
+    }
+    let info = AppInfo {
+        id: "bar",
+        name: "Bar",
+    };
+    let mut app = Harness::new(info, |_, _| Bar);
+    app.click("bar.start");
+    app.point_at("bar.games", 0.4, 0.5);
+    let (from, to) = (app.node("bar.games").bounds, app.node("bar.games.7").bounds);
+    let start = (from.x + from.width * 0.4, from.y + from.height * 0.5);
+    let end = (to.x + 5.0, to.y + 5.0);
+    let way = |app: &mut Harness<Bar>, steps: i32| {
+        for step in 1..=steps {
+            let part = f64::from(step) / 40.0;
+            let at = |from: f64, to: f64| from + (to - from) * part;
+            app.move_to(at(start.0, end.0), at(start.1, end.1));
+            app.pass(Duration::from_millis(10));
+        }
+    };
+    way(&mut app, 40);
+    assert!(app.node("bar.games.7").selected, "it got there");
+    // Whoever stops on the way means the line that is there.
+    app.point_at("bar.games", 0.4, 0.5);
+    way(&mut app, 7);
+    assert!(app.has("bar.games.7") && !app.node("bar.office").selected);
+    app.pass(Duration::from_millis(300));
+    assert!(app.has("bar.office.7") && app.node("bar.office").selected);
+    // Straight down, nobody has to wait.
+    app.point_at("bar.work", 0.4, 0.5);
+    assert!(app.has("bar.work.7"));
+}
+
+/// What a right-click on a line of a menu opens, at any depth and also with keys.
+#[test]
+fn a_line_of_a_menu_has_more_behind_a_right_click() {
+    type Heard = Rc<RefCell<Vec<String>>>;
+    struct Bar(Heard, bool);
+    impl App for Bar {
+        type Msg = ();
+        fn windows(&self) -> Vec<WindowSpec> {
+            vec![WindowSpec::new("main", "Bar", 300.0, 60.0).min_size(300.0, 60.0)]
+        }
+        fn view(&self, _: &str, _: &ViewCx) -> View {
+            tool("bar.start", "doma").words("Start").only_drop()
+        }
+        fn menu(&self, _: &str, _: &str) -> Vec<MenuItem> {
+            let blender = MenuItem::new("bar.blender", "Blender").more([
+                MenuItem::new("bar.open", "Open").bold(),
+                MenuItem::submenu("bar.move", "Move to", [MenuItem::new("bar.work", "Work")]),
+            ]);
+            // The app may have something new to say while the menus are open.
+            let extra = self.1.then(|| MenuItem::new("bar.new", "New"));
+            let lines = [blender, MenuItem::new("bar.plain", "Plain")];
+            vec![MenuItem::submenu(
+                "bar.apps",
+                "Programs",
+                extra.into_iter().chain(lines),
+            )]
+        }
+        fn event(&mut self, event: Event, _: &mut Cx<()>) {
+            if event.what == What::Activate {
+                self.0.borrow_mut().push(event.id);
+            }
+        }
+        fn message(&mut self, (): (), _: &mut Cx<()>) {
+            self.1 = true;
+        }
+    }
+    let info = AppInfo {
+        id: "bar",
+        name: "Bar",
+    };
+    let heard = Heard::default();
+    let sender = Rc::new(RefCell::new(None));
+    let (says, tells) = (heard.clone(), sender.clone());
+    let mut app = Harness::new(info, move |_, cx| {
+        *tells.borrow_mut() = Some(cx.sender());
+        Bar(says.clone(), false)
+    });
+    let ids = |app: &Harness<Bar>| -> Vec<String> {
+        app.open_menu().into_iter().map(|item| item.id).collect()
+    };
+    app.click("bar.start");
+    app.click("bar.apps");
+    app.right_click("bar.blender");
+    assert_eq!(ids(&app), ["bar.open", "bar.move"]);
+    // It stays while the menu that it hangs on changes.
+    sender.take().unwrap().send(());
+    app.wait();
+    assert!(app.has("bar.new"));
+    assert_eq!(ids(&app), ["bar.open", "bar.move"]);
+    app.click("bar.move");
+    app.click("bar.work");
+    assert!(ids(&app).is_empty());
+    // Where there is no more, it is a click like any other.
+    app.click("bar.start");
+    app.click("bar.apps");
+    app.right_click("bar.plain");
+    assert_eq!(*heard.borrow(), ["bar.work", "bar.plain"]);
+
+    app.click("bar.start");
+    for key in ["Down", "Right", "Down", "menu"] {
+        app.press(key);
+    }
+    assert_eq!(ids(&app), ["bar.open", "bar.move"]);
+    app.press("Escape");
+    assert_eq!(ids(&app), ["bar.new", "bar.blender", "bar.plain"]);
+    app.press("Shift+F10");
+    app.press("Return");
+    assert_eq!(heard.borrow().last().unwrap(), "bar.open");
 }

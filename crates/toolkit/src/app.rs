@@ -360,6 +360,8 @@ pub struct MenuItem {
     /// What the toolkit does to the window itself. The app isn't told.
     pub does: Option<WindowAction>,
     pub children: Vec<MenuItem>,
+    /// What a right-click on it opens.
+    pub more: Vec<MenuItem>,
     pub profile_key: Option<String>,
 }
 
@@ -439,6 +441,21 @@ impl MenuItem {
             children: items.into_iter().collect(),
             ..MenuItem::new(id, text)
         }
+    }
+
+    /// What can be done with the thing that this line is about, such as an app in the Start menu. A right-click on it opens
+    /// these, as does the menu key. The app hears of the one that is chosen as if it were in the menu itself.
+    ///
+    /// ```
+    /// # use doma_toolkit::MenuItem;
+    /// MenuItem::new("menu.blender", "Blender").more([
+    ///     MenuItem::new("menu.blender.open", "Open").bold(),
+    ///     MenuItem::new("menu.blender.away", "Take out of the folder"),
+    /// ]);
+    /// ```
+    pub fn more(mut self, items: impl IntoIterator<Item = MenuItem>) -> MenuItem {
+        self.more = items.into_iter().collect();
+        self
     }
 
     /// The keys that do the same, written `Alt+O`.

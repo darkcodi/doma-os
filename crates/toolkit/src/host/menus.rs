@@ -1,15 +1,23 @@
 //! Menus: opening, moving through them, choosing.
 
+use std::time::Duration;
+
 use accesskit::Role as Kit;
 
-use super::{Content, Host, Mark, OpenMenu, Win, WinId};
+use super::{Alarm, Content, Host, Mark, OpenMenu, Win, WinId};
 use crate::{
     app::{Extent, Kind, MenuItem, MenuKind, WindowSpec},
     control::{Input, MenuPlace, px},
-    event::{Key, KeyPress, What},
+    event::{Key, KeyPress, Mods, MouseButton, What},
     geometry::{Point, Rect},
     memory::Memory,
 };
+
+/// So long a line under the pointer waits while that seems to be on its way to a submenu.
+const WAITS: Duration = Duration::from_millis(250);
+/// Where the pointer goes is told by so many places, and so many logical pixels are between two of them.
+const STEPS: usize = 4;
+const STEP: f32 = 3.0;
 
 impl Host {
     /// Opens the menu of a control. `items` is `None` if the app knows what is in it.
@@ -63,6 +71,8 @@ impl Host {
                 from_app,
                 list,
                 at_pointer: matches!(place, MenuPlace::At(_)),
+                more: false,
+                trail: Vec::new(),
             },
         );
         self.wins[win].needs(Mark::Paint);
@@ -186,6 +196,7 @@ impl Host {
             if items.is_empty() {
                 return self.close_menus_from(depth);
             }
+            let more = self.menus.get(depth + 1).is_some_and(|next| next.more);
             let Some(menu) = self.menus.get_mut(depth) else {
                 return;
             };
@@ -194,7 +205,10 @@ impl Host {
             }
             let marked = menu.hot.and_then(|hot| menu.items.get(hot));
             menu.hot = marked.and_then(|marked| items.iter().position(|item| item.id == marked.id));
-            let below = menu.hot.map(|hot| items[hot].children.clone());
+            let below = menu.hot.map(|hot| match more {
+                true => items[hot].more.clone(),
+                false => items[hot].children.clone(),
+            });
             menu.items = items;
             items = below.unwrap_or_default();
             let win = menu.win;
@@ -240,8 +254,15 @@ impl Host {
             .filter(|item| self.menus[depth].items[*item].can_be_chosen());
         let stays = item.is_none() && self.menus[depth].list;
         if stays || item == self.menus[depth].hot && self.menus.len() > depth + 1 {
+            self.follow_pointer(depth, at);
             return;
         }
+        if self.is_on_the_way(depth, at) {
+            self.follow_pointer(depth, at);
+            self.alarm(WAITS, Alarm::Menu(self.menus[depth].win));
+            return;
+        }
+        self.menus[depth].trail = vec![at];
         self.set_hot(depth, item);
         self.close_menus_from(depth + 1);
         if let Some(item) = item {
@@ -249,15 +270,74 @@ impl Host {
         }
     }
 
+    /// The pointer goes over other lines on its way to the submenu that is open: from the line it hangs on, straight to
+    /// anywhere in it. These lines have to wait then, or nobody would get to the lower ones of a submenu.
+    fn is_on_the_way(&self, depth: usize, at: Point) -> bool {
+        let menu = &self.menus[depth];
+        let next = self
+            .menus
+            .get(depth + 1)
+            .and_then(|next| self.win(next.win));
+        let (Some(next), Some(own), Some(from)) = (next, self.win(menu.win), menu.trail.first())
+        else {
+            return false;
+        };
+        let place = Rect::from_size(next.content_size());
+        let place = place.translate(own.corner().x, own.corner().y);
+        let place = place.translate(next.shown_at.x, next.shown_at.y);
+        let edge = if place.x >= from.x {
+            place.x
+        } else {
+            place.right()
+        };
+        let (gone, far) = (at.x - from.x, edge - from.x);
+        // The other way, or not sideways at all.
+        if gone.signum() * far.signum() <= 0 {
+            return false;
+        }
+        let there = from.y as f32 + (at.y - from.y) as f32 * far as f32 / gone as f32;
+        // Nobody aims at a pixel.
+        let about = self.menu_px(depth, self.look.size.menu.app_item) as f32;
+        there > place.y as f32 - about && there < place.bottom() as f32 + about
+    }
+
+    fn follow_pointer(&mut self, depth: usize, at: Point) {
+        let step = self.menu_px(depth, STEP);
+        let trail = &mut self.menus[depth].trail;
+        let is_far = |last: &Point| (at.x - last.x).abs() + (at.y - last.y).abs() >= step;
+        if trail.last().is_none_or(is_far) {
+            trail.push(at);
+            if trail.len() > STEPS {
+                trail.remove(0);
+            }
+        }
+    }
+
+    /// The pointer hasn't moved for a while. If it is still over another line, it means that one.
+    pub(super) fn menu_waited(&mut self, id: WinId) {
+        let (Some(depth), Some(win)) = (self.menu_depth(id), self.win(id)) else {
+            return;
+        };
+        if let Some(at) = win.pointer {
+            self.menus[depth].trail.clear();
+            self.menu_moved(depth, at);
+        }
+    }
+
     pub(super) fn menu_left(&mut self, depth: usize) {
+        self.menus[depth].trail.clear();
         // On the way to a submenu, the line it belongs to stays marked.
         if self.menus.len() == depth + 1 && !self.menus[depth].list {
             self.set_hot(depth, None);
         }
     }
 
-    pub(super) fn menu_released(&mut self, depth: usize, at: Point) {
-        if let Some(item) = self.item_at(depth, at) {
+    pub(super) fn menu_released(&mut self, depth: usize, at: Point, button: MouseButton) {
+        let Some(item) = self.item_at(depth, at) else {
+            return;
+        };
+        let about_it = button == MouseButton::Right && self.open_more(depth, item, Some(at));
+        if !about_it {
             self.choose(depth, item);
         }
     }
@@ -265,20 +345,50 @@ impl Host {
     fn open_submenu(&mut self, depth: usize, item: usize) -> bool {
         let menu = &self.menus[depth];
         let items = menu.items[item].children.clone();
-        if items.is_empty() {
-            return false;
-        }
-        let (owner, owner_key, owner_id) = (menu.owner, menu.owner_key, menu.owner_id.clone());
-        let Some(parent) = self.at(menu.win) else {
-            return false;
-        };
-        let Some(line) = self.wins[parent].elements.get(item + 1) else {
+        let Some(own) = self.line_of(depth, item) else {
             return false;
         };
         // Its first line stands beside this one, so its edge is a little higher.
-        let edge = px(self.look.size.menu.padding, self.wins[parent].scale);
-        let own = line.rect;
+        let edge = self.menu_px(depth, self.look.size.menu.padding);
         let anchor = Rect::new(own.x, own.y - edge, own.width, own.height + edge);
+        self.open_from(depth, items, anchor, false)
+    }
+
+    /// Opens what a right-click on a line is for, at the pointer or below the line's icon. False if there is nothing.
+    fn open_more(&mut self, depth: usize, item: usize, at: Option<Point>) -> bool {
+        let line = &self.menus[depth].items[item];
+        let items = line.more.clone();
+        let Some(own) = self.line_of(depth, item) else {
+            return false;
+        };
+        if items.is_empty() || !line.can_be_chosen() {
+            return false;
+        }
+        self.close_menus_from(depth + 1);
+        self.set_hot(depth, Some(item));
+        let below = own.x + self.menu_px(depth, self.look.size.menu.app_mark);
+        let at = at.unwrap_or(Point::new(below, own.bottom() - 1));
+        self.open_from(depth, items, Rect::new(at.x, at.y, 1, 1), true)
+    }
+
+    fn menu_px(&self, depth: usize, length: f32) -> i32 {
+        let scale = self.win(self.menus[depth].win).map_or(1.0, |win| win.scale);
+        px(length, scale)
+    }
+
+    /// Where a line of an open menu is, in the canvas of the menu.
+    fn line_of(&self, depth: usize, item: usize) -> Option<Rect> {
+        let win = self.win(self.menus[depth].win)?;
+        win.elements.get(item + 1).map(|line| line.rect)
+    }
+
+    /// Opens a menu that hangs on this one, at a place in its canvas.
+    fn open_from(&mut self, depth: usize, items: Vec<MenuItem>, anchor: Rect, more: bool) -> bool {
+        let menu = &self.menus[depth];
+        let (owner, owner_key, owner_id) = (menu.owner, menu.owner_key, menu.owner_id.clone());
+        let Some(parent) = self.at(menu.win).filter(|_| !items.is_empty()) else {
+            return false;
+        };
         self.add_menu(
             parent,
             anchor,
@@ -293,6 +403,8 @@ impl Host {
                 from_app: false,
                 list: false,
                 at_pointer: false,
+                more,
+                trail: Vec::new(),
             },
         );
         true
@@ -394,6 +506,14 @@ impl Host {
                     self.mark_first();
                 } else {
                     self.key_to_owner(press);
+                }
+                return;
+            }
+            key if key == Key::Menu || key == Key::F(10) && press.mods == Mods::SHIFT => {
+                if let Some(at) = at
+                    && self.open_more(depth, choices[at], None)
+                {
+                    self.mark_first();
                 }
                 return;
             }

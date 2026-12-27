@@ -350,6 +350,9 @@ impl Control for MenuLine {
             width += cx.px(sizes.keys_gap) + keys.size().width + cx.px(sizes.keys_right);
         } else if !self.opens && !self.item.big {
             width += cx.px(sizes.keys_gap) + cx.px(sizes.keys_right);
+        } else if self.opens && self.icons {
+            // The name of a folder doesn't touch its arrow.
+            width += cx.px(sizes.arrow);
         }
         width += cx.px(sizes.arrow) + cx.px(sizes.right);
         Size::new(width, words.height)

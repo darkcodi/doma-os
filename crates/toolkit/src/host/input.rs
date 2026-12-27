@@ -318,7 +318,7 @@ impl Host {
                 win.held = None;
             }
             if let Some(at) = self.at(id).and_then(|win| self.wins[win].pointer) {
-                self.menu_released(depth, at);
+                self.menu_released(depth, at, button);
             }
             return;
         }

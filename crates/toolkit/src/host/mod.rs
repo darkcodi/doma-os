@@ -233,6 +233,10 @@ pub(crate) struct OpenMenu {
     pub list: bool,
     /// It opened where the pointer was, and not at a button that would close it again.
     pub at_pointer: bool,
+    /// A right-click on a line of the menu above opened it: these are the line's `more`, and not its `children`.
+    pub more: bool,
+    /// The way of the pointer in here, a few pixels from place to place, the latest last.
+    pub trail: Vec<Point>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -243,6 +247,8 @@ enum Alarm {
     /// What glides is at the next pixel.
     Glide(WinId),
     Tip,
+    /// The pointer has stopped on its way to a submenu.
+    Menu(WinId),
     Save,
     /// Something changes all the time, and somebody reads the window meanwhile.
     Look,
@@ -504,6 +510,7 @@ impl Host {
             Alarm::Glide(_) => {}
             Alarm::Look => {}
             Alarm::Tip => self.show_tip(),
+            Alarm::Menu(win) => self.menu_waited(win),
             Alarm::Save => self.requests.push(Request::Save),
         }
     }
