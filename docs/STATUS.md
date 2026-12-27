@@ -51,7 +51,7 @@ Two more tests failed now and then during the night, and nobody has found out wh
 | 1. Two agents, one owner | In part | Two tasks saw only their own screens, and taking over stopped the agent at once. A virtual screen played the owner. Nobody checked the pointer and clipboard of a person at work | |
 | 2. Kept and temporary | Passes | | `vm-kept` |
 | 3. Rebuild from Git | Passes | With a terminal in place of Blender | `vm-story` |
-| 4. One shared window | Passes | It also ends when the window closes or the screen locks | `vm-third-party` |
+| 4. One shared window | Passes | With a small app for calls, made for the test. It also ends when the window closes or the screen locks. Firefox passed it on 25 December, and nothing repeats that any more, because it takes a page with JavaScript | `vm-third-party` |
 | 5. One profile, three sources | Passes | The link led to a local server | |
 | 6. Someone else's failure | Passes | | |
 | 7. A branch that moved | Passes | On a virtual screen, where a stand-in switches the system | |

@@ -20,7 +20,7 @@ Third-party apps are tested from the outside. A few popular ones, such as Firefo
 | App or shell | Reuse a warm session, [incrementally build](https://doc.rust-lang.org/cargo/reference/profiles.html) the affected package, restart it and replay the failing case |
 | Compositor | Restart only the test session. Try focus, scaling, hotplug and input isolation |
 | Speed and memory | Count frames, wakeups and memory on a virtual screen. Measure time and power [on real hardware](PERFORMANCE.md#how-it-is-measured) |
-| System or security | Use [NixOS VM tests](https://nix.dev/tutorials/nixos/integration-testing-using-virtual-machines.html) for boot, login, lock, persistence, updates and rollback, with fresh [disk overlays](https://www.qemu.org/docs/master/system/images.html) over a pinned base. Boot and installation tests always start cold |
+| System or security | Use whole systems in virtual machines for boot, login, lock, persistence, updates and rollback, with fresh [disk overlays](https://www.qemu.org/docs/master/system/images.html) over a pinned base. Boot and installation tests always start cold. [NixOS](https://nix.dev/tutorials/nixos/integration-testing-using-virtual-machines.html) puts the machines together (`nix/tests`), and what happens on them is written in Rust (`crates/machines/src/tests`) |
 
 ## Cases and fixtures
 

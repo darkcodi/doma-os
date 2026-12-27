@@ -292,7 +292,7 @@ The GUI, the `doma` command and agents all share this code. Two details matter w
 | Passwords for services | [agenix](https://github.com/ryantm/agenix) |
 | Disk layouts | [disko](https://github.com/nix-community/disko) |
 | Bootable images | The [NixOS ISO builder](https://nix.dev/tutorials/nixos/building-bootable-iso-image.html) |
-| Tests that need a whole system | [NixOS VM tests](https://nix.dev/tutorials/nixos/integration-testing-using-virtual-machines.html) |
+| Tests that need a whole system | The virtual machines of [NixOS VM tests](https://nix.dev/tutorials/nixos/integration-testing-using-virtual-machines.html), with tests in Rust |
 
 The NixOS and Home Manager modules come with the Doma build and never from a profile. Doma reads the TOML, checks it, merges its parts and hands the modules the result as JSON. With a single TOML parser, Doma and Nix can't disagree about what a file says. ([Proposed](DECISIONS.md#filled-in-by-these-docs))
 

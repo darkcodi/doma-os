@@ -4,7 +4,7 @@ For coding agents and people. This page says where each part of Doma is, how to 
 
 ## Rules of the owner
 
-- **Only Rust, only compiled programs.** No JavaScript, no TypeScript and no Python anywhere in this repository. That counts for tests, tools, generators and mock-ups too, and for code that stands as text in another file. Nix files and short shell scripts are the exception. What is still there from before is being replaced: don't add to it.
+- **Only Rust, only compiled programs.** No JavaScript, no TypeScript and no Python anywhere in this repository. That counts for tests, tools, generators and mock-ups too, and for code that stands as text in another file. Nix files and short shell scripts are the exception. `cargo test -p doma-fakes --test only_rust` looks for it. The only JavaScript that stays is one rule in `nix/modules/session.nix`, because polkit reads its rules in nothing else.
 - **A rule belongs into the repository.** When the owner gives one, write it down here or in [Decisions](docs/DECISIONS.md) in the same step, and not into an agent's own memory, where nobody else sees it.
 - **Whoever changes how something looks shows options first,** as real pictures of Doma, and the owner chooses. What only brings back the approved design needs no question.
 - **Small commits on `main`,** one for each finished piece of work. No branch is left over.
@@ -86,7 +86,7 @@ cargo fmt -p doma-explorer
 | `crates/preview` | `doma-preview` | Boots somebody's desktop in a virtual machine | With a stand-in for QEMU |
 | `crates/installer` | `doma-installer` | Checks, partitions and installs | On files instead of disks |
 | `crates/dev` | `doma-dev` | `doma dev`: from a failing case to a verified commit | Small real repositories, in sandboxes |
-| `crates/fakes` | `doma-fakes` | `doma-fake`, which stands in for the root helpers, the prompt and greetd on a virtual screen, and tests the scripts in `tests/` and `nix/programs.sh` | On a bus of its own |
+| `crates/fakes` | `doma-fakes` | `doma-fake`, which stands in for the root helpers, the prompt and greetd on a virtual screen, and tests the scripts in `tests/` and `nix/programs.sh`. `tests/only_rust.rs` refuses files and calls of other languages | On a bus of its own |
 | `crates/machines` | `doma-machines` | Tests of whole systems in virtual machines, and what they share. `crates/inside` (`doma-inside`) is the program that they have inside of the machines | The tests themselves, see [below](#the-system-in-virtual-machines) |
 
 ## Services
