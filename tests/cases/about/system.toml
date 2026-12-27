@@ -1,0 +1,58 @@
+# docs/DESIGN.md, "System Properties": the properties of this computer open from its icon and with the keys that Windows has
+# for them, and what the kernel says is there.
+schema = 1
+title = "The properties of this computer say what it is and what runs on it"
+fixture = "friend"
+
+[[step]]
+do = "wait"
+target = { window = "desktop", id = "desktop.item.Doma" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "desktop", id = "desktop.item.Doma" }
+button = "right"
+
+[[step]]
+do = "click"
+target = { window = "desktop", id = "explorer.properties" }
+
+[[step]]
+do = "wait"
+target = { id = "about.version" }
+until = { name = "0.1.0" }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Escape"
+
+[[step]]
+do = "wait"
+target = { id = "about.version" }
+until = { gone = true }
+timeout-ms = 10000
+
+[[step]]
+do = "press"
+keys = "Super+Pause"
+
+[[step]]
+do = "wait"
+target = { id = "about.tab.hardware" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "about.tab.hardware" }
+
+[[expect]]
+do = "wait"
+target = { id = "about.built.processor" }
+timeout-ms = 10000
+
+[[expect]]
+do = "wait"
+target = { id = "about.built.memory" }
+timeout-ms = 10000

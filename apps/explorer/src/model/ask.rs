@@ -119,7 +119,7 @@ pub enum Ask {
     Software(Option<String>),
     /// The page in Control Panel about how long files stay.
     Settings(String),
-    /// Opens About Doma.
+    /// Opens System Properties, which are the properties of this computer.
     About,
     /// Opens the installer.
     Installer,

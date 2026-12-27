@@ -79,6 +79,8 @@ const BUILT_IN: &[(&str, &str)] = &[
 /// The apps of Doma that open with a key, if the owner has nothing else on it.
 const OPENS: &[(&str, &str)] = &[
     ("Super+E", "explorer"),
+    // The properties of this computer.
+    ("Super+Pause", "about"),
     ("XF86Explorer", "explorer"),
     ("XF86MyComputer", "explorer"),
     ("XF86Documents", "explorer"),
@@ -368,6 +370,7 @@ mod tests {
         let without = Setup::default();
         assert_eq!(does(&without, "Super+Q"), Action::Do("close-window".into()));
         assert_eq!(does(&without, "Super+E"), Action::Open("explorer".into()));
+        assert_eq!(does(&without, "Super+Pause"), Action::Open("about".into()));
     }
 
     /// Of a system that was built before the apps and the actions got their present names.

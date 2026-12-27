@@ -230,9 +230,8 @@ impl Explorer {
                     None => self.show_properties_of(parent, vec![One::folder(path.clone())]),
                 }
             }
-            Node::Place(Place::Computer | Place::Cleared) => {
-                self.ask(Ask::Settings("storage".into()));
-            }
+            Node::Place(Place::Computer) => self.ask(Ask::About),
+            Node::Place(Place::Cleared) => self.ask(Ask::Settings("storage".into())),
         }
     }
 

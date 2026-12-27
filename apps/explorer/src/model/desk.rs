@@ -210,7 +210,8 @@ impl Explorer {
 
     fn show_properties_of_fixed(&mut self, thing: &Thing) {
         match thing {
-            Thing::Doma | Thing::Installer => self.ask(Ask::Settings("storage".into())),
+            Thing::Doma => self.ask(Ask::About),
+            Thing::Installer => self.ask(Ask::Settings("storage".into())),
             Thing::Trash => self.show_properties_of_trash(None),
             Thing::Drive(id) => self.show_properties_of_drive(None, id),
             Thing::Home | Thing::Projects => {

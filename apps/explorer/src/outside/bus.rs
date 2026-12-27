@@ -341,7 +341,7 @@ impl Services {
                     .collect();
                 failed("Software", self.start("software", &address).await)?
             }
-            Ask::About => failed("About Doma", self.start("about", &[]).await)?,
+            Ask::About => failed("System Properties", self.start("about", &[]).await)?,
             Ask::Installer => failed("The installer", self.start("installer", &[]).await)?,
             Ask::Settings(page) => failed(
                 "Control Panel",

@@ -17,6 +17,7 @@ use serde_json::{Value, json};
 const BUILT_IN: &[(&str, &[&str], &str)] = &[
     ("Super", &["Super"], "Open the Start menu"),
     ("Super+E", &["Super+E"], "Opens Explorer"),
+    ("Super+Pause", &["Super+Pause"], "Opens System Properties"),
     ("Super+L", &["Super+L"], "Lock the screen"),
     ("Super+D", &["Super+D"], "Show the desktop"),
     ("Super+Up", &["Super+Up"], "Maximize the window"),
@@ -41,7 +42,7 @@ const OWN_APPS: &[(&str, &str)] = &[
     ("history", "History"),
     ("search", "Search"),
     ("share", "Share"),
-    ("about", "About Doma"),
+    ("about", "System Properties"),
     ("calculator", "Calculator"),
     ("terminal", "Terminal"),
 ];
@@ -353,6 +354,7 @@ fn in_use(setup: &Setup, keys: &str) -> Option<String> {
     }
     let does = match keys {
         "Super+E" => "opens Explorer",
+        "Super+Pause" => "opens System Properties",
         "Super+L" => "locks the screen",
         "Super+D" => "shows the desktop",
         "Super+Up" => "maximizes the window",
@@ -524,6 +526,7 @@ mod tests {
                 ("Super+E", "Opens Explorer"),
                 ("Super+Return", "Opens Software"),
                 ("Super", "Open the Start menu"),
+                ("Super+Pause", "Opens System Properties"),
                 ("Super+L", "Lock the screen"),
                 ("Super+D", "Show the desktop"),
                 ("Super+Up", "Maximize the window"),

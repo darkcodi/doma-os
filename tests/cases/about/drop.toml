@@ -1,6 +1,6 @@
 # docs/SHARING.md, "Open": drop a folder.
 schema = 1
-title = "A folder dropped on About Doma opens, and it says how it differs"
+title = "A folder dropped on System Properties opens, and it says how it differs"
 fixture = "friend"
 
 [[step]]

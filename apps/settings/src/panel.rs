@@ -57,12 +57,6 @@ const fn item(
 /// Everything in Control Panel, by name.
 pub const ITEMS: &[Item] = &[
     item(
-        ("about", "About Doma", "doma"),
-        Opens::App("about"),
-        "Which build of Doma and which profile are running.",
-        &["system", "version"],
-    ),
-    item(
         ("appearance", "Appearance", "appearance"),
         Opens::Page("appearance"),
         "The wallpaper of the desktop.",
@@ -139,6 +133,18 @@ pub const ITEMS: &[Item] = &[
         Opens::Page("storage"),
         "What takes up the disk, and how long old files and versions stay.",
         &["disk cleanup", "space"],
+    ),
+    item(
+        ("system", "System", "computer"),
+        Opens::App("about"),
+        "What this computer is, and which build of Doma and which profile are running.",
+        &[
+            "about doma",
+            "system properties",
+            "version",
+            "hardware",
+            "memory",
+        ],
     ),
     item(
         ("tailscale", "Tailscale", "tailscale"),
@@ -278,8 +284,9 @@ pub const CATEGORIES: &[Category] = &[
         name: "Performance and Maintenance",
         icon: "maintenance",
         about: "Disk space and services",
-        items: &["about", "services", "storage"],
+        items: &["services", "storage", "system"],
         tasks: &[
+            ("See what this computer is", App("about")),
             ("See what takes up the disk", Page("storage")),
             (
                 "Choose how long temporary files stay",

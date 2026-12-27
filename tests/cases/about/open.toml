@@ -6,7 +6,7 @@ fixture = "friend"
 
 [[step]]
 do = "run"
-command = ["about"]
+command = ["about", "doma:system/advanced"]
 wait-ready = true
 
 [[step]]

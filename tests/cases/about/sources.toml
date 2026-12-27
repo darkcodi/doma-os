@@ -1,6 +1,6 @@
 # docs/SHARING.md, "Two choices": which build and which profile run, and a way to change each.
 schema = 1
-title = "About Doma says which build and which version of the profile are running"
+title = "System Properties say which build and which version of the profile are running"
 fixture = "friend"
 
 [[step]]
@@ -8,18 +8,26 @@ do = "run"
 command = ["about"]
 wait-ready = true
 
-[[expect]]
+[[step]]
 do = "wait"
 target = { id = "about.version" }
 until = { name = "0.1.0" }
 timeout-ms = 20000
 
+[[step]]
+do = "click"
+target = { id = "about.tab.advanced" }
+
 # The one commit that every fixture starts with.
-[[expect]]
+[[step]]
 do = "wait"
 target = { id = "about.profile" }
 until = { name = "Start" }
 timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "about.tab.updates" }
 
 [[expect]]
 do = "check"

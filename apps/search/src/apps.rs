@@ -72,9 +72,21 @@ const OWN: &[(&str, &str, &str, &[&str])] = &[
     ),
     (
         "about",
-        "About Doma",
-        "doma",
-        &["sources", "version", "build"],
+        "System Properties",
+        "computer",
+        // The last ones are what people know it by from other systems.
+        &[
+            "about doma",
+            "version",
+            "build",
+            "sources",
+            "hardware",
+            "memory",
+            "processor",
+            "computer name",
+            "my computer",
+            "winver",
+        ],
     ),
     (
         "calculator",

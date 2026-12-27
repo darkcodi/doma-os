@@ -709,7 +709,7 @@ fn the_menu_opens_apps_and_ends_the_session() {
             "Documents",
             "Control Panel",
             "Search",
-            "About Doma",
+            "System Properties",
             "Lock",
             "Shut down…",
         ]

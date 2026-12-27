@@ -1,4 +1,4 @@
-# docs/SHARING.md, "Two choices": where Doma comes from is a choice in About Doma. The main branch can be chosen even if
+# docs/SHARING.md, "Two choices": where Doma comes from is a choice in System Properties. The main branch can be chosen even if
 # GitHub doesn't answer, as here, where there is no network.
 schema = 1
 title = "The main branch of the official repository becomes a change in the profile"
@@ -6,7 +6,7 @@ fixture = "friend"
 
 [[step]]
 do = "run"
-command = ["about"]
+command = ["about", "doma:system/updates"]
 wait-ready = true
 
 [[step]]

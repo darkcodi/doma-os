@@ -1597,3 +1597,20 @@ fn a_file_that_was_not_sent_is_said() {
     assert_eq!(text, "b.txt wasn't sent to macbook.");
     assert!(more.contains("Send what is missing once more"), "{more}");
 }
+
+#[test]
+fn the_properties_of_this_computer_are_system_properties() {
+    let mut s = home();
+    s.files.show_desk();
+    s.settle();
+    s.hold(|ask| *ask == Ask::About);
+    s.files.select("desktop", ["/Doma".into()]);
+    s.files.click("desktop", "explorer.properties");
+    assert_eq!(s.files.asks(), [Ask::About]);
+    // In its own window, too, where nothing is selected.
+    s.files.open_place(Place::Computer);
+    s.settle();
+    let key = s.files.windows().last().unwrap().key.clone();
+    s.files.click(&key, "explorer.properties");
+    assert_eq!(s.files.asks(), [Ask::About]);
+}

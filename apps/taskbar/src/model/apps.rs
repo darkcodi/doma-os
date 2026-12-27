@@ -50,7 +50,7 @@ const OWN: [(&str, &str, &str); 14] = [
     ("share", "Share", "share"),
     ("calculator", "Calculator", "calculator"),
     ("terminal", "Terminal", "terminal"),
-    ("about", "About Doma", "doma"),
+    ("about", "System Properties", "computer"),
     ("changes", "Your changes", "changes"),
     ("welcome", "Welcome to Doma", "doma"),
     ("preview", "Preview", "window"),

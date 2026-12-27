@@ -160,7 +160,12 @@ fn the_menus_of_the_app_in_front_are_searched() {
     desktop.search_for("new f");
     assert_eq!(desktop.rows(), ["New folder | Explorer, File | Commands"]);
     desktop.search_for("prop");
-    assert_eq!(desktop.rows(), ["Properties | Explorer, File | Commands"]);
+    let rows = [
+        "System Properties | Apps",
+        "Properties | Explorer, File | Commands",
+    ];
+    assert_eq!(desktop.rows(), rows);
+    desktop.press("Down");
     desktop.press("Return");
     let run = Effect::RunCommand {
         window: 2,

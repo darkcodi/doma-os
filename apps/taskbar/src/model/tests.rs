@@ -151,7 +151,7 @@ fn the_menu_is_that_of_the_mock() {
             "Documents",
             "Control Panel",
             "Search",
-            "About Doma",
+            "System Properties",
             "-",
             "Lock",
             "Shut down…",
