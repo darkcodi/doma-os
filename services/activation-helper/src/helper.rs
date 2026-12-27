@@ -9,6 +9,7 @@
 use crate::change::{Changer, Outcome, When};
 use crate::error::{Error, Kind, Result};
 use crate::flake::{Apps, Flake, Machine, Passwords};
+use crate::names::Offers;
 use crate::nix::{Nix, Progress};
 use crate::places::Places;
 use crate::program::Job;
@@ -392,6 +393,20 @@ impl Helper {
         apart(move || Changer::new(&places).say_names(&names)).await
     }
 
+    /// Notes which commits the menu before the start can offer.
+    pub async fn offer_versions(
+        &self,
+        here: u32,
+        versions: Vec<(u32, i64, String, String)>,
+    ) -> Result<()> {
+        let places = self.places.clone();
+        apart(move || {
+            let offers = Offers::new(&places, here, versions);
+            Changer::new(&places).offer(&offers)
+        })
+        .await
+    }
+
     /// Removes versions that were replaced more than this many days ago, and returns how many.
     pub async fn tidy(self: &Arc<Self>, days: u32) -> Result<u32> {
         let arguments = vec!["tidy".into(), "--days".into(), days.to_string().into()];
@@ -762,6 +777,18 @@ impl Interface {
         let _counted = self.helper.count();
         self.check(&header, connection).await?;
         Ok(self.helper.name_versions(names).await?)
+    }
+
+    async fn offer_versions(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] connection: &zbus::Connection,
+        here: u32,
+        versions: Vec<(u32, i64, String, String)>,
+    ) -> std::result::Result<(), doma_bus::Error> {
+        let _counted = self.helper.count();
+        self.check(&header, connection).await?;
+        Ok(self.helper.offer_versions(here, versions).await?)
     }
 
     async fn tidy(

@@ -40,7 +40,15 @@ impl Computer {
         let folder = tempfile::tempdir().unwrap();
         let root = folder.path();
         let here = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/common/bin");
-        for place in ["bin", "store", "profiles", "run/user/1000", "state"] {
+        for place in [
+            "bin",
+            "store",
+            "profiles",
+            "run/user/1000",
+            "state",
+            "efivars",
+            "entries",
+        ] {
             fs::create_dir_all(root.join(place)).unwrap();
         }
         for program in ["nix", "nix-env", "nix-store", "systemctl"] {
@@ -102,6 +110,8 @@ impl Computer {
             .arg(self.path("run/current-system"));
         command.arg("--booted").arg(self.path("run/booted-system"));
         command.arg("--users").arg(self.path("run/user"));
+        command.arg("--firmware").arg(self.path("efivars"));
+        command.arg("--entries").arg(self.path("entries"));
         command.arg("--nix").arg(self.path("bin"));
         command.arg("--systemd").arg(self.path("bin"));
         command.arg("--owner").arg(self.path("system.json"));
@@ -207,7 +217,16 @@ impl Computer {
 
     /// Starts the computer again, with whatever starts by default.
     pub fn reboot(&self) {
-        let system = fs::canonicalize(self.path("profiles/system")).unwrap();
+        self.start_with("profiles/system");
+    }
+
+    /// The same with the version that somebody has chosen in the boot menu, or that it has fallen back to.
+    pub fn reboot_into(&self, number: u64) {
+        self.start_with(&format!("profiles/system-{number}-link"));
+    }
+
+    fn start_with(&self, link: &str) {
+        let system = fs::canonicalize(self.path(link)).unwrap();
         for link in ["run/current-system", "run/booted-system"] {
             fs::remove_file(self.path(link)).unwrap();
             symlink(&system, self.path(link)).unwrap();
@@ -221,6 +240,34 @@ impl Computer {
         fs::remove_file(self.path("run/current-system")).unwrap();
         symlink(booted, self.path("run/current-system")).unwrap();
         self.start_over();
+    }
+
+    /// What Doma's menu leaves for a start: the number of the commit that somebody has chosen, or nothing.
+    pub fn choose(&self, number: Option<u32>) {
+        let name = "efivars/DomaVersion-6f0e5b1c-5a0d-4f6b-9d1e-3c2b7a8e4d10";
+        _ = fs::remove_file(self.path(name));
+        if let Some(number) = number {
+            self.write(name, &format!("\u{6}\0\0\0{number}"));
+        }
+    }
+
+    /// What systemd-boot has for a version, with the tries it has left or has used.
+    pub fn entry(&self, number: u64, tries: &str) {
+        for old in fs::read_dir(self.path("entries")).unwrap().flatten() {
+            if old
+                .file_name()
+                .to_string_lossy()
+                .starts_with(&format!("nixos-{number}abc"))
+            {
+                fs::remove_file(old.path()).unwrap();
+            }
+        }
+        self.write(
+            &format!("entries/nixos-{number}abc{tries}.conf"),
+            &format!(
+                "title Doma OS\nversion Generation {number} 26.11, built on 2026-12-26\nlinux /k\n"
+            ),
+        );
     }
 
     /// The kernel's name for this start can't be changed here, so what the helper has written down is.

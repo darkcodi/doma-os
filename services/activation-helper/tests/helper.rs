@@ -792,6 +792,8 @@ async fn strangers_get_nothing() {
         assert_eq!(error(proxy.generations().await).0, "Denied");
         assert_eq!(error(proxy.go_to(1, "now").await).0, "Denied");
         assert_eq!(error(proxy.tidy(0).await).0, "Denied");
+        assert_eq!(error(proxy.name_versions(&[(1, "x")]).await).0, "Denied");
+        assert_eq!(error(proxy.offer_versions(1, &[]).await).0, "Denied");
     }
     assert!(computer.calls().is_empty());
 }
@@ -853,5 +855,211 @@ async fn the_menu_before_the_start_gets_the_names_that_the_owner_says() {
     assert_eq!(
         list("state/versions"),
         ["version 3 Printing", two, "version 1 Harbor"]
+    );
+}
+
+/// The lines for the menu that are about commits, without the day and the time.
+fn offered(computer: &Computer, place: &str) -> Vec<String> {
+    let list = computer.read(place);
+    let lines = list.lines().filter(|line| !line.starts_with("version "));
+    lines
+        .map(|line| {
+            let words: Vec<&str> = line.split(' ').collect();
+            match words[0] {
+                "here" => line.to_owned(),
+                _ => [&words[..3], &words[5..]].concat().join(" "),
+            }
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn the_menu_before_the_start_offers_commits_with_their_systems() {
+    let computer = Computer::started().await;
+    let proxy = computer.proxy().await;
+    let system = |number: u64| {
+        let link = computer.path(&format!("profiles/system-{number}-link"));
+        fs::read_link(link).unwrap().display().to_string()
+    };
+    let (zero, first) = (system(1), system(2));
+    let elsewhere = computer.path("store/00000000000000000000000000000009-nixos-system-gone");
+    let commits: &[(u32, i64, &str, &str)] = &[
+        (0, 1_798_000_000, "whatever", "Not committed yet"),
+        (57, 1_797_990_000, &first, "Add Blender"),
+        (
+            56,
+            1_797_980_000,
+            &zero,
+            "Harbor\ncommit 99 1 2026-01-01 00:00 Mine",
+        ),
+        (
+            55,
+            1_797_970_000,
+            elsewhere.to_str().unwrap(),
+            "Its system was never here",
+        ),
+        (54, 1_797_960_000, &first, ""),
+        (54, 1_797_950_000, &zero, "The same number again"),
+        (53, i64::MAX, &zero, "At no time"),
+        (52, 1_797_940_000, "/etc/passwd", "Not a system"),
+        (
+            51,
+            1_797_940_000,
+            &format!("{first}/../../profiles/system-2-link"),
+            "Not a system",
+        ),
+    ];
+    proxy.offer_versions(57, &commits[1..]).await.unwrap();
+    let list = computer.read("state/versions");
+    let kinds: Vec<&str> = list
+        .lines()
+        .map(|line| line.split(' ').next().unwrap())
+        .collect();
+    assert_eq!(
+        kinds,
+        ["version", "version", "here", "commit", "commit", "commit"]
+    );
+    let all = [
+        "here 57",
+        "commit 57 2 Add Blender",
+        "commit 56 1 Harbor commit 99 1 2026-01-01 00:00 Mine",
+        "commit 54 2",
+    ];
+    assert_eq!(offered(&computer, "state/versions"), all);
+
+    // The menu is written during a switch, and the lists don't get in each other's way.
+    computer.new_version("next").await;
+    assert_eq!(offered(&computer, "boot-menu-names"), all);
+    proxy.name_versions(&[(3, "Printing")]).await.unwrap();
+    assert_eq!(offered(&computer, "state/versions"), all);
+    assert!(computer.read("state/versions").contains(" Printing\n"));
+
+    // As the owner has left the computer: whatever starts by default, also after the next switch. An offer that is odd costs
+    // nobody else their place.
+    let left = ["here 0", "commit 0 3 Not committed yet"];
+    let system = computer.versions().await[0].system.clone();
+    let here = [
+        (0, 1_798_000_000, &*zero, "Not committed yet"),
+        (58, 1_798_000_000, &*system, "Printing"),
+    ];
+    proxy.offer_versions(0, &here).await.unwrap();
+    assert_eq!(
+        offered(&computer, "state/versions"),
+        [&left[..], &["commit 58 3 Printing"]].concat()
+    );
+    proxy.go_to(1, "next-boot").await.unwrap();
+    assert_eq!(
+        offered(&computer, "boot-menu-names"),
+        [
+            "here 0",
+            "commit 0 1 Not committed yet",
+            "commit 58 3 Printing"
+        ]
+    );
+    // On a visit, it is where Return leads.
+    proxy
+        .offer_versions(
+            56,
+            &[(0, 1_798_000_000, &first, "Not committed yet"), commits[2]],
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        offered(&computer, "state/versions"),
+        [
+            "here 56",
+            "commit 0 2 Not committed yet",
+            "commit 56 1 Harbor commit 99 1 2026-01-01 00:00 Mine"
+        ]
+    );
+
+    // Nothing to offer, and more than anybody looks through.
+    proxy.offer_versions(1, &[]).await.unwrap();
+    assert_eq!(offered(&computer, "state/versions"), [""; 0]);
+    let many: Vec<_> = (1..5000)
+        .map(|number| (number, 1_798_000_000, &*first, "x"))
+        .collect();
+    proxy.offer_versions(1, &many).await.unwrap();
+    assert_eq!(offered(&computer, "state/versions").len(), 101);
+}
+
+#[tokio::test]
+async fn a_commit_goes_away_with_its_system() {
+    let computer = Computer::started().await;
+    let proxy = computer.proxy().await;
+    for name in ["Three", "Four"] {
+        computer.new_version(name).await;
+    }
+    computer.reboot();
+    let versions = computer.versions().await;
+    let commits: Vec<_> = (0..4)
+        .map(|place| {
+            (
+                50 - place as u32,
+                1_798_000_000,
+                &*versions[place].system,
+                "x",
+            )
+        })
+        .collect();
+    proxy.offer_versions(50, &commits).await.unwrap();
+    assert_eq!(offered(&computer, "state/versions").len(), 5);
+    assert_eq!(proxy.tidy(0).await.unwrap(), 2);
+    // Already when the menu is written without them.
+    for place in ["boot-menu-names", "state/versions"] {
+        assert_eq!(
+            offered(&computer, place),
+            ["here 50", "commit 50 4 x", "commit 49 3 x"]
+        );
+    }
+}
+
+/// The owner prepares version 3, and starts version 2 in the menu instead.
+#[tokio::test]
+async fn whoever_chooses_in_the_menu_hasnt_broken_anything() {
+    let computer = Computer::started().await;
+    let proxy = computer.proxy().await;
+    let prepared = computer.prepare(&computer.snapshot()).await.unwrap();
+    proxy.switch(&prepared.id, "next-boot").await.unwrap();
+    let two = computer.versions().await[1].system.clone();
+    let commits: &[(u32, i64, &str, &str)] = &[
+        (58, 1_798_000_000, &prepared.system, "Next"),
+        (57, 1_797_990_000, &two, "First"),
+    ];
+    let offer = async || proxy.offer_versions(58, commits).await.unwrap();
+    offer().await;
+    // Whether version 3 counts as one that didn't start, after a start with version 2.
+    let passed_over = async |chosen: Option<u32>, tries: &str| {
+        computer.reboot_into(3);
+        offer().await;
+        computer.choose(chosen);
+        computer.entry(3, tries);
+        computer.reboot_into(2);
+        // The first request after a start replaces the list with the number in it.
+        proxy.offer_versions(58, &commits[..1]).await.unwrap();
+        offer().await;
+        let journal = computer.read("state/versions.json");
+        journal.contains(r#""passed-over":true"#)
+    };
+    // Nothing was ever wrong with it, so going back there needs no new version.
+    for tries in ["", "+3"] {
+        assert!(!passed_over(Some(57), tries).await, "{tries:?}");
+        proxy.go_to(3, "next-boot").await.unwrap();
+        assert_eq!(computer.numbers().await, [3, 2, 1]);
+    }
+    // Nobody has chosen, or something else has started than what was chosen.
+    for chosen in [None, Some(58), Some(12), Some(0)] {
+        assert!(passed_over(chosen, "+3").await, "{chosen:?}");
+    }
+    // Somebody has chosen, because it didn't start. It needs new tries all the same.
+    for tries in ["+2-1", "+0-3", "+0"] {
+        assert!(passed_over(Some(57), tries).await, "{tries}");
+    }
+    proxy.go_to(3, "next-boot").await.unwrap();
+    assert_eq!(computer.numbers().await, [5, 3, 2, 1]);
+    // The commit leads to the version with the new tries, and not to the one that the boot menu skips.
+    assert_eq!(
+        offered(&computer, "state/versions"),
+        ["here 58", "commit 58 5 Next", "commit 57 2 First"]
     );
 }

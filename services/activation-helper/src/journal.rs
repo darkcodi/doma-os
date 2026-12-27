@@ -11,11 +11,12 @@ use crate::change::write_whole;
 use crate::error::Result;
 use crate::generations::{self, Generation};
 use crate::machine::{resolved, text};
+use crate::names::Offers;
 use crate::places::Places;
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default)]
@@ -37,7 +38,8 @@ struct Version {
     /// The version that ran when this one was made.
     #[serde(default)]
     before: Option<u64>,
-    /// It was the one to start with, and the computer runs another one: it failed, or somebody chose in the boot menu.
+    /// It was the one to start with, and the computer runs another one, although nobody chose that in Doma's menu. Most likely
+    /// it failed.
     #[serde(default)]
     passed_over: bool,
 }
@@ -76,9 +78,18 @@ impl Journal {
         let started = |one: &Generation| resolved(&one.system).as_ref() == Some(&booted);
         if self.boot != boot {
             self.boot = boot.to_owned();
+            let offers = Offers::read(places);
             let default = generations::default(places);
             let wanted = all.iter().find(|one| Some(one.number) == default);
-            if let Some(wanted) = wanted.filter(|wanted| !started(wanted)) {
+            let chosen = || {
+                let system = chosen(&places.firmware).and_then(|number| offers.system(number));
+                all.iter()
+                    .any(|one| started(one) && Some(&*one.system) == system)
+            };
+            // Whoever chooses another one after a start that failed hasn't mended anything.
+            let fine =
+                |wanted: &Generation| chosen() && never_failed(&places.entries, wanted.number);
+            if let Some(wanted) = wanted.filter(|wanted| !started(wanted) && !fine(wanted)) {
                 self.of(all, wanted.number, |version| version.passed_over = true);
             }
         }
@@ -87,6 +98,11 @@ impl Journal {
                 version.passed_over = false;
             }
         }
+    }
+
+    /// Whether anybody has looked since the computer was started.
+    pub fn is_of(&self, boot: &str) -> bool {
+        self.boot == boot
     }
 
     /// Notes a new version, and which one ran when it was made.
@@ -130,4 +146,71 @@ impl Journal {
 
 fn place(places: &Places) -> PathBuf {
     places.state.join("versions.json")
+}
+
+/// What Doma's menu has left in the firmware for this one start, if somebody has chosen a commit there (`crates/boot-menu`).
+const CHOSEN: &str = "DomaVersion-6f0e5b1c-5a0d-4f6b-9d1e-3c2b7a8e4d10";
+
+/// The number of the commit that somebody has chosen before this start, as in [`Offers`]. Anybody may read it. `firmware` is
+/// [`Places::firmware`].
+///
+/// Once the computer runs, this still says what was chosen, also if another version has started instead.
+pub fn chosen(firmware: &Path) -> Option<u32> {
+    let bytes = std::fs::read(firmware.join(CHOSEN)).ok()?;
+    // Before the text are four bytes that say how long the firmware keeps it. The menu never writes one that outlives the
+    // computer being switched off, and one that does would count at every start.
+    let (kind, text) = bytes.split_first_chunk()?;
+    let stays = u32::from_le_bytes(*kind) & 1 != 0;
+    let number = !stays && !text.is_empty() && text.iter().all(u8::is_ascii_digit);
+    number.then(|| std::str::from_utf8(text).ok()?.parse().ok())?
+}
+
+/// Whether systemd-boot has this version in its menu, and no start of it has gone wrong since it was put there. Without a look at
+/// the menu, nobody knows.
+fn never_failed(entries: &Path, number: u64) -> bool {
+    let begin = format!("version Generation {number} ");
+    let mut found = false;
+    for entry in std::fs::read_dir(entries).into_iter().flatten().flatten() {
+        let name = entry.file_name();
+        let Some(name) = name.to_str().and_then(|name| name.strip_suffix(".conf")) else {
+            continue;
+        };
+        let its = text(&entry.path())
+            .is_some_and(|text| text.lines().any(|line| line.starts_with(&begin)));
+        if its {
+            // `name+3` has all of its tries, `name+2-1` has used one of them, and `name` doesn't need any.
+            if name
+                .rsplit_once('+')
+                .is_some_and(|(_, tries)| tries.contains('-') || tries == "0")
+            {
+                return false;
+            }
+            found = true;
+        }
+    }
+    found
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_number_that_goes_away_with_the_start_counts() {
+        let firmware = tempfile::tempdir().unwrap();
+        assert_eq!(chosen(firmware.path()), None);
+        let of = |bytes: &[u8]| {
+            std::fs::write(firmware.path().join(CHOSEN), bytes).unwrap();
+            chosen(firmware.path())
+        };
+        let text = |kind: u8, text: &str| [&[kind, 0, 0, 0], text.as_bytes()].concat();
+        assert_eq!(of(&text(6, "57")), Some(57));
+        assert_eq!(of(&text(6, "0")), Some(0));
+        // It would still be there after the computer was off.
+        assert_eq!(of(&text(7, "57")), None);
+        for odd in ["", "+5", "5 ", "x", "99999999999"] {
+            assert_eq!(of(&text(6, odd)), None, "{odd:?}");
+        }
+        assert_eq!(of(&[6]), None);
+    }
 }

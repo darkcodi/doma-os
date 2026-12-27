@@ -26,6 +26,12 @@ pub struct Places {
     /// One folder for each signed-in user, named after the user ID.
     #[arg(long, global = true, default_value = "/run/user")]
     pub users: PathBuf,
+    /// The variables of the firmware, a file for each.
+    #[arg(long, global = true, default_value = "/sys/firmware/efi/efivars")]
+    pub firmware: PathBuf,
+    /// What systemd-boot has to start, on the partition that the computer starts from.
+    #[arg(long, global = true, default_value = "/boot/loader/entries")]
+    pub entries: PathBuf,
     /// The folder with the programs `nix`, `nix-env` and `nix-store`.
     #[arg(long, global = true, default_value = "/run/current-system/sw/bin")]
     pub nix: PathBuf,
@@ -70,6 +76,8 @@ impl Default for Places {
             running: "/run/current-system".into(),
             booted: "/run/booted-system".into(),
             users: "/run/user".into(),
+            firmware: "/sys/firmware/efi/efivars".into(),
+            entries: "/boot/loader/entries".into(),
             nix: programs.clone(),
             systemd: programs,
             units: Units::System,
@@ -88,6 +96,8 @@ impl Places {
             ("--running", &self.running),
             ("--booted", &self.booted),
             ("--users", &self.users),
+            ("--firmware", &self.firmware),
+            ("--entries", &self.entries),
             ("--nix", &self.nix),
             ("--systemd", &self.systemd),
         ] {
@@ -152,6 +162,8 @@ pub(crate) mod tests {
             running: folder.join("run/current-system"),
             booted: folder.join("run/booted-system"),
             users: folder.join("run/user"),
+            firmware: folder.join("efivars"),
+            entries: folder.join("entries"),
             nix: folder.join("bin"),
             systemd: folder.join("bin"),
             units: Units::None,

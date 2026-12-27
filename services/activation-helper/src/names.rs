@@ -1,28 +1,44 @@
 //! What the versions are called in History, for the menu before the start (`crates/boot-menu`).
 //!
-//! The names come from the owner's repository, which this program can't read, so the profile service says them. Two files in
-//! the helper's folder:
+//! The names come from the owner's repository, which this program can't read, so the profile service says them. Three files
+//! in the helper's folder:
 //!
 //! - `names.json` has the name of each version that has one.
-//! - `versions` is the list for the menu: a line for each version, with its number, when it was made, and its name.
-//!   `nix/boot-menu/install.sh` copies it to the partition that the computer starts from.
+//! - `offers.json` has the commits that the menu offers. Many of them can share a system, and each has settings and apps of
+//!   its own.
+//! - `versions` is the list for the menu. `nix/boot-menu/install.sh` copies it to the partition that the computer starts
+//!   from. First comes a line for each version of the system, with its number, when it was made, and its name. Then comes the
+//!   number that a start without a choice leads to, and a line for each commit whose system is on the disk: its number, the
+//!   version that has its system, when it was made, and its name.
+//!
+//! ```text
+//! version 12 2026-12-26 14:05 Remote sign-in
+//! version 11 2026-12-26 10:15
+//! here 57
+//! commit 57 12 2026-12-27 09:30 Add Blender
+//! commit 56 12 2026-12-26 14:05 Remote sign-in
+//! ```
 //!
 //! **That partition isn't encrypted.** The owner decided on 27 December 2026 that the names may be there, and nothing else
 //! that is private (docs/SECURITY.md, "What anybody can read").
 
 use crate::change::{write_text, write_whole};
 use crate::error::Result;
-use crate::generations::Generation;
+use crate::generations::{self, Generation};
+use crate::journal::Journal;
 use crate::machine::text;
 use crate::places::Places;
+use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// More letters than the menu ever has room for.
 const LONGEST: usize = 100;
+/// More commits than anybody looks through before a start.
+const MOST: usize = 100;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Names(BTreeMap<u64, Named>);
@@ -32,6 +48,120 @@ struct Named {
     /// Numbers are given again once the newest generations are gone. Then it is another system.
     system: PathBuf,
     name: String,
+}
+
+/// The commits that can be started, as the profile service has listed them.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+pub struct Offers {
+    /// The number that a start without a choice leads to.
+    here: u32,
+    /// In the order of the timeline, the newest first.
+    versions: Vec<Offer>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+struct Offer {
+    number: u32,
+    made: Timestamp,
+    /// Only for comparing it with the systems that are there. Nothing here opens it.
+    system: PathBuf,
+    name: String,
+}
+
+impl Offers {
+    /// Everything in here is what a caller says: number, seconds since 1970, system and name of each.
+    pub fn new(places: &Places, here: u32, versions: Vec<(u32, i64, String, String)>) -> Offers {
+        let mut offers: Vec<Offer> = Vec::new();
+        for (number, made, system, name) in versions.into_iter().take(MOST) {
+            let (Ok(made), Ok(system)) = (
+                Timestamp::from_second(made),
+                places.in_store(Path::new(&system)),
+            ) else {
+                tracing::warn!("Number {number} for the menu isn't one.");
+                continue;
+            };
+            if offers.iter().all(|offer| offer.number != number) {
+                let name = one_line(&name);
+                offers.push(Offer {
+                    number,
+                    made,
+                    system,
+                    name,
+                });
+            }
+        }
+        Offers {
+            here,
+            versions: offers,
+        }
+    }
+
+    /// Without the file, or with a damaged one, the menu has the versions of the system.
+    pub fn read(places: &Places) -> Offers {
+        let offers = text(&place(places)).map(|text| serde_json::from_str(&text));
+        offers.and_then(|offers| offers.ok()).unwrap_or_default()
+    }
+
+    pub fn write(&self, places: &Places) -> Result<()> {
+        if *self == Offers::read(places) {
+            return Ok(());
+        }
+        write_whole(&place(places), self)
+    }
+
+    /// The system that this number stands for. Nothing if that is whatever starts by default.
+    pub fn system(&self, number: u32) -> Option<&Path> {
+        let offer = self.versions.iter().find(|offer| offer.number == number)?;
+        (!self.is_as_left(offer)).then_some(&*offer.system)
+    }
+
+    /// Whether it is the computer as it was left, with something that isn't a commit yet. Then the default version counts,
+    /// whatever system was named. On a visit, 0 isn't where the computer is but where **Return** leads.
+    fn is_as_left(&self, offer: &Offer) -> bool {
+        offer.number == 0 && self.here == 0
+    }
+
+    /// The lines for the menu. Which version has the system of a commit can change with every switch, so it is only looked up
+    /// here.
+    fn list(
+        &self,
+        places: &Places,
+        all: &[Generation],
+        journal: &Journal,
+        zone: &TimeZone,
+    ) -> String {
+        let mut list = String::new();
+        if !self.versions.is_empty() {
+            _ = writeln!(list, "here {}", self.here);
+        }
+        for offer in &self.versions {
+            let version = match self.is_as_left(offer) {
+                true => generations::default(places)
+                    .filter(|default| all.iter().any(|one| one.number == *default)),
+                false => generations::with(all, journal, &offer.system),
+            };
+            if let Some(version) = version {
+                let begin = format!("commit {} {version}", offer.number);
+                line(&mut list, &begin, offer.made, zone, &offer.name);
+            }
+        }
+        list
+    }
+}
+
+fn place(places: &Places) -> PathBuf {
+    places.state.join("offers.json")
+}
+
+/// One line for the menu: what it is about, the day and the time, and a name.
+fn line(list: &mut String, begin: &str, made: Timestamp, zone: &TimeZone, name: &str) {
+    let made = made
+        .to_zoned_datetime(zone.clone())
+        .strftime("%Y-%m-%d %H:%M");
+    let line = format!("{begin} {made} {name}");
+    _ = writeln!(list, "{}", line.trim_end());
 }
 
 impl Names {
@@ -57,7 +187,7 @@ impl Names {
         }
     }
 
-    /// Writes both files, if there is anything new. A name goes away together with its version.
+    /// Writes the names and the list for the menu, if there is anything new. A name goes away together with its version.
     pub fn write(mut self, places: &Places, all: &[Generation]) -> Result<()> {
         self.0.retain(|number, named| {
             all.iter()
@@ -66,7 +196,10 @@ impl Names {
         if self != Names::read(places) {
             write_whole(&places.state.join("names.json"), &self)?;
         }
-        let list = self.list(all, &TimeZone::system());
+        let zone = TimeZone::system();
+        // An older `install.sh` only looks for the lines of the versions, and at no more than the beginning of the file.
+        let mut list = self.list(all, &zone);
+        list += &Offers::read(places).list(places, all, &Journal::read(places), &zone);
         let place = places.state.join("versions");
         match text(&place) {
             Some(there) if there == list => Ok(()),
@@ -79,12 +212,13 @@ impl Names {
         let mut list = String::new();
         for one in all.iter().rev() {
             let name = self.0.get(&one.number).map_or("", |named| &named.name);
-            let made = one
-                .made
-                .to_zoned_datetime(zone.clone())
-                .strftime("%Y-%m-%d %H:%M");
-            let line = format!("version {} {made} {name}", one.number);
-            _ = writeln!(list, "{}", line.trim_end());
+            line(
+                &mut list,
+                &format!("version {}", one.number),
+                one.made,
+                zone,
+                name,
+            );
         }
         list
     }
@@ -168,6 +302,35 @@ mod tests {
         let long = of(&"ä".repeat(3_000_000));
         assert_eq!(long.matches('ä').count(), LONGEST);
         assert_eq!(long.lines().count(), 1);
+    }
+
+    #[test]
+    fn a_list_that_cant_be_read_offers_nothing() {
+        let folder = tempfile::tempdir().unwrap();
+        let places = inside(folder.path());
+        std::fs::create_dir(&places.state).unwrap();
+        let system = format!("{}/{}-a", places.store.display(), "1".repeat(32));
+        let offers = Offers::new(
+            &places,
+            0,
+            vec![
+                (0, 0, system.clone(), "x".into()),
+                (3, 0, system, "y".into()),
+            ],
+        );
+        offers.write(&places).unwrap();
+        assert_eq!(Offers::read(&places), offers);
+        // What starts by default has no system of its own here.
+        assert!(
+            offers.system(0).is_none() && offers.system(3).is_some() && offers.system(4).is_none()
+        );
+        for broken in ["", "{", "[]", r#"{"versions":[{"number":-1}]}"#, "\u{0}"] {
+            std::fs::write(place(&places), broken).unwrap();
+            assert_eq!(Offers::read(&places), Offers::default());
+        }
+        // A newer Doma may have more to say.
+        std::fs::write(place(&places), r#"{"here":7,"more":[1]}"#).unwrap();
+        assert_eq!(Offers::read(&places).here, 7);
     }
 
     #[test]

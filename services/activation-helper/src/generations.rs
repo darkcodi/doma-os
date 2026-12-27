@@ -98,6 +98,20 @@ pub fn running(places: &Places, all: &[Generation], link: &Path) -> Option<u64> 
         .max_by_key(|&number| (Some(number) == default, number))
 }
 
+/// The version to start for a system: the newest one that has it. One that didn't start only counts if there is no other, because
+/// the boot menu may skip its entry.
+pub fn with(all: &[Generation], journal: &Journal, system: &Path) -> Option<u64> {
+    let same = || {
+        all.iter()
+            .rev()
+            .filter(|one| one.system == system)
+            .map(|one| one.number)
+    };
+    same()
+        .find(|number| !journal.was_passed_over(*number))
+        .or_else(|| same().next())
+}
+
 /// The snapshot a system says it was built from.
 ///
 /// The system has the whole list of the snapshot, with a line for each file. A Doma build that isn't a release brings

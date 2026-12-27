@@ -13,7 +13,7 @@ use crate::error::{Error, Kind, Result};
 use crate::generations::{self, Generation};
 use crate::journal::Journal;
 use crate::machine;
-use crate::names::Names;
+use crate::names::{Names, Offers};
 use crate::places::Places;
 use jiff::Timestamp;
 use rustix::fs::FlockOperation;
@@ -193,6 +193,15 @@ impl<'a> Changer<'a> {
             tracing::warn!("{error}");
         }
         journal
+    }
+
+    /// The same if this is the first request since the computer was started. Has to come before the commits for the menu are
+    /// replaced: what somebody has chosen there is a number from that list.
+    fn look_at_the_start(&self) -> Result<()> {
+        if !Journal::read(self.places).is_of(&this_boot()) {
+            self.look(&generations::all(self.places)?);
+        }
+        Ok(())
     }
 
     /// Makes this the version that starts by default, and returns its number.
@@ -377,7 +386,16 @@ impl<'a> Changer<'a> {
     /// The same for the helper. The menu gets the list from there (`nix/modules/boot-menu.nix`).
     pub fn say_names(&self, names: &[(u64, String)]) -> Result<()> {
         let _lock = self.lock()?;
+        self.look_at_the_start()?;
         self.name(names)
+    }
+
+    /// Replaces the list of commits that the menu before the start offers.
+    pub fn offer(&self, offers: &Offers) -> Result<()> {
+        let _lock = self.lock()?;
+        self.look_at_the_start()?;
+        offers.write(self.places)?;
+        self.name(&[])
     }
 
     /// Finishes what a program that was killed has left half done. Once, and then the way is free again.
