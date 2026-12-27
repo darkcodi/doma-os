@@ -5,7 +5,7 @@ use rustix::fs::{AtFlags, Dir, FileType, Mode, OFlags, ResolveFlags, Stat, Times
 use rustix::io::Errno;
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
-use std::io;
+use std::io::{self, Seek};
 use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Component, Path, PathBuf};
@@ -139,7 +139,10 @@ pub(crate) fn copy_new(folder: impl AsFd, name: &OsStr, from: &File) -> io::Resu
     )?
     .into();
     if rustix::fs::ioctl_ficlone(&to, from).is_err() {
-        io::copy(&mut &*from, &mut to)?;
+        let mut from = from;
+        // Somebody may have read it already, such as the last try with a name that was taken.
+        from.rewind()?;
+        io::copy(&mut from, &mut to)?;
     }
     // The mask of this process may have taken some of it away.
     rustix::fs::fchmod(&to, mode)?;
@@ -216,6 +219,18 @@ mod tests {
         assert_eq!(copy.mode() & 0o7777, 0o755);
         assert_eq!(copy.mtime(), 1_000_000);
         assert_eq!(std::fs::read(path("a/b/copy")).unwrap(), b"new");
+    }
+
+    #[test]
+    fn a_second_copy_is_as_complete_as_the_first() {
+        // In memory, where no file can share its data with another one.
+        let place = tempfile::tempdir_in("/dev/shm").unwrap();
+        std::fs::write(place.path().join("one"), "new").unwrap();
+        let from = File::open(place.path().join("one")).unwrap();
+        let folder = Folder::open(place.path()).unwrap();
+        folder.copy(Path::new("one"), &from).unwrap_err();
+        folder.copy(Path::new("two"), &from).unwrap();
+        assert_eq!(std::fs::read(place.path().join("two")).unwrap(), b"new");
     }
 
     #[test]
