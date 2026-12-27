@@ -247,21 +247,39 @@ impl Nix {
     /// `maker` is the file in the store that `doma/make-apps.nix` of that system leads to, and `apps` has every app of the
     /// profile, in any order: the maker leaves out those that are a part of its system. It needs no flake and no network.
     ///
+    /// `known` is a set that is there, best the one in use. What it says about its apps isn't worked out again, which takes most
+    /// of the time. The result is the same with any set or none, also with one that the maker can't use.
+    ///
     /// The error is what Nix says and nothing around it, such as the sentence about a name that nixpkgs doesn't have.
-    pub async fn work_out_set(&self, maker: &Path, apps: &[String]) -> Result<SetPlan> {
+    pub async fn work_out_set(
+        &self,
+        maker: &Path,
+        apps: &[String],
+        known: Option<&Path>,
+    ) -> Result<SetPlan> {
         let maker = self.places.in_store(maker)?;
+        let known = known.map(|set| self.places.in_store(set)).transpose()?;
         let apps: BTreeSet<&String> = apps.iter().collect();
         let apps =
             serde_json::to_string(&apps).map_err(|error| Error::failed(error.to_string()))?;
-        self.ask_maker(maker, apps).await
+        self.ask_maker(maker, apps, known).await
     }
 
-    async fn ask_maker(&self, maker: PathBuf, apps: String) -> Result<SetPlan> {
+    async fn ask_maker(
+        &self,
+        maker: PathBuf,
+        apps: String,
+        known: Option<PathBuf>,
+    ) -> Result<SetPlan> {
         let mut arguments = common(&["eval", "--json"]);
         arguments.push("--file".into());
         arguments.push(maker.clone().into());
         // It stays a text for Nix, whatever is in it.
         arguments.extend(["--argstr".into(), "apps".into(), apps.clone().into()]);
+        if let Some(set) = known {
+            // Nix leaves out what an older maker has no use for.
+            arguments.extend(["--argstr".into(), "known".into(), set.into()]);
+        }
         arguments.push("drvPath".into());
         let job = Job {
             what: "evaluate",
@@ -369,7 +387,7 @@ impl Nix {
         match (&done, &plan.origin) {
             // Nothing keeps a plan, so it can have been cleared away since it was worked out.
             (Err(_), Some((maker, apps))) if !plan.path.exists() => {
-                let plan = self.ask_maker(maker.clone(), apps.clone()).await?;
+                let plan = self.ask_maker(maker.clone(), apps.clone(), None).await?;
                 self.put_together(&plan, &caches, keep_at, progress).await
             }
             _ => done,

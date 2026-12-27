@@ -50,7 +50,7 @@ async fn a_set_is_made_kept_and_made_again() {
     // Nothing of a name is code or a word for a shell.
     let odd = r#"a"; ${builtins.abort "x"} $(reboot) 'b"#;
     let wanted = apps(&["krita", odd, "blender"]);
-    let plan = nix.work_out_set(&maker, &wanted).await.unwrap();
+    let plan = nix.work_out_set(&maker, &wanted, None).await.unwrap();
     let link = folder.path().join("root");
     let set = nix.build_set(&plan, Some(&link), |_| {}).await.unwrap();
     assert_eq!(fs::canonicalize(&link).unwrap(), set);
@@ -67,7 +67,11 @@ async fn a_set_is_made_kept_and_made_again() {
     assert_eq!(again, set);
     assert!(set.exists());
 
-    let error = nix.work_out_set(&maker, &apps(&["krita", "blendr"])).await;
+    // This maker doesn't know what to do with a set that is there.
+    let same = nix.work_out_set(&maker, &wanted, Some(&set)).await;
+    assert_eq!(same.unwrap(), plan);
+    let wrong = apps(&["krita", "blendr"]);
+    let error = nix.work_out_set(&maker, &wrong, None).await;
     assert_eq!(
         error.unwrap_err().text,
         "software.apps: nixpkgs has no package named \"blendr\"."

@@ -4,6 +4,7 @@ use doma_activation_helper::error::Kind;
 use doma_activation_helper::nix::Nix;
 use doma_activation_helper::places::{Places, Units};
 use std::fs;
+use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 
 struct Bench {
@@ -21,7 +22,8 @@ impl Bench {
             fs::create_dir(root.join(place)).unwrap();
         }
         let nix = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/common/bin/nix");
-        fs::copy(nix, root.join("bin/nix")).unwrap();
+        // A copy could still be open for writing in a program that another test starts at this moment.
+        symlink(nix, root.join("bin/nix")).unwrap();
         let maker = root.join(format!("store/{:032}-make-apps.nix", 1));
         fs::write(&maker, "").unwrap();
         let nix = Nix::new(Places {
@@ -61,13 +63,20 @@ async fn the_maker_of_a_system_makes_a_set_and_it_is_kept() {
     let bench = Bench::new();
     let maker = bench.maker.display();
     let wanted = apps(&["steam", "blender", "steam"]);
-    let plan = bench.nix.work_out_set(&bench.maker, &wanted).await.unwrap();
+    let plan = bench
+        .nix
+        .work_out_set(&bench.maker, &wanted, None)
+        .await
+        .unwrap();
     // One text with all of them, also those that the maker leaves out.
-    let asked = format!("{maker} --argstr apps [\"blender\",\"steam\"] drvPath\n");
-    assert_eq!(bench.read("sets"), asked);
+    let asked = format!("{maker} --argstr apps [\"blender\",\"steam\"] drvPath");
+    assert_eq!(bench.read("sets").trim_end(), asked);
     assert_eq!(bench.read("builds"), "", "nothing is built yet");
     let other_order = apps(&["blender", "steam"]);
-    let same = bench.nix.work_out_set(&bench.maker, &other_order).await;
+    let same = bench
+        .nix
+        .work_out_set(&bench.maker, &other_order, None)
+        .await;
     assert_eq!(same.unwrap(), plan);
 
     let link = bench.at("root");
@@ -87,12 +96,39 @@ async fn the_maker_of_a_system_makes_a_set_and_it_is_kept() {
     assert!(!builds.contains("programs-main"), "{builds}");
 }
 
+/// Working out one more app only takes long if nobody says what is known about the others.
+#[tokio::test]
+async fn the_maker_hears_which_set_is_there() {
+    let bench = Bench::new();
+    let one = apps(&["krita"]);
+    let plan = bench.nix.work_out_set(&bench.maker, &one, None).await;
+    let plan = plan.unwrap();
+    let set = bench.nix.build_set(&plan, None, |_| {}).await.unwrap();
+    let wanted = apps(&["blender", "krita"]);
+    let more = bench.nix.work_out_set(&bench.maker, &wanted, Some(&set));
+    let more = more.await.unwrap();
+    let asked = bench.read("sets");
+    let last = asked.lines().last().unwrap();
+    let known = format!("--argstr known {} drvPath", set.display());
+    assert!(last.ends_with(&known), "{last}");
+
+    // It is only for the time that it saves. If the plan is gone, that set may be gone as well.
+    bench.clear_away_plans();
+    bench.nix.build_set(&more, None, |_| {}).await.unwrap();
+    let asked = bench.read("sets");
+    assert!(!asked.lines().last().unwrap().contains("known"));
+}
+
 /// Nothing keeps a plan, and Nix can clear away at any time.
 #[tokio::test]
 async fn a_plan_that_is_gone_is_worked_out_once_more() {
     let bench = Bench::new();
     let wanted = apps(&["krita"]);
-    let plan = bench.nix.work_out_set(&bench.maker, &wanted).await.unwrap();
+    let plan = bench
+        .nix
+        .work_out_set(&bench.maker, &wanted, None)
+        .await
+        .unwrap();
     bench.clear_away_plans();
     let set = bench.nix.build_set(&plan, None, |_| {}).await.unwrap();
     let inside = fs::read_to_string(set.join("doma/apps.json")).unwrap();
@@ -114,14 +150,18 @@ async fn what_goes_wrong_is_said_as_nix_says_it() {
         "error:\n       … while evaluating derivation 'doma-apps'\n\n       error: {sentence}\n"
     );
     fs::write(bench.at("eval-fails"), said).unwrap();
-    let error = bench.nix.work_out_set(&bench.maker, &wanted).await;
+    let error = bench.nix.work_out_set(&bench.maker, &wanted, None).await;
     let error = error.unwrap_err();
     assert_eq!(error.kind, Kind::BuildFailed);
     assert_eq!(error.text, sentence);
     fs::remove_file(bench.at("eval-fails")).unwrap();
 
     fs::write(bench.at("build-fails"), "").unwrap();
-    let plan = bench.nix.work_out_set(&bench.maker, &wanted).await.unwrap();
+    let plan = bench
+        .nix
+        .work_out_set(&bench.maker, &wanted, None)
+        .await
+        .unwrap();
     let error = bench.nix.build_set(&plan, None, |_| {}).await.unwrap_err();
     assert_eq!(error.text, "builder failed with exit code 3");
     // The plan is still there, so working it out again would change nothing.
@@ -135,7 +175,10 @@ async fn only_a_maker_in_the_store_is_asked() {
     let elsewhere = bench.at("make-apps.nix");
     fs::write(&elsewhere, "").unwrap();
     for maker in [elsewhere, bench.maker.join("x"), PathBuf::new()] {
-        let asked = bench.nix.work_out_set(&maker, &apps(&["krita"])).await;
+        let asked = bench
+            .nix
+            .work_out_set(&maker, &apps(&["krita"]), None)
+            .await;
         assert!(asked.is_err(), "{}", maker.display());
     }
     assert_eq!(bench.read("calls"), "");

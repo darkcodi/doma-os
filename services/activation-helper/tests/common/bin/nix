@@ -15,7 +15,7 @@ case "$1 $2" in
     case $* in *" --file "*)
         shift 2
         while [ "$1" != --file ]; do shift; done
-        echo "$2 $3 $4 $5 $6" >>"$here/sets"
+        echo "$2 $3 $4 $5 $6 $7 $8 $9" >>"$here/sets"
         plan=$here/store/$(echo "$2 $5" | sha256sum | cut -c1-32 | tr e f)-doma-apps.drv
         echo "$5" >"$plan"
         printf '"%s"' "$plan"
