@@ -660,6 +660,15 @@ impl<A: App> Harness<A> {
         self.settle();
     }
 
+    /// Moves the pointer through several places of the active window before the next picture, as a quick mouse does.
+    pub fn move_through(&mut self, places: impl IntoIterator<Item = (f64, f64)>) {
+        for (x, y) in places {
+            let (id, x, y) = self.under(x, y);
+            self.host.pointer_moved(id, x, y);
+        }
+        self.settle();
+    }
+
     /// The menu or window at a place of the active window, and the place in it.
     fn under(&self, x: f64, y: f64) -> (WinId, f64, f64) {
         let active = self.active.unwrap_or_default();
@@ -688,6 +697,11 @@ impl<A: App> Harness<A> {
             .rev()
             .find(|win| win.pointer.is_some())
             .map(|win| win.id)
+    }
+
+    /// Holds these keys from now on, whatever else is done.
+    pub fn hold(&mut self, mods: Mods) {
+        self.host.mods = mods;
     }
 
     /// Presses a button where the pointer is.
