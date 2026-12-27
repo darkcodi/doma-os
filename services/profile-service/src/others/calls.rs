@@ -14,6 +14,7 @@ use crate::caller::Caller;
 use crate::jobs::{Handle, Order};
 use crate::places::{self, set_local};
 use crate::service::{Loaded, News, Now, Service};
+use crate::sets::Set;
 use crate::{Failure, Result};
 use doma_bus::types::{
     Access, Asking, BuildsAt, Drive, FileVersion, GitState, Opened, Repository, ShareRequest,
@@ -368,9 +369,7 @@ async fn build_and_switch(
     // Whoever chooses a folder wants what is in it now, also if the build that runs came from there.
     if pending.await?.is_empty() && !from_folder {
         // Only settings that the session reads itself, and apps.
-        let system = &service.places.system;
-        let set =
-            apps::for_system(service, handle, system, &apps, Exactly::AllButTheBroken).await?;
+        let set = its_apps(service, handle, &service.places.system, &apps).await?;
         let _turn = apps::turn(service).await;
         apps::take(service, set.as_ref()).await?;
         return Ok(nothing);
@@ -381,7 +380,7 @@ async fn build_and_switch(
     }
     let (wanted, prepared) = builds::build_present(service, handle).await?;
     let system = Path::new(&prepared.system);
-    let set = apps::for_system(service, handle, system, &apps, Exactly::AllButTheBroken).await?;
+    let set = its_apps(service, handle, system, &apps).await?;
     handle
         .keeps_going("Doma is switching to the new version, and that can't be stopped halfway.")?;
     handle.say("Switching to the new version", None);
@@ -403,6 +402,27 @@ async fn build_and_switch(
     };
     let switched = builds::switch(service, next).await?;
     Ok(switched.result())
+}
+
+/// The apps of a setup that is in the profile by now. So it isn't true any more that nothing has changed.
+async fn its_apps(
+    service: &Arc<Service>,
+    handle: &Handle,
+    system: &Path,
+    apps: &[String],
+) -> Result<Option<Set>> {
+    let done = apps::for_system(service, handle, system, apps, Exactly::AllButTheBroken).await;
+    done.map_err(|failure| {
+        let why = match &*failure.code {
+            "not-reachable" => "The download broke off.",
+            "disk-full" => "The disk is full.",
+            // Nix says what is wrong with an app, and nothing about the rest.
+            _ => return failure,
+        };
+        let text =
+            format!("{why} The setup is in your profile already, but its apps are still missing.");
+        Failure::new(failure.code, text)
+    })
 }
 
 /// The first profile of this computer is the one that the owner's other computers have already.

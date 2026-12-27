@@ -850,6 +850,50 @@ async fn apps_come_and_go_while_another_system_is_built() {
     assert_eq!(session.computer.settled().await, both);
 }
 
+const MIRA: &str = r#"schema = 1
+name = "Mira's studio"
+build = "1.0"
+
+[software]
+apps = ["blender"]
+
+[services]
+remote-sign-in = true
+"#;
+
+/// Somebody else's setup is in the profile before its system is built. The apps from before stay until that is there, but those
+/// that nobody wants any more don't go on downloading.
+#[tokio::test]
+async fn a_setup_without_its_apps_is_in_the_profile_all_the_same() {
+    let mut session = Session::new().await;
+    let mira = session.computer.outside("mira");
+    fs::create_dir(&mira).unwrap();
+    fs::write(mira.join("doma.toml"), MIRA).unwrap();
+    fs::write(mira.join("flake.lock"), lock('1')).unwrap();
+    let service = session.computer.proxy().await;
+    let opened = in_time(service.open(mira.to_str().unwrap(), "")).await;
+    let opened: Value = serde_json::from_str(&opened.unwrap()).unwrap();
+    let _held = session.computer.hold("inkscape");
+    session.computer.apply(&[add("inkscape")]).await.unwrap();
+    session.says("apps", "Downloading inkscape").await;
+    fs::write(session.computer.nix("offline"), "").unwrap();
+
+    let go_on = session.helper.holds();
+    let snapshot = opened["snapshot"].as_str().unwrap();
+    let job = in_time(service.use_here(snapshot, &[])).await.unwrap();
+    session
+        .job("apps", Some("inkscape"), JobState::Cancelled)
+        .await;
+    assert_eq!(session.computer.apps(), ["firefox"]);
+    go_on();
+    let end = session.listener.end_of(&job).await;
+    assert_eq!(end.code.as_deref(), Some("not-reachable"), "{end:?}");
+    let says = "The download broke off. The setup is in your profile already, but its apps are still missing.";
+    assert_eq!(end.error.as_deref(), Some(says));
+    let setup = session.computer.setup().await;
+    assert_eq!(setup.software.apps, ["blender"]);
+}
+
 // For the next system.
 
 /// Changes the versions of everything, and builds that. Returns what makes the sets for it.
