@@ -1,0 +1,74 @@
+//! What the window asks of the rest of the desktop. Nothing that a program has written is ever run from here, and nothing gets
+//! words of it but the address itself.
+
+use std::{
+    path::PathBuf,
+    pin::Pin,
+    process::{Command, Stdio},
+    sync::Arc,
+};
+
+use doma_bus::{SessionProxy, handler};
+use zbus::Connection;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Wish {
+    /// An address, or a file by its whole path. The token lets what opens come to the front.
+    Open { target: String, token: String },
+    /// The window About Doma.
+    About,
+    /// Another window of Terminal, in this folder.
+    Window(Option<PathBuf>),
+}
+
+pub type Answer = Pin<Box<dyn Future<Output = Result<(), String>> + Send>>;
+/// Who fulfills them. A test only writes them down.
+pub type Ask = Arc<dyn Fn(Wish) -> Answer + Send + Sync>;
+
+/// The desktop that runs.
+pub fn desktop() -> Ask {
+    Arc::new(|wish| Box::pin(fulfill(wish)))
+}
+
+async fn fulfill(wish: Wish) -> Result<(), String> {
+    match wish {
+        Wish::Open { target, token } => {
+            // Explorer finds the app for a file, and shows a folder itself.
+            let app = match target.as_str() {
+                file if file.starts_with('/') => Some("explorer".to_string()),
+                mail if mail.starts_with("mailto:") => handler::find(handler::MAIL),
+                _ => handler::find(handler::WEB),
+            };
+            let app = app
+                .ok_or("No app for this kind of address is installed. You find one in Software.")?;
+            start(&app, &[&target], &token).await
+        }
+        Wish::About => start("about", &[], "").await,
+        Wish::Window(folder) => another_window(folder),
+    }
+}
+
+async fn start(app: &str, files: &[&str], token: &str) -> Result<(), String> {
+    let started = async {
+        let bus = Connection::session().await?;
+        SessionProxy::new(&bus).await?.open(app, files, token).await
+    };
+    started.await.map(drop).map_err(|error: zbus::Error| {
+        tracing::warn!("{app} doesn't open: {error}");
+        "It can’t be opened now, because the session doesn’t answer.".to_string()
+    })
+}
+
+/// It is a program of its own, and stays when this one ends.
+fn another_window(folder: Option<PathBuf>) -> Result<(), String> {
+    let program = std::env::current_exe().map_err(|error| error.to_string())?;
+    let mut command = Command::new(program);
+    if let Some(folder) = folder {
+        command.arg("--folder").arg(folder);
+    }
+    let started = command.stdin(Stdio::null()).spawn();
+    let mut child = started.map_err(|error| format!("Another window can’t open: {error}."))?;
+    // Somebody has to hear when it ends.
+    std::thread::spawn(move || child.wait());
+    Ok(())
+}

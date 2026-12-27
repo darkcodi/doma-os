@@ -1,0 +1,579 @@
+//! The whole window with a real shell in it, and without a display.
+
+use std::{
+    path::PathBuf,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+
+use doma_terminal::{APP, Ask, Order, Terminal, Wish};
+use doma_toolkit::{Cursor, Harness, Input, Mods, MouseButton};
+use tempfile::TempDir;
+
+const SCREEN: &str = "terminal.screen";
+
+struct Desk {
+    app: Harness<Terminal>,
+    folder: TempDir,
+    /// What it wanted from the desktop.
+    asked: Arc<Mutex<Vec<Wish>>>,
+}
+
+/// A shell that is the same on every computer.
+fn shell() -> Vec<String> {
+    ["env", "PS1=$ ", "ENV=", "HISTFILE=", "sh", "-i"]
+        .map(String::from)
+        .to_vec()
+}
+
+fn with(command: Vec<String>) -> Desk {
+    let folder = tempfile::tempdir().unwrap();
+    let own = folder.path().join("Projects");
+    std::fs::create_dir(&own).unwrap();
+    let settings = folder.path().join("settings.json");
+    let asked = Arc::<Mutex<Vec<Wish>>>::default();
+    let heard = asked.clone();
+    let ask: Ask = Arc::new(move |wish| {
+        heard.lock().unwrap().push(wish);
+        Box::pin(async { Ok(()) })
+    });
+    let app = Harness::new(APP, move |_, cx| {
+        let order = Order {
+            command: command.clone(),
+            folder: Some(own.clone()),
+        };
+        Terminal::new(order, Some(settings.clone()), ask.clone(), cx)
+    });
+    Desk { app, folder, asked }
+}
+
+fn script(text: &str) -> Desk {
+    with(["sh", "-c", text].map(String::from).to_vec())
+}
+
+fn desk() -> Desk {
+    let mut desk = with(shell());
+    desk.until("$");
+    desk
+}
+
+/// What a script writes, and it stays open after that.
+fn showing(text: &str) -> Desk {
+    with(
+        ["sh", "-c", "printf \"$1\"; exec cat", "sh", text]
+            .map(String::from)
+            .to_vec(),
+    )
+}
+
+impl Desk {
+    fn text(&self) -> String {
+        self.app.node(SCREEN).value.unwrap_or_default()
+    }
+
+    /// Waits until this is the last thing on the screen.
+    fn until(&mut self, end: &str) {
+        self.app.wait_until(end, |app| {
+            app.node(SCREEN)
+                .value
+                .is_some_and(|text| text.trim_end().ends_with(end))
+        });
+    }
+
+    fn run(&mut self, line: &str, end: &str) {
+        self.app.type_text(line);
+        self.app.press("Return");
+        self.until(end);
+    }
+
+    /// A tab with the person's own shell. It has a prompt once it has started, and nothing runs in there any more.
+    fn new_tab(&mut self) {
+        self.app.press("Ctrl+Shift+T");
+        self.app.wait_until("a prompt", |app| {
+            !app.node(SCREEN).value.unwrap_or_default().is_empty()
+        });
+    }
+
+    /// The middle of a cell, from 0.
+    fn point(&mut self, column: usize, row: usize) {
+        let bounds = self.app.node(SCREEN).bounds;
+        let look = doma_toolkit::Look::built_in();
+        let size = doma_toolkit::CellSize::new(13.0, look, 1.0);
+        let [above, beside] = look.size.terminal.inset;
+        // The sunk edge is around it.
+        let x = bounds.x + 2.0 + f64::from(beside) + (column as f64 + 0.3) * f64::from(size.wide);
+        let y = bounds.y + 2.0 + f64::from(above) + (row as f64 + 0.5) * f64::from(size.high);
+        self.app.move_to(x, y);
+    }
+
+    fn drag(&mut self, from: (usize, usize), to: (usize, usize)) {
+        self.point(from.0, from.1);
+        self.app.press_button(MouseButton::Left);
+        self.point(to.0, to.1);
+        self.app.release_button(MouseButton::Left);
+    }
+
+    fn copied(&mut self) -> String {
+        self.app.clipboard().clear();
+        self.app.press("Ctrl+Shift+C");
+        self.app.clipboard().clone()
+    }
+}
+
+#[test]
+fn a_shell_answers_and_the_window_ends_with_it() {
+    let mut desk = desk();
+    desk.run("echo one-$((1+1))", "one-2\n$");
+    desk.app.pass(Duration::from_secs(1));
+    assert_eq!(desk.app.windows()[0].title, "Projects - Terminal");
+    assert!(!desk.app.has("terminal.tabs"));
+    desk.app.type_text("exit");
+    desk.app.press("Return");
+    desk.app.wait_until("the end", |app| app.has_quit());
+}
+
+#[test]
+fn a_new_tab_begins_where_the_present_one_is() {
+    let mut desk = desk();
+    desk.run("mkdir inner; cd inner; echo there", "there\n$");
+    desk.new_tab();
+    assert!(desk.app.has("terminal.tabs"));
+    // The person's own shell, whose prompt nobody knows.
+    desk.app.type_text("pwd | sed s/inner/found-it/");
+    desk.app.press("Return");
+    desk.app.wait_until("the folder", |app| {
+        app.node(SCREEN)
+            .value
+            .unwrap_or_default()
+            .contains("Projects/found-it")
+    });
+
+    desk.app.press("Ctrl+Tab");
+    assert!(desk.text().contains("there"));
+    desk.app.press("Ctrl+Shift+Tab");
+    assert!(desk.text().contains("found-it"));
+    desk.app.click("terminal.tab.1");
+    assert!(desk.app.node("terminal.tab.1").selected);
+    assert!(
+        desk.app.node(SCREEN).focused,
+        "whoever changes the tab wants to type there"
+    );
+}
+
+#[test]
+fn a_tab_closes_with_its_box_and_with_the_middle_button() {
+    let mut desk = desk();
+    for _ in 0..3 {
+        desk.new_tab();
+    }
+    desk.app
+        .click_with("terminal.tab.3", MouseButton::Middle, Mods::NONE);
+    assert!(!desk.app.has("terminal.tab.3"));
+    let bounds = desk.app.node("terminal.tab.2").bounds;
+    desk.app
+        .move_to(bounds.x + bounds.width - 11.0, bounds.y + 11.0);
+    desk.app.press_button(MouseButton::Left);
+    desk.app.release_button(MouseButton::Left);
+    assert!(!desk.app.has("terminal.tab.2"));
+    desk.app
+        .invoke("main", "terminal.tab.4", "close", None)
+        .unwrap();
+    // One is left, and it needs no tab.
+    assert!(!desk.app.has("terminal.tabs"));
+    assert!(desk.app.node(SCREEN).focused);
+}
+
+#[test]
+fn a_tab_can_be_pulled_to_another_place() {
+    let mut desk = desk();
+    desk.app.press("Ctrl+Shift+T");
+    desk.app.press("Ctrl+Shift+T");
+    let place = |desk: &Desk, tab: &str| desk.app.node(tab).bounds.x;
+    assert!(place(&desk, "terminal.tab.1") < place(&desk, "terminal.tab.2"));
+    let last = desk.app.node("terminal.tab.3").bounds;
+    desk.app.hover("terminal.tab.1");
+    desk.app.press_button(MouseButton::Left);
+    let first = desk.app.node("terminal.tab.1").bounds;
+    desk.app
+        .move_to(first.x + first.width + 20.0, first.y + 8.0);
+    desk.app.move_to(last.x + last.width - 5.0, first.y + 8.0);
+    desk.app.release_button(MouseButton::Left);
+    assert!(place(&desk, "terminal.tab.1") > place(&desk, "terminal.tab.2"));
+    assert!(desk.app.node("terminal.tab.1").selected);
+}
+
+#[test]
+fn closing_asks_only_when_something_runs() {
+    let mut desk = desk();
+    desk.run("cat", "cat");
+    // Twice: it runs, and answers.
+    desk.run("hello", "hello\nhello");
+    desk.app.press("Ctrl+Shift+Q");
+    let words = desk.app.node("terminal.asks-close.more").name;
+    assert!(words.contains("“cat” is still running"), "{words}");
+    desk.app.press("Escape");
+    assert!(!desk.app.has("terminal.asks-close"));
+    // The question about a tab has other words, and the program ends with it.
+    desk.app.press("Ctrl+Shift+W");
+    desk.app.press("Return");
+    assert!(desk.app.has_quit());
+}
+
+#[test]
+fn an_empty_prompt_closes_at_once() {
+    let mut desk = desk();
+    desk.app.close("main");
+    assert!(desk.app.has_quit());
+}
+
+#[test]
+fn letters_words_and_everything_are_selected() {
+    let mut desk = showing("one two-three four\\nfive six seven\\nand /usr/share/doc here\\n");
+    desk.until("here");
+    desk.drag((4, 0), (13, 0));
+    assert_eq!(desk.copied(), "two-three");
+    assert_eq!(
+        desk.app.marked().as_deref(),
+        Some("two-three"),
+        "for the middle button"
+    );
+    // Backwards, and over the end of a line.
+    desk.drag((8, 1), (14, 0));
+    assert_eq!(desk.copied(), "four\nfive six");
+    desk.app.press("Ctrl+Shift+A");
+    assert_eq!(
+        desk.copied(),
+        "one two-three four\nfive six seven\nand /usr/share/doc here"
+    );
+    // Nothing is selected any more once somebody types, and copying nothing leaves the clipboard alone.
+    desk.app.type_text("x");
+    assert_eq!(desk.copied(), "");
+
+    let mut full = script("for i in $(seq 400); do printf 'src/main.rs '; done; read x");
+    full.until("src/main.rs");
+    full.app.double_click(SCREEN);
+    assert!(
+        "src/main.rs".contains(&*full.copied()) && full.copied().len() > 2,
+        "{}",
+        full.copied()
+    );
+}
+
+#[test]
+fn several_lines_are_only_pasted_after_a_question() {
+    let mut desk = with(vec!["cat".into()]);
+    desk.app.clipboard().push_str("harmless");
+    desk.app.press("Ctrl+Shift+V");
+    desk.until("harmless");
+    desk.app.press("Return");
+    desk.app.clipboard().clear();
+    desk.app.clipboard().push_str("first\nsecond\n");
+    desk.app.press("Ctrl+Shift+V");
+    assert_eq!(
+        desk.app.node("terminal.asks-paste.question").name,
+        "Paste 2 lines?"
+    );
+    desk.app.press("Escape");
+    assert!(!desk.app.has("terminal.asks-paste"));
+    assert!(!desk.text().contains("first"));
+    desk.app.press("Ctrl+Shift+V");
+    desk.app.press("Return");
+    // Once as it is typed, and once as `cat` answers.
+    desk.until("first\nsecond\nfirst\nsecond");
+}
+
+#[test]
+fn a_program_that_asks_for_it_gets_pastes_in_brackets_and_without_tricks() {
+    let mut desk = with(
+        [
+            "sh",
+            "-c",
+            "stty -echo; printf '\\033[?2004hready'; exec cat -v",
+        ]
+        .map(String::from)
+        .to_vec(),
+    );
+    desk.until("ready");
+    desk.app.clipboard().push_str("a\u{1b}[201~b\nc");
+    desk.app.press("Ctrl+Shift+V");
+    desk.app.press("Return");
+    // The end inside of the text is none any more, and nobody was asked.
+    desk.app.wait_until("the paste", |app| {
+        app.node(SCREEN)
+            .value
+            .unwrap_or_default()
+            .contains("^[[201~")
+    });
+    assert!(desk.text().contains("^[[200~a[201~b"), "{}", desk.text());
+}
+
+#[test]
+fn the_middle_button_pastes_what_is_selected() {
+    let mut desk = desk();
+    *desk.app.marked() = Some("echo from-the-middle".into());
+    desk.app.click_with(SCREEN, MouseButton::Middle, Mods::NONE);
+    desk.app.press("Return");
+    desk.until("from-the-middle\n$");
+}
+
+#[test]
+fn keys_scroll_and_typing_leads_back() {
+    let mut desk = desk();
+    desk.run("seq 300", "300\n$");
+    desk.app.press("Shift+Page Up");
+    assert!(!desk.text().contains("300"));
+    desk.app.press("Shift+Home");
+    assert!(
+        desk.text().starts_with("$ seq 300\n1\n2\n"),
+        "{}",
+        desk.text()
+    );
+    desk.app.press("Shift+End");
+    assert!(desk.text().ends_with("300\n$"));
+    desk.app.press("Shift+Page Up");
+    desk.run("echo back", "back\n$");
+}
+
+#[test]
+fn output_does_not_move_what_somebody_reads() {
+    let mut desk =
+        script("mkfifo go; seq 200; read x < go; seq 201 400; printf '\\033]0;done\\007'; read x");
+    desk.until("200");
+    desk.app.scroll(SCREEN, -17.0 * 20.0);
+    let before = desk.text();
+    assert!(!before.contains("200"), "{before}");
+    std::fs::write(desk.folder.path().join("Projects/go"), "\n").unwrap();
+    desk.app.wait_until("more output", |app| {
+        app.windows()[0].title.starts_with("done")
+    });
+    assert_eq!(desk.text(), before);
+    desk.app.press("Shift+End");
+    desk.until("400");
+}
+
+#[test]
+fn searching_leads_through_what_has_scrolled_by() {
+    let mut desk = desk();
+    desk.run("seq 500", "500\n$");
+    desk.app.press("Ctrl+Shift+F");
+    assert!(desk.app.node("terminal.find").focused);
+    desk.app.type_text("37");
+    // The nearest one, further up.
+    assert!(desk.text().contains("437"), "{}", desk.text());
+    assert_eq!(desk.app.node("terminal.find.said").name, "Find:");
+    desk.app.press("Return");
+    desk.app.type_text("0");
+    assert!(desk.text().contains("370"), "{}", desk.text());
+    desk.app.type_text("0");
+    assert_eq!(desk.app.node("terminal.find.said").name, "Not found:");
+    assert!(desk.app.node("terminal.find.older").disabled);
+    desk.app.press("Escape");
+    assert!(!desk.app.has("terminal.find"));
+    assert!(desk.app.node(SCREEN).focused);
+
+    // Whoever is at the end stays there, also when the bar takes some of the room and gives it back.
+    desk.app.press("Shift+End");
+    desk.app.press("Ctrl+Shift+F");
+    assert!(desk.text().ends_with("500\n$"));
+    desk.app.press("Escape");
+    assert!(desk.text().ends_with("500\n$"), "{}", desk.text());
+}
+
+#[test]
+fn a_link_opens_with_ctrl_and_nothing_else() {
+    let link = "\\033]8;;https://doma.example/a\\033\\\\the page \\033]8;;\\033\\\\";
+    let mut desk = script(&format!(
+        "for i in $(seq 400); do printf '{link}'; done; printf '\\033]0;done\\007'; read x"
+    ));
+    desk.app.wait_until("all of it", |app| {
+        app.windows()[0].title.starts_with("done")
+    });
+    desk.app.click(SCREEN);
+    assert_eq!(desk.app.cursor(), Cursor::Text);
+    assert_eq!(desk.asked.lock().unwrap().as_slice(), []);
+    desk.app.click_with(SCREEN, MouseButton::Left, Mods::CTRL);
+    let open = Wish::Open {
+        target: "https://doma.example/a".into(),
+        token: "a-token".into(),
+    };
+    assert_eq!(desk.asked.lock().unwrap().as_slice(), [open]);
+    // The menu says so, too.
+    desk.app.right_click(SCREEN);
+    assert_eq!(desk.app.open_menu()[0].text, "Open address");
+    desk.app.press("Escape");
+}
+
+#[test]
+fn a_file_opens_if_it_is_there() {
+    let mut desk = script("for i in $(seq 400); do printf 'notes.txt '; done; read x");
+    desk.until("notes.txt");
+    let file = desk.folder.path().join("Projects/notes.txt");
+    let ctrl_click = |desk: &mut Desk| {
+        desk.app.click_with(SCREEN, MouseButton::Left, Mods::CTRL);
+        desk.app.wait();
+        desk.app.click_with(SCREEN, MouseButton::Left, Mods::CTRL);
+        desk.asked.lock().unwrap().len()
+    };
+    assert_eq!(ctrl_click(&mut desk), 0);
+    std::fs::write(&file, "").unwrap();
+    assert!(ctrl_click(&mut desk) > 0);
+    let Wish::Open { target, .. } = desk.asked.lock().unwrap()[0].clone() else {
+        panic!("it should open");
+    };
+    assert_eq!(PathBuf::from(target), file);
+}
+
+#[test]
+fn settings_stay_and_other_windows_follow() {
+    let mut desk = desk();
+    let light = desk.app.picture();
+    // Alt with a letter belongs to the program, and Alt alone to the menus.
+    desk.app.tap_alt();
+    desk.app.press("Right");
+    desk.app.press("Right");
+    desk.app.press("Up");
+    desk.app.press("Return");
+    desk.app.click("terminal.settings.black");
+    desk.app.click("terminal.settings.blinks");
+    desk.app.click("terminal.settings.close");
+    let file: PathBuf = desk.folder.path().join("settings.json");
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(
+        text.contains("\"black\"") && text.contains("\"blinks\": true"),
+        "{text}"
+    );
+    assert_ne!(light.pixels, desk.app.picture_of("main").pixels);
+
+    // Another window has chosen the largest letters now. This one sees it once somebody uses it.
+    desk.run("seq 30", "30\n$");
+    let rows = |desk: &Desk| desk.text().lines().count();
+    let before = rows(&desk);
+    std::fs::write(&file, text.replace("13", "40")).unwrap();
+    desk.app.leave_window("main");
+    desk.app.activate_window("main");
+    assert!(rows(&desk) < before / 2, "{} of {before}", rows(&desk));
+    desk.app.press("Ctrl+0");
+    assert_eq!(rows(&desk), before);
+}
+
+#[test]
+fn a_cursor_that_blinks_stops_when_nothing_happens() {
+    let mut desk = desk();
+    let quiet = |desk: &mut Desk, time: u64| {
+        let before = desk.app.counts().views;
+        desk.app.pass(Duration::from_secs(time));
+        desk.app.counts().views - before
+    };
+    desk.app.pass(Duration::from_secs(2));
+    assert_eq!(quiet(&mut desk, 3600), 0, "at rest, nothing wakes up");
+    let file = desk.folder.path().join("settings.json");
+    std::fs::write(&file, r#"{"blinks": true}"#).unwrap();
+    desk.app.leave_window("main");
+    desk.app.activate_window("main");
+    assert!(quiet(&mut desk, 5) >= 8);
+    desk.app.pass(Duration::from_secs(10));
+    assert_eq!(quiet(&mut desk, 3600), 0);
+}
+
+#[test]
+fn a_bell_in_the_background_marks_its_tab() {
+    let mut desk = script("mkfifo go; for i in 1 2; do read x < go; printf '\\007'; done; read x");
+    let go = desk.folder.path().join("Projects/go");
+    desk.app.wait_until("the script", |_| go.exists());
+    desk.app.press("Ctrl+Shift+T");
+    std::fs::write(&go, "\n").unwrap();
+    let marked =
+        |app: &Harness<Terminal>| app.node("terminal.tab.1").value.unwrap_or_default() == "marked";
+    desk.app.wait_until("the mark", |app| marked(app));
+    assert_eq!(desk.app.rings, 1);
+    // Looking there takes it away, and what rings in front of somebody isn't news.
+    desk.app.click("terminal.tab.1");
+    assert!(!marked(&desk.app));
+    std::fs::write(&go, "\n").unwrap();
+    desk.app.pass(Duration::from_secs(1));
+    assert_eq!(desk.app.rings, 1);
+}
+
+#[test]
+fn an_input_method_writes_whole_words() {
+    let mut desk = with(vec!["cat".into()]);
+    desk.app
+        .wait_until("the keyboard", |app| app.input_method().is_some());
+    desk.app.write(&Input::Preedit {
+        text: "にほ".into(),
+        cursor: None,
+    });
+    assert!(desk.text().contains("にほ"));
+    desk.app.write(&Input::Commit {
+        text: "日本".into(),
+        delete_before: 0,
+        delete_after: 0,
+    });
+    desk.until("日本");
+    assert!(!desk.text().contains("にほ"));
+}
+
+#[test]
+fn letters_of_every_size_fit_the_window() {
+    let mut desk = desk();
+    for keys in [
+        "Ctrl+Plus",
+        "Ctrl+Plus",
+        "Ctrl+Plus",
+        "Ctrl+-",
+        "Ctrl+0",
+        "Ctrl+-",
+        "Ctrl+-",
+        "Ctrl+-",
+        "Ctrl+-",
+    ] {
+        desk.app.press(keys);
+    }
+    desk.app.resize("main", 320.0, 160.0);
+    desk.app.resize("main", 1400.0, 900.0);
+    desk.app.set_scale(1.5);
+    desk.run("echo still-here", "still-here\n$");
+}
+
+#[test]
+fn a_program_that_fails_can_still_be_read() {
+    let mut desk = script("echo no such computer; exit 255");
+    desk.until("“sh” has ended with the error 255. Return closes this tab.");
+    assert!(desk.text().starts_with("no such computer"));
+    desk.app.type_text("x");
+    assert!(!desk.app.has_quit());
+    desk.app.press("Return");
+    assert!(desk.app.has_quit());
+
+    let mut fine = script("echo done");
+    fine.app.wait_until("the end", |app| app.has_quit());
+}
+
+#[test]
+fn a_program_that_is_not_there_is_said_so() {
+    let mut desk = with(vec!["there-is-no-such-program".into()]);
+    let words = desk.app.node("terminal.trouble.question").name;
+    assert!(words.contains("there-is-no-such-program"), "{words}");
+    desk.app.press("Return");
+    assert!(desk.app.has_quit());
+}
+
+#[test]
+fn a_title_belongs_to_the_program_that_set_it() {
+    let mut desk = desk();
+    let title = |desk: &mut Desk| {
+        desk.app.pass(Duration::from_secs(1));
+        desk.app.windows()[0].title.clone()
+    };
+    desk.run("printf '\\033]0;at the prompt\\007'; echo ok", "ok\n$");
+    assert_eq!(title(&mut desk), "at the prompt - Terminal");
+    desk.run("cat", "cat");
+    desk.run("hello", "hello\nhello");
+    assert_eq!(title(&mut desk), "cat - Terminal");
+    // Also after a setting has changed.
+    desk.app.press("Ctrl+Plus");
+    assert_eq!(title(&mut desk), "cat - Terminal");
+    desk.app.press("Ctrl+D");
+    desk.until("hello\n$");
+    assert_eq!(title(&mut desk), "at the prompt - Terminal");
+}

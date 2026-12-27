@@ -1,0 +1,24 @@
+  1 use std::collections::HashMap;
+  2
+  3 /// How large a house is.
+  4 struct House {
+  5     rooms: u32,
+  6     name: String,
+  7 }
+  8
+  9 fn main() {
+ 10     let houses = vec![House { rooms: 5, name: "Lake road 4".into() }];
+ 11     let unused = 3;
+ 12     for house in &houses {
+ 13         println!("{} has {} rooms", house.name, house.room);
+ 14     }
+ 15 }
+~
+~
+~
+~
+~
+~
+~
+~
+-- VISUAL LINE --                                   1         12,9          All

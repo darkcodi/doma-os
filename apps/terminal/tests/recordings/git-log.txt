@@ -1,0 +1,24 @@
+| |     Draw the garden, with a pond – größer als gedacht
+| |
+| |  garden.txt | 1 +
+| |  1 file changed, 1 insertion(+)
+| |
+* | commit 6ec84b351ff387d0c4e26c3a414b0cca837a3ae8
+|/  Author: Ana <ana@example.org>
+|   Date:   Thu Dec 3 10:00:00 2026 +0000
+|
+|       Give the house a roof
+|
+|    roof.txt | 1 +
+|    1 file changed, 1 insertion(+)
+|
+* commit e34ac740e4f8286b2de6d83d4f3d86377f88bb0e
+  Author: Ana <ana@example.org>
+  Date:   Tue Dec 1 10:00:00 2026 +0000
+
+      Begin the plans
+
+   Cargo.toml  |  4 ++++
+   src/main.rs | 15 +++++++++++++++
+   2 files changed, 19 insertions(+)
+

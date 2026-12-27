@@ -1,0 +1,417 @@
+//! The window: a menu bar, a tab for each shell if there are several, and the questions it asks.
+
+use std::{path::PathBuf, rc::Rc, time::Duration};
+
+use doma_toolkit::*;
+
+use crate::{
+    colors::Palette,
+    feed::Call,
+    links::{self, Target},
+    open::{Ask, Wish},
+    pane::Did,
+    session::Session,
+    settings::Settings,
+    shell::Order,
+    words,
+};
+
+pub const APP: AppInfo = AppInfo {
+    id: "terminal",
+    name: "Terminal",
+};
+pub const MAIN: &str = "main";
+pub const SCREEN: &str = "terminal.screen";
+pub const TABS: &str = "terminal.tabs";
+pub const FIND: &str = "terminal.find";
+
+/// How long a cursor that blinks is there, and then not.
+const BLINK: Duration = Duration::from_millis(530);
+/// After as many it stops, which is ten seconds after something has happened last. Each one wakes up the computer.
+const MOST_BLINKS: u32 = 19;
+/// After something was written, the name of the tab is looked up once, and not for each line.
+const SOON: Duration = Duration::from_millis(250);
+
+pub enum Msg {
+    Call(u64, Call),
+    /// Time to look what runs in a tab.
+    LookInside(u64),
+    Blink,
+    /// A word under the pointer is the name of a file, or not.
+    IsFile {
+        tab: u64,
+        word: String,
+        file: Option<PathBuf>,
+    },
+    Ask(Wish),
+    /// Something couldn't be opened, or could.
+    Trouble(Option<String>),
+}
+
+/// What the window asks before it does something.
+pub enum Asking {
+    /// These programs would end: the tab, or `None` for all of them.
+    Close(Option<u64>, Vec<String>),
+    Paste(String),
+}
+
+pub struct Terminal {
+    pub(crate) tabs: Vec<Rc<Session>>,
+    pub(crate) front: usize,
+    next: u64,
+    pub(crate) settings: Settings,
+    /// Where the settings are.
+    file: Option<PathBuf>,
+    /// The rest of the desktop.
+    outside: Ask,
+    pub(crate) palette: Rc<Palette>,
+    pub(crate) asking: Option<Asking>,
+    pub(crate) trouble: Option<String>,
+    pub(crate) setting: bool,
+    pub(crate) ctrl: bool,
+    /// The window has the keyboard, and the screen in it.
+    pub(crate) active: bool,
+    pub(crate) lit: bool,
+    blinks: bool,
+    /// How often it has blinked since something was typed or written.
+    quiet: u32,
+    /// Tabs that wait for somebody to look what runs in them.
+    pub(crate) looking: Vec<u64>,
+    pub(crate) ours: Rc<[Shortcut]>,
+    pub(crate) folder: Option<PathBuf>,
+}
+
+/// All that the menu bar has a key for. The program in front doesn't get these.
+const KEYS: [&str; 14] = [
+    "Ctrl+Shift+T",
+    "Ctrl+Shift+N",
+    "Ctrl+Shift+W",
+    "Ctrl+Shift+Q",
+    "Ctrl+Shift+C",
+    "Ctrl+Shift+V",
+    "Ctrl+Shift+A",
+    "Ctrl+Shift+F",
+    "Ctrl+Plus",
+    "Ctrl+-",
+    "Ctrl+0",
+    "Ctrl+Tab",
+    "Ctrl+Shift+Tab",
+    "Alt+F4",
+];
+
+impl Terminal {
+    /// A window with one tab.
+    pub fn new(order: Order, file: Option<PathBuf>, ask: Ask, cx: &mut Cx<Msg>) -> Terminal {
+        let settings = file.as_deref().map(Settings::read).unwrap_or_default();
+        let palette = Rc::new(Palette::new(settings.ground, Look::built_in()));
+        let mut own = Terminal {
+            tabs: Vec::new(),
+            front: 0,
+            next: 1,
+            settings,
+            file,
+            outside: ask,
+            palette,
+            asking: None,
+            trouble: None,
+            setting: false,
+            ctrl: false,
+            active: false,
+            lit: true,
+            blinks: false,
+            quiet: 0,
+            looking: Vec::new(),
+            ours: KEYS.iter().filter_map(|keys| keys.parse().ok()).collect(),
+            folder: order.folder.clone(),
+        };
+        own.open(&order, cx);
+        own
+    }
+
+    pub(crate) fn open(&mut self, order: &Order, cx: &mut Cx<Msg>) {
+        let (number, sender) = (self.next, cx.sender());
+        self.next += 1;
+        let call = move |call| sender.send(Msg::Call(number, call));
+        let palette = self.palette.clone();
+        match Session::start(number, order, &self.settings, &palette, call) {
+            Ok(session) => {
+                let at = (self.front + 1).min(self.tabs.len());
+                self.tabs.insert(at, Rc::new(session));
+                self.go(at, cx);
+                self.look_soon(number, cx);
+            }
+            Err(error) => {
+                let what = order.command.first().map_or("The shell", String::as_str);
+                self.trouble = Some(format!("{} can't start: {error}.", words::plain(what, 60)));
+            }
+        }
+    }
+
+    pub(crate) fn tab(&self) -> Option<&Rc<Session>> {
+        self.tabs.get(self.front)
+    }
+
+    /// Another tab comes to the front.
+    pub(crate) fn go(&mut self, at: usize, cx: &mut Cx<Msg>) {
+        if at >= self.tabs.len() {
+            return;
+        }
+        if self.active
+            && let Some(old) = self.tab().filter(|_| at != self.front)
+        {
+            old.focus(false);
+        }
+        self.front = at;
+        let tab = &self.tabs[at];
+        tab.rang.set(false);
+        if self.active {
+            tab.focus(true);
+        }
+        cx.focus(MAIN, SCREEN);
+        self.wake_cursor(cx);
+    }
+
+    /// A tab is gone, and the one beside it comes to the front.
+    pub(crate) fn drop_tab(&mut self, number: u64, cx: &mut Cx<Msg>) {
+        let Some(at) = self.place(number) else { return };
+        self.tabs.remove(at);
+        if let Some(Asking::Close(Some(asked), _)) = &self.asking
+            && *asked == number
+        {
+            self.asking = None;
+        }
+        if self.front > at || self.front == self.tabs.len() {
+            self.front = self.front.saturating_sub(1);
+        }
+        if self.tabs.is_empty() {
+            self.asking = None;
+        } else {
+            self.go(self.front, cx);
+        }
+    }
+
+    pub(crate) fn place(&self, number: u64) -> Option<usize> {
+        self.tabs.iter().position(|tab| tab.number == number)
+    }
+
+    /// Closes a tab, or asks first if something runs in there.
+    pub(crate) fn close(&mut self, at: usize, cx: &mut Cx<Msg>) {
+        let Some(tab) = self.tabs.get(at) else { return };
+        let number = tab.number;
+        match tab.busy_with() {
+            Some(program) => self.asking = Some(Asking::Close(Some(number), vec![program])),
+            None => self.drop_tab(number, cx),
+        }
+    }
+
+    pub(crate) fn close_all(&mut self) {
+        let busy: Vec<String> = self.tabs.iter().filter_map(|tab| tab.busy_with()).collect();
+        if busy.is_empty() {
+            self.tabs.clear();
+        } else {
+            self.asking = Some(Asking::Close(None, busy));
+        }
+    }
+
+    pub(crate) fn paste(&mut self, text: String, cx: &mut Cx<Msg>) {
+        let Some(tab) = self.tab() else { return };
+        if tab.needs_question(&text) {
+            self.asking = Some(Asking::Paste(text));
+            return;
+        }
+        tab.paste(&text);
+        self.typed(cx);
+    }
+
+    pub(crate) fn typed(&mut self, cx: &mut Cx<Msg>) {
+        if let Some(tab) = self.tab() {
+            tab.go_to_end();
+            tab.unmark();
+        }
+        self.wake_cursor(cx);
+    }
+
+    // --- The cursor -------------------------------------------------------------------------------------------------
+
+    /// It is there at once when something happens, and blinks from then on for a while.
+    pub(crate) fn wake_cursor(&mut self, cx: &mut Cx<Msg>) {
+        self.quiet = 0;
+        self.lit = true;
+        if !self.blinks && self.active && self.settings.blinks {
+            self.blinks = true;
+            cx.after(BLINK, Msg::Blink);
+        }
+    }
+
+    pub(crate) fn blink(&mut self, cx: &mut Cx<Msg>) {
+        self.quiet += 1;
+        if !self.active || !self.settings.blinks || self.quiet > MOST_BLINKS {
+            (self.blinks, self.lit) = (false, true);
+            return;
+        }
+        // While somebody types, it stays.
+        self.lit = self.quiet % 2 == 1;
+        cx.after(BLINK, Msg::Blink);
+    }
+
+    // --- Settings ---------------------------------------------------------------------------------------------------
+
+    pub(crate) fn set(&mut self, settings: Settings) {
+        if settings == self.settings {
+            return;
+        }
+        self.settings = settings;
+        self.dress();
+        if let Some(file) = &self.file
+            && let Err(error) = settings.write(file)
+        {
+            tracing::warn!("{} can't be written: {error}", file.display());
+        }
+    }
+
+    fn dress(&mut self) {
+        let palette = Rc::new(Palette::new(self.settings.ground, Look::built_in()));
+        self.palette = palette.clone();
+        self.tabs
+            .iter()
+            .for_each(|tab| tab.set(&self.settings, &palette));
+    }
+
+    /// Another window may have changed them.
+    pub(crate) fn read_settings(&mut self, cx: &mut Cx<Msg>) {
+        let read = self.file.as_deref().map(Settings::read);
+        if let Some(read) = read.filter(|read| *read != self.settings) {
+            self.settings = read;
+            self.dress();
+            self.wake_cursor(cx);
+        }
+    }
+
+    // --- What programs do -------------------------------------------------------------------------------------------
+
+    fn look_soon(&mut self, number: u64, cx: &mut Cx<Msg>) {
+        if !self.looking.contains(&number) {
+            self.looking.push(number);
+            cx.after(SOON, Msg::LookInside(number));
+        }
+    }
+
+    pub(crate) fn called(&mut self, number: u64, call: Call, cx: &mut Cx<Msg>) {
+        let Some(at) = self.place(number) else { return };
+        if call == Call::Output {
+            self.look_soon(number, cx);
+            if at == self.front {
+                self.wake_cursor(cx);
+            }
+            return;
+        }
+        let tab = self.tabs[at].clone();
+        let news = tab.news();
+        if news.bell {
+            let seen = at == self.front && self.active;
+            tab.rang.set(!seen);
+            if !seen {
+                cx.ring(MAIN);
+            }
+        }
+        if let Some(text) = news.copied {
+            cx.copy(text);
+        }
+        if let Some(text) = news.marked {
+            cx.offer_marked(text);
+        }
+        if let Some(code) = news.ended
+            && !tab.stays(code)
+        {
+            self.drop_tab(number, cx);
+        }
+    }
+
+    /// Asks the desktop for something, and says so if it doesn't happen.
+    pub(crate) fn ask(&self, wish: Wish, cx: &mut Cx<Msg>) {
+        let answer = (self.outside)(wish);
+        cx.spawn(async { Msg::Trouble(answer.await.err()) });
+    }
+
+    // --- Links ------------------------------------------------------------------------------------------------------
+
+    /// Whether a word is a file is a question for the disk, which can take a while.
+    fn look_for_file(&mut self, cx: &mut Cx<Msg>) {
+        let Some(tab) = self.tab() else { return };
+        let link = tab.link.borrow();
+        let Some(Target::Perhaps(word)) = link.as_ref().map(|link| &link.target) else {
+            return;
+        };
+        let (number, word, folder) = (tab.number, word.clone(), tab.folder());
+        cx.work(move || {
+            let file = links::file(&word, folder.as_deref());
+            Msg::IsFile {
+                tab: number,
+                word,
+                file,
+            }
+        });
+    }
+
+    pub(crate) fn found_file(&mut self, number: u64, word: &str, file: Option<PathBuf>) {
+        let Some(tab) = self.place(number).map(|at| &self.tabs[at]) else {
+            return;
+        };
+        let mut link = tab.link.borrow_mut();
+        let is_it = link
+            .as_ref()
+            .is_some_and(|link| link.target == Target::Perhaps(word.into()));
+        if is_it {
+            *link = file.and_then(|file| {
+                Some(links::Link {
+                    target: Target::File(file),
+                    ..link.take()?
+                })
+            });
+        }
+    }
+
+    pub(crate) fn follow_link(&mut self, cx: &mut Cx<Msg>) {
+        let link = self.tab().and_then(|tab| tab.link.borrow().clone());
+        let target = match link.map(|link| link.target) {
+            Some(Target::Address(address)) => address,
+            Some(Target::File(file)) => file.to_string_lossy().into_owned(),
+            _ => return,
+        };
+        cx.activation_token(move |token| Msg::Ask(Wish::Open { target, token }));
+    }
+
+    pub(crate) fn event_of_screen(&mut self, did: Did, cx: &mut Cx<Msg>) {
+        match did {
+            Did::Typed => self.wake_cursor(cx),
+            // The next picture shows it.
+            Did::Marked => {}
+            Did::MarkedAll => {
+                if let Some(text) = self.tab().and_then(|tab| tab.marked()) {
+                    cx.offer_marked(text);
+                }
+            }
+            Did::Link(ctrl) => {
+                self.ctrl = ctrl;
+                if ctrl {
+                    self.look_for_file(cx);
+                }
+            }
+            Did::Open => self.follow_link(cx),
+            Did::Close => {
+                if let Some(number) = self.tab().map(|tab| tab.number) {
+                    self.drop_tab(number, cx);
+                }
+            }
+            Did::Zoom(by) => self.set(self.settings.zoomed(by)),
+            Did::Focus(has) => {
+                self.active = has;
+                self.ctrl = false;
+                if let Some(tab) = self.tab().filter(|_| has) {
+                    tab.rang.set(false);
+                }
+                self.wake_cursor(cx);
+            }
+        }
+    }
+}

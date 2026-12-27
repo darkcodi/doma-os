@@ -1,0 +1,31 @@
+[package]
+name = "doma-terminal"
+description = "Terminal: a shell in a window"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# What programs write, turned into cells. What is around it, such as starting a shell and reading from it, is our own.
+# Version 0.26.0 ends with a panic when a program sets the keyboard mode often enough. This commit has that and more repaired.
+# Take the next release once there is one, and take it out of nix/package.nix, too.
+alacritty_terminal = { git = "https://github.com/alacritty/alacritty", rev = "407c3980a89f5e938d0bc3facfa2222fe0af2a79", default-features = false }
+doma-bus.workspace = true
+doma-toolkit.workspace = true
+libc.workspace = true
+memchr = "2"
+rustix = { workspace = true, features = ["event", "fs", "process", "pty", "stdio", "system", "termios"] }
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+unicode-width = "0.2"
+zbus.workspace = true
+
+[dev-dependencies]
+alacritty_terminal = { git = "https://github.com/alacritty/alacritty", rev = "407c3980a89f5e938d0bc3facfa2222fe0af2a79", features = ["serde"] }
+tempfile.workspace = true
