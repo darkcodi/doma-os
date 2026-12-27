@@ -1,5 +1,6 @@
 //! The windows of Your changes.
 
+use crate::alert::Choice;
 use crate::changes::{Action, Changes, Line, MergeShown, Row, Saved, Shown, Tone, Waiting, Window};
 use crate::desk::{self, Msg};
 use crate::link::Link;
@@ -515,7 +516,13 @@ impl App for YourChanges {
             ("alert", _, What::Close | What::Cancel) => Action::Close(Window::Alert),
             ("alert", id, What::Activate) => {
                 match self.changes.alert().and_then(|alert| alert.choice(id)) {
-                    Some(choice) => Action::Choose(choice),
+                    Some(choice) => {
+                        // The rows below move up, and nobody has chosen those.
+                        if matches!(choice, Choice::Discard(_)) {
+                            self.selection = Selection::none();
+                        }
+                        Action::Choose(choice)
+                    }
                     None => return,
                 }
             }

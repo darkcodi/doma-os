@@ -442,6 +442,9 @@ fn a_right_click_discards_what_is_selected_after_a_question() {
         !app.has("changes.change.app-blender")
     });
     assert!(app.has("changes.change.wallpaper"));
+    // What has moved up isn't selected, so the key does nothing now.
+    app.press("Delete");
+    assert_eq!(windows(&app), ["main"]);
 }
 
 #[test]
