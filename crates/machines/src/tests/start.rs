@@ -165,6 +165,7 @@ pub fn test() {
     machine().succeed("touch /persistent/slow");
 
     subtest("The first console has a sign-in in text, and the desktop is still there");
+    let text_from = film.now();
     machine().send_key("ctrl-alt-f1");
     machine().wait_until_tty_matches(1, "login: ");
     film.until(soon, "the text doesn't show", |picture| {
@@ -173,6 +174,7 @@ pub fn test() {
     machine().screenshot("5-text");
     machine().send_key("ctrl-alt-f7");
     film.until(soon, "the desktop isn't back", has_taskbar);
+    let text_until = film.now();
     film.until_quiet(quiet, soon);
 
     subtest("Signing out leads to the greeter");
@@ -242,11 +244,16 @@ pub fn test() {
     let dark = dark_moments();
     assert!(dark.is_empty(), "{dark:#?}");
     // A console is black, too. The very last moment belongs to the kernel and the firmware.
+    let first = &film;
     for (film, from, until) in [
-        (&film, asked, restart),
+        (first, asked, restart),
         (&second, asked_again, second.now()),
     ] {
-        let dark = film.dark(from);
+        let mut dark = film.dark(from);
+        // A console has no color until somebody writes on it, and that takes a moment on a busy computer. This one was asked for.
+        if std::ptr::eq(film, first) {
+            dark.retain(|(since, _)| !(text_from..text_until).contains(since));
+        }
         assert!(
             dark.iter().all(|(since, _)| until - since < 2.0),
             "it was black: {dark:.2?}"
