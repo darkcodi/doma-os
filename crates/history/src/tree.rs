@@ -243,7 +243,8 @@ impl<'a> Store<'a> {
     pub(crate) fn call(&self, doing: &'a str) -> crate::git::Call<'a> {
         let call = self.git.call(doing);
         if self.stays {
-            call
+            // Its index is a draft that nobody reads after a power cut.
+            call.setting("core.fsync=all,-index")
         } else {
             call.objects(&self.folder.path().join("objects"))
         }
