@@ -71,7 +71,7 @@ pub fn window(files: &Explorer, shown: &Window, extra: &Extra, cx: &ViewCx) -> V
         _ => return View::new(),
     };
     let pane = if frame.search.is_some() {
-        vec![search(files, key, &place)]
+        vec![scrolled(search(files, key, &place), cx)]
     } else if frame.tree {
         let width = extra.split.unwrap_or(cx.look().size.pane.folders);
         vec![
@@ -81,7 +81,7 @@ pub fn window(files: &Explorer, shown: &Window, extra: &Extra, cx: &ViewCx) -> V
     } else {
         // In a low window, the words are worth more than the ways to other places.
         let also = cx.window_size().1 >= PANE_WHOLE;
-        vec![pane(files, &place, about, also)]
+        vec![scrolled(pane(files, &place, about, also), cx)]
     };
     column([
         menu_bar_with_logo(
@@ -189,6 +189,15 @@ fn pane(files: &Explorer, place: &Place, about: Vec<View>, others: bool) -> View
         .into_iter()
         .flatten(),
     )
+}
+
+/// A side pane that fills the height of the window, and scrolls while its words don't fit.
+fn scrolled(pane: View, cx: &ViewCx) -> View {
+    let whole = Len::Part(1.0);
+    let pane = pane.width(whole).min_height(whole);
+    column([scroll("explorer.pane.scroll", pane).bar_when_needed()])
+        .width(cx.look().size.pane.width)
+        .rigid()
 }
 
 /// The pane that asks for a name, and the way back out of it.

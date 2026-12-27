@@ -608,7 +608,8 @@ impl<W: World> ExplorerApp<W> {
                 let (width, height) = size.unwrap_or(open.explorer.into());
                 let icon = window.place().map(|place| self.files.icon_of_place(&place));
                 WindowSpec::new(key, title, width, height)
-                    .min_size(300.0, 200.0)
+                    // Narrower, the last tools would be out of reach.
+                    .min_size(404.0, 200.0)
                     .icon(icon.unwrap_or("explorer"))
             }
             Show::Choose(_) => WindowSpec::dialog(key, title, parent.unwrap_or_default(), 330.0),
