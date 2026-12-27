@@ -279,6 +279,68 @@ impl Control for Twig {
     }
 }
 
+/// The box with a plus or minus of a tree, for a row of any other list that stands for several. A click tells the app
+/// [`What::Activate`]. The keyboard needs another way, such as a menu.
+///
+/// ```
+/// use doma_toolkit::{fold_box, row, text};
+/// row([fold_box("events.fold.3", false), text("Connection refused")]).gap(5.0);
+/// ```
+#[track_caller]
+pub fn fold_box(id: impl Into<String>, open: bool) -> View {
+    View::of(id, accesskit::Role::DisclosureTriangle, FoldBox(open))
+        .name(if open { "Close" } else { "Open" })
+        .expanded(open)
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct FoldBox(bool);
+
+impl Control for FoldBox {
+    fn lay(&self, _: &View, look: &Look) -> Lay {
+        Lay {
+            width: Some(Len::Px(signs::PLUS.len() as f32)),
+            height: Some(Len::Px(look.size.list.name)),
+            shrink: Some(0.0),
+            ..Lay::default()
+        }
+    }
+
+    fn input(&self, input: &Input, cx: &mut InputCx) -> bool {
+        match input {
+            Input::Key(_) => false,
+            _ => click(input, cx, |cx| cx.tell(What::Activate)),
+        }
+    }
+
+    fn interactive(&self) -> bool {
+        true
+    }
+
+    fn focusable(&self) -> bool {
+        false
+    }
+
+    fn actions(&self) -> &'static [&'static str] {
+        &["activate"]
+    }
+
+    fn act(&self, action: &str, _: Option<&str>, cx: &mut InputCx) -> Result<(), Refusal> {
+        match action {
+            "activate" => cx.tell(What::Activate),
+            _ => return Err(Refusal::unsupported(action)),
+        }
+        Ok(())
+    }
+
+    fn draw(&self, cx: &mut DrawCx) {
+        let (rect, shadow) = (cx.rect(), cx.look.color(Paint::Shadow));
+        let sign = if self.0 { signs::MINUS } else { signs::PLUS };
+        let above = (rect.height - cx.px(sign.len() as f32)) / 2;
+        cx.pixels(sign, Point::new(rect.x, rect.y + above), shadow);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

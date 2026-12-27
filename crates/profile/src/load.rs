@@ -53,6 +53,7 @@ const OWN_APPS: &[&str] = &[
     "terminal",
     "devices",
     "minesweeper",
+    "events",
 ];
 
 /// All files of a profile, checked, with their comments and spacing.

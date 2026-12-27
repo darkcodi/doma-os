@@ -1,0 +1,29 @@
+[package]
+name = "doma-events"
+description = "What the system, Doma and apps have written into the journal"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+doma-bus.workspace = true
+doma-hardware.workspace = true
+doma-profile.workspace = true
+# The dialog that asks where to save a file.
+doma-share = { path = "../share" }
+doma-toolkit.workspace = true
+jiff.workspace = true
+rustix.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+zbus.workspace = true
+
+[dev-dependencies]
+doma-screens = { workspace = true, default-features = false }

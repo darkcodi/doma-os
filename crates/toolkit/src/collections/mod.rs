@@ -23,5 +23,5 @@ pub use list::{Group, List, header};
 pub use names::{item_name, named, named_with, renamed};
 pub use rename::{in_place, rename_field};
 pub use thumbnails::{Thumbnails, thumbnail};
-pub use tree::{Branches, tree_rows};
+pub use tree::{Branches, fold_box, tree_rows};
 pub use typed::Typed;

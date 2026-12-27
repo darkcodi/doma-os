@@ -117,6 +117,20 @@ const OWN: &[(&str, &str, &str, &[&str])] = &[
         "minesweeper",
         &["game", "mines", "winmine"],
     ),
+    (
+        "events",
+        "Event Viewer",
+        "events",
+        &[
+            "journal",
+            "log",
+            "logs",
+            "errors",
+            "crash",
+            "eventvwr",
+            "eventvwr.msc",
+        ],
+    ),
 ];
 
 /// Windows of Doma that nobody opens by name.

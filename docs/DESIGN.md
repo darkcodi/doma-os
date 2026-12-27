@@ -286,7 +286,7 @@ Whoever has used Windows XP knows their way around: categories first, all icons 
 - **Classic View** shows all icons at once, by name. A double-click opens one. **Switch to Classic View** and the way back are at the left, and Control Panel opens the next time as you left it.
 - **Each page has a window of its own,** like the properties of a file: as large as it needs to be, and with tabs if there is much on it. Several can be open at once. The tray and Search open only the page, without Control Panel.
 - **A change takes effect at once.** So there is no **OK** and no **Apply**, only **Close**. `Esc` closes the window too, unless there is something typed that it can take back. At the lower left, the window says how many changes aren't committed, and leads to them.
-- **What is an app of its own** and still belongs here has an icon, too: Software, Doma Update, History, Your changes, Share, System Properties and Device Manager.
+- **What is an app of its own** and still belongs here has an icon, too: Software, Doma Update, History, Your changes, Share, System Properties, Device Manager and Event Viewer.
 - **Search** in the tool bar finds pages and places on them, also by the names that they had in Windows XP. *Add or remove programs* finds Software.
 
 A change counts for all your [computers](PROFILES.md#several-computers), unless you choose **Only on this computer**. The setting then says so, and **Same as the others** takes it back. Displays always belong to one computer. With a single computer, none of this appears.
@@ -504,6 +504,29 @@ A double-click opens the properties of a device. **General** says what it is, wh
 **Driver** has the name of the driver, its version, its file and its firmware. **Details** has the numbers. **Copy as text** puts all of it on the clipboard, for a question on the web. Serial numbers and addresses are left out, unless you tick them.
 
 A device that is plugged in shows by itself, and at rest the window does nothing. It reads what everybody may read: the files of the kernel, what udev, UDisks and NetworkManager know, and the kernel's messages in the journal. It changes nothing. Wi-Fi and Bluetooth are switched in Control Panel.
+
+### Event Viewer
+
+Event Viewer shows what the system, Doma and apps have written into the journal, line by line, as in Windows 2000. At the left are the logs, and at the right is a list with type, date, time, source and message, the newest first. A click on **Date** begins with the oldest. It opens from the Start menu under **Programs**, **System apps**, from Control Panel, and from Search, which finds it as *logs*, *journal* and *eventvwr*, too.
+
+| Log | What is in it |
+| --- | --- |
+| Apps | What your own programs have written, and that one of them has crashed |
+| Doma | Doma's desktop, apps and services |
+| Security | Signing in and out, wrong passwords, `sudo`, and what the kernel watches |
+| System | The kernel and all other services |
+
+**The type is what the source says,** and no word in the text changes it: a red cross, a yellow triangle or a blue i. The exception is a short list of lines that the kernel writes at nearly every start of many computers, as an error, although nothing is wrong. They count as information, and their properties say so. The list is in `apps/events/src/known.rs`. Nothing is hidden.
+
+- **The same line many times in a row** is one row that says how many times. A click on its box shows all of them. The menu **View** turns that off.
+- **A double-click opens the properties,** with the whole text, a button that copies it, and arrows to the line above and below.
+- **Filter** leaves out by type, source, words and time, and the list follows while one types. The tool then looks pressed, and the status bar says **Filtered**. A search for words reads the journal itself, so it stops after 4 seconds. A line above the list says how far it got, and **Search on** goes on from there. So does a list that one and the same line fills page after page.
+- **Save** writes everything that fits the filter into a file, up to 100,000 lines.
+- **Refresh** shows what is new. As in Windows 2000, the list doesn't change by itself: a line that one reads doesn't move away, and at rest the window does nothing. Older lines come when one scrolls.
+
+**Copy for help** makes a text for whoever helps: the minute around a line, the last hour, everything since the start, or what the list shows. Names, addresses and passwords are [left out](SECURITY.md#a-text-for-whoever-helps), and the window shows the whole text before anything is copied.
+
+The owner of the computer may read all of the journal. Somebody who isn't in the group `wheel` sees only what their own programs have written, and a line above the list says that. Lines stay for three months, and take 1 GB at most.
 
 ### Share
 

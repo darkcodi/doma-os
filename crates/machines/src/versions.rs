@@ -168,6 +168,7 @@ pub fn open_app(name: &str) {
         "history",
         "updates",
         "about",
+        "events",
         "changes",
         "share",
         "calculator",

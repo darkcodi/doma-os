@@ -47,6 +47,8 @@ On screen, Doma calls a commit and the system built from it a **version**. Versi
 
 **Device Manager.** The tree of everything that is built into the computer or plugged into it, with drivers and problems. Its program is `doma-devices`.
 
+**Event Viewer.** What the system, Doma and apps have written, line by line, from the journal of systemd. Its program is `doma-events`.
+
 **Doma build.** A version of Doma itself: a release or a branch, from the official repository or a fork, or a local source folder.
 
 **Doma Explorer.** Doma's app for files and folders. In a sentence, Explorer is enough. Its command, its name in a profile and on the bus are `explorer`.

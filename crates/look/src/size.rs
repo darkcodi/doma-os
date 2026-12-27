@@ -47,7 +47,7 @@ sizes! {
         switcher: SwitcherSize,
         wizard: WizardSize, message: MessageSize, taskbar: TaskbarSize, desk: DeskSize, search: SearchSize,
         software: SoftwareSize, changes: ChangesSize, history: HistorySize, diff: DiffSize, terminal: TerminalSize, settings: SettingsSize,
-        panel: PanelSize, sheets: SheetsSize, sign_in: SignInSize, calculator: CalculatorSize, open: OpenSize,
+        panel: PanelSize, sheets: SheetsSize, sign_in: SignInSize, calculator: CalculatorSize, events: EventsSize, open: OpenSize,
         system: SystemSize, devices: DevicesSize, minesweeper: MinesweeperSize,
     }
     /// System Properties.
@@ -208,6 +208,11 @@ sizes! {
         field: f32, around: f32, above: [f32; 2], digit: [f32; 2], line: f32, face: f32,
         number: f32, custom: f32, best: f32, time: [f32; 2], name: f32,
     }
+    /// Event Viewer.
+    EventsSize {
+        tree: f32, kind: f32, date: f32, time: f32, source: f32, message: f32, gap: f32, strip: [f32; 2], filter: f32, field: f32,
+        row: f32, description: f32, help: f32, text: f32,
+    }
     /// The size of a new window, without its frame.
     OpenSize {
         explorer: [f32; 2], properties: [f32; 2], software: [f32; 2], control_panel: [f32; 2], history: [f32; 2],
@@ -217,6 +222,6 @@ sizes! {
         welcome: [f32; 2], install: [f32; 2], get_changes: [f32; 2],
         source: [f32; 2], include: [f32; 2],
         rename: [f32; 2],
-        devices: [f32; 2], device: [f32; 2],
+        devices: [f32; 2], events: [f32; 2], device: [f32; 2],
     }
 }

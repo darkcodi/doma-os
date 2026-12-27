@@ -144,6 +144,25 @@ Tailscale is off until the owner turns it on. After that:
 
 The sign-in stays with Tailscale in `/var/lib/tailscale`, which only root can read. It isn't in the profile, and in no share.
 
+## A text for whoever helps
+
+What a computer writes about itself says a lot about its owner. **Copy for help** in [Event Viewer](DESIGN.md#event-viewer) puts something else in the place of:
+
+- the names of networks, those that NetworkManager knows and those that stand behind a word such as *SSID*
+- addresses of the internet, of devices and of mail, and links, except to `cache.nixos.org`, `kernel.org` and Doma's own repository
+- your name, the name of your account and that of the computer
+- the names of files and folders in your home folder. Those that begin with a dot stay, because they belong to apps
+- serial numbers, and the number that a system has for itself
+- what stands behind a word such as *password* or *token*, and what looks like the key of a well-known service
+
+The same name gets the same number each time, as in `[address 2]`, so that one can still follow it.
+
+**That isn't a guarantee.** A program can write anything, and no list of patterns finds all of it. The name of a USB stick or of headphones stays, for example. So the window shows all of the text, says what was left out, and copies only after a click. Nothing is sent from there. **Save** and **Copy** for a single line leave nothing out, and a saved file can be read by nobody but you.
+
+A crash also leaves the memory and the environment of an app on the disk, with whatever secret is in them. Event Viewer never reads those. systemd deletes them after two weeks.
+
+Text in the journal comes from any program. Event Viewer takes characters out that could hide something or turn the direction of writing, cuts a line after 4 KB, and opens no links. A line belongs to a log by what the journal itself knows about its writer, so an app can't write itself into Security.
+
 ## Agents and tests
 
 Each agent task runs in a sandbox together with its test processes. It gets its own home folder, compositor, message bus, clipboard, browser profile and input devices. It can't reach the host's input devices, session sockets or credentials, and Git metadata is managed from outside.

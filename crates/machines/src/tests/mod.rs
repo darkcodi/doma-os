@@ -19,6 +19,7 @@
 
 mod bad_update;
 mod boot_menu;
+mod events;
 mod firefox;
 mod from_linux;
 mod going_back;
@@ -54,6 +55,7 @@ macro_rules! tests {
 pub const ALL: &[(&str, fn())] = tests! {
     bad_update
     boot_menu
+    events
     firefox
     from_linux
     going_back

@@ -1,0 +1,85 @@
+# docs/DESIGN.md, "Event Viewer": found by its old name, it goes from line to line, and folds what repeats. A virtual screen has a
+# made-up journal.
+schema = 1
+title = "Event Viewer goes from line to line, and nothing wakes it up"
+fixture = "studio"
+
+[[step]]
+do = "settle"
+quiet-ms = 500
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Super"
+
+[[step]]
+do = "wait"
+target = { id = "menu.search" }
+timeout-ms = 20000
+
+[[step]]
+do = "type"
+text = "eventvwr"
+
+[[step]]
+do = "wait"
+target = { window = "search", id = "search.result.0" }
+until = { name = "Event Viewer" }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[step]]
+do = "wait"
+target = { window = "events", id = "events.line.0" }
+timeout-ms = 20000
+
+# The list has the keyboard.
+[[step]]
+do = "press"
+keys = "Down"
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[step]]
+do = "wait"
+target = { id = "events.description" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { id = "events.above" }
+
+[[step]]
+do = "wait"
+target = { id = "events.above" }
+until = { disabled = true }
+timeout-ms = 10000
+
+[[step]]
+do = "press"
+keys = "Escape"
+
+[[expect]]
+do = "wait"
+target = { id = "events.description" }
+until = { gone = true }
+timeout-ms = 10000
+
+# The journal isn't followed.
+[[expect]]
+do = "settle"
+quiet-ms = 10000
+timeout-ms = 30000
+
+[[expect]]
+do = "stats"
+for-ms = 5000
+program = "events"
+frames = 0
+wakeups = 0

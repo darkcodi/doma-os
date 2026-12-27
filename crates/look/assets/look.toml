@@ -915,7 +915,24 @@ button = 80
 
 
 # The size of a new window, without its frame, which adds 8 across and 27 down
+[size.events]               # Event Viewer
+tree = 148                 # the logs at the left
+kind = 100                 # the columns, and the least width of the last one
+date = 80
+time = 64
+source = 122
+message = 120
+gap = 4                    # between the tree and the list
+strip = [4, 6]             # the line above the list: above and below, left and right
+filter = 332               # the width of three dialogs
+field = 176
+row = 474
+description = 92
+help = 530
+text = 220                 # how high the text for help is
+
 [size.open]
+events = [784, 512]       # Event Viewer
 explorer = [744, 413]
 properties = [404, 417]
 software = [722, 519]

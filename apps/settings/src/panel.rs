@@ -99,6 +99,12 @@ pub const ITEMS: &[Item] = &[
         &["automatic updates", "windows update"],
     ),
     item(
+        ("events", "Event Viewer", "events"),
+        Opens::App("events"),
+        "What the system, Doma and your apps have written, line by line.",
+        &["administrative tools", "logs", "errors", "journal"],
+    ),
+    item(
         ("git", "Git", "git"),
         Opens::Page("git"),
         "The repositories of your profile, and the key that opens them.",
@@ -284,7 +290,7 @@ pub const CATEGORIES: &[Category] = &[
         name: "Performance and Maintenance",
         icon: "maintenance",
         about: "Disk space and services",
-        items: &["services", "storage", "system"],
+        items: &["events", "services", "storage", "system"],
         tasks: &[
             ("See what this computer is", App("about")),
             ("See what takes up the disk", Page("storage")),
@@ -297,6 +303,7 @@ pub const CATEGORIES: &[Category] = &[
                 At("storage", "show-cleared"),
             ),
             ("Switch a service on or off", Page("services")),
+            ("Find out what went wrong", App("events")),
         ],
     },
     Category {

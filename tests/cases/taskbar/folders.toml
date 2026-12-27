@@ -77,7 +77,11 @@ do = "wait"
 target = { window = "taskbar", id = "menu.system.explorer" }
 timeout-ms = 10000
 
-# Calculator, Control Panel, Device Manager, Explorer.
+# Calculator, Control Panel, Device Manager, Event Viewer, Explorer.
+[[step]]
+do = "press"
+keys = "Down"
+
 [[step]]
 do = "press"
 keys = "Down"

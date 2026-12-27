@@ -1139,6 +1139,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "doma-events"
+version = "0.1.0"
+dependencies = [
+ "doma-bus",
+ "doma-hardware",
+ "doma-profile",
+ "doma-screens",
+ "doma-share",
+ "doma-toolkit",
+ "jiff",
+ "rustix 1.1.7",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "zbus",
+]
+
+[[package]]
 name = "doma-explorer"
 version = "0.2.0"
 dependencies = [

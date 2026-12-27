@@ -1,0 +1,67 @@
+# docs/SECURITY.md, "A text for whoever helps": the text is shown before it is copied, and says what was left out.
+schema = 1
+title = "Copy for help shows what goes along and says what was left out"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["events"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { window = "events", id = "events.line.0" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "events", id = "events.filter" }
+
+[[step]]
+do = "wait"
+target = { id = "events.contains" }
+until = { focused = true }
+timeout-ms = 10000
+
+[[step]]
+do = "type"
+text = "failed to suspend async"
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[step]]
+do = "wait"
+target = { window = "events", id = "events.status" }
+until = { name = "1 event" }
+timeout-ms = 10000
+
+[[step]]
+do = "open"
+target = { window = "events", id = "events.line.0" }
+
+[[step]]
+do = "wait"
+target = { id = "events.description" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { id = "events.help" }
+
+[[step]]
+do = "wait"
+target = { id = "events.left-out" }
+until = { name = "1 name of a network, 1 address, 1 address of a device" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { id = "events.copy-help" }
+
+[[expect]]
+do = "wait"
+target = { window = "events", id = "events.status" }
+until = { name = "The text for help is on the clipboard" }
+timeout-ms = 10000
