@@ -4,7 +4,7 @@
  *
  * What says that a camera, a microphone, the screen or a place is in use keeps Firefox's signs, and so does whatever warns. */
 @media -moz-pref("extensions.activeThemeID", "default-theme@mozilla.org") {
-  :root:not([lwtheme]) {
+  :root:is(:not([lwtheme]), [privatebrowsingmode="temporary"]) {
     /* The tool bars */
     #back-button {
       list-style-image: var(--doma-icon-back) !important;

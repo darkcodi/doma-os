@@ -41,6 +41,9 @@ title-idle-to = "#c0c0c0"
 title-idle-ink = "#d4d0c8"
 preview-from = "#5e1a43"  # somebody else's desktop
 preview-to = "#c983ae"
+private-from = "#35167a"  # a private window of Firefox: the strip below its title bar
+private-to = "#c3b2ee"
+private = "#4b2a94"       # what is selected in it
 
 # Signs
 mark = "#000000"          # ticks, dots and the triangles in buttons

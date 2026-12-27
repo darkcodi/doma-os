@@ -181,6 +181,7 @@ in
     ./edges.css
     ./chrome.css
     ./icons.css
+    ./private.css
   ];
   # And that of its own pages, `chrome/userContent.css`. The page with the extensions takes pictures only from files, so they
   # are in the folder `icons` below.

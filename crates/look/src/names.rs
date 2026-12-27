@@ -34,6 +34,10 @@ names! {
         Doc = "doc",
         Desk = "desk",
         Night = "night",
+        // A private window of Firefox, see nix/firefox.
+        Private = "private",
+        PrivateFrom = "private-from",
+        PrivateTo = "private-to",
         #[default]
         Ink = "ink",
         InkSoft = "ink-soft",

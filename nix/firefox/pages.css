@@ -1,12 +1,12 @@
 /* Firefox's own pages, such as its settings, in Doma's colors. Only variables of Firefox, so nothing can be missing from a page.
  *
- * Pages with a warning about a certificate or a dangerous site aren't here, and neither is the first page of a private window:
- * they have to look the way people know them. Of the other pages about errors, only those with a harmless reason are, one by
- * one. The process that shows them doesn't know which theme is chosen, so they look like this with every theme.
+ * Pages with a warning about a certificate or a dangerous site aren't here: they have to look the way people know them. Of the
+ * other pages about errors, only those with a harmless reason are, one by one. The process that shows them doesn't know which
+ * theme is chosen, so they look like this with every theme.
  */
 @-moz-document url-prefix("about:preferences"), url-prefix("about:settings"), url-prefix("about:addons"), url-prefix("about:logins"),
   url-prefix("about:config"), url-prefix("about:downloads"), url-prefix("about:profiles"), url-prefix("about:support"),
-  url-prefix("about:policies"), url-prefix("about:processes"), url("about:home"), url("about:newtab"),
+  url-prefix("about:policies"), url-prefix("about:processes"), url("about:home"), url("about:newtab"), url-prefix("about:privatebrowsing"),
   url-prefix("about:sessionrestore"), url-prefix("about:welcomeback"), url-prefix("about:tabcrashed"),
   url-prefix("about:neterror?e=dnsNotFound"), url-prefix("about:neterror?e=netOffline"),
   url-prefix("about:neterror?e=connectionFailure"), url-prefix("about:neterror?e=netTimeout"),
@@ -230,6 +230,30 @@
     }
     img[src="chrome://mozapps/skin/extensions/category-recent.svg"] {
       content: var(--doma-icon-recent) !important;
+    }
+  }
+}
+
+/* The first page of a private window: in the purple of its strip, and with the words that say what isn't kept. */
+@-moz-document url-prefix("about:privatebrowsing") {
+  @media -moz-pref("extensions.activeThemeID", "default-theme@mozilla.org") or (not -moz-pref("extensions.activeThemeID")) {
+    :root {
+      background: linear-gradient(to right, var(--doma-private-from), var(--doma-private-to)) top / 100% 4px no-repeat var(--doma-face) !important;
+    }
+    body {
+      background: none !important;
+      color: var(--doma-ink) !important;
+      &::before {
+        content: none !important;
+      }
+    }
+    content-search-handoff-ui {
+      --content-search-handoff-ui-background-color: var(--doma-doc) !important;
+      --content-search-handoff-ui-color: var(--doma-ink) !important;
+      --content-search-handoff-ui-fill: var(--doma-ink) !important;
+      --content-search-handoff-ui-caret-color: var(--doma-ink) !important;
+      --content-search-handoff-ui-unfocused-border-color: var(--doma-shadow) !important;
+      --content-search-handoff-ui-fakefocus-border-color: var(--doma-private) !important;
     }
   }
 }

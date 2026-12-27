@@ -4,10 +4,10 @@
  *   Mozilla draws it.
  * - What can be said with a variable of Firefox is said that way. The rest are colors, corners, edges and heights. Nothing is
  *   hidden and nothing changes its place, so a newer Firefox can at worst look like Firefox again in some place.
- * - A private window keeps the dark violet of Firefox, so that nobody takes it for another one.
+ * - A private window has the same edges and icons, and its own colors (`private.css`).
  */
 @media -moz-pref("extensions.activeThemeID", "default-theme@mozilla.org") {
-  :root:not([lwtheme]) {
+  :root:is(:not([lwtheme]), [privatebrowsingmode="temporary"]) {
     /* No round corners. */
     --border-radius-xsmall: 0px !important;
     --border-radius-small: 0px !important;
