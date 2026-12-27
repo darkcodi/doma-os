@@ -476,16 +476,19 @@ pub fn test() {
         fact("install").split(' ').next_back().unwrap().to_owned(),
         fact("breakable"),
     ];
-    for wait in [900, 1300, 1700, 2100] {
+    for wait in [0, 30, 70, 110, 160] {
         machine().succeed(format!(
-            "systemd-run --quiet --setenv=PATH=\"$PATH\" bash -c 'while true; do {install_breakable}; {}; done'",
+            "systemd-run --quiet --setenv=PATH=\"$PATH\" bash -c 'while {install_breakable} && {}; do echo again >> /run/rounds; done'",
             fact("install")
         ));
+        // It really is replaced all the time, and stops at another place each time.
+        machine().wait_until_succeeds_within("test $(wc -l < /run/rounds) -ge 3", PATIENCE);
         sleep(Duration::from_millis(wait));
         machine().crash();
         machine().start_and_let_it_restart();
         assert_eq!(runs(), 6);
         assert_eq!(firmware(), with_menu);
+        machine().log(&machine().succeed("ls -l /boot/EFI/doma"));
         machine().succeed(format!(
             "cmp {MENU} {} || cmp {MENU} {}",
             either[0], either[1]

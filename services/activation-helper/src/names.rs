@@ -79,7 +79,10 @@ impl Names {
         let mut list = String::new();
         for one in all.iter().rev() {
             let name = self.0.get(&one.number).map_or("", |named| &named.name);
-            let made = one.made.to_zoned_datetime(zone.clone()).strftime("%Y-%m-%d %H:%M");
+            let made = one
+                .made
+                .to_zoned_datetime(zone.clone())
+                .strftime("%Y-%m-%d %H:%M");
             let line = format!("version {} {made} {name}", one.number);
             _ = writeln!(list, "{}", line.trim_end());
         }
