@@ -1,14 +1,14 @@
 //! The page Wi-Fi as it looks.
 
 use doma_toolkit::{
-    Column, Columns, Event, Kit, List, Paint, Part, Selection, Type, Value, View, ViewCx, What,
-    button, check_box, column, form, group, label, line, named, named_with, note, paragraph,
+    Column, Columns, Event, Group, Kit, List, Paint, Part, Selection, Type, Value, View, ViewCx,
+    What, button, check_box, column, form, group, icon, item_name, label, line, note, paragraph,
     password_field, row, switch, text, text_field,
 };
 
 use super::{foot, inner_gap, instead};
 use crate::page::Cx;
-use crate::pages::devices::wifi::{self, Details, Row, Wifi};
+use crate::pages::devices::wifi::{self, Details, Hand, Place, Row, Wifi};
 use crate::pages::devices::wifi_page::{Msg, WifiPage};
 use crate::pages::devices::{Body, Password};
 use crate::view::parts::warning;
@@ -67,15 +67,25 @@ fn box_of(details: Details, model: &Wifi, cx: &ViewCx) -> View {
     });
     let include = details.include.map(|include| {
         let words = "Include the password in my repository, always encrypted";
-        let sizes = &cx.look().size.check;
-        let below = note("Your other computers then connect by themselves.");
-        column([
-            check_box(wifi::INCLUDE, words, include.on)
-                .enabled(include.enabled)
-                .profile_key(format!("wifi.{}", details.title)),
-            below.paddings(0.0, 0.0, 0.0, sizes.size + sizes.gap),
-        ])
+        check_box(wifi::INCLUDE, words, include.on)
+            .enabled(include.enabled)
+            .profile_key(format!("wifi.{}", details.title))
     });
+    let sizes = &cx.look().size.check;
+    // Below the words of the box, if there is one.
+    let left = if include.is_some() {
+        sizes.size + sizes.gap
+    } else {
+        0.0
+    };
+    let about = details.about_include.map(|words| {
+        note(words)
+            .id("settings.wifi.about-include")
+            .role(Kit::Label)
+            .paddings(0.0, 0.0, 0.0, left)
+    });
+    let include =
+        (include.is_some() || about.is_some()).then(|| column(include.into_iter().chain(about)));
     let mend = details.mend;
     let trouble = details.trouble.map(|text| {
         let mend = mend.map(|own| button(own.id, own.text));
@@ -98,13 +108,21 @@ fn box_of(details: Details, model: &Wifi, cx: &ViewCx) -> View {
 pub(crate) fn event(page: &mut WifiPage, event: &Event, cx: &mut Cx<Msg>) {
     match (event.id.as_str(), &event.what) {
         (wifi::ON, What::Change(Value::Bool(on))) => page.act(cx, |wifi| wifi.switch(*on)),
+        (wifi::NETWORKS, What::Hover(over)) => page.hand(Hand::Pointer, *over, cx),
+        (wifi::NETWORKS, What::Leave) => page.hand(Hand::Keyboard, false, cx),
         (wifi::NETWORKS, What::Select(selection)) => {
+            // Going through the list with the arrow keys. A click has the pointer there already.
+            if !page.model.has_hand(Hand::Pointer) {
+                page.hand(Hand::Keyboard, true, cx);
+            }
             if let Some(row) = selection.single() {
                 page.model.select(row);
             }
         }
         (wifi::NETWORKS, What::Open(row)) => {
             page.model.select(*row);
+            // The keyboard has found what it was looking for.
+            page.hand(Hand::Keyboard, false, cx);
             let wants_password = page.model.details().is_some_and(|details| details.password);
             if wants_password && page.model.password().is_empty() {
                 let user = page
@@ -140,31 +158,60 @@ pub(crate) fn event(page: &mut WifiPage, event: &Event, cx: &mut Cx<Msg>) {
     }
 }
 
+/// Whether it is secured and how strong it is, as in the menu of the tray.
+fn signs(network: &Row, gray: bool) -> View {
+    let place = |sign: Option<String>| {
+        let sign = sign.map(|name| icon(name, 16.0).disabled(gray));
+        row(sign).size(16.0, 16.0).rigid()
+    };
+    let waves = network.waves.map(|waves| format!("tray-wifi-{waves}"));
+    row([
+        place(network.secured.then(|| "secured".into())),
+        place(waves),
+    ])
+    .role(Kit::Image)
+    .name(network.signal.as_str())
+    .tooltip(network.signal.as_str())
+}
+
 fn networks(rows: &[Row], dimmed: bool, cx: &ViewCx) -> View {
     let selected = rows.iter().position(|row| row.selected);
     let columns = Columns::new([
-        Column::growing("name", "Network", 160.0).unsorted(),
-        Column::new("status", "Status", 150.0).unsorted(),
+        Column::growing("name", "Network", 140.0).unsorted(),
+        Column::new("signal", "Signal", 56.0).unsorted(),
+        Column::new("status", "Status", 130.0).unsorted(),
     ])
     .fit(cx, wifi::NETWORKS);
+    let count = |place: Place| rows.iter().filter(|row| row.place == place).count();
+    let titles = [(Place::Away, "Not in range"), (Place::New, "New")];
+    let titled = titles.into_iter().filter(|(place, _)| count(*place) > 0);
+    let titled = titled.map(|(place, title)| Group::titled(title, count(place)));
     List::new(wifi::NETWORKS, rows.len())
+        .groups(
+            [Group::new(count(Place::Near)).name("In range")]
+                .into_iter()
+                .chain(titled),
+        )
+        .tells_use()
         .name("Networks")
         .selection(&Selection::maybe(selected))
         .columns(&columns)
         .show(cx, |at| {
             let network = &rows[at];
-            // The same sign as in the tray. Its place is there without a signal, too, so that the names are below each other.
-            let name = match network.waves {
-                Some(waves) => named(format!("tray-wifi-{waves}"), network.name.as_str(), false),
-                None => named_with(View::new().width(16.0), network.name.as_str()),
-            };
-            let cells = [name.cut_end(), text(network.status)];
+            // One that has just gone keeps its place while somebody is in the list.
+            let gone = network.waves.is_none() && network.place != Place::Away;
+            let gray = dimmed || gone;
+            let cells = [
+                item_name(network.name.as_str()).cut_end(),
+                signs(network, gray),
+                text(network.status),
+            ];
             columns
                 .row(cx, cells)
                 .id(network.id.as_str())
                 .name(network.name.as_str())
                 .value(network.status)
-                .when(dimmed && !network.selected, |view| view.ink(Paint::InkOff))
+                .when(gray && !network.selected, |view| view.ink(Paint::InkOff))
         })
         .surface(Part::Sunk)
         .bar_when_needed()

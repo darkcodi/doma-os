@@ -1,0 +1,40 @@
+# docs/DESIGN.md, "Networks": a network that this computer remembers can be managed from anywhere, and not only beside its router.
+schema = 1
+title = "The password of a network out of range can be included, too"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["settings", "doma:settings/wifi"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { id = "settings.wifi.network.summer-house" }
+until = { value = "Saved" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "settings.wifi.network.summer-house" }
+
+[[step]]
+do = "wait"
+target = { id = "settings.wifi.password-in-repo" }
+until = { checked = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "settings.wifi.password-in-repo" }
+
+# Without a recovery key it goes no further, as for the network in use.
+[[expect]]
+do = "wait"
+target = { id = "settings.wifi.recovery-key" }
+timeout-ms = 20000
+
+[[expect]]
+do = "check"
+target = { id = "settings.wifi.password-in-repo" }
+until = { checked = false }

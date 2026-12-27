@@ -9,7 +9,7 @@ use serde_json::Value;
 use zeroize::Zeroizing;
 
 use super::system::System;
-use super::wifi::{self, Ask, Link, Listed, Lock, Network, Seen, Wifi};
+use super::wifi::{self, Ask, Hand, Link, Listed, Lock, Network, Seen, Wifi};
 use super::{Failure, Radio, Ticket, view};
 use crate::desk::{Desk, Reach};
 use crate::page::{Cx, Page, Watch};
@@ -59,6 +59,20 @@ impl WifiPage {
         self.network = None;
         self.watch = None;
         self.act(cx, Wifi::again);
+    }
+
+    /// The pointer or the keyboard came to the list, or went away. Then the list may move, and what is selected moves along.
+    pub fn hand(&mut self, hand: Hand, there: bool, cx: &mut Cx<Msg>) {
+        let before = self.model.selected_row();
+        self.model.hand(hand, there);
+        self.reveal_first(before, cx);
+    }
+
+    /// The network that connects goes to the top, where it has to be seen.
+    fn reveal_first(&self, before: Option<usize>, cx: &mut Cx<Msg>) {
+        if before != Some(0) && self.model.selected_row() == Some(0) {
+            cx.reveal(wifi::NETWORKS, 0);
+        }
     }
 
     fn carry_out(&mut self, asks: Vec<Ask>, cx: &mut Cx<Msg>) {
@@ -156,12 +170,14 @@ impl WifiPage {
     }
 
     fn take(&mut self, state: NetworkState, cx: &mut Cx<Msg>) {
+        let before = self.model.selected_row();
         match seen(state) {
             Some(seen) => self.act(cx, |wifi| wifi.seen(seen)),
             None => self
                 .model
                 .gone("Wi-Fi isn't available, because the network service isn't running.".into()),
         }
+        self.reveal_first(before, cx);
         self.pick_wanted(cx);
     }
 
@@ -345,6 +361,7 @@ pub(super) fn seen(state: NetworkState) -> Option<Seen> {
             Security::Login => Lock::Account,
         },
         saved: network.saved,
+        hidden: network.hidden,
         link: match network.link {
             network::Link::Off => Link::None,
             network::Link::Connecting => Link::Connecting,

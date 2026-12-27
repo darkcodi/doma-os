@@ -2,10 +2,11 @@
 
 use std::collections::BTreeMap;
 
+use doma_platform::network::{hold_still, signal_words};
 use doma_profile::{Change, Computers};
 use serde::{Deserialize, Serialize};
 
-use super::request::{Tickets, plain, settle};
+use super::request::{Tickets, plain};
 use super::{Body, Button, Failure, Known, Password, Radio, Switch, Ticket};
 
 pub const ON: &str = "settings.wifi.on";
@@ -47,6 +48,8 @@ pub struct Network {
     pub lock: Lock,
     /// The system remembers how to connect.
     pub saved: bool,
+    /// It doesn't tell its name, and only who knows that finds it.
+    pub hidden: bool,
     pub in_range: bool,
     pub link: Link,
 }
@@ -124,6 +127,24 @@ pub struct Listed {
     pub computers: Computers,
 }
 
+/// A part of the list. They stand in this order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Place {
+    /// In range, the one in use first and then the strongest. While Wi-Fi is off, all of them.
+    Near,
+    /// Known and not in range, by their names.
+    Away,
+    /// Found while the list had to hold still, and below others. As soon as it may move, they go where they belong.
+    New,
+}
+
+/// What may be about to use the list, which holds still for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Hand {
+    Pointer,
+    Keyboard,
+}
+
 /// One line of the list.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Row {
@@ -132,6 +153,10 @@ pub struct Row {
     pub name: String,
     /// 0 to 3. `None` if it isn't in range, or while Wi-Fi is off.
     pub waves: Option<u8>,
+    pub secured: bool,
+    /// What the signs for these two say.
+    pub signal: String,
+    pub place: Place,
     pub status: &'static str,
     pub selected: bool,
 }
@@ -149,6 +174,8 @@ pub struct Details {
     pub user: Option<String>,
     pub password: bool,
     pub include: Option<Switch>,
+    /// What including the password does, or why there is nothing to include.
+    pub about_include: Option<&'static str>,
     pub trouble: Option<String>,
     /// What went wrong can be mended elsewhere.
     pub mend: Option<Button>,
@@ -172,9 +199,16 @@ enum Doing {
 #[derive(Debug)]
 pub struct Wifi {
     known: Known<Seen>,
-    order: Vec<String>,
+    /// Networks that show although the system doesn't have them: those whose password is in the repository, and those that
+    /// were there a moment ago.
+    more: Vec<Network>,
+    order: Vec<(String, Place)>,
+    /// The pointer and the keyboard, if they are in the list.
+    hands: Vec<Hand>,
     /// What the person picked. Until then, the connected network is selected.
     picked: Option<String>,
+    /// The network that was in use last. It stays selected when the connection ends.
+    used: Option<String>,
     /// The name of a network that doesn't tell it, as far as it is typed.
     hidden: Option<String>,
     user: String,
@@ -204,8 +238,11 @@ impl Wifi {
     pub fn new(saved: Saved) -> Self {
         Wifi {
             known: Known::NotYet,
+            more: Vec::new(),
             order: Vec::new(),
+            hands: Vec::new(),
             picked: saved.selected,
+            used: None,
             hidden: None,
             user: String::new(),
             password: Password::default(),
@@ -237,6 +274,7 @@ impl Wifi {
 
     /// The page isn't on screen any more. A password that was only half typed is gone.
     pub fn leave(&mut self) {
+        self.hands.clear();
         self.password = Password::default();
         self.user.clear();
         if self.doing.is_none() {
@@ -260,12 +298,13 @@ impl Wifi {
         if !on {
             self.doing = None;
         }
+        self.arrange(self.all().cloned().collect());
         vec![Ask::Switch { ticket, on }]
     }
 
     /// Picks a row of the list.
     pub fn select(&mut self, row: usize) {
-        let Some(id) = self.order.get(row).cloned() else {
+        let Some((id, _)) = self.order.get(row).cloned() else {
             return;
         };
         if self.hidden.take().is_some() {
@@ -289,7 +328,7 @@ impl Wifi {
         let row = self
             .order
             .iter()
-            .position(|id| self.network(id).is_some_and(|network| network.name == name));
+            .position(|(id, _)| self.network(id).is_some_and(|network| network.name == name));
         if let Some(row) = row {
             self.select(row);
         }
@@ -435,25 +474,13 @@ impl Wifi {
 
     // What the system says.
 
-    pub fn seen(&mut self, mut seen: Seen) -> Vec<Ask> {
-        // The network somebody is typing a password for doesn't vanish under their hands.
-        if let Some(picked) = &self.picked
-            && !seen.networks.iter().any(|network| network.id == *picked)
-            && let Some(gone) = self.network(picked)
-        {
-            let gone = Network {
-                waves: 0,
-                in_range: false,
-                link: Link::None,
-                ..gone.clone()
-            };
-            if !self.password.is_empty() || self.doing_with(picked).is_some() {
-                seen.networks.push(gone);
-            }
-        }
-        let ids: Vec<String> = seen.networks.iter().map(|n| n.id.clone()).collect();
-        settle(&mut self.order, &ids);
+    pub fn seen(&mut self, seen: Seen) -> Vec<Ask> {
+        let before = self.all().cloned().collect();
         self.known = Known::Seen(seen);
+        if let Some(used) = self.in_use().map(|network| network.id.clone()) {
+            self.used = Some(used);
+        }
+        self.arrange(before);
 
         // The list can know before the answer comes.
         if let Some((_, id, Doing::Connect)) = &self.doing
@@ -477,6 +504,7 @@ impl Wifi {
     /// The profile changed, or was read for the first time.
     pub fn profile(&mut self, listed: Vec<Listed>) {
         self.listed = listed;
+        self.arrange(self.all().cloned().collect());
     }
 
     /// An answer. One that nobody waits for any more changes nothing.
@@ -554,6 +582,99 @@ impl Wifi {
         Vec::new()
     }
 
+    /// The pointer or the keyboard came to the list, or went away.
+    pub fn hand(&mut self, hand: Hand, there: bool) {
+        self.hands.retain(|other| *other != hand);
+        if there {
+            self.hands.push(hand);
+        } else {
+            self.arrange(self.all().cloned().collect());
+        }
+    }
+
+    /// Whether this is in the list.
+    pub fn has_hand(&self, hand: Hand) -> bool {
+        self.hands.contains(&hand)
+    }
+
+    /// Works out what is in the list, and where. `before` are the networks that were in it until now.
+    fn arrange(&mut self, before: Vec<Network>) {
+        let Some(seen) = self.known.seen() else {
+            return;
+        };
+        let known = |id: &str| seen.networks.iter().any(|network| network.id == id);
+        // Another computer has included it, or this one has forgotten it since. Only here it can be taken out again.
+        let listed = self
+            .listed
+            .iter()
+            .filter(|listed| listed.password.is_some());
+        let listed = listed.filter(|listed| {
+            let same = |network: &&Network| {
+                network.lock == Lock::Password && network.listed_as.as_ref() == Some(&listed.name)
+            };
+            !seen.networks.iter().any(|network| same(&network))
+        });
+        let mut more: Vec<Network> = listed
+            .map(|listed| Network {
+                id: format!("password:{}", listed.name),
+                name: listed.name.clone(),
+                listed_as: Some(listed.name.clone()),
+                waves: 0,
+                lock: Lock::Password,
+                saved: false,
+                hidden: false,
+                in_range: false,
+                link: Link::None,
+            })
+            .collect();
+        let held = !self.hands.is_empty();
+        let shown = |id: &str| self.order.iter().any(|(other, _)| other == id);
+        for old in before {
+            // The network somebody is typing a password for doesn't vanish under their hands, and none does in a list that
+            // has to hold still.
+            let busy = self.picked.as_ref() == Some(&old.id)
+                && (!self.password.is_empty() || self.doing_with(&old.id).is_some());
+            let stays = busy || held && shown(&old.id);
+            if stays && !known(&old.id) && !more.iter().any(|network| network.id == old.id) {
+                more.push(Network {
+                    waves: 0,
+                    in_range: false,
+                    link: Link::None,
+                    ..old
+                });
+            }
+        }
+
+        // Without a radio, nobody knows what is in range.
+        let on = self.is_on();
+        let is_away = |network: &&Network| on && !network.in_range && network.link == Link::None;
+        let all = || seen.networks.iter().chain(&more);
+        let near = all().filter(|network| !is_away(network));
+        let mut away: Vec<&Network> = all().filter(is_away).collect();
+        away.sort_by_cached_key(|network| (network.name.to_lowercase(), network.id.clone()));
+        let best = near
+            .map(|network| (network.id.clone(), Place::Near))
+            .chain(away.iter().map(|network| (network.id.clone(), Place::Away)));
+        let best: Vec<(String, Place)> = best.collect();
+        self.order = if held {
+            let (mut order, new) = hold_still(&self.order, &best, |line| line.0.as_str(), |_| {});
+            for (line, old) in order.iter_mut().zip(&self.order) {
+                line.1 = old.1;
+            }
+            // At the end nothing has to make room for them.
+            let last = order.last().map_or(Place::Near, |(_, place)| *place);
+            let place = match last {
+                Place::Near => Place::Near,
+                Place::Away | Place::New => Place::New,
+            };
+            order.extend(new.into_iter().map(|(id, _)| (id, place)));
+            order
+        } else {
+            best
+        };
+        self.more = more;
+    }
+
     // What the page shows.
 
     pub fn switched(&self) -> Switch {
@@ -596,13 +717,18 @@ impl Wifi {
         let selected = self.selected().filter(|_| self.hidden.is_none());
         let selected = selected.map(|network| network.id.as_str());
         let ids = self.ids();
-        let rows = self.order.iter().filter_map(|id| {
+        let rows = self.order.iter().filter_map(|(id, place)| {
             let network = self.network(id)?;
+            let waves = (network.in_range && self.is_on()).then_some(network.waves.min(3));
+            let secured = network.lock != Lock::Open;
             Some(Row {
                 id: ids.get(id.as_str())?.clone(),
                 name: plain(&network.name),
-                waves: (network.in_range && self.is_on()).then_some(network.waves.min(3)),
-                status: self.status(network),
+                waves,
+                secured,
+                signal: signal_words(waves, secured),
+                place: *place,
+                status: self.status(network, *place),
                 selected: selected == Some(id.as_str()),
             })
         });
@@ -612,7 +738,7 @@ impl Wifi {
     /// Where the row with this name or control ID is, for a test that looks for one out of sight.
     pub fn row_of(&self, name: &str) -> Option<usize> {
         let ids = self.ids();
-        self.order.iter().position(|id| {
+        self.order.iter().position(|(id, _)| {
             ids.get(id.as_str()).is_some_and(|control| control == name)
                 || self.network(id).is_some_and(|network| network.name == name)
         })
@@ -656,6 +782,8 @@ impl Wifi {
         let doing = self.doing_with(&network.id);
         let mut details = Details {
             title: plain(&network.name),
+            include: self.include_switch(network),
+            about_include: self.about_include(network),
             ..Details::default()
         };
         if let Some((Some(id), text)) = &self.trouble
@@ -684,7 +812,6 @@ impl Wifi {
             if let Some(speed) = speed {
                 details.facts.push(("Speed", format!("{speed} Mbit/s")));
             }
-            details.include = self.include_switch(network);
             if network.saved {
                 details.buttons.push(forget);
             }
@@ -693,9 +820,13 @@ impl Wifi {
                 .push(Button::new(DISCONNECT, "Disconnect").when(doing.is_none()));
             return Some(details);
         }
+        if self.is_only_listed(network) {
+            details.text =
+                Some("The password is in your repository, but this computer doesn't have it yet.");
+            return Some(details);
+        }
         if self.needs_password(network) {
             details.password = true;
-            details.include = self.include_switch(network);
             if network.saved {
                 details.buttons.push(forget);
             }
@@ -724,7 +855,6 @@ impl Wifi {
             (Lock::Account, _, true) => "The sign-in is saved.",
             (Lock::Account, _, false) => "The sign-in is saved. The network is out of range.",
         });
-        details.include = self.include_switch(network);
         if network.saved {
             details.buttons.push(forget);
         }
@@ -741,9 +871,13 @@ impl Wifi {
         self.switched().on
     }
 
+    fn all(&self) -> impl Iterator<Item = &Network> {
+        let seen = self.known.seen().map(|seen| &seen.networks);
+        seen.into_iter().flatten().chain(&self.more)
+    }
+
     fn network(&self, id: &str) -> Option<&Network> {
-        let seen = self.known.seen()?;
-        seen.networks.iter().find(|network| network.id == id)
+        self.all().find(|network| network.id == id)
     }
 
     fn network_mut(&mut self, id: &str) -> Option<&mut Network> {
@@ -755,11 +889,21 @@ impl Wifi {
         if let Some(picked) = self.picked.as_deref().and_then(|id| self.network(id)) {
             return Some(picked);
         }
-        let connected = self.known.seen()?.networks.iter();
-        connected
+        self.in_use()
+            .or_else(|| self.network(self.used.as_deref()?))
+            .or_else(|| self.network(&self.order.first()?.0))
+    }
+
+    fn in_use(&self) -> Option<&Network> {
+        self.all()
             .filter(|network| network.link != Link::None)
             .max_by_key(|network| matches!(network.link, Link::Connected { .. }))
-            .or_else(|| self.network(self.order.first()?))
+    }
+
+    /// Where the selected network is in the list.
+    pub fn selected_row(&self) -> Option<usize> {
+        let selected = self.selected()?;
+        self.order.iter().position(|(id, _)| *id == selected.id)
     }
 
     fn doing_with(&self, id: &str) -> Option<Doing> {
@@ -794,13 +938,16 @@ impl Wifi {
             && (!network.saved || self.retype.as_ref() == Some(&network.id))
     }
 
-    fn status(&self, network: &Network) -> &'static str {
+    fn status(&self, network: &Network, place: Place) -> &'static str {
         let on = self.is_on();
         let connecting = network.link == Link::Connecting
             || self.doing_with(&network.id) == Some(Doing::Connect);
         match network.lock {
             _ if on && matches!(network.link, Link::Connected { .. }) => "Connected",
             _ if on && connecting => "Connecting…",
+            // The heading above says already that it is out of range.
+            _ if place == Place::Away && network.saved => "Saved",
+            _ if self.is_only_listed(network) => "In your repository",
             _ if on && !network.in_range => "Out of range",
             _ if network.saved && !self.needs_password(network) => "Saved",
             Lock::Open => "Open",
@@ -821,6 +968,27 @@ impl Wifi {
             on: is_in || asked.is_some_and(|(_, id, _)| *id == network.id),
             enabled: asked.is_none(),
         })
+    }
+
+    fn about_include(&self, network: &Network) -> Option<&'static str> {
+        if self.include_switch(network).is_some() {
+            return Some(match network.hidden {
+                true => "It hides its name, so your other computers don't find it by themselves.",
+                false => "Your other computers then connect by themselves.",
+            });
+        }
+        network.saved.then_some(match network.lock {
+            Lock::Open => "It has no password that could be in your repository.",
+            Lock::Account => {
+                "A sign-in with a user name can't be in your repository, only a password."
+            }
+            Lock::Password => "Its name isn't text, so its password can't be in your repository.",
+        })
+    }
+
+    /// Whether only the repository knows it.
+    fn is_only_listed(&self, network: &Network) -> bool {
+        !network.saved && !network.in_range && self.is_included(network) && self.password.is_empty()
     }
 
     fn after_connecting(&mut self, id: String) -> Vec<Ask> {
@@ -915,9 +1083,8 @@ impl Wifi {
     /// The control ID of each network, by its own ID, as in the mock: `settings.wifi.network.atelier-guests`. Those with names
     /// that come out the same get a number, in an order that doesn't depend on who is nearer.
     fn ids(&self) -> BTreeMap<&str, String> {
-        let networks = self.known.seen().map_or(&[][..], |seen| &seen.networks);
-        let mut networks: Vec<(&str, &str)> = networks
-            .iter()
+        let mut networks: Vec<(&str, &str)> = self
+            .all()
             .map(|network| (network.name.as_str(), network.id.as_str()))
             .collect();
         networks.sort_unstable();

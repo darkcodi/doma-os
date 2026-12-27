@@ -1,10 +1,12 @@
+use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
 use doma_profile::Computers;
 
 use super::Mood;
 use crate::pages::devices::wifi::{
-    Ask, CONNECT, DISCONNECT, Details, FORGET, Link, Listed, Lock, Network, Saved, Seen, Wifi,
+    Ask, CONNECT, DISCONNECT, Details, FORGET, Hand, Link, Listed, Lock, Network, Place, Saved,
+    Seen, Wifi,
 };
 use crate::pages::devices::{Body, Failure, Password, Radio, Switch, Ticket};
 
@@ -31,6 +33,7 @@ fn network(name: &str, waves: u8, lock: Lock) -> Network {
         waves,
         lock,
         saved: false,
+        hidden: false,
         in_range: true,
         link: Link::None,
     }
@@ -130,7 +133,7 @@ impl System {
     }
 
     fn show(&mut self, page: &mut Wifi) {
-        let key = |n: &Network| (n.link == Link::None, !n.in_range, n.name.clone());
+        let key = |n: &Network| (n.link == Link::None, !n.in_range, Reverse(n.waves));
         self.seen.networks.sort_by_key(key);
         let asks = page.seen(self.seen.clone());
         self.hear(page, asks);
@@ -304,8 +307,8 @@ fn shows_what_the_mock_shows() {
         [
             ("Atelier".into(), "Connected"),
             ("Atelier Guests".into(), "Needs a password"),
-            ("Harbor Cafe".into(), "Open"),
             ("Lindqvist".into(), "Needs a password"),
+            ("Harbor Cafe".into(), "Open"),
             ("Printer-7F20".into(), "Open"),
         ]
     );
@@ -318,8 +321,8 @@ fn shows_what_the_mock_shows() {
         [
             "settings.wifi.network.atelier",
             "settings.wifi.network.atelier-guests",
-            "settings.wifi.network.harbor-cafe",
             "settings.wifi.network.lindqvist",
+            "settings.wifi.network.harbor-cafe",
             "settings.wifi.network.printer-7f20",
         ]
     );
@@ -400,8 +403,8 @@ fn connects_with_a_password() {
     assert_eq!(status(&page, "Atelier Guests"), "Connected");
     assert_eq!(status(&page, "Atelier"), "Saved");
     assert!(page.password().is_empty(), "nobody needs it any more");
-    // The rows stay where they were, under the pointer.
-    assert_eq!(rows(&page)[0].0, "Atelier");
+    // It comes first now, because nobody is in the list.
+    assert_eq!(rows(&page)[0].0, "Atelier Guests");
 }
 
 #[test]
@@ -668,7 +671,7 @@ fn saved_networks_out_of_range_come_last_and_can_be_forgotten() {
     far.in_range = false;
     system.seen.networks.insert(0, far);
     let mut page = page(&mut system);
-    assert_eq!(rows(&page)[5], ("Grandma".into(), "Out of range"));
+    assert_eq!(rows(&page)[5], ("Grandma".into(), "Saved"));
     // The strongest has all waves, the weakest only the dot, and one without a signal has no sign.
     let Body::Rows(list) = page.body() else {
         panic!("rows")
@@ -814,4 +817,187 @@ fn a_name_that_isnt_text_stays_out_of_the_profile() {
     let mut page = page(&mut system);
     assert_eq!(details(&page).include, None);
     assert!(page.include(true).is_empty());
+}
+
+/// One that this computer remembers and that is somewhere else.
+fn remembered(name: &str, lock: Lock) -> Network {
+    Network {
+        saved: true,
+        in_range: false,
+        ..network(name, 0, lock)
+    }
+}
+
+/// The names in each part of the list.
+fn places(page: &Wifi) -> [Vec<String>; 3] {
+    let Body::Rows(rows) = page.body() else {
+        panic!("rows")
+    };
+    [Place::Near, Place::Away, Place::New].map(|place| {
+        let here = rows.iter().filter(|row| row.place == place);
+        here.map(|row| row.name.clone()).collect()
+    })
+}
+
+#[test]
+fn nothing_changes_its_place_while_somebody_may_be_about_to_click() {
+    let mut system = System::new();
+    system
+        .seen
+        .networks
+        .push(remembered("Grandma", Lock::Password));
+    let mut page = page(&mut system);
+    let near = [
+        "Atelier",
+        "Atelier Guests",
+        "Lindqvist",
+        "Harbor Cafe",
+        "Printer-7F20",
+    ];
+    assert_eq!(places(&page), [near.to_vec(), vec!["Grandma"], vec![]]);
+
+    page.hand(Hand::Pointer, true);
+    system.network("Atelier").link = Link::None;
+    system.network("Printer-7F20").link = connected();
+    system.network("Lindqvist").waves = 3;
+    system.network("Grandma").in_range = true;
+    system.seen.networks.retain(|n| n.name != "Harbor Cafe");
+    system
+        .seen
+        .networks
+        .push(network("Phone", 3, Lock::Password));
+    system.show(&mut page);
+    assert_eq!(
+        places(&page),
+        [near.to_vec(), vec!["Grandma"], vec!["Phone"]]
+    );
+    assert_eq!(status(&page, "Harbor Cafe"), "Out of range");
+    assert_eq!(status(&page, "Printer-7F20"), "Connected");
+    // The keyboard is somewhere else, but the pointer is still there.
+    page.hand(Hand::Keyboard, false);
+    assert_eq!(places(&page)[2], ["Phone"]);
+
+    page.hand(Hand::Pointer, false);
+    let near = [
+        "Printer-7F20",
+        "Lindqvist",
+        "Atelier Guests",
+        "Atelier",
+        "Phone",
+        "Grandma",
+    ];
+    assert_eq!(places(&page)[1..], [vec![] as Vec<String>, vec![]]);
+    let [mut now, ..] = places(&page);
+    assert_eq!(now[0], "Printer-7F20", "the one in use comes first");
+    now.sort();
+    let mut near = near.to_vec();
+    near.sort_unstable();
+    assert_eq!(now, near, "and each one is there once");
+}
+
+#[test]
+fn the_password_of_every_network_that_is_remembered_can_be_included() {
+    let mut system = System::new();
+    system.network("Lindqvist").saved = true;
+    system
+        .seen
+        .networks
+        .push(remembered("Summer House", Lock::Password));
+    system
+        .seen
+        .networks
+        .push(remembered("Grandma", Lock::Password));
+    for name in ["Lindqvist", "Summer House", "Grandma"] {
+        system.saved.insert(name.into(), format!("that of {name}"));
+    }
+    let mut page = page(&mut system);
+    assert_eq!(places(&page)[1], ["Grandma", "Summer House"]);
+    assert_eq!(status(&page, "Grandma"), "Saved");
+    system.heard.clear();
+    for (name, secret) in [
+        ("Lindqvist", "wifi-lindqvist"),
+        ("Summer House", "wifi-summer-house"),
+    ] {
+        pick(&mut page, name);
+        assert!(!details(&page).include.expect("a tick box").on);
+        let asks = page.include(true);
+        system.hear(&mut page, asks);
+        assert!(details(&page).include.expect("a tick box").on);
+        assert_eq!(system.repository[secret], format!("that of {name}"));
+    }
+    // Nobody had to connect or to type anything for that.
+    assert_eq!(system.heard, ["encrypt", "change", "encrypt", "change"]);
+    // Those that aren't included say so.
+    pick(&mut page, "Grandma");
+    assert!(!details(&page).include.expect("a tick box").on);
+
+    // Another computer has taken one out and put another one in.
+    system.listed.retain(|listed| listed.name != "Summer House");
+    system.listed.push(Listed {
+        name: "Grandma".into(),
+        password: Some("wifi-grandma".into()),
+        computers: Computers::All,
+    });
+    page.profile(system.listed.clone());
+    assert!(details(&page).include.expect("a tick box").on);
+    pick(&mut page, "Summer House");
+    assert!(!details(&page).include.expect("a tick box").on);
+}
+
+#[test]
+fn a_password_that_only_the_repository_has_can_be_taken_out_again() {
+    let mut system = System::new();
+    system.listed.push(Listed {
+        name: "Office".into(),
+        password: Some("wifi-office".into()),
+        computers: Computers::All,
+    });
+    let mut page = page(&mut system);
+    assert_eq!(places(&page)[1], ["Office"]);
+    assert_eq!(status(&page, "Office"), "In your repository");
+    pick(&mut page, "Office");
+    assert!(!details(&page).password, "there is nothing to connect to");
+    // It comes into range, and is there once.
+    system
+        .seen
+        .networks
+        .push(network("Office", 2, Lock::Password));
+    system.show(&mut page);
+    assert_eq!(status(&page, "Office"), "Needs a password");
+    assert_eq!(places(&page)[1], Vec::<String>::new());
+    system.seen.networks.retain(|n| n.name != "Office");
+    system.show(&mut page);
+    pick(&mut page, "Office");
+    let asks = page.include(false);
+    system.hear(&mut page, asks);
+    assert_eq!(page.row_of("Office"), None);
+}
+
+#[test]
+fn where_there_is_nothing_to_include_the_page_says_why() {
+    let mut system = System::new();
+    let mut bytes = remembered("\u{fffd}", Lock::Password);
+    bytes.listed_as = None;
+    let mut hidden = remembered("Attic", Lock::Password);
+    hidden.hidden = true;
+    let campus = remembered("Campus", Lock::Account);
+    let train = remembered("Train", Lock::Open);
+    system.seen.networks.extend([bytes, hidden, campus, train]);
+    let mut page = page(&mut system);
+    for (name, has_box, about) in [
+        ("\u{fffd}", false, "Its name isn't text"),
+        ("Campus", false, "A sign-in with a user name can't"),
+        ("Train", false, "It has no password"),
+        ("Attic", true, "It hides its name"),
+        ("Atelier", true, "Your other computers then connect"),
+    ] {
+        pick(&mut page, name);
+        let details = details(&page);
+        assert_eq!(details.include.is_some(), has_box, "{name}");
+        let words = details.about_include.expect("some words");
+        assert!(words.starts_with(about), "{name}: {words}");
+    }
+    // Before it is joined, there is no password that could be included.
+    pick(&mut page, "Atelier Guests");
+    assert_eq!(details(&page).about_include, None);
 }

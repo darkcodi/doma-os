@@ -38,6 +38,18 @@ impl Rehearsal {
                 };
                 network.router(name, security, password, waves);
             }
+            // Two more that this computer remembers and that are somewhere else.
+            for (name, password) in [("Summer House", Some("mind the step")), ("Train", None)] {
+                let (security, id) = match password {
+                    Some(_) => (Security::Password, format!("password:{name}")),
+                    None => (Security::Open, format!("open:{name}")),
+                };
+                network.router(name, security, password, 1);
+                if let Err(error) = network.join(&id, password).await {
+                    tracing::warn!("a pretended network can't be remembered: {error}");
+                }
+                network.router_gone(&id);
+            }
             let joined = network.join("password:Atelier", Some("in the drawer"));
             if let Err(error) = joined.await {
                 tracing::warn!("the pretended network doesn't work: {error}");

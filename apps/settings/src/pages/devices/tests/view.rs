@@ -194,7 +194,7 @@ impl Settings {
                 value: node.value,
                 checked: node.checked,
                 disabled: node.disabled,
-                rows: node.children.len(),
+                rows: node.children.iter().map(|group| group.children.len()).sum(),
             })
         });
     }
@@ -237,9 +237,8 @@ fn connects_to_a_network_by_mouse_and_keyboard() {
     settings.until("the networks", "settings.wifi.network.atelier", |_| true);
     settings.picture("wifi-2-connected");
     assert_eq!(
-        settings.names("settings.wifi.networks"),
+        settings.names("settings.wifi.networks.group.0"),
         [
-            "Columns",
             "Atelier",
             "Atelier Guests",
             "Harbor Cafe",
@@ -290,6 +289,84 @@ fn includes_a_password() {
             .contains("password = \"wifi-atelier\"")
     });
     settings.picture("wifi-6-included");
+}
+
+#[test]
+fn includes_the_password_of_a_network_that_is_somewhere_else() {
+    let mut settings = Settings::open("wifi");
+    let far = "settings.wifi.network.summer-house";
+    settings.until("the networks", far, |node| {
+        node.value.as_deref() == Some("Saved")
+    });
+    settings.app.click(far);
+    let include = "settings.wifi.password-in-repo";
+    settings.until("the tick box", include, |node| node.checked == Some(false));
+    assert!(settings.app.has("settings.wifi.forget"));
+    settings.app.click(include);
+    let service = settings.service.clone();
+    settings.app.wait_until("an entry", |_| {
+        let profile = service.file("doma.toml");
+        profile.contains("password = \"wifi-summer-house\"")
+    });
+    settings.picture("wifi-11-remembered");
+    let passwords = settings.computer.kept().passwords.clone();
+    assert_eq!(passwords["wifi-summer-house"], "mind the step");
+    // An open one has nothing that could be included, and says so.
+    settings.app.click("settings.wifi.network.train");
+    assert!(!settings.app.has(include));
+    let about = settings.app.node("settings.wifi.about-include");
+    assert!(about.name.starts_with("It has no password"));
+    settings.picture("wifi-12-nothing-to-include");
+}
+
+#[test]
+fn the_list_moves_only_when_nobody_is_there() {
+    use doma_platform::network::Security;
+    let mut settings = Settings::open("wifi");
+    let list = "settings.wifi.networks";
+    settings.until("the networks", "settings.wifi.network.train", |_| true);
+    let air = settings.computer.network.clone();
+    let rows = |settings: &Settings| {
+        let groups = settings.app.node(list).children.into_iter();
+        let rows = groups.flat_map(|group| group.children);
+        rows.map(|row| row.name).collect::<Vec<String>>()
+    };
+    let before = rows(&settings);
+    settings.app.hover("settings.wifi.network.harbor-cafe");
+    air.router("Printer-7F20", Security::Open, None, 3);
+    air.router("Phone", Security::Open, None, 3);
+    let phone = "settings.wifi.network.phone";
+    settings.until("the new one", phone, |_| true);
+    let mut now = rows(&settings);
+    assert_eq!(now.pop().as_deref(), Some("Phone"));
+    now.retain(|name| name != "New");
+    assert_eq!(now, before);
+    settings.picture("wifi-13-held");
+    settings.app.hover("settings.wifi.on");
+    let now = rows(&settings);
+    let place = |name: &str| now.iter().position(|row| row == name).expect("a row");
+    assert!(place("Phone") < place("Harbor Cafe"));
+    assert!(place("Printer-7F20") < place("Harbor Cafe"));
+
+    // The same for the arrow keys, until something has been chosen with them.
+    settings.app.click("settings.wifi.network.harbor-cafe");
+    settings.app.hover("settings.wifi.on");
+    settings.app.press("Down");
+    let before = rows(&settings);
+    air.router(
+        "Lindqvist",
+        Security::Password,
+        Some("the neighbour's own"),
+        0,
+    );
+    let lindqvist = "settings.wifi.network.lindqvist";
+    settings.app.wait_until("a weaker signal", |app| {
+        let row = app.node(lindqvist);
+        row.children
+            .iter()
+            .any(|sign| sign.name == "Very weak, secured")
+    });
+    assert_eq!(rows(&settings), before);
 }
 
 #[test]
