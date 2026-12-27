@@ -29,18 +29,6 @@ fn show_git_host_the_key() {
     machine_named("home").succeed(format!("echo {} >> /run/git-keys", quote(key.trim())));
 }
 
-/// Waits until the menu of the taskbar offers this app, or doesn't any more. The system switches a moment after the profile.
-fn menu_has(app: &str, there: bool) {
-    click("taskbar", id("taskbar.start"));
-    click("taskbar", id("menu.apps"));
-    shows("taskbar", id("menu.folder.System apps"));
-    let line = id(format!("menu.{app}"));
-    shows("taskbar", line.is("gone", !there).patience(BUILD));
-    press("esc");
-    press("esc");
-    shows("taskbar", id("menu.settings").is("gone", true));
-}
-
 /// Super + B, from wherever the keyboard is.
 fn opens_the_app() {
     press("meta_l-b");
@@ -93,7 +81,7 @@ pub fn test() {
     commit("Connect my repository");
 
     subtest("Install an app from Software, and watch it being built");
-    menu_has("foot", false);
+    menu_has("foot", false, BUILD);
     open_app("software");
     shows("software", id("software.search").is("focused", true));
     machine().send_chars("foot");
@@ -125,7 +113,7 @@ pub fn test() {
     close("changes", id("changes.message"));
     close("software", id("software.search"));
     assert_ne!(running(), installed);
-    menu_has("foot", true);
+    menu_has("foot", true, BUILD);
 
     subtest("Give it Super + B, and press that");
     open_page("Shortcuts");
@@ -228,7 +216,7 @@ pub fn test() {
     );
     // Without one in the profile, it is the picture that comes with Doma.
     wallpaper_is("doma:lake");
-    menu_has("foot", false);
+    menu_has("foot", false, BUILD);
     machine().fail("test -e /run/current-system/sw/bin/foot");
     photo("12-the-version-before");
     click("history", id("history.return"));
@@ -237,7 +225,7 @@ pub fn test() {
         id("history.visiting").is("gone", true).patience(BUILD),
     );
     wallpaper_is(WALLPAPER);
-    menu_has("foot", true);
+    menu_has("foot", true, BUILD);
     assert_eq!(running(), studio);
     opens_the_app();
     photo("13-returned");
@@ -250,7 +238,7 @@ pub fn test() {
     started_after(1);
     sign_in();
     shows("welcome", id("welcome.open-profile"));
-    menu_has("foot", false);
+    menu_has("foot", false, BUILD);
     show_git_host_the_key();
     close_page();
 
@@ -284,7 +272,7 @@ pub fn test() {
 
     subtest("New laptop, same desktop");
     wallpaper_is(WALLPAPER);
-    menu_has("foot", true);
+    menu_has("foot", true, BUILD);
     opens_the_app();
     photo("17-super-b-on-the-laptop");
     let here = whole_setup();

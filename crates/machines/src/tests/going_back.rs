@@ -19,12 +19,7 @@ fn has(app: bool, service: bool, warm: bool) {
     );
     let light = if warm { "Warm" } else { "Off" };
     shows("taskbar", id("tray.night-light").is("value", light));
-    click("taskbar", id("taskbar.start"));
-    click("taskbar", id("menu.apps"));
-    shows("taskbar", id("menu.folder.System apps"));
-    shows("taskbar", id("menu.foot").is("gone", !app));
-    press("esc");
-    press("esc");
+    menu_has("foot", app, PATIENCE);
 }
 
 pub fn test() {

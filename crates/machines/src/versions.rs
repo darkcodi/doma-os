@@ -1,7 +1,7 @@
 //! For tests that build versions and go from one to another, on a computer from `installed.nix`.
 
 use crate::boots::{PATIENCE, activation, json, list, text};
-use crate::hands::{click, close, id, shows, sign_in, write_into};
+use crate::hands::{click, close, id, press, shows, sign_in, write_into};
 use crate::machine::quote;
 use crate::run::machine;
 use regex::Regex;
@@ -129,6 +129,23 @@ pub fn start_fresh() {
     shows("explorer", id("explorer.list"));
 }
 
+/// The folder of Programs that an app of somebody else is in, if it isn't below the folders. foot alone brings three lines.
+fn folder_of(name: &str) -> Option<&'static str> {
+    (name == "foot").then_some("menu.folder.Accessories")
+}
+
+/// Waits for so long until Programs in the Start menu has this app, or doesn't have it any more.
+pub fn menu_has(name: &str, there: bool, patience: Duration) {
+    click("taskbar", id("taskbar.start"));
+    click("taskbar", id("menu.apps"));
+    shows("taskbar", id("menu.folder.System apps"));
+    let line = folder_of(name).map_or_else(|| format!("menu.{name}"), String::from);
+    shows("taskbar", id(line).is("gone", !there).patience(patience));
+    press("esc");
+    press("esc");
+    shows("taskbar", id("menu.settings").is("gone", true));
+}
+
 /// From the Start menu. Doma's own apps are in a folder there.
 pub fn open_app(name: &str) {
     click("taskbar", id("taskbar.start"));
@@ -150,6 +167,9 @@ pub fn open_app(name: &str) {
         click("taskbar", id("menu.folder.System apps"));
         click("taskbar", id(format!("menu.system.{name}")));
     } else {
+        if let Some(folder) = folder_of(name) {
+            click("taskbar", id(folder));
+        }
         click("taskbar", id(format!("menu.{name}")));
     }
 }
