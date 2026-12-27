@@ -3,7 +3,7 @@
 mod common;
 
 use common::{Activation, Computer, PROFILE, Prompt, in_time, kill_when};
-use doma_bus::types::{JobState, Opened};
+use doma_bus::types::{JobState, Opened, Status};
 use doma_profile::{Change, Computers};
 use std::path::Path;
 use std::time::Duration;
@@ -167,9 +167,8 @@ async fn a_kill_leaves_the_old_apps_or_the_new_ones() {
             is_whole(computer);
         }
         computer.start().await;
-        let is_right = |_: &doma_bus::types::Status| computer.apps() == apps;
+        let is_right = |status: &Status| status.pending.is_empty() && computer.apps() == apps;
         computer.status_until(is_right).await;
-        assert!(computer.status().await.pending.is_empty(), "{round}");
         is_whole(computer);
     }
 }
@@ -218,8 +217,8 @@ async fn a_kill_during_a_switch_leaves_no_app_on_a_system_that_isnt_its_own() {
         };
         halfway += usize::from(!has(&computer));
         computer.start().await;
-        computer.status_until(|_| has(&computer)).await;
-        assert!(computer.status().await.pending.is_empty(), "{round}");
+        let is_right = |status: &Status| status.pending.is_empty() && has(&computer);
+        computer.status_until(is_right).await;
     }
     assert!(halfway > 0, "none of the kills came in between");
 }

@@ -351,12 +351,11 @@ async fn without_a_network_or_room_the_reason_has_a_name() {
 
 /// After a restart, somebody has to see that the apps are for another system. Waits for that.
 async fn has_apps_of(computer: &Computer, revision: char, apps: &[&str]) {
-    let is_there = |_: &Status| {
+    let is_there = |status: &Status| {
         let all = |app: &&str| version(computer, app) == from(app, revision);
-        computer.apps() == *apps && apps.iter().all(all)
+        status.pending.is_empty() && computer.apps() == *apps && apps.iter().all(all)
     };
     computer.status_until(is_there).await;
-    assert!(computer.status().await.pending.is_empty());
 }
 
 const LOCK: &str = ".config/doma/flake.lock";
@@ -1205,4 +1204,52 @@ async fn sets_that_nothing_needs_any_more_go_after_some_days() {
     ];
     assert_eq!(left, wanted);
     assert_eq!(remembered(&session.computer).as_object().unwrap().len(), 3);
+}
+
+/// The computer has started with a system that nobody here has switched to, and its set isn't on the disk.
+#[tokio::test]
+async fn another_system_gets_its_own_set_as_soon_as_that_can_be_had() {
+    let mut session = Session::with(|computer| computer.write(LOCK, lock('1'))).await;
+    session.computer.apply(&[add("krita")]).await.unwrap();
+    session.computer.settled().await;
+    let before = session.computer.set();
+    session.computer.stop().await;
+    for app in ["krita", "firefox"] {
+        fs::remove_file(session.computer.nix("here").join(app)).unwrap();
+    }
+    fs::write(session.computer.nix("offline"), "").unwrap();
+    session.computer.write(LOCK, lock('2'));
+    session.computer.runs_another();
+    session.computer.start().await;
+    session.listener = session.computer.listen().await;
+    let service = session.computer.proxy().await;
+    let job = in_time(service.build()).await;
+    let end = session.end_of(job).await;
+    assert_eq!(end.code.as_deref(), Some("not-reachable"), "{end:?}");
+    // Apps for another system are better than none.
+    assert_eq!(session.computer.set(), before);
+    assert_eq!(session.computer.apps(), ["firefox", "krita"]);
+    session.computer.asked_nix();
+    session.computer.status().await;
+    assert_eq!(
+        session.computer.asked_nix(),
+        [""; 0],
+        "nothing repeats by itself"
+    );
+
+    // One of them can't be had for this system at all.
+    fs::remove_file(session.computer.nix("offline")).unwrap();
+    fs::write(session.computer.nix("fails/krita"), "Cannot build it.").unwrap();
+    let job = in_time(service.build()).await;
+    let end = session.end_of(job).await;
+    assert_eq!(end.error.as_deref(), Some("Cannot build it."), "{end:?}");
+    assert_eq!(session.computer.apps(), ["firefox"]);
+    assert_eq!(version(&session.computer, "firefox"), from("firefox", '2'));
+    let status = session.computer.status().await;
+    assert_eq!(of(&status, "krita").state, PendingState::Failed);
+    fs::remove_file(session.computer.nix("fails/krita")).unwrap();
+    let job = in_time(service.build()).await;
+    let end = session.end_of(job).await;
+    assert_eq!(end.state, JobState::Done, "{end:?}");
+    has_apps_of(&session.computer, '2', &["firefox", "krita"]).await;
 }

@@ -52,6 +52,11 @@ pub fn is_fixed(system: &Path) -> bool {
     system.join(FIXED).exists()
 }
 
+/// The set that a system has brought along.
+pub fn inside(system: &Path) -> Option<Set> {
+    Set::at(&system.join(INSIDE))
+}
+
 /// `doma/apps.json` in a set: which apps it was made for.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
@@ -95,7 +100,7 @@ impl Set {
         let same = |set: Option<Set>| set.is_some_and(|set| set.path == self.path);
         same(known(places, maker, &self.asked()))
             || (self::maker(&places.system).as_deref() == Some(maker)
-                && same(Set::at(&places.system.join(INSIDE))))
+                && same(inside(&places.system)))
     }
 
     /// Whether somebody who is running already has to hear of it: the message bus and the service manager read their files
@@ -220,7 +225,7 @@ pub fn is_here(lines: &Lines, maker: &Path, app: &str) -> bool {
 
 /// The running system may have brought a set along, as after an installation. It keeps that only as long as it stays itself.
 pub fn adopt(places: &Places, maker: &Path) -> Result<()> {
-    let Some(set) = Set::at(&places.system.join(INSIDE)) else {
+    let Some(set) = inside(&places.system) else {
         return Ok(());
     };
     let apps = set.asked();

@@ -201,6 +201,13 @@ impl Computer {
         give_maker(self.folder.path(), &system, &revision)
     }
 
+    /// From now on, the system is one for the nixpkgs that the profile names. Nobody has switched to it.
+    pub fn runs_another(&self) {
+        drop(self.give_maker());
+        // What was noted as active counts no more.
+        fs::remove_file(self.home(".local/state/doma/running.json")).unwrap();
+    }
+
     /// Lets a set with these apps count, as whoever has installed the computer did.
     pub fn has_apps(&self, apps: &[String]) {
         let maker = self.give_maker();

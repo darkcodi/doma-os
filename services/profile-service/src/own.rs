@@ -232,7 +232,10 @@ pub fn change(service: &Service, changes: &[Change], agreed: &Agreed) -> Result<
         // It may just have been renamed or removed.
         profile.computers().iter().any(|known| known == name)
     }))?;
-    if after.software.apps != before.setup.software.apps && apps::needs(places).is_none() {
+    if after.software.apps != before.setup.software.apps
+        && places.system.exists()
+        && apps::needs(places).is_none()
+    {
         // Here, all apps are a part of the system.
         applied.activation = applied.activation.max(Activation::Rebuild);
     }
