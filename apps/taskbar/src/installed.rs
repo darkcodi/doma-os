@@ -19,6 +19,17 @@ pub struct Places {
     languages: Vec<String>,
 }
 
+/// An app that somebody can open files with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Opener {
+    pub app: App,
+    /// The MIME types that it names itself.
+    pub kinds: Vec<String>,
+    /// Whether it does anything with a file.
+    pub takes_files: bool,
+    pub in_terminal: bool,
+}
+
 impl Places {
     pub fn from_environment(get: impl Fn(&str) -> Option<OsString>) -> Places {
         let list = |name: &str| -> Vec<PathBuf> {
@@ -54,7 +65,25 @@ impl Places {
 
     /// Everything that has a desktop file. Reads the disk, so it belongs beside the interface.
     pub fn read(&self) -> Catalog {
-        let mut found: BTreeMap<String, Option<App>> = BTreeMap::new();
+        let apps = self.each(|id, path| Some(self.app(id, self.entry(path)?)));
+        Catalog::new(apps).on_a_drive(doma_platform::drives::brings_doma())
+    }
+
+    /// The same apps by what they open. Reads the disk, too.
+    pub fn openers(&self) -> Vec<Opener> {
+        self.each(|id, path| {
+            let mut entry = self.entry(path)?;
+            Some(Opener {
+                kinds: std::mem::take(&mut entry.kinds),
+                takes_files: entry.takes_files,
+                in_terminal: entry.in_terminal,
+                app: self.app(id, entry),
+            })
+        })
+    }
+
+    fn each<T>(&self, make: impl Fn(&str, &Path) -> Option<T>) -> Vec<T> {
+        let mut found: BTreeMap<String, Option<T>> = BTreeMap::new();
         for data in &self.data {
             let folder = data.join("applications");
             let mut files = Vec::new();
@@ -70,11 +99,10 @@ impl Places {
                     continue;
                 };
                 // The first one counts, even if all it says is that the app is hidden.
-                found.entry(id).or_insert_with_key(|id| self.app(id, &path));
+                found.entry(id).or_insert_with_key(|id| make(id, &path));
             }
         }
-        Catalog::new(found.into_values().flatten().collect())
-            .on_a_drive(doma_platform::drives::brings_doma())
+        found.into_values().flatten().collect()
     }
 
     /// The files that were opened last. Reads the disk as well.
@@ -94,14 +122,16 @@ impl Places {
             .collect()
     }
 
-    fn app(&self, id: &str, path: &Path) -> Option<App> {
+    fn entry(&self, path: &Path) -> Option<Entry> {
         let entry = Entry::read(&read(path)?, &self.languages)?;
-        if let Some(program) = &entry.only_with
-            && !self.has(program)
-        {
-            return None;
-        }
-        Some(App {
+        let needs = entry.only_with.as_ref();
+        needs
+            .is_none_or(|program| self.has(program))
+            .then_some(entry)
+    }
+
+    fn app(&self, id: &str, entry: Entry) -> App {
+        App {
             icon: self.app_icon(id, entry.icon.as_deref()),
             id: id.to_owned(),
             name: entry.name,
@@ -109,7 +139,7 @@ impl Places {
             hidden: entry.hidden,
             kind: entry.kind,
             group: entry.group,
-        })
+        }
     }
 
     fn has(&self, program: &str) -> bool {
@@ -278,6 +308,9 @@ struct Entry {
     hidden: bool,
     kind: Option<Kind>,
     group: Option<Group>,
+    kinds: Vec<String>,
+    takes_files: bool,
+    in_terminal: bool,
 }
 
 impl Entry {
@@ -312,6 +345,19 @@ impl Entry {
                         _ => None,
                     });
                 }
+                "MimeType" => {
+                    let kinds = value.split(';').map(str::trim);
+                    entry.kinds = kinds
+                        .filter(|kind| !kind.is_empty())
+                        .map(String::from)
+                        .collect();
+                }
+                // `%f`, `%F`, `%u` and `%U` stand for files and addresses.
+                "Exec" => {
+                    let codes = ["%f", "%F", "%u", "%U"];
+                    entry.takes_files = codes.iter().any(|code| value.contains(code));
+                }
+                "Terminal" => entry.in_terminal = yes,
                 "Icon" => entry.icon = Some(unescape(value)).filter(|icon| !icon.is_empty()),
                 "StartupWMClass" => entry.class = Some(unescape(value)).filter(|c| !c.is_empty()),
                 "TryExec" => entry.only_with = Some(unescape(value)).filter(|p| !p.is_empty()),

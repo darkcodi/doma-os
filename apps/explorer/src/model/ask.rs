@@ -8,6 +8,7 @@ use crate::disk::transfer::{Answer, Order, Progress, Question, Sum};
 use crate::disk::trash::Trashed;
 use crate::disk::watch::{Changes, Closeness};
 use crate::kinds::Kind;
+use crate::model::Openers;
 use doma_bus::types::{Cleared, FileVersion, Job, Status};
 use doma_profile::{Change, Setup};
 use std::ffi::OsString;
@@ -117,8 +118,19 @@ pub enum Ask {
         run: bool,
     },
 
+    /// Which apps open all of these files.
+    Openers {
+        files: Vec<PathBuf>,
+        turn: u64,
+    },
     /// Opens a file with the app for it.
     Open(PathBuf),
+    /// Opens files with this app. The name is for a sentence if that fails.
+    OpenWith {
+        files: Vec<PathBuf>,
+        app: String,
+        name: String,
+    },
     /// Opens a terminal in a folder.
     Terminal(PathBuf),
     /// Shows an app in Software, or all of them.
@@ -232,8 +244,7 @@ pub struct Facts {
     pub sum: Sum,
     /// Still adding up.
     pub more: bool,
-    /// The app that opens it.
-    pub opens_with: Option<String>,
+
     pub change: bool,
     pub run: bool,
     /// It belongs to this person, so its rights can be changed.
@@ -321,6 +332,10 @@ pub enum News {
         facts: Facts,
     },
     RightsSet(Result<(), Sentence>),
+    Openers {
+        turn: u64,
+        found: Openers,
+    },
 
     Opened {
         path: PathBuf,

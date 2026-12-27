@@ -4,7 +4,8 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 
 use super::folder::{self, Drawing};
 use super::lists;
-use crate::model::{Explorer, Item, Node, Place, Show, Window};
+use crate::model::{AppIcon, Explorer, Item, Node, Place, Show, Window};
+use doma_taskbar::pictures::Pictures;
 use doma_toolkit::*;
 
 /// The ID of the address.
@@ -22,17 +23,34 @@ pub const SEARCH: &str = "explorer.search.words";
 pub struct Extra<'a> {
     pub selection: &'a Selection,
     pub small: &'a Thumbnails,
+    /// The icons of apps that aren't part of Doma.
+    pub pictures: &'a Pictures,
     /// How wide the tree is, if somebody has pulled it.
     pub split: Option<f32>,
 }
 
-pub fn menu_item(item: Item) -> MenuItem {
+/// The icon of an app: one of the look, or its own once that has been read.
+pub fn app_icon(name: &AppIcon, size: f32, pictures: &Pictures) -> View {
+    match name {
+        AppIcon::Look(name) => icon(name.as_str(), size),
+        AppIcon::File(path) => match pictures.get(path) {
+            Some(picture) => image(picture, Fit::Whole).size(size, size).rigid(),
+            None => icon("app", size),
+        },
+    }
+}
+
+pub fn menu_item(item: Item, pictures: &Pictures) -> MenuItem {
     if item.is_line() {
         return MenuItem::line();
     }
     let mut new = match item.inside.is_empty() {
         true => MenuItem::new(item.id, item.text),
-        false => MenuItem::submenu(item.id, item.text, item.inside.into_iter().map(menu_item)),
+        false => {
+            let inside = item.inside.into_iter();
+            let inside = inside.map(|item| menu_item(item, pictures));
+            MenuItem::submenu(item.id, item.text, inside)
+        }
     };
     new = new.disabled(item.off);
     if !item.keys.is_empty() {
@@ -46,6 +64,14 @@ pub fn menu_item(item: Item) -> MenuItem {
     if let Some(icon) = item.icon {
         new = new.icon(icon);
     }
+    new = match &item.app {
+        Some(AppIcon::Look(name)) => new.icon(name.as_str()),
+        Some(AppIcon::File(path)) => match pictures.get(path) {
+            Some(picture) => new.picture(picture),
+            None => new.icon("app"),
+        },
+        None => new,
+    };
     if item.bold { new.bold() } else { new }
 }
 
@@ -95,7 +121,11 @@ pub fn window(files: &Explorer, shown: &Window, extra: &Extra, cx: &ViewCx) -> V
             files
                 .menus(key)
                 .into_iter()
-                .map(|menu| Menu::new(menu.id, menu.title, menu.items.into_iter().map(menu_item)))
+                .map(|menu| {
+                    let items = menu.items.into_iter();
+                    let items = items.map(|item| menu_item(item, extra.pictures));
+                    Menu::new(menu.id, menu.title, items)
+                })
                 .chain([Menu::help("explorer")]),
         ),
         tools(files, shown, &place),

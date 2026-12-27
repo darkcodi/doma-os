@@ -17,6 +17,8 @@ pub struct Item {
     /// What a double-click does.
     pub bold: bool,
     pub icon: Option<&'static str>,
+    /// Instead of that, the icon of an app.
+    pub app: Option<AppIcon>,
     /// Another menu beside it.
     pub inside: Vec<Item>,
 }
@@ -84,7 +86,7 @@ impl Explorer {
                 file.push(Item::new("explorer.new-folder", "New folder", "Alt+N"));
                 file.push(Item::line());
                 file.extend(match some {
-                    true => with_keys(self.context_menu(folder)),
+                    true => with_keys(self.context_menu(key, folder)),
                     false => vec![
                         Item::new("explorer.open", "Open", "Alt+O").only_if(false),
                         Item::new("explorer.open-in-new-window", "Open in new window", ""),
@@ -240,9 +242,10 @@ impl Explorer {
     }
 
     /// The menu on what is selected.
-    pub fn context_menu(&self, folder: &Folder) -> Vec<Item> {
+    pub fn context_menu(&self, key: &str, folder: &Folder) -> Vec<Item> {
         let chosen = folder.chosen();
         let mut items = vec![Item::new("explorer.open", "Open", "").bold()];
+        items.extend(self.open_with_item(key));
         if chosen.iter().any(|entry| entry.folder) {
             items.push(Item::new(
                 "explorer.open-in-new-window",

@@ -9,7 +9,7 @@ use doma_explorer::disk::drives::Drive;
 use doma_explorer::disk::transfer::Progress;
 use doma_explorer::home::Home;
 use doma_explorer::model::{Ask, Device, Moving, News, Sent};
-use doma_explorer::outside::{Hands, Work, apps::Apps};
+use doma_explorer::outside::{Hands, Work};
 use doma_explorer::view::{APP, ExplorerApp, Msg, World};
 use doma_toolkit::*;
 use std::fs;
@@ -47,7 +47,7 @@ impl World for Fake {
         self.hands = Some(Hands::new(
             self.home.clone(),
             &data,
-            Apps::default(),
+            common::apps_in(self.home.path()),
             changed,
         ));
     }
@@ -446,6 +446,56 @@ fn everything_works_by_keyboard() {
     assert_eq!(s.app.windows()[0].title, "Projects");
     s.press("Alt+W");
     assert_eq!(s.app.windows().len(), 0);
+}
+
+#[test]
+fn another_app_opens_a_file_once_or_always() {
+    let mut s = home("open-with");
+    let apps = [
+        ("kate", "Kate", "text/plain;"),
+        ("inkscape", "Inkscape", "image/svg+xml;"),
+        ("gimp", "GIMP", "image/png;image/jpeg;"),
+        ("libreoffice", "LibreOffice", "text/plain;"),
+        ("terminal", "Terminal", ""),
+        ("vlc", "VLC media player", "video/mp4;"),
+    ];
+    for (id, name, kinds) in apps {
+        common::install(&s.home, id, name, kinds);
+    }
+    s.app.right_click("explorer.item.shopping.txt");
+    s.app.wait();
+    s.app.point_at("explorer.open-with", 0.5, 0.5);
+    s.click("explorer.open-with");
+    assert_eq!(s.app.node("explorer.open-with.app.kate").name, "Kate");
+    assert!(!s.app.has("explorer.open-with.app.gimp"));
+    s.look("menu");
+    s.click("explorer.open-with.other");
+    let dialog = s.app.windows().last().unwrap().title.clone();
+    assert_eq!(dialog, "Open With");
+    s.look("dialog");
+    s.app.type_text("term");
+    s.app.wait();
+    s.click("open-with.always");
+    s.look("chosen");
+    s.press("Return");
+    assert_eq!(s.app.windows().len(), 1);
+    assert_eq!(s.service().setup.open_with["text/plain"], "terminal");
+}
+
+#[test]
+fn properties_say_which_app_opens_a_file() {
+    let mut s = home("opens-with");
+    common::install(&s.home, "kate", "Kate", "text/plain;");
+    s.app.right_click("explorer.item.shopping.txt");
+    s.click("explorer.properties");
+    assert_eq!(s.app.node("properties.opens-with").name, "Kate");
+    s.look("sheet");
+    s.click("properties.change-app");
+    s.look("change");
+    // It is about always, and opens nothing.
+    assert!(s.app.node("open-with.always").disabled);
+    s.press("Return");
+    assert_eq!(s.service().setup.open_with["text/plain"], "kate");
 }
 
 #[test]

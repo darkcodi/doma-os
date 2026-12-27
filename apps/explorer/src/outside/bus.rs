@@ -157,6 +157,9 @@ impl Services {
                     .map_err(|e| say(e, PROFILE))
             };
             let setup = answer.await.and_then(|text| read::<Setup>(&text));
+            if let Ok(setup) = &setup {
+                self.apps.follow(&setup.open_with);
+            }
             News::Setup(setup.map(Box::new))
         };
         match in_time_or_late(SOON, call, late).await {
@@ -329,6 +332,15 @@ impl Services {
                 let result = self.open_file(&path).await;
                 News::Opened { path, result }
             }
+            Ask::OpenWith { files, app, name } => {
+                let files: Vec<PathBuf> = files;
+                let names: Vec<String> = files.iter().map(|file| text(file)).collect();
+                let result = self.start(&app, &names).await;
+                if result.is_ok() {
+                    self.remember(files).await;
+                }
+                failed(&name, result)?
+            }
             Ask::Terminal(folder) => {
                 let app = tokio::task::spawn_blocking(doma_bus::handler::terminal).await;
                 let app = app.unwrap_or_else(|_| "terminal".into());
@@ -401,16 +413,19 @@ impl Services {
         let Some(app) = app else {
             return Err(NotOpened::NoApp(crate::kinds::kind_of(&name, false)));
         };
-        self.start(&app.id, &[text(path)])
+        self.start(&app, &[text(path)])
             .await
             .map_err(NotOpened::Because)?;
-        let file = path.to_owned();
-        self.apps_look(move |apps| {
-            apps.remember(&file);
-            Some(())
-        })
-        .await;
+        self.remember(vec![path.to_owned()]).await;
         Ok(())
+    }
+
+    async fn remember(&self, files: Vec<PathBuf>) {
+        let remember = move |apps: &Apps| {
+            files.iter().for_each(|file| apps.remember(file));
+            Some(())
+        };
+        self.apps_look(remember).await;
     }
 
     /// Has the session manager start an app, or show the one that is running.

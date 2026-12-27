@@ -23,6 +23,21 @@ pub fn now() -> Now {
     Now::is("2026-12-24T14:05:00+01:00[Europe/Berlin]").unwrap()
 }
 
+/// The apps in a home folder, and none of the computer that runs the tests.
+pub fn apps_in(home: &Path) -> Apps {
+    Apps::new(vec![home.join(".config")], vec![home.join(".local/share")])
+}
+
+/// Installs an app that says it opens these kinds of files.
+pub fn install(home: &Path, id: &str, name: &str, kinds: &str) {
+    let folder = home.join(".local/share/applications");
+    fs::create_dir_all(&folder).unwrap();
+    let text = format!(
+        "[Desktop Entry]\nType=Application\nName={name}\nIcon={id}\nExec={id} %F\nMimeType={kinds}\n"
+    );
+    fs::write(folder.join(format!("{id}.desktop")), text).unwrap();
+}
+
 /// A profile service in memory.
 pub struct Service {
     pub setup: Setup,
@@ -97,6 +112,11 @@ impl Service {
     fn change(&mut self, change: &Change) {
         match change {
             Change::Keep { folder, .. } => self.setup.keep.folders.push(folder.clone()),
+            Change::Set { key, value, .. } if key.starts_with("open-with.") => {
+                let kind = key["open-with.".len()..].to_owned();
+                let app = value.as_str().unwrap().to_owned();
+                self.setup.open_with.insert(kind, app);
+            }
             Change::StopKeeping { folder, .. } => self.setup.keep.folders.retain(|f| f != folder),
             Change::SetFile {
                 path,
@@ -269,6 +289,7 @@ pub struct Stage {
     pub files: Explorer,
     pub service: Service,
     hands: Hands,
+    apps: Apps,
     tell: Sender<News>,
     news: Receiver<News>,
     running: Arc<AtomicUsize>,
@@ -317,16 +338,18 @@ impl Stage {
         let (tell, news) = channel();
         let changed = tell.clone();
         let home = Home::new(&root);
+        let apps = apps_in(&root);
         let hands = Hands::new(
             home.clone(),
             &root.join(".local/share"),
-            Apps::default(),
+            apps.clone(),
             move |changes| {
                 let _ = changed.send(News::Changed(changes));
             },
         );
         let mut stage = Stage {
             dir,
+            apps,
             files: Explorer::new(home, saved),
             service,
             hands,
@@ -412,6 +435,9 @@ impl Stage {
             }
             Err(ask) => ask,
         };
+        if ask == Ask::Setup {
+            self.apps.follow(&self.service.setup.open_with);
+        }
         let answers = self.service.answer(ask.clone());
         if answers.is_empty() {
             self.sent.push(ask);
@@ -535,7 +561,7 @@ impl Stage {
     pub fn choose(&mut self, key: &str, name: &str, id: &str) {
         self.select(key, &[name]);
         let folder = self.files.folder(key).unwrap();
-        let menu = self.files.context_menu(folder);
+        let menu = self.files.context_menu(key, folder);
         let item = menu
             .iter()
             .find(|item| item.id == id)
@@ -556,7 +582,7 @@ impl Stage {
         self.select(key, &[name]);
         let folder = self.files.folder(key).unwrap();
         self.files
-            .context_menu(folder)
+            .context_menu(key, folder)
             .into_iter()
             .find(|item| item.id == id)
     }

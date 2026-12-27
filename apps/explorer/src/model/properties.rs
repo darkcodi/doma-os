@@ -483,6 +483,7 @@ impl Explorer {
         let (change, run) = sheet.rights();
         let wishes = &mut sheet.wishes;
         match id {
+            "properties.change-app" => self.choose_app(key, true),
             "properties.ok" => {
                 if self.apply_sheet(key) {
                     self.close(key);

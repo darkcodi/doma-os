@@ -13,6 +13,7 @@ mod frame;
 mod keep;
 mod lists;
 mod menus;
+mod openers;
 mod properties;
 mod repo;
 mod saved;
@@ -29,6 +30,7 @@ pub use frame::{COMPUTER, Frame, Habits, Node, Place, Search, Step};
 pub use keep::{Keeping, Phase};
 pub use lists::{ClearedList, TrashList};
 pub use menus::{Item, Menu};
+pub use openers::{AppIcon, OpenWith, Opener, Openers};
 pub use properties::{Earlier, Of, One, Properties, Tick, Ticks};
 pub use repo::{Computer, Include};
 pub use saved::{Saved, SavedWork};
@@ -72,6 +74,8 @@ pub enum Show {
     Properties(Box<Properties>),
     /// Where to copy or move something.
     Choose(Choose),
+    /// Which app opens some files.
+    OpenWith(OpenWith),
     Include(Box<Include>),
     Alert(Alert),
     Unlock(Unlock),
@@ -130,6 +134,10 @@ pub struct Explorer {
     /// Copies that are about to be closed to others, by the name of the change.
     closing: Vec<(String, Vec<PathBuf>)>,
     clip: Option<Clip>,
+    /// The apps for what is selected in each window.
+    openers: HashMap<String, openers::Asked>,
+    /// Which app the profile has for which kind of file. `None` until somebody knows.
+    open_with: Option<BTreeMap<String, String>>,
     /// Another program has put files on the clipboard.
     others_clip: bool,
     looks: saved::Looks,
@@ -184,6 +192,8 @@ impl Explorer {
             unchecked: Vec::new(),
             closing: Vec::new(),
             clip: None,
+            openers: HashMap::new(),
+            open_with: None,
             others_clip: false,
             looks: saved::Looks::default(),
             drives: Vec::new(),
@@ -208,6 +218,7 @@ impl Explorer {
     /// What the model wants from the world since the last time somebody asked.
     pub fn asks(&mut self) -> Vec<Ask> {
         self.watch();
+        self.look_for_openers();
         std::mem::take(&mut self.asks)
     }
 
@@ -272,6 +283,7 @@ impl Explorer {
                 .unwrap_or_default(),
             Show::Properties(properties) => self.title_of_properties(properties),
             Show::Choose(choose) => choose.title().into(),
+            Show::OpenWith(_) => "Open With".into(),
             Show::Include(include) => format!("Include {}", include.name()),
             Show::Alert(alert) => alert.title.clone(),
             Show::Unlock(unlock) => format!("Open {}", unlock.title),
@@ -498,6 +510,9 @@ impl Explorer {
             Some(Show::Computer(selected)) => *selected = places(names),
             Some(Show::Trash(list)) => list.selected = places(names),
             Some(Show::Cleared(list)) => list.selected = places(names),
+            Some(Show::OpenWith(question)) => {
+                question.chosen = places(names).first().copied();
+            }
             Some(Show::Properties(_)) => {
                 if let Some(first) = places(names).first() {
                     self.select_version(key, *first);
@@ -612,6 +627,7 @@ impl Explorer {
             Show::Trash(_) => self.click_trash(key, id),
             Show::Cleared(_) => self.click_cleared(key, id),
             Show::Choose(_) => self.click_choose(key, id),
+            Show::OpenWith(_) => self.click_open_with(key, id),
             Show::Properties(_) => self.click_properties(key, id),
             Show::Include(_) => self.click_include(key, id),
             Show::Alert(_) => self.click_alert(key, id),
@@ -744,10 +760,16 @@ impl Explorer {
             "explorer.include-in-repo" => self.switch_include(key),
             "explorer.encrypted" => self.switch_encrypted(key),
             "explorer.earlier-versions" => self.show_earlier(key),
-            _ => match id.strip_prefix("explorer.send-to.") {
-                Some(device) => self.send_chosen(key, device),
-                None => tracing::warn!("Nobody knows the control {id}."),
-            },
+            "explorer.open-with.other" => self.choose_app(key, false),
+            _ => {
+                if let Some(device) = id.strip_prefix("explorer.send-to.") {
+                    self.send_chosen(key, device);
+                } else if let Some(app) = id.strip_prefix("explorer.open-with.app.") {
+                    self.open_chosen_with(key, app);
+                } else {
+                    tracing::warn!("Nobody knows the control {id}.");
+                }
+            }
         }
     }
 
@@ -1002,6 +1024,7 @@ impl Explorer {
             }
             News::Inspected { turn, found } => self.inspected(turn, found),
             News::Measured { turn, facts } => self.measured(turn, facts),
+            News::Openers { turn, found } => self.has_openers(turn, found),
             News::RightsSet(result) => {
                 if let Err(why) = result {
                     self.sorry(
@@ -1028,9 +1051,16 @@ impl Explorer {
             News::ProfileChanged(keys) => {
                 // `profile` says that there is one now, or none any more.
                 let concerns = |key: &String| {
-                    ["profile", "keep", "files", "storage", "appearance"]
-                        .iter()
-                        .any(|part| key.split('.').next() == Some(part))
+                    [
+                        "profile",
+                        "keep",
+                        "files",
+                        "storage",
+                        "appearance",
+                        "open-with",
+                    ]
+                    .iter()
+                    .any(|part| key.split('.').next() == Some(part))
                 };
                 if keys.is_empty() || keys.iter().any(concerns) {
                     self.ask(Ask::Setup);
@@ -1383,6 +1413,10 @@ impl Explorer {
                 self.wallpaper = Some(setup.appearance.shown());
                 self.rules = Some(Rules::of(&setup));
                 self.unknown = None;
+                if self.open_with.as_ref() != Some(&setup.open_with) {
+                    self.open_with = Some(setup.open_with);
+                    self.look_for_openers_again();
+                }
                 self.rules_changed();
                 let unchecked = std::mem::take(&mut self.unchecked);
                 self.copies_stay_closed(unchecked);

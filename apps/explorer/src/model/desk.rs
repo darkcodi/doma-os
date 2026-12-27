@@ -129,6 +129,11 @@ impl Explorer {
         self.desk.chosen.contains(key)
     }
 
+    /// Whether one of the icons is selected that are no files.
+    pub(super) fn has_fixed_chosen(&self) -> bool {
+        !self.desk.chosen.is_empty()
+    }
+
     /// Takes the names of what is no file out of `names`, and selects it.
     pub(super) fn select_fixed(&mut self, names: Vec<OsString>) -> Vec<OsString> {
         let is_fixed = |name: &OsString| name.to_str().is_some_and(|name| name.starts_with('/'));
@@ -249,7 +254,7 @@ impl Explorer {
             return items;
         }
         if !folder.chosen().is_empty() {
-            return self.context_menu(folder);
+            return self.context_menu(DESK, folder);
         }
         let by = |id: &str, text| Item::new(format!("desktop.arrange.{id}"), text, "");
         vec![

@@ -19,6 +19,7 @@ use crate::outside::apps::Apps;
 use crate::outside::bus::{self, Call, Services};
 use crate::outside::{Hands, Work};
 use doma_desktop::{ToCompositor, ToProgram, Topic};
+use doma_taskbar::pictures::{self, Pictures};
 use doma_toolkit::*;
 use field::{Said, own_form};
 use folder::{LIST, NAME};
@@ -53,6 +54,9 @@ pub enum Msg {
     Typed(u64),
     /// A small picture of a file is ready.
     Small,
+    /// Icons of apps have been read.
+    #[doc(hidden)]
+    Icons(Vec<(PathBuf, Option<Picture>)>),
 }
 
 /// The world as this app sees it. A test has another one.
@@ -181,6 +185,8 @@ pub struct ExplorerApp<W: World> {
     boot: String,
     walls: Walls,
     small: Thumbnails,
+    /// The icons of apps that aren't part of Doma.
+    pictures: Pictures,
     /// How wide the tree is, if somebody has pulled it.
     split: Option<f32>,
     /// Where each window was, and which name was being typed there, when somebody looked last.
@@ -226,6 +232,7 @@ impl<W: World> ExplorerApp<W> {
             boot,
             walls,
             small: Thumbnails::new(cx, || Msg::Small),
+            pictures: Pictures::default(),
             split: None,
             were: HashMap::new(),
             fresh: HashSet::new(),
@@ -282,6 +289,11 @@ impl<W: World> ExplorerApp<W> {
         }
         if let Some(window) = self.files.take_raise() {
             cx.raise(window);
+        }
+        let missing = self.pictures.missing(self.files.app_icons());
+        if !missing.is_empty() {
+            self.pictures.begun(&missing);
+            cx.work(move || Msg::Icons(pictures::read_all(missing)));
         }
         self.follow(cx);
     }
@@ -633,6 +645,7 @@ impl<W: World> ExplorerApp<W> {
                     .icon(icon.unwrap_or("explorer"))
             }
             Show::Choose(_) => WindowSpec::dialog(key, title, parent.unwrap_or_default(), 330.0),
+            Show::OpenWith(_) => WindowSpec::dialog(key, title, parent.unwrap_or_default(), 360.0),
             Show::Properties(sheet) => {
                 let [width, height] = properties::size(sheet);
                 WindowSpec {
@@ -720,6 +733,16 @@ impl<W: World> App for ExplorerApp<W> {
 
     fn view(&self, window: &str, cx: &ViewCx) -> View {
         let window = self.key_of(window);
+        let selection = match self.files.window(window).map(|shown| &shown.what) {
+            Some(Show::Folder(open)) => self.selection(window, open),
+            _ => Selection::none(),
+        };
+        let extra = window::Extra {
+            selection: &selection,
+            small: &self.small,
+            pictures: &self.pictures,
+            split: self.split,
+        };
         let Some(shown) = self.files.window(window) else {
             return match window.starts_with(desk::OTHER) {
                 true => desk::behind(self.wall(window, cx)),
@@ -728,24 +751,14 @@ impl<W: World> App for ExplorerApp<W> {
         };
         match &shown.what {
             Show::Folder(open) if window == DESK => {
-                let selection = self.selection(window, open);
                 let wallpaper = self.wall(window, cx);
                 desk::window(&self.files, open, &selection, wallpaper, cx)
             }
             Show::Folder(_) | Show::Computer(_) | Show::Trash(_) | Show::Cleared(_) => {
-                let selection = match self.files.folder(window) {
-                    Some(open) => self.selection(window, open),
-                    None => Selection::none(),
-                };
-                let extra = window::Extra {
-                    selection: &selection,
-                    small: &self.small,
-                    split: self.split,
-                };
                 window::window(&self.files, shown, &extra, cx)
             }
             Show::Choose(_) => window::choose(&self.files, shown, cx),
-            _ => dialogs::window(&self.files, shown, cx),
+            _ => dialogs::window(&self.files, shown, &extra, cx),
         }
     }
 
@@ -760,9 +773,10 @@ impl<W: World> App for ExplorerApp<W> {
             (_, _) if window == DESK => self.files.desk_menu(),
             (_, None) => self.files.place_menu(window),
             (_, Some(folder)) if folder.chosen().is_empty() => self.files.ground_menu(folder),
-            (_, Some(folder)) => self.files.context_menu(folder),
+            (_, Some(folder)) => self.files.context_menu(window, folder),
         };
-        items.into_iter().map(menu_item).collect()
+        let items = items.into_iter();
+        items.map(|item| menu_item(item, &self.pictures)).collect()
     }
 
     /// **Keep after restart**, **Include in repository** and the rest of the menu of what is selected.
@@ -825,6 +839,20 @@ impl<W: World> App for ExplorerApp<W> {
                     }
                 }
             }
+            What::Typed(typed) if id == dialogs::OPENERS => {
+                let Some(Show::OpenWith(question)) =
+                    self.files.window(window).map(|window| &window.what)
+                else {
+                    return;
+                };
+                let now = Selection::maybe(question.chosen);
+                let count = question.apps.len();
+                let found = typed.pick(&now, count, |at| question.apps[at].name.as_str());
+                if let Some(found) = found {
+                    self.select(window, &found);
+                    cx.reveal(window, id, found.lead.unwrap_or(0));
+                }
+            }
             What::Typed(typed) => {
                 let Some(folder) = self.files.folder(window) else {
                     return;
@@ -843,6 +871,10 @@ impl<W: World> App for ExplorerApp<W> {
                 }
             }
             What::Open(_) if id == "choose.tree" => self.files.click(window, "choose.go"),
+            What::Open(row) if id == dialogs::OPENERS => {
+                self.select(window, &Selection::one(row));
+                self.files.click(window, "open-with.ok");
+            }
             What::Open(row) => {
                 // What is typed next is the name of something in there.
                 self.typed.clear();
@@ -929,6 +961,7 @@ impl<W: World> App for ExplorerApp<W> {
                 self.files.news(news);
             }
             Msg::Small => {}
+            Msg::Icons(read) => self.pictures.learn(read),
             Msg::Painted(window, order, picture) => self.walls.painted(&window, &order, picture),
             Msg::Calls(call) => match call {
                 Call::Activate => self.files.open_named("~"),

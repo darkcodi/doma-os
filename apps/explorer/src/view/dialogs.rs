@@ -1,11 +1,16 @@
 //! Questions, messages, and how far a copy is.
 
+use super::window::{Extra, app_icon};
 use crate::disk::transfer::Question;
 use crate::home::name_of;
-use crate::model::{Alert, COMPUTER, Explorer, Include, Show, Unlock, Window, Work, WorkKind};
+use crate::model::{
+    Alert, COMPUTER, Explorer, Include, OpenWith, Show, Unlock, Window, Work, WorkKind,
+};
 use crate::words::{self, Now};
 use doma_toolkit::*;
 
+/// The programs in **Open With**.
+pub const OPENERS: &str = "open-with.list";
 /// How wide progress is.
 pub const PROGRESS: f32 = 360.0;
 
@@ -18,12 +23,15 @@ pub fn main_button(field: &str) -> &'static str {
     }
 }
 
-pub fn window(files: &Explorer, window: &Window, cx: &ViewCx) -> View {
+pub fn window(files: &Explorer, window: &Window, extra: &Extra, cx: &ViewCx) -> View {
     match &window.what {
+        Show::OpenWith(question) => open_with(question, extra, cx),
         Show::Alert(alert) => message(alert, cx),
         Show::Include(include) => include_view(include, cx),
         Show::Unlock(unlock) => unlock_view(unlock, cx),
-        Show::Properties(properties) => super::properties::sheet(files, properties, cx),
+        Show::Properties(properties) => {
+            super::properties::sheet(files, &window.key, properties, extra, cx)
+        }
         Show::Progress(work) => files
             .works()
             .get(work)
@@ -132,6 +140,57 @@ fn include_view(include: &Include, _: &ViewCx) -> View {
             button("include.cancel", "Cancel").on_escape(),
         ],
     )
+}
+
+/// Which app opens these files. As in Windows 2000: the words, one list of all programs, a tick for always.
+fn open_with(question: &OpenWith, extra: &Extra, cx: &ViewCx) -> View {
+    let those = question.those();
+    let words = format!("Choose the program you want to use to open {those}.");
+    let hint = "If it isn't in the list, look for one in Software.";
+    let words = column([
+        paragraph(words).id("open-with.text"),
+        paragraph(hint).margins(4.0, 0.0, 0.0, 0.0),
+    ]);
+    let selection = Selection::maybe(question.chosen);
+    let list = List::new(OPENERS, question.apps.len())
+        .name("Programs")
+        .selection(&selection)
+        .typing()
+        .show(cx, |at| {
+            let app = &question.apps[at];
+            row([
+                app_icon(&app.icon, 16.0, extra.pictures),
+                item_name(app.name.as_str()).grow(),
+            ])
+            .gap(4.0)
+            .paddings(0.0, 0.0, 0.0, 2.0)
+            .id(format!("open-with.app.{}", app.id))
+            .name(app.name.as_str())
+        })
+        .bar_when_needed()
+        .first_focus();
+    let always = "Always use this program to open these files";
+    column([
+        row([icon("programs", 32.0), words.grow()])
+            .gap(12.0)
+            .align(Align::Start),
+        row([list.grow()])
+            .align(Align::Stretch)
+            .surface(Part::Sunk)
+            .height(180.0)
+            .margins(12.0, 0.0, 10.0, 0.0),
+        check_box("open-with.always", always, question.always).disabled(!question.can_be_always()),
+        gap(14.0),
+        buttons([
+            button("open-with.software", "Software…"),
+            spacer(),
+            button("open-with.ok", "OK")
+                .on_return()
+                .disabled(question.chosen.is_none()),
+            button("open-with.cancel", "Cancel").on_escape(),
+        ]),
+    ])
+    .padding(12.0)
 }
 
 fn unlock_view(unlock: &Unlock, _: &ViewCx) -> View {

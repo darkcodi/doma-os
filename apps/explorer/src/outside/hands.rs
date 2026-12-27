@@ -309,6 +309,10 @@ impl Hands {
                 tell(News::Inspected { turn, found });
             }),
             Ask::Measure { path, turn } => Box::new(move |tell| hands.measure(&path, turn, tell)),
+            Ask::Openers { files, turn } => Box::new(move |tell| {
+                let found = hands.apps.openers(&files);
+                tell(News::Openers { turn, found });
+            }),
             Ask::Space { path, turn } => Box::new(move |tell| {
                 if let Ok(space) = rustix::fs::statvfs(&path) {
                     tell(News::Space {
@@ -468,7 +472,6 @@ impl Inner {
         if stat.is_file() {
             facts.sum.bytes = stat.len();
             facts.sum.files = 1;
-            facts.opens_with = self.apps.for_file(path).map(|app| app.name);
         }
         tell(News::Measured {
             turn,

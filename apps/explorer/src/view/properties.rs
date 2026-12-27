@@ -1,6 +1,7 @@
 //! The property sheets: General with the attributes, and Earlier versions.
 
-use crate::model::{Earlier, Explorer, Of, Properties, Tick};
+use super::window::{Extra, app_icon};
+use crate::model::{Earlier, Explorer, Of, Openers, Properties, Tick};
 use crate::rules::{Lasting, Repo};
 use crate::words::{self, Now};
 use doma_toolkit::*;
@@ -15,18 +16,30 @@ const NAMES: f32 = 76.0;
 /// As large as in the design, and higher where a file has more to say.
 pub fn size(properties: &Properties) -> [f32; 2] {
     let [width, height] = Look::built_in().size.open.properties;
+    // The app that opens it, with its button.
+    let opens = if properties.all.iter().any(|one| one.folder) {
+        0.0
+    } else {
+        18.0
+    };
     match &properties.of {
-        Of::Files if properties.has_rights() => [width, height + 48.0],
-        Of::Files => [width, height],
+        Of::Files if properties.has_rights() => [width, height + opens + 48.0],
+        Of::Files => [width, height + opens],
         Of::Drive(_) => [width, 374.0],
         Of::Trash => [width, 200.0],
     }
 }
 
-pub fn sheet(files: &Explorer, properties: &Properties, cx: &ViewCx) -> View {
+pub fn sheet(
+    files: &Explorer,
+    key: &str,
+    properties: &Properties,
+    extra: &Extra,
+    cx: &ViewCx,
+) -> View {
     let page = match (&properties.of, properties.tab, properties.one()) {
         (Of::Files, 1, Some(_)) => earlier(files, properties, cx),
-        (Of::Files, ..) => general(files, properties, cx),
+        (Of::Files, ..) => general(files, key, properties, extra, cx),
         (Of::Drive(id), ..) => drive(files, properties, id),
         (Of::Trash, ..) => trash(files),
     };
@@ -88,6 +101,29 @@ fn lines<'a>(all: impl IntoIterator<Item = (&'a str, &'a str, String)>) -> View 
     column(lines).gap(2.0).margins(9.0, 0.0, 8.0, 0.0).rigid()
 }
 
+/// The app that a double-click opens these files with, and the way to another one.
+fn opens_with(openers: &Openers, extra: &Extra) -> View {
+    let usual = openers
+        .can
+        .iter()
+        .find(|app| Some(&app.id) == openers.usual.as_ref());
+    let icon = usual.map(|app| app_icon(&app.icon, 16.0, extra.pictures));
+    let name = match usual {
+        Some(app) => app.name.as_str(),
+        None if openers.can.is_empty() => "No app yet",
+        None => "Several apps",
+    };
+    // Without a kind that all of them have, there is nothing to choose for.
+    let change = openers.kind.is_some();
+    row([text("Opens with:").width(NAMES).rigid()])
+        .children(icon)
+        .child(label("properties.opens-with", name).cut_middle().grow())
+        .child(button("properties.change-app", "Change…").disabled(!change))
+        .gap(4.0)
+        .margins(0.0, 0.0, 8.0, 0.0)
+        .rigid()
+}
+
 /// `401 MB (420,478,976 bytes)`
 fn whole_size(bytes: u64) -> String {
     format!(
@@ -97,7 +133,13 @@ fn whole_size(bytes: u64) -> String {
     )
 }
 
-fn general(files: &Explorer, properties: &Properties, cx: &ViewCx) -> View {
+fn general(
+    files: &Explorer,
+    key: &str,
+    properties: &Properties,
+    extra: &Extra,
+    cx: &ViewCx,
+) -> View {
     let now = Now(cx.now().clone());
     let problem = files.problem_of(properties);
     let one = properties.one();
@@ -182,17 +224,12 @@ fn general(files: &Explorer, properties: &Properties, cx: &ViewCx) -> View {
                 },
             ),
             ("contains", "Contains:", contains),
-            (
-                "opens-with",
-                "Opens with:",
-                facts
-                    .filter(|_| one.is_some())
-                    .and_then(|facts| facts.opens_with.clone())
-                    .unwrap_or_default(),
-            ),
         ]),
-        separator().rigid(),
     ];
+    if let Some(openers) = files.openers(key) {
+        parts.push(opens_with(openers, extra));
+    }
+    parts.push(separator().rigid());
     if let Some(changed) = changed {
         parts.push(lines([("changed", "Changed:", now.whole(changed))]));
         parts.push(separator().rigid());

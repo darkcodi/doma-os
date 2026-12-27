@@ -1,0 +1,86 @@
+# docs/DESIGN.md, "Explorer": Open with, once and always. The choice for always is a line in the profile, and the list that
+# other programs go by follows.
+schema = 1
+title = "A file opens with another app, and from then on always"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["bash", "-c", """
+mkdir -p ~/.local/share/applications
+for app in Pad Draw; do
+  printf '[Desktop Entry]\\nType=Application\\nName=%s\\nExec=bash -c "echo $0 with %s >> ~/opened" %%f\\n' $app $app > ~/.local/share/applications/${app,}.desktop
+done
+echo 'MimeType=text/plain;' >> ~/.local/share/applications/pad.desktop
+"""]
+
+[[step]]
+do = "run"
+command = ["explorer", "~/Documents"]
+wait-ready = true
+
+[[step]]
+do = "click"
+target = { window = "explorer", name = "reading-list.txt" }
+button = "right"
+
+[[step]]
+do = "click"
+target = { id = "explorer.open-with" }
+
+[[step]]
+do = "click"
+target = { id = "explorer.open-with.app.pad" }
+
+[[expect]]
+do = "file"
+path = "~/opened"
+contains = "Documents/reading-list.txt with Pad"
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "explorer", name = "reading-list.txt" }
+button = "right"
+
+[[step]]
+do = "click"
+target = { id = "explorer.open-with" }
+
+[[step]]
+do = "click"
+target = { id = "explorer.open-with.other" }
+
+[[step]]
+do = "click"
+target = { id = "open-with.app.draw" }
+
+[[step]]
+do = "click"
+target = { id = "open-with.always" }
+
+[[step]]
+do = "click"
+target = { id = "open-with.ok" }
+
+[[expect]]
+do = "profile"
+key = 'open-with."text/plain"'
+is = "draw"
+timeout-ms = 10000
+
+[[expect]]
+do = "file"
+path = "~/opened"
+contains = "Documents/reading-list.txt with Draw"
+timeout-ms = 20000
+
+[[expect]]
+do = "file"
+path = "~/.config/doma-mimeapps.list"
+contains = "text/plain=draw.desktop"
+timeout-ms = 10000
+
+[[expect]]
+do = "profile"
+changed = ['open-with."text/plain"']

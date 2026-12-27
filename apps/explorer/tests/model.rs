@@ -1499,6 +1499,83 @@ fn if_the_copy_cant_be_kept_the_original_stays() {
     assert!(s.service.kept().contains(&"~/Projects") && s.exists("~/Projects/film/script.txt"));
 }
 
+/// The lines of a menu that are not lines between groups: `*` before what a double-click does.
+fn lines(item: &doma_explorer::model::Item) -> Vec<String> {
+    let inside = item.inside.iter().filter(|item| !item.is_line());
+    let line = |item: &doma_explorer::model::Item| {
+        format!("{}{}", if item.bold { "*" } else { "" }, item.text)
+    };
+    inside.map(line).collect()
+}
+
+#[test]
+fn open_with_has_the_apps_for_what_is_selected() {
+    let mut s = home();
+    install(&s.path("~"), "pad", "Pad", "text/plain;");
+    install(&s.path("~"), "office", "Office", "text/plain;");
+    install(&s.path("~"), "draw", "Draw", "image/png;");
+    s.write("~/Projects/a.txt", "a");
+    s.write("~/Projects/b.txt", "b");
+    s.write("~/Projects/c.png", "");
+    s.open("~/Projects");
+    let with = |s: &mut Stage, names: &[&str]| {
+        s.select("~/Projects", names);
+        s.settle();
+        let folder = s.files.folder("~/Projects").unwrap();
+        let menu = s.files.context_menu("~/Projects", folder);
+        let item = menu.iter().find(|item| item.id == "explorer.open-with");
+        item.map(lines)
+    };
+    let other = "Choose another app…";
+    assert_eq!(with(&mut s, &["a.txt"]).unwrap(), ["*Office", "Pad", other]);
+    assert_eq!(with(&mut s, &["a.txt", "b.txt"]).unwrap().len(), 3);
+    assert_eq!(with(&mut s, &["a.txt", "c.png"]).unwrap(), [other]);
+    assert_eq!(with(&mut s, &["film"]), None, "a folder opens in Explorer");
+    assert_eq!(with(&mut s, &["film", "a.txt"]), None);
+
+    // Once.
+    with(&mut s, &["a.txt", "b.txt"]);
+    s.click("~/Projects", "explorer.open-with.app.pad");
+    let once = |s: &Stage, app: &str, name: &str| Ask::OpenWith {
+        files: ["a.txt", "b.txt"]
+            .map(|name| s.path("~/Projects").join(name))
+            .into(),
+        app: app.into(),
+        name: name.into(),
+    };
+    assert_eq!(s.sent.pop(), Some(once(&s, "pad", "Pad")));
+    assert!(s.service.setup.open_with.is_empty());
+
+    // Always, with one that says nothing about texts.
+    s.click("~/Projects", "explorer.open-with.other");
+    let key = s.last().key.clone();
+    let shown = |s: &Stage| match &s.last().what {
+        Show::OpenWith(question) => question.clone(),
+        other => panic!("{other:?}"),
+    };
+    let names: Vec<String> = shown(&s).apps.into_iter().map(|app| app.name).collect();
+    assert_eq!(names, ["Office", "Pad", "Draw"]);
+    assert_eq!((shown(&s).chosen, shown(&s).always), (Some(0), false));
+    s.select(&key, &["2"]);
+    s.click(&key, "open-with.always");
+    s.click(&key, "open-with.ok");
+    assert_eq!(s.sent.pop(), Some(once(&s, "draw", "Draw")));
+    assert_eq!(s.service.setup.open_with["text/plain"], "draw");
+    assert!(s.files.window(&key).is_none());
+    // The menu follows at once, although the files are the same.
+    assert_eq!(
+        with(&mut s, &["a.txt", "b.txt"]).unwrap(),
+        ["*Draw", "Office", "Pad", other]
+    );
+
+    // For files of several kinds, always would mean nothing.
+    with(&mut s, &["a.txt", "c.png"]);
+    s.click("~/Projects", "explorer.open-with.other");
+    assert!(!shown(&s).can_be_always());
+    s.click(&key, "open-with.always");
+    assert!(!shown(&s).always);
+}
+
 #[test]
 fn no_app_for_a_file_leads_to_software() {
     let mut s = home();
