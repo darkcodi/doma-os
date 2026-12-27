@@ -1,5 +1,5 @@
-# How Firefox gets Doma's look, only with what Firefox has for that: preferences that a policy
-# sets. Nothing in here is a program, and nothing changes Firefox itself, so any version of it
+# How Firefox gets Doma's look, only with what Firefox has for that: preferences, set by a policy, and a style sheet that it
+# reads from the folder of a profile. Nothing in here is a program, and nothing changes Firefox itself, so any version of it
 # works. A name that a newer Firefox doesn't know any more does nothing, and that place looks like Firefox again.
 { lib }:
 let
@@ -117,6 +117,18 @@ let
       }
       .${builtins.typeOf value};
   };
+  # Doma's icons of 16 pixels, as text in the style sheet. So it needs no other file.
+  icon =
+    name:
+    "url(\"data:image/svg+xml,${lib.escapeURL (builtins.readFile ../../crates/look/assets/icons/16/${name}.svg)}\")";
+  # Doma's colors and icons, and then what uses them.
+  sheet =
+    icons: files:
+    ":root {\n"
+    + lib.concatMapStrings (name: "  --doma-${name}: ${color name};\n") (lib.attrNames look.color)
+    + lib.concatMapStrings (name: "  --doma-icon-${name}: ${icon name};\n") icons
+    + "}\n"
+    + lib.concatMapStrings builtins.readFile files;
 in
 {
   # The preferences for the policy `Preferences`. What the person has set goes first.
@@ -139,4 +151,22 @@ in
       "ui.scrollArrowStyle" = 4097;
     }
   );
+
+  # The style sheet of Firefox's own window, `chrome/userChrome.css` in the folder of a profile.
+  chrome =
+    sheet
+      [
+        "back"
+        "forward"
+        "refresh"
+        "error"
+        "home"
+        "print"
+      ]
+      [
+        ./chrome.css
+        ./classic.css
+      ];
+  # And that of its own pages, `chrome/userContent.css`.
+  content = sheet [ ] [ ./pages.css ];
 }

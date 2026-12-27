@@ -186,7 +186,7 @@ nix run .#vm                                          # A Doma computer to look 
 | `nix/package.nix` | The programs and what is beside them |
 | `nix/own.nix` | The nixpkgs that the programs are made with: always the one in this repository's `flake.lock`, whatever a profile has |
 | `nix/modules` | What a profile becomes on NixOS |
-| `nix/firefox` | How Firefox gets the look, made from `look.toml`: preferences for a policy. Nothing in it changes Firefox itself |
+| `nix/firefox` | How Firefox gets the look, made from `look.toml`: preferences for a policy, and style sheets. Nothing in it changes Firefox itself |
 | `nix/programs.sh` | Packs the finished programs of a commit, so that nobody has to compile them. `--upload` adds them to the entry `programs-main` on GitHub, and `--upload --release` to `programs-releases`. Only the owner decides that. **`--check` before every push of main** says whether that was done. See [Finished programs](docs/DEVELOPMENT.md#finished-programs) |
 | `nix/programs.json` | The hashes of those programs, which every computer compares, and how large their downloads are. Only `nix/programs.sh` writes it, and it is committed before a push |
 | `nix/repository.nix` | The repository whose finished programs a computer trusts. A fork changes this line |

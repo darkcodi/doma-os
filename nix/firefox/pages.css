@@ -1,0 +1,96 @@
+/* Firefox's own pages, such as its settings, in Doma's colors. Only variables of Firefox, so nothing can be missing from a page.
+ *
+ * Pages with a warning in them, about a certificate or a dangerous site, and the first page of a private window aren't here:
+ * they have to look the way people know them.
+ */
+@-moz-document url-prefix("about:preferences"), url-prefix("about:settings"), url-prefix("about:addons"), url-prefix("about:logins"),
+  url-prefix("about:config"), url-prefix("about:downloads"), url-prefix("about:profiles"), url-prefix("about:support"),
+  url-prefix("about:policies"), url-prefix("about:processes"), url("about:home"), url("about:newtab") {
+  :root {
+    @media -moz-pref("extensions.activeThemeID", "default-theme@mozilla.org") {
+      color-scheme: light !important;
+
+      --border-radius-xsmall: 0px !important;
+      --border-radius-small: 0px !important;
+      --border-radius-medium: 0px !important;
+      --border-radius-large: 0px !important;
+      --border-radius-xlarge: 0px !important;
+      --border-radius-circle: 0px !important;
+      --button-border-radius: 0px !important;
+      --input-border-radius: 0px !important;
+      --input-search-border-radius: 0px !important;
+      --card-border-radius: 0px !important;
+      --popup-border-radius: 0px !important;
+      --box-shadow-level-1: none !important;
+      --box-shadow-level-2: none !important;
+      --box-shadow-level-3: none !important;
+      --box-shadow-level-4: none !important;
+
+      --font-size-root: 12px !important;
+      --font-size-small: 12px !important;
+      --font-size-large: 12px !important;
+      --font-size-xlarge: 15px !important;
+      --font-size-xxlarge: 18px !important;
+      --font-size-heading-medium: 12px !important;
+      --font-size-heading-large: 12px !important;
+      --font-size-heading-xlarge: 18px !important;
+      --font-weight-semibold: 700 !important;
+      --button-font-weight: 400 !important;
+
+      --background-color-canvas: var(--doma-face) !important;
+      --background-color-box: var(--doma-face) !important;
+      --background-color-box-info: var(--doma-tip) !important;
+      --background-color-list-item-hover: var(--doma-select-idle) !important;
+      --text-color: var(--doma-ink) !important;
+      --text-color-deemphasized: var(--doma-ink-soft) !important;
+      --text-color-disabled: var(--doma-ink-off) !important;
+      --border-color: var(--doma-shadow) !important;
+      --border-color-deemphasized: var(--doma-shadow) !important;
+      --border-color-interactive: var(--doma-shadow) !important;
+      --card-border-color: var(--doma-shadow) !important;
+      --color-accent-primary: var(--doma-select) !important;
+      --color-accent-primary-hover: var(--doma-select) !important;
+      --color-accent-primary-active: var(--doma-select) !important;
+      --color-accent-primary-selected: var(--doma-select) !important;
+      --link-color: var(--doma-link) !important;
+      --link-color-hover: var(--doma-link) !important;
+      --link-color-active: var(--doma-link) !important;
+
+      --button-background-color: var(--doma-face) !important;
+      --button-background-color-hover: var(--doma-face) !important;
+      --button-background-color-active: var(--doma-face) !important;
+      --button-background-color-ghost: transparent !important;
+      --button-background-color-primary: var(--doma-face) !important;
+      --button-background-color-primary-hover: var(--doma-face) !important;
+      --button-background-color-primary-active: var(--doma-face) !important;
+      --button-border-color-primary: var(--doma-ink) !important;
+      --button-border-color: var(--doma-shadow) !important;
+      --button-border-color-active: var(--doma-dark) !important;
+      --button-text-color: var(--doma-ink) !important;
+      --button-text-color-primary: var(--doma-ink) !important;
+      --button-text-color-ghost-selected: var(--doma-select-ink) !important;
+      --button-min-height: 23px !important;
+      --button-min-height-small: 21px !important;
+      --button-padding-inline: 10px !important;
+      --input-background-color: var(--doma-doc) !important;
+      --input-text-color: var(--doma-ink) !important;
+      --input-text-min-height: 21px !important;
+
+      --focus-outline: 1px dotted var(--doma-ink) !important;
+      --focus-outline-color: var(--doma-ink) !important;
+
+      --newtab-background-color: var(--doma-face) !important;
+      --newtab-background-color-secondary: var(--doma-doc) !important;
+      --newtab-text-primary-color: var(--doma-ink) !important;
+      --newtab-primary-action-background: var(--doma-select) !important;
+      --newtab-wordmark-color: var(--doma-ink) !important;
+    }
+  }
+  /* The page of the settings that is open, in the list at the left. */
+  :is(moz-page-nav, moz-page-nav-button) {
+    @media -moz-pref("extensions.activeThemeID", "default-theme@mozilla.org") {
+      --page-nav-button-background-color-selected: var(--doma-select) !important;
+      --page-nav-button-text-color-selected: var(--doma-select-ink) !important;
+    }
+  }
+}

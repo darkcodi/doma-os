@@ -1,0 +1,250 @@
+/* Firefox's window with the edges of Doma. `default.nix` puts Doma's colors before it, as --doma-face and so on.
+ *
+ * - It works only with Firefox's own "System theme". Whoever takes another theme in "Extensions and Themes" has Firefox as
+ *   Mozilla draws it.
+ * - What can be said with a variable of Firefox is said that way. The rest are colors, corners, edges and heights. Nothing is
+ *   hidden and nothing changes its place, so a newer Firefox can at worst look like Firefox again in some place.
+ * - The signs for a safe connection, warnings and questions about permissions keep Firefox's own pictures and colors.
+ */
+@media -moz-pref("extensions.activeThemeID", "default-theme@mozilla.org") {
+  :root:not([lwtheme]) {
+    /* One line of Doma: a logical pixel, rounded as Doma's own programs round it, to 2 real ones at 150%. */
+    --doma-line: round(1px, env(hairline, 1px));
+    /* The edges of `[surface]` in look.toml. What stands first is on top. */
+    --doma-window: inset calc(-1 * var(--doma-line)) calc(-1 * var(--doma-line)) var(--doma-dark),
+      inset var(--doma-line) var(--doma-line) var(--doma-face),
+      inset calc(-2 * var(--doma-line)) calc(-2 * var(--doma-line)) var(--doma-shadow),
+      inset calc(2 * var(--doma-line)) calc(2 * var(--doma-line)) var(--doma-light);
+    --doma-button: inset calc(-1 * var(--doma-line)) calc(-1 * var(--doma-line)) var(--doma-dark),
+      inset var(--doma-line) var(--doma-line) var(--doma-light),
+      inset calc(-2 * var(--doma-line)) calc(-2 * var(--doma-line)) var(--doma-shadow);
+    --doma-pressed: inset 0 0 0 var(--doma-line) var(--doma-shadow);
+    --doma-sunk: inset calc(-1 * var(--doma-line)) calc(-1 * var(--doma-line)) var(--doma-light),
+      inset var(--doma-line) var(--doma-line) var(--doma-shadow),
+      inset calc(-2 * var(--doma-line)) calc(-2 * var(--doma-line)) var(--doma-face),
+      inset calc(2 * var(--doma-line)) calc(2 * var(--doma-line)) var(--doma-dark);
+    --doma-flat: inset calc(-1 * var(--doma-line)) calc(-1 * var(--doma-line)) var(--doma-shadow),
+      inset var(--doma-line) var(--doma-line) var(--doma-light);
+    --doma-panel: inset calc(-1 * var(--doma-line)) calc(-1 * var(--doma-line)) var(--doma-light),
+      inset var(--doma-line) var(--doma-line) var(--doma-shadow);
+    --doma-checks: repeating-conic-gradient(var(--doma-light) 0 25%, transparent 0 50%) 0 0 / calc(2 * var(--doma-line))
+      calc(2 * var(--doma-line));
+
+    /* No round corners. */
+    --border-radius-xsmall: 0px !important;
+    --border-radius-small: 0px !important;
+    --border-radius-medium: 0px !important;
+    --border-radius-large: 0px !important;
+    --border-radius-xlarge: 0px !important;
+    --button-border-radius: 0px !important;
+    --toolbarbutton-border-radius: 0px !important;
+    --popup-border-radius: 0px !important;
+    --panel-border-radius: 0px !important;
+    --panel-menuitem-border-radius: 0px !important;
+    --urlbar-border-radius: 0px !important;
+    --urlbarview-border-radius: 0px !important;
+
+    /* The heights of Doma's bars. */
+    --tab-min-height: 22px !important;
+    --tab-margin-block: 1px !important;
+    --tab-content-button-size: 18px !important;
+    --tab-content-button-padding: 3px !important;
+    --urlbar-height: 22px !important;
+    --urlbar-padding-block: 2px !important;
+    --toolbarbutton-padding-inner: 3px !important;
+    --toolbarbutton-padding-outer: 1px !important;
+    --bookmark-block-padding: 2px !important;
+
+    /* Flat colors, without see-through greys. */
+    --toolbar-background-color: var(--doma-face) !important;
+    --toolbar-field-background-color: var(--doma-doc) !important;
+    --toolbar-field-border-color: transparent !important;
+    --toolbar-field-border-color-focus: transparent !important;
+    --toolbar-field-text-color: var(--doma-ink) !important;
+    --toolbarbutton-background-color-hover: transparent !important;
+    --toolbarbutton-background-color-active: transparent !important;
+    --toolbarbutton-opacity-disabled: 1 !important;
+    --chrome-content-separator-color: var(--doma-dark) !important;
+    --content-area-shadow: none !important;
+    --inactive-titlebar-opacity: 1 !important;
+    --panel-background-color: var(--doma-face) !important;
+    --panel-text-color: var(--doma-ink) !important;
+    --panel-separator-color: var(--doma-shadow) !important;
+    --panel-separator-padding-block: 3px !important;
+    --panel-separator-padding-inline: 1px !important;
+    --panel-menuitem-margin-inline: 0px !important;
+    --panel-menuitem-padding-block: 3px !important;
+    --panel-menuitem-padding-inline: 8px !important;
+    --button-background-color-menu-hover: var(--doma-select) !important;
+    --button-background-color-menu-active: var(--doma-select) !important;
+    --button-text-color-menu-hover: var(--doma-select-ink) !important;
+    --button-text-color-menu-active: var(--doma-select-ink) !important;
+    /* Buttons in questions and panels: grey, and the one for Return has a black line around it. */
+    --button-background-color: var(--doma-face) !important;
+    --button-background-color-hover: var(--doma-face) !important;
+    --button-background-color-active: var(--doma-face) !important;
+    --button-border-color: var(--doma-shadow) !important;
+    --button-border-color-active: var(--doma-dark) !important;
+    --button-text-color: var(--doma-ink) !important;
+    --button-background-color-primary: var(--doma-face) !important;
+    --button-background-color-primary-hover: var(--doma-face) !important;
+    --button-background-color-primary-active: var(--doma-face) !important;
+    --button-border-color-primary: var(--doma-ink) !important;
+    --button-text-color-primary: var(--doma-ink) !important;
+    --button-font-weight: 400 !important;
+    --button-min-height: 23px !important;
+    --button-padding-inline: 10px !important;
+    --focus-outline: var(--doma-line) dotted var(--doma-ink) !important;
+    --focus-outline-inset: calc(-4 * var(--doma-line)) !important;
+
+    /* Tabs, like those of a sheet of properties: raised, and the front one is higher and part of the page. */
+    #tabbrowser-tabs[orient="horizontal"] {
+      .tab-background {
+        background-color: var(--doma-face) !important;
+        border: none !important;
+        border-radius: calc(2 * var(--doma-line)) calc(2 * var(--doma-line)) 0 0 !important;
+        margin-block: calc(2 * var(--doma-line)) var(--doma-line) !important;
+        box-shadow:
+          inset calc(-1 * var(--doma-line)) 0 var(--doma-dark),
+          inset var(--doma-line) var(--doma-line) var(--doma-light),
+          inset calc(-2 * var(--doma-line)) 0 var(--doma-shadow) !important;
+
+        &[selected] {
+          margin-block: 0 !important;
+        }
+        &:not([multiselected]) {
+          outline: none !important;
+        }
+      }
+      .tabbrowser-tab {
+        padding-inline: 0 !important;
+      }
+      .tab-content[selected] {
+        padding-bottom: calc(2 * var(--doma-line)) !important;
+      }
+    }
+    /* The line on which the tabs stand. The front one covers it. */
+    #TabsToolbar {
+      box-shadow: inset 0 calc(-1 * var(--doma-line)) var(--doma-light) !important;
+    }
+    #nav-bar {
+      border-top: none !important;
+    }
+    /* The page is sunk. */
+    #navigator-toolbox {
+      padding-bottom: var(--doma-line) !important;
+      border-bottom: var(--doma-line) solid var(--doma-shadow) !important;
+    }
+
+    /* Tools: flat, raised below the pointer, and down while pressed or open. */
+    :is(toolbar .toolbarbutton-1, #TabsToolbar toolbarbutton):not([disabled]) {
+      &:hover > :is(.toolbarbutton-icon, .toolbarbutton-text, .toolbarbutton-badge-stack) {
+        box-shadow: var(--doma-flat) !important;
+      }
+      &:is(:hover:active, [open], [checked]) > :is(.toolbarbutton-icon, .toolbarbutton-text, .toolbarbutton-badge-stack) {
+        box-shadow: var(--doma-panel) !important;
+      }
+      &[checked]:not(:hover) > :is(.toolbarbutton-icon, .toolbarbutton-text, .toolbarbutton-badge-stack) {
+        background: var(--doma-checks) !important;
+      }
+    }
+    .toolbarbutton-1[disabled] {
+      fill: var(--doma-ink-off) !important;
+      > .toolbarbutton-icon {
+        filter: drop-shadow(var(--doma-line) var(--doma-line) var(--doma-light)) !important;
+      }
+    }
+    #PersonalToolbar .bookmark-item {
+      &:hover {
+        box-shadow: var(--doma-flat) !important;
+      }
+      &:is(:hover:active, [open]) {
+        box-shadow: var(--doma-panel) !important;
+      }
+    }
+
+    /* Fields are sunk. */
+    :is(.urlbar, #searchbar) {
+      font-size: 1em !important;
+    }
+    .urlbar:not([popover-open]) > .urlbar-background,
+    #searchbar {
+      box-shadow: var(--doma-sunk) !important;
+    }
+    /* The list below the address has one line around it. */
+    .urlbar[popover-open] > .urlbar-background {
+      border: var(--doma-line) solid var(--doma-ink) !important;
+      box-shadow: none !important;
+    }
+    .urlbar[popover-open] > .urlbarView {
+      --urlbarview-margin-inline: 0px !important;
+      border: var(--doma-line) solid var(--doma-ink) !important;
+      border-top: none !important;
+    }
+    .urlbarView * {
+      font-size: 1em !important;
+    }
+
+    /* Menus and the windows that hang below a button. */
+    :is(menupopup, panel):not(.autoscroller) {
+      --panel-border-color: var(--doma-face) !important;
+      --panel-box-shadow: var(--doma-button) !important;
+    }
+    menupopup {
+      --panel-padding: 3px !important;
+      --menuitem-border-radius: 0px !important;
+      --menuitem-padding-block: 1.5px !important;
+      --menuitem-padding-inline: 6px !important;
+    }
+    menuitem:not([disabled]) .menu-accel,
+    .subviewbutton:not([disabled])::after {
+      color: inherit !important;
+    }
+    :is(menuseparator)::before,
+    panel toolbarseparator::before {
+      border-top: var(--doma-line) solid var(--doma-shadow) !important;
+      border-bottom: var(--doma-line) solid var(--doma-light) !important;
+    }
+    /* The menu bar, if it is shown: a raised word, and a sunk one while its menu is open. */
+    menubar > menu {
+      border: none !important;
+      padding: 2px 6px !important;
+      &[_moz-menuactive] {
+        box-shadow: var(--doma-flat) !important;
+        color: inherit !important;
+        background-color: transparent !important;
+      }
+      &[open] {
+        box-shadow: var(--doma-panel) !important;
+      }
+    }
+
+    /* Buttons in questions and panels. */
+    :is(.footer-button, .popup-notification-primary-button, .popup-notification-secondary-button, dialog button) {
+      border: none !important;
+      background-color: var(--doma-face) !important;
+      color: var(--doma-ink) !important;
+      font-weight: normal !important;
+      box-shadow: var(--doma-button) !important;
+      &[default] {
+        outline: var(--doma-line) solid var(--doma-ink) !important;
+      }
+      &:hover:active {
+        box-shadow: var(--doma-pressed) !important;
+      }
+      &[disabled] {
+        opacity: 1 !important;
+        color: var(--doma-ink-off) !important;
+        text-shadow: var(--doma-line) var(--doma-line) var(--doma-light) !important;
+      }
+    }
+
+    /* Where a link goes, in the lower corner of the page. */
+    #statuspanel-label {
+      border: none !important;
+      border-radius: 0 !important;
+      padding: 3px 6px !important;
+      box-shadow: var(--doma-flat) !important;
+    }
+  }
+}
