@@ -135,10 +135,10 @@ impl Name {
         cut(least)
     }
 
-    /// The most that a line of it takes.
+    /// The most that a line of it takes: all of the cell, so that **My Computer** is one line. What is around it reaches a
+    /// little into the next cells then.
     fn width(look: &Look, scale: f32) -> i32 {
-        let sizes = &look.size.desk;
-        ((sizes.cell[0] - 2.0 * sizes.label_padding) * scale).round() as i32
+        (look.size.desk.cell[0] * scale).round() as i32
     }
 
     fn line(look: &Look, scale: f32) -> i32 {
@@ -150,7 +150,9 @@ impl Control for Name {
     fn measure(&self, _: &View, _: Space, cx: &mut MeasureCx) -> Size {
         let width = Name::width(cx.look, cx.scale());
         let line = Name::line(cx.look, cx.scale());
-        let spec = self.spec(width, line, |spec| cx.text(spec).size());
+        let mut spec = self.spec(width, line, |spec| cx.text(spec).size());
+        // As wide as its longest line, and not as the room for it.
+        spec.align = TextAlign::Start;
         cx.text(&spec).size()
     }
 
@@ -160,11 +162,11 @@ impl Control for Name {
             let (around, desk) = (cx.rect(), cx.look.color(Paint::Desk));
             cx.fill(around, desk);
         }
-        // As wide as it was measured, or the lines would be others.
         let width = Name::width(cx.look, cx.scale());
         let line = Name::line(cx.look, cx.scale());
         let mut spec = self.spec(width, line, |spec| cx.lay_out_as(spec).size());
-        // Centered in its own width, so that it begins at the edge of the box around it.
+        // Centered in its own width, so that it begins at the edge of the box around it. Its lines stay the same: what
+        // didn't fit into the cell doesn't fit into less.
         spec.width = Some(place.width);
         let name = cx.lay_out_as(&spec);
         cx.text_in(&name, place.origin(), ink);
