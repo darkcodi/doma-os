@@ -269,6 +269,14 @@ pub fn press(keys: &str) {
     machine().send_key(keys);
 }
 
+/// Clicks an empty field and types into it, until all of the text is there. On a busy computer, letters take a moment, and a
+/// click right after them would be faster than the last ones.
+pub fn write_into(window: &str, field: Target, text: &str) {
+    click(window, field.clone());
+    machine().send_chars(text);
+    shows(window, field.is("value", text));
+}
+
 /// Closes a window of an app with the keyboard, once it is in front. `target` is anything in it.
 pub fn close(window: &str, target: Target) {
     place(window, target);

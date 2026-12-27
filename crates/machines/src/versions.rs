@@ -1,7 +1,7 @@
 //! For tests that build versions and go from one to another, on a computer from `installed.nix`.
 
 use crate::boots::{PATIENCE, activation, json, list, text};
-use crate::hands::{click, close, id, shows, sign_in};
+use crate::hands::{click, close, id, shows, sign_in, write_into};
 use crate::machine::quote;
 use crate::run::machine;
 use regex::Regex;
@@ -145,8 +145,7 @@ pub fn open_app(name: &str) {
 /// Your changes, with everything in it.
 pub fn commit(message: &str) {
     click("taskbar", id("taskbar.changes"));
-    click("changes", id("changes.message"));
-    machine().send_chars(message);
+    write_into("changes", id("changes.message"), message);
     click("changes", id("changes.commit"));
     let subject = "runuser -u amber -- git -C /home/amber/.config/doma log -1 --format=%s";
     machine()

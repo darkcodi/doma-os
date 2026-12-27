@@ -177,8 +177,7 @@ pub fn test() {
     photo("09-the-changes");
     press("meta_l-q");
     shows("changes", role("window").name("Diff").is("gone", true));
-    click("changes", id("changes.message"));
-    machine().send_chars(MESSAGE);
+    write_into("changes", id("changes.message"), MESSAGE);
     click("changes", id("changes.commit"));
     shows("changes", id("changes.not-pushed").is("name", "3 versions"));
     photo("10-committed");
@@ -258,8 +257,7 @@ pub fn test() {
 
     subtest("Open the repository, and read what it would change");
     click("welcome", id("welcome.open-profile"));
-    click("about", id("source.address"));
-    machine().send_chars(&repository);
+    write_into("about", id("source.address"), &repository);
     click("about", id("source.try"));
     shows("about", id("review.use").is("disabled", false));
     photo("14-a-new-laptop");

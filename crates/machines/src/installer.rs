@@ -1,7 +1,7 @@
 //! Clicks through the installer on the live desktop.
 
 use crate::boots::PATIENCE;
-use crate::hands::{SOON, click, id, photo, shows};
+use crate::hands::{SOON, click, id, photo, screen_settles, shows};
 use crate::run::{machine, subtest};
 use serde_json::Value;
 use std::time::Duration;
@@ -33,6 +33,8 @@ pub fn choose(name: &str) {
 pub fn write(name: &str, text: &str) {
     choose(name);
     machine().send_chars(text);
+    // Until the last letter is there. Most of these fields don't say what is in them.
+    screen_settles();
 }
 
 /// From the open installer until the computer goes off to restart. The passphrases open the file that came along, and the
@@ -52,6 +54,7 @@ pub fn install_doma(of_the_files: &str, of_the_disk: &str) {
     choose("account.login");
     machine().send_key("ctrl-a");
     machine().send_chars("amber");
+    see_value("account.login", "amber", SOON);
     write("account.password", "amber");
     write("account.repeat", "amber");
     photo("03-account");
