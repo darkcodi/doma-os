@@ -86,6 +86,9 @@ in
   };
   security.polkit = {
     enable = true;
+    # The only JavaScript in Doma (docs/DECISIONS.md). polkit reads its rules in no other language, and it can't be said without
+    # a rule: the defaults of an action know only whether somebody sits at the computer. That is true of the greeter, too, and
+    # not of the owner who signs in over the network.
     extraConfig = ''
       polkit.addRule(function (action, subject) {
         if (subject.isInGroup("wheel")) {
