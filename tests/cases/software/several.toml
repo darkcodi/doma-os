@@ -1,0 +1,113 @@
+# docs/ARCHITECTURE.md: each app is on its way by itself. A small one doesn't wait for a large one, and one that can't be had
+# keeps no other out.
+schema = 1
+title = "Of three apps at once, the small one is there first, one fails, and the large one still arrives"
+fixture = "changes"
+
+# The large one is on its way until fake.toml says something else, so that nothing in here depends on how fast this computer is.
+[[step]]
+do = "run"
+command = ["bash", "-c", '''
+printf '[app.krita]\nwaits = true\n[app.obs-studio]\nfail = "build"\n' > ~/.local/state/doma/fake.toml
+''']
+
+[[step]]
+do = "run"
+command = ["software"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { id = "software.app.firefox" }
+until = { value = "Installed" }
+timeout-ms = 20000
+
+# Only what is installed, or on its way.
+[[step]]
+do = "click"
+target = { id = "software.tabs.1" }
+
+[[step]]
+do = "run"
+command = ["bash", "-c", '''
+doma profile apply - <<< '[{"do": "add-app", "app": "krita"}, {"do": "add-app", "app": "obs-studio"}, {"do": "add-app", "app": "vlc"}]'
+''']
+
+[[step]]
+do = "wait"
+target = { id = "software.app.vlc" }
+until = { value = "Installed" }
+timeout-ms = 20000
+
+[[step]]
+do = "wait"
+target = { id = "software.app.obs-studio" }
+until = { value = "Not installed" }
+timeout-ms = 20000
+
+[[step]]
+do = "check"
+target = { id = "software.app.krita" }
+until = { value = "Downloading" }
+
+# What was there stays there.
+[[step]]
+do = "check"
+target = { id = "software.app.firefox" }
+until = { value = "Installed" }
+
+[[step]]
+do = "click"
+target = { id = "taskbar.start" }
+
+[[step]]
+do = "wait"
+target = { id = "menu.apps" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { id = "menu.apps" }
+
+[[step]]
+do = "wait"
+target = { id = "menu.vlc" }
+timeout-ms = 10000
+
+[[step]]
+do = "check"
+target = { id = "menu.krita" }
+until = { gone = true }
+
+[[step]]
+do = "check"
+target = { id = "menu.obs-studio" }
+until = { gone = true }
+
+[[step]]
+do = "press"
+keys = "Escape"
+
+[[step]]
+do = "press"
+keys = "Escape"
+
+[[step]]
+do = "run"
+command = ["bash", "-c", "rm ~/.local/state/doma/fake.toml"]
+
+[[expect]]
+do = "wait"
+target = { id = "software.app.krita" }
+until = { value = "Installed" }
+timeout-ms = 20000
+
+[[expect]]
+do = "check"
+target = { id = "software.app.vlc" }
+until = { value = "Installed" }
+
+[[expect]]
+do = "check"
+target = { id = "software.app.obs-studio" }
+until = { value = "Not installed" }

@@ -1,7 +1,7 @@
-# docs/DESIGN.md, "Software": find an app, choose the computers, see what will change, and activate it. The README's story
-# begins like this.
+# docs/DESIGN.md, "Software": find an app, choose the computers, and one click later it is there. The README's story begins like
+# this.
 schema = 1
-title = "Blender is installed on desktop only, and activated after a look at what changes"
+title = "Blender is installed on desktop only, with one click, and opens"
 fixture = "studio"
 
 [[step]]
@@ -51,22 +51,7 @@ target = { window = "software", id = "install.computer.thinkpad" }
 do = "click"
 target = { window = "software", id = "install.confirm" }
 
-[[step]]
-do = "wait"
-target = { id = "software.state" }
-until = { value = "built" }
-timeout-ms = 30000
-
-# Nothing is activated without a click.
-[[step]]
-do = "check"
-target = { id = "software.app.blender" }
-until = { value = "Built, not active yet" }
-
-[[step]]
-do = "click"
-target = { id = "software.activate" }
-
+# Nothing is built, and there is nothing to activate.
 [[step]]
 do = "wait"
 target = { id = "software.app.blender" }
@@ -79,9 +64,24 @@ target = { id = "software.fact.on" }
 until = { name = "desktop" }
 
 [[expect]]
+do = "check"
+target = { id = "software.activate" }
+until = { gone = true }
+
+[[step]]
 do = "wait"
 target = { id = "software.open" }
+until = { disabled = false }
 timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { id = "software.open" }
+
+[[step]]
+do = "wait"
+target = { window = "blender" }
+timeout-ms = 20000
 
 [[expect]]
 do = "profile"

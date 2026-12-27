@@ -1,0 +1,117 @@
+# docs/DESIGN.md, "Search": an app is found as soon as it is there, also if Search was open before, and not as long as it is
+# on its way.
+schema = 1
+title = "Search finds an app that has just been installed, and offers it again once it is gone"
+fixture = "studio"
+
+# Search has to be there before the first letter in the main menu.
+[[step]]
+do = "settle"
+quiet-ms = 500
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Super"
+
+[[step]]
+do = "wait"
+target = { id = "menu.search" }
+timeout-ms = 20000
+
+[[step]]
+do = "type"
+text = "krita"
+
+[[step]]
+do = "wait"
+target = { window = "search", id = "search.result.0" }
+until = { name = "Krita", value = "offer" }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Escape"
+
+[[step]]
+do = "wait"
+target = { window = "search", id = "search.input" }
+until = { gone = true }
+timeout-ms = 20000
+
+[[step]]
+do = "run"
+command = ["bash", "-c", "doma profile add software.apps krita && doma profile build && touch ~/installed"]
+
+[[step]]
+do = "file"
+path = "~/installed"
+exists = true
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Super"
+
+[[step]]
+do = "wait"
+target = { id = "menu.search" }
+timeout-ms = 20000
+
+[[step]]
+do = "type"
+text = "krita"
+
+[[step]]
+do = "wait"
+target = { window = "search", id = "search.result.0" }
+until = { name = "Krita", value = "app" }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[step]]
+do = "wait"
+target = { window = "krita" }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Super+Q"
+
+[[step]]
+do = "wait"
+target = { window = "krita" }
+until = { gone = true }
+timeout-ms = 20000
+
+[[step]]
+do = "run"
+command = ["bash", "-c", "doma profile remove software.apps krita && doma profile build && touch ~/removed"]
+
+[[step]]
+do = "file"
+path = "~/removed"
+exists = true
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Super"
+
+[[step]]
+do = "wait"
+target = { id = "menu.search" }
+timeout-ms = 20000
+
+[[step]]
+do = "type"
+text = "krita"
+
+[[expect]]
+do = "wait"
+target = { window = "search", id = "search.result.0" }
+until = { name = "Krita", value = "offer" }
+timeout-ms = 20000

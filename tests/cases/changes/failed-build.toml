@@ -20,18 +20,18 @@ timeout-ms = 20000
 do = "run"
 command = [
   "bash", "-c",
-  "echo 'fail = \"prepare\"' > ~/.local/state/doma/fake.toml; doma profile add software.apps gimp && doma profile build",
+  "echo 'fail = \"prepare\"' > ~/.local/state/doma/fake.toml; doma profile set services.tailscale true && doma profile build",
 ]
 
 [[step]]
 do = "wait"
-target = { id = "changes.error.software-apps-gimp" }
+target = { id = "changes.error.services-tailscale" }
 timeout-ms = 20000
 
 # The edit is still there.
 [[step]]
 do = "check"
-target = { id = "changes.change.app-gimp" }
+target = { id = "changes.change.svc-tailscale" }
 until = { checked = true }
 
 [[step]]
@@ -60,4 +60,4 @@ timeout-ms = 20000
 
 [[expect]]
 do = "profile"
-changed = ["software.apps"]
+changed = ["services.tailscale"]

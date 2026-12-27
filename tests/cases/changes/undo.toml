@@ -1,6 +1,7 @@
-# docs/ARCHITECTURE.md, "When something fails": Undo takes the change behind a failed build out of the profile.
+# docs/ARCHITECTURE.md, "When something fails": Undo takes the change behind it out of the profile. Here it is an app that can't
+# be had, while another one arrives.
 schema = 1
-title = "Undo takes the change behind a failed build back out"
+title = "Undo takes an app that can't be had back out, and nothing else"
 fixture = "changes"
 
 [[step]]
@@ -17,14 +18,23 @@ timeout-ms = 20000
 
 [[step]]
 do = "run"
-command = [
-  "bash", "-c",
-  "echo 'fail = \"prepare\"' > ~/.local/state/doma/fake.toml; doma profile set night-light.on true && doma profile add software.apps gimp && doma profile build",
-]
+command = ["bash", "-c", '''
+printf '[app.gimp]\nfail = "download"\n[app.krita]\nwaits = true\n' > ~/.local/state/doma/fake.toml
+doma profile set night-light.on true
+doma profile add software.apps gimp
+doma profile add software.apps krita
+''']
 
 [[step]]
 do = "wait"
-target = { id = "changes.undo.software-apps-gimp" }
+target = { id = "changes.error.software-apps-gimp" }
+until = { name = "The download broke off. Nothing has changed, and what has arrived is kept." }
+timeout-ms = 20000
+
+[[step]]
+do = "wait"
+target = { id = "changes.state.software-apps-krita" }
+until = { name = "Downloading" }
 timeout-ms = 20000
 
 [[step]]
@@ -37,8 +47,29 @@ target = { id = "changes.change.app-gimp" }
 until = { gone = true }
 timeout-ms = 20000
 
+[[step]]
+do = "run"
+command = ["bash", "-c", "rm ~/.local/state/doma/fake.toml"]
+
+# Krita is there now, and nobody has to activate it.
+[[step]]
+do = "wait"
+target = { id = "changes.waiting" }
+until = { name = "Everything is active." }
+timeout-ms = 20000
+
+[[expect]]
+do = "check"
+target = { id = "changes.change.app-krita" }
+until = { name = "Krita installed", checked = true }
+
 # Nothing else is undone.
 [[expect]]
 do = "profile"
-changed = ["night-light.on"]
+changed = ["night-light.on", "software.apps"]
 timeout-ms = 10000
+
+[[expect]]
+do = "profile"
+key = "software.apps"
+is = ["firefox", "krita"]

@@ -18,7 +18,7 @@ timeout-ms = 20000
 do = "run"
 command = [
   "bash", "-c",
-  "echo 'needs-restart = true' > ~/.local/state/doma/fake.toml; doma profile add software.apps gimp && doma profile build",
+  "echo 'needs-restart = true' > ~/.local/state/doma/fake.toml; doma profile set services.tailscale true && doma profile build",
 ]
 
 [[step]]
@@ -42,10 +42,10 @@ target = { id = "alert.later" }
 
 [[expect]]
 do = "wait"
-target = { id = "changes.state.software-apps-gimp" }
+target = { id = "changes.state.services-tailscale" }
 until = { name = "Starts after a restart" }
 timeout-ms = 20000
 
 [[expect]]
 do = "profile"
-changed = ["software.apps"]
+changed = ["services.tailscale"]

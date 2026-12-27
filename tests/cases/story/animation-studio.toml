@@ -92,7 +92,7 @@ until = { checked = true }
 do = "click"
 target = { id = "install.confirm" }
 
-# It builds by itself, and Your changes shows how far it is and what it is about.
+# It is on its way at once, and Your changes shows how far it is.
 [[step]]
 do = "wait"
 target = { id = "taskbar.changes" }
@@ -107,17 +107,7 @@ do = "wait"
 target = { id = "changes.progress.software-apps-blender" }
 timeout-ms = 10000
 
-# It is built, and nothing on the desktop has changed yet.
-[[step]]
-do = "wait"
-target = { id = "changes.activate" }
-until = { disabled = false }
-timeout-ms = 60000
-
-[[step]]
-do = "click"
-target = { id = "changes.activate" }
-
+# Nothing is built for it, and there is nothing to activate.
 [[step]]
 do = "wait"
 target = { id = "changes.waiting" }
@@ -437,7 +427,6 @@ timeout-ms = 10000
 do = "press"
 keys = "Escape"
 
-# And return.
 [[step]]
 do = "press"
 keys = "Escape"
@@ -465,7 +454,7 @@ target = { id = "desktop.wallpaper" }
 until = { value = "doma:harbor" }
 timeout-ms = 20000
 
-# The files are back at once, and the system with the apps a moment later.
+# The files are back, and so is Blender.
 [[step]]
 do = "click"
 target = { id = "taskbar.start" }

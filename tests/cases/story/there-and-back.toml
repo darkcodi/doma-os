@@ -33,18 +33,17 @@ command = [
   "bash", "-c",
   '''
   set -e
-  build_and_activate() {
-    doma profile activate "$(doma profile build --json | grep -o 'sha256-[0-9a-f]*' | head -n 1)"
-  }
   echo 'takes-ms = 200' > ~/.local/state/doma/fake.toml
   doma profile commit -m 'The harbor'
+  # It is there as soon as it is on the disk. A service needs another system.
   doma profile add software.apps gimp
-  build_and_activate
+  doma profile build
   doma profile commit -m 'Pictures'
   echo Boats > ~/Downloads/boats.txt
   doma profile keep '~/Downloads'
   doma profile set services.tailscale true
-  build_and_activate
+  doma profile build
+  doma profile activate
   doma profile commit -m 'Reach it from anywhere'
   doma profile set night-light.on true
   touch ~/ready

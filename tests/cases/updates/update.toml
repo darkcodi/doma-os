@@ -25,6 +25,11 @@ mkdir -p ~/.local/state/doma && cat > ~/.local/state/doma/updates.json <<'END'
 END
 ''']
 
+# The apps belong to the versions that are there now.
+[[step]]
+do = "run"
+command = ["bash", "-c", "readlink $DOMA_APPS/profile > ~/before"]
+
 [[step]]
 do = "run"
 command = ["updates"]
@@ -70,6 +75,19 @@ target = { id = "updates.close" }
 do = "wait"
 target = { window = "updates", id = "updates.title" }
 until = { gone = true }
+timeout-ms = 10000
+
+# All apps are new ones now, and not one is missing.
+[[step]]
+do = "run"
+command = ["bash", "-c", '''
+readlink $DOMA_APPS/profile | diff - ~/before > /dev/null || ls $DOMA_APPS/profile/bin > ~/after
+''']
+
+[[expect]]
+do = "file"
+path = "~/after"
+text = "firefox\n"
 timeout-ms = 10000
 
 [[expect]]

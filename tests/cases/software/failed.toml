@@ -1,11 +1,11 @@
-# docs/ARCHITECTURE.md, "When something fails": the running system is unchanged, the edit stays, and there are Retry and Undo.
+# docs/ARCHITECTURE.md, "When something fails": nothing else changes, the edit stays, and there are Retry and Undo.
 schema = 1
-title = "An app that can't be built says why, and Undo takes the app out again"
+title = "An app that can't be had says why, and Undo takes it out again"
 fixture = "changes"
 
 [[step]]
 do = "run"
-command = ["bash", "-c", "mkdir -p ~/.local/state/doma && echo 'fail = \"prepare\"' > ~/.local/state/doma/fake.toml"]
+command = ["bash", "-c", '''printf '[app.inkscape]\nfail = "build"\n' > ~/.local/state/doma/fake.toml''']
 
 [[step]]
 do = "run"
@@ -34,13 +34,30 @@ target = { window = "software", id = "install.confirm" }
 [[step]]
 do = "wait"
 target = { id = "software.state" }
-until = { value = "failed" }
+until = { name = "inkscape was asked to fail", value = "failed" }
 timeout-ms = 30000
 
 [[step]]
-do = "wait"
+do = "check"
+target = { id = "software.app.inkscape" }
+until = { value = "Not installed" }
+
+# It fails once more.
+[[step]]
+do = "click"
 target = { id = "software.retry" }
+
+[[step]]
+do = "wait"
+target = { id = "software.state" }
+until = { value = "working" }
 timeout-ms = 10000
+
+[[step]]
+do = "wait"
+target = { id = "software.state" }
+until = { value = "failed" }
+timeout-ms = 30000
 
 [[step]]
 do = "click"

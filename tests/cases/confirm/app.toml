@@ -1,0 +1,56 @@
+# docs/SECURITY.md, "No passwords after sign-in": an app is there without a further click, so a program from outside Doma has to
+# ask before it installs one. The `doma` command counts as outside, because any program can run it.
+schema = 1
+title = "A program from outside Doma waits for a click before it installs an app"
+fixture = "asks"
+
+[[step]]
+do = "run"
+command = [
+  "bash", "-c",
+  "doma profile add software.apps krita; echo $? > ~/first; doma profile add software.apps krita && doma profile build; echo $? > ~/second",
+]
+
+[[step]]
+do = "wait"
+target = { window = "confirm", id = "confirm.deny" }
+until = { focused = true }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Return"
+
+# It asks again for the second try, in a window of its own. By then, nothing has changed.
+[[step]]
+do = "wait"
+target = { window = "confirm", id = "confirm.allow" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "profile"
+key = "software.apps"
+absent = true
+
+[[step]]
+do = "click"
+target = { window = "confirm", id = "confirm.allow" }
+
+# 3: the owner said no.
+[[expect]]
+do = "file"
+path = "~/first"
+text = "3\n"
+timeout-ms = 10000
+
+[[expect]]
+do = "file"
+path = "~/second"
+text = "0\n"
+timeout-ms = 20000
+
+[[expect]]
+do = "profile"
+key = "software.apps"
+is = ["krita"]

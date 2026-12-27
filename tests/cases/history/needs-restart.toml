@@ -9,7 +9,7 @@ fixture = "changes"
 do = "run"
 command = [
   "bash", "-c",
-  "doma profile status && doma profile set night-light.on true && doma profile add software.apps gimp && doma profile build && doma profile activate && doma profile commit -m 'GIMP' && echo 'needs-restart = true' > ~/.local/state/doma/fake.toml",
+  "doma profile status && doma profile set night-light.on true && doma profile set services.tailscale true && doma profile build && doma profile activate && doma profile commit -m 'Tailscale' && echo 'needs-restart = true' > ~/.local/state/doma/fake.toml",
 ]
 
 [[step]]
@@ -20,7 +20,7 @@ wait-ready = true
 [[step]]
 do = "wait"
 target = { id = "history.version.0" }
-until = { name = "GIMP" }
+until = { name = "Tailscale" }
 timeout-ms = 20000
 
 [[step]]
@@ -121,6 +121,6 @@ timeout-ms = 10000
 
 [[expect]]
 do = "profile"
-key = "software.apps"
-is = ["firefox", "gimp"]
+key = "services.tailscale"
+is = true
 timeout-ms = 10000

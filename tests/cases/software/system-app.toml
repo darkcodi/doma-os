@@ -1,0 +1,83 @@
+# docs/ARCHITECTURE.md: a few apps need a part of the system. Software says so before Install, a new version is built, and one
+# click activates it.
+schema = 1
+title = "Steam says that it needs a part of the system, is built, and is there after Activate"
+fixture = "changes"
+
+[[step]]
+do = "run"
+command = ["software", "doma:software/steam"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { id = "software.fact.system" }
+until = { name = "It needs a part of the system. Doma builds a new version first, and you activate it." }
+timeout-ms = 20000
+
+[[step]]
+do = "wait"
+target = { id = "software.install" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "software.install" }
+
+[[step]]
+do = "wait"
+target = { window = "software", id = "install.confirm" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "software", id = "install.confirm" }
+
+[[step]]
+do = "wait"
+target = { id = "software.state" }
+until = { value = "built" }
+timeout-ms = 30000
+
+# Nothing is activated without a click.
+[[step]]
+do = "check"
+target = { id = "software.app.steam" }
+until = { value = "Built, not active yet" }
+
+[[step]]
+do = "click"
+target = { id = "software.activate" }
+
+[[step]]
+do = "wait"
+target = { id = "software.app.steam" }
+until = { value = "Installed" }
+timeout-ms = 30000
+
+[[step]]
+do = "wait"
+target = { id = "software.open" }
+until = { disabled = false }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { id = "software.open" }
+
+[[expect]]
+do = "wait"
+target = { window = "steam" }
+timeout-ms = 20000
+
+# The apps that were there are still there.
+[[expect]]
+do = "check"
+target = { id = "software.app.firefox" }
+until = { value = "Installed" }
+
+[[expect]]
+do = "profile"
+key = "software.apps"
+is = ["firefox", "steam"]
