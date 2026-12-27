@@ -29,6 +29,7 @@ pub(super) struct Drag {
 struct Before {
     spot: Spot,
     centered: bool,
+    maximized: bool,
     hold_right: bool,
     hold_bottom: bool,
 }
@@ -40,7 +41,8 @@ impl Drag {
 }
 
 impl Wm {
-    /// Starts to move a window. False if it can't be moved: it is gone, not visible, maximized or fills the display.
+    /// Starts to move a window. A maximized one gets its own size back, below the pointer. False if it can't be moved: it is
+    /// gone, not visible or fills the display.
     pub fn begin_move(&mut self, id: WindowId, pointer: Point) -> bool {
         self.begin(id, pointer, Kind::Move)
     }
@@ -60,10 +62,20 @@ impl Wm {
 
     fn begin(&mut self, id: WindowId, pointer: Point, kind: Kind) -> bool {
         self.end_drag();
-        let Some(window) = self
-            .here(id)
-            .filter(|window| self.is_shown(id) && !window.fills())
-        else {
+        let Some(window) = self.here(id).filter(|_| self.is_shown(id)) else {
+            return false;
+        };
+        let before = Before {
+            spot: window.spot.clone(),
+            centered: window.centered,
+            maximized: window.maximized,
+            hold_right: window.hold_right,
+            hold_bottom: window.hold_bottom,
+        };
+        if kind == Kind::Move && window.maximized && window.fullscreen.is_none() {
+            self.pull_off(id, pointer.limited());
+        }
+        let Some(window) = self.here(id).filter(|window| !window.fills()) else {
             return false;
         };
         // What the app has drawn is what the person sees and drags. A move keeps the size it was asked for, or a terminal would
@@ -79,15 +91,37 @@ impl Wm {
             kind,
             from: pointer.limited(),
             content,
-            before: Before {
-                spot: window.spot.clone(),
-                centered: window.centered,
-                hold_right: window.hold_right,
-                hold_bottom: window.hold_bottom,
-            },
+            before,
         });
         self.settle();
         true
+    }
+
+    /// Gives a maximized window its own size back. The pointer stays as far along the title as it was, and as high on it, so
+    /// that it doesn't lose the window, however narrow that is.
+    fn pull_off(&mut self, id: WindowId, pointer: Point) {
+        let Some(window) = self.here(id) else { return };
+        let filled = self.target(window);
+        if let Some(window) = self.windows.get_mut(&id) {
+            window.maximized = false;
+            window.hold_right = false;
+            window.hold_bottom = false;
+        }
+        let Some(window) = self.here(id) else { return };
+        let size = self.target(window).size();
+        let part = |way: i32, of: i32, now: i32| {
+            let way = i64::from(way) * i64::from(now) / i64::from(of.max(1));
+            i32::try_from(way).unwrap_or(0).clamp(0, now)
+        };
+        let way = pointer.minus(filled.origin());
+        let across = part(way.x, filled.width, size.width);
+        // The title is above the content. With `Super`, a window can also be taken in the middle.
+        let down = match way.y {
+            ..0 => way.y,
+            _ => part(way.y, filled.height, size.height),
+        };
+        let corner = Point::new(pointer.x - across, pointer.y - down);
+        self.put(id, Rect::at(corner, size));
     }
 
     /// The pointer moved during a drag.
@@ -139,6 +173,7 @@ impl Wm {
         if let Some(window) = self.windows.get_mut(&window) {
             window.spot = before.spot;
             window.centered = before.centered;
+            window.maximized = before.maximized;
             window.hold_right = before.hold_right;
             window.hold_bottom = before.hold_bottom;
         }

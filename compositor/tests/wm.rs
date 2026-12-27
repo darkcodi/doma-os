@@ -555,7 +555,6 @@ fn a_maximized_window_takes_all_the_room_above_the_taskbar_and_goes_back() {
     assert!(changes.places, "it opens like this the next time");
 
     let at = desk.title(a);
-    assert!(!desk.wm.begin_move(a, at), "it can't be dragged away");
     assert!(!desk.wm.begin_resize(a, at, BOTTOM_RIGHT));
     desk.wm.move_to(a, Point::new(5, 5));
     desk.wm.resize_to(a, Size::new(500, 500));
@@ -564,6 +563,48 @@ fn a_maximized_window_takes_all_the_room_above_the_taskbar_and_goes_back() {
     desk.wm.restore_window(a);
     desk.turn();
     assert_eq!(desk.content(a), before);
+}
+
+#[test]
+fn a_maximized_window_that_is_dragged_gets_its_size_back_below_the_pointer() {
+    let mut desk = Desk::new();
+    desk.wm.reserve("main", Insets::new(0, 0, 0, 30));
+    let a = desk.open("a");
+    let before = desk.content(a);
+    desk.wm.set_maximized(a, true);
+    desk.turn();
+    // At three quarters of the title.
+    let from = Point::new(1200, 8);
+    assert!(desk.wm.begin_move(a, from));
+    desk.wm.drag_to(Point::new(1210, 108));
+    let asks = desk.turn().asks;
+    assert!(!asks[0].1.maximized);
+    let info = desk.info(a);
+    assert_eq!(info.content.size(), before.size());
+    let title = info.title_bar;
+    assert_eq!(1210 - title.x, title.width * 3 / 4);
+    assert!((title.y..title.y + title.height).contains(&108));
+
+    // `Esc` puts it back.
+    desk.wm.cancel_drag();
+    desk.turn();
+    assert!(desk.info(a).maximized);
+    assert_eq!(desk.content(a).size(), Size::new(1600, 970 - TITLE));
+    desk.wm.restore_window(a);
+    desk.turn();
+    assert_eq!(desk.content(a), before);
+
+    // It stays where it was let go, and opens there the next time.
+    desk.wm.set_maximized(a, true);
+    desk.turn();
+    desk.drag(a, from, Point::new(700, 300));
+    assert!(!desk.info(a).maximized);
+    assert_eq!(desk.content(a).size(), before.size());
+
+    // What fills the display can't be dragged away.
+    desk.wm.set_fullscreen(a, true, None);
+    desk.turn();
+    assert!(!desk.wm.begin_move(a, from));
 }
 
 #[test]

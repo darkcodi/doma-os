@@ -70,6 +70,7 @@ In this sketch, `(t)` stands for the small clock on the icon of a temporary item
 **Every window stands alone.** It has a title bar with its icon, its title and three buttons: minimize, maximize and close. Every edge and corner resizes it. A new window opens a little lower and further right than the last one. There are no groups of windows and no second desktop to lose one on. Tiling can come later.
 
 - **Double-click the title** to maximize the window, and again to restore it. A double-click on its icon closes it.
+- **Drag a maximized window by its title,** and it gets its size back below the pointer and comes along.
 - **Right-click the title,** or the button in the taskbar, for the window menu: **Restore**, **Move**, **Size**, **Minimize**, **Maximize** and **Close**.
 - **A maximized window** fills everything above the taskbar and keeps its title bar. Only a full screen, such as a film, covers the taskbar too.
 - **A minimized window** is in the taskbar and nowhere else.
