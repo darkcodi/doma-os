@@ -172,7 +172,7 @@ const OWN: &[(&str, &str, &str, &[&str])] = &[
             "performance",
             "cpu",
             "memory",
-            "activity monitor",
+            "activity",
             "end task",
             "kill",
         ],

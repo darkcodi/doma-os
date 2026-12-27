@@ -301,6 +301,7 @@ impl Desk<'_> {
                 minimized: info.minimized,
                 maximized: info.maximized,
                 attention: info.attention,
+                silent: info.silent,
                 icon: self.state.windows.icon_name(info.id),
                 ..window
             },

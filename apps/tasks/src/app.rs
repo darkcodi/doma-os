@@ -284,7 +284,9 @@ impl TaskManager {
         let windows = self
             .windows
             .iter()
-            .filter(|window| window.parent.is_none() && window.app != APP.id);
+            .filter(|window| window.parent.is_none())
+            // The taskbar's windows are questions, such as the one about an app that doesn't answer.
+            .filter(|window| ![APP.id, "taskbar"].contains(&&*window.app));
         let mut tasks: Vec<_> = windows
             .map(|window| (window, self.catalog.of_window(&window.app)))
             .collect();
