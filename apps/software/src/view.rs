@@ -293,7 +293,8 @@ fn detail(software: &Software, detail: &Detail, cx: &ViewCx) -> View {
         .chain(about)
         .chain([facts, spacer(), hint]);
     // All of it is directly in there, because the picture only gives way to what is beside it.
-    scroll("software.detail", heading)
+    // Another app begins at its top.
+    scroll(format!("software.detail.{}", app.name), heading)
         .children(rest)
         .gap(sizes.detail_gap)
         .bar_when_needed()

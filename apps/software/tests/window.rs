@@ -287,6 +287,26 @@ fn very_long_words_stay_in_their_place() {
 }
 
 #[test]
+fn what_is_said_about_another_app_begins_at_its_top() {
+    let mut shelf = FakeShelf::new();
+    let names = [0, 1].map(|at| {
+        let app = &mut shelf.apps[at];
+        app.about = Some("Words and words. ".repeat(120));
+        format!("software.app.{}", app.name)
+    });
+    let mut window = Window::with(FakeDesktop::new(FakeDoma::new(), shelf));
+    window.app.resize("software", 560.0, 340.0);
+    // How much of its name shows.
+    let top = |window: &Window| window.app.node("software.title").bounds.height;
+    window.click(&names[0]);
+    let before = top(&window);
+    window.app.scroll("software.title", 300.0);
+    assert!(top(&window) < before, "it scrolls");
+    window.click(&names[1]);
+    assert_eq!(top(&window), before);
+}
+
+#[test]
 fn an_app_that_the_look_doesnt_know_shows_its_own_icon() {
     let folder = tempfile::tempdir().expect("a folder");
     let file = folder.path().join("blobby.png");
