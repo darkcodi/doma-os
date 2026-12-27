@@ -108,6 +108,11 @@ why = "NixOS modules and images, tested by nix flake check"
 tests = { doma-fakes = "test(there_is_only_rust)" }
 
 [[map]]
+files = ["docs/releases/**", "docs/images/releases/**"]
+why = "the pages of releases, whose pictures have to be there"
+tests = { doma-fakes = "binary(release_pages)" }
+
+[[map]]
 files = ["docs/**", "design/**", "*.md", "LICENSE", ".gitignore"]
 why = "text and drawings for people"
 

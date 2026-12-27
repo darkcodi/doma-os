@@ -10,6 +10,7 @@ For coding agents and people. This page says where each part of Doma is, how to 
 - **Small commits on `main`,** one for each finished piece of work. No branch is left over.
 - **Several fixes at once: an agent and a worktree for each.** Once a few of them are done, `main` is pushed together with the finished programs, so that the owner can try them soon.
 - **No tag and no release** until the owner asks for one. Fixes wait on `main`.
+- **The page of a release is for people:** *What's new* with screenshots of the biggest changes, then *...and many more!*, and everything technical folded away at the end. [Release pages](docs/DEVELOPMENT.md#release-pages) says how it is made.
 - **The owner tries everything on a real laptop.** So run the cheap tests, push, and say plainly what nobody has tried. No rehearsal of a whole story in virtual machines unless it is asked for.
 
 ## Before you change something
@@ -90,7 +91,7 @@ cargo fmt -p doma-explorer
 | `crates/preview` | `doma-preview` | Boots somebody's desktop in a virtual machine | With a stand-in for QEMU |
 | `crates/installer` | `doma-installer` | Checks, partitions and installs | On files instead of disks |
 | `crates/dev` | `doma-dev` | `doma dev`: from a failing case to a verified commit | Small real repositories, in sandboxes |
-| `crates/fakes` | `doma-fakes` | `doma-fake`, which stands in for the root helpers, the prompt and greetd on a virtual screen, and tests the scripts in `tests/` and `nix/programs.sh`. `tests/only_rust.rs` refuses files and calls of other languages | On a bus of its own |
+| `crates/fakes` | `doma-fakes` | `doma-fake`, which stands in for the root helpers, the prompt and greetd on a virtual screen, and tests the scripts in `tests/` and `nix/programs.sh`. `tests/only_rust.rs` refuses files and calls of other languages, and `tests/release_pages.rs` reads the pages of releases | On a bus of its own |
 | `crates/machines` | `doma-machines` | Tests of whole systems in virtual machines, and what they share. `crates/inside` (`doma-inside`) is the program that they have inside of the machines | The tests themselves, see [below](#the-system-in-virtual-machines) |
 
 ## Services
