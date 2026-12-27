@@ -149,7 +149,7 @@ Compiling Doma takes a laptop a long time. A repository can therefore offer its 
 - **Nix asks cache.nixos.org first,** then both entries.
 - **The source says what they have to be.** `nix/programs.json` has the hash of each program. After a download and before anything of it runs, Doma compares it with the file in the source that you chose. It refuses another program and deletes it, see [Security](SECURITY.md#finished-programs). Programs that were compiled on your computer aren't compared, because not every program is the same each time.
 - **It says how large they are.** `nix/programs.json` also has the size of each download. So a check knows how much a newer Doma is before anything of it is downloaded.
-- **Doma Update never compiles Doma by itself.** If the file doesn't name the programs of a newer version, or if neither entry has them, **Update** stops there, and Doma Update and System Properties say so. A second click compiles Doma, and the windows say that first.
+- **Doma Update never compiles Doma by itself.** If the file doesn't name the programs of a newer version, or if neither entry has them, the update stops there, and Doma Update and System Properties say so. Another click compiles Doma, and the windows say that first.
 - **A source without the file** works as before: what nobody has is compiled, and nothing is compared. That is so for versions before 26 December 2026, and for a fork that deletes the file. The source in a [folder](SHARING.md#where-doma-comes-from) is compiled without a question.
 - **Each program is one download.** It is built from its own source and that of the crates it uses. So a change in Explorer compiles Explorer, and a computer downloads only that. A change in the toolkit reaches every program with a window.
 - **They fit every profile.** An update of nixpkgs changes your apps and the system. Doma's programs keep the libraries they were made with, which are those in the `flake.lock` of Doma's source. So nothing has to be packed again, and [fixes for those libraries](SECURITY.md#finished-programs) come with a new Doma. The price is space on the disk: up to about 900 MB, once an update has changed every library.
@@ -158,7 +158,7 @@ Compiling Doma takes a laptop a long time. A repository can therefore offer its 
 
 ### What a check for updates asks
 
-You may be on the internet through your phone, so a check only asks. Everything large waits for **Update**. These are the bytes that came over the network on 26 December 2026, with everything around the answers:
+You may be on the internet through your phone, so a check only asks. Everything large waits for **Install**. These are the bytes that came over the network on 26 December 2026, with everything around the answers:
 
 | | A check | Before that day |
 | --- | --- | --- |
@@ -167,11 +167,20 @@ You may be on the internet through your phone, so a check only asks. Everything 
 | nixpkgs is newer by 3 days | 170 KB | about 80 MB, and right after it everything that had changed |
 | Both, and nixpkgs by 6 days | 400 KB | about 90 MB, and the same |
 
-- **Doma:** the commits of its branches and tags, the titles of the newest commits, and two small files of the newest one: `flake.lock` and `nix/programs.json`.
+- **Doma:** the commits of its branches and tags, the titles of the newest commits, and two small files of the newest one: `flake.lock` and `nix/programs.json`. For a release, a third one has its page, and the lines [In short](DEVELOPMENT.md#in-short) in it say what is new. Whoever wrote them could be a stranger, so Doma cuts them to a size, takes out what can't be seen, and only links to the repository that the profile names.
 - **nixpkgs:** which commit is the newest in the channel, and what people wrote about the changes since yours. nixpkgs describes each of them in one line, such as `curl: 8.17.0 -> 8.18.0`, and says there which security holes it closes. Git can send these messages without any files, about 50 KB for a day. The next check asks only for the ones after that. If more than 14 days lie in between, a check reads none of them.
 - **After the click** come the sources (7 MB for Doma, 55 MB for nixpkgs), the list of everything in the new nixpkgs (11 MB), and then whatever your system needs of it. Nix knows how much that is before it begins.
 
 **On a connection that costs,** Doma does nothing without a click: neither the daily check nor the look for [changes from your other computers](#getting-changes-from-your-other-computers). NetworkManager knows such connections, and recognizes most phones by itself. The look is made up for once there is another network.
+
+**Install** is one request to the profile service, `InstallUpdates`, and closing the window doesn't end it:
+
+1. The service downloads the sources and writes the new `flake.lock`, in a copy of the profile.
+2. It builds the whole system with it and starts every app once. The activation helper makes that system ready.
+3. It writes the new versions into the profile. Up to here, nothing has changed, and **Stop** works.
+4. It activates the system that was tried out, with a job of its own. Changes that weren't active yet take effect with it. The window has named them, and sends their names along. If there is another one by now, the service leaves this step to the owner.
+
+A window of a newer Doma can meet an earlier service, which only knows `Update`. That ends after step 3, and the window asks for the rest itself. System Properties still uses it in the same way.
 
 **Stop** ends the job in the profile service, and with it Git and Nix. Nix's own service notices that nobody waits for it any more, and ends its downloads and builds, too.
 

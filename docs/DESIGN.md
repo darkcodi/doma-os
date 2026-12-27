@@ -334,19 +334,51 @@ You can install an app on your laptop from your desktop. It arrives there once t
 
 ### Doma Update
 
-Doma Update finds security fixes and new versions of what you have. **Check now** says after a few seconds what is new, and so does the check that Doma makes once a day. A check only asks. It downloads nothing but the answer, because you may be on the internet through your phone. If it is known how much an update would download, Doma Update and System Properties say it below the title: *The download is about 130 MB.* If nobody can know it, they say nothing about it.
+Doma Update finds security fixes and new versions of what you have. One look is enough: a large sign, a sentence, and one button that does everything.
 
-**Update** does the rest: it downloads the new versions, builds them, tries them out on this computer and takes them into your profile. The window shows how far that is, such as *Downloading, 52 MB of 130 MB*, and you can go on working. Then you choose **Activate**. If the new versions don't work together, the window says why, nothing has changed, and **Update** tries it again.
+```text
+┌──────────────────────────────────────────────────────────────┐
+│ Doma Update                                            _ □ × │
+├──────────────────────────────────────────────────────────────┤
+│  (o)   4 updates are ready                                   │
+│        About 130 MB to download.                             │
+│        A restart may be needed at the end.                   │
+│ ┌──────────────────────────────────────────────────────────┐ │
+│ │ New in Doma 0.2.1                               Read all │ │
+│ │ • Doma has its own Terminal and Calculator now.          │ │
+│ │ • Device Manager shows what is in your computer.         │ │
+│ └──────────────────────────────────────────────────────────┘ │
+│ [ Details >> ]                                 [ Install ]   │
+├──────────────────────────────────────────────────────────────┤
+│ Looked today at 14:00  Look again  │ Doma comes from Offici… │
+└──────────────────────────────────────────────────────────────┘
+```
 
-**Stop** stands beside the progress until the new versions are in your profile. It ends the work and the download at once, and everything is as before the click. What has arrived completely is still there for the next time. Closing the window stops nothing: the update goes on, and every window shows how far it is.
+**It looks by itself when it opens,** unless somebody has looked in the last ten minutes, and Doma also looks once a day. A bar and a sentence show what it asks right now. A look downloads nothing but the answer, because you may be on the internet through your phone. If the daily look finds something new, a balloon says so once, and a click opens the window.
 
-New versions are tested together, so they go in together. That is what the ticks say, and nobody can take one away. The list names what people wrote about the new versions, so now and then one more line shows up after the click. After more than two weeks without a check, it only says since when there is something newer. If you don't like an update, the version before it is two clicks away in [History](#history). Computers that share a profile use the same versions, so an update on one reaches the others with their next **Get changes**.
+**Everything is said before the click,** and never as more certain than it is:
 
-Which new Doma is offered depends on [where yours comes from](SHARING.md#where-doma-comes-from). For a branch on GitHub, Doma Update says what was added: the title of the newest commit, and how many more there are.
+- **How much there is to download.** If only Doma is newer, its size is known: *About 130 MB to download.* With new versions of apps, nobody knows the whole size before, so it says *More than 68 MB*. The exact number shows as soon as the download begins.
+- **How it ends.** A new kernel needs a restart. In every other case, only the finished system can tell: *A restart may be needed at the end.*
+- **What comes along.** Changes of yours that aren't active yet take effect together with the update, and it names them. If you change something else while the update is on its way, nothing takes effect by itself. The window says *One step is left*, names your change, and waits for **Finish**.
 
-Some updates need a restart, such as a new kernel. Doma Update, System Properties, Software and Your changes say so before you choose **Activate**, and why. Such an update changes nothing until you restart. All others are active at once.
+**Install does everything:** it downloads the new versions, builds them, tries them out on this computer, takes them into your profile and activates them. You can go on working, and also close the window, because the profile service does all of it. If no restart is needed, that was the only click, and your windows stay open. Otherwise the window offers **Restart now** and **Later**, and nothing changes until you restart. While Doma itself is replaced, the window is replaced as well, and comes back with how it ended.
 
-If nobody has uploaded [the finished programs](ARCHITECTURE.md#finished-programs) of a newer Doma, **Update** ends soon, and Doma Update and System Properties say: *There are newer changes, but their finished programs aren't there yet.* You can wait, or choose **Update** once more and let your computer compile Doma, which takes long.
+**Stop** is there until the new versions are in your profile. It ends the work and the download at once, and everything is as before the click. What has arrived completely is still there for the next time, and the window says how much that is.
+
+**What is new in Doma** stands below, and can be read during the download. For a release, these are the lines [In short](DEVELOPMENT.md#in-short) of its page. For a branch on GitHub, they are the titles of the newest commits, five at most, and how many more there are. **Read all** opens the page in the repository that your Doma comes from. Which Doma is offered depends on [where yours comes from](SHARING.md#where-doma-comes-from), and the link at the lower right leads to the choice.
+
+**Details** folds out the list of everything that is newer. New versions are tested together, so they go in together, and nobody can leave one out. The list names what people wrote about the new versions, so now and then one more line shows up after the click. After more than two weeks without a look, it only says since when there is something newer. If you don't like an update, the version before it is in [History](#history). Computers that share a profile use the same versions, so an update on one reaches the others with their next **Get changes**.
+
+**Every trouble has one sentence and one button:**
+
+| What it says | What helps |
+| --- | --- |
+| There is no network | **Look again**, once you are connected |
+| The download broke off | **Try again**. What has arrived is kept |
+| The disk is full | **Try again**, and a link to Storage in Control Panel |
+| The new versions don't work together yet | **Try again**. It says why, and nothing has changed |
+| The new Doma isn't finished yet | **Look again**. Nobody has uploaded [the finished programs](ARCHITECTURE.md#finished-programs) yet. A link compiles Doma on this computer, which takes long |
 
 ### History
 

@@ -1,9 +1,9 @@
 //! Doma Update without a window: what it asks for, and what it shows, however late or badly the answers come.
 
-use doma_bus::types::JobState;
+use doma_bus::types::{JobState, News, Updates};
 use doma_software::fake::FakeDoma;
 use doma_software::service::{Ask, Kind, Told, Trouble};
-use doma_updates_app::model::{Main, Model, Window, when};
+use doma_updates_app::model::{Button, Link, Model, Phase, Sign, Window, when};
 use jiff::ZonedDateTime;
 use std::collections::VecDeque;
 
@@ -14,9 +14,7 @@ struct World {
 }
 
 fn now() -> ZonedDateTime {
-    "2026-12-24T14:05:00+01:00[Europe/Berlin]"
-        .parse()
-        .expect("a time")
+    "2026-12-24T14:05:00Z[UTC]".parse().expect("a time")
 }
 
 impl World {
@@ -30,19 +28,25 @@ impl World {
         world
     }
 
-    fn carry_out(&mut self) {
-        for ask in self.app.asks() {
-            let answer = self.doma.answer(&ask);
-            self.mail.push_back(answer);
-        }
-        self.mail.extend(self.doma.news.drain(..));
+    /// One whose service found this.
+    fn found(change: impl FnOnce(&mut Updates)) -> World {
+        let mut doma = FakeDoma::new();
+        change(&mut doma.updates);
+        World::new(doma)
     }
 
     fn settle(&mut self) {
         for _ in 0..200 {
-            self.carry_out();
+            for ask in self.app.asks() {
+                let answer = self.doma.answer(&ask);
+                self.mail.push_back(answer);
+            }
+            self.mail.extend(self.doma.news.drain(..));
             match self.mail.pop_front() {
-                Some(told) => self.app.told(told),
+                Some(told) => {
+                    self.app.told(told);
+                    self.app.look_once(&now());
+                }
                 None => return,
             }
         }
@@ -53,39 +57,134 @@ impl World {
         self.app.window(&now())
     }
 
-    fn times(&self, ask: &Ask) -> usize {
-        self.doma.asked.iter().filter(|asked| *asked == ask).count()
+    fn press(&mut self, button: Button) {
+        self.app.press(button);
+        self.settle();
+    }
+
+    fn finish(&mut self, job: &str, state: JobState, error: Option<&str>) {
+        self.doma.finish(job, state, error);
+        self.settle();
+    }
+
+    /// A job ends like this, with a code.
+    fn fail(&mut self, job: &str, code: &str, error: &str) {
+        self.doma.jobs.get_mut(job).expect("the job").code = Some(code.into());
+        self.finish(job, JobState::Failed, Some(error));
+    }
+
+    fn progress(&mut self, job: &str, percent: u8, text: &str) {
+        self.doma.progress(job, percent, text);
+        self.settle();
+    }
+
+    /// What the window says: its state, the large words and the sentences.
+    fn says(&self) -> (Phase, String, Vec<String>) {
+        let window = self.window();
+        (window.phase, window.title, window.under)
+    }
+
+    fn times(&self, is_it: impl Fn(&Ask) -> bool) -> usize {
+        self.doma.asked.iter().filter(|asked| is_it(asked)).count()
     }
 }
 
+fn installs(ask: &Ask) -> bool {
+    matches!(ask, Ask::Install(_))
+}
+
+fn said(sentences: &[&str]) -> Vec<String> {
+    sentences.iter().map(|text| text.to_string()).collect()
+}
+
+/// Adds an app to the profile, which then waits to take effect.
+fn blender(doma: &mut FakeDoma) {
+    doma.answer(&Ask::Apply(vec![doma_profile::Change::AddApp {
+        app: "blender".into(),
+        computers: doma_profile::Computers::All,
+    }]));
+}
+
 #[test]
-fn it_says_what_is_new_and_when_it_looked() {
+fn it_says_everything_before_the_click() {
     let world = World::new(FakeDoma::new());
     let window = world.window();
-    assert_eq!(window.title, "2 security fixes and 8 new versions");
+    assert_eq!((window.phase, window.sign), (Phase::Ready, Sign::Doma));
+    assert_eq!(window.title, "10 updates are ready");
     assert_eq!(
         window.under,
-        "Checked today 13:30. All your computers get them."
+        [
+            "About 130 MB to download.",
+            "2 of them are security fixes.",
+            "A restart may be needed at the end.",
+        ]
     );
-    assert_eq!(window.rows.len(), 10);
+    let news = window.news.expect("what is new");
+    assert_eq!(news.title, "New in Doma 1.0.1");
+    assert_eq!(
+        (news.lines.len(), news.more, news.has_page),
+        (3, None, true)
+    );
+    assert_eq!(window.buttons, [Button::Install]);
+    assert_eq!(window.looked, "Looked today at 14:00");
+    assert_eq!(window.origin, "Official releases");
     let first = &window.rows[0];
     assert_eq!(
-        [&first.title, &first.from, &first.to].map(String::as_str),
-        ["Firefox", "149.0", "149.0.2"]
+        (&*first.title, &*first.versions, &*first.about),
+        (
+            "Firefox",
+            "149.0 → 149.0.2",
+            "Security fix. Closes a hole that let a web page read memory it shouldn't."
+        )
     );
+    assert_eq!(window.rows[2].about, "New version.");
+    // The last look was a moment ago, and nothing else happens by itself.
     assert_eq!(
-        (first.kind, window.rows[2].kind),
-        ("Security fix", "New version")
-    );
-    assert_eq!(
-        (window.main, window.can_main, window.can_check),
-        (Main::Update, true, true)
-    );
-    // Looking at the window looks for nothing and changes nothing.
-    assert_eq!(
-        world.times(&Ask::LookForUpdates) + world.times(&Ask::Update),
+        world.times(|ask| *ask == Ask::LookForUpdates || installs(ask)),
         0
     );
+}
+
+#[test]
+fn sizes_and_restarts_are_never_promised() {
+    let says = |change: fn(&mut Updates)| World::found(change).window().under;
+    let one = |updates: &mut Updates| updates.list.truncate(1);
+    assert_eq!(
+        says(|updates| {
+            updates.kept = Some(33_000_000);
+            updates.download = Some(12_000_000);
+            updates.restart = Some("It needs a restart, because the kernel is new.".into());
+        }),
+        [
+            "About 12 MB to download. The other 33 MB are here already.",
+            "2 of them are security fixes.",
+            "A restart is needed at the end, because the kernel is new.",
+        ]
+    );
+    assert_eq!(
+        World::found(|updates| {
+            one(updates);
+            updates.download = None;
+            updates.at_least = Some(68_000_000);
+        })
+        .window()
+        .under[..2],
+        [
+            "More than 68 MB to download. The exact size shows once it begins.",
+            "It is a security fix.",
+        ]
+    );
+    // An earlier service doesn't know even that.
+    assert_eq!(
+        says(|updates| {
+            updates.list = updates.list.split_off(2);
+            updates.download = None;
+        })[0],
+        "How much there is to download shows once it begins."
+    );
+    let tried = |updates: &mut Updates| updates.list.iter_mut().for_each(|one| one.tested = true);
+    let world = World::found(tried);
+    assert!(world.window().under[0].starts_with("Everything is downloaded already."));
 }
 
 #[test]
@@ -93,468 +192,460 @@ fn a_window_without_answers_still_says_something() {
     let app = Model::start(None);
     let window = app.window(&now());
     assert_eq!(
-        (window.title.as_str(), window.nothing.as_deref()),
-        ("Doma Update", Some("Asking what is new"))
+        (window.phase, &*window.title),
+        (Phase::Starting, "Doma Update")
     );
-    assert!(!window.can_main && !window.can_check);
-}
+    assert_eq!(window.buttons, [Button::Close]);
+    assert!(!window.can_look && window.news.is_none() && window.rows.is_empty());
 
-#[test]
-fn a_service_that_cant_say_what_is_new_says_so() {
+    // From an earlier Doma, which can't be asked.
     let mut doma = FakeDoma::new();
-    let sentence = "Doma can't look for updates on this computer.";
-    // It is asked at the start, and again with the first state.
-    for _ in 0..2 {
-        doma.refuse.push_back((
-            |ask| *ask == Ask::Updates,
-            Trouble::new(Kind::Gone, sentence),
-        ));
-    }
-    let mut world = World::new(doma);
-    assert_eq!(world.window().nothing.as_deref(), Some(sentence));
-    world.app.told(Told::Changed);
-    world.settle();
-    assert_eq!(world.window().rows.len(), 10);
-    world.doma.refuse.push_back((
-        |ask| *ask == Ask::Updates,
-        Trouble::new(Kind::Gone, sentence),
-    ));
-    world.app.told(Told::Changed);
-    world.settle();
-    assert_eq!(
-        world.window().rows.len(),
-        10,
-        "what was found before is still true"
-    );
+    let old = "The running Doma can't do this yet. Sign out and in again to finish its update.";
+    let refusal = Trouble::new(Kind::Unsupported, old);
+    doma.refuse
+        .push_back((|ask| *ask == Ask::Updates, refusal.clone()));
+    doma.refuse.push_back((|ask| *ask == Ask::Updates, refusal));
+    let world = World::new(doma);
+    let failed = "Doma can't say what is new".to_owned();
+    assert_eq!(world.says(), (Phase::LookFailed, failed, said(&[old])));
 }
 
 #[test]
-fn one_of_each_is_said_in_the_singular() {
-    let mut doma = FakeDoma::with(&["desktop"]);
-    doma.updates.list.truncate(3);
-    doma.updates.list.remove(0);
-    let window = World::new(doma.clone()).window();
-    assert_eq!(window.title, "1 security fix and 1 new version");
-    assert_eq!(
-        window.under, "Checked today 13:30.",
-        "there is only this computer"
-    );
-    doma.updates.list.remove(0);
-    assert_eq!(World::new(doma.clone()).window().title, "1 new version");
-    doma.updates.list.clear();
-    let window = World::new(doma.clone()).window();
-    assert_eq!(
-        (window.title.as_str(), window.can_main),
-        ("Everything is up to date", false)
-    );
-    assert_eq!(window.nothing.as_deref(), Some("Nothing new"));
-    doma.updates.checked = None;
-    let window = World::new(doma).window();
-    assert_eq!(
-        (window.title.as_str(), window.nothing.as_deref()),
-        ("Not checked yet", Some("New versions are listed here."))
-    );
-}
-
-/// The owner may be on the internet through a phone (docs/DECISIONS.md).
-#[test]
-fn it_says_how_much_there_is_to_download() {
-    let mut doma = FakeDoma::new();
-    doma.updates.download = Some(130_400_000);
-    let mut world = World::new(doma);
+fn it_looks_by_itself_if_nobody_has_done_so_lately() {
+    let mut world = World::found(|updates| {
+        updates.checked = Some("2026-12-24T13:54:00Z".into());
+        updates.list.clear();
+    });
+    assert_eq!(world.times(|ask| *ask == Ask::LookForUpdates), 1);
     let window = world.window();
     assert_eq!(
-        window.under,
-        "Checked today 13:30. The download is about 130 MB."
+        (window.phase, window.progress),
+        (Phase::Looking, Some(None))
     );
-    assert_eq!((window.progress, window.stop), (None, None));
-    // Checking starts nothing else.
-    world.app.check();
-    world.settle();
-    world.doma.finish("job-1", JobState::Done, None);
-    world.settle();
-    let window = world.window();
-    assert_eq!((window.progress, window.can_main), (None, true));
-    assert_eq!(world.times(&Ask::Update), 0);
-}
-
-#[test]
-fn a_doma_without_finished_programs_is_only_compiled_after_a_second_click() {
-    let mut world = World::new(FakeDoma::new());
-    world.app.main();
-    world.settle();
-    world.doma.updates.compiles = true;
-    world
-        .doma
-        .finish("job-1", JobState::Failed, Some("They aren't there."));
-    world.doma.news.pop();
-    let mut job = world.doma.jobs["job-1"].clone();
-    job.code = Some("unfinished".into());
-    world.app.told(Told::JobChanged(Box::new(job)));
-    world.settle();
-    // Whatever is selected, this is said first.
-    world.app.select(0);
-    let window = world.window();
+    assert_eq!(window.looked, "Looking now");
+    world.progress("job-1", 50, "Looking for new versions");
     assert_eq!(
-        window.note.as_deref(),
-        Some(
-            "There are newer changes, but their finished programs aren't there yet. Update compiles Doma on this \
-             computer, which takes long."
+        world.says(),
+        (
+            Phase::Looking,
+            "Looking for updates".into(),
+            said(&[
+                "Looking for new versions.",
+                "This only asks, and downloads nothing."
+            ])
         )
     );
-    assert_eq!(window.trouble, None, "it is said once");
-    assert_eq!((window.main, window.can_main), (Main::Update, true));
-    world.app.main();
-    world.settle();
-    assert_eq!(world.times(&Ask::Update), 2);
+    assert_eq!(world.window().progress, Some(Some(50)));
+    world.finish("job-1", JobState::Done, None);
+    let window = world.window();
+    assert_eq!((window.phase, window.sign), (Phase::Nothing, Sign::Good));
     assert_eq!(
-        world.window().rows.len(),
-        10,
-        "all of them are on their way"
+        window.under,
+        ["You have Doma 1.0 and the newest version of every app."]
     );
+    assert!(window.news.is_some(), "what the present version brought");
+    // Once is enough for a window.
+    world.doma.updates.checked = Some("2026-12-23T13:54:00Z".into());
+    world.doma.news.push(Told::Changed);
+    world.settle();
+    assert_eq!(world.times(|ask| *ask == Ask::LookForUpdates), 1);
+    world.app.look();
+    world.settle();
+    assert_eq!(world.times(|ask| *ask == Ask::LookForUpdates), 2);
 }
 
 #[test]
-fn an_update_shows_how_far_it_is_and_can_be_stopped() {
+fn one_click_does_everything() {
     let mut world = World::new(FakeDoma::new());
-    world.app.main();
-    // Nobody can stop what hasn't begun.
-    assert_eq!(world.window().stop, None);
-    world.settle();
-    world
-        .doma
-        .progress("job-1", 40, "Downloading, 52 MB of 130 MB");
-    world.settle();
-    let window = world.window();
+    world.press(Button::Install);
+    assert_eq!(world.times(installs), 1);
+    world.progress("job-1", 40, "Downloading, 52 MB of 130 MB");
     assert_eq!(
-        (window.title.as_str(), window.under.as_str()),
-        ("Getting the new versions", "Downloading, 52 MB of 130 MB")
+        world.says(),
+        (
+            Phase::Downloading,
+            "Downloading the updates".into(),
+            said(&[
+                "52 MB of 130 MB",
+                "Go on working, or close this window. Stop is safe at any time."
+            ])
+        )
     );
-    assert_eq!((window.progress, window.stop), (Some(Some(40)), Some(true)));
-    assert!(!window.can_main && !window.can_check);
+    let window = world.window();
+    assert_eq!((window.progress, window.can_stop), (Some(Some(40)), true));
+    assert!(window.news.is_some(), "can be read meanwhile");
+    world.progress("job-1", 10, "Starting Firefox");
+    assert_eq!(world.window().phase, Phase::Installing);
+    world.finish("job-1", JobState::Done, None);
+    let window = world.window();
+    assert_eq!((window.phase, window.can_stop), (Phase::Installing, false));
+    assert_eq!(
+        window.under,
+        ["Switching to the new versions. Your windows stay open."]
+    );
+    world.finish("job-2", JobState::Done, None);
+    assert_eq!(
+        world.says(),
+        (
+            Phase::Done,
+            "The updates are installed".into(),
+            said(&["Nothing was closed. Apps are new when you open them again."])
+        )
+    );
+    let window = world.window();
+    assert_eq!((window.rows.len(), window.sign), (10, Sign::Good));
+    assert!(window.news.is_some());
+    // The service has done all of it.
+    let steps = |ask: &Ask| matches!(ask, Ask::Update | Ask::Build | Ask::Activate(_));
+    assert_eq!((world.times(steps), world.times(installs)), (0, 1));
+}
 
-    world.app.stop();
+#[test]
+fn a_restart_is_one_more_click_and_loses_nothing_unseen() {
+    let mut doma = FakeDoma::new();
+    doma.needs_restart = true;
+    doma.at_risk = vec!["~/Scratch".into()];
+    let mut world = World::new(doma);
+    world.press(Button::Install);
+    world.finish("job-1", JobState::Done, None);
+    world.finish("job-2", JobState::Done, None);
+    let window = world.window();
+    assert_eq!((window.phase, window.sign), (Phase::Restart, Sign::Restart));
+    assert_eq!(window.buttons, [Button::Restart, Button::Later]);
+    assert_eq!(
+        window.under,
+        ["Everything is ready, and takes effect with the next restart."]
+    );
+    world.press(Button::Restart);
+    let leaves = |ask: &Ask| matches!(ask, Ask::Leave(_));
+    assert_eq!(world.times(leaves), 0);
+    let alert = world.app.alert().expect("a question");
+    assert_eq!(alert.text, "Scratch is temporary and will be erased.");
+    world.app.answer("alert.cancel");
+    assert_eq!(
+        (world.app.alert(), world.window().phase),
+        (None, Phase::Restart)
+    );
+
+    // A program that is in the middle of something.
+    world.doma.at_risk.clear();
+    world.doma.refuse.push_back((
+        |ask| matches!(ask, Ask::Leave(_)),
+        Trouble::new(
+            Kind::Refused,
+            "Brasero asks to wait: A disc is being written.",
+        ),
+    ));
+    world.press(Button::Restart);
+    world.app.answer("alert.restart-anyway");
+    world.settle();
+    let asked = [
+        Ask::Leave("restart".into()),
+        Ask::Leave("restart-anyway".into()),
+    ];
+    assert_eq!(asked.map(|ask| world.times(|asked| *asked == ask)), [1, 1]);
+}
+
+#[test]
+fn an_update_can_be_stopped() {
+    let mut world = World::new(FakeDoma::new());
+    world.press(Button::Install);
+    world.progress("job-1", 40, "Downloading, 52 MB of 130 MB");
+    world.app.press(Button::Stop);
     let window = world.window();
     assert_eq!(
-        (window.under.as_str(), window.stop),
-        ("Stopping", Some(false))
+        (window.can_stop, window.under),
+        (false, said(&["Stopping."]))
     );
-    world.app.stop();
+    world.doma.updates.kept = Some(52_000_000);
+    world.doma.updates.download = Some(78_000_000);
     world.settle();
-    assert_eq!(world.times(&Ask::Cancel("job-1".into())), 1);
-    // As before the click.
     let window = world.window();
-    assert_eq!(window.title, "2 security fixes and 8 new versions");
-    assert_eq!((window.progress, window.stop), (None, None));
-    assert_eq!((window.trouble, window.note), (None, None));
-    assert_eq!(window.rows.len(), 10);
-    assert_eq!((window.main, window.can_main), (Main::Update, true));
-    assert_eq!(world.times(&Ask::Build), 0);
-    // And nothing begins again by itself.
-    assert_eq!(world.times(&Ask::Update), 1);
-    world.app.main();
+    assert_eq!(window.phase, Phase::Ready);
+    assert!(
+        window.under[0].starts_with("About 78 MB to download. The other 52 MB are here already."),
+        "{window:?}"
+    );
+    assert_eq!(world.times(|ask| *ask == Ask::Cancel("job-1".into())), 1);
+    world.press(Button::Install);
+    assert_eq!(world.times(installs), 2);
+}
+
+#[test]
+fn changes_of_the_owner_never_slip_in_unseen() {
+    // One from before the click is said, and goes along.
+    let mut doma = FakeDoma::new();
+    blender(&mut doma);
+    let mut world = World::new(doma);
+    let also = "Your other changes take effect with it: Blender installed.";
+    assert_eq!(world.window().under[3], also);
+    world.press(Button::Install);
+    let known = Ask::Install(vec!["software.apps.blender".into()]);
+    assert_eq!(world.times(|ask| *ask == known), 1);
+    world.finish("job-1", JobState::Done, None);
+    world.finish("job-2", JobState::Done, None);
+    assert_eq!(world.window().phase, Phase::Done);
+
+    // One that was made meanwhile waits for another click.
+    let mut world = World::new(FakeDoma::new());
+    world.press(Button::Install);
+    blender(&mut world.doma);
     world.settle();
-    assert_eq!(world.times(&Ask::Update), 2);
+    world.finish("job-1", JobState::Done, None);
+    let window = world.window();
+    assert_eq!(
+        (window.phase, &*window.title),
+        (Phase::Halfway, "One step is left")
+    );
+    assert_eq!(
+        window.under,
+        [
+            "The new versions are in your profile, and wait to take effect.",
+            also
+        ]
+    );
+    assert_eq!(window.buttons, [Button::Finish]);
+    let activates = |ask: &Ask| matches!(ask, Ask::Activate(_));
+    assert_eq!(world.times(activates), 0);
+    world.press(Button::Finish);
+    assert_eq!(world.times(activates), 1);
+    world.finish("job-2", JobState::Done, None);
+    assert_eq!(world.window().phase, Phase::Done);
+}
+
+#[test]
+fn an_earlier_service_is_led_through_all_steps() {
+    let mut doma = FakeDoma::new();
+    let old = Trouble::new(Kind::Unsupported, "The running Doma can't do this yet.");
+    doma.refuse.push_back((installs, old));
+    let mut world = World::new(doma);
+    world.press(Button::Install);
+    assert_eq!(world.times(|ask| *ask == Ask::Update), 1);
+    world.finish("job-1", JobState::Done, None);
+    assert_eq!(world.times(|ask| *ask == Ask::Build), 1);
+    assert_eq!(world.window().phase, Phase::Installing);
+    world.finish("job-2", JobState::Done, None);
+    assert_eq!(world.times(|ask| matches!(ask, Ask::Activate(_))), 1);
+    world.finish("job-3", JobState::Done, None);
+    assert_eq!(world.window().phase, Phase::Done);
+}
+
+#[test]
+fn a_window_that_is_replaced_shows_the_end() {
+    let doma = || {
+        let mut world = World::new(FakeDoma::new());
+        world.press(Button::Install);
+        world.finish("job-1", JobState::Done, None);
+        world
+    };
+    // The service goes first, and the window right after it.
+    let mut world = doma();
+    world
+        .app
+        .told(Told::Gone(Trouble::new(Kind::Gone, "It stopped.")));
+    let calm = said(&["Switching to the new versions. Your windows stay open."]);
+    let window = world.window();
+    assert_eq!((window.phase, window.under), (Phase::Installing, calm));
+    world.app = Model::start(Some(world.app.save()));
+    world.doma.finish("job-2", JobState::Done, None);
+    world.doma.news.clear();
+    // The next one knows of nothing newer, and an old look isn't a reason to begin again.
+    world.doma.updates.checked = None;
+    world.mail = VecDeque::from([Told::Ready]);
+    world.settle();
+    let window = world.window();
+    assert_eq!((window.phase, window.rows.len()), (Phase::Done, 10));
+    assert_eq!(world.times(|ask| *ask == Ask::LookForUpdates), 0);
+    // And if it is replaced once more.
+    world.app = Model::start(Some(world.app.save()));
+    world.mail.push_back(Told::Ready);
+    world.settle();
+    assert_eq!(world.window().phase, Phase::Done);
+    // Whoever closes it has seen that.
+    world.app.close();
+    let saved = world.app.save();
+    world.doma.updates.checked = Some("2026-12-24T14:05:00Z".into());
+    world.app = Model::start(Some(saved));
+    world.mail.push_back(Told::Ready);
+    world.settle();
+    assert_eq!(world.window().phase, Phase::Nothing);
+    for saved in [serde_json::json!({ "taken": 7 }), serde_json::json!([])] {
+        assert_eq!(Model::start(Some(saved)).phase(), Phase::Starting);
+    }
 }
 
 #[test]
 fn an_update_that_another_window_began_shows_here_too() {
     let mut world = World::new(FakeDoma::new());
     world.doma.job("update");
-    world
-        .doma
-        .progress("job-1", 40, "Downloading, 52 MB of 130 MB");
-    world.settle();
-    let window = world.window();
-    assert_eq!((window.progress, window.stop), (Some(Some(40)), Some(true)));
-    assert!(!window.can_main && !window.can_check);
-    world.doma.finish("job-1", JobState::Cancelled, None);
-    world.settle();
-    let window = world.window();
-    assert_eq!((window.progress, window.stop), (None, None));
-    assert!(window.can_main);
-    // The other one goes on with it.
-    world.doma.job("update");
-    world.doma.finish("job-2", JobState::Done, None);
-    world.settle();
-    assert_eq!(world.times(&Ask::Build), 0);
+    world.progress("job-1", 12, "Downloading, 12 MB of 100 MB");
+    assert_eq!(world.window().phase, Phase::Downloading);
+    world.finish("job-1", JobState::Done, None);
+    // That one goes on with it.
+    assert_eq!(world.times(|ask| *ask == Ask::Build), 0);
+    assert_eq!(world.window().phase, Phase::Halfway);
 }
 
 #[test]
-fn versions_that_dont_work_together_say_why() {
-    let mut world = World::new(FakeDoma::new());
-    world.app.main();
-    world.settle();
-    let why = "The new Krita doesn't start:\n  it ended at once, with a crash";
-    world.doma.updates.trouble = Some(why.into());
-    let mut job = world.doma.jobs["job-1"].clone();
-    job.state = JobState::Failed;
-    job.error = Some(format!("The new versions don't work together yet. {why}"));
-    job.code = Some("not-together".into());
-    world.app.told(Told::JobChanged(Box::new(job)));
-    world.settle();
-    let note = "These didn't work together on this computer. The new Krita doesn't start: it ended at once, with a \
-                crash. Nothing has changed, and Update tries it again.";
-    let window = world.window();
-    assert_eq!((window.note.as_deref(), window.trouble), (Some(note), None));
-    assert_eq!((window.main, window.can_main), (Main::Update, true));
-
-    // Whoever opens another window sees that as well, and once other versions are found, it says nothing about those.
-    let mut again = World::new(world.doma);
-    assert_eq!(again.window().note.as_deref(), Some(note));
-    again.doma.updates.trouble = None;
-    again.mail.push_back(Told::Ready);
-    again.settle();
-    assert_eq!(again.window().note, None);
-}
-
-#[test]
-fn a_version_for_another_computer_only_says_so() {
-    let mut doma = FakeDoma::new();
-    for update in &mut doma.updates.list[..3] {
-        update.elsewhere = true;
-    }
-    let window = World::new(doma).window();
-    assert_eq!(
-        (window.rows[2].kind, window.can_main),
-        ("On the others", true)
+fn every_trouble_has_one_sentence_and_one_button() {
+    let after = |code: &str, error: &str, download: Option<u64>| {
+        let mut world = World::new(FakeDoma::new());
+        world.press(Button::Install);
+        world.doma.updates.download = download;
+        world.fail("job-1", code, error);
+        world.window()
+    };
+    let window = after(
+        "not-reachable",
+        "cache.nixos.org doesn't answer.",
+        Some(78_000_000),
     );
-    assert_eq!(window.rows[0].kind, "Security fix");
-    assert_eq!(window.note, None);
-}
-
-#[test]
-fn checking_looks_once_and_shows_the_result() {
-    let mut doma = FakeDoma::new();
-    let found = std::mem::take(&mut doma.updates);
-    let mut world = World::new(doma);
-    world.app.check();
-    world.app.check();
-    assert_eq!(world.window().under, "Checking");
-    assert!(!world.window().can_check);
-    world.settle();
-    assert_eq!(world.times(&Ask::LookForUpdates), 1);
-    world.doma.updates = found;
-    world.doma.finish("job-1", JobState::Done, None);
-    world.settle();
-    let window = world.window();
+    assert_eq!(window.title, "The download broke off");
     assert_eq!(
         window.under,
-        "Checked just now. All your computers get them."
+        ["Nothing has changed. What has arrived is kept, 78 MB are left."]
     );
-    assert_eq!(window.rows.len(), 10);
+    assert_eq!(
+        (window.buttons, window.link),
+        (vec![Button::TryAgain], None)
+    );
+    let window = after("disk-full", "There isn't enough room.", None);
+    assert_eq!(window.title, "The disk is full");
+    assert_eq!(window.link, Some(Link::Storage));
+    let window = after(
+        "not-together",
+        "The new versions don't work together yet. The new Krita doesn't start: no such option",
+        None,
+    );
+    assert_eq!(window.title, "The new versions don't work together yet");
+    assert_eq!(
+        window.under,
+        [
+            "The new Krita doesn't start: no such option.",
+            "Nothing has changed."
+        ]
+    );
+    let window = after(
+        "failed",
+        &"error: something with many words ".repeat(20),
+        None,
+    );
+    assert_eq!((window.phase, window.sign), (Phase::Failed, Sign::Error));
+    assert!(window.under[0].len() < 230 && window.under[0].ends_with('…'));
+
+    // Without a network, what was found last can't be had.
+    let mut world = World::found(|updates| {
+        updates.checked = Some("2026-12-21T18:20:00Z".into());
+    });
+    world.fail("job-1", "not-reachable", "github.com doesn't answer.");
+    let window = world.window();
+    assert_eq!((window.phase, window.sign), (Phase::Offline, Sign::Warning));
+    assert_eq!(window.under, ["Connect, then look again."]);
+    assert_eq!(window.looked, "Looked on Monday at 18:20");
+    assert_eq!(window.buttons, [Button::LookAgain]);
+    world.press(Button::LookAgain);
+    world.fail("job-2", "failed", "Nix isn't there.");
+    assert_eq!(world.window().phase, Phase::Ready, "it is still true");
 }
 
 #[test]
-fn without_a_network_the_last_result_stays() {
+fn a_doma_without_finished_programs_is_only_compiled_on_purpose() {
     let mut world = World::new(FakeDoma::new());
-    world.app.check();
-    world.settle();
-    world.doma.finish(
+    world.press(Button::Install);
+    world.doma.updates.compiles = true;
+    world.fail(
         "job-1",
-        JobState::Failed,
-        Some("There is no network. Connect and check again."),
+        "unfinished",
+        "Their finished programs aren't there yet.",
     );
-    world.settle();
     let window = world.window();
     assert_eq!(
-        window.trouble.as_deref(),
-        Some("There is no network. Connect and check again.")
+        (window.phase, &*window.title),
+        (Phase::Unfinished, "The new Doma isn't finished yet")
     );
-    assert_eq!((window.rows.len(), window.can_check), (10, true));
     assert_eq!(
-        window.under,
-        "Checked today 13:30. All your computers get them."
+        (window.buttons, window.link),
+        (vec![Button::LookAgain], Some(Link::Compile))
     );
-    world.app.check();
-    assert_eq!(world.window().trouble, None);
+    world.app.press(Button::Install);
+    world.settle();
+    assert_eq!(world.times(installs), 1, "there is no such button now");
+    world.app.follow(Link::Compile);
+    world.settle();
+    assert_eq!(world.times(installs), 2);
 }
 
 #[test]
-fn an_update_is_built_and_waits_for_the_owner() {
+fn a_failed_build_can_be_tried_again_or_taken_back() {
     let mut world = World::new(FakeDoma::new());
-    world.app.main();
-    world.app.main();
-    assert_eq!(world.window().title, "Getting the new versions");
-    assert_eq!(world.window().progress, Some(None));
+    world.press(Button::Install);
+    blender(&mut world.doma);
     world.settle();
-    assert_eq!(world.times(&Ask::Update), 1);
-    assert_eq!(
-        world.times(&Ask::Build),
-        0,
-        "the new versions aren't in the profile yet"
-    );
-    world.doma.finish("job-1", JobState::Done, None);
-    world.settle();
-    assert_eq!(world.times(&Ask::Build), 1);
-    world.doma.progress("job-2", 55, "Building");
-    world.settle();
+    world.finish("job-1", JobState::Done, None);
+    world.doma.job("build");
+    world.finish("job-2", JobState::Failed, Some("Blender doesn't build."));
     let window = world.window();
-    assert_eq!(
-        (window.title.as_str(), window.progress),
-        ("Building and testing", Some(Some(55)))
-    );
-    assert_eq!(window.rows.len(), 10, "still says what is coming");
-    assert!(!window.can_main);
-
-    world.doma.finish("job-2", JobState::Done, None);
-    world.settle();
-    let window = world.window();
-    assert_eq!(
-        (window.title.as_str(), window.main, window.can_main),
-        ("Ready to activate", Main::Activate, true)
-    );
-    assert_eq!(window.note, None);
-    assert_eq!(world.times(&Ask::Activate("sha256-job-2".into())), 0);
-
-    world.app.main();
-    assert_eq!(world.window().title, "Activating");
-    world.settle();
-    world.doma.finish("job-3", JobState::Done, None);
-    world.settle();
-    let window = world.window();
-    assert_eq!(
-        (window.title.as_str(), window.rows.len()),
-        ("Everything is up to date", 0)
-    );
+    assert_eq!(window.phase, Phase::BuildFailed);
+    assert_eq!(window.under, ["Blender doesn't build."]);
+    assert_eq!(window.buttons, [Button::TryAgain, Button::Undo]);
+    world.press(Button::TryAgain);
+    assert_eq!(world.window().phase, Phase::Installing);
+    world.finish("job-3", JobState::Done, None);
+    // This time the owner knows about Blender.
+    world.finish("job-4", JobState::Done, None);
+    assert_eq!(world.window().phase, Phase::Done);
 }
 
 #[test]
-fn a_late_answer_doesnt_build_twice() {
-    let mut world = World::new(FakeDoma::new());
-    world.app.main();
-    world.carry_out();
-    let late = world.mail.pop_front().expect("the answer");
-    world.doma.finish("job-1", JobState::Done, None);
-    world.settle();
-    world.app.told(late);
-    world.settle();
-    assert_eq!(world.times(&Ask::Build), 1);
-}
-
-#[test]
-fn a_failed_update_can_be_tried_again_or_taken_back() {
-    let mut world = World::new(FakeDoma::new());
-    world.app.main();
-    world.settle();
-    world.doma.finish("job-1", JobState::Done, None);
-    world.settle();
-    world.doma.finish(
-        "job-2",
-        JobState::Failed,
-        Some("Graphics 26.3.2 doesn't start on this computer."),
-    );
-    world.settle();
-    let window = world.window();
-    assert_eq!(
-        (window.title.as_str(), window.main, window.can_undo),
-        ("The update didn't work", Main::Retry, true)
-    );
-    assert_eq!(
-        window.trouble.as_deref(),
-        Some("Graphics 26.3.2 doesn't start on this computer.")
-    );
-    world.app.main();
-    assert_eq!(world.window().title, "Building and testing");
-    world.settle();
-    world.doma.finish("job-3", JobState::Failed, None);
-    world.settle();
-    world.app.undo();
-    world.settle();
-    assert_eq!(
-        world.times(&Ask::Open("history".into())),
-        1,
-        "it is committed"
-    );
-    assert_eq!(world.window().main, Main::Retry);
-    let uncommitted = doma_bus::types::Uncommitted {
-        id: "update".into(),
-        difference: world.doma.status.pending[0].difference.clone(),
-        files: vec!["flake.lock".into()],
-        when: None,
+fn the_titles_of_commits_say_how_many_more_there_are() {
+    let says = |more: Option<u64>| {
+        let mut doma = FakeDoma::new();
+        doma.setup.build = "https://github.com/darkcodi/doma-os#main".into();
+        doma.updates.news = Some(News {
+            version: None,
+            lines: vec!["Refuse import cycles".into()],
+            more,
+            page: None,
+        });
+        let window = World::new(doma).window();
+        let news = window.news.expect("what is new");
+        assert_eq!(window.origin, "The main branch");
+        assert_eq!((&*news.title, news.has_page), ("New in Doma", false));
+        news.more
     };
-    world.doma.status.uncommitted.push(uncommitted);
-    world.doma.news.push(Told::Changed);
-    world.settle();
-    world.app.undo();
-    world.settle();
-    assert_eq!(world.times(&Ask::Undo("update".into())), 1);
-    assert_eq!(world.window().main, Main::Update);
+    assert_eq!(says(Some(12)).as_deref(), Some("and 12 more"));
+    assert_eq!(says(None).as_deref(), Some("and more"));
+    assert_eq!(says(Some(0)), None);
+    // An update of apps alone has nothing to say about Doma.
+    let world = World::found(|updates| updates.list.retain(|update| update.name != "doma"));
+    assert_eq!(world.window().news, None);
 }
 
 #[test]
-fn an_update_that_cant_be_taken_changes_nothing() {
-    let mut world = World::new(FakeDoma::new());
-    world.doma.refuse.push_back((
-        |ask| *ask == Ask::Update,
-        Trouble::new(Kind::Refused, "The profile has a mistake."),
-    ));
-    world.app.main();
-    world.settle();
-    let window = world.window();
-    assert_eq!(
-        window.trouble.as_deref(),
-        Some("The profile has a mistake.")
-    );
-    assert_eq!((window.main, window.can_main), (Main::Update, true));
-    world.app.main();
-    world.settle();
-    world
-        .doma
-        .finish("job-1", JobState::Failed, Some("There is no network."));
-    world.settle();
-    assert_eq!(
-        world.window().trouble.as_deref(),
-        Some("There is no network.")
-    );
-    assert_eq!(world.times(&Ask::Build), 0);
-}
-
-#[test]
-fn what_else_takes_effect_is_named() {
-    let mut world = World::new(FakeDoma::new());
-    let blender = doma_profile::Change::AddApp {
-        app: "blender".into(),
-        computers: doma_profile::Computers::All,
-    };
-    world.doma.answer(&Ask::Apply(vec![blender]));
-    world.settle();
-    world.app.main();
-    world.settle();
-    world.doma.finish("job-1", JobState::Done, None);
-    world.settle();
-    world.doma.finish("job-2", JobState::Done, None);
-    world.settle();
-    assert_eq!(
-        world.window().note.as_deref(),
-        Some("Takes effect with it: Blender installed.")
-    );
-}
-
-#[test]
-fn a_selected_update_says_what_changes() {
-    let mut world = World::new(FakeDoma::new());
-    world.app.select(0);
-    assert_eq!(world.app.selected(), Some(0));
-    let note = world.window().note.expect("a sentence");
-    assert_eq!(
-        note,
-        "Closes a hole that let a web page read memory it shouldn't."
-    );
-    // Nobody has said what this one changes.
-    world.app.select(2);
-    assert_eq!(
-        world.window().note.as_deref(),
-        Some("Doma 1.0.1 comes in place of 1.0.")
-    );
-}
-
-#[test]
-fn the_way_back_leads_to_history() {
+fn every_link_leads_somewhere() {
     let mut world = World::new(FakeDoma::new());
     world.app.open_history();
+    world.app.open_origin();
+    world.app.open_page();
     world.settle();
-    assert_eq!(world.times(&Ask::Open("history".into())), 1);
+    let page = "https://github.com/darkcodi/doma-os/releases/tag/v1.0.1";
+    for ask in [
+        Ask::Open("history".into()),
+        Ask::OpenAt("about".into(), "doma:system/updates".into()),
+        Ask::OpenPage(page.into()),
+    ] {
+        assert_eq!(world.times(|asked| *asked == ask), 1, "{ask:?}");
+    }
+    world.doma.refuse.push_back((
+        |ask| matches!(ask, Ask::OpenPage(_)),
+        Trouble::new(Kind::NotFound, "No browser is installed here."),
+    ));
+    world.app.open_page();
+    world.settle();
+    assert_eq!(
+        world.app.alert().expect("bad news").text,
+        "No browser is installed here."
+    );
 }
 
 #[test]
@@ -562,17 +653,20 @@ fn an_update_during_a_visit_keeps_that_version_first() {
     let mut world = World::new(FakeDoma::new());
     world.doma.visit("Firefox and printing");
     world.settle();
-    world.app.main();
+    world.app.press(Button::Install);
     assert_eq!(world.app.question(), Some("Firefox and printing"));
     world.settle();
-    assert_eq!(world.times(&Ask::Update), 0);
+    assert_eq!(world.times(installs), 0);
     world.app.dismiss();
     assert_eq!(world.app.question(), None);
-    world.app.main();
+    world.app.press(Button::Install);
     world.app.keep_version();
     world.settle();
     assert_eq!(
-        (world.times(&Ask::KeepVersion), world.times(&Ask::Update)),
+        (
+            world.times(|ask| *ask == Ask::KeepVersion),
+            world.times(installs)
+        ),
         (1, 1)
     );
 }
@@ -580,61 +674,40 @@ fn an_update_during_a_visit_keeps_that_version_first() {
 #[test]
 fn a_service_that_vanishes_comes_back() {
     let mut world = World::new(FakeDoma::new());
-    world.app.check();
+    world.app.look();
     world.settle();
-    world.app.told(Told::Gone(Trouble::new(
-        Kind::Gone,
-        "Doma's profile service has stopped.",
-    )));
+    let gone = "Doma's profile service has stopped.";
+    world.app.told(Told::Gone(Trouble::new(Kind::Gone, gone)));
     let window = world.window();
     assert_eq!(
-        world.app.service_trouble(),
-        Some("Doma's profile service has stopped.")
+        (window.phase, window.under),
+        (Phase::Trouble, said(&[gone]))
     );
-    assert!(!window.can_main && !window.can_check);
-    assert_eq!(window.rows.len(), 10, "what was found is still true");
-    world.app.told(Told::Ready);
-    world.settle();
-    assert_eq!(world.app.service_trouble(), None);
-    assert!(world.window().can_main && world.window().can_check);
-}
-
-#[test]
-fn what_is_coming_is_still_known_after_a_restart() {
-    let mut world = World::new(FakeDoma::new());
-    world.app.main();
-    world.settle();
-    world.doma.finish("job-1", JobState::Done, None);
-    world.settle();
-    world.app = Model::start(Some(world.app.save()));
-    world.mail.push_back(Told::Ready);
-    world.settle();
     assert_eq!(
-        (world.window().title.as_str(), world.window().rows.len()),
-        ("Building and testing", 10)
+        (window.buttons, window.can_look),
+        (vec![Button::AskAgain], false)
     );
-    for saved in [serde_json::json!({ "taken": 7 }), serde_json::json!([])] {
-        assert_eq!(
-            Model::start(Some(saved)).window(&now()).title,
-            "Doma Update"
-        );
-    }
+    world.press(Button::AskAgain);
+    assert_eq!(world.window().phase, Phase::Ready);
 }
 
 #[test]
 fn times_are_said_as_people_say_them() {
+    let now: ZonedDateTime = "2026-12-24T14:05:00+01:00[Europe/Berlin]"
+        .parse()
+        .expect("a time");
     for (time, words) in [
-        ("2026-12-24T13:30:00+01:00", "today 13:30"),
-        ("2026-12-24T12:30:00Z", "today 13:30"),
-        ("2026-12-23T23:59:00+01:00", "yesterday 23:59"),
-        ("2026-12-21T08:05:00+01:00", "on Monday 08:05"),
+        ("2026-12-24T13:30:00+01:00", "today at 13:30"),
+        ("2026-12-24T12:30:00Z", "today at 13:30"),
+        ("2026-12-23T23:59:00+01:00", "yesterday at 23:59"),
+        ("2026-12-21T08:05:00+01:00", "on Monday at 08:05"),
         ("2026-12-12T08:05:00+01:00", "on 12 December"),
         ("2025-12-31T08:05:00+01:00", "on 31 December 2025"),
-        ("2026-12-25T00:05:00+01:00", "today 00:05"),
+        ("2026-12-25T00:05:00+01:00", "today at 00:05"),
     ] {
-        assert_eq!(when(time, &now()).as_deref(), Some(words), "{time}");
+        assert_eq!(when(time, &now).as_deref(), Some(words), "{time}");
     }
-    assert_eq!(when("nonsense", &now()), None);
+    assert_eq!(when("nonsense", &now), None);
 }
 
 #[test]
@@ -642,5 +715,5 @@ fn at_rest_nothing_is_asked() {
     let mut world = World::new(FakeDoma::new());
     let asked = world.doma.asked.len();
     world.settle();
-    assert_eq!((world.doma.asked.len(), world.app.asks().len()), (asked, 0));
+    assert_eq!(world.doma.asked.len(), asked);
 }

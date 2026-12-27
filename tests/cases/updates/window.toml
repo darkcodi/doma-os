@@ -1,6 +1,7 @@
-# docs/DESIGN.md, "Doma Update": the window is there at once, says how things are, and leads to History.
+# docs/DESIGN.md, "Doma Update": the window is there at once, says how things are, and leads to where Doma
+# comes from. It has no network here, so it can only say that it doesn't know what is new.
 schema = 1
-title = "Doma Update opens at once, and the version before is one click away"
+title = "Doma Update opens at once, looks by itself, and leads to where Doma comes from"
 fixture = "studio"
 
 [[step]]
@@ -10,14 +11,14 @@ wait-ready = true
 
 [[step]]
 do = "wait"
-target = { id = "updates.title" }
-timeout-ms = 10000
+target = { id = "updates.look-again" }
+timeout-ms = 20000
 
 [[step]]
 do = "click"
-target = { id = "updates.history" }
+target = { id = "updates.origin" }
 
 [[expect]]
 do = "wait"
-target = { window = "history", id = "history.title" }
+target = { window = "about", id = "about.build" }
 timeout-ms = 20000

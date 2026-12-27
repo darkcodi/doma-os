@@ -6,7 +6,8 @@ use crate::app::{Msg, Outside};
 use crate::service::{Ask, Kind, Reply, State, Told, Trouble};
 use crate::shelf::{App, Shelf};
 use doma_bus::types::{
-    Applied, Job, JobState, Pending, PendingState, Status, Uncommitted, Update, Updates, Version,
+    Applied, Job, JobState, News, Pending, PendingState, Status, Uncommitted, Update, Updates,
+    Version,
 };
 use doma_profile::{Activation, Change, Computers, Difference, Setup};
 use doma_toolkit::Cx;
@@ -207,6 +208,12 @@ pub struct FakeDoma {
     pub apps: BTreeMap<String, Vec<String>>,
     pub status: Status,
     pub updates: Updates,
+    /// Temporary folders with new files in them.
+    pub at_risk: Vec<String>,
+    /// What is activated only starts with the computer.
+    pub needs_restart: bool,
+    /// The changes that may take effect with the new versions. `None` if nobody has asked to install them.
+    installs: Option<Vec<String>>,
     pub jobs: BTreeMap<String, Job>,
     /// Everything it was asked, in order.
     pub asked: Vec<Ask>,
@@ -240,6 +247,9 @@ impl FakeDoma {
                 ..Status::default()
             },
             updates: FakeDoma::ten_updates(),
+            at_risk: Vec::new(),
+            needs_restart: false,
+            installs: None,
             jobs: BTreeMap::new(),
             asked: Vec::new(),
             refuse: VecDeque::new(),
@@ -277,8 +287,21 @@ impl FakeDoma {
                 ..Update::default()
             });
         Updates {
-            checked: Some("2026-12-24T13:30:00+01:00".into()),
+            checked: Some("2026-12-24T14:00:00Z".into()),
             list: list.collect(),
+            download: Some(130_000_000),
+            news: Some(News {
+                version: Some("1.0.1".into()),
+                lines: [
+                    "A folder can be kept from its own menu.",
+                    "Two apps can share the screen with one key.",
+                    "Search finds settings by what they were called before.",
+                ]
+                .map(String::from)
+                .into(),
+                more: Some(0),
+                page: Some("https://github.com/darkcodi/doma-os/releases/tag/v1.0.1".into()),
+            }),
             ..Updates::default()
         }
     }
@@ -329,6 +352,11 @@ impl FakeDoma {
             Ask::Try(_) => Ok(self.job("try-app")),
             Ask::LookForUpdates => Ok(self.job("look-for-updates")),
             Ask::Update => Ok(self.job("update")),
+            Ask::Install(known) => {
+                self.installs = Some(known.clone());
+                Ok(self.job("update"))
+            }
+            Ask::AtRisk => Ok(Reply::Paths(self.at_risk.clone())),
             Ask::Undo(id) => {
                 let place = self.status.uncommitted.iter().position(|u| u.id == *id);
                 let change = place.map(|place| self.status.uncommitted.remove(place));
@@ -357,8 +385,8 @@ impl FakeDoma {
                 self.finish(&id.clone(), JobState::Cancelled, None);
                 Ok(Reply::Done)
             }
-            Ask::Open(_) => Ok(Reply::Done),
-            Ask::Updates => Ok(Reply::Updates(self.updates.clone())),
+            Ask::Open(_) | Ask::OpenAt(..) | Ask::OpenPage(_) | Ask::Leave(_) => Ok(Reply::Done),
+            Ask::Updates => Ok(Reply::Updates(Box::new(self.updates.clone()))),
         }
     }
 
@@ -467,7 +495,7 @@ impl FakeDoma {
         };
         job.state = state;
         job.error = error.map(Into::into);
-        let job = job.clone();
+        let mut job = job.clone();
         match (job.kind.as_str(), state) {
             ("build", JobState::Done) => {
                 for pending in &mut self.status.pending {
@@ -482,12 +510,24 @@ impl FakeDoma {
                     pending.log = Some("error: builder failed\n".into());
                 }
             }
+            ("activate", JobState::Done) if self.needs_restart => {
+                for pending in &mut self.status.pending {
+                    pending.state = PendingState::NeedsRestart;
+                }
+            }
             ("activate", JobState::Done) => self.status.pending.clear(),
             ("look-for-updates", JobState::Done) => {
-                self.updates.checked = Some("2026-12-24T14:05:00+01:00".into());
+                self.updates.checked = Some("2026-12-24T14:05:00Z".into());
             }
             ("update", JobState::Done) => {
                 self.updates.list.clear();
+                let known = self.installs.take();
+                let is_known = |known: &Vec<String>| {
+                    let mut pending = self.status.pending.iter();
+                    pending.all(|pending| known.contains(&pending.difference.key))
+                };
+                let goes_on = known.as_ref().is_some_and(is_known);
+                let built = known.map(|_| "sha256-tried".to_owned());
                 self.status.pending.push(Pending {
                     difference: Difference {
                         key: "lock".into(),
@@ -501,9 +541,20 @@ impl FakeDoma {
                     error: None,
                     log: None,
                 });
+                if built.is_some() {
+                    for pending in &mut self.status.pending {
+                        pending.state = PendingState::Built;
+                        pending.snapshot.clone_from(&built);
+                    }
+                }
+                if goes_on && let Reply::Job(activation) = self.job("activate") {
+                    job.result = Some(serde_json::json!({"activate": activation.id}));
+                    self.news.push(Told::JobChanged(activation));
+                }
             }
             _ => {}
         }
+        self.jobs.insert(job.id.clone(), job.clone());
         self.news.push(Told::JobChanged(Box::new(job)));
         self.news.push(Told::Changed);
     }

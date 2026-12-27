@@ -1899,7 +1899,9 @@ name = "doma-updates-app"
 version = "0.2.0"
 dependencies = [
  "doma-bus",
+ "doma-changes",
  "doma-profile",
+ "doma-screens",
  "doma-software",
  "doma-toolkit",
  "jiff",

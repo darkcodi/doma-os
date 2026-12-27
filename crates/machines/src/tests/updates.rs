@@ -1,7 +1,7 @@
-//! An update from start to end, the way its owner does it: Updates looks for new versions and says in plain words what they
-//! change, and nothing else happens until the click on Update. That downloads them, builds the whole system with them and
-//! starts what is in it. Stop ends it, and everything is as before. Then Update again, Activate, and the version before is in
-//! History. At the end, versions that are older than Control Panel says go away, but never the way back.
+//! An update from start to end, the way its owner does it: Doma Update looks for new versions as soon as it opens, and says in
+//! plain words what they change. Nothing else happens until the click on Install. That downloads them, builds the whole system
+//! with them, starts what is in it and switches to it. Stop ends it, and everything is as before. Then Install again, and the
+//! version before is in History. At the end, versions that are older than Control Panel says go away, but never the way back.
 //!
 //! Only the internet is made up, see `nix/tests/lib/internet.nix`. Everything on Doma's side is what runs on every computer.
 
@@ -26,7 +26,7 @@ fn nixpkgs() -> String {
     text(&lock["nodes"]["nixpkgs"]["locked"]["rev"]).into()
 }
 
-/// What Updates has found.
+/// What Doma Update has found.
 fn found() -> Value {
     json(&amber("cat .local/state/doma/updates.json"))
 }
@@ -56,25 +56,25 @@ pub fn test() {
     close_page();
     assert_eq!((running(), foot()), (first.clone(), old_foot.clone()));
 
-    subtest("A check finds the new version, says what it changes, and downloads nothing but that");
+    subtest("The window looks by itself, says what is new, and downloads nothing but that");
     open_app("updates");
-    shows("updates", id("updates.title").is("name", "Not checked yet"));
-    click("updates", id("updates.check"));
     shows(
         "updates",
         id("updates.title")
-            .is("name", "1 security fix")
+            .is("name", "1 update is ready")
             .patience(PATIENCE),
     );
     shows(
         "updates",
-        id("updates.item.foot").is("value", fact("new-version")),
+        id("updates.under.1").is("name", "It is a security fix."),
     );
-    click("updates", id("updates.item.foot"));
     shows(
         "updates",
-        id("updates.note").is("name", "Closes a known security hole."),
+        id("updates.under.2").is("name", "A restart may be needed at the end."),
     );
+    click("updates", id("updates.details"));
+    let versions = format!("{} → {}", fact("old-version"), fact("new-version"));
+    shows("updates", id("updates.item.foot").is("value", versions));
     shows("updates", id("updates.install").is("disabled", false));
     photo("01-found");
     let found_first = found();
@@ -96,7 +96,7 @@ pub fn test() {
     let tried = "/home/amber/.local/state/doma/tried-update";
     machine().fail(format!("test -e {tried}"));
 
-    subtest("Update downloads it, builds the system and can be stopped");
+    subtest("Install downloads it, builds the system and can be stopped");
     click("updates", id("updates.install"));
     shows("updates", id("updates.stop").is("disabled", false));
     // Now Nix's own service is at work, for somebody who then goes away.
@@ -106,7 +106,10 @@ pub fn test() {
     photo("02-getting");
     assert!(downloads() > 0);
     click("updates", id("updates.stop"));
-    shows("updates", id("updates.title").is("name", "1 security fix"));
+    shows(
+        "updates",
+        id("updates.title").is("name", "1 update is ready"),
+    );
     shows("updates", id("updates.install").is("disabled", false));
     machine().wait_until_fails_within(works, Duration::from_secs(20));
     machine().fail(format!("test -e {tried}"));
@@ -116,41 +119,28 @@ pub fn test() {
         (&json!(false), &Value::Null, &foot_line["to"]),
         "{after}"
     );
-    assert_eq!(
-        (running(), nixpkgs()),
-        (first.clone(), old_revision.clone())
-    );
+    assert_eq!((running(), nixpkgs()), (first, old_revision.clone()));
     photo("03-stopped");
 
-    subtest(
-        "The next click goes on from there, tries it out and takes it, and Activate switches to it",
-    );
+    subtest("The next click goes on from there, and does everything up to the end");
     let before = downloads();
     click("updates", id("updates.install"));
     shows(
         "updates",
         id("updates.title")
-            .is("name", "Ready to activate")
-            .patience(3 * BUILD),
+            .is("name", "The updates are installed")
+            .patience(4 * BUILD),
     );
     assert_eq!(downloads(), before, "it was downloaded twice");
     assert_eq!(found()["tested"], true);
     let tried = machine().succeed(format!("readlink -f {tried}"));
     let tried = tried.trim();
-    assert_eq!((running(), nixpkgs()), (first, new_revision.clone()));
-    photo("04-ready");
-    click("updates", id("updates.activate"));
-    shows(
-        "updates",
-        id("updates.title")
-            .is("name", "Everything is up to date")
-            .patience(BUILD),
-    );
-    photo("05-up-to-date");
+    assert_eq!(nixpkgs(), new_revision);
+    photo("04-installed");
     let updated = running();
     assert_eq!(updated, tried, "it isn't the one that was tried out");
     assert_eq!(foot(), new_foot);
-    close("updates", id("updates.title"));
+    click("updates", id("updates.close"));
     assert_eq!(pending(), [""; 0]);
     commit("System update");
     open_app("foot");
@@ -164,7 +154,7 @@ pub fn test() {
         id("history.version.0").is("name", "System update"),
     );
     click("history", id("history.version.1"));
-    photo("06-history");
+    photo("05-history");
     click("history", id("history.go"));
     shows(
         "history",
@@ -172,7 +162,7 @@ pub fn test() {
     );
     machine().wait_until_succeeds_within(runs_foot(&old_foot), PATIENCE);
     assert_eq!(nixpkgs(), old_revision);
-    photo("07-before-the-update");
+    photo("06-before-the-update");
     click("history", id("history.return"));
     shows(
         "history",
@@ -211,7 +201,7 @@ pub fn test() {
     assert_eq!(generations(), before);
     click("settings", id("settings.sheet.1"));
     click("settings", id("settings.storage.versions"));
-    photo("08-days");
+    photo("07-days");
     click("settings", id("settings.storage.versions.1"));
     machine().wait_until_succeeds_within(
         "grep -Fx 'versions-days = 1' /home/amber/.config/doma/doma.toml",
@@ -233,7 +223,7 @@ pub fn test() {
         |versions: &BTreeMap<u32, (bool, bool)>| -> Vec<u32> { versions.keys().copied().collect() };
     let menu = boot_menu();
     assert_eq!(menu.keys().copied().collect::<Vec<_>>(), numbers(&after));
-    photo("09-tidy");
+    photo("08-tidy");
 
     subtest(
         "After starting the version before, the profile still has the newer one, and Doma shows the difference",
@@ -255,7 +245,7 @@ pub fn test() {
     assert_eq!(keys, ["services.remote-sign-in"]);
     click("taskbar", id("taskbar.changes"));
     shows("changes", id("changes.activate").is("disabled", false));
-    photo("10-side-by-side");
+    photo("09-side-by-side");
     // Nobody asked for it to be built again.
     assert_eq!(numbers(&generations()), numbers(&after));
     assert_eq!(running(), updated);

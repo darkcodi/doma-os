@@ -2,7 +2,8 @@
 //!
 //! With `DOMA_PICTURES=/some/folder`, every state is drawn into that folder to look at.
 
-use doma_bus::types::{JobState, PendingState};
+use doma_bus::types::JobState;
+use doma_screens::protocol::Node;
 use doma_software::fake::FakeDoma;
 use doma_software::service::{Ask, Kind, Services, Told, Trouble};
 use doma_toolkit::{Cx, Harness, Sender};
@@ -75,9 +76,13 @@ impl Window {
             self.app.repaint(&window).1 <= 2,
             "{name}: something changed and wasn't drawn"
         );
-        if let Some(folder) = std::env::var_os("DOMA_PICTURES") {
-            let path = std::path::Path::new(&folder).join(format!("updates-{name}.png"));
-            self.app.save_picture(path).expect("a picture");
+        for (scale, end) in [(1.5, "-150"), (1.0, "")] {
+            // Also looks for mistakes in the layout.
+            self.app.set_scale(scale);
+            if let Some(folder) = std::env::var_os("DOMA_PICTURES") {
+                let path = std::path::Path::new(&folder).join(format!("updates-{name}{end}.png"));
+                self.app.save_picture(path).expect("a picture");
+            }
         }
     }
 
@@ -95,82 +100,50 @@ impl Window {
         self.app.node("updates.title").name
     }
 
-    fn asked(&self, ask: &Ask) -> usize {
+    fn progress(&mut self, job: &str, percent: u8, text: &str) {
+        self.fake.doma(|doma| doma.progress(job, percent, text));
+        self.app.wait();
+    }
+
+    fn asked(&self, is_it: impl Fn(&Ask) -> bool) -> usize {
         self.fake
-            .doma(|doma| doma.asked.iter().filter(|asked| *asked == ask).count())
+            .doma(|doma| doma.asked.iter().filter(|asked| is_it(asked)).count())
     }
 }
 
-#[test]
-fn an_update_goes_in_by_clicking() {
-    let mut window = Window::open(FakeDoma::new());
-    window.picture("start");
-    assert_eq!(window.title(), "2 security fixes and 8 new versions");
-    assert_eq!(
-        window.app.node("updates.item.firefox").value.as_deref(),
-        Some("149.0.2")
-    );
-    let tick = window.app.node("updates.tick.firefox");
-    assert!(tick.checked == Some(true) && tick.disabled, "{tick:?}");
-    window.click("updates.item.firefox");
-    assert!(
-        window
-            .app
-            .node("updates.note")
-            .name
-            .starts_with("Closes a hole")
-    );
-    window.picture("note");
+/// The control that has the keyboard.
+fn focused(node: &Node) -> Option<String> {
+    match node.focused && !node.id.is_empty() {
+        true => Some(node.id.clone()),
+        false => node.children.iter().find_map(focused),
+    }
+}
 
-    window.click("updates.install");
-    window.finish("job-1", JobState::Done, None);
-    window
-        .fake
-        .doma(|doma| doma.progress("job-2", 55, "Building"));
-    window.app.wait();
-    assert_eq!(window.title(), "Building and testing");
-    assert_eq!(
-        window.app.node("updates.progress").value.as_deref(),
-        Some("55 %")
-    );
-    assert!(window.app.node("updates.install").disabled);
-    window.picture("building");
-    window.finish("job-2", JobState::Done, None);
-    window.picture("built");
-    window.click("updates.activate");
-    window.finish("job-3", JobState::Done, None);
-    assert_eq!(window.title(), "Everything is up to date");
-    window.picture("done");
+fn installs(ask: &Ask) -> bool {
+    matches!(ask, Ask::Install(_))
 }
 
 #[test]
-fn a_restart_is_announced_before_the_click() {
+fn an_update_goes_in_with_one_click() {
     let mut window = Window::open(FakeDoma::new());
-    // What the selected line says comes after it.
-    window.click("updates.item.firefox");
+    window.picture("ready");
+    assert_eq!(window.title(), "10 updates are ready");
     window.click("updates.install");
+    window.progress("job-1", 40, "Downloading, 52 MB of 130 MB");
+    assert_eq!(window.title(), "Downloading the updates");
+    assert_eq!(
+        window.app.node("updates.progress").value.as_deref(),
+        Some("40 %")
+    );
+    window.picture("downloading");
     window.finish("job-1", JobState::Done, None);
-    let why = "It needs a restart, because the kernel is new.";
-    window
-        .fake
-        .doma(|doma| doma.status.restart = Some(why.into()));
+    assert!(window.app.node("updates.stop").disabled);
+    window.picture("switching");
     window.finish("job-2", JobState::Done, None);
-    assert_eq!(window.title(), "Ready to activate");
-    let note = window.app.node("updates.note").name;
-    assert!(note.starts_with(&format!("{why} Closes")), "{note}");
-    window.picture("needs-restart");
-
-    window.fake.doma(|doma| {
-        doma.status.pending[0].state = PendingState::NeedsRestart;
-        doma.status.restart = None;
-    });
-    window.fake.tell(Told::Changed);
-    window.app.wait();
-    assert_eq!(window.title(), "Almost done");
-    let note = window.app.node("updates.note").name;
-    let finishes = "Ready. The next restart finishes it. Closes";
-    assert!(note.starts_with(finishes), "{note}");
-    window.picture("waits");
+    assert_eq!(window.title(), "The updates are installed");
+    window.picture("done");
+    window.click("updates.close");
+    assert!(window.app.has_quit());
 }
 
 #[test]
@@ -178,44 +151,125 @@ fn everything_works_from_the_keyboard() {
     let mut window = Window::open(FakeDoma::new());
     window.app.press("Return");
     window.app.wait();
-    assert_eq!(window.asked(&Ask::Update), 1);
-
-    let mut window = Window::open(FakeDoma::new());
-    window.app.press("Tab");
-    window.app.press("space");
+    assert_eq!(window.asked(installs), 1);
+    window.progress("job-1", 40, "Downloading, 52 MB of 130 MB");
+    // Whoever presses Escape or Return means something else than Stop.
+    window.app.press("Return");
     window.app.wait();
-    assert_eq!(
-        window.asked(&Ask::LookForUpdates),
-        1,
-        "the first control is Check now"
-    );
+    assert_eq!(window.asked(|ask| matches!(ask, Ask::Cancel(_))), 0);
+
+    let mut doma = FakeDoma::new();
+    doma.needs_restart = true;
+    let mut window = Window::open(doma);
+    let mut reached = Vec::new();
+    for _ in 0..12 {
+        reached.extend(focused(&window.app.tree()));
+        window.app.press("Tab");
+    }
+    for id in [
+        "updates.install",
+        "updates.check",
+        "updates.origin",
+        "updates.news",
+        "updates.details",
+    ] {
+        assert!(
+            reached.iter().any(|reached| reached == id),
+            "{id}: {reached:?}"
+        );
+    }
+    window.click("updates.install");
+    window.finish("job-1", JobState::Done, None);
+    window.finish("job-2", JobState::Done, None);
+    window.picture("restart");
+    window.app.press("Return");
+    window.app.wait();
+    assert_eq!(window.asked(|ask| *ask == Ask::Leave("restart".into())), 1);
+    window.app.press("Escape");
+    window.app.wait();
+    assert!(window.app.has_quit(), "later");
 }
 
 #[test]
-fn checking_and_failing_have_words() {
-    let mut window = Window::open(FakeDoma::new());
-    window.click("updates.check");
-    assert_eq!(window.app.node("updates.under").name, "Checking");
-    window.picture("checking");
-    window.finish(
-        "job-1",
-        JobState::Failed,
-        Some("There is no network. Connect and check again."),
-    );
-    window.picture("offline");
+fn the_details_fold_out_and_scroll() {
+    let mut doma = FakeDoma::new();
+    doma.updates.list[1].title = "Something with a name that is much too long for its line".into();
+    doma.updates.list[1].to = "2026.12.24-1-gdeadbeef-unstable".into();
+    doma.updates.list[2].download = Some(130_000_000);
+    let mut window = Window::open(doma);
+    assert!(!window.app.has("updates.item.firefox"));
+    let low = window.app.size_of("updates").1;
+    window.click("updates.details");
+    assert!(window.app.size_of("updates").1 > low + 100.0);
+    window.picture("details");
+    window.click("updates.item.firefox");
+    window.app.press("End");
+    window.app.wait();
+    assert!(window.app.has("updates.item.ffmpeg"), "the last one");
+    window.picture("details-end");
     window.click("updates.history");
-    assert_eq!(window.asked(&Ask::Open("history".into())), 1);
+    assert_eq!(window.asked(|ask| *ask == Ask::Open("history".into())), 1);
+    // It is how somebody likes it.
+    window.app.restart();
+    window.app.wait();
+    assert!(window.app.has("updates.item.firefox"));
+    window.click("updates.details");
+    assert_eq!(window.app.size_of("updates").1, low);
+}
 
-    window.click("updates.install");
-    window.finish("job-2", JobState::Done, None);
-    window.finish(
-        "job-3",
-        JobState::Failed,
-        Some("Graphics 26.3.2 doesn't start on this computer. Nothing has changed."),
+#[test]
+fn looking_and_every_trouble_have_words() {
+    let mut doma = FakeDoma::new();
+    doma.updates.checked = Some("2026-12-21T18:20:00Z".into());
+    let mut window = Window::open(doma);
+    window.progress("job-1", 50, "Looking for new versions");
+    window.picture("looking");
+    let fail = |window: &mut Window, job: &str, code: &str, text: &str| {
+        let code = Some(code.to_owned());
+        window
+            .fake
+            .doma(|doma| doma.jobs.get_mut(job).unwrap().code = code);
+        window.finish(job, JobState::Failed, Some(text));
+    };
+    fail(
+        &mut window,
+        "job-1",
+        "not-reachable",
+        "github.com doesn't answer.",
     );
-    window.picture("failed");
-    assert!(window.app.has("updates.undo") && window.app.has("updates.retry"));
+    assert_eq!(window.title(), "There is no network");
+    window.picture("offline");
+    window.click("updates.look-again");
+    window.fake.doma(|doma| doma.updates.list.clear());
+    window.finish("job-2", JobState::Done, None);
+    assert_eq!(window.title(), "Doma is up to date");
+    window.picture("nothing");
 
+    let troubles = [
+        ("not-reachable", "broke-off"),
+        ("disk-full", "full"),
+        ("not-together", "not-together"),
+        ("failed", "failed"),
+    ];
+    for (code, picture) in troubles {
+        let mut window = Window::open(FakeDoma::new());
+        window.click("updates.install");
+        let long = "The new Krita doesn't start: error: builder for krita-5.3.0.drv failed with exit code 2; \
+                    last 25 log lines: error: builder for krita-5.3.0.drv failed with exit code 2";
+        fail(&mut window, "job-1", code, &long.repeat(3));
+        window.picture(picture);
+        window.click("updates.retry");
+        assert_eq!(window.asked(installs), 2);
+    }
+
+    let mut doma = FakeDoma::new();
+    doma.updates.compiles = true;
+    let mut window = Window::open(doma);
+    window.picture("unfinished");
+    window.click("updates.compile");
+    assert_eq!(window.asked(installs), 1);
+
+    let mut window = Window::open(FakeDoma::new());
     window.fake.tell(Told::Gone(Trouble::new(
         Kind::Gone,
         "Doma's profile service has stopped. It starts again by itself.",
@@ -223,79 +277,57 @@ fn checking_and_failing_have_words() {
     window.app.wait();
     window.picture("gone");
     window.click("updates.try-again");
-    assert!(!window.app.has("updates.service"));
+    assert!(window.app.has("updates.install"));
 }
 
 #[test]
-fn a_visit_asks_first() {
+fn what_else_takes_effect_is_said_before_the_click() {
+    let mut doma = FakeDoma::new();
+    doma.answer(&Ask::Apply(vec![doma_profile::Change::AddApp {
+        app: "blender".into(),
+        computers: doma_profile::Computers::All,
+    }]));
+    doma.updates.restart = Some("It needs a restart, because the kernel is new.".into());
+    doma.updates.download = None;
+    doma.updates.at_least = Some(168_000_000);
+    if let Some(news) = &mut doma.updates.news {
+        news.version = None;
+        news.more = Some(12);
+        news.lines = vec!["Say of a fingerprint reader without a driver that nothing is broken, and call Validity by its short name".into(); 5];
+    }
+    let mut window = Window::open(doma);
+    window.picture("most-words");
+    assert_eq!(
+        window.app.node("updates.under.3").name,
+        "Your other changes take effect with it: Blender installed."
+    );
+}
+
+#[test]
+fn questions_come_in_a_window_of_their_own() {
     let mut window = Window::open(FakeDoma::new());
     window.fake.doma(|doma| doma.visit("Firefox and printing"));
     window.app.wait();
     window.click("updates.install");
     window.picture("visit");
     window.click("alert.keep-this-version");
-    assert_eq!(
-        (window.asked(&Ask::KeepVersion), window.asked(&Ask::Update)),
-        (1, 1)
-    );
-}
+    assert_eq!(window.asked(|ask| *ask == Ask::KeepVersion), 1);
+    assert_eq!(window.asked(installs), 1);
 
-#[test]
-fn long_names_and_small_windows_look_right() {
     let mut doma = FakeDoma::new();
-    doma.updates.list[1].title =
-        "Something with a name that is much too long for its column".into();
-    doma.updates.list[1].to = "2026.12.24-1-gdeadbeef-unstable".into();
+    doma.needs_restart = true;
+    doma.at_risk = vec!["~/Scratch".into()];
     let mut window = Window::open(doma);
-    window.app.resize("updates", 440.0, 300.0);
-    window.picture("small");
-}
-
-#[test]
-fn a_doma_that_would_be_compiled_says_so() {
-    let mut doma = FakeDoma::new();
-    doma.updates.compiles = true;
-    let mut window = Window::open(doma);
-    let note = window.app.node("updates.note").name;
-    assert!(note.ends_with("which takes long."), "{note}");
-    assert!(!window.app.node("updates.install").disabled);
-    window.picture("compiles");
-}
-
-#[test]
-fn an_update_on_its_way_has_a_button_that_stops_it() {
-    let mut doma = FakeDoma::new();
-    doma.updates.download = Some(130_000_000);
-    let mut window = Window::open(doma);
-    window.picture("size");
-    assert!(!window.app.has("updates.stop"));
     window.click("updates.install");
-    window
-        .fake
-        .doma(|doma| doma.progress("job-1", 40, "Downloading, 52 MB of 130 MB"));
+    window.finish("job-1", JobState::Done, None);
+    window.finish("job-2", JobState::Done, None);
+    window.click("updates.restart");
+    window.picture("at-risk");
+    // Return doesn't erase anything.
+    window.app.press("Return");
     window.app.wait();
-    window.picture("getting");
-    assert!(!window.app.node("updates.stop").disabled);
-    // Somebody who presses Escape means something else.
-    window.app.press("Escape");
-    assert!(window.app.has("updates.stop"));
-    window.click("updates.stop");
-    assert!(!window.app.has("updates.stop"));
-    assert!(!window.app.node("updates.install").disabled);
-}
-
-#[test]
-fn a_long_reason_has_room() {
-    let mut doma = FakeDoma::new();
-    let why = "error: builder for krita-5.3.0.drv failed with exit code 2;\n  last 25 log lines:\n";
-    doma.updates.trouble = Some(why.repeat(9));
-    let mut window = Window::open(doma);
-    let note = window.app.node("updates.note").name;
-    assert!(
-        note.contains("on this computer. error: builder for krita")
-            && note.ends_with("Update tries it again."),
-        "{note}"
-    );
-    assert!(!window.app.node("updates.install").disabled);
-    window.picture("not-together");
+    assert_eq!(window.asked(|ask| matches!(ask, Ask::Leave(_))), 0);
+    window.click("updates.restart");
+    window.click("alert.restart");
+    assert_eq!(window.asked(|ask| *ask == Ask::Leave("restart".into())), 1);
 }

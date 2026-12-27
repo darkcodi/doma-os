@@ -1,9 +1,9 @@
 //! Doma Update as an app: carries out what the model wants, and shows what it says.
 
-use crate::model::Model;
+use crate::model::{Button, Link, Model};
 use crate::view;
 use doma_software::service::{Ask, Services, Told};
-use doma_toolkit::{App, AppInfo, Columns, Cx, Event, Start, View, ViewCx, What, WindowSpec};
+use doma_toolkit::{App, AppInfo, Cx, Event, Start, View, ViewCx, What, WindowSpec};
 
 pub const APP: AppInfo = AppInfo {
     id: "updates",
@@ -58,7 +58,6 @@ impl Outside for Desktop {
 
 pub struct UpdatesApp {
     pub(crate) model: Model,
-    pub(crate) columns: Columns,
     outside: Box<dyn Outside>,
 }
 
@@ -70,14 +69,18 @@ impl UpdatesApp {
 
     /// With other services, for tests.
     pub fn with(outside: impl Outside, start: Start, cx: &mut Cx<Msg>) -> UpdatesApp {
-        let columns = start.saved.as_ref().map(|saved| &saved["columns"]);
         let mut app = UpdatesApp {
-            columns: view::columns().restored(columns.unwrap_or_default()),
             model: Model::start(start.saved),
             outside: Box::new(outside),
         };
         app.outside.listen(cx);
         app
+    }
+
+    /// The next window begins from the beginning. One that is only replaced goes on where this one was.
+    fn close(&mut self, cx: &mut Cx<Msg>) {
+        self.model.close();
+        cx.quit();
     }
 
     fn carry_out(&mut self, cx: &mut Cx<Msg>) {
@@ -100,28 +103,46 @@ impl App for UpdatesApp {
 
     fn event(&mut self, event: Event, cx: &mut Cx<Msg>) {
         let model = &mut self.model;
+        let button = |id: &str| {
+            const ALL: [Button; 10] = [
+                Button::Install,
+                Button::Stop,
+                Button::Finish,
+                Button::TryAgain,
+                Button::LookAgain,
+                Button::AskAgain,
+                Button::Undo,
+                Button::Restart,
+                Button::Later,
+                Button::Close,
+            ];
+            ALL.into_iter()
+                .find(|button| view::button_of(*button).0 == id)
+        };
         match (event.id.as_str(), &event.what) {
-            ("", What::Close) if event.window == view::MAIN => return cx.quit(),
             ("", What::Close | What::Cancel) if event.window == view::QUESTION => model.dismiss(),
+            ("", What::Close | What::Cancel) if event.window == view::ALERT => model.answer(""),
+            (id, What::Activate) if event.window == view::ALERT => model.answer(id),
+            ("", What::Close | What::Cancel) => return self.close(cx),
             (view::LIST, What::Select(selection)) => {
                 if let Some(row) = selection.lead {
                     model.select(row);
                 }
             }
-            (view::LIST, What::Columns(columns)) => self.columns = columns.clone(),
-            ("updates.close", What::Activate) => return cx.quit(),
-            ("updates.about", What::Activate) => model.open_about(),
-            ("updates.check", What::Activate) => model.check(),
-            ("updates.stop", What::Activate) => model.stop(),
-            (
-                "updates.install" | "updates.build" | "updates.activate" | "updates.retry",
-                What::Activate,
-            ) => model.main(),
-            ("updates.undo", What::Activate) => model.undo(),
+            ("updates.details", What::Activate) => model.fold(),
+            ("updates.check", What::Activate) => model.look(),
+            ("updates.compile", What::Activate) => model.follow(Link::Compile),
+            ("updates.storage", What::Activate) => model.follow(Link::Storage),
+            ("updates.news", What::Activate) => model.open_page(),
+            ("updates.origin", What::Activate) => model.open_origin(),
             ("updates.history", What::Activate) => model.open_history(),
-            ("updates.try-again", What::Activate) => model.try_service_again(),
             ("alert.cancel", What::Activate) => model.dismiss(),
             ("alert.keep-this-version", What::Activate) => model.keep_version(),
+            (id, What::Activate) => match button(id) {
+                Some(Button::Later | Button::Close) => return self.close(cx),
+                Some(button) => model.press(button),
+                None => {}
+            },
             _ => {}
         }
         self.carry_out(cx);
@@ -132,6 +153,7 @@ impl App for UpdatesApp {
             Msg::Connected(services) => self.outside.connected(*services),
             Msg::Told(told) => self.model.told(told),
         }
+        self.model.look_once(cx.now());
         self.carry_out(cx);
     }
 
@@ -141,8 +163,6 @@ impl App for UpdatesApp {
     }
 
     fn save(&self) -> serde_json::Value {
-        let mut saved = self.model.save();
-        saved["columns"] = self.columns.saved();
-        saved
+        self.model.save()
     }
 }

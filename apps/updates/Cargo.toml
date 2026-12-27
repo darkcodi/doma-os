@@ -20,6 +20,9 @@ path = "src/main.rs"
 
 [dependencies]
 doma-bus.workspace = true
+# The questions before a restart.
+doma-changes = { path = "../changes" }
+doma-profile.workspace = true
 # How an app talks to the profile service, and how a change becomes a part of the running system.
 doma-software = { path = "../software" }
 doma-toolkit.workspace = true
@@ -28,4 +31,4 @@ serde.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
-doma-profile.workspace = true
+doma-screens = { workspace = true, default-features = false }

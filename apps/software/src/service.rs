@@ -4,7 +4,7 @@
 //! when there is something to tell. [`Services::listen`] passes on what happens by itself.
 
 use doma_bus::types::{Applied, Job, JobState, Status, Updates};
-use doma_bus::{ProfileProxy, SessionProxy};
+use doma_bus::{ProfileProxy, SessionProxy, handler};
 use doma_profile::{Change, Setup};
 use futures_util::StreamExt;
 use serde::de::DeserializeOwned;
@@ -40,6 +40,16 @@ pub enum Ask {
     Updates,
     LookForUpdates,
     Update,
+    /// Like [`Ask::Update`], and activates them. The keys are those of the changes that the owner knows to take effect with it.
+    Install(Vec<String>),
+    /// Opens one of Doma's own apps at a place in it.
+    OpenAt(String, String),
+    /// Shows a page on the web in the browser.
+    OpenPage(String),
+    /// Temporary folders with new files in them.
+    AtRisk,
+    /// `restart` or `restart-anyway`.
+    Leave(String),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -48,7 +58,8 @@ pub enum Reply {
     Applied(Applied),
     /// Work has begun, or is over already.
     Job(Box<Job>),
-    Updates(Updates),
+    Updates(Box<Updates>),
+    Paths(Vec<String>),
     Done,
 }
 
@@ -264,6 +275,30 @@ impl Services {
                     .await?
             }
             Ask::Update => self.started("update", profile.update()).await?,
+            Ask::Install(known) => {
+                let install = profile.install_updates(known.clone());
+                self.started("update", install).await?
+            }
+            Ask::OpenAt(app, place) => {
+                self.session.open(app, &[place], "").await?;
+                Reply::Done
+            }
+            Ask::OpenPage(address) => {
+                let browser = tokio::task::spawn_blocking(|| handler::find(handler::WEB)).await;
+                let browser = browser.ok().flatten().ok_or_else(|| {
+                    Trouble::new(
+                        Kind::NotFound,
+                        format!("No browser is installed here. The page is {address}."),
+                    )
+                })?;
+                self.session.open(&browser, &[address], "").await?;
+                Reply::Done
+            }
+            Ask::AtRisk => Reply::Paths(profile.at_risk().await?),
+            Ask::Leave(how) => {
+                self.session.leave(how).await?;
+                Reply::Done
+            }
             Ask::Job(id) => Reply::Job(Box::new(read(&profile.job(id).await?)?)),
             Ask::Undo(change) => {
                 profile.undo(change).await?;
@@ -281,7 +316,7 @@ impl Services {
                 self.session.open(app, &[], "").await?;
                 Reply::Done
             }
-            Ask::Updates => Reply::Updates(read(&profile.updates().await?)?),
+            Ask::Updates => Reply::Updates(Box::new(read(&profile.updates().await?)?)),
         })
     }
 

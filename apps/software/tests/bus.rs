@@ -181,7 +181,7 @@ async fn every_question_reaches_its_method() {
     let updates = FakeDoma::ten_updates();
     assert_eq!(
         reply(&services, Ask::Updates).await,
-        Ok(Reply::Updates(updates))
+        Ok(Reply::Updates(updates.into()))
     );
 }
 
