@@ -5,9 +5,10 @@ use crate::model::{Button, Detail, DialogView, Going, Row, TrialView};
 use crate::parts;
 use crate::pictures::Source;
 use doma_toolkit::{
-    Align, Fit, Icon, Kit, List, Look, Menu, MenuItem, Paint, Part, RichText, Selection, Type,
-    View, ViewCx, WindowSpec, alert, button, check_box, column, form, icon_as, image, item_name,
-    label, menu_bar, paragraph, row, scroll, search_field, separator, spacer, tabs, text,
+    Align, Fit, Icon, Justify, Kit, List, Look, Menu, MenuItem, Paint, Part, RichText, Selection,
+    Type, View, ViewCx, WindowSpec, alert, button, check_box, column, form, icon_as, image,
+    item_name, label, menu_bar, paragraph, row, scroll, search_field, separator, spacer, tabs,
+    text,
 };
 use std::path::PathBuf;
 
@@ -283,24 +284,19 @@ fn detail(software: &Software, detail: &Detail, cx: &ViewCx) -> View {
         "Try runs it once and throws its settings away.",
     )
     .rigid();
-    let all = column(
-        [heading, buttons]
-            .into_iter()
-            .chain(trouble)
-            .chain(trial)
-            .chain(going)
-            .chain(shot)
-            .chain(about)
-            .chain([facts, spacer(), hint]),
-    )
-    .gap(sizes.detail_gap);
-    // As it opens, everything fits. In a smaller window it has to scroll.
-    let [_, height] = cx.look().size.open.software;
-    if cx.window_size().1 < height {
-        scroll("software.detail", all).bar_when_needed()
-    } else {
-        all.clip()
-    }
+    // As it opens, everything about most apps fits. A long text, or a smaller window, makes it scroll.
+    let rest = std::iter::once(buttons)
+        .chain(trouble)
+        .chain(trial)
+        .chain(going)
+        .chain(shot)
+        .chain(about)
+        .chain([facts, spacer(), hint]);
+    // All of it is directly in there, because the picture only gives way to what is beside it.
+    scroll("software.detail", heading)
+        .children(rest)
+        .gap(sizes.detail_gap)
+        .bar_when_needed()
 }
 
 /// From the profile into the running system, step by step.
@@ -317,9 +313,11 @@ fn going(going: &Going, _: &ViewCx) -> View {
     match going {
         Going::Working { text, percent } => section(vec![
             row([
-                state(text, "working").grow(),
-                parts::percent("software.progress", text, *percent),
+                state(text, "working").rigid(),
+                // In a narrow window, the bar gives way and not the word.
+                parts::percent("software.progress", text, *percent).share(0.0),
             ])
+            .justify(Justify::Between)
             .gap(8.0),
         ]),
         Going::Waiting => section(vec![
@@ -357,11 +355,13 @@ fn going(going: &Going, _: &ViewCx) -> View {
             let mut lines = vec![
                 state(reason, "failed").wrapped().ink(Paint::No),
                 row([
-                    spacer(),
                     button("software.undo", "Undo"),
                     button("software.retry", "Retry").on_return(),
                 ])
-                .gap(8.0),
+                .justify(Justify::End)
+                .gap(8.0)
+                .line_gap(6.0)
+                .wrap(),
             ];
             // The end of a log says what went wrong.
             let log = log.as_deref().unwrap_or_default().trim_end();
