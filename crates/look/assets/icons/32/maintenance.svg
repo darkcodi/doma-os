@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+<defs><linearGradient id="maintenance-32-1" x2="1" y2="1"><stop stop-color="#FFFFFF"/><stop offset="0.5" stop-color="#FFFFFF"/><stop offset="1" stop-color="#D5E0F0"/></linearGradient><linearGradient id="maintenance-32-2" x2="1" y2="1"><stop offset="0.46" stop-color="#7F93B5"/><stop offset="0.54" stop-color="#1C2740"/></linearGradient><linearGradient id="maintenance-32-3" x2="1" y2="0"><stop stop-color="#8FC0F2"/><stop offset="0.5" stop-color="#2F62B8"/><stop offset="1" stop-color="#1D4699"/></linearGradient><linearGradient id="maintenance-32-4" x2="1" y2="0"><stop stop-color="#FFE08A"/><stop offset="0.5" stop-color="#F0B429"/><stop offset="1" stop-color="#B27A10"/></linearGradient><linearGradient id="maintenance-32-5" x2="1" y2="0"><stop stop-color="#A6E3A0"/><stop offset="0.5" stop-color="#3E9B46"/><stop offset="1" stop-color="#1F6B2A"/></linearGradient><linearGradient id="maintenance-32-6" gradientUnits="userSpaceOnUse" x1="-2" y1="0" x2="2" y2="0"><stop stop-color="#FFFFFF"/><stop offset="0.45" stop-color="#C3CFDB"/><stop offset="1" stop-color="#5F738B"/></linearGradient><linearGradient id="maintenance-32-7" gradientUnits="userSpaceOnUse" x1="-3.5" y1="0" x2="3.5" y2="0"><stop stop-color="#FFF0B8"/><stop offset="0.45" stop-color="#F0B429"/><stop offset="1" stop-color="#9C6E12"/></linearGradient></defs>
+<path d="M1.5 2.5H26.500V25.500H1.500Z" fill="url(#maintenance-32-1)" stroke="url(#maintenance-32-2)"/>
+<path d="M2.500 25V3.500H26" fill="none" stroke="#FFFFFF"/>
+<path d="M5 7.500H24M5 11.500H24M5 15.500H24M5 19.500H24" fill="none" stroke="#D5E0F0"/>
+<path d="M6.500 14.500H10.500V22.500H6.500Z" fill="url(#maintenance-32-3)" stroke="#0A246A"/>
+<path d="M12.500 10.500H16.500V22.500H12.500Z" fill="url(#maintenance-32-4)" stroke="#6B4A08"/>
+<path d="M18.500 6.500H22.500V22.500H18.500Z" fill="url(#maintenance-32-5)" stroke="#0E3A16"/>
+<path d="M4.500 5V22.500H24" fill="none" stroke="#52667C"/>
+<g transform="translate(20.500 20.500) rotate(-45)"><path d="M-1.500 -12.500H1.500V1H-1.500Z" fill="url(#maintenance-32-6)" stroke="#1C2633" stroke-linejoin="round"/>
+<path d="M-3.200 1.500L-2 .5H2L3.200 1.500V11.500L1.800 13.500H-1.800L-3.200 11.500Z" fill="url(#maintenance-32-7)" stroke="#4A3305" stroke-linejoin="round"/>
+<path d="M-1.200 3V11M1.200 3V11" fill="none" stroke="#9C6E12"/></g>
+</svg>

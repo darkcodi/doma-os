@@ -49,7 +49,7 @@ fn there_is_an_icon_for_everything_the_apps_show() {
         file text note toml image video audio sheet table pdf document slides model archive key-file key font program \
         disk-image code web bundle calendar mail \
         usb sd-card disc drive disk storage laptop display displays phone tablet headphones speaker sound microphone \
-        keyboard mouse gamepad printer print camera battery network computers \
+        keyboard mouse gamepad printer print camera battery network internet maintenance computers \
         doma about app apps recent window preview software settings history updates share changes search installer \
         wifi bluetooth time appearance shortcuts services git person lock shutdown restart sleep sign-out cleared package \
         info question warning warn error notifications sum \
