@@ -1,6 +1,6 @@
 //! What comes out of a machine, line by line: its console, and the answers of its shell.
 //!
-//! A thread reads all the time. QEMU throws away what a console says while nobody listens.
+//! A thread reads all the time, because QEMU throws away what a console says while nobody listens.
 
 use std::io::{BufRead, BufReader, Read};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};

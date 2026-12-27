@@ -162,14 +162,11 @@ pub fn run(tests: &[(&str, fn())]) -> ExitCode {
         let trace = Backtrace::force_capture().to_string();
         let ours = trace
             .lines()
-            .filter_map(|line| line.trim().strip_prefix("at "));
-        for place in ours
-            .filter(|line| line.contains("machines/src/") && !line.contains("machines/src/run.rs"))
-        {
-            println!("  at {place}");
-        }
-        // The last thing that anybody sees.
-        *PROBLEM.lock().unwrap_or_else(PoisonError::into_inner) = problem.to_string();
+            .filter_map(|line| Some(line.split_once("crates/machines/src/")?.1))
+            .filter(|place| !place.starts_with("run.rs") && !place.starts_with("main.rs"));
+        let places: Vec<&str> = ours.collect();
+        let mut known = PROBLEM.lock().unwrap_or_else(PoisonError::into_inner);
+        *known = format!("{problem}\nThe way there: {}", places.join(", "));
     }));
     let done = panic::catch_unwind(|| {
         prepare(Path::new(plan), Path::new(pictures));

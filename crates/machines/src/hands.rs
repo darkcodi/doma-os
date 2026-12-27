@@ -90,7 +90,8 @@ pub fn screen_of(user: &str, step: Value, patience: Duration) -> Value {
     let mut answer = json(&machine().succeed_within(command, patience));
     if answer["ok"] != true {
         machine().screenshot("99-what-was-wrong");
-        panic!("{:.4000}", format!("{:#}", answer["failure"]));
+        let failure = &answer["failure"];
+        panic!("{}\n{:.2000}", failure["message"], failure.to_string());
     }
     answer["results"][0].take()
 }

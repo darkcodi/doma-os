@@ -28,8 +28,8 @@ const LONG: Duration = Duration::from_secs(15 * 60);
 const ANSWER: Duration = Duration::from_secs(60);
 /// What the shell of the machine says once it is there.
 const SHELL_IS_THERE: &str = "Spawning backdoor root shell...";
-/// The kernel takes no word that is longer than 128 KiB.
-const PIECE: usize = 90_000;
+/// Fits into the buffer between QEMU and this program, and into one word for the kernel.
+const PIECE: usize = 32 * 1024;
 
 /// Clones are the same machine.
 #[derive(Clone)]
@@ -296,23 +296,13 @@ impl Machine {
         let limit = patience.map(|patience| format!("timeout {} ", patience.as_secs_f32()));
         // The machine ends the command itself. Its answer may need a moment more.
         let deadline = patience.map(|patience| Instant::now() + patience + ANSWER);
-        self.tell(&format!(
-            "{}{}",
-            limit.unwrap_or_default(),
-            in_a_shell(command)
-        ));
-        let printed = self.answer(deadline, command);
-        let printed = BASE64_STANDARD.decode(&printed).unwrap_or_else(|error| {
-            panic!(
-                "{}: the answer got damaged ({error}): {printed:.200}",
-                self.0.name
-            )
-        });
-        self.tell("echo ${PIPESTATUS[0]}");
-        let result = self.answer(deadline, command);
-        let result = result
-            .parse()
-            .unwrap_or_else(|_| panic!("{}: {result:?} is no result", self.0.name));
+        let ask = |line: &str| {
+            self.tell(line);
+            self.answer(deadline, command)
+        };
+        let limited = format!("{}{}", limit.unwrap_or_default(), strict(command));
+        let (result, printed) = through_a_shell(&limited, "/run/answer-for-the-test", ask)
+            .unwrap_or_else(|problem| panic!("{}: {problem}: {command:.200}", self.0.name));
         (result, String::from_utf8_lossy(&printed).into_owned())
     }
 
@@ -321,7 +311,7 @@ impl Machine {
     pub fn send_command(&self, command: &str) {
         self.connect();
         self.log(&format!("is told: {command}"));
-        self.tell(&in_a_shell(command));
+        self.tell(&strict(command));
     }
 
     /// Returns what the command printed.
@@ -533,10 +523,46 @@ impl Machine {
     }
 }
 
-/// A line for the shell of the machine. What the command prints comes back as one line, whatever is in it.
-fn in_a_shell(command: &str) -> String {
-    let command = quote(&format!("set -euo pipefail; {command}"));
-    format!("bash -c {command} | (base64 -w 0; echo)")
+/// The command in a shell of its own, which stops at the first mistake.
+fn strict(command: &str) -> String {
+    format!(
+        "bash -c {}",
+        quote(&format!("set -euo pipefail; {command}"))
+    )
+}
+
+/// Runs a command in a shell. `ask` gives it a line, and returns the line that comes back. The result is that of the command,
+/// and what it printed.
+///
+/// That waits in a file, and comes over in small pieces: QEMU throws away what a console says faster than anybody reads it.
+fn through_a_shell(
+    command: &str,
+    file: &str,
+    ask: impl Fn(&str) -> String,
+) -> Result<(i32, Vec<u8>), String> {
+    let said = ask(&format!(
+        "{command} | base64 -w 0 > {file}; echo \"${{PIPESTATUS[0]}} $(stat -c %s {file})\""
+    ));
+    let (result, length) = said
+        .split_once(' ')
+        .and_then(|(result, length)| Some((result.parse().ok()?, length.parse::<usize>().ok()?)))
+        .ok_or_else(|| format!("{said:?} is no result"))?;
+    let mut printed = String::new();
+    while printed.len() < length {
+        let done = printed.len() / PIECE;
+        let piece = ask(&format!(
+            "dd if={file} bs={PIECE} skip={done} count=1 status=none; echo"
+        ));
+        let wanted = PIECE.min(length - printed.len());
+        if piece.len() != wanted {
+            return Err(format!("{} of {wanted} letters came", piece.len()));
+        }
+        printed += &piece;
+    }
+    let printed = BASE64_STANDARD
+        .decode(printed)
+        .map_err(|error| error.to_string())?;
+    Ok((result, printed))
 }
 
 // --- In front of it
@@ -585,6 +611,9 @@ impl Machine {
 
     /// What is on its display. `None` if there is no display any more, because it went off.
     pub fn try_pixels(&self) -> Option<Picture> {
+        if !self.is_on() {
+            return None;
+        }
         let path = self.0.folder.join("display.ppm");
         self.qemu("screendump", json!({"filename": path})).ok()?;
         let picture = Picture::from_ppm(&fs::read(&path).ok()?);
@@ -643,23 +672,27 @@ mod tests {
         }
     }
 
-    /// The same line as in a machine, in a shell of this computer.
+    /// As in a machine, in a shell of this computer.
     #[test]
     fn a_command_comes_back_with_its_result() {
+        let file = std::env::temp_dir().join(format!("doma-machines-{}", std::process::id()));
+        let mut shell = Command::new("bash")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let answers = Lines::listen(shell.stdout.take().unwrap(), |_| ());
+        let keyboard = shell.stdin.take().unwrap();
         let run = |command: &str| {
-            let script = format!("{}\necho ${{PIPESTATUS[0]}}", in_a_shell(command));
-            let output = Command::new("bash")
-                .args(["-c", &script])
-                .output()
-                .unwrap()
-                .stdout;
-            let output = String::from_utf8(output).unwrap();
-            let (printed, result) = output.trim_end().split_once('\n').unwrap();
-            let printed = BASE64_STANDARD.decode(printed).unwrap();
-            (
-                result.parse::<i32>().unwrap(),
-                String::from_utf8(printed).unwrap(),
-            )
+            let ask = |line: &str| {
+                (&keyboard)
+                    .write_all(format!("{line}\n").as_bytes())
+                    .unwrap();
+                answers.next(Some(Instant::now() + ANSWER)).unwrap()
+            };
+            let file = file.display().to_string();
+            let (result, printed) = through_a_shell(&strict(command), &file, ask).unwrap();
+            (result, String::from_utf8(printed).unwrap())
         };
         assert_eq!(
             run("echo one; echo 'two  words'"),
@@ -670,5 +703,10 @@ mod tests {
             (1, "before\n".into())
         );
         assert_eq!(run("false | true"), (1, String::new()));
+        let numbers: String = (1..=20_000).map(|number| format!("{number}\n")).collect();
+        assert_eq!(run("seq 20000"), (0, numbers));
+        drop(keyboard);
+        shell.wait().unwrap();
+        fs::remove_file(file).unwrap();
     }
 }
