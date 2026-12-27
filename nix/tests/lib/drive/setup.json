@@ -44,7 +44,8 @@
     "bluetooth": true,
     "printing": true,
     "remote-sign-in": false,
-    "tailscale": false
+    "tailscale": false,
+    "tailscale-incoming": true
   },
   "shortcut": [],
   "software": {
@@ -59,6 +60,7 @@
     "versions-days": 7
   },
   "system": {
+    "automatic-time": true,
     "kernel": "default",
     "keyboard": "us",
     "language": "en_US.UTF-8",
