@@ -113,12 +113,23 @@ timeout-ms = 10000
 
 [[step]]
 do = "run"
-command = ["bash", "-c", "grep -c '\"call\":\"Prepare\"' ~/.local/state/doma/fake-calls.jsonl > ~/builds; true"]
+command = ["bash", "-c", '''
+cd ~/.local/state/doma
+grep -c '"call":"Prepare"' fake-calls.jsonl > ~/builds
+grep '"call":"OfferVersions"' fake-calls.jsonl | tail -n 1 | grep -o '"Krita"\|"Start"' > ~/offers
+''']
 
 [[expect]]
 do = "file"
 path = "~/builds"
 text = "0\n"
+timeout-ms = 10000
+
+# Both can be chosen in the menu before the start, although they share one system.
+[[expect]]
+do = "file"
+path = "~/offers"
+text = "\"Krita\"\n\"Start\"\n"
 timeout-ms = 10000
 
 [[expect]]
