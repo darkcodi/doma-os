@@ -44,7 +44,10 @@
         config.doma.package
       ]
       ++ lib.optional config.services.greetd.enable config.services.greetd.package
-      ++ lib.optionals config.boot.plymouth.enable config.boot.plymouth.themePackages
+      # The program draws the name of the computer when the system is built.
+      ++ lib.optionals config.boot.plymouth.enable (
+        config.boot.plymouth.themePackages ++ [ config.doma.build.splash.draw ]
+      )
       ++ [ config.doma.build.dress ];
       name = builtins.unsafeDiscardStringContext;
     in
