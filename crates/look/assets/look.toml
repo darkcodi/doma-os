@@ -70,6 +70,15 @@ storage-temporary = "#c8372d"
 storage-cleared = "#8fa3b8"
 storage-free = "#ffffff"
 
+graph-ground = "#000000"  # what a graph is drawn on
+graph-grid = "#008040"
+graph-line = "#00ff00"
+graph-other = "#ff3b30"   # a second line in it, such as the kernel's part
+heat-none = "#fffbe8"     # behind numbers in Task Manager: how much is used
+heat-low = "#ffeebb"
+heat-middle = "#ffd075"
+heat-high = "#f79a4a"
+
 # The 16 colors that programs in Terminal can ask for. There are two of each, because a program can't know what is behind its
 # words: one that can be read on white, and one that can be read on black. The first ones are also what goes behind words
 on-light-black = "#000000"

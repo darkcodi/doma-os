@@ -4,6 +4,7 @@ mod area;
 mod balloon;
 mod bars;
 mod button;
+mod graph;
 mod image;
 mod label;
 mod menu;
@@ -20,6 +21,7 @@ pub use bars::{
 };
 pub use button::{Button, button, icon_button};
 pub(crate) use image::whole_in;
+pub use graph::{gauge, graph};
 pub use image::{Fit, Glyph, Icon, Image, glyph, icon, icon_as, image, link_arrow, link_icon};
 pub use label::{Label, RichText, label, paragraph, rich, text};
 pub(crate) use menu::menu_view;
