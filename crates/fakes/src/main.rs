@@ -6,8 +6,10 @@
 //! | `folders` | The folder helper, which is root and mounts |
 //! | `confirm` | The owner, who answers when a program from outside Doma wants a change |
 //! | `login` | greetd, which needs PAM and a display |
+//! | `nix` | Nix, for the apps that the profile service gets. Every made-up system has it as `sw/bin/nix` |
 //! | `app` | A third-party app that is installed in the version that runs |
-//! | `home` | Nothing. It fills a home folder for `tests/run-screen.sh` |
+//! | `computer` | Nothing. It makes the system and the apps that a screen begins with |
+//! | `home` | Nothing. It fills a home folder for `tests/run-screen.sh`, and does the same as `computer` |
 //!
 //! The bus of a screen starts the first three, through the service files in `data/`. Everything else on a screen is the real
 //! program. It is never part of a package or an image, and refuses to work anywhere but on a virtual screen.
@@ -23,7 +25,9 @@ mod folders;
 mod home;
 mod login;
 mod moves;
+mod nix;
 mod screen;
+mod store;
 mod wishes;
 
 use clap::{Parser, Subcommand};
@@ -66,6 +70,13 @@ enum Part {
         /// As in the profile, such as blender
         name: String,
     },
+    /// Nix, as far as it is needed to get apps
+    Nix {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        arguments: Vec<String>,
+    },
+    /// Makes the system that the screen begins with, with the apps of its profile
+    Computer,
     /// Makes HOME from a fixture, for tests/run-screen.sh
     Home {
         /// Such as tests/fixtures/temporary-home
@@ -89,8 +100,20 @@ fn run(part: Part) -> Result<ExitCode, String> {
     match &part {
         Part::Confirm => confirm::become_the_real_one(&screen)?,
         Part::Home { fixture } => {
-            println!("{}", home::fill(&screen, fixture)?);
+            let line = home::fill(&screen, fixture)?;
+            install(&screen)?;
+            println!("{line}");
             return Ok(ExitCode::SUCCESS);
+        }
+        Part::Computer => {
+            install(&screen)?;
+            return Ok(ExitCode::SUCCESS);
+        }
+        Part::Nix { arguments } => {
+            return Ok(match nix::run(&screen, arguments)? {
+                true => ExitCode::SUCCESS,
+                false => ExitCode::FAILURE,
+            });
         }
         Part::App { name } => return app::run(name),
         _ => {}
@@ -114,11 +137,18 @@ fn run(part: Part) -> Result<ExitCode, String> {
             }
             Part::Login { greeter } => return login::run(&screen, &greeter).await,
             // Done above, without a bus.
-            Part::Home { .. } | Part::App { .. } => {}
+            Part::Home { .. } | Part::App { .. } | Part::Computer | Part::Nix { .. } => {}
         }
         Ok(ExitCode::SUCCESS)
     };
     tokio::task::LocalSet::new().block_on(&runtime, work)
+}
+
+fn install(screen: &Screen) -> Result<(), String> {
+    store::Store::of(screen)
+        .and_then(|store| store.installed())
+        .map(drop)
+        .map_err(|e| format!("The first system can't be made: {e}."))
 }
 
 /// Serves until the screen's bus goes away or somebody stops this program.

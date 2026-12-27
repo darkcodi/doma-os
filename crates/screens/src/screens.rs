@@ -345,6 +345,9 @@ impl Screens {
         }
         let mark = random_id().map_err(|e| Error::io("Can't get a random number", e))?;
         let environment = self.environment(wanted, places, &mark);
+        if wanted.compositor.session {
+            begin_with_apps(wanted, &environment)?;
+        }
         let write = |path: &Path, text: String| fs::write(path, text).map_err(Error::writing(path));
         make(&places.services).map_err(Error::writing(&places.services))?;
         for (name, text) in wanted.service_files()? {
@@ -590,6 +593,9 @@ impl Screens {
             ("DOMA_PROFILE", text(&places.profile)),
             ("DOMA_STATE", text(&places.home.join(".local/state/doma"))),
             ("DOMA_PERSISTENT", text(&places.persistent)),
+            // The session finds these in the folder that it is given.
+            ("DOMA_STORE", text(&places.state.join("store"))),
+            ("DOMA_APPS", text(&places.state.join("apps"))),
             ("DOMA_CLOCK", settings.clock.clone()),
             ("DOMA_SEED", settings.seed.to_string()),
             ("DOMA_PICTURES", text(&places.captures)),
@@ -831,6 +837,34 @@ fn fits(path: &Path) -> Result<()> {
         )));
     }
     Ok(())
+}
+
+/// Has the stand-ins of a build make the system and the apps that the screen begins with. That takes a moment and has to be
+/// there first, as on a real computer. A build for real computers has no stand-ins.
+///
+/// It runs outside of the sandbox. But it only reads the profile, and only writes beside the home folder, where nobody has
+/// been yet.
+fn begin_with_apps(wanted: &Create, environment: &BTreeMap<String, String>) -> Result<()> {
+    let programs = wanted
+        .programs
+        .iter()
+        .map(|folder| folder.join("doma-fake"));
+    let Some(program) = programs.into_iter().find(|program| program.is_file()) else {
+        return Ok(());
+    };
+    let output = Command::new(&program)
+        .arg("computer")
+        .env_clear()
+        .envs(environment)
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| Error::io(format!("Can't start {}", program.display()), e))?;
+    match output.status.success() {
+        true => Ok(()),
+        false => Err(Error::DidntStart(
+            String::from_utf8_lossy(&output.stderr).trim().to_owned(),
+        )),
+    }
 }
 
 fn listen(path: &Path) -> Result<UnixListener> {

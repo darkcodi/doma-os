@@ -8,9 +8,17 @@
 //! takes-ms = 2000         # how long something takes that is slow on a real computer
 //! needs-restart = true    # the next version can only start with a restart
 //! confirm = "no"          # or "yes", or "ask" for the real prompt
+//!
+//! [app.krita]             # one app, by its name in the profile, however many others there are
+//! fail = "build"          # or "download", as without a network, or "unknown": nixpkgs has no such app
+//! takes-ms = 5000         # how long it takes until it is there. The same as above, unless named
+//! waits = true            # its download goes on until this line is gone
 //! ```
 
+use rustix::fs::inotify::{self, WatchFlags};
 use serde::Deserialize;
+use std::collections::BTreeMap;
+use std::mem::MaybeUninit;
 use std::path::Path;
 use std::time::Duration;
 
@@ -21,6 +29,24 @@ pub struct Wishes {
     pub takes_ms: Option<u64>,
     pub needs_restart: bool,
     pub confirm: Option<Confirm>,
+    pub app: BTreeMap<String, App>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields, default)]
+pub struct App {
+    pub fail: Option<FailApp>,
+    pub takes_ms: Option<u64>,
+    pub waits: bool,
+}
+
+/// Why an app can't be had.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum FailApp {
+    Build,
+    Download,
+    Unknown,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, clap::ValueEnum)]
@@ -55,6 +81,34 @@ impl Wishes {
     /// Long enough to be seen, and short enough for a test.
     pub fn takes(&self) -> Duration {
         Duration::from_millis(self.takes_ms.unwrap_or(200))
+    }
+
+    pub fn fail_app(&self, app: &str) -> Option<FailApp> {
+        self.app.get(app).and_then(|app| app.fail)
+    }
+
+    /// Goes on once none of these apps has to wait any more, without looking twice for nothing.
+    pub fn wait_for(state: &Path, apps: &[&String]) -> Result<(), String> {
+        let odd = |e: rustix::io::Errno| format!("{} can't be watched: {e}.", state.display());
+        let watch = inotify::init(inotify::CreateFlags::CLOEXEC).map_err(odd)?;
+        let changes = WatchFlags::CLOSE_WRITE | WatchFlags::MOVED_TO | WatchFlags::DELETE;
+        inotify::add_watch(&watch, state, changes).map_err(odd)?;
+        let mut room = [MaybeUninit::uninit(); 4096];
+        let mut changed = inotify::Reader::new(&watch, &mut room);
+        loop {
+            let wishes = Wishes::read(state)?;
+            let waits = |app: &&String| wishes.app.get(*app).is_some_and(|app| app.waits);
+            if !apps.iter().any(waits) {
+                return Ok(());
+            }
+            changed.next().map_err(odd)?;
+        }
+    }
+
+    /// The same for an app that isn't on the disk.
+    pub fn app_takes(&self, app: &str) -> Duration {
+        let own = self.app.get(app).and_then(|app| app.takes_ms);
+        own.map_or_else(|| self.takes(), Duration::from_millis)
     }
 
     /// The file first, then what the fixture says through `DOMA_CONFIRM`.

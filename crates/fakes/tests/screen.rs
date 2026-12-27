@@ -12,7 +12,14 @@ use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::process::Stdio;
 
-const ALL: [&str; 4] = ["activation", "folders", "confirm", "login"];
+const ALL: [&str; 6] = [
+    "activation",
+    "folders",
+    "confirm",
+    "login",
+    "computer",
+    "nix",
+];
 
 #[test]
 fn it_refuses_to_run_anywhere_else() {

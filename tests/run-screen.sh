@@ -140,6 +140,7 @@ trap finish EXIT
 export LC_ALL=C.UTF-8
 clean=(env -i "PATH=$stage/bin:/run/current-system/sw/bin:/usr/bin:/bin" "USER=${USER:-doma}" "LOGNAME=${USER:-doma}"
   "HOME=$folder/home" "TMPDIR=$folder/tmp" "DOMA_SCREEN=$name" "DOMA_PERSISTENT=$folder/persistent"
+  "DOMA_STORE=$folder/store" "DOMA_APPS=$folder/apps"
   "DOMA_STATE=$folder/home/.local/state/doma" "DOMA_PROFILE=$folder/home/.config/doma"
   "DOMA_PICTURES=$folder/captures" "DOMA_LOGS=$folder/logs")
 # Under Nix, programs aren't in /usr/bin.

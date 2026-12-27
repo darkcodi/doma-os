@@ -2370,7 +2370,26 @@ async fn start_bus(
     ] {
         environment.insert(key.into(), value.to_owned());
     }
-    // The apps of the system that runs, as on a real computer, and before those of the computer it runs on.
+    // What `/nix/store` and the owner's links to sets of apps are on a real computer. Only the stand-ins for tests put
+    // something there. Whoever compares paths in the store has them without links on the way.
+    let store = folder.canonicalize().unwrap_or_else(|_| folder.to_owned());
+    environment.insert("DOMA_STORE".into(), store.join("store").into());
+    let apps = folder.join("apps");
+    environment.insert("DOMA_APPS".into(), apps.clone().into());
+    let present = apps.join("profile");
+    let list = |folders: Vec<PathBuf>| {
+        std::env::join_paths(folders)
+            .context("The folder of a virtual screen has to have an ordinary name.")
+    };
+    // Its programs come last, or an app called `bash` would be the shell of this screen.
+    let programs = environment.get(OsStr::new("PATH")).cloned();
+    let programs = programs.unwrap_or_default();
+    let programs = std::env::split_paths(&programs)
+        .filter(|folder| !folder.as_os_str().is_empty())
+        .chain([present.join("bin")]);
+    environment.insert("PATH".into(), list(programs.collect())?);
+    // The apps of the profile, then those of the system that runs, as on a real computer, and before those of the computer it
+    // runs on.
     let shared = environment
         .get(OsStr::new("XDG_DATA_DIRS"))
         .filter(|folders| !folders.is_empty())
@@ -2378,11 +2397,9 @@ async fn start_bus(
         .unwrap_or_else(|| "/usr/local/share:/usr/share".into());
     let installed = folder.join("system/sw/share");
     // Doma's own are among them there: which files the viewer and Notepad open.
-    let own = [installed, build.join("share")];
+    let own = [present.join("share"), installed, build.join("share")];
     let folders = own.into_iter().chain(std::env::split_paths(&shared));
-    let folders = std::env::join_paths(folders)
-        .context("The folder of a virtual screen has to have an ordinary name.")?;
-    environment.insert("XDG_DATA_DIRS".into(), folders);
+    environment.insert("XDG_DATA_DIRS".into(), list(folders.collect())?);
 
     let config = folder.join("bus.conf");
     // Only services of this build. The standard folders would start the owner's own programs in here.

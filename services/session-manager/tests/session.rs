@@ -1812,6 +1812,17 @@ async fn a_virtual_screen_has_everything_of_its_own() {
         assert_eq!(part.env("HOME"), screen.join("home").to_string_lossy());
         assert_eq!(part.env("DOMA_SCREEN"), "a screen");
         assert_eq!(part.env("DOMA_SEED"), "7");
+        // The apps of the profile come before those of the system, and their programs after all others.
+        let apps = screen.join("apps");
+        assert_eq!(part.env("DOMA_APPS"), apps.to_string_lossy());
+        assert_eq!(
+            part.env("DOMA_STORE"),
+            screen.join("store").to_string_lossy()
+        );
+        let list = |name: &str| std::env::split_paths(&part.env(name)).collect::<Vec<_>>();
+        let first = [apps.join("profile/share"), screen.join("system/sw/share")];
+        assert_eq!(list("XDG_DATA_DIRS")[..2], first);
+        assert_eq!(list("PATH").last(), Some(&apps.join("profile/bin")));
         let bus = part.env("DBUS_SESSION_BUS_ADDRESS");
         assert!(bus.contains("a%20screen/bus.sock"), "{bus}");
         assert_eq!(bus, part.env("DBUS_SYSTEM_BUS_ADDRESS"));

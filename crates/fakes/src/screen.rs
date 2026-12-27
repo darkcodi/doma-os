@@ -11,6 +11,12 @@ pub struct Screen {
     pub state: PathBuf,
     /// What `/persistent` is on a real computer.
     pub persistent: PathBuf,
+    /// What `/nix/store` is, see [`crate::store`].
+    pub store: PathBuf,
+    /// The owner's links to sets of apps, `/nix/var/nix/profiles/per-user/<owner>` on a real computer.
+    pub apps: PathBuf,
+    /// What the screen is called, `DOMA_SCREEN`.
+    pub name: String,
     pub user: String,
 }
 
@@ -18,12 +24,12 @@ impl Screen {
     /// Refuses everywhere else. A stand-in must never take a name on the owner's bus or touch the owner's files.
     pub fn here() -> Result<Screen, String> {
         let get = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty());
-        if get("DOMA_SCREEN").is_none() {
+        let Some(name) = get("DOMA_SCREEN") else {
             return Err(
                 "doma-fake stands in for parts of Doma on a virtual screen, and this isn't one: DOMA_SCREEN isn't set."
                     .into(),
             );
-        }
+        };
         let folder = |name: &str| {
             get(name)
                 .map(PathBuf::from)
@@ -31,9 +37,13 @@ impl Screen {
         };
         let home = folder("HOME").ok_or("HOME has to name the home folder of the screen.")?;
         let state = folder("DOMA_STATE").unwrap_or_else(|| home.join(".local/state/doma"));
-        // Both kinds of screens have it beside the home folder.
-        let persistent = folder("DOMA_PERSISTENT")
-            .unwrap_or_else(|| home.parent().unwrap_or(&home).join("persistent"));
+        // Both kinds of screens have these beside the home folder.
+        let beside = |variable: &str, name: &str| {
+            folder(variable).unwrap_or_else(|| home.parent().unwrap_or(&home).join(name))
+        };
+        let persistent = beside("DOMA_PERSISTENT", "persistent");
+        let store = beside("DOMA_STORE", "store");
+        let apps = beside("DOMA_APPS", "apps");
         let user = get("USER")
             .and_then(|name| name.into_string().ok())
             .filter(|name| !name.contains('/') && !name.starts_with('.'))
@@ -42,8 +52,16 @@ impl Screen {
             home,
             state,
             persistent,
+            store,
+            apps,
+            name: name.to_string_lossy().into_owned(),
             user,
         })
+    }
+
+    /// Something else that belongs to this screen, next to its home folder.
+    pub fn beside(&self, name: &str) -> PathBuf {
+        self.home.parent().unwrap_or(&self.home).join(name)
     }
 
     /// Whether the home folder is one that was made for a screen. The folder around a real one, such as `/home`, belongs

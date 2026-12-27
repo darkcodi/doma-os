@@ -221,11 +221,11 @@ async fn another_kernel_needs_a_restart() {
 }
 
 #[tokio::test]
-async fn an_app_is_there_as_long_as_a_version_with_it_runs() {
+async fn an_app_of_the_system_is_there_as_long_as_a_version_with_it_runs() {
     let screen = Screen::new().await;
     screen.write(
         "home/.config/doma/doma.toml",
-        "schema = 1\nname = \"Test\"\nbuild = \"1.0\"\n[software]\napps = [\"firefox\"]\n",
+        "schema = 1\nname = \"Test\"\nbuild = \"1.0\"\n[software]\napps = [\"steam\", \"krita\"]\n",
     );
     let apps = || {
         let folder = screen.path("system/sw/share/applications");
@@ -238,16 +238,20 @@ async fn an_app_is_there_as_long_as_a_version_with_it_runs() {
     };
     // What the profile says when the screen begins is installed already.
     assert_eq!(screen.generations().await.len(), 1);
-    assert_eq!(apps(), ["firefox.desktop"]);
+    // All others are in a set of apps, which isn't the business of the helper.
+    assert_eq!(apps(), ["steam.desktop"]);
 
-    let snapshot = snapshot(&screen, "[software]\napps = [\"firefox\", \"blender\"]");
+    let snapshot = snapshot(
+        &screen,
+        "[software]\napps = [\"steam\", \"krita\", \"gparted\"]",
+    );
     let prepared = prepare(&screen, &snapshot).await.unwrap();
-    assert_eq!(apps(), ["firefox.desktop"], "it only was built");
+    assert_eq!(apps(), ["steam.desktop"], "it only was built");
     let proxy = screen.activation().await;
     proxy.switch(&prepared.id, "next-boot").await.unwrap();
-    assert_eq!(apps(), ["firefox.desktop"], "it waits for a restart");
+    assert_eq!(apps(), ["steam.desktop"], "it waits for a restart");
     proxy.switch(&prepared.id, "now").await.unwrap();
-    assert_eq!(apps(), ["blender.desktop", "firefox.desktop"]);
+    assert_eq!(apps(), ["gparted.desktop", "steam.desktop"]);
     proxy.go_to(1, "now").await.unwrap();
-    assert_eq!(apps(), ["firefox.desktop"]);
+    assert_eq!(apps(), ["steam.desktop"]);
 }

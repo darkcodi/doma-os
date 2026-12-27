@@ -1,17 +1,27 @@
 //! Third-party apps on a virtual screen: a desktop file for each app of a version, and a window that stands in for it.
 //!
-//! Nothing is downloaded or built on a virtual screen. But the desktop looks for apps where a real system has them, below
-//! `sw/share/applications`, so an installed app gets into the menus, opens with its shortcut and is gone in a version that
-//! doesn't have it, just as with a real one. Its window says what it is.
+//! Nothing is downloaded or built on a virtual screen. But the desktop finds apps where a real one has them, in a set of apps or
+//! in the system (see [`crate::store`]). So an installed app gets into the menus, opens with its shortcut and is gone in a
+//! version that doesn't have it, just as a real one. Its window says what it is.
 
 use crate::screen::Screen;
+use crate::store::write;
 use doma_profile::Profile;
 use doma_toolkit::{
     App, AppInfo, Cx, Event, Start, View, ViewCx, What, WindowSpec, column, icon, label, spacer,
 };
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+
+/// Where the files of an app are, in its package and in everything that has links to it.
+pub const PROGRAMS: &str = "bin";
+pub const DESKTOP_FILES: &str = "share/applications";
+
+/// The profile of this screen.
+pub fn profile(screen: &Screen) -> PathBuf {
+    std::env::var_os("DOMA_PROFILE").map_or_else(|| screen.home.join(".config/doma"), Into::into)
+}
 
 /// The names of the apps in the profile of this screen. None if there is no profile yet, or a broken one.
 pub fn of_profile(screen: &Screen) -> Vec<String> {
@@ -19,8 +29,7 @@ pub fn of_profile(screen: &Screen) -> Vec<String> {
     struct Local {
         computer: String,
     }
-    let folder = std::env::var_os("DOMA_PROFILE")
-        .map_or_else(|| screen.home.join(".config/doma"), Into::into);
+    let folder = profile(screen);
     let local = fs::read_to_string(screen.state.join("local.toml")).unwrap_or_default();
     let computer = toml::from_str::<Local>(&local).map(|local| local.computer);
     Profile::load(&folder, None)
@@ -29,24 +38,28 @@ pub fn of_profile(screen: &Screen) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// Puts these apps into the folder of a system.
-pub fn install(system: &Path, apps: &[String]) -> std::io::Result<()> {
-    let folder = system.join("sw/share/applications");
-    fs::create_dir_all(&folder)?;
-    let program = std::env::current_exe()?;
-    // Only a name that is a file name. Any other couldn't be installed for real either.
-    for app in apps.iter().filter(|app| is_plain(app)) {
-        let text = format!(
-            "[Desktop Entry]\nType=Application\nName={}\nExec=\"{}\" app {app}\nIcon={app}\nStartupWMClass={app}\n",
-            title(app),
-            program.display(),
-        );
-        fs::write(folder.join(format!("{app}.desktop")), text)?;
+/// Puts an app into a folder: something to start by its name, and what the menus want to know.
+pub fn install(folder: &Path, app: &str) -> std::io::Result<()> {
+    let (programs, files) = (folder.join(PROGRAMS), folder.join(DESKTOP_FILES));
+    fs::create_dir_all(&programs)?;
+    fs::create_dir_all(&files)?;
+    // Any other name can't be installed for real either.
+    if !is_plain(app) {
+        return Ok(());
     }
-    Ok(())
+    let program = std::env::current_exe()?;
+    let program = program.display();
+    let text = format!(
+        "[Desktop Entry]\nType=Application\nName={}\nExec=\"{program}\" app {app}\nIcon={app}\nStartupWMClass={app}\n",
+        title(app),
+    );
+    write(&files.join(format!("{app}.desktop")), &text, 0o644)?;
+    let text = format!("#!/bin/sh\nexec \"{program}\" app {app}\n");
+    write(&programs.join(app), &text, 0o755)
 }
 
-fn is_plain(name: &str) -> bool {
+/// Whether this can be the name of a file, and so of an app.
+pub fn is_plain(name: &str) -> bool {
     !name.is_empty()
         && !name.starts_with('.')
         && name
@@ -125,18 +138,26 @@ mod tests {
     }
 
     #[test]
-    fn only_plain_names_get_a_desktop_file() {
-        let system = tempfile::tempdir().unwrap();
-        let apps = ["blender", "../../evil", "a b", "", "kdePackages.kate"].map(String::from);
-        install(system.path(), &apps).unwrap();
-        let folder = system.path().join("sw/share/applications");
-        let mut files: Vec<_> = fs::read_dir(&folder)
-            .unwrap()
-            .map(|file| file.unwrap().file_name().into_string().unwrap())
-            .collect();
-        files.sort();
-        assert_eq!(files, ["blender.desktop", "kdePackages.kate.desktop"]);
-        let text = fs::read_to_string(folder.join("blender.desktop")).unwrap();
+    fn only_plain_names_get_files() {
+        let folder = tempfile::tempdir().unwrap();
+        for app in ["blender", "../../evil", "a b", "", "kdePackages.kate"] {
+            install(folder.path(), app).unwrap();
+        }
+        let files = |name: &str| {
+            let files = fs::read_dir(folder.path().join(name)).unwrap();
+            let mut files: Vec<_> = files
+                .map(|file| file.unwrap().file_name().into_string().unwrap())
+                .collect();
+            files.sort();
+            files
+        };
+        assert_eq!(
+            files(DESKTOP_FILES),
+            ["blender.desktop", "kdePackages.kate.desktop"]
+        );
+        assert_eq!(files(PROGRAMS), ["blender", "kdePackages.kate"]);
+        let file = folder.path().join(DESKTOP_FILES).join("blender.desktop");
+        let text = fs::read_to_string(file).unwrap();
         assert!(text.contains("\nName=Blender\n") && text.contains("\" app blender\n"));
     }
 }

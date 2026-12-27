@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{Place, compositor, fixture};
+use common::{Place, compositor, fixture, write_program};
 use doma_screens::protocol::{Action, Target, Until};
 use doma_screens::{Create, Error, SandboxMode, parse_size};
 use std::fs;
@@ -518,7 +518,14 @@ fn a_whole_session_has_its_folder_and_its_bus_to_itself() {
     let program = build.join("bin/doma-session-manager");
     fs::copy(&create.compositor.command[0], &program).unwrap();
     create.compositor.command = vec![program.to_string_lossy().into_owned()];
+    // The home folder is filled by the time this one is asked for the first apps, and the session finds them.
+    write_program(
+        &place.programs.join("doma-fake"),
+        r#"test "$1" = computer && test -d "$HOME/Sample" || exit 1
+mkdir "$DOMA_APPS" && echo Krita > "$DOMA_APPS/profile""#,
+    );
     let screen = place.screens.create(&create).unwrap();
+    assert_eq!(ask(&screen, "cat $DOMA_APPS/profile"), "Krita\n");
     let info = &screen.info;
     let state = info.home.parent().unwrap();
     // Its bus and its sockets are in the folder it was given. The way in for agents isn't.
@@ -558,6 +565,18 @@ fn a_session_that_ends_before_it_is_ready_says_why() {
         .insert("DOMA_FAKE_REFUSES".into(), words.into());
     let error = place.screens.create(&create).unwrap_err().to_string();
     assert!(error.contains(words), "{error}");
+    place.is_empty();
+}
+
+#[test]
+fn a_session_without_its_first_apps_doesnt_start() {
+    let place = Place::new();
+    let mut create = place.create("session", "temporary-home");
+    create.compositor.session = true;
+    let fails = "echo 'The first system is missing.' >&2; exit 1";
+    write_program(&place.programs.join("doma-fake"), fails);
+    let error = place.screens.create(&create).unwrap_err().to_string();
+    assert!(error.contains("The first system is missing."), "{error}");
     place.is_empty();
 }
 

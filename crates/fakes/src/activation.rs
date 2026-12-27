@@ -1,13 +1,14 @@
 //! `os.doma.Activation1` without Nix and without a system: it checks what it gets as the real helper does, and remembers
 //! which version would be running.
 //!
-//! Its systems are folders below `fake-systems` in Doma's folder for state. Each has `doma/setup.json`, `snapshot.json` and
-//! `hardware.json`, as a real one does, and in `sw/share/applications` a stand-in for every app (see [`crate::app`]). The one
-//! that runs is `system` beside the home folder, which is what a virtual session takes for `/run/current-system`.
+//! Its systems are folders in the store of the screen (see [`crate::store`]). Each has `doma/setup.json`, `snapshot.json` and
+//! `hardware.json`, as a real one does, and what the profile service needs to get apps for it. Only the few apps that are a part
+//! of the system are in there. The one that runs is `system` beside the home folder, which is what a virtual session takes for
+//! `/run/current-system`.
 
-use crate::app;
 use crate::calls::Calls;
 use crate::screen::Screen;
+use crate::store::{Store, put_link};
 use crate::wishes::{Fail, Wishes};
 use doma_activation_helper::change::When;
 use doma_activation_helper::flake::Machine;
@@ -66,6 +67,7 @@ struct Shared {
     calls: Calls,
     fail: Option<Fail>,
     folder: PathBuf,
+    store: Store,
     systems: Mutex<Systems>,
 }
 
@@ -80,6 +82,8 @@ struct Checked {
 impl Activation {
     /// `fail` lets every call of one kind fail, whatever `fake.toml` says.
     pub fn new(screen: Screen, fail: Option<Fail>) -> Result<Activation, String> {
+        let store = Store::of(&screen)
+            .map_err(|e| format!("{} can't be made: {e}.", screen.store.display()))?;
         let folder = screen.state.join("fake-systems");
         let list = folder.join("systems.json");
         fs::create_dir_all(&folder)
@@ -94,9 +98,9 @@ impl Activation {
             None => {
                 // The computer was installed, so something is running. Nobody knows what it was made from, but the apps of
                 // the profile are there.
-                let system = folder.join(format!("{}-nixos-system-installed", "0".repeat(32)));
-                app::install(&system, &app::of_profile(&screen))
-                    .map_err(|e| format!("{} can't be made: {e}.", system.display()))?;
+                let system = store
+                    .installed()
+                    .map_err(|e| format!("The first system can't be made: {e}."))?;
                 Systems {
                     generations: vec![Generation {
                         number: 1,
@@ -116,6 +120,7 @@ impl Activation {
             screen,
             fail,
             folder,
+            store,
             systems: Mutex::new(systems),
         };
         let current = shared.systems().current;
@@ -190,11 +195,8 @@ impl Shared {
         .map_err(|e| refused(e.to_string()))?;
 
         let id = prepared_id(&claimed, &machine).map_err(doma_bus::Error::from)?;
-        // As long as the hash in a real path, so that nobody relies on a shorter one.
-        let hash = id.replace('-', "");
-        let system = self
-            .folder
-            .join(format!("{hash}-nixos-system-{}", machine.computer));
+        let name = format!("nixos-system-{}", machine.computer);
+        let system = self.store.place(&id, &name);
         self.write_system(&copy, &machine, &system)
             .map_err(|e| Error::Failed(format!("{} can't be made: {e}.", system.display())))?;
         Ok(Checked {
@@ -218,16 +220,15 @@ impl Shared {
         }
         let machine = machine.to_json().map_err(std::io::Error::other)?;
         fs::write(doma.join("hardware.json"), machine)?;
-        app::install(system, &copy.setup.software.apps)
+        let lock = fs::read_to_string(copy.folder.join("flake.lock")).ok();
+        let apps = &copy.setup.software.apps;
+        self.store.furnish(system, lock.as_deref(), apps)
     }
 
     /// Makes this the system that runs, in one step, as the real `/run/current-system` changes.
     fn run_system(&self, system: &Path) -> Result<(), Error> {
-        let around = self.screen.home.parent().unwrap_or(&self.screen.home);
-        let (link, new) = (around.join("system"), around.join("system.new"));
-        let _ = fs::remove_file(&new);
-        std::os::unix::fs::symlink(system, &new)
-            .and_then(|()| fs::rename(&new, &link))
+        let link = self.screen.beside("system");
+        put_link(system, &link)
             .map_err(|e| Error::Failed(format!("{} can't be changed: {e}.", link.display())))
     }
 
@@ -500,6 +501,17 @@ impl Activation {
         self.shared
             .calls
             .note("NameVersions", json!([names]), Ok(()))
+    }
+
+    /// What the menu before the start would offer. A screen never starts, so it is only written down.
+    async fn offer_versions(
+        &self,
+        here: u32,
+        versions: Vec<(u32, i64, String, String)>,
+    ) -> Result<(), Error> {
+        self.shared
+            .calls
+            .note("OfferVersions", json!([here, versions]), Ok(()))
     }
 
     async fn tidy(&self, days: u32) -> Result<u32, Error> {
