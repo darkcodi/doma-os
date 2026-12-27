@@ -102,10 +102,12 @@ impl Computer {
         write("bin/efibootmgr", EFIBOOTMGR);
         write("bin/findmnt", &answers("echo /dev/sda1"));
         write("bin/blkid", &answers("cat \"$HERE/id\""));
-        write(
-            "bin/lsblk",
-            &answers("case $* in *PKNAME*) echo sda ;; *PARTN*) echo '    1' ;; esac"),
-        );
+        // While Doma is being installed, nobody but the kernel knows anything about the disk.
+        write("bin/lsblk", &answers("exit 1"));
+        write("sys/devices/pci/sda/sda1/partition", "1");
+        fs::create_dir_all(computer.at("sys/class/block")).unwrap();
+        let link = computer.at("sys/class/block/sda1");
+        std::os::unix::fs::symlink("../../devices/pci/sda/sda1", link).unwrap();
         for file in fs::read_dir(computer.at("bin")).unwrap() {
             let path = file.unwrap().path();
             fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
@@ -148,6 +150,7 @@ impl Computer {
             .env("PATH", format!("{}:{own}", self.at("bin").display()))
             .env("TMPDIR", self.at("work"))
             .env("DOMA_VERSIONS", self.at("versions"))
+            .env("DOMA_SYS", self.at("sys"))
             // The power fails for everything that the script has started, and for nothing else.
             .process_group(0);
         command

@@ -12,6 +12,7 @@
 # - A file is the old one or the new one, and never a part of one. If the partition is full, the old one stays.
 what=$1 partition=$2 notes=${3:-} program=${4:-}
 versions=${DOMA_VERSIONS:-/var/lib/doma/activation/versions}
+kernel=${DOMA_SYS:-/sys}
 folder=$partition/EFI/doma
 say() { echo "Doma's menu before the start: $*" >&2; }
 
@@ -52,6 +53,8 @@ look_for_partition() {
   device=$(findmnt --noheadings --types vfat --output SOURCE --mountpoint "$partition")
   id=$(blkid --probe --match-tag PART_ENTRY_UUID --output value "$device")
   [[ $id =~ ^[0-9a-fA-F-]+$ ]] || { say "$partition has no ID that the firmware could find it by."; return 1; }
+  # From the kernel. `lsblk` asks udev, and while Doma is being installed, there is none in here.
+  block=$(realpath "$kernel/class/block/$(basename "$(realpath "$device")")")
 }
 menu='EFI[\\/]doma[\\/]menu\.efi' systemd_boot='EFI[\\/]systemd[\\/]systemd-bootx64\.efi'
 
@@ -70,8 +73,7 @@ register() {
   if [ -z "$own" ]; then
     # Not on the list yet. That is one more step, so that it has its right place from the beginning.
     efibootmgr --quiet --create-only --label Doma --loader '\EFI\doma\menu.efi' \
-      --disk "/dev/$(lsblk --noheadings --nodeps --output PKNAME "$device" | tr --delete ' ')" \
-      --part "$(lsblk --noheadings --nodeps --output PARTN "$device" | tr --delete ' ')"
+      --disk "/dev/$(basename "$(dirname "$block")")" --part "$(cat "$block/partition")"
     look
     own=$(entries "$menu" | head --lines=1)
     [ -n "$own" ] || { say "the firmware hasn't kept the entry."; return 1; }
