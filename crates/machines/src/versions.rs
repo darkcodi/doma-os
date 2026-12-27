@@ -278,8 +278,9 @@ pub fn commit(message: &str) {
     let subject = "runuser -u amber -- git -C /home/amber/.config/doma log -1 --format=%s";
     machine()
         .wait_until_succeeds_within(format!("{subject} | grep -Fx {}", quote(message)), PATIENCE);
-    // Nothing is left to commit.
+    // Nothing is left to commit. The window keeps a message that it hasn't heard the end of, for the next time.
     shows("changes", id("changes.commit").is("disabled", true));
+    shows("changes", id("changes.message").is("value", ""));
     close("changes", id("changes.message"));
 }
 
