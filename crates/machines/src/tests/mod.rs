@@ -26,6 +26,7 @@ mod going_back;
 mod install;
 mod installer_disks;
 mod kept;
+mod pictures;
 mod power_button;
 mod power_cut;
 mod radios;
@@ -62,6 +63,7 @@ pub const ALL: &[(&str, fn())] = tests! {
     install
     installer_disks
     kept
+    pictures
     power_button
     power_cut
     radios

@@ -10,6 +10,15 @@ in
       description = "Doma's programs.";
     };
 
+    heic = mkOption {
+      type = types.bool;
+      default = true;
+      description = ''
+        Whether Doma shows photos in HEIC, as phones take them. Their format has patents. Without this, the program that reads
+        pictures is built on this computer, because the finished one has it.
+      '';
+    };
+
     build = mkOption {
       type = types.raw;
       description = ''

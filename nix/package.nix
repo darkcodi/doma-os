@@ -5,6 +5,9 @@
   # Its source.
   crane,
   lib ? pkgs.lib,
+  # Photos of phones (HEIC). Their format has patents, so a build can be without the part that reads them: then Doma says that
+  # it can't show this kind of picture yet. See docs/DECISIONS.md.
+  heic ? true,
 }:
 let
   # The toolchain of rust-toolchain.toml. nixpkgs has several, and its default one is older.
@@ -307,6 +310,7 @@ let
       cp ${../apps/terminal/data/terminal.desktop} $out/share/applications/terminal.desktop
       cp ${../apps/notepad/data/notepad.desktop} $out/share/applications/notepad.desktop
       cp ${../apps/paint/data/paint.desktop} $out/share/applications/paint.desktop
+      cp ${../apps/viewer/data/viewer.desktop} $out/share/applications/viewer.desktop
       cp ${pkgs.writeText "os.doma.conf" policy} $out/share/dbus-1/system.d/os.doma.conf
     ''
     + lib.optionalString (builtins.pathExists ../services/portal/data/doma.portal) ''
@@ -538,6 +542,8 @@ let
       deps,
       profile,
       src ? sourceOf (lib.unique (map (program: program.package) wanted)),
+      # Without what it has by default.
+      alone ? false,
     }:
     craneLib.buildPackage (
       common
@@ -550,7 +556,8 @@ let
         # With `--package`, Cargo would leave out what other crates want of the dependencies, and compile many of them again.
         # Stand-ins for tests and tools for developing are in the workspace, too, so the programs have to be named.
         cargoExtraArgs = lib.concatStringsSep " --bin " (
-          [ "--locked --workspace" ] ++ map (program: program.name) wanted
+          [ (if alone then "--locked --package ${pname} --no-default-features" else "--locked --workspace") ]
+          ++ map (program: program.name) wanted
         );
         # `checks` runs the tests, with everything they need around them.
         doCheck = false;
@@ -624,6 +631,7 @@ let
       inherit pname wanted;
       deps = if lib.elem "doma-toolkit" (withWhatTheyUse [ pname ]) then releaseToolkit else releaseDeps;
       profile = "release";
+      alone = pname == "doma-picture-reader" && !heic;
     }
   ) (lib.groupBy (program: program.package) programs);
 
@@ -670,6 +678,9 @@ in
     splash
     dress
     ;
+
+  # The same, but for the part that reads photos of phones.
+  without-heic = (import ./package.nix { inherit pkgs crane lib; heic = false; }).doma;
 
   # Everything in a system that nobody but Doma offers ready-made (`nix/programs.sh`).
   finished = [

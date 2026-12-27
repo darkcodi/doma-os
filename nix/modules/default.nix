@@ -40,7 +40,9 @@
   ];
 
   doma.build = builds.${pkgs.stdenv.hostPlatform.system};
-  doma.package = lib.mkDefault config.doma.build.doma;
+  doma.package = lib.mkDefault (
+    if config.doma.heic then config.doma.build.doma else config.doma.build.without-heic
+  );
   doma.finished =
     let
       programs = listed.${pkgs.stdenv.hostPlatform.system} or null;
