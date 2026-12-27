@@ -513,6 +513,44 @@ fn an_app_that_resizes_itself_is_not_told_its_own_size() {
     assert_eq!(window.x + window.width / 2, over.x + over.width / 2);
 }
 
+/// Such as Minesweeper after another level was chosen.
+#[test]
+fn a_window_that_makes_itself_larger_does_not_grow_out_of_sight() {
+    let mut desk = Desk::new();
+    let a = desk.open("a");
+    let room = desk.wm.displays()[0].usable();
+    let (small, large) = (Size::new(200, 200), Size::new(500, 400));
+    // How far the window hangs over the right and the lower edge.
+    let over = |desk: &Desk| {
+        let content = desk.content(a);
+        let right = content.right() + BORDER - room.right();
+        (right, content.bottom() + BORDER - room.bottom())
+    };
+    for hangs in [0, 50] {
+        desk.wm.committed(a, small, true);
+        let inside = Point::new(small.width + BORDER, small.height + BORDER);
+        let corner = Point::new(room.right() + hangs, room.bottom() + hangs).minus(inside);
+        let way = corner.minus(desk.content(a).origin());
+        let title = desk.title(a);
+        desk.drag(a, title, title.plus(way));
+        desk.turn();
+        assert_eq!(over(&desk), (hangs, hangs));
+        desk.wm.committed(a, large, true);
+        desk.turn();
+        assert_eq!(desk.content(a).size(), large);
+        assert_eq!(over(&desk), (hangs, hangs));
+        // It becomes smaller where it is.
+        let corner = desk.content(a).origin();
+        desk.wm.committed(a, small, true);
+        desk.turn();
+        assert_eq!(desk.content(a).origin(), corner);
+    }
+    desk.wm.committed(a, Size::new(9000, 9000), true);
+    desk.turn();
+    let corner = desk.content(a).origin();
+    assert!(room.contains(corner), "its title is in sight: {corner:?}");
+}
+
 #[test]
 fn part_of_the_title_always_stays_within_reach() {
     let mut desk = Desk::new();

@@ -270,6 +270,7 @@ impl Wm {
             .drag
             .as_ref()
             .is_some_and(|drag| drag.resizes() && drag.window == id);
+        let before = self.windows.get(&id).map(|window| self.outer(window));
         let Some(window) = self.windows.get_mut(&id).filter(|window| window.here) else {
             return;
         };
@@ -299,6 +300,7 @@ impl Wm {
                         .and_modify(|window| window.spot.size = size);
                     self.knows_size(id);
                     self.center(id);
+                    self.grow_inwards(id, before.unwrap_or_default());
                 }
             }
         }
@@ -650,6 +652,37 @@ impl Wm {
     fn center(&mut self, id: WindowId) {
         if self.windows.get(&id).is_some_and(|window| window.centered) {
             self.find_place(id, None);
+        }
+    }
+
+    /// A window that has made itself larger moves away from the edge of the display, so that no more of it is out of sight than
+    /// `before`. Its upper left corner stays in sight in any case.
+    fn grow_inwards(&mut self, id: WindowId, before: Rect) {
+        let Some(window) = self.windows.get(&id).filter(|window| !window.centered) else {
+            return;
+        };
+        let outer = self.outer(window);
+        let room = self.layout.showing(before).usable();
+        let side = |at: i32, end: i32, before: i32, from: i32, to: i32| {
+            let over = end - before.max(to);
+            if over > 0 {
+                at.min(from).max(at - over)
+            } else {
+                at
+            }
+        };
+        let corner = Point::new(
+            side(outer.x, outer.right(), before.right(), room.x, room.right()),
+            side(
+                outer.y,
+                outer.bottom(),
+                before.bottom(),
+                room.y,
+                room.bottom(),
+            ),
+        );
+        if corner != outer.origin() {
+            self.settle_in(id, Rect::at(corner, outer.size()));
         }
     }
 
