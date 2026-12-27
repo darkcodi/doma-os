@@ -18,7 +18,11 @@ const BUILT_IN: &[(&str, &[&str], &str)] = &[
     ("Super", &["Super"], "Open the Start menu"),
     ("Super+E", &["Super+E"], "Opens Explorer"),
     ("Super+Pause", &["Super+Pause"], "Opens System Properties"),
-    ("Ctrl+Shift+Esc", &["Ctrl+Shift+Esc"], "Opens Task Manager"),
+    (
+        "Ctrl+Shift+Esc",
+        &["Ctrl+Shift+Escape"],
+        "Opens Task Manager",
+    ),
     ("Super+L", &["Super+L"], "Lock the screen"),
     ("Super+D", &["Super+D"], "Show the desktop"),
     ("Super+Up", &["Super+Up"], "Maximize the window"),
@@ -372,7 +376,7 @@ fn in_use(setup: &Setup, keys: &str) -> Option<String> {
     let does = match keys {
         "Super+E" => "opens Explorer",
         "Super+Pause" => "opens System Properties",
-        "Ctrl+Shift+Esc" => "opens Task Manager",
+        "Ctrl+Shift+Escape" => "opens Task Manager",
         "Super+L" => "locks the screen",
         "Super+D" => "shows the desktop",
         "Super+Up" => "maximizes the window",
@@ -533,6 +537,16 @@ mod tests {
 
     fn open(app: &str) -> Does {
         Does::Open(app.into())
+    }
+
+    /// As the profile writes them, or one of the owner's on the same keys wouldn't be recognized.
+    #[test]
+    fn every_key_of_domas_own_has_its_canonical_name() {
+        for keys in BUILT_IN.iter().flat_map(|(_, keys, _)| *keys) {
+            if *keys != "Super" {
+                assert_eq!(doma_profile::canonical_keys(keys).unwrap(), *keys);
+            }
+        }
     }
 
     #[test]
