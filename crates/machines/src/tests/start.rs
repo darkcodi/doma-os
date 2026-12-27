@@ -4,7 +4,7 @@
 use doma_machines::film::Film;
 use doma_machines::*;
 
-/// The dialog is this much larger than in the design, because of the display.
+/// The dialog is this much larger than in the design, because the profile says so. The display alone would make it 1.25.
 const SCALE: f64 = 1.5;
 const DESK: [u8; 3] = [0x3a, 0x6e, 0xa5];
 const FACE: [u8; 3] = [0xd4, 0xd0, 0xc8];
@@ -112,8 +112,13 @@ pub fn test() {
     machine().start_and_let_it_restart();
 
     subtest("The passphrase is asked for");
-    film.until(PATIENCE, "there is no first picture", is_large);
-    machine().screenshot("0-first");
+    film.until(PATIENCE, "there is no first picture", |picture| {
+        is_large(picture) && picture.at(100, 100) == DESK
+    });
+    machine().save(film.shows(), "0-first");
+    // The menu with the versions says the same at the same place, so nothing may be missing for a moment.
+    let line = film.shows().part(687, 558, 120, 20);
+    assert!(line.colors().len() > 4, "it doesn't say Starting Doma");
     film.until(
         PATIENCE,
         "nobody asks for the passphrase",

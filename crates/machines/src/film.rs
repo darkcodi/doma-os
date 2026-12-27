@@ -44,6 +44,11 @@ impl Film {
         }
     }
 
+    /// The last picture as large as the display.
+    pub fn shows(&self) -> &Picture {
+        self.last.as_ref().expect("the film has no picture yet")
+    }
+
     pub fn now(&self) -> f64 {
         self.begin.elapsed().as_secs_f64()
     }

@@ -11,6 +11,35 @@ let
   passphrase = "three houses";
 
   panel = import ./lib/panel.nix pkgs;
+  hardware = {
+    platform = pkgs.stdenv.hostPlatform.system;
+    firmware = false;
+    microcode = null;
+    kernel-modules = [ ];
+    initrd-modules = [
+      "virtio_blk"
+      "virtio_pci"
+    ];
+    graphics = [ "virtio_gpu" ];
+    disk = [
+      {
+        device = "/dev/disk/by-partlabel/disk-doma-system";
+        encrypted = true;
+      }
+    ];
+    # Not what suits the display. From the unlock screen on, everything has this size.
+    display = [
+      {
+        name = "Virtual-1";
+        x = 0;
+        y = 0;
+        width = 1920;
+        height = 1080;
+        refresh = 60000;
+        scale = 1.5;
+      }
+    ];
+  };
 
   started =
     (lib.nixosSystem {
@@ -22,24 +51,13 @@ let
           doma = {
             setup = lib.importJSON ../checks/setup.json;
             computer = "thinkpad";
-            hardware = {
-              platform = pkgs.stdenv.hostPlatform.system;
-              firmware = false;
-              microcode = null;
-              kernel-modules = [ ];
-              initrd-modules = [
-                "virtio_blk"
-                "virtio_pci"
-              ];
-              graphics = [ "virtio_gpu" ];
-              disk = [
-                {
-                  device = "/dev/disk/by-partlabel/disk-doma-system";
-                  encrypted = true;
-                }
-              ];
-              display = [ ];
-            };
+            inherit hardware;
+            recorded."hardware.json" = builtins.toFile "hardware.json" (
+              builtins.toJSON {
+                computer = "thinkpad";
+                inherit hardware;
+              }
+            );
             files = name: throw "This profile has no file named ${name}.";
             sources = lib.mkForce [ ];
             virtual = {
