@@ -278,9 +278,11 @@ pub fn test() {
         assert_eq!(setup["appearance"]["wallpaper"]["file"].as_str(), wallpaper);
     }
     machine().fail("test -e /home/amber/Projects/film");
+    // The helper moves a folder that came with the changes on its own time.
     let keeps_sample = || {
-        let kept = kept();
-        assert!(kept.contains(&"~/Sample".into()), "{kept:?}");
+        wait_until(PATIENCE, "~/Sample isn't kept", || {
+            kept().contains(&"~/Sample".into())
+        });
     };
     keeps_sample();
 
