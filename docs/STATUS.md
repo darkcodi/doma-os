@@ -30,6 +30,7 @@ Profiles from before go on working. Old names in shortcuts, such as `open = "fil
 - **Opening, trying, saving, using and sharing a profile,** as a file, folder, bundle, Git repository or link. **Try** boots a real second system.
 - **Two computers with one profile,** encrypted files, letting in a third computer, and the recovery key.
 - **Installing** from an offline and from a lightweight image, with an encrypted disk, and a complete move to a new computer.
+- **Terminal,** Doma's own. It shows `vim`, `less`, `htop`, `git`, `tmux` and `cargo` as another terminal does, and stays open with a half-written line while the desktop is replaced. SSH was only tried within one computer, and an input method and a real laptop not at all.
 - **Third-party apps:** Firefox, GTK 4 apps and X11 apps, with file dialogs, notifications and sharing one window.
 
 To see it, run `nix run .#vm`, or [a session without a monitor](../AGENTS.md#see-it-run).
@@ -70,7 +71,7 @@ Two more tests failed now and then during the night, and nobody has found out wh
 | 20. Secrets on a new computer | In part | With the key, secrets open and the host key is new. Without it, Doma works and they stay locked. Nobody looked at how it asks for a sign-in | |
 | 21. Locked stays locked | Passes | | `vm-replace` |
 | 22. There and back | Passes | | `vm-going-back` |
-| 23. A new desktop under open windows | In part | The window with the folders and a terminal with unsent text stayed, there and back, also while locked. History did it only with stand-ins for the systems | `vm-replace` |
+| 23. A new desktop under open windows | In part | The window with the folders and two terminals with unsent text, Doma's own and Foot, stayed, there and back, also while locked. History did it only with stand-ins for the systems | `vm-replace` |
 | 24. Nothing at rest | Passes | No frame and no wakeup in a minute with four windows, at 1440 × 900 and 5120 × 2160. The clock's change of minute wasn't seen | `doma test --case session.at-rest` |
 | 25. Smooth while building | In part | Software, beside a build with Cargo and not an app that Nix installs. The compositor stayed within the budget in every frame: at most 3.9 ms of 4.1. In the slowest 1% of the frames, it and the app together took about 4.6 ms | |
 | 26. No creep | In part | A thousand rounds for each of ten windows. Memory, threads and files of the apps ended where they began. The compositor grew by about 4 MiB in 5,000 rounds, probably from fragmented memory. Welcome, the greeter, the lock screen and the prompt weren't part of it | |
