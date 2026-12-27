@@ -7,6 +7,7 @@ use crate::run::machine;
 use regex::Regex;
 use serde_json::Value;
 use std::collections::BTreeMap;
+use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 /// For working out a version and building it, on two slow processors.
@@ -42,6 +43,23 @@ pub fn apps_there() -> Vec<String> {
 pub fn has_program(name: &str, there: bool, patience: Duration) {
     let not = if there { "" } else { "! " };
     machine().wait_until_succeeds_within(format!("{not}test -x {APPS}/bin/{name}"), patience);
+}
+
+/// Waits until the computer has these apps and no others, and does nothing about them any more.
+pub fn has_apps(apps: &[&str], patience: Duration) {
+    let mut wanted = apps.to_vec();
+    wanted.sort_unstable();
+    let begin = Instant::now();
+    while apps_there() != wanted || !pending().is_empty() {
+        assert!(
+            begin.elapsed() < patience,
+            "there is {:?} and not {wanted:?} after {} seconds: {:#}",
+            apps_there(),
+            patience.as_secs(),
+            status()["pending"]
+        );
+        sleep(Duration::from_millis(100));
+    }
 }
 
 /// By generation: the ID of its entry, and what the name says about its starts. `+3` has three tries left, `+1-2` has one

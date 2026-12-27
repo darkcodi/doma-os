@@ -138,13 +138,11 @@ pub fn test() {
     write_apps(&["hello", "less"]);
     has_program("less", true, APP);
     has_program("foot", false, APP);
-    assert_eq!(apps_there(), ["hello", "less"]);
+    has_apps(&["hello", "less"], APP);
     write_apps(&["hello", "foot"]);
     has_program("less", false, APP);
     has_program("foot", true, APP);
     programs_are_there("amber");
-    wait_until(PATIENCE, "something is still under way", || {
-        pending().is_empty()
-    });
+    has_apps(&["hello", "foot"], APP);
     assert_eq!(running(), system);
 }

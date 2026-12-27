@@ -26,18 +26,6 @@ fn is_whole(set: &str) {
     );
 }
 
-/// Waits until the computer has these apps and does nothing about them any more.
-fn has_apps(apps: &[&str]) {
-    let mut wanted = apps.to_vec();
-    wanted.sort();
-    wait_until(APP, &format!("these aren't the apps: {wanted:?}"), || {
-        apps_there() == wanted
-    });
-    wait_until(PATIENCE, "something is still under way", || {
-        pending().is_empty()
-    });
-}
-
 /// The sets that Nix keeps for the profile service.
 fn kept_sets() -> BTreeSet<String> {
     let sets = machine().succeed(format!("readlink -f {SETS}/doma/*"));
@@ -89,7 +77,7 @@ pub fn test() {
         }
         is_whole(&app_set());
         sign_in();
-        has_apps(&wanted);
+        has_apps(&wanted, APP);
         has_program(program, true, PATIENCE);
     }
     assert!(early > 0, "the power never failed before the app was there");
@@ -122,7 +110,7 @@ pub fn test() {
     click("software", id("alert.remove"));
     has_program("foot", false, APP);
     wanted.remove(0);
-    has_apps(&wanted);
+    has_apps(&wanted, APP);
     is_whole(&app_set());
     photo("02-removed");
     close("software", id("software.search"));

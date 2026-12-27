@@ -176,17 +176,11 @@ pub fn test() {
     log(&format!(
         "TIME foot is gone {seconds:.1} s after the profile has changed"
     ));
-    wait_until(BUILD, "not all apps are there", || {
-        apps_there().len() == others.len()
-    });
+    has_apps(&others, BUILD);
     let seconds = begin.elapsed().as_secs_f32();
     log(&format!(
         "TIME 19 apps are there {seconds:.1} s after the profile has changed"
     ));
-    assert_eq!(apps_there(), others);
-    wait_until(PATIENCE, "something is still under way", || {
-        pending().is_empty()
-    });
     assert_eq!(running(), second);
 
     subtest("One more app beside those 19, on a computer that has just started");
