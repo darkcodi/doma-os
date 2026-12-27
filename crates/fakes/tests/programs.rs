@@ -332,6 +332,16 @@ fn only_the_entry_of_main_makes_room() {
 
 const FILE: &str = "doma/nix/programs.json";
 
+/// What the packed `d` says about its own size.
+fn known_size(folder: &Path) -> u64 {
+    let hash = path('d')[..32].to_owned();
+    let info = fs::read_to_string(folder.join(format!("{hash}.narinfo"))).unwrap();
+    let size = info
+        .lines()
+        .find_map(|line| line.strip_prefix("FileSize: "));
+    size.unwrap().parse().unwrap()
+}
+
 #[test]
 fn a_hash_in_the_repository_stays() {
     let computer = Computer::new();
@@ -341,7 +351,12 @@ fn a_hash_in_the_repository_stays() {
     let known = known[&system].as_object().unwrap();
     assert_eq!(known.len(), 2);
     let of_d = &known[&format!("/nix/store/{}", path('d'))];
-    assert_eq!(*of_d, json!({"narHash": "sha256:0", "narSize": 1}));
+    let packed = known_size(&computer.0.path().join("pack"));
+    assert_eq!(
+        *of_d,
+        json!({"narHash": "sha256:0", "narSize": 1, "fileSize": packed}),
+        "Updates says how much there is to download"
+    );
     computer.upload("--upload");
 
     // Another computer has made something else of the same source.

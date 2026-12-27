@@ -9,8 +9,9 @@
 #
 # The folder is a package cache for Nix: `nix-cache-info`, and two files for each path of the store that
 # cache.nixos.org doesn't have. It has no folders in it, because the files of a release can't have any. Nothing is signed.
-# Instead, `nix/programs.json` has the hash of each, and computers refuse any other program. Packing the last commit writes
-# that file. Commit it before you push. The programs aren't made from it, so that commit has the same ones.
+# Instead, `nix/programs.json` has the hash of each, and computers refuse any other program. It also has the size of each
+# download, which Updates says before anybody clicks. Packing the last commit writes that file. Commit it before you push.
+# The programs aren't made from it, so that commit has the same ones.
 #
 # --check compares three things and downloads no program: what the commit leads to, what its file says, and what is on
 # GitHub. --upload ends with it.
@@ -167,7 +168,8 @@ echo "programs: ${#names[@]} paths, $(du -sh "$folder" | cut -f1) in $folder" >&
 if [ -n "$newest" ] && [ ${#names[@]} -gt 0 ]; then
   (cd "$folder" && jq --null-input --raw-input --sort-keys --argjson listed "$listed" --arg system "$system" '
     reduce inputs as $line ({}; ($line | split(": ")) as $said | .[input_filename][$said[0]] = $said[1])
-    | map({key: .StorePath, value: {narHash: .NarHash, narSize: (.NarSize | tonumber)}}) | from_entries
+    | map({key: .StorePath,
+        value: {narHash: .NarHash, narSize: (.NarSize | tonumber), fileSize: (.FileSize | tonumber)}}) | from_entries
     | $listed + {$system: .}' "${names[@]}") > "$work/listed"
   cmp --silent "$work/listed" "$source/$file" || cat "$work/listed" > "$source/$file"
   [ -z "$(git -C "$source" status --porcelain -- "$file")" ] || echo "programs: $file is new. Commit it before you push." >&2
