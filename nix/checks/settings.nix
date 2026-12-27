@@ -188,6 +188,27 @@ let
       expr = (configWith { setup.services.search-index = true; }).services.printing.enable;
       expected = false;
     };
+    who-may-use-tailscale-and-connect-over-it = {
+      expr =
+        map (services: (configWith { setup = { inherit services; }; }).services.tailscale.extraSetFlags)
+          [
+            { tailscale = true; }
+            {
+              tailscale = true;
+              tailscale-incoming = false;
+            }
+          ];
+      expected = [
+        [
+          "--operator=amber"
+          "--shields-up=false"
+        ]
+        [
+          "--operator=amber"
+          "--shields-up=true"
+        ]
+      ];
+    };
     sign-ins-of-services-are-kept = {
       expr = lib.subtractLists (kept plain) (kept full);
       expected = [

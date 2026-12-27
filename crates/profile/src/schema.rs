@@ -182,6 +182,8 @@ const SERVICES: &[(&str, bool, bool)] = &[
     ("printing", false, false),
     ("bluetooth", true, false),
     ("tailscale", false, false),
+    // Whether other devices of that network may connect to this computer. Tailscale itself allows it, too.
+    ("tailscale-incoming", true, true),
     ("remote-sign-in", false, true),
 ];
 
@@ -223,6 +225,7 @@ const ELSEWHERE: &[(&str, Scope, Storage, Activation)] = {
         ("display.brightness", Host, Local, Immediate),
         ("sessions", Private, Local, Immediate),
         ("bluetooth.devices", Private, Local, Immediate),
+        ("tailscale.sign-in", Private, Local, Immediate),
         ("account.password", Private, Local, Immediate),
         ("git.key", Private, Local, Immediate),
         ("wifi.password", Private, Secret, Rebuild),
@@ -1738,6 +1741,7 @@ mod tests {
             first,
             [
                 "build",
+                "services.tailscale-incoming",
                 "services.remote-sign-in",
                 "network.open-ports",
                 "network.dns",

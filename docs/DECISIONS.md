@@ -198,6 +198,7 @@ These details needed a first value before anyone could write code. Nobody has re
 | **Earlier versions** in Explorer, and that History leaves files alone | [Design](DESIGN.md#explorer) |
 | The short code for letting in a computer, and that Doma decrypts files itself | [Security](SECURITY.md#secrets) |
 | Signing in once per computer to services such as Tailscale | [Security](SECURITY.md#secrets) |
+| That a profile only says whether Tailscale is on and whether other devices may connect. Everything else about it stays with the computer | [Profiles](PROFILES.md#an-example) |
 | How a profile is split into several files | [Profiles](PROFILES.md#imports-and-assets) |
 | That a snapshot is for one computer, and leaves out its hardware settings | [Profiles](PROFILES.md#snapshots) |
 | A folder for every computer in the profile, and the rules for putting files together | [Profiles](PROFILES.md#several-computers) |

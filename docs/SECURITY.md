@@ -52,7 +52,7 @@ A profile without a line of code can still do harm. When you choose **Use on Thi
 - A Doma build that isn't an official release, or that Doma couldn't check, because its code runs with full rights
 - Versions of apps that Doma couldn't check, because a commit of a fork can look like one of NixOS
 - Trusting another package cache or signing key
-- Allowing remote sign-in, or opening a network port
+- Allowing remote sign-in or incoming connections over Tailscale, or opening a network port
 - Running a command from a shortcut or at sign-in
 - Changing DNS, proxies or trusted certificates
 - Adding users or changing their rights

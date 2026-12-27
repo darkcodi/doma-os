@@ -195,6 +195,19 @@
       }
     },
     {
+      "key": "services.tailscale-incoming",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "rebuild",
+      "sensitive": true,
+      "required": false,
+      "place": "anywhere",
+      "default": true,
+      "value": {
+        "is": "switch"
+      }
+    },
+    {
       "key": "services.remote-sign-in",
       "scope": "system",
       "storage": "profile",

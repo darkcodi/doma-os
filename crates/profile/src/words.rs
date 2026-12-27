@@ -450,6 +450,7 @@ fn services(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
         };
         let title = match name.as_str() {
             "remote-sign-in" => "Remote sign-in".into(),
+            "tailscale-incoming" => "Incoming connections over Tailscale".into(),
             _ => capital(&name.replace('-', " ")),
         };
         out.push(match now {

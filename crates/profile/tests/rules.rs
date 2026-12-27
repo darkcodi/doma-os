@@ -1028,6 +1028,11 @@ mod differences_in_plain_words {
                 "[services]\nremote-sign-in = false",
                 "Remote sign-in off",
             ),
+            (
+                "",
+                "[services]\ntailscale-incoming = false",
+                "Incoming connections over Tailscale off",
+            ),
             ("", "[system]\nkernel = \"latest\"", "Kernel: latest"),
             (
                 "",
@@ -1305,6 +1310,7 @@ mod differences_in_plain_words {
     #[test]
     fn every_sensitive_setting_of_the_schema_is_one_here() {
         for setting in settings().iter().filter(|setting| setting.sensitive) {
+            let mut before = setup();
             let risky = match setting.key {
                 "build" => toml(
                     "schema = 1\nname = \"Animation studio\"\nbuild = \"https://example.org/doma\"",
@@ -1320,11 +1326,15 @@ mod differences_in_plain_words {
                 "startup" => with("[[startup]]\nrun = \"x\""),
                 "account.name" => with("[account]\nname = \"eve\""),
                 key => match key.strip_prefix("services.") {
-                    Some(service) => with(&format!("[services]\n{service} = true")),
+                    Some(service) => {
+                        // One of them is on from the start.
+                        before = with(&format!("[services]\n{service} = false"));
+                        with(&format!("[services]\n{service} = true"))
+                    }
                     None => panic!("{key} is sensitive in the schema. What does it look like?"),
                 },
             };
-            let difference = only(&setup(), &risky);
+            let difference = only(&before, &risky);
             assert!(difference.key.starts_with(setting.key), "{difference:?}");
             assert!(difference.sensitive, "{difference:?}");
         }
@@ -1554,7 +1564,9 @@ mod sensitive_settings {
     #[test]
     fn a_switch_nobody_touched_is_no_difference() {
         // A setup that an older build recorded doesn't name them all.
-        let all = with("[services]\nprinting = false\nbluetooth = true\nremote-sign-in = false");
+        let all = with(
+            "[services]\nprinting = false\nbluetooth = true\nremote-sign-in = false\ntailscale-incoming = true",
+        );
         assert_eq!(differences(&setup(), &all), []);
         assert_eq!(differences(&all, &setup()), []);
     }

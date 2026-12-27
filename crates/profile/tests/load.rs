@@ -268,6 +268,7 @@ mod a_single_file {
                 ("printing", false),
                 ("remote-sign-in", false),
                 ("tailscale", false),
+                ("tailscale-incoming", true),
             ]
         );
     }

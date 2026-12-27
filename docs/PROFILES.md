@@ -42,7 +42,7 @@ Three clicks, three small changes. A picture that comes with Doma is only a name
 
 - **`build`** names the Doma build the profile was made with: a release, or the address of a repository with a branch, release or commit, such as `https://github.com/mira/doma#main`.
 - **`apps`** lists packages by their name in nixpkgs. Blender's version isn't here. It follows from the locked package set, which only an update changes.
-- **`services`** are switches that the Doma build offers.
+- **`services`** are switches that the Doma build offers. `tailscale` turns on the private network, and `tailscale-incoming = false` lets no other device of it connect to this computer. Signing in isn't part of a profile, and neither is what you choose there, such as an exit node.
 
 ## What is in the repository
 
@@ -128,7 +128,7 @@ A setting that declares no scope can't be exported.
 | How long earlier versions and cleared files stay | `private` | `profile` | `live` |
 | Volume, brightness | `host` | `local` | `immediate` |
 | Wi-Fi passwords and other credentials you want on every computer | `private` | `secret` | `rebuild` |
-| Signed-in sessions, paired devices, your password | `private` | `local` | `immediate` |
+| Signed-in sessions, the sign-in to Tailscale and what you choose there, paired devices, your password | `private` | `local` | `immediate` |
 | Included files | `system` | `profile`, in `home/` | `live` |
 | Encrypted files | `private` | `secret` | `live` |
 | The SSH key for your Git host | `private` | `local` | `immediate` |

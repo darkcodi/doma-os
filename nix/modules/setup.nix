@@ -15,6 +15,7 @@ let
     "printing"
     "remote-sign-in"
     "tailscale"
+    "tailscale-incoming"
   ];
   # And those that the session reads itself, so that they need no build.
   forTheSession = [ "search-index" ];
@@ -78,7 +79,21 @@ in
     openFirewall = true;
   };
   hardware.bluetooth.enable = service "bluetooth";
-  services.tailscale.enable = service "tailscale";
+  services.tailscale = {
+    enable = service "tailscale";
+    # A sign-out forgets both, so `tailscaled-set.service` has to run again after one.
+    extraSetFlags = [
+      # Lets the owner sign in, connect and choose without a password. Everybody else may only look.
+      "--operator=${owner}"
+      # A setup from an older build doesn't name it, and nothing was refused then.
+      "--shields-up=${lib.boolToString (!(setup.services.tailscale-incoming or true))}"
+    ];
+  };
+  # Runs again with every start of tailscaled, and when a new version of the system has other flags.
+  systemd.services.tailscaled-set = lib.mkIf (service "tailscale") {
+    partOf = [ "tailscaled.service" ];
+    serviceConfig.RemainAfterExit = true;
+  };
   services.openssh = lib.mkIf (service "remote-sign-in") {
     enable = true;
     settings.PermitRootLogin = "no";
