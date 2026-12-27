@@ -181,6 +181,14 @@ impl Setup {
         }
     }
 
+    /// The displays that the running system was built with, for the first pictures: before the profile service answers, and for
+    /// the greeter, which has none. So the sign-in is as large as the desktop after it.
+    pub fn displays_of_system(system: &Path) -> Option<Vec<serde_json::Value>> {
+        let text = std::fs::read_to_string(system.join("doma/hardware.json")).ok()?;
+        let mut file: serde_json::Value = serde_json::from_str(&text).ok()?;
+        serde_json::from_value(file["hardware"]["display"].take()).ok()
+    }
+
     /// The setup that another session manager knew, with the shortcuts that only this one has from the start.
     pub fn carried(self) -> Setup {
         let new = Setup::new(self.shortcuts, Vec::new());
@@ -417,5 +425,13 @@ mod tests {
         write("greeter/greeter.json", r#"{"keyboard":"fr"}"#);
         assert_eq!(Keyboard::of_system(folder.path()).variants, "neo");
         assert_eq!(Keyboard::of_greeter(folder.path()).layouts, "fr");
+
+        assert_eq!(Setup::displays_of_system(folder.path()), None);
+        write(
+            "hardware.json",
+            r#"{"computer":"thinkpad","hardware":{"display":[{"name":"eDP-1","scale":1.5}]}}"#,
+        );
+        let displays = Setup::displays_of_system(folder.path()).unwrap();
+        assert_eq!(displays[0]["scale"], 1.5);
     }
 }

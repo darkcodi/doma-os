@@ -463,7 +463,10 @@ async fn session(
         tokio::spawn(watch_profile(bus.clone(), news.clone()));
     }
 
-    let setup = before.setup.carried();
+    let mut setup = before.setup.carried();
+    if setup.displays.is_none() {
+        setup.displays = Setup::displays_of_system(&system);
+    }
     let (night_light, light) = watch::channel(setup.night_light.clone());
     let fixed = get("DOMA_CLOCK").filter(|_| is_virtual);
     let fixed = fixed.and_then(|clock| night::fixed(clock.to_str()?));

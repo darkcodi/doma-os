@@ -4,6 +4,12 @@
 #
 # size.sh [DRM OUT]
 export PATH=/bin LC_ALL=C
+# The owner has chosen one (nix/modules/splash.nix).
+if [ -z "${1:-}" ] && read -r found 2> /dev/null < /etc/plymouth/doma/scale; then
+  mkdir -p /run/doma-splash
+  ln -sf "/etc/plymouth/doma/$found/keyboard.png" "/run/doma-splash/$found.png"
+  exit 0
+fi
 drm=${1:-/sys/class/drm} out=${2:-/run/doma-splash}
 # udev hears of a card a moment before the kernel has made its connectors.
 case ${DEVPATH##*/} in

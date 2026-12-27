@@ -58,6 +58,8 @@ in
       layout,
       variant,
       rules,
+      # How large everything is, in hundredths, or null if that depends on the display.
+      scale ? null,
     }:
     runCommand "doma-splash-words"
       {
@@ -70,6 +72,7 @@ in
       }
       ''
         doma-splash words ${only letters} $out "$computer" "$layout" "$variant" ${rules}/share/X11/xkb/rules
+        ${lib.optionalString (scale != null) "echo ${toString scale} > $out/scale"}
       '';
 
   # The boot menu of an image (nix/iso): a theme for GRUB.

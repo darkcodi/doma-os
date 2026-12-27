@@ -18,7 +18,19 @@ let
     layout = first xkb.layout;
     variant = first xkb.variant;
     rules = pkgs.xkeyboard_config;
+    scale = config.doma.startScale;
   };
+  # A panel of a laptop often says nothing about itself, and then it has the name of its connector in the profile.
+  shown = lib.filter (display: display.on or true) (config.doma.hardware.display or [ ]);
+  is-built-in =
+    display:
+    lib.any (kind: lib.hasPrefix kind display.name) [
+      "eDP-"
+      "LVDS-"
+      "DSI-"
+    ];
+  built-in = lib.filter is-built-in shown;
+  first-seen = if built-in != [ ] then built-in else shown;
 
   # Plymouth takes the keyboard from here, by names that NixOS leaves out. Without them it takes the American one, and the
   # passphrase of everybody else would be wrong.
@@ -33,6 +45,24 @@ let
   plymouth = lib.getExe' config.boot.plymouth.package "plymouth";
 in
 {
+  options.doma.startScale = lib.mkOption {
+    type = lib.types.nullOr (lib.types.enum (lib.genList (step: 100 + 25 * step) 9));
+    description = ''
+      How large everything is before anybody has signed in, in hundredths. Without it, that suits the display. It is what the
+      profile has for the display that is built in, or for the only one.
+    '';
+    default =
+      if lib.length first-seen == 1 then
+        let
+          wanted = (lib.head first-seen).scale or 1.0;
+          steps = builtins.floor (wanted * 4 + 0.5);
+        in
+        25 * lib.max 4 (lib.min 12 steps)
+      else
+        null;
+    defaultText = "that of the built-in display in the profile";
+  };
+
   config = lib.mkIf config.boot.plymouth.enable {
     boot = {
       plymouth = {

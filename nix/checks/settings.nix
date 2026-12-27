@@ -502,6 +502,51 @@ let
         "x86_64-linux"
       ];
     };
+    # The menu and the screen for the passphrase are as large as the sign-in and the desktop after them.
+    size-of-the-start =
+      let
+        sized =
+          display:
+          (configWith { more.doma.hardware = lib.mkForce (hardware // { inherit display; }); })
+          .doma.startScale;
+        panel = {
+          name = "eDP-1";
+          scale = 1.5;
+        };
+        desk = {
+          name = "Dell U2720Q 123";
+          scale = 2.0;
+        };
+      in
+      {
+        expr = map sized [
+          [ ]
+          [ panel ]
+          [ desk ]
+          [
+            desk
+            panel
+          ]
+          [
+            desk
+            (panel // { on = false; })
+          ]
+          [
+            desk
+            (desk // { name = "Dell U2720Q 124"; })
+          ]
+          [ (panel // { scale = 1.33; }) ]
+        ];
+        expected = [
+          null
+          150
+          200
+          150
+          200
+          null
+          125
+        ];
+      };
     going-back-by-itself = {
       expr = [
         plain.boot.loader.systemd-boot.bootCounting.enable
@@ -633,7 +678,9 @@ let
       ];
     };
     a-system-has-the-finished-programs = {
-      expr = [ plain.doma.package ]
+      expr = [
+        plain.doma.package
+      ]
       ++ plain.boot.plymouth.themePackages
       ++ [ plain.doma.build.splash.draw ]
       ++ lib.filter (package: lib.getName package == "doma-dress") plain.fonts.packages;

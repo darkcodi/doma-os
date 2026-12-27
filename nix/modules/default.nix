@@ -45,7 +45,6 @@
       needs = [
         config.doma.package
       ]
-
       # The program draws the name of the computer when the system is built.
       ++ lib.optionals config.boot.plymouth.enable (
         config.boot.plymouth.themePackages ++ [ config.doma.build.splash.draw ]
