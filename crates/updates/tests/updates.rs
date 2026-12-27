@@ -417,6 +417,32 @@ fn looking_changes_nothing_in_the_profile() {
 }
 
 #[test]
+fn what_was_tried_out_is_not_tried_out_again() {
+    let owner = Owner::new();
+    let world = Recorded::new();
+    let mut found = owner.look(&world).unwrap();
+    assert!(found.needs_test());
+    found.passed(&owner.apps, &owner.apps);
+    found.save(&owner.places()).unwrap();
+    // Nix has cleared it away, so nobody knows whether it still works.
+    assert!(owner.look(&world).unwrap().needs_test());
+
+    let system = link(&owner.places().state);
+    fs::create_dir_all(system.parent().unwrap()).unwrap();
+    fs::write(&system, "").unwrap();
+    found.save(&owner.places()).unwrap();
+    let again = owner.look(&world).unwrap();
+    assert!(!again.needs_test());
+    assert!(again.proposal("1.0", owner.lock().as_deref()).is_ok());
+    assert_eq!(again.list, found.list);
+
+    // What didn't work can work by now.
+    found.failed("Blender couldn't be built.");
+    found.save(&owner.places()).unwrap();
+    assert!(owner.look(&world).unwrap().needs_test());
+}
+
+#[test]
 fn only_what_has_passed_its_test_is_offered() {
     let owner = Owner::new();
     let mut found = owner.look(&Recorded::new()).unwrap();

@@ -7,7 +7,7 @@ use crate::jobs::{Handle, Order};
 use crate::places::Places;
 use crate::service::{Loaded, News, Now, Service};
 use crate::{Failure, Result};
-use doma_bus::types::Updates;
+use doma_bus::types::{JobState, Updates};
 use doma_profile::is_official_build;
 use doma_updates::Catalog;
 use doma_updates::updates::trial::{self, Bench};
@@ -19,6 +19,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 const LOCK: &str = "flake.lock";
+
+/// The kind of job that tries out what a look has found.
+const TRY: &str = "try-updates";
 
 /// After signing in or waking up, the computer belongs to its owner for a while. Trying out new versions is a lot of work.
 const FIRST: Duration = Duration::from_secs(10 * 60);
@@ -184,8 +187,8 @@ pub async fn known(service: &Arc<Service>) -> Result<Updates> {
     service.apart(known).await
 }
 
-/// Looks for security fixes and newer versions, and tries them out. Returns the ID of the job. It ends once what was
-/// found has passed its test, or hasn't.
+/// Looks for security fixes and newer versions. Returns the ID of the job, which takes a few seconds. What is new is then
+/// tried out in another one.
 pub async fn look(service: &Arc<Service>) -> Result<String> {
     // Without a profile there is nothing to update, and nobody has to wait to hear that.
     service.loaded()?;
@@ -195,7 +198,7 @@ pub async fn look(service: &Arc<Service>) -> Result<String> {
         let nix = nix::nix(&service.places)?;
         let program = nix.places.nix.join("nix");
         let watch = handle.clone();
-        let (mut found, present) = service
+        let (found, present) = service
             .apart(move |service| {
                 let places = &service.places;
                 let present = Present::of(service)?;
@@ -221,19 +224,48 @@ pub async fn look(service: &Arc<Service>) -> Result<String> {
             // These are the versions that the profile uses anyway.
             write_first(&service, first.to_vec()).await?;
         }
+        service.tell(News::Status);
+        let count = found.list.len();
         if found.needs_test() {
-            let result = test(&service, &nix, &found, &present, &handle).await;
-            trial::note(&mut found, &result, &present.apps);
-            found.save(&folders(&service.places))?;
-            match result {
-                // It is noted down, and the window says it.
-                Ok(_) | Err(Error::Refused(_) | Error::Unfinished) => {}
-                Err(error) => return Err(error.into()),
-            }
+            // That downloads and builds a whole system. The owner knows by now what there is, and doesn't wait for it.
+            try_out(&service, found, present);
+        }
+        Ok(json!({"updates": count}))
+    }))
+}
+
+/// Tries out what a look has found, in a job of its own.
+fn try_out(service: &Arc<Service>, found: Found, present: Present) {
+    let earlier = service.jobs.running(TRY);
+    let offer = found.candidate_id();
+    let order = Order::new(TRY, "Working out the new versions").about(offer);
+    let its_service = Arc::clone(service);
+    let job = Arc::clone(&service.jobs).start(order, |handle| async move {
+        let service = its_service;
+        let nix = nix::nix(&service.places)?;
+        let result = test(&service, &nix, &found, &present, &handle).await;
+        let folders = folders(&service.places);
+        // Another look may have found something else in the meantime.
+        let now = Found::load(&folders).filter(|now| now.is_the_same_offer(&found));
+        if let Some(mut now) = now {
+            trial::note(&mut now, &result, &present.apps);
+            now.save(&folders)?;
         }
         service.tell(News::Status);
-        Ok(json!({"updates": found.list.len(), "trouble": found.trouble()}))
-    }))
+        match result {
+            Ok(_) => Ok(json!({})),
+            // It is noted down, and the window says it.
+            Err(Error::Refused(why)) => Ok(json!({ "trouble": why })),
+            Err(Error::Unfinished) => Ok(json!({})),
+            Err(error) => Err(error.into()),
+        }
+    });
+    // What is older by now doesn't have to be tried any more.
+    if let Some(earlier) = earlier.filter(|earlier| *earlier != job)
+        && let Err(failure) = service.jobs.cancel(&earlier)
+    {
+        tracing::warn!("Older versions are still being tried out: {failure}");
+    }
 }
 
 async fn write_first(service: &Arc<Service>, lock: Vec<u8>) -> Result<()> {
@@ -341,7 +373,20 @@ pub async fn take(service: &Arc<Service>) -> Result<String> {
     service.loaded()?;
     let order = Order::new("update", "Taking the new versions").about("update");
     let service = Arc::clone(service);
-    Ok(Arc::clone(&service.jobs).start(order, |_| async move {
+    Ok(Arc::clone(&service.jobs).start(order, |handle| async move {
+        if let Some(trial) = service.jobs.running(TRY) {
+            handle.say("Trying out the new versions first", None);
+            let over = async {
+                service.jobs.over(&[TRY]).await;
+                Ok(())
+            };
+            handle.unless_cancelled(over).await?;
+            // Otherwise it would only be said that they weren't tried out.
+            let ended = service.jobs.get(&trial)?;
+            if let (JobState::Failed, Some(why)) = (ended.state, ended.error) {
+                return Err(Failure::failed(why));
+            }
+        }
         let files = service
             .apart(|service| {
                 let writer = service.write()?;

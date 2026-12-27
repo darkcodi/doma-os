@@ -326,6 +326,10 @@ pub struct About {
     next_offer: Ticket,
     /// Doma looks for a newer version.
     checking: bool,
+    /// What the look is doing now.
+    looking: Option<String>,
+    /// The newer version is being tried out: what is going on, and how far it is.
+    trying: Option<(String, Option<u8>)>,
     /// The newer version is being written into the profile.
     taking: bool,
     status: Status,
@@ -394,6 +398,8 @@ impl About {
             offers_open: BTreeMap::new(),
             next_offer: 1,
             checking: false,
+            looking: None,
+            trying: None,
             taking: false,
             status: Status::default(),
             setup: None,
@@ -1655,7 +1661,7 @@ impl About {
             self.set_use(key, state);
             return;
         }
-        if job.kind == "look-for-updates" || job.kind == "update" {
+        if matches!(&*job.kind, "look-for-updates" | "try-updates" | "update") {
             self.versions_moved(job);
         } else if job.kind == "build" || job.kind == "activate" {
             if job.state == JobState::Failed {
@@ -1769,6 +1775,7 @@ impl About {
         self.gone = true;
         // Its jobs ended with it.
         self.checking = false;
+        self.trying = None;
         self.taking = false;
         for why in self.desk.give_up() {
             match why {

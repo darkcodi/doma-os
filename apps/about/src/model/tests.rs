@@ -388,6 +388,27 @@ fn a_newer_version_is_taken_and_then_built() {
     let text = "Fixes the slider for the volume. Checked today 14:03.";
     assert_eq!((newer_one.text.as_str(), newer_one.update), (text, true));
 
+    // It is known after a moment, and tried out after that. Nobody has to wait for it.
+    let mut untested = newer();
+    untested.list[0].tested = false;
+    desk.offers.updates = Some(untested);
+    let mut trial = job("try-1", "try-updates", JobState::Running);
+    trial.text = "Downloading Settings".into();
+    trial.percent = Some(40);
+    desk.news(News::Job(trial.clone()));
+    desk.news(News::StatusChanged);
+    let newer_one = desk.about.newer(&now).unwrap();
+    let text = "Fixes the slider for the volume. Doma tries it out: Downloading Settings.";
+    assert_eq!(
+        (newer_one.text.as_str(), newer_one.percent),
+        (text, Some(40))
+    );
+    assert!(newer_one.update && newer_one.check && !newer_one.busy);
+    trial.state = JobState::Done;
+    desk.offers.updates = Some(newer());
+    desk.news(News::Job(trial));
+    assert_eq!(desk.about.newer(&now).unwrap().percent, None);
+
     // Nobody has uploaded its finished programs. The owner hears that first, and can take it all the same.
     let mut unfinished = newer();
     unfinished.compiles = true;

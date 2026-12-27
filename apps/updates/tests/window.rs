@@ -280,11 +280,13 @@ fn a_long_reason_has_room() {
     window.click("updates.check");
     let why = "error: builder for krita-5.3.0.drv failed with exit code 2;\n  last 25 log lines:\n"
         .repeat(9);
+    window.finish("job-1", JobState::Done, None);
     window.fake.doma(|doma| {
-        let job = doma.jobs.get_mut("job-1").expect("the look");
+        doma.job("try-updates");
+        let job = doma.jobs.get_mut("job-2").expect("the trial");
         job.result = Some(serde_json::json!({ "trouble": why }));
     });
-    window.finish("job-1", JobState::Done, None);
+    window.finish("job-2", JobState::Done, None);
     let note = window.app.node("updates.note").name;
     assert!(
         note.starts_with("These don't work together yet. error: builder for krita")

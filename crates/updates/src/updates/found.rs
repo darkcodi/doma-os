@@ -109,6 +109,34 @@ impl Found {
         new.is_some() && new == lock
     }
 
+    /// The same versions for the same profile.
+    pub fn is_the_same_offer(&self, other: &Found) -> bool {
+        self.lock.is_some()
+            && (&self.lock, &self.build) == (&other.lock, &other.build)
+            && (&self.base, &self.base_build) == (&other.base, &other.base_build)
+    }
+
+    /// Tells one offer from another.
+    pub fn candidate_id(&self) -> String {
+        hash(self.lock.as_ref().map(|lock| lock.as_bytes()))
+    }
+
+    /// What was tried out after an earlier look doesn't have to be tried again. Only good news is kept: what didn't work
+    /// can work by now, such as programs that were still missing.
+    pub(super) fn remember(&mut self, before: &Found) {
+        if !before.tested || !self.is_the_same_offer(before) {
+            return;
+        }
+        self.tested = true;
+        for update in &mut self.list {
+            let known = before.list.iter().find(|known| known.name == update.name);
+            if let Some(known) = known.filter(|known| known.to == update.to) {
+                update.tested = known.tested;
+                update.text.clone_from(&known.text);
+            }
+        }
+    }
+
     /// There is something newer, and nobody knows yet whether it works.
     pub fn needs_test(&self) -> bool {
         self.lock.is_some() && !self.tested && self.trouble.is_none()

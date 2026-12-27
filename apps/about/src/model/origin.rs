@@ -77,6 +77,8 @@ pub struct Newer {
     pub title: String,
     pub text: String,
     pub busy: bool,
+    /// How far the trial of the new version is.
+    pub percent: Option<u8>,
     pub others: bool,
     pub check: bool,
     pub update: bool,
@@ -441,7 +443,15 @@ impl About {
             })
         };
         if self.taking {
-            return busy("Taking the new version", "You can go on working.".into());
+            let Some((doing, percent)) = &self.trying else {
+                return busy("Taking the new version", "You can go on working.".into());
+            };
+            let mut newer = busy(
+                "Taking the new version",
+                format!("Doma tries it out first: {doing}. You can go on working."),
+            )?;
+            newer.percent = *percent;
+            return Some(newer);
         }
         if matches!(at, At::Commit(_)) {
             return Some(Newer {
@@ -452,7 +462,10 @@ impl About {
             });
         }
         if self.checking {
-            let text = format!("Asking {}.", host(&address));
+            let text = match &self.looking {
+                Some(doing) => format!("{doing}."),
+                None => format!("Asking {}.", host(&address)),
+            };
             return busy("Looking for a newer version", text);
         }
         let mut newer = Newer {
@@ -491,14 +504,24 @@ impl About {
             };
             newer.title += &format!(", but {whose} finished programs aren’t there yet.");
         }
-        let text = match update.tested {
-            true => update.text.as_deref().map(|text| cut(text, LONGEST_NEWS)),
-            false if updates.compiles => Some(COMPILES.into()),
-            false => Some("It hasn’t passed its test on this computer yet.".into()),
+        let news = update.text.as_deref().map(|text| cut(text, LONGEST_NEWS));
+        let text = match (update.tested, &self.trying) {
+            (true, _) => vec![news, checked],
+            // Updating waits for it, so nobody else has to.
+            (false, Some((doing, percent))) => {
+                newer.percent = *percent;
+                newer.update = true;
+                vec![news, Some(format!("Doma tries it out: {doing}."))]
+            }
+            (false, None) if updates.compiles => vec![Some(COMPILES.into()), checked],
+            (false, None) => {
+                let not_yet = "It hasn’t passed its test on this computer yet.";
+                vec![Some(not_yet.into()), checked]
+            }
         };
-        let text: Vec<String> = text.into_iter().chain(checked).collect();
+        let text: Vec<String> = text.into_iter().flatten().collect();
         newer.text = text.join(" ");
-        newer.update = update.tested || updates.compiles;
+        newer.update |= update.tested || updates.compiles;
         Some(newer)
     }
 
@@ -730,6 +753,7 @@ impl About {
         if !self.checking && !self.taking && self.running_place().is_some() {
             self.note = None;
             self.checking = true;
+            self.looking = None;
             self.ask_offers(offers::Ask::Look);
         }
     }
@@ -818,17 +842,30 @@ impl About {
         }
     }
 
-    /// The job of [`offers::Ask::Look`] or [`offers::Ask::Update`] moved on. Other windows can begin one, too.
+    /// The job of [`offers::Ask::Look`] or [`offers::Ask::Update`] moved on, or the trial of what was found. Other windows
+    /// can begin one, too.
     pub(super) fn versions_moved(&mut self, job: Job) {
         let over = !matches!(job.state, JobState::Running | JobState::Waiting);
         let done = job.state == JobState::Done;
         if job.kind == "look-for-updates" {
             // Its end can be told twice, by itself and in the late answer.
             let was = std::mem::replace(&mut self.checking, !over);
+            // At first it only says that it looks.
+            let doing = self.looking.is_some() || job.text != "Looking for updates";
+            self.looking = (doing && !over).then(|| plain(&job.text));
             if over {
                 self.ask_offers(offers::Ask::Updates);
             }
             if was && job.state == JobState::Failed {
+                self.note = Some(error(job));
+            }
+        } else if job.kind == "try-updates" {
+            self.trying = (!over).then(|| (plain(&job.text), job.percent));
+            if over {
+                self.ask_offers(offers::Ask::Updates);
+            }
+            // Whoever waits for it hears it from the update.
+            if job.state == JobState::Failed && !self.taking {
                 self.note = Some(error(job));
             }
         } else if over && std::mem::take(&mut self.taking) {

@@ -65,8 +65,15 @@ in
           shows("updates", {"name": "Closes a known security hole."}, id="updates.note")
           shows("updates", {"disabled": False}, id="updates.install")
           photo("01-found")
-          found = json.loads(amber("cat .local/state/doma/updates.json"))
-          assert found["tested"] and found["list"][0]["from"] == "${internet.old.version}", found
+
+
+          def found() -> dict[str, Any]:
+              return json.loads(amber("cat .local/state/doma/updates.json"))
+
+
+          # It is known at once, and tried out after that.
+          until(lambda: found()["tested"], "the new version wasn't tried out", 3 * BUILD)
+          assert found()["list"][0]["from"] == "${internet.old.version}", found()
           tried = amber("readlink -f .local/state/doma/tried-update").strip()
           # Nothing has changed yet.
           assert (running(), nixpkgs()) == (first, "${internet.old.revision}")

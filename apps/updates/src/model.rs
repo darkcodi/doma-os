@@ -101,6 +101,8 @@ pub struct Model {
     asking_again: bool,
     checking: bool,
     checked_now: bool,
+    /// The new versions are being tried out: what is going on, and how far it is.
+    trying: Option<(String, Option<u8>)>,
     /// What the last look said about versions that don't work together, until its list is there.
     heard: Option<String>,
     reason: Option<Reason>,
@@ -149,6 +151,7 @@ impl Model {
             }
             Some(News::Gone) => {
                 self.checking = false;
+                self.trying = None;
                 self.taking = false;
                 self.asking = false;
             }
@@ -163,8 +166,17 @@ impl Model {
             }
             Some(News::Kept) => self.take(),
             Some(News::Job(job)) => match job.kind.as_str() {
-                "look-for-updates" if over(&job) => {
+                "try-updates" if over(&job) => {
                     self.heard = reason(&job);
+                    self.trying = None;
+                    // Whoever waits for it hears it from the update.
+                    if let Some(error) = job.error.filter(|_| !self.taking) {
+                        self.work.complain(None, error);
+                    }
+                    self.ask_updates();
+                }
+                "try-updates" => self.trying = Some((job.text, job.percent)),
+                "look-for-updates" if over(&job) => {
                     // Its end can be told twice, by itself and in the late answer.
                     if std::mem::take(&mut self.checking) {
                         self.checked_now = job.state == JobState::Done;
@@ -271,7 +283,7 @@ impl Model {
             self.taken = updates
                 .list
                 .iter()
-                .filter(|update| update.tested || updates.compiles)
+                .filter(|update| update.tested || updates.compiles || self.trying.is_some())
                 .cloned()
                 .collect();
         }
@@ -365,7 +377,7 @@ impl Model {
                 let tested = self.shown().iter().any(|update| update.tested);
                 (
                     Main::Update,
-                    free && (tested || self.compiles()) && !self.checking,
+                    free && (tested || self.compiles() || self.trying.is_some()) && !self.checking,
                 )
             }
             Some(Going::Working { text, .. }) if text == "Activating" => (Main::Activate, false),
@@ -383,6 +395,7 @@ impl Model {
         let (main, can_main) = self.button();
         let progress = match &going {
             Some(Going::Working { percent, .. }) => Some(*percent),
+            None => self.trying.as_ref().map(|(_, percent)| *percent),
             _ => None,
         };
         let title = match &going {
@@ -408,13 +421,16 @@ impl Model {
         };
         let taken = going.is_some() && !self.taken.is_empty();
         let some_tested = list.iter().any(|update| update.tested);
-        let untested = (going.is_none() && !list.is_empty() && !some_tested && !self.checking)
-            .then(|| match self.reason() {
-                Some(why) => format!("These don't work together yet. {why} Doma offers them once they do."),
-                None => {
-                    "These didn't pass their test on this computer yet. Doma offers them once they do.".into()
-                }
-            });
+        let untested = going.is_none() && !list.is_empty() && !some_tested && !self.checking;
+        let untested = (untested && self.trying.is_none()).then(|| match self.reason() {
+            Some(why) => {
+                format!("These don't work together yet. {why} Doma offers them once they do.")
+            }
+            None => {
+                "These didn't pass their test on this computer yet. Doma offers them once they do."
+                    .into()
+            }
+        });
         let compiles = going.is_none() && self.compiles() && !self.checking;
         let compiles = compiles.then(|| COMPILES.to_owned());
         let selected = self.selected().map(|row| &list[row]);
@@ -520,6 +536,9 @@ impl Model {
         if self.checking {
             return "Checking".into();
         }
+        if let Some((doing, _)) = &self.trying {
+            return format!("Doma tries them out on this computer: {doing}");
+        }
         let checked = self
             .updates
             .as_ref()
@@ -542,7 +561,7 @@ impl Model {
     }
 }
 
-/// What the job of a look says about new versions that don't work together, as one or two sentences.
+/// What the job of a trial says about new versions that don't work together, as one or two sentences.
 fn reason(job: &Job) -> Option<String> {
     let text = job.result.as_ref()?.get("trouble")?.as_str()?;
     let words: Vec<&str> = text.split_whitespace().collect();

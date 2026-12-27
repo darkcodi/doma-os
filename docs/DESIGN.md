@@ -224,7 +224,7 @@ You can install an app on your laptop from your desktop. It arrives there once t
 
 ### Updates
 
-Updates checks for security fixes and tests new versions of what you have. A tick says that **Update** takes a new version. They are tested together, so they go in together. If you don't like an update, the version before it is two clicks away in [History](#history). Computers that share a profile use the same versions, so an update on one reaches the others with their next **Get changes**.
+Updates checks for security fixes and tests new versions of what you have. **Check now** says after a few seconds what is new. Then Doma downloads the new versions and tries them out on this computer, and shows how far it is. Nobody has to wait for that: **Update** can be clicked at once, and goes on by itself when the trial is over. What was tried out once isn't tried again. About Doma does the same for Doma alone. A tick says that **Update** takes a new version. They are tested together, so they go in together. If you don't like an update, the version before it is two clicks away in [History](#history). Computers that share a profile use the same versions, so an update on one reaches the others with their next **Get changes**.
 
 Which new Doma is offered depends on [where yours comes from](SHARING.md#where-doma-comes-from). For a branch on GitHub, Updates says what was added: the title of the newest commit, and how many more there are.
 

@@ -363,6 +363,14 @@ impl Jobs {
             .any(|record| record.job.kind == kind && !ended(record.job.state))
     }
 
+    /// The ID of a job of this kind that is going on.
+    pub fn running(&self, kind: &str) -> Option<String> {
+        let list = self.list();
+        let mut jobs = list.jobs.iter();
+        let found = jobs.find(|record| record.job.kind == kind && !ended(record.job.state));
+        found.map(|record| record.job.id.clone())
+    }
+
     /// Waits until no job of these kinds is going on, or none at all if none is named.
     pub async fn over(&self, kinds: &[&str]) {
         loop {

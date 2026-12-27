@@ -362,7 +362,7 @@ impl FakeDoma {
         }
     }
 
-    fn job(&mut self, kind: &str) -> Reply {
+    pub fn job(&mut self, kind: &str) -> Reply {
         let id = format!("job-{}", self.next_job);
         self.next_job += 1;
         let job = Job {

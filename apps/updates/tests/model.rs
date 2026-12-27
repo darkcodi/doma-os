@@ -1,6 +1,6 @@
 //! Updates without a window: what it asks for, and what it shows, however late or badly the answers come.
 
-use doma_bus::types::JobState;
+use doma_bus::types::{Job, JobState};
 use doma_software::fake::FakeDoma;
 use doma_software::service::{Ask, Kind, Told, Trouble};
 use doma_updates_app::model::{Main, Model, Window, when};
@@ -204,6 +204,49 @@ fn a_doma_without_finished_programs_is_only_compiled_after_a_click() {
     );
 }
 
+/// The new versions are being tried out.
+fn trial() -> Job {
+    Job {
+        id: "try-1".into(),
+        kind: "try-updates".into(),
+        state: JobState::Running,
+        text: "Downloading Settings".into(),
+        percent: Some(40),
+        error: None,
+        code: None,
+        result: None,
+    }
+}
+
+#[test]
+fn new_versions_are_shown_at_once_and_tried_out_after_that() {
+    let mut doma = FakeDoma::new();
+    for update in &mut doma.updates.list {
+        update.tested = false;
+    }
+    let mut world = World::new(doma);
+    let mut trial = trial();
+    world.app.told(Told::JobChanged(Box::new(trial.clone())));
+    world.settle();
+    let window = world.window();
+    assert_eq!(window.rows.len(), 10);
+    assert_eq!(
+        window.under,
+        "Doma tries them out on this computer: Downloading Settings"
+    );
+    assert_eq!(window.progress, Some(Some(40)));
+    // Updating waits for it by itself.
+    assert_eq!((window.main, window.can_main), (Main::Update, true));
+    let why = "The new Krita doesn't start: it ended at once, with a crash";
+    trial.state = JobState::Done;
+    trial.result = Some(serde_json::json!({ "trouble": why }));
+    world.app.told(Told::JobChanged(Box::new(trial)));
+    world.settle();
+    let window = world.window();
+    assert!(window.note.is_some_and(|note| note.contains(why)));
+    assert_eq!((window.progress, window.can_main), (None, false));
+}
+
 #[test]
 fn versions_that_dont_work_together_say_why() {
     let mut doma = FakeDoma::new();
@@ -214,9 +257,13 @@ fn versions_that_dont_work_together_say_why() {
     world.app.check();
     world.settle();
     let why = "The new Krita doesn't start: it ended at once, with a crash";
-    let job = world.doma.jobs.get_mut("job-1").expect("the look");
-    job.result = Some(serde_json::json!({"updates": 10, "trouble": why}));
     world.doma.finish("job-1", JobState::Done, None);
+    world.settle();
+    world.app.told(Told::JobChanged(Box::new(Job {
+        state: JobState::Done,
+        result: Some(serde_json::json!({ "trouble": why })),
+        ..trial()
+    })));
     world.settle();
     let note = format!("These don't work together yet. {why}. Doma offers them once they do.");
     assert_eq!(world.window().note, Some(note.clone()));

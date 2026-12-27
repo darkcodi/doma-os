@@ -119,6 +119,26 @@ fn it_looks_like_the_design() {
 }
 
 #[test]
+fn a_newer_doma_shows_at_once_and_how_far_its_trial_is() {
+    let offers = offered();
+    offers.with(|fake| fake.updates.as_mut().unwrap().list[0].tested = false);
+    let (mut app, service) = start_with(Fake::default(), offers, &[]);
+    let trial = json!({
+        "id": "try-1", "kind": "try-updates", "state": "running", "text": "Downloading Settings", "percent": 40,
+    });
+    service.tell(News::Job(serde_json::from_value(trial).unwrap()));
+    app.wait();
+    picture(&mut app, "about-trying");
+    assert_eq!(app.node("about.newer").name, "Doma 1.0.1 is available");
+    let text = app.node("about.newer-text").name;
+    assert!(
+        text.ends_with("Doma tries it out: Downloading Settings."),
+        "{text}"
+    );
+    assert!(app.has("about.trying") && !app.node("about.update").disabled);
+}
+
+#[test]
 fn a_doma_without_finished_programs_says_so_before_the_click() {
     let offers = offered();
     offers.with(|fake| {

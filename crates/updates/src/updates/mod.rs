@@ -187,6 +187,12 @@ pub fn look(
         stop(watch)?;
         let build = newer.and_then(|build| build.name);
         found.offer(build, next.to_bytes(), list);
+        // As long as it is still on the disk.
+        if trial::link(&places.state).exists()
+            && let Some(before) = Found::load(places)
+        {
+            found.remember(&before);
+        }
     }
     found.save(places)?;
     Ok(found)

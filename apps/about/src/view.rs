@@ -362,6 +362,9 @@ fn newer_view(newer: Newer) -> View {
             .wrapped()
             .busy(newer.busy),
     ];
+    if let Some(percent) = newer.percent {
+        parts.push(how_far("about.trying", percent).margins(6.0, 0.0, 0.0, 0.0));
+    }
     if !all.is_empty() {
         parts.push(buttons(all).margins(8.0, 0.0, 0.0, 0.0));
     }
