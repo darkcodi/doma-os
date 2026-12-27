@@ -666,28 +666,40 @@ mod tests {
         assert!(find(&target).unwrap().is_empty());
     }
 
+    /// The program that listens in the next test: this one, started once more.
+    #[test]
+    fn listens_if_asked_to() {
+        let Some(socket) = std::env::var_os("LISTEN_AT") else {
+            return;
+        };
+        let _socket = std::os::unix::net::UnixListener::bind(socket).unwrap();
+        eprintln!("ready");
+        std::io::stdin().read_line(&mut String::new()).unwrap();
+    }
+
     #[test]
     fn finds_a_listening_socket() {
         let (dir, target) = folder();
-        let socket = dir.path().join("socket");
-        let mut child = Command::new("python3")
-            .args([
-                "-c",
-                "import socket,sys\ns=socket.socket(socket.AF_UNIX)\ns.bind(sys.argv[1])\ns.listen()\nprint('ready',flush=True)\nsys.stdin.read()",
-            ])
-            .arg(&socket)
+        let program = std::env::current_exe().unwrap();
+        let mut child = Command::new(&program)
+            .args(["--exact", "--nocapture"])
+            .arg("holders::tests::listens_if_asked_to")
+            .env("LISTEN_AT", dir.path().join("socket"))
             .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
             .spawn()
             .unwrap();
         let mut line = String::new();
-        BufReader::new(child.stdout.take().unwrap())
+        BufReader::new(child.stderr.take().unwrap())
             .read_line(&mut line)
             .unwrap();
-        let held = find(&target).unwrap();
+        let held = find(&target);
         child.kill().unwrap();
         child.wait().unwrap();
-        assert!(held.names().starts_with("python3"), "{}", held.names());
+        assert_eq!(line, "ready\n");
+        let name = program.file_name().unwrap().to_str().unwrap();
+        assert_eq!(held.unwrap().names(), name);
     }
 
     /// Waits with a deadline that only a broken test reaches.
