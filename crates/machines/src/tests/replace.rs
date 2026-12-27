@@ -169,7 +169,13 @@ pub fn test() {
     }
     machine().send_chars("\n");
     machine().wait_until_succeeds_within("grep -x unsaved /home/amber/typed", PATIENCE);
-    click("terminal", id("terminal.screen"));
+    // Foot lies on the other one.
+    machine().send_chars("exit\n");
+    machine().wait_until_succeeds_within("! pgrep -x foot", PATIENCE);
+    screen_settles();
+    if wait_for_window("terminal")["active"] != true {
+        press("meta_l-tab");
+    }
     machine().send_chars("\n");
     machine().wait_until_succeeds_within("grep -x unsent /home/amber/own", PATIENCE);
 

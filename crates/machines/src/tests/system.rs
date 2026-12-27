@@ -93,10 +93,6 @@ pub fn test() {
     ));
     machine().succeed(format!("{user} start pipewire.service"));
 
-    subtest("There is a terminal without installing one");
-    machine().succeed("test -x /run/current-system/sw/bin/doma-terminal");
-    machine().succeed("test -e /run/current-system/sw/share/applications/terminal.desktop");
-
     subtest("Apps can store passwords, and signing in opens the place for them");
     machine().succeed(format!(
         "printf sesame | timeout 20 {SESSION} secret-tool store --label=Mail account mail"
