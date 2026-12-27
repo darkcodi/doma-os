@@ -448,6 +448,11 @@ impl Taskbar {
         &self.version
     }
 
+    /// The apps in the Start menu that aren't Doma's own.
+    pub fn installed(&self) -> impl Iterator<Item = &apps::App> {
+        self.apps.installed()
+    }
+
     /// The small icons beside the Start menu.
     pub fn quick(&self) -> Vec<apps::App> {
         self.apps.quick()

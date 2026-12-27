@@ -374,12 +374,8 @@ impl Bar {
                     .filter_map(|entry| file(entry.icon.as_ref()?)),
             );
         }
-        // Those in the menu as well, so that it opens complete.
-        let mut entries = self.model.menu(&Which::Start);
-        while let Some(entry) = entries.pop() {
-            wanted.extend(entry.icon.as_ref().and_then(file));
-            entries.extend(entry.children);
-        }
+        // Those in the Start menu as well, so that it opens complete.
+        wanted.extend(self.model.installed().filter_map(|app| file(&app.icon)));
         let missing = self.pictures.missing(&wanted);
         if !missing.is_empty() {
             self.pictures.begun(&missing);
