@@ -97,12 +97,17 @@ fn said(sentences: &[&str]) -> Vec<String> {
     sentences.iter().map(|text| text.to_string()).collect()
 }
 
-/// Adds an app to the profile, which then waits to take effect.
-fn blender(doma: &mut FakeDoma) {
+/// Adds an app to the profile.
+fn add(doma: &mut FakeDoma, app: &str) {
     doma.answer(&Ask::Apply(vec![doma_profile::Change::AddApp {
-        app: "blender".into(),
+        app: app.into(),
         computers: doma_profile::Computers::All,
     }]));
+}
+
+/// Adds one that needs a part of the system, and waits to take effect.
+fn steam(doma: &mut FakeDoma) {
+    add(doma, "steam");
 }
 
 #[test]
@@ -375,12 +380,12 @@ fn an_update_can_be_stopped() {
 fn changes_of_the_owner_never_slip_in_unseen() {
     // One from before the click is said, and goes along.
     let mut doma = FakeDoma::new();
-    blender(&mut doma);
+    steam(&mut doma);
     let mut world = World::new(doma);
-    let also = "Your other changes take effect with it: Blender installed.";
+    let also = "Your other changes take effect with it: Steam installed.";
     assert_eq!(world.window().under[3], also);
     world.press(Button::Install);
-    let known = Ask::Install(vec!["software.apps.blender".into()]);
+    let known = Ask::Install(vec!["software.apps.steam".into()]);
     assert_eq!(world.times(|ask| *ask == known), 1);
     world.finish("job-1", JobState::Done, None);
     world.finish("job-2", JobState::Done, None);
@@ -389,7 +394,7 @@ fn changes_of_the_owner_never_slip_in_unseen() {
     // One that was made meanwhile waits for another click.
     let mut world = World::new(FakeDoma::new());
     world.press(Button::Install);
-    blender(&mut world.doma);
+    steam(&mut world.doma);
     world.settle();
     world.finish("job-1", JobState::Done, None);
     let window = world.window();
@@ -411,6 +416,45 @@ fn changes_of_the_owner_never_slip_in_unseen() {
     assert_eq!(world.times(activates), 1);
     world.finish("job-2", JobState::Done, None);
     assert_eq!(world.window().phase, Phase::Done);
+}
+
+#[test]
+fn an_app_on_its_way_is_in_nobodys_way() {
+    // One from before the click, and one from meanwhile.
+    let mut doma = FakeDoma::new();
+    add(&mut doma, "blender");
+    let mut world = World::new(doma);
+    let under = world.window().under;
+    assert!(
+        !under.iter().any(|text| text.contains("Blender")),
+        "{under:?}"
+    );
+    world.press(Button::Install);
+    assert_eq!(world.times(|ask| *ask == Ask::Install(Vec::new())), 1);
+    add(&mut world.doma, "gimp");
+    world.settle();
+    let job = |doma: &FakeDoma, kind: &str| {
+        let mut jobs = doma.jobs.values();
+        let job = jobs.find(|job| job.kind == kind && job.state == JobState::Running);
+        job.expect("it runs").id.clone()
+    };
+    let update = job(&world.doma, "update");
+    world.finish(&update, JobState::Done, None);
+    assert_eq!(world.window().phase, Phase::Installing);
+    let activation = job(&world.doma, "activate");
+    world.finish(&activation, JobState::Done, None);
+    assert_eq!(world.window().phase, Phase::Done);
+    assert!(world.doma.job_about("blender").is_some(), "it still comes");
+
+    // One that can't be had doesn't make the update look as if it had failed.
+    let mut world = World::new(FakeDoma::new());
+    add(&mut world.doma, "blender");
+    let job = world.doma.job_about("blender").expect("on its way");
+    world
+        .doma
+        .finish(&job, JobState::Failed, Some("There is no such app."));
+    world.settle();
+    assert_eq!(world.window().phase, Phase::Ready);
 }
 
 #[test]
@@ -579,19 +623,19 @@ fn a_doma_without_finished_programs_is_only_compiled_on_purpose() {
 fn a_failed_build_can_be_tried_again_or_taken_back() {
     let mut world = World::new(FakeDoma::new());
     world.press(Button::Install);
-    blender(&mut world.doma);
+    steam(&mut world.doma);
     world.settle();
     world.finish("job-1", JobState::Done, None);
     world.doma.job("build");
-    world.finish("job-2", JobState::Failed, Some("Blender doesn't build."));
+    world.finish("job-2", JobState::Failed, Some("Steam doesn't build."));
     let window = world.window();
     assert_eq!(window.phase, Phase::BuildFailed);
-    assert_eq!(window.under, ["Blender doesn't build."]);
+    assert_eq!(window.under, ["Steam doesn't build."]);
     assert_eq!(window.buttons, [Button::TryAgain, Button::Undo]);
     world.press(Button::TryAgain);
     assert_eq!(world.window().phase, Phase::Installing);
     world.finish("job-3", JobState::Done, None);
-    // This time the owner knows about Blender.
+    // This time the owner knows about Steam.
     world.finish("job-4", JobState::Done, None);
     assert_eq!(world.window().phase, Phase::Done);
 }

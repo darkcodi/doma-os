@@ -284,7 +284,7 @@ fn looking_and_every_trouble_have_words() {
 fn what_else_takes_effect_is_said_before_the_click() {
     let mut doma = FakeDoma::new();
     doma.answer(&Ask::Apply(vec![doma_profile::Change::AddApp {
-        app: "blender".into(),
+        app: "steam".into(),
         computers: doma_profile::Computers::All,
     }]));
     doma.updates.restart = Some("It needs a restart, because the kernel is new.".into());
@@ -299,7 +299,7 @@ fn what_else_takes_effect_is_said_before_the_click() {
     window.picture("most-words");
     assert_eq!(
         window.app.node("updates.under.3").name,
-        "Your other changes take effect with it: Blender installed."
+        "Your other changes take effect with it: Steam installed."
     );
 }
 

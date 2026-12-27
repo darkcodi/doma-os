@@ -418,7 +418,8 @@ impl Model {
         }
     }
 
-    /// What waits to take effect and isn't a part of the update.
+    /// What waits to take effect and isn't a part of the update. Apps of the set don't wait for it: they are there as soon as
+    /// they can be, and the update takes them along.
     fn others(&self) -> impl Iterator<Item = &Pending> {
         let pending = self.work.state().into_iter();
         let pending = pending.flat_map(|state| &state.status.pending);
@@ -427,7 +428,8 @@ impl Model {
                 one.state,
                 PendingState::NeedsRestart | PendingState::NeedsSignIn
             );
-            waits && ![LOCK, BUILD].contains(&one.difference.key.as_str())
+            let is_apart = one.app_of_the_set().is_none();
+            waits && is_apart && ![LOCK, BUILD].contains(&one.difference.key.as_str())
         })
     }
 }
