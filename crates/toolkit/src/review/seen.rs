@@ -140,6 +140,7 @@ impl<'a> Seen<'a> {
                 | Op::Shade { rect, .. }
                 | Op::Tile { rect, .. }
                 | Op::Outline { rect, .. } => around = around.union(*rect),
+                Op::Cells { .. } => around = around.union(op.bounds()),
                 Op::Shadow { .. } | Op::Path { .. } | Op::Upwards { .. } => {}
             }
         }

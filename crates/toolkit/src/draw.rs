@@ -14,6 +14,7 @@ use vello_cpu::kurbo::{BezPath, Shape};
 
 use crate::{
     art::Art,
+    cells::RowPicture,
     control::{MeasureCx, middle, px},
     controls::signs,
     geometry::{Point, Rect, Region},
@@ -68,6 +69,11 @@ pub enum Op {
         rect: Rect,
         ink: Color,
     },
+    /// A row of cells. Nothing below it shows.
+    Cells {
+        row: Arc<RowPicture>,
+        at: Point,
+    },
     /// A picture in exactly the size of `rect`.
     Picture {
         picture: Arc<Picture>,
@@ -96,6 +102,7 @@ impl Op {
             Op::Shadow { rect, blur, .. } => rect.inset(-(blur.ceil() as i32) - 1),
             Op::Text { text, at, .. } => text.ink().translate(at.x, at.y),
             Op::Path { bounds, .. } => *bounds,
+            Op::Cells { row, at } => Rect::new(at.x, at.y, row.width(), row.height()),
         }
     }
 }
@@ -176,6 +183,22 @@ fn differing_ops(old: &Drawn, new: &Drawn, region: &mut Region) {
         // The same color, longer or shorter.
         for rect in without(*a, *b).into_iter().chain(without(*b, *a)) {
             region.add(rect.intersect(new.clip));
+        }
+        return;
+    }
+    if old_ops.len() == new_ops.len() {
+        // Those in the same place in the list are often the same thing, such as a row of cells or the hand of a clock.
+        for (old, own) in old_ops.iter().zip(new_ops).filter(|(old, own)| old != own) {
+            if let (Op::Cells { row: a, at: from }, Op::Cells { row: b, at: to }) = (old, own)
+                && from == to
+            {
+                let (left, right) = a.difference(b);
+                let part = Rect::new(from.x + left, from.y, right - left, b.height());
+                region.add(part.intersect(own.bounds()).intersect(new.clip));
+                continue;
+            }
+            region.add(old.bounds().intersect(new.clip));
+            region.add(own.bounds().intersect(new.clip));
         }
         return;
     }

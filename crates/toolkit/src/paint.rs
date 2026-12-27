@@ -14,8 +14,9 @@ use vello_cpu::{
 };
 
 use crate::{
+    cells::{RowPicture, StampPixels},
     draw::{Drawn, Op, without},
-    geometry::{Rect, Region, Size},
+    geometry::{Point, Rect, Region, Size},
     glyphs::{Letters, Pen},
     look::{Color, Picture},
     text::TextLayout,
@@ -28,6 +29,8 @@ pub struct Painter {
     letters: Letters,
     tiles: HashMap<([u32; 2], u32), Option<Arc<Picture>>>,
     level: Level,
+    /// Whether it draws the same way on every processor.
+    pub(crate) is_repeatable: bool,
     /// Draw the other bands of a large picture. There are none until somebody has one.
     helpers: Vec<Painter>,
 }
@@ -71,7 +74,10 @@ impl Painter {
 
     /// Draws the same way on every processor, a little slower. For tests that compare pictures.
     pub fn repeatable() -> Painter {
-        Painter::at_level(Level::baseline())
+        Painter {
+            is_repeatable: true,
+            ..Painter::at_level(Level::baseline())
+        }
     }
 
     fn at_level(level: Level) -> Painter {
@@ -88,6 +94,7 @@ impl Painter {
             letters: Letters::default(),
             tiles: HashMap::new(),
             level,
+            is_repeatable: false,
             helpers: Vec::new(),
         }
     }
@@ -208,6 +215,7 @@ impl Painter {
                 self.letters
                     .draw(text, *at, (*ink, tones), bounds, canvas, &mut pen);
             }
+            Op::Cells { row, at } => cells(row, *at, bounds, canvas),
             Op::Upwards { text, rect, ink } => self.upwards(text, *rect, *ink, bounds, canvas),
             Op::Outline { .. } => {
                 // Only the corners are round. Everything between them is copied.
@@ -403,15 +411,84 @@ fn covers(list: &[Drawn], part: Rect) -> Vec<(usize, Rect)> {
         let clip = drawn.clip.intersect(part);
         for op in &drawn.ops {
             order += 1;
-            if let Op::Fill { rect, color } = op {
-                let rect = rect.intersect(clip);
-                if color.a == 255 && rect.area() >= WORTH_IT {
-                    covers.push((order, rect));
-                }
+            let rect = match op {
+                Op::Fill { rect, color } if color.a == 255 => *rect,
+                Op::Cells { .. } => op.bounds(),
+                _ => continue,
+            };
+            let rect = rect.intersect(clip);
+            if rect.area() >= WORTH_IT {
+                covers.push((order, rect));
             }
         }
     }
     covers
+}
+
+/// A row of cells: first what is behind them, then their letters. Both go into the same few pixels, which stay near the
+/// processor meanwhile.
+fn cells(row: &RowPicture, at: Point, bounds: Rect, canvas: &mut Band) {
+    for_rows(canvas, bounds, |_, line| {
+        for (from, to, color) in &row.grounds {
+            let from = (at.x + from).clamp(bounds.x, bounds.right()) - bounds.x;
+            let to = (at.x + to).clamp(bounds.x, bounds.right()) - bounds.x;
+            fill(
+                &mut line[from as usize * 4..to as usize * 4],
+                color.premultiplied(),
+            );
+        }
+    });
+    for (x, stamp, ink) in &row.letters {
+        let (place, pixels) = row.stamps.get(*stamp);
+        let place = place.translate(at.x + x, at.y);
+        let part = place.intersect(bounds);
+        if part.is_empty() {
+            continue;
+        }
+        let from = |y: i32| ((y - place.y) * place.width + part.x - place.x) as usize;
+        let count = part.width as usize;
+        match pixels {
+            StampPixels::Mask(mask) => for_rows(canvas, part, |y, line| {
+                let from = from(y);
+                mix(line, &mask[from..from + count], ink.to_array());
+            }),
+            StampPixels::Colors(colors) => for_rows(canvas, part, |y, line| {
+                let from = from(y);
+                blend(line, &colors[from..from + count]);
+            }),
+        }
+    }
+    for (rect, color) in &row.lines {
+        let rect = rect.translate(at.x, at.y).intersect(bounds);
+        for_rows(canvas, rect, |_, line| fill(line, color.premultiplied()));
+    }
+}
+
+/// One color over pixels that nothing shows through, as far as the mask says.
+fn mix(row: &mut [u8], mask: &[u8], ink: [u8; 4]) {
+    // Eight pixels at once, which is as many as the processor can do in one step.
+    const AT_ONCE: usize = 8;
+    let ink = [ink[0], ink[1], ink[2], 255].map(u16::from);
+    let one = |pixel: &mut [u8; 4], covered: u8| {
+        let covered = u16::from(covered);
+        for (own, new) in pixel.iter_mut().zip(ink) {
+            let sum = u16::from(*own) * (255 - covered) + new * covered + 128;
+            *own = ((sum + (sum >> 8)) >> 8) as u8;
+        }
+    };
+    let (pixels, _) = row.as_chunks_mut::<4>();
+    let (many, rest) = pixels.as_chunks_mut::<AT_ONCE>();
+    let (masks, last) = mask.as_chunks::<AT_ONCE>();
+    for (pixels, mask) in many.iter_mut().zip(masks) {
+        if *mask != [0; AT_ONCE] {
+            for (pixel, covered) in pixels.iter_mut().zip(mask) {
+                one(pixel, *covered);
+            }
+        }
+    }
+    for (pixel, covered) in rest.iter_mut().zip(last) {
+        one(pixel, *covered);
+    }
 }
 
 /// The parts of a box that nothing covers later.
@@ -574,7 +651,6 @@ fn draw_path(path: &BezPath, line: Option<f32>, context: &mut RenderContext) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::geometry::Point;
 
     const RED: Color = Color::new(200, 10, 0, 255);
     const GLASS: Color = Color::new(0, 0, 255, 128);

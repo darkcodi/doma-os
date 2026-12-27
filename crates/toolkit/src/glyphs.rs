@@ -276,6 +276,25 @@ fn draw_letter(
     Some(letter.larger(times))
 }
 
+/// One smooth letter for a cell, `beside` parts of a pixel to the right of where it stands.
+pub(crate) fn draw_one(
+    font: &FontData,
+    (glyph, size): (u32, f32),
+    beside: f32,
+    coords: &[i16],
+    room: &mut Vec<u8>,
+    pen: &mut Pen,
+) -> Option<Letter> {
+    let key = Key {
+        font: (font.data.id(), font.index),
+        size: size.to_bits(),
+        glyph,
+        part: (beside * PARTS).round().min(PARTS - 1.0) as u8,
+        times: 0,
+    };
+    smooth_letter(font, &key, size, coords, room, pen)
+}
+
 fn smooth_letter(
     font: &FontData,
     key: &Key,

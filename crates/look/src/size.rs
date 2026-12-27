@@ -46,7 +46,7 @@ sizes! {
         sheet: SheetSize, scroll: ScrollSize, list: ListSize, cells: CellsSize, pane: PaneSize, balloon: BalloonSize,
         switcher: SwitcherSize,
         wizard: WizardSize, message: MessageSize, taskbar: TaskbarSize, desk: DeskSize, search: SearchSize,
-        software: SoftwareSize, changes: ChangesSize, history: HistorySize, diff: DiffSize, settings: SettingsSize,
+        software: SoftwareSize, changes: ChangesSize, history: HistorySize, diff: DiffSize, terminal: TerminalSize, settings: SettingsSize,
         panel: PanelSize, sheets: SheetsSize, sign_in: SignInSize, calculator: CalculatorSize, open: OpenSize,
     }
     /// Everything around what an app shows.
@@ -166,6 +166,10 @@ sizes! {
     /// Differences between two files.
     DiffSize {
         left: f32, right: f32, file: [f32; 2], context: f32,
+    }
+    /// The cells of Terminal.
+    TerminalSize {
+        letter: f32, wide: f32, high: f32, line: f32, rule: f32, inset: [f32; 2],
     }
     /// Control Panel.
     SettingsSize {

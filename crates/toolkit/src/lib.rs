@@ -157,6 +157,7 @@
 
 mod app;
 mod art;
+mod cells;
 mod collections;
 mod control;
 mod controls;
@@ -187,6 +188,7 @@ mod view;
 pub use accesskit::Role as Kit;
 pub use app::*;
 pub use art::resize;
+pub use cells::{Cell, CellForm, CellRow, CellSize, Cells};
 pub use collections::*;
 pub use control::*;
 pub use controls::*;

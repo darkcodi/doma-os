@@ -14,7 +14,7 @@ use crate::{
     draw::key_of,
     geometry::{Point, Rect},
     layout::{Element, children, hit_of},
-    view::Role,
+    view::{Role, View},
 };
 
 impl Host {
@@ -115,7 +115,7 @@ impl Host {
             id: view.id.clone(),
             role: view.role.name(),
             name: view.name.clone(),
-            value: view.value.clone(),
+            value: value_of(view),
             bounds: Bounds {
                 x: logical(rect.x - content.x + from.x),
                 y: logical(rect.y - content.y + from.y),
@@ -274,8 +274,8 @@ impl Host {
             if !view.name.is_empty() {
                 node.set_label(view.name.as_str());
             }
-            if let Some(value) = &view.value {
-                node.set_value(value.as_str());
+            if let Some(value) = value_of(view) {
+                node.set_value(value);
             }
         }
         if matches!(view.role, Role::Folder | Role::File) {
@@ -455,4 +455,9 @@ fn actions(element: &Element) -> Vec<String> {
         actions.extend(control.actions().iter().map(|action| action.to_string()));
     }
     actions
+}
+
+fn value_of(view: &View) -> Option<String> {
+    let own = || view.control.as_ref()?.value();
+    view.value.clone().or_else(own)
 }

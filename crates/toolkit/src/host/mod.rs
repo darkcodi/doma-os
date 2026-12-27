@@ -339,7 +339,8 @@ impl Host {
         if let Some(problem) = problem {
             tracing::error!("{problem}");
         }
-        let texts = TextEngine::new(&place, &look)?;
+        let mut texts = TextEngine::new(&place, &look)?;
+        texts.cells.repeatable = painter.is_repeatable;
         let start = Start {
             saved: saved.get("app").filter(|app| !app.is_null()).cloned(),
             args,

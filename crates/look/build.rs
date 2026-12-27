@@ -35,6 +35,10 @@ fn main() {
     code.push_str("];\npub static FONTS: &[(&str, &[u8])] = &[\n");
     for path in files(&assets.join("fonts"), "ttf") {
         let file = path.file_name().expect("a file");
+        // Only Terminal uses these, and every program would grow by them. Without the folder, its letters are upright.
+        if file.to_string_lossy().contains("Italic") {
+            continue;
+        }
         writeln!(code, "    ({file:?}, include_bytes!({path:?})),")
             .expect("a string takes everything");
     }

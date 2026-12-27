@@ -288,7 +288,14 @@ fn fonts_come_from_the_folder_or_from_the_program() {
             .values()
             .map(|f| f.files.len())
             .sum::<usize>();
-    assert_eq!(all.len(), named, "a font is named and missing");
+    // Only Terminal uses the italic letters. They would make every program larger.
+    let italic = |file: &&String| file.contains("Italic");
+    let not_built_in = look.font.files.iter().filter(italic).count();
+    assert_eq!(
+        all.len(),
+        named - not_built_in,
+        "a font is named and missing"
+    );
     assert!(
         all.iter()
             .all(|f| matches!(f, FontFile::Bytes(bytes) if bytes.starts_with(&[0, 1, 0, 0])))

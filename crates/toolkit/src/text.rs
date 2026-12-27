@@ -15,11 +15,14 @@ use parley::{
     Alignment, AlignmentOptions, FontContext, FontFamily, FontFamilyName, FontFeature,
     FontFeatures, FontStyle, FontWeight, FontWidth, LayoutContext, LineHeight, OverflowWrap,
     PositionedLayoutItem, StyleProperty,
-    fontique::{Blob, Collection, CollectionOptions, FontInfoOverride, SourceCache, SourceKind},
+    fontique::{
+        Blob, Collection, CollectionOptions, FontInfoOverride, Language, SourceCache, SourceKind,
+    },
     setting::Tag,
 };
 
 use crate::{
+    cells::CellLetters,
     fallback::{self, Fallbacks},
     fitting,
     geometry::{Rect, Size},
@@ -252,6 +255,7 @@ pub struct TextEngine {
     baselines: HashMap<(Type, u32), i32>,
     fallbacks: Fallbacks,
     cache: HashMap<u64, Remembered>,
+    pub(crate) cells: CellLetters,
     /// Look for texts to forget once there are more than this.
     most: usize,
     round: u32,
@@ -316,6 +320,7 @@ impl TextEngine {
             baselines: HashMap::new(),
             fallbacks,
             cache: HashMap::new(),
+            cells: CellLetters::default(),
             most: MOST_TEXTS,
             round: 0,
             laid_out: 0,
@@ -334,6 +339,12 @@ impl TextEngine {
     /// For controls that edit text with Parley themselves.
     pub fn parley(&mut self) -> (&mut FontContext, &mut LayoutContext<Ink>) {
         (&mut self.fonts, &mut self.layouts)
+    }
+
+    /// Gets fonts for letters that the look has none for, and says the language they are in.
+    pub(crate) fn fonts_for(&mut self, text: &str, look: &Look) -> Option<Language> {
+        self.fallbacks
+            .prepare(text, &mut self.fonts.collection, look)
     }
 
     /// How many texts are kept.

@@ -106,6 +106,11 @@ pub trait Control: Debug + Same + 'static {
         Err(Refusal::unsupported(action))
     }
 
+    /// What it says, if the app doesn't say it with [`View::value`]. Only asked for when somebody reads the window.
+    fn value(&self) -> Option<String> {
+        None
+    }
+
     /// Adds what only this kind of control knows to its description for screen readers.
     fn describe(&self, node: &mut accesskit::Node) {
         let _ = node;
