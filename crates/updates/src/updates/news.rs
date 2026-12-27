@@ -54,6 +54,10 @@ impl News {
         }
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.steps.is_empty()
+    }
+
     /// The version that a package has now, if it had this one before. The same one if nobody wrote about it.
     pub fn after<'a>(&'a self, name: &str, version: &'a str) -> &'a str {
         let name = name.rsplit('.').next().unwrap_or(name);

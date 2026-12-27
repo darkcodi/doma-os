@@ -120,7 +120,12 @@ impl Sides<'_> {
     /// `name` is the one in nixpkgs, `package` the one in the store.
     fn line(&self, name: &str, package: &str, title: &str) -> Option<Update> {
         let from = self.before(name, package)?;
-        let to = self.after(name, from)?;
+        // The store writes some versions in another way than nixpkgs, so by themselves the two can't be compared.
+        let only_seen = self.old.is_none() && !self.news.is_empty();
+        let to = match only_seen && self.news.after(name, from) == from {
+            true => from,
+            false => self.after(name, from)?,
+        };
         let fix = self.news.fixes.of(name, to).or_else(|| {
             // Chrome is Chromium with the maker's name on it, and gets the same fixes under the same number.
             let same = name == "google-chrome" && self.is_now("chromium", to) && from != to;

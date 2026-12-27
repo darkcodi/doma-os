@@ -827,14 +827,22 @@ fn the_earlier_versions_are_known_or_seen() {
     let world = Recorded::new();
     // The running system says what it has. Nobody downloads a second list for that. The next version can be there already.
     let owner = Owner {
-        running: Inside::of(["mesa-26.3.2", "mesa-26.3.2-drivers", "mesa-26.3.3-drivers"]),
+        running: Inside::of([
+            "mesa-26.3.2",
+            "mesa-26.3.2-drivers",
+            "mesa-26.3.3-drivers",
+            // Nobody wrote about it: it is the same one, by another name.
+            "openssl-3.5.9-1",
+        ]),
         ..owner
     };
     let found = owner.look(&world).unwrap();
     let mesa = one(&found.list, "mesa");
     assert_eq!((&*mesa.from, &*mesa.to), ("26.3.2", "26.3.3"));
+    let rough = found.list;
     let found = owner.get(&world).unwrap();
-    assert_eq!(one(&found.list, "mesa").from, "26.3.2");
+    assert_eq!(found.list, rough);
+    assert!(!names(&found.list).contains(&"openssl"));
     assert_eq!((world.times("earlier"), world.times("packages")), (0, 1));
 }
 
