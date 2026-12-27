@@ -1,5 +1,7 @@
 //! The window of Explorer: its bars, the pane or the tree at the left, and what is where it is.
 
+use std::hash::{DefaultHasher, Hash, Hasher};
+
 use super::folder::{self, Drawing};
 use super::lists;
 use crate::model::{Explorer, Item, Node, Place, Show, Window};
@@ -71,7 +73,7 @@ pub fn window(files: &Explorer, shown: &Window, extra: &Extra, cx: &ViewCx) -> V
         _ => return View::new(),
     };
     let pane = if frame.search.is_some() {
-        vec![scrolled(search(files, key, &place), cx)]
+        vec![scrolled(search(files, key, &place), "search", cx)]
     } else if frame.tree {
         let width = extra.split.unwrap_or(cx.look().size.pane.folders);
         vec![
@@ -81,7 +83,12 @@ pub fn window(files: &Explorer, shown: &Window, extra: &Extra, cx: &ViewCx) -> V
     } else {
         // In a low window, the words are worth more than the ways to other places.
         let also = cx.window_size().1 >= PANE_WHOLE;
-        vec![scrolled(pane(files, &place, about, also), cx)]
+        let item = (extra.selection.single(), extra.selection.len());
+        vec![scrolled(
+            pane(files, &place, about, also),
+            (&place, item),
+            cx,
+        )]
     };
     column([
         menu_bar_with_logo(
@@ -191,11 +198,15 @@ fn pane(files: &Explorer, place: &Place, about: Vec<View>, others: bool) -> View
     )
 }
 
-/// A side pane that fills the height of the window, and scrolls while its words don't fit.
-fn scrolled(pane: View, cx: &ViewCx) -> View {
+/// A side pane that fills the height of the window, and scrolls while its words don't fit. `about` is whatever it speaks of:
+/// something else begins at its top.
+fn scrolled(pane: View, about: impl Hash, cx: &ViewCx) -> View {
+    let mut hasher = DefaultHasher::new();
+    about.hash(&mut hasher);
+    let id = format!("explorer.pane.scroll.{:x}", hasher.finish());
     let whole = Len::Part(1.0);
     let pane = pane.width(whole).min_height(whole);
-    column([scroll("explorer.pane.scroll", pane).bar_when_needed()])
+    column([scroll(id, pane).bar_when_needed()])
         .width(cx.look().size.pane.width)
         .rigid()
 }

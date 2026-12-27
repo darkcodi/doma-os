@@ -784,6 +784,25 @@ fn an_encrypted_drive_asks_for_its_password() {
 }
 
 #[test]
+fn the_pane_begins_at_its_top_for_everything_new() {
+    let mut s = screen(
+        "pane",
+        &[("Music/", 2, "24 10:00"), ("Scratch/", 2, "24 10:00")],
+        &["~"],
+        |_| {},
+    );
+    s.app.resize("~", 600.0, 240.0);
+    // How much of its heading shows.
+    let top = |s: &Screen| s.app.node("explorer.pane").children[0].bounds.height;
+    s.app.click("explorer.item.Scratch");
+    let before = top(&s);
+    s.app.scroll("explorer.pane", 200.0);
+    assert!(top(&s) < before, "it scrolls");
+    s.app.click("explorer.item.Music");
+    assert_eq!(top(&s), before);
+}
+
+#[test]
 fn every_state_of_a_folder_looks_right() {
     let mut s = screen(
         "states",
