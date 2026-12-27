@@ -4,7 +4,7 @@
 #[path = "../../../crates/snapshot/tests/common/mod.rs"]
 mod place;
 
-use doma_activation_helper::flake::Flake;
+use doma_activation_helper::flake::{Apps, Flake};
 use doma_bus::types::Opened;
 use doma_profile::{Profile, Setup};
 use doma_profile_service::others::{Here, Quiet, open::Opener, save_as, use_here};
@@ -141,7 +141,8 @@ impl Me {
     /// Which Doma build Nix gets to see for a snapshot: a commit, or what the source says of itself.
     fn runs(&self, snapshot: &Snapshot) -> String {
         let work = tempfile::tempdir().unwrap();
-        let flake = Flake::write(&snapshot.folder, None, &work.path().join("flake")).unwrap();
+        let into = work.path().join("flake");
+        let flake = Flake::write(&snapshot.folder, None, Apps::Inside, &into).unwrap();
         let lock = std::fs::read(flake.folder().join("flake.lock")).unwrap();
         let lock: Value = serde_json::from_slice(&lock).unwrap();
         let root = lock["root"].as_str().unwrap();

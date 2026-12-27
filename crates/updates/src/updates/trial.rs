@@ -8,7 +8,7 @@
 use super::run::command;
 use super::{Error, Inside, Proposal, Watch, inside, size, stop};
 use crate::Catalog;
-use doma_activation_helper::flake::{Flake, Machine};
+use doma_activation_helper::flake::{Apps, Flake, Machine};
 use doma_activation_helper::nix::{Nix, Progress};
 use doma_activation_helper::places::Units;
 use doma_profile::Profile;
@@ -225,7 +225,8 @@ async fn freeze(
         let failed = |why: String| Error::Failed(why);
         let snapshot =
             resolve_with(&source, &store, &options).map_err(|e| failed(e.to_string()))?;
-        let flake = Flake::write(&snapshot.folder, Some(&machine), &flake);
+        // Just as the activation helper does, so that it finds the system that was tried.
+        let flake = Flake::write(&snapshot.folder, Some(&machine), Apps::Apart, &flake);
         Ok((snapshot, flake.map_err(|e| failed(e.to_string()))?))
     });
     work.await

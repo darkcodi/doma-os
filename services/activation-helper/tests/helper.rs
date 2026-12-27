@@ -3,8 +3,10 @@
 mod common;
 
 use common::{Computer, error, in_time, machine, prepare, prepare_open, proxy};
-use doma_activation_helper::flake::{FLAKE_NIX, Passwords};
+use doma_activation_helper::flake::{Apps, FLAKE_NIX, Flake, Passwords};
 use doma_activation_helper::helper::{prepared_id, prepared_id_with};
+use doma_activation_helper::nix::Nix;
+use doma_activation_helper::places::{Places, Units};
 use futures_util::StreamExt;
 use std::fs::{self, File};
 use std::io::Read;
@@ -55,6 +57,42 @@ async fn preparing_runs_nothing_of_the_new_system() {
             "dry-activate asked about next, scripts from /var/empty",
         ]
     );
+}
+
+/// The owner's programs make that, without root.
+#[tokio::test]
+async fn the_set_of_apps_is_none_of_the_helpers_business() {
+    let computer = Computer::started().await;
+    let snapshot = computer.snapshot();
+    computer.prepare(&snapshot).await.unwrap();
+    assert!(computer.read("files").contains("./apps-apart\n"));
+    let store = || {
+        let entries = fs::read_dir(computer.path("store")).unwrap();
+        let names = entries.map(|entry| entry.unwrap().file_name().into_string().unwrap());
+        names
+            .filter(|name| name.ends_with("-doma-apps.drv"))
+            .count()
+    };
+    assert_eq!(store(), 0);
+
+    // Whoever tries an update asks for both at once.
+    let nix = Nix::new(Places {
+        nix: computer.path("bin"),
+        store: computer.path("store"),
+        units: Units::None,
+        ..Places::default()
+    });
+    let into = computer.path("flake");
+    let flake = Flake::write(&snapshot.folder, Some(&machine()), Apps::Apart, &into).unwrap();
+    let system = nix.evaluate(&flake).await.unwrap();
+    assert_eq!(system.set(), None);
+    assert_eq!(store(), 0);
+    let both = nix.evaluate_with_apps(&flake).await.unwrap();
+    let set = nix.build_set(both.set().unwrap(), None, |_| {}).await;
+    assert!(set.unwrap().join("doma/apps.json").exists());
+    // A Doma build from before has them in the system.
+    computer.write("apps-in-system", "");
+    assert_eq!(nix.evaluate_with_apps(&flake).await.unwrap(), system);
 }
 
 #[tokio::test]

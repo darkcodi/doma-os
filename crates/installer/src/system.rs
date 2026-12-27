@@ -9,7 +9,7 @@ use crate::job::Job;
 use crate::places::Places;
 use crate::programs::Call;
 use crate::words::package;
-use doma_activation_helper::flake::{Flake, Machine, SYSTEM};
+use doma_activation_helper::flake::{Apps, Flake, Machine, SYSTEM};
 use doma_snapshot::Snapshot;
 use serde::Deserialize;
 use std::cell::Cell;
@@ -112,7 +112,8 @@ pub(crate) fn build(
     if folder.exists() {
         std::fs::remove_dir_all(&folder).map_err(at(&folder))?;
     }
-    let flake = Flake::write(&snapshot.folder, Some(machine), &folder)?;
+    // The new computer has nothing yet, so the system brings its apps along.
+    let flake = Flake::write(&snapshot.folder, Some(machine), Apps::Inside, &folder)?;
     if let Some(passwords) = passwords {
         let inside = folder.join("secrets");
         copy_all(passwords, &inside, |_| true)?;

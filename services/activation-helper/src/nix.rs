@@ -56,6 +56,23 @@ pub struct Plan {
     /// Doma's own programs in it. `None` if the source says nothing about them, as in an older version, or in a fork that
     /// offers none.
     listed: Option<Listed>,
+    set: Option<SetPlan>,
+}
+
+impl Plan {
+    /// The set of apps for this system, if [`Nix::evaluate_with_apps`] has worked it out. `None` as well for a Doma build
+    /// that has all apps in the system.
+    pub fn set(&self) -> Option<&SetPlan> {
+        self.set.as_ref()
+    }
+}
+
+/// What Nix will put together for a set of apps: a folder of links to everything that they bring.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SetPlan {
+    path: PathBuf,
+    /// Who has worked it out, and from which list of apps. `None` if it came along with a system.
+    origin: Option<(PathBuf, String)>,
 }
 
 /// One run of `nix build`.
@@ -68,6 +85,8 @@ struct Order<'a> {
     keep_at: Option<&'a Path>,
     /// Compiles what a cache with finished programs has, if that can't be reached.
     or_compile: bool,
+    /// Somebody has clicked and waits for exactly this.
+    awaited: bool,
 }
 
 /// Shown for as long as Doma itself is compiled, because its finished programs aren't there.
@@ -92,13 +111,25 @@ impl Nix {
     }
 
     /// Works out which system a flake leads to. Builds nothing.
+    ///
+    /// The set of apps that belongs to it isn't looked at, unless it is a part of the system. So an app that can't be had
+    /// doesn't keep anybody from having the system.
     pub async fn evaluate(&self, flake: &Flake) -> Result<Plan> {
         self.work_out(flake, SYSTEM).await
+    }
+
+    /// The same together with the set of its apps, for [`Plan::set`]. An app that isn't there is an error here.
+    pub async fn evaluate_with_apps(&self, flake: &Flake) -> Result<Plan> {
+        self.ask_flake(flake, SYSTEM, true).await
     }
 
     /// The same for something else the Doma build offers for a profile, such as an image. `what` is an attribute path
     /// written by a programmer, never anything from a profile.
     pub async fn work_out(&self, flake: &Flake, what: &'static str) -> Result<Plan> {
+        self.ask_flake(flake, what, false).await
+    }
+
+    async fn ask_flake(&self, flake: &Flake, what: &'static str, with_set: bool) -> Result<Plan> {
         if let Some(source) = flake.source() {
             self.add(source).await?;
         }
@@ -120,10 +151,14 @@ impl Nix {
         // A whole system also says which of Doma's programs are in it, and what its source says about them.
         let target = match what.split_once(".config.") {
             Some((configuration, rest)) => {
+                let set = match with_set {
+                    true => " set = it.config.doma.apps.set.drvPath or null;",
+                    false => "",
+                };
                 arguments.push("--apply".into());
                 arguments.push(
                     format!(
-                        "it: {{ plan = it.config.{rest}.drvPath; listed = it.config.doma.finished or null; }}"
+                        "it: {{ plan = it.config.{rest}.drvPath; listed = it.config.doma.finished or null;{set} }}"
                     )
                     .into(),
                 );
@@ -176,26 +211,81 @@ impl Nix {
             System {
                 plan: PathBuf,
                 listed: Option<Listed>,
+                set: Option<PathBuf>,
             },
         }
-        let (plan, listed) = match serde_json::from_slice(&finished.answer) {
-            Ok(Answer::Package(plan)) => (plan, None),
-            Ok(Answer::System { plan, listed }) => (plan, listed),
+        let (plan, listed, set) = match serde_json::from_slice(&finished.answer) {
+            Ok(Answer::Package(plan)) => (plan, None, None),
+            Ok(Answer::System { plan, listed, set }) => (plan, listed, set),
             Err(_) => {
                 return Err(Error::build("Nix didn't say what this version leads to."));
             }
         };
-        let path = self.places.in_store(&plan)?;
-        if path.extension().is_none_or(|end| end != "drv") {
-            return Err(Error::build(format!(
-                "Nix answered with {}, which isn't a plan for a system.",
-                path.display()
-            )));
-        }
+        let path = self.plan_at(&plan)?;
         if let Some(listed) = &listed {
             listed.check(&self.places)?;
         }
-        Ok(Plan { path, listed })
+        let set = set.map(|set| self.plan_at(&set)).transpose()?;
+        let set = set.map(|path| SetPlan { path, origin: None });
+        Ok(Plan { path, listed, set })
+    }
+
+    /// Checks the path of a plan that Nix has answered with.
+    fn plan_at(&self, plan: &Path) -> Result<PathBuf> {
+        let path = self.places.in_store(plan)?;
+        match path.extension().is_some_and(|end| end == "drv") {
+            true => Ok(path),
+            false => Err(Error::build(format!(
+                "Nix answered with {}, which isn't a plan.",
+                path.display()
+            ))),
+        }
+    }
+
+    /// Works out the set of apps for one system. Builds nothing.
+    ///
+    /// `maker` is the file in the store that `doma/make-apps.nix` of that system leads to, and `apps` has every app of the
+    /// profile, in any order: the maker leaves out those that are a part of its system. It needs no flake and no network.
+    ///
+    /// The error is what Nix says and nothing around it, such as the sentence about a name that nixpkgs doesn't have.
+    pub async fn work_out_set(&self, maker: &Path, apps: &[String]) -> Result<SetPlan> {
+        let maker = self.places.in_store(maker)?;
+        let apps: BTreeSet<&String> = apps.iter().collect();
+        let apps =
+            serde_json::to_string(&apps).map_err(|error| Error::failed(error.to_string()))?;
+        self.ask_maker(maker, apps).await
+    }
+
+    async fn ask_maker(&self, maker: PathBuf, apps: String) -> Result<SetPlan> {
+        let mut arguments = common(&["eval", "--json"]);
+        arguments.push("--file".into());
+        arguments.push(maker.clone().into());
+        // It stays a text for Nix, whatever is in it.
+        arguments.extend(["--argstr".into(), "apps".into(), apps.clone().into()]);
+        arguments.push("drvPath".into());
+        let job = Job {
+            what: "evaluate",
+            program: self.places.nix.join("nix"),
+            arguments,
+            environment: self.environment(),
+            limits: self.limits_for(true),
+        };
+        let finished = self.run(job, |_| {}).await?;
+        if finished.out_of_memory {
+            return Err(Error::build(format!(
+                "Working out the apps took more than {} of memory, so it was stopped.",
+                self.memory
+            )));
+        }
+        if !finished.success {
+            return Err(Error::build(last_error(&finished.messages)));
+        }
+        let plan: PathBuf = serde_json::from_slice(&finished.answer)
+            .map_err(|_| Error::build("Nix didn't say what these apps lead to."))?;
+        Ok(SetPlan {
+            path: self.plan_at(&plan)?,
+            origin: Some((maker, apps)),
+        })
     }
 
     /// Puts the source of a Doma build into the store, where the flake expects it.
@@ -243,10 +333,8 @@ impl Nix {
         // Before anything is made with them.
         self.get_programs(plan, programs, true, &mut progress)
             .await?;
-        let mut target = OsString::from(&plan.path);
-        target.push("^out");
         let order = Order {
-            targets: vec![target],
+            targets: vec![out_of(&plan.path)],
             programs,
             keep_at,
             or_compile: true,
@@ -261,14 +349,62 @@ impl Nix {
         {
             return Err(error);
         }
-        let answer = finished.answer;
+        self.built(&finished.answer)
+    }
 
+    /// Gets everything that a set of apps needs, puts the set together, and returns it. `keep_at` is the same as for
+    /// [`build`](Nix::build).
+    ///
+    /// Nobody compares the apps with a list, as Doma's own programs are. So nothing comes from a cache that doesn't sign what
+    /// it has.
+    pub async fn build_set(
+        &self,
+        plan: &SetPlan,
+        keep_at: Option<&Path>,
+        mut progress: impl FnMut(Progress),
+    ) -> Result<PathBuf> {
+        let caches = self.other_caches(true).await?;
+        let done = self.put_together(plan, &caches, keep_at, &mut progress);
+        let done = done.await;
+        match (&done, &plan.origin) {
+            // Nothing keeps a plan, so it can have been cleared away since it was worked out.
+            (Err(_), Some((maker, apps))) if !plan.path.exists() => {
+                let plan = self.ask_maker(maker.clone(), apps.clone()).await?;
+                self.put_together(&plan, &caches, keep_at, progress).await
+            }
+            _ => done,
+        }
+    }
+
+    async fn put_together(
+        &self,
+        plan: &SetPlan,
+        caches: &str,
+        keep_at: Option<&Path>,
+        progress: impl FnMut(Progress),
+    ) -> Result<PathBuf> {
+        let order = Order {
+            targets: vec![out_of(&plan.path)],
+            options: vec!["--option".into(), "substituters".into(), caches.into()],
+            keep_at,
+            awaited: true,
+            ..Order::default()
+        };
+        let (finished, watch) = self.make(order, progress).await?;
+        match finished.success {
+            true => self.built(&finished.answer),
+            false => Err(Error::build(watch.what_went_wrong(&finished))),
+        }
+    }
+
+    /// Reads which path has come out of a build.
+    fn built(&self, answer: &[u8]) -> Result<PathBuf> {
         #[derive(Deserialize)]
         struct Built {
             outputs: HashMap<String, PathBuf>,
         }
         let odd = || Error::build("Nix didn't say what it has built.");
-        let built: Vec<Built> = serde_json::from_slice(&answer).map_err(|_| odd())?;
+        let built: Vec<Built> = serde_json::from_slice(answer).map_err(|_| odd())?;
         let [built] = &built[..] else {
             return Err(odd());
         };
@@ -299,13 +435,16 @@ impl Nix {
         }
     }
 
-    /// How much has to be downloaded for a plan, in bytes. Asks the package caches, and downloads nothing. What Nix has
-    /// asked once, it remembers for the download. `None` if nobody can say.
+    /// How much has to be downloaded for a plan and the set of apps that belongs to it, in bytes. Asks the package caches,
+    /// and downloads nothing. What Nix has asked once, it remembers for the download. `None` if nobody can say.
     pub async fn download_size(&self, plan: &Plan) -> Option<u64> {
-        let mut target = OsString::from(&plan.path);
-        target.push("^out");
+        let set = plan.set.iter().map(|set| &set.path);
         let order = Order {
-            targets: vec![target],
+            targets: [&plan.path]
+                .into_iter()
+                .chain(set)
+                .map(|path| out_of(path))
+                .collect(),
             options: vec!["--dry-run".into()],
             ..Order::default()
         };
@@ -347,7 +486,7 @@ impl Nix {
         if !listed.names_all() {
             // Nobody could tell a wrong one, so they don't come from there at all.
             options = ["--option".into(), "substituters".into()].into();
-            options.push(self.other_caches().await?.into());
+            options.push(self.other_caches(false).await?.into());
         }
         if !compile {
             // Otherwise the tools for compiling would be downloaded before anybody notices.
@@ -383,11 +522,10 @@ impl Nix {
         Ok(true)
     }
 
-    /// The package caches of this computer without those with finished programs of Doma.
-    async fn other_caches(&self) -> Result<String> {
-        let finished = self
-            .ask("nix", common(&["config", "show", "substituters"]))
-            .await?;
+    /// The package caches of this computer without those with finished programs of Doma. `awaited` as in [`Order`].
+    async fn other_caches(&self, awaited: bool) -> Result<String> {
+        let arguments = common(&["config", "show", "substituters"]);
+        let finished = self.ask_soon("nix", arguments, awaited).await?;
         if !finished.success {
             return Err(Error::failed(format!(
                 "Nix didn't say which package caches it uses.\n\n{}",
@@ -476,12 +614,21 @@ impl Nix {
 
     /// Runs one of Nix's programs for a short answer.
     async fn ask(&self, program: &str, arguments: Vec<OsString>) -> Result<Finished> {
+        self.ask_soon(program, arguments, false).await
+    }
+
+    async fn ask_soon(
+        &self,
+        program: &str,
+        arguments: Vec<OsString>,
+        awaited: bool,
+    ) -> Result<Finished> {
         let job = Job {
             what: "ask",
             program: self.places.nix.join(program),
             arguments,
             environment: self.environment(),
-            limits: self.limits(),
+            limits: self.limits_for(awaited),
         };
         self.run(job, |_| {}).await
     }
@@ -508,7 +655,7 @@ impl Nix {
                 program: self.places.nix.join("nix"),
                 arguments,
                 environment: self.environment(),
-                limits: self.limits(),
+                limits: self.limits_for(order.awaited),
             };
             let mut watch = Watch::default();
             let finished = self.run(job, |line| {
@@ -556,19 +703,30 @@ impl Nix {
     async fn run(&self, job: Job, line: impl FnMut(&str)) -> Result<Finished> {
         // Doma's NixOS modules can say the same about the slice. But this library also runs where they don't, such as on
         // a computer that Doma is developed on. Without it, Nix still works, only less politely.
-        if let Err(error) = set_slice(&self.places, SLICE, &LAZY).await {
+        if job.limits.contains(&in_the_slice())
+            && let Err(error) = set_slice(&self.places, SLICE, &LAZY).await
+        {
             tracing::warn!("{error}");
         }
         job.run(&self.places, line).await
     }
 
-    /// Settings of the unit that every run of Nix gets.
+    /// Settings of the unit that nearly every run of Nix gets.
     fn limits(&self) -> Vec<String> {
-        // Lazy among what else Nix does, too: whoever waits for a build shouldn't wait for something else.
-        let mut limits: Vec<String> = LAZY.map(String::from).into();
+        self.limits_for(false)
+    }
+
+    /// The same for a run that somebody may have clicked for and waits for. That one isn't lazy, and stands among the
+    /// programs of the session: the slice for builds only gets what nobody else wants. What it is allowed to hold in memory is
+    /// the same.
+    fn limits_for(&self, awaited: bool) -> Vec<String> {
+        let mut limits: Vec<String> = Vec::new();
+        if !awaited {
+            // Lazy among what else Nix does, too: whoever waits for a build shouldn't wait for something else.
+            limits.extend(LAZY.map(String::from));
+            limits.extend([in_the_slice(), "Nice=19".into()]);
+        }
         limits.extend([
-            format!("Slice={SLICE}"),
-            "Nice=19".into(),
             "MemorySwapMax=0".into(),
             format!("MemoryMax={}", self.memory),
         ]);
@@ -596,6 +754,17 @@ impl Nix {
         }
         environment
     }
+}
+
+fn in_the_slice() -> String {
+    format!("Slice={SLICE}")
+}
+
+/// What Nix is asked for when a plan is to be built.
+fn out_of(plan: &Path) -> OsString {
+    let mut target = OsString::from(plan);
+    target.push("^out");
+    target
 }
 
 /// `nix` with a command, and with everything switched off that could make the result depend on this computer.
@@ -1065,5 +1234,12 @@ mod tests {
         ] {
             assert!(limits.iter().any(|limit| limit == needed), "{needed}");
         }
+    }
+
+    /// Everything in `builds.slice` waits for everybody else, whatever the unit itself says.
+    #[test]
+    fn a_set_that_somebody_waits_for_isnt_lazy_but_has_the_limit() {
+        let nix = Nix::new(Places::default());
+        assert_eq!(nix.limits_for(true), ["MemorySwapMax=0", "MemoryMax=2G"]);
     }
 }

@@ -12,13 +12,15 @@
 //! hardware.json   {"computer": its name, "hardware": its hardware settings}
 //! assets/ …       files the setup names, at the paths it names
 //! secrets/ …      encrypted passwords for services, with a list in secrets.json. Only if there are any
+//! apps-apart      empty. Only if the system is made without the set of its apps
 //! ```
 //!
 //! Even the address of the Doma build isn't in the code. The flake has one input with a fixed name, and only the lock
 //! file says what that name stands for.
 //!
 //! Everyone who builds a system uses this folder. The same snapshot and hardware settings give the same bytes, and so
-//! the same system: what the profile service has built is what the activation helper finds.
+//! the same system: what the profile service has built is what the activation helper finds, as long as both say the same
+//! about the [`Apps`].
 
 use crate::error::{Error, Result};
 use crate::{files, nar};
@@ -43,8 +45,10 @@ const LOCK: &str = "flake.lock";
 const SECRETS: &str = "secrets";
 /// The list in the folder with the passwords, as `doma_secrets::Secrets::for_agenix` names it.
 const SECRETS_LIST: &str = "secrets.json";
+/// Says that the set of apps is made beside the system.
+const APART: &str = "apps-apart";
 /// Names in the folder that are the generator's own.
-const OWN: [&str; 4] = ["flake.nix", LOCK, "hardware.json", SECRETS];
+const OWN: [&str; 5] = ["flake.nix", LOCK, "hardware.json", SECRETS, APART];
 /// Where a lock file says that the frozen source of a Doma build is. Nobody looks there: it is in the store by then.
 const FROZEN: &str = "/doma-source";
 
@@ -218,6 +222,18 @@ fn odd_passwords(why: &str) -> Error {
     Error::refused(format!("The stored passwords can't be used: {why}."))
 }
 
+/// Where the set of apps of a system is: all apps of the profile that aren't a part of the system itself.
+///
+/// An older Doma build doesn't know the difference. Its systems have all apps in them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Apps {
+    /// In the system, which works by itself: for an installation, an image, a preview, and to try a single app.
+    Inside,
+    /// Beside it. The system stays the same whatever apps there are, and the profile service makes the set. For every
+    /// system that this computer switches to.
+    Apart,
+}
+
 /// A folder that Nix can evaluate.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Flake {
@@ -230,8 +246,13 @@ impl Flake {
     /// as [`doma_snapshot::Snapshot::open`] does.
     ///
     /// Without a `machine`, there is no `hardware.json`. That is for a preview, which runs on hardware of its own.
-    pub fn write(snapshot: &Path, machine: Option<&Machine>, into: &Path) -> Result<Flake> {
-        Flake::write_with(snapshot, machine, None, into)
+    pub fn write(
+        snapshot: &Path,
+        machine: Option<&Machine>,
+        apps: Apps,
+        into: &Path,
+    ) -> Result<Flake> {
+        Flake::write_with(snapshot, machine, None, apps, into)
     }
 
     /// The same with the passwords of this computer. A preview never gets any.
@@ -239,6 +260,7 @@ impl Flake {
         snapshot: &Path,
         machine: Option<&Machine>,
         passwords: Option<&Passwords>,
+        apps: Apps,
         into: &Path,
     ) -> Result<Flake> {
         let source = snapshot.join(DOMA_SOURCE);
@@ -260,6 +282,9 @@ impl Flake {
         }
         if let Some(passwords) = passwords.filter(|passwords| !passwords.is_empty()) {
             passwords.write(&into.join(SECRETS))?;
+        }
+        if apps == Apps::Apart {
+            files::write_new(&into.join(APART), b"")?;
         }
         files::write_new(&into.join(LOCK), &lock)?;
         files::write_new(&into.join("flake.nix"), FLAKE_NIX.as_bytes())?;
@@ -610,7 +635,7 @@ mod tests {
         fn write(&self) -> Result<Flake> {
             let into = self.0.path().join("flake");
             let _ = fs::remove_dir_all(&into);
-            Flake::write(&self.snapshot(), Some(&machine()), &into)
+            Flake::write(&self.snapshot(), Some(&machine()), Apps::Inside, &into)
         }
 
         fn lock(&self) -> Result<Value> {
@@ -854,7 +879,8 @@ mod tests {
         let into = folder.0.path().join("flake");
         let write = |passwords: Option<&Passwords>| {
             let _ = fs::remove_dir_all(&into);
-            Flake::write_with(&folder.snapshot(), Some(&machine()), passwords, &into).unwrap();
+            let (snapshot, machine) = (folder.snapshot(), machine());
+            Flake::write_with(&snapshot, Some(&machine), passwords, Apps::Apart, &into).unwrap();
             nar::hash(&into).unwrap()
         };
         let with = write(Some(&passwords));
@@ -874,6 +900,31 @@ mod tests {
         assert!(!secrets.exists());
         assert_ne!(with, without);
         assert_eq!(write(Some(&Passwords::default())), without);
+    }
+
+    /// Whoever builds decides that, and not the profile.
+    #[test]
+    fn a_system_has_its_apps_inside_unless_somebody_says_otherwise() {
+        let folder = Try::new();
+        let into = folder.0.path().join("flake");
+        let write = |apps| {
+            let _ = fs::remove_dir_all(&into);
+            Flake::write(&folder.snapshot(), Some(&machine()), apps, &into).unwrap();
+            nar::hash(&into).unwrap()
+        };
+        let mark = into.join("apps-apart");
+        let inside = write(Apps::Inside);
+        assert!(!mark.exists());
+        let apart = write(Apps::Apart);
+        assert_eq!(fs::read(&mark).unwrap(), b"");
+        assert_ne!(inside, apart);
+
+        // A snapshot can't bring the mark, whatever is in it.
+        fs::write(folder.snapshot().join("apps-apart"), CODE).unwrap();
+        assert_eq!(write(Apps::Inside), inside);
+        assert!(!mark.exists());
+        assert_eq!(write(Apps::Apart), apart);
+        assert_eq!(fs::read(&mark).unwrap(), b"");
     }
 
     #[test]

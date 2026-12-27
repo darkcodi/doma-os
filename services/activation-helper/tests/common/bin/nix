@@ -11,6 +11,17 @@ case "$1 $2" in
         cat "$here/eval-fails" >&2
         exit 1
     fi
+    # A set of apps: the file of its maker, and the apps as JSON.
+    case $* in *" --file "*)
+        shift 2
+        while [ "$1" != --file ]; do shift; done
+        echo "$2 $3 $4 $5 $6" >>"$here/sets"
+        plan=$here/store/$(echo "$2 $5" | sha256sum | cut -c1-32 | tr e f)-doma-apps.drv
+        echo "$5" >"$plan"
+        printf '"%s"' "$plan"
+        exit 0
+        ;;
+    esac
     flake=${last#path:}
     flake=${flake%%#*}
     cat "$flake/flake.nix" >"$here/evaluated"
@@ -19,8 +30,19 @@ case "$1 $2" in
     # What the system will say about itself: the whole list, as the Doma build puts it there.
     cat "$flake/snapshot.json" >"$here/store/$name-nixos-system-test.drv"
     # What the source says about its finished programs, if the test has put that there.
-    printf '{"plan":"%s","listed":%s}' "$here/store/$name-nixos-system-test.drv" \
+    printf '{"plan":"%s","listed":%s' "$here/store/$name-nixos-system-test.drv" \
         "$(cat "$here/listed" 2>/dev/null || echo null)"
+    # The set of its apps, if somebody asks for that and the Doma build knows it.
+    case $* in *doma.apps.set*)
+        if [ -e "$here/apps-in-system" ]; then
+            printf ',"set":null'
+        else
+            echo "[]" >"$here/store/$name-doma-apps.drv"
+            printf ',"set":"%s"' "$here/store/$name-doma-apps.drv"
+        fi
+        ;;
+    esac
+    printf '}'
     ;;
 "path-info --json") cat "$here/known" ;;
 "path-info --recursive") cat "$here/runs" ;;
@@ -44,6 +66,10 @@ case "$1 $2" in
     esac
     plan=${last%^out}
     system=${plan%.drv}
+    if [ ! -e "$plan" ]; then
+        echo '@nix {"action":"msg","level":0,"msg":"error: failed to obtain derivation of '"'$plan'"'"}' >&2
+        exit 1
+    fi
     echo '@nix {"action":"start","id":3,"type":104}' >&2
     echo '@nix {"action":"result","fields":[0,2,0,0],"id":3,"type":105}' >&2
     echo "@nix {\"action\":\"start\",\"fields\":[\"$plan\"],\"id\":6,\"type\":105}" >&2
@@ -57,6 +83,11 @@ case "$1 $2" in
         echo '@nix {"action":"msg","level":0,"msg":"error: unable to download '"'https://github.com/mira/doma/releases/download/programs-main/x.narinfo'"': HTTP error 503"}' >&2
         exit 1
     fi
+    case $system in *-doma-apps)
+        mkdir -p "$system/doma"
+        cat "$plan" >"$system/doma/apps.json"
+        ;;
+    esac
     if [ ! -e "$system" ]; then
         cp -a "$here/next" "$system"
         mkdir -p "$system/doma"

@@ -6,7 +6,7 @@
 //! DOMA_TEST_NIX=/root/.nix-profile/bin real_nix-… --ignored
 //! ```
 
-use doma_activation_helper::flake::{Flake, Machine};
+use doma_activation_helper::flake::{Apps, Flake, Machine};
 use doma_activation_helper::nix::{Nix, Plan};
 use doma_activation_helper::places::{Places, Units};
 use doma_profile::Hardware;
@@ -86,7 +86,7 @@ impl Bench {
             },
         };
         let flake = self.at(&format!("flake-{number}"));
-        let flake = Flake::write(&snapshot.folder, Some(&machine), &flake).unwrap();
+        let flake = Flake::write(&snapshot.folder, Some(&machine), Apps::Apart, &flake).unwrap();
         self.nix.evaluate(&flake).await.unwrap()
     }
 

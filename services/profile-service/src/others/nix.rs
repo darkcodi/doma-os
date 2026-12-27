@@ -3,7 +3,7 @@
 use crate::jobs::Handle;
 use crate::places::Places;
 use crate::{Failure, Result};
-use doma_activation_helper::flake::{Flake, Machine};
+use doma_activation_helper::flake::{Apps, Flake, Machine};
 use doma_activation_helper::nix::{Nix, Plan};
 use doma_activation_helper::places::{Places as NixPlaces, Units};
 use doma_snapshot::Snapshot;
@@ -125,7 +125,10 @@ pub async fn work_out(
         .map_err(Failure::io(&places.state))?;
     let (from, to) = (snapshot.folder.clone(), folder.path().join("flake"));
     let machine = machine.cloned();
-    let flake = tokio::task::spawn_blocking(move || Flake::write(&from, machine.as_ref(), &to));
+    // Nothing of this becomes the system of this computer. An image and a preview have to have their apps with them.
+    let flake = tokio::task::spawn_blocking(move || {
+        Flake::write(&from, machine.as_ref(), Apps::Inside, &to)
+    });
     let flake = flake
         .await
         .map_err(|error| Failure::failed(error.to_string()))??;

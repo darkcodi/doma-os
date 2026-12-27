@@ -8,7 +8,7 @@
 
 use crate::change::{Changer, Outcome, When};
 use crate::error::{Error, Kind, Result};
-use crate::flake::{Flake, Machine, Passwords};
+use crate::flake::{Apps, Flake, Machine, Passwords};
 use crate::nix::{Nix, Progress};
 use crate::places::Places;
 use crate::program::Job;
@@ -537,6 +537,7 @@ fn take_over(input: &Input, work: &Path) -> Result<(Flake, Option<Programs>)> {
         &copy.folder,
         Some(&input.machine),
         passwords,
+        Apps::Apart,
         &work.join("flake"),
     )?;
     Ok((flake, Programs::of(&copy.folder)))
