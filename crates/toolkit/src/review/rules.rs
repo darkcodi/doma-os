@@ -6,7 +6,12 @@ use super::{
     Finding, Flaw,
     seen::{Kind, Seen, Thing, Words},
 };
-use crate::{geometry::Rect, host::Win, layout::children, style::Flow};
+use crate::{
+    geometry::Rect,
+    host::Win,
+    layout::{children, rounded},
+    style::Flow,
+};
 
 /// As far apart as that, in logical pixels, two things still look as if they were meant to be on one line.
 const NEAR: f32 = 3.0;
@@ -517,14 +522,16 @@ impl Found<'_> {
             let (Some(scroll), Some(scrolled)) = (element.view.scroll, &element.scroll) else {
                 continue;
             };
-            // Something that scrolls what it draws itself, such as a field, has nothing in it.
-            if scrolled.port.is_empty() || element.end == at + 1 {
+            // A field or a long text scrolls the words that it draws itself, and those may be of any length.
+            let has_words = element.end == at + 1 || !seen.words_of[at].is_empty();
+            if scrolled.port.is_empty() || has_words {
                 continue;
             }
             let little = (LITTLE * seen.scale) as i32;
-            let most = scrolled.most();
+            // Up to there no bar comes up, so nobody sees that it can scroll.
+            let (most, rounded) = (scrolled.most(), rounded(seen.scale));
             let mut what = None;
-            if scroll.across && most.x > 0 {
+            if scroll.across && most.x > rounded.x {
                 let (last, right) = self.furthest_right(at);
                 let empty = scrolled.port.right() + most.x - right;
                 if empty > 1 {
@@ -536,12 +543,15 @@ impl Found<'_> {
                     what = Some(format!("scrolls only {} px to the right", most.x));
                 }
             }
-            // Down, any list can be a little too long. It is only wrong if it isn't at 100%.
+            // Down, any list can be a little too long, and one that takes the room that is left can just fit at 100%. But if
+            // somebody made it as high as what is in it, that has to be so at every scale.
+            let is_made_to_fit = element.lay.grow.unwrap_or(0.0) == 0.0;
             let mut others = plain.elements.iter();
             let same = others.find(|other| other.key == element.key);
             let fits = same.and_then(|same| same.scroll);
             if scroll.down
-                && (1..little).contains(&most.y)
+                && is_made_to_fit
+                && (rounded.y + 1..little).contains(&most.y)
                 && fits.is_some_and(|plain| plain.most().y == 0)
             {
                 what = Some(format!(

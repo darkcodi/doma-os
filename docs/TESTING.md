@@ -58,7 +58,7 @@ The harness lays the window out on trial at all scales that Settings offers, as 
 - **Look at something else first.** `DOMA_REVIEW=off` turns the review off for one run.
 - **A test that makes mistakes on purpose** starts with `Harness::unreviewed`. That is for the toolkit and never for an app.
 
-It sees what the tests show. A page that no test opens isn't looked at, and neither is a name that is longer than those in the tests. The rules are in `crates/toolkit/src/review`, and `crates/toolkit/tests/review.rs` has a wrong and a right window for each.
+It sees what the tests show, with every window at rest and scrolled to its beginning. A page that no test opens isn't looked at, and neither is a name that is longer than those in the tests. The rules are in `crates/toolkit/src/review`, and `crates/toolkit/tests/review.rs` has a wrong and a right window for each.
 
 ## Boot the exact change
 

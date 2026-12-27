@@ -163,7 +163,7 @@ impl App for Desk {
             Shows::Lock if self.typed.ends_with("ok") => Vec::new(),
             Shows::Lock => vec![WindowSpec {
                 kind: Kind::Lock,
-                ..WindowSpec::new("lock", "Lock", 0.0, 0.0).min_size(0.0, 0.0)
+                ..WindowSpec::new("lock", "Lock", 0.0, 0.0)
             }],
         }
     }

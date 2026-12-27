@@ -231,6 +231,26 @@ fn edges_below_each_other_meet_or_are_far_apart() {
     assert_eq!(flaws(boxes(2.0)), one(Flaw::Ragged, "page.below"));
 }
 
+/// A few pixels bring up no bar, but nothing is lost.
+#[test]
+fn the_end_of_a_list_can_be_reached_at_every_scale() {
+    for (scale, room) in [(1.0, 107.0), (1.25, 108.0), (1.5, 106.0), (2.0, 107.0)] {
+        let mut app = page_with((200.0, 200.0), (200.0, 200.0), move |_: &ViewCx| {
+            let rows = (0..6).map(|at| {
+                let row = column([]).id(format!("page.row.{at}")).height(18.0);
+                row.role(Kit::Pane).name(format!("Row {at}")).rigid()
+            });
+            let list = scroll("page.scroll", column(rows)).bar_when_needed();
+            column([list.height(room).rigid().share(0.0)])
+        });
+        app.set_scale(scale);
+        app.scroll("page.scroll", 100.0);
+        let bounds = |id: &str| app.node(id).bounds;
+        let (last, list) = (bounds("page.row.5"), bounds("page.scroll"));
+        assert!(last.height >= 18.0, "{scale}: {last:?} in {list:?}");
+    }
+}
+
 /// Each of ten rows is rounded up at 125%, and the room for all of them only once.
 #[test]
 fn what_fits_at_100_percent_fits_at_every_scale() {
@@ -242,7 +262,9 @@ fn what_fits_at_100_percent_fits_at_every_scale() {
         }
     };
     assert_eq!(flaws(rows(5)), []);
-    let many = page_with((200.0, 400.0), (200.0, 400.0), rows(10)).review();
+    let page = |count: usize| page_with((200.0, 400.0), (200.0, 400.0), rows(count)).review();
+    assert_eq!(page(10), []);
+    let many = page(14);
     assert_eq!((many.len(), many[0].flaw), (1, Flaw::Scrolls));
     assert_eq!(
         many[0].at.iter().map(|at| at.scale).collect::<Vec<_>>(),

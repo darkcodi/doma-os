@@ -100,6 +100,19 @@ impl Scrolled {
     }
 }
 
+/// How much longer than its room something may be without a scroll bar. Each row is a whole number of pixels, and so is the
+/// room for all of them. At 125%, ten rows are five pixels longer than a room that was made for ten rows. A wheel and keys
+/// still get there. Words can also be a little wider at 200% than twice as wide.
+pub(crate) fn rounded(scale: f32) -> Point {
+    let across = if scale == 1.0 { 0 } else { px(2.0, scale) };
+    let down = if scale.fract() == 0.0 {
+        0
+    } else {
+        px(4.0, scale)
+    };
+    Point::new(across, down)
+}
+
 /// Where an item can be pointed at: all of it, or only its icon and its name. The rest of its row belongs to the list.
 pub(crate) fn hit_of(elements: &[Element], at: usize) -> Rect {
     let own = &elements[at];
@@ -248,10 +261,10 @@ pub(crate) fn lay_out(
             let (Some(scroll), Some(scrolled)) = (element.view.scroll, element.scroll) else {
                 continue;
             };
-            let most = scrolled.most();
+            let (most, rounded) = (scrolled.most(), rounded(cx.scale));
             let needed = [
-                element.has_bar[0] || scroll.across && most.x > 0,
-                element.has_bar[1] || scroll.down && most.y > 0,
+                element.has_bar[0] || scroll.across && most.x > rounded.x,
+                element.has_bar[1] || scroll.down && most.y > rounded.y,
             ];
             again |= needed != element.has_bar;
             element.has_bar = needed;
@@ -669,17 +682,6 @@ fn in_its_row(
     Some((top + above as f32, half))
 }
 
-/// How long the content of a scroll view is. Each row in it is a whole number of pixels, and so is the room for all of them. At
-/// 125%, ten rows can be a few pixels longer than a room that was made for ten rows. That is no reason for a scroll bar.
-fn fitting(content: i32, room: i32, scale: f32) -> i32 {
-    let rounded = if scale == 1.0 { 0 } else { px(2.0, scale) };
-    if (room..=room + rounded).contains(&content) {
-        room
-    } else {
-        content
-    }
-}
-
 /// Adds up the places, and moves what is scrolled.
 fn place(
     elements: &mut [Element],
@@ -777,19 +779,11 @@ fn place(
             let across = across
                 .then(|| Rect::from_edges(port.x, port.bottom(), port.right(), inside.bottom()));
             let content = Size::new(
-                fitting(
-                    whole(layout.scroll_width()) + port.width,
-                    port.width,
-                    cx.scale,
-                ),
+                whole(layout.scroll_width()) + port.width,
                 match scroll.part {
                     Some(part) => part.total + whole(layout.padding.top + layout.padding.bottom),
                     None => whole(layout.scroll_height()) + port.height,
                 },
-            );
-            let content = Size::new(
-                content.width,
-                fitting(content.height, port.height, cx.scale),
             );
             let mut scrolled = Scrolled {
                 port,

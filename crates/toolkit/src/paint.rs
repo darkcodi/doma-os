@@ -183,7 +183,6 @@ impl Painter {
         }
     }
 
-    /// Draws one thing, and nothing of it outside of `bounds`.
     /// The pixels that the letters of each line of a text touch, counted from its top left corner.
     pub(crate) fn touched(&mut self, text: &TextLayout) -> Vec<Rect> {
         let mut pen = Pen {
@@ -193,6 +192,7 @@ impl Painter {
         self.letters.touched(text, &mut pen)
     }
 
+    /// Draws one thing, and nothing of it outside of `bounds`.
     fn draw(&mut self, op: &Op, bounds: Rect, canvas: &mut Band) {
         match op {
             Op::Text {
