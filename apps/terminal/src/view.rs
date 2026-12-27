@@ -502,9 +502,9 @@ impl App for Terminal {
         let sizes = &Look::built_in().size.message;
         if let Some(tab) = self.tab() {
             let title = format!("{} - Terminal", tab.name());
-            // Room for 80 columns and 24 rows.
+            // Room for 80 columns and 24 rows, at any scale.
             windows.push(
-                WindowSpec::new(MAIN, title, 668.0, 440.0)
+                WindowSpec::new(MAIN, title, 672.0, 454.0)
                     .icon("terminal")
                     .min_size(400.0, 160.0),
             );

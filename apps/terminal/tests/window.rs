@@ -546,6 +546,23 @@ fn letters_of_every_size_fit_the_window() {
 }
 
 #[test]
+fn a_new_window_has_room_for_80_columns_and_24_rows() {
+    for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {
+        let mut desk = script("while read x; do stty size; done");
+        desk.app.set_scale(scale);
+        // The review of the layout tries other sizes in between.
+        desk.app
+            .wait_until(&format!("24 rows and 80 columns at {scale}"), |app| {
+                app.press("Return");
+                let text = app.node(SCREEN).value.unwrap_or_default();
+                ["24 80", "25 80", "24 81", "25 81"]
+                    .iter()
+                    .any(|size| text.ends_with(size))
+            });
+    }
+}
+
+#[test]
 fn a_program_that_fails_can_still_be_read() {
     let mut desk = script("echo no such computer; exit 255");
     desk.until("“sh” has ended with the error 255. Return closes this tab.");
