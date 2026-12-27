@@ -4,6 +4,7 @@ use super::Tell;
 use crate::model::News;
 use crate::model::clock::next_minute;
 use doma_platform::region::RegionState;
+use doma_toolkit::{local_time, local_zone};
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, ZonedDateTime};
 use rustix::time::{
@@ -41,7 +42,7 @@ pub async fn follow(
         Ok(timer) => timer,
         Err(e) => {
             tracing::error!("the clock stands still, because there is no timer: {e}");
-            tell(News::Time(ZonedDateTime::now()));
+            tell(News::Time(local_time()));
             return;
         }
     };
@@ -64,7 +65,7 @@ pub async fn follow(
 
 fn zone(name: Option<&str>) -> TimeZone {
     name.and_then(|name| TimeZone::get(name).ok())
-        .unwrap_or_else(TimeZone::system)
+        .unwrap_or_else(local_zone)
 }
 
 /// A timer on the clock on the wall. Unlike a wait of some seconds, it is right after the computer has slept, and it says when
@@ -155,7 +156,7 @@ mod tests {
     async fn another_time_zone_shows_at_once() {
         let (region, state) = watch::channel(RegionState {
             time_zone: Some("Etc/GMT-1".into()),
-            language: None,
+            ..RegionState::default()
         });
         let (send, mut heard) = mpsc::unbounded_channel();
         let tell: Tell = Arc::new(move |news| drop(send.send(news)));

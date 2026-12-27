@@ -232,7 +232,9 @@ impl Shown<'_> {
         .role(Kit::Button)
         .name(time)
         .tooltip(crate::model::clock::date(self.model.now()))
-        .expanded(self.open == Some("taskbar.clock"));
+        .expanded(self.open == Some("taskbar.clock"))
+        // For the other mouse button. A click opens the month.
+        .with_menu();
         // The sign that somebody is watching comes before all others.
         let sharing = self.model.sharing();
         let mut parts: Vec<View> = sharing.iter().map(|sign| self.sign(sign, cx)).collect();

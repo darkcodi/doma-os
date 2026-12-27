@@ -36,6 +36,7 @@ Nothing right now. New questions go here, with a recommendation and the mileston
 | The unlock screen is night and day: dark houses, a light for each letter, and day breaks when the disk opens. The owner chose it on 26 December 2026 | [Design](DESIGN.md#unlocking-the-disk) |
 | The taskbar is as high as in Windows 10: 40 pixels, and 60 at a scale of 150%. The first 30 were too small on a laptop. The owner chose it on 26 December 2026 | [The rules](../design/README.md#shell) |
 | The keys for the volume and the brightness show their slider at the bottom of the display, above the taskbar. The owner chose the place on 26 December 2026 | [Design](DESIGN.md#how-it-should-feel) |
+| **The clock leads to the date and time.** A right-click on it has **Adjust date and time**, which opens that page of Settings. A click still shows the month, with the same line below. The owner asked for the right-click on 26 December 2026 | [Design](DESIGN.md#the-taskbar) |
 | Doma has its own compositor, session manager, greeter, lock screen, taskbar, notifications and core apps, in Rust | [Architecture](ARCHITECTURE.md#the-pieces) |
 | The desktop is written on Smithay, with a toolkit of its own. That gives full control over the design, and makes the road to the first window longer | [Architecture](ARCHITECTURE.md#the-toolkit) |
 | The toolkit stands on existing Rust libraries, if the trial in M0 confirms them | [Below](#what-the-toolkit-is-built-from) |

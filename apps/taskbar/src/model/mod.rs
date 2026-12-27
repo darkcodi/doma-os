@@ -1007,7 +1007,8 @@ impl Taskbar {
         }
     }
 
-    /// The menu that belongs to a control: with the main mouse button, or with the other one.
+    /// The menu that belongs to a control: with the main mouse button, or with the other one. What a click on the clock opens is
+    /// [`Menu::Clock`].
     pub fn menu_of(&self, control: &str) -> Option<Menu> {
         Some(match control {
             "taskbar.start" => Menu::Doma,
@@ -1017,7 +1018,7 @@ impl Taskbar {
             "tray.night-light" => Menu::Night,
             "tray.battery" => Menu::Battery,
             "tray.sharing" => Menu::Sharing,
-            "taskbar.clock" => Menu::Clock,
+            "taskbar.clock" => Menu::AboutClock,
             "taskbar.missed" => Menu::Missed,
             _ => {
                 if let Some(shown) = control.strip_prefix("taskbar.more.") {

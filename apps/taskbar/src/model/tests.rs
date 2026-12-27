@@ -242,6 +242,27 @@ fn a_click_on_a_button_shows_the_window_and_another_one_hides_it() {
 }
 
 #[test]
+fn the_clock_leads_to_its_page_in_settings() {
+    let mut bar = bar();
+    let menu = bar.menu_of("taskbar.clock").unwrap();
+    assert_eq!(lines(&bar.menu(&menu)), ["Adjust date and time"]);
+    // The same line is below the month, which a click opens.
+    let month = bar.menu(&Menu::Clock);
+    assert!(matches!(month[0].kind, Kind::Month(_)));
+    assert_eq!(lines(&month[1..]), ["-", "Adjust date and time"]);
+    for menu in [menu, Menu::Clock] {
+        let (_, order) = one(bar.choose(&menu, "taskbar.clock.adjust"));
+        assert_eq!(
+            order,
+            Order::Open {
+                app: "settings".into(),
+                files: vec!["doma:settings/time".into()]
+            }
+        );
+    }
+}
+
+#[test]
 fn a_button_has_the_menu_of_its_window() {
     let mut bar = bar();
     assert_eq!(bar.window_of("taskbar.window.1"), Some(2));

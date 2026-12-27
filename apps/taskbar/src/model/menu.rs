@@ -20,7 +20,10 @@ pub enum Menu {
     Battery,
     /// Who sees displays or windows.
     Sharing,
+    /// The month, which a click on the clock opens.
     Clock,
+    /// What the other mouse button opens there.
+    AboutClock,
     Missed,
     /// Of a third-party icon, by its key.
     Item(String),
@@ -154,6 +157,14 @@ pub(super) fn sees(shared: &Shared) -> String {
     format!("{app} sees {what}")
 }
 
+fn adjust_clock() -> Entry {
+    Entry::new(
+        "taskbar.clock.adjust",
+        "Adjust date and time",
+        Act::Settings("time".into()),
+    )
+}
+
 impl Taskbar {
     /// What is in a menu right now. An open menu asks again whenever something changes.
     pub fn menu(&self, menu: &Menu) -> Vec<Entry> {
@@ -165,7 +176,12 @@ impl Taskbar {
             Menu::Night => self.night(),
             Menu::Battery => self.battery(),
             Menu::Sharing => self.sharing_menu(),
-            Menu::Clock => vec![Entry::only(Kind::Month(clock::month(self.now())), "")],
+            Menu::Clock => vec![
+                Entry::only(Kind::Month(clock::month(self.now())), ""),
+                Entry::separator(),
+                adjust_clock(),
+            ],
+            Menu::AboutClock => vec![adjust_clock()],
             Menu::Missed => self.missed_menu(),
             Menu::More(shown) => self.more_windows(*shown),
             Menu::Item(key) => self

@@ -1013,6 +1013,51 @@ fn a_click_on_the_clock_opens_the_month_and_another_one_closes_it() {
 }
 
 #[test]
+fn the_other_mouse_button_on_the_clock_leads_to_date_and_time() {
+    let mut desk = Desk::new();
+    let settings = || Order::Open {
+        app: "settings".into(),
+        files: vec!["doma:settings/time".into()],
+    };
+    desk.app.right_click("taskbar.clock");
+    desk.save("clock-menu");
+    assert_eq!(desk.app.open_menu().len(), 1);
+    desk.app.press("Escape");
+    assert!(desk.app.open_menu().is_empty());
+    assert_eq!(desk.orders(), []);
+    desk.app.right_click("taskbar.clock");
+    desk.app.click("taskbar.clock.adjust");
+    assert_eq!(desk.orders(), [settings()]);
+    assert!(desk.app.open_menu().is_empty());
+
+    // It takes the place of the month, and a click still opens that one.
+    desk.on_the_bar();
+    desk.app.click("taskbar.clock");
+    assert!(desk.app.has("taskbar.today"));
+    desk.on_the_bar();
+    desk.app.right_click("taskbar.clock");
+    assert!(!desk.app.has("taskbar.today"));
+    assert_eq!(desk.app.open_menu().len(), 1);
+    desk.app.press("Escape");
+    desk.on_the_bar();
+    desk.app.click("taskbar.clock");
+    desk.app.click("taskbar.clock.adjust");
+    assert_eq!(desk.orders(), [settings()]);
+    assert_eq!(desk.app.windows().len(), 1);
+
+    // With the keyboard, from the last control of the bar on.
+    for keys in ["Menu", "Shift+F10"] {
+        desk.hear(News::Called);
+        desk.app.press("Shift+Tab");
+        assert_eq!(focused(&desk.app.tree()), ["taskbar.clock"]);
+        desk.app.press(keys);
+        assert_eq!(desk.app.open_menu().len(), 1, "{keys}");
+        desk.app.press("Return");
+        assert_eq!(desk.orders(), [settings()], "{keys}");
+    }
+}
+
+#[test]
 fn a_menu_takes_the_place_of_a_popup() {
     let mut desk = Desk::new();
     desk.app.click("taskbar.clock");

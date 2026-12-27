@@ -1,0 +1,28 @@
+# Whoever sees a wrong time looks for the way to change it at the clock.
+schema = 1
+title = "The clock leads to the date and time in Settings"
+fixture = "studio"
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "taskbar.clock" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "taskbar.clock" }
+button = "right"
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "taskbar.clock.adjust" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "taskbar.clock.adjust" }
+
+[[expect]]
+do = "wait"
+target = { window = "settings", id = "settings.time.zone" }
+timeout-ms = 20000
