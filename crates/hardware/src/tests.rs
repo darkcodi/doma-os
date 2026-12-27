@@ -94,8 +94,6 @@ fn what_somebody_plugged_in_is_not_a_part_of_the_computer() {
             "proc/asound/cards",
             " 1 [Mini  ]: USB-Audio - A microphone\n",
         ),
-        (&format!("{usb}/sound/name"), "x"),
-        ("sys/class/sound/card1/device", &format!("-> {usb}/sound")),
         ("sys/class/power_supply/hid-1-battery/type", "Battery"),
         ("sys/class/power_supply/hid-1-battery/scope", "Device"),
     ]);
@@ -127,6 +125,16 @@ fn a_display_says_its_name_and_its_size() {
         write(root.path(), &format!("{at}/edid"), broken).unwrap();
         displays::read(&files, "card0-DP-1");
     }
+}
+
+#[test]
+fn without_sys_the_processor_still_says_its_cores() {
+    let cpu = "model name\t: AMD Ryzen 7 7700X 8-Core Processor\nsiblings\t: 16\ncpu cores\t: 8\n";
+    let (_root, machine) = computer(&[("proc/cpuinfo", cpu)]);
+    assert_eq!(
+        (machine.processor.as_str(), machine.cores),
+        ("AMD Ryzen 7 7700X", 8)
+    );
 }
 
 #[test]

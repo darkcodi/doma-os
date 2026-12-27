@@ -174,15 +174,20 @@ fn model(files: &Files) -> String {
     }
 }
 
-fn processor(files: &Files) -> String {
-    let text = files.read("proc/cpuinfo").unwrap_or_default();
-    let line = |key: &str| {
+/// What the first of these lines says that is there.
+fn in_cpuinfo(files: &Files, keys: &[&str]) -> Option<String> {
+    let text = files.read("proc/cpuinfo")?;
+    keys.iter().find_map(|key| {
         let mut lines = text.lines().filter_map(|line| line.split_once(':'));
-        lines.find(|(name, _)| name.trim() == key)
-    };
+        let (_, value) = lines.find(|(name, _)| name.trim() == *key)?;
+        Some(value.trim().to_string())
+    })
+}
+
+fn processor(files: &Files) -> String {
     // An ARM computer only has the second one.
-    let name = line("model name").or_else(|| line("Model"));
-    names::processor(name.map(|(_, name)| name).unwrap_or_default())
+    let name = in_cpuinfo(files, &["model name", "Model"]);
+    names::processor(&name.unwrap_or_default())
 }
 
 fn cores(files: &Files) -> usize {
@@ -198,7 +203,12 @@ fn cores(files: &Files) -> usize {
         })
         .collect();
     match cores.len() {
-        0 => std::thread::available_parallelism().map_or(0, |n| n.get()),
+        // A virtual screen has no /sys.
+        0 => {
+            let said = in_cpuinfo(files, &["cpu cores"]);
+            let threads = || std::thread::available_parallelism().map_or(0, |n| n.get());
+            said.and_then(|n| n.parse().ok()).unwrap_or_else(threads)
+        }
         n => n,
     }
 }
@@ -274,10 +284,11 @@ fn sound(files: &Files) -> Vec<String> {
         let Some((left, right)) = line.split_once("]: ") else {
             continue;
         };
-        let number = left.split_whitespace().next().unwrap_or_default();
-        if is_on_usb(&files.place(format!("sys/class/sound/card{number}/device"))) {
+        // Somebody plugged it in.
+        if right.starts_with("USB-Audio") {
             continue;
         }
+        let number = left.split_whitespace().next().unwrap_or_default();
         let mut chips = chips(files, number);
         if chips.is_empty() {
             chips.extend(right.split_once(" - ").map(|(_, name)| name.trim().into()));
