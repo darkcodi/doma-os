@@ -157,6 +157,8 @@ impl Shown<'_> {
                 ..Knob::default()
             };
             knob(row([text("»")]).justify(Justify::Center), more)
+                // In the middle of all of it, also of what the edge lies on.
+                .padding(0.0)
                 .size(LEAST, sizes.button)
                 .rigid()
                 .surface(Part::Task)
@@ -198,7 +200,9 @@ impl Shown<'_> {
         };
         knob(View::new(), button)
             .width(sizes.button_width)
-            .min_width(LEAST)
+            // Only as many are shown as get `LEAST` each, which `bar` counts with the letters of 100%. Where letters are a
+            // bit wider, all buttons give way a little, and none reaches into the tray.
+            .min_width(0.0)
             .height(sizes.button)
             .surface(match calls && self.lit {
                 true => Part::TaskCalls,
@@ -210,6 +214,8 @@ impl Shown<'_> {
             .name(window.title.as_str())
             .value(value)
             .tooltip(hint)
+            // The one in front is held down, so its words are a pixel lower than those of the others, as in the design.
+            .on_purpose(Flaw::Crooked)
     }
 
     /// The tray, and how wide it is.

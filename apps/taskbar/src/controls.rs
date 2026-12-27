@@ -31,6 +31,9 @@ pub struct Knob {
     pub face: Option<Face>,
 }
 
+/// In less room than that, nearly nothing but the dots would be left of a title. Then the icon is alone.
+const LEAST: f32 = 20.0;
+
 /// What is on a button: an icon and words, which move by a pixel while it is down.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Face {
@@ -81,7 +84,11 @@ impl Face {
         let x = place.right() + cx.px(gap);
         let mut spec = TextSpec::new(self.words.as_str(), cx.text_style());
         spec.overflow = Overflow::Ellipsis;
-        let words = cx.lay_out_as(&spec.within(cx.rect().right() - cx.px(right) - (x - by)));
+        let room = cx.rect().right() - cx.px(right) - (x - by);
+        let words = cx.lay_out_as(&spec.within(room));
+        if words.is_cut() && room < cx.px(LEAST) {
+            return;
+        }
         let y = cx.middle(rect, &words);
         cx.text(&words, Point::new(x, y));
     }
