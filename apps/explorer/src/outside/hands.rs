@@ -10,10 +10,11 @@ use crate::disk::trash::{Trash, Trashed};
 use crate::disk::watch::{Changes, Closeness, Watcher};
 use crate::disk::{self, Stop, Trouble, inspect, read};
 use crate::home::Home;
-use crate::model::{Ask, Facts, MOST_FOUND, News, Outcome};
+use crate::model::{Ask, Astray, Facts, MOST_FOUND, News, Outcome};
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::fs;
+use std::io::ErrorKind;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -199,7 +200,10 @@ impl Hands {
             Ask::Follow(link) => Box::new(move |tell| {
                 let to = fs::canonicalize(&link)
                     .and_then(|path| Ok((path.clone(), fs::metadata(&path)?.is_dir())))
-                    .map_err(|e| Trouble::from(e).0);
+                    .map_err(|e| match e.kind() {
+                        ErrorKind::NotFound => Astray::Nothing,
+                        _ => Astray::Because(Trouble::from(e).0),
+                    });
                 tell(News::Followed { link, to });
             }),
             Ask::NewFolder(folder) => Box::new(move |tell| {

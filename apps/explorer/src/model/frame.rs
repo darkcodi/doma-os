@@ -450,6 +450,9 @@ impl Explorer {
             return;
         };
         let typed = typed.trim();
+        if !typed.starts_with("file://") && self.is_strange("Address", typed) {
+            return;
+        }
         let known = [Place::Computer, Place::Trash, Place::Cleared]
             .into_iter()
             .chain([Place::Folder(self.home.path().to_owned())])
@@ -482,6 +485,19 @@ impl Explorer {
                 "It isn't the name of a file or folder.",
             ),
         }
+    }
+
+    /// Says so if this is an address of a kind that isn't about files.
+    pub(super) fn is_strange(&mut self, title: &str, address: &str) -> bool {
+        let Some(scheme) = scheme(address) else {
+            return false;
+        };
+        self.sorry(
+            title,
+            format!("{address} can't be opened."),
+            &format!("Explorer doesn't open addresses that begin with {scheme}://."),
+        );
+        true
     }
 
     /// The address says again where the window is.

@@ -228,6 +228,14 @@ pub enum NotOpened {
     Because(Sentence),
 }
 
+/// Why a way leads nowhere.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Astray {
+    /// Nothing has this name.
+    Nothing,
+    Because(Sentence),
+}
+
 /// Which step of moving a folder into persistent storage it is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Moving {
@@ -277,7 +285,7 @@ pub enum News {
     /// Where a link leads, and whether that is a folder.
     Followed {
         link: PathBuf,
-        to: Result<(PathBuf, bool), Sentence>,
+        to: Result<(PathBuf, bool), Astray>,
     },
     /// These folders are there, or aren't.
     Desk {

@@ -565,10 +565,46 @@ fn a_folder_that_cant_be_read_says_why_and_one_that_vanishes_is_left() {
     let mut s = home();
     let key = s.open("~/nowhere");
     assert!(!s.is_open(&key) || matches!(s.last().what, Show::Alert(_)));
-    assert_eq!(s.message().unwrap().0, "nowhere can't be opened.");
+    let (text, more) = s.message().unwrap();
+    assert_eq!(text, "nowhere can't be opened.");
+    assert_eq!(more, "There is no such folder or file.");
     let scratch = s.open("~/Scratch");
     fs::remove_dir_all(s.path("~/Scratch")).unwrap();
     s.until("the window goes up", |s| s.title(&scratch) == "Home");
+}
+
+#[test]
+fn a_wrong_address_gets_the_right_answer() {
+    let mut s = home();
+    s.open("~");
+    let mut says = |address: &str| {
+        s.files.typed("~", "explorer.address", address);
+        s.click("~", "explorer.address.go");
+        let said = s.message().unwrap();
+        let key = s.last().key.clone();
+        s.files.close(&key);
+        said
+    };
+    for nothing in [
+        "Scrach",
+        "~/Scratch/nothing",
+        "/no/such/place",
+        "file:///no/such",
+    ] {
+        let (text, more) = says(nothing);
+        let name = nothing.rsplit('/').next().unwrap();
+        assert_eq!(text, format!("{name} can't be opened."));
+        assert_eq!(more, "There is no such folder or file.");
+    }
+    for (address, scheme) in [
+        ("smb://server/share", "smb"),
+        ("https://example.org", "https"),
+    ] {
+        let (text, more) = says(address);
+        assert_eq!(text, format!("{address} can't be opened."));
+        let why = format!("Explorer doesn't open addresses that begin with {scheme}://.");
+        assert_eq!(more, why);
+    }
 }
 
 #[test]

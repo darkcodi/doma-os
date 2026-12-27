@@ -317,6 +317,7 @@ impl Explorer {
         }
         let path = match name.strip_prefix("file://") {
             Some(_) => Some(from_address(name)).filter(|path| path.is_absolute()),
+            None if self.is_strange("Open", name) => return,
             None => self.home.long(name),
         };
         match path {
@@ -982,7 +983,11 @@ impl Explorer {
                 Ok((file, false)) => self.ask(Ask::Open(file)),
                 Err(why) => {
                     let text = format!("{} can't be opened.", name_of(&link));
-                    self.sorry("Open", text, &sentence(&why));
+                    let more = match why {
+                        Astray::Nothing => "There is no such folder or file.".into(),
+                        Astray::Because(why) => sentence(&why),
+                    };
+                    self.sorry("Open", text, &more);
                 }
             },
             News::NewFolder(result) => match result {
@@ -1491,6 +1496,14 @@ fn places(names: impl IntoIterator<Item = OsString>) -> BTreeSet<usize> {
         .into_iter()
         .filter_map(|name| name.to_str()?.parse().ok())
         .collect()
+}
+
+/// What an address such as `smb://server/share` begins with.
+fn scheme(address: &str) -> Option<&str> {
+    let (scheme, _) = address.split_once("://")?;
+    let is_plain = |letter: char| letter.is_ascii_alphanumeric() || "+-.".contains(letter);
+    let is_one = scheme.starts_with(|first: char| first.is_ascii_alphabetic());
+    (is_one && scheme.chars().all(is_plain)).then_some(scheme)
 }
 
 /// Turns the end of a sentence into a sentence of its own: `the disk is full` becomes `The disk is full.`
