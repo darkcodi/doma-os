@@ -8,7 +8,7 @@ use crate::repository::Turn;
 use crate::tree::{Entry, Kind, Name, Store, Tree, file_and_folder};
 use crate::visit::{Direction, compare_locks};
 use doma_bus::types::{Answer, Question};
-use doma_profile::{app_title, merge_toml, take_theirs};
+use doma_profile::{app_title, files_called, merge_toml, take_theirs};
 use serde_json::Value as Json;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -480,6 +480,7 @@ pub(crate) fn label(address: &Address) -> String {
         ("software.apps", Some(app)) => app_title(app),
         ("wifi", Some(name)) => format!("Wi-Fi {name}"),
         ("start-menu", Some(app)) => format!("{app} in the Start menu"),
+        ("open-with", Some(kind)) => format!("{} open with", files_called(kind)),
         ("display", Some(name)) => format!("Display {name}"),
         ("nix.caches", Some(url)) => format!("Package cache {url}"),
         (_, None) if !known.is_empty() => known.into(),
@@ -512,6 +513,7 @@ fn words(address: &Address, value: &Json) -> String {
         Json::Null => "Not set".into(),
         Json::Bool(true) => "On".into(),
         Json::Bool(false) => "Off".into(),
+        Json::String(app) if key == "open-with" => app_title(app),
         Json::Number(kelvin) if key == "night-light.warmth" => format!("{kelvin} K"),
         Json::Number(days) if key.starts_with("storage.") => format!("{days} days"),
         Json::Array(values) => values.iter().map(text).collect::<Vec<_>>().join(", "),

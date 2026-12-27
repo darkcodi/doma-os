@@ -390,6 +390,7 @@ fn compare(old: &Setup, new: &Setup, titles: Titles) -> Vec<Said> {
     startup(old, new, titles, out);
     looks(old, new, out);
     start_menu(old, new, titles, out);
+    open_with(old, new, titles, out);
     system(old, new, out);
     network(old, new, out);
     folders(old, new, out);
@@ -522,6 +523,18 @@ fn shortcuts(old: &Setup, new: &Setup, titles: Titles, out: &mut Vec<Said>) {
     }
 }
 
+/// The title of an app by the ID of its desktop file.
+fn by_desktop_file(app: &str, titles: Titles) -> String {
+    let id = app.strip_suffix(".desktop").unwrap_or(app);
+    match id.matches('.').count() {
+        0 => opens(id, titles),
+        // `Proton 9.0`
+        1 => capital(id),
+        // `org.inkscape.Inkscape`
+        _ => opens(id.rsplit('.').next().unwrap_or(id), titles),
+    }
+}
+
 fn start_menu(old: &Setup, new: &Setup, titles: Titles, out: &mut Vec<Said>) {
     let (old, new) = (&old.start_menu, &new.start_menu);
     let apps: BTreeSet<&String> = old.keys().chain(new.keys()).collect();
@@ -529,14 +542,7 @@ fn start_menu(old: &Setup, new: &Setup, titles: Titles, out: &mut Vec<Said>) {
         .into_iter()
         .filter(|app| old.get(*app) != new.get(*app))
     {
-        let id = app.strip_suffix(".desktop").unwrap_or(app);
-        let app_title = match id.matches('.').count() {
-            0 => opens(id, titles),
-            // `Proton 9.0`
-            1 => capital(id),
-            // `org.inkscape.Inkscape`
-            _ => opens(id.rsplit('.').next().unwrap_or(id), titles),
-        };
+        let app_title = by_desktop_file(app, titles);
         let what = match new.get(app).map(String::as_str) {
             None => format!("{app_title} is where Doma puts it in the Start menu"),
             Some("") => format!("{app_title} is in no folder of the Start menu"),
@@ -547,6 +553,22 @@ fn start_menu(old: &Setup, new: &Setup, titles: Titles, out: &mut Vec<Said>) {
         };
         let key = format!("start-menu.{app}");
         out.push(Said::new(key, rank::LOOK, what));
+    }
+}
+
+fn open_with(old: &Setup, new: &Setup, titles: Titles, out: &mut Vec<Said>) {
+    let (old, new) = (&old.open_with, &new.open_with);
+    let kinds: BTreeSet<&String> = old.keys().chain(new.keys()).collect();
+    for kind in kinds
+        .into_iter()
+        .filter(|kind| old.get(*kind) != new.get(*kind))
+    {
+        let files = plain(&crate::files_called(kind));
+        let what = match new.get(kind) {
+            Some(app) => format!("{files} open with {}", by_desktop_file(app, titles)),
+            None => format!("{files} open with the usual app again"),
+        };
+        out.push(Said::new(format!("open-with.{kind}"), rank::LOOK, what));
     }
 }
 

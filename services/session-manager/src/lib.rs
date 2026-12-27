@@ -17,6 +17,7 @@
 //! | [`journal`] | Where the session and its parts write what happens |
 //! | [`night`] | When the displays are warmer |
 //! | [`clock`] | The time zone, and where the time comes from |
+//! | [`openers`] | Which app opens what, for other programs |
 //! | [`windows`] | Shortcuts that close or hide a window |
 
 pub mod handover;
@@ -40,6 +41,8 @@ pub mod machine;
 pub mod media;
 #[cfg(feature = "manager")]
 pub mod night;
+#[cfg(feature = "manager")]
+pub mod openers;
 #[cfg(feature = "manager")]
 pub mod plan;
 #[cfg(feature = "manager")]

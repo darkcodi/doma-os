@@ -15,7 +15,7 @@ pub struct Places {
     /// Folders with programs, the most important first.
     pub programs: Vec<PathBuf>,
     pub home: PathBuf,
-    /// Where `mimeapps.list` can be, which says which app somebody has chosen for what.
+    /// Where the lists can be that say which app somebody has chosen for what, see [`doma_bus::handler::LISTS`].
     pub settings: Vec<PathBuf>,
 }
 
@@ -219,7 +219,8 @@ pub fn of_kind(kind: Kind, places: &Places) -> Option<String> {
     let lists = places.settings.iter().cloned().chain(folders);
     let chosen = handles.and_then(|kind| {
         lists
-            .filter_map(|folder| std::fs::read_to_string(folder.join("mimeapps.list")).ok())
+            .flat_map(|folder| doma_bus::handler::LISTS.map(|list| folder.join(list)))
+            .filter_map(|list| std::fs::read_to_string(list).ok())
             .find_map(|text| chosen(&text, kind, &entries))
     });
     let shown = || {
@@ -592,6 +593,9 @@ mod tests {
         let programs = ["firefox", "zen", "tunes", "doma-calculator"];
         let installed = install(&programs, &chosen);
         assert_eq!(of(Kind::Browser, &installed.places).unwrap(), "zen");
+        let own = BTreeMap::from([("x-scheme-handler/https".into(), "firefox".into())]);
+        crate::openers::write(&installed.places.settings[0], &own).unwrap();
+        assert_eq!(of(Kind::Browser, &installed.places).unwrap(), "firefox");
         let calculator = of(Kind::Calculator, &installed.places).unwrap();
         assert_eq!(installed.command(&calculator, &[]), ["doma-calculator"]);
     }

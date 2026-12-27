@@ -119,7 +119,7 @@ A setting that declares no scope can't be exported.
 
 | Setting | Scope | Storage | Activation |
 | --- | --- | --- | --- |
-| Keyboard shortcuts, night light, wallpaper, folders in the Start menu | `system` | `profile` | `live` |
+| Keyboard shortcuts, night light, wallpaper, folders in the Start menu, which app opens a file | `system` | `profile` | `live` |
 | Apps, services | `system` | `profile` | `rebuild` |
 | Kernel | `system` | `profile` | `reboot` |
 | Folders to keep | `system` | `profile` | `live` |
@@ -227,6 +227,24 @@ steam = ""
 ```
 
 Here, Blender is in the folder Work, Inkscape in a folder inside of that, and Steam in none. The app is named by its desktop file, without the ending, or as one of Doma's own. A folder is there as long as an app is in it, so an empty one can't be kept. An entry for an app that isn't installed on a computer does nothing there. ([Proposed](DECISIONS.md#filled-in-by-these-docs): the names of the keys)
+
+## Which app opens a file
+
+**Open with** in Explorer can count for once or for always. A choice for always is one line for each kind of file:
+
+```toml
+[open-with]
+"text/plain" = "terminal"
+"image/png" = "gimp"
+"application/vnd.ms-excel" = "org.gnumeric.gnumeric"
+```
+
+- **The kind is a [MIME type](https://www.iana.org/assignments/media-types/media-types.xhtml),** because file managers and browsers on every Linux go by them. `text/plain` also counts for other files with text in them, such as `.toml`, unless they have a line of their own.
+- **The app is named by its desktop file,** as in the [Start menu](#the-start-menu).
+- **An app that isn't on this computer is no mistake.** The next one that can open the file takes over there.
+- **Other programs follow,** such as Firefox. Doma writes the choices to `~/.config/doma-mimeapps.list`, which counts before `~/.config/mimeapps.list` in a session of Doma. What you or other programs write into the second one stays, and counts for every kind that isn't in your profile. ([The standard](https://specifications.freedesktop.org/mime-apps-spec/latest/) for both files)
+
+**Your changes** says "Text files open with Terminal". ([Proposed](DECISIONS.md#filled-in-by-these-docs): the name of the key)
 
 ## Files in your repository
 

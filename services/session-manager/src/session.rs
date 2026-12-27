@@ -1859,6 +1859,7 @@ impl Session {
                 changed
             });
         }
+        let has_said = matches!(loaded, Loaded::Profile(_) | Loaded::Recorded(_));
         let setup = match loaded {
             Loaded::Profile(setup) => setup,
             Loaded::None => {
@@ -1887,6 +1888,14 @@ impl Session {
             }
         };
         let before = std::mem::replace(&mut self.setup, setup);
+        // Before anything starts that goes by it. Without a profile, whatever is there stays.
+        if (first || self.setup.open_with != before.open_with)
+            && has_said
+            && let Some(folder) = self.places().settings.first()
+            && let Err(error) = crate::openers::write(folder, &self.setup.open_with)
+        {
+            tracing::warn!("other programs don't hear which apps open files: {error}");
+        }
         if self.setup.shortcuts != before.shortcuts {
             self.send_shortcuts();
         }

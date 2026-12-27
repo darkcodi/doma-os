@@ -173,6 +173,23 @@
       }
     },
     {
+      "key": "open-with",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "value": {
+        "is": "map",
+        "keys": "file-kind",
+        "of": {
+          "is": "text",
+          "format": "opener"
+        }
+      }
+    },
+    {
       "key": "services.printing",
       "scope": "system",
       "storage": "profile",

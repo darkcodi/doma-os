@@ -116,6 +116,10 @@ fn said(difference: &Difference, shortcuts: &[Shortcut]) -> Option<String> {
             },
         );
     }
+    if key.starts_with("open-with.") {
+        let (files, app) = text.split_once(" open with ")?;
+        return Some(format!("opens {} with {app}", inside(files)));
+    }
     match key {
         "appearance.wallpaper" => {
             let picture = text.strip_prefix("Wallpaper: ")?;
@@ -246,6 +250,14 @@ mod tests {
         assert_eq!(
             there.sentence,
             "Going there changes the kernel to latest and changes the language to German (AT)."
+        );
+        let there = sentence(
+            json!({}),
+            json!({ "open-with": { "text/plain": "terminal" } }),
+        );
+        assert_eq!(
+            there.sentence,
+            "Going there opens text files with Terminal."
         );
         let there = sentence(
             json!({}),

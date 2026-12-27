@@ -251,6 +251,7 @@ These details needed a first value before anyone could write code. Nobody has re
 | That you share the setup of one computer, without the names of any | [Sharing](SHARING.md#5-share) |
 | Encrypting secrets again when a computer leaves the profile | [Security](SECURITY.md#secrets) |
 | That the folders in the Start menu are in the profile, with one entry for each app that isn't where Doma puts it | [Profiles](PROFILES.md#the-start-menu) |
+| The key `[open-with]`, one line for each MIME type, and a list of its own for other programs | [Profiles](PROFILES.md#which-app-opens-a-file) |
 | How Doma edits a profile, and what happens when its format changes | [Profiles](PROFILES.md#how-doma-edits-a-profile) |
 | Which programs run as root, which NixOS services Doma builds on, how the pieces talk to each other, and Home Manager as a NixOS module | [Architecture](ARCHITECTURE.md#the-pieces) |
 | What the toolkit has to get right from the start | [Architecture](ARCHITECTURE.md#the-toolkit) |

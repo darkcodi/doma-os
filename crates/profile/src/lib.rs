@@ -4,6 +4,7 @@ mod change;
 mod edit;
 mod files;
 mod folders;
+mod kinds;
 mod load;
 mod merge;
 mod model;
@@ -16,6 +17,7 @@ pub use change::*;
 pub use edit::*;
 pub use files::*;
 pub use folders::*;
+pub use kinds::*;
 pub use load::*;
 pub use merge::*;
 pub use model::{

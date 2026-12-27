@@ -9,6 +9,7 @@ use crate::names;
 use crate::night::NightLight;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::Path;
 
 /// Something the owner wants to start.
@@ -144,6 +145,8 @@ pub struct Setup {
     /// `None` while it is off.
     pub night_light: Option<NightLight>,
     pub clock: Clock,
+    /// Kinds of files and the ID of the app that opens them.
+    pub open_with: BTreeMap<String, String>,
     /// The displays of this computer, as the profile service gives them. They aren't part of the setup itself, so `None` says
     /// that nobody has asked for them.
     pub displays: Option<Vec<serde_json::Value>>,
@@ -179,6 +182,7 @@ impl Setup {
             keyboard: None,
             night_light: None,
             clock: Clock::default(),
+            open_with: BTreeMap::new(),
             displays: None,
         }
     }
@@ -235,6 +239,10 @@ impl Setup {
             keyboard,
             night_light: setup.get("night-light").and_then(NightLight::parse),
             clock: setup.get("system").map(Clock::parse).unwrap_or_default(),
+            open_with: setup
+                .get("open-with")
+                .and_then(|value| serde_json::from_value(value.clone()).ok())
+                .unwrap_or_default(),
             ..Setup::new(
                 list("shortcut").filter_map(shortcut).collect(),
                 list("startup").filter_map(action).collect(),

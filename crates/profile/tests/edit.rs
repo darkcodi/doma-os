@@ -2634,3 +2634,65 @@ mod the_start_menu {
         }
     }
 }
+
+mod opening_files {
+    use super::*;
+
+    fn opens(kind: &str, app: &str) -> Change {
+        set(&format!("open-with.{kind}"), json!(app), Computers::All)
+    }
+
+    #[test]
+    fn a_kind_of_file_has_one_line_that_says_which_app_opens_it() {
+        let mut fixture = Fixture::new(&[("doma.toml", "")]);
+        let before = fixture.profile.setup(None).unwrap();
+        fixture.click(opens("text/plain", "terminal"));
+        fixture.click(opens("image/svg+xml", "org.inkscape.Inkscape"));
+        fixture.click(opens("application/vnd.ms-excel", "gnumeric"));
+        assert_eq!(
+            fixture.shared(),
+            "\n[open-with]\n\"text/plain\" = \"terminal\"\n\"image/svg+xml\" = \"org.inkscape.Inkscape\"\n\"application/vnd.ms-excel\" = \"gnumeric\"\n"
+        );
+        let after = fixture.profile.setup(None).unwrap();
+        let says = |old, new| -> Vec<String> {
+            let all = differences(old, new).into_iter();
+            all.map(|difference| difference.text).collect()
+        };
+        assert_eq!(
+            says(&before, &after),
+            [
+                "Excel tables open with Gnumeric",
+                "SVG pictures open with Inkscape",
+                "Text files open with Terminal",
+            ]
+        );
+        fixture.click(unset("open-with.application/vnd.ms-excel", Computers::All));
+        fixture.click(opens("text/plain", "kate"));
+        assert_eq!(
+            says(&after, &fixture.profile.setup(None).unwrap()),
+            [
+                "Excel tables open with the usual app again",
+                "Text files open with Kate",
+            ]
+        );
+    }
+
+    #[test]
+    fn what_could_say_more_in_the_list_of_other_programs_is_refused() {
+        let mut fixture = Fixture::new(&[("doma.toml", "")]);
+        for app in ["", "a;b", "a=b", "../a", "a/b", ".a", "[a", " a", "a\nb"] {
+            fixture.refused(opens("text/plain", app));
+        }
+        for kind in [
+            "text",
+            "text/",
+            "/plain",
+            "Text/plain",
+            "text/a b",
+            "text/a;b",
+            "a/b/c",
+        ] {
+            fixture.refused(opens(kind, "kate"));
+        }
+    }
+}

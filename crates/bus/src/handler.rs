@@ -8,6 +8,20 @@ pub const WEB: &str = "x-scheme-handler/https";
 /// The same for whatever writes mail.
 pub const MAIL: &str = "x-scheme-handler/mailto";
 
+/// Which app opens what, in the order in which it counts. Doma writes the first one from `[open-with]` of the profile, and other
+/// programs and people write the second. Every folder for settings can have both.
+pub const LISTS: [&str; 2] = ["doma-mimeapps.list", "mimeapps.list"];
+
+/// Doma's own apps for files, where nobody has chosen another one. They come before the apps that only say that they can.
+/// One that isn't installed is left out.
+const OWN: [(&str, &str); 2] = [("text/", "editor"), ("image/", "viewer")];
+
+/// The ID of Doma's own app for files of this kind, whether it is installed or not.
+pub fn own(kind: &str) -> Option<&'static str> {
+    let own = OWN.iter().find(|(group, _)| kind.starts_with(group))?;
+    Some(own.1)
+}
+
 /// The ID of the app: the one that somebody has chosen, or else the first that is installed. Reads a few files.
 pub fn find(kind: &str) -> Option<String> {
     let (settings, apps) = folders();
@@ -52,8 +66,10 @@ fn folders() -> (Vec<PathBuf>, Vec<PathBuf>) {
 
 fn find_in(kind: &str, settings: &[PathBuf], apps: &[PathBuf]) -> Option<String> {
     let handlers = handlers(kind, apps);
-    let chosen = settings.iter().chain(apps).find_map(|folder| {
-        let text = std::fs::read_to_string(folder.join("mimeapps.list")).ok()?;
+    let folders = settings.iter().chain(apps);
+    let mut lists = folders.flat_map(|folder| LISTS.map(|list| folder.join(list)));
+    let chosen = lists.find_map(|list| {
+        let text = std::fs::read_to_string(list).ok()?;
         let line = text.lines().find_map(|line| {
             let (key, value) = line.split_once('=')?;
             (key.trim() == kind).then(|| value.to_owned())
@@ -134,6 +150,10 @@ mod tests {
         let list = "[Default Applications]\nx-scheme-handler/https=gone.desktop;zen.desktop\n";
         std::fs::write(at("config/mimeapps.list"), list).unwrap();
         assert_eq!(find_in(WEB, &settings, &apps).as_deref(), Some("zen"));
+        // What the profile says comes before that.
+        let list = "[Default Applications]\nx-scheme-handler/https=firefox.desktop\n";
+        std::fs::write(at("config/doma-mimeapps.list"), list).unwrap();
+        assert_eq!(find_in(WEB, &settings, &apps).as_deref(), Some("firefox"));
     }
 
     #[test]

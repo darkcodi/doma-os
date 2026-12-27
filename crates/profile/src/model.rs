@@ -26,6 +26,9 @@ pub struct Setup {
     /// the others.
     #[serde(default)]
     pub start_menu: BTreeMap<String, String>,
+    /// Which app opens files of a kind: `text/plain` and the ID of its desktop file. Doma finds one for the others.
+    #[serde(default)]
+    pub open_with: BTreeMap<String, String>,
     /// Switches that the Doma build offers, such as `printing`.
     #[serde(default)]
     pub services: BTreeMap<String, bool>,

@@ -165,6 +165,10 @@ pub enum Format {
     Secret,
     /// A folder in the Start menu, such as `Work/Drawing`. Empty for none.
     MenuFolder,
+    /// A kind of file by its MIME type, such as `text/plain`, or of address as `x-scheme-handler/https`.
+    FileKind,
+    /// An app by the ID of its desktop file, without `.desktop`, or one of Doma's own.
+    Opener,
     Device,
     /// The name of a driver or kernel module.
     Module,
@@ -464,6 +468,14 @@ fn current() -> Schema {
             Kind::Map {
                 keys: Format::Line,
                 of: Box::new(text(Format::MenuFolder)),
+            },
+        ),
+        system(
+            "open-with",
+            Live,
+            Kind::Map {
+                keys: Format::FileKind,
+                of: Box::new(text(Format::Opener)),
             },
         ),
     ];
@@ -782,6 +794,8 @@ impl Format {
             Format::MenuFolder => {
                 "a folder of the Start menu such as \"Work\" or \"Work/Drawing\", or \"\" for none"
             }
+            Format::FileKind => "a kind of file such as \"text/plain\" or \"image/png\"",
+            Format::Opener => "the name of an app such as \"gimp\" or \"org.inkscape.Inkscape\"",
         }
     }
 
@@ -853,6 +867,21 @@ impl Format {
                     })
             }
             Format::Line | Format::Asset | Format::Unknown => true,
+            Format::FileKind => text.split_once('/').is_some_and(|(group, name)| {
+                let is_part = |part: &str| {
+                    part.starts_with(|c: char| c.is_ascii_alphanumeric())
+                        && !part.contains(|c: char| c.is_ascii_uppercase())
+                        && only(part, "!#$&-^_.+")
+                };
+                text.len() <= 255 && is_part(group) && is_part(name)
+            }),
+            // It goes into a list of other programs, where these have a meaning, and names a file.
+            Format::Opener => {
+                text.len() <= 247
+                    && text.trim() == text
+                    && !text.starts_with('.')
+                    && !text.contains(['/', ';', '=', '[', '\\'])
+            }
             Format::Picture => !text.starts_with(FROM_DOMA) || from_doma(text).is_some(),
             // These have checks of their own.
             Format::Command | Format::Folder | Format::HomePath | Format::Keys => true,
