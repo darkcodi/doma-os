@@ -32,9 +32,14 @@ use crate::{
 pub struct Holds {
     /// Files or folders are among it.
     pub files: bool,
+    /// A picture is among it, as [`Cx::paste_as`] gets it from [`PICTURES`].
+    pub picture: bool,
     /// This app copied it.
     pub own: bool,
 }
+
+/// The forms in which a picture is taken from the clipboard, the best first.
+pub const PICTURES: &[&str] = &["image/png", "image/bmp", "image/jpeg"];
 
 /// An app: its state, and four questions about it.
 ///
@@ -894,6 +899,20 @@ pub(crate) enum Wish<M> {
         window: String,
         id: String,
     },
+    PasteAs {
+        window: String,
+        id: String,
+        forms: &'static [&'static str],
+    },
+    ScrollBy {
+        window: String,
+        id: String,
+        by: Point,
+    },
+    Handle {
+        window: String,
+        make: Box<dyn FnOnce(String) -> M>,
+    },
     Focus {
         window: String,
         id: String,
@@ -1019,6 +1038,44 @@ impl<M: Send + 'static> Cx<'_, M> {
         self.wishes.push(Wish::Paste {
             window: window.into(),
             id: id.into(),
+        });
+    }
+
+    /// Asks for the clipboard in the first of these forms that is there, such as [`PICTURES`]. It comes as
+    /// [`What::PasteAs`](crate::What::PasteAs) from this control, and nothing comes if there is none of them.
+    pub fn paste_as(
+        &mut self,
+        window: impl Into<String>,
+        id: impl Into<String>,
+        forms: &'static [&'static str],
+    ) {
+        self.wishes.push(Wish::PasteAs {
+            window: window.into(),
+            id: id.into(),
+            forms,
+        });
+    }
+
+    /// Scrolls a scroll view by so many physical pixels from where it is now, once what this very change makes of its content is
+    /// laid out. For content that becomes larger or smaller below the pointer. It goes no further than the content does.
+    pub fn scroll_by(&mut self, window: impl Into<String>, id: impl Into<String>, by: Point) {
+        self.wishes.push(Wish::ScrollBy {
+            window: window.into(),
+            id: id.into(),
+            by,
+        });
+    }
+
+    /// Asks for a name of a window that other programs know, so that one of them can show a dialog of it: see
+    /// [`WindowSpec::of_another`]. It is empty if the compositor doesn't give one.
+    pub fn window_handle(
+        &mut self,
+        window: impl Into<String>,
+        make: impl FnOnce(String) -> M + 'static,
+    ) {
+        self.wishes.push(Wish::Handle {
+            window: window.into(),
+            make: Box::new(make),
         });
     }
 

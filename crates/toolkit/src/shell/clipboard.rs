@@ -19,7 +19,7 @@ use smithay_client_toolkit::{
 
 use super::{CLIPBOARD_PATIENCE, Shell};
 use crate::{
-    app::Holds,
+    app::{Holds, PICTURES},
     collections::{Carried, FILES, TAKES, TEXT},
 };
 
@@ -27,12 +27,15 @@ use crate::{
 enum Pasted {
     Text(String),
     Files(&'static str, Vec<u8>),
+    Other(&'static str, Vec<u8>),
     Nothing,
     Marked(Option<String>),
 }
 
 /// More than this isn't text that somebody wants to paste.
 const MOST: u64 = 16 * 1024 * 1024;
+/// Pictures are larger. A photo of a good camera without any compression has about this much.
+const MOST_OTHERS: u64 = 256 * 1024 * 1024;
 
 pub(super) struct Clipboard {
     /// What this app copied. Dropping the source would empty the clipboard.
@@ -64,6 +67,7 @@ impl Clipboard {
             .insert_source(arriving, |event, (), shell: &mut Shell| match event {
                 Event::Msg(Pasted::Text(text)) => shell.host.pasted(&text),
                 Event::Msg(Pasted::Files(kind, data)) => shell.host.pasted_files(kind, &data),
+                Event::Msg(Pasted::Other(form, data)) => shell.host.pasted_as(Some((form, data))),
                 Event::Msg(Pasted::Nothing) => shell.host.nothing_pasted(),
                 Event::Msg(Pasted::Marked(text)) => shell.host.pasted_marked(text.as_deref()),
                 Event::Closed => {}
@@ -144,6 +148,14 @@ impl Shell {
         self.ask_for(&TAKES, read);
     }
 
+    pub(super) fn paste_as(&mut self, forms: &'static [&'static str]) {
+        let read = |pipe, form| match read_up_to(pipe, MOST_OTHERS) {
+            Some(data) => Pasted::Other(form, data),
+            None => Pasted::Nothing,
+        };
+        self.ask_for(forms, read);
+    }
+
     /// Reads the clipboard in the first of these forms that is there. What this app copied itself comes in the same way.
     fn ask_for(
         &mut self,
@@ -179,11 +191,14 @@ impl Shell {
     /// Something else is on the clipboard, or this app has the keyboard again and hears what is there.
     pub(super) fn clipboard_changed(&mut self) {
         let offer = self.offered();
-        let files = offer.is_some_and(|offer| {
-            offer.with_mime_types(|kinds| kinds.iter().any(|kind| kind == FILES))
-        });
+        let has = |forms: &[&str]| {
+            offer.as_ref().is_some_and(|offer| {
+                offer.with_mime_types(|kinds| kinds.iter().any(|kind| forms.contains(&&**kind)))
+            })
+        };
         self.host.clipboard(Holds {
-            files,
+            files: has(&[FILES]),
+            picture: has(PICTURES),
             own: self.clipboard.own.is_some(),
         });
     }
@@ -206,6 +221,10 @@ fn read_text(pipe: ReadPipe) -> Option<String> {
 
 /// Everything another program writes, unless it stops half way or doesn't know an end.
 pub(super) fn read_all(pipe: ReadPipe) -> Option<Vec<u8>> {
+    read_up_to(pipe, MOST)
+}
+
+fn read_up_to(pipe: ReadPipe, most: u64) -> Option<Vec<u8>> {
     let fd = OwnedFd::from(pipe);
     let mut bytes = Vec::new();
     let mut file = std::fs::File::from(fd);
@@ -220,7 +239,7 @@ pub(super) fn read_all(pipe: ReadPipe) -> Option<Vec<u8>> {
             Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
             Err(_) => return None,
         }
-        if bytes.len() as u64 > MOST {
+        if bytes.len() as u64 > most {
             return None;
         }
     }

@@ -296,6 +296,19 @@ impl Host {
                 }
             }
         }
+        for (view, place) in std::mem::take(&mut self.wins[at].scroll_wishes) {
+            let elements = &self.wins[at].elements;
+            let Some(element) = elements.iter().position(|own| own.view.id == view) else {
+                continue;
+            };
+            if self.scroll_to(at, element, place.x, place.y) {
+                self.lay_out(at);
+                if !self.view_knows_enough(at) {
+                    self.make_view(at);
+                    self.lay_out(at);
+                }
+            }
+        }
         for (list, row) in std::mem::take(&mut self.wins[at].reveal) {
             let win = &self.wins[at];
             let Some(element) = win

@@ -13,6 +13,7 @@ use crate::{
     app::{App, Cx, Holds, Mailbox, Menu, MenuItem, Start, ViewCx, Waker, WindowSpec, Wish},
     collections::Carried,
     event::Event,
+    geometry::Point,
     view::View,
 };
 
@@ -32,6 +33,20 @@ pub(crate) enum Wanted {
     Paste {
         window: String,
         id: String,
+    },
+    PasteAs {
+        window: String,
+        id: String,
+        forms: &'static [&'static str],
+    },
+    ScrollBy {
+        window: String,
+        id: String,
+        by: Point,
+    },
+    Handle {
+        window: String,
+        token: u64,
     },
     Focus {
         window: String,
@@ -150,6 +165,14 @@ impl<A: App> Runner<A> {
                 Wish::Ring(window) => Wanted::Ring(window),
                 Wish::PasteFiles { window } => Wanted::PasteFiles { window },
                 Wish::Paste { window, id } => Wanted::Paste { window, id },
+                Wish::PasteAs { window, id, forms } => Wanted::PasteAs { window, id, forms },
+                Wish::ScrollBy { window, id, by } => Wanted::ScrollBy { window, id, by },
+                Wish::Handle { window, make } => {
+                    let token = self.next;
+                    self.next += 1;
+                    self.tokens.insert(token, make);
+                    Wanted::Handle { window, token }
+                }
                 Wish::Focus { window, id } => Wanted::Focus { window, id },
                 Wish::Reveal { window, list, row } => Wanted::Reveal { window, list, row },
                 Wish::OpenMenu { window, id } => Wanted::OpenMenu { window, id },

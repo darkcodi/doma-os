@@ -59,7 +59,9 @@ use wayland_protocols::{
     },
     xdg::{
         dialog::v1::client::xdg_wm_dialog_v1::XdgWmDialogV1,
-        foreign::zv2::client::zxdg_importer_v2::ZxdgImporterV2,
+        foreign::zv2::client::{
+            zxdg_exporter_v2::ZxdgExporterV2, zxdg_importer_v2::ZxdgImporterV2,
+        },
         system_bell::v1::client::xdg_system_bell_v1::XdgSystemBellV1,
         toplevel_icon::v1::client::xdg_toplevel_icon_manager_v1::XdgToplevelIconManagerV1,
         toplevel_tag::v1::client::xdg_toplevel_tag_manager_v1::XdgToplevelTagManagerV1,
@@ -192,6 +194,7 @@ pub(crate) struct Shell {
     tags: Option<XdgToplevelTagManagerV1>,
     icons: Option<XdgToplevelIconManagerV1>,
     dialogs: Option<XdgWmDialogV1>,
+    exporter: Option<ZxdgExporterV2>,
     importer: Option<ZxdgImporterV2>,
     inhibit: Option<ZwpKeyboardShortcutsInhibitManagerV1>,
     gestures: Option<ZwpPointerGesturesV1>,
@@ -338,6 +341,7 @@ fn show_on(
         tags: globals.bind(&qh, 1..=1, ()).ok(),
         icons: globals.bind(&qh, 1..=1, ()).ok(),
         dialogs: globals.bind(&qh, 1..=1, ()).ok(),
+        exporter: globals.bind(&qh, 1..=1, ()).ok(),
         importer: globals.bind(&qh, 1..=1, ()).ok(),
         inhibit: globals.bind(&qh, 1..=1, ()).ok(),
         // Older ones don't know of fingers that rest.
@@ -489,6 +493,8 @@ impl Shell {
             Request::PasteMarked => self.paste_marked(),
             Request::PasteFiles => self.paste_files(),
             Request::Paste => self.paste(),
+            Request::PasteAs(forms) => self.paste_as(forms),
+            Request::Handle(id, asked) => self.ask_handle(id, asked),
             Request::Token(asked) => self.ask_token(asked),
             Request::AllKeys(id, all) => self.all_keys(id, all),
             Request::Window(id, action) => self.act_on(id, action),

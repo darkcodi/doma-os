@@ -268,9 +268,15 @@ pub enum Cursor {
     Text,
     /// A link.
     Pointer,
+    /// Points at a single pixel, to draw or to select there.
+    Cross,
     Move,
     ResizeColumn,
     ResizeRow,
+    /// From the upper left to the lower right corner.
+    ResizeDown,
+    /// From the lower left to the upper right corner.
+    ResizeUp,
     NotAllowed,
     Wait,
 }

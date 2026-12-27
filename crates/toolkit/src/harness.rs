@@ -45,6 +45,8 @@ pub struct Harness<A: App> {
     pub rings: u32,
     /// Files on it, in all their forms.
     files: Option<Carried>,
+    /// The same, whatever it is.
+    copied: Option<Carried>,
     /// What the app told the compositor.
     pub told_desktop: Vec<ToCompositor>,
     /// Milliseconds for double-clicks.
@@ -173,6 +175,7 @@ impl<A: App> Harness<A> {
             marked: None,
             rings: 0,
             files: None,
+            copied: None,
             told_desktop: Vec::new(),
             clicks: 0,
             cursor: Cursor::Default,
@@ -342,14 +345,21 @@ impl<A: App> Harness<A> {
                 let text = carried.data("STRING").unwrap_or_default();
                 self.clipboard = String::from_utf8_lossy(&text).into_owned();
                 let files = carried.data(crate::collections::FILES).is_some();
+                self.copied = Some(carried.clone());
                 self.files = files.then_some(carried);
-                self.host.clipboard(Holds { files, own: true });
+                self.holds(true);
             }
             Request::PasteFiles => {
                 let kind = crate::collections::TAKES[0];
                 let data = self.files.as_ref().and_then(|carried| carried.data(kind));
                 self.host.pasted_files(kind, &data.unwrap_or_default());
             }
+            Request::PasteAs(forms) => {
+                let copied = self.copied.as_ref();
+                let data = |form: &&'static str| Some((*form, copied?.data(form)?.to_vec()));
+                self.host.pasted_as(forms.iter().find_map(data));
+            }
+            Request::Handle(_, asked) => self.host.token(asked, "a-window".into()),
             Request::Paste => {
                 let text = self.clipboard.clone();
                 self.host.pasted(&text);
@@ -784,6 +794,17 @@ impl<A: App> Harness<A> {
         }
     }
 
+    /// Turns the wheel by so many notches where the pointer is, with these keys held. More than 0 goes down.
+    pub fn turn_wheel(&mut self, notches: i32, mods: Mods) {
+        if let Some(id) = self.pointed() {
+            let notch = f64::from(self.host.look.size.row) * 3.0;
+            let before = std::mem::replace(&mut self.host.mods, mods);
+            self.host.scrolled(id, 0.0, f64::from(notches) * notch);
+            self.host.mods = before;
+            self.settle();
+        }
+    }
+
     /// Moves two fingers on the touchpad this far in 40 ms, and lifts them after they rested for a moment. If that is
     /// short, what they pushed goes on by itself: see [`Harness::pass`].
     #[track_caller]
@@ -971,12 +992,37 @@ impl<A: App> Harness<A> {
 
     /// Another program copies or cuts these files.
     pub fn others_take(&mut self, files: &[std::path::PathBuf], cut: bool) {
-        self.files = Some(Carried::taken(files, cut));
-        self.host.clipboard(Holds {
-            files: true,
-            own: false,
-        });
+        let carried = Carried::taken(files, cut);
+        self.files = Some(carried.clone());
+        self.copied = Some(carried);
+        self.holds(false);
         self.settle();
+    }
+
+    /// Another program copies this, such as a picture.
+    pub fn others_copy(&mut self, carried: Carried) {
+        self.copied = Some(carried);
+        self.files = None;
+        self.holds(false);
+        self.settle();
+    }
+
+    /// Everything that is on the clipboard of this test, in all forms.
+    pub fn copied(&self) -> Option<&Carried> {
+        self.copied.as_ref()
+    }
+
+    fn holds(&mut self, own: bool) {
+        let has = |form: &&str| {
+            self.copied
+                .as_ref()
+                .is_some_and(|on| on.data(form).is_some())
+        };
+        self.host.clipboard(Holds {
+            files: has(&crate::collections::FILES),
+            picture: crate::app::PICTURES.iter().any(has),
+            own,
+        });
     }
 
     /// What the app put on the clipboard for programs that take files.

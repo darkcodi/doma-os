@@ -67,6 +67,8 @@ use wayland_protocols::{
             xdg_wm_dialog_v1::{self, XdgWmDialogV1},
         },
         foreign::zv2::client::{
+            zxdg_exported_v2::{self, ZxdgExportedV2},
+            zxdg_exporter_v2::{self, ZxdgExporterV2},
             zxdg_imported_v2::{self, ZxdgImportedV2},
             zxdg_importer_v2::{self, ZxdgImporterV2},
         },
@@ -400,6 +402,8 @@ impl DataSourceHandler for Shell {
         let own = self.clipboard.own.as_ref();
         if own.is_some_and(|(own, _)| own.inner() == source) {
             self.clipboard.own = None;
+            // An app may go on without a window for as long as others can paste what it copied.
+            self.clipboard_changed();
         }
         self.drag_is_over(source);
     }
@@ -554,6 +558,21 @@ impl Dispatch<WlCallback, SyncRound> for Shell {
     }
 }
 
+impl Dispatch<ZxdgExportedV2, u64> for Shell {
+    fn event(
+        shell: &mut Shell,
+        _: &ZxdgExportedV2,
+        event: zxdg_exported_v2::Event,
+        asked: &u64,
+        _: &Connection,
+        _: &QueueHandle<Shell>,
+    ) {
+        if let zxdg_exported_v2::Event::Handle { handle } = event {
+            shell.host.token(*asked, handle);
+        }
+    }
+}
+
 /// Things that have nothing to say.
 macro_rules! silent {
     ($($kind:ty => $event:ty),* $(,)?) => {$(
@@ -566,6 +585,7 @@ macro_rules! silent {
 silent! {
     WpViewporter => wp_viewporter::Event,
     WpViewport => wp_viewport::Event,
+    ZxdgExporterV2 => zxdg_exporter_v2::Event,
     ZxdgImporterV2 => zxdg_importer_v2::Event,
     // It says when the other window is gone. Then this one goes on without it.
     ZxdgImportedV2 => zxdg_imported_v2::Event,

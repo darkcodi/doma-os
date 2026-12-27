@@ -65,6 +65,10 @@ pub(crate) enum Request {
     PasteFiles,
     /// Answer with [`Host::pasted`].
     Paste,
+    /// Answer with [`Host::pasted_as`].
+    PasteAs(&'static [&'static str]),
+    /// Answer with [`Host::token`]: the name by which other programs know this window.
+    Handle(WinId, u64),
     TextArea(WinId, Option<TextArea>),
     /// The control that something is dragged over would take it in this form, or wouldn't.
     Accept(WinId, Option<String>),
@@ -179,6 +183,8 @@ pub(crate) struct Win {
     pub ring: bool,
     pub cursor: Cursor,
     pub reveal: Vec<(String, usize)>,
+    /// Where scroll views should be after the next layout.
+    pub scroll_wishes: Vec<(String, Point)>,
     /// Parts of controls that should show after the next layout, by the key of the control.
     pub reveal_parts: Vec<(u64, Rect)>,
     /// Somebody reads the tree, and it is different.
@@ -328,6 +334,8 @@ pub(crate) struct Host {
     pasting: Vec<(WinId, u64, bool)>,
     /// The windows that asked for files.
     pasting_files: Vec<WinId>,
+    /// Who asked for another form.
+    pasting_as: Vec<(WinId, u64)>,
     /// Who waits for what is selected somewhere.
     pasting_marked: Option<(WinId, u64)>,
     holds: Holds,
@@ -396,6 +404,7 @@ impl Host {
             mods: Mods::NONE,
             pasting: Vec::new(),
             pasting_files: Vec::new(),
+            pasting_as: Vec::new(),
             pasting_marked: None,
             holds: Holds::default(),
             displays,
@@ -587,6 +596,31 @@ impl Host {
                         self.pasting.push(entry);
                         self.requests.push(Request::Paste);
                     }
+                }
+                Wanted::PasteAs { window, id, forms } => {
+                    if let Some((win, element)) = self.find(&window, &id) {
+                        let entry = (self.wins[win].id, self.wins[win].elements[element].key);
+                        self.pasting_as.push(entry);
+                        self.requests.push(Request::PasteAs(forms));
+                    }
+                }
+                Wanted::ScrollBy { window, id, by } => {
+                    let found = self.find(&window, &id);
+                    if let Some((win, element)) = found
+                        && let Some(scrolled) = self.wins[win].elements[element].scroll
+                    {
+                        let to = |at: i32, by: i32| at.saturating_add(by).max(0);
+                        let place = Point::new(to(scrolled.at.x, by.x), to(scrolled.at.y, by.y));
+                        self.wins[win].scroll_wishes.push((id, place));
+                        self.wins[win].needs(Mark::Layout);
+                    }
+                }
+                Wanted::Handle { window, token } => {
+                    let id = self.with_key(&window).map(|at| self.wins[at].id);
+                    self.requests.push(match id {
+                        Some(id) => Request::Handle(id, token),
+                        None => Request::Token(token),
+                    });
                 }
                 Wanted::Focus { window, id } => {
                     if let Some(at) = self.with_key(&window) {
@@ -808,6 +842,7 @@ impl Host {
             ring: false,
             cursor: Cursor::Default,
             reveal: Vec::new(),
+            scroll_wishes: Vec::new(),
             reveal_parts: Vec::new(),
             tree_changed: true,
             opened: false,
@@ -893,6 +928,7 @@ impl Host {
         self.describing = false;
         self.pasting.clear();
         self.pasting_files.clear();
+        self.pasting_as.clear();
         self.pasting_marked = None;
         // What the last one was asked for is of no use to this one.
         self.requests.clear();

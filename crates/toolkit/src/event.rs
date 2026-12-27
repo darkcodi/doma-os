@@ -1,6 +1,6 @@
 //! What a person, or a test, did.
 
-use std::{collections::BTreeSet, fmt, str::FromStr};
+use std::{collections::BTreeSet, fmt, str::FromStr, sync::Arc};
 
 use crate::collections::{Columns, Dropped, Typed};
 
@@ -85,6 +85,8 @@ pub enum What {
         /// They were cut, so they move.
         cut: bool,
     },
+    /// The clipboard in another form than text, asked for with [`Cx::paste_as`](crate::Cx::paste_as).
+    PasteAs { form: String, data: Arc<[u8]> },
     /// A key combination was recorded, text was dropped, or whatever else a control of its own kind reports.
     Custom(serde_json::Value),
 }

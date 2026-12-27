@@ -31,7 +31,7 @@ use wayland_protocols::wp::pointer_gestures::zv1::client::zwp_pointer_gesture_ho
 
 use xkbcommon::xkb;
 
-use super::Shell;
+use super::{Shell, surfaces::Role};
 use crate::{
     app::Keyboard,
     control::{Cursor, Input},
@@ -75,9 +75,12 @@ impl Shell {
             Cursor::Default => CursorIcon::Default,
             Cursor::Text => CursorIcon::Text,
             Cursor::Pointer => CursorIcon::Pointer,
+            Cursor::Cross => CursorIcon::Crosshair,
             Cursor::Move => CursorIcon::Move,
             Cursor::ResizeColumn => CursorIcon::ColResize,
             Cursor::ResizeRow => CursorIcon::RowResize,
+            Cursor::ResizeDown => CursorIcon::NwseResize,
+            Cursor::ResizeUp => CursorIcon::NeswResize,
             Cursor::NotAllowed => CursorIcon::NotAllowed,
             Cursor::Wait => CursorIcon::Wait,
         };
@@ -85,6 +88,21 @@ impl Shell {
             && let Err(error) = pointer.set_cursor(&self.conn, icon)
         {
             tracing::debug!("the pointer keeps its shape: {error}");
+        }
+    }
+
+    pub(super) fn ask_handle(&mut self, id: WinId, asked: u64) {
+        let at = self.shown(id);
+        let window = at.filter(|at| matches!(self.shown[*at].role, Role::Window(_)));
+        let (Some(at), Some(exporter)) = (window, &self.exporter) else {
+            self.host.token(asked, String::new());
+            return;
+        };
+        let shown = &mut self.shown[at];
+        let exported = exporter.export_toplevel(&shown.surface, &self.qh, asked);
+        // The one before is worth nothing from now on, and nobody asks for two at once.
+        if let Some(old) = shown.exported.replace(exported) {
+            old.destroy();
         }
     }
 

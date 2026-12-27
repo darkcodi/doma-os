@@ -24,7 +24,10 @@ use wayland_protocols::{
         keyboard_shortcuts_inhibit::zv1::client::zwp_keyboard_shortcuts_inhibitor_v1::ZwpKeyboardShortcutsInhibitorV1,
         viewporter::client::wp_viewport::WpViewport,
     },
-    xdg::shell::client::xdg_positioner::{Anchor as Corner, ConstraintAdjustment, Gravity},
+    xdg::{
+        foreign::zv2::client::zxdg_exported_v2::ZxdgExportedV2,
+        shell::client::xdg_positioner::{Anchor as Corner, ConstraintAdjustment, Gravity},
+    },
 };
 
 use super::{Shell, buffers::Buffers};
@@ -71,6 +74,8 @@ pub(super) struct Shown {
     /// It holds the keyboard until it is closed, as menus do.
     pub grabs: bool,
     pub inhibitor: Option<ZwpKeyboardShortcutsInhibitorV1>,
+    /// Lets another program show a dialog of this window. That ends when this goes.
+    pub exported: Option<ZxdgExportedV2>,
     /// The app wants every key while this has the keyboard, and hears when one is let go.
     pub all_keys: bool,
     /// The size that the compositor was asked for. For bars and for what hangs on a window.
@@ -230,6 +235,7 @@ impl Shell {
             built: Instant::now(),
             grabs,
             inhibitor: None,
+            exported: None,
             all_keys: false,
             asked: at_least_one(size).filter(|_| hangs),
             dress: None,
