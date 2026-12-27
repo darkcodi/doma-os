@@ -48,6 +48,10 @@ fn dark_moments() -> Vec<String> {
     dark
 }
 
+fn is_blue(small: &Picture) -> bool {
+    small.at(small.width - 5, small.height - 5) == DESK
+}
+
 /// Night above an empty field.
 fn asks_for_passphrase(picture: &Picture) -> bool {
     let bright = |color: [u8; 3]| color.iter().map(|part| u32::from(*part)).sum::<u32>();
@@ -116,6 +120,14 @@ pub fn test() {
         asks_for_passphrase,
     );
     let asked = film.now();
+    // From the first picture on, there is one dialog, and it is in the middle.
+    let ours = film.frames.iter().filter(|frame| is_blue(&frame.small));
+    let corner = |small: &Picture| small.part(0, 0, 150, 80).colors().len();
+    let stray: Vec<f64> = ours
+        .filter(|frame| corner(&frame.small) > 1)
+        .map(|frame| frame.at)
+        .collect();
+    assert!(stray.is_empty(), "something is in the corner: {stray:?}");
     film.until_quiet(Duration::from_secs(1), Duration::from_secs(3));
     machine().screenshot("1-passphrase");
     machine().send_chars(format!("{}\n", fact("passphrase")));

@@ -37,6 +37,13 @@ fn the_script_finds_its_pictures_in_every_size() {
         "the color of the ground"
     );
 
+    // A sprite without a picture takes the global one of this name, and shows it in the corner.
+    assert!(
+        !script
+            .lines()
+            .any(|line| line.trim_start().starts_with("image ="))
+    );
+
     let loads = script.split("load(\"").skip(1);
     let mut names: Vec<String> = loads
         .filter_map(|rest| Some(rest.split_once("\")")?.0.into()))

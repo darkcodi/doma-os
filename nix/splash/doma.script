@@ -90,7 +90,8 @@ if (starts) {
   ask_title = put(load("title-unlock"), 7, 6, 2, 0);
   ask = put(load("ask"), 20, 138, 2, 0);
   opening = put(load("opening"), 20, 138, 2, 0);
-  starting = put(load("starting"), 20, 152, 2, 0);
+  # From the first picture on, as in the one of the menu before it.
+  starting = put(load("starting"), 20, 152, 2, 1);
   field = put(load("field"), 20, 164, 2, 0);
   note = put(load("note"), 96, 181, 6, 0);
   drawing = own("computer");
@@ -128,6 +129,7 @@ fun on_password(prompt, bullets) {
     global.asking = 1;
     start_title.SetOpacity(0);
     ask_title.SetOpacity(1);
+    starting.SetOpacity(0);
     opening.SetOpacity(0);
     ask.SetOpacity(1);
     field.SetOpacity(1);
