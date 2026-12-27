@@ -385,3 +385,28 @@ fn other_apps_open_it_too() {
     s.app.wait();
     assert_eq!(others(&mut s), ["Paint"]);
 }
+
+#[test]
+fn a_photo_is_as_sharp_as_the_window_is_large() {
+    let home = home();
+    // A little more than what is read at first, as a phone makes them. With every second pixel left out, it is only grey.
+    let lines = RgbImage::from_fn(
+        4032,
+        3024,
+        |x, _| Rgb([if x % 2 == 0 { 0 } else { 255 }; 3]),
+    );
+    lines.save(home.path().join("Pictures/phone.png")).unwrap();
+    let mut s = open(home, &["phone.png"]);
+    let spread = |s: &mut Stage| {
+        s.app.pass(Duration::from_millis(200));
+        s.app.wait();
+        let picture = s.app.picture();
+        let (row, middle) = (picture.height / 2 * picture.width, picture.width / 2);
+        let part = (row + middle) as usize..(row + middle + 100) as usize;
+        let light = picture.pixels[part].iter().map(|pixel| pixel[1]);
+        light.clone().max().unwrap() - light.min().unwrap()
+    };
+    assert!(spread(&mut s) < 10);
+    s.app.resize("viewer", 3840.0, 2160.0);
+    assert!(spread(&mut s) > 60);
+}

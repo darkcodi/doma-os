@@ -31,6 +31,8 @@ pub const APP: AppInfo = AppInfo {
 pub const MAIN: &str = "viewer";
 /// How long each picture of a slide show stays, as in Windows XP.
 const SLIDE: Duration = Duration::from_secs(5);
+/// By then, the window has the size that it is going to have.
+const SETTLED: Duration = Duration::from_millis(150);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
@@ -61,6 +63,8 @@ pub struct Viewer {
     pub(crate) mode: Mode,
     /// Counts what the slide show has shown. A picture that somebody has passed over doesn't end the time of the next.
     slide: u64,
+    /// Counts the reasons to look whether there are enough pixels for the size it has now. Only the last one counts.
+    sizes: u64,
     pub(crate) room: Rc<Cell<Size>>,
     seen: Rc<Cell<bool>>,
     has_properties: bool,
@@ -77,6 +81,7 @@ pub enum Msg {
     Frame(u64, Option<Frame>),
     FrameOver(u64),
     SlideOver(u64),
+    Settled(u64),
     Trashed(PathBuf, Result<(), String>),
     Turned(PathBuf, Result<(), String>),
     Copied(Carried),
@@ -117,6 +122,7 @@ impl Viewer {
             films: 0,
             mode: Mode::Window,
             slide: 0,
+            sizes: 0,
             room: Rc::default(),
             seen: Rc::default(),
             has_properties: false,
@@ -230,6 +236,7 @@ impl Viewer {
             self.slide += 1;
             cx.after(SLIDE, Msg::SlideOver(self.slide));
         }
+        self.look_soon(cx);
         // The next one is ready before somebody asks for it.
         if let Some(next) = self.row.beside(self.forward).map(Path::to_owned) {
             self.read(next, Detail::First, cx);
@@ -325,6 +332,12 @@ impl Viewer {
         if mode == Mode::Slides {
             cx.after(SLIDE, Msg::SlideOver(self.slide));
         }
+    }
+
+    /// On a large display, all of a picture can need more pixels than were read at first.
+    fn look_soon(&mut self, cx: &mut Cx<Msg>) {
+        self.sizes += 1;
+        cx.after(SETTLED, Msg::Settled(self.sizes));
     }
 
     /// If somebody looks closer than there are pixels in memory, all of them are read.
@@ -535,6 +548,7 @@ impl App for Viewer {
             (view::NOTICE, What::Close | What::Cancel) => self.notice = None,
             (_, What::Activate) => self.command(&event.id, cx),
             (MAIN, What::Custom(what)) => self.looked(&what, cx),
+            (MAIN, What::Resized { .. }) => self.look_soon(cx),
             (MAIN, What::Close) => cx.quit(),
             (MAIN, What::Cancel) if self.mode != Mode::Window => self.set_mode(Mode::Window, cx),
             (MAIN, What::Cancel) => cx.quit(),
@@ -601,6 +615,11 @@ impl App for Viewer {
             Msg::SlideOver(slide) => {
                 if self.mode == Mode::Slides && slide == self.slide {
                     self.go(true, cx);
+                }
+            }
+            Msg::Settled(size) => {
+                if size == self.sizes {
+                    self.look_closer(cx);
                 }
             }
             Msg::Trashed(file, Ok(())) => {
