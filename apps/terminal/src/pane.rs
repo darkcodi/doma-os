@@ -239,9 +239,20 @@ impl Pane {
         let (spot, mods) = (self.spot(at, cx), cx.mods());
         cx.state::<Hand>().place = at;
         if button == MouseButton::Left && mods.ctrl {
+            let target = || {
+                self.tab
+                    .link
+                    .borrow()
+                    .as_ref()
+                    .map(|link| link.target.clone())
+            };
+            let shown = target();
             self.hover(true, cx);
-            if self.tab.link.borrow().is_some() {
-                cx.state::<Hand>().doing = Doing::Opening;
+            if let Some(now) = target() {
+                // A program can put another address there between the look and the click. Then that one is shown first.
+                if matches!(now, Target::Perhaps(_)) || shown == Some(now) {
+                    cx.state::<Hand>().doing = Doing::Opening;
+                }
                 return true;
             }
         }

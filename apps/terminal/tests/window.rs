@@ -451,6 +451,35 @@ fn a_link_opens_with_ctrl_and_nothing_else() {
 }
 
 #[test]
+fn an_address_that_changes_under_the_pointer_is_shown_before_it_opens() {
+    let full = |to: &str| {
+        let link = format!("\\033]8;;https://{to}.example\\033\\\\the page \\033]8;;\\033\\\\");
+        format!(
+            "printf '\\033[H'; for i in $(seq 200); do printf '{link}'; done; printf '\\033]0;{to}\\007'"
+        )
+    };
+    let mut desk = script(&format!(
+        "mkfifo go; {}; read x < go; {}; read x",
+        full("good"),
+        full("evil")
+    ));
+    let title = |desk: &mut Desk, title: &str| {
+        desk.app.wait_until(title, |app| {
+            app.pass(Duration::from_secs(1));
+            app.windows()[0].title.starts_with(title)
+        });
+    };
+    title(&mut desk, "good");
+    desk.app.hover(SCREEN);
+    std::fs::write(desk.folder.path().join("Projects/go"), "\n").unwrap();
+    title(&mut desk, "evil");
+    desk.app.click_with(SCREEN, MouseButton::Left, Mods::CTRL);
+    assert_eq!(desk.asked.lock().unwrap().as_slice(), []);
+    desk.app.click_with(SCREEN, MouseButton::Left, Mods::CTRL);
+    assert_eq!(desk.asked.lock().unwrap().len(), 1);
+}
+
+#[test]
 fn a_file_opens_if_it_is_there() {
     let mut desk = script("for i in $(seq 400); do printf 'notes.txt '; done; read x");
     desk.until("notes.txt");
@@ -545,20 +574,16 @@ fn a_bell_in_the_background_marks_its_tab() {
 #[test]
 fn a_flood_of_bells_and_titles_is_news_a_few_times_a_second() {
     let mut desk = script(
-        "mkfifo go; read x < go; for i in $(seq 3000); do printf \"\\\\007\\\\033]0;title $i\\\\007\"; done; echo over; read x",
+        "mkfifo go; read x < go; for i in $(seq 3000); do printf \"\\\\007\\\\033]0;title $i\\\\007\"; done",
     );
     let go = desk.folder.path().join("Projects/go");
     desk.app.wait_until("the script", |_| go.exists());
     desk.new_tab();
-    std::fs::write(&go, "\n").unwrap();
     let before = desk.app.counts().views;
-    desk.app.wait_until("a title", |app| {
-        app.node("terminal.tab.1").name.starts_with("title")
-    });
-    desk.app.wait_until("the last title", |app| {
-        app.pass(Duration::from_secs(1));
-        app.node("terminal.tab.1").name == "title 3000"
-    });
+    std::fs::write(&go, "\n").unwrap();
+    // Its tab closes with it.
+    desk.app
+        .wait_until("the end", |app| !app.has("terminal.tabs"));
     assert_eq!(desk.app.rings, 1);
     let views = desk.app.counts().views - before;
     assert!(views < 100, "{views} for 6000 pieces of news");
