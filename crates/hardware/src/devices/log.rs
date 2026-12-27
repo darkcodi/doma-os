@@ -111,13 +111,14 @@ impl Log {
         if let Some(driver) = &mut device.driver {
             driver.firmware = loaded;
         }
-        let is_open = match &device.state {
-            State::Problem(Problem::Failed { .. }) | State::Works | State::Off { .. } => true,
-            _ => false,
-        };
-        let is_open =
-            is_open || matches!(&device.state, State::Problem(Problem::NoFirmware { .. }));
-        if let Some(file) = missing.filter(|_| is_open) {
+        // For other problems there is a better reason.
+        let explains = matches!(
+            &device.state,
+            State::Works
+                | State::Off { .. }
+                | State::Problem(Problem::Failed { .. } | Problem::NoFirmware { .. })
+        );
+        if let Some(file) = missing.filter(|_| explains) {
             device.state = State::Problem(Problem::NoFirmware { file });
         }
     }

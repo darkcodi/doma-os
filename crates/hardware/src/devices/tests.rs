@@ -61,7 +61,7 @@ fn a_laptop_has_these_devices() {
         (Group::Displays, &["Built-in display"]),
         (
             Group::Fingerprint,
-            &["Validity Sensors VFS7500 Touch Fingerprint Sensor"],
+            &["Validity VFS7500 Touch Fingerprint Sensor"],
         ),
         (Group::Keyboards, &["Built-in keyboard"]),
         (Group::Pointing, &["Synaptics touchpad", "TrackPoint"]),

@@ -287,7 +287,7 @@ fn all_disks(finder: &mut Finder) {
             device.fact("Size", size(sectors * 512));
             let turns = files.read(format!("{at}/queue/rotational")).as_deref() == Some("1");
             device.fact(
-                "Sort",
+                "Kind",
                 if turns {
                     "Hard disk, with parts that move"
                 } else {

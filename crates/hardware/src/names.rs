@@ -13,6 +13,7 @@ pub fn maker(name: &str) -> String {
         " Ltd",
         " Limited",
         " Semiconductor",
+        " Sensors",
         " Electronics",
         " Technologies",
         " Technology",
