@@ -382,7 +382,7 @@ pub async fn warn(bus: &Connection, title: &str, text: &str) -> Result<u32, Refu
     let nothing: &[&str] = &[];
     let address = Variant::from("doma:settings/power");
     let hints: HashMap<&str, Variant<'_>> = HashMap::from([("x-doma-address", address)]);
-    let sign = "tray-battery-empty";
+    let sign = "battery-empty";
     let body = ("Battery", 0u32, sign, title, text, nothing, hints, WARNS);
     let answer = bus
         .call_method(

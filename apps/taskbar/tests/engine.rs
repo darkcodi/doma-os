@@ -677,7 +677,7 @@ async fn what_the_session_manager_says_about_power_is_shown_and_answered() {
     running.until(|bar| bar.warned() == Some(1)).await;
     assert_eq!(
         notices.wait().await,
-        "Battery tray-battery-empty The battery is low: 62%: About 3:10 hours are left. Plug this computer in soon."
+        "Battery battery-empty The battery is low: 62%: About 3:10 hours are left. Plug this computer in soon."
     );
     running.act(Act::Wish(Wish::SavePower(true)));
     assert!(saving(&running.bar), "at once");

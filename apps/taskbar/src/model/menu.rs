@@ -854,7 +854,7 @@ fn look_icon(app: &str) -> Icon {
     let name = app.to_lowercase();
     // Doma only speaks up about a battery when it is low.
     if name == "battery" {
-        return Icon::look("tray-battery-empty");
+        return Icon::look("battery-empty");
     }
     if doma_look::icon_names().any(|icon| icon == name) {
         Icon::look(&name)
