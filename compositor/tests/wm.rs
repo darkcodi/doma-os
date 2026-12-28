@@ -925,7 +925,11 @@ fn an_app_that_needs_more_than_a_half_gets_it_from_the_edge_and_stays_in_reach()
     let size = Size::new(400, 300);
     desk.wm.set_hints(fixed, limits(size, size));
     let dialog = desk.dialog(wide, false);
-    for id in [fixed, dialog] {
+    let question = desk.open_as(NewWindow {
+        modal: true,
+        ..new("question")
+    });
+    for id in [fixed, dialog, question] {
         let before = desk.content(id);
         desk.wm.to_half(id, Half::Left);
         let title = desk.title(id);

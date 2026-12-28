@@ -252,7 +252,7 @@ impl Wm {
             self.windows
                 .entry(id)
                 .and_modify(|window| window.maximized = true);
-        } else if half.is_some() && self.can_maximize(id) {
+        } else if half.is_some() && self.can_halve(id) {
             self.windows
                 .entry(id)
                 .and_modify(|window| window.half = half);

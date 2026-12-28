@@ -180,7 +180,7 @@ impl Wm {
             return;
         };
         let goal = drag.goal.take();
-        if let Some(goal) = goal.filter(|_| self.can_maximize(drag.window)) {
+        if let Some(goal) = goal.filter(|_| self.can_halve(drag.window)) {
             return self.land(drag, goal);
         }
         if drag.resizes() {

@@ -104,7 +104,7 @@ impl Wm {
     /// Puts a window onto half of its display, or takes it back to its place. A dialog and a window of a fixed size stay as they
     /// are.
     pub fn set_half(&mut self, id: WindowId, half: Option<Half>) {
-        if half.is_some() && !self.can_maximize(id) {
+        if half.is_some() && !self.can_halve(id) {
             return;
         }
         let Some(window) = self.windows.get_mut(&id).filter(|window| window.here) else {
@@ -148,9 +148,14 @@ impl Wm {
         Rect::at(Point::new(x, place.y), outer)
     }
 
+    /// Whether it can have a half, or be let go at an edge. A question can't, also if it belongs to no window.
+    pub(super) fn can_halve(&self, id: WindowId) -> bool {
+        self.can_maximize(id) && self.here(id).is_some_and(|window| !window.modal)
+    }
+
     /// What there would be for this window if it was let go here.
     pub(super) fn goal_at(&self, id: WindowId, pointer: Point) -> Option<Goal> {
-        self.layout.goal(pointer).filter(|_| self.can_maximize(id))
+        self.layout.goal(pointer).filter(|_| self.can_halve(id))
     }
 
     /// The window was let go at an edge. The place it goes back to later is the one from before the drag, on this display: the one
