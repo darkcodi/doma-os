@@ -1,6 +1,8 @@
 //! **Add Printer**: what is switched on, or an address, and then a name for it. It never asks for a port or a maker.
 
 use crate::app::{Page, Wizard};
+use crate::driver;
+use crate::outside::Known;
 use doma_printing::words;
 use doma_toolkit::*;
 
@@ -14,7 +16,7 @@ pub fn spec(parent: &str) -> WindowSpec {
     spec
 }
 
-pub fn view(add: &Wizard, cx: &ViewCx) -> View {
+pub fn view(add: &Wizard, known: Option<&Known>, cx: &ViewCx) -> View {
     let is_free = add.asks.is_none();
     let foot = |back: bool, next: &str, can: bool| wizard_buttons("add", back, next, can);
     match add.page {
@@ -36,17 +38,8 @@ pub fn view(add: &Wizard, cx: &ViewCx) -> View {
             address(add),
             foot(true, "Next >", is_free && !add.typed.trim().is_empty()),
         ),
-        Page::Driver => {
-            let [back, _, cancel] = foot(true, "Next >", false);
-            wizard(
-                banner(
-                    "print",
-                    "This printer needs a driver",
-                    "Newer ones print without one.",
-                ),
-                driver(add),
-                [back, cancel],
-            )
+        Page::Driver | Page::Model | Page::NoDriver | Page::Bringing => {
+            driver::view(add, known, cx)
         }
         Page::Ready => wizard_cover(ready(add), foot(true, "Finish", true)),
     }
@@ -134,21 +127,6 @@ fn address(add: &Wizard) -> View {
         says(add, "Such as 192.168.1.20 or printer.local"),
     ])
     .gap(8.0)
-}
-
-fn driver(add: &Wizard) -> View {
-    column([
-        paragraph(format!(
-            "{} can't print without one, and Doma can't add drivers yet. A later version will.",
-            add.name
-        ))
-        .id("add.driver"),
-        paragraph(
-            "Printers with AirPrint, Mopria or IPP Everywhere on the box need none. Most that were sold in the last ten \
-             years are among them, if they are connected over the network.",
-        ),
-    ])
-    .gap(10.0)
 }
 
 fn ready(add: &Wizard) -> View {

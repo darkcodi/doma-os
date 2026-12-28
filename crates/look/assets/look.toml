@@ -1082,6 +1082,8 @@ line = 16                   # how high such a line is
 
 [size.printers]             # Printers
 found = 112                # the list of what is switched on, in Add Printer
+makers = 116                # the list of makers for a printer that needs a driver, and how high both lists are
+models = 168
 name = 150                 # its columns
 place = 74
 needs = 100

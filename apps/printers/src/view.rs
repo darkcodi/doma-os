@@ -102,7 +102,7 @@ fn page<const N: usize, const M: usize>(title: &str, lines: [&str; N], foot: [Vi
 fn status(app: &Printers) -> [View; 2] {
     let state = |words: &str| label("printers.state", words);
     if app.printing() != Printing::On || app.look.is_none() {
-        let committed = match app.known.map(|known| known.uncommitted) {
+        let committed = match app.known.as_ref().map(|known| known.uncommitted) {
             None => state(""),
             Some(0) => state("Everything is committed"),
             Some(count) => {
@@ -359,18 +359,32 @@ pub fn ask(app: &Printers) -> View {
             text.as_str(),
             [button("ask.ok", "OK").on_return().on_escape()],
         ),
-        Some(Ask::Remove(id)) => {
+        Some(Ask::Remove { id, driver, too }) => {
             let name = app.printer(id).map_or(id.as_str(), |p| p.name.as_str());
-            alert(
-                "ask",
-                "question",
-                format!("Remove “{name}”?"),
-                "What waits for it isn't printed any more. You can add it again at any time.",
-                [
-                    button("ask.cancel", "Cancel").on_escape(),
-                    button("ask.remove", "Remove").on_return(),
-                ],
-            )
+            let title = format!("Remove “{name}”?");
+            let more =
+                "What waits for it isn't printed any more. You can add it again at any time.";
+            let mut words = vec![
+                paragraph(title.as_str()).id("ask.question"),
+                gap(6.0),
+                paragraph(more).id("ask.more"),
+            ];
+            if let Some(driver) = driver {
+                let offer = format!("Remove its driver, {}, too", driver.title());
+                words.extend([
+                    gap(10.0),
+                    check_box("ask.driver", offer, *too),
+                    paragraph("No other printer needs it. Your changes activates that.").soft(),
+                ]);
+            }
+            let foot = [
+                button("ask.cancel", "Cancel").on_escape(),
+                button("ask.remove", "Remove").on_return(),
+            ];
+            in_the_middle(dialog("question", words, foot))
+                .id("ask")
+                .name(title)
+                .role(Kit::AlertDialog)
         }
         None => View::new(),
     }

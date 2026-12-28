@@ -1,0 +1,109 @@
+# docs/DESIGN.md, "Printers": a printer that needs a driver says what it is, and one click brings the driver into the system and
+# adds the printer.
+schema = 1
+title = "A printer with a driver is added with one click, and its driver goes with it"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["printers"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { id = "printers.on" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "printers.on" }
+
+[[step]]
+do = "wait"
+target = { id = "changes.activate" }
+until = { disabled = false }
+timeout-ms = 30000
+
+[[step]]
+do = "click"
+target = { id = "changes.activate" }
+
+[[step]]
+do = "wait"
+target = { id = "printers.printer.add" }
+timeout-ms = 30000
+
+[[step]]
+do = "run"
+command = ["printers", "doma:printers/add"]
+
+[[step]]
+do = "wait"
+target = { id = "add.found.2" }
+until = { name = "Samsung ML-1640" }
+timeout-ms = 30000
+
+[[step]]
+do = "click"
+target = { id = "add.found.2" }
+
+[[step]]
+do = "click"
+target = { id = "add.next" }
+
+[[step]]
+do = "wait"
+target = { id = "add.driver" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "add.next" }
+
+# It is in the profile, built, activated, and CUPS has the printer.
+[[step]]
+do = "wait"
+target = { id = "add.name" }
+until = { value = "Samsung ML-1640" }
+timeout-ms = 60000
+
+[[step]]
+do = "profile"
+key = "printing.drivers"
+is = ["splix"]
+
+[[step]]
+do = "click"
+target = { id = "add.next" }
+
+[[step]]
+do = "wait"
+target = { id = "printers.printer.Samsung_ML-1640" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "printers.printer.Samsung_ML-1640" }
+
+[[step]]
+do = "press"
+keys = "Delete"
+
+[[step]]
+do = "click"
+target = { id = "ask.driver" }
+
+[[step]]
+do = "click"
+target = { id = "ask.remove" }
+
+[[expect]]
+do = "wait"
+target = { id = "printers.printer.add" }
+timeout-ms = 20000
+
+[[expect]]
+do = "profile"
+key = "printing.drivers"
+is = []
+timeout-ms = 20000

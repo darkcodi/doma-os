@@ -4,8 +4,10 @@
 //! service when a setting is different. Only **Add Printer** looks again and again, while its list shows.
 
 use crate::app::Msg;
+use crate::bring::{self, Running, Waiting};
 use doma_bus::types::{JobState, Status};
 use doma_bus::{ProfileProxy, SessionProxy};
+use doma_printing::drivers::Driver;
 use doma_printing::{Act, Changes, Cups, Trouble};
 use doma_profile::{Change, Computers, Setup};
 use doma_toolkit::{Cx, Sender};
@@ -23,11 +25,15 @@ const LOOKS: u16 = 8;
 const SOON: Duration = Duration::from_secs(10);
 
 /// What the profile says about printing.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Known {
     pub on: bool,
     /// How many changes aren't committed.
     pub uncommitted: usize,
+    /// The drivers in the profile that this version of Doma knows.
+    pub drivers: Vec<Driver>,
+    /// What isn't active yet, and would be activated with a driver.
+    pub waits: Vec<Waiting>,
 }
 
 pub trait Outside: 'static {
@@ -43,6 +49,23 @@ pub trait Outside: 'static {
     fn find(&mut self, turn: u64, cx: &mut Cx<Msg>);
     /// Ends in [`Msg::Added`].
     fn add(&mut self, turn: u64, address: String, name: String, place: String, cx: &mut Cx<Msg>);
+    /// The same with a driver that is in the system, by the name of its description.
+    fn add_with_driver(
+        &mut self,
+        turn: u64,
+        address: String,
+        name: String,
+        place: String,
+        description: String,
+        cx: &mut Cx<Msg>,
+    );
+    /// Brings a driver into the system, with [`Msg::Brings`] and at the end [`Msg::Brought`]. `agreed` are the keys of what else
+    /// may be activated.
+    fn bring(&mut self, turn: u64, driver: Driver, agreed: Vec<String>, cx: &mut Cx<Msg>);
+    /// Stops that, and takes a driver out of the profile.
+    fn give_back(&mut self, driver: Driver, cx: &mut Cx<Msg>);
+    /// A balloon. A click on it opens the address.
+    fn say(&mut self, title: String, text: String, address: String, cx: &mut Cx<Msg>);
     /// Writes into the profile that printing is on, and ends in [`Msg::TurnedOn`].
     fn turn_on(&mut self, cx: &mut Cx<Msg>);
     /// Opens another app of Doma.
@@ -54,6 +77,7 @@ pub struct Here {
     cups: Cups,
     follows: Arc<AtomicBool>,
     again: Arc<Notify>,
+    running: Running,
 }
 
 impl Here {
@@ -66,6 +90,7 @@ impl Here {
             cups,
             follows: Arc::default(),
             again: Arc::default(),
+            running: Running::default(),
         }
     }
 }
@@ -134,6 +159,44 @@ impl Outside for Here {
     fn add(&mut self, turn: u64, address: String, name: String, place: String, cx: &mut Cx<Msg>) {
         let cups = self.cups.clone();
         cx.spawn(async move { Msg::Added(turn, cups.add(&address, &name, &place).await) });
+    }
+
+    fn add_with_driver(
+        &mut self,
+        turn: u64,
+        address: String,
+        name: String,
+        place: String,
+        description: String,
+        cx: &mut Cx<Msg>,
+    ) {
+        let cups = self.cups.clone();
+        cx.spawn(async move {
+            let added = cups.add_with_driver(&address, &name, &place, &description);
+            Msg::AddedWithDriver(turn, added.await)
+        });
+    }
+
+    fn bring(&mut self, turn: u64, driver: Driver, agreed: Vec<String>, cx: &mut Cx<Msg>) {
+        let (cups, running) = (self.cups.clone(), self.running.clone());
+        cx.listen(|sender| async move {
+            let end = bring::bring(&cups, driver, &agreed, &running, turn, &sender).await;
+            sender.send(Msg::Brought(turn, end));
+        });
+    }
+
+    fn give_back(&mut self, driver: Driver, cx: &mut Cx<Msg>) {
+        let running = self.running.clone();
+        cx.spawn(async move { Msg::GaveBack(bring::give_back(driver, &running).await) });
+    }
+
+    fn say(&mut self, title: String, text: String, address: String, cx: &mut Cx<Msg>) {
+        cx.spawn(async move {
+            if let Err(error) = bring::say(&title, &text, &address).await {
+                tracing::warn!("nobody hears that a printer is ready: {error}");
+            }
+            Msg::Said
+        });
     }
 
     fn turn_on(&mut self, cx: &mut Cx<Msg>) {
@@ -218,9 +281,12 @@ async fn follow_profile(sender: &Sender<Msg>) -> zbus::Result<()> {
         let known = async {
             let setup: Setup = serde_json::from_str(&profile.setup().await.ok()?).ok()?;
             let status: Status = serde_json::from_str(&profile.status().await.ok()?).ok()?;
+            let drivers = setup.printing.drivers.iter();
             Some(Known {
                 on: setup.services.get("printing").copied().unwrap_or(false),
                 uncommitted: status.uncommitted.len(),
+                drivers: drivers.filter_map(|name| Driver::named(name)).collect(),
+                waits: bring::waits(&status),
             })
         };
         sender.send(Msg::Known(known.await));

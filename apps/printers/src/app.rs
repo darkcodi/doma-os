@@ -1,7 +1,10 @@
 //! What the windows have in common: the printers, what waits for them, and what is open.
 
+use crate::bring::{End, Stage as Step};
+use crate::driver::Need;
 use crate::outside::{Here, Known, Outside};
 use crate::{add, queue, sheet, view};
+use doma_printing::drivers::Driver;
 use doma_printing::{Act, Found, Look, Printer, Stage, State, Trouble, address_of, words};
 use doma_toolkit::*;
 use serde::{Deserialize, Serialize};
@@ -30,6 +33,16 @@ pub enum Msg {
     /// Time for the next look, if the list still shows.
     LookAgain(u64),
     Added(u64, Result<String, Trouble>),
+    /// How far the driver of a printer is.
+    Brings {
+        turn: u64,
+        stage: Step,
+        percent: Option<u8>,
+    },
+    Brought(u64, End),
+    AddedWithDriver(u64, Result<String, Trouble>),
+    GaveBack(Result<(), String>),
+    Said,
     TurnedOn(Result<(), String>),
     Opened(bool),
 }
@@ -95,6 +108,10 @@ pub struct Wizard {
     pub name: String,
     pub default: bool,
     pub test: bool,
+    /// For a printer that needs a driver.
+    pub need: Need,
+    /// Its window is closed, and what it has begun goes on.
+    pub away: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -102,7 +119,13 @@ pub enum Page {
     #[default]
     Which,
     Address,
+    /// The driver that fits.
     Driver,
+    /// The list by maker and model.
+    Model,
+    NoDriver,
+    /// The driver is brought into the system.
+    Bringing,
     Ready,
 }
 
@@ -111,8 +134,12 @@ pub enum Page {
 pub enum Ask {
     /// A title and a sentence.
     Say(String, String),
-    /// Whether this printer should go.
-    Remove(String),
+    /// Whether this printer should go, and if it is the last one with its driver, whether that should go, `too`.
+    Remove {
+        id: String,
+        driver: Option<Driver>,
+        too: bool,
+    },
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -132,7 +159,7 @@ pub const ADD: &str = "add";
 const PAUSE: Duration = Duration::from_secs(4);
 
 pub struct Printers {
-    outside: Box<dyn Outside>,
+    pub(crate) outside: Box<dyn Outside>,
     pub(crate) known: Option<Known>,
     pub(crate) look: Option<Look>,
     pub(crate) trouble: Option<Trouble>,
@@ -147,7 +174,9 @@ pub struct Printers {
     pub(crate) typed: Option<String>,
     /// The folder isn't open.
     closed: bool,
-    turns: u64,
+    pub(crate) turns: u64,
+    /// Balloons and drivers that are on their way out. The program stays until they are.
+    pub(crate) owes: usize,
 }
 
 impl Printers {
@@ -172,6 +201,7 @@ impl Printers {
             typed: None,
             closed: saved.closed,
             turns: 0,
+            owes: 0,
         };
         app.outside.listen(cx);
         app.begin(cx);
@@ -185,12 +215,18 @@ impl Printers {
     fn begin(&mut self, cx: &mut Cx<Msg>) {
         if self.outside.is_there() {
             self.outside.follow(self.look.is_none(), cx);
-        } else if self.look.is_some() {
+        } else if self.look.is_some() && !self.is_bringing() {
             // Printing was turned off. What was known about printers counts no longer.
             (self.look, self.trouble, self.wizard) = (None, None, None);
             self.queues.clear();
             self.sheets.clear();
         }
+    }
+
+    /// A driver gets into the system, and the print service starts again meanwhile.
+    fn is_bringing(&self) -> bool {
+        let wizard = self.wizard.as_ref();
+        wizard.is_some_and(|wizard| wizard.page == Page::Bringing)
     }
 
     /// `doma:printers/queue/<id>`, `doma:printers/properties/<id>` and `doma:printers/add`. Everything else is the folder.
@@ -281,6 +317,10 @@ impl Printers {
     }
 
     fn begin_adding(&mut self, cx: &mut Cx<Msg>) {
+        if let Some(wizard) = &mut self.wizard {
+            // It may still be at work.
+            wizard.away = false;
+        }
         if self.printing() == Printing::On && self.wizard.is_none() {
             self.wizard = Some(Wizard {
                 test: true,
@@ -332,7 +372,7 @@ impl Printers {
                 wizard.name.clone_from(&found.name);
                 wizard.default = is_first;
                 match found.needs_driver {
-                    true => wizard.page = Page::Driver,
+                    true => (wizard.need, wizard.page) = Need::of(&found),
                     false => self.add(found.address, found.name, found.place, cx),
                 }
             }
@@ -346,12 +386,13 @@ impl Printers {
                 self.add(address, host, String::new(), cx);
             }
             Page::Ready => self.finish(cx),
-            Page::Driver => {}
+            Page::Driver | Page::Model => self.go_on_with_driver(cx),
+            Page::NoDriver | Page::Bringing => {}
         }
     }
 
     /// The last page is done.
-    fn finish(&mut self, cx: &mut Cx<Msg>) {
+    pub(crate) fn finish(&mut self, cx: &mut Cx<Msg>) {
         let Some(wizard) = self.wizard.take() else {
             return;
         };
@@ -382,12 +423,16 @@ impl Printers {
     }
 
     fn add_event(&mut self, event: &Event, cx: &mut Cx<Msg>) {
+        if self.driver_event(event, cx) {
+            return;
+        }
         let Some(wizard) = &mut self.wizard else {
             return;
         };
         match (event.id.as_str(), &event.what) {
             ("", What::Close | What::Cancel) | ("add.cancel", What::Activate) => {
                 self.take_back(cx);
+                self.stop_bringing(cx);
                 self.wizard = None;
             }
             ("add.back", What::Activate) => {
@@ -557,7 +602,11 @@ impl Printers {
         let act = match what {
             "open" => return self.show_queue(&id, cx),
             "properties" => return self.show_sheet(&id),
-            "remove" => return self.ask = Some(Ask::Remove(id)),
+            "remove" => {
+                let driver = self.only_one_with_driver(&id);
+                let too = false;
+                return self.ask = Some(Ask::Remove { id, driver, too });
+            }
             "pause" => Act::Pause(id),
             "go-on" => Act::GoOn(id),
             "default" => Act::MakeDefault(id),
@@ -570,8 +619,17 @@ impl Printers {
     fn ask_event(&mut self, event: &Event, cx: &mut Cx<Msg>) {
         let ends = matches!(event.what, What::Activate | What::Close | What::Cancel);
         let is_yes = (event.id.as_str(), &event.what) == ("ask.remove", &What::Activate);
-        if let (true, Some(Ask::Remove(id))) = (is_yes, &self.ask) {
+        if let (What::Change(Value::Bool(on)), Some(Ask::Remove { too, .. })) =
+            (&event.what, &mut self.ask)
+        {
+            *too = *on;
+        }
+        if let (true, Some(Ask::Remove { id, driver, too })) = (is_yes, &self.ask) {
             self.outside.act(Act::Remove(id.clone()), cx);
+            if let (Some(driver), true) = (driver, too) {
+                self.owes += 1;
+                self.outside.give_back(*driver, cx);
+            }
         }
         if ends {
             self.ask = None;
@@ -683,14 +741,14 @@ impl App for Printers {
             let printer = self.printer(&sheet.id)?;
             Some(sheet::spec(&sheet.id, &printer.name, parent))
         }));
-        if self.wizard.is_some() {
+        if self.wizard.as_ref().is_some_and(|wizard| !wizard.away) {
             windows.push(add::spec(parent));
         }
         match &self.ask {
             Some(Ask::Say(title, _)) => {
                 windows.push(WindowSpec::alert(view::ASK, title.as_str(), parent));
             }
-            Some(Ask::Remove(_)) => {
+            Some(Ask::Remove { .. }) => {
                 windows.push(WindowSpec::alert(view::ASK, "Remove Printer", parent));
             }
             None => {}
@@ -700,7 +758,9 @@ impl App for Printers {
 
     /// CUPS may have to start for a window that is only about one printer.
     fn stays_without_windows(&self) -> bool {
-        self.look.is_none() && self.trouble.is_none() && self.outside.is_there()
+        let starts = self.look.is_none() && self.trouble.is_none() && self.outside.is_there();
+        // A driver is still brought, and then the printer is added.
+        starts || self.is_bringing() || self.owes > 0
     }
 
     fn view(&self, window: &str, cx: &ViewCx) -> View {
@@ -708,7 +768,7 @@ impl App for Printers {
             view::MAIN => view::main(self, cx),
             view::ASK => view::ask(self),
             add::WINDOW => match &self.wizard {
-                Some(wizard) => add::view(wizard, cx),
+                Some(wizard) => add::view(wizard, self.known.as_ref(), cx),
                 None => View::new(),
             },
             _ => match (self.queue(window), self.sheet(window), &self.look) {
@@ -806,8 +866,18 @@ impl App for Printers {
                         (wizard.page, wizard.added) = (Page::Ready, Some(id));
                     }
                     (Some(wizard), Err(Trouble::NeedsDriver)) => {
+                        // It has answered, but it can't say what it is.
                         wizard.asks = None;
-                        wizard.page = Page::Driver;
+                        let mut found = wizard.found.iter();
+                        let found =
+                            found.find(|found| Some(&found.address) == wizard.chosen.as_ref());
+                        (wizard.need, wizard.page) = match (wizard.page, found) {
+                            (Page::Which, Some(found)) => Need::of(found),
+                            _ => {
+                                let address = address_of(&wizard.typed).unwrap_or_default();
+                                (Need::at(address), Page::Model)
+                            }
+                        };
                     }
                     (Some(wizard), Err(trouble)) => {
                         wizard.asks = None;
@@ -818,6 +888,25 @@ impl App for Printers {
                     (None, Ok(id)) => self.outside.act(Act::Remove(id), cx),
                     (None, Err(_)) => {}
                 }
+            }
+            Msg::Brings {
+                turn,
+                stage,
+                percent,
+            } => self.brings(turn, stage, percent),
+            Msg::Brought(turn, end) => self.brought(turn, end, cx),
+            Msg::AddedWithDriver(turn, added) => {
+                let ours = self.wizard.as_ref();
+                match (ours.is_some_and(|wizard| wizard.turn == turn), added) {
+                    (true, added) => self.added_with_driver(added, cx),
+                    (false, Ok(id)) => self.outside.act(Act::Remove(id), cx),
+                    (false, Err(_)) => {}
+                }
+            }
+            Msg::GaveBack(Ok(())) | Msg::Said => self.owes = self.owes.saturating_sub(1),
+            Msg::GaveBack(Err(why)) => {
+                self.owes = self.owes.saturating_sub(1);
+                self.ask = Some(Ask::Say("The driver wasn't removed".into(), why));
             }
             Msg::TurnedOn(Ok(())) => self.outside.open("changes", Vec::new(), cx),
             Msg::TurnedOn(Err(why)) => {

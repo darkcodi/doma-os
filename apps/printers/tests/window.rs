@@ -3,7 +3,9 @@
 //! `DOMA_PICTURES=folder cargo test -p doma-printers --test window` writes a picture of every state.
 
 use doma_printers::app::{APP, Msg, Printers};
+use doma_printers::bring::{End, Stage, Waiting};
 use doma_printers::outside::{Known, Outside};
+use doma_printing::drivers::Driver;
 use doma_printing::fake::{FakeCups, Manners, World};
 use doma_printing::{Act, Cups};
 use doma_toolkit::{Cx, Harness};
@@ -24,6 +26,17 @@ struct Studio {
     opened: Mutex<Vec<(String, Vec<String>)>>,
     /// The profile service says that something is different.
     changed: Arc<tokio::sync::Notify>,
+    /// How the next driver gets into the system, one step after the other.
+    steps: Mutex<Option<tokio::sync::mpsc::UnboundedReceiver<Step>>>,
+    /// What the owner knew about, for each driver that was asked for.
+    asked: Mutex<Vec<(Driver, Vec<String>)>>,
+    given_back: Mutex<Vec<Driver>>,
+    balloons: Mutex<Vec<[String; 3]>>,
+}
+
+enum Step {
+    At(Stage, u8),
+    Ends(End),
 }
 
 #[derive(Clone)]
@@ -46,6 +59,7 @@ impl Studio {
         *self.known.lock().unwrap() = Some(Known {
             on: world.is_some(),
             uncommitted: 1,
+            ..Known::default()
         });
         match world {
             Some(world) => self.start(world),
@@ -71,7 +85,7 @@ impl Outside for Pretended {
         let studio = self.0.clone();
         cx.listen(|sender| async move {
             loop {
-                let known = *studio.known.lock().unwrap();
+                let known = studio.known.lock().unwrap().clone();
                 sender.send(Msg::Known(known));
                 studio.changed.notified().await;
             }
@@ -121,6 +135,56 @@ impl Outside for Pretended {
         cx.spawn(async move { Msg::Added(turn, cups.add(&address, &name, &place).await) });
     }
 
+    fn add_with_driver(
+        &mut self,
+        turn: u64,
+        address: String,
+        name: String,
+        place: String,
+        description: String,
+        cx: &mut Cx<Msg>,
+    ) {
+        let cups = self.0.cups();
+        cx.spawn(async move {
+            let added = cups.add_with_driver(&address, &name, &place, &description);
+            Msg::AddedWithDriver(turn, added.await)
+        });
+    }
+
+    fn bring(&mut self, turn: u64, driver: Driver, agreed: Vec<String>, cx: &mut Cx<Msg>) {
+        self.0.asked.lock().unwrap().push((driver, agreed));
+        let mut steps = self.0.steps.lock().unwrap().take().unwrap();
+        let service = self.0.service();
+        cx.listen(|sender| async move {
+            while let Some(step) = steps.recv().await {
+                sender.send(match step {
+                    Step::At(stage, percent) => Msg::Brings {
+                        turn,
+                        stage,
+                        percent: Some(percent),
+                    },
+                    Step::Ends(end) => {
+                        if end == End::Ready {
+                            service.wish(&format!("drivers {}", driver.name()));
+                        }
+                        Msg::Brought(turn, end)
+                    }
+                });
+            }
+        });
+    }
+
+    fn give_back(&mut self, driver: Driver, cx: &mut Cx<Msg>) {
+        self.0.given_back.lock().unwrap().push(driver);
+        cx.spawn(async { Msg::GaveBack(Ok(())) });
+    }
+
+    fn say(&mut self, title: String, text: String, address: String, cx: &mut Cx<Msg>) {
+        cx.spawn(async { Msg::Said });
+        let mut balloons = self.0.balloons.lock().unwrap();
+        balloons.push([title, text, address]);
+    }
+
     fn turn_on(&mut self, cx: &mut Cx<Msg>) {
         cx.spawn(async { Msg::TurnedOn(Ok(())) });
     }
@@ -139,9 +203,14 @@ fn studio(world: Option<World>) -> Arc<Studio> {
         known: Mutex::new(Some(Known {
             on: world.is_some(),
             uncommitted: 0,
+            ..Known::default()
         })),
         opened: Mutex::default(),
         changed: Arc::default(),
+        steps: Mutex::default(),
+        asked: Mutex::default(),
+        given_back: Mutex::default(),
+        balloons: Mutex::default(),
     });
     if let Some(world) = world {
         studio.start(world);
@@ -239,6 +308,7 @@ fn printing_is_off_until_the_owner_turns_it_on() {
     *studio.known.lock().unwrap() = Some(Known {
         on: true,
         uncommitted: 1,
+        ..Known::default()
     });
     app.restart();
     app.wait();
@@ -339,12 +409,10 @@ fn a_driver_is_named_and_an_address_without_a_printer_too() {
     app.wait_until("they have answered", |app| app.has("add.found.2"));
     // The Xerox is there twice, over IPP and as a device on USB, and needs nothing.
     app.double_click("add.found.2");
-    assert!(
-        app.node("add.driver").name.starts_with(
-            "Samsung ML-1640 can't print without one, and Doma can't add drivers yet."
-        )
+    assert_eq!(
+        app.node("add.driver").name,
+        "Samsung ML-1640 has said what it is. This driver fits it:"
     );
-    picture(&mut app, "printers.add", "add-driver");
     app.click("add.back");
     app.click("add.by-address");
     assert!(app.node("add.next").disabled);
@@ -478,4 +546,220 @@ fn the_list_follows_printers_that_go_and_a_service_that_stumbles() {
     app.wait_until("it goes on by itself", |app| {
         app.node("add.says").name.starts_with("A printer appears")
     });
+}
+
+/// **Add Printer**, with this printer selected. Returns what steers the way of its driver into the system.
+fn add_from(
+    studio: &Arc<Studio>,
+    id: &'static str,
+) -> (App, tokio::sync::mpsc::UnboundedSender<Step>) {
+    let (steps, way) = tokio::sync::mpsc::unbounded_channel();
+    *studio.steps.lock().unwrap() = Some(way);
+    studio.service().world().devices[3].id = id;
+    let mut app = open(studio);
+    app.double_click("printers.printer.add");
+    app.wait_until("they have answered", |app| app.has("add.found.2"));
+    app.click("add.found.2");
+    app.click("add.next");
+    app.settle();
+    (app, steps)
+}
+
+const SAMSUNG: &str = "MFG:Samsung;MDL:ML-1640 Series;CLS:PRINTER;";
+const FOLDER_ICON: &str = "printers.printer.Samsung_ML-1640";
+
+fn waits(studio: &Studio, texts: &[(&str, &str)]) {
+    let waits = texts.iter().map(|(key, text)| Waiting {
+        key: (*key).into(),
+        text: (*text).into(),
+    });
+    let known = Known {
+        on: true,
+        waits: waits.collect(),
+        ..Known::default()
+    };
+    *studio.known.lock().unwrap() = Some(known);
+    studio.changed.notify_one();
+}
+
+#[test]
+fn a_driver_that_fits_is_installed_and_the_printer_added() {
+    let studio = studio(Some(World::quiet()));
+    let (mut app, steps) = add_from(&studio, SAMSUNG);
+    let says = |app: &App, id: &str| app.node(id).name.clone();
+    assert!(says(&app, "add.driver").ends_with("This driver fits it:"));
+    assert!(!app.has("add.also"));
+    picture(&mut app, "printers.add", "driver-fits");
+    waits(
+        &studio,
+        &[
+            ("software.apps.blender", "Blender installed"),
+            ("network.open-ports.8080", "Network port 8080 opened"),
+            ("services.tailscale", "Tailscale on"),
+        ],
+    );
+    app.wait_until("it names what else waits", |app| app.has("add.also"));
+    assert_eq!(
+        says(&app, "add.also"),
+        "Doma downloads and activates it, and also what waits in Your changes: Blender installed, Network port 8080 opened \
+         and 1 more."
+    );
+    picture(&mut app, "printers.add", "driver-fits-and-more");
+    assert_eq!(app.node("add.next").name, "Install");
+    app.click("add.next");
+    assert_eq!(studio.asked.lock().unwrap()[0].0, Driver::Splix);
+    assert_eq!(studio.asked.lock().unwrap()[0].1.len(), 3);
+    steps.send(Step::At(Stage::Download, 60)).unwrap();
+    app.wait_until("it downloads", |app| {
+        says(app, "add.going") == "Downloading SpliX"
+    });
+    steps.send(Step::At(Stage::Activate, 30)).unwrap();
+    app.wait_until("it is activated", |app| {
+        says(app, "add.going") == "Activating SpliX"
+    });
+    assert!(app.node("add.next").disabled && app.node("add.back").disabled);
+    picture(&mut app, "printers.add", "driver-goes-on");
+    steps.send(Step::Ends(End::Ready)).unwrap();
+    app.wait_until("it is ready", |app| app.has("add.name"));
+    picture(&mut app, "printers.add", "driver-ready");
+    app.click("add.next");
+    app.wait_until("it is in the folder", |app| app.has(FOLDER_ICON));
+    let world = studio.service().world().clone();
+    let new = world.printers.last().unwrap();
+    assert_eq!(new.address, "usb://Samsung/ML-1640%20Series?serial=3");
+    assert_eq!(
+        (new.name.as_str(), world.files.len()),
+        ("Samsung ML-1640", 1)
+    );
+    assert!(studio.given_back.lock().unwrap().is_empty());
+
+    // It was the only one with this driver.
+    *studio.known.lock().unwrap() = Some(Known {
+        on: true,
+        drivers: vec![Driver::Splix],
+        ..Known::default()
+    });
+    studio.changed.notify_one();
+    app.wait();
+    app.click(FOLDER_ICON);
+    app.press("Delete");
+    assert_eq!(app.node("ask").name, "Remove “Samsung ML-1640”?");
+    picture(&mut app, "printers.ask", "driver-remove");
+    app.click("ask.driver");
+    app.click("ask.remove");
+    app.wait_until("it is gone", |app| !app.has(FOLDER_ICON));
+    assert_eq!(*studio.given_back.lock().unwrap(), [Driver::Splix]);
+}
+
+#[test]
+fn a_model_can_be_chosen_from_the_list() {
+    let studio = studio(Some(World::quiet()));
+    let (mut app, steps) = add_from(&studio, "MFG:Hewlett-Packard;MDL:HP LaserJet 1018;");
+    let says = |app: &App, id: &str| app.node(id).name.clone();
+    assert_eq!(
+        says(&app, "add.driver"),
+        "HP LaserJet 1018 needs a file from HP each time it is switched on, and only HP may hand that out."
+    );
+    picture(&mut app, "printers.add", "driver-not-free");
+    app.click("add.choose");
+    app.settle();
+    let words = "There is no free driver for this one. It needs a file that only HP may hand out.";
+    assert_eq!(says(&app, "add.picked"), words);
+    assert!(app.node("add.next").disabled);
+    picture(&mut app, "printers.add", "driver-list-not-free");
+    // Letters lead to a name in both lists.
+    app.type_text("Sam");
+    app.settle();
+    assert!(!app.has("add.picked"));
+    // The heads of the columns come in between.
+    app.press("Tab");
+    app.press("Tab");
+    app.type_text("ML-1640");
+    app.settle();
+    assert_eq!(says(&app, "add.picked"), "1 MB to download");
+    picture(&mut app, "printers.add", "driver-list");
+    app.press("Return");
+    drop(steps.send(Step::Ends(End::Failed("There is no network.".into()))));
+    app.wait_until("it says why", |app| app.has("add.trouble"));
+    assert_eq!(says(&app, "add.trouble"), "There is no network.");
+    assert_eq!(
+        says(&app, "add.driver"),
+        "This driver fits Samsung ML-1640:"
+    );
+    picture(&mut app, "printers.add", "driver-trouble");
+    app.click("add.cancel");
+    assert_eq!(windows(&app), ["Printers"]);
+    assert_eq!(*studio.given_back.lock().unwrap(), [Driver::Splix]);
+}
+
+#[test]
+fn a_printer_that_nobody_knows_has_no_driver_yet() {
+    let studio = studio(Some(World::quiet()));
+    let mut world = World::quiet();
+    world.devices[3].address = "socket://10.0.0.7";
+    world.devices[3].model = "Harbor Jet 5";
+    world.devices[3].name = "Harbor Jet 5";
+    studio.start(world);
+    let (mut app, _steps) = add_from(&studio, "MFG:Harbor;MDL:../../ml1640.ppd;");
+    let words = "Harbor Jet 5 can't print without one, and none of those that Doma has fits it.";
+    assert_eq!(app.node("add.driver").name, words);
+    picture(&mut app, "printers.add", "driver-not-yet");
+    app.click("add.choose");
+    app.settle();
+    assert!(app.node("add.next").disabled);
+    picture(&mut app, "printers.add", "driver-list-empty");
+    app.click("add.back");
+    app.click("add.back");
+    assert!(app.has("add.found.0"));
+}
+
+#[test]
+fn it_goes_on_without_its_window_and_a_balloon_says_when_it_is_over() {
+    let studio = studio(Some(World::quiet()));
+    let (mut app, steps) = add_from(&studio, SAMSUNG);
+    app.click("add.next");
+    steps.send(Step::At(Stage::Download, 10)).unwrap();
+    app.wait();
+    app.close("printers.add");
+    assert_eq!(windows(&app), ["Printers"]);
+    // Whoever looks again sees how far it is.
+    app.double_click("printers.printer.add");
+    app.settle();
+    assert_eq!(app.node("add.going").name, "Downloading SpliX");
+    app.close("printers.add");
+    steps.send(Step::Ends(End::Ready)).unwrap();
+    app.wait_until("it is in the folder", |app| app.has(FOLDER_ICON));
+    app.wait_until("a balloon says so", |_| {
+        !studio.balloons.lock().unwrap().is_empty()
+    });
+    let [title, _, address] = studio.balloons.lock().unwrap()[0].clone();
+    assert_eq!(title, "Samsung ML-1640 is ready");
+    assert_eq!(address, "doma:printers/properties/Samsung_ML-1640");
+    let world = studio.service().world().clone();
+    assert!(world.files.is_empty(), "nobody has asked for a page");
+    assert_ne!(world.default, "Samsung_ML-1640");
+}
+
+#[test]
+fn something_new_in_your_changes_has_to_be_seen_first() {
+    let studio = studio(Some(World::quiet()));
+    let (mut app, steps) = add_from(&studio, SAMSUNG);
+    app.click("add.next");
+    app.close("printers.add");
+    waits(&studio, &[("startup", "A command runs at sign-in")]);
+    steps.send(Step::Ends(End::Others)).unwrap();
+    app.wait_until("a balloon says so", |_| {
+        !studio.balloons.lock().unwrap().is_empty()
+    });
+    let [title, _, address] = studio.balloons.lock().unwrap()[0].clone();
+    assert_eq!(title, "Samsung ML-1640 wasn't added");
+    assert_eq!(address, "doma:printers/add");
+    app.call(&["doma:printers/add"]);
+    app.wait_until("the page is back", |app| app.has("add.also"));
+    assert_eq!(app.node("add.next").name, "Install");
+    assert_eq!(studio.service().world().printers.len(), 3);
+    // Escape means the same as Cancel, and not that it goes on.
+    app.press("Escape");
+    assert_eq!(windows(&app), ["Printers"]);
+    assert_eq!(*studio.given_back.lock().unwrap(), [Driver::Splix]);
 }

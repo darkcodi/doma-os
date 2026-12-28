@@ -233,6 +233,7 @@ CUPS prints. Doma's own programs talk to it in IPP over its socket, `/run/cups/c
 A printer in the network that needs no driver is found over Avahi, which runs while printing is on. One on USB speaks the same language with `ipp-usb`, which udev starts when it is plugged in. CUPS leaves out what its own computer announces, so **Add Printer** asks Avahi for that one itself (`crates/printing/src/here.rs`). CUPS asks each new printer what it can do and makes what it needs from the answer.
 
 Notepad, Paint and Picture Viewer print with one program, `doma-print`. An app starts it, writes what it wants as one line of JSON to its standard input, and then the text or the pixels, so nothing of it is ever in a file. It makes a PDF (`crates/pages`) and hands that to CUPS in one request, with title, copies, sides, colors and paper. Each letter is in the PDF once, as an outline with the text that it stands for.
+**A printer that needs a driver** gets it through the profile, like an app. `crates/printing/src/drivers.rs` finds the model in a list that is compiled in, and Printers asks the profile service for one job after the other: write `printing.drivers`, build, activate. CUPS starts again with the driver in its folder, and only then the printer is added, with the name of its description from the list. As long as that goes on, the program of Printers stays, also without a window.
 
 With printing off, there is none of this in the system (`nix/modules/printing.nix`), and the taskbar only looks whether the socket is there.
 
@@ -540,7 +541,7 @@ crates/
   toolkit/      controls, layout and the look, shared by every app
   platform/     adapters for networking, Bluetooth, sound, sessions, Tailscale and Nix
   switches/     the kernel's switches for radios
-  printing/     what Doma asks CUPS, in IPP over its socket
+  printing/     what Doma asks CUPS, in IPP over its socket, and which printer needs which driver
   pages/        a text or a picture on pages, drawn and as a PDF
   units/        what systemd runs, in plain words
   screens/      virtual screens, control tree and replays

@@ -36,15 +36,29 @@ pub async fn wish(words: &str) -> Result<(), String> {
     done.map_err(|_| format!("The made-up print service isn't there, or doesn't know \"{words}\"."))
 }
 
-/// What a system that was just activated brings along: with printing, there is a print service, and it stays.
+/// What a system that was just activated brings along: with printing, there is a print service, and it stays. It
+/// also gets the drivers of the profile.
 pub fn activated(system: &Path) {
     let setup = std::fs::read(system.join("doma/setup.json")).unwrap_or_default();
     let setup: serde_json::Value = serde_json::from_slice(&setup).unwrap_or_default();
-    if setup["services"]["printing"] == true && !Cups::here().is_there() {
-        tokio::spawn(async {
+    if setup["services"]["printing"] != true {
+        return;
+    }
+    let drivers = setup["printing"]["drivers"]
+        .as_array()
+        .into_iter()
+        .flatten();
+    let drivers: Vec<String> = drivers
+        .filter_map(|driver| Some(driver.as_str()?.to_owned()))
+        .collect();
+    if Cups::here().is_there() {
+        tokio::spawn(async move { wish(&format!("drivers {}", drivers.join(","))).await });
+    } else {
+        tokio::spawn(async move {
             let world = World {
                 printers: Vec::new(),
                 default: String::new(),
+                drivers,
                 ..World::quiet()
             };
             if let Err(e) = serve(world).await {

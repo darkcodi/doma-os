@@ -234,7 +234,7 @@ sizes! {
     }
     /// Printers.
     PrintersSize {
-        found: f32, name: f32,
+        found: f32, makers: f32, models: f32, name: f32,
         place: f32, needs: f32, document: f32, state: f32, pages: f32, kilobytes: f32, since: f32, label: f32, fact: f32, state_line: f32,
     }
     /// The print window.
