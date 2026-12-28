@@ -96,7 +96,7 @@ pub fn test() {
         "cp -a $(readlink -f /run/booted-system) /run/before && chmod u+w /run/before && rm /run/before/initrd",
     );
     machine().succeed(
-        "cd /tmp && (cat /run/booted-system/initrd; echo source/flake.nix | cpio -o -H newc) > /run/before/initrd",
+        "cd /tmp && touch more && (cat /run/booted-system/initrd; echo more | cpio -o -H newc) > /run/before/initrd",
     );
     machine().succeed("ln -sfn /run/before /run/booted-system");
     click("taskbar", id("taskbar.changes"));
