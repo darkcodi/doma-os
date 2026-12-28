@@ -1287,6 +1287,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "doma-download"
+version = "0.2.1"
+dependencies = [
+ "hex",
+ "rustls",
+ "sha2",
+ "tempfile",
+ "ureq",
+]
+
+[[package]]
 name = "doma-events"
 version = "0.2.2"
 dependencies = [
@@ -1467,13 +1478,13 @@ version = "0.2.2"
 dependencies = [
  "age",
  "doma-activation-helper",
+ "doma-download",
  "doma-history",
  "doma-profile",
  "doma-secrets",
  "doma-snapshot",
  "hex",
  "rustix 1.1.7",
- "rustls",
  "serde",
  "serde_json",
  "sha2",
@@ -2312,6 +2323,20 @@ dependencies = [
  "tempfile",
  "wayland-client",
  "wayland-protocols",
+]
+
+[[package]]
+name = "doma-try"
+version = "0.2.1"
+dependencies = [
+ "doma-download",
+ "doma-toolkit",
+ "rustix 1.1.7",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "toml 1.2.3+spec-1.1.0",
 ]
 
 [[package]]
