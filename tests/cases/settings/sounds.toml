@@ -9,6 +9,12 @@ command = ["settings", "doma:settings/sound"]
 wait-ready = true
 
 [[step]]
+do = "wait"
+target = { id = "settings.sound.play" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
 do = "click"
 target = { id = "settings.sound.sounds.warning" }
 
@@ -38,8 +44,13 @@ timeout-ms = 10000
 do = "press"
 keys = "Escape"
 
-# Another program that brings its own sound, and one that doesn't. The second one has another sound than the one for signing in,
-# which nobody waits for: it is written down at once.
+# Small ones only come a second after the one for signing in.
+[[step]]
+do = "settle"
+quiet-ms = 1500
+timeout-ms = 20000
+
+# Another program that brings its own sound, and one that doesn't.
 [[step]]
 do = "run"
 command = [

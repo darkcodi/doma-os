@@ -19,6 +19,12 @@ path = "~/.local/share/Trash/files/shopping.txt"
 exists = true
 timeout-ms = 10000
 
+# After signing in, nothing else is heard for a second.
+[[step]]
+do = "settle"
+quiet-ms = 1500
+timeout-ms = 20000
+
 [[step]]
 do = "click"
 target = { window = "desktop", id = "desktop.item.Trash" }
@@ -55,7 +61,7 @@ target = { id = "trash.note" }
 until = { name = "The Trash is empty" }
 timeout-ms = 10000
 
-# It asks with a sound. The paper comes a second later at the earliest, and nobody in here waits that long.
+# It asks with a sound.
 [[expect]]
 do = "file"
 path = "~/.local/state/doma/sounds"

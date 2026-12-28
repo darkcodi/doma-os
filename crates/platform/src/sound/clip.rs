@@ -212,8 +212,7 @@ impl Form {
         if count as u64 > u64::from(self.rate) * LONGEST_CLIP.as_secs() {
             return Err(Unreadable::TooLong);
         }
-        // Nobody hears more than 48 kHz can hold. And ten seconds of 96 kHz are more than PipeWire takes at once, although it
-        // doesn't say so: they are never played.
+        // Nobody hears more than 48 kHz can hold, and all of it is sent at once.
         let step = self.rate.div_ceil(48_000) as usize;
         let mut samples = Vec::with_capacity(count.div_ceil(step) * 4);
         let moments: Vec<&[u8]> = moments.collect();

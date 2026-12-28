@@ -1432,13 +1432,14 @@ mod pipewire {
                 let mut level = world.sound().level(&format!("{SPEAKER}.monitor"));
                 level.until(|level| *level == Some(0)).await.unwrap();
                 let begun = std::time::Instant::now();
-                let watch = async {
-                    level.until(|level| *level > Some(5)).await.unwrap();
-                    level.next().await.unwrap();
-                    level.next().await.unwrap().unwrap()
-                };
-                let (played, heard) = tokio::join!(clip.play_at(&socket, percent), watch);
-                played.unwrap();
+                let mut plays = std::pin::pin!(clip.play_at(&socket, percent));
+                let mut heard = 0;
+                loop {
+                    tokio::select! {
+                        played = &mut plays => break played.unwrap(),
+                        Some(now) = level.next() => heard = heard.max(now.unwrap_or(0)),
+                    }
+                }
                 let took = begun.elapsed().as_secs_f32();
                 assert!((9.5..13.0).contains(&took), "{took} s");
                 loud.push(heard);

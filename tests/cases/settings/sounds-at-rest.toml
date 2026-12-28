@@ -11,6 +11,7 @@ wait-ready = true
 [[step]]
 do = "wait"
 target = { id = "settings.sound.play" }
+until = { disabled = false }
 timeout-ms = 20000
 
 [[step]]
@@ -33,5 +34,4 @@ wakeups = 0
 [[expect]]
 do = "stats"
 for-ms = 30000
-program = "session-manager"
 wakeups = 0
