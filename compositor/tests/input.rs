@@ -971,6 +971,7 @@ const PICTURES: &[(u32, &str, u8)] = &[
     (247, "XF86RFKill", SAFE),
     (140, "XF86Calculator", 0),
     (150, "XF86WWW", 0),
+    (142, "XF86Sleep", SAFE),
     (152, "XF86ScreenSaver", 0),
     (155, "XF86Mail", 0),
     (157, "XF86MyComputer", 0),

@@ -97,7 +97,7 @@ const PICTURES: &[(&str, &str, &str)] = &[
     ("XF86Close", "Close", "closes the window"),
     ("XF86Eject", "Eject", "takes the disc out"),
     ("XF86PowerOff", "Power", "asks what the computer should do"),
-    ("XF86Sleep", "Sleep", ""),
+    ("XF86Sleep", "Sleep", "puts the computer to sleep"),
     ("XF86HomePage", "Home", ""),
     ("XF86Favorites", "Star", ""),
     ("XF86WebCam", "Camera", ""),
