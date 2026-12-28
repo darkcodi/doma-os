@@ -196,8 +196,13 @@ impl Changes {
     }
 
     pub fn saved(&self) -> Saved {
+        // The message of a commit that is on its way belongs to that version, also if the window doesn't hear of its end.
+        let is_taken = self.service.busy(
+            |call| matches!(call, Call::Commit { message, .. } if message == self.message.trim()),
+        );
+        let message = if is_taken { "" } else { &self.message };
         Saved {
-            message: self.message.clone(),
+            message: message.into(),
             left_out: self.left_out.clone(),
             diff: self.diff.is_some(),
             merge: self.merge.as_ref().map(|merge| merge.picks.clone()),

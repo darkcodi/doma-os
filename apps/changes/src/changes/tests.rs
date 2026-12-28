@@ -1219,6 +1219,29 @@ fn it_comes_back_as_it_was() {
     assert_eq!(again.diff_shown(), changes.diff_shown());
 }
 
+/// Somebody clicks **Commit** and closes the window, before the version is there.
+#[test]
+fn the_message_of_a_commit_on_its_way_is_no_draft() {
+    let (mut bench, mut changes) = open(World::studio());
+    let now = bench.world.now.clone();
+    changes.act(Action::Message("Studio ".into()), &now);
+    assert_eq!(changes.saved().message, "Studio ");
+    let asks = changes.act(Action::Commit, &now);
+    assert_eq!(changes.saved().message, "");
+    // The next one is a draft again, and so is this one if it couldn't be made.
+    changes.act(Action::Message("Harbor".into()), &now);
+    assert_eq!(changes.saved().message, "Harbor");
+    changes.act(Action::Message("Studio ".into()), &now);
+    let [Ask::Call(_, commit)] = &asks[..] else {
+        panic!("{asks:?}");
+    };
+    let failure = Failure::new(Code::Failed, "The disk is full.");
+    bench.world.refuse.push((commit.clone(), failure));
+    bench.take(asks);
+    bench.answer(0, &mut changes);
+    assert_eq!(changes.saved().message, "Studio ");
+}
+
 #[test]
 fn state_from_another_version_is_read_as_far_as_it_goes() {
     let saved: Saved =
