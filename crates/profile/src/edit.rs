@@ -24,6 +24,15 @@ const HARDWARE: &str = "hardware.toml";
 const HOSTS: &str = "hosts";
 /// How the names of Doma's own temporary files begin. If the power fails, the next save finds and removes them.
 const TEMPORARY: &str = ".doma-";
+/// Settings that people try out, many of them with one click: a power scheme, or how long the screen saver waits.
+const TRIED: [&str; 6] = [
+    "away",
+    "away-on-battery",
+    "power",
+    "power-on-battery",
+    "power-schemes",
+    "screen-saver",
+];
 /// How often a save starts over because somebody else is writing at the same moment.
 const ROUNDS: usize = 5;
 
@@ -609,6 +618,49 @@ impl Profile {
         self.edit(file, |text| text.set(&path, &value))
     }
 
+    /// Whether this is what counts without a line for it. Somebody who tries a power scheme and goes back to the one before then has
+    /// nothing to commit.
+    ///
+    /// Only for the [`TRIED`] sections. A line that says it already stays, and so does one with a comment. What is only for some
+    /// computers is written down if it could be for all: whoever says so wants it to stay when the others change.
+    fn counts_anyway(&self, layer: &Layer, entry: &Entry, value: &Json) -> Result<bool, Problem> {
+        let without = match layer {
+            _ if tried(entry).is_none() => return Ok(false),
+            Layer::Shared => entry.default.clone(),
+            Layer::Own(_) if entry.scope == Scope::Host => self
+                .value(&Layer::Shared, entry)?
+                .or_else(|| entry.default.clone()),
+            _ => return Ok(false),
+        };
+        let says_so = |now: Json| text::same(&now, value);
+        if self.value(layer, entry)?.is_some_and(says_so) {
+            return Ok(false);
+        }
+        let path = keys(&entry.key);
+        for file in self.layer(layer) {
+            if self.text(file)?.along(&path).is_some() {
+                return Ok(false);
+            }
+        }
+        Ok(without.is_some_and(|without| text::same(&without, value)))
+    }
+
+    /// Takes away the header of a [`TRIED`] section that has nothing below it any more, not even a comment.
+    fn drop_empty(&mut self, layer: &Layer, entry: &Entry) -> Result<(), Problem> {
+        let Some(section) = tried(entry) else {
+            return Ok(());
+        };
+        let path = keys(section);
+        for file in self.layer(layer) {
+            let text = self.text(file)?;
+            let is_empty = |now: Json| now.as_object().is_some_and(Map::is_empty);
+            if text.get(&path).is_some_and(is_empty) && !text.has_comments(&path) {
+                self.edit(file, |text| text.remove(&path))?;
+            }
+        }
+        Ok(())
+    }
+
     fn drop_value(&mut self, layer: &Layer, entry: &Entry) -> Result<(), Problem> {
         let path = keys(&entry.key);
         for file in self.layer(layer) {
@@ -808,6 +860,7 @@ impl Profile {
                 };
                 for layer in layers {
                     self.drop_item(&layer, entry, &id)?;
+                    self.drop_empty(&layer, entry)?;
                 }
                 // What was taken away only here has moved into the files of the others, so it comes back from there.
                 if let Reach::Only(names) = reach
@@ -947,8 +1000,13 @@ impl Profile {
                 }
             };
             match whole {
-                Some(whole) => self.put_value(layer, entry, &whole)?,
-                None => self.drop_value(layer, entry)?,
+                Some(whole) if !self.counts_anyway(layer, entry, &whole)? => {
+                    self.put_value(layer, entry, &whole)?;
+                }
+                _ => {
+                    self.drop_value(layer, entry)?;
+                    self.drop_empty(layer, entry)?;
+                }
             }
         }
         if *reach == Reach::Every {
@@ -2398,6 +2456,12 @@ fn is_hardware(entry: &Entry) -> bool {
     hardware.any(|other| std::ptr::eq(other, entry))
 }
 
+/// The one of the [`TRIED`] sections that a setting is in.
+fn tried(entry: &Entry) -> Option<&'static str> {
+    let section = entry.key.split('.').next();
+    TRIED.into_iter().find(|tried| Some(*tried) == section)
+}
+
 fn own_layers(entry: &Entry, names: &[String]) -> Vec<Layer> {
     let names = names.iter().cloned();
     if is_hardware(entry) {
@@ -2710,6 +2774,25 @@ pub(crate) mod text {
 
         pub fn into_string(self) -> String {
             self.0
+        }
+
+        /// Whether a comment stands behind the header of a table or below it, before anything else.
+        pub fn has_comments(&self, path: &[Step]) -> bool {
+            let header = || {
+                let document = self.document().ok()?;
+                match walk(document.as_table(), path).get(path.len())? {
+                    Node::Table(table) => table.span(),
+                    _ => None,
+                }
+            };
+            let Some(header) = header() else {
+                return false;
+            };
+            let is_comment = |line: &str| line.trim_start().starts_with('#');
+            let mut below = self.0[header.end..].lines();
+            below
+                .find(|line| !line.trim().is_empty())
+                .is_some_and(is_comment)
         }
 
         /// Everything the file says, without comments and spelling.

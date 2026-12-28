@@ -124,6 +124,66 @@ fn a_scheme_lends_its_values_and_what_changes_belongs_to_it() {
     );
 }
 
+/// Whoever has only looked at one has nothing to commit.
+#[test]
+fn trying_a_scheme_leaves_nothing_in_the_profile() {
+    let mut screen = laptop();
+    let before = screen.profile();
+    screen.choose("settings.power.scheme", "settings.power.scheme.2");
+    assert_ne!(screen.profile(), before);
+    screen.choose("settings.power.scheme", "settings.power.scheme.0");
+    assert_eq!(screen.profile(), before);
+}
+
+/// The times belong to one computer, and so does what is changed below a scheme. On the others it means what it meant before.
+#[test]
+fn a_scheme_that_is_changed_here_stays_as_it_was_on_the_other_computers() {
+    let computer = Computer {
+        power: Arc::new(FakePower::laptop()),
+        ..Computer::default()
+    };
+    let mut screen = Screen::on(Fake::new(), PAGE, computer);
+    let shared = screen.fake.file("doma.toml");
+    let own = |screen: &Screen| screen.fake.file("hosts/desktop/doma.toml");
+    let before = own(&screen);
+    screen.choose(
+        "settings.power.displays-off",
+        "settings.power.displays-off.3",
+    );
+    assert_eq!(screen.power("scheme"), "Laptop");
+    assert!(own(&screen).contains("[power-schemes"), "{}", own(&screen));
+    assert!(own(&screen).contains("displays-off = 5"));
+    assert_eq!(screen.fake.file("doma.toml"), shared);
+    screen.choose(
+        "settings.power.displays-off",
+        "settings.power.displays-off.5",
+    );
+    assert_eq!(own(&screen), before);
+
+    // With a name, it is for all of them, also if it was changed here before.
+    for (time, name) in [(3, "Train"), (4, "Train")] {
+        screen.choose(
+            "settings.power.displays-off",
+            &format!("settings.power.displays-off.{time}"),
+        );
+        screen.click("settings.power.save-as");
+        screen.fill("settings.power.name", name);
+        screen.press("Return");
+        assert_eq!(screen.power("scheme"), "Train");
+        assert!(screen.fake.file("doma.toml").contains("Train = "));
+        assert!(!own(&screen).contains("Train"), "{}", own(&screen));
+    }
+    screen.choose(
+        "settings.power.displays-off",
+        "settings.power.displays-off.6",
+    );
+    assert!(own(&screen).contains("Train = "));
+    screen.click("settings.power.delete");
+    screen.press("Return");
+    assert!(!own(&screen).contains("Train"));
+    assert!(!screen.fake.file("doma.toml").contains("Train"));
+}
+
 #[test]
 fn a_scheme_gets_a_name_and_loses_it_again() {
     let mut screen = laptop();
@@ -215,13 +275,10 @@ fn alarms_are_set_with_the_keyboard_and_written_once() {
     screen.press("Right");
     assert_eq!(screen.name("settings.power.low.percent"), "12%");
     screen.press("Home");
-    assert_eq!(
-        screen.name("settings.power.low.percent"),
-        "1%",
-        "0 is never"
-    );
+    // At 2% the computer turns itself off, so no alarm comes there.
+    assert_eq!(screen.name("settings.power.low.percent"), "3%");
     assert!(
-        screen.profile().contains("low-battery = 1\n"),
+        screen.profile().contains("low-battery = 3\n"),
         "{}",
         screen.profile()
     );
@@ -424,10 +481,8 @@ fn a_computer_without_a_battery_says_nothing_about_one() {
     for tab in 0..2 {
         screen.tab(tab);
         let words = screen.all_words();
-        for word in ["battery", "lid", "plugged", "hibern"] {
-            let of_a_scheme = tab == 0 && word == "battery";
+        for word in ["battery", "laptop", "lid", "plugged", "hibern"] {
             let found = words.lines().filter(|line| line.contains(word));
-            let found = found.filter(|line| !of_a_scheme || !line.contains("battery saver"));
             assert_eq!(found.collect::<Vec<_>>(), [""; 0], "{word} on tab {tab}");
         }
         screen.picture(&format!("power-desktop-{tab}"));
@@ -435,6 +490,18 @@ fn a_computer_without_a_battery_says_nothing_about_one() {
     screen.tab(0);
     screen.choose("settings.power.sleep", "settings.power.sleep.9");
     assert_eq!(screen.power("sleep"), "1 hour");
+    // The profile has one name for a scheme, whatever it is called here.
+    assert_eq!(screen.power("scheme"), "Normal");
+    assert!(screen.profile().contains("Laptop = "));
+    screen.choose("settings.power.scheme", "settings.power.scheme.3");
+    assert_eq!(screen.power("scheme"), "Power saver");
+    screen.click("settings.power.save-as");
+    screen.app.type_text("Normal");
+    screen.app.wait();
+    assert!(screen.app.has("settings.power.name.note"));
+    screen.press("Return");
+    assert_eq!(screen.power("scheme"), "Normal");
+    assert!(!screen.profile().contains("Normal"));
 
     // An address for a tab that isn't there leads to the first one, and one for the buttons to theirs.
     let screen = on(FakePower::new(), "doma:settings/power/power-button");
@@ -476,23 +543,6 @@ fn speeds_are_there_only_if_the_computer_has_some() {
     screen.app.wait_until("the speeds", |app| app.has(speed));
     screen.choose("settings.power.speed", "settings.power.speed.2");
     assert_eq!(screen.power("speed"), "Full speed");
-}
-
-#[test]
-fn with_several_computers_only_this_one_changes_and_the_scheme_belongs_to_all() {
-    let computer = Computer {
-        power: Arc::new(FakePower::laptop()),
-        ..Computer::default()
-    };
-    let mut screen = Screen::on(Fake::new(), PAGE, computer);
-    screen.choose("settings.power.sleep", "settings.power.sleep.7");
-    let own = screen.fake.file("hosts/desktop/doma.toml");
-    assert!(own.contains("sleep = 30"), "{own}");
-    let all = screen.profile();
-    assert!(
-        all.contains("power-schemes") && !all.contains("[away]"),
-        "{all}"
-    );
 }
 
 #[test]

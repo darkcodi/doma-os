@@ -2724,13 +2724,70 @@ mod power_schemes {
         assert_eq!(problem.code, "choose-computer");
     }
 
+    /// The profile of somebody with a single computer.
+    fn alone(shared: &str) -> Fixture {
+        Fixture::new(&[("doma.toml", shared)])
+    }
+
+    /// Whoever has only tried one has nothing to commit.
+    #[test]
+    fn going_back_to_the_first_one_leaves_nothing_behind() {
+        for here in [here(), Computers::All] {
+            let mut fixture = match here {
+                Computers::All => alone("[night-light]\non = true\n"),
+                _ => Fixture::two("", "", "[night-light]\non = true\n"),
+            };
+            let before = fixture.all();
+            for change in choose(&SCHEMES[2].1, &here) {
+                fixture.click(change);
+            }
+            assert_ne!(fixture.all(), before);
+            for change in choose(&SCHEMES[0].1, &here) {
+                fixture.click(change);
+            }
+            assert_eq!(fixture.all(), before);
+        }
+    }
+
+    #[test]
+    fn what_somebody_has_written_by_hand_stays() {
+        let hand = "[away]\nsleep = \"never\"\ndisplays-off = 15 # For the plants\npicture = 5\n";
+        let mut fixture = alone(hand);
+        for (key, there, back) in [
+            ("away.displays-off", json!(20), json!(15)),
+            ("away.sleep", json!("never"), json!("never")),
+        ] {
+            fixture.click(set(key, there, All));
+            fixture.click(set(key, back, All));
+        }
+        assert!(fixture.read("doma.toml").contains(hand));
+        let hand = "[screen-saver] # For the evening\n\n[power]\n# Nothing yet\n";
+        let mut fixture = alone(hand);
+        for on in [false, true] {
+            fixture.click(set("screen-saver.folders-below", json!(on), All));
+            fixture.click(set("power.stop-charging-at-80", json!(!on), All));
+        }
+        assert!(
+            fixture.read("doma.toml").contains(hand),
+            "{}",
+            fixture.shared()
+        );
+        // Only here, it stays also when the others change.
+        let mut fixture = Fixture::two("", "", "");
+        fixture.click(set("away.picture", json!(5), here()));
+        fixture.click(set("away.picture", json!(8), All));
+        let picture = |computer| fixture.profile.setup(Some(computer)).unwrap().away.picture;
+        assert_eq!(picture("thinkpad"), Minutes::After(5));
+        assert_eq!(picture("desktop"), Minutes::After(8));
+    }
+
     #[test]
     fn ones_own_are_for_all_computers_until_they_are_deleted() {
         let mut fixture = Fixture::two("", "", "");
         let mut mine = SCHEMES[0].1;
         mine.on_battery.sleep = Minutes::After(7);
-        fixture.click(save_scheme("My train, 7.40", &mine));
-        fixture.click(save_scheme("Laptop", &mine));
+        fixture.click(save_scheme("My train, 7.40", &mine, All));
+        fixture.click(save_scheme("Laptop", &mine, All));
         assert!(
             fixture
                 .shared()
@@ -2745,9 +2802,9 @@ mod power_schemes {
         }
         let name = in_force(&fixture, "thinkpad");
         assert_eq!(name.as_deref(), Some("My train, 7.40"));
-        fixture.click(delete_scheme("My train, 7.40"));
+        fixture.click(delete_scheme("My train, 7.40", All));
         assert_eq!(in_force(&fixture, "thinkpad").as_deref(), Some("Laptop"));
-        fixture.click(delete_scheme("Laptop"));
+        fixture.click(delete_scheme("Laptop", All));
         assert_eq!(in_force(&fixture, "desktop").as_deref(), Some("Laptop"));
         assert_eq!(in_force(&fixture, "thinkpad"), None);
     }

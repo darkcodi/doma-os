@@ -67,11 +67,9 @@ fn schemes(page: &Power, desk: &Desk) -> View {
     let ready = desk.setup().is_some();
     let all = page.schemes(desk);
     let scheme = page.scheme(desk);
-    let names: Vec<&str> = all.iter().map(|one| one.name.as_str()).collect();
-    let now = scheme.as_ref().map(|scheme| scheme.name.as_str());
-    let choose = list(SCHEME, "Power scheme", now.as_ref(), &names, |name| {
-        (*name).to_owned()
-    });
+    let names: Vec<String> = all.iter().map(|one| page.title(one)).collect();
+    let now = scheme.as_ref().map(|scheme| page.title(scheme));
+    let choose = list(SCHEME, "Power scheme", now.as_ref(), &names, String::clone);
     let choose = match ready {
         true => choose.unchosen("None of these"),
         false => choose,
@@ -490,7 +488,7 @@ pub fn event(page: &mut Power, event: &Event, desk: &Desk, cx: &mut Cx<Msg>) {
         (NAME, What::Change(Value::Text(name))) => page.type_name(name.clone()),
         (NAME, What::Submit) | ("settings.power.save", What::Activate) => page.save_as(desk, cx),
         (REMOVE, What::Activate) => page.ask_to_delete(desk),
-        ("settings.power.delete.ok", What::Activate) => page.delete(cx),
+        ("settings.power.delete.ok", What::Activate) => page.delete(desk, cx),
         (EACH, What::Change(Value::Bool(on))) => page.each = *on,
         (LIMIT, What::Change(Value::Bool(on))) => page.set_stops_charging(*on, desk, cx),
         (FULLY, What::Activate) => page.charge_fully(!page.charges_fully(), cx),

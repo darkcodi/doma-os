@@ -140,20 +140,23 @@ pub fn choose(scheme: &PowerScheme, here: &Computers) -> Vec<Change> {
     .into()
 }
 
-/// Keeps a scheme under this name for all computers, in place of one with the same name.
-pub fn save_scheme(name: &str, scheme: &PowerScheme) -> Change {
+/// Keeps a scheme under this name, in place of one with the same name.
+///
+/// For all computers if somebody gives it a name. What is changed below it afterwards is only for the computer where that happens,
+/// as the times are: the others go on having the ones that they had, and the same name for them.
+pub fn save_scheme(name: &str, scheme: &PowerScheme, computers: Computers) -> Change {
     Change::Set {
         key: format!("{KEY}.{name}"),
         value: serde_json::to_value(scheme).unwrap_or_default(),
-        computers: Computers::All,
+        computers,
     }
 }
 
 /// Deletes one of the owner's, or gives one that comes with Doma its first values again. What counts stays as it is.
-pub fn delete_scheme(name: &str) -> Change {
+pub fn delete_scheme(name: &str, computers: Computers) -> Change {
     Change::Unset {
         key: format!("{KEY}.{name}"),
-        computers: Computers::All,
+        computers,
     }
 }
 

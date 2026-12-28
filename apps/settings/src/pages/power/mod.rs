@@ -14,7 +14,8 @@ use crate::view;
 use doma_bus::types::PowerNow;
 use doma_platform::power::{Battery, PowerControl, PowerState};
 use doma_profile::{
-    Change, Minutes, NamedScheme, Percent, PowerAction, SCHEMES, SchemeValues, Setup, Speed,
+    Change, Computers, Minutes, NamedScheme, Percent, PowerAction, SCHEMES, SchemeValues, Setup,
+    Speed,
 };
 use doma_toolkit::{Event, View, ViewCx, WindowSpec};
 use serde::Serialize;
@@ -51,6 +52,12 @@ const TIMES: [Minutes; 13] = [
     Minutes::After(300),
     Minutes::Never,
 ];
+
+/// Below that, no alarm ever comes: at 2% the system turns the computer off, see `nix/modules/power.nix`.
+const LEAST: u8 = 3;
+
+/// What schemes that come with Doma are called on a computer without a battery. The profile has one name for each.
+const WITHOUT_BATTERY: [(&str, &str); 2] = [("Laptop", "Normal"), ("Battery saver", "Power saver")];
 
 /// The two columns of a scheme.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -213,6 +220,22 @@ impl Power {
         doma_profile::scheme_in_force(desk.setup()?, self.chosen.as_deref())
     }
 
+    /// What it is called in the window.
+    pub fn title(&self, scheme: &NamedScheme) -> String {
+        let here = WITHOUT_BATTERY
+            .iter()
+            .find(|(name, _)| !self.has_battery && scheme.comes_with_doma && *name == scheme.name);
+        here.map_or_else(|| scheme.name.clone(), |(_, title)| (*title).to_owned())
+    }
+
+    /// The other way round, for a name that somebody types.
+    fn name_of(&self, typed: &str) -> String {
+        let here = WITHOUT_BATTERY
+            .iter()
+            .find(|(_, title)| !self.has_battery && *title == typed);
+        here.map_or(typed, |(name, _)| name).to_owned()
+    }
+
     /// Those that come with Doma stay.
     pub fn can_delete(&self, desk: &Desk) -> bool {
         self.scheme(desk)
@@ -315,7 +338,8 @@ impl Power {
             return Some((true, why.clone()));
         }
         let name = self.new_name()?.trim();
-        let same = self.schemes(desk).into_iter().any(|one| one.name == name);
+        let known = self.name_of(name);
+        let same = self.schemes(desk).into_iter().any(|one| one.name == known);
         same.then(|| {
             let words = format!("There is a scheme “{name}” already. This one takes its place.");
             (false, words)
@@ -378,13 +402,17 @@ impl Power {
             New::Speed(speed) => Self::set(&format!("{power}.speed"), speed, desk),
         }];
         if let Some(scheme) = self.scheme(desk) {
-            let first = SCHEMES.iter().find(|(name, _)| *name == scheme.name);
+            // Only here, as the time itself. The other computers would have a name for their times that means others.
+            let (name, here) = (&scheme.name, desk.reach(Reach::Here));
+            let is_here = !desk.several() || Self::is_only_here(name, desk);
+            let first = SCHEMES.iter().find(|(first, _)| first == name);
             changes.extend(match first {
+                Some((_, first)) if *first == values && !scheme.is_own => None,
                 // As it came with Doma, so the profile needs to say nothing about it.
-                Some((_, first)) if *first == values => scheme
-                    .is_own
-                    .then(|| doma_profile::delete_scheme(&scheme.name)),
-                _ => Some(doma_profile::save_scheme(&scheme.name, &values)),
+                Some((_, first)) if *first == values && is_here => {
+                    Some(doma_profile::delete_scheme(name, here))
+                }
+                _ => Some(doma_profile::save_scheme(name, &values, here)),
             });
             // Another one may have the same values now.
             self.chosen = Some(scheme.name);
@@ -407,14 +435,29 @@ impl Power {
         }
     }
 
-    /// Keeps what counts now under the name that was typed.
+    /// Whether this computer has values of its own for a scheme.
+    fn is_only_here(name: &str, desk: &Desk) -> bool {
+        desk.is_own(&format!("power-schemes.{name}"))
+    }
+
+    /// Takes them away, so that what is next is for all computers.
+    fn same_as_others(name: &str, desk: &Desk) -> Option<Change> {
+        Self::is_only_here(name, desk)
+            .then(|| doma_profile::delete_scheme(name, desk.reach(Reach::Here)))
+    }
+
+    /// Keeps what counts now under the name that was typed, for all computers.
     pub fn save_as(&mut self, desk: &Desk, cx: &mut Cx<Msg>) {
-        let name = self.new_name().unwrap_or_default().trim().to_owned();
+        let name = self.name_of(self.new_name().unwrap_or_default().trim());
         let Some(setup) = desk.setup().filter(|_| !name.is_empty()) else {
             return;
         };
-        let change = doma_profile::save_scheme(&name, &doma_profile::values_in_force(setup));
-        cx.apply_then(vec![change], move |result| Msg::Saved(name.clone(), result));
+        let values = doma_profile::values_in_force(setup);
+        let save = doma_profile::save_scheme(&name, &values, Computers::All);
+        let changes = Self::same_as_others(&name, desk).into_iter().chain([save]);
+        cx.apply_then(changes.collect(), move |result| {
+            Msg::Saved(name.clone(), result)
+        });
     }
 
     pub fn ask_to_delete(&mut self, desk: &Desk) {
@@ -424,9 +467,13 @@ impl Power {
     }
 
     /// Only its name goes. What counts on this computer stays as it is.
-    pub fn delete(&mut self, cx: &mut Cx<Msg>) {
+    pub fn delete(&mut self, desk: &Desk, cx: &mut Cx<Msg>) {
         if let Some(Open::Delete(name)) = self.open.take() {
-            cx.apply(vec![doma_profile::delete_scheme(&name)]);
+            let delete = doma_profile::delete_scheme(&name, Computers::All);
+            let changes = Self::same_as_others(&name, desk)
+                .into_iter()
+                .chain([delete]);
+            cx.apply(changes.collect());
             self.chosen = None;
         }
     }
@@ -446,7 +493,8 @@ impl Power {
 
     /// The knob of an alarm moves. Nothing is written before it is let go.
     pub fn slide(&mut self, alarm: Alarm, to: f64) {
-        let percent = to.round().clamp(1.0, f64::from(alarm.most())) as u8;
+        let percent = to.round().clamp(f64::from(LEAST), f64::from(alarm.most()));
+        let percent = percent as u8;
         self.moves = Some((alarm, percent));
     }
 
