@@ -202,6 +202,17 @@ pub fn test() {
     let forgets = old == "0.2.1";
     machine().start_and_let_it_restart();
     started_after(1);
+    // This start has to be a good one before its entry is written again, or systemd wouldn't find that any more.
+    marked_good(1);
+    // As the installer does it. A disk that was made without a firmware has only what every firmware starts.
+    machine()
+        .succeed("NIXOS_INSTALL_BOOTLOADER=1 /run/current-system/bin/switch-to-configuration boot");
+    let menu = || {
+        machine().succeed(
+            "efibootmgr | grep -c '^Boot....\\* Doma'; sha256sum < /boot/EFI/doma/menu.efi",
+        )
+    };
+    let menu_of_the_release = menu();
     let first = fact("first");
 
     subtest("The last release, with one version in History");
@@ -244,11 +255,22 @@ pub fn test() {
     open_app("paint");
     let middle = place("paint", id("paint.canvas"));
     draw((middle.0 - 80.0, middle.1 - 80.0));
+    // At the edge, the window gets the right half of the display. The picture in it comes along.
+    let bounds = || {
+        let window = wait_for_window("paint");
+        ["x", "y", "width"].map(|side| window["bounds"][side].as_f64().expect("no number"))
+    };
+    let was = bounds();
     let title = place("paint", id("window.paint.title"));
-    let edge = (DISPLAY.0 - 1.0, title.1);
-    drag(title, edge);
+    drag(title, (DISPLAY.0 - 1.0, title.1));
     screen_settles();
-    let line = (middle.0 - 80.0 + edge.0 - title.0, middle.1 - 80.0);
+    let is = bounds();
+    let in_half = is[0] >= DISPLAY.0 / 2.0 && is[0] + is[2] <= DISPLAY.0;
+    assert!(in_half, "Paint has no half of the display: {is:?}");
+    let line = (
+        middle.0 - 80.0 + is[0] - was[0],
+        middle.1 - 80.0 + is[1] - was[1],
+    );
     begin_lines("There");
     let ink = drawn(line);
     assert!(ink > 20, "only {ink} pixels of the line show");
@@ -369,4 +391,31 @@ pub fn test() {
     bring(&["history"]);
     shows("history", id("history.visiting").is("gone", true));
     photo("07-again");
+
+    subtest("After a restart, this version starts with its apps");
+    let system = running();
+    // Paint and Notepad have work that nobody has saved, and would hold it up.
+    machine().send_command("sync; systemctl --no-block reboot -i");
+    machine().reconnect();
+    started();
+    sign_in();
+    assert_eq!(running(), system);
+    // The menu before the start is the one of this version, and has a line for it.
+    machine().log(&format!("the menus: {menu_of_the_release:?}, {:?}", menu()));
+    assert_eq!(began_with(), "Doma");
+    machine().succeed(
+        "cmp /boot/EFI/doma/menu.efi \
+         $(find $(nix-store -qR /run/current-system | grep doma-boot-menu) -name doma-boot-menu.efi)",
+    );
+    machine().wait_until_succeeds_within(
+        "grep -E '^commit .* Doma, the next version$' /boot/EFI/doma/menu.conf",
+        PATIENCE,
+    );
+    assert_eq!(from_elsewhere(&build()), [""; 0]);
+    has_apps(&["foot", "xterm"], APP);
+    open_app("foot");
+    wait_for_window("foot");
+    photo("08-restarted");
+    let failed = machine().succeed("systemctl list-units --failed --no-legend --plain");
+    assert_eq!(failed.trim(), "");
 }

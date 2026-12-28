@@ -23,7 +23,7 @@ Virtual screens have shown the windows, with a stand-in for Nix. Of the 156 case
 **Nobody has tried:**
 
 - anything of it on the ThinkPad or the PC: the number of a version in the memory of a real firmware, a real download, a large app such as Blender, or a connection that costs
-- the update from 0.2.1, and going back to it and forth again, with real systems
+- the update from 0.2.1. From 0.2.3, `vm-real-update` does it, with a made-up GitHub
 - Steam, or another app that needs a part of the system, with the real Nix
 - the installer and both images, with their apps in a set
 - an update of nixpkgs that waits for a restart, with apps installed meanwhile
@@ -106,7 +106,7 @@ Two tests of the compositor fail now and then, and nobody has found out why: `x1
 | 20. Secrets on a new computer | In part | With the key, secrets open. Without it, Doma works and they stay locked. Nobody looked at how it asks for a sign-in | |
 | 21. Locked stays locked | Passes | | `vm-replace` |
 | 22. There and back | Passes | | `vm-going-back` |
-| 23. A new desktop under open windows | Passes | From the release 0.2.1, with the programs that people have, to the present source, back in History and forward again: Explorer, Notepad, Terminal with a running program, Paint, Foot and an X11 app stayed, one of them minimized, one maximized and one half over the edge. **What was in Paint and in no file is lost when somebody leaves 0.2.1,** and only then: that release keeps no draft of it. While locked, only between two copies of the same programs | `vm-real-update`, `vm-replace` |
+| 23. A new desktop under open windows | Passes | From the release 0.2.3, with the programs that people have, to the present source, back in History and forward again, and then a restart: Explorer, Notepad, Terminal with a running program, Paint, Foot and an X11 app stayed, one of them minimized, one maximized and one on half of the display. While locked, only between two copies of the same programs | `vm-real-update`, `vm-replace` |
 | 24. Nothing at rest | Passes | No frame and no wakeup in a minute with four windows, at 1440 × 900 and 5120 × 2160. The clock's change of minute wasn't seen | `doma test --case session.at-rest` |
 | 25. Smooth while building | In part | Software, beside a build with Cargo and not an app that Nix installs. The compositor stayed within the budget in every frame: at most 3.9 ms of 4.1. In the slowest 1% of the frames, it and the app together took about 4.6 ms | |
 | 26. No creep | In part | A thousand rounds for each of ten windows. Memory, threads and files of the apps ended where they began. The compositor grew by about 4 MiB in 5,000 rounds, probably from fragmented memory. Welcome, the greeter, the lock screen and the prompt weren't part of it | |
@@ -149,6 +149,15 @@ The first measurements, with a release build on a virtual screen of 5120 × 2160
 - **Checking other people's versions of apps.** Doma can't tell whether that version of nixpkgs comes from NixOS, and the review says so.
 - **After Doma's desktop was replaced,** the middle-click selection comes back only once its app has the keyboard again.
 - **Computers with ARM processors** were never built for. Images start only with UEFI.
+
+### Found while the app layer was tested
+
+None of these is dangerous. They come before version 0.3.0:
+
+- **An old set of apps stays on the disk too long.** At its end, `vm-apps` takes the apps out that nobody needs any more, and one set is still there after two minutes (`crates/machines/src/tests/apps.rs`). It costs only space.
+- **A service that is turned on right after the start can be taken back,** if the network has no address yet: `NetworkManager-wait-online.service` fails, and with it the switch. Trying again later works.
+- **Return uses the number that the system had.** After about 20 switches during visits, it could be missing in the menu before the start, because NixOS keeps only the newest 20.
+- **These tests of whole systems have never run with the app layer:** `vm-reboot`, `vm-replace`, `vm-third-party`, `vm-firefox`, `vm-stock`, `vm-from-linux`, `vm-power-cut` and `vm-desktop`. The whole suite runs before version 0.3.0.
 
 ### Found while 0.2.3 was tested
 

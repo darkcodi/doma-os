@@ -77,10 +77,7 @@ pub fn test() {
 
     subtest("A service is built, and nothing changes until Activate");
     let session = machine().succeed("loginctl list-sessions --no-legend");
-    open_page("Services");
-    click("settings", id("settings.service.ssh"));
-    shows("settings", id("settings.service.ssh").is("checked", true));
-    close_page();
+    turn_on("tailscaled");
     click("taskbar", id("taskbar.changes"));
     shows(
         "changes",
@@ -88,14 +85,14 @@ pub fn test() {
     );
     photo("03-built");
     assert_eq!(running(), first);
-    machine().succeed("! systemctl is-active sshd.service");
+    machine().succeed("! systemctl is-active tailscaled.service");
 
     subtest("Activate switches the running system, and the apps stay as they are");
     close("changes", id("changes.message"));
     activate();
     let second = running();
     assert_ne!(second, first);
-    machine().succeed("systemctl is-active sshd.service");
+    machine().succeed("systemctl is-active tailscaled.service");
     let expected = BTreeMap::from([(2, (true, false)), (1, (false, true))]);
     assert_eq!(generations(), expected);
     assert_eq!(pending(), [""; 0]);
@@ -109,7 +106,7 @@ pub fn test() {
     assert_eq!(maker(&second), maker(&first));
     // The version says what it was made from, and the menu at the start of the computer offers both.
     let setup = json(&machine().succeed(format!("cat {second}/doma/setup.json")));
-    assert_eq!(setup["services"]["remote-sign-in"], true);
+    assert_eq!(setup["services"]["tailscale"], true);
     let tries = counters();
     assert_eq!(tries[&2], "+3", "{tries:?}");
     assert_eq!(
