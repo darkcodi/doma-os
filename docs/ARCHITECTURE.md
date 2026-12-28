@@ -130,7 +130,7 @@ The policy also skips the pages that Firefox shows at its first start, which ask
 
 Nothing in Firefox is an advertisement at first: no sponsored shortcuts, stories or suggestions, no shortcuts to shops in a new profile, no news, no recommended extensions, and none of Mozilla's other products in its settings or in a private window. These are first values and not locked. **Settings**, **Home** and **Search** turn most of them on again, and they stay on.
 
-**The programs of your apps are in `/etc/profiles/per-user/<name>/bin`.** Up to version 0.2.1 they were in `/run/current-system/sw/bin`, where only those of the system are now, and those of [apps that need a part of it](#apps-that-need-a-part-of-the-system), such as Steam. Your session finds them by their names, and so does `sudo vim`. What has the whole path in it needs the new one, such as a shortcut or a unit of your own. A shell of root, as after `sudo -i`, only looks in the system and needs the whole path, too.
+**The programs of your apps are in `/etc/profiles/per-user/<name>/bin`.** Up to version 0.2.3 they were in `/run/current-system/sw/bin`, where only those of the system are now, and those of [apps that need a part of it](#apps-that-need-a-part-of-the-system), such as Steam. Your session finds them by their names, and so does `sudo vim`. What has the whole path in it needs the new one, such as a shortcut or a unit of your own. A shell of root, as after `sudo -i`, only looks in the system and needs the whole path, too.
 
 Apps made for one particular desktop, such as GNOME's or KDE's own, get no special support. If they run, good.
 
@@ -462,7 +462,7 @@ Nobody has to choose anything for the third one to matter. At every start, it se
 
 ### Versions from before the app layer
 
-Up to version 0.2.1, a system had all apps in it. Such a system has no maker, and that is how Doma knows it.
+Up to version 0.2.3, a system had all apps in it. Such a system has no maker, and that is how Doma knows it.
 
 - **History** goes there and back. The link stays where it is meanwhile, because such a system doesn't look at it.
 - **The menu before the start** has a line for each such system, below the commits. Starting it changes only the system, and your settings stay as they are, as it was in those versions.
