@@ -318,6 +318,7 @@ mod rank {
     pub const COMMAND: u8 = 3;
     pub const NETWORK: u8 = 4;
     pub const USER: u8 = 5;
+    pub const LOCK: u8 = 6;
     /// From here on, nothing is sensitive.
     pub const APP: u8 = 10;
     pub const SERVICE: u8 = 11;
@@ -644,9 +645,16 @@ fn looks(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
     }
 
     let (before, now) = (&old.away, &new.away);
+    // Whoever needs a password later, or never, leaves the computer open for longer. Earlier is no harm.
+    let rank = |what: &str, before: Minutes, now: Minutes| match (before, now) {
+        (Minutes::After(before), Minutes::After(now)) if now <= before => rank::LOOK,
+        (Minutes::Never, _) => rank::LOOK,
+        _ if what == PASSWORD => rank::LOCK,
+        _ => rank::LOOK,
+    };
     let mut away = |key: &str, what: &'static str, before: Minutes, now: Minutes| {
         if before != now {
-            out.push(Said::new(key, rank::LOOK, what).then(" ", after(now)));
+            out.push(Said::new(key, rank(what, before, now), what).then(" ", after(now)));
         }
     };
     away("away.picture", PICTURE, before.picture, now.picture);
@@ -662,7 +670,7 @@ fn looks(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
     let mut on_battery = |key: &str, what: &'static str, before: Minutes, now: Minutes| {
         if before != now {
             let value = format!("{} on battery", after(now));
-            out.push(Said::new(key, rank::LOOK, what).then(" ", value));
+            out.push(Said::new(key, rank(what, before, now), what).then(" ", value));
         }
     };
     on_battery(

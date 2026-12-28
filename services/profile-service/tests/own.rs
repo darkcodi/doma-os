@@ -492,6 +492,40 @@ async fn something_sensitive_asks_the_owner_when_another_program_wants_it() {
     assert_eq!(prompt.asked().len(), 2);
 }
 
+/// Whoever turns off the lock gets in when nobody is there.
+#[tokio::test]
+async fn no_other_program_turns_off_the_lock_without_a_question() {
+    let computer = Computer::with(PROFILE).await;
+    let (prompt, _bus) = Prompt::on(&computer, "no").await;
+    let set = |key: &str| Change::Set {
+        key: key.into(),
+        value: json!("never"),
+        computers: Computers::All,
+    };
+    for (key, says) in [
+        ("away.password", "Password needed never"),
+        (
+            "away-on-battery.password",
+            "Password needed never on battery",
+        ),
+    ] {
+        assert_eq!(error(computer.apply(&[set(key)]).await).0, "Denied");
+        let asked = prompt.asked();
+        assert_eq!(asked.last().unwrap().differences[0].text, says);
+        assert_eq!(computer.doma_toml(), PROFILE);
+    }
+    // The other times let nobody in, and neither does a password that is needed earlier.
+    let earlier = Change::Set {
+        key: "away.password".into(),
+        value: json!(1),
+        computers: Computers::All,
+    };
+    assert!(computer.apply(&[earlier]).await.unwrap().changed);
+    let others = ["picture", "displays-off", "sleep"].map(|key| set(&format!("away.{key}")));
+    assert!(computer.apply(&others).await.unwrap().changed);
+    assert_eq!(prompt.asked().len(), 2);
+}
+
 // Folders to keep.
 
 #[tokio::test]

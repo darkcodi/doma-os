@@ -470,11 +470,15 @@ fn current() -> Schema {
         system("night-light.from", Live, text(Format::Clock)).starts_as(defaults.from),
         system("night-light.to", Live, text(Format::Clock)).starts_as(defaults.to),
         system("away.picture", Live, minutes()).starts_as(away.picture),
-        system("away.password", Live, minutes()).starts_as(away.password),
+        system("away.password", Live, minutes())
+            .sensitive()
+            .starts_as(away.password),
         system("away.displays-off", Live, minutes()).starts_as(away.displays_off),
         system("away.sleep", Live, minutes()).starts_as(away.sleep),
         system("away-on-battery.picture", Live, minutes()).starts_as(away_on_battery.picture),
-        system("away-on-battery.password", Live, minutes()).starts_as(away_on_battery.password),
+        system("away-on-battery.password", Live, minutes())
+            .sensitive()
+            .starts_as(away_on_battery.password),
         system("away-on-battery.displays-off", Live, minutes())
             .starts_as(away_on_battery.displays_off),
         system("away-on-battery.sleep", Live, minutes()).starts_as(away_on_battery.sleep),
@@ -1815,6 +1819,8 @@ mod tests {
             first,
             [
                 "build",
+                "away.password",
+                "away-on-battery.password",
                 "services.tailscale-incoming",
                 "services.remote-sign-in",
                 "network.open-ports",

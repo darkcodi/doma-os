@@ -268,7 +268,7 @@ These are the values that count if the profile says nothing. A computer without 
 
 - **They come in any order.** With `password = 5` and `picture = 10`, the session locks first, and the picture comes over the locked screen.
 - **A change counts at once,** also in the middle, and so does plugging in or out. If something is late by then, it happens right away. What has happened already stays until somebody touches the computer.
-- **`password = "never"` doesn't lock by itself.** `Super+L` still does, and the computer always locks before it sleeps.
+- **`password = "never"` doesn't lock by itself.** `Super+L` still does, and the computer always locks before it sleeps. To lock later or never is a [sensitive setting](SECURITY.md#sensitive-settings): another program can't do that without a question, and a profile from somebody else shows it first.
 - **A video, a game or a shared window holds all of it up,** and music or a download only the sleep. [Architecture](ARCHITECTURE.md#when-nobody-is-there) says how Doma knows. After the end, the minutes count from there.
 - **Without a profile nothing happens by itself,** such as while Doma is being installed.
 

@@ -1347,6 +1347,8 @@ mod differences_in_plain_words {
                 "build" => toml(
                     "schema = 1\nname = \"Animation studio\"\nbuild = \"https://example.org/doma\"",
                 ),
+                "away.password" => with("[away]\npassword = \"never\""),
+                "away-on-battery.password" => with("[away-on-battery]\npassword = 60"),
                 "network.open-ports" => with("[network]\nopen-ports = [22]"),
                 "network.dns" => with("[network]\ndns = [\"9.9.9.9\"]"),
                 "network.proxy" => with("[network]\nproxy = \"http://a.example:1\""),
@@ -1408,6 +1410,7 @@ mod sensitive_settings {
         let hostile = toml(
             "schema = 1\nname = \"Nice desktop\"\nbuild = \"https://example.org/doma-fork\"
             [account]\nname = \"eve\"
+            [away]\npicture = 1\npassword = 1440
             [software]\napps = [\"firefox\"]
             [services]\nremote-sign-in = true
             [network]\nopen-ports = [4444, 22]\ndns = [\"203.0.113.1\"]\nproxy = \"http://203.0.113.1:3128\"\ncertificates = [\"assets/ca.pem\"]
@@ -1433,6 +1436,7 @@ mod sensitive_settings {
                 "Proxy: http://203.0.113.1:3128",
                 "Trusts the certificate: assets/ca.pem",
                 "Account name: eve",
+                "Password needed after 1440 minutes",
             ]
         );
         assert_eq!(
@@ -1440,6 +1444,7 @@ mod sensitive_settings {
             [
                 "Firefox installed",
                 "Super + A opens Firefox",
+                "Picture after 1 minute",
                 "Name of the profile: Nice desktop"
             ]
         );
@@ -1591,6 +1596,10 @@ mod sensitive_settings {
         assert!(only(&off, &on).sensitive);
         assert!(!only(&on, &off).sensitive);
         assert!(!only(&setup(), &with("[services]\nprinting = true")).sensitive);
+        let never = with("[away]\npassword = \"never\"");
+        let soon = with("[away]\npassword = 1");
+        assert!(only(&soon, &never).sensitive && only(&soon, &setup()).sensitive);
+        assert!(!only(&never, &soon).sensitive && !only(&setup(), &soon).sensitive);
     }
 
     #[test]
