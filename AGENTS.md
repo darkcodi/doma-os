@@ -19,7 +19,7 @@ For coding agents and people. This page says where each part of Doma is, how to 
 - **Read the page about your part**, and use the words of the [glossary](docs/GLOSSARY.md). [Decisions](docs/DECISIONS.md) says what is settled. Something new needs the owner's agreement first.
 - **What is on screen comes from [the approved design](design/README.md)** and from [Design](docs/DESIGN.md), down to the [words](docs/DESIGN.md#words-on-screen). Colors, sizes and fonts are in `crates/look/assets/look.toml` and nowhere else.
 - **Never test on the desktop you work in.** The tests and `tests/run-screen.sh` make a home folder, a message bus and sockets of their own. Don't start a program of Doma by hand without them.
-- **A change comes with the cheapest test that would have caught the problem.** [Testing](docs/TESTING.md#pick-the-cheapest-test-that-can-catch-the-defect) helps to pick it. Tests wait for events with a deadline and never sleep.
+- **A change comes with the cheapest test that would have caught the problem.** [Testing](docs/TESTING.md#pick-the-cheapest-test-that-can-catch-the-defect) helps to pick it. Tests wait for events with a deadline and never sleep. What a test starts ends with it, also if it is killed: `crates/fakes/tests/common/ends.rs` has a message bus and a pipe that do.
 - **At rest, nothing wakes up.** No polling, no timer that repeats, no frame without a change. See [Performance](docs/PERFORMANCE.md).
 
 ## Save tokens
