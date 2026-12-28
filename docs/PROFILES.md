@@ -44,6 +44,7 @@ Three clicks, three small changes. A picture that comes with Doma is only a name
 - **`apps`** lists packages by their name in nixpkgs. Blender's version isn't here. It follows from the locked package set, which only an update changes.
 - **`services`** are switches that the Doma build offers. `tailscale` turns on the private network, and `tailscale-incoming = false` lets no other device of it connect to this computer. Signing in isn't part of a profile, and neither is what you choose there, such as an exit node.
 - **`service-start`** says how a service of systemd starts, if not as it comes: `docker = "never"`, `"when-needed"` or `"by-itself"`. The name is that of systemd without `.service`. One that never starts is masked, so nothing else can start it either. Without its line, it is as before. A build refuses this for what the computer can't start or be repaired without. [Services](DESIGN.md#services) writes it.
+- **`[printing]`** has `drivers`, a list for printers that need one: `brlaser`, `epson-escpr`, `epson-escpr2` and `splix`. They only count while `services.printing` is on. The printers themselves aren't in a profile, because they belong to a place.
 
 ## What is in the repository
 
@@ -126,7 +127,7 @@ A setting that declares no scope can't be exported.
 | Whether one click opens files | `system` | `profile` | `live` |
 | Left-handed, acceleration, direction of the wheel, speed of a double-click, size of the pointer, `Ctrl` twice | `private` | `profile` | `live` |
 | Which photos the screen saver shows | `private` | `profile` | `live` |
-| Apps, services and how they start | `system` | `profile` | `rebuild` |
+| Apps, services and how they start, drivers for printers | `system` | `profile` | `rebuild` |
 | Kernel | `system` | `profile` | `reboot` |
 | Folders to keep | `system` | `profile` | `live` |
 | What may go at a restart without a warning | `private` | `profile` | `live` |

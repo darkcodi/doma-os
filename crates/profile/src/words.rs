@@ -398,6 +398,7 @@ fn compare(old: &Setup, new: &Setup, titles: Titles) -> Vec<Said> {
     apps(old, new, titles, out);
     services(old, new, out);
     service_start(old, new, out);
+    printer_drivers(old, new, out);
     shortcuts(old, new, titles, out);
     startup(old, new, titles, out);
     looks(old, new, out);
@@ -475,6 +476,24 @@ fn services(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
             Some(on) => Said::new(key, rank, title).then(" ", on_or_off(on)),
             None => Said::new(key, rank, title).then(": ", "back to the default"),
         });
+    }
+}
+
+fn printer_drivers(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
+    let (added, removed) = changed(&old.printing.drivers, &new.printing.drivers);
+    for (list, what) in [(added, "installed"), (removed, "removed")] {
+        for driver in list {
+            // As its makers write it.
+            let name = match driver.as_str() {
+                "epson-escpr" => "Epson ESC/P-R".to_owned(),
+                "epson-escpr2" => "Epson ESC/P-R 2".to_owned(),
+                "splix" => "SpliX".to_owned(),
+                other => plain(other),
+            };
+            let key = format!("printing.drivers.{driver}");
+            let what = format!("Printer driver {name} {what}");
+            out.push(Said::new(key, rank::SERVICE, what));
+        }
     }
 }
 

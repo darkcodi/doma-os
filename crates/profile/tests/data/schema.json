@@ -1208,6 +1208,28 @@
       }
     },
     {
+      "key": "printing.drivers",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "rebuild",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "value": {
+        "is": "list",
+        "of": {
+          "is": "choice",
+          "of": [
+            "brlaser",
+            "epson-escpr",
+            "epson-escpr2",
+            "splix"
+          ]
+        },
+        "ordered": false
+      }
+    },
+    {
       "key": "system.kernel",
       "scope": "system",
       "storage": "profile",

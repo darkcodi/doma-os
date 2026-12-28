@@ -1022,6 +1022,16 @@ mod differences_in_plain_words {
                 "Super + W does nothing",
             ),
             ("", "[services]\ntailscale = true", "Tailscale on"),
+            (
+                "",
+                "[printing]\ndrivers = [\"splix\"]",
+                "Printer driver SpliX installed",
+            ),
+            (
+                "[printing]\ndrivers = [\"epson-escpr2\"]",
+                "",
+                "Printer driver Epson ESC/P-R 2 removed",
+            ),
             ("", "[services]\nbluetooth = false", "Bluetooth off"),
             (
                 "",

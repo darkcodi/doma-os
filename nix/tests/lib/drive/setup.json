@@ -88,6 +88,9 @@
     "mode": "power-saver"
   },
   "schema": 1,
+  "printing": {
+    "drivers": []
+  },
   "screen-saver": {
     "folders-below": true,
     "next-photo": 60,

@@ -1,5 +1,26 @@
 # Printing, only where the owner has turned it on. Printers says what it finds (`apps/printers`), over the socket of CUPS.
-{ config, lib, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
+let
+  # Drivers for printers that need one, by their names in the profile (`printing.drivers`). The same ones are in
+  # `crates/profile/src/schema.rs`. They are small and free, and bring no other language into the system.
+  drivers = {
+    inherit (pkgs)
+      brlaser
+      epson-escpr
+      epson-escpr2
+      splix
+      ;
+  };
+  driver =
+    name:
+    drivers.${name}
+      or (throw "printing.drivers: this build of Doma has no driver named ${builtins.toJSON name}.");
+in
 {
   # Not `services.printing.enable`: ipp-usb would like to decide that, and then each would wait for the other.
   config = lib.mkIf (config.doma.setup.services.printing or false) {
@@ -11,6 +32,8 @@
         webInterface = lib.mkDefault false;
         # It would look for the printers of others all the time. Printers and apps find them without it.
         browsed.enable = false;
+        # A setup from an older build doesn't name any.
+        drivers = map driver (config.doma.setup.printing.drivers or [ ]);
         extraConf = ''
           # A document waits until there is paper, also over a weekend. Usually it would be gone after three hours.
           MaxJobTime 0

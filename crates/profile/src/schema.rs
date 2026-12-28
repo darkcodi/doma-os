@@ -207,6 +207,11 @@ const SERVICES: &[(&str, bool, bool)] = &[
     ("tailscale-incoming", true, true),
 ];
 
+/// The drivers for printers under `printing.drivers`: those that are small and free, and bring no other language along.
+///
+/// `nix/modules/printing.nix` has their packages, and `crates/printing/data/models.tsv` says which printer needs which.
+pub const PRINTER_DRIVERS: [&str; 4] = ["brlaser", "epson-escpr", "epson-escpr2", "splix"];
+
 /// What Doma itself can do when a shortcut is pressed.
 const ACTIONS: &[&str] = &[
     "close-window",
@@ -725,6 +730,11 @@ fn current() -> Schema {
         sensitive,
         ..system(&format!("services.{name}"), Rebuild, Kind::Switch).starts_as(on)
     }));
+    profile.push(system(
+        "printing.drivers",
+        Rebuild,
+        list(choice(&PRINTER_DRIVERS)),
+    ));
     profile.extend([
         // Which ones the computer can't do without is in `crates/units/services.toml`, and `nix/modules/services.nix` refuses them.
         system(
@@ -2008,7 +2018,7 @@ mod tests {
         ] {
             assert_eq!(says(key), (Scope::System, Storage::Profile, Live), "{key}");
         }
-        for key in ["software.apps", "services.printing"] {
+        for key in ["software.apps", "services.printing", "printing.drivers"] {
             assert_eq!(
                 says(key),
                 (Scope::System, Storage::Profile, Rebuild),

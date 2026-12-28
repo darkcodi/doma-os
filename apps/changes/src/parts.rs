@@ -123,6 +123,7 @@ pub fn change_icon(key: &str) -> &'static str {
         "wifi" | "network" => "wifi",
         "bluetooth" => "bluetooth",
         "services" | "service-start" => "services",
+        "printing" => "print",
         "storage" => "storage",
         "keep" => "folder",
         "start-menu" => "programs",

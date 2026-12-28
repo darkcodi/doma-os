@@ -63,6 +63,7 @@ let
         bluetooth = true;
         tailscale = true;
       };
+      printing.drivers = [ "splix" ];
       system = {
         kernel = "latest";
         keyboard = "us(intl),de";
@@ -347,6 +348,26 @@ let
           false
         ]
       ];
+    };
+    drivers-for-printers = {
+      expr = {
+        full = map lib.getName full.services.printing.drivers;
+        plain = map lib.getName plain.services.printing.drivers;
+        unknown =
+          refused
+            (configWith {
+              setup.services.printing = true;
+              setup.printing.drivers = [ "hplip" ];
+            }).services.printing.drivers;
+        # Without printing, they aren't in the system.
+        off = (configWith { setup.printing.drivers = [ "splix" ]; }).services.printing.drivers == [ ];
+      };
+      expected = {
+        full = [ "splix-svn" ];
+        plain = [ ];
+        unknown = true;
+        off = true;
+      };
     };
     a-queue-is-kept-and-what-is-printed-is-not = {
       expr = map (line: lib.hasInfix line full.services.printing.extraConf) [

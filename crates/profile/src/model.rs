@@ -56,6 +56,9 @@ pub struct Setup {
     /// How a service of systemd starts, if it isn't as it comes: `docker` and `never`.
     #[serde(default)]
     pub service_start: BTreeMap<String, String>,
+    /// Not a switch, so it can't be among those.
+    #[serde(default)]
+    pub printing: Printing,
     #[serde(default)]
     pub system: System,
     #[serde(default)]
@@ -576,6 +579,14 @@ pub enum Kernel {
     #[default]
     Default,
     Latest,
+}
+
+/// Printers themselves aren't in the profile: they belong to a place, and CUPS remembers them.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields, default)]
+pub struct Printing {
+    /// Drivers for printers that need one, by the names of their packages.
+    pub drivers: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
