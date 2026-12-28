@@ -515,9 +515,13 @@ impl Taskbar {
     /// The signs from left to right: changes, the computer, notifications. That somebody is watching and the icons of other
     /// apps come before them.
     pub fn signs(&self) -> Vec<Sign> {
+        let system = self.system();
+        // What comes and goes is at the left, where it moves nothing else.
         let mut signs = Vec::from_iter(self.changes_sign());
+        signs.extend(tray::printer_sign(&system));
+        signs.extend(system.layouts.sign());
         signs.push(self.awake_sign());
-        signs.extend(tray::signs(&self.system()));
+        signs.extend(tray::signs(&system));
         signs.extend(self.missed_sign());
         signs
     }

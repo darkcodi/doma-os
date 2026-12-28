@@ -608,21 +608,20 @@ fn in_thirds(percent: u8, icons: [&'static str; 3]) -> &'static str {
     }
 }
 
+/// `None` while nothing waits for a printer.
+pub fn printer_sign(system: &System) -> Option<Sign> {
+    let printing = system.printing.as_ref()?;
+    let does = super::uncapital(&printing.does);
+    Some(Sign {
+        badge: printing.needs_somebody.then_some("badge-warning"),
+        ..Sign::new("tray.printer", "print", &printing.name, does)
+    })
+}
+
 /// The signs in the order of the mock. The battery isn't in it, and comes last.
 pub fn signs(system: &System) -> Vec<Sign> {
     let sign = Sign::new;
-    let mut signs: Vec<Sign> = system.layouts.sign().into_iter().collect();
-    if let Some(printing) = &system.printing {
-        signs.push(Sign {
-            badge: printing.needs_somebody.then_some("badge-warning"),
-            ..sign(
-                "tray.printer",
-                "print",
-                &printing.name,
-                super::uncapital(&printing.does),
-            )
-        });
-    }
+    let mut signs = Vec::new();
     if let Some(network) = &system.network {
         match &network.wifi {
             Some(wifi) => {
