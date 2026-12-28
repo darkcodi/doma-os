@@ -385,6 +385,7 @@ These are the values that count if the profile says nothing. `mouse.speed`, `[to
 - **`one-click` and `double-click` count in Doma's own windows,** and `double-click` also for the titles of all windows. Other apps have their own settings for that.
 
 ([Proposed](DECISIONS.md#filled-in-by-these-docs): the names of the keys)
+
 ## The keyboard, the language and the formats
 
 The layouts, the language and the time zone belong to the person, so they never go along when somebody else gets the setup:

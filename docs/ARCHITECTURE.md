@@ -197,6 +197,7 @@ The session manager decides, and every decision is in `services/session-manager/
 ### Displays that come and go
 
 The compositor keeps every window's place on its display, also while that display isn't there. The window is moved into sight meanwhile, and goes back when the display does, whether the session is locked or not. The displays have an order, the one in which they came for the first time in the session, and the panel of a laptop is the first. So a panel that comes back when the lid opens is the first again. The taskbar and the icons are always on the first display. A part of the desktop whose display goes is told to close, and its program makes a new one. A display that comes while the session is locked is covered before the lock screen has drawn anything on it.
+
 ## Who plays a sound
 
 The session manager, and nobody else. It is there all the time anyway, knows most of what happens itself, and can tell when it is better to stay silent. [Design](DESIGN.md#sounds) has the rules, and `services/session-manager/src/sounds.rs` carries them out.
@@ -214,6 +215,7 @@ The session manager, and nobody else. It is there all the time anyway, knows mos
 - **The sounds are files,** `share/doma/sounds/question.wav` and eleven more, 2.4 MB together. `crates/tunes` works them out while Doma is built. No program does that while somebody waits.
 - **A file of somebody's own** can come from a stranger, together with a profile. A small reader in `crates/platform/src/sound/clip.rs` believes nothing that its head says, and takes no more than 10 seconds of it. If it can't be read, Doma's own sound plays.
 - **At rest there is no connection to PipeWire.** Each sound opens one, sends everything at once, and closes it when it has been heard.
+
 ## Printing
 
 CUPS prints. Doma's own programs talk to it in IPP over its socket, `/run/cups/cups.sock`, without its libraries (`crates/printing`). Three things make sure that a computer with a printer rests as well as one without:
