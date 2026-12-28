@@ -3,6 +3,7 @@
 
 use doma_machines::installer::*;
 use doma_machines::*;
+use std::time::Duration;
 
 const OF_THE_DISK: &str = "open sesame";
 /// Mounts the image in the other Linux.
@@ -14,8 +15,10 @@ fn go_to_doma(choice: &str) {
     machine().send_command(&format!(
         "echo | bash /drive/start-from-linux.sh {choice} >&2 &"
     ));
-    // It reads the whole image first, and that takes minutes. The start itself is quick.
-    machine().wait_for_console_text("Starting new kernel", BUILD);
+    // It reads the whole image first: four minutes on an idle computer, and more than ten while others build on it. The start
+    // itself is quick.
+    let reads = Duration::from_secs(25 * 60);
+    machine().wait_for_console_text("Starting new kernel", reads);
     machine().reconnect();
     desktop_is_up(VISITOR);
     wait_for_window_of(VISITOR, "taskbar");
