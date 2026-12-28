@@ -669,7 +669,10 @@ fn a_restart_finishes_a_folder_that_was_filled_before_its_turn() {
             w.reboot();
             assert_eq!(w.read("~/Music/song"), "song");
             assert_eq!(w.read("~/.local/share/keyrings/login"), "saved");
-            assert_eq!(w.list(), list);
+            // The start goes through the notes as it finds them, whatever came first in the list.
+            let mut kept = w.list();
+            kept.sort();
+            assert_eq!(kept, ["~/.local/share", "~/Music"]);
             w.assert_tidy();
         },
     );
