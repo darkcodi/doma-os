@@ -9,6 +9,7 @@ use crate::files::{copy_folder, hash_file, random_id, wait_until};
 use crate::fixture::{Fixture, below_home};
 use crate::matching::expectation;
 use crate::picture::{Against, Picture, Tolerance, against_reference};
+use crate::places::{self, Place};
 use crate::profile::changed_name;
 use crate::programs::last_lines;
 use crate::protocol::{Action, Display, Failure, Node, Outcome};
@@ -351,6 +352,7 @@ impl Runner {
             pictures: &self.pictures,
             screen: &screen,
             outcomes: Vec::new(),
+            places: BTreeMap::new(),
         };
         let failures = attempt.run(outside);
         let collected = attempt.collect();
@@ -408,6 +410,8 @@ struct Attempt<'a> {
     screen: &'a LiveScreen,
     /// What every step returned, for the bundle.
     outcomes: Vec<Outcome>,
+    /// Where the windows were, by the name that the case has for that.
+    places: BTreeMap<String, Vec<Place>>,
 }
 
 type Checked = std::result::Result<(), Box<Trouble>>;
@@ -611,6 +615,11 @@ impl Attempt<'_> {
                 tolerance,
             } => self.check_picture(client, window.as_deref(), same_as, tolerance),
             Check::Stats { .. } => self.check_stats(client, check),
+            Check::Places {
+                keep,
+                same_as,
+                timeout_ms,
+            } => self.check_places(client, keep.as_deref(), same_as.as_deref(), *timeout_ms),
             other => outside
                 .act(self.screen, other)
                 .map_err(|refusal| Box::new(Trouble::new(refusal.code, refusal.message))),
@@ -950,6 +959,49 @@ impl Attempt<'_> {
             format!("at most {most}"),
             is,
         ))
+    }
+
+    /// Looks again after every rest until it is so, or the time is up.
+    fn check_places(
+        &mut self,
+        client: &mut Client,
+        keep: Option<&str>,
+        same_as: Option<&str>,
+        timeout_ms: u64,
+    ) -> Checked {
+        let before = match same_as {
+            Some(name) => Some(self.places.get(name).cloned().ok_or_else(|| {
+                let text = format!("No step before this one keeps the places as \"{name}\".");
+                Trouble::new(Code::NotFound, text)
+            })?),
+            None => None,
+        };
+        let limit = Instant::now() + Duration::from_millis(timeout_ms);
+        loop {
+            let windows = client.step(Action::Windows)?.windows.unwrap_or_default();
+            let now = places::look(&windows).and_then(|now| {
+                places::compare(before.as_deref().unwrap_or_default(), &now)?;
+                Ok(now)
+            });
+            match now {
+                Ok(now) => {
+                    if let Some(name) = keep {
+                        self.places.insert(name.to_owned(), now);
+                    }
+                    return Ok(());
+                }
+                Err(wrong) if Instant::now() >= limit => {
+                    let expected = "every window in reach and in its place";
+                    return Err(Trouble::not_true(format!("{wrong}."), expected, &wrong));
+                }
+                Err(_) => {
+                    let _ = client.step(Action::Settle {
+                        quiet_ms: 200,
+                        timeout_ms: 2000,
+                    });
+                }
+            }
+        }
     }
 
     /// Keeps what the screen ended with, whether the case passed or not.

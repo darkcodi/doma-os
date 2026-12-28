@@ -27,6 +27,8 @@ mod keys;
 mod matching;
 mod picture;
 #[cfg(feature = "cases")]
+mod places;
+#[cfg(feature = "cases")]
 mod profile;
 mod programs;
 pub mod protocol;

@@ -1,0 +1,361 @@
+# A laptop that comes into its dock and out of it, with its lid open and closed. With every change, each window has to be in
+# reach, and once the displays are as before, where it was. While the session is locked, nothing of it may show.
+schema = 1
+title = "Windows, the taskbar and the lock screen survive every way of docking"
+fixture = "studio"
+
+[[step]]
+do = "set-displays"
+displays = [
+  { name = "Panel", width = 1920, height = 1080, scale = 1.5, rotation = 0, refresh = 60000, x = 0, y = 0 },
+  { name = "Dock", width = 2560, height = 1440, scale = 1.0, rotation = 0, refresh = 60000, x = 1280, y = 0 },
+]
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "taskbar.start" }
+timeout-ms = 20000
+
+# One window stays on the panel, and one goes to the other display. Others open where that one is.
+[[step]]
+do = "run"
+command = ["notepad"]
+wait-ready = true
+
+[[step]]
+do = "run"
+command = ["calculator"]
+wait-ready = true
+
+[[step]]
+do = "drag"
+from = { at = [500, 107] }
+to = { at = [1700, 200] }
+
+# In full screen.
+[[step]]
+do = "run"
+command = ["bash", "-c", "exec doma-viewer ~/Projects/logo.png"]
+wait-ready = true
+
+[[step]]
+do = "press"
+keys = "F11"
+
+# Minimized, by a click on its own button.
+[[step]]
+do = "run"
+command = ["terminal"]
+wait-ready = true
+
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "taskbar.window.3" }
+
+# Maximized.
+[[step]]
+do = "run"
+command = ["paint"]
+wait-ready = true
+
+[[step]]
+do = "press"
+keys = "Alt+space"
+
+[[step]]
+do = "type"
+text = "x"
+
+[[step]]
+do = "settle"
+quiet-ms = 300
+timeout-ms = 20000
+
+[[step]]
+do = "places"
+keep = "docked"
+timeout-ms = 20000
+
+# A menu stays open while the other display goes.
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "taskbar.start" }
+
+[[step]]
+do = "set-displays"
+displays = [
+  { name = "Panel", width = 1920, height = 1080, scale = 1.5, rotation = 0, refresh = 60000, x = 0, y = 0 },
+]
+
+[[step]]
+do = "places"
+timeout-ms = 20000
+
+[[step]]
+do = "check"
+target = { id = "menu.lock" }
+until = {}
+
+[[step]]
+do = "set-displays"
+displays = [
+  { name = "Panel", width = 1920, height = 1080, scale = 1.5, rotation = 0, refresh = 60000, x = 0, y = 0 },
+  { name = "Dock", width = 2560, height = 1440, scale = 1.0, rotation = 0, refresh = 60000, x = 1280, y = 0 },
+]
+
+[[step]]
+do = "places"
+same-as = "docked"
+timeout-ms = 20000
+
+# Another display in the same place.
+[[step]]
+do = "set-displays"
+displays = [
+  { name = "Panel", width = 1920, height = 1080, scale = 1.5, rotation = 0, refresh = 60000, x = 0, y = 0 },
+  { name = "Dock", width = 1600, height = 1200, scale = 1.25, rotation = 0, refresh = 60000, x = 1280, y = 0 },
+]
+
+[[step]]
+do = "places"
+timeout-ms = 20000
+
+[[step]]
+do = "set-displays"
+displays = [
+  { name = "Panel", width = 1920, height = 1080, scale = 1.5, rotation = 0, refresh = 60000, x = 0, y = 0 },
+  { name = "Dock", width = 2560, height = 1440, scale = 1.0, rotation = 0, refresh = 60000, x = 1280, y = 0 },
+]
+
+[[step]]
+do = "places"
+same-as = "docked"
+timeout-ms = 20000
+
+# The lid closes, and opens again. The menu was on that display.
+[[step]]
+do = "set-displays"
+displays = [
+  { name = "Dock", width = 2560, height = 1440, scale = 1.0, rotation = 0, refresh = 60000, x = 0, y = 0 },
+]
+
+[[step]]
+do = "places"
+timeout-ms = 20000
+
+[[step]]
+do = "set-displays"
+displays = [
+  { name = "Panel", width = 1920, height = 1080, scale = 1.5, rotation = 0, refresh = 60000, x = 0, y = 0 },
+  { name = "Dock", width = 2560, height = 1440, scale = 1.0, rotation = 0, refresh = 60000, x = 1280, y = 0 },
+]
+
+[[step]]
+do = "places"
+same-as = "docked"
+timeout-ms = 20000
+
+# All of it once more behind the lock screen, in the middle of the password.
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "taskbar.start" }
+
+[[step]]
+do = "wait"
+target = { id = "menu.lock" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { id = "menu.lock" }
+
+[[step]]
+do = "wait"
+target = { window = "lock", id = "lock.password" }
+until = { focused = true }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Escape"
+
+[[step]]
+do = "type"
+text = "am"
+
+[[step]]
+do = "set-displays"
+displays = [
+  { name = "Panel", width = 1920, height = 1080, scale = 1.5, rotation = 0, refresh = 60000, x = 0, y = 0 },
+]
+
+[[step]]
+do = "wait"
+target = { window = "lock", id = "lock.password" }
+until = { focused = true }
+timeout-ms = 20000
+
+[[step]]
+do = "places"
+timeout-ms = 20000
+
+[[step]]
+do = "set-displays"
+displays = [
+  { name = "Panel", width = 1920, height = 1080, scale = 1.5, rotation = 0, refresh = 60000, x = 0, y = 0 },
+  { name = "Dock", width = 2560, height = 1440, scale = 1.0, rotation = 0, refresh = 60000, x = 1280, y = 0 },
+]
+
+[[step]]
+do = "wait"
+target = { window = "lock", id = "lock.password" }
+until = { focused = true }
+timeout-ms = 20000
+
+[[step]]
+do = "places"
+timeout-ms = 20000
+
+[[step]]
+do = "set-displays"
+displays = [
+  { name = "Panel", width = 1920, height = 1080, scale = 1.5, rotation = 0, refresh = 60000, x = 0, y = 0 },
+  { name = "Dock", width = 1600, height = 1200, scale = 1.25, rotation = 0, refresh = 60000, x = 1280, y = 0 },
+]
+
+[[step]]
+do = "wait"
+target = { window = "lock", id = "lock.password" }
+until = { focused = true }
+timeout-ms = 20000
+
+[[step]]
+do = "places"
+timeout-ms = 20000
+
+[[step]]
+do = "set-displays"
+displays = [
+  { name = "Panel", width = 1920, height = 1080, scale = 1.5, rotation = 0, refresh = 60000, x = 0, y = 0 },
+  { name = "Dock", width = 2560, height = 1440, scale = 1.0, rotation = 0, refresh = 60000, x = 1280, y = 0 },
+]
+
+[[step]]
+do = "wait"
+target = { window = "lock", id = "lock.password" }
+until = { focused = true }
+timeout-ms = 20000
+
+[[step]]
+do = "places"
+timeout-ms = 20000
+
+[[step]]
+do = "set-displays"
+displays = [
+  { name = "Dock", width = 2560, height = 1440, scale = 1.0, rotation = 0, refresh = 60000, x = 0, y = 0 },
+]
+
+[[step]]
+do = "wait"
+target = { window = "lock", id = "lock.password" }
+until = { focused = true }
+timeout-ms = 20000
+
+[[step]]
+do = "places"
+timeout-ms = 20000
+
+[[step]]
+do = "set-displays"
+displays = [
+  { name = "Panel", width = 1920, height = 1080, scale = 1.5, rotation = 0, refresh = 60000, x = 0, y = 0 },
+  { name = "Dock", width = 2560, height = 1440, scale = 1.0, rotation = 0, refresh = 60000, x = 1280, y = 0 },
+]
+
+[[step]]
+do = "wait"
+target = { window = "lock", id = "lock.password" }
+until = { focused = true }
+timeout-ms = 20000
+
+[[step]]
+do = "places"
+same-as = "docked"
+timeout-ms = 20000
+
+[[step]]
+do = "type"
+text = "ber"
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[step]]
+do = "wait"
+target = { window = "lock", id = "lock.password" }
+until = { gone = true }
+timeout-ms = 20000
+
+[[step]]
+do = "places"
+same-as = "docked"
+timeout-ms = 20000
+
+# And with the picture that comes when nobody is there. No password is needed yet.
+[[step]]
+do = "leave-alone"
+minutes = 5
+
+[[step]]
+do = "wait"
+target = { window = "lock", id = "lock.picture" }
+timeout-ms = 20000
+
+[[step]]
+do = "set-displays"
+displays = [
+  { name = "Dock", width = 2560, height = 1440, scale = 1.0, rotation = 0, refresh = 60000, x = 0, y = 0 },
+]
+
+[[step]]
+do = "places"
+timeout-ms = 20000
+
+[[step]]
+do = "set-displays"
+displays = [
+  { name = "Panel", width = 1920, height = 1080, scale = 1.5, rotation = 0, refresh = 60000, x = 0, y = 0 },
+  { name = "Dock", width = 2560, height = 1440, scale = 1.0, rotation = 0, refresh = 60000, x = 1280, y = 0 },
+]
+
+[[step]]
+do = "places"
+same-as = "docked"
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Super"
+
+[[step]]
+do = "wait"
+target = { window = "lock", id = "lock.picture" }
+until = { gone = true }
+timeout-ms = 20000
+
+[[expect]]
+do = "places"
+same-as = "docked"
+timeout-ms = 20000
+
+# The taskbar is back on the panel.
+[[expect]]
+do = "click"
+target = { window = "taskbar", at = [40, 700] }
+
+[[expect]]
+do = "wait"
+target = { id = "menu.lock" }
+timeout-ms = 10000

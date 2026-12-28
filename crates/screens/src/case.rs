@@ -123,6 +123,18 @@ pub enum Check {
         #[serde(default)]
         program: Option<String>,
     },
+    /// Somebody can get at every window, and the taskbar is on a display. While it is locked, nothing else shows.
+    Places {
+        /// Remembers them under this name.
+        #[serde(default)]
+        keep: Option<String>,
+        /// Every window is where it was then.
+        #[serde(default)]
+        same_as: Option<String>,
+        /// How long to wait for it.
+        #[serde(default)]
+        timeout_ms: u64,
+    },
     /// Starts one part of the desktop again, with its saved state.
     Restart {
         part: String,
@@ -150,6 +162,7 @@ const CHECKS: &[&str] = &[
     "file",
     "picture",
     "stats",
+    "places",
     "restart",
     "reboot",
     "cut-power",
@@ -166,6 +179,7 @@ impl Check {
             Check::File { .. } => "file",
             Check::Picture { .. } => "picture",
             Check::Stats { .. } => "stats",
+            Check::Places { .. } => "places",
             Check::Restart { .. } => "restart",
             Check::Reboot => "reboot",
             Check::CutPower => "cut-power",
@@ -194,6 +208,7 @@ impl Check {
                 | Check::File { .. }
                 | Check::Picture { .. }
                 | Check::Stats { .. }
+                | Check::Places { .. }
         ) || matches!(
             self,
             Check::Shell {
