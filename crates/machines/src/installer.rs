@@ -47,7 +47,9 @@ pub fn install_doma(of_the_files: &str, of_the_disk: &str) {
     photo("02-files");
     choose("next");
 
-    subtest("Another keyboard than the drive has, with the same letters. The system for it is made without a network");
+    subtest(
+        "Another keyboard than the drive has, with the same letters. The system for it is made without a network",
+    );
     see("keyboard.list");
     write("keyboard.words", "england");
     see("keyboard.list.gb");

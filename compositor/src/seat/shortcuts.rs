@@ -307,8 +307,9 @@ fn is_ctrl(key: Keysym) -> bool {
 /// has them in it, such as `Alt+Shift+Tab` and `Ctrl+Shift+T`, stays what it is.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Pair {
-    /// Only these two were pressed since no key was held.
-    clean: bool,
+    /// The key that went down while no other was held, if it is one of the two.
+    first: Option<Keysym>,
+    /// The other one followed, and nothing else.
     both: bool,
 }
 
@@ -316,15 +317,21 @@ impl Pair {
     /// A key goes down, by what it is without Shift. `held` says how many are, with this one.
     pub fn pressed(&mut self, wanted: NextLayout, key: Keysym, held: usize) {
         let ours = is_of_pair(wanted, key);
-        self.clean = ours && (held == 1 || self.clean);
-        self.both = self.clean && held == 2;
+        if held == 1 {
+            *self = Pair {
+                first: ours.then_some(key),
+                both: false,
+            };
+            return;
+        }
+        // Both keys with Shift on them aren't a pair.
+        let first = self.first.take().filter(|_| ours && held == 2);
+        self.both = first.is_some_and(|first| is_shift(first) != is_shift(key));
     }
 
     /// A key goes up. Returns whether that was all.
     pub fn released(&mut self) -> bool {
-        let done = self.clean && self.both;
-        *self = Pair::default();
-        done
+        std::mem::take(self).both
     }
 
     /// Something else happened: a click, scrolling, a touch.
@@ -333,8 +340,12 @@ impl Pair {
     }
 }
 
+fn is_shift(key: Keysym) -> bool {
+    matches!(key.raw(), keysyms::KEY_Shift_L | keysyms::KEY_Shift_R)
+}
+
 fn is_of_pair(wanted: NextLayout, key: Keysym) -> bool {
-    let shift = matches!(key.raw(), keysyms::KEY_Shift_L | keysyms::KEY_Shift_R);
+    let shift = is_shift(key);
     match wanted {
         // The right one writes letters on many keyboards.
         NextLayout::LeftAltShift => shift || key.raw() == keysyms::KEY_Alt_L,
@@ -444,6 +455,10 @@ mod tests {
         pair.pressed(wanted, Keysym::Tab, 2);
         assert!(!pair.released());
         pair.pressed(wanted, Keysym::Shift_L, 2);
+        assert!(!pair.released());
+        // Both Shift keys.
+        pair.pressed(wanted, Keysym::Shift_L, 1);
+        pair.pressed(wanted, Keysym::Shift_R, 2);
         assert!(!pair.released());
         // One of them alone, a click in between, and the key for a third letter.
         pair.pressed(wanted, Keysym::Shift_L, 1);
