@@ -92,6 +92,7 @@ In this sketch, `(t)` stands for the small clock on the icon of a temporary item
 | `Ctrl+Alt+Del` | Open [the box that helps](#ctrlaltdel) when nothing else does. Works also while an app has every other key |
 | `Ctrl+Shift+Esc` | Open [Task Manager](#task-manager). Works also while an app has every other key |
 | `Super+L` | Lock |
+| `Super+Space` | Go to the next [keyboard layout](#the-keyboard), if there is more than one. In every app, and on the lock screen |
 | `Print` | Take a picture of the screen, into Pictures. A click on the balloon that says so opens it in [Paint](#paint) |
 
 Your own shortcuts come first, and Control Panel can turn off any of these.
@@ -171,6 +172,7 @@ The list of shortcuts in Control Panel has only keys without a picture. Any of t
 | Battery | A panel with what is left and for how long, each battery by itself, **Save power now**, [**Stay awake**](#stay-awake) and **Power Options…**. The sign is green, yellow, and red from 10% on. A flash says that it charges, and a plug that it is plugged in and doesn't. Only on a computer with a battery |
 | Cup of coffee | A menu for [Stay awake](#stay-awake): for how long, and **Allow sleep**. It is there on every computer, grey while that is off, and says until when |
 | Bell | Notifications that you missed |
+| Two letters, white on navy blue | A menu with the [keyboard layouts](#the-keyboard), and a choice counts at once. It is the first sign, and only there with more than one layout |
 | Signs of third-party apps | Whatever the app has there |
 
 A right-click on the clock has **Adjust date and time**, which opens that page of [Control Panel](#control-panel).
@@ -322,6 +324,8 @@ A change counts for all your [computers](PROFILES.md#several-computers), unless 
 | Sounds and Multimedia | [What Doma plays when something happens](#sounds), and [which loudspeaker plays and which microphone listens](#sounds-and-multimedia), how loud each is, and the sound devices. Volume Control has a column for each app |
 | Mouse Properties | [What the buttons, the touchpad and the TrackPoint do](#mouse-properties), and how fast the pointer is |
 | Date and time | The time zone, by the name of a city, a country or an abbreviation such as PST. Whether the time comes from the internet, which is on at first. When it is off, you set the date and the time yourself |
+| Keyboard Properties | [How the keys behave](#the-keyboard): how held ones repeat, the layouts and what goes to the next one, and what Caps Lock does |
+| Regional Options | The language of the apps, and how numbers, times and dates look: as in the language, or as in another country. Samples show what that means. Both need an activation, and the window says so |
 | Shortcuts | Which keys open or do what |
 | Services | Switches for what runs in the background, such as printing. Printers has its own button for that one. The one for Tailscale leads to its page |
 | Storage | What fills the disk, and what is gone after the next restart although you may miss it: caches aren't in this list. **Keep after restart** and **Don't warn again** are below it. How long earlier versions stay, and how long temporary files of earlier starts stay. Both start at 7 days |
@@ -430,6 +434,17 @@ Doma stays silent more often than it could play:
 - **Notifications that bring a sound of their own** don't get another one on top. An app that only changes what its notification says, or calls it unimportant, is silent.
 - **Devices that come back after sleeping** aren't new.
 - **A preview, a virtual screen and a session in a window are silent.**
+
+#### The keyboard
+
+Keyboard Properties and Regional Options are two windows, as in Windows 2000, because many people type German and use English apps. Each has a link to the other.
+
+- **Speed** has how soon and how fast held keys repeat, a field to try it, the light of the keys if they have one, and whether Num Lock is on after the start.
+- **Layouts** has up to four, and their two letters are those in the tray. **Add…** looks for a language, a country or a code, and a picture of the keyboard shows what each key writes before anybody has to type with it. Keys that differ from the first layout are yellow, and blue is what AltGr writes. The picture has the high or the flat Enter that is common in that country, because no keyboard says which one it has.
+- **The first layout is the one after the start,** and the one for the passphrase of the disk. Beside the list stands that this needs an activation and a restart. If the first one has no Latin letters, such as Greek, the window warns that a passphrase with some can't be typed any more. Nothing is forbidden.
+- **The next layout** comes with `Super+Space`, or with Left Alt+Shift, Ctrl+Shift or Caps Lock. The two pairs count when they are let go and nothing else was pressed, so `Alt+Shift+Tab` stays what it is. A shortcut of your own with the same keys comes first, and the window says so. A window that asks for every key, such as a virtual machine, gets these, too.
+- **Whoever types keeps their layout** when another one is added or taken out. Another first one is in use at once.
+- **Hardware** has what is plugged in to type on, and the way to Device Manager.
 
 #### Networks
 

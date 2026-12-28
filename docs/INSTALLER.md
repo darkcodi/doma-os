@@ -83,6 +83,14 @@ The other Linux loads the whole image into memory, closes all programs and hands
 
 The installer is a wizard: one question on each page, with **Back**, **Next** and **Cancel**. It starts from the profile on the drive. It can also start from your own profile repository: connect to a network, add the new computer's SSH key to your Git host and choose a revision. Your secrets are in there too, encrypted.
 
+### The keyboard
+
+The second page asks for the keyboard, before the first password is typed. It has a search, a picture of the keys and a field to try them. The choice counts at once on the live desktop. It goes into the new profile, so the unlock screen and the sign-in have it, too.
+
+- **While you look for a layout, nothing changes.** It counts as soon as you go on, click into the list or try the keys. Otherwise the search itself would be typed with other letters halfway.
+- **Your repository can have another one.** It is in use as soon as the version is read. A line says so and leads back to this page, which shows where the layout is from. The same happens if the computer you choose there has one of its own. If you take another one instead, it counts for this computer alone, and the other layouts of the profile stay.
+- **A layout without Latin letters,** such as Greek, can't type a login name and hardly any passphrase. So English (US), or one of yours with Latin letters, comes before it, and `Super+Space` changes over.
+
 With your own repository, the installer also asks which [computer](PROFILES.md#several-computers) this is:
 
 - **A new one** gets a name and everything your computers have in common. You can untick apps it shouldn't have.
