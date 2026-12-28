@@ -50,7 +50,10 @@ pub enum Msg {
 struct Address {
     /// What is typed. `None` as long as the field shows what is in the profile.
     typed: Option<String>,
-    saving: bool,
+    /// What the profile is getting right now.
+    saving: Option<String>,
+    /// Something else was typed meanwhile, and is saved after that.
+    again: bool,
     problem: Option<String>,
 }
 
@@ -157,7 +160,11 @@ impl Git {
     pub fn commit(&mut self, desk: &Desk, cx: &mut Cx<Msg>) {
         let now = saved(desk).unwrap_or_default().to_owned();
         let field = &mut self.address;
-        if field.saving || desk.setup().is_none() {
+        if desk.setup().is_none() {
+            return;
+        }
+        if field.saving.is_some() {
+            field.again = true;
             return;
         }
         let Some(typed) = field.typed.as_deref().map(str::trim) else {
@@ -179,7 +186,7 @@ impl Git {
                 computers: Computers::All,
             }
         };
-        field.saving = true;
+        field.saving = Some(typed.to_owned());
         cx.apply_then(vec![change], Msg::Saved);
     }
 
@@ -397,7 +404,9 @@ impl Page for Git {
         // A push changes what is known about the last one.
         self.read(desk, cx);
         // An address that was just typed is only asked about once it is in the profile.
-        if desk.setup().is_some() && !self.address.saving && self.checked.as_deref() != saved(desk)
+        if desk.setup().is_some()
+            && self.address.saving.is_none()
+            && self.checked.as_deref() != saved(desk)
         {
             self.check(desk, cx);
         }
@@ -416,10 +425,16 @@ impl Page for Git {
             Msg::Checked(..) => {}
             Msg::Saved(result) => {
                 let field = &mut self.address;
-                field.saving = false;
+                let sent = field.saving.take();
+                let again = std::mem::take(&mut field.again);
                 match result {
                     Ok(()) => {
-                        field.typed = None;
+                        // Whoever types on in the meantime keeps that.
+                        if field.typed.as_deref().map(str::trim) == sent.as_deref() {
+                            field.typed = None;
+                        } else if again {
+                            self.commit(desk, cx);
+                        }
                         self.desk_changed(desk, cx);
                     }
                     Err(fault) if fault.kind == FaultKind::Declined => field.typed = None,
@@ -836,6 +851,29 @@ mod tests {
         bench.settle();
         assert!(bench.fake.file("doma.toml").contains(NEW));
         assert!(!is_open(&bench));
+    }
+
+    #[test]
+    fn what_is_typed_while_another_address_is_saved_stays_and_is_saved_next() {
+        let (mut bench, _home) = bench(Fake::new());
+        bench.fake.hold("apply");
+        bench.on::<Git>(|page, desk, _| page.edit(NEW, desk));
+        bench.on::<Git>(|page, desk, cx| page.commit(desk, cx));
+        let other = "git@example.org:ana/other.git";
+        bench.on::<Git>(|page, desk, _| page.edit(other, desk));
+        bench.fake.release("apply");
+        bench.settle();
+        assert!(bench.fake.file("doma.toml").contains(NEW));
+        assert_eq!(address(&bench), other);
+
+        bench.fake.hold("apply");
+        bench.on::<Git>(|page, desk, cx| page.commit(desk, cx));
+        bench.on::<Git>(|page, desk, _| page.edit(NEW, desk));
+        bench.on::<Git>(|page, desk, cx| page.commit(desk, cx));
+        bench.fake.release("apply");
+        bench.settle();
+        assert!(bench.fake.file("doma.toml").contains(NEW));
+        assert_eq!(address(&bench), NEW);
     }
 
     #[test]
