@@ -88,6 +88,10 @@ printing = true
 bluetooth = false
 tailscale = true
 
+[service-start]
+docker = "never"
+"paperless-web" = "when-needed"
+
 [system]
 kernel = "latest"
 language = "de_DE.UTF-8"

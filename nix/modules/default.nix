@@ -36,6 +36,7 @@
     ./printing.nix
     ./radios.nix
     ./secrets.nix
+    ./services.nix
     ./session.nix
     ./setup.nix
     ./splash.nix

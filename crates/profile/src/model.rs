@@ -53,6 +53,9 @@ pub struct Setup {
     /// Switches that the Doma build offers, such as `printing`.
     #[serde(default)]
     pub services: BTreeMap<String, bool>,
+    /// How a service of systemd starts, if it isn't as it comes: `docker` and `never`.
+    #[serde(default)]
+    pub service_start: BTreeMap<String, String>,
     #[serde(default)]
     pub system: System,
     #[serde(default)]

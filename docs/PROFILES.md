@@ -43,6 +43,7 @@ Three clicks, three small changes. A picture that comes with Doma is only a name
 - **`build`** names the Doma build the profile was made with: a release, or the address of a repository with a branch, release or commit, such as `https://github.com/mira/doma#main`.
 - **`apps`** lists packages by their name in nixpkgs. Blender's version isn't here. It follows from the locked package set, which only an update changes.
 - **`services`** are switches that the Doma build offers. `tailscale` turns on the private network, and `tailscale-incoming = false` lets no other device of it connect to this computer. Signing in isn't part of a profile, and neither is what you choose there, such as an exit node.
+- **`service-start`** says how a service of systemd starts, if not as it comes: `docker = "never"`, `"when-needed"` or `"by-itself"`. The name is that of systemd without `.service`. One that never starts is masked, so nothing else can start it either. Without its line, it is as before. A build refuses this for what the computer can't start or be repaired without. [Services](DESIGN.md#services) writes it.
 
 ## What is in the repository
 
@@ -125,7 +126,7 @@ A setting that declares no scope can't be exported.
 | Whether one click opens files | `system` | `profile` | `live` |
 | Left-handed, acceleration, direction of the wheel, speed of a double-click, size of the pointer, `Ctrl` twice | `private` | `profile` | `live` |
 | Which photos the screen saver shows | `private` | `profile` | `live` |
-| Apps, services | `system` | `profile` | `rebuild` |
+| Apps, services and how they start | `system` | `profile` | `rebuild` |
 | Kernel | `system` | `profile` | `reboot` |
 | Folders to keep | `system` | `profile` | `live` |
 | What may go at a restart without a warning | `private` | `profile` | `live` |
@@ -223,7 +224,7 @@ A `[[shortcut]]` has `keys` and one thing to do:
 | `run` | Runs a shell command | `run = "notify-send Tea"` |
 | `do` | Does something with the desktop itself | `do = "maximize-window"` |
 
-Doma's own apps are `explorer`, `changes`, `settings`, `software`, `updates`, `history`, `search`, `share`, `about`, `devices`, `events`, `printers`, `tasks`, `calculator`, `minesweeper`, `solitaire`, `notepad`, `paint`, `terminal` and `viewer`. `about` is System Properties, `viewer` is Picture Viewer, `devices` is Device Manager, `events` is Event Viewer, `printers` is the folder Printers, and `tasks` is Task Manager. With `do`, a shortcut can `lock`, take a `screenshot`, `close-window`, `next-window`, `minimize-window`, `maximize-window` and move the window to the `other-display`. The value `nothing` turns off a shortcut that Doma has [from the start](DESIGN.md#windows).
+Doma's own apps are `explorer`, `changes`, `settings`, `software`, `updates`, `history`, `search`, `share`, `about`, `devices`, `events`, `printers`, `services`, `tasks`, `calculator`, `minesweeper`, `solitaire`, `notepad`, `paint`, `terminal` and `viewer`. `about` is System Properties, `viewer` is Picture Viewer, `devices` is Device Manager, `events` is Event Viewer, `printers` is the folder Printers, and `tasks` is Task Manager. With `do`, a shortcut can `lock`, take a `screenshot`, `close-window`, `next-window`, `minimize-window`, `maximize-window` and move the window to the `other-display`. The value `nothing` turns off a shortcut that Doma has [from the start](DESIGN.md#windows).
 
 **Older profiles go on working.** Doma reads some names from before 26 December 2026 and never writes them:
 

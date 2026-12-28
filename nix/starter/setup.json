@@ -95,6 +95,7 @@
     "random": false,
     "shows": "doma-street"
   },
+  "service-start": {},
   "services": {
     "bluetooth": true,
     "printing": false,

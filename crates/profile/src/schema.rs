@@ -182,6 +182,8 @@ pub enum Format {
     FileKind,
     /// An app by the ID of its desktop file, without `.desktop`, or one of Doma's own.
     Opener,
+    /// A service of systemd, without `.service`.
+    ServiceName,
     Device,
     /// The name of a driver or kernel module.
     Module,
@@ -724,6 +726,15 @@ fn current() -> Schema {
         ..system(&format!("services.{name}"), Rebuild, Kind::Switch).starts_as(on)
     }));
     profile.extend([
+        // Which ones the computer can't do without is in `crates/units/services.toml`, and `nix/modules/services.nix` refuses them.
+        system(
+            "service-start",
+            Rebuild,
+            Kind::Map {
+                keys: Format::ServiceName,
+                of: Box::new(choice(&["never", "when-needed", "by-itself"])),
+            },
+        ),
         system("system.kernel", Reboot, choice(&["default", "latest"])).starts_as("default"),
         private("system.language", Rebuild, text(Format::Locale))
             .starts_as(system_defaults.language),
@@ -1045,6 +1056,7 @@ impl Format {
             }
             Format::FileKind => "a kind of file such as \"text/plain\" or \"image/png\"",
             Format::Opener => "the name of an app such as \"gimp\" or \"org.inkscape.Inkscape\"",
+            Format::ServiceName => "the name of a service such as \"docker\"",
         }
     }
 
@@ -1124,6 +1136,17 @@ impl Format {
                 };
                 text.len() <= 255 && is_part(group) && is_part(name)
             }),
+            // The same as `doma_units::is_name`. It becomes a name in a NixOS module.
+            Format::ServiceName => {
+                let kinds = [
+                    ".service", ".socket", ".target", ".mount", ".timer", ".slice", ".scope",
+                ];
+                text.len() <= 200
+                    && !text.starts_with(['-', '.', '@'])
+                    && !text.ends_with('@')
+                    && !kinds.iter().any(|kind| text.ends_with(kind))
+                    && only(text, ":-_.\\@")
+            }
             // It goes into a list of other programs, where these have a meaning, and names a file.
             Format::Opener => {
                 text.len() <= 247

@@ -282,6 +282,7 @@ const OWN: &[(&str, &str)] = &[
     ("devices", "Device Manager"),
     ("events", "Event Viewer"),
     ("printers", "Printers"),
+    ("services", "Services"),
     ("tasks", "Task Manager"),
     ("explorer", "Explorer"),
     ("history", "History"),
@@ -396,6 +397,7 @@ fn compare(old: &Setup, new: &Setup, titles: Titles) -> Vec<Said> {
     build(old, new, out);
     apps(old, new, titles, out);
     services(old, new, out);
+    service_start(old, new, out);
     shortcuts(old, new, titles, out);
     startup(old, new, titles, out);
     looks(old, new, out);
@@ -580,6 +582,29 @@ fn open_with(old: &Setup, new: &Setup, titles: Titles, out: &mut Vec<Said>) {
             None => format!("{files} open with the usual app again"),
         };
         out.push(Said::new(format!("open-with.{kind}"), rank::LOOK, what));
+    }
+}
+
+fn service_start(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
+    let (old, new) = (&old.service_start, &new.service_start);
+    let names: BTreeSet<&String> = old.keys().chain(new.keys()).collect();
+    for name in names
+        .into_iter()
+        .filter(|name| old.get(*name) != new.get(*name))
+    {
+        let what = match new.get(name).map(String::as_str) {
+            Some("never") => "never starts",
+            Some("when-needed") => "starts when something needs it",
+            Some("by-itself") => "starts by itself",
+            Some(_) => "starts in another way",
+            None => "starts as usual again",
+        };
+        let what = format!("{} {what}", plain(name));
+        out.push(Said::new(
+            format!("service-start.{name}"),
+            rank::SERVICE,
+            what,
+        ));
     }
 }
 

@@ -219,6 +219,93 @@ let
       expr = refused (configWith { setup.services.telnet = true; }).services.printing.enable;
       expected = true;
     };
+    # A service that never starts is masked, together with what would start it. One that is gone from the list is as before.
+    how-services-start = {
+      expr =
+        let
+          of = start: (configWith { setup.service-start = start; }).systemd;
+          none = of { };
+          some = of {
+            fwupd = "never";
+            upower = "when-needed";
+            colord = "never";
+          };
+        in
+        {
+          never = [
+            some.services.fwupd.enable
+            (baseNameOf some.units."fwupd.service".unit.name)
+            some.sockets.fwupd.enable
+            some.timers.colord.enable
+          ];
+          when-needed = some.services.upower.wantedBy;
+          before = [
+            (none.services.fwupd.enable or true)
+            (none.sockets ? fwupd)
+            (none.services.upower.wantedBy == some.services.upower.wantedBy)
+          ];
+        };
+      expected = {
+        never = [
+          false
+          "unit-fwupd.service-disabled"
+          false
+          false
+        ];
+        when-needed = [ ];
+        before = [
+          true
+          false
+          false
+        ];
+      };
+    };
+    what-the-computer-cant-do-without-always-starts = {
+      expr =
+        map
+          (name: refused (configWith { setup.service-start.${name} = "never"; }).systemd.services.${name}.enable)
+          [
+            "systemd-logind"
+            "dbus-broker"
+            "greetd"
+            "polkit"
+            "nix-daemon"
+            "doma-activation-helper"
+            "getty"
+            "../x"
+            "docker"
+          ];
+      expected = [
+        true
+        true
+        true
+        true
+        true
+        true
+        true
+        true
+        false
+      ];
+    };
+    # What is in neither list of crates/units/services.toml was added by the owner, and Services says so. If this names services
+    # after an update of NixOS, they belong in there.
+    every-service-is-known = {
+      expr =
+        let
+          table = builtins.fromTOML (builtins.readFile ../../crates/units/services.toml);
+          names = map (service: service.unit) table.service ++ table.rest.base ++ table.rest.system;
+          fits =
+            name: pattern:
+            if lib.hasSuffix "*" pattern then
+              lib.hasPrefix (lib.removeSuffix "*" pattern) name
+            else
+              name == pattern;
+        in
+        lib.filter (name: !lib.any (fits (lib.removeSuffix "@" name)) names && !lib.any (fits name) names) (
+          lib.attrNames full.systemd.services
+        );
+      expected = [ ];
+    };
     a-switch-that-the-session-reads-itself = {
       expr = (configWith { setup.services.search-index = true; }).services.printing.enable;
       expected = false;
