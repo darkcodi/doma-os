@@ -275,6 +275,7 @@ Proof outside of virtual machines and stand-ins:
 
 ## Later
 
+- [Which app made, changed or deleted a file](FILE_HISTORY.md), and taking it back
 - Letting an agent control the live desktop
 - Installing over the network with [nixos-anywhere](https://github.com/nix-community/nixos-anywhere)
 - Knowing for each app which folders it needs, so that installing it can keep them
