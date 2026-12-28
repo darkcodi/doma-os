@@ -5,7 +5,7 @@ use rustix::fs::inotify::{self, CreateFlags, WatchFlags};
 use rustix::io::Errno;
 use std::io;
 use std::os::fd::OwnedFd;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 pub struct Watch(OwnedFd);
@@ -17,19 +17,27 @@ impl Watch {
         )?))
     }
 
-    /// How many of these places are there. From now on, this knows what happens in them.
+    /// How many of these places are there, or at least the folder around them. From now on, this knows what happens there.
     pub fn follow(&self, places: &[PathBuf]) -> usize {
         let what = WatchFlags::CREATE
             | WatchFlags::CLOSE_WRITE
             | WatchFlags::MOVED_TO
             | WatchFlags::ONLYDIR;
-        let followed = |place: &&PathBuf| match inotify::add_watch(&self.0, *place, what) {
+        let follow = |place: &Path| match inotify::add_watch(&self.0, place, what) {
             Ok(_) => true,
             Err(Errno::NOENT | Errno::NOTDIR) => false,
             Err(e) => {
                 tracing::warn!("new profiles in {} aren't noticed: {e}", place.display());
                 false
             }
+        };
+        // Once more, because it may have come between the two.
+        let followed = |place: &&PathBuf| {
+            follow(place)
+                || (place.parent().is_some_and(follow) && {
+                    follow(place);
+                    true
+                })
         };
         places.iter().filter(followed).count()
     }

@@ -226,10 +226,7 @@ fn in_words(sign: &Sign) -> Option<(String, &'static str)> {
             "Usually within a blink.",
         ),
         Sign::Busy { seconds } => (
-            format!(
-                "It has used a whole processor for {} without a break.",
-                time(*seconds)
-            ),
+            format!("It has been busy for {} without a break.", time(*seconds)),
             "Usually for seconds.",
         ),
         Sign::Pauses { a_minute: 0 } => (
@@ -251,6 +248,11 @@ fn in_words(sign: &Sign) -> Option<(String, &'static str)> {
         ),
         Sign::Memory { to, .. } => (
             format!("It holds {}, and that doesn't change.", megabytes(*to)),
+            "",
+        ),
+        // With what is compressed, it can be more than there is.
+        Sign::Holds { bytes, of } if bytes > of => (
+            format!("It holds {}, more than any other app.", gigabytes(*bytes)),
             "",
         ),
         Sign::Holds { bytes, of } => (

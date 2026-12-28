@@ -44,8 +44,19 @@ impl Home {
     }
 
     fn program(&self, quiet: &str) -> Child {
+        self.patient(quiet, "60000")
+    }
+
+    fn patient(&self, quiet: &str, first: &str) -> Child {
         let mut command = Command::new(env!("CARGO_BIN_EXE_doma-firefox-look"));
-        command.args(["--sheets", "/etc/firefox/doma", "--quiet", quiet]);
+        command.args([
+            "--sheets",
+            "/etc/firefox/doma",
+            "--quiet",
+            quiet,
+            "--first",
+            first,
+        ]);
         command.env("HOME", self.0.path());
         command.env_remove("XDG_CONFIG_HOME").env_remove("RUST_LOG");
         command.stderr(Stdio::piped()).spawn().unwrap()
@@ -53,7 +64,7 @@ impl Home {
 
     /// Runs the program until it ends. Returns its log.
     fn run(&self) -> String {
-        let output = self.program("1").wait_with_output().unwrap();
+        let output = self.patient("1", "1").wait_with_output().unwrap();
         assert!(output.status.success());
         String::from_utf8(output.stderr).unwrap()
     }
@@ -249,12 +260,8 @@ fn a_profile_that_comes_meanwhile_gets_the_look() {
     assert_eq!(line.lines().count(), 6, "{line}");
 }
 
-#[test]
-fn the_first_profile_may_take_its_time() {
-    let home = Home::new();
-    std::fs::create_dir_all(home.at(NEW)).unwrap();
-    let mut program = home.program("50");
-    // Its log ends with it. That doesn't happen in ten times as long as it waits for anything else.
+/// Its log ends with it. That doesn't happen in ten times as long as it waits for anything else.
+fn goes_on(program: &mut Child) {
     let log = program.stderr.take().unwrap();
     let half_a_second = Timespec {
         tv_sec: 0,
@@ -262,7 +269,40 @@ fn the_first_profile_may_take_its_time() {
     };
     let mut its_end = [PollFd::new(&log, PollFlags::IN)];
     assert_eq!(poll(&mut its_end, Some(&half_a_second)), Ok(0));
+}
+
+#[test]
+fn the_first_profile_may_take_its_time() {
+    let home = Home::new();
+    std::fs::create_dir_all(home.at(NEW)).unwrap();
+    let mut program = home.program("50");
+    goes_on(&mut program);
     home.profiles(NEW, &["first"]);
+    assert!(program.wait().unwrap().success());
+    home.is_dressed(&format!("{NEW}/first"));
+}
+
+/// systemd starts the program when the folder around the place comes. Whatever follows a moment later isn't seen by anybody else.
+#[test]
+fn the_place_itself_may_come_later() {
+    let home = Home::new();
+    fs::create_dir_all(home.at(".config/mozilla")).unwrap();
+    let mut program = home.program("50");
+    goes_on(&mut program);
+    home.profiles(NEW, &["first"]);
+    assert!(program.wait().unwrap().success());
+    home.is_dressed(&format!("{NEW}/first"));
+}
+
+/// Firefox writes the list first, and on a busy computer the folder comes seconds later.
+#[test]
+fn the_folder_of_a_profile_may_come_after_the_list() {
+    let home = Home::new();
+    let list = "[Profile0]\nName=p0\nIsRelative=1\nPath=first\n";
+    home.write(&format!("{NEW}/profiles.ini"), list);
+    let mut program = home.program("50");
+    goes_on(&mut program);
+    fs::create_dir(home.at(NEW).join("first")).unwrap();
     assert!(program.wait().unwrap().success());
     home.is_dressed(&format!("{NEW}/first"));
 }

@@ -30,10 +30,21 @@ fn show_git_host_the_key() {
     machine_named("home").succeed(format!("echo {} >> /run/git-keys", quote(key.trim())));
 }
 
-/// Super + B, from wherever the keyboard is.
+/// Super + B, from wherever the keyboard is. The session hears of a new shortcut a moment after it was saved, and on a busy
+/// computer that can be seconds. So whoever presses it too early does so again.
 fn opens_the_app() {
-    press("meta_l-b");
-    wait_for_window("foot");
+    let is_there = || windows().iter().any(|window| window["app"] == "foot");
+    for _ in 0..3 {
+        press("meta_l-b");
+        let pressed = std::time::Instant::now();
+        while pressed.elapsed() < SOON / 3 {
+            if is_there() {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        }
+    }
+    panic!("Super + B opens nothing");
 }
 
 /// Every setting of this computer, as its profile has it.

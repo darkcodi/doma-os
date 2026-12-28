@@ -14,9 +14,9 @@ use doma_desktop::{ToCompositor, Window};
 use tokio::sync::mpsc;
 use zbus::Connection;
 
-const SOON: Duration = Duration::from_secs(20);
-/// A minute and a half until it is sure, and some time to find it.
-const SURE: Duration = Duration::from_secs(150);
+const SOON: Duration = Duration::from_secs(60);
+/// A minute and a half until it is sure, and some time to find it on a computer that has much to do.
+const SURE: Duration = Duration::from_secs(240);
 
 type Balloon = (String, String);
 
@@ -125,6 +125,20 @@ async fn state(proxy: &WatcherProxy<'_>) -> Watched {
 
 fn deeds(noticed: &Noticed) -> Vec<Deed> {
     noticed.did.iter().map(|did| did.what).collect()
+}
+
+/// systemd's manager for the person.
+fn manager() -> rustix::process::Pid {
+    let look = doma_processes::Reader::default().look();
+    let is_it = |process: &&doma_processes::Process| {
+        &*process.name == "systemd" && process.user == rustix::process::getuid().as_raw()
+    };
+    let found = look.processes.iter().find(is_it).expect("a user manager");
+    rustix::process::Pid::from_raw(found.pid).unwrap()
+}
+
+fn signal(pid: rustix::process::Pid, signal: rustix::process::Signal) {
+    rustix::process::kill_process(pid, signal).unwrap();
 }
 
 fn terminate(child: &mut Child) {
@@ -262,7 +276,15 @@ async fn every_way_back_works() {
         .expect("a balloon");
     until("its priority is low", || stuck.is_low()).await;
     let id = state(&proxy).await.noticed[0].id;
+    // systemd has no time right now, and the watcher doesn't wait for it forever.
+    let systemd = manager();
+    signal(systemd, rustix::process::Signal::STOP);
     proxy.put_back(id).await.unwrap();
+    let asked = Instant::now();
+    let now = state(&proxy).await;
+    assert!(asked.elapsed() < Duration::from_secs(20));
+    assert!(now.noticed[0].over && stuck.is_low());
+    signal(systemd, rustix::process::Signal::CONT);
     until("its priority is as before", || !stuck.is_low()).await;
     proxy.leave_alone("firefox", "Firefox", true).await.unwrap();
     let now = state(&proxy).await;
@@ -271,6 +293,15 @@ async fn every_way_back_works() {
     let quiet = tokio::time::timeout(Duration::from_secs(120), balloons.recv()).await;
     assert!(quiet.is_err(), "it is left alone: {quiet:?}");
     terminate(&mut third);
+
+    // A watcher was cut off, and nothing of what it had written down is left.
+    fs::write(stuck.group.join("cpu.idle"), "1").unwrap();
+    fs::remove_dir_all("/tmp/amber/.local/state/doma").unwrap();
+    assert!(stuck.is_low());
+    let mut fourth = watcher("60");
+    until("its priority is as before", || !stuck.is_low()).await;
+    assert_eq!(stuck.weight(), "100");
+    terminate(&mut fourth);
 }
 
 /// How often it wakes up, and what that costs, for docs/PERFORMANCE.md.
@@ -338,15 +369,27 @@ async fn when_memory_runs_short_it_says_who_holds_the_most() {
     let (bus, mut balloons, _desktop) = stage().await;
     let memory = || doma_processes::Reader::default().look().computer;
     let (all, free) = (memory().memory, memory().free);
-    // It keeps all that it reads, until the end that never comes.
-    let holds = |bytes: u64| format!("(head -c {bytes} /dev/zero; sleep 1000) | tail -c {bytes}");
-    let most = App::start("firefox", &holds(free - all / 16)).await;
+    // It keeps all that it reads, until the end that never comes. Nothing of that can be compressed.
+    let holds =
+        |bytes: u64| format!("(head -c {bytes} /dev/urandom; sleep 1000) | tail -c {bytes}");
+    let bytes = free - all / 16;
+    let most = App::start("firefox", &holds(bytes)).await;
+    let number = |name: &str| {
+        let text = fs::read_to_string(most.group.join(name)).unwrap();
+        text.trim().parse::<u64>().unwrap()
+    };
+    until("it holds that much", || number("memory.current") > bytes).await;
+    // A part of it is moved into compressed memory, as happens over time. It still holds that.
+    let _ = fs::write(most.group.join("memory.reclaim"), "300M");
+    let swapped = number("memory.swap.current");
+    assert!(swapped > 200 << 20, "{swapped}");
     let mut watcher = watcher("60");
     let proxy = WatcherProxy::new(&bus).await.unwrap();
     state(&proxy).await;
     until("the memory is nearly full", || memory().free < all / 10).await;
-    // And somebody has to wait for more.
+    // And somebody has to wait for more, because nothing of theirs can go away.
     let waits = App::start("waits", &format!("sleep 1; {}", holds(64 << 20))).await;
+    fs::write(waits.group.join("memory.swap.max"), "0").unwrap();
     fs::write(waits.group.join("memory.high"), "8M").unwrap();
 
     let balloon = tokio::time::timeout(SURE, balloons.recv()).await;
@@ -356,8 +399,10 @@ async fn when_memory_runs_short_it_says_who_holds_the_most() {
     println!("{text}");
     assert!(!most.is_low(), "it may well be what somebody works with");
     let now = state(&proxy).await;
-    let noticed = &now.noticed[0];
-    assert!(matches!(noticed.signs[..], [Sign::Holds { .. }]));
+    let [Sign::Holds { bytes: held, .. }] = now.noticed[0].signs[..] else {
+        panic!("{now:?}")
+    };
+    assert!(held >= bytes, "{held} of {bytes}");
     // The next one could come in ten minutes.
     let again = tokio::time::timeout(Duration::from_secs(10), balloons.recv());
     assert!(again.await.is_err());

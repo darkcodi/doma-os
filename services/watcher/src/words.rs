@@ -9,6 +9,8 @@ pub fn balloon(noticed: &Noticed) -> (String, String) {
     let name = &noticed.name;
     if noticed.what == Trouble::Memory {
         let held = noticed.signs.iter().find_map(|sign| match sign {
+            // With what is compressed, it can be more than there is.
+            Sign::Holds { bytes, of } if bytes > of => Some(gigabytes(*bytes)),
             Sign::Holds { bytes, of } => {
                 Some(format!("{} of {}", gigabytes(*bytes), gigabytes(*of)))
             }

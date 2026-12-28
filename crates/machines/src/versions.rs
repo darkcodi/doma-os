@@ -1,7 +1,7 @@
 //! For tests that build versions and go from one to another, on a computer from `installed.nix`.
 
 use crate::boots::{PATIENCE, activation, amber, json, list, text, texts};
-use crate::hands::{click, close, id, press, shows, sign_in, write_into};
+use crate::hands::{click, close, id, press, screen_settles, shows, sign_in, write_into};
 use crate::machine::quote;
 use crate::run::machine;
 use regex::Regex;
@@ -269,6 +269,8 @@ pub fn open_page(name: &str) {
 
 /// Closes the window of a page, and Control Panel behind it.
 pub fn close_page() {
+    // An answer that comes in this moment, such as that of a Git host, can need one more line and move the button away.
+    screen_settles();
     click("settings", id("settings.sheet.close"));
     close("settings", id("settings.address"));
 }

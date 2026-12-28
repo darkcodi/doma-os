@@ -602,7 +602,8 @@ impl Shown<'_> {
                     button("box.cancel", "Cancel").on_escape(),
                 ],
             )
-            .gap(6.0),
+            .gap(6.0)
+            .line_gap(6.0),
         ])
         .gap(10.0)
         .padding(12.0)
