@@ -2,7 +2,7 @@
 //! activation.
 
 use super::locales::{LOCALES, Locale, position};
-use crate::desk::{Desk, Reach};
+use crate::desk::Desk;
 use crate::page::{Cx, Page};
 use crate::view;
 use doma_profile::Change;
@@ -40,10 +40,7 @@ impl Region {
 
 /// Without a value, the profile says nothing about it any more.
 fn set(key: &str, value: Option<String>, desk: &Desk, cx: &mut Cx<()>) {
-    let computers = desk.reach(match desk.is_own(key) {
-        true => Reach::Here,
-        false => Reach::All,
-    });
+    let computers = desk.this_computer();
     let key = key.to_owned();
     cx.apply(vec![match value {
         Some(value) => Change::Set {

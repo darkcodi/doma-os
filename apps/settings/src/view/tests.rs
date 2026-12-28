@@ -21,7 +21,7 @@ use crate::pages::users::Users;
 use crate::service::{Fault, News};
 use crate::testing::{Fake, NOW, PROFILE};
 use crate::words::Clock;
-use doma_bus::types::{Asking, Cleared, Repository, Uncommitted};
+use doma_bus::types::{Cleared, Repository, Uncommitted};
 use doma_lock::person::Person;
 use doma_look::LookPlace;
 use doma_platform::power::{FakePower, FakePowerControl};
@@ -255,7 +255,7 @@ fn home() -> TempDir {
 }
 
 /// The pages that aren't somebody else's in here.
-const PAGES: [&str; 13] = [
+const PAGES: [&str; 12] = [
     "keyboard",
     "region",
     "tailscale",
@@ -266,7 +266,6 @@ const PAGES: [&str; 13] = [
     "time",
     "shortcuts",
     "storage",
-    "computers",
     "users",
     "git",
 ];
@@ -361,37 +360,6 @@ fn a_wallpaper_changes_with_a_click() {
     // It is drawn for each display and always fills it.
     assert!(screen.app.node("settings.wallpaper.fit").disabled);
     screen.picture("harbor");
-}
-
-#[test]
-fn only_on_this_computer_says_so_and_can_be_taken_back() {
-    let mut screen = Screen::at(Fake::new(), "doma:settings/appearance");
-    assert!(!screen.app.has("settings.same-as-others"));
-    screen.choose("settings.scope.wall", "settings.scope.here");
-    assert_eq!(screen.value("settings.scope.wall"), "Only on this computer");
-    screen.click("settings.wallpaper.meadow");
-    screen.picture("only-here");
-    let own = screen.fake.file("hosts/desktop/doma.toml");
-    assert!(own.contains("doma:meadow"), "{own}");
-    assert!(screen.profile().contains("doma:plain"));
-    screen.click("settings.same-as-others");
-    assert_eq!(screen.value("settings.scope.wall"), "For all my computers");
-    assert_eq!(
-        screen.app.node("settings.wallpaper.plain").checked,
-        Some(true)
-    );
-}
-
-#[test]
-fn with_one_computer_nothing_asks_where_a_setting_belongs() {
-    let one = Fake::with(PROFILE, &["desktop"]);
-    let mut screen = Screen::new(one);
-    screen.go("display");
-    assert!(!screen.app.has("settings.scope.wall"));
-    screen.go("computers");
-    screen.app.wait();
-    assert!(!screen.app.has("settings.computer.auto-get"));
-    screen.picture("one-computer");
 }
 
 #[test]
@@ -529,59 +497,6 @@ fn storage_shows_what_wont_last() {
     );
 }
 
-#[test]
-fn a_computer_gets_a_name_and_another_one_leaves() {
-    let mut screen = Screen::at(Fake::new(), "doma:settings/computers");
-    // Without a new name, the button leads to the field.
-    screen.click("settings.computer.rename");
-    assert!(screen.app.node("settings.computer.name").focused);
-    screen.fill("settings.computer.name", "My Studio");
-    screen.click("settings.computer.rename");
-    assert!(
-        screen
-            .name("settings.computer.problem")
-            .contains("small letters")
-    );
-    screen.picture("wrong-name");
-    screen.fill("settings.computer.name", "studio");
-    screen.press("Return");
-    assert!(screen.app.has("settings.computer.studio"));
-    assert!(screen.app.node("settings.computer.remove").disabled);
-
-    screen.click("settings.computer.thinkpad");
-    screen.picture("thinkpad");
-    screen.click("settings.computer.remove");
-    assert_eq!(screen.app.active_window(), "computers.remove");
-    screen.picture("remove");
-    // Return is the careful answer.
-    screen.press("Return");
-    assert!(screen.app.has("settings.computer.thinkpad"));
-    screen.click("settings.computer.remove");
-    screen.click("settings.computer.remove.confirm");
-    assert!(!screen.app.has("settings.computer.thinkpad"));
-    assert!(
-        screen
-            .name("settings.computer.note")
-            .starts_with("thinkpad is removed.")
-    );
-    screen.picture("removed");
-}
-
-#[test]
-fn a_new_computer_is_let_in() {
-    let fake = Fake::new();
-    fake.world().asking = vec![Asking {
-        computer: "tablet".into(),
-        code: "4821 0937 5512".into(),
-    }];
-    let mut screen = Screen::at(fake, "doma:settings/computers");
-    assert_eq!(screen.value("settings.computer.code"), "4821 0937 5512");
-    screen.picture("asking");
-    screen.click("settings.computer.allow");
-    assert!(!screen.app.has("settings.computer.code"));
-    assert_eq!(screen.fake.sent("allow"), ["tablet 4821 0937 5512"]);
-}
-
 /// Reads the sheet of words, as a person does: by the numbers.
 fn words(tree: &Node) -> String {
     fn names(node: &Node, all: &mut Vec<String>) {
@@ -601,8 +516,8 @@ fn words(tree: &Node) -> String {
 
 #[test]
 fn the_recovery_key_is_written_down_and_typed_back() {
-    let mut screen = Screen::at(Fake::new(), "doma:settings/computers");
-    screen.click("settings.computer.recovery-key");
+    let mut screen = Screen::at(Fake::new(), "doma:settings/users");
+    screen.click("settings.users.recovery-key");
     screen.picture("recovery-start");
     screen.press("Return");
     let words = words(&screen.app.tree());
@@ -617,27 +532,7 @@ fn the_recovery_key_is_written_down_and_typed_back() {
     assert_eq!(screen.name("settings.recovery.step"), "Done.");
     assert_eq!(screen.fake.sent("set_recovery_key"), [words]);
     screen.press("Return");
-    assert_eq!(screen.app.active_window(), "computers");
-}
-
-#[test]
-fn passwords_of_a_removed_computer_are_listed_until_they_are_changed() {
-    let fake = Fake::new();
-    fake.world().secrets = doma_bus::types::Secrets {
-        notices: vec!["This computer can't open ~/.netrc yet.".into()],
-        exposed: vec![doma_bus::types::Exposed {
-            computer: "nas".into(),
-            secrets: vec!["wifi-home".into(), "~/.aws/credentials".into()],
-        }],
-    };
-    let mut screen = Screen::at(fake, "doma:settings/computers");
-    assert!(screen.app.has("settings.computer.notice.0"));
-    screen.picture("computers-exposed");
-    screen.click("settings.computer.exposed.show");
-    screen.picture("computers-exposed-list");
-    screen.click("settings.computer.exposed.changed");
-    assert_eq!(screen.fake.sent("secrets_replaced"), ["nas"]);
-    assert!(!screen.app.has("settings.computer.exposed.show"));
+    assert_eq!(screen.app.active_window(), "users");
 }
 
 #[test]
@@ -698,25 +593,6 @@ fn the_window_closes_at_once_if_nothing_is_open() {
     let mut screen = Screen::at(Fake::new(), "doma:settings/git");
     screen.app.close("git");
     assert!(screen.app.has_quit());
-}
-
-#[test]
-fn what_is_only_here_says_so_in_its_line() {
-    let mut screen = Screen::new(Fake::new());
-    screen.go("shortcuts");
-    screen.app.wait();
-    screen.choose("settings.scope.cut", "settings.scope.here");
-    screen.click("settings.shortcut.0");
-    screen.click("settings.shortcut.remove");
-    screen.click("settings.shortcut.add");
-    screen.app.press("Super+B");
-    screen.choose("settings.shortcut.open", "settings.shortcut.open.firefox");
-    screen.click("settings.shortcut.save");
-    screen.choose("settings.scope.cut", "settings.scope.all");
-    screen.picture("shortcuts-only-here");
-    screen.click("settings.same-as-others");
-    assert!(!screen.app.has("settings.same-as-others"));
-    screen.picture("shortcuts-same-again");
 }
 
 #[test]
@@ -788,20 +664,11 @@ fn a_refusal_shows_below_the_page_until_something_works() {
 
 #[test]
 fn very_long_things_stay_in_their_places() {
-    let long = "a-computer-whose-owner-likes-very-long-and-telling-names-indeed";
     let profile = format!(
         "{PROFILE}\n[[shortcut]]\nkeys = \"Ctrl+Alt+Shift+Super+Page_Down\"\nrun = \"{}\"\n",
         "some-program --with-an-option ".repeat(20).trim()
     );
-    let fake = Fake::with(&profile, &["desktop", long]);
-    fake.world().computers[1].different = vec![
-        "Wallpaper: a picture with a name that goes on and on until nobody reads it any more.jpg"
-            .into(),
-        "Blender is only here".into(),
-        "One display, at 125%".into(),
-    ];
-    fake.world().computers[1].about =
-        "Lenovo ThinkPad T460s with a dock and a second battery".into();
+    let fake = Fake::with(&profile, &["desktop"]);
     if let Some(key) = &mut fake.world().git.key {
         key.made_by_doma = false;
         key.path = format!("~/.ssh/{}", "a-key-with-a-long-name-".repeat(6));
@@ -815,12 +682,9 @@ fn very_long_things_stay_in_their_places() {
         "x",
     )
     .unwrap();
-    for page in ["shortcuts", "computers", "git", "storage"] {
+    for page in ["shortcuts", "git", "storage"] {
         screen.go(page);
         screen.app.wait();
-        if page == "computers" {
-            screen.click(&format!("settings.computer.{long}"));
-        }
         // Each picture also looks for mistakes in the layout, at every scale.
         screen.picture(&format!("long-{page}"));
     }

@@ -434,7 +434,7 @@ fn a_computer_that_forgot_whom_to_trust_trusts_nobody() {
     for damaged in ["garbage = [", ""] {
         std::fs::write(&memory, damaged).unwrap();
         let error = desktop.secrets.access().unwrap_err().to_string();
-        assert!(error.contains("Move it away, and then let"), "{error}");
+        assert!(error.contains("Move it away, and then type in"), "{error}");
     }
 
     // Somebody else lets the desktop in, in a list of their own.

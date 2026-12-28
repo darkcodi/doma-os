@@ -273,16 +273,6 @@ impl App for Software {
                 let press = press.clone();
                 self.walk(&press, cx);
             }
-            (id, What::Change(Value::Bool(on))) => {
-                if let Some(computer) = view::computer_of(id) {
-                    model.tick(computer, *on);
-                }
-            }
-            (id, What::Activate) => {
-                if let Some(computer) = view::computer_of(id) {
-                    model.toggle(computer);
-                }
-            }
             _ => {}
         }
         self.carry_out(cx);

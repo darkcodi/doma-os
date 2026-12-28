@@ -120,8 +120,8 @@ pub enum Act {
     Connect,
     PickVersion(String),
 
-    /// `None` is a new computer.
-    PickComputer(Option<String>),
+    /// The computer in the setup whose place this one takes.
+    PickComputer(String),
     ComputerName(String),
     App {
         name: String,
@@ -320,7 +320,7 @@ pub struct Model {
     pub version: Option<String>,
     offer: Load<Offer>,
 
-    /// A computer from the profile, or `None` for a new one.
+    /// The computer in the owner's profile whose place this one takes. `None` if there is none in it.
     pub known: Option<String>,
     computer_name: Typed,
     without: BTreeSet<String>,
@@ -480,9 +480,10 @@ impl Model {
             Act::Connect => self.connect(out),
             Act::PickVersion(id) => self.pick_version(id, out),
 
-            Act::PickComputer(known) => {
-                let known = known.filter(|name| self.computer(name).is_some());
-                self.known = known;
+            Act::PickComputer(name) => {
+                if self.computer(&name).is_some() {
+                    self.known = Some(name);
+                }
             }
             Act::ComputerName(name) => self.computer_name.type_in(name),
             Act::App { name, wanted: true } => {
@@ -1046,7 +1047,9 @@ impl Model {
             .known
             .take()
             .filter(|name| self.computer(name).is_some());
-        self.known = known;
+        // One setup is for one computer, so this one takes the place of the one in it.
+        let first = || Some(self.offer()?.computers.first()?.name.clone());
+        self.known = known.or_else(first);
         self.suggest_names();
     }
 

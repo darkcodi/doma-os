@@ -38,7 +38,7 @@ Profiles from before go on working. Old names in shortcuts, such as `open = "fil
 - **Choosing where Doma comes from** in System Properties: official releases, the main branch, a fork or a folder. On 26 December the ThinkPad went from 0.1.0 to the main branch that way, with finished programs from GitHub.
 - **History,** there and back while the desktop runs. A version that doesn't start gives way to the one before.
 - **Getting everything back** from your private repository, in the installer or at the first sign-in: apps, settings, files, and secrets with the recovery key. It isn't in a release yet.
-- **Two computers with one profile,** encrypted files, letting in a third computer, and the recovery key.
+- **Encrypted files and the recovery key.**
 - **Installing** from an offline and from a lightweight image, with an encrypted disk, and a complete move to a new computer.
 - **Terminal,** Doma's own. It shows `vim`, `less`, `htop`, `git`, `tmux` and `cargo` as another terminal does, and stays open with a half-written line while the desktop is replaced. SSH was only tried within one computer, and an input method and a real laptop not at all.
 - **Third-party apps:** Firefox, GTK 4 apps and X11 apps, with file dialogs, notifications and sharing one window.
@@ -85,8 +85,8 @@ Two more tests failed now and then during the night, and nobody has found out wh
 | 25. Smooth while building | In part | Software, beside a build with Cargo and not an app that Nix installs. The compositor stayed within the budget in every frame: at most 3.9 ms of 4.1. In the slowest 1% of the frames, it and the app together took about 4.6 ms | |
 | 26. No creep | In part | A thousand rounds for each of ten windows. Memory, threads and files of the apps ended where they began. The compositor grew by about 4 MiB in 5,000 rounds, probably from fragmented memory. Welcome, the greeter, the lock screen and the prompt weren't part of it | |
 | 28. Everything comes back | In part | `crates/installer/tests/moving.rs` does it on files instead of disks. Nobody has repeated it on a whole system | |
-| 29. One profile, two computers | Passes | | `vm-two-computers` |
-| 30. Files that follow you | Passes | | `vm-two-computers` |
+| 29. A new installation takes the place of the computer in the setup | Passes with the real programs, without a machine | | `doma-profile-service`, test `restoring`, and `doma-installer`, test `moving` |
+| 30. Files that follow you | The same | | The same |
 
 ## The milestones
 
@@ -113,7 +113,6 @@ The first measurements, with a release build on a virtual screen of 5120 × 2160
 
 - **The hashes of the finished programs.** The entry `programs-main` on GitHub has programs since 26 December 2026, and `programs-releases` isn't there yet. `nix/programs.json` is written with the next pack, and has the sizes of the downloads from then on. Until then, computers have nothing to compare a download with, and they compile a version of Doma that nobody has packed without a word.
 - **A real Git host.** Pushing and getting changes used local servers without a sign-in. The search for updates has asked the real GitHub and NixOS once and found nothing newer, so installing an update was only tried with a made-up internet, although with the real programs of 0.2.1 (`vm-real-update`).
-- **A whole home folder with a busy program in it.** What changed after the review goes along as it is by then. But if a program writes to a file in the seconds or minutes in which Doma packs all of them, Doma stops and names the file. Close that program and try again. Nobody has put a whole home folder on a real drive yet.
 - **Final images.** The offline one, with Firefox and full compression, has 1.9 GB and is in the release. Nobody has installed it on a real computer yet.
 - **Other people's apps come at their versions.** Doma can't check whether that version of nixpkgs comes from NixOS, and the review says so.
 - **[An entry in the boot menu for each commit](FAST_CHANGES.md#a-commit-is-an-entry-in-the-boot-menu).** Today there is one for each system. A commit that only changes the wallpaper has none, and starting an earlier entry leaves the settings as they are.
@@ -146,7 +145,7 @@ On the [PC and the ThinkPad](DECISIONS.md#the-first-computers). The installer er
 5. Install, restart without the drive, and use it for a day. In a VM, the boot menu took about 25 seconds to appear, and nobody knows why.
 6. Speed: frame times, input delay and power. A virtual screen can't show them.
 7. Test 1: work on the desktop while two agents run.
-8. Push to your own Git host, and get the changes on the other computer.
+8. Push to your own Git host, and install a computer from it.
 9. The [menu before the start](ARCHITECTURE.md#how-a-computer-starts) on real firmware. Only a virtual machine has shown it, with every kind of trouble (`vm-boot-menu`). Look whether the picture fills the panel, whether `Space` opens it, and whether **Linux Boot Manager** is still in the `F12` menu.
 
 ## What the owner has to decide

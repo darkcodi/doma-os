@@ -8,12 +8,12 @@
 mod tests;
 
 use super::devices::system::System;
-use crate::desk::{Desk, Reach};
+use crate::desk::Desk;
 use crate::page::{Cx, Page, Watch};
 use crate::service::Fault;
 use crate::view;
 use doma_hardware::devices::{Device, Place, Pointing};
-use doma_profile::{Change, DOUBLE_CLICKS, SPEEDS, Scope, Setup, setting_for};
+use doma_profile::{Change, DOUBLE_CLICKS, SPEEDS, Setup};
 use doma_toolkit::{Event, View, ViewCx};
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -207,18 +207,11 @@ impl Mouse {
 
     // What a person does.
 
-    /// What depends on the device counts for this computer, and what the owner is used to for all of them. A computer that has a
-    /// value of its own for that keeps one.
     pub fn set(&mut self, key: &str, value: impl Serialize, desk: &Desk, cx: &mut Cx<Msg>) {
-        let is_here = setting_for(key).is_some_and(|setting| setting.scope == Scope::Host);
-        let reach = match is_here || desk.is_own(key) {
-            true => Reach::Here,
-            false => Reach::All,
-        };
         cx.apply(vec![Change::Set {
             key: key.into(),
             value: serde_json::to_value(value).unwrap_or_default(),
-            computers: desk.reach(reach),
+            computers: desk.this_computer(),
         }]);
     }
 

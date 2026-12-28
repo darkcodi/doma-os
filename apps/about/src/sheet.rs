@@ -115,15 +115,32 @@ fn name(about: &About, beside: &Beside) -> View {
     let is_new = !mine.is_empty() && !host.is_empty() && mine != host;
     let mut parts = vec![
         about_the_tab(
-            "computers",
-            "Your other computers find this one by its name. Your profile and History call it that, too.",
+            "computer",
+            "Other computers on the network find this one by its name. History calls it that, too.",
         ),
         form([
-            line("In your profile:", label("about.computer", mine.as_str())),
+            line(
+                "Computer name:",
+                row([
+                    text_field(ids::NAME, about.typed_name())
+                        .invalid(about.name_problem().is_some())
+                        .enabled(!mine.is_empty())
+                        .grow(),
+                    button(ids::RENAME, "Rename").enabled(about.can_rename()),
+                ])
+                .gap(8.0)
+                .grow(),
+            ),
             line("On the network:", label("about.host", host)),
         ])
         .label_width(Track::Is(110.0.into())),
     ];
+    parts.extend(about.name_problem().map(|problem| {
+        label("about.name-problem", plain(problem))
+            .wrapped()
+            .ink(Paint::Warn)
+            .margins(10.0, 0.0, 0.0, 0.0)
+    }));
     if is_new {
         let words = "The network gets the new name once that change is active.";
         parts.push(
@@ -132,14 +149,6 @@ fn name(about: &About, beside: &Beside) -> View {
                 .margins(10.0, 0.0, 0.0, 0.0),
         );
     }
-    parts.push(
-        row([
-            paragraph("To give it another name, or to see all of your computers:").grow(),
-            button(ids::RENAME, "Change…"),
-        ])
-        .gap(16.0)
-        .margins(20.0, 0.0, 0.0, 0.0),
-    );
     column(parts)
 }
 

@@ -310,13 +310,16 @@ fn at_the_computer(bench: &mut Bench) -> &mut Bench {
 #[test]
 fn a_new_computer_gets_a_name_and_may_leave_out_apps() {
     let mut bench = Bench::new();
-    at_the_computer(&mut bench);
+    // Nobody has been in this setup before.
+    let mut offer = fake::own();
+    offer.computers.clear();
+    bench
+        .say(Answer::Drive(Ok(fake::drive(offer))))
+        .settle()
+        .act(Act::Next);
+    assert_eq!(bench.model.known, None);
     assert_eq!(bench.model.computer_name(), "thinkpad-t460s");
-    for (name, part) in [
-        ("thinkpad", "in your profile already"),
-        ("", "Give"),
-        ("My PC", "Small letters"),
-    ] {
+    for (name, part) in [("", "Give"), ("My PC", "Small letters")] {
         bench.act(Act::ComputerName(name.into())).act(Act::Next);
         assert_eq!(bench.model.page(), Page::Computer);
         let problem = bench.model.computer_name_problem().unwrap();
@@ -345,11 +348,15 @@ fn a_new_computer_gets_a_name_and_may_leave_out_apps() {
 }
 
 #[test]
-fn a_computer_from_the_profile_gets_its_own_setup_back() {
+fn this_computer_takes_the_place_of_one_in_the_profile() {
     let mut bench = Bench::new();
-    at_the_computer(&mut bench).act(Act::PickComputer(Some("no-such-computer".into())));
-    assert_eq!(bench.model.known, None);
-    bench.act(Act::PickComputer(Some("desktop".into())));
+    at_the_computer(&mut bench);
+    assert_eq!(bench.model.known.as_deref(), Some("desktop"));
+    bench.act(Act::PickComputer("thinkpad".into()));
+    assert_eq!(bench.model.computer_name(), "thinkpad");
+    bench.act(Act::PickComputer("no-such-computer".into()));
+    assert_eq!(bench.model.computer_name(), "thinkpad", "nobody new");
+    bench.act(Act::PickComputer("desktop".into()));
     assert!(
         bench
             .model
@@ -376,7 +383,7 @@ fn a_computer_from_the_profile_gets_its_own_setup_back() {
 }
 
 #[test]
-fn secrets_open_with_the_recovery_key_or_later_with_a_code() {
+fn secrets_open_with_the_recovery_key_now_or_later() {
     let mut bench = Bench::new();
     at_the_computer(&mut bench)
         .act(Act::Next)
@@ -409,13 +416,10 @@ fn secrets_open_with_the_recovery_key_or_later_with_a_code() {
     bench.type_passphrase().act(Act::Install).act(Act::Yes);
     assert_eq!(bench.orders[0].recovery_key, None);
     bench.say(Answer::Installed(Ok(Installed {
-        code: Some("4821 0937 5566".into()),
+        locked: true,
         ..Installed::default()
     })));
-    assert_eq!(
-        bench.model.installed.as_ref().unwrap().code.as_deref(),
-        Some("4821 0937 5566")
-    );
+    assert!(bench.model.installed.as_ref().unwrap().locked);
 }
 
 #[test]
@@ -806,15 +810,18 @@ fn what_goes_to_the_repository_is_named_before_it_goes() {
     let mut bench = Bench::new();
     up_to_confirm_from_the_repository(&mut bench);
     let pushed = |bench: &Bench| bench.model.pushed_version();
-    assert_eq!(pushed(&bench).as_deref(), Some("Add thinkpad-t460s"));
+    assert_eq!(
+        pushed(&bench).as_deref(),
+        Some("Install Doma on desktop again")
+    );
     bench.act(Act::Push(false));
     assert_eq!(pushed(&bench), None);
     bench
         .act(Act::Push(true))
-        .act(Act::PickComputer(Some("desktop".into())));
+        .act(Act::PickComputer("thinkpad".into()));
     assert_eq!(
         pushed(&bench).as_deref(),
-        Some("Install Doma on desktop again")
+        Some("Install Doma on thinkpad again")
     );
     bench.act(Act::Source(Source::Drive));
     assert_eq!(pushed(&bench), None);
@@ -970,6 +977,26 @@ mod keyboard {
     }
 
     #[test]
+    fn with_one_computer_in_it_the_layout_is_from_the_repository() {
+        let mut bench = Bench::new();
+        bench.sees_keyboard = true;
+        let mut own = fake::own();
+        own.computers.truncate(1);
+        own.layouts = "de,us".into();
+        own.computers[0].layouts = "de,us".into();
+        bench.settle().act(Act::Source(Source::Repository));
+        bench.act(Act::Next).hear(network(true));
+        bench.act(Act::Next);
+        bench.act(Act::Address("git@host:me/profile".into()));
+        bench.act(Act::Connect);
+        bench.say(Answer::Versions(Ok(fake::versions())));
+        bench.say(Answer::Offer(Ok(own)));
+        assert_eq!(bench.model.known.as_deref(), Some("desktop"));
+        let notice = bench.model.notice().unwrap().text;
+        assert!(notice.ends_with("as in your repository."), "{notice}");
+    }
+
+    #[test]
     fn the_repository_brings_its_own_and_says_so() {
         let mut bench = Bench::new();
         bench.sees_keyboard = true;
@@ -983,14 +1010,14 @@ mod keyboard {
         bench.say(Answer::Versions(Ok(fake::versions())));
         let mut own = fake::own();
         own.layouts = "de,us".into();
-        own.computers[0].layouts = "gb".into();
-        own.computers[1].layouts = "de,us".into();
+        own.computers[0].layouts = "de,us".into();
+        own.computers[1].layouts = "gb".into();
         bench.say(Answer::Offer(Ok(own)));
         assert_eq!(bench.typed_with, ["fr", "de,us"]);
         let notice = bench.model.notice().unwrap();
         assert_eq!(
             notice.text,
-            "The keyboard layout is German from now on, as in your repository."
+            "The keyboard layout is German from now on, as in desktop."
         );
         // The page shows it, and the way on leads back here.
         bench.act(Act::Go(notice.about.unwrap()));
@@ -1002,12 +1029,12 @@ mod keyboard {
         // One of the computers has another one.
         bench
             .act(Act::Next)
-            .act(Act::PickComputer(Some("desktop".into())));
+            .act(Act::PickComputer("thinkpad".into()));
         assert_eq!(bench.typed_with.last().unwrap(), "gb");
         let notice = bench.model.notice().unwrap().text;
-        assert!(notice.ends_with("as in desktop."), "{notice}");
+        assert!(notice.ends_with("as in thinkpad."), "{notice}");
         // The owner has the last word, and the other layouts of the profile stay.
-        bench.act(Act::PickComputer(None));
+        bench.act(Act::PickComputer("desktop".into()));
         bench.act(Act::Go(Page::Keyboard));
         bench.act(Act::Layout(layout("fr")));
         assert_eq!(bench.typed_with.last().unwrap(), "fr,us");

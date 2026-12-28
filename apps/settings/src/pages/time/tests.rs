@@ -197,27 +197,6 @@ fn a_computer_that_doesnt_follow_is_noticed() {
 }
 
 #[test]
-fn a_laptop_on_a_trip_has_a_zone_of_its_own() {
-    let mut test = Test::new();
-    test.on(|page, desk, cx| page.count_for(Reach::Here, desk, cx));
-    test.choose("tokyo");
-    let file = |test: &Test, name: &str| test.bench.fake.file(name);
-    assert!(file(&test, "hosts/desktop/doma.toml").contains("Asia/Tokyo"));
-    assert!(file(&test, "doma.toml").contains("Europe/Berlin"));
-    // It says so also after Control Panel was closed.
-    let reach = |test: &Test| test.see(|page, desk| page.scope.reach(desk));
-    assert_eq!(reach(&test), Reach::Here);
-    test.on(|page, desk, cx| page.same_as_others(desk, cx));
-    assert_eq!(reach(&test), Reach::All);
-    assert_eq!(test.shown().1, "14:05");
-    test.on(|page, desk, cx| page.count_for(Reach::Here, desk, cx));
-    test.choose("tokyo");
-    test.on(|page, desk, cx| page.count_for(Reach::All, desk, cx));
-    assert!(file(&test, "doma.toml").contains("Asia/Tokyo"));
-    assert!(!file(&test, "hosts/desktop/doma.toml").contains("Tokyo"));
-}
-
-#[test]
 fn the_calendar_turns_without_setting_the_clock() {
     let mut test = Test::new();
     test.by_hand();

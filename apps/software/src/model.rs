@@ -78,36 +78,17 @@ pub struct DialogView {
     /// The name of the icon it shows.
     pub icon: String,
     pub heading: String,
-    pub computers: Vec<Tick>,
     /// Said more quietly, below.
     pub more: Vec<String>,
     pub confirm: &'static str,
     pub can_confirm: bool,
 }
 
-/// One computer in the question.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub struct Tick {
-    pub computer: String,
-    pub on: bool,
-    /// It has the app already, so there is nothing to decide.
-    #[serde(default)]
-    pub fixed: bool,
-    #[serde(default)]
-    pub note: String,
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", tag = "ask")]
 enum Dialog {
-    Install {
-        app: String,
-        ticks: Vec<Tick>,
-    },
     Remove {
         app: String,
-        ticks: Vec<Tick>,
     },
     /// The owner is looking at an earlier version. Changing something means keeping it.
     Keep {
@@ -116,14 +97,12 @@ enum Dialog {
     },
 }
 
-/// What the owner has decided, for these computers.
+/// What the owner has decided.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 struct Intent {
     app: String,
     install: bool,
-    /// Empty if there is only one.
-    computers: Vec<String>,
 }
 
 /// What is kept while the app isn't running. Every field can be missing, and unknown ones are ignored.
@@ -142,8 +121,6 @@ struct Saved {
 #[derive(Debug, Clone, PartialEq)]
 enum Standing {
     Absent,
-    /// On these other computers only.
-    Elsewhere(Vec<String>),
     Installed,
     /// On its way in, or out.
     Going {
@@ -371,9 +348,8 @@ impl Model {
         let Some(state) = self.work.state() else {
             return Vec::new();
         };
-        let names = state.apps.keys().chain(&state.setup.software.apps);
         let mut apps: BTreeMap<(String, String), ()> = BTreeMap::new();
-        for name in names {
+        for name in &state.setup.software.apps {
             let app = self.app(name);
             let text = format!("{} {} {name}", app.title, app.summary).to_lowercase();
             if words.split(' ').all(|word| text.contains(word)) {
@@ -592,19 +568,6 @@ impl Model {
         Some(self.app_in(self.at?)?.name)
     }
 
-    fn several(&self) -> bool {
-        self.work.computers().len() > 1
-    }
-
-    /// The computers that have an app in the profile, this one first.
-    fn places(&self, app: &str) -> Vec<String> {
-        let Some(has) = self.work.state().and_then(|state| state.apps.get(app)) else {
-            return Vec::new();
-        };
-        let all = self.work.computers();
-        all.into_iter().filter(|name| has.contains(name)).collect()
-    }
-
     fn standing(&self, app: &str) -> Standing {
         let Some(state) = self.work.state() else {
             return Standing::Absent;
@@ -616,10 +579,7 @@ impl Model {
                 state: pending.state,
             },
             None if here => Standing::Installed,
-            None => match self.places(app) {
-                places if places.is_empty() => Standing::Absent,
-                places => Standing::Elsewhere(places),
-            },
+            None => Standing::Absent,
         }
     }
 
@@ -627,14 +587,8 @@ impl Model {
     pub fn detail(&self) -> Option<Detail> {
         let app = self.app_in(self.at?)?;
         let standing = self.standing(&app.name);
-        let places = self.places(&app.name);
         let here = matches!(&standing, Standing::Installed)
             || matches!(&standing, Standing::Going { removing, .. } if !removing);
-        let everywhere = if self.several() {
-            places.len() == self.work.computers().len()
-        } else {
-            here
-        };
         let free = self.work.is_free();
         let trial = self.trials.get(&app.name);
         let open =
@@ -648,27 +602,24 @@ impl Model {
                 enabled: self.work.is_there() && trial.is_none(),
                 default: false,
             },
-            install: (!everywhere).then_some(Button {
+            install: (!here).then_some(Button {
                 enabled: free,
-                default: !here && open.is_none(),
+                default: open.is_none(),
             }),
-            remove: (here || !places.is_empty()).then_some(Button {
+            remove: here.then_some(Button {
                 enabled: free,
                 default: false,
             }),
             open,
-            facts: self.facts(&app, &places),
-            going: self
-                .work
-                .going(&key(&app.name))
-                .or_else(|| self.on_its_way(&app.name)),
+            facts: self.facts(&app),
+            going: self.work.going(&key(&app.name)),
             trial: trial.map(|trial| self.trial(&app, trial)),
             trouble: self.work.trouble(&key(&app.name)).map(Into::into),
             app,
         })
     }
 
-    fn facts(&self, app: &App, places: &[String]) -> Vec<(&'static str, String)> {
+    fn facts(&self, app: &App) -> Vec<(&'static str, String)> {
         let mut facts = Vec::new();
         let mut fact = |name, value: Option<String>| {
             if let Some(value) = value.filter(|value| !value.is_empty()) {
@@ -692,9 +643,6 @@ impl Model {
                 "License",
                 Some("Unfree. It limits what you may do with the app".into()),
             );
-        }
-        if self.several() {
-            fact("On", Some(and(places)));
         }
         facts
     }
@@ -727,25 +675,6 @@ impl Model {
                 .and_then(|job| job.percent),
             can_cancel: !open && trial.job.is_some(),
         }
-    }
-
-    /// Other computers get a change only once it is in the repository.
-    fn on_its_way(&self, app: &str) -> Option<Going> {
-        let mut uncommitted = self.work.state()?.status.uncommitted.iter();
-        let change = uncommitted.find(|change| change.difference.key == key(app))?;
-        let mut others = change.difference.computers.clone();
-        if others.is_empty() {
-            others = self.places(app);
-        }
-        others.retain(|name| !self.work.is_this_one(name));
-        if others.is_empty() {
-            return None;
-        }
-        let gets = if others.len() == 1 { "gets" } else { "get" };
-        Some(Going::Note(format!(
-            "Commit and push it in Your changes. {} {gets} it with the next Get changes.",
-            and(&others)
-        )))
     }
 }
 
@@ -780,39 +709,15 @@ impl Model {
         self.out.push(Effect::Ask(Ask::Open("about".into())));
     }
 
-    /// Installs the selected app, after the question which computers if there are several.
+    /// Installs the selected app.
     pub fn install(&mut self) {
         let Some(detail) = self.detail() else { return };
         if !detail.install.is_some_and(|button| button.enabled) {
             return;
         }
-        let app = detail.app.name;
-        if !self.several() {
-            return self.decide(Intent {
-                app,
-                install: true,
-                computers: Vec::new(),
-            });
-        }
-        let has = self.places(&app);
-        let ticks = self.work.computers().into_iter().map(|computer| {
-            let fixed = has.contains(&computer);
-            Tick {
-                on: true,
-                fixed,
-                note: if fixed {
-                    "Has it already".into()
-                } else if self.work.is_this_one(&computer) {
-                    "This one".into()
-                } else {
-                    "Arrives when it gets the changes".into()
-                },
-                computer,
-            }
-        });
-        self.dialog = Some(Dialog::Install {
-            app,
-            ticks: ticks.collect(),
+        self.decide(Intent {
+            app: detail.app.name,
+            install: true,
         });
     }
 
@@ -822,87 +727,30 @@ impl Model {
         if !detail.remove.is_some_and(|button| button.enabled) {
             return;
         }
-        let app = detail.app.name;
-        let ticks: Vec<Tick> = if self.several() {
-            let places = self.places(&app).into_iter();
-            places
-                .map(|computer| Tick {
-                    on: true,
-                    fixed: false,
-                    note: if self.work.is_this_one(&computer) {
-                        "This one".into()
-                    } else {
-                        "Goes when it gets the changes".into()
-                    },
-                    computer,
-                })
-                .collect()
-        } else {
-            Vec::new()
-        };
-        self.dialog = Some(Dialog::Remove { app, ticks });
+        self.dialog = Some(Dialog::Remove {
+            app: detail.app.name,
+        });
     }
 
     pub fn dialog(&self) -> Option<DialogView> {
         Some(match self.dialog.as_ref()? {
-            Dialog::Install { app, ticks } => {
-                let app = self.app(app);
-                let mut more = Vec::new();
-                if app.insecure {
-                    more.push(format!(
-                        "{} has known security holes that nobody has fixed.",
-                        app.title
-                    ));
-                }
-                if app.unfree {
-                    more.push(format!(
-                        "{} is unfree software. Its license limits what you may do with it.",
-                        app.title
-                    ));
-                }
-                DialogView {
-                    title: format!("Install {}", app.title),
-                    icon: app.icon().into(),
-                    heading: "On which computers?".into(),
-                    computers: ticks.clone(),
-                    more,
-                    confirm: "Install",
-                    can_confirm: ticks.iter().any(|tick| tick.on && !tick.fixed),
-                }
-            }
-            Dialog::Remove { app, ticks } => {
+            Dialog::Remove { app } => {
                 let app = self.app(app);
                 let mut more =
                     vec!["Your files stay. The version before this one stays in History.".into()];
                 let gone = self.shortcuts_of(&app.name);
-                let here = ticks.is_empty()
-                    || ticks
-                        .iter()
-                        .any(|t| t.on && self.work.is_this_one(&t.computer));
-                if here && !gone.is_empty() {
+                if !gone.is_empty() {
                     let gone: Vec<String> = gone.iter().map(|k| keys(k)).collect();
                     let goes = if gone.len() == 1 { "goes" } else { "go" };
                     more.push(format!("{} {goes} with it.", and(&gone)));
                 }
                 DialogView {
                     title: format!("Remove {}", app.title),
-                    heading: if ticks.len() > 1 {
-                        "From which computers?".into()
-                    } else if let [only] = ticks.as_slice() {
-                        format!("Remove {} from {}?", app.title, only.computer)
-                    } else {
-                        format!("Remove {}?", app.title)
-                    },
-                    // With one computer there is nothing to tick.
-                    computers: if ticks.len() > 1 {
-                        ticks.clone()
-                    } else {
-                        Vec::new()
-                    },
+                    heading: format!("Remove {}?", app.title),
                     icon: app.icon().into(),
                     more,
                     confirm: "Remove",
-                    can_confirm: ticks.is_empty() || ticks.iter().any(|tick| tick.on),
+                    can_confirm: true,
                 }
             }
             Dialog::Keep { version, .. } => {
@@ -911,35 +759,12 @@ impl Model {
                     title: "Keep this version?".into(),
                     icon: "question".into(),
                     heading,
-                    computers: Vec::new(),
                     more: vec![more.into()],
                     confirm: "Keep this version",
                     can_confirm: self.work.is_free(),
                 }
             }
         })
-    }
-
-    pub fn tick(&mut self, computer: &str, on: bool) {
-        if let Some(Dialog::Install { ticks, .. } | Dialog::Remove { ticks, .. }) = &mut self.dialog
-        {
-            for tick in ticks
-                .iter_mut()
-                .filter(|t| t.computer == computer && !t.fixed)
-            {
-                tick.on = on;
-            }
-        }
-    }
-
-    pub fn toggle(&mut self, computer: &str) {
-        let ticks = self
-            .dialog()
-            .map(|dialog| dialog.computers)
-            .unwrap_or_default();
-        if let Some(tick) = ticks.iter().find(|tick| tick.computer == computer) {
-            self.tick(computer, !tick.on);
-        }
     }
 
     pub fn dismiss(&mut self) {
@@ -951,23 +776,10 @@ impl Model {
             return;
         }
         match self.dialog.take() {
-            Some(Dialog::Install { app, ticks }) => {
-                // With those that have it already, so that an app for all of them stands in one place in the profile.
-                let on = ticks.into_iter().filter(|tick| tick.on);
-                self.decide(Intent {
-                    app,
-                    install: true,
-                    computers: on.map(|tick| tick.computer).collect(),
-                });
-            }
-            Some(Dialog::Remove { app, ticks }) => {
-                let on = ticks.into_iter().filter(|tick| tick.on);
-                self.decide(Intent {
-                    app,
-                    install: false,
-                    computers: on.map(|tick| tick.computer).collect(),
-                });
-            }
+            Some(Dialog::Remove { app }) => self.decide(Intent {
+                app,
+                install: false,
+            }),
             Some(Dialog::Keep { then, .. }) => {
                 self.work.begin(
                     &key(&then.app),
@@ -994,16 +806,8 @@ impl Model {
 
     fn apply(&mut self, intent: &Intent) {
         let app = intent.app.clone();
-        let computers = match intent.computers.as_slice() {
-            [] => Computers::All,
-            names => Computers::Only(names.to_vec()),
-        };
-        // Another computer builds its own system.
-        let here = intent.computers.is_empty()
-            || intent
-                .computers
-                .iter()
-                .any(|name| self.work.is_this_one(name));
+        // One setup is for one computer, and the profile service knows its place in the files.
+        let computers = Computers::All;
         let mut changes = Vec::new();
         if intent.install {
             changes.push(Change::AddApp { app, computers });
@@ -1012,14 +816,12 @@ impl Model {
                 app: app.clone(),
                 computers: computers.clone(),
             });
-            // A shortcut to an app that is gone does nothing. Those of other computers aren't known here.
-            if here {
-                let shortcuts = self.shortcuts_of(&app).into_iter();
-                changes.extend(shortcuts.map(|keys| Change::RemoveShortcut {
-                    keys,
-                    computers: computers.clone(),
-                }));
-            }
+            // A shortcut to an app that is gone does nothing.
+            let shortcuts = self.shortcuts_of(&app).into_iter();
+            changes.extend(shortcuts.map(|keys| Change::RemoveShortcut {
+                keys,
+                computers: computers.clone(),
+            }));
         }
         let text = if intent.install {
             "Adding it to your profile"
@@ -1027,7 +829,7 @@ impl Model {
             "Taking it out of your profile"
         };
         self.work
-            .begin(&key(&intent.app), text, Ask::Apply(changes), here);
+            .begin(&key(&intent.app), text, Ask::Apply(changes), true);
     }
 
     fn shortcuts_of(&self, app: &str) -> Vec<String> {
@@ -1056,11 +858,7 @@ impl Model {
         let Standing::Going { removing, .. } = self.standing(&app) else {
             return;
         };
-        let here = self.work.computers().into_iter().next();
-        let computers = match here.filter(|_| self.several()) {
-            Some(here) => Computers::Only(vec![here]),
-            None => Computers::All,
-        };
+        let computers = Computers::All;
         let key = key(&app);
         let opposite = if removing {
             Change::AddApp { app, computers }
@@ -1100,7 +898,6 @@ fn summary(app: &App, standing: &Standing) -> String {
 fn label(standing: &Standing) -> String {
     match standing {
         Standing::Absent => String::new(),
-        Standing::Elsewhere(places) => format!("On {}", and(places)),
         Standing::Installed => "Installed".into(),
         Standing::Going { removing, state } => match state {
             PendingState::Failed => "Build failed",

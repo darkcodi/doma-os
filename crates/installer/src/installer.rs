@@ -95,8 +95,8 @@ pub struct Order {
     /// Encrypts the disk. `None` for a plan without encryption.
     pub passphrase: Option<Secret>,
     pub recovery_key: Option<Secret>,
-    /// Push the new computer to the owner's repository, so that another one can let it in. Only for
-    /// [`Desktop::Repository`].
+    /// Push the installation to the owner's repository, which then knows the hardware and the key of this computer. Only
+    /// for [`Desktop::Repository`].
     pub push: bool,
 }
 
@@ -110,9 +110,8 @@ pub struct Confirmed {
 /// How it ended.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Installed {
-    /// The code to compare when another computer lets this one read the secrets. `None` if they are open, or there are
-    /// none.
-    pub code: Option<String>,
+    /// The passwords and encrypted files stay locked until the owner types in the recovery key.
+    pub locked: bool,
     /// Files that weren't copied, because another one has the same name.
     pub skipped: Vec<String>,
     /// Other things that the owner should know. Doma works all the same.
@@ -589,8 +588,7 @@ impl Installer {
         installed.skipped = std::mem::take(&mut home.skipped);
         job.check()?;
 
-        // The other computers hear of this one only when it is as good as done. An attempt that fails throws its key away,
-        // and nobody could tell which of the two in the repository to let in.
+        // The repository hears of this only when it is as good as done. An attempt that fails throws its key away.
         self.push(order, &home, &mut installed, job);
         let job = &job.to_the_end();
         give_to(home.kept(), places.owner)?;
@@ -603,8 +601,8 @@ impl Installer {
         Ok(installed)
     }
 
-    /// Makes the key of this computer, and lets it in with the recovery key, or asks another computer to do that. Still
-    /// in memory, so that a wrong recovery key is noticed while the disk is whole.
+    /// Makes the key of this computer, and lets it in with the recovery key, in place of the computer before it. Still in
+    /// memory, so that a wrong recovery key is noticed while the disk is whole.
     ///
     /// Returns the folder with the passwords that the system opens when it starts, such as those for Wi-Fi. They stay
     /// encrypted.
@@ -629,11 +627,8 @@ impl Installer {
             Some(key) => {
                 secrets.recover(computer, &RecoveryKey::parse(key.expose())?)?;
             }
-            // Doma works without them, and another computer can open them later.
-            None => match secrets.ask(computer) {
-                Ok(asking) => installed.code = Some(asking.code),
-                Err(error) => installed.notes.push(error.to_string()),
-            },
+            // Doma works without them, and the key opens them later, too.
+            None => installed.locked = true,
         }
         let folder = self.places.work.join("passwords");
         let _ = std::fs::remove_dir_all(&folder);
@@ -747,7 +742,7 @@ impl Installer {
         Ok(())
     }
 
-    /// Tells the other computers. This one works without that, so nothing that happens here stops the installation.
+    /// Puts the installation into the repository. This computer works without that, so nothing that happens here stops the installation.
     fn push(&self, order: &Order, home: &Home, installed: &mut Installed, job: &Job) {
         if !order.push || !matches!(order.wanted.desktop, Desktop::Repository { .. }) {
             return;
@@ -758,7 +753,7 @@ impl Installer {
             installed.notes.push(note.into());
             return;
         };
-        job.say("Telling your other computers");
+        job.say("Putting this computer into your repository");
         let pushed = self
             .repository(order, "Doma", home)
             .and_then(|repository| Ok(repository.push(address, &job.git)?));
@@ -768,9 +763,9 @@ impl Installer {
                 "Your repository has newer versions. Get the changes after the restart, then push."
                     .into(),
             ),
-            Err(error) if error.is_cancelled() => {
-                Some("Your other computers don't know this one yet. Push after the restart.".into())
-            }
+            Err(error) if error.is_cancelled() => Some(
+                "This installation isn't in your repository yet. Push after the restart.".into(),
+            ),
             Err(error) => Some(error.message),
         });
     }

@@ -12,7 +12,7 @@ use crate::page::{Cx, WINDOW};
 use crate::pages::devices::arrange::Towards;
 use crate::pages::devices::displays::{self, Choice, Details, Displays, Night, Picture};
 use crate::pages::devices::displays_page::{DisplaysPage, Msg};
-use crate::view::parts::{self, warning};
+use crate::view::parts::warning;
 
 /// The key of the window **New display layout**.
 pub const LAYOUT: &str = "display.layout";
@@ -23,7 +23,7 @@ const SECOND: f32 = 84.0;
 const HOURS: f32 = 168.0;
 const SEVERAL: f32 = 260.0;
 
-pub(crate) fn view(page: &DisplaysPage, tab: usize, desk: &Desk, cx: &ViewCx) -> View {
+pub(crate) fn view(page: &DisplaysPage, tab: usize, cx: &ViewCx) -> View {
     let model = &page.model;
     let trouble = model.trouble().map(|trouble| {
         let mut line = vec![warning(displays::TROUBLE, &trouble.text).grow()];
@@ -33,8 +33,7 @@ pub(crate) fn view(page: &DisplaysPage, tab: usize, desk: &Desk, cx: &ViewCx) ->
         row(line).gap(8.0)
     });
     if tab == 1 {
-        let scope = parts::scope("night-light", &page.scope, desk);
-        return column([night(model, scope)].into_iter().chain(trouble));
+        return column([night(model)].into_iter().chain(trouble));
     }
     let sizes = &cx.look().size;
     let plane = (sizes.sheets.display[0], sizes.settings.desk_plan);
@@ -146,7 +145,7 @@ fn menu(choice: Choice, width: f32) -> View {
         .width(width)
 }
 
-fn night(model: &Displays, scope: Option<View>) -> View {
+fn night(model: &Displays) -> View {
     let night = model.night();
     let choices = Night::ALL.map(|choice| {
         radio(choice.id(), choice.text(), night == Some(choice))
@@ -167,13 +166,9 @@ fn night(model: &Displays, scope: Option<View>) -> View {
         .justify(Justify::Between)
         .gap(12.0)
         .height(21.0);
-    group(
-        "settings.night-light.box",
-        "Night light",
-        [first].into_iter().chain(scope),
-    )
-    .gap(7.0)
-    .paddings(14.0, 12.0, 10.0, 12.0)
+    group("settings.night-light.box", "Night light", [first])
+        .gap(7.0)
+        .paddings(14.0, 12.0, 10.0, 12.0)
 }
 
 /// The window that asks whether the layout stays, while one is on trial.
@@ -223,9 +218,6 @@ pub(crate) fn event(page: &mut DisplaysPage, event: &Event, desk: &Desk, cx: &mu
     if let Some(screen) = number(&event.id) {
         return on_screen(page, screen, &event.what, desk, cx);
     }
-    if let Some(reach) = parts::scope_choice(&event.id, &event.what) {
-        return page.choose_reach(reach, desk, cx);
-    }
     if let Some(night) = Night::ALL.iter().find(|night| night.id() == event.id) {
         if matches!(event.what, What::Change(_)) {
             page.act(desk, cx, |displays| displays.set_night(*night));
@@ -240,7 +232,6 @@ pub(crate) fn event(page: &mut DisplaysPage, event: &Event, desk: &Desk, cx: &mu
         (displays::TURN_OFF, What::Activate) => page.act(desk, cx, |page| page.turn(false)),
         (displays::SAVE, What::Activate) => page.act(desk, cx, Displays::save_again),
         (displays::AGAIN, What::Activate) => page.again(cx),
-        ("settings.same-as-others", What::Activate) => page.same_as_others(desk, cx),
         _ => {}
     }
 }

@@ -158,7 +158,7 @@ async fn leads_to_the_recovery_key_if_there_is_none() {
     bench.settle();
     assert_eq!(
         bench.fake.sent("open"),
-        ["settings doma:settings/computers/recovery-key"]
+        ["settings doma:settings/users/recovery-key"]
     );
 }
 

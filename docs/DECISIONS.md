@@ -44,7 +44,7 @@ New questions go here, with a recommendation and the milestone that needs an ans
 | **What was called Updates is Doma Update,** as Windows has Windows Update. The command and the ID stay `updates`. The owner decided it on 27 December 2026 | [Design](DESIGN.md#doma-update) |
 | **Doma Update is one look and one button:** a large sign, a sentence, what is new, and **Install**, which does everything up to the end. The list folds out below it. The owner chose it on 27 December 2026 over a page like the web site of Windows Update, an assistant with one question at a time, and a list to choose from like Add/Remove Programs | [Design](DESIGN.md#doma-update) |
 | **The icon of Doma Update is a house between two arrows.** The owner chose it on 27 December 2026 over a globe with Doma's houses and over houses with a green arrow | [Design](DESIGN.md#doma-update) |
-| **Open with is in the menu of a file, once or for always.** A choice for always is in the profile, one line for each kind of file, so that it reaches the owner's other computers. The owner chose both on 27 December 2026 | [Design](DESIGN.md#explorer), [Profiles](PROFILES.md#which-app-opens-a-file) |
+| **Open with is in the menu of a file, once or for always.** A choice for always is in the profile, one line for each kind of file, so that it is there again after a new installation. The owner chose both on 27 December 2026 | [Design](DESIGN.md#explorer), [Profiles](PROFILES.md#which-app-opens-a-file) |
 | **Explorer extracts archives, and compresses to ZIP.** It has Extract here, Extract to and Compress in the menu. An archive isn't shown as a folder, because that is slow and confusing. No RAR, and no passwords for new archives. The owner agreed to that on 27 December 2026, and what a double-click does is proposed | [Design](DESIGN.md#explorer) |
 | **Only temporary items have a mark,** a small clock on the icon. What is kept looks normal, and both stand in one list without zones or shading. The owner decided it on 26 December 2026 | [Design](DESIGN.md#explorer) |
 | Everything is set in the free Tahoma, with the pixel letters that the font brings along. The terminal and code have IBM Plex Mono. Both fonts keep their own licenses, the LGPL and the OFL, which are beside them | [Fonts](../crates/look/assets/fonts/README.md) |
@@ -148,9 +148,8 @@ New questions go here, with a recommendation and the milestone that needs an ans
 | Where every byte costs, nothing happens without a click | [Architecture](ARCHITECTURE.md#what-a-check-for-updates-asks) |
 | A profile is TOML and holds no code. One Rust service checks and edits it for the GUI and the command line, and Doma generates the Nix code that reads it | [Below](#no-code-in-a-profile) |
 | Everything you set up is in the profile. Only what has to be installed goes through a build. Small settings, such as the wallpaper, shortcuts and kept folders, are read straight from the file | [Below](#small-settings-skip-the-build) |
-| One profile can hold several computers. They have everything in common by default, and each can have its own apps, settings and overrides. Whoever wants to keep computers apart gives each a repository of its own | [Profiles](PROFILES.md#several-computers) |
-| Installing an app asks which of the owner's computers should have it | [Design](DESIGN.md#software) |
-| Changes from another computer arrive when the owner chooses **Get changes**. If both changed the same setting, Doma asks | [Architecture](ARCHITECTURE.md#getting-changes-from-your-other-computers) |
+| One setup is for one computer. The owner decided that on 28 December 2026. A new installation from a repository takes the place of the computer in it, and whoever has two computers gives each a repository of its own. The format of the files still knows several until a later version | [Profiles](PROFILES.md#one-setup-for-one-computer) |
+| Changes from the repository arrive when the owner chooses **Get changes**. If the same setting was changed here and there, Doma asks | [Architecture](ARCHITECTURE.md#getting-changes-from-your-repository) |
 | Wi-Fi and Bluetooth stay on or off as they were turned last, whether in Doma, with a key or by another program. The computer remembers that and not the profile, because it belongs to this place and moment. The owner asked for it on 26 December 2026 | [Design](DESIGN.md#control-panel) |
 | The root filesystem is reset at every boot. Only chosen folders survive. The previous roots stay for 7 days, and Control Panel can change that | [Below](#how-the-root-is-reset) |
 | A new profile keeps personal folders and app data, through entries you can see. App data is kept without an entry, too, unless you say that it may go | [Profiles](PROFILES.md#what-a-new-profile-keeps) |
@@ -261,7 +260,7 @@ So a profile holds TOML, assets and a `flake.lock`. Doma generates the small fla
 
 ### One private repository
 
-Your profile repository gets every commit. It holds your setup, your included files, your encrypted secrets and the whole history, so nobody else should see it. Any Git host will do, and Doma doesn't have to run a service.
+Your profile repository gets every commit. It holds your setup, your hardware, your included files, your encrypted secrets and the whole history, so nobody else should see it. Any Git host will do, and Doma doesn't have to run a service.
 
 Versions 0.1 and 0.2 could also have a second, public repository for what somebody wanted to share. A profile that still names one loads as before, and Doma passes over the line.
 
@@ -303,9 +302,9 @@ These details needed a first value before anyone could write code. Nobody has re
 | That a profile only says whether Tailscale is on and whether other devices may connect. Everything else about it stays with the computer | [Profiles](PROFILES.md#an-example) |
 | How a profile is split into several files | [Profiles](PROFILES.md#imports-and-assets) |
 | That a snapshot is for one computer, and leaves out its hardware settings | [Profiles](PROFILES.md#snapshots) |
-| A folder for every computer in the profile, and the rules for putting files together | [Profiles](PROFILES.md#several-computers) |
-| That all computers are ticked at first when you install an app, and **Only on this computer** in Control Panel | [Design](DESIGN.md#software) |
-| When Doma looks for changes from other computers, the steps for getting them, and doing so without a click | [Architecture](ARCHITECTURE.md#getting-changes-from-your-other-computers) |
+| A folder for the computer in the profile, and the rules for putting files together | [Profiles](PROFILES.md#one-setup-for-one-computer) |
+| When Doma looks for changes in the repository, the steps for getting them, and doing so without a click | [Architecture](ARCHITECTURE.md#getting-changes-from-your-repository) |
+| That a computer whose place was taken gets nothing more from the repository, and that Doma notices it by the disks | [Architecture](ARCHITECTURE.md#getting-changes-from-your-repository) |
 | Encrypting secrets again when a computer leaves the profile | [Security](SECURITY.md#secrets) |
 | That the folders in the Start menu are in the profile, with one entry for each app that isn't where Doma puts it | [Profiles](PROFILES.md#the-start-menu) |
 | The key `[open-with]`, one line for each MIME type, and a list of its own for other programs | [Profiles](PROFILES.md#which-app-opens-a-file) |

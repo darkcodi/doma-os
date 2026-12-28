@@ -32,9 +32,9 @@ pub fn merge_toml(
     ours: &str,
     theirs: &str,
 ) -> Result<(String, Vec<Conflict>), Problem> {
-    let base = read(file, base, "the last version that both computers had")?;
+    let base = read(file, base, "the last version that both sides had")?;
     let ours = read(file, ours, "this version")?;
-    let theirs = read(file, theirs, "the version from the other computer")?;
+    let theirs = read(file, theirs, "the version in the repository")?;
     if ours == theirs || theirs == base {
         return Ok((ours.into_string(), Vec::new()));
     }

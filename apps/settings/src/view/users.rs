@@ -1,9 +1,10 @@
 //! Users and Passwords, with the windows for a picture and for another password.
 
-use super::{chooser, parts, users_photo};
+use super::{chooser, recovery, users_photo};
 use crate::desk::Desk;
 use crate::page::{Cx, WINDOW};
 use crate::pages::users::password::{Field, Password, State, Wrong, how_good};
+use crate::pages::users::recovery::RECOVERY;
 use crate::pages::users::{
     CHANGE_PASSWORD, CHANGE_PICTURE, FILE, Msg, NAME, PASSWORD, PICTURE, Users,
 };
@@ -20,6 +21,7 @@ use doma_toolkit::{
     icon, in_the_middle, label, line, paragraph, progress, row, separator, spacer, stack, text,
     text_field,
 };
+use zeroize::Zeroizing;
 
 const SHOW: &str = "settings.users.show";
 const OK: &str = "settings.users.ok";
@@ -83,19 +85,16 @@ pub fn view(page: &Users, desk: &Desk, cx: &ViewCx) -> View {
     ])
     .gap(12.0)
     .align(Align::Center);
-    column(
-        [
-            head,
-            group("settings.users.you", "You", [you]),
-            group(
-                "settings.users.of",
-                format!("Password for {}", page.called(desk)),
-                [password],
-            ),
-        ]
-        .into_iter()
-        .chain(parts::scope("users", &page.scope, desk)),
-    )
+    column([
+        head,
+        group("settings.users.you", "You", [you]),
+        group(
+            "settings.users.of",
+            format!("Password for {}", page.called(desk)),
+            [password],
+        ),
+        recovery::part(page),
+    ])
 }
 
 pub fn windows(page: &Users) -> Vec<WindowSpec> {
@@ -106,7 +105,16 @@ pub fn windows(page: &Users) -> Vec<WindowSpec> {
         WindowSpec::dialog(PASSWORD, "Change Password", WINDOW, PASSWORD_WIDTH).icon("lock")
     });
     let file = page.chooser().map(|_| users_photo::window(FILE, PICTURE));
-    picture.into_iter().chain(password).chain(file).collect()
+    let recovery = page
+        .recovery
+        .step()
+        .map(|_| WindowSpec::dialog(RECOVERY, "Recovery Key", WINDOW, 520.0).icon("key"));
+    picture
+        .into_iter()
+        .chain(password)
+        .chain(file)
+        .chain(recovery)
+        .collect()
 }
 
 pub fn window_view(page: &Users, window: &str, desk: &Desk, cx: &ViewCx) -> View {
@@ -125,6 +133,10 @@ pub fn window_view(page: &Users, window: &str, desk: &Desk, cx: &ViewCx) -> View
                 cx,
             ),
         },
+        (RECOVERY, _) => page
+            .recovery
+            .step()
+            .map_or_else(View::new, recovery::recovery),
         _ => View::new(),
     }
 }
@@ -426,9 +438,6 @@ pub fn event(page: &mut Users, event: &Event, desk: &Desk, cx: &mut Cx<Msg>) {
             None => {}
         };
     }
-    if let Some(reach) = parts::scope_choice(id, &event.what) {
-        return page.count_for(reach, desk, cx);
-    }
     if let Some(field) = Field::named(id) {
         if let Some(edit) = edit(event.what.clone()) {
             page.with_password(|password| password.edit(field, edit));
@@ -455,10 +464,21 @@ pub fn event(page: &mut Users, event: &Event, desk: &Desk, cx: &mut Cx<Msg>) {
         (CLOSE_PICTURES, What::Activate) => page.choose(false),
         (users_photo::BROWSE, What::Activate) => page.browse(cx),
         (CHANGE_PASSWORD, What::Activate) => page.change_password(),
+        (recovery::KEY, What::Activate) => page.recovery.open(),
+        ("settings.recovery.cancel" | "settings.recovery.done", What::Activate) => {
+            page.recovery.close()
+        }
+        ("", What::Close | What::Cancel) if event.window == RECOVERY => page.recovery.close(),
+        ("settings.recovery.back", What::Activate) => page.recovery.back(),
+        ("settings.recovery.next", What::Activate) | (recovery::TYPED, What::Submit) => {
+            page.recovery.next(cx)
+        }
+        (recovery::TYPED, What::Change(Value::Text(words))) => {
+            page.recovery.type_words(Zeroizing::new(words.clone()))
+        }
         (SHOW, What::Change(Value::Bool(on))) => page.with_password(|p| p.shows = *on),
         (OK, What::Activate) => page.submit(cx),
         (CANCEL | "settings.users.done", What::Activate) => page.close_password(),
-        ("settings.same-as-others", What::Activate) => page.scope.same_as_others(desk, cx),
         ("", What::Close | What::Cancel) if event.window == PICTURE => page.choose(false),
         ("", What::Close | What::Cancel) if event.window == PASSWORD => page.close_password(),
         _ => {}

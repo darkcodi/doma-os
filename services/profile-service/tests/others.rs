@@ -412,8 +412,14 @@ fn letting_a_computer_in_needs_the_code_on_its_screen() {
         computer: "laptop",
         ..laptop.here()
     };
-    assert!(secrets::ask_if_new(here).unwrap());
-    assert!(!secrets::ask_if_new(here).unwrap(), "asks once");
+    // Nobody asks by themselves any more. An older Doma did.
+    assert_eq!(
+        secrets::access(here).unwrap(),
+        doma_bus::types::Access::NotAllowed
+    );
+    let key = laptop.places.home.join(".local/state/doma/key");
+    let mut older = doma_secrets::Secrets::open(&laptop.places.profile, &key).unwrap();
+    older.ask("laptop").unwrap();
     let doma_bus::types::Access::Asking { code } = secrets::access(here).unwrap() else {
         panic!("it asks");
     };

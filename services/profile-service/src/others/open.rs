@@ -96,21 +96,13 @@ impl Opener {
             ..Options::default()
         };
         let store = here.places.snapshots();
-        // On a new computer of the owner, their repository is no choice between the others. This one gets what all of them have,
-        // or what it had before.
+        // On a freshly installed computer, the owner's own repository is no choice between somebody's computers. This one takes
+        // the place of the computer in it, and has its name from then on.
         let is_new = |snapshot: &Snapshot| {
             here.profile.is_none() && computer.is_none() && repository_of(snapshot).is_some()
         };
         match resolve_with(&source, &store, &options) {
-            Ok(mut snapshot) => {
-                let of_another = |name: &str| name != here.computer;
-                if is_new(&snapshot) && snapshot.computer.as_deref().is_some_and(of_another) {
-                    let common = Options {
-                        computer: Computer::Common,
-                        ..options
-                    };
-                    snapshot = resolve_with(&snapshot.pinned_source(), &store, &common)?;
-                }
+            Ok(snapshot) => {
                 if here.profile.is_none() && repository_of(&snapshot).is_none() {
                     return Err(no_repository(argument));
                 }
@@ -126,14 +118,12 @@ impl Opener {
                     ..options
                 };
                 let mut snapshot = resolve_with(&source, &store, &common)?;
-                if is_new(&snapshot) {
-                    if computers.iter().any(|name| name == here.computer) {
-                        let named = Options {
-                            computer: Computer::Named(here.computer),
-                            ..common
-                        };
-                        snapshot = resolve_with(&snapshot.pinned_source(), &store, &named)?;
-                    }
+                if is_new(&snapshot) && computers.iter().any(|name| name == here.computer) {
+                    let named = Options {
+                        computer: Computer::Named(here.computer),
+                        ..common
+                    };
+                    snapshot = resolve_with(&snapshot.pinned_source(), &store, &named)?;
                     return self.show(here, &snapshot);
                 }
                 let mut asked = hold(&self.asked);
@@ -509,10 +499,7 @@ fn other_versions(
         .collect();
     let is_known = |content: &Option<String>| content.as_ref().is_some_and(|c| known.contains(c));
     let strange = !official && there.is_some_and(|lock| !contents(&lock).iter().all(is_known));
-    let mut text = String::from(match here.computers.len() {
-        0 | 1 => "Other versions of your apps",
-        _ => "Other versions of your apps, on all your computers",
-    });
+    let mut text = String::from("Other versions of your apps");
     if strange {
         text.push_str(match unchecked {
             Some(Unchecked::NotYet) => ". Doma hasn't checked yet whether they come from NixOS",

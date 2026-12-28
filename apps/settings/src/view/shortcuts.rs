@@ -45,22 +45,17 @@ pub fn view(page: &Shortcuts, desk: &Desk, cx: &ViewCx) -> View {
     let form = page.form().map(|form| self::form(page, form, desk, cx));
     // The buttons belong to the list, so they stand closer to it.
     let list = column([list, foot]).gap(8.0).min_height(0.0).grow();
-    column(
-        [list]
-            .into_iter()
-            .chain(form)
-            .chain(parts::scope("cut", &page.scope, desk)),
-    )
+    column([list].into_iter().chain(form))
 }
 
 fn line(at: usize, shortcut: &Row, columns: &Columns, cx: &ViewCx) -> View {
     let look = cx.look();
     let picture = shortcut.app.as_deref();
     let picture = picture.map(|app| icon(parts::app_icon(app), look.size.icon_small));
-    let whose = match (shortcut.built_in, shortcut.only_here) {
-        (true, _) => "Part of Doma",
-        (_, true) => parts::ONLY_HERE,
-        _ => "",
+    let whose = if shortcut.built_in {
+        "Part of Doma"
+    } else {
+        ""
     };
     let does = text(shortcut.text.as_str()).grow();
     let keys = pictures::written(&shortcut.keys);
@@ -118,9 +113,6 @@ fn form(page: &Shortcuts, form: &Form, desk: &Desk, cx: &ViewCx) -> View {
 
 pub fn event(page: &mut Shortcuts, event: &Event, desk: &Desk, cx: &mut Cx<()>) {
     let id = event.id.as_str();
-    if let Some(reach) = parts::scope_choice(id, &event.what) {
-        return page.choose(reach);
-    }
     match (id, &event.what) {
         (LIST, What::Select(selection)) => {
             let rows = page.rows(desk);
@@ -147,7 +139,6 @@ pub fn event(page: &mut Shortcuts, event: &Event, desk: &Desk, cx: &mut Cx<()>) 
         ("settings.shortcut.add", What::Activate) => page.add(cx),
         ("settings.shortcut.cancel", What::Activate) => page.cancel(),
         ("settings.shortcut.save", What::Activate) => page.save(desk, cx),
-        ("settings.same-as-others", What::Activate) => page.scope.same_as_others(desk, cx),
         _ => {}
     }
 }

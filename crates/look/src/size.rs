@@ -193,7 +193,7 @@ sizes! {
     /// Control Panel.
     SettingsSize {
         padding: [f32; 2], gap: f32, label: f32, label_gap: [f32; 2],
-        preview: [f32; 2], saver: [f32; 2], saver_low: [f32; 2], desk_plan: f32, pie: [f32; 2], pie_height: f32, dial: f32, day: f32,
+        preview: [f32; 2], saver: [f32; 2], desk_plan: f32, pie: [f32; 2], pie_height: f32, dial: f32, day: f32,
     }
     /// Control Panel.
     PanelSize {
@@ -203,7 +203,7 @@ sizes! {
     /// The pages of Control Panel in windows of their own.
     SheetsSize {
         wifi: [f32; 2], bluetooth: [f32; 2], tailscale: [f32; 2], display: [f32; 2], time: [f32; 2],
-        shortcuts: [f32; 2], services: [f32; 2], storage: [f32; 2], computers: [f32; 2], power: [f32; 2], users: [f32; 2],
+        shortcuts: [f32; 2], services: [f32; 2], storage: [f32; 2], power: [f32; 2], users: [f32; 2],
         git: [f32; 2], sound: [f32; 2], volume: [f32; 2], mouse: [f32; 2], keyboard: [f32; 2], region: [f32; 2],
     }
     /// Signing in and the lock screen.

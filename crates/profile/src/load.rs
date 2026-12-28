@@ -1823,7 +1823,7 @@ impl<'a> Checker<'a> {
         layer.meant.insert(key.into());
         let mut message = format!("\"{key}\" can only be in {entry}");
         if key == "build" {
-            message += ", because all your computers use the same versions";
+            message += ", because a setup has only one set of versions";
         }
         self.refuse("wrong-place", source, line, message);
     }
@@ -2246,7 +2246,7 @@ fn dotted(path: &[String]) -> String {
 
 // Step 3: putting the layers together.
 
-/// Lists add up, and everything else is replaced (docs/PROFILES.md, "Several computers"). An item that is the same
+/// Lists add up, and everything else is replaced (docs/PROFILES.md, "One setup for one computer"). An item that is the same
 /// setting as a shared one, such as a shortcut on the same keys, takes its place.
 fn merge(entries: &[Entry], shared: &Layer, own: &Layer) -> Json {
     let mut out = Json::Object(Map::new());

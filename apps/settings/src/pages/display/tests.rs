@@ -338,36 +338,6 @@ fn photos_are_chosen_in_a_window_of_their_own() {
     assert!(screen.fake.file("doma.toml").contains("Sweden"));
 }
 
-#[test]
-fn with_several_computers_there_is_one_more_line() {
-    let mut screen = saver(Fake::new(), true);
-    pictures(&mut screen, "display-several");
-    screen.click("settings.scope.screen-saver");
-    screen.click("settings.scope.here");
-    screen.fill(WAIT, "8");
-    screen.press("Tab");
-    pictures(&mut screen, "display-several-here");
-    let own = "hosts/desktop/doma.toml";
-    assert!(screen.fake.file(own).contains("picture = 8"));
-    screen.click("settings.same-as-others");
-    assert!(!screen.fake.file(own).contains("picture"));
-    assert_eq!(screen.value(WAIT), "5");
-    // The other tabs have a line of their own.
-    screen.click("settings.sheet.2");
-    screen.click("settings.scope.night-light");
-    screen.click("settings.scope.here");
-    screen.click("settings.night-light.warmer");
-    assert!(screen.fake.file(own).contains("warmth"));
-    screen.click("settings.same-as-others");
-    assert!(!screen.fake.file(own).contains("warmth"));
-    // Without a battery there is one strip less, and room for the usual monitor.
-    const MONITOR: &str = "settings.screen-saver.monitor";
-    let small = saver(Fake::new(), true).app.node(MONITOR).bounds.height;
-    let mut screen = saver(Fake::new(), false);
-    assert!(screen.app.node(MONITOR).bounds.height > small + 20.0);
-    pictures(&mut screen, "display-several-no-battery");
-}
-
 /// Otherwise the window would jump, and the button to close it would move away.
 #[test]
 fn every_tab_is_as_high_as_the_others() {

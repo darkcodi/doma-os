@@ -8,9 +8,8 @@ pub mod times;
 
 use super::appearance::{Gallery, Thumbnail};
 use super::devices::system::System;
-use super::scope::Scope;
 use crate::chooser::{Chooser, Listed, Wanted};
-use crate::desk::{Desk, Reach};
+use crate::desk::Desk;
 use crate::folders::Folders;
 use crate::page::{Cx, Latest, Page, Watch};
 use crate::service::Fault;
@@ -24,18 +23,6 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 use times::Times;
-
-/// What can be different on one computer. Which photos show can't: they are the same on all of them.
-const KEYS: &[&str] = &[
-    "away.picture",
-    "away.password",
-    "away-on-battery.picture",
-    "away-on-battery.password",
-    "screen-saver.shows",
-    "screen-saver.next-photo",
-    "screen-saver.folders-below",
-    "screen-saver.random",
-];
 
 /// For somebody who turns on again what was off when the window opened.
 const FIRST_WAIT: u32 = 5;
@@ -105,7 +92,6 @@ pub enum Glass<'a> {
 }
 
 pub struct Saver {
-    pub scope: Scope,
     folders: Folders,
     gallery: Arc<dyn Gallery>,
     system: Arc<dyn System>,
@@ -131,7 +117,6 @@ pub struct Saver {
 impl Saver {
     pub fn new(folders: Folders, gallery: Arc<dyn Gallery>, system: Arc<dyn System>) -> Saver {
         Saver {
-            scope: Scope::of_these(KEYS),
             folders,
             gallery,
             system,
@@ -161,11 +146,9 @@ impl Saver {
         [plugged_in].into_iter().chain(on_battery).collect()
     }
 
-    /// The sections that a change is for. What counts for all computers also counts for a laptop that runs from its battery, even if
-    /// this one has none.
-    fn meant(&self, desk: &Desk) -> &'static [&'static str] {
-        let for_others = desk.several() && self.scope.reach(desk) == Reach::All;
-        match self.battery != Some(false) || for_others {
+    /// The sections that a change is for.
+    fn meant(&self) -> &'static [&'static str] {
+        match self.battery != Some(false) {
             true => &["away", "away-on-battery"],
             false => &["away"],
         }
@@ -279,7 +262,7 @@ impl Saver {
         change: impl Fn(&mut Times),
     ) {
         let Some(setup) = desk.setup() else { return };
-        for section in self.meant(desk) {
+        for section in self.meant() {
             let before = match *section {
                 "away" => Times::plugged_in(&setup.away),
                 _ => Times::on_battery(&setup.away_on_battery),
@@ -304,7 +287,7 @@ impl Saver {
         Change::Set {
             key: key.into(),
             value: value.into(),
-            computers: self.scope.computers(desk),
+            computers: desk.this_computer(),
         }
     }
 
@@ -332,7 +315,7 @@ impl Saver {
             changes.push(self.set("screen-saver.shows", name, desk));
         }
         if scene == Scene::Photos && setup.screen_saver.photos.is_none() {
-            changes.push(all("screen-saver.photos", USUAL_PHOTOS.into()));
+            changes.push(self.set("screen-saver.photos", USUAL_PHOTOS, desk));
         }
         let from_none = self.shows(desk) == Scene::None;
         let never = from_none && setup.screen_saver.shows != Scene::None;
@@ -461,7 +444,7 @@ impl Saver {
     fn take(&mut self, path: String, desk: &Desk, cx: &mut Cx<Msg>) {
         self.refused = None;
         if self.photos(desk) != Some(&path) {
-            cx.apply(vec![all("screen-saver.photos", path.into())]);
+            cx.apply(vec![self.set("screen-saver.photos", path, desk)]);
         }
     }
 
@@ -584,44 +567,6 @@ impl Saver {
         let answer = desk.service().lock();
         cx.ask(async move { Msg::Asked(answer.await) });
     }
-
-    /// **Changes here count**.
-    pub fn choose_reach(&mut self, reach: Reach, desk: &Desk, cx: &mut Cx<Msg>) {
-        if reach == self.scope.reach(desk) {
-            return;
-        }
-        match reach {
-            Reach::Here => self.scope.only_here(),
-            Reach::All => {
-                let setup = desk.setup().map(serde_json::to_value);
-                let setup = setup.and_then(Result::ok).unwrap_or_default();
-                let now = |section: &str, name: &str| setup.get(section)?.get(name).cloned();
-                // Without a battery, this computer has nothing of its own for one, and the others need it.
-                let is_missing = |name: &&str| {
-                    self.battery == Some(false) && desk.is_own(&format!("away.{name}"))
-                };
-                let on_battery = ["picture", "password"].into_iter().filter(is_missing);
-                let on_battery = on_battery.filter_map(|name| {
-                    Some(all(&format!("away-on-battery.{name}"), now("away", name)?))
-                });
-                let on_battery: Vec<Change> = on_battery.collect();
-                self.scope.for_all(desk, cx, |key| {
-                    let (section, name) = key.split_once('.')?;
-                    Some(all(key, now(section, name)?))
-                });
-                cx.apply(on_battery);
-            }
-        }
-    }
-}
-
-/// A change for all computers.
-fn all(key: &str, value: Value) -> Change {
-    Change::Set {
-        key: key.into(),
-        value,
-        computers: Computers::All,
-    }
 }
 
 impl Page for Saver {
@@ -696,11 +641,10 @@ impl Page for Saver {
     }
 
     fn save(&self) -> Value {
-        json!({ "only-here": self.scope.save(), "battery": self.battery })
+        json!({ "battery": self.battery })
     }
 
     fn restore(&mut self, saved: &Value) {
-        self.scope.restore(saved["only-here"] == true);
         self.battery = saved["battery"].as_bool();
     }
 

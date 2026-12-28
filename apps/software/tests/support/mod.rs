@@ -94,10 +94,6 @@ impl Profile {
         json(&self.0.lock().status)
     }
 
-    fn apps(&self) -> String {
-        json(&self.0.lock().apps)
-    }
-
     fn updates(&self) -> String {
         json(&self.0.lock().updates)
     }

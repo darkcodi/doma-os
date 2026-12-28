@@ -138,10 +138,11 @@ fn system_properties_say_what_this_computer_is() {
 
     click(&mut app, "about.tab.name");
     picture(&mut app, "system-name");
-    let both = names(&app, &["about.computer", "about.host"]);
-    assert_eq!(both, ["desktop", "thinkpad"]);
+    let field = app.node("about.name").value.clone();
+    assert_eq!(field.as_deref(), Some("desktop"));
+    assert_eq!(names(&app, &["about.host"]), ["thinkpad"]);
     assert!(app.has("about.new-name"), "the network doesn’t know it yet");
-    click(&mut app, "about.rename");
+    assert!(app.node("about.rename").disabled);
 
     click(&mut app, "about.tab.hardware");
     picture(&mut app, "system-hardware");
@@ -153,8 +154,7 @@ fn system_properties_say_what_this_computer_is() {
         app: app.into(),
         what: what.iter().map(|what| what.to_string()).collect(),
     };
-    let name = "doma:settings/computers/name";
-    let asked = [show("settings", &[name]), show("devices", &[])];
+    let asked = [show("devices", &[])];
     assert_eq!(service.with(|f| f.done.clone()), asked);
 
     click(&mut app, "about.tab.updates");

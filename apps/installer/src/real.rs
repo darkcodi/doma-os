@@ -277,7 +277,7 @@ impl Engine for Real {
             installer.install(confirmed, job)
         })?;
         Ok(Installed {
-            code: installed.code,
+            locked: installed.locked,
             skipped: installed.skipped,
             notes: installed.notes,
         })

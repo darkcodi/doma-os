@@ -272,7 +272,7 @@ async fn a_sound_of_ones_own_comes_into_the_profile_and_goes_with_its_last_event
 }
 
 #[tokio::test]
-async fn a_value_of_this_computer_stays_its_own() {
+async fn a_change_counts_for_this_computer_alone() {
     let mut computer = Computer::empty().await;
     computer.write(
         ".config/doma/doma.toml",
@@ -307,26 +307,40 @@ async fn a_value_of_this_computer_stays_its_own() {
     assert_eq!(applied.files, ["hosts/desktop/doma.toml"]);
     assert_eq!(computer.doma_toml(), shared);
 
-    // **For all my computers** takes the own value away first. Then there is none any more, and "all" means all.
-    let here = Computers::Only(vec!["desktop".into()]);
+    // What nobody has a value for of their own is for this computer too, and the other one keeps what it has.
     computer
         .apply(&[
-            Change::Unset {
-                key: "services.printing".into(),
-                computers: here,
+            set("system.time-zone", json!("Europe/Lisbon")),
+            add_app("gimp"),
+            Change::RemoveApp {
+                app: "firefox".into(),
+                computers: Computers::All,
             },
-            set("services.printing", json!(true)),
         ])
         .await
         .unwrap();
-    assert!(computer.doma_toml().contains("printing = true"));
-    assert_eq!(profile.own().await.unwrap(), ["software.apps.blender"]);
+    let setup = computer.setup().await;
+    assert_eq!(setup.system.time_zone, "Europe/Lisbon");
+    let mut here = setup.software.apps;
+    here.sort();
+    assert_eq!(here, ["blender", "gimp"]);
+    let apps: serde_json::Value = serde_json::from_str(&profile.apps().await.unwrap()).unwrap();
+    assert_eq!(apps["firefox"], json!(["thinkpad"]));
+    assert_eq!(apps["gimp"], json!(["desktop"]));
+    assert!(!computer.doma_toml().contains("Lisbon"));
+    // A name is the same in the whole setup.
+    computer.apply(&[set("name", json!("Ours"))]).await.unwrap();
+    assert!(computer.doma_toml().contains("name = \"Ours\""));
 
     let list: Vec<doma_bus::types::Computer> =
         serde_json::from_str(&profile.computers().await.unwrap()).unwrap();
     assert_eq!(list[0].name, "desktop");
     assert!(list[0].this && !list[1].this);
-    assert_eq!(list[0].different, ["Blender is only here"]);
+    assert!(
+        list[0]
+            .different
+            .contains(&"Blender is only here".to_owned())
+    );
 }
 
 #[tokio::test]
@@ -993,9 +1007,10 @@ async fn the_owner_is_asked_about_risks_on_their_other_computers() {
     assert_eq!(difference.computers, ["thinkpad"]);
     assert!(difference.text.ends_with(" on thinkpad"), "{difference:?}");
 
-    // For all of them it is one question, and a yes is enough.
+    // For both it is one question, and a yes is enough.
     *prompt.answer.lock().unwrap() = "yes";
-    computer.apply(&[run(Computers::All)]).await.unwrap();
+    let both = Computers::Only(vec!["desktop".into(), "thinkpad".into()]);
+    computer.apply(&[run(both)]).await.unwrap();
     assert_eq!(prompt.asked().len(), 2);
     assert_eq!(prompt.asked()[1].differences.len(), 1);
     // The command is known on every computer by now, so giving one its own changes nothing.

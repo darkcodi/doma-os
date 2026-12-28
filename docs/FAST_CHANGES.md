@@ -35,7 +35,7 @@ The first three are worth doing whatever comes out of the fourth. Each moves som
 
 The apps leave the system and get a place beside it, the **app layer**.
 
-1. **Install** writes the app into `doma.toml`, as it does today. `flake.lock` still says which version that is. So the profile, its format and other computers don't notice anything.
+1. **Install** writes the app into `doma.toml`, as it does today. `flake.lock` still says which version that is. So the profile and its format don't notice anything.
 2. Doma asks Nix about the apps only, and Nix downloads and checks them.
 3. Doma puts links to all programs, menu entries and icons into one new folder, the **app set**.
 4. One link points to the current app set. Doma moves it, and the app is there at once, without **Activate**. Moving it back is the undo.

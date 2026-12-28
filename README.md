@@ -37,7 +37,6 @@ Review them in **Your changes**, commit them as *Set up my animation studio* and
 ## What you get
 
 - **New laptop. Same desktop.** Open your profile repository and Doma rebuilds your apps, services, shortcuts and settings. Press `Super + B`. There's Blender.
-- **One profile, all your computers.** They share apps, shortcuts and settings, except where you want them to differ. Keep Blender on the desktop only, or install an app on your laptop from your desktop.
 - **Bad update?** Pick an earlier version in **History** and your desktop changes while you watch. If the update won't start at all, boot the last version that worked.
 - **A clean start at every boot.** Right-click a folder and choose **Keep after restart**. Doma clears away the rest.
 - **No network?** The image has the full system, to try or install it without a connection.

@@ -824,6 +824,33 @@ fn a_review_and_a_click_come_before_anything_changes() {
 }
 
 #[test]
+fn this_computer_gets_another_name() {
+    let mut desk = Desk::new();
+    let renames = |desk: &Desk| {
+        desk.did(|ask| matches!(ask, Ask::Apply(changes) if matches!(changes[..], [Change::RenameComputer { .. }])))
+    };
+    assert_eq!(desk.about.typed_name(), "desktop");
+    assert!(!desk.about.can_rename(), "there is no new name yet");
+    desk.act(Act::TypeName("My Studio".into()));
+    desk.act(Act::Rename);
+    assert!(desk.about.name_problem().unwrap().contains("small letters"));
+    assert_eq!(renames(&desk), 0);
+    desk.act(Act::ForgetName);
+    assert_eq!(
+        (desk.about.typed_name(), desk.about.name_problem()),
+        ("desktop", None)
+    );
+    desk.act(Act::TypeName(" studio ".into()));
+    desk.act(Act::Rename);
+    let change = Change::RenameComputer {
+        from: "desktop".into(),
+        to: "studio".into(),
+    };
+    assert_eq!(desk.did(|ask| *ask == Ask::Apply(vec![change.clone()])), 1);
+    assert_eq!(desk.did(|ask| *ask == Ask::Build), 1);
+}
+
+#[test]
 fn a_failed_switch_says_why_and_can_be_repeated() {
     let mut desk = reviewing();
     desk.act(Act::UseNow(1));

@@ -1,6 +1,6 @@
-# docs/DESIGN.md, "Software": Remove works the same way in reverse, and the app stays on the other computer.
+# docs/DESIGN.md, "Software": Remove works the same way in reverse.
 schema = 1
-title = "Firefox is removed from desktop and stays on thinkpad"
+title = "Firefox is removed"
 fixture = "studio"
 
 [[step]]
@@ -23,16 +23,6 @@ do = "click"
 target = { id = "software.remove" }
 
 [[step]]
-do = "wait"
-target = { window = "software", id = "remove.computer.thinkpad" }
-until = { checked = true }
-timeout-ms = 20000
-
-[[step]]
-do = "click"
-target = { window = "software", id = "remove.computer.thinkpad" }
-
-[[step]]
 do = "click"
 target = { window = "software", id = "alert.remove" }
 
@@ -49,10 +39,9 @@ target = { id = "software.activate" }
 [[step]]
 do = "wait"
 target = { id = "software.app.firefox" }
-until = { value = "On thinkpad" }
+until = { value = "" }
 timeout-ms = 30000
 
 [[expect]]
-do = "file"
-path = "~/.config/doma/hosts/thinkpad/doma.toml"
-contains = "\"firefox\""
+do = "profile"
+changed = ["software.apps"]

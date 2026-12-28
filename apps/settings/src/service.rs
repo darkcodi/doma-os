@@ -1,9 +1,7 @@
 //! What Control Panel asks of Doma's other programs. The real thing talks over the bus, see [`crate::bus`].
 
 use crate::page::Sender;
-use doma_bus::types::{
-    Access, Applied, Asking, Cleared, Computer, GitState, Job, Repository, Secrets, Status,
-};
+use doma_bus::types::{Access, Applied, Cleared, GitState, Job, Repository, Secrets, Status};
 use doma_profile::{Change, Setup};
 use std::fmt;
 use std::future::Future;
@@ -77,25 +75,16 @@ pub trait Service: Send + Sync + 'static {
     /// The setup of this computer, everything put together.
     fn setup(&self) -> Answer<Setup>;
     fn status(&self) -> Answer<Status>;
-    /// The settings for which this computer has a value of its own.
-    fn own(&self) -> Answer<Vec<String>>;
     fn apply(&self, changes: Vec<Change>) -> Answer<Applied>;
     /// Builds what needs a build. It then waits in Your changes.
     fn build(&self) -> Answer<()>;
     /// Ends a visit by making the visited version the current one.
     fn keep_version(&self) -> Answer<()>;
 
-    fn computers(&self) -> Answer<Vec<Computer>>;
-    /// Computers that want to read the secrets.
-    fn asking(&self) -> Answer<Vec<Asking>>;
-    fn allow(&self, computer: String, code: String) -> Answer<()>;
-    fn decline(&self, computer: String, code: String) -> Answer<()>;
     /// Whether this computer can read the secrets.
     fn access(&self) -> Answer<Access>;
-    /// What this computer can't open, and what removed computers could read.
+    /// What isn't right with the secrets.
     fn secrets(&self) -> Answer<Secrets>;
-    /// The owner has changed everything that this removed computer could read.
-    fn secrets_replaced(&self, computer: String) -> Answer<()>;
     fn set_recovery_key(&self, words: Zeroizing<String>) -> Answer<()>;
     fn recover(&self, words: Zeroizing<String>) -> Answer<()>;
 

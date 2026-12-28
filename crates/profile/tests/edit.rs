@@ -1,4 +1,4 @@
-//! The promises of docs/PROFILES.md about edits: "An example", "Several computers", "Folders to keep", "Files in your
+//! The promises of docs/PROFILES.md about edits: "An example", "One setup for one computer", "Folders to keep", "Files in your
 //! repository" and "How Doma edits a profile".
 
 use doma_profile::*;

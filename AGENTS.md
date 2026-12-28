@@ -82,7 +82,7 @@ cargo fmt -p doma-explorer
 | `crates/pages` | `doma-pages` | Lays a text or a picture out on pages, draws them, and writes them as a PDF with letters that can be searched and copied. Page after page, so a text of 100 MB takes no more memory than its own | Reads its own PDF again. With `DOMA_PAGES=folder` the files stay, for `pdftotext` and `pdftoppm` |
 | `crates/history` | `doma-history` | Commit, visit, return, push and get changes | Real repositories, and a stop at every step. Takes about two minutes |
 | `crates/units` | `doma-units` | The services of systemd: what is there right now, and how one starts and stops. `services.toml` has their plain names and says which ones the system needs. nix/modules/services.nix reads it, too | A made-up systemd on a bus of its own. The feature `fake` lends it to others. `every-service-is-known` in `nix/checks/settings.nix` finds services of NixOS that are missing in the table |
-| `crates/secrets` | `doma-secrets` | Encrypts for the owner's computers and the recovery key | One test needs the program `age`, named in `DOMA_AGE`, and is ignored without it |
+| `crates/secrets` | `doma-secrets` | Encrypts for the key of an installation and for the recovery key | One test needs the program `age`, named in `DOMA_AGE`, and is ignored without it |
 | `crates/bus` | `doma-bus` | The D-Bus interfaces and what travels over them | None of its own. The services test it |
 | `crates/desktop` | `doma-desktop` | The lines on `desktop.sock`, between the compositor and Doma's programs | Every line there and back, and a stand-in for the compositor |
 | `crates/screens` | `doma-screens` | Virtual screens, cases, fixtures and replays | Against `doma-fake-screen`, which stands in for the compositor |

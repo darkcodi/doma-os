@@ -210,10 +210,7 @@ fn the_recovery_key_doesnt_lock_out_computers_it_cant_vouch_for() {
     assert_eq!(laptop.secrets.locked().unwrap(), ["secrets/later.age"]);
     assert_eq!(
         laptop.secrets.notices().unwrap(),
-        [
-            "This computer can't open later yet. See whether another of your computers asks to allow it. Your recovery \
-          key opens everything too."
-        ]
+        ["This computer can't open later yet. Your recovery key opens everything."]
     );
     let renewed = new.secrets.allow(&new.request()).unwrap();
     assert_eq!(renewed.renewed, ["secrets/later.age"]);

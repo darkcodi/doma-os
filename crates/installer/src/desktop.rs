@@ -23,15 +23,15 @@ pub struct Offer {
     pub build: String,
     /// What each new computer gets.
     pub apps: Vec<App>,
-    /// It is the owner's own repository, so this can be one of the computers in it.
+    /// It is the owner's own repository, so this computer takes the place of one in it.
     pub own: bool,
     pub computers: Vec<Known>,
-    /// The login name in the profile. The same on all computers.
+    /// The login name in the profile.
     pub login: Option<String>,
     pub full_name: Option<String>,
     /// The keyboard layouts as the profile writes them, such as `us,de`.
     pub layouts: String,
-    /// There are passwords and encrypted files in the repository, which another computer or the recovery key opens.
+    /// There are passwords and encrypted files in the repository, which the recovery key opens.
     pub locked_secrets: bool,
 }
 
@@ -56,9 +56,10 @@ pub struct Known {
 /// Which computer this is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Which {
-    /// Gets everything the computers have in common, except these apps.
+    /// The first computer of a setup. It gets everything in it, except these apps.
     New { name: String, without: Vec<String> },
-    /// Gets its own setup back.
+    /// Takes the place of the computer with this name, and gets its setup. One setup is for one computer, so nobody else can
+    /// be added to it.
     Known { name: String },
 }
 
@@ -84,7 +85,10 @@ pub(crate) fn is_setup(path: &Path) -> bool {
 /// Reads what a profile offers. Runs nothing.
 pub(crate) fn offer(folder: &Path, own: bool) -> Result<Offer> {
     let profile = Profile::load(folder, None)?;
-    let common = profile.setup(None)?;
+    // With one computer in the setup, that is the one whose place this one takes.
+    let known = profile.computers();
+    let only = known.first().filter(|_| own && known.len() == 1);
+    let common = profile.setup(only.map(String::as_str))?;
     let apps = |names: &[String]| {
         names
             .iter()
@@ -109,7 +113,7 @@ pub(crate) fn offer(folder: &Path, own: bool) -> Result<Offer> {
             .map(|version| version.time)
     };
     let mut computers = Vec::new();
-    for name in profile.computers().into_iter().filter(|_| own) {
+    for name in known.into_iter().filter(|_| own) {
         let setup = profile.setup(Some(&name))?;
         computers.push(Known {
             apps: apps(&setup.software.apps),
@@ -150,7 +154,7 @@ pub(crate) struct Prepared {
 
 /// Puts the profile together: a copy of `base` with this computer in it. `base` itself stays as it is.
 ///
-/// Other keyboard layouts than the profile has count for this computer alone, unless it is the only one.
+/// Other keyboard layouts than the profile has count for this computer alone, unless it is the only one in the profile.
 pub(crate) fn prepare(
     places: &Places,
     base: &Path,
@@ -190,10 +194,13 @@ pub(crate) fn prepare(
                 "Choose another one.",
             ));
         }
-        Which::New { .. } if there.iter().any(|computer| computer == name) => {
+        Which::New { .. } if !there.is_empty() => {
             return Err(Error::refused(
-                format!("{name} is in your profile already."),
-                "Choose it there, or take another name.",
+                format!(
+                    "This setup is for {}, and a setup is for one computer.",
+                    there.join(", ")
+                ),
+                "Take the place of that one, or start with a repository of its own.",
             ));
         }
         _ => {}
@@ -203,12 +210,6 @@ pub(crate) fn prepare(
         full_name: String::new(),
     });
     write_hardware(&folder, name, hardware)?;
-    let is_new = matches!(which, Which::New { .. });
-    if is_new && !there.is_empty() && before.setup(None)?.account.is_none() {
-        // Each computer has a login name of its own, and without one, the profile wouldn't be complete.
-        let account = toml::toml! { [account] name = (person.login.as_str()) };
-        write_host(&folder, name, "doma.toml", &account)?;
-    }
     let mut profile = Profile::load(&folder, None)?;
     if let Which::New { without, .. } = which {
         for app in without {

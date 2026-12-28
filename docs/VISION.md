@@ -12,12 +12,6 @@ Doma joins the two. You click, and the configuration writes itself.
 
 ## Three moments
 
-### You have two computers
-
-You travel tomorrow, and an app is missing on the laptop. You install it from your desktop PC: open Software, tick only the laptop, and push. The laptop gets it with its next **Get changes**.
-
-Your shortcuts are the same on both. Blender stays on the desktop, where the graphics card is. All your computers are described in one repository, and you never wrote a line of it.
-
 ### Your laptop dies
 
 You open your private profile repository on a new one and choose a revision. Doma detects the new hardware and rebuilds your apps, services, shortcuts and settings. The files you included come back with it, and your credentials with your recovery key. Press `Super + B`. There's Blender.
@@ -32,7 +26,7 @@ You open **History** and pick yesterday's version. The desktop changes while you
 - **People who like what NixOS promises** and don't want to learn Nix to get it.
 - **NixOS users** who would rather click for everyday changes and still want a diff they can read.
 
-Doma is made for one person and all their computers.
+Doma is made for one person and their computer. Whoever has two gives each a setup of its own.
 
 ## What we hold to
 
@@ -51,7 +45,7 @@ Doma is made for one person and all their computers.
 | Project | What it does well | Where Doma goes from there |
 | --- | --- | --- |
 | [NixOS](https://nixos.org/) and [Home Manager](https://github.com/nix-community/home-manager) | Reproducible systems and home folders, written in Nix | Same foundation, with the GUI doing the writing |
-| [Ansible](https://github.com/ansible/ansible) | Sets up many computers from files in one repository | The same idea for one person's computers. The files get written by clicking, and every computer fetches its own changes |
+| [Ansible](https://github.com/ansible/ansible) | Sets up many computers from files in one repository | The same idea for one computer. The files get written by clicking |
 
 ## What Doma leaves out
 

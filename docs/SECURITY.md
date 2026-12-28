@@ -128,14 +128,11 @@ Doma's own apps still wait for your click before they change the system. If anot
 
 ## Secrets
 
-Some files and passwords are needed on all your computers and are nobody else's business. [Include them encrypted](PROFILES.md#files-in-your-repository). They are then in your private repository, and only your own computers can read them.
+Some files and passwords should be there again after a new installation and are nobody else's business. [Include them encrypted](PROFILES.md#files-in-your-repository). They are then in your private repository, and nobody else can read them.
 
-**Each computer has a key of its own.** Every installation creates a new one, so a new computer can't read your secrets at first. There are two ways to let it in:
+**Each installation makes a key of its own,** so a new one can't read your secrets at first. Your **recovery key** opens them: 24 words that you make in Control Panel, under **Users and Passwords**, and type in once, in the installer or later. The key of the installation before is then worth nothing. Store the words away from your computer.
 
-- **From another of your computers.** It shows the name of the new one and a short code. Compare the code on both screens and choose **Allow**. Your secrets are then encrypted for the new computer too.
-- **With the recovery key,** if you have no other computer left. It opens all your secrets, so store it away from your devices.
-
-When you remove a computer from your profile, Doma encrypts the secrets again without it. If it was lost or stolen, change those passwords as well, because it could already read them.
+If a computer was lost or stolen, change the passwords as well, because it could already read them.
 
 
 **Some things are better left out of the repository:**

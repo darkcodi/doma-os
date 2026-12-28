@@ -1,4 +1,4 @@
-//! One profile, several computers (docs/ARCHITECTURE.md, "Getting changes from your other computers", and
+//! One profile, several computers (docs/ARCHITECTURE.md, "Getting changes from your repository", and
 //! docs/TESTING.md, tests 29 and 30, as far as they concern the repository).
 
 mod common;
@@ -590,11 +590,69 @@ fn this_computer_is_still_here_when_another_took_it_out() {
     let got = thinkpad.get(&shared);
     assert!(thinkpad.has("hosts/thinkpad/hardware.toml"));
     assert!(
-        got.notes[0].starts_with("desktop took thinkpad out of your computers."),
+        got.notes[0].starts_with("desktop took thinkpad out of your setup."),
         "{:?}",
         got.notes
     );
-    assert_eq!(thinkpad.said(), ["thinkpad added to your computers"]);
+    assert_eq!(thinkpad.said(), ["thinkpad is new in your setup"]);
+}
+
+/// Doma was installed on another computer from the same repository. The old one still runs, and must not get the disks of the
+/// new one: it wouldn't start again.
+#[test]
+fn a_computer_whose_place_was_taken_changes_nothing_any_more() {
+    let shared = Shared::new();
+    let disk = |device: &str| {
+        format!(
+            "platform = \"x86_64-linux\"\n\n[[disk]]\ndevice = \"/dev/disk/by-uuid/{device}\"\n"
+        )
+    };
+    let old = Computer::with_profile("thinkpad");
+    old.write("hosts/thinkpad/hardware.toml", disk("old"));
+    old.commit("The old laptop");
+    old.push(&shared);
+    let new = Computer::joining("thinkpad", &shared);
+    new.write("hosts/thinkpad/hardware.toml", disk("new"));
+    new.commit("Install Doma on thinkpad again");
+    new.push(&shared);
+
+    old.edit("doma.toml", "printing = true", "printing = false");
+    old.commit("Too late");
+    old.look(&shared);
+    let refused = old.repository.get_changes(&[], &Backwards).unwrap_err();
+    assert!(refused.to_string().contains("taken the place"), "{refused}");
+    assert!(old.read("hosts/thinkpad/hardware.toml").contains("/old"));
+    // The new one goes on as if there had been no other.
+    new.edit("doma.toml", "  \"firefox\",\n", "  \"foot\",\n");
+    new.commit("More");
+    new.push(&shared);
+}
+
+/// Between an installation and its first push, the repository can change, for example on the page of the Git host.
+#[test]
+fn a_computer_that_has_just_taken_a_place_still_gets_changes() {
+    let shared = Shared::new();
+    let disk = |device: &str| {
+        format!(
+            "platform = \"x86_64-linux\"\n\n[[disk]]\ndevice = \"/dev/disk/by-uuid/{device}\"\n"
+        )
+    };
+    let old = Computer::with_profile("thinkpad");
+    old.write("hosts/thinkpad/hardware.toml", disk("old"));
+    old.commit("The old laptop");
+    old.push(&shared);
+    let new = Computer::joining("thinkpad", &shared);
+    new.write("hosts/thinkpad/hardware.toml", disk("new"));
+    new.commit("Install Doma on thinkpad again");
+
+    old.edit("doma.toml", "printing = true", "printing = false");
+    old.commit("Edited meanwhile");
+    old.push(&shared);
+    new.look(&shared);
+    new.get(&shared);
+    assert!(new.read("doma.toml").contains("printing = false"));
+    assert!(new.read("hosts/thinkpad/hardware.toml").contains("/new"));
+    new.push(&shared);
 }
 
 #[test]

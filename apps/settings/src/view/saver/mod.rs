@@ -52,13 +52,7 @@ pub fn view(
     cx: &ViewCx,
 ) -> View {
     let sizes = &cx.look().size.settings;
-    let scope = parts::scope("screen-saver", &page.scope, desk);
-    // Closer together than on other pages, because there is much on this one.
-    let gap = if scope.is_some() { 8.0 } else { 10.0 };
-    let size = match page.times(desk).len() {
-        2 if scope.is_some() => sizes.saver_low,
-        _ => sizes.saver,
-    };
+    let size = sizes.saver;
     let glass = match page.glass(desk) {
         Glass::Desktop => desktop(size),
         Glass::Photo(photo) => vec![image(photo.clone(), Fit::Fill).pinned(0.0, 0.0, 0.0, 0.0)],
@@ -78,7 +72,7 @@ pub fn view(
     )
     .gap(8.0);
     let parts = [screen, saver(page, desk), moments].into_iter();
-    column([column(parts.chain(scope)).gap(gap)])
+    column([column(parts).gap(10.0)])
 }
 
 /// The picture as the lock screen draws it, on the small glass. This is the only place that knows where it comes from.
@@ -199,9 +193,6 @@ pub fn event(page: &mut Saver, event: &Event, desk: &Desk, cx: &mut Cx<Msg>) {
     if event.window == photos::WINDOW {
         return photos::event(page, event, desk, cx);
     }
-    if let Some(reach) = parts::scope_choice(&event.id, &event.what) {
-        return page.choose_reach(reach, desk, cx);
-    }
     if let Some(field) = field(&event.id) {
         match &event.what {
             What::Change(Value::Number(minutes)) => page.type_number(field, *minutes as u32, cx),
@@ -222,7 +213,6 @@ pub fn event(page: &mut Saver, event: &Event, desk: &Desk, cx: &mut Cx<Msg>) {
         (PREVIEW, What::Activate) => page.preview(desk, cx),
         (LOCK, What::Activate) => page.lock(desk, cx),
         (POWER, What::Activate) => cx.open("settings", vec![POWER_OPTIONS.into()]),
-        ("settings.same-as-others", What::Activate) => page.scope.same_as_others(desk, cx),
         _ => {}
     }
 }

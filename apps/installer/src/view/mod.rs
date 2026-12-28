@@ -433,7 +433,6 @@ fn act_of(model: &Model, event: &Event) -> Option<Act> {
             ids::NETWORK_LOOK => Act::LookForNetworks,
             ids::REPOSITORY_COPY_KEY => Act::CopyKey,
             ids::REPOSITORY_CONNECT => Act::Connect,
-            ids::COMPUTER_NEW => Act::PickComputer(None),
             ids::HARDWARE_AGAIN => Act::CheckHardware,
             ids::DRIVE_AGAIN => Act::Verify,
             ids::SECRETS_OPEN => Act::OpenSecrets,
@@ -448,7 +447,7 @@ fn act_of(model: &Model, event: &Event) -> Option<Act> {
             ids::RESTART => Act::Restart,
             _ => {
                 if let Some(name) = id.strip_prefix(&ids::computer("")) {
-                    Act::PickComputer(Some(name.into()))
+                    Act::PickComputer(name.into())
                 } else {
                     let name = id.strip_prefix(&ids::app(""))?;
                     Act::App {

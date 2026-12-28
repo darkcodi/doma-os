@@ -46,7 +46,7 @@ fn anything(dice: &mut Dice, late: bool) -> Act {
         ),
         14 => Act::Connect,
         15 => Act::PickVersion(dice.pick(&["9f3c1d2", "41b7e90", "nonsense"]).into()),
-        16 => Act::PickComputer(dice.pick(&[None, Some("desktop".into()), Some("nobody".into())])),
+        16 => Act::PickComputer(dice.pick(&["desktop", "thinkpad", "nobody"]).into()),
         17 => Act::ComputerName(dice.pick(&names).into()),
         18 => Act::App {
             name: dice.pick(&["firefox", "gimp", "x"]).into(),

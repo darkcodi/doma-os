@@ -559,20 +559,27 @@ fn repository(model: &Model, tables: &Tables, cx: &ViewCx) -> Parts {
 }
 
 fn computer(model: &Model, app: &Selection, cx: &ViewCx) -> Parts {
-    const WHICH: &str = "Which computer is this?";
     let Some(offer) = model.offer() else {
-        let above = banner("computer", WHICH, "");
+        let above = banner("computer", "Which computer is this?", "");
         return (above, vec![text("Reading the profile…").soft()]);
     };
-    let known = offer.own && !offer.computers.is_empty();
-    let above = if known {
-        banner("computer", WHICH, "Your profile knows these computers.")
-    } else {
-        banner(
+    let known = &offer.computers[..];
+    let above = match known {
+        [] => banner(
             "computer",
             "What is this computer called?",
             "Other computers in your network see this name.",
-        )
+        ),
+        [one] => banner(
+            "computer",
+            format!("This computer takes the place of {}", one.name),
+            "It gets the name, the apps and the settings from your repository.",
+        ),
+        _ => banner(
+            "computer",
+            "Whose place does this computer take?",
+            "It gets the name, the apps and the settings of that one.",
+        ),
     };
     let mut parts = Vec::new();
     let name = row([
@@ -580,36 +587,21 @@ fn computer(model: &Model, app: &Selection, cx: &ViewCx) -> Parts {
         text_field(ids::COMPUTER_NAME, model.computer_name())
             .name("Name")
             .grow()
-            .disabled(model.known.is_some())
             .width(170.0),
         problem(ids::COMPUTER_NAME_PROBLEM, model.computer_name_problem()).grow(),
     ])
     .gap(10.0);
-    if known {
+    if known.len() > 1 {
         let beside = |name: &str, about: String| {
             column([text(name).strong(), text(about).soft()])
                 .paddings(0.0, 0.0, 6.0, 0.0)
                 .grow()
         };
-        let mut choices = vec![radio_with(
-            ids::COMPUTER_NEW,
-            "A new one",
-            beside(
-                "A new one",
-                "Gets what all your computers have in common.".into(),
-            ),
-            model.known.is_none(),
-        )];
-        for known in &offer.computers {
+        let choices = known.iter().map(|known| {
             let on = model.known.as_ref() == Some(&known.name);
-            let about = format!("Gets its own setup back. {}", known.detail);
-            choices.push(radio_with(
-                ids::computer(&known.name),
-                &known.name,
-                beside(&known.name, about),
-                on,
-            ));
-        }
+            let beside = beside(&known.name, known.detail.clone());
+            radio_with(ids::computer(&known.name), &known.name, beside, on)
+        });
         // As high as its lines. A few fit, and with more, only this part scrolls.
         let list =
             radios("installer.computer.which", "Computer", choices).paddings(6.0, 8.0, 0.0, 8.0);
@@ -622,7 +614,12 @@ fn computer(model: &Model, app: &Selection, cx: &ViewCx) -> Parts {
                 .rigid(),
         );
     }
-    if model.known.is_none() {
+    if let Some(name) = &model.known {
+        let words = format!(
+            "A setup is for one computer. If you go on using the {name} that you had, give it a repository of its own."
+        );
+        parts.push(paragraph(words).id(ids::COMPUTER_PLACE));
+    } else {
         parts.push(name);
     }
     let apps = model.offered_apps();
@@ -871,7 +868,7 @@ fn drive(model: &Model) -> Parts {
         } else {
             inside.push(paragraph(
                 "Passwords and encrypted files in your repository are still locked. The recovery key opens them. \
-                 Without it, leave this empty: another of your computers can let this one in later.",
+                 You can also type it in later, in Control Panel.",
             ));
             inside.push(
                 row([
@@ -896,7 +893,7 @@ fn drive(model: &Model) -> Parts {
     if model.can_push() {
         let push = check_box(
             ids::REPOSITORY_PUSH,
-            "Add this computer to it, so that your other computers know it",
+            "Put this installation into it, with its hardware and its key",
             model.pushes(),
         );
         parts.push(group("installer.push", "Your repository", [push]));
@@ -1063,8 +1060,8 @@ fn confirm(model: &Model) -> Parts {
         Source::Repository => "from your repository".into(),
     };
     let computer = match &model.known {
-        Some(name) => format!("{name}, with its own setup"),
-        None => format!("{}, a new one", model.computer_name()),
+        Some(name) => format!("{name}, in the place of the one before"),
+        None => model.computer_name().to_string(),
     };
     let disk = model.disk();
     let gone = disk.map(contents).unwrap_or_default();
@@ -1273,17 +1270,15 @@ fn done(model: &Model) -> View {
             "It starts with a question for the passphrase of the disk, and then for your password.",
         ));
     }
-    if let Some(code) = model
+    if model
         .installed
         .as_ref()
-        .and_then(|installed| installed.code.as_deref())
+        .is_some_and(|installed| installed.locked)
     {
-        parts.push(section("installer.locked", "Your secrets are still locked", [
+        parts.push(section(ids::LOCKED, "Your passwords and encrypted files are still locked", [
             paragraph(
-                "To open them, go to one of your other computers and choose Allow. Both screens have to show this code:",
+                "Your recovery key opens them: in Control Panel, under Users and Passwords. Until then, Doma works without them.",
             ),
-            label(ids::CODE, code).text(Type::Heading).value(code),
-            paragraph("You can do that later, too. Until then, Doma works without them.").soft(),
         ]));
     }
     if let Some(notes) = model

@@ -306,7 +306,7 @@ impl App for WelcomeWindow {
             ),
             Page::Name => (
                 "What is this computer called?".into(),
-                "The name tells your computers apart, here and in the network.",
+                "Other computers in your network see this name.",
                 self.naming(),
             ),
         };

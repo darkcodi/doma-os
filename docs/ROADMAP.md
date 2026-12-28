@@ -57,7 +57,7 @@ M6 and M7 can be built in either order.
 | Order | Component | First version | Later |
 | --- | --- | --- | --- |
 | 1 | Design, as a picture that clicks | M0: approved by the owner | |
-| 2 | Profile library and service, `doma profile` | M1: read, check and edit one file | M2: inherited folders, several files, several computers, snapshots |
+| 2 | Profile library and service, `doma profile` | M1: read, check and edit one file | M2: inherited folders, several files, snapshots |
 | 3 | Compositor | M1: headless, with windows and menus | M3: nested in a window. M4: on a display, in a VM. M7: real graphics cards, several displays, sleep |
 | 4 | Toolkit | M1: window, text, list and menu, with state that can be saved | M4: text fields. M5: forms and a diff view. M7: drag and drop. M10: screen readers |
 | 5 | `doma screen` | M1 | M3: one sandbox per task. M10: one live window, and the controls of third-party apps |
@@ -69,9 +69,9 @@ M6 and M7 can be built in either order.
 | 11 | Folder helper | M4 | |
 | 12 | Taskbar and Your changes | M5 | M7: network, sound, battery, **Get changes** |
 | 13 | Search | M5: apps, open windows and settings | M7: files, sums, and commands in menus |
-| 14 | Control Panel | M5: wallpaper, shortcuts, services, storage and Git | M7: displays, Wi-Fi, Bluetooth, computers. M10: hours of the night light, locking after a while |
+| 14 | Control Panel | M5: wallpaper, shortcuts, services, storage and Git | M7: displays, Wi-Fi, Bluetooth. M10: hours of the night light, locking after a while |
 | 15 | Activation helper, confirmation prompt | M5 | M7: updates |
-| 16 | Software | M5: Try, Install, Remove | M7: asks which computers should have an app |
+| 16 | Software | M5: Try, Install, Remove | |
 | 17 | History | M5: settings, apps and services | M7: versions of the desktop itself |
 | 18 | Where Doma comes from | M6 | |
 | 19 | Lock screen, notifications | M7 | M10: locks after a while |
@@ -118,7 +118,7 @@ A milestone is done when its checks pass. Numbers refer to the [acceptance tests
 **Goal:** an agent takes a bug from a failing case to a verified commit.
 
 1. Folder inheritance, in the profile library and in Explorer.
-2. Snapshots, including profiles made of several files or for [several computers](PROFILES.md#several-computers).
+2. Snapshots, including profiles made of several files.
 3. [Cases and fixtures](TESTING.md#cases-and-fixtures), and `doma test` on a virtual screen.
 4. `doma dev start`, `inspect` and `watch`, with a worktree for every task.
 5. `doma dev check` and `commit`.
@@ -187,9 +187,9 @@ This was about opening, trying and passing on a desktop. Doma had all of it, and
 7. Everyday file work in Explorer: copy, move, rename, trash and removable drives.
 8. Doma Update: security fixes and tested new versions.
 9. App proxy: the desktop is [replaced in place](ARCHITECTURE.md#replacing-the-desktop-in-place), also from History, and every window stays open.
-10. [Secrets](SECURITY.md#secrets): **Encrypted** files and passwords, letting in a new computer with **Allow**, and the recovery key.
+10. [Secrets](SECURITY.md#secrets): **Encrypted** files and passwords, and the recovery key.
 11. All of it again on the ThinkPad T460s, plus battery, lid and docking.
-12. One profile for both: asking which computers an app is for, **Only on this computer**, and [**Get changes**](ARCHITECTURE.md#getting-changes-from-your-other-computers).
+12. [**Get changes**](ARCHITECTURE.md#getting-changes-from-your-repository). One profile for several computers was there up to 0.2.2, and the owner took it out on 28 December 2026.
 
 **Done when** tests 4, 17, 21, 23, 29 and 30 pass, and the checks for graphics, sleep, hotplug, lock and the [performance budgets](PERFORMANCE.md#budgets) pass on both computers.
 
@@ -300,6 +300,5 @@ Proof outside of virtual machines and stand-ins:
 | A desktop you can get back | M5, M8 | 3, 20, 28 |
 | Your secrets stay yours | M8 | 20, 30 |
 | New laptop. Same desktop | M8 | 8, 20 |
-| One profile, all your computers | M2, M7 | 29 |
 | Going offline? | M8 | 8 |
 | Fast and quiet | M1, M5, M7 | 24, 25, 26 |

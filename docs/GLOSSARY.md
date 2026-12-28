@@ -68,7 +68,7 @@ On screen, Doma calls a commit and the system built from it a **version**. Versi
 
 **Hardware settings.** The disks, displays and drivers of one computer. Another computer has its own.
 
-**Host.** One of your computers, as your profile sees it. Its folder under `hosts/` has the computer's name, such as `thinkpad`.
+**Host.** The computer, as its setup sees it. A folder under `hosts/` with its name, such as `thinkpad`, has its hardware. Some profiles still [hold several](PROFILES.md#one-setup-for-one-computer).
 
 **Included file.** A file from your home folder that is in your repository, encrypted or not.
 
@@ -89,7 +89,7 @@ On screen, Doma calls a commit and the system built from it a **version**. Versi
 **Profile repository.** The Git repository that holds your profile. It is meant for you alone.
 
 
-**Recovery key.** Opens your secrets when none of your other computers can let a new one in. You store it away from your devices.
+**Recovery key.** Opens your secrets after a new installation. You store it away from your computer.
 
 **Resolver.** The code that turns a source into a snapshot.
 
@@ -97,7 +97,7 @@ On screen, Doma calls a commit and the system built from it a **version**. Versi
 
 **Source.** Where a profile or a Doma build comes from: a folder or a repository.
 
-**Secret.** An encrypted file or password in your repository. Only your own computers can read it.
+**Secret.** An encrypted file or password in your repository. Nobody else can read it.
 
 **Setup.** What a profile says about the desktop: apps, services, shortcuts and settings. Your files and secrets are the rest of it.
 

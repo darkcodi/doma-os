@@ -184,7 +184,7 @@ pub enum Ask {
 
     /// The profile of this computer.
     Setup,
-    /// The computers, and what isn't committed.
+    /// What isn't committed.
     Status,
     /// Which of these folders only stay until the next restart.
     Lapsing(Vec<String>),

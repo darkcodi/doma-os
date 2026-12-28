@@ -35,7 +35,7 @@ Every test of an app also looks at the layout of each window it shows, without a
 ```
 The layout of the window "main" has mistakes. docs/TESTING.md says what to do about them.
 
-settings.keyboard.num-lock, “Num Lock is on after the start”, and “Only on this computer” lie on each other, 44 × 4 px
+settings.keyboard.num-lock, “Num Lock is on after the start”, and “Not active yet” lie on each other, 44 × 4 px
     at 560 × 397: 100% 125% 150% 200%
     Flaw::Covered, made at apps/settings/src/view/keyboard.rs:147
 ```
@@ -73,7 +73,7 @@ doma test https://example.org/amber/doma.toml --vm --case desktop
 - `--source .` takes the Doma build from this folder, including edits you haven't committed. Without it, the build named in the profile is used.
 - `--screen` uses a warm virtual screen, for edits to your own interface code.
 - `--vm` uses a clean VM, for anything about booting or persistence.
-- `--host thinkpad` tests the setup of one of the [computers](PROFILES.md#several-computers) in the profile. Without it, only what they have in common counts.
+- `--host thinkpad` tests the setup of one computer in a profile that [holds several](PROFILES.md#one-setup-for-one-computer). Without it, only what they have in common counts.
 - `--watch` takes a new snapshot after each change, reuses builds and reruns the affected cases.
 
 Each run returns a run ID, a snapshot ID and a screen you can inspect. Two revisions can run side by side with identical fixtures. Doma then reports what differs in the picture, in the controls and in the profile.
@@ -176,5 +176,5 @@ These cover promises that tests 1 to 13 leave unproven.
 26. **No creep.** Open, use and close every app a thousand times. Memory, threads and open files end where they began.
 27. This one was about previews, which Doma no longer has. The number stays free.
 28. **Everything comes back.** Start with a computer that has an included folder, an SSH key and a Wi-Fi password that are included and encrypted, and a file that isn't included. Commit and push. Install a clean VM from the repository with the recovery key. Apps, settings, the folder and both secrets are there, and the last file isn't. The whole history is there, too.
-29. **One profile, two computers.** Run two VMs, `desktop` and `thinkpad`, on one repository. On the desktop, install one app for this computer only and one for both, and add a shortcut. On the thinkpad, set another wallpaper only there. Push and get changes on both. Each app is where it should be, the shortcut is on both, and each has its own wallpaper. Change one setting differently on both: Doma asks which one to keep. Stop keeping a folder on the desktop: the thinkpad still has it, with its files. Share from the thinkpad: the export has that computer's setup, and no computer names.
-30. **Files that follow you.** Run two VMs, `desktop` and `thinkpad`, on one repository. On the desktop, include a text file and an encrypted credentials file for both computers, and a folder only for the desktop. Commit, push and get changes on the thinkpad. The two files are there and the folder isn't. The repository holds the text as it is, and nobody can read the credentials in it. Change the text on both: Doma asks which one to keep. Add a third VM. It can't read the credentials until one of the others allows it.
+29. **One setup, one computer.** Install a computer from a repository that another one uses. It has the name, the apps and the settings of that one, its own hardware, and nobody stands beside it. The recovery key opens the secrets, and the key of the one before opens nothing any more. The one before can't push, and gets nothing that isn't meant for it.
+30. **Files that follow you.** Include a text file and an encrypted credentials file, commit and push. Install a computer from the repository. Both files are there. The repository holds the text as it is, and nobody can read the credentials in it.

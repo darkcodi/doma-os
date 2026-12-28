@@ -97,10 +97,14 @@ impl Model {
         self.type_with(now.clone(), out);
         if first(&now) != before && self.layout.is_none() {
             let name = doma_layouts::List::here().name(&self.first_layout());
+            let (own, several) = self
+                .offer()
+                .map_or((false, false), |o| (o.own, o.computers.len() > 1));
             let whose = match (&self.known, self.source) {
-                (Some(computer), _) => computer.as_str(),
-                (None, Source::Repository) => "your repository",
-                (None, Source::Drive) => "this desktop",
+                (Some(computer), _) if several => computer.as_str(),
+                (_, Source::Repository) => "your repository",
+                _ if own => "your repository",
+                (_, Source::Drive) => "this desktop",
             };
             self.notice = Some(Notice {
                 text: format!("The keyboard layout is {name} from now on, as in {whose}."),

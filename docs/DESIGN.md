@@ -170,7 +170,7 @@ The list of shortcuts in Control Panel has only keys without a picture. Any of t
 - **Accessories, Development, Games, Graphics, Internet, Office** and **Sound and video** have the others, by what they say about themselves. If there is only one app for a folder, it stands below the folders instead. **Games** is always there, because Minesweeper and Solitaire are in it.
 - More than fit on the display are in parts by letter, such as **A – G**.
 
-**Folders of your own.** Right-click an app there and choose **Move to**, then a folder, **Programs** for none, or **New folder…**. A folder can be in another one. **Let Doma decide** puts the app back where it was. A right-click on a folder of yours has **Rename…** and **Remove folder**, which keeps the apps. All of that is part of your [profile](PROFILES.md#the-start-menu), so your other computers have the same menu.
+**Folders of your own.** Right-click an app there and choose **Move to**, then a folder, **Programs** for none, or **New folder…**. A folder can be in another one. **Let Doma decide** puts the app back where it was. A right-click on a folder of yours has **Rename…** and **Remove folder**, which keeps the apps. All of that is part of your [profile](PROFILES.md#the-start-menu).
 
 **The buttons in the middle** are the open windows, in the order in which they were opened. A click brings a window to the front. A click on the one in front minimizes it. **A right-click where the bar is empty** has **Task Manager**, **Show the desktop** and **Adjust date and time**.
 
@@ -248,10 +248,10 @@ A folder that is already kept with its parent doesn't get a second rule. Its tic
 
 **In your repository.** Nothing in your home folder is in your repository until you put it there. Right-click a file or folder for two more ticks:
 
-- **Include in repository** adds it to your private repository. It comes back from there after a new installation, and your other computers get it.
-- **Encrypted** makes sure that only your own computers can read it. The Git host can't. In the details, its name is green.
+- **Include in repository** adds it to your private repository. It is there again after a new installation.
+- **Encrypted** makes sure that nobody else can read it, not even the Git host. In the details, its name is green.
 
-If a file looks like it holds keys or passwords, Doma suggests encrypting it. If you have several computers, Doma asks which ones should have the file, as it does for an app. In the details, the column **Repository** says **Included** or **Encrypted** next to such files. [Profiles](PROFILES.md#files-in-your-repository) says more, and has the commands for a terminal.
+If a file looks like it holds keys or passwords, Doma suggests encrypting it. In the details, the column **Repository** says **Included** or **Encrypted** next to such files. [Profiles](PROFILES.md#files-in-your-repository) says more, and has the commands for a terminal.
 
 You have the last word, even about your SSH keys.
 
@@ -271,7 +271,7 @@ You have the last word, even about your SSH keys.
 
 **Open with.** A double-click opens a file with the usual app. The menu of a file has **Open with** for another one: the apps that say they can open it, with the usual one first and bold, and **Choose another app…** for all others. That opens a small window as in Windows 2000, with a list of the programs and the tick **Always use this program to open these files**. Properties say which app it is, with **Change…** beside it. All of it works for several files, too, and **Always** for files of one kind.
 
-A choice for always is part of your [profile](PROFILES.md#which-app-opens-a-file), so your other computers do the same, and so do other programs, such as Firefox. Without a choice, texts open with Notepad and pictures with the Picture Viewer, and everything else with the first app that says it can. If there is none, Explorer says so and names no app.
+A choice for always is part of your [profile](PROFILES.md#which-app-opens-a-file), and other programs, such as Firefox, do the same. Without a choice, texts open with Notepad and pictures with the Picture Viewer, and everything else with the first app that says it can. If there is none, Explorer says so and names no app.
 
 **Archives.** **Extract here** makes a folder beside the archive, with its name. If there is just one folder or file in the archive, that is all you get, without a second folder around it. **Extract to…** asks for another place. **Compress** makes a ZIP of what is selected, and its name can be typed at once. All three show how far they are, can be stopped, and Undo takes them back. Explorer extracts ZIP, 7z, tar, and what gzip, xz, zstd and bzip2 have packed, and asks for a password where there is one. RAR is the format of one company. Explorer doesn't know it, says so and leads to Software.
 
@@ -321,7 +321,7 @@ Whoever has used Windows XP knows their way around: categories first, all icons 
 │                          │                                         │
 │ Switch to Classic View   │ (o) Appearance and   (o) Printers and   │
 │                          │     Displays             Other Devices  │
-│                          │ (o) Network and      (o) Computers      │
+│                          │ (o) Network and      (o) Users          │
 │                          │     Internet             and Git        │
 │ See also                 │ (o) Programs         (o) Date and Time  │
 │ Doma Update              │ (o) Performance and  (o) Changes and    │
@@ -338,12 +338,10 @@ Whoever has used Windows XP knows their way around: categories first, all icons 
 - **What is an app of its own** and still belongs here has an icon, too: Software, Doma Update, History, Your changes, System Properties, Device Manager, Event Viewer, Printers and Services.
 - **Search** in the tool bar finds pages and places on them, also by the names that they had in Windows XP. *Add or remove programs* finds Software.
 
-A change counts for all your [computers](PROFILES.md#several-computers), unless you choose **Only on this computer**. The setting then says so, and **Same as the others** takes it back. Displays, what is in Power Options, and speeds and touchpads in Mouse Properties always belong to one computer. With a single computer, none of this appears.
-
 | Page | What you set |
 | --- | --- |
 | Wi-Fi, Bluetooth | [Networks](#networks) and devices, and whether a password is included in your repository, where it is always encrypted. Whatever you turn off stays off until you turn it on again, also after a restart |
-| Tailscale | The [private network](#tailscale) of your computers and phones: signing in, its devices, and the way to the internet through one of them |
+| Tailscale | The [private network](#tailscale) of your devices: signing in, its devices, and the way to the internet through one of them |
 | Display Properties | One window with the tabs **Background**, **Screen saver**, **Night light** and **Settings**, as in Windows 2000. Screen saver has what shows when nobody is there, when it comes and when the password is needed, and [a line of time](#when-nobody-is-there) says what happens when. Search finds each tab also as Appearance, Lock screen and Displays |
 | Power Options | [What the computer does](#power-options) by itself, with its lid and its buttons, and when the battery runs out |
 | Sounds and Multimedia | [What Doma plays when something happens](#sounds), and [which loudspeaker plays and which microphone listens](#sounds-and-multimedia), how loud each is, and the sound devices. Volume Control has a column for each app |
@@ -353,9 +351,8 @@ A change counts for all your [computers](PROFILES.md#several-computers), unless 
 | Regional Options | The language of the apps, and how numbers, times and dates look: as in the language, or as in another country. Samples show what that means. Both need an activation, and the window says so |
 | Shortcuts | Which keys open or do what |
 | Storage | What fills the disk, and what is gone after the next restart although you may miss it: caches aren't in this list. **Keep after restart** and **Don't warn again** are below it. How long earlier versions stay, and how long temporary files of earlier starts stay. Both start at 7 days |
-| Computers | The names of your computers and what is different on each. Whether this one gets changes by itself, which is off at first. Here you also remove a computer you no longer have |
 | Git | The address of your repository, and the SSH key that opens it. The page says that the repository has to be private, because everything is in it. Doma creates a key, and you can choose another. If strangers can read the repository, Doma warns you before the first push |
-| Users and Passwords | [Your name, your picture and your password](#users-and-passwords) |
+| Users and Passwords | [Your name, your picture and your password](#users-and-passwords), and the [recovery key](SECURITY.md#secrets) for your saved passwords and encrypted files |
 
 Moving a display applies the new layout at once and starts a countdown. Without a confirmation, the previous layout returns, so a layout you can't see is never a trap.
 
@@ -426,7 +423,7 @@ The passphrase of the disk is another secret and stays as it is. Starting withou
 
 The tab **Screen saver** is the one of Windows 2000, with a small monitor that shows the choice, **Settings...** for photos, **Preview** on the whole screen and **Lock now**. **A line of time** is new: a strip for *Plugged in* and one for *On battery* show what is on the display from now on, and a key marks from when on the password is needed. If the displays switch off before the screen saver comes, the screen saver is missing there, and you see why. Nothing is forbidden. A computer without a battery has one strip and no word about batteries.
 
-**The password never comes before the screen saver.** A longer **Wait** moves it along, and an earlier password moves **Wait** along. One field counts for plugged in and on battery. If the profile has turned the password off for one of the two, the key's line isn't on that strip, and a sentence below says it. **For all my computers** also counts for a laptop on battery if the computer in front of you has none.
+**The password never comes before the screen saver.** A longer **Wait** moves it along, and an earlier password moves **Wait** along. One field counts for plugged in and on battery. If the profile has turned the password off for one of the two, the key's line isn't on that strip, and a sentence below says it.
 
 At first the street at night shows, **Doma at night**. In the list are also a village, a lighthouse, your own photos, plain blue and none. The first movement takes the screen saver away. After 5 minutes it comes, after 10 the password is needed, and the displays switch off after 15, or after 10 on battery.
 
@@ -487,7 +484,7 @@ For a talk, a film or a long download: no screen saver, no password, no dark dis
 
 The window of Windows 2000 with the tabs **Sounds**, **Audio** and **Hardware**.
 
-- **Sounds** lists what can happen, with a small loudspeaker before each line that has a sound. Below the list are the sound for the chosen line, which is Doma's, a file of your own or none, and **Play**, which a double click does as well. **Browse…** takes a WAV file of at most 10 seconds, and your other computers get it, too. **Play these sounds** turns all of them off and on, and the slider says how loud they are. The sounds themselves are described [below](#sounds). There is no list of sound schemes, because Doma has only one.
+- **Sounds** lists what can happen, with a small loudspeaker before each line that has a sound. Below the list are the sound for the chosen line, which is Doma's, a file of your own or none, and **Play**, which a double click does as well. **Browse…** takes a WAV file of at most 10 seconds, which is then in your repository. **Play these sounds** turns all of them off and on, and the slider says how loud they are. The sounds themselves are described [below](#sounds). There is no list of sound schemes, because Doma has only one.
 - **Audio** has the loudspeaker and the microphone in use, each with its slider and **Mute**. **Test** plays a short bell at the left and then a higher one at the right, which Doma makes itself. **Say something** shows how loud it is at the microphone. What is built in is called that, and not by the name of its chip.
 - **Volume Control** opens with **Volume…** and from the tray, and is a window of its own: a column for the loudspeaker, one for each app that plays, and one for the microphone. An app with several sounds is one column. It is gone as soon as the app stops, and a line says so if nothing plays. With more than two apps, the columns scroll sideways.
 - **The microphone is only on while somebody can see its level.** It goes off when the window closes, on the tabs Sounds and Hardware, while the window is minimized, behind the lock screen, and while the displays are off. The level comes twelve times a second, and nothing else of what the microphone hears.
@@ -550,23 +547,10 @@ The page has one thing to do at a time: **Turn on**, **Your changes** until that
 Software offers everything in nixpkgs. It opens with a list of apps in the order of their names. None of them is recommended, goes first or is selected before somebody chooses one. Search finds all others. **Everything** and **Installed** are two tabs.
 
 1. Find Blender and choose **Try**. It runs in a temporary session: it can open your files, but its own settings are thrown away when you close it. Your profile doesn't change.
-2. Choose **Install** to keep it. If you have several computers, Doma asks which ones should have it. All of them are ticked at first.
+2. Choose **Install** to keep it.
 3. Doma adds Blender to the profile and builds the change. It asks before activating it. With the [app layer](FAST_CHANGES.md#1-apps-get-a-layer-of-their-own), this step falls away: Blender will be there as soon as it is downloaded.
 
-```text
-┌────────────────────────────────────┐
-│ Install Blender                  × │
-├────────────────────────────────────┤
-│ On which computers?                │
-│                                    │
-│   [x] desktop    This one          │
-│   [ ] thinkpad                     │
-│                                    │
-│           [ Install ]  [ Cancel ]  │
-└────────────────────────────────────┘
-```
-
-You can install an app on your laptop from your desktop. It arrives there once the laptop [gets the changes](#your-changes), so the laptop can be switched off in the meantime. **Remove** works the same way in reverse.
+**Remove** works the same way in reverse, after a question.
 
 ### Doma Update
 
@@ -657,13 +641,12 @@ Some things stay as they are, whichever version you visit:
 - **Your choices about files.** A folder you keep today stays kept, and a file you left out or encrypted today stays that way.
 - **Files in your repository.** They don't change either. To get an older one back, use **Earlier versions** in Explorer.
 - **Your hardware and your secrets.** Last month's display layout and Wi-Fi password don't come back.
-- **Your other computers.** Going back changes only the computer you are at. If you keep the older version and push it, the others can get it too.
 
 ### Your changes
 
 The sign in the tray opens this window. It answers four questions, and keeps them apart because each has a different answer:
 
-- **What is new from my other computers?** Commits in your repository that this computer doesn't have yet. **Get changes** shows what they would change here, and puts them together with your own. If two computers changed the same setting or file, Doma asks which one to keep.
+- **What is new in my repository?** Commits in your repository that this computer doesn't have yet. **Get changes** shows what they would change here, and puts them together with your own. If you changed the same setting or file here and there, Doma asks which one to keep.
 - **What isn't active yet?** Changes that still need a build, a sign-in or a restart. After an update, a part such as the unlock screen can be left over that only shows at the next start. It waits here with **Restart…**, and nothing else has to wait for it.
 - **What isn't committed?** Edits to the profile, and to the files you included, since the last commit.
 - **What isn't pushed?** Commits your repository doesn't have yet.
@@ -677,10 +660,10 @@ From here you review the diff, commit the changes you pick and push. A right-cli
 │ Get changes   Push  |  Show diff                             │
 ├──────────────────────────────────────────────────────────────┤
 │ Not committed                                                │
-│     Change                          Where           When     │
-│ [x] Blender installed               desktop         13:31    │
-│ [x] Super + B opens Blender         every computer  13:33    │
-│ [x] Wallpaper: Harbor               every computer  13:34    │
+│     Change                                          When     │
+│ [x] Blender installed                               13:31    │
+│ [x] Super + B opens Blender                         13:33    │
+│ [x] Wallpaper: Harbor                               13:34    │
 │                                                              │
 │ Message  Set up my animation studio            [ Commit ]    │
 ├──────────────────────────────────────────────────────────────┤
@@ -695,7 +678,7 @@ System Properties says what this computer is and what runs on it. It is a sheet 
 | Tab | What is there |
 | --- | --- |
 | General | The version of Doma, its commit and the NixOS below it. Whose computer this is. Its model, processor, memory and graphics, and since when it has been running. If there is a newer Doma, it says so, and a click leads to **Updates** |
-| Computer name | The name in your profile and the one on the network. **Change…** opens that page of Control Panel |
+| Computer name | The name in your profile and the one on the network. A new one goes into the field, and **Rename** takes it |
 | Hardware | What is built in: disks and what is free on them, displays, network, sound, and how much a battery still holds of what it held when it was new. **Device Manager…** shows the rest |
 | Updates | [Where Doma comes from](INSTALLER.md#where-doma-comes-from), and what is newer |
 | Advanced | The version of your profile that runs |
@@ -1004,7 +987,7 @@ The small app for [other Linux systems](INSTALLER.md#without-a-usb-drive) is a w
 | Discard a change | Which one, and what it goes back to | It stays in Your changes |
 | Restart | What is new, temporary and will be erased, but [nothing that apps make again](PROFILES.md#what-is-kept-without-an-entry). **Keep after restart** and **Don't warn again** are right there | Nothing restarts |
 | Go to another version | What would change, and whether it needs a restart | You stay where you are |
-| Get changes from another computer | What would change on this one | Nothing changes |
+| Get changes from your repository | What would change on this one | Nothing changes |
 | Let a new computer read your secrets | Its name, and a short code to compare on both screens | It can't read them |
 | Get your setup back | Where it comes from and what is in it, with what could do harm first | Nothing changes |
 | Install Doma | The destination disk and the partition plan | No disk is touched |
@@ -1017,15 +1000,14 @@ The small app for [other Linux systems](INSTALLER.md#without-a-usb-drive) is a w
 | Keep after restart | Add a rule to the profile for this folder | Persist, bind mount |
 | Temporary, Erased | Won't survive the next restart | Ephemeral, impermanent |
 | Don't warn again | It may go at every restart, and Doma doesn't ask about it any more | Ignore, dismiss |
-| Include in repository | Put the file into your repository. Your other computers get it, and a new one, too | Track, stage |
-| Encrypted, Encrypt contents | Only your own computers can read it, not the Git host | Vault, sealed |
+| Include in repository | Put the file into your repository. It is there again after a new installation | Track, stage |
+| Encrypted, Encrypt contents | Nobody else can read it, not even the Git host | Vault, sealed |
 | Not active yet | In the profile but not in the running system | Dirty, pending switch |
 | Version | A commit and the system built from it | Revision, generation, derivation |
 | Go to this version | Put that version in place. Nothing is deleted | Roll back, check out |
 | Try | Use without keeping | Sandbox, dev shell |
 | Exit node | The device through which everything goes to the internet. It is the name that Tailscale and its other apps have for it, so it stays | Gateway, VPN server |
-| Only on this computer | Put the setting into this computer's own file | Host-specific, override |
-| Get changes | Fetch what your other computers pushed, and put it together with what is here | Pull, merge, rebase |
+| Get changes | Fetch what is new in your repository, and put it together with what is here | Pull, merge, rebase |
 | Commit, Push | What they mean in Git. They're in the slogan, so they stay | Sync, save to cloud |
 
 ## A name for every control

@@ -45,18 +45,6 @@ impl Args {
     }
 }
 
-/// Which computers a change is for. Neither: all, or this one if it has a value of its own already.
-#[derive(Debug, Clone, clap::Args)]
-#[group(multiple = false)]
-pub struct For {
-    /// Only these computers
-    #[arg(long, value_name = "NAME", value_delimiter = ',')]
-    only: Vec<String>,
-    /// Only this computer
-    #[arg(long)]
-    here: bool,
-}
-
 #[derive(Debug, Clone, Copy, clap::Args)]
 struct Wait {
     /// Print the job's number and don't wait for its end
@@ -66,33 +54,19 @@ struct Wait {
 
 #[derive(Debug, Subcommand)]
 enum Command {
-    /// Show the whole setup of a computer, everything put together
-    Show {
-        /// This one, unless given
-        #[arg(long, value_name = "NAME")]
-        computer: Option<String>,
-    },
+    /// Show the whole setup, everything put together
+    Show,
     /// Show the value of one setting, such as system.time-zone
-    Get {
-        key: String,
-        #[arg(long, value_name = "NAME")]
-        computer: Option<String>,
-    },
+    Get { key: String },
     /// Set a value: doma profile set appearance.wallpaper.fit center
     Set {
         key: String,
         /// TOML, or plain text
         #[arg(allow_hyphen_values = true)]
         value: String,
-        #[command(flatten)]
-        computers: For,
     },
-    /// Go back to what the other computers have, or to the default
-    Unset {
-        key: String,
-        #[command(flatten)]
-        computers: For,
-    },
+    /// Go back to the default
+    Unset { key: String },
     /// Add to a list: doma profile add shortcut Super+B --open blender
     Add {
         /// Such as software.apps, keep.folders or shortcut
@@ -100,16 +74,9 @@ enum Command {
         item: Option<String>,
         #[command(flatten)]
         does: keys::Does,
-        #[command(flatten)]
-        computers: For,
     },
     /// Take something out of a list: doma profile remove software.apps blender
-    Remove {
-        key: String,
-        item: String,
-        #[command(flatten)]
-        computers: For,
-    },
+    Remove { key: String, item: String },
     /// Make several changes together, or none of them
     Apply {
         /// A JSON list of changes. A hyphen reads it from the input
@@ -157,11 +124,11 @@ enum Command {
     },
     /// Send your versions to your repository
     Push(Wait),
-    /// Look for versions from your other computers
+    /// Look for new versions in your repository
     Look(Wait),
     /// Show what getting changes would do here, and its questions
     Incoming,
-    /// Get the versions of your other computers
+    /// Get the new versions from your repository
     GetChanges {
         /// A JSON list of answers: [{"question":"…","keep":"here"}]
         #[arg(long, value_name = "FILE")]
@@ -338,16 +305,6 @@ impl Way {
         self.service.folder(path).await
     }
 
-    /// The name of this computer in the profile.
-    async fn this_computer(&self) -> Result<String> {
-        self.status().await?.computer.ok_or_else(|| {
-            Error::new(
-                "choose-computer",
-                "This computer has no name in this profile. Name the computers with --only.",
-            )
-        })
-    }
-
     async fn run(&self, start: Start<'_>, wait: Wait) -> Result<Said> {
         let service = match start {
             Start::Push | Start::Look | Start::GetChanges(_) => self.versions()?,
@@ -387,16 +344,6 @@ fn said(job: &Job) -> String {
     text
 }
 
-impl For {
-    pub async fn computers(&self, way: &Way) -> Result<Computers> {
-        Ok(match (self.here, self.only.is_empty()) {
-            (true, _) => Computers::Only(vec![way.this_computer().await?]),
-            (false, false) => Computers::Only(self.only.clone()),
-            (false, true) => Computers::All,
-        })
-    }
-}
-
 pub fn run(args: Args) -> Result<Said> {
     crate::runtime()?.block_on(work(args))
 }
@@ -416,47 +363,30 @@ async fn work(args: Args) -> Result<Said> {
     };
     Ok(match args.command {
         Command::Check { .. } => return Err(Error::failed("Nothing was checked.")),
-        Command::Show { computer } => {
-            let setup = setup(&way, computer.as_deref()).await?;
+        Command::Show => {
+            let setup = way.service.setup().await?;
             let text = toml::to_string_pretty(&setup).map_err(|e| Error::failed(e.to_string()))?;
             Said::new(&setup, text)
         }
-        Command::Get { key, computer } => {
-            let setup = setup(&way, computer.as_deref()).await?;
+        Command::Get { key } => {
+            let setup = way.service.setup().await?;
             let value = keys::value(&setup, &key)?;
             let text = words::value(&value);
             Said::new(&value, text)
         }
-        Command::Set {
-            key,
-            value,
-            computers,
-        } => {
-            let computers = computers.computers(&way).await?;
-            change(way.apply(&[keys::set(&key, &value, computers)]).await?)
-        }
-        Command::Unset { key, computers } => {
-            let computers = computers.computers(&way).await?;
-            change(way.apply(&[Change::Unset { key, computers }]).await?)
-        }
-        Command::Add {
-            key,
-            item,
-            does,
-            computers,
-        } => {
-            let computers = computers.computers(&way).await?;
-            let new = keys::add(&key, item.as_deref(), &does, computers)?;
+        Command::Set { key, value } => change(way.apply(&[keys::set(&key, &value)]).await?),
+        Command::Unset { key } => change(
+            way.apply(&[Change::Unset {
+                key,
+                computers: Computers::All,
+            }])
+            .await?,
+        ),
+        Command::Add { key, item, does } => {
+            let new = keys::add(&key, item.as_deref(), &does)?;
             change(way.apply(&[new]).await?)
         }
-        Command::Remove {
-            key,
-            item,
-            computers,
-        } => {
-            let computers = computers.computers(&way).await?;
-            change(way.apply(&[keys::remove(&key, &item, computers)?]).await?)
-        }
+        Command::Remove { key, item } => change(way.apply(&[keys::remove(&key, &item)?]).await?),
         Command::Apply { file } => {
             let changes: Vec<Change> = read_json(&file, "a list of changes")?;
             change(way.apply(&changes).await?)
@@ -604,14 +534,6 @@ fn ready(status: &Status) -> Result<String> {
             ),
         }
     })
-}
-
-async fn setup(way: &Way, computer: Option<&str>) -> Result<doma_profile::Setup> {
-    match computer {
-        None => way.service.setup().await,
-        // The service knows only the setup of its own computer. The files have all of them.
-        computer => Ok(Profile::load(&way.folder, None)?.setup(computer)?),
-    }
 }
 
 fn check(path: Option<PathBuf>, entry: Option<String>) -> Result<Said> {

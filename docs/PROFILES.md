@@ -38,7 +38,7 @@ You install Blender, give it a shortcut and pick a wallpaper. This is the commit
 +open = "blender"
 ```
 
-Three clicks, three small changes. A picture that comes with Doma is only a name, because every computer with Doma has it. One of your own is copied to `assets/`, so that it goes along to your other computers. The copy goes away again when no setting names it any more. What you put into `assets/` yourself stays.
+Three clicks, three small changes. A picture that comes with Doma is only a name, because every computer with Doma has it. One of your own is copied to `assets/`, so that it is in your repository. The copy goes away again when no setting names it any more. What you put into `assets/` yourself stays.
 
 - **`build`** names the Doma build the profile was made with: a release, or the address of a repository with a branch, release or commit, such as `https://github.com/mira/doma#main`.
 - **`apps`** lists packages by their name in nixpkgs. Blender's version isn't here. It follows from the locked package set, which only an update changes.
@@ -49,13 +49,13 @@ Three clicks, three small changes. A picture that comes with Doma is only a name
 ## What is in the repository
 
 ```text
-doma.toml                       what all your computers have in common
+doma.toml                       your setup
 flake.lock                      exact versions of every input, including the Doma build
 *.toml                          optional parts, imported by doma.toml
 assets/                         the wallpaper and other files the profile needs
 home/                           files you included from your home folder
 secrets/                        encrypted files and passwords
-hosts/thinkpad/doma.toml        what is different on the computer named thinkpad
+hosts/thinkpad/doma.toml        only in some setups: [what belongs to one computer](#one-setup-for-one-computer)
 hosts/thinkpad/hardware.toml    its disks, displays and drivers
 hosts/thinkpad/...              its own assets/, home/ and secrets/, if it has any
 ```
@@ -64,35 +64,20 @@ There is no Nix code in here. Doma generates the small flake that reads a profil
 
 A single `doma.toml` without a lock file uses the versions that its Doma build was released with.
 
-## Several computers
+## One setup for one computer
 
-One profile can hold all your computers. What they have in common is in `doma.toml`. What is different on one of them is in its own folder:
+A setup is for one computer. Whoever has two gives each a repository of its own, and neither can change the other's setup or read its secrets.
 
-```toml
-# hosts/desktop/doma.toml
-[software]
-apps = [
-  "blender",
-]
-```
+- **Everything counts for this computer.** Nothing in Doma asks where a setting belongs, and all of it is in `doma.toml`.
+- **The computer has a name,** which is also its hostname. You choose it when you install Doma, and can change it in System Properties.
+- **A new installation takes the place of the computer in the setup.** If you install Doma from your own repository, on the same computer or on another one, it gets the name, the apps and the settings, and puts its own hardware and its own [key for the secrets](SECURITY.md#secrets) where those of the one before were.
+- **If the one before still runs,** it can't push any more: your repository has a version that it doesn't have. It doesn't take that version over either, because the disks in it are those of the other computer. Give it a repository of its own.
 
-```toml
-# hosts/thinkpad/doma.toml
-[appearance]
-wallpaper = { file = "assets/harbor-small.jpg", fit = "fill" }
-```
+**The files still know several computers.** Up to version 0.2.2, one profile could hold all computers of a person: what they had in common in `doma.toml`, and what was different in `hosts/<name>/doma.toml`. The format is the same as before, so every setup goes on to work, and an older Doma can read what this one writes. A later version will take it apart. Until then:
 
-Here, Blender is only on the desktop, because the laptop is too slow for it. The laptop has a smaller wallpaper for its smaller screen. Everything else is the same on both.
-
-- **Lists add up.** The desktop has the shared apps and Blender. Shortcuts, folders to keep and [files](#files-in-your-repository) work the same way.
-- **Everything else is replaced.** The laptop shows its own wallpaper instead of the shared one. A shortcut on the same keys counts as the same setting, so the computer's own one wins.
-- **Nothing is subtracted.** If one computer shouldn't have an app, the app isn't in `doma.toml` but in the files of the computers that do have it. Doma moves such entries for you.
-- **The folder has the computer's name,** which is also its hostname. You choose it when you install Doma, and can change it in Control Panel.
-- **All computers use the same versions,** because there is one `flake.lock`.
-
-Each computer builds its own system, so a change for the laptop rebuilds nothing on the desktop. ([Proposed](DECISIONS.md#filled-in-by-these-docs): the folders and these rules)
-
-**One profile for all of them is a choice.** You can also give each computer a profile and a repository of its own. That keeps them apart: neither can change the other's setup or read its secrets. A profile with a single computer has everything in `doma.toml`, and Doma never asks where a setting belongs.
+- A profile that Doma 0.1.0 made has a folder for its one computer. It stays there.
+- A profile with several computers goes on to work on each of them. A change goes into the files of the computer you are at, and the others keep theirs. **Your changes** says which computer something is for, and `doma profile check` checks all of them.
+- When the files are put together, lists add up, and any other setting in a computer's own files replaces the shared one.
 
 ## What comes from where
 
@@ -103,7 +88,7 @@ On a new computer, or on the same one after a new installation, [the profile bri
 | Apps, versions, services, desktop settings and folders to keep | The selected profile, its assets and locked inputs |
 | Disk layout, device settings and machine identity | Local setup on the new computer |
 | Files you included | The profile repository |
-| Encrypted files and passwords | The profile repository, once [another computer or the recovery key](SECURITY.md#secrets) opens them |
+| Encrypted files and passwords | The profile repository, once [the recovery key](SECURITY.md#secrets) opens them |
 | Sign-ins, such as those of a browser or Tailscale | A fresh sign-in |
 | All other files and app data | Your backups |
 
@@ -113,7 +98,7 @@ Each setting declares three things. The rest of Doma relies on them: History rea
 
 | Question | Declared as | Values |
 | --- | --- | --- |
-| What is it about? | Scope | `system` is about the desktop, `private` about you, and `host` about one computer. Going to an earlier version in History changes the first one only |
+| What is it about? | Scope | `system` is about the desktop, `private` about you, and `host` about this computer. Going to an earlier version in History changes the first one only |
 | Where is it written? | Storage | `profile` (a `doma.toml`), `host` (the other files of one computer), encrypted `secret`, or `local` state outside Git |
 | When does it take effect? | Activation | `immediate`, `live`, `rebuild` or `reboot` |
 
@@ -135,7 +120,7 @@ Each setting declares three things. The rest of Doma relies on them: History rea
 | [What several displays show](#several-displays) | `host` | `host` | `live` |
 | How long earlier versions and cleared files stay | `private` | `profile` | `live` |
 | Volume, brightness | `host` | `local` | `immediate` |
-| Wi-Fi passwords and other credentials you want on every computer | `private` | `secret` | `rebuild` |
+| Wi-Fi passwords and other credentials you want to have after a new installation | `private` | `secret` | `rebuild` |
 | Signed-in sessions, the sign-in to Tailscale and what you choose there, paired devices, your password | `private` | `local` | `immediate` |
 | Included files | `system` | `profile`, in `home/` | `live` |
 | Encrypted files | `private` | `secret` | `live` |
@@ -176,7 +161,7 @@ An entry under `[keep]` makes a folder survive restarts, along with everything i
 - Keeping a parent of a kept folder leaves the first rule alone. The files that were already kept stay where they are.
 - A folder inside a kept folder is always kept. An entry under `temporary` doesn't change that.
 - A path starts with `~/`, contains no `..` and doesn't pass through a symbolic link.
-- Going to an older version in [History](DESIGN.md#history) never removes an entry. Neither does [getting changes](ARCHITECTURE.md#getting-changes-from-your-other-computers) from another computer.
+- Going to an older version in [History](DESIGN.md#history) never removes an entry. Neither does [getting changes](ARCHITECTURE.md#getting-changes-from-your-repository).
 
 ### What a new profile keeps
 
@@ -291,7 +276,7 @@ These are the values that count if the profile says nothing. A computer without 
 - **A video, a game or a shared window holds all of it up,** and music or a download only the sleep. [Architecture](ARCHITECTURE.md#when-nobody-is-there) says how Doma knows. After the end, the minutes count from there.
 - **Without a profile nothing happens by itself,** such as while Doma is being installed.
 
-Display Properties and Power Options change them, and so does the command: `doma profile set --here away.displays-off 20`. The times for the displays and for sleeping belong to one computer each, and the other two are the same on all of them unless you say otherwise. ([Proposed](DECISIONS.md#filled-in-by-these-docs): the names of the keys)
+Display Properties and Power Options change them, and so does the command: `doma profile set away.displays-off 20`. The times for the displays and for sleeping belong to this computer. ([Proposed](DECISIONS.md#filled-in-by-these-docs): the names of the keys)
 
 ### The screen saver
 
@@ -324,7 +309,7 @@ trash = "none"
 ```
 
 - **There is a key for each event:** `question`, `warning`, `wrong` (something went wrong), `notification`, `plugged`, `unplugged`, `battery-low`, `trash` (it was emptied), `locked`, `unlocked`, `start` (you signed in) and `leave` (you sign out, restart or shut down).
-- **Each has `"doma"`, `"none"` or a sound file in the profile.** If you choose a file somewhere else in Sounds and Multimedia, Doma copies it into `assets/`, as with a wallpaper. So it is in your repository, and a new computer has it, too.
+- **Each has `"doma"`, `"none"` or a sound file in the profile.** If you choose a file somewhere else in Sounds and Multimedia, Doma copies it into `assets/`, as with a wallpaper. So it is in your repository, and comes back after a new installation.
 - **A file is a WAV file of at most 10 seconds.** If it is gone or can't be read, Doma's own sound plays instead.
 - [Design](DESIGN.md#sounds) says when Doma stays silent although something happens.
 
@@ -352,7 +337,7 @@ mode = "power-saver"
 darker = true               # The display is a little darker than you have set it
 ```
 
-These are the values that count if the profile says nothing. **All of them belong to one computer,** because a desktop has no lid. With several computers, each has its own in `hosts/<name>/doma.toml`, and `doma profile set` needs `--here` or `--only`. What a computer doesn't have, such as a lid, a battery or the mode Performance, is ignored there. **As long as there is a single computer,** its settings are in `doma.toml` like everything else. So they are what a second computer begins with, until you change them there.
+These are the values that count if the profile says nothing. **All of them belong to one computer,** because a desktop has no lid. What a computer doesn't have, such as a lid, a battery or the mode Performance, is ignored there.
 
 - **`lid = "nothing"` leaves the computer on in a bag,** where it gets hot. Its display is off then. With another display plugged in, a closed lid only switches the laptop's own one off. If that other display goes while the lid is closed, the lid does what you have chosen, and also if you unplug the computer and have chosen something else for its battery. If a program from outside Doma sets `"nothing"`, [Doma asks you first](SECURITY.md#sensitive-settings).
 - **The two warnings come once each,** and again only after the computer was plugged in. If it sleeps because of its battery and wakes up without being plugged in, it asks once more and sleeps a minute later.
@@ -471,8 +456,7 @@ doma exclude ~/Projects/film/contract.pdf
 **How an included file behaves**
 
 - **It stays an ordinary file.** You edit it with any program. **Your changes** shows the change, and you commit it like any other. The file also survives every restart.
-- **It travels with commits.** Another computer gets it with [**Get changes**](ARCHITECTURE.md#getting-changes-from-your-other-computers). Nothing syncs in the background.
-- **You choose the computers,** as you do for an app. A large folder can stay on the desktop.
+- **It travels with commits.** A new installation has it again. Nothing syncs in the background.
 - **Its history stays.** If you exclude or encrypt it later, earlier commits still contain it as it was.
 - **It should be small.** Git keeps every version of a file, and every Git host has its limits. Doma warns about files over 10 MB, and you decide.
 
@@ -496,7 +480,7 @@ imports = ["shortcuts.toml"]
 ```
 
 - Imported files and assets are looked up relative to the file that names them.
-- Lists from several files are joined. Any other setting may appear in only one file, so there is no order to remember. The files of [single computers](#several-computers) are the exception.
+- Lists from several files are joined. Any other setting may appear in only one file, so there is no order to remember. The files of [a computer](#one-setup-for-one-computer) under `hosts/` are the exception.
 - A click changes the file that already holds the setting. New settings go into `doma.toml`, or into the computer's own file if they are only for this one.
 
 Doma refuses a profile when an input is missing, when imports form a cycle, or when a path leaves the source root, including through a symbolic link. This happens before anything on your computer changes.

@@ -2067,12 +2067,12 @@ mod several_computers {
             list(&old, &new),
             [
                 said("Krita installed on thinkpad", &["thinkpad"]),
-                said("New computer: thinkpad", &[]),
+                said("thinkpad is new in your setup", &[]),
             ]
         );
         assert_eq!(
             list(&new, &old),
-            [said("thinkpad removed from your computers", &[])]
+            [said("thinkpad isn't in your setup any more", &[])]
         );
     }
 
@@ -2156,8 +2156,8 @@ mod several_computers {
             list(&old, &new),
             [
                 said("Blender installed on travel", &["travel"]),
-                said("New computer: travel", &[]),
-                said("thinkpad removed from your computers", &[]),
+                said("travel is new in your setup", &[]),
+                said("thinkpad isn't in your setup any more", &[]),
             ]
         );
     }

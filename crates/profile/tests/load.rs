@@ -151,19 +151,16 @@ mod the_docs {
         assert_eq!(after.shortcuts[0].open.as_deref(), Some("blender"));
     }
 
+    /// Doma makes no such profiles any more, but whoever has one goes on with it.
     #[test]
-    fn the_example_with_two_computers() {
-        let page = docs_page();
+    fn a_profile_that_holds_two_computers() {
+        const DESKTOP: &str = "[software]\napps = [\n  \"blender\",\n]\n";
+        const THINKPAD: &str =
+            "[appearance]\nwallpaper = { file = \"assets/harbor-small.jpg\", fit = \"fill\" }\n";
         let folder = studio(true);
         folder
-            .write(
-                "hosts/desktop/doma.toml",
-                block(&page, "toml", "# hosts/desktop"),
-            )
-            .write(
-                "hosts/thinkpad/doma.toml",
-                block(&page, "toml", "# hosts/thinkpad"),
-            )
+            .write("hosts/desktop/doma.toml", DESKTOP)
+            .write("hosts/thinkpad/doma.toml", THINKPAD)
             .write("hosts/thinkpad/assets/harbor-small.jpg", "");
         // There, Blender isn't shared.
         let shared = example(true).replace("  \"blender\",\n", "");
@@ -1095,7 +1092,7 @@ mod imports {
         assert_eq!(
             folder.problems(),
             "a.toml:2: \"name\" can only be in doma.toml\n\
-             a.toml:3: \"build\" can only be in doma.toml, because all your computers use the same versions"
+             a.toml:3: \"build\" can only be in doma.toml, because a setup has only one set of versions"
         );
         folder.write("a.toml", "schema = 2\n");
         assert_eq!(

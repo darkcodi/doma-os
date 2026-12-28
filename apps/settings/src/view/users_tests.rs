@@ -391,19 +391,6 @@ fn a_new_password_can_be_pasted_once_and_never_copied() {
     assert_eq!(screen.account.with(|a| a.password.clone()), "correct horse");
 }
 
-#[test]
-fn the_name_can_be_another_one_on_this_computer() {
-    let mut screen = users(&with_account(), &["desktop", "thinkpad"]);
-    screen.choose("settings.scope.users", "settings.scope.here");
-    screen.fill("settings.users.name", "Ana at work");
-    screen.press("Return");
-    assert!(!screen.profile().contains("Ana at work"));
-    assert_eq!(screen.value("settings.users.name"), "Ana at work");
-    screen.picture("users-only-here");
-    screen.click("settings.same-as-others");
-    assert_eq!(screen.value("settings.users.name"), "Ana Sommer");
-}
-
 // A photo.
 
 /// What reads the pictures of these tests, started by them.
@@ -512,22 +499,4 @@ fn a_photo_that_cant_be_read_says_why_where_it_was_chosen() {
     assert_eq!(screen.value("settings.users.photo.preview"), "shows");
     screen.press("Escape");
     assert!(!screen.app.has("settings.chooser.choose") && !screen.has_photo());
-}
-
-#[test]
-fn a_photo_can_be_only_on_this_computer() {
-    let mut screen = users(&with_account(), &["desktop", "thinkpad"]);
-    photo_of_ana(&screen, 300);
-    screen.choose("settings.scope.users", "settings.scope.here");
-    screen.browse();
-    screen.select_file("ana.jpg");
-    screen.click("settings.chooser.choose");
-    let own = doma_profile::photo_place(Some("desktop"));
-    let root = screen.fake.world().profile.root().to_owned();
-    assert!(!screen.has_photo() && root.join(&own).is_file());
-    screen.press("Escape");
-    // The others get it, too.
-    screen.choose("settings.scope.users", "settings.scope.all");
-    assert!(screen.has_photo() && !root.join(&own).exists());
-    assert_eq!(screen.name("settings.users.face"), "Photo");
 }

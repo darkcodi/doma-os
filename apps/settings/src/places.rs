@@ -17,7 +17,6 @@ pub const PAGES: &[(&str, &str)] = &[
     ("time", "Date and time"),
     ("shortcuts", "Shortcuts"),
     ("storage", "Storage"),
-    ("computers", "Computers"),
     ("users", "Users and Passwords"),
     ("git", "Git"),
     ("region", "Regional Options"),
@@ -28,6 +27,7 @@ pub const PAGES: &[(&str, &str)] = &[
 const MOVED: &[(&str, &str, &str)] = &[
     ("appearance", "display", "background"),
     ("displays", "display", "settings"),
+    ("computers", "users", "recovery-key"),
 ];
 
 /// Something that a person may look for.
@@ -604,28 +604,10 @@ pub const PLACES: &[Place] = &[
         &["temporary", "restore", "lost"],
     ),
     place(
-        "computers",
-        "",
-        "Computers",
-        &["laptop", "thinkpad", "desktop", "devices"],
-    ),
-    place(
-        "computers",
-        "name",
-        "Name of this computer",
-        &["hostname", "rename"],
-    ),
-    place(
-        "computers",
-        "auto-get",
-        "Get changes by itself",
-        &["sync", "automatic"],
-    ),
-    place(
-        "computers",
+        "users",
         "recovery-key",
         "Recovery key",
-        &["password", "secrets", "lost"],
+        &["password", "secrets", "lost", "24 words"],
     ),
     place(
         "users",
@@ -710,7 +692,6 @@ fn from_id(id: &str) -> Option<(String, Option<String>)> {
     let (page, place) = match first {
         "page" => (rest, ""),
         "shortcut" => ("shortcuts", rest),
-        "computer" => ("computers", rest),
         "wallpaper" | "wallpapers" => ("display", "wallpaper"),
         "night-light" => ("display", "night-light"),
         "screen-saver" => ("display", "screen-saver"),

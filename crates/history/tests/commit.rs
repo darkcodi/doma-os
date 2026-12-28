@@ -343,7 +343,7 @@ fn a_new_computer_is_one_change() {
         "hosts/thinkpad/hardware.toml",
         "platform = \"x86_64-linux\"\n",
     );
-    assert_eq!(computer.said(), ["thinkpad added to your computers"]);
+    assert_eq!(computer.said(), ["thinkpad is new in your setup"]);
     let id = computer.change("thinkpad");
     computer.repository.commit("", &[id]).unwrap();
     assert!(computer.uncommitted().is_empty());

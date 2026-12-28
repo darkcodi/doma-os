@@ -139,17 +139,6 @@ pub fn replaced(places: &Places, computer: &str) -> Result<()> {
     write_exposed(places, &all)
 }
 
-/// Asks the other computers to let this one in, if it is new and there is something to read. One that was removed
-/// doesn't ask by itself. Returns whether `secrets/keys.toml` changed.
-pub fn ask_if_new(here: Here) -> Result<bool> {
-    let mut secrets = open(here)?;
-    if !matches!(secrets.access().map_err(failure)?, Access::NotAsked) {
-        return Ok(false);
-    }
-    secrets.ask(here.computer).map_err(failure)?;
-    Ok(true)
-}
-
 /// Computers that want to read the secrets, with the codes that are on their screens. Takes a moment for each.
 pub fn asking(here: Here) -> Result<Vec<types::Asking>> {
     let asking = open(here)?.asking().map_err(failure)?;

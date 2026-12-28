@@ -166,7 +166,7 @@ impl Repository {
                 Some((name, there)) => {
                     let head = format!("refs/heads/{name}");
                     turn.git()
-                        .call("join your other computers")
+                        .call("use your repository")
                         .args(["symbolic-ref", "HEAD", &head])
                         .run()?;
                     there

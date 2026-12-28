@@ -2,8 +2,7 @@
 
 pub mod pictures;
 
-use super::scope::Scope;
-use crate::desk::{Desk, Reach};
+use crate::desk::Desk;
 use crate::page::{Cx, Page};
 use crate::view;
 use doma_profile::{
@@ -127,8 +126,6 @@ pub struct Row {
     pub text: String,
     /// **Part of Doma**: can be replaced but not removed.
     pub built_in: bool,
-    /// This computer has it for itself.
-    pub only_here: bool,
 }
 
 /// What a shortcut does.
@@ -175,7 +172,6 @@ pub struct Form {
 }
 
 pub struct Shortcuts {
-    pub scope: Scope,
     /// The keys of the line that is selected.
     selected: Option<String>,
     form: Option<Form>,
@@ -185,7 +181,6 @@ impl Shortcuts {
     #[allow(clippy::new_without_default)]
     pub fn new() -> Shortcuts {
         Shortcuts {
-            scope: Scope::of_many("shortcut"),
             selected: None,
             form: None,
         }
@@ -206,7 +201,6 @@ impl Shortcuts {
                 app,
                 text,
                 built_in: false,
-                only_here: desk.several() && desk.is_own(&format!("shortcut.{}", shortcut.keys)),
             }
         });
         let built_in = BUILT_IN
@@ -221,7 +215,6 @@ impl Shortcuts {
                 app: None,
                 text: (*text).into(),
                 built_in: true,
-                only_here: false,
             });
         // Only somebody with several layouts has a use for it, and which keys do it is in Keyboard Properties.
         let taken = next_layout_is_taken(NextLayout::SuperSpace, &setup.shortcuts);
@@ -230,7 +223,6 @@ impl Shortcuts {
             app: None,
             text: "Go to the next keyboard layout".into(),
             built_in: true,
-            only_here: false,
         });
         own.chain(built_in).chain(next_layout).collect()
     }
@@ -268,7 +260,7 @@ impl Shortcuts {
             .map(|row| row.keys.clone());
         cx.apply(vec![Change::RemoveShortcut {
             keys,
-            computers: self.scope.computers(desk),
+            computers: desk.this_computer(),
         }]);
     }
 
@@ -372,16 +364,8 @@ impl Shortcuts {
         self.selected = Some(keys);
         cx.apply(vec![Change::SetShortcut {
             shortcut,
-            computers: self.scope.computers(desk),
+            computers: desk.this_computer(),
         }]);
-    }
-
-    /// Which computers the next changes count for.
-    pub fn choose(&mut self, reach: Reach) {
-        match reach {
-            Reach::All => self.scope.next_for_all(),
-            Reach::Here => self.scope.only_here(),
-        }
     }
 }
 
@@ -530,20 +514,15 @@ impl Page for Shortcuts {
         })
     }
 
-    fn hide(&mut self) {
-        self.scope.close();
-    }
-
     fn save(&self) -> Value {
         let form = self
             .form
             .as_ref()
             .map(|form| json!({"keys": form.keys, "does": form.does.as_ref().map(Does::id)}));
-        json!({ "only-here": self.scope.save(), "selected": self.selected, "new": form })
+        json!({ "selected": self.selected, "new": form })
     }
 
     fn restore(&mut self, saved: &Value) {
-        self.scope.restore(saved["only-here"] == true);
         self.selected = saved["selected"].as_str().map(str::to_owned);
         self.form = saved["new"].as_object().map(|new| Form {
             keys: new
@@ -677,7 +656,7 @@ mod tests {
                 let change = Change::Set {
                     key: "system.keyboard".into(),
                     value: "us,de".into(),
-                    computers: desk.reach(Reach::All),
+                    computers: desk.this_computer(),
                 };
                 desk.apply(vec![change], None, cx);
             });
@@ -813,97 +792,6 @@ mod tests {
         bench.settle();
         assert!(!bench.fake.file("doma.toml").contains("Super+Return"));
         assert_eq!(bench.fake.sent("apply").len(), 1);
-    }
-
-    /// The keys of the lines that say that they are only here.
-    fn only_here(bench: &Bench) -> Vec<String> {
-        let rows = bench.page::<Shortcuts>().rows(bench.frame.desk());
-        let own = rows.into_iter().filter(|row| row.only_here);
-        own.map(|row| row.keys).collect()
-    }
-
-    fn is_different(bench: &Bench) -> bool {
-        let page = bench.page::<Shortcuts>();
-        page.scope.is_different(bench.frame.desk())
-    }
-
-    #[test]
-    fn one_shortcut_only_here_and_the_next_one_for_all() {
-        let mut bench = bench();
-        assert!(!is_different(&bench));
-        act(&mut bench, |page, _, _| page.choose(Reach::Here));
-        save(&mut bench, "Super+B", open("blender"));
-        let here = "hosts/desktop/doma.toml";
-        assert!(bench.fake.file(here).contains("Super+B"));
-        assert!(!bench.fake.file("doma.toml").contains("Super+B"));
-        assert_eq!(only_here(&bench), ["Super+B"]);
-
-        // The person closes Control Panel and opens it again.
-        bench.act(|frame, _| frame.end());
-        let saved = bench.frame.save();
-        let mut again = Bench::start(
-            bench.fake.clone(),
-            vec![Box::new(Shortcuts::new())],
-            Some(&saved),
-            &[],
-        );
-        again.settle();
-        save(&mut again, "Super+F", open("firefox"));
-        assert!(again.fake.file("doma.toml").contains("Super+F"));
-        assert!(!again.fake.file(here).contains("Super+F"));
-        assert_eq!(only_here(&again), ["Super+B"]);
-        assert!(is_different(&again));
-    }
-
-    #[test]
-    fn same_as_the_others_brings_back_theirs() {
-        let mut bench = bench();
-        act(&mut bench, |page, _, _| page.choose(Reach::Here));
-        save(&mut bench, "Super+E", open("firefox"));
-        act(&mut bench, |page, desk, cx| {
-            page.scope.same_as_others(desk, cx)
-        });
-        bench.settle();
-        assert!(rows(&bench).contains(&("Super+E".into(), "Opens Explorer".into())));
-        assert!(!is_different(&bench));
-        assert_eq!(
-            bench.page::<Shortcuts>().scope.reach(bench.frame.desk()),
-            Reach::All
-        );
-    }
-
-    #[test]
-    fn same_as_the_others_brings_back_what_was_removed_only_here() {
-        let mut bench = bench();
-        act(&mut bench, |page, desk, cx| {
-            page.choose(Reach::Here);
-            page.select("Super+E");
-            page.remove(desk, cx);
-        });
-        assert!(is_different(&bench));
-        bench.settle();
-        let left = bench.page::<Shortcuts>().rows(bench.frame.desk());
-        assert!(
-            !left
-                .iter()
-                .any(|row| row.keys == "Super+E" && !row.built_in)
-        );
-        // It still says so later, whatever was chosen last.
-        act(&mut bench, |page, _, _| page.choose(Reach::All));
-        assert!(is_different(&bench));
-        act(&mut bench, |page, desk, cx| {
-            page.scope.same_as_others(desk, cx)
-        });
-        bench.settle();
-        assert!(rows(&bench).contains(&("Super+E".into(), "Opens Explorer".into())));
-        assert!(bench.fake.file("doma.toml").contains("Super+E"));
-        assert!(
-            !bench
-                .fake
-                .file("hosts/thinkpad/doma.toml")
-                .contains("Super+E")
-        );
-        assert!(!is_different(&bench));
     }
 
     #[test]

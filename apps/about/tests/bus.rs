@@ -105,7 +105,7 @@ async fn every_question_gets_its_kind_of_answer() {
     let ask = async |ask: Ask| service.answer(ask).await.unwrap();
 
     assert!(matches!(ask(Ask::Setup).await, Answer::Setup(s) if s.name == "Animation studio"));
-    assert!(matches!(ask(Ask::Status).await, Answer::Status(s) if s.computers.len() == 2));
+    assert!(matches!(ask(Ask::Status).await, Answer::Status(s) if s.computers.len() == 1));
     assert!(matches!(ask(Ask::Sources).await, Answer::Sources(s) if s.official_build));
     let open = Ask::Open {
         source: REPOSITORY.into(),

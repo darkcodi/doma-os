@@ -92,7 +92,7 @@ impl Default for Fake {
             setup,
             status: Status {
                 computer: Some("desktop".into()),
-                computers: vec!["desktop".into(), "thinkpad".into()],
+                computers: vec!["desktop".into()],
                 ..Status::default()
             },
             folders: [

@@ -7,7 +7,7 @@
 mod words;
 
 use super::devices::system::System;
-use crate::desk::{Desk, Reach};
+use crate::desk::Desk;
 use crate::page::{Cx, Page, Watch};
 use crate::service::Fault;
 use crate::view;
@@ -315,12 +315,11 @@ impl Power {
 
     // What a person does.
 
-    /// All of these settings belong to one computer.
     fn set(key: &str, value: impl Serialize, desk: &Desk) -> Change {
         Change::Set {
             key: key.into(),
             value: serde_json::to_value(value).unwrap_or_default(),
-            computers: desk.reach(Reach::Here),
+            computers: desk.this_computer(),
         }
     }
 

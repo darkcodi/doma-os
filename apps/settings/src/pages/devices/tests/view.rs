@@ -638,26 +638,6 @@ fn night_light_is_chosen() {
 }
 
 #[test]
-fn night_light_can_be_different_here() {
-    let mut settings = Sheet::open("displays/night-light");
-    let warmer = "settings.night-light.warmer";
-    settings.until("the choices", warmer, |node| !node.disabled);
-    settings.app.click("settings.scope.night-light");
-    settings.app.click("settings.scope.here");
-    settings.app.click(warmer);
-    let service = settings.service.clone();
-    let here = "hosts/desktop/doma.toml";
-    settings.app.wait_until("this computer's own file", |_| {
-        service.file(here).contains("warmth = 2700")
-    });
-    assert!(!service.file("doma.toml").contains("warmth = 2700"));
-    settings.app.click("settings.same-as-others");
-    settings.app.wait_until("the others' value again", |app| {
-        !service.file(here).contains("warmth") && app.node(warmer).checked == Some(false)
-    });
-}
-
-#[test]
 fn the_screens_stand_in_the_middle_at_every_scale() {
     let mut settings = Sheet::open("displays");
     settings.until("the screens", "settings.displays.screen.2", |_| true);

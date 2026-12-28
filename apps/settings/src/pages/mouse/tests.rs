@@ -227,21 +227,13 @@ fn the_last_one_that_moves_the_pointer_stays_on() {
 }
 
 #[test]
-fn each_computer_has_its_own_speed_and_the_owner_has_the_same_hands_everywhere() {
-    let fake = Fake::with(PROFILE, &["thinkpad", "studio"]);
-    let computer = Computer::default();
-    computer.inputs.send_replace(laptop(false));
-    let mut screen = Screen::on(fake, PAGE, computer);
+fn the_hand_and_the_touchpad_are_in_the_profile() {
+    let (mut screen, _) = on(laptop(false), PAGE);
     screen.mouse("hand.1");
     screen.click("settings.sheet.3");
     screen.mouse("tap");
     screen.says("left-handed = true");
-    assert!(!screen.profile().contains("tap"));
-    let own = screen.fake.file("hosts/thinkpad/doma.toml");
-    assert!(
-        own.contains("tap = false") && !own.contains("left-handed"),
-        "{own}"
-    );
+    screen.says("tap = false");
 }
 
 /// The ID of what has the keyboard.

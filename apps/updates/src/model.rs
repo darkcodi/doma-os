@@ -1065,7 +1065,7 @@ fn tidy(text: &str) -> String {
 fn line(update: &Update) -> Line {
     let kind = match (update.security, update.elsewhere) {
         (true, _) => "Security fix",
-        (_, true) => "On your other computers",
+        (_, true) => "Not on this computer",
         _ => "New version",
     };
     Line {

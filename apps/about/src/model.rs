@@ -58,7 +58,10 @@ pub enum Act {
     CloseAbout,
     /// One of the tabs of System Properties.
     Show(Tab),
-    /// **Change…** beside the name of the computer.
+    /// Another name for this computer is being typed, or given up again.
+    TypeName(String),
+    ForgetName,
+    /// **Change** beside the name of the computer.
     Rename,
     /// **Device Manager…**
     Devices,
@@ -224,6 +227,8 @@ enum Why {
     /// Whether its build is an official release.
     Check(Key),
     Apply,
+    /// This computer gets another name.
+    Rename,
     Build,
     Activate,
     Job(String),
@@ -241,6 +246,7 @@ pub struct About {
     about_open: bool,
     /// The one in front.
     tab: Tab,
+    name: Naming,
     sources: Load<Sources>,
     updates: Load<Updates>,
     /// What repositories offer, as far as somebody wanted to know.
@@ -294,6 +300,14 @@ struct SavedReview {
     job: Option<String>,
 }
 
+/// Another name for this computer, as far as it is typed.
+#[derive(Debug, Default)]
+struct Naming {
+    typed: Option<String>,
+    problem: Option<String>,
+    busy: bool,
+}
+
 impl About {
     /// `address` is what another program asked to open: `doma:sources?open=…`. Then only that window opens.
     pub fn new(saved: Option<Saved>, address: Option<String>) -> About {
@@ -303,6 +317,7 @@ impl About {
             effects: Vec::new(),
             about_open: !saved.about_closed && address.is_none(),
             tab: Tab::named(&saved.tab).unwrap_or_default(),
+            name: Naming::default(),
             sources: Load::Loading,
             updates: Load::Loading,
             offers: BTreeMap::new(),
@@ -533,6 +548,41 @@ impl About {
         key
     }
 
+    // The name of this computer
+
+    /// What the field shows.
+    pub fn typed_name(&self) -> &str {
+        let typed = self.name.typed.as_deref();
+        typed.or(self.computer()).unwrap_or_default()
+    }
+
+    /// Why the new name can't be used.
+    pub fn name_problem(&self) -> Option<&str> {
+        self.name.problem.as_deref()
+    }
+
+    pub fn can_rename(&self) -> bool {
+        let typed = self.name.typed.as_deref();
+        !self.name.busy && typed.is_some_and(|name| !name.trim().is_empty())
+    }
+
+    fn rename(&mut self) {
+        let from = self.computer().map(str::to_owned);
+        let (Some(from), true) = (from, self.can_rename()) else {
+            return;
+        };
+        let to = self.typed_name().trim().to_owned();
+        if let Err(problem) = doma_profile::check_computer_name(&to) {
+            self.name.problem = Some(problem.message);
+        } else if self.status.computers.contains(&to) && to != from {
+            self.name.problem = Some(format!("{to} is in your setup already."));
+        } else {
+            self.name.busy = true;
+            let change = Change::RenameComputer { from, to };
+            self.desk.ask_anew(Why::Rename, Ask::Apply(vec![change]));
+        }
+    }
+
     // Acting
 
     pub fn act(&mut self, act: Act) {
@@ -558,7 +608,12 @@ impl About {
                 self.tab = Tab::default();
             }
             Act::Show(tab) => self.tab = tab,
-            Act::Rename => self.show("settings", Some("doma:settings/computers/name".into())),
+            Act::TypeName(name) => {
+                self.name.problem = None;
+                self.name.typed = Some(name).filter(|name| Some(&**name) != self.computer());
+            }
+            Act::Rename => self.rename(),
+            Act::ForgetName => self.name = Naming::default(),
             Act::Devices => self.show("devices", None),
 
             Act::Address(address) => {
@@ -708,6 +763,16 @@ impl About {
                 self.desk.ask_anew(Why::Status, Ask::Status);
                 self.desk.ask_anew(Why::Setup, Ask::Setup);
                 self.desk.ask_anew(Why::Build, Ask::Build);
+            }
+            (Why::Rename, Ok(_)) => {
+                self.name = Naming::default();
+                self.desk.ask_anew(Why::Status, Ask::Status);
+                self.desk.ask_anew(Why::Build, Ask::Build);
+            }
+            (Why::Rename, Err(failure)) => {
+                self.name.busy = false;
+                // Whoever has said no knows why.
+                self.name.problem = (failure.code != Code::Refused).then_some(failure.text);
             }
             (Why::Apply, Err(failure)) => match &mut self.origin {
                 Some(dialog) => dialog.step = OriginStep::Failed(failure),
@@ -913,6 +978,10 @@ impl About {
                     } else {
                         self.note = Some(Failure::gone());
                     }
+                }
+                Why::Rename => {
+                    self.name.busy = false;
+                    self.name.problem = Some(Failure::gone().text);
                 }
                 Why::Use(key) => self.set_use(key, UseState::Failed(Failure::gone())),
                 Why::Build | Why::Activate => self.note = Some(Failure::gone()),

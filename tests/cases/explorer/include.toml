@@ -1,4 +1,4 @@
-# docs/DESIGN.md, "Explorer": with several computers, Explorer asks on which ones.
+# docs/DESIGN.md, "Explorer": a click on Encrypted puts a file into the repository, and nobody else can read it.
 schema = 1
 title = "A file goes into the repository, encrypted"
 fixture = "studio"
@@ -16,22 +16,6 @@ button = "right"
 [[step]]
 do = "click"
 target = { id = "explorer.encrypted" }
-
-[[step]]
-do = "wait"
-target = { id = "include.computer.thinkpad" }
-until = { checked = true }
-timeout-ms = 10000
-
-[[step]]
-do = "wait"
-target = { id = "include.encrypted" }
-until = { checked = true }
-timeout-ms = 10000
-
-[[step]]
-do = "click"
-target = { id = "include.confirm" }
 
 [[expect]]
 do = "wait"

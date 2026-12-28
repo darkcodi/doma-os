@@ -67,7 +67,7 @@ fn every_icon_opens_a_window_of_its_own() {
                 screen.picture(&format!("sheet-{}", item.key));
                 screen.press("Escape");
             }
-            Opens::App(app) => {
+            Opens::App(app) | Opens::Tab(app, _) => {
                 assert_eq!(*screen.opened().last().unwrap(), format!("{app} "));
             }
         }

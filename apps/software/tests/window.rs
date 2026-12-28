@@ -71,14 +71,6 @@ fn blender_is_installed_by_clicking() {
     assert_eq!(window.name("software.title"), "Blender");
 
     window.click("software.install");
-    assert_eq!(window.app.active_window(), "question");
-    window.picture("install");
-    window.click("install.computer.thinkpad");
-    assert_eq!(
-        window.app.node("install.computer.thinkpad").checked,
-        Some(false)
-    );
-    window.click("install.confirm");
     assert_eq!(window.app.active_window(), "software");
     window
         .desktop
@@ -114,7 +106,6 @@ fn a_restart_is_announced_before_the_click() {
     let mut window = Window::open(FakeDoma::new());
     window.click("software.app.blender");
     window.click("software.install");
-    window.click("install.confirm");
     window.desktop.doma(|doma| {
         doma.status.restart = Some("It needs a restart, because the kernel is new.".into());
         doma.finish("job-1", JobState::Done, None);
@@ -143,14 +134,6 @@ fn everything_works_from_the_keyboard() {
     assert_eq!(window.name("software.hint"), "1 found");
     window.picture("search");
     // The first match is selected, and Return does the obvious.
-    window.app.press("Return");
-    window.app.wait();
-    assert_eq!(window.app.active_window(), "question");
-    window.app.press("Escape");
-    window.app.wait();
-    assert_eq!(window.app.active_window(), "software");
-    window.app.press("Return");
-    window.app.wait();
     window.app.press("Return");
     window.app.wait();
     assert_eq!(window.value("software.app.blender"), "Building");
@@ -225,7 +208,6 @@ fn a_failed_build_says_why() {
     let mut window = Window::open(FakeDoma::new());
     window.click("software.app.gimp");
     window.click("software.install");
-    window.click("install.confirm");
     let error = "GIMP couldn't be downloaded, because the server didn't answer. Check the network and try again.";
     window.desktop.doma(|doma| {
         doma.finish("job-1", JobState::Failed, Some(error));
@@ -271,17 +253,9 @@ fn very_long_words_stay_in_their_place() {
     );
     app.unfree = true;
     app.insecure = true;
-    let mut doma = FakeDoma::with(&["desktop", "a-computer-with-a-very-long-name", "thinkpad"]);
-    doma.apps.insert(
-        "blender".into(),
-        vec!["a-computer-with-a-very-long-name".into(), "thinkpad".into()],
-    );
-    let mut window = Window::with(FakeDesktop::new(doma, shelf));
+    let mut window = Window::with(FakeDesktop::new(FakeDoma::new(), shelf));
     window.click("software.app.blender");
     window.picture("long");
-    window.click("software.install");
-    window.picture("long-install");
-    window.click("install.cancel");
     window.app.resize("software", 560.0, 340.0);
     window.picture("small");
 }
@@ -364,8 +338,6 @@ fn the_picture_gives_way_to_a_long_text() {
     );
     let mut doma = FakeDoma::new();
     doma.setup.software.apps.push("blender".into());
-    doma.apps
-        .insert("blender".into(), vec!["desktop".into(), "thinkpad".into()]);
     let mut window = Window::with(FakeDesktop::new(doma, shelf));
     window.click("software.app.blender");
     window.picture("long-text");
@@ -403,7 +375,6 @@ fn a_visit_asks_first() {
     window.app.wait();
     window.click("software.app.gimp");
     window.click("software.install");
-    window.click("install.confirm");
     assert_eq!(window.app.active_window(), "question");
     window.picture("visit");
     window.click("alert.keep-this-version");
@@ -414,14 +385,14 @@ fn a_visit_asks_first() {
 #[test]
 fn a_restart_changes_nothing_on_screen() {
     let mut window = Window::open(FakeDoma::new());
-    window.app.type_text("vec");
+    window.app.type_text("fire");
     window.app.wait();
-    window.click("software.install");
+    window.click("software.remove");
     let before = window.app.tree();
     window.app.restart();
     window.app.wait();
     assert_eq!(window.app.active_window(), "question");
     assert_eq!(window.app.tree().children.len(), before.children.len());
-    window.click("install.cancel");
-    assert_eq!(window.name("software.title"), "Inkscape");
+    window.click("alert.cancel");
+    assert_eq!(window.name("software.title"), "Firefox");
 }

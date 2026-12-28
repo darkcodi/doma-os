@@ -160,24 +160,6 @@ impl Work {
         self.trouble = None;
     }
 
-    /// All computers of the profile, this one first.
-    pub fn computers(&self) -> Vec<String> {
-        let Some(State { status, .. }) = &self.state else {
-            return Vec::new();
-        };
-        let others = status.computers.iter();
-        let others = others.filter(|name| Some(*name) != status.computer.as_ref());
-        status.computer.iter().chain(others).cloned().collect()
-    }
-
-    pub fn is_this_one(&self, computer: &str) -> bool {
-        let here = self
-            .state
-            .as_ref()
-            .and_then(|state| state.status.computer.as_ref());
-        here.is_none_or(|here| here == computer)
-    }
-
     pub fn pending(&self, key: &str) -> Option<&Pending> {
         let mut pending = self.state.iter().flat_map(|state| &state.status.pending);
         pending.find(|pending| pending.difference.key == key)

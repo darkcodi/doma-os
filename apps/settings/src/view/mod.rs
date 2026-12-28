@@ -2,7 +2,6 @@
 
 pub mod appearance;
 pub mod chooser;
-pub mod computers;
 pub mod git;
 pub mod keyboard;
 #[cfg(test)]
@@ -16,6 +15,7 @@ pub mod parts;
 pub mod power;
 #[cfg(test)]
 mod power_tests;
+pub mod recovery;
 pub mod region;
 pub mod saver;
 pub mod shortcuts;

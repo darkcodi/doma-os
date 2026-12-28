@@ -98,12 +98,11 @@ async fn an_app_is_installed_over_the_bus() {
         panic!("no state")
     };
     assert_eq!(state.setup.software.apps, ["firefox"]);
-    assert_eq!(state.apps["firefox"], ["desktop", "thinkpad"]);
     assert_eq!(state.status.computer.as_deref(), Some("desktop"));
 
     let blender = Change::AddApp {
         app: "blender".into(),
-        computers: Computers::Only(vec!["desktop".into()]),
+        computers: Computers::All,
     };
     let Ok(Reply::Applied(applied)) = reply(&services, Ask::Apply(vec![blender.clone()])).await
     else {
@@ -271,11 +270,8 @@ async fn an_older_service_still_says_what_is_installed_here() {
         .await
         .expect("the name");
     let (services, _heard) = app(&bus).await;
-    let state = match reply(&services, Ask::State).await {
-        Ok(Reply::State(state)) => state,
-        other => panic!("{other:?}"),
-    };
-    assert_eq!(state.apps["firefox"], ["desktop"]);
+    let state = reply(&services, Ask::State).await;
+    assert!(matches!(state, Ok(Reply::State(_))), "{state:?}");
     let trouble = reply(&services, Ask::LookForUpdates)
         .await
         .expect_err("it can't");

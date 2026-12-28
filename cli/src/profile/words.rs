@@ -78,12 +78,12 @@ pub fn status(status: &Status) -> String {
         );
     }
     let from = |from: &doma_bus::types::IncomingFrom| match from.versions {
-        1 => format!("1 version from {}", from.computer),
-        n => format!("{n} versions from {}", from.computer),
+        1 => format!("1 version, made on {}", from.computer),
+        n => format!("{n} versions, made on {}", from.computer),
     };
     section(
         &mut out,
-        "New on your other computers",
+        "New in your repository",
         status.incoming.iter().map(from),
     );
     section(
@@ -144,7 +144,11 @@ pub fn versions(versions: &[Version]) -> String {
     let mut out = String::new();
     for version in versions {
         let mark = if version.current { "*" } else { " " };
-        let local = if version.local { ", only here" } else { "" };
+        let local = if version.local {
+            ", not in your repository"
+        } else {
+            ""
+        };
         let _ = writeln!(
             out,
             "{mark} {}  {}  {}  ({}{local})",
@@ -243,7 +247,7 @@ pub fn opened(opened: &Opened) -> String {
     if opened.snapshot.is_empty() {
         section(
             &mut out,
-            "Choose one of its computers with --computer",
+            "It holds several computers. Choose one with --computer",
             opened.computers.iter().cloned(),
         );
         return out;

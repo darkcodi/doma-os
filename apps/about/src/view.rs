@@ -27,6 +27,7 @@ pub mod ids {
     pub const TAB: &str = "about.tab.";
     pub const CLOSE: &str = "about.close";
     pub const NEW_VERSION: &str = "about.new-version";
+    pub const NAME: &str = "about.name";
     pub const RENAME: &str = "about.rename";
     pub const DEVICES: &str = "about.device-manager";
 

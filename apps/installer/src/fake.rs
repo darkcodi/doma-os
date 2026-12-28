@@ -30,7 +30,7 @@ pub struct Script {
     pub vanish: Vec<&'static str>,
     /// The step in which the installation fails, and why.
     pub fail_in: Option<(Step, Trouble)>,
-    pub code: Option<String>,
+    pub locked: bool,
 }
 
 impl Default for Script {
@@ -45,7 +45,7 @@ impl Default for Script {
             refuse: BTreeMap::new(),
             vanish: Vec::new(),
             fail_in: None,
-            code: None,
+            locked: false,
         }
     }
 }
@@ -60,7 +60,7 @@ pub fn scenario(name: &str) -> Option<Script> {
         // The desktop of a release on a full drive.
         "offline" => {}
         "lightweight" => script.drive.missing = 6_400_000_000,
-        "repository" => script.code = Some("4821 0937 5566".into()),
+        "repository" => script.locked = true,
         // Its owner types on a German keyboard, and the drive has an American one.
         "repository-german" => {
             script.repository.layouts = "de,us".into();
@@ -313,7 +313,7 @@ impl Engine for FakeComputer {
             }
         }
         Ok(Installed {
-            code: script.code.filter(|_| order.recovery_key.is_none()),
+            locked: script.locked && order.recovery_key.is_none(),
             ..Installed::default()
         })
     }

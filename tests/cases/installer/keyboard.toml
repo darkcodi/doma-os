@@ -115,7 +115,7 @@ target = { id = "installer.repository.connect" }
 [[step]]
 do = "wait"
 target = { id = "installer.notice" }
-until = { name = "The keyboard layout is German from now on, as in your repository." }
+until = { name = "The keyboard layout is German from now on, as in desktop." }
 timeout-ms = 20000
 
 [[step]]

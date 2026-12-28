@@ -243,7 +243,7 @@ impl<M: Send + 'static> Cx<M> {
     }
 
     /// Changes the profile. The [`Desk`] shows the new values at once. If the profile service refuses them, it shows
-    /// the old ones again and says why. To use the scope of a page, see [`Desk::reach`].
+    /// the old ones again and says why. They count for [`Desk::this_computer`].
     pub fn apply(&mut self, changes: Vec<Change>) {
         if !changes.is_empty() {
             self.wishes.push(Wish::Apply(changes, None));

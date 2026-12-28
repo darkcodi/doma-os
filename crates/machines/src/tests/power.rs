@@ -104,7 +104,7 @@ fn holds(what: &str) -> bool {
 }
 
 fn choose(key: &str, value: &str) {
-    in_session(format!("doma profile set --here {key} {value}"));
+    in_session(format!("doma profile set {key} {value}"));
 }
 
 fn is_locked() -> bool {

@@ -318,7 +318,7 @@ You may be on the internet through your phone, so a check only asks. Everything 
 - **nixpkgs:** which commit is the newest in the channel, and what people wrote about the changes since yours. nixpkgs describes each of them in one line, such as `curl: 8.17.0 -> 8.18.0`, and says there which security holes it closes. Git can send these messages without any files, about 50 KB for a day. The next check asks only for the ones after that. If more than 14 days lie in between, a check reads none of them.
 - **After the click** come the sources (7 MB for Doma, 55 MB for nixpkgs), the list of everything in the new nixpkgs (11 MB), and then whatever your system needs of it. Nix knows how much that is before it begins.
 
-**On a connection that costs,** Doma does nothing without a click: neither the daily check nor the look for [changes from your other computers](#getting-changes-from-your-other-computers). NetworkManager knows such connections, and recognizes most phones by itself. The look is made up for once there is another network.
+**On a connection that costs,** Doma does nothing without a click: neither the daily check nor the look for [new versions in your repository](#getting-changes-from-your-repository). NetworkManager knows such connections, and recognizes most phones by itself. The look is made up for once there is another network.
 
 **Install** is one request to the profile service, `InstallUpdates`, and closing the window doesn't end it:
 
@@ -347,7 +347,7 @@ Either way it is a visit. Newer versions stay, **Your changes** says which one y
 Going to a version takes four steps ([proposed](DECISIONS.md#filled-in-by-these-docs)). From the boot menu, the system is there already, and the other steps are done before anyone signs in:
 
 1. Save uncommitted changes as a version of their own. It stays on this computer.
-2. Put the profile of the chosen version on disk, as far as it concerns this computer. Commits, your own files, hardware settings, secrets, the lists of kept folders and included files, and everything about your other computers don't change.
+2. Put the profile of the chosen version on disk, as far as it concerns this computer. Commits, your own files, hardware settings, secrets, the lists of kept folders and included files don't change.
 3. Apply the settings that need no build.
 4. If the system differs, switch to the generation that belongs to that version and this computer. If it isn't on the disk any more, build it first.
 
@@ -363,21 +363,23 @@ Doma knows which case applies before you click. NixOS can list what a switch wou
 
 After a switch, Doma compares the initrd that the computer was started with and the new one. The initrd is the small system that opens the disk. Doma looks at the files in it, because Nix often builds the same initrd again under another name. Firmware outside the initrd, and the boot menu, never count.
 
-## Getting changes from your other computers
+## Getting changes from your repository
 
-[Several computers](PROFILES.md#several-computers) can use one profile, and you can edit it on each of them. Doma looks for new versions when you sign in, when the computer wakes up and when you open **Your changes**. No computer logs in to another one. Each fetches its own changes.
+You can change your repository without Doma, for example on GitHub, or bring back an older version there. Doma looks for new versions when you sign in, when the computer wakes up and when you open **Your changes**.
 
 When you choose **Get changes**, Doma takes these steps ([proposed](DECISIONS.md#filled-in-by-these-docs)):
 
 1. Fetch the new commits.
 2. Put both sides together, setting by setting and not line by line. Where both changed the same setting or file, ask. A file that was here before is never replaced without asking either. If both updated the locked versions, take the newer ones.
 3. Show what would change on this computer.
-4. If another computer has stopped keeping a folder, go on keeping it here, as an entry in this computer's own file. Otherwise its files would be cleared away.
+4. If a folder isn't kept there any more, go on keeping it here. Otherwise its files would be cleared away.
 5. Apply the settings that need no build, and build the rest. It then waits in **Your changes** like any other change.
 
-If you turn it on for a computer, it takes these steps without a click and activates the result. It then waits for you only when both changed the same setting or file, or when a restart is needed.
+With `changes.automatic` in the profile, it takes these steps without a click and activates the result. It then waits for you only when both changed the same setting or file, or when a restart is needed.
 
-A push that finds newer versions in the repository offers to get them first.
+A push that finds newer versions in the repository offers to get them first. It never overwrites them.
+
+If the new versions come from a computer that [has taken the place](PROFILES.md#one-setup-for-one-computer) of this one, nothing arrives here. Doma notices it by the disks in `hardware.toml`, with which this computer couldn't start.
 
 ## Replacing the desktop in place
 

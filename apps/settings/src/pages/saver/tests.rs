@@ -120,24 +120,6 @@ fn a_time_counts_for_plugged_in_and_on_battery() {
     assert_eq!(room.applied(), 2);
 }
 
-/// The PC says it for all, and the laptop is one of them.
-#[test]
-fn for_all_computers_it_counts_on_battery_too() {
-    let mut room = room_with(Fake::new(), FakePower::new());
-    room.act(|page, desk, cx| page.need_password(false, desk, cx));
-    room.type_and_leave(Field::Wait, &[3]);
-    assert_eq!(room.minutes(), [Some(3), None, Some(3), None]);
-    // Only here, there is nothing to say about a battery. For all of them again, there is.
-    let mut room = room_with(Fake::new(), FakePower::new());
-    room.act(|page, desk, cx| page.choose_reach(Reach::Here, desk, cx));
-    room.type_and_leave(Field::Password, &[30]);
-    assert_eq!(room.minutes(), [5, 30, 5, 10].map(SOME));
-    room.act(|page, desk, cx| page.choose_reach(Reach::All, desk, cx));
-    assert_eq!(room.minutes(), [5, 30, 5, 30].map(SOME));
-    let own = room.bench.fake.file("hosts/desktop/doma.toml");
-    assert!(!own.contains("password"), "{own}");
-}
-
 #[test]
 fn a_computer_without_a_battery_only_has_the_first() {
     let mut room = room("", FakePower::new());
@@ -324,21 +306,6 @@ fn a_folder_can_be_taken_in_the_chooser() {
     let photos = room.ask(|_, desk| desk.setup().unwrap().screen_saver.photos.clone());
     assert_eq!(photos.as_deref(), Some("~/Pictures/Norway"));
     assert!(room.ask(|page, desk| matches!(page.glass(desk), Glass::Photo(_))));
-}
-
-#[test]
-fn with_several_computers_it_can_be_different_here() {
-    let mut room = room_with(Fake::new(), FakePower::laptop());
-    let own = "hosts/desktop/doma.toml";
-    room.act(|page, desk, cx| page.choose_reach(Reach::Here, desk, cx));
-    room.type_and_leave(Field::Wait, &[8]);
-    assert!(room.bench.fake.file(own).contains("picture = 8"));
-    assert!(!room.bench.fake.file("doma.toml").contains("picture"));
-    // For all of them after all.
-    room.act(|page, desk, cx| page.choose_reach(Reach::All, desk, cx));
-    assert!(!room.bench.fake.file(own).contains("picture"));
-    assert!(room.bench.fake.file("doma.toml").contains("picture = 8"));
-    assert_eq!(room.minutes(), [8, 10, 8, 10].map(SOME));
 }
 
 #[test]

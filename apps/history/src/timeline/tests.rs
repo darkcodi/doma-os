@@ -185,7 +185,7 @@ fn there_and_back() {
     assert!(
         shown(&app)
             .when
-            .ends_with(", made on desktop, only on this computer")
+            .ends_with(", made on desktop, not in your repository")
     );
 
     act(&mut bench, &mut app, Action::Return);

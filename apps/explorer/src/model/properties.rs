@@ -388,9 +388,8 @@ impl Explorer {
         let mut include = tick(wishes.include, &|(_, repo)| repo.is_in());
         let mut encrypted = tick(wishes.encrypted, &|(_, repo)| *repo == Repo::Encrypted);
         let mut keep = tick(wishes.keep, &|(lasting, _)| !lasting.is_temporary());
-        include.note =
-            "Your commits have it, your other computers get it, and it is always kept.".into();
-        encrypted.note = "Only your own computers can read it.".into();
+        include.note = "Your commits have it, and it is always kept.".into();
+        encrypted.note = "Nobody else can read it, also not in your repository.".into();
         keep.note = "Without this, it is erased when the computer restarts.".into();
         let short: Vec<String> = paths().filter_map(|path| self.home.short(path)).collect();
         let on_its_way = short.iter().find_map(|short| self.keeping.get(short));

@@ -26,6 +26,8 @@ pub enum Opens {
     Place(&'static str, &'static str),
     /// An app of its own.
     App(&'static str),
+    /// A tab of another app, by its address: `doma:system/name`.
+    Tab(&'static str, &'static str),
 }
 
 impl Item {
@@ -61,12 +63,6 @@ pub const ITEMS: &[Item] = &[
         Opens::Page("bluetooth"),
         "Headphones, mice and other devices without a cable.",
         &["add hardware", "mouse", "wireless headphones"],
-    ),
-    item(
-        ("computers", "Computers", "computers"),
-        Opens::Page("computers"),
-        "The names of your computers, what is different on each, and the recovery key.",
-        &["system", "computer name"],
     ),
     item(
         ("time", "Date and time", "time"),
@@ -253,7 +249,7 @@ pub const ITEMS: &[Item] = &[
     item(
         ("tailscale", "Tailscale", "tailscale"),
         Opens::Page("tailscale"),
-        "A private network of your computers and phones.",
+        "A private network of your devices.",
         &["network connections", "vpn"],
     ),
     item(
@@ -292,7 +288,7 @@ pub struct Category {
     pub tasks: &'static [(&'static str, Opens)],
 }
 
-use Opens::{App, Page, Place as At};
+use Opens::{App, Page, Place as At, Tab};
 
 /// In rows of two.
 pub const CATEGORIES: &[Category] = &[
@@ -352,23 +348,15 @@ pub const CATEGORIES: &[Category] = &[
         ],
     },
     Category {
-        key: "computers",
-        name: "Computers and Git",
-        icon: "computers",
-        about: "Names, passwords and your repository",
-        items: &["computers", "git", "users"],
+        key: "users",
+        name: "Users and Git",
+        icon: "users",
+        about: "Your name, passwords and repository",
+        items: &["git", "users"],
         tasks: &[
             ("Change your password", At("users", "password")),
             ("Choose a picture for yourself", At("users", "picture")),
-            ("Give this computer another name", At("computers", "name")),
-            (
-                "Write down the recovery key",
-                At("computers", "recovery-key"),
-            ),
-            (
-                "Get changes from other computers by itself",
-                At("computers", "auto-get"),
-            ),
+            ("Write down the recovery key", At("users", "recovery-key")),
             ("Choose where your profile is kept", At("git", "private")),
         ],
     },
@@ -405,6 +393,10 @@ pub const CATEGORIES: &[Category] = &[
         items: &["events", "power", "services", "storage", "system"],
         tasks: &[
             ("See what this computer is", App("about")),
+            (
+                "Give this computer another name",
+                Tab("about", "doma:system/name"),
+            ),
             ("Choose when this computer sleeps", At("power", "sleep")),
             (
                 "Choose what the power button does",
@@ -702,7 +694,7 @@ mod tests {
             );
         }
         let there = |opens: &Opens| match *opens {
-            App(app) => ITEMS.iter().any(|item| item.opens == App(app)),
+            App(app) | Tab(app, _) => ITEMS.iter().any(|item| item.opens == App(app)),
             Page(page) => places::page_name(page).is_some(),
             At(page, place) => PLACES.iter().any(|p| (p.page, p.place) == (page, place)),
         };

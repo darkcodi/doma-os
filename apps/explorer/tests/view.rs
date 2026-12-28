@@ -825,12 +825,18 @@ fn search_finds_what_only_the_menu_of_a_folder_has() {
 }
 
 #[test]
+fn before_keys_go_into_the_repository_there_is_a_question() {
+    let mut s = screen("keys", &[("id_ed25519", 411, "24 10:00")], &["~"], |_| {});
+    s.menu("explorer.item.id_ed25519", "explorer.include-in-repo");
+    s.look("include");
+    s.click("include.confirm");
+    assert_eq!(s.service().rule("~/id_ed25519"), Some((true, true)));
+}
+
+#[test]
 fn questions_look_like_the_mock() {
     let mut s = home("questions");
     s.menu("explorer.item.shopping.txt", "explorer.include-in-repo");
-    s.look("include");
-    s.click("include.computer.thinkpad");
-    s.click("include.confirm");
     assert_eq!(s.service().rule("~/shopping.txt"), Some((true, false)));
     s.menu("explorer.item.shopping.txt", "explorer.move-to-trash");
     s.menu("explorer.item.Builds", "explorer.move-to-trash");

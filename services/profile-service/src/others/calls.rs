@@ -396,7 +396,8 @@ async fn build_and_switch(
     Ok(switched.result())
 }
 
-/// The first profile of this computer is the one that the owner's other computers have already.
+/// The first profile of this computer is the owner's own, from their repository. This computer takes the place of the one in it:
+/// it has its name from now on, and its hardware and its key for the secrets are the ones that count.
 fn join(service: &Arc<Service>, snapshot: &Snapshot, work: &dyn Work) -> Result<Value> {
     let Some(address) = repository_of(snapshot) else {
         return Err(Failure::no_profile());
@@ -406,8 +407,12 @@ fn join(service: &Arc<Service>, snapshot: &Snapshot, work: &dyn Work) -> Result<
     let key = places::git_key(places);
     let account = snapshot.setup.account.as_ref();
     let author = account.map(|a| a.full_name.clone().unwrap_or_else(|| a.name.clone()));
+    let name = snapshot
+        .computer
+        .clone()
+        .unwrap_or_else(|| crate::service::this_computer(places));
     let options = doma_history::Options {
-        computer: Some(crate::service::this_computer(places)),
+        computer: Some(name.clone()),
         author: author.unwrap_or_else(|| "Doma".into()),
         home: Some(places.home.clone()),
         key: key.exists().then_some(key),
@@ -425,16 +430,12 @@ fn join(service: &Arc<Service>, snapshot: &Snapshot, work: &dyn Work) -> Result<
         tracing::warn!("This computer can't remember where to push: {failure}");
         false
     });
-    add_this_computer(places)?;
+    set_local(places, "computer", Some(&name))?;
+    take_the_place(places, &name)?;
     service.forget_visit();
     writer.reload();
     let loaded = writer.loaded()?;
     let new_files = crate::included::place(&writer, &loaded)?;
-    let own = Own::from(service, &loaded);
-    // Another of the owner's computers has to let this one read the secrets.
-    if let Err(failure) = secrets::ask_if_new(own.here(service)) {
-        tracing::warn!("This computer can't ask for the secrets: {failure}");
-    }
     service.tell(News::Status);
     Ok(json!({"new-files": new_files, "snapshot": snapshot.id, "pushes": pushes}))
 }
@@ -459,13 +460,11 @@ fn remember_address(profile: &Path, address: &str, open: bool) -> Result<bool> {
     Ok(true)
 }
 
-/// Puts what this computer has inside into the profile it has just joined. With that, it is one of the owner's computers:
-/// the others can have something that this one doesn't, and it can have settings of its own.
-fn add_this_computer(places: &places::Places) -> Result<()> {
+/// Puts what this computer has inside into the setup, in place of what the one before had.
+fn take_the_place(places: &places::Places, name: &str) -> Result<()> {
     let Some(hardware) = crate::own::running_hardware(places) else {
         return Ok(());
     };
-    let name = crate::service::this_computer(places);
     let file = format!("hosts/{name}/hardware.toml");
     let path = places.profile.join(&file);
     let known = std::fs::read_to_string(&path).ok();
@@ -566,23 +565,11 @@ pub(super) fn present(service: &Service, here: Here) -> Result<Snapshot> {
 // Secrets.
 
 pub async fn access(service: &Arc<Service>) -> Result<Access> {
-    let access = with_own(service, |service, here| {
-        if matches!(service.now(), Now::Nothing) {
-            return Ok(Access::NotSetUp);
-        }
-        secrets::access(here)
-    });
-    match access.await? {
-        // A new computer shows its code as soon as somebody looks.
-        Access::NotAllowed => {
-            changing(service, |here| {
-                secrets::ask_if_new(here)?;
-                secrets::access(here)
-            })
-            .await
-        }
-        known => Ok(known),
-    }
+    with_own(service, |service, here| match service.now() {
+        Now::Nothing => Ok(Access::NotSetUp),
+        _ => secrets::access(here),
+    })
+    .await
 }
 
 pub async fn secrets_state(service: &Arc<Service>) -> Result<doma_bus::types::Secrets> {

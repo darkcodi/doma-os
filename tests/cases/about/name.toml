@@ -5,18 +5,18 @@ fixture = "studio"
 
 [[step]]
 do = "run"
-command = ["settings", "doma:settings/computers"]
+command = ["about", "doma:system/name"]
 wait-ready = true
 
 [[step]]
 do = "wait"
-target = { id = "settings.computer.name" }
+target = { id = "about.name" }
 until = { value = "desktop" }
 timeout-ms = 20000
 
 [[step]]
 do = "click"
-target = { id = "settings.computer.name" }
+target = { id = "about.name" }
 
 [[step]]
 do = "press"
@@ -28,16 +28,16 @@ text = "My Studio"
 
 [[step]]
 do = "click"
-target = { id = "settings.computer.rename" }
+target = { id = "about.rename" }
 
 [[step]]
 do = "wait"
-target = { id = "settings.computer.problem" }
+target = { id = "about.name-problem" }
 timeout-ms = 20000
 
 [[step]]
 do = "click"
-target = { id = "settings.computer.name" }
+target = { id = "about.name" }
 
 [[step]]
 do = "press"
@@ -53,7 +53,8 @@ keys = "Return"
 
 [[step]]
 do = "wait"
-target = { id = "settings.computer.studio" }
+target = { id = "about.name" }
+until = { value = "studio" }
 timeout-ms = 20000
 
 [[expect]]

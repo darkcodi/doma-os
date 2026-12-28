@@ -8,7 +8,6 @@ use doma_bus::types::JobState;
 use doma_explorer::model::{
     Ask, Device, Item, Moving, News, NotOpened, Place, Reading, Sent, Show, View,
 };
-use doma_profile::{Change, Computers};
 use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
 
@@ -905,7 +904,8 @@ fn for_a_file_there_are_two_other_ways() {
     s.choose("~", "list.txt", "explorer.keep-after-restart");
     let key = s.last().key.clone();
     s.click(&key, "alert.include-in-repository");
-    assert!(matches!(s.last().what, Show::Include(_)));
+    assert!(!s.is_open("include"));
+    assert_eq!(s.service.rule("~/list.txt"), Some((true, false)));
 }
 
 #[test]
@@ -945,60 +945,6 @@ fn with_one_computer_a_click_is_enough() {
     assert_eq!(s.service.rule("~/test.txt"), Some((true, false)));
     s.choose("~", "test.txt", "explorer.include-in-repo");
     assert_eq!(s.service.rule("~/test.txt"), None);
-}
-
-#[test]
-fn doma_waits_until_it_knows_the_computers() {
-    let mut s = home();
-    s.hold(|ask| matches!(ask, Ask::Status));
-    let mut s = s.restart_held();
-    s.open("~");
-    s.choose("~", "shopping.txt", "explorer.encrypted");
-    assert_eq!(s.service.rule("~/shopping.txt"), None, "nobody was asked");
-    s.release();
-    let Show::Include(include) = &s.last().what else {
-        panic!("{:?}", s.last())
-    };
-    assert!(!include.silent);
-    assert_eq!(include.computers.len(), 2);
-}
-
-#[test]
-fn with_several_computers_doma_asks_which() {
-    let mut s = home();
-    s.open("~");
-    s.choose("~", "shopping.txt", "explorer.include-in-repo");
-    assert_eq!(s.title("include"), "Include shopping.txt");
-    let Show::Include(include) = &s.last().what else {
-        panic!()
-    };
-    let names: Vec<_> = include
-        .computers
-        .iter()
-        .map(|c| (c.name.as_str(), c.this, c.ticked))
-        .collect();
-    assert_eq!(names, [("desktop", true, true), ("thinkpad", false, true)]);
-    assert!(!include.encrypted && include.hints().is_empty());
-    s.click("include", "include.computer.thinkpad");
-    s.click("include", "include.computer.desktop");
-    let before = s.service.applied.len();
-    s.click("include", "include.confirm");
-    assert_eq!(s.service.applied.len(), before, "nobody would have it");
-    s.click("include", "include.computer.desktop");
-    s.click("include", "include.confirm");
-    let Change::SetFile { computers, .. } = &s.service.applied.last().unwrap()[0] else {
-        panic!()
-    };
-    assert_eq!(*computers, Computers::Only(vec!["desktop".into()]));
-    s.choose("~", "Scratch", "explorer.encrypted");
-    s.click("include", "include.confirm");
-    let last = Change::SetFile {
-        path: "~/Scratch".into(),
-        include: Some(true),
-        encrypted: Some(true),
-        computers: Computers::All,
-    };
-    assert_eq!(s.service.applied.last().unwrap(), &[last]);
 }
 
 #[test]
@@ -1920,12 +1866,12 @@ fn late_answers_to_old_questions_are_thrown_away() {
     s.choose("~", "shopping.txt", "explorer.include-in-repo");
     s.choose("~", "Scratch", "explorer.include-in-repo");
     s.release();
-    let Show::Include(include) = &s.files.window("include").unwrap().what else {
-        panic!()
-    };
     assert_eq!(
-        include.found.as_ref().unwrap().files,
-        2,
+        (
+            s.service.rule("~/shopping.txt"),
+            s.service.rule("~/Scratch")
+        ),
+        (None, Some((true, false))),
         "the answer is about Scratch"
     );
     // Answers for windows that are closed do nothing.

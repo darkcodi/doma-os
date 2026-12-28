@@ -1,7 +1,7 @@
 //! Small edits that keep comments, order and spacing (docs/PROFILES.md, "How Doma edits a profile").
 //!
 //! An edit is a set of splices into the text of one or more files, worked out by [`text`]. What goes into which file
-//! follows docs/PROFILES.md, "Several computers" and "Imports and assets". Nothing reaches the disk before
+//! follows docs/PROFILES.md, "One setup for one computer" and "Imports and assets". Nothing reaches the disk before
 //! [`Profile::save`].
 
 use crate::folders::PROFILE;
@@ -970,7 +970,7 @@ impl Profile {
             return Err(refuse(
                 "wrong-place",
                 format!(
-                    "{} is the same for all your computers, so it can't be only for some of them.",
+                    "{} is the same in the whole setup, so it can't be for one computer alone.",
                     entry.key
                 ),
             ));

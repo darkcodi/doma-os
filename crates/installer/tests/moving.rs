@@ -219,7 +219,7 @@ fn everything_comes_back_from_the_repository() {
     try_key(&old.recovery).unwrap();
     assert!(new.untouched());
     let installed = new.install(new.order(&wanted, Some(&old.recovery)));
-    assert_eq!(installed.code, None);
+    assert!(!installed.locked);
     assert_eq!(installed.skipped, Vec::<String>::new());
 
     // The files. The one of this computer counts before the one for all of them.
@@ -281,23 +281,29 @@ fn everything_comes_back_from_the_repository() {
 }
 
 #[test]
-fn without_the_recovery_key_doma_works_and_shows_a_code() {
+fn without_the_recovery_key_doma_works_and_says_what_is_locked() {
     let old = Old::new();
     let address = host(&old);
     let new = New::with_any_drive();
-    let wanted = from_repository(&new, &address, laptop());
+    let wanted = from_repository(&new, &address, known("thinkpad"));
     new.installer.verify(&wanted, &Job::quiet()).unwrap();
     let installed = new.install(new.order(&wanted, None));
-    let code = installed.code.unwrap();
-    assert_eq!(code.chars().filter(char::is_ascii_digit).count(), 12);
+    assert!(installed.locked);
     let secrets = Secrets::open(
         &new.kept(".config/doma"),
         &new.kept(".local/state/doma/key"),
     )
     .unwrap();
     assert!(secrets.read_file("~/.aws/credentials").is_err());
-    let asks = matches!(secrets.access().unwrap(), doma_secrets::Access::Asking { code: shown, .. } if shown == code);
-    assert!(asks);
+    // It asks nobody. The key opens them, as in Control Panel.
+    assert!(secrets.access().unwrap() == doma_secrets::Access::NotAsked);
+    let mut secrets = secrets;
+    let key = RecoveryKey::parse(&old.recovery).unwrap();
+    secrets.recover("thinkpad", &key).unwrap();
+    assert_eq!(
+        *secrets.read_file("~/.aws/credentials").unwrap(),
+        b"aws secret"
+    );
 }
 
 /// The owner's repository on a Git host, with one more version in it.
@@ -383,10 +389,7 @@ fn from_the_owners_repository() {
             address: address.clone(),
             version: versions[0].id.clone(),
         },
-        which: Which::New {
-            name: "laptop".into(),
-            without: vec!["firefox".into()],
-        },
+        which: known("thinkpad"),
     };
     new.installer.verify(&wanted, &Job::quiet()).unwrap();
     // Downloads go to the free space of the drive, and not into memory.
@@ -401,13 +404,19 @@ fn from_the_owners_repository() {
         push: true,
         ..new.order(&wanted, None)
     });
-    assert!(installed.code.is_some());
+    assert!(installed.locked);
     assert_eq!(installed.notes, Vec::<String>::new());
 
-    // The others keep the app that was unticked here.
+    // It has the place of the one before, and nobody new is in the setup.
+    assert_eq!(
+        doma_profile::Profile::load(&new.kept(".config/doma"), None)
+            .unwrap()
+            .computers(),
+        ["desktop", "thinkpad"]
+    );
     let profile = doma_profile::Profile::load(&new.kept(".config/doma"), None).unwrap();
     let apps = |computer| profile.setup(Some(computer)).unwrap().software.apps;
-    assert_eq!(apps("laptop"), ["inkscape"]);
+    assert_eq!(apps("thinkpad"), ["firefox", "inkscape"]);
     assert_eq!(apps("desktop"), ["blender", "firefox", "inkscape"]);
     // The Git host knows this key by now, so it stays the one.
     assert_eq!(read(new.kept(".ssh/doma_ed25519.pub")).trim(), key);
@@ -420,7 +429,7 @@ fn from_the_owners_repository() {
         0o600
     );
 
-    // The other computer sees who asks to be let in.
+    // A setup that holds several computers from before goes on: the other one sees the new version.
     let options = Options {
         computer: Some("desktop".into()),
         ..Options::default()
@@ -429,7 +438,10 @@ fn from_the_owners_repository() {
     let from = repository
         .look(&address, &doma_history::Cancel::new())
         .unwrap();
-    assert_eq!((from[0].computer.as_str(), from[0].versions), ("laptop", 1));
+    assert_eq!(
+        (from[0].computer.as_str(), from[0].versions),
+        ("thinkpad", 1)
+    );
 }
 
 #[test]
@@ -515,20 +527,14 @@ fn from_repository(new: &New, address: &str, which: Which) -> Wanted {
     }
 }
 
-fn laptop() -> Which {
-    Which::New {
-        name: "laptop".into(),
-        without: vec![],
-    }
-}
-
-/// Every attempt makes a new key. The other computers must not be asked to let one in that is gone.
+/// Every attempt makes a new key, and only the last one belongs into the repository. From then on, the computer whose place was
+/// taken can't push: Git refuses that, and nothing of the new one is lost.
 #[test]
 fn only_an_installation_that_worked_is_pushed() {
     let old = Old::new();
     let address = host(&old);
     let new = New::with_any_drive();
-    let wanted = from_repository(&new, &address, laptop());
+    let wanted = from_repository(&new, &address, known("thinkpad"));
     new.installer.verify(&wanted, &Job::quiet()).unwrap();
     let order = || Order {
         push: true,
@@ -544,39 +550,41 @@ fn only_an_installation_that_worked_is_pushed() {
     new.installer.verify(&wanted, &Job::quiet()).unwrap();
     let installed = new.install(order());
     assert_eq!(installed.notes, Vec::<String>::new());
-    assert_eq!(there()[0].message, "Add laptop");
+    assert_eq!(there()[0].message, "Install Doma on thinkpad again");
 
-    // Both screens show the same code.
-    let status = std::process::Command::new("git")
-        .arg("-C")
-        .arg(old.profile())
-        .args(["pull", "--quiet", &address, "main"])
-        .status()
+    // The old laptop still runs.
+    fs::write(
+        old.profile().join("doma.toml"),
+        OWN.replace("Ana's desktop", "Old"),
+    )
+    .unwrap();
+    let options = Options {
+        computer: Some("thinkpad".into()),
+        ..Options::default()
+    };
+    let repository = Repository::open(&old.profile(), options).unwrap();
+    repository.commit("From the old laptop", &[]).unwrap();
+    let pushed = repository
+        .push(&address, &doma_history::Cancel::new())
         .unwrap();
-    assert!(status.success());
-    let key = old.home().join(".local/state/doma/key");
-    let asking = Secrets::open(&old.profile(), &key)
-        .unwrap()
-        .asking()
-        .unwrap();
-    assert_eq!(asking.len(), 1);
-    assert_eq!(Some(&asking[0].code), installed.code.as_ref());
+    assert!(matches!(pushed, doma_history::Pushed::NeedsChanges));
+    assert_eq!(there()[0].message, "Install Doma on thinkpad again");
 }
 
 /// By then, everything is on the disk.
 #[test]
-fn stopping_while_the_others_are_told_only_leaves_that_out() {
+fn stopping_while_it_is_pushed_only_leaves_that_out() {
     let old = Old::new();
     let address = host(&old);
     let new = New::with_any_drive();
-    let wanted = from_repository(&new, &address, laptop());
+    let wanted = from_repository(&new, &address, known("thinkpad"));
     new.installer.verify(&wanted, &Job::quiet()).unwrap();
     let order = Order {
         push: true,
         ..new.order(&wanted, None)
     };
     let job = common::stop_when(
-        |report| matches!(report, Report::Progress(p) if p.text == "Telling your other computers"),
+        |report| matches!(report, Report::Progress(p) if p.text == "Putting this computer into your repository"),
     );
     let confirmed = new.installer.confirm(order).unwrap();
     let installed = new.installer.install(confirmed, &job).unwrap();
@@ -591,37 +599,6 @@ fn stopping_while_the_others_are_told_only_leaves_that_out() {
     );
     let versions = new.installer.versions(&address, &Job::quiet()).unwrap();
     assert_eq!(versions.len(), 2);
-}
-
-#[test]
-fn a_new_computer_where_each_has_a_login_name_of_its_own() {
-    let old = Old::new();
-    let toml = OWN.replace("name = \"ana\"\n", "");
-    image::put(&old.profile(), "doma.toml", toml);
-    for (computer, login) in [("thinkpad", "ana"), ("desktop", "al")] {
-        let path = format!("hosts/{computer}/doma.toml");
-        image::put(
-            &old.profile(),
-            &path,
-            format!("[account]\nname = \"{login}\"\n"),
-        );
-    }
-    let address = host(&old);
-    let new = New::with_any_drive();
-    let wanted = from_repository(&new, &address, laptop());
-    new.installer.verify(&wanted, &Job::quiet()).unwrap();
-    let mut order = new.order(&wanted, None);
-    order.account.login = "ana-l".into();
-    new.install(order);
-    let folder = new.computer.new_disk("persistent/home/ana-l/.config/doma");
-    let profile = doma_profile::Profile::load(&folder, None).unwrap();
-    let account = |computer| profile.setup(Some(computer)).unwrap().account.unwrap();
-    let laptop = account("laptop");
-    assert_eq!(
-        (laptop.name.as_str(), account("desktop").name.as_str()),
-        ("ana-l", "al")
-    );
-    assert_eq!(laptop.full_name.as_deref(), Some("Ana Lindqvist"));
 }
 
 /// The whole system is put together on the drive, also the parts that the drive has already.

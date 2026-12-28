@@ -4,12 +4,13 @@ schema = 1
 title = "Install Blender, give it a shortcut, pick a wallpaper, commit, push, go back and return"
 fixture = "story"
 
-# The owner has connected a repository before. Its address is only true on this screen, so it isn't in the common part.
+# The owner has connected a repository before. Its address is only true on this screen, so it is in the part that belongs to
+# this computer, as in a profile that Doma 0.1.0 made.
 [[step]]
 do = "run"
 command = [
   "bash", "-c",
-  "doma profile set --here git.private \"$(git -C ~/.config/doma config --get remote.origin.url)\" && doma profile commit -m 'Connect my repository' && touch ~/ready",
+  "printf '\n[git]\nprivate = \"%s\"\n' \"$(git -C ~/.config/doma config --get remote.origin.url)\" >> ~/.config/doma/hosts/desktop/doma.toml && doma profile commit -m 'Connect my repository' && touch ~/ready",
 ]
 
 [[step]]
@@ -72,25 +73,9 @@ target = { id = "software.install" }
 until = { disabled = false }
 timeout-ms = 10000
 
-# Install asks on which computers.
 [[step]]
 do = "click"
 target = { id = "software.install" }
-
-[[step]]
-do = "wait"
-target = { id = "install.computer.desktop" }
-until = { checked = true }
-timeout-ms = 10000
-
-[[step]]
-do = "check"
-target = { id = "install.computer.thinkpad" }
-until = { checked = true }
-
-[[step]]
-do = "click"
-target = { id = "install.confirm" }
 
 # It builds by itself, and Your changes shows how far it is and what it is about.
 [[step]]

@@ -14,11 +14,9 @@ fn pushed(computer: &Computer, text: &str) -> (PathBuf, PathBuf) {
     fs::create_dir_all(work.join("home")).unwrap();
     fs::write(work.join("doma.toml"), text).unwrap();
     fs::write(work.join("home/notes.txt"), "mine").unwrap();
-    for name in ["attic", "thinkpad"] {
-        let folder = work.join("hosts").join(name);
-        fs::create_dir_all(&folder).unwrap();
-        fs::write(folder.join("doma.toml"), "[software]\napps = [\"krita\"]\n").unwrap();
-    }
+    // Doma 0.1.0 made a folder for it.
+    fs::create_dir_all(work.join("hosts/thinkpad")).unwrap();
+    fs::write(work.join("hosts/thinkpad/doma.toml"), OWN).unwrap();
     git(&work, &["init", "--quiet", "--initial-branch=main"]);
     git(&work, &["add", "--all"]);
     git(&work, &["commit", "--quiet", "--message", "Start"]);
@@ -28,6 +26,7 @@ fn pushed(computer: &Computer, text: &str) -> (PathBuf, PathBuf) {
 }
 
 const SETUP: &str = "schema = 1\nname = \"Mine\"\nbuild = \"1.0\"\n";
+const OWN: &str = "[software]\napps = [\"krita\"]\n";
 const NOTES: &str = "[files]\n\"~/notes.txt\" = { include = true }\n";
 
 async fn open(computer: &Computer, source: &str) -> Opened {
@@ -54,8 +53,8 @@ async fn a_new_computer_gets_everything_back() {
     let opened = open(&computer, host.to_str().unwrap()).await;
     let krita = |change: &doma_profile::Difference| change.key.contains("krita");
     assert!(
-        !opened.snapshot.is_empty() && !opened.differences.iter().any(krita),
-        "it gets what all of them have, and doesn't have to be one of them"
+        !opened.snapshot.is_empty() && opened.differences.iter().any(krita),
+        "it gets everything that the one before had"
     );
     // A program that isn't one of Doma's own has to ask.
     let refused = in_time(service.use_here(&opened.snapshot, &[])).await;
@@ -77,9 +76,9 @@ async fn a_new_computer_gets_everything_back() {
     let head = computer.git(&["rev-parse", "HEAD"]);
     assert_eq!(head, git(&work, &["rev-parse", "HEAD"]), "with its history");
     assert_eq!(
-        computer.read(".config/doma/hosts/desktop/hardware.toml"),
+        computer.read(".config/doma/hosts/thinkpad/hardware.toml"),
         "platform = \"x86_64-linux\"\nfirmware = true\n",
-        "it is one of the computers now"
+        "with what is in this one"
     );
 
     // Nothing else gets in on top of that.
@@ -130,6 +129,82 @@ async fn a_build_that_doesnt_work_says_so_in_the_tray() {
     *helper.fails.lock().unwrap() = None;
     let job = in_time(service.build()).await.unwrap();
     assert_eq!(listener.end_of(&job).await.state, JobState::Done);
+}
+
+/// Doma was installed on a new computer, from the repository of one that still runs. The new one takes its place and doesn't
+/// stand beside it.
+#[tokio::test]
+async fn a_fresh_computer_takes_the_place_of_the_one_in_the_setup() {
+    let mut computer = Computer::empty().await;
+    let there = computer.outside("host.git").display().to_string();
+    let git_section = format!("[git]\nprivate = \"{there}\"\n");
+    let (work, host) = pushed(&computer, &format!("{SETUP}{git_section}{NOTES}"));
+    let old = "platform = \"aarch64-linux\"\nfirmware = false\n";
+    fs::write(work.join("hosts/thinkpad/hardware.toml"), old).unwrap();
+    let recovery = doma_secrets::RecoveryKey::generate();
+    let old_key = computer.outside("old-key");
+    let secrets = doma_secrets::Secrets::open(&work, &old_key).unwrap();
+    secrets.set_up("thinkpad", &recovery).unwrap();
+    let all = doma_secrets::For::All;
+    let password = b"correct horse";
+    secrets
+        .encrypt_password("wifi-home", password, &all)
+        .unwrap();
+    git(&work, &["add", "--all"]);
+    git(&work, &["commit", "--quiet", "--message", "A password"]);
+    git(&work, &["push", "--quiet", &there, "main"]);
+    let inside = r#"{"computer":"doma","hardware":{"platform":"x86_64-linux","firmware":true}}"#;
+    fs::write(computer.outside("system/doma/hardware.json"), inside).unwrap();
+
+    computer.start().await;
+    let mut listener = computer.listen().await;
+    let service = computer.proxy().await;
+    {
+        let (_prompt, _bus) = Prompt::on(&computer, "yes").await;
+        let opened = open(&computer, &there).await;
+        let job = in_time(service.use_here(&opened.snapshot, &[])).await;
+        let done = listener.end_of(&job.unwrap()).await;
+        assert_eq!(done.state, JobState::Done, "{done:?}");
+    }
+    // Its name, its hardware, and nobody beside it. The format of the files is what it was.
+    let status = computer.status().await;
+    assert_eq!(status.computer.as_deref(), Some("thinkpad"));
+    assert_eq!(status.computers, ["thinkpad"]);
+    let here = |file: &str| computer.read(&format!(".config/doma/hosts/thinkpad/{file}"));
+    assert_eq!(
+        here("hardware.toml"),
+        "platform = \"x86_64-linux\"\nfirmware = true\n"
+    );
+    assert_eq!(here("doma.toml"), OWN);
+
+    // The secrets open with the recovery key, and then the key of the computer before opens nothing any more.
+    let access = || async { in_time(service.access()).await.unwrap() };
+    assert!(access().await.contains("not-allowed"));
+    computer.type_recovery_key("Recover", &recovery).await;
+    assert!(!access().await.contains("not-allowed"));
+    let now = doma_secrets::Secrets::open(&computer.home(".config/doma"), &old_key).unwrap();
+    assert!(now.read_password("wifi-home").is_err());
+
+    // The one before still runs and pushes afterwards. Git refuses, and nothing is overwritten.
+    let id = in_time(service.commit("Install Doma again", &[]))
+        .await
+        .unwrap();
+    let job = in_time(service.push()).await.unwrap();
+    let done = listener.end_of(&job).await;
+    assert_eq!(done.state, JobState::Done, "{done:?}");
+    fs::write(work.join("home/notes.txt"), "from the old one").unwrap();
+    git(
+        &work,
+        &["commit", "--quiet", "--all", "--message", "Too late"],
+    );
+    let push = std::process::Command::new("git")
+        .arg("-C")
+        .arg(&work)
+        .args(["push", "--quiet", &there, "HEAD:main"])
+        .output()
+        .unwrap();
+    assert!(!push.status.success());
+    assert!(git(&host, &["rev-parse", "main"]).starts_with(id.trim()));
 }
 
 /// A profile from version 0.1.0 with everything in it, also what only sharing needed, on a computer that was erased. The secrets
@@ -206,7 +281,7 @@ async fn an_old_profile_comes_back_with_its_secrets_and_goes_on() {
     let job = in_time(service.visit(&first)).await.unwrap();
     let end = listener.end_of(&job).await;
     assert_eq!(end.state, JobState::Done, "{end:?}");
-    assert_eq!(computer.setup().await.software.apps, ["firefox"]);
+    assert_eq!(computer.setup().await.software.apps, ["firefox", "krita"]);
     let job = in_time(service.end_visit()).await.unwrap();
     assert_eq!(listener.end_of(&job).await.state, JobState::Done);
     assert_eq!(computer.doma_toml(), toml);

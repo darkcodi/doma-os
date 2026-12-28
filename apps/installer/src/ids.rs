@@ -39,9 +39,9 @@ pub const REPOSITORY_STATE: &str = "installer.repository.state";
 pub const REPOSITORY_VERSIONS: &str = "installer.repository.versions";
 pub const REPOSITORY_PUSH: &str = "installer.repository.push";
 
-pub const COMPUTER_NEW: &str = "installer.computer.new";
 pub const COMPUTER_NAME: &str = "installer.computer.name";
 pub const COMPUTER_NAME_PROBLEM: &str = "installer.computer.name-problem";
+pub const COMPUTER_PLACE: &str = "installer.computer.place";
 pub const COMPUTER_APPS: &str = "installer.computer.apps";
 
 pub const ACCOUNT_FULL_NAME: &str = "installer.account.full-name";
@@ -83,7 +83,7 @@ pub const DETAILS_COPY: &str = "installer.details.copy";
 pub const RETRY: &str = "installer.retry";
 pub const OTHER_DISK: &str = "installer.other-disk";
 pub const RESTART: &str = "installer.restart";
-pub const CODE: &str = "installer.code";
+pub const LOCKED: &str = "installer.locked";
 pub const NOTES: &str = "installer.notes";
 
 pub const QUESTION: &str = "installer.question";

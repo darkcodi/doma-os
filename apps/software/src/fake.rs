@@ -207,7 +207,6 @@ pub type Refusal = (fn(&Ask) -> bool, Trouble);
 #[derive(Debug, Clone)]
 pub struct FakeDoma {
     pub setup: Setup,
-    pub apps: BTreeMap<String, Vec<String>>,
     pub status: Status,
     pub updates: Updates,
     /// Temporary folders with new files in them.
@@ -229,9 +228,9 @@ pub struct FakeDoma {
 }
 
 impl FakeDoma {
-    /// Two computers, `desktop` and `thinkpad`, with Firefox on both. The app runs on `desktop`.
+    /// A computer with Firefox.
     pub fn new() -> FakeDoma {
-        FakeDoma::with(&["desktop", "thinkpad"])
+        FakeDoma::with(&["desktop"])
     }
 
     /// The first computer is this one.
@@ -242,7 +241,6 @@ impl FakeDoma {
         let computers: Vec<String> = computers.iter().map(|name| name.to_string()).collect();
         FakeDoma {
             setup: serde_json::from_value(setup).expect("a setup"),
-            apps: BTreeMap::from([("firefox".into(), computers.clone())]),
             status: Status {
                 computer: computers.first().cloned(),
                 computers,
@@ -312,7 +310,6 @@ impl FakeDoma {
         State {
             setup: self.setup.clone(),
             status: self.status.clone(),
-            apps: self.apps.clone(),
         }
     }
 
@@ -370,7 +367,6 @@ impl FakeDoma {
                     .retain(|pending| pending.difference.key != key);
                 if let Some(app) = key.strip_prefix("software.apps.") {
                     self.setup.software.apps.retain(|name| name != app);
-                    self.apps.remove(app);
                 }
                 self.news.push(Told::Changed);
                 Ok(Reply::Done)
@@ -432,14 +428,6 @@ impl FakeDoma {
             Computers::All => self.status.computers.clone(),
             Computers::Only(names) => names.clone(),
         };
-        let has = self.apps.entry(app.clone()).or_default();
-        has.retain(|name| !computers.contains(name));
-        if add {
-            has.extend(computers.iter().cloned());
-        }
-        if has.is_empty() {
-            self.apps.remove(app);
-        }
         let difference = Difference {
             key: format!("software.apps.{app}"),
             text: format!(
@@ -449,7 +437,7 @@ impl FakeDoma {
             ),
             activation: Activation::Rebuild,
             sensitive: false,
-            computers: computers.clone(),
+            computers: Vec::new(),
         };
         self.status.uncommitted.push(Uncommitted {
             id: format!("change-{}", self.asked.len()),

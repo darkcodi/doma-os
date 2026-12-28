@@ -320,8 +320,8 @@ fn moving_to_a_new_laptop() {
     app.click(ids::CONFIRM_INSTALL);
     app.click(ids::QUESTION_YES);
     app.wait();
-    look(&mut app, "28-done-with-code");
-    assert_eq!(app.node(ids::CODE).value.as_deref(), Some("4821 0937 5566"));
+    look(&mut app, "28-done-and-locked");
+    assert!(app.has(ids::LOCKED));
 }
 
 #[test]
@@ -398,7 +398,7 @@ fn from_the_owners_repository() {
     assert!(
         app.node(ids::CONFIRM_PUSH)
             .name
-            .contains("Add thinkpad-t460s")
+            .contains("Install Doma on desktop again")
     );
 }
 

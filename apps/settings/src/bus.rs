@@ -5,9 +5,7 @@
 
 use crate::page::Sender;
 use crate::service::{Answer, Fault, FaultKind, News, Service};
-use doma_bus::types::{
-    Access, Applied, Asking, Cleared, Computer, GitState, Repository, Secrets, Status,
-};
+use doma_bus::types::{Access, Applied, Cleared, GitState, Repository, Secrets, Status};
 use doma_bus::{Error, FoldersProxy, ProfileProxy, SessionProxy};
 use doma_profile::{Change, Setup};
 use futures_util::StreamExt;
@@ -245,10 +243,6 @@ impl Service for Bus {
         self.ask(|profile| async move { profile.status().await }, json)
     }
 
-    fn own(&self) -> Answer<Vec<String>> {
-        self.ask(|profile| async move { profile.own().await }, Ok)
-    }
-
     fn apply(&self, changes: Vec<Change>) -> Answer<Applied> {
         let changes = serde_json::json!(changes).to_string();
         let bus = self.clone();
@@ -270,41 +264,12 @@ impl Service for Bus {
         self.ask(|profile| async move { profile.keep_version().await }, done)
     }
 
-    fn computers(&self) -> Answer<Vec<Computer>> {
-        self.ask(|profile| async move { profile.computers().await }, json)
-    }
-
-    fn asking(&self) -> Answer<Vec<Asking>> {
-        self.ask(|profile| async move { profile.asking().await }, json)
-    }
-
-    fn allow(&self, computer: String, code: String) -> Answer<()> {
-        self.ask(
-            move |profile| async move { profile.allow(&computer, &code).await },
-            Ok,
-        )
-    }
-
-    fn decline(&self, computer: String, code: String) -> Answer<()> {
-        self.ask(
-            move |profile| async move { profile.decline(&computer, &code).await },
-            Ok,
-        )
-    }
-
     fn access(&self) -> Answer<Access> {
         self.ask(|profile| async move { profile.access().await }, json)
     }
 
     fn secrets(&self) -> Answer<Secrets> {
         self.ask(|profile| async move { profile.secrets().await }, json)
-    }
-
-    fn secrets_replaced(&self, computer: String) -> Answer<()> {
-        self.ask(
-            move |profile| async move { profile.secrets_replaced(&computer).await },
-            Ok,
-        )
     }
 
     fn set_recovery_key(&self, words: Zeroizing<String>) -> Answer<()> {
@@ -398,7 +363,7 @@ impl Service for Bus {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{Fake, World};
+    use crate::testing::Fake;
     use doma_bus::{FOLDERS, PROFILE, SESSION};
     use std::io::{BufRead, BufReader, Read};
     use std::process::{Child, Command, Stdio};
@@ -485,9 +450,6 @@ mod tests {
         async fn status(&self) -> Result<String, Error> {
             text(self.0.status().await)
         }
-        async fn own(&self) -> Result<Vec<String>, Error> {
-            self.0.own().await.map_err(error)
-        }
         async fn apply(&self, changes: &str) -> Result<String, Error> {
             text(self.0.apply(serde_json::from_str(changes).unwrap()).await)
         }
@@ -501,26 +463,11 @@ mod tests {
                 .map(|()| "abc".into())
                 .map_err(error)
         }
-        async fn computers(&self) -> Result<String, Error> {
-            text(self.0.computers().await)
-        }
-        async fn asking(&self) -> Result<String, Error> {
-            text(self.0.asking().await)
-        }
-        async fn allow(&self, computer: String, code: String) -> Result<(), Error> {
-            self.0.allow(computer, code).await.map_err(error)
-        }
-        async fn decline(&self, computer: String, code: String) -> Result<(), Error> {
-            self.0.decline(computer, code).await.map_err(error)
-        }
         async fn access(&self) -> Result<String, Error> {
             text(self.0.access().await)
         }
         async fn secrets(&self) -> Result<String, Error> {
             text(self.0.secrets().await)
-        }
-        async fn secrets_replaced(&self, computer: String) -> Result<(), Error> {
-            self.0.secrets_replaced(computer).await.map_err(error)
         }
         async fn set_recovery_key(&self, words: zbus::Fd<'_>) -> Result<(), Error> {
             let answer = self.0.set_recovery_key(read(words));
@@ -583,45 +530,26 @@ mod tests {
             .unwrap()
     }
 
-    fn world(fake: &Fake, run: impl FnOnce(&mut World)) {
-        run(&mut fake.world());
-    }
-
     #[tokio::test]
     async fn asks_everything_over_a_real_bus() {
         let test = async {
             let private = Private::start();
             let fake = Fake::new();
-            world(&fake, |world| {
-                world.asking = vec![Asking {
-                    computer: "tablet".into(),
-                    code: "4821 0937 5512".into(),
-                }];
-            });
             let _services = serve(&private.address, &fake).await;
             let bus = Bus::at(&private.address);
 
             assert_eq!(bus.setup().await.unwrap().name, "Animation studio");
-            assert_eq!(bus.status().await.unwrap().computers.len(), 2);
-            assert!(bus.own().await.unwrap().is_empty());
+            assert_eq!(bus.status().await.unwrap().computers.len(), 1);
             let change = Change::Set {
                 key: "services.printing".into(),
                 value: false.into(),
-                computers: doma_profile::Computers::Only(vec!["desktop".into()]),
+                computers: doma_profile::Computers::All,
             };
             assert!(bus.apply(vec![change]).await.unwrap().changed);
-            assert_eq!(bus.own().await.unwrap(), ["services.printing"]);
             bus.build().await.unwrap();
             bus.keep_version().await.unwrap();
-            assert_eq!(bus.computers().await.unwrap()[1].name, "thinkpad");
-            assert_eq!(bus.asking().await.unwrap().len(), 1);
-            bus.allow("tablet".into(), "4821 0937 5512".into())
-                .await
-                .unwrap();
-            bus.decline("other".into(), "1".into()).await.unwrap();
             assert_eq!(bus.access().await.unwrap(), Access::Allowed);
             assert!(bus.secrets().await.unwrap().notices.is_empty());
-            bus.secrets_replaced("nas".into()).await.unwrap();
             let words = Zeroizing::new("one two three".to_string());
             bus.set_recovery_key(words.clone()).await.unwrap();
             bus.recover(words).await.unwrap();

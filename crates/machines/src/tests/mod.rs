@@ -49,7 +49,6 @@ mod switch;
 mod system;
 mod tailscale;
 mod third_party;
-mod two_computers;
 mod unlock;
 mod updates;
 
@@ -93,7 +92,6 @@ pub const ALL: &[(&str, fn())] = tests! {
     system
     tailscale
     third_party
-    two_computers
     unlock
     updates
 };

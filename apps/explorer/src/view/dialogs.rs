@@ -102,26 +102,12 @@ fn with_buttons(
 
 fn include_view(include: &Include, _: &ViewCx) -> View {
     let mut parts = Vec::new();
-    if !include.computers.is_empty() {
-        parts.push(text("On which computers?"));
-        let computers = include.computers.iter().map(|computer| {
-            let name = RichText::new().plain(computer.name.as_str());
-            let words = match computer.this {
-                true => name.soft("  This one"),
-                false => name,
-            };
-            let id = format!("include.computer.{}", computer.name);
-            check_box(id, words, computer.ticked).name(computer.name.as_str())
-        });
-        parts.push(column(computers).gap(1.0));
-        parts.push(separator());
-    }
     for (at, hint) in include.hints().iter().enumerate() {
         parts.push(paragraph(hint.as_str()).id(format!("include.hint.{at}")));
     }
     parts.push(column([
         check_box("include.encrypted", "Encrypt contents", include.encrypted),
-        note("Only your own computers can read it.").margins(0.0, 0.0, 0.0, 19.0),
+        note("Nobody else can read it, also not in your repository.").margins(0.0, 0.0, 0.0, 19.0),
     ]));
     let inside = include.found_inside().len();
     if inside > 0 && !include.encrypted {
@@ -141,8 +127,7 @@ fn include_view(include: &Include, _: &ViewCx) -> View {
         [
             button("include.confirm", "Include")
                 .on_return()
-                .first_focus()
-                .enabled(include.is_ready()),
+                .first_focus(),
             button("include.cancel", "Cancel").on_escape(),
         ],
     )

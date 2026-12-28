@@ -449,7 +449,6 @@ pub fn sheet_size(page: &str, look: &Look) -> (f32, f32) {
         "time" => all.time,
         "shortcuts" => all.shortcuts,
         "storage" => all.storage,
-        "computers" => all.computers,
         "users" => all.users,
         _ => all.git,
     };

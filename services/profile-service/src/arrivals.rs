@@ -1,5 +1,5 @@
-//! **Get changes**: what the owner's other computers pushed (docs/ARCHITECTURE.md, "Getting changes from your other
-//! computers").
+//! **Get changes**: what is new in the repository (docs/ARCHITECTURE.md, "Getting changes from your
+//! repository").
 
 use crate::builds::{self, Running, build_present, not_active, switch};
 use crate::changes::{address, gather, look_now};
@@ -36,7 +36,7 @@ pub async fn get_changes(service: &Arc<Service>, answers: &str) -> Result<String
         answers => serde_json::from_str(answers)?,
     };
     let service = Arc::clone(service);
-    let order = Order::new("get-changes", "Getting changes from your other computers");
+    let order = Order::new("get-changes", "Getting changes from your repository");
     // The same answers twice are one click. Others wait for their turn and find nothing new.
     let order = order.about(serde_json::to_string(&answers)?);
     Ok(Arc::clone(&service.jobs).start(order, |job| async move {
@@ -68,7 +68,7 @@ fn get(service: &Arc<Service>, answers: &[Answer]) -> Result<Value> {
             return Err(Failure::new(
                 "needs-answer",
                 format!(
-                    "This was changed on both computers: {}. Choose which one to keep. Nothing has changed yet.",
+                    "This was changed here and in your repository: {}. Choose which one to keep. Nothing has changed yet.",
                     about.join(", ")
                 ),
             ));
@@ -95,12 +95,12 @@ fn get(service: &Arc<Service>, answers: &[Answer]) -> Result<Value> {
     Ok(json!({"version": version, "notes": notes}))
 }
 
-/// Says which files from other computers can't be written here, if there are any.
+/// Says which files from the repository can't be written here, if there are any.
 pub fn not_here_yet(seen: &Seen) -> Option<String> {
     let (path, first) = seen.waiting.first_key_value()?;
     let which = match seen.waiting.len() {
-        1 => format!("{path} from your other computer isn't here yet."),
-        more => format!("{more} files from your other computers aren't here yet, such as {path}."),
+        1 => format!("{path} from your repository isn't here yet."),
+        more => format!("{more} files from your repository aren't here yet, such as {path}."),
     };
     let says = |words: &[&str]| words.iter().any(|words| first.why.contains(words));
     let why = if says(&["Permission denied", "Read-only file system"]) {
@@ -244,7 +244,7 @@ fn receive(places: &Places, repository: &Repository, file: &FileChange) -> Resul
     if replace {
         return put(places, to, content);
     }
-    match Home::open(&places.home)?.put(to, content, "from your other computer")? {
+    match Home::open(&places.home)?.put(to, content, "from your repository")? {
         Placed::InTheWay => Err(in_the_way(to)),
         placed => Ok(to == file.path && matches!(placed, Placed::There | Placed::Same)),
     }
@@ -279,7 +279,7 @@ pub fn back_in_place(places: &Places, path: &str, stored: &str) -> Result<()> {
 fn put(places: &Places, path: &str, content: Content) -> Result<bool> {
     let home = Home::open(&places.home)?;
     if !home.has(path) {
-        return match home.put(path, content, "from your other computer")? {
+        return match home.put(path, content, "from your repository")? {
             Placed::There | Placed::Same => Ok(true),
             Placed::Beside(_) => Ok(false),
             Placed::InTheWay => Err(in_the_way(path)),
@@ -401,7 +401,7 @@ async fn look_quietly(service: &Arc<Service>) -> bool {
     match look_now(service, &Handle::nobodys(&service.jobs)).await {
         Ok(found) => {
             if found > 0 && automatic {
-                let order = Order::new("get-changes", "Getting changes from your other computers");
+                let order = Order::new("get-changes", "Getting changes from your repository");
                 let others = Arc::clone(service);
                 service
                     .jobs

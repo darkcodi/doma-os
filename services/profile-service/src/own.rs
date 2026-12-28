@@ -10,7 +10,7 @@ use crate::service::{Loaded, News, Service};
 use doma_bus::types::{Applied, Computer};
 use doma_history::Repository;
 use doma_profile::{
-    Activation, Change, Computers, Difference, Format, Hardware, Kind, PICTURE_KEY, Problem,
+    Activation, Change, Computers, Difference, Format, Hardware, Kind, PICTURE_KEY, Place, Problem,
     Profile, Schema, Scope, Setup, app_title, canonical_keys, check_computer_name, check_folder,
     differences,
 };
@@ -306,17 +306,36 @@ fn sensitive(
     Ok(found)
 }
 
-/// A click changes the file that already holds the setting. So if this computer has a value of its own, a change for
-/// all computers is about that value, and the others keep theirs (docs/PROFILES.md, "Imports and assets").
+/// One setup is for one computer, so every change that doesn't name any counts for this one. That is the only place where
+/// it is decided: no program asks.
+///
+/// A profile can still hold several computers (docs/PROFILES.md, "One setup for one computer"). A click changes the file that
+/// already holds this computer's setting, or gives it one, and the others keep theirs. What they share goes on being shared
+/// if there is nothing else to say: a setting that is the same everywhere, going back to a default, and a file in the
+/// repository.
 ///
 /// `own` is what this computer has of its own at this point in a list of changes.
 fn for_this_computer(before: &Loaded, own: &mut BTreeSet<String>, change: &Change) -> Change {
     let mut change = change.clone();
-    let key = match &change {
+    let all = before.profile.computers();
+    let several = all.len() > 1 && before.known().is_some();
+    let only_here = Computers::Only(vec![before.computer.clone()]);
+    let key = match &mut change {
         Change::Set { key, .. } | Change::Unset { key, .. } => key.clone(),
         Change::SetShortcut { shortcut, .. } => shortcut_key(&shortcut.keys),
         Change::RemoveShortcut { keys, .. } => shortcut_key(keys),
         Change::SetFile { path, .. } => format!("files.{path}"),
+        Change::AddApp { computers, .. }
+        | Change::RemoveApp { computers, .. }
+        | Change::Keep { computers, .. }
+        | Change::StopKeeping { computers, .. }
+        | Change::LetGo { computers, .. }
+        | Change::AskAgain { computers, .. } => {
+            if several && *computers == Computers::All {
+                *computers = only_here;
+            }
+            return change;
+        }
         _ => return change,
     };
     let inside = |a: &str, b: &str| {
@@ -324,6 +343,15 @@ fn for_this_computer(before: &Loaded, own: &mut BTreeSet<String>, change: &Chang
             .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
     };
     let has = own.iter().any(|own| inside(&key, own));
+    let is_shared = match &change {
+        Change::Set { .. } => Schema::current()
+            .profile
+            .iter()
+            .any(|entry| inside(&key, &entry.key) && entry.place != Place::Anywhere),
+        Change::Unset { .. } => true,
+        Change::SetFile { path, .. } => before.setup.files.contains_key(path),
+        _ => false,
+    };
     let removes = matches!(
         change,
         Change::Unset { .. }
@@ -340,17 +368,13 @@ fn for_this_computer(before: &Loaded, own: &mut BTreeSet<String>, change: &Chang
     | Change::RemoveShortcut { computers, .. }
     | Change::SetFile { computers, .. } = &mut change
     {
-        if has && *computers == Computers::All {
-            *computers = Computers::Only(vec![before.computer.clone()]);
+        if *computers == Computers::All && (has || several && !is_shared) {
+            *computers = only_here;
         }
         if let Computers::Only(names) = computers
             && names.contains(&before.computer)
         {
-            let everybody = before
-                .profile
-                .computers()
-                .iter()
-                .all(|name| names.contains(name));
+            let everybody = all.iter().all(|name| names.contains(name));
             if removes || everybody {
                 own.retain(|own| !inside(own, &key));
             } else {

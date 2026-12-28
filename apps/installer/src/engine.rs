@@ -207,15 +207,15 @@ pub struct Offer {
     pub build: String,
     /// What each new computer gets.
     pub apps: Vec<App>,
-    /// It is the owner's own repository, so this can be one of the computers in it.
+    /// It is the owner's own repository, so this computer takes the place of one in it.
     pub own: bool,
     pub computers: Vec<Computer>,
-    /// The login name in the profile. The same on all computers.
+    /// The login name in the profile.
     pub login: Option<String>,
     pub full_name: Option<String>,
     /// The keyboard layouts as the profile writes them, such as `us,de`.
     pub layouts: String,
-    /// Passwords and encrypted files in the repository, which another computer or the recovery key opens.
+    /// Passwords and encrypted files in the repository, which the recovery key opens.
     pub locked_secrets: bool,
 }
 
@@ -292,9 +292,9 @@ pub enum Desktop {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Which {
-    /// Gets everything the computers have in common, except these apps.
+    /// The first computer of a setup. It gets everything in it, except these apps.
     New { name: String, without: Vec<String> },
-    /// Gets its own setup back.
+    /// Takes the place of the computer with this name, and gets its setup.
     Known { name: String },
 }
 
@@ -332,7 +332,7 @@ pub struct Order {
     /// `None` leaves the disk unencrypted, as the owner decided.
     pub passphrase: Option<Secret>,
     pub recovery_key: Option<Secret>,
-    /// Add this computer to the owner's repository, so that another one can let it in.
+    /// Put this installation into the owner's repository.
     pub push: bool,
     pub(crate) confirmed: Confirmed,
 }
@@ -341,8 +341,8 @@ pub struct Order {
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Installed {
-    /// The code to compare when another computer lets this one read the secrets. `None` if they are open or there are none.
-    pub code: Option<String>,
+    /// The passwords and encrypted files stay locked until the owner types in the recovery key.
+    pub locked: bool,
     /// Files that weren't copied, because another one has the same name.
     pub skipped: Vec<String>,
     /// Other things that the owner should know.

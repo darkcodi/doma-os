@@ -1,16 +1,9 @@
 //! Pieces that several pages are put together from.
 
-use crate::desk::{Desk, Reach};
+use crate::desk::Desk;
 use crate::pages::git::Tone;
-use crate::pages::scope::Scope;
 use crate::service::FaultKind;
-use doma_toolkit::{
-    Align, Choice, Paint, Track, Value, View, What, button, drop_down, form, label, line, link,
-    row, text,
-};
-
-/// What a setting says of itself that isn't the same on the owner's other computers.
-pub const ONLY_HERE: &str = "Only on this computer";
+use doma_toolkit::{Align, Paint, Track, View, button, form, label, line, link, row};
 
 /// The link to the window with the changes.
 pub const CHANGES: &str = "settings.changes";
@@ -62,44 +55,6 @@ pub fn tone(line: View, tone: Tone) -> View {
         Tone::Good => line.ink(Paint::Yes),
         Tone::Plain => line.soft(),
         Tone::Warning => line.ink(Paint::Warn),
-    }
-}
-
-/// **Changes here count**, below a page that has the choice. `None` with a single computer.
-pub fn scope(key: &str, scope: &Scope, desk: &Desk) -> Option<View> {
-    if !scope.shows(desk) {
-        return None;
-    }
-    let here = scope.reach(desk) == Reach::Here;
-    let choices = [
-        Choice::new("For all my computers").id("settings.scope.all"),
-        Choice::new("Only on this computer").id("settings.scope.here"),
-    ];
-    let words = "Changes here count";
-    let id = format!("settings.scope.{key}");
-    let choice = drop_down(id, Some(usize::from(here)), choices)
-        .name(words)
-        .width(168.0);
-    let same = scope
-        .is_different(desk)
-        .then(|| link("settings.same-as-others", "Same as the others"));
-    let same = same.map(|link| link.align_self(Align::Center).rigid());
-    // In a narrow window, the menu gives way to the words.
-    let line = row([text(words).rigid(), choice].into_iter().chain(same))
-        .gap(8.0)
-        .rigid();
-    Some(line)
-}
-
-/// What was chosen there.
-pub fn scope_choice(id: &str, what: &What) -> Option<Reach> {
-    if !id.starts_with("settings.scope.") {
-        return None;
-    }
-    match what {
-        What::Change(Value::Choice(0)) => Some(Reach::All),
-        What::Change(Value::Choice(1)) => Some(Reach::Here),
-        _ => None,
     }
 }
 

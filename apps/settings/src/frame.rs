@@ -56,7 +56,6 @@ impl Frame {
     /// Starts from what was saved, with the windows that were open. Asks for the profile, and waits for nothing.
     pub fn start(&mut self, saved: Option<&Value>, cx: &mut Cx<Msg>) {
         let saved = saved.unwrap_or(&Value::Null);
-        self.desk.expect(&saved["computers"]);
         for page in &mut self.pages {
             if let Some(saved) = saved["pages"].get(page.key()) {
                 page.restore(saved);
@@ -367,7 +366,7 @@ impl Frame {
             .filter(|(_, saved)| !saved.is_null())
             .collect();
         let shown: Vec<&str> = self.shown().collect();
-        json!({ "shown": shown, "pages": pages, "computers": self.desk.known_computers() })
+        json!({ "shown": shown, "pages": pages })
     }
 }
 

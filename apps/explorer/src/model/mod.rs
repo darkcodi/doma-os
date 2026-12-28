@@ -41,7 +41,7 @@ pub use lists::{ClearedList, TrashList};
 pub use menus::{Item, Menu};
 pub use openers::{AppIcon, OpenWith, Opener, Openers};
 pub use properties::{Earlier, Of, One, Properties, Tick, Ticks};
-pub use repo::{Computer, Include};
+pub use repo::Include;
 pub use saved::{Saved, SavedWork};
 pub use work::{Job as Work, WorkKind};
 
@@ -120,10 +120,6 @@ pub struct Explorer {
     rules: Option<Rules>,
     /// Why nobody knows what is kept.
     unknown: Option<String>,
-    computers: Vec<String>,
-    this_computer: Option<String>,
-    /// Whether somebody has answered the question about them, even if only that there is no answer.
-    knows_computers: bool,
     /// Files with changes that aren't committed.
     uncommitted: BTreeSet<String>,
     status_is_old: bool,
@@ -188,9 +184,6 @@ impl Explorer {
             new_item: None,
             rules: None,
             unknown: None,
-            computers: Vec::new(),
-            this_computer: None,
-            knows_computers: false,
             uncommitted: BTreeSet::new(),
             status_is_old: false,
             lapsing: BTreeSet::new(),
@@ -1163,19 +1156,14 @@ impl Explorer {
                 // Without an answer, the last one counts, and the next question that depends on it asks again.
                 self.status_is_old |= result.is_err();
                 if let Ok(status) = result {
-                    self.computers = status.computers;
-                    self.this_computer = status.computer;
                     self.uncommitted = status
                         .uncommitted
                         .into_iter()
                         .flat_map(|change| change.files)
                         .collect();
                     self.status_is_old = false;
-                    self.computers_known();
                     self.changes_known();
                 }
-                self.knows_computers = true;
-                self.include_without_a_question();
             }
             News::Lapsing(folders) => {
                 for (folder, lapsing) in folders {

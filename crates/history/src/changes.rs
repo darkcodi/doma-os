@@ -218,9 +218,9 @@ impl<'t> Changes<'t> {
                 let own: Vec<&Name> = files.iter().filter(|f| f.is_in(&folder)).copied().collect();
                 files.retain(|file| !file.is_in(&folder));
                 let what = if after.contains(name) {
-                    "added to your computers"
+                    "is new in your setup"
                 } else {
-                    "removed from your computers"
+                    "isn't in your setup any more"
                 };
                 Change {
                     id: id(&["computer", name]),
@@ -454,11 +454,7 @@ impl<'t> Changes<'t> {
             found.push(Change {
                 id: id(&["keys"]),
                 pieces: keys,
-                difference: difference(
-                    "secrets",
-                    "Which computers can read your secrets",
-                    Activation::Rebuild,
-                ),
+                difference: difference("secrets", "Who can read your secrets", Activation::Rebuild),
             });
         }
         found

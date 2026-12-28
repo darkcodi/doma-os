@@ -91,10 +91,13 @@ pub fn differences_everywhere(old: &Setups, new: &Setups, titles: Titles) -> Vec
         computer(now, what);
     } else if several {
         for name in &added {
-            computer(name, format!("New computer: {}", plain(name)));
+            computer(name, format!("{} is new in your setup", plain(name)));
         }
         for name in &removed {
-            computer(name, format!("{} removed from your computers", plain(name)));
+            computer(
+                name,
+                format!("{} isn't in your setup any more", plain(name)),
+            );
         }
     }
 

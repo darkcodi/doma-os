@@ -5,7 +5,7 @@
 //! so the first layout has to become a part of the system for that.
 
 use super::devices::system::System;
-use crate::desk::{Desk, Reach};
+use crate::desk::Desk;
 use crate::page::{Cx, Page, Watch};
 use crate::service::Fault;
 use crate::view;
@@ -282,16 +282,11 @@ impl Keyboard {
         self.set("keyboard.caps-lock", caps_lock, desk, cx);
     }
 
-    /// For all computers, unless this one has a value of its own.
     pub fn set(&self, key: &str, value: impl Serialize, desk: &Desk, cx: &mut Cx<Msg>) {
-        let reach = match desk.is_own(key) {
-            true => Reach::Here,
-            false => Reach::All,
-        };
         cx.apply(vec![Change::Set {
             key: key.into(),
             value: json!(value),
-            computers: desk.reach(reach),
+            computers: desk.this_computer(),
         }]);
     }
 }

@@ -62,8 +62,7 @@ pub fn view(page: &Appearance, desk: &Desk, cx: &ViewCx) -> View {
     column(
         [preview(shown, page.fit(desk), cx), below]
             .into_iter()
-            .chain(problem)
-            .chain(parts::scope("wall", &page.scope, desk)),
+            .chain(problem),
     )
 }
 
@@ -140,9 +139,6 @@ pub fn event(page: &mut Appearance, event: &Event, desk: &Desk, cx: &mut Cx<Msg>
         return;
     }
     let id = event.id.as_str();
-    if let Some(reach) = parts::scope_choice(id, &event.what) {
-        return page.count(reach, desk, cx);
-    }
     match (id, &event.what) {
         (FIT, What::Change(Value::Choice(at))) => {
             if let Some((fit, _)) = page.fits(desk).get(*at) {
@@ -150,7 +146,6 @@ pub fn event(page: &mut Appearance, event: &Event, desk: &Desk, cx: &mut Cx<Msg>
             }
         }
         ("settings.wallpaper.choose", What::Activate) => page.open_chooser(cx),
-        ("settings.same-as-others", What::Activate) => page.scope.same_as_others(desk, cx),
         (LIST, What::Select(selection)) => {
             let picture = |at: usize| Some(page.pictures()?.get(at)?.id.clone());
             if let Some(picture) = selection.single().and_then(picture) {

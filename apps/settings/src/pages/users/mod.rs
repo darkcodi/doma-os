@@ -7,10 +7,10 @@
 
 pub mod password;
 pub mod photo;
+pub mod recovery;
 
-use super::scope::Scope;
 use crate::chooser::{Chooser, Listed, Wanted};
-use crate::desk::{Desk, Reach};
+use crate::desk::Desk;
 use crate::folders::Folders;
 use crate::page::{Cx, Latest, Page};
 use crate::service::{Fault, FaultKind};
@@ -20,9 +20,10 @@ use doma_lock::face::Face;
 use doma_lock::person::Person;
 use doma_lock::secret::Secret;
 use doma_look::Picture;
-use doma_profile::{Change, PHOTO_SIDE, PICTURE_KEY, Portrait};
+use doma_profile::{Change, PHOTO_SIDE, PICTURE_KEY, Portrait, Profile};
 use doma_toolkit::{Event, Key, View, ViewCx, WindowSpec};
 use password::{Password, Start};
+use recovery::Recovery;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -58,6 +59,7 @@ pub enum Msg {
     /// The change with this number goes on.
     Step(u64, Step),
     Ended(u64, Outcome),
+    Recovery(recovery::Msg),
     /// The photo that the profile has, if it isn't the one that is known already.
     Found(u64, Option<Option<Own>>),
     Listed(Listed),
@@ -87,7 +89,6 @@ pub struct Own {
 }
 
 pub struct Users {
-    pub scope: Scope,
     /// Whoever runs this program. The profile may know more about them.
     me: Person,
     ways: FindWays,
@@ -98,6 +99,7 @@ pub struct Users {
     /// The window for the password is open.
     password: Option<Password>,
     changes: Latest,
+    pub recovery: Recovery,
     folders: Folders,
     photo: Option<Own>,
     /// The window with the files, for a photo.
@@ -114,13 +116,13 @@ pub struct Users {
 impl Users {
     pub fn new(me: Person, ways: FindWays, folders: Folders) -> Users {
         Users {
-            scope: Scope::of_these(&[NAME_KEY, PICTURE_KEY]),
             me,
             ways,
             typed: None,
             choosing: false,
             password: None,
             changes: Latest::default(),
+            recovery: Recovery::default(),
             folders,
             photo: None,
             chooser: None,
@@ -354,7 +356,7 @@ impl Users {
         self.look(desk, cx);
     }
 
-    /// Which photo the profile has. It can come from another computer.
+    /// Which photo the profile has. It can come from the repository.
     fn look(&mut self, desk: &Desk, cx: &mut Cx<Msg>) {
         if self.keeps {
             return;
@@ -362,10 +364,12 @@ impl Users {
         let number = self.looks.next();
         let root = self.folders.profile.clone();
         let here = desk.here().map(str::to_owned);
-        let own_drawing = desk.is_own(PICTURE_KEY);
         let known = self.photo.clone();
         cx.block(move || {
-            let place = doma_profile::photo_in(&root, here.as_deref(), own_drawing);
+            let place = match Profile::load(&root, None) {
+                Ok(profile) => profile.photo(here.as_deref()),
+                Err(_) => doma_profile::photo_in(&root, here.as_deref(), false),
+            };
             let file = place.map(|place| root.join(place));
             let written = |file: &PathBuf| std::fs::metadata(file).and_then(|m| m.modified()).ok();
             let from = file.as_ref().and_then(written);
@@ -418,7 +422,7 @@ impl Users {
     }
 
     fn changes_to(&self, key: &str, value: Option<Value>, desk: &Desk) -> Vec<Change> {
-        let computers = self.scope.computers(desk);
+        let computers = desk.this_computer();
         let mut changes = Vec::new();
         // Nothing can be said about somebody whose account the profile doesn't have.
         if desk.setup().is_some_and(|setup| setup.account.is_none()) {
@@ -438,39 +442,6 @@ impl Users {
             None => Change::Unset { key, computers },
         });
         changes
-    }
-
-    /// For which computers the changes count.
-    pub fn count_for(&mut self, reach: Reach, desk: &Desk, cx: &mut Cx<Msg>) {
-        if reach == self.scope.reach(desk) {
-            return;
-        }
-        if reach == Reach::Here {
-            return self.scope.only_here();
-        }
-        let name = self.full_name(desk).to_owned();
-        let picture = match (&self.photo, self.picture(desk)) {
-            // The file in the profile, which is only for this computer until now.
-            (Some(own), _) => own
-                .file
-                .to_str()
-                .filter(|file| !file.is_empty())
-                .map(Value::from),
-            (_, Some(Face::Drawing(drawing))) => Some(drawing.name().into()),
-            _ => None,
-        };
-        self.scope.for_all(desk, cx, |key| {
-            let value = match key {
-                NAME_KEY if !name.is_empty() => name.clone().into(),
-                PICTURE_KEY => picture.clone()?,
-                _ => return None,
-            };
-            Some(Change::Set {
-                key: key.into(),
-                value,
-                computers: desk.reach(Reach::All),
-            })
-        });
     }
 
     // The password.
@@ -530,10 +501,12 @@ impl Page for Users {
 
     fn show(&mut self, desk: &Desk, cx: &mut Cx<Msg>) {
         self.look(desk, cx);
+        self.recovery.read(desk, cx);
     }
 
     fn desk_changed(&mut self, desk: &Desk, cx: &mut Cx<Msg>) {
         self.look(desk, cx);
+        self.recovery.read(desk, cx);
     }
 
     /// Whoever types a name and closes the window means it.
@@ -551,6 +524,7 @@ impl Page for Users {
         }
         self.password = None;
         self.changes.forget();
+        self.recovery.hide();
     }
 
     fn message(&mut self, message: Msg, desk: &Desk, cx: &mut Cx<Msg>) {
@@ -565,6 +539,7 @@ impl Page for Users {
                     cx.focus_in(PASSWORD, field.id());
                 }
             }
+            Msg::Recovery(message) => self.recovery.message(message, desk, cx),
             Msg::Found(number, Some(own)) if self.looks.is(number) => self.photo = own,
             Msg::Listed(listed) => {
                 if let Some(chooser) = &mut self.chooser {
@@ -583,6 +558,7 @@ impl Page for Users {
             "name" => NAME,
             "picture" => CHANGE_PICTURE,
             "password" => CHANGE_PASSWORD,
+            "recovery-key" => view::recovery::KEY,
             _ => return None,
         };
         Some(id.into())

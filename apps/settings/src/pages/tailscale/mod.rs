@@ -4,9 +4,8 @@
 //! and [`doma_platform::tailscale`] says how it is.
 
 use super::devices::system::System;
-use super::scope::Scope;
 use super::switches::pending;
-use crate::desk::{Desk, Reach};
+use crate::desk::Desk;
 use crate::page::{Cx, Latest, Page, Watch};
 use crate::service::Fault;
 use crate::view;
@@ -136,7 +135,6 @@ pub struct Row {
 }
 
 pub struct Tailscale {
-    pub scope: Scope,
     system: Arc<dyn System>,
     network: Option<Network>,
     starting: bool,
@@ -159,7 +157,6 @@ pub struct Tailscale {
 impl Tailscale {
     pub fn new(system: Arc<dyn System>) -> Tailscale {
         Tailscale {
-            scope: Scope::of_one(INCOMING_KEY),
             system,
             network: None,
             starting: false,
@@ -403,44 +400,20 @@ impl Tailscale {
     /// The switch, as on the page Services.
     pub fn turn_on(&mut self, desk: &Desk, cx: &mut Cx<Msg>) {
         if self.wanted(desk) == Some(false) {
-            let own = desk.is_own(KEY);
-            self.set(
-                KEY,
-                true,
-                if own { Reach::Here } else { Reach::All },
-                desk,
-                cx,
-            );
+            self.set(KEY, true, desk, cx);
         }
     }
 
     pub fn set_incoming(&mut self, on: bool, desk: &Desk, cx: &mut Cx<Msg>) {
-        self.set(INCOMING_KEY, on, self.scope.reach(desk), desk, cx);
+        self.set(INCOMING_KEY, on, desk, cx);
     }
 
-    fn set(&self, key: &str, on: bool, reach: Reach, desk: &Desk, cx: &mut Cx<Msg>) {
+    fn set(&self, key: &str, on: bool, desk: &Desk, cx: &mut Cx<Msg>) {
         cx.apply(vec![Change::Set {
             key: key.into(),
             value: on.into(),
-            computers: desk.reach(reach),
+            computers: desk.this_computer(),
         }]);
-    }
-
-    /// For which computers the switch for incoming connections counts.
-    pub fn count_for(&mut self, reach: Reach, desk: &Desk, cx: &mut Cx<Msg>) {
-        let Some(on) = self.incoming(desk) else {
-            return;
-        };
-        match reach {
-            Reach::Here => self.scope.only_here(),
-            Reach::All => self.scope.for_all(desk, cx, |key| {
-                Some(Change::Set {
-                    key: key.into(),
-                    value: on.into(),
-                    computers: desk.reach(Reach::All),
-                })
-            }),
-        }
     }
 
     /// Asks for the page to sign in on, and opens it in the browser. The state follows by itself.

@@ -973,8 +973,8 @@ impl Wifi {
     fn about_include(&self, network: &Network) -> Option<&'static str> {
         if self.include_switch(network).is_some() {
             return Some(match network.hidden {
-                true => "It hides its name, so your other computers don't find it by themselves.",
-                false => "Your other computers then connect by themselves.",
+                true => "It hides its name, so a new installation doesn't find it by itself.",
+                false => "Doma then connects by itself after a new installation.",
             });
         }
         network.saved.then_some(match network.lock {

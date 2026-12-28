@@ -169,6 +169,11 @@ impl AboutApp {
                 return Some(Act::Address(text.clone()));
             }
             What::Submit if id == ids::ADDRESS => return Some(Act::Go),
+            What::Change(Value::Text(text)) if id == ids::NAME => {
+                return Some(Act::TypeName(text.clone()));
+            }
+            What::Submit if id == ids::NAME => return Some(Act::Rename),
+            What::Cancel if id == ids::NAME => return Some(Act::ForgetName),
             What::Change(Value::Text(text)) if id == ids::REPOSITORY => {
                 return Some(Act::Repository(text.clone()));
             }

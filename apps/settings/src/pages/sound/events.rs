@@ -5,7 +5,6 @@ use super::{Msg, SOUND, Sounds};
 use crate::chooser::{Chooser, Wanted};
 use crate::desk::Desk;
 use crate::page::{Cx, Latest};
-use crate::pages::scope::Scope;
 use crate::service::Fault;
 use doma_platform::sound::{Clip, Unreadable};
 use doma_profile::{Change, SoundChoice, SoundEvent};
@@ -17,30 +16,12 @@ use std::time::Duration;
 /// The window to choose a file in.
 pub const CHOOSER: &str = "sound.file";
 
-const KEYS: &[&str] = &[
-    "sounds.on",
-    "sounds.volume",
-    "sounds.question",
-    "sounds.warning",
-    "sounds.battery-low",
-    "sounds.plugged",
-    "sounds.unplugged",
-    "sounds.notification",
-    "sounds.locked",
-    "sounds.unlocked",
-    "sounds.start",
-    "sounds.leave",
-    "sounds.wrong",
-    "sounds.trash",
-];
-
 /// Nobody moves the slider any more. Each change of the profile is a file that is written.
 const MOVED: Duration = Duration::from_millis(400);
 
 /// What this tab remembers while its window is open.
 pub struct Events {
     pub event: SoundEvent,
-    scope: Scope,
     /// The sound files in the profile, as it names them.
     files: BTreeSet<String>,
     chooser: Option<Chooser>,
@@ -56,7 +37,6 @@ impl Default for Events {
     fn default() -> Self {
         Events {
             event: SoundEvent::ALL[0],
-            scope: Scope::of_these(KEYS),
             files: BTreeSet::new(),
             chooser: None,
             trying: None,
@@ -67,11 +47,11 @@ impl Default for Events {
     }
 }
 
-fn set(key: &str, value: Value, scope: &Scope, desk: &Desk) -> Change {
+fn set(key: &str, value: Value, desk: &Desk) -> Change {
     Change::Set {
         key: format!("sounds.{key}"),
         value,
-        computers: scope.computers(desk),
+        computers: desk.this_computer(),
     }
 }
 
@@ -139,13 +119,13 @@ impl Sounds {
     pub fn choose_sound(&mut self, choice: SoundChoice, desk: &Desk, cx: &mut Cx<Msg>) {
         let event = self.events.event;
         if *self.wishes(desk).of(event) != choice {
-            let change = set(event.name(), json!(choice), &self.events.scope, desk);
+            let change = set(event.name(), json!(choice), desk);
             cx.apply(vec![change]);
         }
     }
 
     pub fn turn(&mut self, on: bool, desk: &Desk, cx: &mut Cx<Msg>) {
-        cx.apply(vec![set("on", json!(on), &self.events.scope, desk)]);
+        cx.apply(vec![set("on", json!(on), desk)]);
     }
 
     pub fn set_loud(&mut self, percent: u8, cx: &mut Cx<Msg>) {
@@ -164,7 +144,7 @@ impl Sounds {
     pub(super) fn keep_loud(&mut self, desk: &Desk, cx: &mut Cx<Msg>) {
         let now = desk.setup().map(|setup| setup.sounds.volume);
         if let Some(loud) = self.events.loud.take().filter(|loud| now != Some(*loud)) {
-            cx.apply(vec![set("volume", json!(loud), &self.events.scope, desk)]);
+            cx.apply(vec![set("volume", json!(loud), desk)]);
         }
     }
 
@@ -241,12 +221,7 @@ impl Sounds {
         match (reads, file.to_str()) {
             // The profile service copies it into the profile.
             (Ok(()), Some(path)) => {
-                cx.apply(vec![set(
-                    event.name(),
-                    json!(path),
-                    &self.events.scope,
-                    desk,
-                )]);
+                cx.apply(vec![set(event.name(), json!(path), desk)]);
             }
             (Ok(()), None) => {
                 let why = format!("The name of “{name}” can't be written into a profile.");
