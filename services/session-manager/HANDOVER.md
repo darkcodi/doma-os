@@ -64,7 +64,7 @@ Right after starting the compositor, the session manager connects to `doma/deskt
 | From the session manager | What to do |
 | --- | --- |
 | `{"type":"hello","version":1,"app":"session","build":"…"}` | |
-| `{"type":"watch","what":["lock","shortcuts","lid"]}` | Send the present `lock` state and the `lid` at once, then every change |
+| `{"type":"watch","what":["lock","shortcuts","lid","full-screen"]}` | Send the present `lock` state, the `lid` and `full-screen` at once, then every change. Leave out what you don't know |
 | `{"type":"set-shortcuts","list":[{"id":"Super+B","keys":"Super+B"}]}` * | Replaces the list. With `"locks":true`, the compositor also covers the session at once when it is pressed, so that nothing typed after it gets anywhere else. With `"always":true`, it also counts behind the lock screen. That is for the power button, which the lock screen gets otherwise, to ask what the computer should do |
 | `{"type":"set-displays","request":2,"displays":[{"name":"…"}]}` * | Puts the displays where the profile has them. A list of `doma_profile::Display`, also of some that aren't plugged in, which the compositor remembers. Sent after every start, unless the profile has none |
 | `{"type":"night-light","warmth":3400}` * | Colors all displays as warm as this, in kelvin. Without `warmth`, they are as usual. The session manager knows the times and sends this when one has come |
@@ -89,6 +89,7 @@ For a shortcut that does something to a window, the session manager opens a seco
 | `{"type":"shortcut","id":"Super+B"}` | It was pressed. While the session is covered, only keys that are about the computer itself, such as the volume |
 | `{"type":"touchpad","on":true}` | The answer to `touchpad`: how it is now. There is none without a touchpad. The session manager writes it to the profile |
 | `{"type":"lid","closed":true,"alone":true}` | On `watch`, also on a computer without a lid, and on every change. `alone`: it is closed, and no other display is plugged in, so nobody sees anything. The compositor switches the displays off then. What else happens is up to the session manager, which holds logind back only if that isn't sleep. **It never does that with a compositor that doesn't send this line** |
+| `{"type":"full-screen","on":true}` | On `watch`, and on every change: a window that somebody can see covers a whole display, such as a film. Small [sounds](../../docs/DESIGN.md#sounds) stay out of it |
 | `{"type":"leave","how":"sign-out"}` | The session should end, for example because the outer window was closed. Same values as `Leave` on the bus |
 | `{"type":"done","request":5,"ok":true,"result":{"token":"…"}}` | |
 

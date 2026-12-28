@@ -24,17 +24,20 @@ use crate::process::{self, Environment, Program, Started};
 use crate::saved::Saved;
 use crate::setup::{self, Action, Away, Keyboard, Setup};
 use crate::sockets::{self, DISPLAY, Sockets, Which};
+use crate::sounds::{Around, Loudspeaker, Notes as SoundNotes, Player, Sounds};
 use crate::successor::{self, Luggage, Notes, PrivateBus, Waits};
 use crate::surroundings::{self, Held, LoginNews, Logind, PATIENCE, Shared, within};
 use crate::windows;
 use anyhow::{Context, Result, bail};
+use doma_bus::types::BatteryLevel;
 use doma_platform::backlight::{Backlight, SystemBacklight};
+use doma_platform::plugs::{Plug, Plugs};
 use doma_platform::power::{
     FakePower, FakeSpeeds, Power as Batteries, PowerProfiles, PowerState, SpeedState, Speeds,
     UPower,
 };
 use doma_platform::sound::Playing;
-use doma_profile::PowerAction;
+use doma_profile::{PowerAction, SoundEvent};
 use futures_util::{FutureExt, StreamExt};
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::ffi::{OsStr, OsString};
@@ -57,6 +60,8 @@ const NEXT_WITHIN: Duration = Duration::from_secs(10);
 
 /// A press of the power button that has woken the computer isn't a question. It can arrive this much later.
 const WAKES: Duration = Duration::from_secs(2);
+/// Devices that come back this soon after the computer woke up were there before.
+const COME_BACK: Duration = Duration::from_secs(8);
 /// How long third-party apps have to end at sign-out.
 const APPS_END_WITHIN: Duration = Duration::from_secs(3);
 /// How long the computer has to go down after it said that it will.
@@ -120,6 +125,8 @@ enum News {
     Warmth(Option<u32>),
     /// Another program keeps the computer awake, or doesn't any more.
     Askers,
+    /// Somebody has plugged a device in or out.
+    Plug(Plug),
     /// logind lets nobody put the computer to sleep, or does again.
     SleepBlocked(bool),
     /// Something plays although it is time to sleep, or has stopped.
@@ -280,6 +287,13 @@ struct Session {
     askers: Askers,
     sleep_blocked: bool,
     plays: bool,
+    sounds: Sounds,
+    /// A window covers a whole display.
+    full_screen: bool,
+    /// Somebody has asked for the lock screen. It also comes by itself, when nobody is there to hear anything.
+    locks_by_hand: bool,
+    /// The last warning about the battery that had a sound.
+    warned: Option<BatteryLevel>,
     power: Power,
     batteries: Option<Arc<dyn Batteries>>,
     speeds: Option<Arc<dyn Speeds>>,
@@ -441,6 +455,7 @@ async fn session(
     } else {
         Sockets::open(Path::new(&runtime), which)?
     };
+    let noted = state.join("sounds");
     let saved = Saved::open(state)?;
     saved.follow_names(machine.next_build().unwrap_or(machine.plan()).names());
 
@@ -589,6 +604,21 @@ async fn session(
         power.answer_within(Duration::from_secs(seconds));
     }
 
+    let profile = get("DOMA_PROFILE").map(PathBuf::from);
+    let player: Option<Arc<dyn Player>> = match options.mode {
+        // Somebody looks at another desktop in there.
+        _ if options.power_button_ends => None,
+        Mode::Real => Some(Arc::new(Loudspeaker)),
+        Mode::Virtual(_) => Some(Arc::new(SoundNotes(noted))),
+        Mode::Window | Mode::Greeter => None,
+    };
+    if real && player.is_some() {
+        tokio::spawn(follow_plugs(news.clone()));
+    }
+    let mut sounds = Sounds::new(player, profile.unwrap_or_else(|| home.join(".config/doma")));
+    sounds.wishes = setup.sounds.clone();
+    let warned = power.answer().0.warning.map(|warning| warning.level);
+
     let mut endings = Endings::new()?;
     // Everything that can go wrong on the way here has gone well.
     successor::has_arrived();
@@ -626,6 +656,10 @@ async fn session(
         askers,
         sleep_blocked: false,
         plays: false,
+        sounds,
+        full_screen: false,
+        locks_by_hand: false,
+        warned,
         power,
         batteries: None,
         speeds: None,
@@ -679,6 +713,18 @@ async fn session(
             Some(Asked { request, caller, answer }) = asked.recv() => match request {
                 Wish::Session(request) => session.ask(request, Waiting::Caller(caller, answer)),
                 Wish::Power(ask) => session.ask_about_power(ask, answer),
+                Wish::Sound(event) => {
+                    session.happened(event);
+                    let _ = answer.send(Ok(Answer::Done));
+                }
+                Wish::Hear(event, choice) => {
+                    let build = session.view().build.clone();
+                    let heard = session.sounds.play(event, &choice, &build);
+                    tokio::spawn(async move {
+                        let heard = heard.await.map(|()| Answer::Done);
+                        let _ = answer.send(heard.map_err(|why| Refusal::new(Code::Failed, why)));
+                    });
+                }
             },
             Some(tell) = previewed.recv() => session.preview(tell),
             () = endings.next() => session.queue.push_back(Event::EndNow),
@@ -753,6 +799,17 @@ async fn find_power(session: Option<String>, news: mpsc::UnboundedSender<News>) 
             let _ = news.send(News::Backlight(Arc::new(light)));
         },
     );
+}
+
+async fn follow_plugs(news: mpsc::UnboundedSender<News>) {
+    let follow = async {
+        let mut plugs = Plugs::listen()?;
+        while news.send(News::Plug(plugs.next().await?)).is_ok() {}
+        std::io::Result::Ok(())
+    };
+    if let Err(e) = follow.await {
+        tracing::warn!("nobody says when a device is plugged in: {e}");
+    }
 }
 
 fn follow_batteries(batteries: Arc<dyn Batteries>, news: &mpsc::UnboundedSender<News>) {
@@ -854,6 +911,7 @@ async fn watch_profile(bus: Connection, news: mpsc::UnboundedSender<News>) {
                 "mouse",
                 "touchpad",
                 "trackpoint",
+                "sounds",
             ];
             ours.iter().any(|name| key.starts_with(name)) || key == "system"
         };
@@ -1052,7 +1110,21 @@ impl Session {
         self.view.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// Something has happened that has a sound.
+    fn happened(&mut self, event: SoundEvent) {
+        let view = self.view();
+        let (locked, build) = (view.locked, view.build.clone());
+        drop(view);
+        let around = Around {
+            locked,
+            full_screen: self.full_screen,
+            do_not_disturb: false,
+        };
+        self.sounds.happened(event, around, &build, Instant::now());
+    }
+
     fn ask(&mut self, request: Request, waiting: Waiting) {
+        self.locks_by_hand |= matches!(request, Request::Lock) && self.machine.can_lock();
         let ticket = self.next_ticket;
         self.next_ticket += 1;
         self.waiting.insert(ticket, waiting);
@@ -1464,6 +1536,11 @@ impl Session {
             Effect::LockedChanged(locked) => {
                 self.view().locked = locked;
                 let _ = self.say.send(Say::Locked);
+                match std::mem::take(&mut self.locks_by_hand) {
+                    _ if !locked => self.happened(SoundEvent::Unlocked),
+                    true => self.happened(SoundEvent::Locked),
+                    false => {}
+                }
                 if let Some(logind) = self.logind.clone() {
                     tokio::spawn(async move { logind.set_locked(locked).await });
                 }
@@ -1474,7 +1551,10 @@ impl Session {
                 let _ = self.say.send(Say::Build);
             }
             Effect::Notice { title, text } => self.notify(title, text),
-            Effect::Ending => {
+            Effect::Ending { asked } => {
+                if asked {
+                    self.happened(SoundEvent::Leave);
+                }
                 self.tell(Tell::Going);
                 // Before the first part goes, so that nobody sees the desktop fall apart.
                 if let Some((_, link)) = &self.link {
@@ -1745,6 +1825,7 @@ impl Session {
                 Ok(link) => {
                     self.link = Some((instance, link));
                     self.power.lid_is(None);
+                    self.full_screen = false;
                     if self.lid.descriptor().is_some() {
                         self.look_after_a_while();
                     }
@@ -1759,7 +1840,9 @@ impl Session {
                     self.send(
                         instance,
                         &ToCompositor::Watch {
-                            what: vec!["lock".into(), "shortcuts".into(), "lid".into()],
+                            what: ["lock", "shortcuts", "lid", "full-screen"]
+                                .map(Into::into)
+                                .into(),
                         },
                     );
                     self.send_shortcuts();
@@ -1905,6 +1988,7 @@ impl Session {
                 }
             }
             Ok(FromCompositor::Lid { alone, .. }) => self.power.lid_is(Some(Lid { alone })),
+            Ok(FromCompositor::FullScreen { on }) => self.full_screen = on,
             Ok(FromCompositor::Leave { how }) => match bus::parse_how(&how) {
                 Some((how, anyway)) => {
                     let nobody = Waiting::Nobody("The session goes on".into());
@@ -2091,6 +2175,10 @@ impl Session {
             match order {
                 Order::Tell => {
                     let (power, due) = self.power.answer();
+                    let level = power.warning.as_ref().map(|warning| warning.level);
+                    if std::mem::replace(&mut self.warned, level) != level && level.is_some() {
+                        self.happened(SoundEvent::BatteryLow);
+                    }
                     let mut view = self.view();
                     let same = view.power.awake == power.awake;
                     (view.power, view.due) = (power, due);
@@ -2278,6 +2366,14 @@ impl Session {
                 self.send_warmth();
             }
             News::Askers => self.send_awake(),
+            News::Plug(plug) => {
+                if self.woke.is_none_or(|woke| woke.elapsed() >= COME_BACK) {
+                    self.happened(match plug {
+                        Plug::In => SoundEvent::Plugged,
+                        Plug::Out => SoundEvent::Unplugged,
+                    });
+                }
+            }
             News::SleepBlocked(blocked) => {
                 self.sleep_blocked = blocked;
                 self.send_awake();
@@ -2400,6 +2496,10 @@ impl Session {
             }
         };
         let mut before = std::mem::replace(&mut self.setup, setup);
+        self.sounds.wishes = self.setup.sounds.clone();
+        if first {
+            self.happened(SoundEvent::Start);
+        }
         let button = self.power.power_button();
         self.power
             .set_wishes(self.setup.power.clone(), Instant::now());
@@ -2828,6 +2928,7 @@ impl Session {
                 }
             }
         }
+        self.sounds.finish().await;
         if self.tell.is_some() {
             let (done, restored) = oneshot::channel();
             self.tell(Tell::Restore(done));

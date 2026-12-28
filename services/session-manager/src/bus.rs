@@ -5,6 +5,7 @@ use crate::plan::{Kind, Plan};
 use crate::power::{Ask, seconds_until, today};
 use doma_bus::types::StaysAwake;
 use doma_bus::{Error, types};
+use doma_profile::{SoundChoice, SoundEvent};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -36,6 +37,10 @@ pub struct Asked {
 pub enum Wish {
     Session(Request),
     Power(Ask),
+    /// Something has happened that has a sound.
+    Sound(SoundEvent),
+    /// Somebody wants to hear this one.
+    Hear(SoundEvent, SoundChoice),
 }
 
 /// Who asked, for a session manager that takes over in the meantime and answers in place of this one.
@@ -286,12 +291,32 @@ impl Session {
             .map(drop)
     }
 
+    async fn sound(&self, event: String, #[zbus(header)] header: Header<'_>) -> Result<(), Error> {
+        let wish = Wish::Sound(event_called(&event)?);
+        self.wish(wish, &header).await.map(drop)
+    }
+
+    async fn hear(
+        &self,
+        event: String,
+        sound: String,
+        #[zbus(header)] header: Header<'_>,
+    ) -> Result<(), Error> {
+        let wish = Wish::Hear(event_called(&event)?, sound.into());
+        self.wish(wish, &header).await.map(drop)
+    }
+
     #[zbus(signal)]
     pub async fn power_changed(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;
 
     /// `part` is the JSON of a `types::Part`.
     #[zbus(signal)]
     pub async fn part_changed(emitter: &SignalEmitter<'_>, part: String) -> zbus::Result<()>;
+}
+
+fn event_called(name: &str) -> Result<SoundEvent, Error> {
+    let unknown = || Error::NotFound(format!("Doma has no sound for \"{name}\"."));
+    SoundEvent::named(name).ok_or_else(unknown)
 }
 
 /// Reads the desktop of a build that somebody named.

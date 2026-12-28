@@ -147,6 +147,10 @@ pub enum FromCompositor {
         /// It is closed, and no other display is plugged in.
         alone: bool,
     },
+    /// Whether a window covers a whole display, such as a film.
+    FullScreen {
+        on: bool,
+    },
     /// The session should end. Same values as `Leave` on the bus.
     Leave {
         how: String,

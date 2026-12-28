@@ -264,7 +264,10 @@ pub enum Effect {
         text: String,
     },
     /// The parts are stopping. Third-party apps should, too.
-    Ending,
+    Ending {
+        /// Somebody wants to go, and it isn't only a program or a mistake that ends the session.
+        asked: bool,
+    },
     /// Nothing runs any more. Do this and exit.
     Finished {
         how: How,
@@ -838,7 +841,7 @@ impl Machine {
                     }
                 }
                 Ok(()) => {
-                    self.leave(how, None);
+                    self.leave(how, true, None);
                     self.answer(ticket, Ok(Answer::Done));
                 }
                 Err(refusal) => self.answer(ticket, Err(refusal)),
@@ -860,7 +863,7 @@ impl Machine {
                     *until = now;
                 }
             }
-            Event::EndNow => self.leave(How::SignOut, None),
+            Event::EndNow => self.leave(How::SignOut, false, None),
         }
     }
 
@@ -907,7 +910,7 @@ impl Machine {
             Request::Leave { how, anyway } => match how {
                 How::SignOut => {
                     self.answer(ticket, Ok(Answer::Done));
-                    self.leave(how, None);
+                    self.leave(how, true, None);
                 }
                 // Asked first, because a refusal should change nothing.
                 How::Restart | How::ShutDown | How::Sleep => {
@@ -1045,7 +1048,8 @@ impl Machine {
         slot.opening.push(ticket);
     }
 
-    fn leave(&mut self, how: How, error: Option<String>) {
+    /// `asked`: somebody wants to go, and not only a program.
+    fn leave(&mut self, how: How, asked: bool, error: Option<String>) {
         match std::mem::replace(&mut self.phase, Phase::Over) {
             Phase::Leaving {
                 how: before,
@@ -1092,7 +1096,7 @@ impl Machine {
                 signal: Signal::Terminate,
             });
         }
-        self.effects.push(Effect::Ending);
+        self.effects.push(Effect::Ending { asked });
     }
 
     // ---- The lock ----
@@ -1306,7 +1310,7 @@ impl Machine {
                     return;
                 }
                 if role == Role::Greeter && exit.on_purpose() {
-                    self.leave(How::SignOut, None);
+                    self.leave(How::SignOut, false, None);
                     return;
                 }
                 last_words.unwrap_or_else(|| exit.to_string())
@@ -1462,7 +1466,7 @@ impl Machine {
     }
 
     fn give_up(&mut self, why: String) {
-        self.leave(How::SignOut, Some(why));
+        self.leave(How::SignOut, false, Some(why));
     }
 
     // ---- Towards what should be ----

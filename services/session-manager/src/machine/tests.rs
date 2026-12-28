@@ -1354,7 +1354,7 @@ fn leaving_stops_everything_once_and_ends() {
     world.pass(Duration::from_secs(20));
     assert_eq!(world.finished(), Some((How::SignOut, None)));
     assert!(world.alive.is_empty());
-    assert_eq!(world.count(&Effect::Ending), 1);
+    assert_eq!(world.count(&Effect::Ending { asked: true }), 1);
     assert_eq!(world.machine.next_deadline(), None);
     let late = world.ask(Request::Lock);
     assert_eq!(world.refusal(late).code, Code::Busy);

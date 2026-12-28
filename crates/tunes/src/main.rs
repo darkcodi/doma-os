@@ -1,7 +1,7 @@
 //! Writes the sounds of Doma into a folder, for the package and for whoever wants to hear them.
 
-use doma_tunes::{Event, RATE, Sound, measure, row, sound, wav};
-use std::{fs, io, path::Path, process::ExitCode, time::Instant};
+use doma_tunes::{Event, RATE, Sound, measure, row, sound, wav, write};
+use std::{fs, path::Path, process::ExitCode, time::Instant};
 
 const HELP: &str = "\
 doma-tunes write FOLDER    Every sound as FOLDER/EVENT.wav
@@ -30,15 +30,6 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
-}
-
-fn write(folder: &Path) -> io::Result<()> {
-    fs::create_dir_all(folder)?;
-    for event in Event::ALL {
-        let file = folder.join(format!("{}.wav", event.name()));
-        fs::write(file, wav::bytes(&sound(event)))?;
-    }
-    Ok(())
 }
 
 fn line(event: Event) -> Sound {

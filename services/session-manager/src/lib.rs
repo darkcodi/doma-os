@@ -64,6 +64,8 @@ pub mod setup;
 #[cfg(feature = "manager")]
 pub mod sockets;
 #[cfg(feature = "manager")]
+pub mod sounds;
+#[cfg(feature = "manager")]
 pub mod successor;
 #[cfg(feature = "manager")]
 pub mod surroundings;

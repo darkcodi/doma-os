@@ -307,6 +307,12 @@ pub trait Session {
     /// **Stay awake**, or not any longer: no picture, no lock, no dark display and no sleep by themselves. After so many `minutes` it
     /// ends by itself, and with `0` only when somebody ends it or signs out.
     fn stay_awake(&self, on: bool, minutes: u32) -> zbus::Result<()>;
+    /// Something has happened that has a sound: the name of a `doma_profile::SoundEvent`, such as `question`. The session decides
+    /// whether anybody hears it, and doesn't say so.
+    fn sound(&self, event: &str) -> zbus::Result<()>;
+    /// Plays a sound for somebody who wants to hear it, whatever else is going on: `doma`, or a file as in the profile. Returns
+    /// when it is over.
+    fn hear(&self, event: &str, sound: &str) -> zbus::Result<()>;
     /// [`Session::power`] has something new.
     #[zbus(signal)]
     fn power_changed(&self) -> zbus::Result<()>;

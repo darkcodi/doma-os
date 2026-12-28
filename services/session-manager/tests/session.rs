@@ -103,7 +103,7 @@ async fn signing_in_starts_everything_in_order() {
     let watch = stage.wait("compositor", "watch").await;
     assert_eq!(
         watch.data["line"]["what"],
-        json!(["lock", "shortcuts", "lid"])
+        json!(["lock", "shortcuts", "lid", "full-screen"])
     );
 
     let parts = stage.parts().await;
@@ -1886,6 +1886,143 @@ async fn nobody_there_puts_the_computer_to_sleep_and_a_refusal_bothers_nobody() 
     assert!(session.locked().await.unwrap());
     let notified = |h: &Heard| h.who == "notifications";
     assert!(!stage.has_heard(notified));
+}
+
+/// PipeWire in the session of the stage, with a loudspeaker. Says how many bytes each sound has and how loud it is. Whoever plays
+/// the one for leaving never hears that it is over.
+async fn loudspeaker(stage: &Stage) -> tokio::sync::mpsc::UnboundedReceiver<(usize, u32)> {
+    use pulseaudio::protocol::{self as pulse, Command};
+    use std::io::Cursor;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    std::fs::create_dir_all(stage.path("run/pulse")).unwrap();
+    let listener = tokio::net::UnixListener::bind(stage.path("run/pulse/native")).unwrap();
+    let (tell, heard) = tokio::sync::mpsc::unbounded_channel();
+    let leaves = bytes_of(stage, "leave");
+    let talk = async move |mut client: tokio::net::UnixStream| {
+        let version = pulse::MAX_VERSION;
+        let (mut bytes, mut volume) = (0, 0);
+        let mut head = [0; pulse::DESCRIPTOR_SIZE];
+        while client.read_exact(&mut head).await.is_ok() {
+            let about = pulse::read_descriptor(&mut Cursor::new(&head)).unwrap();
+            let mut message = head.to_vec();
+            message.resize(head.len() + about.length as usize, 0);
+            client.read_exact(&mut message[head.len()..]).await.unwrap();
+            if about.channel != u32::MAX {
+                bytes += about.length as usize;
+                continue;
+            }
+            let read = pulse::read_command_message(&mut Cursor::new(&message), version);
+            let (tag, command) = read.unwrap();
+            let mut reply = Vec::new();
+            let into = &mut reply;
+            match command {
+                Command::Auth(_) => {
+                    let auth = pulse::AuthReply {
+                        version,
+                        use_memfd: false,
+                        use_shm: false,
+                    };
+                    pulse::write_reply_message(into, tag, &auth, version).unwrap();
+                }
+                Command::SetClientName(_) => {
+                    let name = pulse::SetClientNameReply { client_id: 7 };
+                    pulse::write_reply_message(into, tag, &name, version).unwrap();
+                }
+                Command::GetServerInfo => {
+                    let server = pulse::ServerInfo {
+                        default_sink_name: Some(c"built-in".into()),
+                        ..Default::default()
+                    };
+                    pulse::write_reply_message(into, tag, &server, version).unwrap();
+                }
+                Command::GetSinkInfoList => {
+                    let mut sink = pulse::SinkInfo::new_dummy(1);
+                    sink.name = c"built-in".into();
+                    sink.cvolume = pulse::ChannelVolume::norm(2);
+                    pulse::write_reply_message(into, tag, &vec![sink], version).unwrap();
+                }
+                Command::GetSourceInfoList => {
+                    let none: Vec<pulse::SourceInfo> = Vec::new();
+                    pulse::write_reply_message(into, tag, &none, version).unwrap();
+                }
+                Command::CreatePlaybackStream(params) => {
+                    // To the one that everything goes to.
+                    assert!(params.sink_name.is_none() && !params.flags.no_move);
+                    volume = params.cvolume.unwrap().channels()[0].as_u32();
+                    let stream = pulse::CreatePlaybackStreamReply {
+                        channel: 3,
+                        sample_spec: params.sample_spec,
+                        channel_map: params.channel_map,
+                        ..Default::default()
+                    };
+                    pulse::write_reply_message(into, tag, &stream, version).unwrap();
+                }
+                Command::DrainPlaybackStream(_) => {
+                    tell.send((bytes, volume)).unwrap();
+                    if bytes != leaves {
+                        pulse::write_ack_message(into, tag).unwrap();
+                    }
+                }
+                _ => pulse::write_ack_message(into, tag).unwrap(),
+            }
+            client.write_all(&reply).await.unwrap();
+        }
+    };
+    tokio::spawn(async move {
+        loop {
+            let (client, _) = listener.accept().await.unwrap();
+            let talk = talk.clone();
+            tokio::spawn(async move { talk(client).await });
+        }
+    });
+    heard
+}
+
+/// Each sound of Doma has another length, so this tells them apart.
+fn bytes_of(stage: &Stage, event: &str) -> usize {
+    let file = stage.path(&format!("store/a/share/doma/sounds/{event}.wav"));
+    std::fs::metadata(file).unwrap().len() as usize - 44
+}
+
+#[tokio::test]
+async fn what_happens_is_heard_and_nothing_waits_for_a_sound_without_an_end() {
+    let mut stage = Stage::new().await;
+    for build in ["a", "b"] {
+        let build = stage.build(build, LATE);
+        doma_tunes::write(&build.join("share/doma/sounds")).unwrap();
+    }
+    stage.setup(json!({"sounds": {"volume": 50, "warning": "none", "from-tomorrow": "doma"}}));
+    let mut heard = loudspeaker(&stage).await;
+    stage.sign_in("a").await;
+    let half = 0x8000;
+    let mut next = async || {
+        let next = tokio::time::timeout(Duration::from_secs(20), heard.recv());
+        next.await.expect("no sound").unwrap()
+    };
+    assert_eq!(next().await, (bytes_of(&stage, "start"), half));
+
+    // Another desktop is no other sign-in.
+    let build = stage.path("store/b");
+    let session = stage.session().await;
+    session.replace(build.to_str().unwrap()).await.unwrap();
+
+    let session = stage.session().await;
+    session.sound("warning").await.unwrap();
+    // It matters more than what is still to be heard, and the same twice is once.
+    session.sound("wrong").await.unwrap();
+    session.sound("wrong").await.unwrap();
+    assert_eq!(next().await, (bytes_of(&stage, "wrong"), half));
+    let unknown = session.sound("applause").await.unwrap_err().to_string();
+    assert!(unknown.contains("no sound for"), "{unknown}");
+    // The button Play
+    session.hear("trash", "none").await.unwrap();
+    session.hear("trash", "assets/gone.wav").await.unwrap();
+    assert_eq!(next().await, (bytes_of(&stage, "trash"), half));
+
+    session.leave("sign-out").await.unwrap();
+    assert_eq!(next().await, (bytes_of(&stage, "leave"), half));
+    assert!(stage.ended().await);
 }
 
 /// PipeWire in the session of the stage, with one app that plays until `quiet` is told.

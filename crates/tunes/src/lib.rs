@@ -164,6 +164,16 @@ pub fn sound(event: Event) -> Sound {
     sound
 }
 
+/// Writes every sound as `EVENT.wav` into this folder.
+pub fn write(folder: &std::path::Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(folder)?;
+    for event in Event::ALL {
+        let file = folder.join(format!("{}.wav", event.name()));
+        std::fs::write(file, wav::bytes(&sound(event)))?;
+    }
+    Ok(())
+}
+
 /// All of them, one after the other, to listen to.
 pub fn row() -> Sound {
     let mut row = Sound::silence(0.3);

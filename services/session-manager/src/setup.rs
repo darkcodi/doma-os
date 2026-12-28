@@ -169,6 +169,18 @@ impl Away {
     }
 }
 
+/// Reads the section `sounds`, key by key: a newer version may know more events, or something else than a file.
+fn sounds(section: &serde_json::Value) -> doma_profile::Sounds {
+    let mut sounds = serde_json::json!(doma_profile::Sounds::default());
+    for (key, value) in section.as_object().into_iter().flatten() {
+        let one = serde_json::json!({ key: value });
+        if serde_json::from_value::<doma_profile::Sounds>(one).is_ok() {
+            sounds[key] = value.clone();
+        }
+    }
+    serde_json::from_value(sounds).unwrap_or_default()
+}
+
 /// What the lid and the keys do, what an empty battery leads to, and how fast the computer is.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
@@ -249,6 +261,7 @@ pub struct Setup {
     pub clock: Clock,
     /// Mice, touchpads and TrackPoints. `None` if nobody has said anything about them.
     pub pointing: Option<Pointing>,
+    pub sounds: doma_profile::Sounds,
     /// Kinds of files and the ID of the app that opens them.
     pub open_with: BTreeMap<String, String>,
     /// The displays of this computer, as the profile service gives them. They aren't part of the setup itself, so `None` says
@@ -290,6 +303,7 @@ impl Setup {
             power: None,
             clock: Clock::default(),
             pointing: None,
+            sounds: doma_profile::Sounds::default(),
             open_with: BTreeMap::new(),
             displays: None,
         }
@@ -371,6 +385,7 @@ impl Setup {
                     &known(section("trackpoint")),
                 )
             }),
+            sounds: setup.get("sounds").map(sounds).unwrap_or_default(),
             open_with: setup
                 .get("open-with")
                 .and_then(|value| serde_json::from_value(value.clone()).ok())
