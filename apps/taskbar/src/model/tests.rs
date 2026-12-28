@@ -711,8 +711,20 @@ fn the_sound_menu_is_that_of_the_mock() {
         lines(&bar.menu(&Menu::Volume))[7..9],
         ["[x] Headset", "Built-in microphone"]
     );
-    // Without a microphone, there is nothing about one.
+    // Two of the same kind have the same name.
     let mut sound = bar.system.sound.clone().unwrap();
+    let twin = Output {
+        id: "5".into(),
+        ..sound.inputs[1].clone()
+    };
+    sound.inputs.push(Output {
+        chosen: false,
+        ..twin
+    });
+    bar.hear(News::Sound(Some(sound.clone())));
+    let (_, order) = one(bar.choose(&Menu::Volume, "tray.volume.input.Headset.2"));
+    assert_eq!(order, Order::System(Wish::Input("5".into())));
+    // Without a microphone, there is nothing about one.
     sound.inputs.clear();
     bar.hear(News::Sound(Some(sound)));
     let menu = lines(&bar.menu(&Menu::Volume)).join("\n");

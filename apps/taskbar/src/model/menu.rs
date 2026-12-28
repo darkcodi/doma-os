@@ -185,12 +185,18 @@ pub(super) fn sees(shared: &Shared) -> String {
 fn devices(sort: &str, all: &[Output], wish: fn(String) -> Wish) -> Vec<Entry> {
     let mut all: Vec<_> = all.iter().collect();
     all.sort_by_key(|device| !device.chosen);
-    let line = |device: &Output| {
-        let id = format!("tray.volume.{sort}.{}", device.name);
+    let line = |(at, device): (usize, &&Output)| {
+        let mut id = format!("tray.volume.{sort}.{}", device.name);
+        // Two of the same kind have the same name, and each needs its own line.
+        let same = all[..at].iter().filter(|other| other.name == device.name);
+        match same.count() {
+            0 => {}
+            more => id.push_str(&format!(".{}", more + 1)),
+        }
         let wish = Act::Wish(wish(device.id.clone()));
         Entry::new(id, device.name.clone(), wish).kind(Kind::Radio(device.chosen))
     };
-    all.into_iter().take(MOST_LINES).map(line).collect()
+    all.iter().take(MOST_LINES).enumerate().map(line).collect()
 }
 
 fn adjust_clock() -> Entry {

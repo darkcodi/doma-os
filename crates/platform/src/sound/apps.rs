@@ -121,6 +121,9 @@ fn streams(mut values: Reader<'_>) -> Vec<Found> {
     found
 }
 
+/// An app says what it wants about itself, as long as it wants. Nobody reads more letters than this.
+const LONGEST: usize = 200;
+
 /// `Some(None)` for what isn't an app, or is silent because it waits.
 fn stream(values: &mut Reader<'_>) -> Option<Option<Found>> {
     let number = values.number()?;
@@ -143,9 +146,8 @@ fn stream(values: &mut Reader<'_>) -> Option<Option<Found>> {
     values.skip(3)?;
 
     let words = |bytes: Option<&[u8]>| {
-        let words = bytes.map(shown)?;
-        let words = words.trim();
-        (!words.is_empty()).then(|| words.to_owned())
+        let words: String = bytes.map(shown)?.trim().chars().take(LONGEST).collect();
+        (!words.is_empty()).then_some(words)
     };
     let binary = words(binary);
     let binary = binary.map(|path| path.rsplit('/').next().unwrap_or_default().to_owned());
