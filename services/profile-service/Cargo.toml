@@ -25,6 +25,7 @@ doma-bus.workspace = true
 doma-history.workspace = true
 # Finishes bootable images. Installs nothing here.
 doma-installer.workspace = true
+doma-pictures.workspace = true
 doma-preview.workspace = true
 doma-profile.workspace = true
 doma-secrets.workspace = true
@@ -48,4 +49,6 @@ zbus.workspace = true
 zeroize = "1.9"
 
 [dev-dependencies]
+doma-picture-reader.workspace = true
+image.workspace = true
 tokio = { workspace = true, features = ["test-util"] }

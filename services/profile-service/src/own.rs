@@ -4,13 +4,15 @@ use crate::caller::Caller;
 use crate::error::{Failure, Result};
 use crate::layers::{self, Layered};
 use crate::others;
+use crate::photo::{self, Photos};
 use crate::places::{Places, set_local};
 use crate::service::{Loaded, News, Service};
 use doma_bus::types::{Applied, Computer};
 use doma_history::Repository;
 use doma_profile::{
-    Activation, Change, Computers, Difference, Format, Hardware, Kind, Problem, Profile, Schema,
-    Scope, Setup, app_title, canonical_keys, check_computer_name, check_folder, differences,
+    Activation, Change, Computers, Difference, Format, Hardware, Kind, PICTURE_KEY, Problem,
+    Profile, Schema, Scope, Setup, app_title, canonical_keys, check_computer_name, check_folder,
+    differences,
 };
 use serde::Deserialize;
 use serde_json::Value as Json;
@@ -183,10 +185,17 @@ pub fn change(service: &Service, changes: &[Change], agreed: &Agreed) -> Result<
         files: Vec::new(),
     };
     let mut copies = Copies::default();
+    let mut photos = Photos::default();
     // From the disk, because somebody may have edited a file a moment ago.
     let mut own = own_in(&layers::files(&places.profile), &before.computer);
+    if photo::is_own(places, &before.computer) {
+        own.insert(PICTURE_KEY.into());
+    }
     for change in changes {
         let mut change = for_this_computer(&before, &mut own, change);
+        if photos.take(places, &profile, &change)? {
+            continue;
+        }
         copies.bring_in(places, &mut change)?;
         let edited = match profile.apply(&change) {
             Ok(edited) => edited,
@@ -206,6 +215,12 @@ pub fn change(service: &Service, changes: &[Change], agreed: &Agreed) -> Result<
                 }
             }
         }
+    }
+    let moved = photos.differ(places);
+    if !moved.is_empty() {
+        applied.changed = true;
+        applied.activation = applied.activation.max(Activation::Live);
+        applied.files.extend(moved);
     }
     // Whoever names a build wants that one, and not the folder that was chosen before.
     let from_folder = others::local_build(places).is_some()
@@ -232,6 +247,7 @@ pub fn change(service: &Service, changes: &[Change], agreed: &Agreed) -> Result<
     let named = named_files(&before.profile, changes);
     profile.save()?;
     copies.stay();
+    photos.carry_out(places)?;
     let named_now = named_files(&profile, changes);
     remove_copies(places, named.difference(&named_now));
     if from_folder {
@@ -527,7 +543,7 @@ fn remove_copies<'a>(places: &Places, paths: impl Iterator<Item = &'a String>) {
 }
 
 /// Reads an ordinary file that the owner chose, through a link if it is one.
-fn read_file(path: &Path, named: &str) -> Result<Vec<u8>> {
+pub(crate) fn read_file(path: &Path, named: &str) -> Result<Vec<u8>> {
     use std::os::unix::fs::OpenOptionsExt;
     let shown = named.escape_debug();
     let open = std::fs::File::options()
@@ -559,6 +575,7 @@ pub fn own(loaded: &Loaded) -> Vec<String> {
         return Vec::new();
     }
     let mut own = own_in(&loaded.files, &loaded.computer);
+    own.extend(loaded.own_photo.then(|| PICTURE_KEY.to_owned()));
     let left_out = loaded.profile.left_out(&loaded.computer);
     own.extend(left_out.iter().map(|keys| shortcut_key(keys)));
     own.into_iter().collect()

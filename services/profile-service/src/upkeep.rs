@@ -3,6 +3,7 @@
 
 use crate::builds;
 use crate::error::{Failure, Result};
+use crate::photo;
 use crate::places::write_whole;
 use crate::service::{Loaded, Now, Service};
 use doma_bus::ActivationProxy;
@@ -35,6 +36,9 @@ struct User {
     /// Left out if there is none. A greeter that doesn't know pictures reads over it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     picture: Option<String>,
+    /// Whether there is a photo beside this file, and which. An older greeter reads over it, too, and has the picture.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    photo: Option<String>,
 }
 
 /// Never ends.
@@ -66,7 +70,7 @@ async fn tell_greeter(service: &Arc<Service>, loaded: &Arc<Loaded>) -> Result<()
     let name = name
         .or_else(|| std::env::var("USER").ok())
         .unwrap_or_default();
-    let wanted = Greeter {
+    let mut wanted = Greeter {
         version: 1,
         users: vec![User {
             name,
@@ -74,14 +78,16 @@ async fn tell_greeter(service: &Arc<Service>, loaded: &Arc<Loaded>) -> Result<()
                 .as_ref()
                 .and_then(|account| account.picture)
                 .map(|picture| picture.name().to_owned()),
+            photo: None,
             full_name: account.and_then(|account| account.full_name),
         }],
         keyboard: loaded.setup.system.keyboard.clone(),
         keys: loaded.setup.keyboard,
         language: loaded.setup.system.language.clone(),
     };
+    let photo = loaded.photo.clone();
     service
-        .apart(move |_| {
+        .apart(move |service| {
             // Without Doma's own NixOS underneath, there is no greeter that would want to know.
             if std::fs::create_dir_all(&folder).is_err() {
                 return Ok(());
@@ -89,8 +95,16 @@ async fn tell_greeter(service: &Arc<Service>, loaded: &Arc<Loaded>) -> Result<()
             let place = folder.join("greeter.json");
             let known = std::fs::read(&place).ok();
             let known = known.and_then(|text| serde_json::from_slice::<Greeter>(&text).ok());
+            let before = known.iter().flat_map(|known| &known.users).next();
+            let before = before.and_then(|user| user.photo.as_deref());
+            let profile = &service.places.profile;
+            // The pixels first: whoever reads the file meanwhile has the photo from before, or none.
+            wanted.users[0].photo = photo::for_greeter(&folder, profile, photo.as_ref(), before);
             if known.as_ref() != Some(&wanted) {
                 write_for_all(&place, &serde_json::to_vec_pretty(&wanted)?)?;
+            }
+            if wanted.users[0].photo.is_none() {
+                photo::forget(&folder);
             }
             Ok(())
         })
@@ -98,7 +112,7 @@ async fn tell_greeter(service: &Arc<Service>, loaded: &Arc<Loaded>) -> Result<()
 }
 
 /// The greeter runs as a user of its own, so it has to be able to read this.
-fn write_for_all(path: &Path, bytes: &[u8]) -> Result<()> {
+pub(crate) fn write_for_all(path: &Path, bytes: &[u8]) -> Result<()> {
     use std::os::unix::fs::PermissionsExt;
     write_whole(path, bytes)?;
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o644))

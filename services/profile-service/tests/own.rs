@@ -1010,3 +1010,114 @@ async fn the_owner_is_asked_about_risks_on_their_other_computers() {
     computer.apply(&[include]).await.unwrap();
     assert_eq!(prompt.asked().len(), 2);
 }
+
+/// A photo as Control Panel makes it, in a file that is only there until the profile has it.
+fn photo(computer: &Computer, red: u8) -> String {
+    let path = computer.home("cut.png");
+    let color = image::Rgb([red, 90, 60]);
+    image::RgbImage::from_pixel(256, 256, color)
+        .save(&path)
+        .unwrap();
+    path.to_str().unwrap().to_owned()
+}
+
+#[tokio::test]
+async fn a_photo_of_your_own_comes_and_goes() {
+    const PLACE: &str = ".config/doma/assets/account-photo.png";
+    let text = format!("{PROFILE}\n[account]\nname = \"amber\"\npicture = \"cat\"\n");
+    let computer = Computer::with(&text).await;
+    let there = || std::fs::read(computer.home(PLACE)).ok();
+    let mut listener = computer.listen().await;
+
+    let cut = photo(&computer, 200);
+    let bytes = std::fs::read(&cut).unwrap();
+    let applied = computer
+        .apply(&[set("account.picture", json!(cut))])
+        .await
+        .unwrap();
+    assert!(applied.changed);
+    assert_eq!(applied.files, ["assets/account-photo.png"]);
+    assert_eq!(listener.changed().await, ["account.picture"]);
+    assert_eq!(there(), Some(bytes));
+    // An older Doma refuses a value that it doesn't know. So nothing in the settings is different, and it goes on with the cat.
+    assert_eq!(computer.doma_toml(), text);
+    let said = computer.status().await.uncommitted;
+    let said: Vec<&str> = said.iter().map(|c| c.difference.text.as_str()).collect();
+    assert!(
+        said.contains(&"Your picture: a photo of your own"),
+        "{said:?}"
+    );
+
+    // The same drawing as before is a choice, too.
+    let cat = set("account.picture", json!("cat"));
+    let applied = computer.apply(std::slice::from_ref(&cat)).await.unwrap();
+    assert!(applied.changed && there().is_none());
+    assert_eq!(listener.changed().await, ["account.picture"]);
+    assert!(!computer.apply(&[cat]).await.unwrap().changed);
+
+    // Whatever isn't such a photo stays outside, above all if it is a secret.
+    computer.write(".ssh/id_ed25519", "-----BEGIN OPENSSH PRIVATE KEY-----");
+    image::RgbImage::new(300, 200)
+        .save(computer.home("wide.png"))
+        .unwrap();
+    for file in ["~/.ssh/id_ed25519", "~/wide.png", "~/gone.png"] {
+        let wish = set("account.picture", json!(file));
+        computer.apply(&[wish]).await.unwrap_err();
+        assert_eq!(there(), None, "{file}");
+    }
+    assert_eq!(computer.doma_toml(), text);
+}
+
+#[tokio::test]
+async fn a_photo_can_be_only_on_one_computer() {
+    let mut computer = Computer::empty().await;
+    computer.write(".config/doma/doma.toml", PROFILE);
+    for name in ["desktop", "thinkpad"] {
+        let path = format!(".config/doma/hosts/{name}/doma.toml");
+        computer.write(&path, "[account]\nname = \"amber\"\n");
+    }
+    computer.write(".local/state/doma/local.toml", "computer = \"thinkpad\"\n");
+    computer.start().await;
+    let there = |place: &str| {
+        let path = format!(".config/doma/{place}assets/account-photo.png");
+        std::fs::read(computer.home(&path)).ok()
+    };
+    let own = async || computer.proxy().await.own().await.unwrap();
+    let here = || Computers::Only(vec!["thinkpad".into()]);
+    let pick = |value: serde_json::Value, computers: Computers| Change::Set {
+        key: "account.picture".into(),
+        value,
+        computers,
+    };
+    let cut = photo(&computer, 10);
+    let one = std::fs::read(&cut).unwrap();
+    computer.apply(&[pick(json!(cut), here())]).await.unwrap();
+    assert_eq!(
+        (there(""), there("hosts/thinkpad/")),
+        (None, Some(one.clone()))
+    );
+    assert!(own().await.contains(&"account.picture".to_owned()));
+
+    // From now on, a click is about that one, whatever it says.
+    let cut = photo(&computer, 20);
+    let two = std::fs::read(&cut).unwrap();
+    computer
+        .apply(&[pick(json!(cut), Computers::All)])
+        .await
+        .unwrap();
+    assert_eq!(
+        (there(""), there("hosts/thinkpad/")),
+        (None, Some(two.clone()))
+    );
+
+    // For all computers: the photo that is in the profile moves.
+    let from = computer.home(".config/doma/hosts/thinkpad/assets/account-photo.png");
+    let unset = Change::Unset {
+        key: "account.picture".into(),
+        computers: here(),
+    };
+    let all = pick(json!(from), Computers::All);
+    computer.apply(&[unset, all]).await.unwrap();
+    assert_eq!((there(""), there("hosts/thinkpad/")), (Some(two), None));
+    assert!(!own().await.contains(&"account.picture".to_owned()));
+}

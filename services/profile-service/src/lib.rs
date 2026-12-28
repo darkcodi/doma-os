@@ -35,6 +35,7 @@ pub mod layers;
 pub mod names;
 pub mod others;
 pub mod own;
+pub mod photo;
 pub mod places;
 pub mod service;
 pub mod upkeep;
