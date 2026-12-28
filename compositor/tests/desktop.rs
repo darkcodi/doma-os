@@ -979,35 +979,142 @@ mod nobody {
         assert!(covered(&session));
     }
 
-    #[test]
-    fn a_session_that_is_locked_by_hand_gets_the_picture_too_and_never_opens() {
-        let (session, _app, mut desk) = alone([5, 10, 15, 0]);
+    /// What those who watch were told about the picture since the last time.
+    fn shows(desk: &mut Desk) -> Vec<bool> {
+        desk.sync();
+        let picture = |line: ToProgram| match line {
+            ToProgram::Away { picture, .. } => Some(picture),
+            _ => None,
+        };
+        desk.take().into_iter().filter_map(picture).collect()
+    }
+
+    fn seconds(session: &Session, seconds: u64) {
+        session.call(move |state| state.pass_time(Duration::from_secs(seconds)));
+    }
+
+    /// A session that somebody has just locked, and its lock screen.
+    fn locked_by_hand(order: [u64; 4]) -> (Session, Desk, Part) {
+        let (session, _app, mut desk) = alone(order);
         desk.client.ask(|request| ToCompositor::Lock { request });
         desk.sync();
         let mut lock = Part::connect(&session.shell_socket());
         lock.lock_and_cover(2, WHITE);
-        let shows = |desk: &mut Desk| {
-            desk.sync();
-            let all = desk.take().into_iter();
-            let picture = |line: ToProgram| match line {
-                ToProgram::Away { picture, .. } => Some(picture),
-                _ => None,
-            };
-            all.filter_map(picture).collect::<Vec<bool>>()
-        };
+        assert_eq!(last_state(&mut desk), Locked);
+        (session, desk, lock)
+    }
+
+    #[test]
+    fn whoever_locks_the_session_sees_the_picture_and_a_key_brings_the_dialog() {
+        let (session, mut desk, mut lock) = locked_by_hand([5, 10, 15, 0]);
+        assert_eq!(
+            shows(&mut desk),
+            [false, true],
+            "it was open, and then it shows at once"
+        );
+        // The hand that clicked on Lock still moves a little, there and back.
+        for _ in 0..20 {
+            session.input(shift(9.0, 4.0));
+            session.input(shift(-9.0, -4.0));
+        }
+        assert!(shows(&mut desk).is_empty());
+        for _ in 0..4 {
+            session.input(shift(9.0, 4.0));
+        }
         assert_eq!(shows(&mut desk), [false]);
-        pass(&session, 5);
+
+        // Nobody uses the dialog.
+        seconds(&session, 29);
+        session.input(shift(1.0, 0.0));
+        seconds(&session, 29);
+        assert!(shows(&mut desk).is_empty());
+        seconds(&session, 1);
         assert_eq!(shows(&mut desk), [true]);
-        // The space bar only takes it away.
-        session.tap(keys::SPACE);
+        assert!(!off(&session));
+        // Nobody holds the mouse now, so the smallest movement counts.
+        session.input(shift(1.0, 0.0));
         assert_eq!(shows(&mut desk), [false]);
-        assert!(covered(&session));
-        pass(&session, 5);
+        seconds(&session, 30);
+        assert_eq!(shows(&mut desk), [true]);
+
+        // Keys that people wake a screen with take it away and do nothing else.
+        for key in [keys::SPACE, keys::ESC] {
+            session.tap(key);
+            assert_eq!(shows(&mut desk), [false]);
+            seconds(&session, 30);
+            assert_eq!(shows(&mut desk), [true]);
+            assert!(!lock.saw(&Seen::Key(key, true)));
+        }
         session.tap(keys::A);
+        assert_eq!(shows(&mut desk), [false]);
         lock.until("a letter is typed at once", |lock| {
             lock.saw(&Seen::Key(keys::A, true))
         });
-        assert!(!lock.saw(&Seen::Key(keys::SPACE, true)));
+        assert!(covered(&session));
+        // The displays go off when it is time, and no timer is left then.
+        pass(&session, 15);
+        assert!(off(&session));
+    }
+
+    #[test]
+    fn the_lock_screen_has_a_say_in_its_picture_and_nobody_else() {
+        let (session, mut desk, lock) = locked_by_hand([5, 10, 0, 0]);
+        let says = |who: &mut Desk, shows| {
+            who.client.send(&ToCompositor::LockPicture { shows });
+            who.sync();
+        };
+        session.tap(keys::A);
+        shows(&mut desk);
+        // In this test, all of them are the same process.
+        let me = std::process::id();
+        desk.client.send(&ToCompositor::LockScreen { pid: me });
+        says(&mut desk, true);
+        assert_eq!(shows(&mut desk), [true], "Esc");
+        session.tap(keys::A);
+        assert_eq!(shows(&mut desk), [false]);
+        // Its owner wants no picture. Then the space bar is a letter like all others.
+        seconds(&session, 30);
+        assert_eq!(shows(&mut desk), [true]);
+        says(&mut desk, false);
+        assert_eq!(shows(&mut desk), [false]);
+        seconds(&session, 30);
+        pass(&session, 10);
+        assert!(shows(&mut desk).is_empty());
+        drop(lock);
+        let (_session, mut desk, _lock) = locked_by_hand([5, 10, 0, 0]);
+        shows(&mut desk);
+        desk.client.send(&ToCompositor::LockScreen { pid: 1 });
+        says(&mut desk, false);
+        assert!(
+            shows(&mut desk).is_empty(),
+            "that one isn't the lock screen"
+        );
+    }
+
+    /// The first movement takes it away, but not the one of the hand that has clicked on the button.
+    #[test]
+    fn a_preview_shows_the_picture_and_needs_no_password() {
+        let (session, mut app, mut desk) = alone([0, 0, 0, 0]);
+        let preview = |desk: &mut Desk| {
+            let asked = desk.client.ask(|request| ToCompositor::Preview { request });
+            desk.answer(asked).unwrap();
+            assert_eq!(last_state(desk), Picture);
+        };
+        preview(&mut desk);
+        session.inputs([release(LEFT), shift(6.0, 2.0), shift(5.0, 5.0)]);
+        assert!(covered(&session));
+        session.input(shift(30.0, 0.0));
+        assert_eq!(last_state(&mut desk), Open);
+        preview(&mut desk);
+        session.tap(keys::A);
+        assert_eq!(last_state(&mut desk), Open);
+        assert!(!was_touched(&mut app));
+        // It is still there when the password is needed.
+        set(&session, [5, 10, 0, 0]);
+        preview(&mut desk);
+        pass(&session, 10);
+        assert_eq!(last_state(&mut desk), Covered);
+        session.input(motion(60.0, 60.0));
         assert!(covered(&session));
     }
 
@@ -1441,6 +1548,10 @@ mod nobody {
         assert_eq!(last_state(&mut desk), Open);
         sleep(&session, 1);
         assert_eq!(last_state(&mut desk), Covered);
+        // Somebody has opened the lid, so the dialog is in front.
+        assert_eq!(shows(&mut desk).last(), Some(&false));
+        seconds(&session, 30);
+        assert_eq!(shows(&mut desk), [true]);
     }
 
     /// Then the session manager says nothing about sleeping. Whoever locks still needs the password.

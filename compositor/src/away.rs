@@ -6,7 +6,8 @@
 //!      └──────────────────────── a movement or a key ◄──────────────────────┘
 //! ```
 //!
-//! There are four moments, and each comes so long after the last touch. They don't know of each other, so they can come in any
+//! There are four moments, and each comes so long after the last touch. A fifth one is only for a session that is locked: the dialog for
+//! the password goes away again if nobody uses it, [`Moment::PictureAgain`]. They don't know of each other, so they can come in any
 //! order, and each of them can be missing. **There is one clock and one timer,** which is set for the next moment and for
 //! nothing else. Without a moment to come there is no timer.
 //!
@@ -30,16 +31,22 @@ pub enum Moment {
     /// The picture covers the displays.
     Picture,
     DisplaysOff,
+    /// The picture comes back in front of the dialog for the password. Whoever has brought that up has gone again.
+    PictureAgain,
     /// The computer may sleep.
     Sleep,
 }
 
-const ALL: [Moment; 4] = [
+const ALL: [Moment; 5] = [
     Moment::Password,
     Moment::Picture,
     Moment::DisplaysOff,
+    Moment::PictureAgain,
     Moment::Sleep,
 ];
+
+/// How long the dialog for the password stays without a key or the mouse. Nobody types slower than that.
+const DIALOG: Duration = Duration::from_secs(30);
 
 /// How often the computer is sent to sleep before somebody comes. After 30 minutes, for example, and if it is still awake then,
 /// after 60, 120 and 240.
@@ -61,6 +68,7 @@ impl Times {
             Moment::Picture => self.picture,
             Moment::DisplaysOff => self.displays_off,
             Moment::Sleep => self.sleep,
+            Moment::PictureAgain => Some(DIALOG),
         }
     }
 }
@@ -79,6 +87,8 @@ pub struct Held {
 pub struct Away {
     times: Times,
     held: Held,
+    /// The session is locked, so there is a dialog for the password.
+    locked: bool,
     /// Since when nobody has been there, and nothing has kept the computer awake.
     since: Duration,
     /// The same for sleeping, which has reasons of its own to wait.
@@ -99,7 +109,8 @@ impl Away {
             Moment::Sleep => (self.held.everything || self.held.sleep, self.sleep_since),
             _ => (self.held.everything, self.since),
         };
-        if held || self.has_passed(moment) {
+        let has_no_dialog = moment == Moment::PictureAgain && !self.locked;
+        if held || has_no_dialog || self.has_passed(moment) {
             return None;
         }
         let after = self.times.of(moment)?;
@@ -109,6 +120,18 @@ impl Away {
             _ => after,
         };
         Some(since.saturating_add(after))
+    }
+
+    /// The session is locked from now on, or isn't any more.
+    pub fn set_locked(&mut self, locked: bool) {
+        self.locked = locked;
+    }
+
+    /// This moment has come by now, before its time: somebody wants it.
+    pub fn pass(&mut self, moment: Moment) {
+        if !self.has_passed(moment) {
+            self.passed.push(moment);
+        }
     }
 
     /// Whether this moment comes at all.
@@ -305,6 +328,26 @@ mod tests {
         // After 40 minutes it is due at once. What has happened doesn't happen again.
         away.set_times(times([1, 2, 3, 30]));
         assert_eq!(away.take_due(minutes(40)), [Sleep]);
+    }
+
+    #[test]
+    fn the_dialog_goes_away_again_if_nobody_uses_it() {
+        let mut away = after([0, 0, 15, 0]);
+        assert_eq!(
+            all(&mut away),
+            [(15, DisplaysOff)],
+            "without a lock there is none"
+        );
+        away.set_locked(true);
+        away.touch(minutes(20));
+        assert_eq!(away.next(), Some(minutes(20) + DIALOG));
+        assert_eq!(away.take_due(minutes(20) + DIALOG), [PictureAgain]);
+        assert_eq!(all(&mut away), [(35, DisplaysOff)]);
+        // Whoever locks the session wants the picture at once.
+        away.touch(minutes(40));
+        away.pass(PictureAgain);
+        away.pass(PictureAgain);
+        assert_eq!(away.next(), Some(minutes(55)));
     }
 
     #[test]

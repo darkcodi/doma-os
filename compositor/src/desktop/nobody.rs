@@ -4,6 +4,7 @@
 //! | --- | --- | --- |
 //! | The picture | The session is covered, and the lock screen draws its picture | Brings the session back, without a password. After a key, [the rest of what is typed](State::is_typed_blind) goes nowhere |
 //! | The password | The session locks, as with `Super+L`. The picture stays | Brings the dialog for the password. A letter is typed into it already |
+//! | The dialog for the password isn't used | The picture goes in front of it again. It also is there at once if somebody locks the session, and it isn't after sleep | As above |
 //! | The displays go off | They get no signal any more, and nothing is drawn | Switches them on |
 //! | Sleep | The session manager hears of it and asks logind. If that fails, [a few times more](crate::away) | Wakes the computer, if it can |
 //!
@@ -22,6 +23,7 @@ use smithay::{
         RegistrationToken,
         timer::{TimeoutAction, Timer},
     },
+    utils::{Logical, Point},
 };
 
 use crate::{
@@ -31,8 +33,13 @@ use crate::{
     thirdparty::tablet::Pen,
 };
 
-/// The space bar, as in `linux/input-event-codes.h`. People wake a screen with it, and hardly any password begins with it.
-const SPACE: u32 = 57;
+/// Escape, both Return keys and the space bar, as in `linux/input-event-codes.h`. People wake a screen with them, and hardly any
+/// password begins with one. At the picture, they bring the dialog and nothing else.
+const ONLY_WAKE: [u32; 4] = [1, 28, 96, 57];
+
+/// Whoever clicks on **Preview** or **Lock** still moves the mouse a little afterwards. The pointer has to go this far before it
+/// means that somebody is there.
+const NUDGE: f64 = 30.0;
 
 /// Whoever types a password without looking is never this slow. Whoever has seen that no password is needed hardly types again
 /// before that.
@@ -59,6 +66,10 @@ pub(super) struct Nobody {
     buttons: BTreeSet<u32>,
     fingers: BTreeSet<u32>,
     gesture: bool,
+    /// Somebody has asked for the picture, and so far has the pointer moved since then.
+    asked: Option<Point<f64, Logical>>,
+    /// The lock screen has no picture, because its owner wants none.
+    has_no_picture: bool,
     /// The last key of those that are typed without looking, see [`State::is_typed_blind`].
     typed: Option<InputTime>,
     /// How far this clock is ahead of the real one. Tests let minutes pass in no time.
@@ -172,6 +183,58 @@ impl State {
     pub(super) fn start_counting(&mut self) {
         let now = self.away_clock();
         self.desktop.nobody.away.touch(now);
+        if self.desktop.lock.state != LockState::Open {
+            // The compositor before this one has locked it. If somebody is there, one key is enough.
+            self.desktop.nobody.away.pass(Moment::PictureAgain);
+        }
+    }
+
+    /// Somebody wants the picture: with `Super+L`, **Lock**, **Preview**, or `Esc` at the dialog. They are about to go.
+    pub(super) fn somebody_leaves(&mut self) {
+        let nobody = &mut self.desktop.nobody;
+        nobody.away.pass(Moment::PictureAgain);
+        nobody.asked = Some(Point::default());
+    }
+
+    /// Whether the picture is in front of everything, with a dialog behind it or without one.
+    fn shows_picture(&self) -> bool {
+        let nobody = &self.desktop.nobody;
+        let is_time = |moment| nobody.away.has_passed(moment);
+        match self.desktop.lock.state {
+            LockState::Open => false,
+            LockState::Picture => true,
+            _ => {
+                !nobody.has_no_picture
+                    && (is_time(Moment::Picture) || is_time(Moment::PictureAgain))
+            }
+        }
+    }
+
+    /// Shows the picture as if nobody had been there for long enough. For the session manager.
+    pub(super) fn preview_picture(&mut self) {
+        self.show_picture();
+        self.somebody_leaves();
+    }
+
+    /// The lock screen wants its picture in front of the dialog, or has none. Others have no say in that.
+    pub(super) fn lock_screen_shows(&mut self, pid: Option<u32>, picture: bool) {
+        let is_lock_screen = self
+            .desktop
+            .lock
+            .screen
+            .is_none_or(|screen| Some(screen) == pid);
+        if !is_lock_screen {
+            return tracing::warn!("A program that isn't the lock screen says what it shows.");
+        }
+        self.desktop.nobody.has_no_picture = !picture;
+        if picture {
+            self.somebody_leaves();
+        }
+    }
+
+    /// The session is open again. Another lock screen may have a picture.
+    pub(super) fn forget_lock_screen(&mut self) {
+        self.desktop.nobody.has_no_picture = false;
     }
 
     /// As if so much time had passed without a touch. For tests and virtual screens.
@@ -236,6 +299,10 @@ impl State {
         let was_picture = self.desktop.lock.state == LockState::Picture;
         if is_late || locks || was_picture && has_password {
             self.lock_session();
+            // Somebody has opened the lid and wants to get in, so there is no picture in front of the dialog.
+            let nobody = &mut self.desktop.nobody;
+            nobody.away.touch(now);
+            nobody.asked = None;
         } else {
             // The owner has turned the password off. Whoever opens the lid wants to go on.
             self.end_picture();
@@ -277,13 +344,15 @@ impl State {
                 || self.desktop.nobody.elsewhere,
         };
         self.desktop.nobody.away.hold(held, now);
+        let is_locked = !matches!(
+            self.desktop.lock.state,
+            LockState::Open | LockState::Picture
+        );
+        self.desktop.nobody.away.set_locked(is_locked);
         self.moments_pass();
         self.set_away_timer();
+        let tells = (self.shows_picture(), self.displays.are_off());
         let nobody = &mut self.desktop.nobody;
-        let tells = (
-            nobody.away.has_passed(Moment::Picture),
-            self.displays.are_off(),
-        );
         if std::mem::replace(&mut nobody.told, tells) != tells {
             let line = self.describe_nobody();
             self.desktop.lines.tell(Topic::Away, &line);
@@ -328,9 +397,18 @@ impl State {
         for moment in self.desktop.nobody.away.take_due(now) {
             tracing::info!("Nobody is there: {moment:?}");
             match moment {
-                Moment::Password => self.lock_session(),
+                Moment::Password => {
+                    self.lock_session();
+                    // It wasn't somebody with the mouse in their hand.
+                    self.desktop.nobody.asked = None;
+                }
                 Moment::Picture => self.show_picture(),
-                Moment::DisplaysOff => self.switch_displays(false),
+                Moment::DisplaysOff => {
+                    self.switch_displays(false);
+                    self.desktop.nobody.asked = None;
+                }
+                // Those who watch hear of it at the end of the turn.
+                Moment::PictureAgain => {}
                 Moment::Sleep => self.desktop.lines.tell(Topic::Shortcuts, &ToProgram::Sleep),
             }
         }
@@ -352,15 +430,18 @@ impl State {
             return Touch::Counts;
         }
         self.moments_pass();
-        let showed_picture = self.desktop.nobody.away.has_passed(Moment::Picture);
+        if self.is_nudge(input) {
+            return Touch::Counts;
+        }
+        let showed_picture = self.shows_picture();
         let was_away = self.displays.are_off() || self.desktop.lock.state == LockState::Picture;
         self.somebody_is_there();
         if is_press(input) {
             self.ask_lock_screen();
         }
-        let is_space = matches!(input, Input::Key { key: SPACE, .. });
+        let only_wakes = matches!(input, Input::Key { key, .. } if ONLY_WAKE.contains(key));
         // A pen that comes near does nothing yet, and what follows needs to know that it is there.
-        let wakes = !matches!(input, Input::Pen(_)) && (was_away || showed_picture && is_space);
+        let wakes = !matches!(input, Input::Pen(_)) && (was_away || showed_picture && only_wakes);
         if !wakes {
             return Touch::Counts;
         }
@@ -371,6 +452,21 @@ impl State {
             self.desktop.nobody.typed = Some(*time);
         }
         Touch::Wakes
+    }
+
+    /// Whether this is only the hand that has just asked for the picture, and lets go of the mouse.
+    fn is_nudge(&mut self, input: &Input) -> bool {
+        let Some(moved) = self.desktop.nobody.asked else {
+            return false;
+        };
+        let by = match input {
+            Input::Motion { delta, .. } => *delta,
+            Input::MotionTo { at, .. } => *at - self.seat.pointer_location(),
+            _ => return false,
+        };
+        let moved = moved + by;
+        self.desktop.nobody.asked = Some(moved);
+        moved.x.hypot(moved.y) < NUDGE
     }
 
     /// Whether this is a key of somebody who types without looking. **The picture looks the same before and after a password is
@@ -410,6 +506,7 @@ impl State {
         self.moments_pass();
         let now = self.away_clock();
         self.desktop.nobody.away.touch(now);
+        self.desktop.nobody.asked = None;
         self.end_picture();
         self.switch_displays(true);
     }

@@ -486,6 +486,7 @@ impl State {
             | ToCompositor::Touchpad { .. }
             | ToCompositor::Away { .. }
             | ToCompositor::KeepAwake { .. }
+            | ToCompositor::LockPicture { .. }
             | ToCompositor::Stay
             | ToCompositor::Unknown => {}
         }

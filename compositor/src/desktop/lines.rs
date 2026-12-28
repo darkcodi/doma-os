@@ -503,11 +503,8 @@ impl State {
                 self.desktop.lines.answer(id, request, Ok(()));
             }
             ToCompositor::Preview { request } => {
-                let refusal =
-                    Refusal::new(code::UNSUPPORTED, "The preview isn't supported here yet.");
-                self.desktop
-                    .lines
-                    .answer(id, request, Err::<(), _>(refusal));
+                self.preview_picture();
+                self.desktop.lines.answer(id, request, Ok(()));
             }
             ToCompositor::LockScreen { pid } => self.name_lock_screen(pid),
             ToCompositor::Away {
@@ -530,6 +527,15 @@ impl State {
                 everything: displays,
                 sleep,
             }),
+            ToCompositor::LockPicture { shows } => {
+                let pid = self
+                    .desktop
+                    .lines
+                    .server
+                    .as_ref()
+                    .and_then(|server| server.pid(id));
+                self.lock_screen_shows(pid, shows);
+            }
             ToCompositor::Stay => self.keep_pictures(),
         }
     }

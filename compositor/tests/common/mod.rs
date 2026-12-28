@@ -306,6 +306,16 @@ pub fn motion(x: f64, y: f64) -> Input {
     }
 }
 
+/// By so much from where it is.
+pub fn shift(x: f64, y: f64) -> Input {
+    let delta = Point::<f64, Logical>::from((x, y));
+    Input::Motion {
+        delta,
+        unaccelerated: delta,
+        time: time(),
+    }
+}
+
 pub fn press(button: u32) -> Input {
     Input::Button {
         button,

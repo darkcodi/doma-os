@@ -142,6 +142,10 @@ pub enum ToCompositor {
     /// Shows the picture of the lock screen at once, as if nobody had been there for long enough: [`LockState::Picture`]. The
     /// first touch takes it away, and nobody needs a password for that. Only from the session manager.
     Preview { request: u64 },
+    /// The lock screen wants its picture over the dialog again, because somebody has pressed Esc. Or it has none, and the dialog shows
+    /// although nobody is there. The answer is a [`ToProgram::Away`], if anything is different. Only from the lock screen that has
+    /// locked the session.
+    LockPicture { shows: bool },
     /// Every display keeps the picture that it has now, until whoever comes next has one of its own. The session is about to end,
     /// and nobody has to see how its parts go one by one. Only from the session manager.
     Stay,
@@ -182,6 +186,7 @@ impl ToCompositor {
             | ToCompositor::Touchpad { .. }
             | ToCompositor::Away { .. }
             | ToCompositor::KeepAwake { .. }
+            | ToCompositor::LockPicture { .. }
             | ToCompositor::Stay
             | ToCompositor::Unknown => None,
         }

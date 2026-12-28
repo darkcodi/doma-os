@@ -132,6 +132,7 @@ impl State {
             match state {
                 LockState::Covered | LockState::Abandoned => self.expect_lock_screen(),
                 LockState::Open => {
+                    self.forget_lock_screen();
                     self.stop_waiting_for_lock_screen(true);
                     self.needs_no_lock_screen();
                 }
@@ -140,12 +141,15 @@ impl State {
         }
     }
 
-    /// Covers every display, without waiting for a lock screen. For the session manager.
+    /// Covers every display, without waiting for a lock screen. The picture is in front, because whoever locks the session is about to
+    /// go. If it is locked already, nothing changes. For the session manager.
     pub(super) fn lock_session(&mut self) {
         if self.desktop.lock.state == LockState::Picture {
+            self.somebody_leaves();
             return self.lock_behind_picture();
         }
         if self.desktop.lock.state == LockState::Open {
+            self.somebody_leaves();
             // Said before it is seen.
             self.set_lock_state(LockState::Covered);
             self.cover();
