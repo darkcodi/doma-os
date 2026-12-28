@@ -9,6 +9,7 @@ use doma_profile::{Change, Computers};
 use serde_json::{Value, json};
 use std::fs;
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 
 fn add(app: &str) -> Change {
     Change::AddApp {
@@ -39,7 +40,8 @@ struct Session {
     helper: Activation,
     listener: Listener,
     network: Network,
-    _buses: [zbus::Connection; 2],
+    /// Those of the helper and of the confirmation prompt.
+    buses: [zbus::Connection; 2],
 }
 
 const ALL: [(u32, &str); 4] = [(4, "Printing"), (3, "Krita"), (2, "Steam"), (1, "Start")];
@@ -82,7 +84,7 @@ impl Session {
             helper,
             listener,
             network,
-            _buses: [bus, prompt],
+            buses: [bus, prompt],
         }
     }
 
@@ -242,14 +244,16 @@ async fn each_version_has_a_number_and_keeps_it() {
         "another change says nothing new: {offers:#?}"
     );
 
-    // Another service in the same start has nothing to say, and one after another start says it again.
+    // Each service says it once: nobody knows what an older helper has written meanwhile.
     let is_noted = |notes: &Value| notes["sent"]["here"] == 4;
     session.says("versions.json", is_noted).await;
     session.computer.stop().await;
     session.computer.start().await;
+    session.helper.hears_more_than(said + 1).await;
+    session.helper.menu_is(4, &ALL).await;
     session.change(&[set("night-light.on", json!(true))]).await;
     session.helper.menu_is(0, &with_left).await;
-    assert_eq!(session.said(), said + 2);
+    assert_eq!(session.said(), said + 3);
     session.commit("Night light").await;
     let night: Vec<(u32, &str)> = [&[(5, "Night light")], &ALL[..]].concat();
     session.helper.menu_is(5, &night).await;
@@ -392,6 +396,36 @@ async fn on_a_visit_the_menu_leads_there_and_back() {
         .await;
 }
 
+/// After the first update, the helper of Doma 0.2.1 is still there for half a minute. The menu has everything as soon as the next
+/// one is.
+#[tokio::test]
+async fn the_next_helper_hears_what_an_older_one_didnt_understand() {
+    let mut session = Session::new().await;
+    session.computer.stop().await;
+    let is_older = Arc::new(Mutex::new(Some(0)));
+    let newer = session.helper.clone();
+    let mut older = newer.clone();
+    older.older = Arc::clone(&is_older);
+    let name = doma_bus::ACTIVATION.bus;
+    session.buses[0].release_name(name).await.unwrap();
+    session.buses[0] = older.on(&session.computer).await;
+    session.computer.start().await;
+    session.commit_night_light().await;
+    in_time(async {
+        while *is_older.lock().unwrap() != Some(5) {
+            newer.offered.notified().await;
+        }
+    })
+    .await;
+    let said = session.said();
+    let next = newer.on(&session.computer).await;
+    assert_eq!(session.said(), said);
+    session.buses[0].release_name(name).await.unwrap();
+    session.buses[0] = next;
+    let all: Vec<(u32, &str)> = [&[(5, "Night light")], &ALL[..]].concat();
+    session.helper.menu_is(5, &all).await;
+}
+
 /// What a visit in History leads to is noted as well: a version whose system had to be built again.
 #[tokio::test]
 async fn a_visited_version_has_the_system_that_was_built_for_it() {
@@ -507,6 +541,7 @@ async fn what_doesnt_travel_in_time_comes_after_the_sign_in() {
         ["go to 1 next-boot", "prepare", "switch now"]
     );
     let status = session.computer.status().await;
+    assert!(status.pending.is_empty(), "{:?}", status.pending);
     assert_eq!(status.visiting.unwrap().message, "Krita\n\nFor the poster");
     assert_eq!(session.computer.setup().await.system.keyboard, "de");
     session.end_visit().await;

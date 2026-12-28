@@ -866,6 +866,9 @@ pub struct Activation {
     pub offers: Arc<Mutex<Vec<Offered>>>,
     pub offered: Arc<Notify>,
     pub offers_fail: Arc<Mutex<bool>>,
+    /// If set, this is the helper of Doma 0.2.1, which knows nothing about versions of the profile. The last `here` that somebody
+    /// has tried to tell it.
+    pub older: Arc<Mutex<Option<u32>>>,
     prepared: Arc<Mutex<Vec<types::Prepared>>>,
     pub generations: Arc<Mutex<Vec<types::Generation>>>,
     /// Where the systems are made.
@@ -931,6 +934,7 @@ impl Activation {
         );
     }
 
+    /// Serves it on the bus of this computer. If another one is there, it follows when that ends.
     pub async fn on(&self, computer: &Computer) -> zbus::Connection {
         *self.root.lock().unwrap() = computer.folder.path().to_owned();
         let connection = computer.other().await;
@@ -940,7 +944,8 @@ impl Activation {
             .at(name.path, self.clone())
             .await
             .unwrap();
-        connection.request_name(name.bus).await.unwrap();
+        let name = connection.request_name_with_flags(name.bus, Default::default());
+        name.await.unwrap();
         connection
     }
 
@@ -1167,9 +1172,14 @@ impl Activation {
         &self,
         here: u32,
         versions: Vec<(u32, i64, String, String)>,
-    ) -> Result<(), doma_bus::Error> {
+    ) -> zbus::fdo::Result<()> {
+        if let Some(told) = &mut *self.older.lock().unwrap() {
+            *told = here;
+            self.offered.notify_one();
+            return Err(zbus::fdo::Error::UnknownMethod("OfferVersions".into()));
+        }
         if *self.offers_fail.lock().unwrap() {
-            return Err(doma_bus::Error::Failed("The disk is full.".into()));
+            return Err(zbus::fdo::Error::Failed("The disk is full.".into()));
         }
         let roots = self.root.lock().unwrap().join("apps/amber/doma");
         let offered = Offered {

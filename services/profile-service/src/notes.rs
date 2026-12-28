@@ -30,11 +30,13 @@ use crate::visits::{LOOKED_AT, Origin, first_line, leads_of};
 use crate::{apps, changes};
 use doma_bus::ActivationProxy;
 use doma_history::{Listed, Overview};
+use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use tokio::sync::Notify;
 
@@ -54,6 +56,10 @@ pub struct State {
     pub(crate) matter: Notify,
     /// Only one at a time looks and tells the helper.
     turn: tokio::sync::Mutex<()>,
+    /// The helper has heard the list since this service started.
+    has_told: AtomicBool,
+    /// An older helper was there, and this service has waited for the next one or still does.
+    waits_for_helper: AtomicBool,
     sets: Mutex<Sets>,
 }
 
@@ -502,11 +508,12 @@ fn offers(places: &Places, notes: &Notes, all: &Overview, leaving: &BTreeSet<Str
     }
 }
 
-/// Tells the helper, if it is something new. After each start of the computer and with each system, it hears it once in any
-/// case: nobody knows what has become of the partition that the menu is on.
+/// Tells the helper, if it is something new. Each service says it once in any case, and once with each system: nobody knows what
+/// has become of the list meanwhile. The helper of Doma 0.2.1 writes one without any versions of the profile.
 async fn send(service: &Arc<Service>, offers: Sent) -> Result<()> {
-    let places = &service.places;
-    if Notes::read(places).sent.as_ref() == Some(&offers) {
+    let state = &service.notes;
+    let is_known = || Notes::read(&service.places).sent.as_ref() == Some(&offers);
+    if state.has_told.load(Ordering::Relaxed) && is_known() {
         return Ok(());
     }
     let Some(bus) = service.helper(doma_bus::ACTIVATION).await? else {
@@ -519,11 +526,16 @@ async fn send(service: &Arc<Service>, offers: Sent) -> Result<()> {
         .map(|(number, made, system, name)| (*number, *made, &**system, &**name))
         .collect();
     match helper.offer_versions(offers.here, &list).await {
-        // An older one has a menu with systems, and nothing to take back.
+        // An older one has a menu with systems, and nothing to take back. After a switch it is still there for a while.
         Err(zbus::Error::MethodError(name, ..))
-            if name.as_str() == "org.freedesktop.DBus.Error.UnknownMethod" => {}
+            if name.as_str() == "org.freedesktop.DBus.Error.UnknownMethod" =>
+        {
+            tell_the_next(service, bus);
+            return Ok(());
+        }
         done => done?,
     }
+    state.has_told.store(true, Ordering::Relaxed);
     service
         .apart(move |service| {
             let mut notes = Notes::read(&service.places);
@@ -531,6 +543,35 @@ async fn send(service: &Arc<Service>, offers: Sent) -> Result<()> {
             notes.write(&service.places)
         })
         .await
+}
+
+/// Looks again as soon as the present helper has ended, which it does by itself. Only once: if the next one is just as old,
+/// each question would only start it again.
+fn tell_the_next(service: &Arc<Service>, bus: zbus::Connection) {
+    let state = &service.notes;
+    if state.waits_for_helper.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    let service = Arc::clone(service);
+    tokio::spawn(async move {
+        match is_over(&bus).await {
+            Ok(()) => service.notes.matter.notify_one(),
+            Err(error) => tracing::info!("The menu hears of the next version only: {error}"),
+        }
+    });
+}
+
+/// Waits until the present helper has ended.
+async fn is_over(bus: &zbus::Connection) -> zbus::Result<()> {
+    let name = doma_bus::ACTIVATION.bus;
+    let names = zbus::fdo::DBusProxy::new(bus).await?;
+    let mut owners = names
+        .receive_name_owner_changed_with_args(&[(0, name)])
+        .await?;
+    if names.name_has_owner(name.try_into()?).await? {
+        owners.next().await;
+    }
+    Ok(())
 }
 
 /// The sets with these keys are about to go. From now on, the menu offers no version that needs one of them.
