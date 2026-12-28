@@ -120,6 +120,7 @@ done
 
 cp --reflink=auto -r crates/look/assets "$new/share/doma/look"
 ln -s look/wallpapers "$new/share/doma/wallpapers"
+cargo run --quiet "${release[@]}" --target-dir "$target" --package doma-tunes -- write "$new/share/doma/sounds"
 cp services/session-manager/session.toml "$new/share/doma/session.toml"
 cp crates/profile/tests/data/schema.json "$new/share/doma/schema.json"
 mkdir -p "$new/share/applications"

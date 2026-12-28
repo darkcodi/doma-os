@@ -419,7 +419,8 @@ let
       vendored = craneLib.vendorCargoDeps { cargoLockParsed = cargoLock; };
     };
 
-  # A program that draws what Nix puts beside the others, such as the pictures for the start of a computer.
+  # A program that draws what Nix puts beside the others, such as the pictures for the start of a computer. Also one that writes
+  # the sounds.
   drawing =
     pname:
     let
@@ -602,6 +603,7 @@ let
           # Fonts and pictures, which hardly ever change.
           rm -r $out/share/doma/look
           ln -s ${share}/share/doma/look $out/share/doma/look
+          ln -s ${sounds} $out/share/doma/sounds
         ''
         + lib.optionalString extras ''
           ln -s ${catalog} $out/share/doma/catalog.bin
@@ -620,6 +622,11 @@ let
           '') onDemand
         )
       );
+
+  # What Doma plays, as files. They are always the same, whatever else changes.
+  sounds = pkgs.runCommand "doma-sounds" { } ''
+    ${lib.getExe (drawing "doma-tunes")} write $out
+  '';
 
   # All apps there are, for Software and Search.
   catalog = import ./catalog { inherit pkgs; };
