@@ -1,6 +1,6 @@
 //! Clicks through the installer on the live desktop.
 
-use crate::boots::{PATIENCE, amber};
+use crate::boots::{PATIENCE, check_password};
 use crate::hands::{SOON, click, id, photo, screen_settles, shows, sign_in_with};
 use crate::run::{machine, subtest};
 use serde_json::Value;
@@ -103,9 +103,7 @@ pub fn install_doma(of_the_files: &str, of_the_disk: &str) {
 pub fn first_sign_in() {
     sign_in_with(TYPED);
     // Not because both of them had the American one.
-    let said = amber(format!("echo '{WRITTEN}' | su amber -c 'echo right'"));
-    assert!(
-        said.contains("right"),
-        "the password isn't {WRITTEN}: {said}"
-    );
+    assert_eq!(check_password(WRITTEN), (0, "granted".into()));
+    let (status, said) = check_password(TYPED);
+    assert!(status != 0 && said == "denied", "{status}: {said}");
 }
