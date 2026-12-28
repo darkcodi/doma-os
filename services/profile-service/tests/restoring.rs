@@ -4,7 +4,7 @@
 mod common;
 
 use common::{Activation, Computer, Prompt, error, git, in_time};
-use doma_bus::types::{JobState, Opened, PendingState};
+use doma_bus::types::{Answer, JobState, Opened, PendingState};
 use std::fs;
 use std::path::PathBuf;
 
@@ -210,4 +210,41 @@ async fn an_old_profile_comes_back_with_its_secrets_and_goes_on() {
     let job = in_time(service.end_visit()).await.unwrap();
     assert_eq!(listener.end_of(&job).await.state, JobState::Done);
     assert_eq!(computer.doma_toml(), toml);
+}
+
+/// Where a computer has a profile already, such as the one of the image it was installed from, **Get changes** brings the rest.
+#[tokio::test]
+async fn a_profile_of_its_own_and_the_repository_become_one() {
+    let mut computer = Computer::empty().await;
+    let (_, host) = pushed(&computer, &format!("{}{NOTES}", common::PROFILE));
+    let new = "schema = 1\nname = \"Doma\"\nbuild = \"1.0\"\n\n[software]\napps = [\"foot\"]\n";
+    computer.write(".config/doma/doma.toml", new);
+    computer.commit_by_hand();
+    computer.start().await;
+    let address = doma_profile::Change::Set {
+        key: "git.private".into(),
+        value: host.to_str().unwrap().into(),
+        computers: doma_profile::Computers::All,
+    };
+    computer.apply(&[address]).await.unwrap();
+    let mut listener = computer.listen().await;
+    let service = computer.proxy().await;
+    let job = in_time(service.look()).await.unwrap();
+    assert_eq!(listener.end_of(&job).await.state, JobState::Done);
+    let incoming = in_time(service.incoming()).await.unwrap();
+    let incoming: doma_bus::types::Incoming = serde_json::from_str(&incoming).unwrap();
+    let theirs = incoming.questions.iter().map(|question| Answer {
+        question: question.id.clone(),
+        keep: "there".into(),
+    });
+    let answers = serde_json::to_string(&theirs.collect::<Vec<_>>()).unwrap();
+    let job = in_time(service.get_changes(&answers)).await.unwrap();
+    let end = listener.end_of(&job).await;
+    assert_eq!(end.state, JobState::Done, "{end:?} {answers}");
+    let setup = computer.setup().await;
+    assert_eq!(setup.software.apps, ["firefox", "foot"]);
+    assert_eq!(setup.git.private.as_deref(), host.to_str());
+    assert_eq!(computer.read("notes.txt"), "mine");
+    let versions = computer.git(&["log", "--format=%s"]);
+    assert!(versions.lines().count() >= 3, "{versions}");
 }
