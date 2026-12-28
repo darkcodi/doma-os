@@ -15,6 +15,9 @@ For coding agents and people. This page says where each part of Doma is, how to 
 - **The page of a release is for people:** *What's new* with screenshots of the biggest changes, then *...and many more!*, and everything technical folded away at the end. [Release pages](docs/DEVELOPMENT.md#release-pages) says how it is made.
 - **End only what you started,** by its PID or with the virtual screen that it runs in. Never `pkill`, `killall` or `kill $(pgrep …)`: the owner works on the same computer, and a pattern matches more than you think.
 - **The owner tries everything on a real laptop.** So run the cheap tests, push, and say plainly what nobody has tried. No rehearsal of a whole story in virtual machines unless it is asked for.
+- **While the owner is brainstorming, answer and change no file.** Write the docs once, when the owner says that it is settled.
+- **A safeguard is a default that the owner can change.** No separate step of trust, no confirmation asked twice and no password prompt.
+- **Under a deadline, more agents and not less care.** What still doesn't fit is left out, and named.
 
 ## Before you change something
 

@@ -12,6 +12,10 @@ The colors, edges, sizes, icons and fonts that Doma's programs use are in [`crat
 
 ![All of its icons, and two pages in windows of their own](pages.png)
 
+The windows for app permissions are chosen and not built yet. [App isolation](../docs/APP_ISOLATION.md#the-windows) says what each does.
+
+![The windows for app permissions](app-permissions.png)
+
 Below are the rules.
 
 ## Colors

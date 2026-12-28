@@ -267,13 +267,24 @@ Proof outside of virtual machines and stand-ins:
 
 **Goal:** an app reads your files only after you allowed it. This is a part of version 0.3.0, together with [M11](#m11-apps-without-a-build). [App isolation](APP_ISOLATION.md) describes how. The sources and the order are settled, and the way it works is [proposed](DECISIONS.md#filled-in-by-these-docs).
 
-1. A prototype of the question at the first touch, with a browser, GIMP and a game.
+1. A prototype of the question at the first touch, with a browser, GIMP and a game. [How it works inside](APP_ISOLATION_DESIGN.md) has the questions and the split of the work.
 2. The windows. The owner has [chosen them](APP_ISOLATION.md#the-windows) already.
 3. Apps from Flathub and downloaded files in Software, isolated from the first day.
 4. Isolation for apps from nixpkgs.
 5. **Open in VM,** once crosvm has shown how quickly it opens a real app.
 
 **Done when** an app that looks into a folder by itself has to wait for the owner's answer, a no holds after a restart, and an app that was allowed everything works as it does today.
+
+### Small fixes in version 0.3.0
+
+The owner added these four on 28 December 2026. The tests of 0.2.3 [found them](STATUS.md#found-while-023-was-tested), and each one is a piece of work of its own.
+
+1. **A new password and a power cut.** Whenever the power fails while a password is changed, one password has to open both the computer and the passwords of apps afterwards. Today the passwords of apps change about a second before the disk has the new one. Turning the order around isn't enough, because a gap stays between the two steps. So the next sign-in has to be able to finish the change. The same goes for a change in the first half minute after the very first sign-in, while `~/.local/share` is still being kept. The test is `vm-password`.
+2. **The black moment** between "Starting Doma" and "Unlock the disk". First measure where it comes from, then change something. A mistake here is a computer that doesn't start, so it needs `vm-boot-menu`, `vm-unlock` and `vm-start`.
+3. **Change Password without a field that has the keyboard.** It happened in one of two runs of `vm-password`, when the window was opened right after unlocking the screen. A test without a virtual machine has to show it first.
+4. **Keep after restart while something large is copied.** It waits until the whole drive has written everything. It should wait only for the folder that is kept, and a power cut at any step still has to lose nothing.
+
+**Done when** each has a test that failed before and passes now.
 
 ## Later
 

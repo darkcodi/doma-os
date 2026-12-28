@@ -144,6 +144,7 @@ New questions go here, with a recommendation and the milestone that needs an ans
 | **Downloads and apps from Flathub are isolated from the first day.** Apps from nixpkgs follow once the question at the first touch has proved itself. The owner agreed on 27 December 2026 | [App isolation](APP_ISOLATION.md) |
 | **Software says what an app with a part in the system costs:** *It becomes a part of the system. That takes some minutes, and you activate it at the end.* In the menu before the start, the line for changes without a commit is called *Not committed yet*. The owner chose both on 27 December 2026 | [Design](DESIGN.md#software) |
 | **A new app may do nothing, but it can ask,** for each address, file, folder and program by itself. Every answer can be changed later, in the properties of the app and for all apps together in Control Panel. The owner decided it on 28 December 2026 | [App isolation](APP_ISOLATION.md#what-the-owner-decided) |
+| **A history of what apps did to files is planned,** and not for the nearest releases. The owner asked for it on 28 December 2026 | [What apps did to your files](FILE_HISTORY.md) |
 | **What came together with an app may start from the beginning,** such as `ffmpeg` in Kdenlive. Every other program is a question. The windows for all of this are chosen. The owner decided it on 28 December 2026 | [App isolation](APP_ISOLATION.md#the-windows) |
 | **Something suspicious can be opened in a small VM,** which starts in less than a second and is gone afterwards. crosvm runs it. The owner decided it on 28 December 2026 | [App isolation](APP_ISOLATION.md#in-a-vm) |
 | **Software has only Install and Remove,** and no Try. Trying is what people do with an installed app. The owner decided it on 28 December 2026 | [Design](DESIGN.md#software) |
@@ -190,6 +191,7 @@ New questions go here, with a recommendation and the milestone that needs an ans
 
 | Decision | More |
 | --- | --- |
+| **There is no version 0.2.4.** The next release is 0.3.0, with the app layer and app isolation. Before that, the owner's laptop gets Doma itself, and isolation is built on a computer that runs Doma. The owner decided it on 28 December 2026 | [Where to begin](APP_ISOLATION_DESIGN.md#where-to-begin) |
 | The owner's desktop PC comes first, then a Lenovo ThinkPad T460s | [Below](#the-first-computers) |
 | The brightness of a built-in screen shares one sign in the tray with the night light: a sun, or a moon while the night light is on | [Design](DESIGN.md#the-taskbar) |
 | The signs in the tray show how much there is: Wi-Fi is a dot with up to three waves, the speaker has up to three waves, and the sun has more rays the brighter the screen is. The owner asked for that on 26 December 2026 | [Design](DESIGN.md#the-taskbar) |

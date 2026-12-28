@@ -93,9 +93,13 @@ On screen, Doma calls a commit a **version**, together with the system and the a
 
 **Profile repository.** The Git repository that holds your profile. It is meant for you alone.
 
+**Question at the first touch.** An app that opens a file or folder of yours by itself has to wait until you have answered. [Planned](APP_ISOLATION.md).
+
 **Recovery key.** Opens your secrets after a new installation. You store it away from your computer.
 
 **Resolver.** The code that turns a source into a snapshot.
+
+**Room.** The sandbox that one isolated app runs in: what it sees of the computer is all there is for it. [Planned](APP_ISOLATION_DESIGN.md#the-room).
 
 **Run ID.** Identifies one test run.
 
