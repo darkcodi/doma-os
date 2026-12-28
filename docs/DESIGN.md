@@ -372,7 +372,7 @@ Software offers everything in nixpkgs. Well-known apps come first, with a title 
 
 You can install an app on your laptop from your desktop. It arrives there once the laptop [gets the changes](#your-changes), so the laptop can be switched off in the meantime. **Remove** works the same way in reverse, and also ends a download that isn't over yet.
 
-**A few apps need a part of the system,** such as Steam ([why](ARCHITECTURE.md#apps-that-need-a-part-of-the-system)). Software says so before the click: *It needs a part of the system. Doma builds a new version first, and you activate it.* Such an app waits in **Your changes** until you do.
+**A few apps need a part of the system,** such as Steam ([why](ARCHITECTURE.md#apps-that-need-a-part-of-the-system)). Software says so before the click: *It becomes a part of the system. That takes some minutes, and you activate it at the end.* Such an app waits in **Your changes** until you do.
 
 **If an app can't be had,** Software and **Your changes** say why, such as *The download broke off. Nothing has changed, and what has arrived is kept.* All other apps come and stay as if nothing had happened.
 
@@ -783,14 +783,12 @@ If the computer has no profile yet, a small window, **Getting started**, offers 
 | Get changes | Fetch what your other computers pushed, and put it together with what is here | Pull, merge, rebase |
 | Commit, Push | What they mean in Git. They're in the slogan, so they stay | Sync, save to cloud |
 
-**These words came with the [app layer](ARCHITECTURE.md#the-app-layer), and the owner hasn't seen them yet.** Most of them were in Doma before, at another place:
+**These words came with the [app layer](ARCHITECTURE.md#the-app-layer), and the owner hasn't decided about them yet.** Most of them were in Doma before, at another place:
 
 | Words | Where |
 | --- | --- |
-| *It needs a part of the system. Doma builds a new version first, and you activate it.* | Software, before **Install** |
 | *Downloading*, *Being removed* | Software and **Your changes**, at an app |
 | *Getting Blender ready*, *Taking Krita out*, *Getting your apps ready*, *Taking 2 apps out* | Beside the bar in Software, and at the first sign in the tray |
-| *Not committed yet* | The menu before the start |
 | *Your files stay as they are.* It was *Only the system changes. Your files stay as they are.* | The menu before the start |
 | *Doma couldn't go to "Add Blender", which was chosen before the start.* *Doma couldn't return from the earlier version.* The reason follows, such as *It took too long.* | The first sign in the tray and **Your changes**, after signing in |
 | *The download broke off. The setup is in your profile already, but its apps are still missing.* The same with *The disk is full.* | **Use on This Machine** |

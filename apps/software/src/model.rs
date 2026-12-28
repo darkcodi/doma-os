@@ -1096,7 +1096,7 @@ impl Model {
 
 /// What an app costs that isn't only a link in the set of apps. Said before **Install**.
 const NEEDS_SYSTEM: &str =
-    "It needs a part of the system. Doma builds a new version first, and you activate it.";
+    "It becomes a part of the system. That takes some minutes, and you activate it at the end.";
 
 /// The key of an app in the list of differences.
 fn key(app: &str) -> String {

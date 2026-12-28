@@ -126,7 +126,7 @@ fn an_app_that_needs_the_system_says_so_and_is_activated() {
     window.app.type_text("steam");
     window.app.wait();
     let sentence =
-        "It needs a part of the system. Doma builds a new version first, and you activate it.";
+        "It becomes a part of the system. That takes some minutes, and you activate it at the end.";
     assert_eq!(window.name("software.fact.system"), sentence);
     window.picture("system-app");
     window.click("software.install");

@@ -317,7 +317,7 @@ fn unfree_software_is_named_as_such() {
 #[test]
 fn an_app_that_needs_the_system_says_so_before_installing() {
     let sentence =
-        "It needs a part of the system. Doma builds a new version first, and you activate it.";
+        "It becomes a part of the system. That takes some minutes, and you activate it at the end.";
     let mut world = World::new(FakeDoma::new());
     let says = |world: &World| {
         let facts = world.app.detail().expect("an app").facts;
