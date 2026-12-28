@@ -521,6 +521,8 @@ A snapshot is a frozen copy of everything that decides the result. Its ID covers
 
 Branches are pinned to a commit and downloaded files to a hash of their content. If any part changes, the ID changes. What you activate is what you reviewed. Doma compares the two and refuses anything else.
 
+When you choose a Doma build from a folder, Doma remembers its path on this computer beside the snapshot. A review that opens again after a restart still points to that folder, even if another folder holds the same files. The path stays out of the profile and the snapshot itself.
+
 Included files aren't part of a snapshot, because they don't change the system. They come with the repository. A snapshot is always for one computer: what all have in common and what is different on this one, already put together. The hardware settings stay outside. A system generation is a snapshot plus the hardware settings of the computer it runs on, and you approve both together.
 
 ## How Doma edits a profile

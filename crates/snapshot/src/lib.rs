@@ -95,6 +95,9 @@ pub struct Snapshot {
     /// `None` for a snapshot that was copied here without them.
     #[serde(default)]
     pub beside: Option<String>,
+    /// The folder explicitly chosen on this computer. Never take a path from a portable snapshot.
+    #[serde(skip)]
+    pub build_folder: Option<String>,
     /// See [`pinned_source`](Snapshot::pinned_source). `None` if the source can't be pinned.
     #[serde(default)]
     pub pinned: Option<Source>,
@@ -223,6 +226,10 @@ pub fn resolve_with(source: &Source, store: &Path, options: &Options) -> Result<
 
     let mut origin = Origin {
         source: as_asked(source),
+        build_folder: options
+            .build
+            .filter(|_| manifest.build == Build::Folder)
+            .map(str::to_owned),
         revision: checkout.revision.clone(),
         computer: computer.clone(),
         pinned: checkout.pinned.clone(),
@@ -252,6 +259,7 @@ pub fn resolve_with(source: &Source, store: &Path, options: &Options) -> Result<
         source: origin.source,
         revision: origin.revision,
         beside: Some(beside),
+        build_folder: origin.build_folder,
         pinned: origin.pinned,
     })
 }
@@ -423,6 +431,7 @@ impl Snapshot {
             revision: None,
             folder,
             beside: None,
+            build_folder: None,
             pinned: None,
         };
         Ok(match store.origin(id, beside)? {
@@ -431,6 +440,7 @@ impl Snapshot {
                 source: origin.source,
                 revision: origin.revision,
                 beside: Some(beside),
+                build_folder: origin.build_folder,
                 pinned: origin.pinned,
                 ..snapshot
             },

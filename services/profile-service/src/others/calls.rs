@@ -244,8 +244,21 @@ pub async fn builds_at(service: &Arc<Service>, repository: &str, branch: &str) -
 }
 
 /// Which build and which version of the profile are running.
-pub async fn sources(service: &Arc<Service>) -> Result<Sources> {
-    service.apart(running).await
+pub async fn sources(service: &Arc<Service>, caller: &Caller) -> Result<Sources> {
+    let mut sources = service.apart(running).await?;
+    if sources.build == LOCAL && caller.is_trusted(&service.places).await {
+        sources.build = service
+            .apart(|service| Ok(folder_name(&service.places)))
+            .await?;
+    }
+    Ok(sources)
+}
+
+/// System Properties can offer this folder again. Other programs only get the label.
+fn folder_name(places: &places::Places) -> String {
+    local_build(places)
+        .filter(|folder| Path::new(folder).is_absolute())
+        .unwrap_or_else(|| LOCAL.into())
 }
 
 fn running(service: &Arc<Service>) -> Result<Sources> {
@@ -537,7 +550,7 @@ fn take_over(service: &Arc<Service>, snapshot: &Snapshot) -> Result<Value> {
     let places = &service.places;
     let folder = match snapshot.manifest()?.build {
         Build::Folder => {
-            let folder = service.others.opener.build_folder(&snapshot.reference());
+            let folder = snapshot.build_folder.clone();
             Some(folder.ok_or_else(|| {
                 Failure::not_found(
                     "Doma no longer knows in which folder this Doma build is. Choose it again in System Properties.",
@@ -812,6 +825,16 @@ pub async fn install_updates(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn system_properties_can_offer_the_local_folder_again() {
+        let state = tempfile::tempdir().unwrap();
+        let mut places = places::Places::here().unwrap();
+        places.state = state.path().to_owned();
+        assert_eq!(folder_name(&places), LOCAL);
+        set_local(&places, "build", Some("/home/amber/Projects/doma")).unwrap();
+        assert_eq!(folder_name(&places), "/home/amber/Projects/doma");
+    }
 
     #[test]
     fn nothing_is_pushed_to_where_strangers_can_read_it() {

@@ -141,6 +141,30 @@ fn a_chosen_file_has_to_be_in_the_source() {
 }
 
 #[test]
+fn a_folder_review_keeps_the_path_only_on_this_computer() {
+    let place = Place::new();
+    let profile = place.profile("amber");
+    place.write("mine/flake.nix", "{ }");
+    let folder = place.path("mine");
+    let chosen = with_build(&place, &profile, folder.to_str().unwrap(), &[]);
+    let again = Snapshot::open(&place.store(), &chosen.reference()).unwrap();
+    assert_eq!(again.build_folder.as_deref(), folder.to_str());
+    let copied = Snapshot::copy(
+        &chosen.id,
+        &place.store(),
+        &place.path("another/store"),
+        &Default::default(),
+    )
+    .unwrap();
+    assert_eq!(copied.build_folder, None);
+    let mut sent = serde_json::to_value(&chosen).unwrap();
+    assert!(sent.get("build-folder").is_none());
+    sent["build-folder"] = "/somewhere".into();
+    let received: Snapshot = serde_json::from_value(sent).unwrap();
+    assert_eq!(received.build_folder, None);
+}
+
+#[test]
 fn a_source_folder_without_git_counts_as_a_whole() {
     let place = Place::new();
     let profile = place.profile("amber");

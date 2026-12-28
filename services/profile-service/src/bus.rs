@@ -363,8 +363,13 @@ impl Interface {
         json(others::builds_at(&self.service, &repository, &branch).await?)
     }
 
-    async fn sources(&self) -> Result<String, Error> {
-        json(others::sources(&self.service).await?)
+    async fn sources(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] bus: &zbus::Connection,
+    ) -> Result<String, Error> {
+        let caller = Caller::new(bus, &header);
+        json(others::sources(&self.service, &caller).await?)
     }
 
     async fn use_here(

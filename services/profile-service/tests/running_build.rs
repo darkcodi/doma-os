@@ -16,6 +16,48 @@ fn a_doma_folder(computer: &Computer) {
     );
 }
 
+/// System Properties restores the review window when a switch replaces the profile service.
+#[tokio::test]
+async fn a_folder_review_survives_the_service_and_an_identical_checkout() {
+    let mut computer = Computer::with(MINE).await;
+    a_doma_folder(&computer);
+    let folder = computer.home("src/doma").display().to_string();
+    let other = computer.home("src/other").display().to_string();
+    std::fs::create_dir(&other).unwrap();
+    for file in ["flake.nix", "flake.lock"] {
+        std::fs::copy(format!("{folder}/{file}"), format!("{other}/{file}")).unwrap();
+    }
+    let profile = computer.proxy().await;
+    let opened: Opened =
+        serde_json::from_str(&profile.open_on("", "", &folder).await.unwrap()).unwrap();
+    let another: Opened =
+        serde_json::from_str(&profile.open_on("", "", &other).await.unwrap()).unwrap();
+    assert_ne!(opened.snapshot, another.snapshot);
+    drop(profile);
+    computer.stop().await;
+    computer.start().await;
+    let _prompt = Prompt::on(&computer, "yes").await;
+    let profile = computer.proxy().await;
+    let mut jobs = computer.listen().await;
+    for review in [Some(opened), None] {
+        let review = match review {
+            Some(review) => review,
+            None => {
+                // Reselect the same folder after editing it.
+                computer.write("src/doma/flake.nix", "{ outputs = _: { }; } # edited");
+                serde_json::from_str(&profile.open_on("", "", &folder).await.unwrap()).unwrap()
+            }
+        };
+        let job = in_time(profile.use_here(&review.snapshot, &[]))
+            .await
+            .unwrap();
+        let job = jobs.end_of(&job).await;
+        assert_eq!(job.state, JobState::Done, "{job:?}");
+        let local = computer.read(".local/state/doma/local.toml");
+        assert!(local.contains(&folder), "{local}");
+    }
+}
+
 /// **Change…** beside "Doma build" in System Properties, with a folder.
 #[tokio::test]
 async fn a_build_from_a_folder_is_built_and_activated() {

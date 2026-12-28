@@ -103,6 +103,9 @@ const FORMAT: u32 = 1;
 #[serde(rename_all = "kebab-case")]
 pub(crate) struct Origin {
     pub source: Source,
+    /// A local choice, kept beside the snapshot and never in its manifest or a bundle.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub build_folder: Option<String>,
     pub revision: Option<String>,
     pub computer: Option<String>,
     /// The source at just this revision, if it can be named.
@@ -595,7 +598,11 @@ impl Store {
         let path = self.along(id).join(&key).join(ORIGIN);
         let read = || {
             let origin = File::open(&path).ok()?;
-            let origin = serde_json::from_slice(&read_all(origin, 1024 * 1024).ok()?).ok()?;
+            let origin: Origin =
+                serde_json::from_slice(&read_all(origin, 1024 * 1024).ok()?).ok()?;
+            if origin.build_folder.is_some() && origin.key().ok()? != key {
+                return None;
+            }
             // Used again, so it stays for a while longer.
             let _ = touch_file(&path);
             Some(origin)

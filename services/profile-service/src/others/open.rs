@@ -24,8 +24,6 @@ const LOCK: &str = "flake.lock";
 #[derive(Debug, Default)]
 pub struct Opener {
     asked: Mutex<Vec<(String, Source)>>,
-    /// The folders of Doma builds on this computer, by the snapshot they went into. No profile can name such a folder.
-    folders: Mutex<HashMap<String, String>>,
     /// Whether these really are official releases. `None` if nobody could find out.
     checked: Mutex<HashMap<Release, Option<bool>>>,
     /// The lock files of releases that somebody chose and that this computer doesn't use.
@@ -106,11 +104,7 @@ impl Opener {
                 if here.profile.is_none() && repository_of(&snapshot).is_none() {
                     return Err(no_repository(argument));
                 }
-                let opened = self.show(here, &snapshot)?;
-                if let (Some(folder), Build::Folder) = (build, snapshot.manifest()?.build) {
-                    self.remember_build(&opened.snapshot, folder);
-                }
-                Ok(opened)
+                self.show(here, &snapshot)
             }
             Err(doma_snapshot::Error::ChooseComputer(computers)) => {
                 let common = Options {
@@ -247,10 +241,6 @@ impl Opener {
         })
     }
 
-    pub fn remember_build(&self, snapshot: &str, folder: &str) {
-        hold(&self.folders).insert(snapshot.to_owned(), folder.to_owned());
-    }
-
     /// The lock file of a release that somebody chose for a profile: the owner's own if they use this release, or what
     /// the release was made with. `None` if the build isn't a release, or if there is nobody to ask.
     fn versions(
@@ -278,11 +268,6 @@ impl Opener {
         })?;
         hold(&self.releases).insert(build.to_owned(), lock.clone());
         Ok(Some(lock))
-    }
-
-    /// The folder on this computer that the Doma build of a snapshot was read from, if it was.
-    pub fn build_folder(&self, snapshot: &str) -> Option<String> {
-        hold(&self.folders).get(snapshot).cloned()
     }
 }
 
