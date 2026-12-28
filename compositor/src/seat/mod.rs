@@ -223,23 +223,14 @@ impl Seat {
     pub(crate) fn new(display: &DisplayHandle, keyboard: &Keyboard) -> Result<Self, NoSuchLayout> {
         let mut state = SeatState::new();
         let mut handle = state.new_wl_seat(display, "seat0");
-        let known = that_exist(keyboard);
-        if known != *keyboard {
-            tracing::error!("{}", NoSuchLayout(keyboard.layout.clone()));
+        let mut settings = with_latin(keyboard);
+        let mut keys = handle.add_keyboard(config(&settings), keyboard.delay, keyboard.rate);
+        if let Err(error) = &keys {
+            tracing::error!("{}: {error}", NoSuchLayout(keyboard.layout.clone()));
+            settings = with_latin(&that_exist(keyboard));
+            keys = handle.add_keyboard(config(&settings), keyboard.delay, keyboard.rate);
         }
-        let mut settings = with_latin(&known);
-        let keys = handle
-            .add_keyboard(config(&settings), keyboard.delay, keyboard.rate)
-            .or_else(|error| {
-                tracing::error!("{}: {error}", NoSuchLayout(keyboard.layout.clone()));
-                settings = Keyboard {
-                    delay: keyboard.delay,
-                    rate: keyboard.rate,
-                    ..Keyboard::default()
-                };
-                handle.add_keyboard(config(&settings), keyboard.delay, keyboard.rate)
-            })
-            .map_err(|_| NoSuchLayout(Keyboard::default().layout))?;
+        let keys = keys.map_err(|_| NoSuchLayout(settings.layout.clone()))?;
         let mut shortcuts = Shortcuts::default();
         shortcuts.set_next_layout(settings.next_layout == NextLayout::SuperSpace);
         Ok(Seat {
@@ -323,30 +314,31 @@ impl Seat {
     }
 }
 
+/// It is always there, and has the letters of most passwords.
+const AMERICAN: (&str, &str) = ("us", "");
+
 /// The layouts without those that nobody knows. A slip in a profile that was written by hand costs only that one layout: at the
 /// sign-in, a password would have to be typed with a keyboard that its owner never had.
 fn that_exist(settings: &Keyboard) -> Keyboard {
-    if keymap(settings).is_some() {
-        return settings.clone();
-    }
     let mut layouts = settings.layouts();
     layouts.retain(|layout| keymap(&settings.with_layouts(&[*layout])).is_some());
-    match layouts.is_empty() {
-        true => settings.clone(),
-        false => settings.with_layouts(&layouts),
+    if layouts.is_empty() {
+        layouts.push(AMERICAN);
     }
+    settings.with_layouts(&layouts)
 }
 
 /// Adds the American layout behind the others if none of them has Latin letters. Otherwise nobody could type most passwords, also
 /// on the lock screen, and shortcuts such as `Ctrl+C` would have no key.
 fn with_latin(settings: &Keyboard) -> Keyboard {
+    // xkb has no room for more than four.
     let mut layouts = settings.layouts();
-    if layouts.contains(&("us", "")) || keymap(settings).is_none_or(|keymap| has_latin(&keymap)) {
+    layouts.truncate(4);
+    if layouts.contains(&AMERICAN) || keymap(settings).is_none_or(|keymap| has_latin(&keymap)) {
         return settings.clone();
     }
-    // xkb has no room for more than four.
     layouts.truncate(3);
-    layouts.push(("us", ""));
+    layouts.push(AMERICAN);
     settings.with_layouts(&layouts)
 }
 
