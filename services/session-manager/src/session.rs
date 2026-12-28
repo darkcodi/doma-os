@@ -405,6 +405,7 @@ async fn session(
         build: machine.plan().build.clone(),
         parts: machine.parts(),
         locked: machine.locked(),
+        power: doma_bus::types::PowerNow::default(),
     }));
     let service = bus::Session {
         view: view.clone(),

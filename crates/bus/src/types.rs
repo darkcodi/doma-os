@@ -1,6 +1,6 @@
 //! What travels over the bus as JSON.
 
-use doma_profile::{Activation, Difference, FolderState};
+use doma_profile::{Activation, Difference, FolderState, PowerAction, Speed};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy)]
@@ -775,4 +775,46 @@ pub enum Deed {
     Gone,
     #[serde(other)]
     Unknown,
+}
+
+/// What counts for power at this moment. The session manager sees to it, and what the owner has chosen is in the profile. The
+/// batteries themselves aren't in here: whoever shows them asks UPower.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+pub struct PowerNow {
+    /// The speeds that this computer can have. Empty if there is nothing to choose.
+    pub speeds: Vec<Speed>,
+    /// The one that it has now.
+    pub speed: Option<Speed>,
+    /// **Save power now** is on, whatever the profile says about the speed. It ends with the session, or when somebody ends it.
+    pub saving: bool,
+    /// The batteries are charged fully this once, although charging stops at 80% otherwise.
+    pub charging_fully: bool,
+    /// The battery is low. It goes away when the computer is plugged in.
+    pub warning: Option<BatteryWarning>,
+}
+
+/// It comes once for each level, until the computer has been plugged in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct BatteryWarning {
+    pub level: BatteryLevel,
+    /// What happens then: `nothing`, `sleep` or `shut-down`.
+    pub then: PowerAction,
+    /// How soon, from the moment of this answer. Whoever shows the seconds counts them itself, and the session manager acts
+    /// without being asked again. `None` if nothing happens, also after `StayOn`.
+    #[serde(default)]
+    pub seconds: Option<u32>,
+    /// Somebody has chosen **Stay on**, so there is nothing to ask any more.
+    #[serde(default)]
+    pub answered: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum BatteryLevel {
+    /// `power.low-battery`: a balloon.
+    Low,
+    /// `power.nearly-empty`: a question in front of everything.
+    NearlyEmpty,
 }

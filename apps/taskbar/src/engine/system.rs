@@ -119,7 +119,7 @@ impl System {
             network: Arc::new(network),
             bluetooth: Arc::new(bluetooth),
             sound: Arc::new(speakers),
-            power: Arc::new(FakePower::new()),
+            power: Arc::new(FakePower::pretend()),
             region: Arc::new(FakeRegion::new()),
             // The design has the menu for one in its scene `laptop`.
             light: Arc::new(FakeBacklight::without_screens()),
@@ -396,7 +396,7 @@ mod tests {
         let desktop = PowerState {
             available: true,
             plugged_in: true,
-            battery: None,
+            ..PowerState::default()
         };
         assert_eq!(battery(&desktop), None);
     }
@@ -474,6 +474,7 @@ mod tests {
                 minutes: None,
                 level: Level::Fine,
             }),
+            ..PowerState::default()
         };
         assert!(battery(&state).unwrap().charging);
     }

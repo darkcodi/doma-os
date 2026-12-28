@@ -17,6 +17,8 @@ pub struct View {
     pub parts: Vec<types::Part>,
     pub locked: bool,
     pub build: PathBuf,
+    /// What `Power` answers. Whoever changes it says so with `Session::power_changed`.
+    pub power: types::PowerNow,
 }
 
 /// A request and where its answer goes.
@@ -139,6 +141,11 @@ pub fn parse_how(how: &str) -> Option<(How, bool)> {
     Some((how, anyway))
 }
 
+/// What this version has a name for and can't do yet.
+fn not_here(what: &str) -> Error {
+    Error::Unavailable(format!("{what} isn't supported here."))
+}
+
 #[zbus::interface(name = "os.doma.Session1")]
 impl Session {
     fn parts(&self) -> Result<String, Error> {
@@ -204,6 +211,30 @@ impl Session {
     fn build(&self) -> String {
         self.view().build.to_string_lossy().into_owned()
     }
+
+    async fn preview_screen_saver(&self) -> Result<(), Error> {
+        Err(not_here("The preview"))
+    }
+
+    /// The JSON of a `types::PowerNow`.
+    fn power(&self) -> Result<String, Error> {
+        serde_json::to_string(&self.view().power).map_err(|e| Error::Failed(e.to_string()))
+    }
+
+    async fn save_power(&self, _on: bool) -> Result<(), Error> {
+        Err(not_here("Saving power"))
+    }
+
+    async fn charge_fully(&self, _on: bool) -> Result<(), Error> {
+        Err(not_here("Charging less than fully"))
+    }
+
+    async fn stay_on(&self) -> Result<(), Error> {
+        Err(not_here("A warning about the battery"))
+    }
+
+    #[zbus(signal)]
+    pub async fn power_changed(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;
 
     /// `part` is the JSON of a `types::Part`.
     #[zbus(signal)]

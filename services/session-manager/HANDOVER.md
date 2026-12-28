@@ -72,7 +72,8 @@ Right after starting the compositor, the session manager connects to `doma/deskt
 | `{"type":"touchpad","on":false}` * | Turns the touchpad off or on, or the other way round without `on` |
 | `{"type":"lock","request":3}` * | Cover every display at once, without waiting for a lock screen. Answer with a `lock` line, also if the session was covered already. `done` is welcome and not needed |
 | `{"type":"lock-screen","pid":4711}` * | This process is the lock screen. Let no other one lock or unlock |
-| `{"type":"away","picture":300,"password":600,"displays-off":900,"sleep":1800}` * | What happens when nobody has touched the computer for so many seconds. A missing number means never. What is due by now happens at once. With `"after-sleep":true`, the compositor also locks whenever the computer has slept, unless that has happened before |
+| `{"type":"away","picture":300,"password":600,"displays-off":900,"sleep":1800}` * | What happens when nobody has touched the computer for so many seconds. A missing number means never. What is due by now happens at once. With `"after-sleep":true`, the compositor also locks whenever the computer has slept, unless that has happened before. It is missing if the owner has turned the password off |
+| `{"type":"preview","request":4}` * | Shows the picture at once, without locking. The first touch takes it away. Answer with `done` |
 | `{"type":"keep-awake","displays":true,"sleep":true}` * | What keeps the computer awake besides windows. `displays`: nothing of the line above happens, until the session is covered. `sleep`: all of it but sleeping |
 | `{"type":"token","request":5,"app":"blender"}` * | `done` with `{"token":"…"}` |
 | `{"type":"stay"}` * | The session ends. Every display keeps the picture that it has now, whatever its programs do, unless the session is covered. It also stays when the compositor has ended, until the next program has a picture of its own |

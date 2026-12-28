@@ -1,0 +1,218 @@
+//! What the session manager does about power, over `os.doma.Session1`: how fast the computer is, whether it saves power for now,
+//! and the warning when a battery is low.
+//!
+//! What the owner has chosen for good is in the profile, and whoever shows a setting writes it there. This is for what counts now.
+
+use crate::client::PATIENCE;
+use crate::error::{Error, Result};
+use crate::fake::{Script, Stage};
+use crate::follow::Task;
+use doma_bus::SessionProxy;
+use doma_bus::types::{BatteryLevel, BatteryWarning, PowerNow};
+use doma_profile::{PowerAction, Speed};
+use futures_util::StreamExt;
+use std::time::Duration;
+use tokio::sync::watch;
+use zbus::Connection;
+
+#[async_trait::async_trait]
+pub trait PowerControl: Send + Sync {
+    /// What counts now, and a way to wait for the next change. Everything is empty while no session manager answers, or an older
+    /// one, and then there is nothing to show.
+    ///
+    /// [`BatteryWarning::seconds`] counts from the moment when this changed.
+    fn state(&self) -> watch::Receiver<PowerNow>;
+
+    /// **Save power now**, or not any longer.
+    async fn save_power(&self, on: bool) -> Result<()>;
+
+    /// Charges the batteries fully this once.
+    async fn charge_fully(&self, on: bool) -> Result<()>;
+
+    /// **Stay on**, although the battery is nearly empty.
+    async fn stay_on(&self) -> Result<()>;
+}
+
+/// The session manager, on the session bus.
+#[derive(Debug)]
+pub struct SessionPower {
+    session: SessionProxy<'static>,
+    state: watch::Receiver<PowerNow>,
+    _following: Task,
+}
+
+impl SessionPower {
+    /// Doesn't wait for anybody. What counts follows once the session manager has said it.
+    pub async fn start(session_bus: &Connection) -> zbus::Result<SessionPower> {
+        let session = SessionProxy::builder(session_bus)
+            .cache_properties(zbus::proxy::CacheProperties::No)
+            .build()
+            .await?;
+        let (tell, state) = watch::channel(PowerNow::default());
+        // Listens before it asks, so that nothing gets lost in between.
+        let mut changes = session.receive_power_changed().await?;
+        let mut owners = session.inner().receive_owner_changed().await?;
+        let asked = session.clone();
+        let following = Task::spawn(async move {
+            loop {
+                let now = match ask(asked.power()).await {
+                    Ok(json) => serde_json::from_str(&json).unwrap_or_default(),
+                    Err(_) => PowerNow::default(),
+                };
+                tell.send_if_modified(|state| {
+                    let changed = *state != now;
+                    *state = now;
+                    changed
+                });
+                // Another desktop has taken over, or something is new.
+                let more = tokio::select! {
+                    change = changes.next() => change.is_some(),
+                    owner = owners.next() => owner.is_some(),
+                };
+                if !more {
+                    return;
+                }
+            }
+        });
+        Ok(SessionPower {
+            session,
+            state,
+            _following: following,
+        })
+    }
+}
+
+/// With a deadline, and a sentence if it doesn't work.
+async fn ask<T>(call: impl Future<Output = zbus::Result<T>>) -> Result<T> {
+    let answer = tokio::time::timeout(PATIENCE, call).await;
+    let answer = answer.map_err(|_| Error::Timeout("The desktop gave no answer.".into()))?;
+    answer.map_err(|error| match doma_bus::Error::from(error) {
+        doma_bus::Error::Refused(text) => Error::Refused(text),
+        doma_bus::Error::Unavailable(text) => Error::Unavailable(text),
+        doma_bus::Error::Denied(text) => Error::Denied(text),
+        doma_bus::Error::Busy(text) => Error::Busy(text),
+        doma_bus::Error::Failed(text) => Error::Failed(text),
+        // One that was started before the last update.
+        _ => Error::Unavailable("This desktop can't do that until you sign in again.".into()),
+    })
+}
+
+#[async_trait::async_trait]
+impl PowerControl for SessionPower {
+    fn state(&self) -> watch::Receiver<PowerNow> {
+        self.state.clone()
+    }
+
+    async fn save_power(&self, on: bool) -> Result<()> {
+        ask(self.session.save_power(on)).await
+    }
+
+    async fn charge_fully(&self, on: bool) -> Result<()> {
+        ask(self.session.charge_fully(on)).await
+    }
+
+    async fn stay_on(&self) -> Result<()> {
+        ask(self.session.stay_on()).await
+    }
+}
+
+/// For tests and virtual screens.
+#[derive(Debug)]
+pub struct FakePowerControl {
+    stage: Stage<PowerNow>,
+}
+
+impl Default for FakePowerControl {
+    fn default() -> FakePowerControl {
+        FakePowerControl::new()
+    }
+}
+
+impl FakePowerControl {
+    /// A computer that can save power and hasn't been asked to.
+    pub fn new() -> FakePowerControl {
+        FakePowerControl {
+            stage: Stage::new(PowerNow {
+                speeds: vec![Speed::AsNeeded, Speed::SavePower],
+                speed: Some(Speed::AsNeeded),
+                ..PowerNow::default()
+            }),
+        }
+    }
+
+    /// The session manager warns, as it does with the settings that a profile has from the start.
+    pub fn warn(&self, level: BatteryLevel) {
+        let (then, seconds) = match level {
+            BatteryLevel::Low => (PowerAction::Nothing, None),
+            BatteryLevel::NearlyEmpty => (PowerAction::Sleep, Some(60)),
+        };
+        self.change(|now| {
+            now.warning = Some(BatteryWarning {
+                level,
+                then,
+                seconds,
+                answered: false,
+            });
+        });
+    }
+
+    /// The computer was plugged in.
+    pub fn end_warning(&self) {
+        self.change(|now| now.warning = None);
+    }
+
+    /// Changes whatever a test needs.
+    pub fn change(&self, change: impl FnOnce(&mut PowerNow)) {
+        self.stage.change(change);
+    }
+
+    /// What it was asked, such as `save-power:on`, `charge-fully:off` or `stay-on`, and how it answers.
+    pub fn script(&self) -> &Script {
+        &self.stage.script
+    }
+
+    /// For another deadline than the usual one, with [`Script::never`].
+    pub fn patience(mut self, patience: Duration) -> FakePowerControl {
+        self.stage.patience = patience;
+        self
+    }
+}
+
+#[async_trait::async_trait]
+impl PowerControl for FakePowerControl {
+    fn state(&self) -> watch::Receiver<PowerNow> {
+        self.stage.state.subscribe()
+    }
+
+    async fn save_power(&self, on: bool) -> Result<()> {
+        let word = if on { "on" } else { "off" };
+        self.stage.turn(format!("save-power:{word}")).await?;
+        self.change(|now| {
+            now.saving = on;
+            now.speed = Some(if on {
+                Speed::SavePower
+            } else {
+                Speed::AsNeeded
+            });
+        });
+        Ok(())
+    }
+
+    async fn charge_fully(&self, on: bool) -> Result<()> {
+        let word = if on { "on" } else { "off" };
+        self.stage.turn(format!("charge-fully:{word}")).await?;
+        self.change(|now| now.charging_fully = on);
+        Ok(())
+    }
+
+    async fn stay_on(&self) -> Result<()> {
+        self.stage.turn("stay-on".into()).await?;
+        self.change(|now| {
+            if let Some(warning) = &mut now.warning {
+                warning.answered = true;
+                warning.seconds = None;
+            }
+        });
+        Ok(())
+    }
+}

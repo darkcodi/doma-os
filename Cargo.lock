@@ -1685,6 +1685,8 @@ name = "doma-platform"
 version = "0.2.1"
 dependencies = [
  "async-trait",
+ "doma-bus",
+ "doma-profile",
  "doma-switches",
  "futures-util",
  "jiff",

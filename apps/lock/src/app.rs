@@ -14,6 +14,7 @@ use crate::scene::scene;
 use crate::sleep;
 use crate::talk::Say;
 use doma_desktop::{LockState, ToCompositor, ToProgram, Topic};
+use doma_profile::Scene;
 use doma_toolkit::{App, AppInfo, Cx, Event, Key, Kind, View, ViewCx, What, WindowSpec};
 use std::cell::RefCell;
 use std::time::Duration;
@@ -143,8 +144,8 @@ impl LockScreen {
         match self.state {
             // Showing the dialog for a moment, and then the picture, would look like a mistake.
             None => Some(ground()),
-            Some(LockState::Picture) => Some(scene(WORDS, &self.clock)),
-            Some(_) => self.picture.then(|| scene(WORDS, &self.clock)),
+            Some(LockState::Picture) => Some(scene(WORDS, Scene::Blue, &self.clock)),
+            Some(_) => self.picture.then(|| scene(WORDS, Scene::Blue, &self.clock)),
         }
     }
 

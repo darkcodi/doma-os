@@ -139,6 +139,9 @@ pub enum ToCompositor {
         #[serde(default)]
         sleep: bool,
     },
+    /// Shows the picture of the lock screen at once, as if nobody had been there for long enough: [`LockState::Picture`]. The
+    /// first touch takes it away, and nobody needs a password for that. Only from the session manager.
+    Preview { request: u64 },
     /// Every display keeps the picture that it has now, until whoever comes next has one of its own. The session is about to end,
     /// and nobody has to see how its parts go one by one. Only from the session manager.
     Stay,
@@ -158,7 +161,8 @@ impl ToCompositor {
             | ToCompositor::Commands { request, .. }
             | ToCompositor::SetDisplays { request, .. }
             | ToCompositor::Token { request, .. }
-            | ToCompositor::Lock { request } => Some(*request),
+            | ToCompositor::Lock { request }
+            | ToCompositor::Preview { request } => Some(*request),
             ToCompositor::Hello { .. }
             | ToCompositor::Tree { .. }
             | ToCompositor::Done(_)
@@ -192,6 +196,7 @@ impl ToCompositor {
                 | ToCompositor::SetDisplays { .. }
                 | ToCompositor::Token { .. }
                 | ToCompositor::Lock { .. }
+                | ToCompositor::Preview { .. }
                 | ToCompositor::LockScreen { .. }
                 | ToCompositor::NightLight { .. }
                 | ToCompositor::SetKeyboard { .. }

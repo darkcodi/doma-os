@@ -33,7 +33,7 @@ async fn a_computer_without_a_battery_is_plugged_in(world: &dyn World) {
         PowerState {
             available: true,
             plugged_in: true,
-            battery: None
+            ..PowerState::default()
         }
     );
 }
@@ -210,4 +210,100 @@ async fn wavering_estimates_wake_nobody() {
         drop(real.bus);
     })
     .await;
+}
+
+#[tokio::test]
+async fn the_laptop_of_the_pictures_can_stop_charging_early() {
+    let power = FakePower::laptop();
+    let state = power.state();
+    assert_eq!(state.borrow().batteries.len(), 2);
+    power.limit_charging(true).await.unwrap();
+    assert!(state.borrow().charge_limit.unwrap().on);
+    assert_eq!(power.script().calls(), ["limit-charging:on"]);
+    let desktop = FakePower::new();
+    assert!(desktop.limit_charging(true).await.is_err());
+}
+
+mod control {
+    use crate::bus::Bus;
+    use crate::{soon, until};
+    use doma_bus::types::{BatteryLevel, PowerNow};
+    use doma_bus::{Error, SESSION};
+    use doma_platform::power::{FakePowerControl, PowerControl, SessionPower};
+    use doma_profile::Speed;
+    use std::sync::{Arc, Mutex};
+
+    #[tokio::test]
+    async fn the_fake_warns_until_somebody_stays_on() {
+        let power = FakePowerControl::new();
+        let state = power.state();
+        power.warn(BatteryLevel::NearlyEmpty);
+        assert_eq!(state.borrow().warning.unwrap().seconds, Some(60));
+        power.stay_on().await.unwrap();
+        let warning = state.borrow().warning.unwrap();
+        assert!(warning.answered && warning.seconds.is_none());
+        power.save_power(true).await.unwrap();
+        assert!(state.borrow().saving);
+        assert_eq!(state.borrow().speed, Some(Speed::SavePower));
+        assert_eq!(power.script().calls(), ["stay-on", "save-power:on"]);
+    }
+
+    /// A session manager that can save power, and nothing else.
+    struct Manager(Arc<Mutex<PowerNow>>);
+
+    #[zbus::interface(name = "os.doma.Session1")]
+    impl Manager {
+        fn power(&self) -> String {
+            serde_json::to_string(&*self.0.lock().unwrap()).unwrap()
+        }
+        async fn save_power(
+            &self,
+            on: bool,
+            #[zbus(signal_emitter)] emitter: zbus::object_server::SignalEmitter<'_>,
+        ) {
+            self.0.lock().unwrap().saving = on;
+            Manager::power_changed(&emitter).await.unwrap();
+        }
+        fn stay_on(&self) -> Result<(), Error> {
+            Err(Error::Refused("Nothing warns.".into()))
+        }
+        #[zbus(signal)]
+        async fn power_changed(
+            emitter: &zbus::object_server::SignalEmitter<'_>,
+        ) -> zbus::Result<()>;
+    }
+
+    #[tokio::test]
+    async fn it_follows_the_session_manager_that_is_there() {
+        soon(async {
+            let bus = Bus::start();
+            let power = SessionPower::start(&bus.connect().await).await.unwrap();
+            let mut state = power.state();
+            assert_eq!(*state.borrow(), PowerNow::default());
+            assert!(power.save_power(true).await.is_err());
+
+            let now = PowerNow {
+                speeds: vec![Speed::AsNeeded, Speed::SavePower],
+                ..PowerNow::default()
+            };
+            let manager = bus.connect().await;
+            let served = Manager(Arc::new(Mutex::new(now)));
+            manager
+                .object_server()
+                .at(SESSION.path, served)
+                .await
+                .unwrap();
+            manager.request_name(SESSION.bus).await.unwrap();
+            until(&mut state, |now| now.speeds.len() == 2).await;
+            power.save_power(true).await.unwrap();
+            until(&mut state, |now| now.saving).await;
+            let refused = power.stay_on().await.unwrap_err();
+            assert_eq!(refused.to_string(), "Nothing warns.");
+            // The one before the last update doesn't know it.
+            assert!(power.charge_fully(true).await.is_err());
+            manager.release_name(SESSION.bus).await.unwrap();
+            until(&mut state, |now| *now == PowerNow::default()).await;
+        })
+        .await;
+    }
 }

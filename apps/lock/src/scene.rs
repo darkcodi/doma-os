@@ -6,11 +6,13 @@
 
 use crate::clock::Clock;
 use crate::cover::Words;
+use doma_profile::Scene;
 use doma_toolkit::{Control, DrawCx, Kit, Paint, Point, TextSpec, Type, View};
 
 /// The picture, as large as the display.
-pub fn scene(words: Words, clock: &Clock) -> View {
+pub fn scene(words: Words, shows: Scene, clock: &Clock) -> View {
     let picture = Picture {
+        shows,
         clock: clock.clone(),
     };
     View::of(words.id("picture"), Kit::Image, picture)
@@ -20,17 +22,19 @@ pub fn scene(words: Words, clock: &Clock) -> View {
 
 #[derive(Debug, PartialEq)]
 struct Picture {
+    shows: Scene,
     clock: Clock,
 }
 
 impl Control for Picture {
     fn draw(&self, cx: &mut DrawCx) {
-        draw(cx, &self.clock);
+        draw(cx, self.shows, &self.clock);
     }
 }
 
-/// Draws the picture for a display of the size `cx.rect()`, at this time. `clock.minutes` says how late it is.
-fn draw(cx: &mut DrawCx, clock: &Clock) {
+/// Draws the picture for a display of the size `cx.rect()`, at this time. `clock.minutes` says how late it is. So far, every
+/// scene is the blue of the desktop, and what time it is.
+pub fn draw(cx: &mut DrawCx, _shows: Scene, clock: &Clock) {
     let room = cx.rect();
     let (ground, ink) = (cx.color(Paint::Desk), cx.color(Paint::InkDesk));
     cx.fill(room, ground);

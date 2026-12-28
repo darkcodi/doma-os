@@ -78,6 +78,8 @@ pub enum ToCompositor {
     Stay,
     /// Cover every display now, without waiting for a lock screen.
     Lock { request: u64 },
+    /// Show the picture of the lock screen now, without locking.
+    Preview { request: u64 },
     /// The process that may lock and unlock.
     LockScreen { pid: u32 },
     /// Asks for an activation token for an app that is about to start.

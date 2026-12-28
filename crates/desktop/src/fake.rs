@@ -465,6 +465,12 @@ impl State {
                 // The answer is a line of its own, also for those who don't watch and if nothing changed.
                 self.server.send(id, &ToProgram::Lock { state: self.lock });
             }
+            ToCompositor::Preview { request } => {
+                if self.lock == LockState::Open {
+                    self.set_lock(LockState::Picture);
+                }
+                self.server.answer(id, request, Ok(()));
+            }
             // Written down, and there is nothing to see here.
             ToCompositor::Hello { .. }
             | ToCompositor::Done(_)

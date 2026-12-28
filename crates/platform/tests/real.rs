@@ -488,7 +488,7 @@ async fn a_computer_without_a_battery() {
     let state = PowerState {
         available: true,
         plugged_in: true,
-        battery: None,
+        ..PowerState::default()
     };
     assert_eq!(*power.state().borrow(), state);
 }

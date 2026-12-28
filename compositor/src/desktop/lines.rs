@@ -502,6 +502,13 @@ impl State {
                 self.desktop.lines.send(id, &ToProgram::Lock { state });
                 self.desktop.lines.answer(id, request, Ok(()));
             }
+            ToCompositor::Preview { request } => {
+                let refusal =
+                    Refusal::new(code::UNSUPPORTED, "The preview isn't supported here yet.");
+                self.desktop
+                    .lines
+                    .answer(id, request, Err::<(), _>(refusal));
+            }
             ToCompositor::LockScreen { pid } => self.name_lock_screen(pid),
             ToCompositor::Away {
                 picture,

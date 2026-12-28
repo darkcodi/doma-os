@@ -1,14 +1,20 @@
-//! The battery, and whether the computer is plugged in.
+//! The batteries, and whether the computer is plugged in.
 //!
-//! [`UPower`] is the real thing, [`FakePower`] the one for tests and virtual screens.
+//! [`UPower`] is the real thing, [`FakePower`] the one for tests and virtual screens. What the session manager does with power,
+//! such as **Save power now**, is in [`control`].
 
 use crate::client::PATIENCE;
-use crate::fake::Stage;
+use crate::error::{Error, Result};
+use crate::fake::{Script, Stage};
 use crate::follow::{Following, Listener, Plan, Source};
 use crate::mirror::{Mirror, Object};
 use std::time::Duration;
 use tokio::sync::watch;
 use zbus::Connection;
+
+mod control;
+
+pub use control::{FakePowerControl, PowerControl, SessionPower};
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct PowerState {
@@ -18,6 +24,12 @@ pub struct PowerState {
     pub plugged_in: bool,
     /// All batteries of the computer taken together. `None` if it has none.
     pub battery: Option<Battery>,
+    /// Each battery by itself, in the order of the computer. Those of a mouse or of headphones aren't among them.
+    pub batteries: Vec<OneBattery>,
+    /// Charging can stop before they are full, to spare them. `None` if this computer can't do that.
+    pub charge_limit: Option<ChargeLimit>,
+    /// The computer has a lid that can be closed.
+    pub has_lid: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -27,6 +39,38 @@ pub struct Battery {
     /// Until it is empty, or full while it charges. It is an estimate, and has fewer steps the longer the time is.
     pub minutes: Option<u32>,
     pub level: Level,
+}
+
+/// One of several batteries, or the only one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OneBattery {
+    /// As the kernel calls it, such as `BAT0`. People read *Battery 1*, by its place in the list.
+    pub id: String,
+    pub percent: u8,
+    pub turn: Turn,
+    /// How much it still holds of what it held when it was new, in percent. `None` if it doesn't say.
+    pub health: Option<u8>,
+}
+
+/// What a battery does while the others do something else.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Turn {
+    /// The computer runs from it.
+    InUse,
+    /// Its turn comes when another one is empty, or full while they charge.
+    Waiting,
+    Charging,
+    /// As full as it gets, also if that is 80%.
+    Charged,
+    Empty,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ChargeLimit {
+    pub on: bool,
+    /// Where charging stops while it is on, in percent. Most of the time 80, but the computer or another system may have
+    /// set something else.
+    pub stops_at: u8,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,10 +92,20 @@ pub enum Level {
     Critical,
 }
 
-/// The battery. There is nothing to ask for, only something to look at.
+/// The batteries.
+#[async_trait::async_trait]
 pub trait Power: Send + Sync {
     /// What is known now, and a way to wait for the next change.
     fn state(&self) -> watch::Receiver<PowerState>;
+
+    /// Whether charging stops at [`ChargeLimit::stops_at`], for all batteries. Only the session manager calls this, because it
+    /// knows the profile and whether somebody wants them full this once.
+    async fn limit_charging(&self, on: bool) -> Result<()>;
+}
+
+/// Something that no computer can do with this version.
+fn not_here(what: &str) -> Error {
+    Error::Unavailable(format!("{what} isn't supported here."))
 }
 
 const SERVICE: &str = "org.freedesktop.UPower";
@@ -95,9 +149,14 @@ impl UPower {
     }
 }
 
+#[async_trait::async_trait]
 impl Power for UPower {
     fn state(&self) -> watch::Receiver<PowerState> {
         self.state.clone()
+    }
+
+    async fn limit_charging(&self, _on: bool) -> Result<()> {
+        Err(not_here("Charging less than fully"))
     }
 }
 
@@ -119,6 +178,10 @@ fn read(mirror: &Mirror) -> PowerState {
         available: true,
         plugged_in: !mirror.object(ROOT).flag(MANAGER, "OnBattery"),
         battery: battery(mirror.object(SUMMARY)),
+        // Nobody asks UPower for these yet.
+        batteries: Vec::new(),
+        charge_limit: None,
+        has_lid: false,
     }
 }
 
@@ -165,7 +228,7 @@ fn minutes(seconds: u64) -> Option<u32> {
     Some((minutes + step / 2) / step * step)
 }
 
-/// A computer that is plugged in and has no battery.
+/// A computer that is plugged in and has no battery, until somebody says otherwise. [`FakePower::laptop`] is one with two.
 #[derive(Debug)]
 pub struct FakePower {
     stage: Stage<PowerState>,
@@ -183,9 +246,66 @@ impl FakePower {
             stage: Stage::new(PowerState {
                 available: true,
                 plugged_in: true,
-                battery: None,
+                ..PowerState::default()
             }),
         }
+    }
+
+    /// The laptop in the approved pictures: two batteries, not plugged in, 62% and 3:10 hours left, and it can stop at 80%.
+    pub fn laptop() -> FakePower {
+        let power = FakePower::new();
+        let one = |id: &str, percent, turn, health| OneBattery {
+            id: id.into(),
+            percent,
+            turn,
+            health: Some(health),
+        };
+        power.set(PowerState {
+            available: true,
+            plugged_in: false,
+            battery: Some(Battery {
+                percent: 62,
+                charge: Charge::Discharging,
+                minutes: Some(190),
+                level: Level::Fine,
+            }),
+            batteries: vec![
+                one("BAT0", 80, Turn::Waiting, 91),
+                one("BAT1", 46, Turn::InUse, 74),
+            ],
+            charge_limit: Some(ChargeLimit {
+                on: false,
+                stops_at: 80,
+            }),
+            has_lid: true,
+        });
+        power
+    }
+
+    /// The computer of a virtual screen: [`laptop`](FakePower::laptop) if there is a file `laptop` in the folder `DOMA_STATE`
+    /// when the program starts, and otherwise one without a battery. A fixture can bring the file along, in
+    /// `home/.local/state/doma`.
+    pub fn pretend() -> FakePower {
+        let state = std::env::var_os("DOMA_STATE").map(std::path::PathBuf::from);
+        match state.is_some_and(|state| state.join("laptop").exists()) {
+            true => FakePower::laptop(),
+            false => FakePower::new(),
+        }
+    }
+
+    /// Everything at once.
+    pub fn set(&self, now: PowerState) {
+        self.stage.change(|state| *state = now);
+    }
+
+    /// Changes whatever a test needs.
+    pub fn change(&self, change: impl FnOnce(&mut PowerState)) {
+        self.stage.change(change);
+    }
+
+    /// What it was asked, such as `limit-charging:on`, and how it answers.
+    pub fn script(&self) -> &Script {
+        &self.stage.script
     }
 
     pub fn battery(&self, battery: Option<Battery>) {
@@ -202,9 +322,24 @@ impl FakePower {
     }
 }
 
+#[async_trait::async_trait]
 impl Power for FakePower {
     fn state(&self) -> watch::Receiver<PowerState> {
         self.stage.state.subscribe()
+    }
+
+    async fn limit_charging(&self, on: bool) -> Result<()> {
+        let word = if on { "on" } else { "off" };
+        self.stage.turn(format!("limit-charging:{word}")).await?;
+        if self.stage.state.borrow().charge_limit.is_none() {
+            return Err(not_here("Charging less than fully"));
+        }
+        self.stage.change(|state| {
+            if let Some(limit) = &mut state.charge_limit {
+                limit.on = on;
+            }
+        });
+        Ok(())
     }
 }
 

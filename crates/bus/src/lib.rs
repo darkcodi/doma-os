@@ -294,6 +294,19 @@ pub trait Session {
     /// `restart`, `shut-down`, `sleep` or `sign-out`. If a program asks to wait, the error names it, and the same word with
     /// `-anyway`, such as `restart-anyway`, doesn't ask.
     fn leave(&self, how: &str) -> zbus::Result<()>;
+    /// Shows the screen saver of the profile on all displays now, until somebody touches the computer. Asks for no password.
+    fn preview_screen_saver(&self) -> zbus::Result<()>;
+    /// What counts for power now. Returns [`types::PowerNow`].
+    fn power(&self) -> zbus::Result<String>;
+    /// **Save power now**, or not any longer. Changes nothing in the profile.
+    fn save_power(&self, on: bool) -> zbus::Result<()>;
+    /// Charges the batteries fully this once, although `power.stop-charging-at-80` is on, or stops at 80% again.
+    fn charge_fully(&self, on: bool) -> zbus::Result<()>;
+    /// The computer stays on although its battery is nearly empty. For the other button there is `leave`.
+    fn stay_on(&self) -> zbus::Result<()>;
+    /// [`Session::power`] has something new.
+    #[zbus(signal)]
+    fn power_changed(&self) -> zbus::Result<()>;
     /// `part` is a [`types::Part`].
     #[zbus(signal)]
     fn part_changed(&self, part: String) -> zbus::Result<()>;

@@ -13,6 +13,7 @@
 //! | [`backlight::Backlight`] | The kernel and logind | [`backlight::FakeBacklight`] |
 //! | [`keyboard_light::KeyboardLight`] | The kernel and logind | [`keyboard_light::FakeKeyboardLight`] |
 //! | [`power::Power`] | UPower | [`power::FakePower`] |
+//! | [`power::PowerControl`] | The session manager | [`power::FakePowerControl`] |
 //! | [`drives::Drives`] | UDisks | [`drives::FakeDrives`] |
 //! | [`region::Region`] | Files in `/etc` and timedated | [`region::FakeRegion`] |
 //! | [`tailscale::Tailscale`] | tailscaled | [`tailscale::FakeTailscale`] |
