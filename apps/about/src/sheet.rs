@@ -21,7 +21,8 @@ pub fn view(about: &About, beside: &Beside, cx: &ViewCx) -> View {
         Tab::Advanced => advanced(about),
     };
     // Without the service, most of it is empty. Every tab says why.
-    let page = column([page.grow()].into_iter().chain(trouble_line(about)));
+    let trouble = trouble_line(about).map(|line| line.margins(10.0, 0.0, 0.0, 0.0));
+    let page = column([page.grow()].into_iter().chain(trouble));
     sheet(
         ids::TABS,
         at.unwrap_or_default(),
@@ -213,14 +214,41 @@ fn updates(about: &About, cx: &ViewCx) -> View {
 }
 
 fn advanced(about: &About) -> View {
-    group(
-        "about.system-profile",
-        "System profile",
-        [
-            paragraph(
-                "Everything you have set up is in your profile. This version of it is running:",
-            ),
-            profile_line(about).margins(4.0, 0.0, 0.0, 0.0),
-        ],
-    )
+    let recovery = "For an earlier version, press Space while Starting Doma shows. The recovery key opens your \
+                    passwords if this computer is lost.";
+    let problems = "What the system, Doma and your apps have written down.";
+    column([
+        leads_to(
+            ("about.profile-group", "Your profile", "history"),
+            [
+                paragraph("This version of your profile is running:"),
+                profile_line(about),
+            ],
+            button(ids::HISTORY, "History…"),
+        ),
+        leads_to(
+            ("about.recovery-group", "Startup and Recovery", "key"),
+            [paragraph(recovery)],
+            button(ids::RECOVERY_KEY, "Recovery key…"),
+        )
+        .margins(15.0, 0.0, 0.0, 0.0),
+        leads_to(
+            ("about.problems-group", "Problems", "events"),
+            [paragraph(problems)],
+            button(ids::EVENTS, "Event Viewer…"),
+        )
+        .margins(15.0, 0.0, 0.0, 0.0),
+    ])
+}
+
+/// A group with a picture, some words, and the button to the window that has the rest.
+fn leads_to<const N: usize>(
+    (id, title, picture): (&str, &str, &str),
+    words: [View; N],
+    more: View,
+) -> View {
+    let more = buttons([more]).margins(5.0, 0.0, 0.0, 0.0);
+    let words = column(words.into_iter().chain([more])).grow();
+    let picture = icon(picture, 32.0).align_self(Align::Start).rigid();
+    group(id, title, [row([picture, words]).gap(12.0)])
 }

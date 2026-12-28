@@ -681,7 +681,7 @@ System Properties says what this computer is and what runs on it. It is a sheet 
 | Computer name | The name in your profile and the one on the network. A new one goes into the field, and **Rename** takes it |
 | Hardware | What is built in: disks and what is free on them, displays, network, sound, and how much a battery still holds of what it held when it was new. **Device Manager…** shows the rest |
 | Updates | [Where Doma comes from](INSTALLER.md#where-doma-comes-from), and what is newer |
-| Advanced | The version of your profile that runs |
+| Advanced | A group with a button each. **Your profile** has the version that runs, with its commit, and **History…**. **Startup and Recovery** says how to start an [earlier version](#before-the-start) and what the [recovery key](SECURITY.md#secrets) is for, and **Recovery key…** leads to where it is made or typed in. **Problems** has **Event Viewer…** |
 
 A line that nobody knows anything for isn't there. All of this is read once, when the window opens.
 

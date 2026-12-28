@@ -14,6 +14,8 @@ use std::collections::BTreeMap;
 pub struct Fake {
     pub setup: Setup,
     pub status: Status,
+    /// The version of the profile that runs, if it is committed.
+    pub profile: Option<Version>,
     pub folders: BTreeMap<String, Vec<Entry>>,
     pub opened: BTreeMap<String, Opened>,
     /// What checking the build of an opened profile leads to.
@@ -95,6 +97,15 @@ impl Default for Fake {
                 computers: vec!["desktop".into()],
                 ..Status::default()
             },
+            profile: Some(Version {
+                id: "176c0b7f31aa".into(),
+                message: "Set up my animation studio".into(),
+                computer: "desktop".into(),
+                time: "2026-12-24T13:58:00+01:00".into(),
+                current: true,
+                reach: Reach::RightAway,
+                local: false,
+            }),
             folders: [
                 (
                     "~".into(),
@@ -229,15 +240,7 @@ impl Fake {
                 official_build: doma_profile::is_official_build(&self.setup.build),
                 build_revision: Some("4f1c9e2a77d0".into()),
                 build_time: Some("2026-12-20T17:40:00+01:00".into()),
-                profile: Some(Version {
-                    id: "176c0b7f31aa".into(),
-                    message: "Set up my animation studio".into(),
-                    computer: "desktop".into(),
-                    time: "2026-12-24T13:58:00+01:00".into(),
-                    current: true,
-                    reach: Reach::RightAway,
-                    local: false,
-                }),
+                profile: self.profile.clone(),
             }),
             Ask::Job(id) => {
                 let job = self.jobs.iter().find(|j| j.id == *id);

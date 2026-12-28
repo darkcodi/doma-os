@@ -25,10 +25,18 @@ fn laptop() -> doma_hardware::Machine {
 }
 
 fn start_with(fake: Fake, offers: offers::StandIn, args: &[&str]) -> (App, StandIn) {
+    start_all(1.0, fake, offers, args)
+}
+
+fn start_at(scale: f32, fake: Fake, args: &[&str]) -> (App, StandIn) {
+    start_all(scale, fake, offers::StandIn::default(), args)
+}
+
+fn start_all(scale: f32, fake: Fake, offers: offers::StandIn, args: &[&str]) -> (App, StandIn) {
     let service = StandIn::new(fake);
     let theirs = service.clone();
     let args = args.iter().map(|a| a.to_string()).collect();
-    let mut app = Harness::with(APP, 1.0, Value::Null, args, move |start, cx| {
+    let mut app = Harness::with(APP, scale, Value::Null, args, move |start, cx| {
         let link = Link::to_a_stand_in(theirs.clone(), cx, Msg::Back);
         let offers = Offers::Fake(offers.clone());
         AboutApp::with(link, offers, laptop, start, cx)
@@ -168,12 +176,98 @@ fn system_properties_say_what_this_computer_is() {
     assert_eq!(build, expected);
     click(&mut app, "about.tab.advanced");
     picture(&mut app, "system-advanced");
-    assert_eq!(app.node("about.profile-revision").name, "176c0b7");
     app.press("Escape");
     app.wait();
     assert!(app.windows().is_empty());
 }
 
+const ADVANCED: &str = "doma:system/advanced";
+
+/// What the three buttons of the tab Advanced open.
+fn windows_behind_advanced() -> [(&'static str, Ask); 3] {
+    let show = |app: &str, what: &[&str]| Ask::Show {
+        app: app.into(),
+        what: what.iter().map(|what| what.to_string()).collect(),
+    };
+    [
+        ("about.history", show("history", &[])),
+        (
+            "about.recovery-key",
+            show("settings", &["doma:settings/users/recovery-key"]),
+        ),
+        ("about.event-viewer", show("events", &[])),
+    ]
+}
+
+#[test]
+fn advanced_leads_to_history_the_recovery_key_and_the_event_viewer() {
+    for scale in [1.0, 1.5, 2.0] {
+        let (mut app, service) = start_at(scale, Fake::default(), &[ADVANCED]);
+        picture(&mut app, &format!("advanced-{scale}"));
+        assert_eq!(
+            names(&app, &["about.profile", "about.profile-revision"]),
+            ["Set up my animation studio", "176c0b7"]
+        );
+        for (button, asked) in windows_behind_advanced() {
+            click(&mut app, button);
+            assert_eq!(service.with(|f| f.done.pop()), Some(asked), "{button}");
+        }
+        assert!(!app.has("about.trouble"));
+    }
+}
+
+#[test]
+fn the_keyboard_alone_gets_to_everything_on_advanced() {
+    let (mut app, service) = start(Fake::default(), &[ADVANCED]);
+    // The five tabs come first.
+    (0..5).for_each(|_| app.press("Tab"));
+    assert!(app.node("about.tab.advanced").focused);
+    for (button, asked) in windows_behind_advanced() {
+        app.press("Tab");
+        assert!(app.node(button).focused, "{button} comes next");
+        app.press("Space");
+        app.wait();
+        assert_eq!(service.with(|f| f.done.pop()), Some(asked), "{button}");
+    }
+}
+
+#[test]
+fn a_window_behind_advanced_that_cant_be_opened_says_so() {
+    for (button, _) in windows_behind_advanced() {
+        let mut fake = Fake::default();
+        let text = "Event Viewer doesn’t start.";
+        fake.refuse.push(("Show", Failure::new(Code::Failed, text)));
+        let (mut app, _) = start(fake, &[ADVANCED]);
+        click(&mut app, button);
+        picture(&mut app, "advanced-trouble");
+        assert_eq!(app.node("about.trouble").name, text, "{button}");
+    }
+}
+
+#[test]
+fn a_profile_without_a_commit_and_one_with_a_very_long_message() {
+    let fake = Fake {
+        profile: None,
+        ..Fake::default()
+    };
+    let (mut app, _) = start(fake, &[ADVANCED]);
+    picture(&mut app, "advanced-no-commit");
+    assert_eq!(app.node("about.profile").name, "Not committed yet");
+    assert!(!app.has("about.profile-revision"));
+
+    let mut fake = Fake::default();
+    let long = "Add Blender, printing and everything else that the studio needs ".repeat(5);
+    if let Some(version) = &mut fake.profile {
+        version.message = long;
+    }
+    let plain = start(Fake::default(), &[ADVANCED]).0;
+    let (mut app, _) = start(fake, &[ADVANCED]);
+    picture(&mut app, "advanced-long");
+    // The commit is still there to read, and the button stays where it is.
+    assert_eq!(app.node("about.profile-revision").name, "176c0b7");
+    let place = |app: &App| app.node("about.history").bounds;
+    assert_eq!(place(&app), place(&plain));
+}
 #[test]
 fn a_newer_doma_is_a_click_away() {
     let (mut app, _) = start_with(Fake::default(), offered(), &[]);

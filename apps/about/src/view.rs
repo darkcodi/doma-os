@@ -30,6 +30,9 @@ pub mod ids {
     pub const NAME: &str = "about.name";
     pub const RENAME: &str = "about.rename";
     pub const DEVICES: &str = "about.device-manager";
+    pub const HISTORY: &str = "about.history";
+    pub const RECOVERY_KEY: &str = "about.recovery-key";
+    pub const EVENTS: &str = "about.event-viewer";
 
     pub const OFFICIAL: &str = "origin.official";
     pub const MAIN: &str = "origin.main";

@@ -1,0 +1,66 @@
+# docs/DESIGN.md, "System Properties": the tab Advanced has a button each for History, the recovery key and Event Viewer. The
+# fixture has no recovery key yet, and the button leads to where one is made.
+schema = 1
+title = "Advanced in System Properties leads to History, the recovery key and Event Viewer"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["about", "doma:system/advanced"]
+wait-ready = true
+
+# The one commit that every fixture starts with.
+[[step]]
+do = "wait"
+target = { id = "about.profile" }
+until = { name = "Start" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "about.event-viewer" }
+
+[[step]]
+do = "wait"
+target = { window = "events", id = "events.line.0" }
+timeout-ms = 20000
+
+# It lies above the button for the next one.
+[[step]]
+do = "press"
+keys = "Alt+F4"
+
+[[step]]
+do = "wait"
+target = { window = "events", id = "events.line.0" }
+until = { gone = true }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { window = "about", id = "about.history" }
+
+[[step]]
+do = "wait"
+target = { window = "history", id = "history.version.0" }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Alt+F4"
+
+[[step]]
+do = "wait"
+target = { window = "history", id = "history.version.0" }
+until = { gone = true }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { window = "about", id = "about.recovery-key" }
+
+[[expect]]
+do = "wait"
+target = { window = "settings", id = "settings.users.recovery-key" }
+until = { name = "Make Recovery Key…" }
+timeout-ms = 20000

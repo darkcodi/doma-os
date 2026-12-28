@@ -133,7 +133,6 @@ None of these stops anybody, and none loses data by itself. They come next:
 - **A letter can repeat** if the computer is so busy that it notices late that the key is up. That was only seen in overloaded machines of the tests.
 - **Keep after restart** can take long while something large is copied, because it waits until the whole drive has written everything.
 - **The windows Open and Save** can be put onto half of the screen, like a window of their own.
-- **System Properties → Advanced** is nearly empty since Share is gone.
 
 ## What only the owner can check
 

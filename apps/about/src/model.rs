@@ -36,6 +36,8 @@ pub type Key = usize;
 
 /// The locked versions, as the list of differences calls them.
 const LOCK: &str = "lock";
+/// Where Control Panel makes a recovery key, and where one is typed in on a computer that can't open anything yet.
+const RECOVERY_KEY: &str = "doma:settings/users/recovery-key";
 /// Names of others are cut, or they could push everything else out of a sentence.
 const LONGEST: usize = 40;
 
@@ -65,6 +67,12 @@ pub enum Act {
     Rename,
     /// **Device Manager…**
     Devices,
+    /// **History…**
+    History,
+    /// **Recovery key…**
+    RecoveryKey,
+    /// **Event Viewer…**
+    Events,
 
     /// The address of the owner's repository.
     Address(String),
@@ -615,6 +623,9 @@ impl About {
             Act::Rename => self.rename(),
             Act::ForgetName => self.name = Naming::default(),
             Act::Devices => self.show("devices", None),
+            Act::History => self.show("history", None),
+            Act::RecoveryKey => self.show("settings", Some(RECOVERY_KEY.into())),
+            Act::Events => self.show("events", None),
 
             Act::Address(address) => {
                 if let Some(dialog) = &mut self.dialog
