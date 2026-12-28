@@ -71,6 +71,9 @@ pub enum What {
     Resized { width: f32, height: f32 },
     /// The window became the one with the keyboard, or stopped being it.
     Active(bool),
+    /// Ctrl, Alt, Shift or Super went down or was let go, and these are held now. Also what is held when the window gets the
+    /// keyboard. Only a window with [`WindowSpec::tells_held`](crate::WindowSpec::tells_held) says so.
+    Held(Mods),
     /// Somebody can see the window again, or nobody can any more: it was minimized, or the displays went dark. What only
     /// repeats to be looked at, such as a clock, waits until then, so that nothing wakes up for it.
     Shown(bool),

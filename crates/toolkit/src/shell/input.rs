@@ -410,6 +410,9 @@ impl KeyboardHandler for Shell {
             };
         }
         self.host.mods = mods;
+        if let Some(id) = self.keyboard_on {
+            self.host.holds(id, mods);
+        }
         self.host.set_keyboard(Keyboard {
             caps_lock: modifiers.caps_lock,
             layout,

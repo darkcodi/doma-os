@@ -710,6 +710,10 @@ impl<A: App> Harness<A> {
     /// Holds these keys from now on, whatever else is done.
     pub fn hold(&mut self, mods: Mods) {
         self.host.mods = mods;
+        if let Some(id) = self.active {
+            self.host.holds(id, mods);
+            self.settle();
+        }
     }
 
     /// Presses a button where the pointer is.

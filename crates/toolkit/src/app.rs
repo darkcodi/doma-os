@@ -178,6 +178,9 @@ pub struct WindowSpec {
     pub icon: Option<String>,
     /// It draws its own frame, on every desktop but Doma's. See [`own_frame`](fn@crate::own_frame).
     pub own_frame: bool,
+    /// Tells the app which of Ctrl, Alt, Shift and Super are held, as [`What::Held`](crate::What::Held). For what a key opens and
+    /// what goes away when it is let go.
+    pub tells_held: bool,
 }
 
 /// How large a window opens.
@@ -271,6 +274,7 @@ impl WindowSpec {
             of_another: None,
             icon: None,
             own_frame: false,
+            tells_held: false,
         }
     }
 
@@ -346,6 +350,12 @@ impl WindowSpec {
             resizable: false,
             ..WindowSpec::new(key, "", 0.0, 0.0)
         }
+    }
+
+    /// Hears [`What::Held`](crate::What::Held).
+    pub fn tells_held(mut self) -> WindowSpec {
+        self.tells_held = true;
+        self
     }
 
     pub fn min_size(mut self, width: f32, height: f32) -> WindowSpec {

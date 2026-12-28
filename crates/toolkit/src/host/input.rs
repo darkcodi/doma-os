@@ -86,6 +86,16 @@ impl Host {
         }
     }
 
+    /// The keys that are held along with others are these now, and this window has the keyboard.
+    pub fn holds(&mut self, id: WinId, mods: Mods) {
+        self.mods = mods;
+        if let Some(at) = self.at(id)
+            && self.wins[at].spec.tells_held
+        {
+            self.tell(at, "", "", What::Held(mods));
+        }
+    }
+
     /// Somebody can see the window again, or nobody can any more.
     pub fn set_shown(&mut self, id: WinId, shown: bool) {
         if let Some(at) = self.at(id)
