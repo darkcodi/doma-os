@@ -173,6 +173,7 @@ pub fn open_app(name: &str) {
         "share",
         "calculator",
         "notepad",
+        "paint",
         "terminal",
         "viewer",
     ];
@@ -213,6 +214,8 @@ pub fn commit(message: &str) {
         .wait_until_succeeds_within(format!("{subject} | grep -Fx {}", quote(message)), PATIENCE);
     // Nothing is left to commit.
     shows("changes", id("changes.commit").is("disabled", true));
+    // In Doma 0.2.1, a window that closes before that has the same words the next time.
+    shows("changes", id("changes.message").is("value", ""));
     close("changes", id("changes.message"));
 }
 

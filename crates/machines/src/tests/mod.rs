@@ -32,6 +32,7 @@ mod power;
 mod power_button;
 mod power_cut;
 mod radios;
+mod real_update;
 mod replace;
 mod retry;
 mod root_reset;
@@ -71,6 +72,7 @@ pub const ALL: &[(&str, fn())] = tests! {
     power_button
     power_cut
     radios
+    real_update
     replace
     retry
     root_reset

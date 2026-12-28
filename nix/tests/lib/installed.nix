@@ -16,10 +16,29 @@
   revision ? null,
   # Only for the version it starts with.
   more ? { },
+  # The Doma that it starts with: its flake, what a test adds to its modules, the lock file of a system that is made with it,
+  # and what it is called in the profile. Without one, it is this source.
+  build ? null,
+  # Another Doma that the test leads to. What its versions are put together from is on the disk, too.
+  next ? null,
 }:
 let
   inherit (inputs.nixpkgs) lib;
-  build = "nix/tests/lib/build";
+
+  own =
+    if build != null then
+      build
+    else
+      {
+        flake = inputs.self;
+        modules = [ (import ./in-a-test.nix { inherit desktop; }) ];
+        lock = import ../../lock.nix {
+          inherit lib;
+          inherit (inputs) self;
+          through = "nix/tests/lib/build";
+        };
+        name = "1.0";
+      };
 
   setup = lib.recursiveUpdate (lib.importJSON ../../checks/setup.json) {
     name = "Installed";
@@ -44,25 +63,20 @@ let
     display = [ ];
   };
 
-  lock = builtins.fromJSON (
-    import ../../lock.nix {
-      inherit lib;
-      inherit (inputs) self;
-      through = build;
-    }
-  );
-
   systemWith =
-    changes: more:
+    build: changes: more:
     let
-      whole = lib.recursiveUpdate setup changes;
+      lock = builtins.fromJSON build.lock;
+      whole = lib.recursiveUpdate (setup // { build = build.name; }) changes;
       json = name: value: builtins.toFile name (builtins.toJSON value);
     in
-    (lib.nixosSystem {
+    (build.flake.inputs.nixpkgs.lib.nixosSystem {
       system = null;
       modules = [
-        inputs.self.nixosModules.default
-        (import ./in-a-test.nix { inherit desktop; })
+        build.flake.nixosModules.default
+      ]
+      ++ build.modules
+      ++ [
         {
           doma = {
             setup = whole;
@@ -89,11 +103,14 @@ let
 
   # Putting a version together takes tools that no running system has. They are taken from the plan of another version, with
   # another app and another service, so nothing that the test builds is there already.
-  other = systemWith {
-    software.apps = [ "hello" ];
-    services.bluetooth = true;
-  } { };
-  tools =
+  other =
+    build:
+    systemWith build {
+      software.apps = [ "hello" ];
+      services.bluetooth = true;
+    } { };
+  toolsOf =
+    other:
     map (thing: thing.inputDerivation) (
       [
         other.system.build.toplevel
@@ -109,9 +126,18 @@ let
       package: map (output: package.${output}) (package.meta.outputsToInstall or [ "out" ])
     ) other.environment.systemPackages;
 
-  installed = systemWith { } {
+  installed = systemWith own { } {
     imports = [ more ];
-    system.extraDependencies = tools ++ lib.concatMap (name: pkgs.${name}.all) apps;
+    system.extraDependencies =
+      toolsOf (other own)
+      ++ lib.optionals (next != null) (
+        toolsOf (other next)
+        ++ [
+          # Most of it is the same in the version that the test makes.
+          (systemWith next { } { }).system.build.toplevel
+        ]
+      )
+      ++ lib.concatMap (name: pkgs.${name}.all) apps;
     doma.virtual.size = "24G";
   };
 in

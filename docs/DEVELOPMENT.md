@@ -130,6 +130,13 @@ gh release create v0.2.0 doma.iso doma.iso.sha256 try-doma.sh --title "Doma OS 0
 gh release edit v0.2.0 --notes-file docs/releases/v0.2.0.md        # When the text has changed
 ```
 
+**Then name the release in `nix/released.nix`,** and commit that. It is one line, and the test of a [real update](TESTING.md#acceptance-tests) starts with this version from then on. This prints the line, once the tag is on GitHub and the programs are in `programs-releases`:
+
+```sh
+tests/nix.sh flake prefetch --json github:darkcodi/doma-os/v0.2.2 |
+  jq --raw-output '"\"github:darkcodi/doma-os/\(.locked.rev)?narHash=\(.hash | @uri)\""'
+```
+
 `cargo test -p doma-fakes --test release_pages` looks whether all pictures are there and small enough, and whether **In short** has its form.
 
 ### In short
