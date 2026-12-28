@@ -106,8 +106,8 @@ New questions go here, with a recommendation and the milestone that needs an ans
 | **Changes leave the build step by step:** first apps, then services, then the settings that are built into the system. NixOS stays meanwhile, and only after that Doma decides whether it still needs it. The owner agreed on 27 December 2026 | [Fast changes](FAST_CHANGES.md) |
 | **Packages come from nixpkgs, also if Doma leaves NixOS one day.** Doma never builds and patches all of them itself. The owner said so on 27 December 2026 | [Fast changes](FAST_CHANGES.md#4-does-doma-still-need-nixos) |
 | Doma gets an app layer of its own and doesn't use Nami or NamiOS. The owner agreed on 27 December 2026 | [Fast changes](FAST_CHANGES.md#what-else-was-considered) |
-| **With the app layer, an installed app is there at once,** without **Activate**. The owner decided it on 27 December 2026 | [Fast changes](FAST_CHANGES.md#1-apps-get-a-layer-of-their-own) |
-| **Each commit is an entry in the boot menu, with its system, its apps and its settings.** Installing an app, removing one and changing a setting, such as the wallpaper, are changes, and one commit can hold many of them. Starting an entry leads to the same place as going to that version in History. The owner decided it on 27 December 2026 | [Fast changes](FAST_CHANGES.md#a-commit-is-an-entry-in-the-boot-menu) |
+| **With the app layer, an installed app is there at once,** without **Activate**. The owner decided it on 27 December 2026 | [Architecture](ARCHITECTURE.md#the-app-layer) |
+| **Each commit is an entry in the boot menu, with its system, its apps and its settings.** Installing an app, removing one and changing a setting, such as the wallpaper, are changes, and one commit can hold many of them. Starting an entry leads to the same place as going to that version in History. The owner decided it on 27 December 2026 | [Architecture](ARCHITECTURE.md#from-the-menu-before-the-start) |
 | **Apps come from nixpkgs, then from Flathub, then from downloaded files.** Not from the AUR and not from Homebrew. The owner agreed on 27 December 2026 | [App isolation](APP_ISOLATION.md#where-apps-come-from) |
 | **Downloads and apps from Flathub are isolated from the first day.** Apps from nixpkgs follow once the question at the first touch has proved itself. The owner agreed on 27 December 2026 | [App isolation](APP_ISOLATION.md) |
 | **Doma's programs keep the libraries they were made with,** also when the owner's packages are newer. So nobody has to compile Doma after an update. The owner decided it on 26 December 2026 | [Architecture](ARCHITECTURE.md#finished-programs) |
@@ -116,7 +116,7 @@ New questions go here, with a recommendation and the milestone that needs an ans
 | **An update can be stopped** until it is in the profile, and then everything is as before. The owner wished for it on 26 December 2026 | [Design](DESIGN.md#doma-update) |
 | Where every byte costs, nothing happens without a click | [Architecture](ARCHITECTURE.md#what-a-check-for-updates-asks) |
 | A profile is TOML and holds no code. One Rust service checks and edits it for the GUI and the command line, and Doma generates the Nix code that reads it | [Below](#no-code-in-a-profile) |
-| Everything you set up is in the profile. Only what has to be installed goes through a build. Small settings, such as the wallpaper, shortcuts and kept folders, are read straight from the file | [Below](#small-settings-skip-the-build) |
+| Everything you set up is in the profile. Only what is a part of the system goes through a build. Small settings, such as the wallpaper, shortcuts and kept folders, are read straight from the file | [Below](#small-settings-skip-the-build) |
 | One profile can hold several computers. They have everything in common by default, and each can have its own apps, settings and overrides. Whoever wants to keep computers apart gives each a repository of its own | [Profiles](PROFILES.md#several-computers) |
 | Installing an app asks which of the owner's computers should have it | [Design](DESIGN.md#software) |
 | Changes from another computer arrive when the owner chooses **Get changes**. If both changed the same setting, Doma asks | [Architecture](ARCHITECTURE.md#getting-changes-from-your-other-computers) |
@@ -198,16 +198,18 @@ Everything you set up is in the profile. It takes effect in one of two ways:
 
 | | Through a [build](ARCHITECTURE.md#what-goes-through-a-build) | Straight from the file |
 | --- | --- | --- |
-| Which settings | Apps, services, drivers, the kernel, your account and stored passwords | Wallpaper, shortcuts, night light, display layout, kept folders, files in the repository, and how long earlier versions stay |
-| Why | Something has to be installed or set up | Doma only has to know the value |
+| Which settings | Services, drivers, the kernel, your account and stored passwords | Wallpaper, shortcuts, night light, display layout, kept folders, files in the repository, and how long earlier versions stay |
+| Why | Something in the system has to be set up | Doma only has to know the value |
 | When it shows | Once the build is done and you activate it | At once |
+
+Apps went through a build, too, until the [app layer](ARCHITECTURE.md#the-app-layer) came. They have a way of their own now: Nix makes a set of them, but no system.
 
 Nix could have handled the small settings too. That would have been less code, because [Impermanence](https://github.com/nix-community/impermanence) can mount kept folders. Two things spoke against it:
 
 - **Every small change would start a build.** Nix reuses whatever stays the same, but it has to read the whole configuration again each time. One user [measured about 12 seconds](https://discourse.nixos.org/t/nixos-rebuild-switch-takes-10-seconds/46462) for a small change.
 - **An older system wouldn't know about folders you kept later.** Boot one after a bad update, and such a folder would look empty.
 
-**The catch:** a system alone doesn't know which wallpaper belongs to it. So an entry in the boot menu names a [commit](FAST_CHANGES.md#a-commit-is-an-entry-in-the-boot-menu), and Doma puts the settings of that commit in place when the computer starts. And the program that mounts kept folders, the [folder helper](ARCHITECTURE.md#the-pieces), is Doma's own. It runs as root and works from a list the user can edit, so it must check every path.
+**The catch:** a system alone doesn't know which wallpaper belongs to it. So an entry in the boot menu names a commit, and Doma [puts the settings of that commit in place](ARCHITECTURE.md#from-the-menu-before-the-start) when the computer starts. And the program that mounts kept folders, the [folder helper](ARCHITECTURE.md#the-pieces), is Doma's own. It runs as root and works from a list the user can edit, so it must check every path.
 
 ### How the root is reset
 
@@ -298,11 +300,19 @@ These details needed a first value before anyone could write code. Nobody has re
 | The `doma` commands and their options | [Development](DEVELOPMENT.md#the-commands) |
 | How third-party apps are tested, and how cases and fixtures are stored | [Testing](TESTING.md#what-gets-tested) |
 | The numbers in the performance budgets | [Performance](PERFORMANCE.md#budgets) |
-| How the app layer works inside, that it needs no root, and 3 seconds from **Install** to an app that can be opened | [Fast changes](FAST_CHANGES.md#1-apps-get-a-layer-of-their-own) |
+| How the app layer works inside: one set for all apps, one link that you own, a maker in each system, and a job for each app | [Architecture](ARCHITECTURE.md#the-app-layer) |
+| Which apps stay a part of the system, and that Software says so with a sentence of its own | [Architecture](ARCHITECTURE.md#apps-that-need-a-part-of-the-system) |
+| That a new app comes at the version of the running system while an update waits, and that an app that can't be had for the new one keeps **Activate** from switching | [Architecture](ARCHITECTURE.md#which-version-an-app-has) |
+| How long a set of apps stays on the disk | [Architecture](ARCHITECTURE.md#how-long-a-set-stays) |
+| That a program from outside Doma has to ask before an app comes or goes, and that an edit by hand doesn't | [Security](SECURITY.md#who-may-install-an-app) |
+| 3 seconds from **Install** to an app that can be opened | [Performance](PERFORMANCE.md#budgets) |
+| The words that came with the app layer | [Design](DESIGN.md#words-on-screen) |
 | How services and the remaining settings work without a build | [Fast changes](FAST_CHANGES.md#2-services-become-plain-switches) |
-| That uncommitted changes have one entry of their own in the boot menu, how long a commit stays in there, and what happens if its settings can't be put in place | [Fast changes](FAST_CHANGES.md#a-commit-is-an-entry-in-the-boot-menu) |
+| That uncommitted changes have one entry of their own in the boot menu, which commits have none, and that the next start leads to the chosen version, too, once somebody has signed in | [Architecture](ARCHITECTURE.md#from-the-menu-before-the-start) |
+| That an earlier Wi-Fi password or keyboard counts until then | [Architecture](ARCHITECTURE.md#from-the-menu-before-the-start) |
+| What happens if a chosen version can't be reached. The computer starts in any case | [Architecture](ARCHITECTURE.md#when-something-fails) |
 | How app isolation works: a home folder for each app, and the question at the first touch | [App isolation](APP_ISOLATION.md) |
-| Acceptance tests 14 to 30 | [Testing](TESTING.md#proposed-additions) |
+| Acceptance tests 14 to 32 | [Testing](TESTING.md#proposed-additions) |
 | What follows the design in milestone 0, and the order from milestone 4 on | [Roadmap](ROADMAP.md#the-milestones) |
 
 ## To evaluate

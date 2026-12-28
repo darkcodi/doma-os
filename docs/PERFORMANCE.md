@@ -13,6 +13,7 @@ These hold on both of the [first computers](DECISIONS.md#the-first-computers) wi
 | Scrolling, dragging, resizing | Every frame is ready in time: within 8.3 ms on the PC at 120 Hz, and within 16.7 ms on the laptop at 60 Hz. Doma uses at most half of that |
 | A key or a click | Shows in the next frame, or the one after |
 | Opening one of Doma's apps again | 100 ms until its window has content |
+| Installing an app whose files are on the disk already | 3 seconds from the click on **Install** until it can be opened |
 | Memory the compositor keeps for itself | 50 MiB with one display |
 | Memory one of Doma's apps keeps for itself | 20 MiB at rest |
 | All of Doma's own programs after sign-in | 200 MiB |
@@ -52,13 +53,45 @@ Whether an app still answers is only asked after a click or a key: one short mes
 
 ## The expensive neighbor
 
-Doma has one cost that other desktops don't: Nix. At rest it costs next to nothing, because its service starts on demand. But when you install an app or update the system, Nix first works out what to build. In [one measurement](https://discourse.nixos.org/t/nix-eats-more-than-1-5-gib-ram-during-updates/79052/5), that took 4.6 seconds and over 800 MiB for a system with GNOME, four times the budget for all of Doma's own programs. For Doma itself, it was [about 10 seconds of processor time](FAST_CHANGES.md#what-is-slow) on 27 December 2026. [Fast changes](FAST_CHANGES.md) is the plan to avoid that. Until then, Nix is kept at a distance:
+Doma has one cost that other desktops don't: Nix. At rest it costs next to nothing, because its service starts on demand. But when you turn on a service or update the system, Nix first works out what to build. In [one measurement](https://discourse.nixos.org/t/nix-eats-more-than-1-5-gib-ram-during-updates/79052/5), that took 4.6 seconds and over 800 MiB for a system with GNOME, four times the budget for all of Doma's own programs. For Doma itself, it was [about 10 seconds of processor time](FAST_CHANGES.md#what-is-slow) on 27 December 2026. [Fast changes](FAST_CHANGES.md) is the plan to avoid that, and apps have come first. Meanwhile, Nix is kept at a distance:
 
 - **Most clicks never reach it.** Settings that need no build are [read from the profile](ARCHITECTURE.md#what-goes-through-a-build).
-- **It runs in the background,** with the lowest priority and a memory limit. The desktop keeps its budgets while a build runs.
-- **Changes share a build.** Install three apps in a row, and they are built together.
+- **An app needs only a small part of it,** see [below](#what-an-app-costs).
+- **A build runs in the background,** with the lowest priority and a memory limit. The desktop keeps its budgets meanwhile.
+- **Changes share a build.** Turn on three services in a row, and they are built together.
 - **Nothing is worked out twice.** Doma remembers which system a snapshot leads to, so [History](DESIGN.md#history) reaches a version that is still on the disk without asking Nix. The activation helper makes its own check while the build runs, so **Activate** doesn't have to wait for it.
 - **The memory is back within seconds.** Nix normally [holds on to it](https://github.com/NixOS/nix/issues/5200) until every download and build has finished. Doma works out a change in a program of its own, which ends before the building starts.
+
+### What an app costs
+
+Nix works out the [set of apps](ARCHITECTURE.md#the-app-layer) and not the system. These are seconds of a processor, measured on 27 December 2026:
+
+| What | Processor time |
+| --- | --- |
+| A set with 7 apps, worked out from nothing | 3.1 to 3.7 s |
+| A set with 20 apps, worked out from nothing | 3.5 s |
+| One more app | 1.0 to 1.6 s |
+
+- **What the present set says isn't worked out again.** It has a list of what each of its apps consists of, and the next set takes that over. This is where most of the time goes away.
+- **Somebody waits for it.** So working out a set has the priority of any other program, and not that of a build. The memory limit is the same.
+- **Many at once are worked out hardly more than once each.** An app whose turn it is takes along those that have arrived meanwhile.
+- **Before the link moves, everything has to be on the disk.** On a virtual screen, where a stand-in replaces Nix, the way from the click to the window took 0.1 seconds. While others compiled on the same computer, it took 1 to 2, and most of that was the wait for the disk.
+
+The whole way from the click was measured in a virtual machine with 2 processors, while others compiled on the same computer. The app was a terminal, with its files on the disk already in place of a download:
+
+| When | Until it was installed | Until its window was there |
+| --- | --- | --- |
+| Version 0.2.1, at rest, with one more click on **Activate** | 30.9 s | About 33 s |
+| Version 0.2.1, on a busy computer | 42 to 82 s | |
+| The first app, 18 seconds after the start | 5.6 s | 7.2 s |
+| One more beside 19 others, 18 seconds after the start | 6.9 s | 8.7 s |
+| The same, once Nix has been used since the start | TIMES | TIMES |
+
+- **So right after a start, it is still above the budget.** 4.5 of the 5.6 seconds went into working out the set, and only 1.1 of them were a processor. The rest was reading nixpkgs from the disk for the first time.
+- **The test is a part of these times.** Each click takes about 0.3 seconds, and opening the Start menu and the app about 1.5.
+- **19 apps at once,** from one edit by hand, took 68 seconds.
+
+`vm-switch` measures all of that again. Nobody has measured it on a real computer.
 
 ## How it is measured
 
@@ -83,7 +116,8 @@ These get a budget with their first measurement.
 | What | Measured from |
 | --- | --- |
 | From sign-in to a usable desktop | M4 |
-| From **Install** to **Activate** | M5 |
+| From **Install** to an app that is open, on a real computer | M11 |
+| From a click on a service to **Activate** | M5 |
 | From **Try** to a running preview, and the memory it needs | M6 |
 | Battery life, at rest and while playing a video | M7 |
 | The size of a bootable image | M8 |

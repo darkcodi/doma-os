@@ -1,12 +1,12 @@
 # Fast changes
 
-Installing an app should take as long as its download, and not longer. Today, every app goes through a [build](ARCHITECTURE.md#what-goes-through-a-build) of the whole system. This page is the plan to change that, in four steps. The owner agreed to it on 27 December 2026.
+A change should take effect as soon as what it needs is there, and not wait for a [build](ARCHITECTURE.md#what-goes-through-a-build) of the whole system. This page is the plan for that, in four steps. The owner agreed to it on 27 December 2026.
 
-**None of it is built yet.** The steps are settled. How each of them works inside is [proposed](DECISIONS.md#filled-in-by-these-docs), and a prototype may show a better way. Only the last step is still [open](DECISIONS.md#open).
+**The first step is built, for apps.** Services and the settings that are built into the system still go through a build. The steps are settled. How each of them works inside is [proposed](DECISIONS.md#filled-in-by-these-docs), and a prototype may show a better way. Only the last step is still [open](DECISIONS.md#open).
 
 ## What is slow
 
-Before a build, Nix works out what the system consists of. It reads the whole configuration for that, even if a single app is new. These numbers are from 27 December 2026:
+Before a build, Nix works out what the system consists of. It reads the whole configuration for that, however small the change is. These numbers are from 27 December 2026, when apps were still a part of the system:
 
 | What | Processor time | Until it was done |
 | --- | --- | --- |
@@ -16,7 +16,7 @@ Before a build, Nix works out what the system consists of. It reads the whole co
 
 - **One more app changes 13 small build steps** out of about 10,900.
 - **The computer was busy** with other work, so the processor time says more than the right column.
-- **Building and activating come on top.** Nobody has measured the whole way from **Install** to an app that runs.
+- **Building and activating come on top.** In a virtual machine, the whole way from **Install** to a window took [about 33 seconds](PERFORMANCE.md#what-an-app-costs). Since step 1, it takes about 7.
 
 It was measured with Nix 2.36.1 in the container of `tests/nix.sh`, with the profile in `nix/checks/folders/amber`.
 
@@ -33,51 +33,21 @@ The first three are worth doing whatever comes out of the fourth. Each moves som
 
 ### 1. Apps get a layer of their own
 
-The apps leave the system and get a place beside it, the **app layer**.
+**Built.** The apps have left the system and are beside it, in the [app layer](ARCHITECTURE.md#the-app-layer). The profile, its format and other computers don't notice anything.
 
-1. **Install** writes the app into `doma.toml`, as it does today. `flake.lock` still says which version that is. So the profile, its format and other computers don't notice anything.
-2. Doma asks Nix about the apps only, and Nix downloads and checks them.
-3. Doma puts links to all programs, menu entries and icons into one new folder, the **app set**.
-4. One link points to the current app set. Doma moves it, and the app is there at once, without **Activate**. Moving it back is the undo.
-
-If another program asks for an app, [the prompt](SECURITY.md#no-passwords-after-sign-in) still comes first.
-
-What helps:
-
-- **Try** already [gets a single app](DESIGN.md#software) without building a system (`services/profile-service/src/others/try_app.rs`).
-- Every part of Doma finds apps through `PATH` and `XDG_DATA_DIRS`. The app layer is one more folder in there.
-- No part of it needs root. Everyone may have Nix fetch what a trusted cache has signed.
-
-What has to come along:
-
-| What | Why |
+| What the plan said | What it became |
 | --- | --- |
-| Lists of file types and icons | NixOS makes them for the whole system. Without them, no file opens in the new app |
-| [History](DESIGN.md#history) and the [menu before the start](DESIGN.md#before-the-start) | A version has its app set, too, see [below](#a-commit-is-an-entry-in-the-boot-menu) |
-| The clean start and clearing away | The link has to survive a restart, and Nix must not delete apps that it points to |
-| [Previews](ARCHITECTURE.md#trying-another-desktop), images and the installer | They take the apps out of the system today |
-| Apps that need a part of the system | Steam, and whatever brings a service, a driver rule or a question for the administrator. They still go through a build, and Software says so before |
+| Nix works out the apps only, and Doma moves one link to a new set of them | [The app layer](ARCHITECTURE.md#the-app-layer). Each system brings the maker of its sets, so nothing has to be worked out about the system |
+| An app is there without **Activate** | [Software](DESIGN.md#software) |
+| Another program has to ask first | [The prompt](SECURITY.md#who-may-install-an-app) comes before the download |
+| A version has its apps, too | [Going back and forth](ARCHITECTURE.md#going-back-and-forth) |
+| Each commit is an entry in the boot menu, with its system, its apps and its settings | [From the menu before the start](ARCHITECTURE.md#from-the-menu-before-the-start) |
+| Previews, images and the installer | [They have their apps in the system](ARCHITECTURE.md#systems-with-their-apps-inside) |
+| Apps that need a part of the system still go through a build | [About 300](ARCHITECTURE.md#apps-that-need-a-part-of-the-system), and Software says so before |
 
-#### A commit is an entry in the boot menu
+**Later:** working out one more app still takes [about a second](PERFORMANCE.md#what-an-app-costs). A catalog that knows the place of every app in advance would save that. The package list that nixpkgs publishes doesn't have these places, so Doma would have to make the catalog for each version of nixpkgs. Several versions of one app side by side need a list of old versions as well, and a test whether old apps run with newer graphics drivers.
 
-Installing an app is a change, and so is removing one or choosing another wallpaper. **Your changes** collects them. Each commit you make there becomes one entry in the boot menu, however many changes it holds.
-
-An entry stands for the whole version: its system, its apps and its settings. Starting it leads to the same place as [going there in History](ARCHITECTURE.md#going-back-and-forth), with the same exceptions: your files, the folders you keep, hardware settings and secrets [stay as they are](DESIGN.md#history).
-
-Until now, the boot menu has had an entry for each system, and settings such as the wallpaper stay as they are when you start an earlier one. So this is new:
-
-- **An entry names a commit,** and with it a system and an app set. Many commits share one system, and then also its kernel, so another entry takes hardly any space on the partition.
-- **The settings of the commit are put in place** before anyone signs in.
-
-These details are [proposed](DECISIONS.md#filled-in-by-these-docs):
-
-- **Changes that aren't committed have one entry of their own,** at the top, for as long as there are any. That is how you left the computer, and a start without a choice goes there. If you start another entry, they become a version of their own first, as in History.
-- **A commit stays in the menu** as long as its system and its apps are on the disk, which is 7 days unless you change it.
-- **If the settings can't be put in place,** the system and the apps of that version start all the same, and Doma says what is missing. A damaged profile must not keep a computer from starting.
-
-**Later:** a catalog that knows the place of every app in advance would save the remaining 1.5 seconds. The package list that nixpkgs publishes doesn't have these places, so Doma would have to make the catalog for each version of nixpkgs. Several versions of one app side by side need a list of old versions as well, and a test whether old apps run with newer graphics drivers.
-
-**Done when** an app that is already on the disk can be opened 3 seconds after the click on **Install** ([proposed](DECISIONS.md#filled-in-by-these-docs)), a power cut at any moment leaves either the old or the new app set, each commit starts from the boot menu with its own apps and settings, and a second computer gets exactly the same apps from the commit.
+**Done when** [tests 31 and 32](TESTING.md#proposed-additions) pass. [Status](STATUS.md#apps-without-a-build) says how far that is.
 
 ### 2. Services become plain switches
 

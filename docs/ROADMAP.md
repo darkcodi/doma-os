@@ -11,7 +11,7 @@ What gets built, in what order, and how we know each step is done. The milestone
 5. **Installation comes after all of that.** It needs everything else: a reviewed export, hardware support and secrets.
 6. **Then Doma has to reach people.** Whoever is curious today would need a USB drive and a program to write it. A demo in the browser and an app that you download and open take that away. With them comes the first public release.
 7. **Loose ends come last.** M10 gathers what the other milestones left open, so that nothing gets lost.
-8. **Fast changes don't wait for that.** M11 to M13 need nothing from M9 or M10. The prototype of the app layer can begin at once.
+8. **Fast changes don't wait for that.** M11 to M13 need nothing from M9 or M10, and M11 came before both were done.
 
 ```mermaid
 flowchart LR
@@ -48,7 +48,7 @@ M6 and M7 can be built in either order. Only previews on the graphics card and t
 | [M8: New laptop, same desktop](#m8-new-laptop-same-desktop) | Installer, bootable images and a complete move | Give Doma to anyone, or move to a new computer |
 | [M9: One click to Doma](#m9-one-click-to-doma) | A demo in the browser, an app for other Linux systems that starts Doma, and the first public release | Try Doma without a USB drive or a terminal |
 | [M10: Loose ends](#m10-loose-ends) | Everything the other milestones left open | Rely on Doma, without a list of exceptions |
-| [M11: Apps without a build](#m11-apps-without-a-build) | The app layer, beside the system | Install an app and open it seconds later |
+| [M11: Apps without a build](#m11-apps-without-a-build) | The app layer, beside the system, and a menu before the start with every commit | Install an app and open it seconds later |
 | [M12: One system for everybody](#m12-one-system-for-everybody) | A finished base system, and services and settings that need no build | Change anything without waiting for Nix |
 | [M13: Apps that ask](#m13-apps-that-ask) | Isolated apps, from more than one source | Try an app from the internet without giving it your files |
 
@@ -79,6 +79,7 @@ M6 and M7 can be built in either order. Only previews on the graphics card and t
 | 21 | Updates, secrets | M7 | |
 | 22 | Installer and images | M8 | M9: images of an official release |
 | 23 | App that starts Doma from another Linux | M9 | Later: Windows |
+| 24 | App layer, and an entry in the menu for each commit | M11 | M13: apps from more than one source |
 
 ## The milestones
 
@@ -253,15 +254,15 @@ Proof outside of virtual machines and stand-ins:
 
 ### M11: Apps without a build
 
-**Goal:** installing an app takes as long as its download. [Fast changes](FAST_CHANGES.md#1-apps-get-a-layer-of-their-own) describes how.
+**Goal:** installing an app takes as long as its download. It is the first of the [fast changes](FAST_CHANGES.md).
 
-1. A prototype of the app layer, on a virtual screen. It measures the time from the click on **Install** to the app's window, before and after.
-2. The app layer in the profile service, for installing, removing and updating, with History and the clean start. An app is there at once.
-3. [An entry in the boot menu for each commit](FAST_CHANGES.md#a-commit-is-an-entry-in-the-boot-menu), with its system, its apps and its settings.
-4. Previews, images and the installer take the apps from there.
-5. Apps that need a part of the system, such as Steam, still go through a build. Software says so before.
+1. [The app layer](ARCHITECTURE.md#the-app-layer) in the profile service, for installing, removing and updating, with History and the clean start. An app is there at once.
+2. [An entry in the boot menu for each commit](ARCHITECTURE.md#from-the-menu-before-the-start), with its system, its apps and its settings.
+3. Previews, images and the installer bring their apps along.
+4. Apps that need a part of the system, such as Steam, still go through a build. Software says so before.
+5. The time from the click on **Install** to the app's window, measured in a virtual machine and then on a real computer.
 
-**Done when** the [first step](FAST_CHANGES.md#1-apps-get-a-layer-of-their-own) is.
+**Done when** tests 31 and 32 pass, and 3, 14, 15, 22 and 29 pass again.
 
 ### M12: One system for everybody
 
@@ -304,7 +305,7 @@ Proof outside of virtual machines and stand-ins:
 | Your clicks become a commit | M1, M5 | 3 |
 | Rebuild from Git | M5 | 3 |
 | Bad update? Pick an earlier version in History | M5, M7 | 22, 23 |
-| If the update won't start at all, boot the last version that worked | M5 | 14, 15 |
+| If the update won't start at all, boot the last version that worked | M5, M11 | 14, 15, 32 |
 | A clean start at every boot | M4 | 2, 16 |
 | A desktop you can boot from a link | M6 | 5, 7 |
 | Nothing on their machine has changed | M6 | 5, 19, 27 |

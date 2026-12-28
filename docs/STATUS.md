@@ -1,6 +1,6 @@
 # Status
 
-What works on 26 December 2026, what doesn't, and what only the owner can try. This page says only what somebody has seen running.
+What works on 27 December 2026, what doesn't, and what only the owner can try. This page says only what somebody has seen running.
 
 **Doma runs in virtual machines, from the installer to the desktop, and since 26 December it is installed on the ThinkPad.** The installer was started out of another Linux, without a USB drive. The desktop comes up with a screen that is bright enough, and the keys for the volume and the brightness work. 0.1.0 asks for the passphrase of the disk on a plain console. The [screen of its own](DESIGN.md#unlocking-the-disk) came after that release, and so far only virtual machines have shown it (`vm-unlock`, `vm-install`). The first release is [0.1.0](https://github.com/darkcodi/doma-os/releases/tag/v0.1.0).
 
@@ -24,9 +24,34 @@ Profiles from before go on working. Old names in shortcuts, such as `open = "fil
 | Paint on a real computer | It was only used on virtual screens, with made-up movements of the pointer. Nobody has drawn with a real mouse or touchpad, pressed a real `Print`, or pasted a picture from it into Firefox |
 | An update from 0.1.0 to this version while windows are open | The compositor and the bar have other names for some parts |
 
+## Apps without a build
+
+Since 27 December 2026, [apps are beside the system](ARCHITECTURE.md#the-app-layer), and the menu before the start [has a line for each commit](ARCHITECTURE.md#from-the-menu-before-the-start). **No real computer has run any of it yet.** This is what virtual machines have shown, with the real Nix and the real helper:
+
+| What was seen | Repeated by |
+| --- | --- |
+| An app is installed with one click and opens. The system and the menu before the start stay as they were. It goes away again, and 19 come at once. A service still goes through a build | `vm-switch`, passes |
+| The README's example, up to a second computer with the very same set of apps | `vm-story`, passes |
+| Three commits, two of them with the same system. Each was chosen in the menu, and had its app, its wallpaper and its service after signing in. A start without a choice, **Return** and changes that weren't committed led to the right place | `vm-commits`. It hasn't passed as a whole. Its last part, an update that doesn't start, is open |
+| The power fails right after an app was installed, and the app is there and complete | `vm-apps`. It hasn't passed. Open are a power cut while an app is on its way, removing one without a network, and clearing away |
+| Two computers with one profile get their apps | `vm-two-computers`. It hasn't passed since |
+
+**It isn't as fast as it should be yet.** Right after a start, an app was installed [after 5.6 seconds](PERFORMANCE.md#what-an-app-costs), and the budget is 3.
+
+Virtual screens have shown the windows, with a stand-in for Nix. Of the 156 cases there, 154 passed on 27 December. `tasks.end` and `viewer.from-explorer` counted one wakeup more than they allow. The start of the computer, the notes about versions and everything that can go wrong with an app have tests of their own, also with stand-ins.
+
+**Nobody has tried:**
+
+- anything of it on the ThinkPad or the PC: the number of a version in the memory of a real firmware, a real download, a large app such as Blender, or a connection that costs
+- the update from 0.2.1, and going back to it and forth again, with real systems
+- Steam, or another app that needs a part of the system, with the real Nix
+- the installer, both images and a preview, with their apps in a set
+- an update of nixpkgs that waits for a restart, with apps installed meanwhile
+- `nix run .#check` as a whole
+
 ## What works
 
-- **The README's example.** Install an app, give it a shortcut, change the wallpaper, activate, commit and push. A second computer builds the same desktop from the commit. The app was a terminal, because Blender needs 4.8 GB.
+- **The README's example.** Install an app, give it a shortcut, change the wallpaper, commit and push. A second computer makes the same desktop from the commit. The app was a terminal, because Blender needs 4.8 GB.
 - **A clean start at every boot,** with kept folders that survive restarts and power cuts.
 - **Telling an official release from a fork.** The programs of 0.1.0 asked GitHub about it and called it official. They didn't fall for a profile with the same number and another commit.
 - **Choosing where Doma comes from** in System Properties: official releases, the main branch, a fork or a folder. On 26 December the ThinkPad went from 0.1.0 to the main branch that way, with finished programs from GitHub.
@@ -49,7 +74,7 @@ Two more tests failed now and then during the night, and nobody has found out wh
 
 ## The acceptance tests
 
-**Passes** means that everything in the [test](TESTING.md#acceptance-tests) was seen working, in a VM or on a virtual screen. The last column names the check that repeats it. Where there is none, somebody did it once by hand.
+**Passes** means that everything in the [test](TESTING.md#acceptance-tests) was seen working, in a VM or on a virtual screen. The last column names the check that repeats it. Where there is none, somebody did it once by hand. All but 3, 31 and 32 are from before [apps left the system](#apps-without-a-build).
 
 | Test | Result | What was seen, and what wasn't | Repeated by |
 | --- | --- | --- | --- |
@@ -83,6 +108,8 @@ Two more tests failed now and then during the night, and nobody has found out wh
 | 28. Everything comes along | In part | Files, SSH key and Wi-Fi password arrived. The signed-in app was a plain file, and no radio used the password | |
 | 29. One profile, two computers | Passes | | `vm-two-computers` |
 | 30. Files that follow you | Passes | | `vm-two-computers` |
+| 31. An app at once, or not at all | In part | It opens without a build, a second computer got the same set, and a power cut right afterwards took nothing away. It takes longer than it should, and a power cut while an app is on its way is open | `vm-switch`, `vm-story`, `vm-apps` |
+| 32. Each commit starts | In part | All of it was seen, but the test as a whole hasn't passed yet | `vm-commits` |
 
 ## The milestones
 
@@ -99,7 +126,7 @@ Two more tests failed now and then during the night, and nobody has found out wh
 | M8: New laptop, same desktop | Works in a VM. Tests 18, 20 and 28 are open in part |
 | M9: One click to Doma | The first release is out, and the switch from another Linux works, with a script (`vm-from-linux`). The rest isn't started |
 | M10: Loose ends | Not started. It gathers what is missing below |
-| M11: Apps without a build | Not started. How long Nix needs today [was measured](FAST_CHANGES.md#what-is-slow) |
+| M11: Apps without a build | Built, and [only tried in virtual machines](#apps-without-a-build). Tests 31 and 32 are open in part |
 | M12: One system for everybody | Not started |
 | M13: Apps that ask | Not started |
 
@@ -111,7 +138,7 @@ The first measurements, with a release build on a virtual screen of 5120 × 2160
 - **A real Git host.** Pushing and getting changes used local servers without a sign-in. The search for updates has asked the real GitHub and NixOS once and found nothing newer, so installing an update was only tried with a made-up internet.
 - **Final images.** The offline one, with Firefox and full compression, has 1.9 GB and is in the release. Nobody has installed it on a real computer yet.
 - **Other people's apps come at their versions.** Doma can't check whether that version of nixpkgs comes from NixOS, and the review says so.
-- **[An entry in the boot menu for each commit](FAST_CHANGES.md#a-commit-is-an-entry-in-the-boot-menu).** Today there is one for each system. A commit that only changes the wallpaper has none, and starting an earlier entry leaves the settings as they are.
+- **[The speed of an app right after a start](#apps-without-a-build),** and the rest of the tests for the app layer.
 - **Previews:** the clipboard, sound, USB and graphics card weren't tried, and no app can be installed in one.
 - **Showing an agent one of your live windows.** An agent in its sandbox can't ask for one, so the time limit that [Security](SECURITY.md#showing-an-agent-one-live-window) promises isn't there either.
 - **Reading the controls of third-party apps,** and screen readers for Doma's own.
@@ -133,11 +160,13 @@ On the [PC and the ThinkPad](DECISIONS.md#the-first-computers). The installer er
 6. Speed: frame times, input delay and power. A virtual screen can't show them.
 7. Test 1: work on the desktop while two agents run.
 8. Push to your own Git host, and get the changes on the other computer.
-9. The [menu before the start](ARCHITECTURE.md#how-a-computer-starts) on real firmware. Only a virtual machine has shown it, with every kind of trouble (`vm-boot-menu`). Look whether the picture fills the panel, whether `Space` opens it, and whether **Linux Boot Manager** is still in the `F12` menu.
+9. The [menu before the start](ARCHITECTURE.md#how-a-computer-starts) on real firmware. Only a virtual machine has shown it, with every kind of trouble (`vm-boot-menu`). Look whether the picture fills the panel, whether `Space` opens it, and whether **Linux Boot Manager** is still in the `F12` menu. Then commit an app and a wallpaper as two versions and choose the first one: after signing in, it is there with its own wallpaper, and **Return** leads back.
+10. Install a large app, such as Blender, and take the time until it opens. Then install Steam, which needs a build.
 
 ## What the owner has to decide
 
 - After how long does an agent stop seeing a window that you share with it?
 - Are these words right: "Doma couldn't check whether this is an official release"? Such builds come first in a review and aren't blocked.
 - The approved design doesn't show every window and icon. The others follow its rules, such as the installer, the welcome window and icons for devices. Are they right?
+- Are [the words that came with the app layer](DESIGN.md#words-on-screen) right? One sentence is new, and it says before **Install** that an app needs a build.
 - [What these docs filled in](DECISIONS.md#filled-in-by-these-docs) still needs a look.
