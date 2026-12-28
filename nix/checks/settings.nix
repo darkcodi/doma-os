@@ -191,17 +191,20 @@ let
     };
     # Printers on USB, without scanning and without anything that looks for printers all the time.
     printing = {
-      expr = map (config: [
-        config.services.ipp-usb.enable
-        config.services.avahi.enable
-        config.services.printing.browsed.enable
-        config.services.colord.enable
-        config.hardware.sane.enable
-        config.services.printing.startWhenNeeded
-      ]) [
-        plain
-        full
-      ];
+      expr =
+        map
+          (config: [
+            config.services.ipp-usb.enable
+            config.services.avahi.enable
+            config.services.printing.browsed.enable
+            config.services.colord.enable
+            config.hardware.sane.enable
+            config.services.printing.startWhenNeeded
+          ])
+          [
+            plain
+            full
+          ];
       expected = [
         [
           false
@@ -320,8 +323,8 @@ let
       expected = [
         "/var/lib/bluetooth"
         "/var/lib/cups"
-        "/var/lib/tailscale"
         "/var/spool/cups"
+        "/var/lib/tailscale"
       ];
     };
 
