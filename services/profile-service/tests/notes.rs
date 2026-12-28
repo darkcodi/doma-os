@@ -929,6 +929,30 @@ async fn a_full_disk_is_said_as_well() {
     assert_eq!(session.state("arrival.json")["boot"], boot.trim());
 }
 
+/// Nix makes a set, and its files are still on their way to the disk. If the power fails then, the next start goes by the links
+/// that are there, before anybody has looked at the files.
+#[tokio::test]
+async fn a_start_takes_no_set_that_may_not_be_on_the_disk() {
+    let mut session = Session::new().await;
+    let (computer, helper) = (&mut session.computer, &session.helper);
+    let before = computer.set();
+    fs::write(computer.nix("kill/link"), "").unwrap();
+    // The service can be gone before it has answered.
+    let _ = computer.apply(&[add("gimp")]).await;
+    computer.dies().await;
+    computer.is_started(helper, None, None, "unlimited").await;
+    assert_eq!(computer.set(), before);
+
+    // After the sign-in, it is made once more, and from then on it can be chosen.
+    computer.start().await;
+    let all = ["firefox", "gimp", "krita"];
+    let is_there = |status: &Status| status.pending.is_empty() && computer.apps() == all;
+    computer.status_until(is_there).await;
+    let new = computer.set();
+    computer.is_started(helper, None, None, "unlimited").await;
+    assert_eq!(computer.set(), new);
+}
+
 /// The menu mustn't offer a version whose apps are gone.
 #[tokio::test]
 async fn the_menu_hears_of_a_set_before_it_goes() {

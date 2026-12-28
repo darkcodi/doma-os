@@ -7,7 +7,8 @@
 //! ```text
 //! /nix/var/nix/profiles/per-user/<owner>/
 //!   profile         leads to the set that counts. Every session looks for programs and apps in there
-//!   doma/<key>      leads to one set, and keeps Nix from clearing it away
+//!   doma/<key>      leads to one set, and keeps Nix from clearing it away. The set is safely on the disk
+//!   doma/.<key>     the same for a set that has just been made. Nobody goes by it yet
 //! ~/.local/state/doma/app-sets.json    what is known about them. Without it, all of this still works
 //! ```
 //!
@@ -24,7 +25,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 /// What a system says about its sets, in its folder `doma/`.
 const MAKER: &str = "doma/make-apps.nix";
@@ -136,9 +139,14 @@ fn roots(places: &Places) -> PathBuf {
     places.apps.join("doma")
 }
 
-/// The link that keeps the set with this key.
+/// The link that keeps the set with this key. [`keep`] makes it once the set is on the disk.
 pub fn root(places: &Places, key: &str) -> PathBuf {
     roots(places).join(key)
+}
+
+/// The link that Nix makes to a new set with this key. It keeps the set until [`keep`] is done, and nobody goes by it.
+pub fn draft(places: &Places, key: &str) -> PathBuf {
+    roots(places).join(format!(".{key}"))
 }
 
 /// What a set is called here: by its maker, and by all apps of a profile, those of the system included.
@@ -195,7 +203,7 @@ fn remember(places: &Places, how: impl FnOnce(&mut Lines)) -> Result<()> {
     }
 }
 
-/// Notes a set that was made and has its root.
+/// Notes a set that was made. Something keeps it by then, if only its [`draft`].
 pub fn is_made(places: &Places, maker: &Path, apps: &[String], set: &Set) -> Result<()> {
     let key = key(maker, apps);
     let mut apps = apps.to_vec();
@@ -231,30 +239,77 @@ pub fn adopt(places: &Places, maker: &Path) -> Result<()> {
     let apps = set.asked();
     let key = key(maker, &apps);
     if root(places, &key).symlink_metadata().is_err() {
-        put_link(&roots(places), &key, &set.path)?;
+        keep(places, &key, &set)?;
     }
     is_made(places, maker, &apps, &set)
 }
 
-/// Makes the folder for the roots. Nix makes the links in it.
+/// Makes the folder for the roots. Nix makes the drafts in it.
 pub fn ready_for_roots(places: &Places) -> Result<()> {
     let folder = roots(places);
     std::fs::create_dir_all(&folder).map_err(Failure::io(&folder))
 }
 
+/// Keeps a set under its key. From then on, it is [`known`], and all of it is on the disk.
+///
+/// Nix doesn't wait for the files of a new path. After a power cut, they can be empty although a link leads to them, and the
+/// start of the computer goes by these links before anybody has looked at the files.
+pub fn keep(places: &Places, key: &str, set: &Set) -> Result<()> {
+    static DISK: Waits = Waits::new();
+    let _turn = DISK.wait(DISK.ask(), || {
+        let store = File::open(&set.path).map_err(Failure::io(&set.path))?;
+        rustix::fs::syncfs(&store).map_err(Failure::os(&set.path))
+    })?;
+    put_link(&roots(places), key, &set.path)?;
+    // Only now, so something keeps the set all the time.
+    let _ = std::fs::remove_file(draft(places, key));
+    Ok(())
+}
+
+/// Waits for the disk, one after the other. Each is for everything that was written before it began. So of many who come while
+/// one goes on, only the first has to begin another one, and the others go on together with it.
+struct Waits {
+    /// How many have begun.
+    begun: AtomicU64,
+    /// The last one that went well.
+    done: Mutex<u64>,
+}
+
+impl Waits {
+    const fn new() -> Waits {
+        Waits {
+            begun: AtomicU64::new(0),
+            done: Mutex::new(0),
+        }
+    }
+
+    /// To be asked once everything is written: any wait after this one will do.
+    fn ask(&self) -> u64 {
+        self.begun.load(Ordering::SeqCst)
+    }
+
+    /// Returns when everything from before `asked` is on the disk. Nobody else gets here as long as the answer is held.
+    fn wait(&self, asked: u64, disk: impl FnOnce() -> Result<()>) -> Result<MutexGuard<'_, u64>> {
+        let mut done = self.done.lock().unwrap_or_else(PoisonError::into_inner);
+        if *done <= asked {
+            let this = self.begun.fetch_add(1, Ordering::SeqCst) + 1;
+            disk()?;
+            *done = this;
+        }
+        Ok(done)
+    }
+}
+
 // The link.
 
-/// Lets the link lead to another set, at once and as a whole. The set has its root by then. Returns whether it led somewhere
-/// else before.
+/// Lets the link lead to another set, at once and as a whole. The set has its [`root`] by then, or had it, so it is on the disk.
+/// Returns whether the link led somewhere else before.
 pub fn move_to(places: &Places, set: &Set) -> Result<bool> {
     let link = link(places);
     if std::fs::read_link(&link).is_ok_and(|now| now == set.path) {
         return Ok(false);
     }
     let before = Set::at(&link);
-    // Nix doesn't wait until the files of a new path are on the disk. After a power cut, the link could lead to empty ones.
-    let store = File::open(&set.path).map_err(Failure::io(&set.path))?;
-    rustix::fs::syncfs(&store).map_err(Failure::os(&set.path))?;
     // Noted before, so that a set that just counted is never the first to be cleared away.
     if let (Some(before), Some(maker)) = (&before, maker(&places.system))
         && before.is_of(places, &maker)
@@ -299,16 +354,29 @@ pub fn rooted(places: &Places) -> Vec<(String, PathBuf, Option<jiff::Timestamp>)
     let links = std::fs::read_dir(roots(places));
     let found = links.into_iter().flatten().flatten().filter_map(|entry| {
         let key = entry.file_name().into_string().ok()?;
-        // One that is being made has another name.
         let set = std::fs::read_link(entry.path()).ok()?;
         let noted = lines.get(&key).and_then(|line| line.used.parse().ok());
         let made = || {
             let time = entry.path().symlink_metadata().ok()?.modified().ok()?;
             jiff::Timestamp::try_from(time).ok()
         };
+        // Nobody goes by a draft.
         (!key.starts_with('.')).then(|| (key, set, noted.or_else(made)))
     });
     found.collect()
+}
+
+/// Drafts that are this old, by their names beside the keys. Whoever made them was interrupted, because a draft is only there for
+/// a moment.
+pub fn left_over(places: &Places, age: Duration) -> Vec<String> {
+    let links = std::fs::read_dir(roots(places));
+    let old = links.into_iter().flatten().flatten().filter_map(|entry| {
+        let name = entry.file_name().into_string().ok()?;
+        // Of the link, and not of the set.
+        let made = entry.metadata().ok()?.modified().ok()?;
+        (name.starts_with('.') && made.elapsed().ok()? >= age).then_some(name)
+    });
+    old.collect()
 }
 
 /// Nothing keeps these sets from now on.
@@ -367,7 +435,7 @@ mod tests {
         fn keep(&self, maker: &str, apps: &[&str], set: &Set) -> String {
             let apps: Vec<String> = apps.iter().map(|app| (*app).into()).collect();
             let key = key(Path::new(maker), &apps);
-            put_link(&roots(&self.places), &key, &set.path).unwrap();
+            keep(&self.places, &key, set).unwrap();
             is_made(&self.places, Path::new(maker), &apps, set).unwrap();
             key
         }
@@ -416,6 +484,61 @@ mod tests {
         assert!(!left.used.starts_with("2020"), "{left:?}");
         assert_eq!(left.more["later"], 7);
         assert!(!places.apps.join(".profile-new").exists());
+    }
+
+    #[test]
+    fn a_set_is_only_known_once_it_is_kept() {
+        let here = Here::new();
+        let places = &here.places;
+        let (maker, apps) = (Path::new("/nix/store/a"), ["krita".to_owned()]);
+        let set = here.set("one", &["krita"], &[]);
+        let key = key(maker, &apps);
+        ready_for_roots(places).unwrap();
+        // As Nix leaves it.
+        symlink(&set.path, draft(places, &key)).unwrap();
+        assert_eq!(known(places, maker, &apps), None);
+        assert!(rooted(places).is_empty());
+
+        // Two can have made the same set.
+        for _ in 0..2 {
+            keep(places, &key, &set).unwrap();
+            assert_eq!(known(places, maker, &apps).as_ref(), Some(&set));
+            assert!(left_over(places, Duration::ZERO).is_empty());
+        }
+
+        // Somebody was interrupted.
+        symlink(&set.path, draft(places, "b")).unwrap();
+        assert!(left_over(places, Duration::from_secs(3600)).is_empty());
+        let old = left_over(places, Duration::ZERO);
+        assert_eq!(old, [".b"]);
+        let_go(places, &old).unwrap();
+        assert!(draft(places, "b").symlink_metadata().is_err());
+        assert!(known(places, maker, &apps).is_some());
+    }
+
+    #[test]
+    fn many_wait_for_the_disk_together() {
+        let waits = Waits::new();
+        let mut count = 0;
+        let mut wait = |asked, goes_well: bool| {
+            let done = waits.wait(asked, || {
+                count += 1;
+                match goes_well {
+                    true => Ok(()),
+                    false => Err(Failure::failed("The disk is gone.")),
+                }
+            });
+            (done.map(drop).is_ok(), count)
+        };
+        // All of them have written everything before the first wait begins.
+        let asked: Vec<u64> = (0..19).map(|_| waits.ask()).collect();
+        // One that fails is none for the others.
+        assert_eq!(wait(asked[0], false), (false, 1));
+        for asked in &asked[1..] {
+            assert_eq!(wait(*asked, true), (true, 2));
+        }
+        // What comes later isn't in there.
+        assert_eq!(wait(waits.ask(), true), (true, 3));
     }
 
     #[test]

@@ -155,8 +155,8 @@ async fn systems_on_the_disk(service: &Arc<Service>) -> Result<Vec<PathBuf>> {
     Ok(list.into_iter().map(|one| one.system.into()).collect())
 }
 
-/// The keys of sets that haven't counted for so many days, and that nothing leads to. `ways_back` are systems that need the apps that
-/// they had last, however long ago that was.
+/// The keys of sets that haven't counted for so many days, and that nothing leads to, and drafts that somebody has left. `ways_back`
+/// are systems that need the apps that they had last, however long ago that was.
 fn old_sets(service: &Service, days: u32, ways_back: &[PathBuf]) -> Result<Vec<String>> {
     let places = &service.places;
     let mut rooted = sets::rooted(places);
@@ -201,7 +201,9 @@ fn old_sets(service: &Service, days: u32, ways_back: &[PathBuf]) -> Result<Vec<S
         let is_old = age.is_none_or(|age| age > i64::from(days) * 24 * 60 * 60);
         is_old && !needed.contains(set) && !keys.contains(key)
     });
-    Ok(rooted.into_iter().map(|(key, ..)| key).collect())
+    let mut old: Vec<String> = rooted.into_iter().map(|(key, ..)| key).collect();
+    old.extend(sets::left_over(places, UNUSED));
+    Ok(old)
 }
 
 /// Removes versions of the system and sets of apps that are older than the owner wants to keep, and what they were made from.

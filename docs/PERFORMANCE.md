@@ -75,7 +75,7 @@ Nix works out the [set of apps](ARCHITECTURE.md#the-app-layer) and not the syste
 - **What the present set says isn't worked out again.** It has a list of what each of its apps consists of, and the next set takes that over. This is where most of the time goes away.
 - **Somebody waits for it.** So working out a set has the priority of any other program, and not that of a build. The memory limit is the same.
 - **Many at once are worked out hardly more than once each.** An app whose turn it is takes along those that have arrived meanwhile.
-- **Before the link moves, everything has to be on the disk.** On a virtual screen, where a stand-in replaces Nix, the way from the click to the window took 0.1 seconds. While others compiled on the same computer, it took 1 to 2, and most of that was the wait for the disk.
+- **Before the link moves, everything has to be on the disk.** Sets that are ready at the same time wait for that together. On a virtual screen, where a stand-in replaces Nix, the way from the click to the window took 0.1 seconds. While others compiled on the same computer, it took 1 to 2, and most of that was the wait for the disk.
 
 The whole way from the click was measured in a virtual machine with 2 processors, while others compiled on the same computer. The app was a terminal, with its files on the disk already in place of a download:
 

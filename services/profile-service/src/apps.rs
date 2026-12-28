@@ -996,7 +996,8 @@ enum Line {
     Goes,
 }
 
-/// Works a set out and puts it together, unless it is there. From then on, its root keeps it. `apps` are all of a profile.
+/// Works a set out and puts it together, unless it is there. From then on, all of it is on the disk, and its root keeps it. `apps`
+/// are all of a profile.
 async fn make(
     service: &Arc<Service>,
     job: &Handle,
@@ -1039,13 +1040,14 @@ async fn make_in_turn(
         plan.map_err(in_words)
     });
     let plan = plan.await?;
-    let root = sets::root(&service.places, &sets::key(maker, apps));
+    let key = sets::key(maker, apps);
+    let draft = sets::draft(&service.places, &key);
     let built = job.unless_cancelled(async {
         let _place = match line {
             Line::Stands => service.apps.downloads.acquire().await.ok(),
             Line::Goes => None,
         };
-        let built = nix.build_set(&plan, Some(&root), |now| {
+        let built = nix.build_set(&plan, Some(&draft), |now| {
             // How the links are put together matters to nobody.
             if !now.text.contains(" doma-") {
                 job.say(now.text, now.percent);
@@ -1054,22 +1056,21 @@ async fn make_in_turn(
         });
         built.await.map_err(in_words)
     });
-    built.await?;
+    let path = built.await?;
     let (maker, apps) = (maker.to_owned(), apps.to_vec());
-    service
-        .apart(move |service| {
-            let set = Set::at(&root).ok_or_else(|| {
-                Failure::failed(
-                    "Nix has made something else than a set of apps. Nothing has changed.",
-                )
-            })?;
-            // The root is there, so without this the set is only cleared away at another time.
-            if let Err(failure) = sets::is_made(&service.places, &maker, &apps, &set) {
-                tracing::warn!("{failure}");
-            }
-            Ok(set)
-        })
-        .await
+    let kept = service.apart(move |service| {
+        let set = Set::at(&path).ok_or_else(|| {
+            Failure::failed("Nix has made something else than a set of apps. Nothing has changed.")
+        })?;
+        // First, so whoever makes the next set takes these apps along, and doesn't wait for the disk before. Without it, the set
+        // is only cleared away at another time.
+        if let Err(failure) = sets::is_made(&service.places, &maker, &apps, &set) {
+            tracing::warn!("{failure}");
+        }
+        sets::keep(&service.places, &key, &set)?;
+        Ok(set)
+    });
+    job.unless_cancelled(kept).await
 }
 
 /// What Nix says, and what that means for the owner.
