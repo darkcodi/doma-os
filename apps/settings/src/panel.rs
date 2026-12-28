@@ -309,7 +309,7 @@ pub const CATEGORIES: &[Category] = &[
         key: "devices",
         name: "Printers and Other Devices",
         icon: "print",
-        about: "Keyboard, mouse, sound and printing",
+        about: "Keyboard, mouse and sound",
         items: &[
             "bluetooth",
             "devices",
@@ -321,19 +321,11 @@ pub const CATEGORIES: &[Category] = &[
         ],
         tasks: &[
             ("Make the pointer faster or slower", At("mouse", "speed")),
-            ("Choose what the touchpad does", At("mouse", "touchpad")),
             ("Connect a Bluetooth device", Page("bluetooth")),
             ("Change the volume of an app", Page("volume")),
-            ("Choose and try the microphone", At("sound", "input")),
-            ("Choose the sounds of Doma", At("sound", "sounds")),
             ("Add a printer", App("printers")),
             ("Add a keyboard layout", At("keyboard", "add")),
-            (
-                "Choose how held keys repeat",
-                At("keyboard", "repeat-after"),
-            ),
             ("See which keys do what", Page("shortcuts")),
-            ("Make a shortcut of your own", At("shortcuts", "add")),
         ],
     },
     Category {
