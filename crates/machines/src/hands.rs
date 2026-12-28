@@ -242,6 +242,9 @@ pub fn point(at: (f64, f64)) {
 pub fn button(which: &str) {
     for down in [true, false] {
         machine().send_input(&[object!({"type": "btn", "data": {"button": which, "down": down}})]);
+        // As long as a finger takes. libinput waits 25 ms before it believes that a button is up, because worn ones bounce. Whoever
+        // moves on sooner than that has dragged something.
+        std::thread::sleep(Duration::from_millis(60));
     }
 }
 
