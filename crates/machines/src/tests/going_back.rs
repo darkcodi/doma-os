@@ -53,13 +53,7 @@ pub fn test() {
     assert_ne!(two, one);
 
     subtest("The third one: a service, and a folder that is kept");
-    open_page("Services");
-    click("settings", id("settings.service.tailscale"));
-    shows(
-        "settings",
-        id("settings.service.tailscale").is("checked", true),
-    );
-    close_page();
+    turn_on("tailscaled");
     activate();
     fill("/home/amber/Sample", "Sample");
     right_click("explorer", role("folder").name("Sample"));

@@ -173,6 +173,7 @@ pub fn open_app(name: &str) {
         "about",
         "events",
         "printers",
+        "services",
         "changes",
         "share",
         "calculator",
@@ -218,6 +219,18 @@ pub fn close_page() {
     screen_settles();
     click("settings", id("settings.sheet.close"));
     close("settings", id("settings.address"));
+}
+
+/// Turns on a service that a switch of the profile brings, in the window Services. `unit` is systemd's name for it.
+pub fn turn_on(unit: &str) {
+    open_app("services");
+    click("services", id(format!("services.row.{unit}")));
+    press("ret");
+    click("services", id("service.starts.by-itself"));
+    click("services", id("service.ok"));
+    // Its properties have closed, and the list is in front again.
+    shows("services", id("services.pending"));
+    close("services", id("services.list"));
 }
 
 /// Your changes, with everything in it.

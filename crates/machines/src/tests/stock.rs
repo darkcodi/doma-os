@@ -119,11 +119,9 @@ pub fn test() {
 
     subtest("Control Panel has nothing to list");
     let witness = amber("cat witness; rm witness");
-    for page in ["services", "storage"] {
-        in_session(format!(
-            "busctl --user call os.doma.Session /os/doma/Session os.doma.Session1 Open sass settings 1 doma:settings/{page} ''",
-        ));
-    }
+    in_session(
+        "busctl --user call os.doma.Session /os/doma/Session os.doma.Session1 Open sass settings 1 doma:settings/storage ''",
+    );
     shows(
         "settings",
         id("settings.storage.nothing").name("Nothing that you would miss"),

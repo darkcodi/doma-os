@@ -173,13 +173,7 @@ pub fn test() {
     close("history", id("history.version.0"));
 
     subtest("Another version, and a restart into it");
-    open_page("Services");
-    click("settings", id("settings.service.tailscale"));
-    shows(
-        "settings",
-        id("settings.service.tailscale").is("checked", true),
-    );
-    close_page();
+    turn_on("tailscaled");
     activate();
     commit("Tailscale");
     machine().succeed("sync");
