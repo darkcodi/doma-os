@@ -519,6 +519,10 @@ impl State {
                     displays_off: false,
                 },
                 Topic::Displays => self.described(),
+                Topic::Lid => ToProgram::Lid {
+                    closed: false,
+                    alone: false,
+                },
                 Topic::Super | Topic::Shortcuts | Topic::Unknown => continue,
             };
             self.server.send(id, &line);

@@ -58,6 +58,8 @@ pub(super) struct Lines {
     lock_screen_lives: bool,
     /// The shortcuts that lock the session, by their ID.
     locks: BTreeSet<String>,
+    /// Those that also count behind the lock screen, by their keys.
+    always: BTreeSet<String>,
     /// What those who watch windows know.
     windows: BTreeMap<u64, Window>,
     /// Something may be different from that.
@@ -480,6 +482,8 @@ impl State {
             ToCompositor::SetShortcuts { list } => {
                 let locks = list.iter().filter(|shortcut| shortcut.locks);
                 lines.locks = locks.map(|shortcut| shortcut.id.clone()).collect();
+                let always = list.iter().filter(|shortcut| shortcut.always);
+                lines.always = always.map(|shortcut| shortcut.keys.clone()).collect();
                 let list = list
                     .into_iter()
                     .map(|shortcut| (shortcut.id, shortcut.keys));
@@ -584,7 +588,8 @@ impl State {
                 }),
                 Topic::Away => Some(self.describe_nobody()),
                 Topic::Displays => Some(self.describe_displays()),
-                Topic::Shortcuts if !self.desktop.lines.is_session(id) => continue,
+                Topic::Shortcuts | Topic::Lid if !self.desktop.lines.is_session(id) => continue,
+                Topic::Lid => Some(self.describe_lid()),
                 Topic::Super => {
                     // Right after sign-in, a tap is quicker than the taskbar.
                     let tapped = self.desktop.lines.tapped.take();
@@ -694,6 +699,11 @@ impl State {
         let menu = grab.and_then(|grab| grab.current_grab());
         menu.zip(self.taskbar())
             .is_some_and(|(menu, taskbar)| menu.id().same_client_as(&taskbar.id()))
+    }
+
+    /// Whether these keys are for the session even if a lock screen is there, which would ask what to do.
+    pub(crate) fn counts_always(&self, keys: &str) -> bool {
+        self.desktop.lines.always.contains(keys)
     }
 
     /// Only the session manager can watch these.

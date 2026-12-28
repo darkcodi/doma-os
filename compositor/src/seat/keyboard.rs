@@ -55,6 +55,7 @@ fn is_for_the_computer(key: Keysym) -> bool {
             | keysyms::KEY_XF86TouchpadToggle
             | keysyms::KEY_XF86TouchpadOn
             | keysyms::KEY_XF86TouchpadOff
+            | keysyms::KEY_XF86Sleep
             | keysyms::KEY_XF86WLAN
             | keysyms::KEY_XF86Bluetooth
             | RADIOS
@@ -269,10 +270,13 @@ impl State {
     }
 
     /// Whether a press of the power button is for the session, and not for the greeter or the lock screen, which ask
-    /// themselves. A window that gets every other key doesn't get this one, and it isn't lost while a lock screen is missing.
+    /// themselves. A window that gets every other key doesn't get this one, and it isn't lost while a lock screen is missing. The
+    /// owner can also have chosen something else than the question.
     fn has_the_button(&self) -> bool {
         let covered = self.greeter || self.is_covered();
-        !covered || self.seat.keyboard.current_focus().is_none()
+        !covered
+            || self.seat.keyboard.current_focus().is_none()
+            || self.counts_always("XF86PowerOff")
     }
 
     /// Repeats a shortcut until its key is let go.

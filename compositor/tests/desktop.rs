@@ -710,6 +710,84 @@ mod nobody {
         desk.lines.iter().filter(sleep).count()
     }
 
+    /// Whether the lid is closed, and whether nobody sees anything because of that, as the session manager heard it.
+    fn lids(desk: &mut Desk) -> Vec<(bool, bool)> {
+        desk.sync();
+        let lid = |line: &ToProgram| match line {
+            ToProgram::Lid { closed, alone } => Some((*closed, *alone)),
+            _ => None,
+        };
+        desk.lines.iter().filter_map(lid).collect()
+    }
+
+    #[test]
+    fn a_closed_lid_switches_the_displays_off_unless_another_one_is_there() {
+        let (session, mut app, mut desk) = alone([0, 0, 0, 0]);
+        desk.watch(&[Topic::Lid]);
+        // Every compositor that watches it says so, also on a computer without a lid.
+        assert_eq!(lids(&mut desk), [(false, false)]);
+        session.call(|state| state.lid_is(true, false));
+        assert!(!off(&session), "a display shows something");
+        // That one goes.
+        session.call(|state| state.lid_is(true, true));
+        assert!(off(&session));
+        assert!(!covered(&session));
+        // The same once more isn't news.
+        session.call(|state| state.lid_is(true, true));
+        session.call(|state| state.lid_is(false, false));
+        assert!(!off(&session));
+        assert_eq!(
+            lids(&mut desk),
+            [(false, false), (true, false), (true, true), (false, false)]
+        );
+        // Some lids never say that they are open again.
+        session.call(|state| state.lid_is(true, true));
+        session.tap(keys::B);
+        assert!(!off(&session));
+        assert!(!was_touched(&mut app));
+
+        // Nobody but the session manager hears of it.
+        session.call(|state| state.desktop.trust(std::os::unix::process::parent_id()));
+        let mut other = Desk::of(&session, "tasks");
+        other.watch(&[Topic::Lid]);
+        assert_eq!(lids(&mut other), []);
+    }
+
+    /// The lock screen asks what to do, but only if that is what the owner wants.
+    #[test]
+    fn behind_the_lock_screen_the_power_button_does_what_the_owner_wants() {
+        const POWER: u32 = 116;
+        const MOON: u32 = 142;
+        let (session, _app, mut desk) = alone([0, 0, 0, 0]);
+        let mut lock = Part::connect(&session.shell_socket());
+        lock.lock_and_cover(2, WHITE);
+        let request = desk.client.ask(|request| ToCompositor::Lock { request });
+        desk.answer(request).unwrap();
+        assert_eq!(last_state(&mut desk), Locked);
+        let pressed = |desk: &mut Desk, always: bool| {
+            let one = |keys: &str, always| Shortcut {
+                id: keys.into(),
+                keys: keys.into(),
+                locks: false,
+                always,
+            };
+            let list = vec![one("XF86PowerOff", always), one("XF86Sleep", false)];
+            desk.client.send(&ToCompositor::SetShortcuts { list });
+            desk.sync();
+            desk.lines.clear();
+            session.tap(POWER);
+            session.tap(MOON);
+            desk.sync();
+            let id = |line: &ToProgram| match line {
+                ToProgram::Shortcut { id } => Some(id.clone()),
+                _ => None,
+            };
+            desk.lines.iter().filter_map(id).collect::<Vec<_>>()
+        };
+        assert_eq!(pressed(&mut desk, false), ["XF86Sleep"]);
+        assert_eq!(pressed(&mut desk, true), ["XF86PowerOff", "XF86Sleep"]);
+    }
+
     #[test]
     fn everything_happens_in_turn_and_locked_it_stays() {
         let (session, mut app, mut desk) = alone([5, 10, 15, 30]);
@@ -881,6 +959,7 @@ mod nobody {
                 id: "Super+B".into(),
                 keys: "Super+B".into(),
                 locks: true,
+                always: false,
             }],
         });
         desk.sync();
@@ -1326,6 +1405,7 @@ mod nobody {
                     id: "Super+B".into(),
                     keys: "Super+B".into(),
                     locks: true,
+                    always: false,
                 }],
             });
             desk.sync();
@@ -2187,6 +2267,7 @@ mod lines {
                 id: "b".into(),
                 keys: "Super+B".into(),
                 locks: false,
+                always: false,
             }],
         });
         desk.watch(&[Topic::Shortcuts, Topic::Lock]);
@@ -2221,6 +2302,7 @@ mod lines {
                     id: id.into(),
                     keys: keys.into(),
                     locks: false,
+                    always: false,
                 })
                 .into(),
         });

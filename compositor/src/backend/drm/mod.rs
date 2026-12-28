@@ -9,7 +9,7 @@
 //! | Another console, or another person signs in | [`Drm::pause`]. Nothing is drawn, no app is told to go on, no timer runs |
 //! | Back again, and after sleeping | [`Drm::resume`], [`Drm::woken`]: look what is plugged in, set everything up again, draw |
 //! | A picture is on the screen | [`vblank`], which is the tick of that display. Each one has its own refresh rate |
-//! | The lid closes | The laptop's panel goes off if there is another display |
+//! | The lid closes | The laptop's panel goes off. Without another display, all of them do, see `desktop/lid.rs` |
 //! | Nobody is there | [`Drm::switch`]: every display loses its signal, and keeps its place in the layout. The first picture after that brings it back |
 //!
 //! The rest is in the files of this folder: [`layout`] decides which displays are on and in which mode, [`card`] talks to one
@@ -492,6 +492,16 @@ impl<W: Way> Drm<W> {
         }
         let plugged = self.plugged();
         let wanted = self.wish.resolve(&plugged, self.lid_closed, self.dark);
+        let closed = self.lid_closed;
+        let others = plugged.iter().filter(|one| !one.built_in);
+        let sees_another = others
+            .flat_map(|other| wanted.iter().filter(|one| one.display.name == other.name))
+            .next()
+            .is_some();
+        // Not at once, because the backend is busy.
+        state.after_turn.push(Box::new(move |state: &mut State| {
+            state.lid_is(closed, closed && !sees_another);
+        }));
         let result = self.targets(&wanted, how).and_then(|targets| {
             for (index, card) in self.cards.iter_mut().enumerate() {
                 let mut pipes = vec![None; card.heads.len()];
@@ -757,6 +767,8 @@ impl<W: Way> Drm<W> {
     /// This session is in front again.
     fn resume(&mut self, state: &mut State) {
         tracing::info!("This session has the displays again");
+        // If it is closed, libinput says so once more. If somebody has opened it meanwhile, nobody says anything.
+        self.lid_closed = false;
         if self.libinput.resume().is_err() {
             tracing::error!("Mouse and keyboard don't come back");
         }

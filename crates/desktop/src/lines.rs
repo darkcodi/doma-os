@@ -317,6 +317,12 @@ pub enum ToProgram {
     },
     /// Nobody has touched the computer for as long as [`ToCompositor::Away`] says, so it may sleep. Only to the session manager.
     Sleep,
+    /// The lid of a laptop. On `watch`, also if there is none, and on every change.
+    Lid {
+        closed: bool,
+        /// It is closed, and no other display is plugged in. So nobody sees anything.
+        alone: bool,
+    },
     /// The lock screen with this process hangs, and nobody can get in. Only to the session manager, which starts another one.
     LockScreenStuck {
         pid: u32,
@@ -371,6 +377,7 @@ impl ToProgram {
             | ToProgram::Lock { .. }
             | ToProgram::Away { .. }
             | ToProgram::Sleep
+            | ToProgram::Lid { .. }
             | ToProgram::LockScreenStuck { .. }
             | ToProgram::Displays { .. }
             | ToProgram::Leave { .. }
@@ -527,6 +534,8 @@ pub enum Topic {
     /// Whether somebody is there. For the lock screen.
     Away,
     Displays,
+    /// Only for the session manager.
+    Lid,
     #[serde(other, skip_serializing)]
     Unknown,
 }
@@ -559,6 +568,9 @@ pub struct Shortcut {
     /// at once gets anywhere else.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub locks: bool,
+    /// It also counts behind the lock screen, which gets the power button otherwise and asks what to do.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub always: bool,
 }
 
 /// What the compositor shows.
