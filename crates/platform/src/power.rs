@@ -8,11 +8,15 @@ use crate::error::{Error, Result};
 use crate::fake::{Script, Stage};
 use crate::follow::{Following, Listed, Listener, Plan, Source};
 use crate::mirror::{Mirror, Object};
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::watch;
 use zbus::Connection;
 
 mod control;
+mod pretended;
 mod speeds;
 
 pub use control::{FakePowerControl, PowerControl, SessionPower};
@@ -55,7 +59,8 @@ pub struct OneBattery {
 }
 
 /// What a battery does while the others do something else.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Turn {
     /// The computer runs from it.
     InUse,
@@ -75,7 +80,8 @@ pub struct ChargeLimit {
     pub stops_at: u8,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Charge {
     Charging,
     Discharging,
@@ -307,6 +313,17 @@ fn battery(summary: Object<'_>) -> Option<Battery> {
     })
 }
 
+/// How long a battery lasts, for people: `25 minutes`, `1 hour`, `3:10 hours`.
+pub fn lasting(minutes: u32) -> String {
+    match (minutes / 60, minutes % 60) {
+        (0, 1) => "1 minute".into(),
+        (0, minutes) => format!("{minutes} minutes"),
+        (1, 0) => "1 hour".into(),
+        (hours, 0) => format!("{hours} hours"),
+        (hours, minutes) => format!("{hours}:{minutes:02} hours"),
+    }
+}
+
 /// In steps, so that an estimate that wavers doesn't redraw the tray every half a minute.
 fn minutes(seconds: u64) -> Option<u32> {
     let minutes = u32::try_from(seconds.div_ceil(60)).ok()?;
@@ -320,10 +337,20 @@ fn minutes(seconds: u64) -> Option<u32> {
     Some((minutes + step / 2) / step * step)
 }
 
+fn desktop() -> PowerState {
+    PowerState {
+        available: true,
+        plugged_in: true,
+        ..PowerState::default()
+    }
+}
+
 /// A computer that is plugged in and has no battery, until somebody says otherwise. [`FakePower::laptop`] is one with two.
 #[derive(Debug)]
 pub struct FakePower {
-    stage: Stage<PowerState>,
+    stage: Arc<Stage<PowerState>>,
+    /// See [`FakePower::following`].
+    file: Option<PathBuf>,
 }
 
 impl Default for FakePower {
@@ -335,11 +362,8 @@ impl Default for FakePower {
 impl FakePower {
     pub fn new() -> FakePower {
         FakePower {
-            stage: Stage::new(PowerState {
-                available: true,
-                plugged_in: true,
-                ..PowerState::default()
-            }),
+            stage: Arc::new(Stage::new(desktop())),
+            file: None,
         }
     }
 
@@ -372,17 +396,6 @@ impl FakePower {
             has_lid: true,
         });
         power
-    }
-
-    /// The computer of a virtual screen: [`laptop`](FakePower::laptop) if there is a file `laptop` in the folder `DOMA_STATE`
-    /// when the program starts, and otherwise one without a battery. A fixture can bring the file along, in
-    /// `home/.local/state/doma`.
-    pub fn pretend() -> FakePower {
-        let state = std::env::var_os("DOMA_STATE").map(std::path::PathBuf::from);
-        match state.is_some_and(|state| state.join("laptop").exists()) {
-            true => FakePower::laptop(),
-            false => FakePower::new(),
-        }
     }
 
     /// Everything at once.
@@ -425,6 +438,10 @@ impl Power for FakePower {
         self.stage.turn(format!("limit-charging:{word}")).await?;
         if self.stage.state.borrow().charge_limit.is_none() {
             return Err(not_here("Charging less than fully"));
+        }
+        if let Some(file) = &self.file {
+            pretended::limit_charging(file, on)
+                .map_err(|e| Error::Failed(format!("The stand-in for the battery: {e}.")))?;
         }
         self.stage.change(|state| {
             if let Some(limit) = &mut state.charge_limit {
