@@ -1347,6 +1347,19 @@ mod layouts {
         session.inputs(keys.iter().rev().map(|key| key_up(*key)));
     }
 
+    fn layout_names(session: &Session) -> Vec<String> {
+        session.call(|state| {
+            let keyboard = state.seat.keyboard().clone();
+            keyboard.with_xkb_state(state, |context| {
+                let xkb = context.xkb().lock().unwrap();
+                let names = xkb
+                    .layouts()
+                    .map(|layout| xkb.layout_name(layout).to_owned());
+                names.collect()
+            })
+        })
+    }
+
     /// The codes of the keys that went to the app.
     fn typed(app: &App) -> Vec<u32> {
         let pressed = keys_seen(app).into_iter();
@@ -1424,7 +1437,7 @@ mod layouts {
         let set = |change: fn(&mut doma_profile::Keyboard)| {
             let mut keys = doma_profile::Keyboard::default();
             change(&mut keys);
-            let settings = Keyboard::of("gr,de".into(), String::new(), Some(keys));
+            let settings = Keyboard::of("us,gr,de".into(), String::new(), Some(keys));
             session
                 .call(move |state| state.set_keyboard(&settings))
                 .unwrap();
@@ -1432,7 +1445,7 @@ mod layouts {
         let state = || session.call(|state| state.seat.keyboard().modifier_state());
         // German is in another place now, and still in use.
         set(|keys| keys.num_lock = true);
-        assert_eq!(group(&mut app), 1);
+        assert_eq!(group(&mut app), 2);
         assert!(state().num_lock);
         session.tap(keys::CAPS_LOCK);
         assert!(state().caps_lock);
@@ -1443,9 +1456,16 @@ mod layouts {
         assert!(state().ctrl);
         session.input(key_up(keys::CAPS_LOCK));
         set(|keys| keys.next_layout = NextLayout::CapsLock);
-        assert_eq!(group(&mut app), 1);
+        assert_eq!(group(&mut app), 2);
         session.tap(keys::CAPS_LOCK);
         assert_eq!(group(&mut app), 0);
         assert!(!state().caps_lock);
+        // Another first one is typed with at once.
+        let german = Keyboard::of("de,us".into(), String::new(), None);
+        session
+            .call(move |state| state.set_keyboard(&german))
+            .unwrap();
+        assert_eq!(group(&mut app), 0);
+        assert_eq!(layout_names(&session)[0], "German");
     }
 }

@@ -449,7 +449,7 @@ impl State {
     }
 
     /// Changes the layouts of all keyboards and how their keys behave. Apps hear about it at once. The layout in use stays in use
-    /// if it is still there.
+    /// if it is still there, unless another one is the first now.
     pub fn set_keyboard(&mut self, settings: &Keyboard) -> Result<(), NoSuchLayout> {
         let before = self.seat.settings.clone();
         let keyboard = self.seat.keyboard.clone();
@@ -474,10 +474,11 @@ impl State {
                 .set_xkb_config(self, super::xkb(settings))
                 .map_err(|_| NoSuchLayout(settings.layout.clone()))?;
         }
-        let place = settings
-            .layouts()
-            .iter()
-            .position(|layout| Some(*layout) == used);
+        // Another first one is there to be typed with. Whatever else comes and goes, nobody loses the layout they type with.
+        let now = settings.layouts();
+        let same_first = now.first() == before.layouts().first();
+        let place = now.iter().position(|layout| Some(*layout) == used);
+        let place = place.filter(|_| same_first);
         self.lock_modifiers(locks, place.unwrap_or(0) as u32);
         if (before.rate, before.delay) != (settings.rate, settings.delay) {
             keyboard.change_repeat_info(settings.rate, settings.delay);

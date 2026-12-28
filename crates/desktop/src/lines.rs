@@ -104,7 +104,8 @@ pub enum ToCompositor {
         warmth: Option<u32>,
     },
     /// Other keyboard layouts from now on, written as in the options `--keyboard` and `--keyboard-variant`: `us,de` and
-    /// `intl,`. If one of them doesn't exist, all stays as it was. The layout in use stays in use if it is still among them.
+    /// `intl,`. If one of them doesn't exist, all stays as it was. The layout in use stays in use if it is still among them and
+    /// the first one is the same as before.
     /// Only from the session manager.
     SetKeyboard {
         layouts: String,
