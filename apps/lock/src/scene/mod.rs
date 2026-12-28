@@ -204,6 +204,8 @@ fn drawing(shows: Scene, width: u32, height: u32, now: &Moment) -> Option<pen::S
 /// A whole display: the picture, or plain blue where there is none, and the time in a corner if `clock` says it.
 pub fn cover(id: String, shows: Scene, shown: Option<Shown>, clock: Option<&Clock>) -> View {
     let time = clock.map(|clock| clock.time.clone()).unwrap_or_default();
+    // What can be seen now, for whoever can't see it.
+    let what = shown.as_ref().map_or(Scene::Blue, |_| shows);
     let cover = Cover {
         shows,
         shown,
@@ -211,6 +213,7 @@ pub fn cover(id: String, shows: Scene, shown: Option<Shown>, clock: Option<&Cloc
     };
     View::of(id, Kit::Image, cover)
         .name(time)
+        .value(what.title())
         .pinned(0, 0, 0, 0)
 }
 

@@ -126,6 +126,7 @@ pub const KEYS: &[(&str, &[&str])] = &[
     ("XF86KbdLightOnOff", &["KeyboardLight"]),
     ("XF86WLAN", &[]),
     ("XF86PowerOff", &["PowerButton"]),
+    ("XF86Sleep", &["MoonKey"]),
     ("XF86Bluetooth", &[]),
     ("XF86RFKill", &[]),
     ("XF86Display", &[]),

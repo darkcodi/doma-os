@@ -1,0 +1,86 @@
+# docs/DESIGN.md, "When nobody is there": photos, from the folder to the display.
+schema = 1
+title = "My photos shows what is in Pictures, and plain blue with a reason if nothing is there"
+fixture = "pictures"
+
+[[step]]
+do = "run"
+command = ["settings", "doma:settings/display/screen-saver"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { window = "settings", id = "settings.screen-saver.shows" }
+until = { value = "Doma at night" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "settings", id = "settings.screen-saver.shows" }
+
+[[step]]
+do = "click"
+target = { window = "settings", id = "settings.screen-saver.shows.photos" }
+
+[[step]]
+do = "profile"
+key = "screen-saver.photos"
+is = "~/Pictures"
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "settings", id = "settings.screen-saver.preview" }
+
+[[step]]
+do = "wait"
+target = { window = "lock", id = "lock.picture" }
+until = { value = "My photos" }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Escape"
+
+[[step]]
+do = "wait"
+target = { window = "lock", id = "lock.picture" }
+until = { gone = true }
+timeout-ms = 10000
+
+# A folder without any.
+[[step]]
+do = "click"
+target = { window = "settings", id = "settings.screen-saver.settings" }
+
+[[step]]
+do = "click"
+target = { id = "settings.photos.file" }
+
+[[step]]
+do = "press"
+keys = "Ctrl+A"
+
+[[step]]
+do = "type"
+text = "Pictures/Summer"
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[step]]
+do = "wait"
+target = { window = "settings", id = "settings.screen-saver.trouble" }
+until = { name = "“Summer” has no photos, so plain blue shows." }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "settings", id = "settings.screen-saver.preview" }
+
+[[expect]]
+do = "wait"
+target = { window = "lock", id = "lock.picture" }
+until = { value = "Plain blue" }
+timeout-ms = 20000

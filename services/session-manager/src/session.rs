@@ -575,7 +575,7 @@ async fn session(
     } else if is_virtual {
         // What a virtual screen pretends to be. Its brightness is nobody's business.
         follow_batteries(Arc::new(FakePower::pretend()), &news);
-        follow_speeds(Arc::new(FakeSpeeds::new()), &news);
+        follow_speeds(Arc::new(FakeSpeeds::pretend()), &news);
     }
     let mut power = Power::go_on(before.power, Instant::now());
     power.set_wishes(setup.power.clone(), Instant::now());

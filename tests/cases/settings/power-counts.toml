@@ -1,0 +1,291 @@
+# docs/DESIGN.md, "Power Options": from the choice in the window to what the laptop does. What a virtual screen can't do, such as to
+# sleep or to close a lid, is in services/session-manager/tests/power.
+schema = 1
+title = "What is chosen in Power Options is what the laptop does"
+fixture = "ana"
+
+[[step]]
+do = "run"
+command = ["bash", "-c", "echo > ~/.local/state/doma/laptop"]
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "tray.battery" }
+until = { value = "62%, 3:10 hours left" }
+timeout-ms = 20000
+
+[[step]]
+do = "run"
+command = ["settings", "doma:settings/power"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { id = "settings.power.speed-on-battery" }
+until = { value = "Save power" }
+timeout-ms = 20000
+
+[[step]]
+do = "file"
+path = "~/.local/state/doma/speed"
+text = "save-power"
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "settings.power.speed-on-battery" }
+
+[[step]]
+do = "click"
+target = { id = "settings.power.speed-on-battery.0" }
+
+[[step]]
+do = "file"
+path = "~/.local/state/doma/speed"
+text = "as-needed"
+timeout-ms = 20000
+
+# For now, whatever the scheme says.
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "tray.battery" }
+
+[[step]]
+do = "click"
+target = { id = "tray.battery.save" }
+
+[[step]]
+do = "file"
+path = "~/.local/state/doma/speed"
+text = "save-power"
+timeout-ms = 20000
+
+# The display goes off after a minute. The next key only switches it on again, so the first tab stays in front.
+[[step]]
+do = "click"
+target = { window = "settings", id = "settings.power.displays-off-on-battery" }
+
+[[step]]
+do = "click"
+target = { window = "settings", id = "settings.power.displays-off-on-battery.0" }
+
+[[step]]
+do = "profile"
+key = "away-on-battery.displays-off"
+is = 1
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "settings", id = "settings.sheet.1" }
+
+[[step]]
+do = "press"
+keys = "Left"
+
+[[step]]
+do = "wait"
+target = { window = "settings", id = "settings.power.scheme" }
+timeout-ms = 10000
+
+[[step]]
+do = "settle"
+quiet-ms = 1500
+timeout-ms = 20000
+
+[[step]]
+do = "leave-alone"
+minutes = 1
+
+[[step]]
+do = "press"
+keys = "Right"
+
+[[step]]
+do = "settle"
+quiet-ms = 500
+timeout-ms = 20000
+
+[[step]]
+do = "check"
+target = { window = "settings", id = "settings.power.scheme" }
+until = {}
+
+[[step]]
+do = "click"
+target = { window = "settings", id = "settings.sheet.1" }
+
+[[step]]
+do = "wait"
+target = { window = "settings", id = "settings.power.low.level" }
+until = { value = "10%" }
+timeout-ms = 10000
+
+# The first warning comes earlier, and the second one shuts down.
+[[step]]
+do = "click"
+target = { window = "settings", id = "settings.power.low.level" }
+
+[[step]]
+do = "press"
+keys = "End"
+
+[[step]]
+do = "profile"
+key = "power.low-battery"
+is = 50
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "settings", id = "settings.power.nearly-empty.action" }
+
+[[step]]
+do = "click"
+target = { id = "settings.power.then" }
+
+[[step]]
+do = "click"
+target = { id = "settings.power.then.2" }
+
+[[step]]
+do = "profile"
+key = "power.when-nearly-empty"
+is = "shut-down"
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Escape"
+
+[[step]]
+do = "run"
+command = [
+  "bash",
+  "-c",
+  '''echo '{"percent": 48, "minutes": 120}' > ~/.local/state/doma/laptop''',
+]
+
+[[step]]
+do = "wait"
+target = { window = "notifications.1", id = "notifications.item.1" }
+until = { name = "The battery is low: 48%" }
+timeout-ms = 20000
+
+[[step]]
+do = "run"
+command = [
+  "bash",
+  "-c",
+  '''echo '{"percent": 5, "minutes": 14}' > ~/.local/state/doma/laptop''',
+]
+
+[[step]]
+do = "wait"
+target = { id = "battery.shut-down-now" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "battery.stay-on" }
+
+[[step]]
+do = "wait"
+target = { id = "battery.stay-on" }
+until = { gone = true }
+timeout-ms = 10000
+
+# Charging stops early, except for once.
+[[step]]
+do = "click"
+target = { window = "settings", id = "settings.sheet.2" }
+
+[[step]]
+do = "click"
+target = { window = "settings", id = "settings.power.stop-charging" }
+
+[[step]]
+do = "file"
+path = "~/.local/state/doma/laptop"
+contains = '"stops-charging":true'
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "settings", id = "settings.power.charge-fully" }
+
+[[step]]
+do = "file"
+path = "~/.local/state/doma/laptop"
+contains = '"stops-charging":false'
+timeout-ms = 20000
+
+# Both keys lock.
+[[step]]
+do = "click"
+target = { window = "settings", id = "settings.sheet.3" }
+
+[[step]]
+do = "click"
+target = { window = "settings", id = "settings.power.moon-key" }
+
+[[step]]
+do = "click"
+target = { window = "settings", id = "settings.power.moon-key.2" }
+
+[[step]]
+do = "profile"
+key = "power.moon-key"
+is = "lock"
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "settings", id = "settings.power.power-button" }
+
+[[step]]
+do = "click"
+target = { window = "settings", id = "settings.power.power-button.2" }
+
+[[step]]
+do = "profile"
+key = "power.power-button"
+is = "lock"
+timeout-ms = 20000
+
+[[step]]
+do = "settle"
+quiet-ms = 1500
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "XF86Sleep"
+
+[[step]]
+do = "wait"
+target = { window = "lock", id = "lock.picture" }
+timeout-ms = 20000
+
+[[step]]
+do = "type"
+text = "amber"
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[step]]
+do = "wait"
+target = { window = "lock", id = "lock.password" }
+until = { gone = true }
+timeout-ms = 10000
+
+[[step]]
+do = "press"
+keys = "XF86PowerOff"
+
+[[expect]]
+do = "wait"
+target = { window = "lock", id = "lock.picture" }
+timeout-ms = 20000

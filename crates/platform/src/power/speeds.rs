@@ -10,6 +10,7 @@ use crate::fake::{Script, Stage};
 use crate::follow::{Following, Listener, Plan, Source};
 use crate::mirror::Mirror;
 use doma_profile::Speed;
+use std::path::PathBuf;
 use std::time::Duration;
 use tokio::sync::watch;
 use zbus::{Connection, Variant};
@@ -155,6 +156,8 @@ fn read(mirror: &Mirror) -> SpeedState {
 #[derive(Debug)]
 pub struct FakeSpeeds {
     stage: Stage<SpeedState>,
+    /// Where the last one is written down, for whoever looks from outside.
+    file: Option<PathBuf>,
 }
 
 impl Default for FakeSpeeds {
@@ -170,6 +173,15 @@ impl FakeSpeeds {
                 speeds: vec![Speed::AsNeeded, Speed::SavePower],
                 now: Some(Speed::AsNeeded),
             }),
+            file: None,
+        }
+    }
+
+    /// The computer of a virtual screen. A test finds the speed in the file `speed`, beside [`laptop`](super::FakePower::pretend).
+    pub fn pretend() -> FakeSpeeds {
+        FakeSpeeds {
+            file: super::pretended::folder().map(|folder| folder.join("speed")),
+            ..FakeSpeeds::new()
         }
     }
 
@@ -191,6 +203,12 @@ impl Speeds for FakeSpeeds {
             return Err(missing(speed));
         }
         self.stage.change(|state| state.now = Some(speed));
+        if let Some(file) = &self.file {
+            let name = serde_json::to_string(&speed).unwrap_or_default();
+            if let Err(e) = std::fs::write(file, name.trim_matches('"')) {
+                tracing::warn!("{} can't be written: {e}", file.display());
+            }
+        }
         Ok(())
     }
 }

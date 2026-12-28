@@ -139,17 +139,21 @@ impl FakePower {
     /// The computer of a virtual screen: it [follows](FakePower::following) the file `laptop` in Doma's folder for state, which is
     /// `~/.local/state/doma` there. A fixture can bring it along, and a test can change it.
     pub fn pretend() -> FakePower {
-        let set = |name: &str| {
-            let folder = std::env::var_os(name).filter(|folder| !folder.is_empty());
-            folder.map(PathBuf::from)
-        };
-        // Only the session manager has the first one. The others have the same folder without it.
-        let state = set("DOMA_STATE")
-            .or_else(|| Some(set("XDG_STATE_HOME")?.join("doma")))
-            .or_else(|| Some(set("HOME")?.join(".local/state/doma")));
-        let follows = state.map(|state| FakePower::following(state.join("laptop")));
+        let follows = folder().map(|folder| FakePower::following(folder.join("laptop")));
         follows.and_then(Result::ok).unwrap_or_default()
     }
+}
+
+/// Doma's folder for state, where a virtual screen says what computer it pretends to be.
+pub(super) fn folder() -> Option<PathBuf> {
+    let set = |name: &str| {
+        let folder = std::env::var_os(name).filter(|folder| !folder.is_empty());
+        folder.map(PathBuf::from)
+    };
+    // Only the session manager has the first one. The others have the same folder without it.
+    set("DOMA_STATE")
+        .or_else(|| Some(set("XDG_STATE_HOME")?.join("doma")))
+        .or_else(|| Some(set("HOME")?.join(".local/state/doma")))
 }
 
 #[cfg(test)]

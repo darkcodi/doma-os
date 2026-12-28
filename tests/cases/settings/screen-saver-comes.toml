@@ -1,0 +1,241 @@
+# docs/DESIGN.md, "When nobody is there": from the choice in the window to what is on the display. Minutes only pass if a step says so.
+schema = 1
+title = "The screen saver comes as it was chosen, when it was chosen, and asks for the password only if it should"
+fixture = "ana"
+
+[[step]]
+do = "run"
+command = ["settings", "doma:settings/display/screen-saver"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { window = "settings", id = "settings.screen-saver.shows" }
+until = { value = "Doma at night" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "settings", id = "settings.screen-saver.shows" }
+
+[[step]]
+do = "click"
+target = { window = "settings", id = "settings.screen-saver.shows.lighthouse" }
+
+[[step]]
+do = "profile"
+key = "screen-saver.shows"
+is = "lighthouse"
+timeout-ms = 20000
+
+# Preview: a key ends it, and nobody asks for a password.
+[[step]]
+do = "click"
+target = { window = "settings", id = "settings.screen-saver.preview" }
+
+[[step]]
+do = "wait"
+target = { window = "lock", id = "lock.picture" }
+until = { value = "Lighthouse" }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "space"
+
+[[step]]
+do = "wait"
+target = { window = "lock", id = "lock.picture" }
+until = { gone = true }
+timeout-ms = 10000
+
+[[step]]
+do = "check"
+target = { window = "lock", id = "lock.password" }
+until = { gone = true }
+
+# Another time for both.
+[[step]]
+do = "click"
+target = { window = "settings", id = "settings.screen-saver.wait" }
+
+[[step]]
+do = "press"
+keys = "Ctrl+A"
+
+[[step]]
+do = "type"
+text = "2"
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[step]]
+do = "click"
+target = { window = "settings", id = "settings.screen-saver.password-after" }
+
+[[step]]
+do = "press"
+keys = "Ctrl+A"
+
+[[step]]
+do = "type"
+text = "4"
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[step]]
+do = "profile"
+key = "away.password"
+is = 4
+timeout-ms = 20000
+
+[[step]]
+do = "settle"
+quiet-ms = 1500
+timeout-ms = 20000
+
+[[step]]
+do = "leave-alone"
+minutes = 2
+
+[[step]]
+do = "wait"
+target = { window = "lock", id = "lock.picture" }
+until = { value = "Lighthouse" }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "space"
+
+[[step]]
+do = "wait"
+target = { window = "lock", id = "lock.picture" }
+until = { gone = true }
+timeout-ms = 10000
+
+[[step]]
+do = "check"
+target = { window = "lock", id = "lock.password" }
+until = { gone = true }
+
+[[step]]
+do = "leave-alone"
+minutes = 4
+
+[[step]]
+do = "wait"
+target = { window = "lock", id = "lock.picture" }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "space"
+
+[[step]]
+do = "wait"
+target = { window = "lock", id = "lock.password" }
+until = { focused = true }
+timeout-ms = 10000
+
+[[step]]
+do = "type"
+text = "amber"
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[step]]
+do = "wait"
+target = { window = "lock", id = "lock.password" }
+until = { gone = true }
+timeout-ms = 10000
+
+# Without a password, a key is enough, however long nobody was there.
+[[step]]
+do = "click"
+target = { window = "settings", id = "settings.screen-saver.password" }
+
+[[step]]
+do = "profile"
+key = "away.password"
+is = "never"
+timeout-ms = 20000
+
+[[step]]
+do = "settle"
+quiet-ms = 1500
+timeout-ms = 20000
+
+[[step]]
+do = "leave-alone"
+minutes = 14
+
+[[step]]
+do = "wait"
+target = { window = "lock", id = "lock.picture" }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "space"
+
+[[step]]
+do = "wait"
+target = { window = "lock", id = "lock.picture" }
+until = { gone = true }
+timeout-ms = 10000
+
+[[step]]
+do = "check"
+target = { window = "lock", id = "lock.password" }
+until = { gone = true }
+
+# Whoever asks for the lock gets it all the same.
+[[step]]
+do = "click"
+target = { window = "settings", id = "settings.screen-saver.lock" }
+
+[[step]]
+do = "wait"
+target = { window = "lock", id = "lock.picture" }
+until = { value = "Lighthouse" }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "space"
+
+[[step]]
+do = "wait"
+target = { window = "lock", id = "lock.password" }
+until = { focused = true }
+timeout-ms = 10000
+
+[[step]]
+do = "type"
+text = "amber"
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[step]]
+do = "wait"
+target = { window = "lock", id = "lock.password" }
+until = { gone = true }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { window = "settings", id = "settings.screen-saver.power" }
+
+[[expect]]
+do = "wait"
+target = { window = "settings", id = "settings.power.scheme" }
+timeout-ms = 20000
