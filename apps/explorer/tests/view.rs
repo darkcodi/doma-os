@@ -1280,7 +1280,7 @@ fn the_desktop_looks_like_the_mock() {
 
 #[test]
 fn one_click_opens_icons_and_folders_if_the_owner_wants_that() {
-    let mut s = desk("desk-one-click", &[]);
+    let mut s = desk("desk-one-click", &[("Notes/plan.txt", 20, "24 10:00")]);
     s.app.set_clicks(doma_toolkit::Clicks {
         one_click: true,
         ..Default::default()
@@ -1292,9 +1292,9 @@ fn one_click_opens_icons_and_folders_if_the_owner_wants_that() {
     s.app.wait();
     let keys: Vec<String> = s.app.windows().iter().map(|w| w.key.clone()).collect();
     assert_eq!(keys, ["desktop", "~"]);
-    s.app.click("explorer.item.Projects");
+    s.app.click("explorer.item.Notes");
     s.app.wait();
-    assert_eq!(s.app.windows()[1].title, "Projects");
+    assert_eq!(s.app.windows()[1].title, "Notes");
 }
 
 #[test]
