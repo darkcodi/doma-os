@@ -485,7 +485,7 @@ struct Plan {
 
 /// Whether the profile, the system and the apps are about to change together. Whoever does that brings the set along.
 ///
-/// Until then, everything is as ever, also if a system is built for an hour. Only **Use on This Machine** has another profile from
+/// Until then, everything is as ever, also if a system is built for an hour. Only **Restore** has another profile from
 /// its start on, and nobody needs the apps in there for the system from before.
 fn is_switching(jobs: &Jobs) -> bool {
     jobs.is_any_running(&["use"]) || jobs.is_any_halfway(SWITCHING)

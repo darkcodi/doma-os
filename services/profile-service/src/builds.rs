@@ -152,7 +152,7 @@ pub struct Ready {
     /// The start of the computer in which it was made the next one to start.
     #[serde(default)]
     pub waits_since: Option<String>,
-    /// All apps of the profile when that happened, if a visit, a Return or **Use on This Machine** did it. The profile is there
+    /// All apps of the profile when that happened, if a visit, a Return or **Restore** did it. The profile is there
     /// already, and its apps wait together with the system.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub with_apps: Option<Vec<String>>,
@@ -1238,7 +1238,7 @@ pub fn waits_again(service: &Service, before: &Generation, leads_there: bool) ->
     })
 }
 
-/// All apps of the profile when a visit, a Return or **Use on This Machine** has brought a system that waits for a restart.
+/// All apps of the profile when a visit, a Return or **Restore** has brought a system that waits for a restart.
 /// `None` if there is none.
 pub fn apps_that_wait(places: &Places) -> Option<Vec<String>> {
     let mut systems = systems(places).into_values().filter(Ready::waits);
