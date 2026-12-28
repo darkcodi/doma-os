@@ -105,16 +105,17 @@ fn has_selection(picture: &Picture) -> bool {
 }
 
 /// The switches in Firefox's settings, the upper ones first: where each is, and how much of it has the color of a selection.
-/// A switch is a sunk groove: a line of `shadow`, and below it one of `dark`, which is far shorter than that of a field.
+/// A switch is a sunk groove with a button in it: a short line of `shadow` at the top, and one of `light` at the bottom.
 fn switches(page: &Picture) -> Vec<((usize, usize), f64)> {
-    let [shadow, dark] = ["shadow", "dark"].map(doma);
+    let [face, shadow, light] = ["face", "shadow", "light"].map(doma);
     let mut found = Vec::new();
-    for y in 1..page.height.saturating_sub(12) {
-        let is_edge = |x: usize| page.at(x, y) == dark && page.at(x, y - 1) == shadow;
+    for y in 1..page.height.saturating_sub(20) {
+        let is_top = |x: &usize| page.at(*x, y) == shadow && page.at(*x, y - 1) == face;
         let mut x = 0;
         while x < page.width {
-            let width = (x..page.width).take_while(|x| is_edge(*x)).count();
-            if (20..40).contains(&width) {
+            let width = (x..page.width).take_while(is_top).count();
+            let is_bottom = |y: usize| (x..x + width).all(|x| page.at(x, y) == light);
+            if (20..40).contains(&width) && (y + 10..y + 20).any(is_bottom) {
                 let groove = page.part(x, y, width, 12);
                 found.push(((x + width / 2, y + 6), share(&groove, doma("select"))));
             }
@@ -412,7 +413,8 @@ pub fn test() {
     let is_home = || {
         let inside = inside();
         let page = inside.part(0, inside.height / 3, inside.width - 20, inside.height / 2);
-        share(&page, doma("face")) > 0.6
+        // It has a field to search in.
+        share(&page, doma("face")) > 0.6 && sunk_field(&page).is_some()
     };
     wait_until(
         PATIENCE,
