@@ -61,40 +61,17 @@ pub struct Room {
     /// Seconds until a thousandth is left.
     pub seconds: f32,
     pub share: f32,
-    /// How far the walls are from each other. 1 is a small room. Anything above it has [`CORNERS`], too.
-    pub size: f32,
 }
 
 /// Walls at eight distances, in samples. They share no factor, so that their echoes don't fall together.
 const WALLS: [usize; 8] = [701, 887, 1019, 1213, 1427, 1609, 1823, 2063];
 
-/// Niches in the walls of a wide room, in samples, for each side. They spread an echo, because with the walls so far apart one
-/// would hear them one by one after a short sound.
-const CORNERS: [[usize; 3]; 2] = [[149, 331, 523], [163, 353, 541]];
-
-/// Gives back everything that goes in, equally strong at every height, but spread.
-struct Corner(Vec<f32>);
-
-impl Corner {
-    fn next(&mut self, i: usize, value: f32) -> f32 {
-        let place = i % self.0.len();
-        let past = self.0[place];
-        let out = past - 0.6 * value;
-        self.0[place] = value + 0.6 * out;
-        out
-    }
-}
-
 impl Room {
     /// Adds the echoes to a sound. What was silent before the sound stays silent.
     pub fn around(self, sound: &mut Sound) {
-        // Odd, so that they still share few factors.
-        let walls = WALLS.map(|length| (length as f32 * self.size) as usize | 1);
-        let mut lines = walls.map(|length| vec![0.0f32; length]);
-        let corners = CORNERS.map(|side| side.map(|length| Corner(vec![0.0; length])));
-        let mut corners = (self.size > 1.0).then_some(corners);
+        let mut lines = WALLS.map(|length| vec![0.0f32; length]);
         let mut soft = [0.0f32; 8];
-        let back = walls.map(|length| {
+        let back = WALLS.map(|length| {
             let seconds = length as f32 / RATE as f32;
             10f32.powf(-3.0 * seconds / self.seconds)
         });
@@ -106,12 +83,7 @@ impl Room {
                 heard[n] = soft[n] * back[n];
             }
             let all: f32 = heard.iter().sum::<f32>() / 4.0;
-            let mut goes_in = [sound.sides[0][i], sound.sides[1][i]];
-            for (value, side) in goes_in.iter_mut().zip(corners.iter_mut().flatten()) {
-                for corner in side {
-                    *value = corner.next(i, *value);
-                }
-            }
+            let goes_in = [sound.sides[0][i], sound.sides[1][i]];
             for (n, line) in lines.iter_mut().enumerate() {
                 let place = i % line.len();
                 line[place] = goes_in[n % 2] + heard[n] - all;

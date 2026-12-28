@@ -2,16 +2,14 @@ use super::*;
 use crate::measure::{Spectrum, Tone, alike, click, end, ends, loudness, off, picture};
 use std::sync::LazyLock;
 
-type Played = (Set, Event, Sound);
+type Played = (Event, Sound);
 
-static ALL: LazyLock<Vec<Played>> = LazyLock::new(|| {
-    let events = |set| Event::ALL.map(|event| (set, event, sound(set, event)));
-    Set::ALL.into_iter().flat_map(events).collect()
-});
+static ALL: LazyLock<Vec<Played>> =
+    LazyLock::new(|| Event::ALL.map(|event| (event, sound(event))).into());
 
-fn get(set: Set, event: Event) -> &'static Sound {
-    let found = ALL.iter().find(|all| (all.0, all.1) == (set, event));
-    &found.unwrap().2
+fn get(event: Event) -> &'static Sound {
+    let found = ALL.iter().find(|all| all.0 == event);
+    &found.unwrap().1
 }
 
 fn sine(hertz: f32, seconds: f32, strength: f32) -> Sound {
@@ -48,97 +46,75 @@ fn the_meters_are_right() {
 
 #[test]
 fn every_sound_is_as_long_as_it_may_be() {
-    for (set, event, sound) in &*ALL {
+    for (event, sound) in &*ALL {
         let [least, most] = event.length();
         let seconds = sound.seconds();
-        assert!(
-            (least..=most).contains(&seconds),
-            "{set:?} {event:?}: {seconds} s"
-        );
+        assert!((least..=most).contains(&seconds), "{event:?}: {seconds} s");
         assert_eq!(sound.sides[0].len(), sound.sides[1].len());
     }
 }
 
 #[test]
-fn all_sets_are_equally_loud_and_nobody_jumps() {
-    for (set, event, sound) in &*ALL {
+fn each_is_as_loud_as_it_should_be_and_nobody_jumps() {
+    for (event, sound) in &*ALL {
         let loud = loudness(sound);
         assert!(
             (loud - event.loudness()).abs() < 0.1,
-            "{set:?} {event:?}: {loud} LUFS"
+            "{event:?}: {loud} LUFS"
         );
         let peak = 20.0 * sound.peak().log10();
-        assert!(peak < -6.0, "{set:?} {event:?}: a peak of {peak} dB");
+        assert!(peak < -6.0, "{event:?}: a peak of {peak} dB");
     }
 }
 
 #[test]
 fn nothing_clicks() {
-    for (set, event, sound) in &*ALL {
+    for (event, sound) in &*ALL {
         for side in &sound.sides {
-            assert_eq!(
-                [side[0], side[side.len() - 1]],
-                [0.0, 0.0],
-                "{set:?} {event:?}"
-            );
+            assert_eq!([side[0], side[side.len() - 1]], [0.0, 0.0], "{event:?}");
         }
-        assert!(
-            click(sound) < -50.0,
-            "{set:?} {event:?}: {} dB",
-            click(sound)
-        );
-        assert!(
-            end(sound) < -50.0,
-            "{set:?} {event:?}: ends with {} dB",
-            end(sound)
-        );
+        assert!(click(sound) < -50.0, "{event:?}: {} dB", click(sound));
+        assert!(end(sound) < -50.0, "{event:?}: ends with {} dB", end(sound));
     }
 }
 
 #[test]
 fn a_laptop_can_play_it() {
-    for (set, event, sound) in &*ALL {
+    for (event, sound) in &*ALL {
         let low = Spectrum::new(sound, 0.0, sound.seconds()).below(200.0);
-        assert!(low < 0.03, "{set:?} {event:?}: {low} is below 200 Hz");
+        assert!(low < 0.03, "{event:?}: {low} is below 200 Hz");
         let lost = loudness(sound) - measure::loudness_on_a_laptop(sound);
-        assert!(lost < 6.0, "{set:?} {event:?}: a laptop loses {lost} dB");
+        assert!(lost < 6.0, "{event:?}: a laptop loses {lost} dB");
     }
 }
 
 #[test]
 fn chords_are_in_tune() {
-    for set in Set::ALL {
-        for event in [Event::Start, Event::Leave, Event::Question] {
-            let sound = get(set, event);
-            for Tone(hertz, _) in Spectrum::new(sound, 0.0, sound.seconds()).tones(0.3) {
-                let off = off(hertz);
-                assert!(
-                    off.abs() < 12.0,
-                    "{set:?} {event:?}: {hertz} Hz is off by {off}"
-                );
-            }
+    for event in [Event::Start, Event::Leave, Event::Question] {
+        let sound = get(event);
+        for Tone(hertz, _) in Spectrum::new(sound, 0.0, sound.seconds()).tones(0.3) {
+            let off = off(hertz);
+            assert!(off.abs() < 12.0, "{event:?}: {hertz} Hz is off by {off}");
         }
     }
 }
 
 #[test]
 fn a_question_and_a_mistake_cannot_be_confused() {
-    for set in Set::ALL {
-        let (question, wrong) = (get(set, Event::Question), get(set, Event::Wrong));
-        let [[a, b], [c, d]] = [ends(question), ends(wrong)];
-        assert!(b > a * 1.2, "{set:?}: a question goes from {a} to {b}");
-        assert!(d < c * 0.9, "{set:?}: a mistake goes from {c} to {d}");
-        let rough = |sound: &Sound| Spectrum::new(sound, 0.0, sound.seconds()).rough();
-        let [good, bad] = [question, wrong].map(rough);
-        assert!(bad > good * 1.5, "{set:?}: {bad} rubs as little as {good}");
-        let alike = alike(&picture(question), &picture(wrong));
-        assert!(alike < 0.75, "{set:?}: {alike}");
-    }
+    let (question, wrong) = (get(Event::Question), get(Event::Wrong));
+    let [[a, b], [c, d]] = [ends(question), ends(wrong)];
+    assert!(b > a * 1.2, "a question goes from {a} to {b}");
+    assert!(d < c * 0.9, "a mistake goes from {c} to {d}");
+    let rough = |sound: &Sound| Spectrum::new(sound, 0.0, sound.seconds()).rough();
+    let [good, bad] = [question, wrong].map(rough);
+    assert!(bad > good * 1.5, "{bad} rubs as little as {good}");
+    let alike = alike(&picture(question), &picture(wrong));
+    assert!(alike < 0.75, "{alike}");
 }
 
 #[test]
 fn a_file_says_what_is_in_it() {
-    let sound = get(Set::Glass, Event::Locked);
+    let sound = get(Event::Locked);
     let file = wav::bytes(sound);
     let number = |at: usize| u32::from_le_bytes(file[at..at + 4].try_into().unwrap());
     assert_eq!(
@@ -151,17 +127,12 @@ fn a_file_says_what_is_in_it() {
 }
 
 #[test]
-fn no_two_events_of_a_set_sound_the_same() {
-    for set in Set::ALL {
-        let pictures = Event::ALL.map(|event| (event, picture(get(set, event))));
-        for (i, (one, a)) in pictures.iter().enumerate() {
-            for (two, b) in &pictures[i + 1..] {
-                let alike = alike(a, b);
-                assert!(
-                    alike < 0.8,
-                    "{set:?}: {one:?} and {two:?} are {alike:.2} alike"
-                );
-            }
+fn no_two_events_sound_the_same() {
+    let pictures = Event::ALL.map(|event| (event, picture(get(event))));
+    for (i, (one, a)) in pictures.iter().enumerate() {
+        for (two, b) in &pictures[i + 1..] {
+            let alike = alike(a, b);
+            assert!(alike < 0.8, "{one:?} and {two:?} are {alike:.2} alike");
         }
     }
 }
@@ -195,21 +166,8 @@ fn strings_sway_once_they_have_settled() {
 /// The first Trash was full of small bells, and the owner expected paper.
 #[test]
 fn the_trash_is_paper_and_never_a_note() {
-    let sounds = Paper::ALL.map(paper);
-    for (which, sound) in Paper::ALL.iter().zip(&sounds) {
-        // In noise no height is alone.
-        let tones = Spectrum::new(sound, 0.0, sound.seconds()).tones(0.3);
-        assert!(tones.len() > 20, "{which:?}: only {} tones", tones.len());
-        assert!(click(sound) < -50.0, "{which:?}: {} dB", click(sound));
-        assert!(end(sound) < -50.0, "{which:?}: ends with {}", end(sound));
-        assert!((0.5..=1.0).contains(&sound.seconds()), "{which:?}");
-        assert!(sound.peak() < 0.5, "{which:?}: {}", sound.peak());
-    }
-    for set in Set::ALL {
-        assert_eq!(get(set, Event::Trash), &sounds[1], "{set:?}");
-    }
-    let [one, two, three] = sounds.each_ref().map(picture);
-    for alike in [alike(&one, &two), alike(&one, &three), alike(&two, &three)] {
-        assert!(alike < 0.8, "{alike}");
-    }
+    let sound = get(Event::Trash);
+    // In noise no height is alone.
+    let tones = Spectrum::new(sound, 0.0, sound.seconds()).tones(0.3);
+    assert!(tones.len() > 20, "only {} tones", tones.len());
 }

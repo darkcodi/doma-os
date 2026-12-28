@@ -1,12 +1,11 @@
 //! Writes the sounds of Doma into a folder, for the package and for whoever wants to hear them.
 
-use doma_tunes::{Event, Paper, RATE, Set, Sound, measure, paper, row, sound, wav};
+use doma_tunes::{Event, RATE, Sound, measure, row, sound, wav};
 use std::{fs, io, path::Path, process::ExitCode, time::Instant};
 
 const HELP: &str = "\
-doma-tunes write FOLDER    Every sound as FOLDER/SET/EVENT.wav
-doma-tunes rows FOLDER     All sounds of a set after each other, as FOLDER/SET/all.wav
-doma-tunes trash FOLDER    The ways to empty the Trash, as FOLDER/trash/trash-1.wav and so on
+doma-tunes write FOLDER    Every sound as FOLDER/EVENT.wav
+doma-tunes row FILE        All sounds after each other, to listen to
 doma-tunes measure         What can be said about them without ears";
 
 fn main() -> ExitCode {
@@ -14,8 +13,7 @@ fn main() -> ExitCode {
     let words: Vec<&str> = words.iter().map(String::as_str).collect();
     let done = match words[..] {
         ["write", folder] => write(Path::new(folder)),
-        ["rows", folder] => rows(Path::new(folder)),
-        ["trash", folder] => papers(Path::new(folder)),
+        ["row", file] => fs::write(file, wav::bytes(&row())),
         ["measure"] => {
             table();
             Ok(())
@@ -34,44 +32,24 @@ fn main() -> ExitCode {
     }
 }
 
-fn save(folder: &Path, set: &str, name: &str, sound: &Sound) -> io::Result<()> {
-    let folder = folder.join(set);
-    fs::create_dir_all(&folder)?;
-    fs::write(folder.join(format!("{name}.wav")), wav::bytes(sound))
-}
-
 fn write(folder: &Path) -> io::Result<()> {
-    for set in Set::ALL {
-        for event in Event::ALL {
-            save(folder, set.name(), event.name(), &sound(set, event))?;
-        }
+    fs::create_dir_all(folder)?;
+    for event in Event::ALL {
+        let file = folder.join(format!("{}.wav", event.name()));
+        fs::write(file, wav::bytes(&sound(event)))?;
     }
     Ok(())
 }
 
-fn rows(folder: &Path) -> io::Result<()> {
-    for set in Set::ALL {
-        save(folder, set.name(), "all", &row(set))?;
-    }
-    Ok(())
-}
-
-fn papers(folder: &Path) -> io::Result<()> {
-    for (i, which) in Paper::ALL.into_iter().enumerate() {
-        save(folder, "trash", &format!("trash-{}", i + 1), &paper(which))?;
-    }
-    Ok(())
-}
-
-fn line(name: &str, make: impl Fn() -> Sound) {
+fn line(event: Event) -> Sound {
     let begun = Instant::now();
-    let sound = make();
+    let sound = sound(event);
     let took = begun.elapsed().as_micros();
     let whole = measure::Spectrum::new(&sound, 0.0, sound.seconds());
     let [first, last] = measure::ends(&sound);
     println!(
         "{:<13}{:>6.0}{:>7.1}{:>7.1}{:>7.1}{:>7.0}{:>7.0}{:>6.1}%{:>7.0}{:>7.0}{:>7.0}{:>7.2}{:>9}",
-        name,
+        event.name(),
         sound.seconds() * 1000.0,
         measure::loudness(&sound),
         measure::loudness_on_a_laptop(&sound),
@@ -85,44 +63,36 @@ fn line(name: &str, make: impl Fn() -> Sound) {
         whole.rough(),
         took
     );
+    sound
 }
 
 fn table() {
-    println!("At {RATE} Hz. Levels in dB, heights in Hz.");
-    for set in Set::ALL {
-        println!(
-            "\n{:<13}{:>6}{:>7}{:>7}{:>7}{:>7}{:>7}{:>7}{:>7}{:>7}{:>7}{:>7}{:>8}",
-            set.name(),
-            "ms",
-            "LUFS",
-            "laptop",
-            "peak",
-            "click",
-            "end",
-            "<200",
-            "middle",
-            "first",
-            "last",
-            "rough",
-            "µs"
-        );
-        for event in Event::ALL {
-            line(event.name(), || sound(set, event));
-        }
-        let sounds = Event::ALL.map(|event| (event, measure::picture(&sound(set, event))));
-        let mut pairs = Vec::new();
-        for (i, (one, a)) in sounds.iter().enumerate() {
-            for (two, b) in &sounds[i + 1..] {
-                pairs.push((measure::alike(a, b), one.name(), two.name()));
-            }
-        }
-        pairs.sort_by(|a, b| b.0.total_cmp(&a.0));
-        for (alike, one, two) in pairs.iter().take(4) {
-            println!("  alike {alike:.2}: {one} and {two}");
+    println!("At {RATE} Hz. Levels in dB, heights in Hz.\n");
+    println!(
+        "{:<13}{:>6}{:>7}{:>7}{:>7}{:>7}{:>7}{:>7}{:>7}{:>7}{:>7}{:>7}{:>8}",
+        "",
+        "ms",
+        "LUFS",
+        "laptop",
+        "peak",
+        "click",
+        "end",
+        "<200",
+        "middle",
+        "first",
+        "last",
+        "rough",
+        "µs"
+    );
+    let sounds = Event::ALL.map(|event| (event, measure::picture(&line(event))));
+    let mut pairs = Vec::new();
+    for (i, (one, a)) in sounds.iter().enumerate() {
+        for (two, b) in &sounds[i + 1..] {
+            pairs.push((measure::alike(a, b), one.name(), two.name()));
         }
     }
-    println!("\nThe ways to empty the Trash");
-    for which in Paper::ALL {
-        line(&format!("{which:?}"), || paper(which));
+    pairs.sort_by(|a, b| b.0.total_cmp(&a.0));
+    for (alike, one, two) in pairs.iter().take(4) {
+        println!("  alike {alike:.2}: {one} and {two}");
     }
 }

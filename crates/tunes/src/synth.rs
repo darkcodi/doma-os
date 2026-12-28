@@ -38,57 +38,6 @@ impl Body {
         }
     }
 
-    /// An electric piano: a small hammer on a thin rod beside a bar that sings with it. Round, with a little glass in the stroke.
-    pub fn piano() -> Body {
-        Body {
-            swings: vec![
-                Swing(1.0, 1.0, 2.4),
-                Swing(2.0, 0.34, 1.3),
-                Swing(3.0, 0.13, 0.7),
-                Swing(4.0, 0.07, 0.45),
-                Swing(5.0, 0.03, 0.3),
-                Swing(7.02, 0.06, 0.16),
-                Swing(13.9, 0.03, 0.06),
-            ],
-            attack: 0.004,
-            tick: (0.03, 1500.0),
-            apart: 4.0,
-        }
-    }
-
-    /// A small bell of glass: one clear tone, and high ones that are gone at once.
-    pub fn glass() -> Body {
-        Body {
-            swings: vec![
-                Swing(1.0, 1.0, 1.7),
-                Swing(2.0, 0.12, 0.9),
-                Swing(3.01, 0.12, 0.6),
-                Swing(5.41, 0.15, 0.3),
-                Swing(8.9, 0.05, 0.12),
-            ],
-            attack: 0.003,
-            tick: (0.02, 4000.0),
-            apart: 3.0,
-        }
-    }
-
-    /// A thin string, plucked near its end, which makes it bright.
-    pub fn pluck(seconds: f32) -> Body {
-        let swing = |n: u16| {
-            let n = f32::from(n);
-            // Strings are a little too high in their upper tones.
-            let high = n * (1.0 + 0.0001 * n * n);
-            let strength = (n * PI / 7.0).sin().abs() / (PI / 7.0).sin() / n.powf(1.6);
-            Swing(high, strength, seconds / (1.0 + 0.08 * n * n))
-        };
-        Body {
-            swings: (1..=16).map(swing).collect(),
-            attack: 0.002,
-            tick: (0.04, 2600.0),
-            apart: 2.0,
-        }
-    }
-
     /// A small block of hard wood.
     pub fn wood() -> Body {
         Body {
@@ -284,15 +233,6 @@ impl Piece {
                 loud * ease(t / 0.0008) * (-5.0 * t / long).exp() * ease((long - t) / 0.002)
             });
         }
-    }
-
-    /// A sheet that slides over another one, and trembles a little.
-    pub fn slide(&mut self, at: f32, seconds: f32, hertz: [f32; 2], strength: f32, place: f32) {
-        self.noise(at, seconds, hertz, 7000.0, place, |t| {
-            let part = t / seconds;
-            let trembles = 0.75 + 0.25 * (TAU * 27.0 * t + 3.0 * (TAU * 6.0 * t).sin()).sin();
-            strength * trembles * ease(part / 0.4) * ease((1.0 - part) / 0.6)
-        });
     }
 
     /// A chord of strings that swells and fades: how many seconds it comes, stays and goes.

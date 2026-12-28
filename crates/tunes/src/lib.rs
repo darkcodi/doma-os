@@ -1,11 +1,11 @@
 //! The sounds of Doma, worked out from numbers: no recording, no sample and nobody else's melody.
 //!
-//! Everything that rings is a sum of sines that fade ([`synth`]). [`sets`] says which of them, for each [`Set`] and [`Event`],
+//! Everything that rings is a sum of sines that fade ([`synth`]). [`bells`] says which of them, for each [`Event`],
 //! [`room`] puts them into a small room, and [`measure`] makes all of them equally loud and checks them, because whoever
 //! writes such numbers can't always listen.
 //!
-//! **D and A** are the first and the last letter of Doma, and notes. Every set begins with them when Doma starts, and ends with
-//! A and D. The events have the same shape in every set, so that somebody who changes the set still knows what has happened:
+//! **D and A** are the first and the last letter of Doma, and notes. Doma begins with them when it starts, and ends with A and D
+//! when it goes. The shape of a sound says what has happened:
 //!
 //! | Event | Shape |
 //! | --- | --- |
@@ -15,12 +15,15 @@
 //! | A notification | One light note, with a short one before it |
 //! | A device | Two short strokes: up when it comes, down when it goes |
 //! | The battery is low | Three notes down, each later and softer than it should be |
-//! | The Trash | Paper, the same in every set, and never a note |
+//! | The Trash | Paper, and never a note |
 //! | The screen | A chord that closes with a latch, or a latch and a chord that opens |
+//!
+//! Whoever builds Doma writes them into files (`nix/package.nix`, `tests/stage.sh`), and the session manager plays those. No
+//! program works one out while somebody waits.
 
+pub mod bells;
 pub mod measure;
 pub mod room;
-pub mod sets;
 pub mod synth;
 pub mod wav;
 
@@ -128,7 +131,7 @@ impl Event {
         }
     }
 
-    /// How loud it is in every set, in LUFS: the loudest 400 ms, weighted as an ear does. Speech on television has -23, music
+    /// How loud it is, in LUFS: the loudest 400 ms, weighted as an ear does. Speech on television has -23, music
     /// from today about -10. What happens often, and what somebody has just done by hand, is softer.
     pub fn loudness(self) -> f32 {
         match self {
@@ -153,66 +156,19 @@ impl Event {
     }
 }
 
-/// Sounds that belong together.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Set {
-    /// Warm bells over soft strings, as an office computer of 2001.
-    Bells,
-    /// An electric piano and strings in a wide room, with a little glass on top.
-    Piano,
-    /// The same tunes on small bells of glass and short plucks, for whom the piano is too much.
-    Glass,
-}
-
-impl Set {
-    pub const ALL: [Set; 3] = [Set::Bells, Set::Piano, Set::Glass];
-
-    /// The name of its folder.
-    pub fn name(self) -> &'static str {
-        match self {
-            Set::Bells => "bells",
-            Set::Piano => "piano",
-            Set::Glass => "glass",
-        }
-    }
-}
-
-/// The ways in which the Trash can be emptied. One of them is in the sets, and the others are there to choose from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Paper {
-    /// A hand crumples a sheet, quickly.
-    Crumple,
-    /// It takes its time, and the ball falls into the basket.
-    Basket,
-    /// Sheets slide out.
-    Slide,
-}
-
-impl Paper {
-    pub const ALL: [Paper; 3] = [Paper::Crumple, Paper::Basket, Paper::Slide];
-}
-
-/// Works one out. It is the same every time, and takes a few milliseconds, or a third of a second with many strings.
-pub fn sound(set: Set, event: Event) -> Sound {
-    level(sets::play(set, event), event)
-}
-
-/// One way to empty the Trash.
-pub fn paper(paper: Paper) -> Sound {
-    level(sets::paper(paper), Event::Trash)
-}
-
-fn level(mut sound: Sound, event: Event) -> Sound {
+/// Works one out. It is the same every time, and takes a few milliseconds.
+pub fn sound(event: Event) -> Sound {
+    let mut sound = bells::play(event);
     let louder = event.loudness() - measure::loudness(&sound);
     sound.louder(10f32.powf(louder / 20.0));
     sound
 }
 
-/// All of a set, one after the other, to listen to.
-pub fn row(set: Set) -> Sound {
+/// All of them, one after the other, to listen to.
+pub fn row() -> Sound {
     let mut row = Sound::silence(0.3);
     for event in Event::ALL {
-        row.then(&sound(set, event));
+        row.then(&sound(event));
         row.then(&Sound::silence(0.9));
     }
     row
