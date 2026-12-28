@@ -38,12 +38,19 @@ timeout-ms = 10000
 do = "press"
 keys = "Super+Down"
 
-# Six seconds after "End task" it looks whether the window has closed, and a thread that has read something ends after ten. Then
-# there is nothing left to do.
+# Six seconds after "End task" it looks whether the window has closed, and a thread that has read something ends after ten.
+# Half a minute after the start, the program for the balloons ends as well, and everybody on the bus hears of that. Then there is
+# nothing left to do.
 [[expect]]
 do = "settle"
-quiet-ms = 15000
+quiet-ms = 20000
 timeout-ms = 40000
+
+# The compositor may still have had something for a window, and only sends it when it wakes up to end that step.
+[[expect]]
+do = "settle"
+quiet-ms = 1000
+timeout-ms = 10000
 
 [[expect]]
 do = "stats"

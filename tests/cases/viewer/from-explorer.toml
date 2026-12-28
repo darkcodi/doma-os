@@ -34,11 +34,17 @@ target = { window = "viewer", id = "viewer.picture" }
 until = { value = "320x200 100% 1/3 turned right" }
 timeout-ms = 10000
 
-# Then nothing happens any more.
+# Then nothing happens any more, once the thread that has read the picture has ended after ten seconds. The second step is for what
+# the compositor only sends when it wakes up to end the first one.
 [[step]]
 do = "settle"
-quiet-ms = 3000
+quiet-ms = 12000
 timeout-ms = 30000
+
+[[step]]
+do = "settle"
+quiet-ms = 1000
+timeout-ms = 10000
 
 [[step]]
 do = "stats"
