@@ -37,7 +37,7 @@ in
         "uinput"
       ];
       # In place of the minute that people have.
-      environment.sessionVariables.DOMA_LOW_BATTERY_SECONDS = "5";
+      environment.sessionVariables.DOMA_LOW_BATTERY_SECONDS = "20";
       systemd.services.lid = {
         wantedBy = [ "multi-user.target" ];
         after = [ "systemd-modules-load.service" ];

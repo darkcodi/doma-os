@@ -168,7 +168,7 @@ pub fn test() {
     warns_of("nearly-empty");
     plug(true);
     warns_of("");
-    std::thread::sleep(Duration::from_secs(10));
+    std::thread::sleep(Duration::from_secs(25));
     assert_eq!(sleeps(), 0);
 
     subtest("Without an answer, the kernel is asked to sleep");
