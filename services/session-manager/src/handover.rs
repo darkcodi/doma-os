@@ -107,6 +107,9 @@ pub struct Keys {
     /// The compositor locks at once when they are pressed, and tells afterwards.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub locks: bool,
+    /// They also count behind the lock screen, which gets the power button otherwise and asks what to do.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub always: bool,
 }
 
 /// Lines from the compositor on `desktop.sock`, as far as the session manager reads them.
@@ -132,6 +135,12 @@ pub enum FromCompositor {
     /// How the touchpad is now.
     Touchpad {
         on: bool,
+    },
+    /// The lid of a laptop. Also says that this compositor watches it at all.
+    Lid {
+        closed: bool,
+        /// It is closed, and no other display is plugged in.
+        alone: bool,
     },
     /// The session should end. Same values as `Leave` on the bus.
     Leave {
@@ -199,6 +208,7 @@ mod tests {
                     id: "Super+B".into(),
                     keys: "Super+B".into(),
                     locks: false,
+                    always: false,
                 }]
             }),
             r#"{"type":"set-shortcuts","list":[{"id":"Super+B","keys":"Super+B"}]}"#

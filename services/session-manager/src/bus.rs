@@ -2,11 +2,12 @@
 
 use crate::machine::{Answer, Code, How, Refusal, Request};
 use crate::plan::{Kind, Plan};
+use crate::power::{Ask, seconds_until};
 use doma_bus::{Error, types};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::{mpsc, oneshot};
 use zbus::message::Header;
 use zbus::object_server::SignalEmitter;
@@ -20,13 +21,20 @@ pub struct View {
     pub build: PathBuf,
     /// What `Power` answers. Whoever changes it says so with `Session::power_changed`.
     pub power: types::PowerNow,
+    /// When what its warning says happens.
+    pub due: Option<Instant>,
 }
 
 /// A request and where its answer goes.
 pub struct Asked {
-    pub request: Request,
+    pub request: Wish,
     pub caller: Caller,
     pub answer: oneshot::Sender<Result<Answer, Refusal>>,
+}
+
+pub enum Wish {
+    Session(Request),
+    Power(Ask),
 }
 
 /// Who asked, for a session manager that takes over in the meantime and answers in place of this one.
@@ -99,6 +107,10 @@ pub struct Session {
 
 impl Session {
     async fn ask(&self, request: Request, header: &Header<'_>) -> Result<Answer, Error> {
+        self.wish(Wish::Session(request), header).await
+    }
+
+    async fn wish(&self, request: Wish, header: &Header<'_>) -> Result<Answer, Error> {
         let (tell, answer) = oneshot::channel();
         let gone = || Error::Unavailable("The session has ended.".into());
         let asked = Asked {
@@ -233,19 +245,31 @@ impl Session {
 
     /// The JSON of a `types::PowerNow`.
     fn power(&self) -> Result<String, Error> {
-        serde_json::to_string(&self.view().power).map_err(|e| Error::Failed(e.to_string()))
+        let view = self.view();
+        let mut now = view.power.clone();
+        if let Some(warning) = &mut now.warning {
+            warning.seconds = seconds_until(view.due, Instant::now());
+        }
+        serde_json::to_string(&now).map_err(|e| Error::Failed(e.to_string()))
     }
 
-    async fn save_power(&self, _on: bool) -> Result<(), Error> {
-        Err(not_here("Saving power"))
+    async fn save_power(&self, on: bool, #[zbus(header)] header: Header<'_>) -> Result<(), Error> {
+        self.wish(Wish::Power(Ask::Save(on)), &header)
+            .await
+            .map(drop)
     }
 
-    async fn charge_fully(&self, _on: bool) -> Result<(), Error> {
-        Err(not_here("Charging less than fully"))
+    async fn charge_fully(
+        &self,
+        on: bool,
+        #[zbus(header)] header: Header<'_>,
+    ) -> Result<(), Error> {
+        let wish = Wish::Power(Ask::ChargeFully(on));
+        self.wish(wish, &header).await.map(drop)
     }
 
-    async fn stay_on(&self) -> Result<(), Error> {
-        Err(not_here("A warning about the battery"))
+    async fn stay_on(&self, #[zbus(header)] header: Header<'_>) -> Result<(), Error> {
+        self.wish(Wish::Power(Ask::StayOn), &header).await.map(drop)
     }
 
     #[zbus(signal)]

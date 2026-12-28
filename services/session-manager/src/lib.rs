@@ -16,6 +16,8 @@
 //! | [`bus`], [`line`], [`surroundings`], [`apps`], [`setup`] | `os.doma.Session1`, logind and systemd, third-party apps, the profile |
 //! | [`journal`] | Where the session and its parts write what happens |
 //! | [`night`] | When the displays are warmer |
+//! | [`power`] | Every decision about the battery, the lid, the keys for power and the speed. Tested with made-up time |
+//! | [`darker`] | A darker display on battery |
 //! | [`clock`] | The time zone, and where the time comes from |
 //! | [`openers`] | Which app opens what, for other programs |
 //! | [`windows`] | Shortcuts that close or hide a window |
@@ -32,6 +34,8 @@ pub mod bus;
 #[cfg(feature = "manager")]
 pub mod clock;
 #[cfg(feature = "manager")]
+pub mod darker;
+#[cfg(feature = "manager")]
 pub mod journal;
 #[cfg(feature = "manager")]
 pub mod line;
@@ -47,6 +51,8 @@ pub mod night;
 pub mod openers;
 #[cfg(feature = "manager")]
 pub mod plan;
+#[cfg(feature = "manager")]
+pub mod power;
 #[cfg(feature = "manager")]
 pub mod process;
 #[cfg(feature = "manager")]

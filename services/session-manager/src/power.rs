@@ -1,0 +1,499 @@
+//! What the session decides about power: the warnings of an empty battery, what the lid and the keys do, how fast the computer is, and
+//! when charging stops.
+//!
+//! Every decision is in here, without a bus and without a clock, so tests let minutes pass and batteries run empty in no time.
+//! [`Power`] is told what is new. Then [`Power::settle`] says what to do about it, and `session.rs` does that.
+//!
+//! **Sleep at a closed lid is logind's own work,** as it is where no session manager runs. The session only holds logind back while
+//! the owner wants something else. So a session manager that hangs or crashes leaves nobody with a hot computer in a bag.
+
+use crate::machine::{Code, How, Refusal};
+use crate::setup;
+use doma_bus::types::{BatteryLevel, BatteryWarning, PowerNow};
+use doma_platform::power::{Charge, PowerState, SpeedState};
+use doma_profile::{Percent, PowerAction, Speed};
+use serde::{Deserialize, Serialize};
+use std::time::{Duration, Instant};
+
+/// How long somebody has to answer before an empty battery puts the computer to sleep or turns it off.
+pub const TO_ANSWER: Duration = Duration::from_secs(60);
+
+/// What somebody asks for on the bus.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ask {
+    /// **Save power now**, or not any longer.
+    Save(bool),
+    /// Charge fully this once, or not after all.
+    ChargeFully(bool),
+    /// **Stay on**, although the battery is nearly empty.
+    StayOn,
+}
+
+/// What to do now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Order {
+    /// `Power` on the bus answers something else from now on.
+    Tell,
+    /// The battery runs out, and nobody has answered.
+    Leave(How),
+    /// The lid is closed, and nobody sees anything. Never [`PowerAction::Sleep`].
+    Lid(PowerAction),
+    LimitCharging(bool),
+    Run(Speed),
+}
+
+/// The lid, as the compositor sees it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Lid {
+    /// It is closed, and there is no other display.
+    pub alone: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Warning {
+    level: BatteryLevel,
+    then: PowerAction,
+    /// When that happens.
+    due: Option<Instant>,
+    /// Somebody stays on.
+    answered: bool,
+    /// The time was up, and it has happened.
+    acted: bool,
+}
+
+/// What another session manager has to know.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct Notes {
+    pub saving: bool,
+    pub charging_fully: bool,
+    pub warning: Option<BatteryWarning>,
+}
+
+#[derive(Debug)]
+pub struct Power {
+    /// `None` without a profile. Then nothing happens by itself.
+    wishes: Option<setup::Power>,
+    /// `None` until UPower has said something, or was found missing.
+    computer: Option<PowerState>,
+    speeds: SpeedState,
+    /// `None` if nobody watches it: there is no compositor, or an older one.
+    lid: Option<Lid>,
+    /// What this closing of the lid has led to already.
+    lid_did: Option<PowerAction>,
+    saving: bool,
+    charging_fully: bool,
+    /// The last one. It stays until the computer is plugged in, so that none comes twice.
+    warning: Option<Warning>,
+    /// What was asked for, so that a computer that refuses isn't asked again and again.
+    limit_asked: Option<bool>,
+    speed_asked: Option<Speed>,
+    told: (PowerNow, Option<Instant>),
+    to_answer: Duration,
+}
+
+impl Default for Power {
+    fn default() -> Power {
+        Power::go_on(Notes::default(), Instant::now())
+    }
+}
+
+impl Power {
+    /// Goes on from what another session manager knew.
+    pub fn go_on(notes: Notes, now: Instant) -> Power {
+        let warning = notes.warning.map(|warning| Warning {
+            level: warning.level,
+            then: warning.then,
+            due: warning
+                .seconds
+                .map(|seconds| now + Duration::from_secs(seconds.into())),
+            answered: warning.answered,
+            acted: false,
+        });
+        Power {
+            wishes: None,
+            computer: None,
+            speeds: SpeedState::default(),
+            lid: None,
+            lid_did: None,
+            saving: notes.saving,
+            charging_fully: notes.charging_fully,
+            warning,
+            limit_asked: None,
+            speed_asked: None,
+            told: (PowerNow::default(), None),
+            to_answer: TO_ANSWER,
+        }
+    }
+
+    pub fn notes(&self, now: Instant) -> Notes {
+        let (told, due) = self.answer();
+        Notes {
+            saving: self.saving,
+            charging_fully: self.charging_fully,
+            warning: told.warning.map(|warning| BatteryWarning {
+                seconds: seconds_until(due, now),
+                ..warning
+            }),
+        }
+    }
+
+    /// Another time than a minute. For tests of whole systems and virtual screens.
+    pub fn answer_within(&mut self, time: Duration) {
+        self.to_answer = time;
+    }
+
+    // ---- What is known ----
+
+    /// Without UPower, a computer counts as plugged in.
+    pub fn on_battery(&self) -> bool {
+        let state = self.computer.as_ref();
+        state.is_some_and(|state| state.available && !state.plugged_in)
+    }
+
+    /// Also while nobody has said so.
+    pub fn has_battery(&self) -> bool {
+        let known = self.computer.as_ref().filter(|state| state.available);
+        known.is_none_or(|state| state.battery.is_some())
+    }
+
+    fn lid_wish(&self) -> Option<PowerAction> {
+        let wishes = self.wishes.as_ref()?;
+        Some(match self.on_battery() {
+            true => wishes.lid_on_battery,
+            false => wishes.lid,
+        })
+    }
+
+    /// Whether logind has to leave the lid to the session. `None` while nobody watches it.
+    pub fn holds_the_lid(&self) -> Option<bool> {
+        self.lid?;
+        let wish = self.lid_wish();
+        Some(wish.is_some_and(|wish| wish != PowerAction::Sleep))
+    }
+
+    /// The same for the key with the moon.
+    pub fn holds_the_moon_key(&self) -> bool {
+        self.moon_key() != PowerAction::Sleep
+    }
+
+    pub fn moon_key(&self) -> PowerAction {
+        let wishes = self.wishes.as_ref();
+        wishes.map_or(PowerAction::Sleep, |wishes| wishes.moon_key)
+    }
+
+    pub fn power_button(&self) -> PowerAction {
+        let wishes = self.wishes.as_ref();
+        wishes.map_or(PowerAction::Ask, |wishes| wishes.power_button)
+    }
+
+    /// Whether the display is darker than somebody has set it. `None` while nobody knows.
+    pub fn is_darker(&self) -> Option<bool> {
+        let (Some(wishes), Some(_)) = (&self.wishes, &self.computer) else {
+            return None;
+        };
+        Some(wishes.darker && self.on_battery())
+    }
+
+    /// When to call [`Power::settle`], if nothing else happens first.
+    pub fn deadline(&self) -> Option<Instant> {
+        self.warning.and_then(|warning| warning.due)
+    }
+
+    /// What `Power` answers, and when what the warning says happens.
+    pub fn answer(&self) -> (PowerNow, Option<Instant>) {
+        let warning = self.warning.map(|warning| BatteryWarning {
+            level: warning.level,
+            then: warning.then,
+            seconds: None,
+            // There is nothing to ask any more, either way.
+            answered: warning.answered || warning.acted,
+        });
+        let now = PowerNow {
+            speeds: self.speeds.speeds.clone(),
+            speed: self.speeds.now,
+            saving: self.saving,
+            charging_fully: self.charging_fully,
+            warning,
+        };
+        (now, self.deadline())
+    }
+
+    // ---- News ----
+
+    /// The profile is new or different.
+    pub fn set_wishes(&mut self, wishes: Option<setup::Power>, now: Instant) {
+        if self.wishes == wishes {
+            return;
+        }
+        self.wishes = wishes;
+        (self.limit_asked, self.speed_asked) = (None, None);
+        let Some(wishes) = &self.wishes else {
+            self.warning = None;
+            return;
+        };
+        if !wishes.stop_charging_at_80 {
+            self.charging_fully = false;
+        }
+        // A warning that shows goes by what counts now.
+        let percent = percent(self.computer.as_ref());
+        self.warning = self
+            .warning
+            .filter(|warning| percent.is_none_or(|percent| wishes.reached(warning.level, percent)));
+        if let Some(warning) = &mut self.warning
+            && warning.then != wishes.then(warning.level)
+        {
+            warning.then = wishes.then(warning.level);
+            // Whoever changes it now gets the whole time for it.
+            warning.due = None;
+            if warning.then != PowerAction::Nothing && !warning.answered {
+                warning.due = Some(now + self.to_answer);
+            }
+        }
+    }
+
+    pub fn computer_is(&mut self, state: PowerState) {
+        // UPower starts again. That says nothing about the computer.
+        if !state.available && self.computer.is_some() {
+            return;
+        }
+        let was_plugged_in = self.computer.as_ref().map(|before| before.plugged_in);
+        let unplugged = was_plugged_in == Some(true) && !state.plugged_in;
+        if unplugged || is_full(&state) {
+            self.charging_fully = false;
+        }
+        if was_plugged_in != Some(state.plugged_in) {
+            self.limit_asked = None;
+        }
+        self.computer = Some(state);
+    }
+
+    pub fn speeds_are(&mut self, speeds: SpeedState) {
+        if speeds.speeds.is_empty() {
+            // Whoever comes back has forgotten it.
+            self.speed_asked = None;
+        }
+        self.speeds = speeds;
+    }
+
+    /// `None`: nobody watches it any more.
+    pub fn lid_is(&mut self, lid: Option<Lid>) {
+        self.lid = lid;
+        if lid.is_none_or(|lid| !lid.alone) {
+            self.lid_did = None;
+        }
+    }
+
+    /// The computer has slept. If it slept because of its battery and is still not plugged in, it asks again: somebody may want to
+    /// save something, and in a bag it goes back to sleep. A minute that was cut short by a lid begins again, too.
+    pub fn has_woken(&mut self, now: Instant) {
+        if let Some(warning) = &mut self.warning
+            && (warning.acted || warning.due.is_some())
+        {
+            warning.acted = false;
+            warning.due = Some(now + self.to_answer);
+        }
+    }
+
+    // ---- What somebody asks for ----
+
+    /// The rest happens in [`Power::settle`]. If that goes wrong, see [`Power::take_back`].
+    pub fn ask(&mut self, ask: Ask) -> Result<(), Refusal> {
+        let refused = |text: &str| Err(Refusal::new(Code::Refused, text));
+        let missing = |text: &str| Err(Refusal::new(Code::Unavailable, text));
+        match ask {
+            Ask::Save(true) if !self.speeds.speeds.contains(&Speed::SavePower) => {
+                missing("This computer has nothing that saves power when it is asked to.")
+            }
+            Ask::Save(on) => {
+                self.saving = on;
+                self.speed_asked = None;
+                Ok(())
+            }
+            Ask::ChargeFully(false) => {
+                self.charging_fully = false;
+                Ok(())
+            }
+            Ask::ChargeFully(true) => {
+                let state = self.computer.as_ref();
+                let stops = self.wishes.as_ref().map(|it| it.stop_charging_at_80);
+                if state.is_none_or(|state| state.charge_limit.is_none()) {
+                    missing("This computer can't stop charging early, so it always charges fully.")
+                } else if stops != Some(true) {
+                    refused("Charging doesn't stop early here, so it charges fully anyway.")
+                } else if state.is_some_and(is_full) {
+                    refused("The battery is full already.")
+                } else {
+                    self.charging_fully = true;
+                    self.limit_asked = None;
+                    Ok(())
+                }
+            }
+            Ask::StayOn => match &mut self.warning {
+                Some(warning) => {
+                    (warning.answered, warning.due) = (true, None);
+                    Ok(())
+                }
+                None => refused("Nothing happens to this computer because of its battery."),
+            },
+        }
+    }
+
+    /// The computer has refused what somebody asked for.
+    pub fn take_back(&mut self, ask: Ask) {
+        match ask {
+            Ask::Save(on) => self.saving = !on,
+            Ask::ChargeFully(on) => self.charging_fully = !on,
+            Ask::StayOn => {}
+        }
+    }
+
+    // ---- What follows ----
+
+    pub fn settle(&mut self, now: Instant) -> Vec<Order> {
+        let mut orders = Vec::new();
+        self.look_at_the_battery(now);
+        if let Some(warning) = &mut self.warning
+            && warning.due.is_some_and(|due| due <= now)
+        {
+            (warning.due, warning.acted) = (None, true);
+            orders.extend(match warning.then {
+                PowerAction::ShutDown => Some(Order::Leave(How::ShutDown)),
+                PowerAction::Nothing => None,
+                _ => Some(Order::Leave(How::Sleep)),
+            });
+        }
+        orders.extend(self.lid_does().map(Order::Lid));
+        orders.extend(self.limit().map(Order::LimitCharging));
+        orders.extend(self.speed().map(Order::Run));
+        let answer = self.answer();
+        if answer != self.told {
+            self.told = answer;
+            orders.push(Order::Tell);
+        }
+        orders
+    }
+
+    fn look_at_the_battery(&mut self, now: Instant) {
+        let Some(percent) = percent(self.computer.as_ref()) else {
+            // Plugged in, or there is none. While nobody knows, a warning from before stays.
+            if self.computer.is_some() {
+                self.warning = None;
+            }
+            return;
+        };
+        let Some(wishes) = &self.wishes else {
+            return;
+        };
+        let levels = [BatteryLevel::NearlyEmpty, BatteryLevel::Low];
+        let level = levels
+            .into_iter()
+            .find(|level| wishes.reached(*level, percent));
+        let had = self.warning.map(|warning| warning.level);
+        // Each comes once, and the lower one doesn't come after the other.
+        let is_new = match (level, had) {
+            (None, _) | (Some(_), Some(BatteryLevel::NearlyEmpty)) => false,
+            (Some(level), had) => Some(level) != had,
+        };
+        if let Some(level) = level.filter(|_| is_new) {
+            let then = wishes.then(level);
+            self.warning = Some(Warning {
+                level,
+                then,
+                due: (then != PowerAction::Nothing).then(|| now + self.to_answer),
+                answered: false,
+                acted: false,
+            });
+        }
+    }
+
+    /// Once for each time that nobody sees anything because of the lid. It can also come later: another display was plugged out, or
+    /// the computer runs from its battery now, and something else counts there.
+    fn lid_does(&mut self) -> Option<PowerAction> {
+        let wish = self.lid_wish()?;
+        if !self.lid?.alone || self.lid_did == Some(wish) {
+            return None;
+        }
+        self.lid_did = Some(wish);
+        // logind has seen that the lid is closed, and sleeps as soon as nothing holds it back any more.
+        (wish != PowerAction::Sleep).then_some(wish)
+    }
+
+    fn limit(&mut self) -> Option<bool> {
+        let wishes = self.wishes.as_ref()?;
+        let limit = self.computer.as_ref()?.charge_limit?;
+        let wanted = wishes.stop_charging_at_80 && !self.charging_fully;
+        if limit.on == wanted || self.limit_asked == Some(wanted) {
+            return None;
+        }
+        self.limit_asked = Some(wanted);
+        Some(wanted)
+    }
+
+    /// Only when something else is wanted than before. Other programs may change it meanwhile.
+    fn speed(&mut self) -> Option<Speed> {
+        self.computer.as_ref()?;
+        let wish = match (self.saving, &self.wishes) {
+            (true, _) => Speed::SavePower,
+            (false, Some(wishes)) if self.on_battery() => wishes.speed_on_battery,
+            (false, Some(wishes)) => wishes.speed,
+            // It was saving power until now.
+            (false, None) if self.speed_asked.is_none() => return None,
+            (false, None) => Speed::AsNeeded,
+        };
+        let has = |speed: &Speed| self.speeds.speeds.contains(speed);
+        let speed = Some(wish)
+            .filter(has)
+            .or(Some(Speed::AsNeeded).filter(has))?;
+        if self.speed_asked == Some(speed) {
+            return None;
+        }
+        self.speed_asked = Some(speed);
+        (self.speeds.now != Some(speed)).then_some(speed)
+    }
+}
+
+/// How full the battery is, while the computer runs from it.
+fn percent(computer: Option<&PowerState>) -> Option<u8> {
+    let state = computer.filter(|state| state.available && !state.plugged_in)?;
+    Some(state.battery?.percent)
+}
+
+/// Really, and not only as full as it may get.
+fn is_full(state: &PowerState) -> bool {
+    let Some(battery) = state.battery.filter(|_| state.plugged_in) else {
+        return false;
+    };
+    battery.percent == 100 || battery.charge == Charge::Full && battery.percent >= 90
+}
+
+/// Rounded up, so that a minute begins with 60.
+pub fn seconds_until(due: Option<Instant>, now: Instant) -> Option<u32> {
+    let left = due?.saturating_duration_since(now);
+    Some(
+        left.as_millis()
+            .div_ceil(1000)
+            .try_into()
+            .unwrap_or(u32::MAX),
+    )
+}
+
+impl setup::Power {
+    fn reached(&self, level: BatteryLevel, percent: u8) -> bool {
+        let at = match level {
+            BatteryLevel::Low => self.low_battery,
+            BatteryLevel::NearlyEmpty => self.nearly_empty,
+        };
+        matches!(at, Percent::At(at) if percent <= at)
+    }
+
+    fn then(&self, level: BatteryLevel) -> PowerAction {
+        match level {
+            BatteryLevel::Low => self.when_low,
+            BatteryLevel::NearlyEmpty => self.when_nearly_empty,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

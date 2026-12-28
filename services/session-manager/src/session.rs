@@ -5,8 +5,9 @@
 
 use crate::apps::{self, Launch, Places};
 use crate::awake::{self, Askers, What};
-use crate::bus::{self, Asked, Caller, View};
+use crate::bus::{self, Asked, Caller, View, Wish};
 use crate::clock::{self, Clock};
+use crate::darker::Darker;
 use crate::handover::{self, FromCompositor, Keys, Ready, ToCompositor};
 use crate::journal;
 use crate::line;
@@ -18,15 +19,22 @@ use crate::machine::{
 use crate::media;
 use crate::night::{self, NightLight};
 use crate::plan::{Kind, Plan, ReadyWhen, Role, Socket};
+use crate::power::{Ask, Lid, Order, Power};
 use crate::process::{self, Environment, Program, Started};
 use crate::saved::Saved;
 use crate::setup::{self, Action, Away, Keyboard, Setup};
 use crate::sockets::{self, DISPLAY, Sockets, Which};
 use crate::successor::{self, Luggage, Notes, PrivateBus, Waits};
-use crate::surroundings::{self, LoginNews, Logind, PATIENCE, Shared, within};
+use crate::surroundings::{self, Held, LoginNews, Logind, PATIENCE, Shared, within};
 use crate::windows;
 use anyhow::{Context, Result, bail};
+use doma_platform::backlight::{Backlight, SystemBacklight};
+use doma_platform::power::{
+    FakePower, FakeSpeeds, Power as Batteries, PowerProfiles, PowerState, SpeedState, Speeds,
+    UPower,
+};
 use doma_platform::sound::Playing;
+use doma_profile::PowerAction;
 use futures_util::{FutureExt, StreamExt};
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::ffi::{OsStr, OsString};
@@ -116,12 +124,16 @@ enum News {
     SleepBlocked(bool),
     /// Something plays although it is time to sleep, or has stopped.
     Plays(bool),
-    /// The computer runs from its battery, or is plugged in.
-    OnBattery(bool),
-    /// Whether the computer has a battery at all.
-    HasBattery(bool),
+    /// What can be asked for something about power. What they say comes after it.
+    Batteries(Arc<dyn Batteries>),
+    Speeds(Arc<dyn Speeds>),
+    Backlight(Arc<dyn Backlight>),
+    PowerIs(PowerState),
+    SpeedsAre(SpeedState),
+    /// The computer has refused what somebody asked for.
+    Refused(Ask),
     Setup {
-        loaded: Loaded,
+        loaded: Box<Loaded>,
         first: bool,
     },
     /// The saved state is copied away. If there is a program, the session goes on in that one.
@@ -141,6 +153,8 @@ enum News {
     },
     /// The power button is held, or isn't.
     Button(Option<OwnedFd>),
+    /// The same for the lid and the key with the moon.
+    Holds(Held, Option<OwnedFd>),
     /// The compositor has ended a while ago.
     StillNoCompositor,
     /// Nobody could ask what the computer should do.
@@ -165,6 +179,7 @@ enum Say {
     Part(String),
     Locked,
     Build,
+    Power,
 }
 
 /// What is told to the bus daemon and to systemd, in order.
@@ -205,6 +220,27 @@ enum Waiting {
     Nobody(String),
 }
 
+/// Something that logind acts on by itself, and only sometimes leaves to the session.
+#[derive(Default)]
+enum Hold {
+    #[default]
+    Free,
+    /// logind has been asked, or has refused.
+    Asked,
+    Held(OwnedFd),
+}
+
+impl Hold {
+    fn descriptor(&self) -> Option<&OwnedFd> {
+        match self {
+            Hold::Held(held) => Some(held),
+            Hold::Free | Hold::Asked => None,
+        }
+    }
+}
+
+type Answers = oneshot::Sender<Result<Answer, Refusal>>;
+
 struct Session {
     mode: Mode,
     store: Option<PathBuf>,
@@ -242,9 +278,14 @@ struct Session {
     askers: Askers,
     sleep_blocked: bool,
     plays: bool,
-    on_battery: bool,
-    /// Also while nobody has said so.
-    has_battery: bool,
+    power: Power,
+    batteries: Option<Arc<dyn Batteries>>,
+    speeds: Option<Arc<dyn Speeds>>,
+    darker: Option<Darker>,
+    /// What another session manager has done to the display.
+    darkened: crate::darker::Darkened,
+    lid: Hold,
+    moon_key: Hold,
     /// What [`clock::follow`] goes by.
     clock: watch::Sender<Clock>,
     no_profile: bool,
@@ -409,6 +450,7 @@ async fn session(
         parts: machine.parts(),
         locked: machine.locked(),
         power: doma_bus::types::PowerNow::default(),
+        due: None,
     }));
     let service = bus::Session {
         view: view.clone(),
@@ -440,6 +482,8 @@ async fn session(
     };
     let (mut inhibitor, mut shutdown) = (take(before.sleep), take(before.shutdown));
     let button = take(before.button);
+    let hold = |held: Option<OwnedFd>| held.map_or(Hold::Free, Hold::Held);
+    let (lid, moon_key) = (hold(take(before.lid)), hold(take(before.moon_key)));
     if let Some(logind) = &logind {
         if inhibitor.is_none() {
             inhibitor = logind.delay("sleep", "The screen has to be locked").await;
@@ -524,21 +568,21 @@ async fn session(
         tokio::spawn(logind.follow_what_blocks_sleep(move |blocked| {
             let _ = sleep.send(News::SleepBlocked(blocked));
         }));
-        let battery = news.clone();
-        tokio::spawn(async move {
-            let follow = async {
-                let bus = surroundings::system_bus().await?;
-                if let Ok(has) = surroundings::has_battery(&bus).await {
-                    let _ = battery.send(News::HasBattery(has));
-                }
-                let tell = move |on| drop(battery.send(News::OnBattery(on)));
-                surroundings::follow_battery(bus, tell).await?;
-                anyhow::Ok(())
-            };
-            if let Err(e) = follow.await {
-                tracing::info!("nobody says whether the computer is plugged in: {e:#}");
-            }
-        });
+    }
+    if real {
+        let id = get("XDG_SESSION_ID").and_then(|id| id.into_string().ok());
+        tokio::spawn(find_power(id, news.clone()));
+    } else if is_virtual {
+        // What a virtual screen pretends to be. Its brightness is nobody's business.
+        follow_batteries(Arc::new(FakePower::pretend()), &news);
+        follow_speeds(Arc::new(FakeSpeeds::new()), &news);
+    }
+    let mut power = Power::go_on(before.power, Instant::now());
+    power.set_wishes(setup.power.clone(), Instant::now());
+    if let Some(seconds) = get("DOMA_LOW_BATTERY_SECONDS")
+        && let Some(seconds) = seconds.to_str().and_then(|seconds| seconds.parse().ok())
+    {
+        power.answer_within(Duration::from_secs(seconds));
     }
 
     let mut endings = Endings::new()?;
@@ -577,8 +621,13 @@ async fn session(
         askers,
         sleep_blocked: false,
         plays: false,
-        on_battery: false,
-        has_battery: true,
+        power,
+        batteries: None,
+        speeds: None,
+        darker: None,
+        darkened: before.darkened,
+        lid,
+        moon_key,
         clock,
         no_profile: false,
         bus,
@@ -603,6 +652,7 @@ async fn session(
     session.take_in(before.launched, before.waiting);
 
     loop {
+        session.settle_power(None);
         session.work_off();
         if let Some((how, error)) = session.finished.take() {
             return session.end(how, error, &mut heard, &mut endings).await;
@@ -611,7 +661,8 @@ async fn session(
             session.become_next(&heard, &asked, &mut endings).await;
             continue;
         }
-        let deadline = session.machine.next_deadline();
+        let deadlines = [session.machine.next_deadline(), session.power.deadline()];
+        let deadline = deadlines.into_iter().flatten().min();
         let alarm = async move {
             match deadline {
                 Some(deadline) => tokio::time::sleep_until(deadline.into()).await,
@@ -620,9 +671,10 @@ async fn session(
         };
         tokio::select! {
             Some(news) = heard.recv() => session.hear(news),
-            Some(Asked { request, caller, answer }) = asked.recv() => {
-                session.ask(request, Waiting::Caller(caller, answer));
-            }
+            Some(Asked { request, caller, answer }) = asked.recv() => match request {
+                Wish::Session(request) => session.ask(request, Waiting::Caller(caller, answer)),
+                Wish::Power(ask) => session.ask_about_power(ask, answer),
+            },
             Some(tell) = previewed.recv() => session.preview(tell),
             () = endings.next() => session.queue.push_back(Event::EndNow),
             () = alarm => session.queue.push_back(Event::Tick),
@@ -682,6 +734,51 @@ async fn connect_logind(
     }
 }
 
+/// Looks for what the computer has. Each one says something as soon as it is there, and none waits for another.
+async fn find_power(session: Option<String>, news: mpsc::UnboundedSender<News>) {
+    let bus = match surroundings::system_bus().await {
+        Ok(bus) => bus,
+        Err(e) => return tracing::info!("nobody says how much power there is: {e:#}"),
+    };
+    tokio::join!(
+        async { follow_batteries(Arc::new(UPower::start(&bus).await), &news) },
+        async { follow_speeds(Arc::new(PowerProfiles::start(&bus).await), &news) },
+        async {
+            let light = SystemBacklight::start(&bus, session.as_deref()).await;
+            let _ = news.send(News::Backlight(Arc::new(light)));
+        },
+    );
+}
+
+fn follow_batteries(batteries: Arc<dyn Batteries>, news: &mpsc::UnboundedSender<News>) {
+    let state = batteries.state();
+    let _ = news.send(News::Batteries(batteries));
+    follow(state, news, News::PowerIs);
+}
+
+fn follow_speeds(speeds: Arc<dyn Speeds>, news: &mpsc::UnboundedSender<News>) {
+    let state = speeds.state();
+    let _ = news.send(News::Speeds(speeds));
+    follow(state, news, News::SpeedsAre);
+}
+
+/// Reports what is there now, and every change.
+fn follow<S: Clone + Send + Sync + 'static>(
+    mut state: watch::Receiver<S>,
+    news: &mpsc::UnboundedSender<News>,
+    is: fn(S) -> News,
+) {
+    let news = news.clone();
+    tokio::spawn(async move {
+        loop {
+            let now = state.borrow_and_update().clone();
+            if news.send(is(now)).is_err() || state.changed().await.is_err() {
+                return;
+            }
+        }
+    });
+}
+
 async fn tell_surroundings(mut shared: Shared, mut tasks: mpsc::UnboundedReceiver<Tell>) {
     while let Some(task) = tasks.recv().await {
         match task {
@@ -715,6 +812,7 @@ async fn speak(bus: Connection, mut words: mpsc::UnboundedReceiver<Say>) {
             Say::Part(json) => bus::Session::part_changed(emitter, json).await,
             Say::Locked => service.get().await.locked_changed(emitter).await,
             Say::Build => service.get().await.build_changed(emitter).await,
+            Say::Power => bus::Session::power_changed(emitter).await,
         };
         if let Err(e) = said {
             tracing::debug!("nobody heard about a change: {e}");
@@ -1087,6 +1185,8 @@ impl Session {
             sleep: luggage.maybe(self.inhibitor.as_ref()),
             shutdown: luggage.maybe(self.shutdown.as_ref()),
             button: luggage.maybe(self.button.as_ref()),
+            lid: luggage.maybe(self.lid.descriptor()),
+            moon_key: luggage.maybe(self.moon_key.descriptor()),
             bus: luggage.maybe(self.bus_socket.as_ref()),
             bus_guid: match &self.bus {
                 Some(bus) => bus.server_guid().to_string(),
@@ -1103,6 +1203,11 @@ impl Session {
             awake: self.askers.all(),
             keyboard: self.keyboard.clone(),
             player: self.player.lock().ok().and_then(|player| player.clone()),
+            power: self.power.notes(Instant::now()),
+            darkened: match &self.darker {
+                Some(darker) => darker.darkened(),
+                None => self.darkened.clone(),
+            },
             program: std::env::current_exe().ok(),
             luggage: luggage.numbers(),
         })
@@ -1603,6 +1708,10 @@ impl Session {
             match Link::connect(self.sockets.desktop.path(), readable(&self.news)) {
                 Ok(link) => {
                     self.link = Some((instance, link));
+                    self.power.lid_is(None);
+                    if self.lid.descriptor().is_some() {
+                        self.look_after_a_while();
+                    }
                     self.send(
                         instance,
                         &ToCompositor::Hello {
@@ -1614,7 +1723,7 @@ impl Session {
                     self.send(
                         instance,
                         &ToCompositor::Watch {
-                            what: vec!["lock".into(), "shortcuts".into()],
+                            what: vec!["lock".into(), "shortcuts".into(), "lid".into()],
                         },
                     );
                     self.send_shortcuts();
@@ -1677,16 +1786,22 @@ impl Session {
         if self.link.as_ref().is_some_and(|(of, _)| *of == instance) {
             self.link = None;
             // The next one is usually there in a moment.
-            if self.button.is_some() {
-                self.beside(async {
-                    tokio::time::sleep(NEXT_WITHIN).await;
-                    News::StillNoCompositor
-                });
+            let holds = [&self.lid, &self.moon_key].map(Hold::descriptor);
+            if self.button.is_some() || holds.iter().any(Option::is_some) {
+                self.look_after_a_while();
             }
             self.tokens.clear();
             self.previews.clear();
         }
         self.queue.push_back(Event::Exited { instance, exit });
+    }
+
+    /// Gives back to logind what no compositor watches by then.
+    fn look_after_a_while(&self) {
+        self.beside(async {
+            tokio::time::sleep(NEXT_WITHIN).await;
+            News::StillNoCompositor
+        });
     }
 
     /// Reads what a part has written, and queues what it means.
@@ -1745,6 +1860,7 @@ impl Session {
             Ok(FromCompositor::Touchpad { on }) => {
                 self.tell_taskbar(format!("touchpad-{}", if on { "on" } else { "off" }))
             }
+            Ok(FromCompositor::Lid { alone, .. }) => self.power.lid_is(Some(Lid { alone })),
             Ok(FromCompositor::Leave { how }) => match bus::parse_how(&how) {
                 Some((how, anyway)) => {
                     let nobody = Waiting::Nobody("The session goes on".into());
@@ -1807,6 +1923,9 @@ impl Session {
                     id: keys.clone(),
                     keys: keys.clone(),
                     locks: *action == Action::Do("lock".into()) && self.machine.can_lock(),
+                    // The lock screen asks what to do. It doesn't know what else the owner may want.
+                    always: *action == Action::Do("power-button".into())
+                        && self.power.power_button() != PowerAction::Ask,
                 })
                 .collect();
             link.send(&ToCompositor::SetShortcuts { list });
@@ -1839,7 +1958,7 @@ impl Session {
         let Some((_, link)) = &self.link else {
             return;
         };
-        let mut away = match self.on_battery {
+        let mut away = match self.power.on_battery() {
             true => self.setup.away_on_battery,
             false => self.setup.away,
         };
@@ -1869,7 +1988,7 @@ impl Session {
     /// run from: whoever wants it on battery doesn't want a laptop that was closed at the desk and opened by somebody else on a
     /// train. A profile that nobody can read turns nothing off.
     fn locks_with_sleep(&self) -> bool {
-        let off_on_battery = !self.has_battery || self.setup.away_on_battery.never_password;
+        let off_on_battery = !self.power.has_battery() || self.setup.away_on_battery.never_password;
         !(self.setup.away.never_password && off_on_battery)
     }
 
@@ -1910,6 +2029,121 @@ impl Session {
                 let _ = news.send(News::Plays(false));
             }
         });
+    }
+
+    // ---- Power ----
+
+    /// Does what follows from everything that is known about power now. `asker` hears how that went.
+    fn settle_power(&mut self, mut asker: Option<(Ask, Answers)>) {
+        for order in self.power.settle(Instant::now()) {
+            match order {
+                Order::Tell => {
+                    let (power, due) = self.power.answer();
+                    let mut view = self.view();
+                    (view.power, view.due) = (power, due);
+                    drop(view);
+                    let _ = self.say.send(Say::Power);
+                }
+                // Whoever is there had a minute to stay on, and a battery doesn't wait for a program that asks to wait.
+                Order::Leave(how) => {
+                    let request = Request::Leave { how, anyway: true };
+                    let nobody = Waiting::Nobody("The battery is nearly empty".into());
+                    self.ask(request, nobody);
+                }
+                Order::Lid(action) => self.do_it(action),
+                Order::LimitCharging(on) => {
+                    if let Some(batteries) = self.batteries.clone() {
+                        let ask = async move { batteries.limit_charging(on).await };
+                        self.order_from_computer(ask, asker.take());
+                    }
+                }
+                Order::Run(speed) => {
+                    if let Some(speeds) = self.speeds.clone() {
+                        let ask = async move { speeds.choose(speed).await };
+                        self.order_from_computer(ask, asker.take());
+                    }
+                }
+            }
+        }
+        if let Some((_, answer)) = asker {
+            let _ = answer.send(Ok(Answer::Done));
+        }
+        if let (Some(darker), Some(wanted)) = (&self.darker, self.power.is_darker()) {
+            darker.set(wanted);
+        }
+        // A new compositor is about to say how the lid is. If it doesn't, see `News::StillNoCompositor`.
+        if let Some(wanted) = self.power.holds_the_lid() {
+            self.hold(Held::Lid, wanted);
+        }
+        self.hold(Held::MoonKey, self.power.holds_the_moon_key());
+    }
+
+    fn order_from_computer(
+        &self,
+        ask: impl Future<Output = doma_platform::Result<()>> + Send + 'static,
+        asker: Option<(Ask, Answers)>,
+    ) {
+        let news = self.news.clone();
+        tokio::spawn(async move {
+            let result = ask.await;
+            if let Err(e) = &result {
+                tracing::warn!("the computer refuses something about its power: {e}");
+            }
+            let Some((ask, answer)) = asker else {
+                return;
+            };
+            if result.is_err() {
+                let _ = news.send(News::Refused(ask));
+            }
+            let refusal = |e: doma_platform::Error| Refusal::new(Code::Failed, e.to_string());
+            let _ = answer.send(result.map(|()| Answer::Done).map_err(refusal));
+        });
+    }
+
+    fn ask_about_power(&mut self, ask: Ask, answer: Answers) {
+        match self.power.ask(ask) {
+            Ok(()) => self.settle_power(Some((ask, answer))),
+            Err(refusal) => drop(answer.send(Err(refusal))),
+        }
+    }
+
+    /// Has logind leave something to the session, or not any longer. It goes back at once.
+    fn hold(&mut self, key: Held, wanted: bool) {
+        let Some(logind) = self.logind.clone().filter(|_| self.mode == Mode::Real) else {
+            return;
+        };
+        let there = self.link.is_some();
+        let hold = self.held(key);
+        match hold {
+            Hold::Free if wanted && there => {
+                *hold = Hold::Asked;
+                self.beside(async move { News::Holds(key, logind.hold(key).await) });
+            }
+            Hold::Asked | Hold::Held(_) if !wanted => *hold = Hold::Free,
+            _ => {}
+        }
+    }
+
+    fn held(&mut self, key: Held) -> &mut Hold {
+        match key {
+            Held::Lid => &mut self.lid,
+            Held::MoonKey | Held::PowerButton => &mut self.moon_key,
+        }
+    }
+
+    /// What the owner has chosen for a button, the key with the moon or the lid.
+    fn do_it(&mut self, action: PowerAction) {
+        match action {
+            PowerAction::Ask => self.ask_what_to_do(),
+            PowerAction::Sleep => {
+                let how = How::Sleep;
+                let nobody = Waiting::Nobody("The computer stays awake".into());
+                self.ask(Request::Leave { how, anyway: false }, nobody);
+            }
+            PowerAction::Lock => self.act("lock"),
+            PowerAction::ShutDown => self.turn_off(),
+            PowerAction::Nothing => {}
+        }
     }
 
     // ---- News ----
@@ -1954,6 +2188,7 @@ impl Session {
             News::Login(LoginNews::ShuttingDown) => self.queue.push_back(Event::EndNow),
             News::Login(LoginNews::Woke) => {
                 self.woke = Some(Instant::now());
+                self.power.has_woken(Instant::now());
                 if let Some(logind) = self.logind.clone() {
                     self.beside(async move {
                         News::Inhibitor(logind.delay("sleep", "The screen has to be locked").await)
@@ -1964,8 +2199,23 @@ impl Session {
             // The compositor may have gone since.
             News::Button(button) => self.button = button.filter(|_| self.link.is_some()),
             // A button that does nothing would be worse than one that doesn't ask.
-            News::StillNoCompositor if self.link.is_none() => self.button = None,
+            News::StillNoCompositor if self.link.is_none() => {
+                self.power.lid_is(None);
+                (self.lid, self.moon_key) = (Hold::Free, Hold::Free);
+                self.button = None;
+            }
+            // An older one doesn't say how the lid is.
+            News::StillNoCompositor if self.power.holds_the_lid().is_none() => {
+                self.lid = Hold::Free;
+            }
             News::StillNoCompositor => {}
+            News::Holds(key, held) => {
+                let hold = self.held(key);
+                // Something else can be wanted by now.
+                if let (Hold::Asked, Some(held)) = (&hold, held) {
+                    *hold = Hold::Held(held);
+                }
+            }
             News::NobodyAsks => self.turn_off(),
             News::Warmth(warmth) => {
                 self.warmth = warmth;
@@ -1989,21 +2239,28 @@ impl Session {
                 self.plays = plays;
                 self.send_awake();
             }
-            News::HasBattery(has_battery) => {
-                self.has_battery = has_battery;
-                self.send_away();
+            News::Batteries(batteries) => self.batteries = Some(batteries),
+            News::Speeds(speeds) => self.speeds = Some(speeds),
+            News::Backlight(light) => {
+                self.darker = Some(Darker::start(light, self.darkened.take()));
             }
-            News::OnBattery(on_battery) => {
-                self.on_battery = on_battery;
-                self.send_away();
+            News::PowerIs(state) => {
+                let kind = |power: &Power| (power.on_battery(), power.has_battery());
+                let before = kind(&self.power);
+                self.power.computer_is(state);
+                if kind(&self.power) != before {
+                    self.send_away();
+                }
             }
+            News::SpeedsAre(speeds) => self.power.speeds_are(speeds),
+            News::Refused(ask) => self.power.take_back(ask),
             News::ProfileChanged { ours } => {
                 // A profile that has just been created is new as a whole.
                 if ours || self.no_profile {
                     self.load_setup(false);
                 }
             }
-            News::Setup { loaded, first } => self.set_up(loaded, first),
+            News::Setup { loaded, first } => self.set_up(*loaded, first),
             News::Kept(Some(program)) if self.machine.next_build().is_some() => {
                 self.next = Some(program);
             }
@@ -2042,7 +2299,7 @@ impl Session {
         let (bus, system) = (self.bus.clone(), self.system.clone());
         self.beside(async move {
             News::Setup {
-                loaded: load_setup(bus, system).await,
+                loaded: Box::new(load_setup(bus, system).await),
                 first,
             }
         });
@@ -2087,6 +2344,9 @@ impl Session {
             }
         };
         let mut before = std::mem::replace(&mut self.setup, setup);
+        let button = self.power.power_button();
+        self.power
+            .set_wishes(self.setup.power.clone(), Instant::now());
         // Before anything starts that goes by it. Without a profile, whatever is there stays.
         if (first || self.setup.open_with != before.open_with)
             && has_said
@@ -2095,7 +2355,7 @@ impl Session {
         {
             tracing::warn!("other programs don't hear which apps open files: {error}");
         }
-        if self.setup.shortcuts != before.shortcuts {
+        if self.setup.shortcuts != before.shortcuts || self.power.power_button() != button {
             self.send_shortcuts();
         }
         if self.setup.displays.is_none() {
@@ -2145,9 +2405,21 @@ impl Session {
             .map(|(_, action)| action.clone());
         let harmless = matches!(&action, Some(Action::Do(what)) if setup::is_harmless(what));
         if self.machine.locked() && !harmless {
-            // The lock screen asks itself. The compositor only sends this if there is none.
-            if matches!(&action, Some(Action::Do(what)) if what == "power-button") {
-                self.turn_off();
+            match &action {
+                // The lock screen asks itself. If the owner wants the question and it comes here, there is no lock screen.
+                Some(Action::Do(what)) if what == "power-button" => {
+                    match self.power.power_button() {
+                        PowerAction::Ask => self.turn_off(),
+                        _ => self.power_button(),
+                    }
+                }
+                // Nobody could ask.
+                Some(Action::Do(what))
+                    if what == "moon-key" && self.power.moon_key() != PowerAction::Ask =>
+                {
+                    self.moon_key();
+                }
+                _ => {}
             }
             return;
         }
@@ -2189,6 +2461,10 @@ impl Session {
             }
             "power-button" => {
                 self.power_button();
+                return;
+            }
+            "moon-key" => {
+                self.moon_key();
                 return;
             }
             // The taskbar has the list of what was missed, and the box with what helps when nothing else works.
@@ -2294,16 +2570,31 @@ impl Session {
             .clone()
             .filter(|_| !self.power_button_ends && self.button.is_none())
         {
-            self.beside(async move { News::Button(logind.hold_the_power_button().await) });
+            self.beside(async move { News::Button(logind.hold(Held::PowerButton).await) });
+        }
+    }
+
+    /// Whether a key that was pressed now has just woken the computer, and means nothing else.
+    fn has_just_woken(&self) -> bool {
+        self.woke.is_some_and(|woke| woke.elapsed() < WAKES)
+    }
+
+    fn power_button(&mut self) {
+        if !self.has_just_woken() {
+            self.do_it(self.power.power_button());
+        }
+    }
+
+    /// To sleep is what logind does with this key itself, as long as nobody holds it.
+    fn moon_key(&mut self) {
+        let action = self.power.moon_key();
+        if action != PowerAction::Sleep && !self.has_just_woken() {
+            self.do_it(action);
         }
     }
 
     /// The taskbar asks what the computer should do. If it doesn't answer, the computer turns off, as any computer does.
-    fn power_button(&mut self) {
-        // It has just woken the computer.
-        if self.woke.is_some_and(|woke| woke.elapsed() < WAKES) {
-            return;
-        }
+    fn ask_what_to_do(&mut self) {
         let Some(bus) = self.bus.clone() else {
             return self.turn_off();
         };
@@ -2456,6 +2747,9 @@ impl Session {
         heard: &mut mpsc::UnboundedReceiver<News>,
         endings: &mut Endings,
     ) -> Result<()> {
+        if let Some(darker) = self.darker.take() {
+            darker.end().await;
+        }
         // All of them have been asked. Whoever is still busy after this isn't saving any more.
         let patience = tokio::time::sleep(APPS_END_WITHIN);
         tokio::pin!(patience);

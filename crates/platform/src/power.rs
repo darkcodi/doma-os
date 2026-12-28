@@ -16,7 +16,7 @@ mod control;
 mod speeds;
 
 pub use control::{FakePowerControl, PowerControl, SessionPower};
-pub use speeds::{PowerProfiles, SpeedState};
+pub use speeds::{FakeSpeeds, PowerProfiles, SpeedState, Speeds};
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct PowerState {

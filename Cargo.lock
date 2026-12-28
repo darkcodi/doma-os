@@ -1913,6 +1913,7 @@ dependencies = [
  "doma-log",
  "doma-platform",
  "doma-processes",
+ "doma-profile",
  "futures-util",
  "jiff",
  "libc",

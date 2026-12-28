@@ -2,6 +2,7 @@
 
 #![cfg(feature = "manager")]
 
+mod power;
 mod stage;
 
 use futures_util::StreamExt;
@@ -100,7 +101,10 @@ async fn signing_in_starts_everything_in_order() {
     assert_eq!(hello.data["line"]["app"], "session");
     assert_eq!(hello.data["line"]["version"], 1);
     let watch = stage.wait("compositor", "watch").await;
-    assert_eq!(watch.data["line"]["what"], json!(["lock", "shortcuts"]));
+    assert_eq!(
+        watch.data["line"]["what"],
+        json!(["lock", "shortcuts", "lid"])
+    );
 
     let parts = stage.parts().await;
     assert_eq!(parts["taskbar"].state, "running");
@@ -1161,7 +1165,7 @@ async fn startup_entries_and_shortcuts_come_from_the_profile() {
     let on_the_keyboard = list
         .iter()
         .filter(|line| line["keys"].as_str().unwrap().starts_with("XF86"));
-    assert_eq!((list.len(), on_the_keyboard.count()), (55, 46));
+    assert_eq!((list.len(), on_the_keyboard.count()), (56, 47));
     stage.say(&compositor, json!({"type": "shortcut", "id": "Super+B"}));
     let blender = stage.started("blender").await;
     assert_eq!(blender.env("XDG_ACTIVATION_TOKEN"), "token-from-compositor");

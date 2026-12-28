@@ -3,7 +3,7 @@ use crate::mock::{Mock, values};
 use crate::{PATIENCE, contract, soon, until};
 use doma_platform::power::{
     Battery, Charge, ChargeLimit, FakePower, Level, OneBattery, Power, PowerProfiles, PowerState,
-    Turn, UPower,
+    Speeds, Turn, UPower,
 };
 use doma_profile::Speed;
 use zbus::ObjectPath;

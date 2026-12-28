@@ -105,47 +105,6 @@ trait UserManager {
     ) -> zbus::Result<()>;
 }
 
-#[proxy(
-    interface = "org.freedesktop.UPower",
-    default_service = "org.freedesktop.UPower",
-    default_path = "/org/freedesktop/UPower"
-)]
-trait Upower {
-    #[zbus(property)]
-    fn on_battery(&self) -> zbus::Result<bool>;
-}
-
-/// UPower's own summary of all batteries.
-#[proxy(
-    interface = "org.freedesktop.UPower.Device",
-    default_service = "org.freedesktop.UPower",
-    default_path = "/org/freedesktop/UPower/devices/DisplayDevice"
-)]
-trait Batteries {
-    #[zbus(property(emits_changed_signal = "false"))]
-    fn is_present(&self) -> zbus::Result<bool>;
-}
-
-/// Whether the computer has a battery at all.
-pub async fn has_battery(system_bus: &Connection) -> zbus::Result<bool> {
-    let batteries = BatteriesProxy::new(system_bus).await?;
-    within(PATIENCE, batteries.is_present()).await
-}
-
-/// Calls `tell` with whether the computer runs from its battery, now and whenever that changes. What the battery itself says every
-/// minute isn't heard here. Without UPower, the computer counts as plugged in.
-pub async fn follow_battery(system_bus: Connection, tell: impl Fn(bool)) -> zbus::Result<()> {
-    let upower = UpowerProxy::new(&system_bus).await?;
-    let mut changes = upower.receive_on_battery_changed().await;
-    tell(within(PATIENCE, upower.on_battery()).await?);
-    while let Some(change) = changes.next().await {
-        if let Ok(on_battery) = change.get().await {
-            tell(on_battery);
-        }
-    }
-    Ok(())
-}
-
 /// Waits for an answer, but not forever.
 pub async fn within<T>(
     time: Duration,
@@ -158,6 +117,15 @@ pub async fn within<T>(
             time.as_secs()
         ))),
     }
+}
+
+/// What logind acts on by itself, unless the session holds it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Held {
+    PowerButton,
+    Lid,
+    /// The key with the moon.
+    MoonKey,
 }
 
 /// What logind tells the session.
@@ -253,17 +221,18 @@ impl Logind {
             .collect()
     }
 
-    /// Keeps logind from turning the computer off when the power button is pressed, until the returned descriptor is closed. It
-    /// doesn't count while another console is in front.
-    pub async fn hold_the_power_button(&self) -> Option<OwnedFd> {
-        let why = "Doma asks what the computer should do";
-        let held = self
-            .manager
-            .inhibit("handle-power-key", "Doma", why, "block");
-        match within(PATIENCE, held).await {
+    /// Keeps logind from acting on this by itself, until the returned descriptor is closed. It doesn't count while another console
+    /// is in front.
+    pub async fn hold(&self, key: Held) -> Option<OwnedFd> {
+        let (what, why) = match key {
+            Held::PowerButton => ("handle-power-key", "Doma decides what the button does"),
+            Held::Lid => ("handle-lid-switch", "Doma decides what the lid does"),
+            Held::MoonKey => ("handle-suspend-key", "Doma decides what the key does"),
+        };
+        match within(PATIENCE, self.manager.inhibit(what, "Doma", why, "block")).await {
             Ok(fd) => Some(fd.into()),
             Err(e) => {
-                tracing::warn!("the power button turns the computer off without a question: {e}");
+                tracing::warn!("logind goes on acting on \"{what}\" by itself: {e}");
                 None
             }
         }

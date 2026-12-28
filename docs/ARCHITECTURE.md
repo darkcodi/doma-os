@@ -140,6 +140,25 @@ A program that ends holds nothing up any more. And **once the session is covered
 
 On a virtual screen the clock stands still, so an agent isn't locked out while it thinks. `doma screen leave-alone NAME 5` lets minutes pass. In a preview, at the sign-in and in a window of another desktop, nothing happens by itself.
 
+### The lid, the battery and the speed
+
+The session manager decides, and every decision is in `services/session-manager/src/power.rs`. It hears from others when something is new, and never looks by itself. The one timer runs during the minute in which somebody can answer.
+
+| What | Who knows it | Who does it |
+| --- | --- | --- |
+| How full the batteries are, and the plug | UPower | |
+| The lid, and whether there is another display | The compositor | Sleep: logind. Anything else: the session |
+| The power button and the key with the moon | The compositor, as keys | The same |
+| When charging stops | UPower | UPower, for all batteries. It remembers it in `/var/lib/upower`, which is kept |
+| How fast the computer is | power-profiles-daemon | power-profiles-daemon |
+| How bright the display is | The kernel | logind |
+
+**A closed lid always leads to something safe.** logind puts the computer to sleep by itself, as on any NixOS. The session only holds it back while the owner has chosen something else, and only if the compositor says how the lid is. So at the sign-in, on a text console, with an older compositor, and if the session manager has crashed, the computer sleeps. The key with the moon works the same way. The power button is always held, and [turns the computer off](DESIGN.md#the-power-button) where nobody can ask.
+
+**When the battery is nearly empty,** the session manager waits a minute and then doesn't ask other programs whether they mind. Whoever has chosen **Stay on** isn't asked again until the computer was plugged in. At 2%, UPower turns the computer off, whatever anybody has chosen.
+
+**The display gets its brightness back** when the session ends, too. Otherwise the computer would remember the darker one for its next start.
+
 ## Where a setting can be
 
 A change can be in your profile without being active, committed or pushed. [Your changes](DESIGN.md#your-changes) shows each gap on its own, because closing one doesn't close the others.

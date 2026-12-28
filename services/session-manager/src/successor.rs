@@ -17,7 +17,9 @@
 
 use crate::awake;
 use crate::bus::Caller;
+use crate::darker::Darkened;
 use crate::machine::{Between, Machine, Signal, Ticket};
+use crate::power;
 use crate::process::{self, Environment, Program, Started};
 use crate::setup::{Keyboard, Setup};
 use crate::sockets;
@@ -69,6 +71,9 @@ pub struct Notes {
     pub shutdown: Option<RawFd>,
     /// What keeps logind from acting on the power button.
     pub button: Option<RawFd>,
+    /// The same for the lid and the key with the moon. An older session manager keeps both held, which is what the owner wanted.
+    pub lid: Option<RawFd>,
+    pub moon_key: Option<RawFd>,
 
     pub bus: Option<RawFd>,
     pub bus_guid: String,
@@ -89,6 +94,8 @@ pub struct Notes {
     pub awake: Vec<awake::Asked>,
     pub keyboard: Keyboard,
     pub player: Option<String>,
+    pub power: power::Notes,
+    pub darkened: Darkened,
 
     /// The program that wrote this. It can go on again if the next one can't.
     pub program: Option<PathBuf>,

@@ -318,7 +318,11 @@ darker = true               # The display is a little darker than you have set i
 
 These are the values that count if the profile says nothing. **All of them belong to one computer,** because a desktop has no lid. With several computers, each has its own in `hosts/<name>/doma.toml`, `doma profile set` needs `--here` or `--only`, and they are never shared. What a computer doesn't have, such as a lid, a battery or a full speed, is ignored there.
 
-- **`lid = "nothing"` leaves the computer on in a bag,** where it gets hot. With another display plugged in, the lid never puts the computer to sleep.
+- **`lid = "nothing"` leaves the computer on in a bag,** where it gets hot. Its display is off then. With another display plugged in, a closed lid only switches the laptop's own one off. If that other display goes while the lid is closed, the lid does what you have chosen, and also if you unplug the computer and have chosen something else for its battery.
+- **The two warnings come once each,** and again only after the computer was plugged in. If it sleeps because of its battery and wakes up without being plugged in, it asks once more and sleeps a minute later.
+- **How fast it is** is up to power-profiles-daemon. A computer without anything of the kind has no choice there, and Control Panel shows none.
+- **`stop-charging-at-80`** counts for all batteries of the computer. It uses the limits that UPower has for the computer, usually from 75% to 80%. **Charge fully** ends once the battery is full, or when you unplug the computer the next time.
+- **`darker`** makes the display darker by about a third when you unplug the computer, and as bright as before when you plug it in. If you have set the brightness yourself meanwhile, yours stays.
 - **At 2%, the computer turns itself off,** whatever you have chosen. The system below Doma does that.
 - **`lock` always asks for the password,** also if it is turned off otherwise.
 

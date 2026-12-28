@@ -2,10 +2,11 @@
 //!
 //! [`PowerProfiles`] is power-profiles-daemon, which runs as root and tells the kernel. It acts when it is asked and when a computer is
 //! plugged in or out, and never looks by itself. Where it isn't running, there is nothing to choose: what the kernel has for this
-//! belongs to root.
+//! belongs to root. [`FakeSpeeds`] is for tests and virtual screens.
 
 use crate::client::{Client, PATIENCE, shows};
 use crate::error::{Error, Result};
+use crate::fake::{Script, Stage};
 use crate::follow::{Following, Listener, Plan, Source};
 use crate::mirror::Mirror;
 use doma_profile::Speed;
@@ -21,6 +22,14 @@ pub struct SpeedState {
     /// What this computer can really do, in the order of [`Speed::ALL`]. Empty if nothing would become different.
     pub speeds: Vec<Speed>,
     pub now: Option<Speed>,
+}
+
+#[async_trait::async_trait]
+pub trait Speeds: Send + Sync {
+    /// What is known now, and a way to wait for the next change. Other programs can change it, too.
+    fn state(&self) -> watch::Receiver<SpeedState>;
+
+    async fn choose(&self, speed: Speed) -> Result<()>;
 }
 
 /// power-profiles-daemon, on the system bus.
@@ -60,16 +69,21 @@ impl PowerProfiles {
             _following: following,
         }
     }
+}
 
-    /// What is known now, and a way to wait for the next change. Other programs can change it, too.
-    pub fn state(&self) -> watch::Receiver<SpeedState> {
+fn missing(speed: Speed) -> Error {
+    Error::Unavailable(format!("This computer has no \"{}\".", speed.title()))
+}
+
+#[async_trait::async_trait]
+impl Speeds for PowerProfiles {
+    fn state(&self) -> watch::Receiver<SpeedState> {
         self.state.clone()
     }
 
-    pub async fn choose(&self, speed: Speed) -> Result<()> {
+    async fn choose(&self, speed: Speed) -> Result<()> {
         if !self.state.borrow().speeds.contains(&speed) {
-            let text = format!("This computer has no \"{}\".", speed.title());
-            return Err(Error::Unavailable(text));
+            return Err(missing(speed));
         }
         let name = Variant::from(name(speed));
         self.client
@@ -134,5 +148,49 @@ fn read(mirror: &Mirror) -> SpeedState {
             .filter(|speed| found.iter().any(|found| found == name(*speed)))
             .collect(),
         now: speeds.clone().find(|speed| Some(name(*speed)) == active),
+    }
+}
+
+/// A computer that can save power, as most laptops, and runs as needed.
+#[derive(Debug)]
+pub struct FakeSpeeds {
+    stage: Stage<SpeedState>,
+}
+
+impl Default for FakeSpeeds {
+    fn default() -> FakeSpeeds {
+        FakeSpeeds::new()
+    }
+}
+
+impl FakeSpeeds {
+    pub fn new() -> FakeSpeeds {
+        FakeSpeeds {
+            stage: Stage::new(SpeedState {
+                speeds: vec![Speed::AsNeeded, Speed::SavePower],
+                now: Some(Speed::AsNeeded),
+            }),
+        }
+    }
+
+    /// What it was asked, such as `Save power`, and how it answers.
+    pub fn script(&self) -> &Script {
+        &self.stage.script
+    }
+}
+
+#[async_trait::async_trait]
+impl Speeds for FakeSpeeds {
+    fn state(&self) -> watch::Receiver<SpeedState> {
+        self.stage.state.subscribe()
+    }
+
+    async fn choose(&self, speed: Speed) -> Result<()> {
+        self.stage.turn(speed.title().into()).await?;
+        if !self.stage.state.borrow().speeds.contains(&speed) {
+            return Err(missing(speed));
+        }
+        self.stage.change(|state| state.now = Some(speed));
+        Ok(())
     }
 }

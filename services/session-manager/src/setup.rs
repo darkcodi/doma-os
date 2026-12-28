@@ -1,5 +1,5 @@
-//! What the session needs from the profile: shortcuts, what to start at sign-in, the keyboard, displays, the night light
-//! and the clock.
+//! What the session needs from the profile: shortcuts, what to start at sign-in, the keyboard, displays, the night light,
+//! power and the clock.
 //!
 //! Only these are read, and anything else is ignored. So a session manager goes on working with the profile service of a
 //! version that knows more settings.
@@ -8,6 +8,7 @@ use crate::clock::Clock;
 use crate::names;
 use crate::night::NightLight;
 use anyhow::{Context, Result};
+use doma_profile::{Percent, PowerAction, Speed};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -28,14 +29,15 @@ pub enum Action {
 /// Control Panel lists the same ones, except for the keys that have a picture on them of what they do, and has names for those
 /// (`pages/shortcuts/pictures.rs`). The compositor has a few more, see its `seat/shortcuts.rs`.
 ///
-/// What belongs to an app isn't here: back, reload, copy, zoom and so on go to the one that has the keyboard. The keys for
-/// sleep aren't either, because logind acts on them by itself. It would act on the power button as well, but the session holds
-/// that.
+/// What belongs to an app isn't here: back, reload, copy, zoom and so on go to the one that has the keyboard. logind acts on the
+/// power button and on the key with the moon by itself. The session holds the first one, and the second one if it should do something
+/// else than sleep.
 const BUILT_IN: &[(&str, &str)] = &[
     ("Super+Q", "close-window"),
     ("Super+L", "lock"),
     ("Print", "screenshot"),
     ("XF86PowerOff", "power-button"),
+    ("XF86Sleep", "moon-key"),
     // The compositor lets it through to nobody else, like the one for Task Manager below.
     ("Ctrl+Alt+Delete", "ctrl-alt-del"),
     ("XF86AudioRaiseVolume", "volume-up"),
@@ -167,6 +169,68 @@ impl Away {
     }
 }
 
+/// What the lid and the keys do, what an empty battery leads to, and how fast the computer is.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct Power {
+    pub lid: PowerAction,
+    pub lid_on_battery: PowerAction,
+    pub speed: Speed,
+    pub speed_on_battery: Speed,
+    pub power_button: PowerAction,
+    pub moon_key: PowerAction,
+    pub low_battery: Percent,
+    pub when_low: PowerAction,
+    pub nearly_empty: Percent,
+    pub when_nearly_empty: PowerAction,
+    pub stop_charging_at_80: bool,
+    /// A darker display on battery.
+    pub darker: bool,
+}
+
+impl Default for Power {
+    fn default() -> Power {
+        Power::parse(&serde_json::Value::Null, &serde_json::Value::Null)
+    }
+}
+
+impl Power {
+    /// Reads the sections `power` and `power-on-battery`. What is missing or can't be read is as in a new profile.
+    fn parse(power: &serde_json::Value, on_battery: &serde_json::Value) -> Power {
+        fn read<T: serde::de::DeserializeOwned>(
+            section: &serde_json::Value,
+            key: &str,
+            usual: T,
+        ) -> T {
+            let value = section.get(key).cloned();
+            value
+                .and_then(|value| serde_json::from_value(value).ok())
+                .unwrap_or(usual)
+        }
+        let usual = doma_profile::Power::default();
+        let usual_on_battery = doma_profile::PowerOnBattery::default();
+        // Nobody sees a question behind a closed lid.
+        let lid = |section, usual| match read(section, "lid", usual) {
+            PowerAction::Ask => usual,
+            action => action,
+        };
+        Power {
+            lid: lid(power, usual.lid),
+            lid_on_battery: lid(on_battery, usual_on_battery.lid),
+            speed: read(power, "speed", usual.speed),
+            speed_on_battery: read(on_battery, "speed", usual_on_battery.speed),
+            power_button: read(power, "power-button", usual.power_button),
+            moon_key: read(power, "moon-key", usual.moon_key),
+            low_battery: read(power, "low-battery", usual.low_battery),
+            when_low: read(power, "when-low", usual.when_low),
+            nearly_empty: read(power, "nearly-empty", usual.nearly_empty),
+            when_nearly_empty: read(power, "when-nearly-empty", usual.when_nearly_empty),
+            stop_charging_at_80: read(power, "stop-charging-at-80", usual.stop_charging_at_80),
+            darker: read(on_battery, "darker", usual_on_battery.darker),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
 pub struct Setup {
@@ -180,6 +244,8 @@ pub struct Setup {
     /// Without a profile nothing happens by itself. Nobody has a password yet while Doma is being installed.
     pub away: Away,
     pub away_on_battery: Away,
+    /// `None` without a profile, for the same reason.
+    pub power: Option<Power>,
     pub clock: Clock,
     /// Kinds of files and the ID of the app that opens them.
     pub open_with: BTreeMap<String, String>,
@@ -219,6 +285,7 @@ impl Setup {
             night_light: None,
             away: Away::default(),
             away_on_battery: Away::default(),
+            power: None,
             clock: Clock::default(),
             open_with: BTreeMap::new(),
             displays: None,
@@ -288,6 +355,10 @@ impl Setup {
             night_light: setup.get("night-light").and_then(NightLight::parse),
             away: away("away"),
             away_on_battery: away("away-on-battery"),
+            power: setup.get("power").map(|power| {
+                let on_battery = setup.get("power-on-battery");
+                Power::parse(power, on_battery.unwrap_or(&serde_json::Value::Null))
+            }),
             clock: setup.get("system").map(Clock::parse).unwrap_or_default(),
             open_with: setup
                 .get("open-with")
@@ -430,6 +501,31 @@ mod tests {
             (nothing_shows.picture, nothing_shows.password),
             (None, Some(600))
         );
+    }
+
+    #[test]
+    fn what_a_newer_profile_says_about_power_doesnt_spoil_the_rest() {
+        assert_eq!(Setup::parse("{}").unwrap().power, None);
+        let power = |json: &str| Setup::parse(json).unwrap().power.unwrap();
+        assert_eq!(power(r#"{"power":{}}"#), Power::default());
+        let read = power(
+            r#"{"power":{"lid":"nothing","moon-key":"dance","low-battery":"never","nearly-empty":7,"new":1},
+                "power-on-battery":{"lid":"ask","speed":"full","darker":false}}"#,
+        );
+        assert_eq!(
+            (read.lid, read.lid_on_battery),
+            (PowerAction::Nothing, PowerAction::Sleep)
+        );
+        assert_eq!(read.moon_key, PowerAction::Sleep);
+        assert_eq!(
+            (read.low_battery, read.nearly_empty),
+            (Percent::Never, Percent::At(7))
+        );
+        assert_eq!(
+            (read.speed, read.speed_on_battery),
+            (Speed::AsNeeded, Speed::Full)
+        );
+        assert!(!read.darker && !read.stop_charging_at_80);
     }
 
     #[test]
