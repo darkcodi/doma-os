@@ -119,9 +119,12 @@ pub fn test() {
 
     subtest("The second time, nothing has to be built");
     come_back();
+    // The window hears of it when the profile is back, and the system comes right after that.
+    has(true, true, true);
     assert_eq!(running(), three);
     click("history", id("history.version.2"));
     go_to_harbor();
+    has(false, false, false);
     assert_eq!(running(), visited);
 
     subtest("And back, with everything as it was");
