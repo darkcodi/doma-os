@@ -389,6 +389,16 @@ pub fn test() {
     started();
     sign_in();
     assert_eq!(running(), system);
+    // The menu before the start is the one of this version, and has a line for it.
+    assert_eq!(began_with(), "Doma");
+    machine().succeed(
+        "cmp /boot/EFI/doma/menu.efi \
+         $(find $(nix-store -qR /run/current-system | grep doma-boot-menu) -name doma-boot-menu.efi)",
+    );
+    machine().wait_until_succeeds_within(
+        "grep -E '^commit .* Doma, the next version$' /boot/EFI/doma/menu.conf",
+        PATIENCE,
+    );
     assert_eq!(from_elsewhere(&build()), [""; 0]);
     has_apps(&["foot", "xterm"], APP);
     open_app("foot");

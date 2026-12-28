@@ -1,7 +1,7 @@
 # From the last release of Doma to this source and back, while windows are open (`crates/machines/src/tests/real_update.rs`).
 #
 # The computer starts with the release and the very programs that people have. GitHub, on the computer itself, offers this
-# source as the next one, and Doma Update of the release does the rest.
+# source as the next one, and Doma Update of the release does the rest. Its firmware begins with the menu of the release.
 {
   inputs,
   pkgs,
@@ -24,7 +24,7 @@ let
       outputs = inputs:
         let doma = import ./nix { inherit inputs; };
         in doma // {
-          lib = doma.lib // ((import ./nix/tests/lib/build/flake.nix).outputs { doma = inputs.self; }).lib;
+          lib = doma.lib // ((import ./nix/tests/lib/build-with-a-menu/flake.nix).outputs { doma = inputs.self; }).lib;
         };'
   '';
   internet = import ./lib/internet.nix {
@@ -64,7 +64,7 @@ in
           ];
           build = {
             flake = release;
-            inherit (released) modules;
+            modules = released.modules ++ [ ./lib/with-a-menu.nix ];
             name = released.version;
             # Its versions are made through a folder of this source (`lib/build-as-released`).
             lock =
@@ -77,7 +77,10 @@ in
           };
           next = {
             flake = inputs.self;
-            modules = [ (import ./lib/in-a-test.nix { inherit desktop; }) ];
+            modules = [
+              (import ./lib/in-a-test.nix { inherit desktop; })
+              ./lib/with-a-menu.nix
+            ];
             name = next;
             lock = lockOf inputs.self { };
           };
