@@ -438,13 +438,23 @@ session = true
 # Everything else that comes with NixOS and Doma, by its name. A `*` at the end stands for anything. What isn't in this file at all
 # was added by the owner, and nix/checks/settings.nix finds what a new version of NixOS brings along.
 [rest]
+# The session ends with these, too.
+ends = ["user@*", "user-runtime-dir@*", "systemd-user-sessions"]
+# Nobody starts these by hand: they open a shell of root, turn the computer off, erase something, or belong to one moment of the start.
+closed = [
+  "debug-shell", "rescue", "emergency", "systemd-poweroff", "systemd-reboot", "systemd-halt", "systemd-kexec", "systemd-soft-reboot",
+  "systemd-exit", "systemd-suspend*", "systemd-hibernate*", "systemd-hybrid-sleep", "systemd-factory-reset*", "factory-reset*",
+  "systemd-tpm2-clear", "systemd-sysupdate*", "systemd-firstboot", "systemd-repart", "systemd-volatile-root", "initrd-*", "sysroot-*",
+  "prepare-kexec", "system-update-cleanup", "doma-boot-*", "doma-folders-boot", "doma-root-reset",
+]
 # The computer can't start or be repaired without these.
 base = [
   "systemd-*", "doma-*", "initrd-*", "dbus-*", "user@*", "user-runtime-dir@*", "getty@*", "autovt@*", "serial-getty@*",
   "container-getty@*", "console-getty", "emergency", "rescue", "plymouth-*", "modprobe@*", "kmod-static-nodes", "mount-pstore",
   "quotaon*", "ldconfig", "system-update-cleanup", "debug-shell", "prepare-kexec", "run-agenix*", "agenix*", "home-manager-*",
   "suid-sgid-wrappers", "resolvconf", "nixos-*", "nix-*", "polkit-*", "reload-systemd-vconsole-setup", "register-nix-paths",
-  "sysroot-*", "ensure-*", "persist-*",
+  "sysroot-*", "ensure-*", "persist-*", "userborn", "sops-*", "zfs-*", "zpool-*", "zed", "lvm2-*", "dm-event", "mdadm*", "mdmonitor*",
+  "bcachefs-*", "unlock-*", "multipathd", "iscsi*",
 ]
 system = [
   "NetworkManager-*", "ModemManager-*", "wpa_supplicant*", "network-*", "logrotate-*", "lastlog2-import", "post-resume", "pre-sleep",

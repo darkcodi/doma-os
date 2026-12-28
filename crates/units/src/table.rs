@@ -63,6 +63,8 @@ struct File {
 struct Rest {
     base: Vec<String>,
     system: Vec<String>,
+    ends: Vec<String>,
+    closed: Vec<String>,
 }
 
 static FILE: LazyLock<File> = LazyLock::new(|| {
@@ -96,6 +98,20 @@ pub fn needs(unit: &str, session: bool) -> Option<Needs> {
         return Some(Needs::Base);
     }
     is_one(&FILE.rest.system).then_some(Needs::System)
+}
+
+/// Whether the session ends with it, and what isn't saved is lost.
+pub fn ends_session(unit: &str, session: bool) -> bool {
+    find(unit, session).is_some_and(|known| known.ends)
+        || FILE.rest.ends.iter().any(|name| fits(unit, name))
+}
+
+/// Whether somebody can start one by hand. Not what opens a shell of root or turns the computer off, and none that is made from a
+/// template of the system: what stands after its `@` goes to a program that runs as root, such as the name of a kernel module.
+pub fn can_be_started(unit: &str, session: bool) -> bool {
+    let is_made =
+        || unit.contains('@') && needs(unit, session).is_some_and(|needs| needs != Needs::Nobody);
+    session || !(is_made() || FILE.rest.closed.iter().any(|name| fits(unit, name)))
 }
 
 fn fits(unit: &str, name: &str) -> bool {
@@ -139,6 +155,33 @@ mod tests {
             );
         }
         assert!(all().len() >= 60, "{}", all().len());
+    }
+
+    #[test]
+    fn nobody_starts_a_shell_of_root_by_hand() {
+        for odd in [
+            "debug-shell",
+            "rescue",
+            "systemd-poweroff",
+            "modprobe@evil",
+            "user@0",
+            "getty@tty9",
+            "systemd-nspawn@x",
+        ] {
+            assert!(!can_be_started(odd, false), "{odd}");
+        }
+        for fine in [
+            "docker",
+            "greetd",
+            "NetworkManager",
+            "systemd-resolved",
+            "wg-quick@home",
+            "nix-daemon",
+        ] {
+            assert!(can_be_started(fine, false), "{fine}");
+        }
+        assert!(ends_session("user@1000", false) && ends_session("greetd", false));
+        assert!(ends_session("dbus-broker", true) && !ends_session("docker", false));
     }
 
     #[test]

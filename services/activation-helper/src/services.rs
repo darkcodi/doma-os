@@ -5,6 +5,7 @@
 use crate::error::{Error, Kind, Result};
 use crate::places::Places;
 use doma_units::act::{Act, Refusal};
+use doma_units::table;
 use std::path::{Path, PathBuf};
 
 /// The one program that may ask: it is the one that asks the owner first.
@@ -34,10 +35,18 @@ fn program_of(process: u32) -> Option<PathBuf> {
     std::fs::read_link(format!("/proc/{process}/exe")).ok()
 }
 
-/// Whether this is the profile service of the running system, or of the one that the computer started with: after an update, the older
-/// one is there until somebody signs in again.
+/// Whether this is the profile service of the running system, of the one that the computer started with, or of another version that is
+/// still there: after an update, the older one runs until somebody signs in again. All of them belong to root.
 fn is_ours(places: &Places, program: &Path) -> bool {
-    [&places.running, &places.booted].into_iter().any(|system| {
+    let versions = std::fs::read_dir(&places.profiles).into_iter().flatten();
+    let versions = versions
+        .flatten()
+        .filter(|entry| entry.file_name().to_string_lossy().starts_with("system-"))
+        .map(|entry| entry.path());
+    let mut systems = [places.running.clone(), places.booted.clone()]
+        .into_iter()
+        .chain(versions);
+    systems.any(|system| {
         let ours = system.join("sw/bin").join(ASKS_FIRST).canonicalize();
         ours.is_ok_and(|ours| {
             // Nix can put a small starter in front of a program.
@@ -56,6 +65,11 @@ pub async fn act(bus: &zbus::Connection, name: &str, act: &str) -> Result<()> {
     };
     if name == OWN && act != Act::Start {
         return Err(Error::refused("This one ends by itself in a moment."));
+    }
+    if act != Act::Stop && !table::can_be_started(name, false) {
+        return Err(Error::refused(format!(
+            "Nobody starts {name} by hand. The system does that itself when it is time."
+        )));
     }
     doma_units::act::act(bus, name, act)
         .await

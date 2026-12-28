@@ -939,6 +939,18 @@ async fn a_service_stops_only_for_domas_profile_service() {
             "{act}"
         );
     }
+    // These would give away a shell of root, a kernel module, or the computer.
+    for name in [
+        "debug-shell",
+        "modprobe@x",
+        "user@0",
+        "systemd-poweroff",
+        "rescue",
+    ] {
+        for act in ["start", "restart"] {
+            assert_eq!(error(proxy.service(name, act).await).0, "Refused", "{name}");
+        }
+    }
     assert_eq!(error(proxy.service("nobody", "start").await).0, "NotFound");
     assert_eq!(systemd.asked(), Vec::<String>::new());
     proxy.service("docker", "stop").await.unwrap();
