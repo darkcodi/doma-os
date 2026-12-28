@@ -36,6 +36,8 @@ pub trait Outside: Send + Sync + 'static {
     ) -> Result<Chosen, String>;
     /// Has the desktop ask before the computer shuts down, for this reason, as long as what comes back is kept.
     fn hold(&self, why: String) -> Holding;
+    /// Where pictures are kept that nobody has saved yet.
+    fn drafts(&self) -> PathBuf;
 }
 
 /// Keeps the computer from shutting down without a question.
@@ -87,6 +89,14 @@ impl Outside for Desk {
             };
             asked.await.map_err(|error: zbus::Error| error.to_string())
         })
+    }
+
+    fn drafts(&self) -> PathBuf {
+        let state = std::env::var_os("DOMA_STATE").filter(|folder| !folder.is_empty());
+        let own = state
+            .map(PathBuf::from)
+            .or_else(|| Some(std::env::home_dir()?.join(".local/state/doma")));
+        own.unwrap_or_else(std::env::temp_dir).join("paint")
     }
 }
 

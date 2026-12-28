@@ -29,6 +29,7 @@ struct Hand {
     asked: Mutex<Vec<(Wanted, String)>>,
     /// Why the computer shouldn't shut down.
     holds: Mutex<Vec<String>>,
+    folder: PathBuf,
 }
 
 impl Outside for Hand {
@@ -40,6 +41,10 @@ impl Outside for Hand {
     fn hold(&self, why: String) -> Pin<Box<dyn Future<Output = Result<Hold, String>> + Send>> {
         self.holds.lock().unwrap().push(why);
         Box::pin(async { Err("There is no computer to hold back in a test.".into()) })
+    }
+
+    fn drafts(&self) -> PathBuf {
+        self.folder.join("drafts")
     }
 }
 
@@ -60,16 +65,34 @@ impl Desk {
     fn with(args: impl FnOnce(&Path) -> Vec<String>) -> Desk {
         let folder = tempfile::tempdir().unwrap();
         let args = args(folder.path());
-        let hand = Arc::new(Hand::default());
+        let hand = Arc::new(Hand {
+            folder: folder.path().into(),
+            ..Hand::default()
+        });
+        let app = Desk::start(&hand, args, serde_json::Value::Null);
+        Desk { app, hand, folder }
+    }
+
+    fn start(hand: &Arc<Hand>, args: Vec<String>, saved: serde_json::Value) -> Harness<Paint> {
         let outside = hand.clone();
-        let mut app = Harness::with(
-            APP,
-            SCALE,
-            serde_json::Value::Null,
-            args,
-            move |start, cx| Paint::with(outside.clone(), start, cx),
-        );
+        let mut app = Harness::with(APP, SCALE, saved, args, move |start, cx| {
+            Paint::with(outside.clone(), start, cx)
+        });
         app.wait();
+        app
+    }
+
+    /// As when the desktop is replaced: the session manager ends every app, and starts it again with what it has saved.
+    fn starts_again(self) -> Desk {
+        let Desk {
+            mut app,
+            hand,
+            folder,
+        } = self;
+        let saved = app.saved();
+        // It writes until its end.
+        drop(app);
+        let app = Desk::start(&hand, Vec::new(), saved);
         Desk { app, hand, folder }
     }
 
@@ -497,6 +520,33 @@ fn what_was_copied_is_there_after_the_window_is_closed() {
     );
     desk.app.others_copy(Carried::text("something else"));
     assert!(desk.app.has_quit());
+}
+
+/// An update of Doma starts Paint again. The steps back are gone then, and nothing else.
+#[test]
+fn a_picture_that_is_not_saved_outlives_an_update() {
+    let mut desk = Desk::new();
+    desk.pull((20.0, 20.0), (90.0, 45.0));
+    let drawn = desk.copied();
+    // In this very moment, nothing has written it down.
+    let mut desk = desk.starts_again();
+    assert_eq!(desk.copied(), drawn);
+    assert_eq!(
+        desk.hand.holds.lock().unwrap().last().unwrap(),
+        "Untitled isn't saved"
+    );
+    // A crash or an empty battery leaves no time to write.
+    desk.pull((20.0, 100.0), (90.0, 100.0));
+    desk.app.pass(std::time::Duration::from_secs(3));
+    desk.app.wait();
+    let draft = files::read(&desk.path("drafts/paint.png")).unwrap();
+    assert_eq!(draft, desk.copied());
+    // Whoever doesn't want it any more is asked once, and never sees it again.
+    desk.app.close("paint");
+    desk.app.click("paint.ask.dont-save");
+    assert_eq!(std::fs::read_dir(desk.path("drafts")).unwrap().count(), 0);
+    let mut desk = desk.starts_again();
+    assert!(desk.copied().pixels.iter().all(|pixel| *pixel == WHITE));
 }
 
 #[test]

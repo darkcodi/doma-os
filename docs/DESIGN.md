@@ -667,7 +667,7 @@ The Notepad of Windows 2000, for a shopping list, a letter that nobody has to pr
 - **A file stays as it is.** Its encoding, its line ends, its rights, its owner and the links to it stay. The status bar says which line you are in, how lines end and what the encoding is. Old encodings are guessed, and **View > Read again as** corrects a wrong guess. **Save as** has both to choose from.
 - **Nothing broken is ever saved.** A picture or a program says that it isn't a text, before anything shows. It can be looked at and not changed. If an encoding doesn't have one of your letters, Notepad names the letter and offers Unicode.
 - **No word gets lost.** The new text is written beside the old one and takes its place only when all of it is on the disk, so a full disk or a pulled USB stick leaves the old text. If another program has changed the file meanwhile, Notepad asks before it replaces that. Closing asks with **Save**, **Don't save** and **Cancel**.
-- **What isn't saved outlives a crash, a sign-out and a restart.** A second after you type, it is in a draft in Doma's own state, which no restart erases. The next time you open Notepad, it is there again. While something isn't saved, shutting down says so first.
+- **What isn't saved outlives an update, a crash, a sign-out and a restart.** A second after you type, it is in a draft in Doma's own state, which no restart erases. The next time you open Notepad, it is there again, with the cursor where it was. While something isn't saved, shutting down says so first.
 - **Large files work.** A letter takes no longer in 100 MB than in a note. Above 256 MB or 20 million lines, Notepad says that it can't open the file. A line with more than 8,000 letters goes on in the next row, as in Windows 2000, even if long lines aren't wrapped.
 - **Few things to choose,** and all of them are in the menu **View**: whether long lines are wrapped, letters of one width, their size, and the status bar.
 
@@ -708,6 +708,7 @@ Paint of Windows 2000, in the Start menu under **Programs**, **System apps**. It
 - **Undo goes back through everything** as long as there is memory for it, 256 MB, and not only three steps.
 - **100% is one pixel of the picture for one of the display,** whatever its scale is, so that a picture of the screen looks like the screen. A larger one is opened so that all of it shows. `Ctrl` with the wheel comes closer to what is below the pointer.
 - **Files are never lost.** Paint opens and writes PNG, JPEG and BMP. The new file is written beside the old one and takes its place when it is complete. Closing asks whether to save, and the desktop asks before it shuts down while something isn't saved. What is transparent stays so in a PNG, and Paint says before that the others can't keep it. A picture with more than 80 million pixels isn't opened, and Paint says so.
+- **What isn't saved outlives an update, a crash, a sign-out and a restart,** as in [Notepad](#notepad). Two seconds after the last change, the picture is in a draft in Doma's own state. The next time you open Paint, it is there again, without the steps back.
 - **What was copied stays on the clipboard** after the window is closed, until something else is copied.
 - **It remembers** the tools with their sizes, and the colors. A double-click on one of the 28 changes it.
 

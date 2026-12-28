@@ -1,6 +1,7 @@
 //! Paint as an app: its windows, and what goes between them, files and the clipboard.
 
 use std::{
+    collections::BTreeMap,
     path::{Path, PathBuf},
     sync::Arc,
     time::Duration,
@@ -12,11 +13,12 @@ use serde::{Deserialize, Serialize};
 use crate::{
     canvas::Act,
     dialogs::{Dialog, Outcome},
+    drafts::{About, Drafts},
     files::{self, Form},
     image::{Flat, Image, Turn},
     outside::{Chosen, Desk, Hold, Outside, Wanted, called},
     sheet::{NEW, Next, Sheet},
-    tools::{ERASERS, LETTERS, SPRAYS, Tool, Tools, first_palette},
+    tools::{ERASERS, LETTERS, SPRAYS, Tool, Tools, ZOOMS, first_palette},
     view::{self, CANVAS, VIEW},
 };
 
@@ -33,6 +35,9 @@ pub const MARK: &str = "doma:paint/mark/";
 
 /// The spray can sprays this often while the button is held.
 const PUFF: Duration = Duration::from_millis(30);
+
+/// A draft is written so long after a change, with everything that has changed by then.
+const SOON: Duration = Duration::from_secs(2);
 
 /// What is taken from the clipboard: a picture, or a file with one.
 const TAKES: &[&str] = &["image/png", "image/bmp", "image/jpeg", FILES];
@@ -52,12 +57,25 @@ pub struct Paint {
     /// Why the computer shouldn't shut down without a question, and what makes it ask.
     unsaved: Option<String>,
     hold: Option<Hold>,
+    drafts: Drafts,
+    /// What is in the draft of a window, by the number of its state.
+    drafted: BTreeMap<String, u64>,
+    /// One is written soon, or right now.
+    drafting: bool,
 }
 
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 struct Saved {
     tools: Tools,
+    /// The files that were open, by their windows. They open again if the desktop was replaced meanwhile, and not at the next
+    /// sign-in. What isn't saved is in a draft.
+    files: BTreeMap<String, PathBuf>,
+    session: Option<String>,
+}
+
+fn session() -> Option<String> {
+    std::env::var("XDG_SESSION_ID").ok()
 }
 
 pub enum Msg {
@@ -73,6 +91,10 @@ pub enum Msg {
     AboutOpened(zbus::Result<u32>),
     /// With the reason it was asked for.
     Held(String, Result<Hold, String>),
+    /// Something has changed a moment ago.
+    Draft,
+    /// The windows whose drafts are written, with the numbers of what is in them.
+    Drafted(Vec<(String, u64)>),
 }
 
 impl Paint {
@@ -89,11 +111,36 @@ impl Paint {
             lends: false,
             copying: false,
             closing: Vec::new(),
+            drafts: Drafts::new(outside.drafts()),
+            drafted: BTreeMap::new(),
+            drafting: false,
             outside,
             unsaved: None,
             hold: None,
         };
+        for (window, about, flat) in paint.drafts.read() {
+            let mut sheet = Sheet::new(window.clone());
+            let kind = about.file.as_deref().and_then(Form::of);
+            sheet.show(
+                Image::from_flat(&flat),
+                about.file,
+                kind.unwrap_or_default(),
+            );
+            sheet.zoom = about.zoom.filter(|zoom| ZOOMS.contains(zoom));
+            sheet.doc.was_never_saved();
+            paint.drafted.insert(window, sheet.doc.id());
+            paint.sheets.push(sheet);
+        }
+        if saved.session.is_some() && saved.session == session() {
+            for (window, file) in saved.files {
+                if paint.at(&window).is_none() {
+                    paint.sheets.push(Sheet::new(window));
+                    paint.read(paint.sheets.len() - 1, file, false, cx);
+                }
+            }
+        }
         paint.open(start.args, cx);
+        paint.hold(cx);
         paint
     }
 
@@ -506,10 +553,38 @@ impl Paint {
         }
     }
 
+    /// Writes what isn't saved into drafts, a moment after the last change, and takes away those that nobody needs any more.
+    fn keep(&mut self, cx: &mut Cx<Msg>) {
+        let changed = |window: &String| {
+            let sheet = self.sheets.iter().find(|sheet| sheet.key == *window);
+            sheet.is_some_and(Sheet::is_changed)
+        };
+        let drafts = &self.drafts;
+        self.drafted.retain(|window, _| {
+            let stays = changed(window);
+            if !stays {
+                drafts.remove(window);
+            }
+            stays
+        });
+        if !self.drafting && self.not_drafted().next().is_some() {
+            self.drafting = true;
+            cx.after(SOON, Msg::Draft);
+        }
+    }
+
+    /// Those with something that is in no file and in no draft.
+    fn not_drafted(&self) -> impl Iterator<Item = &Sheet> {
+        self.sheets.iter().filter(|sheet| {
+            sheet.doc.is_changed() && self.drafted.get(&sheet.key) != Some(&sheet.doc.id())
+        })
+    }
+
     /// What follows from every change: the desktop knows whether something isn't saved, and the view scrolls after the picture
     /// has got another size on the screen.
     fn follow(&mut self, cx: &mut Cx<Msg>) {
         self.hold(cx);
+        self.keep(cx);
         for sheet in &mut self.sheets {
             if let Some(by) = sheet.scroll_by.take() {
                 cx.scroll_by(sheet.key.as_str(), VIEW, by);
@@ -719,6 +794,28 @@ impl App for Paint {
                     tracing::warn!("Nobody will ask before the computer shuts down: {error}");
                 }
             },
+            Msg::Draft => {
+                let tools = &self.tools;
+                let of = |sheet: &Sheet| {
+                    let window = sheet.key.clone();
+                    (window, sheet.about(), sheet.whole(tools), sheet.doc.id())
+                };
+                let all: Vec<_> = self.not_drafted().map(of).collect();
+                let drafts = self.drafts.clone();
+                cx.work(move || {
+                    let write = |(window, about, image, id): (String, About, Image, u64)| {
+                        if let Err(error) = drafts.keep(&window, &about, &image) {
+                            tracing::warn!("A draft can't be written: {error}");
+                        }
+                        (window, id)
+                    };
+                    Msg::Drafted(all.into_iter().map(write).collect())
+                });
+            }
+            Msg::Drafted(written) => {
+                self.drafting = false;
+                self.drafted.extend(written);
+            }
             Msg::AboutOpened(opened) => {
                 if let Err(error) = opened {
                     tracing::warn!("System Properties can't be opened: {error}");
@@ -747,10 +844,29 @@ impl App for Paint {
     }
 
     fn save(&self) -> serde_json::Value {
+        let files = self.sheets.iter().filter(|sheet| !sheet.is_changed());
+        let files = files.filter_map(|sheet| Some((sheet.key.clone(), sheet.file.clone()?)));
         let saved = Saved {
             tools: self.tools.clone(),
+            files: files.collect(),
+            session: session(),
         };
         serde_json::to_value(saved).unwrap_or_default()
+    }
+}
+
+/// The session ends, or the desktop is replaced. What was drawn last isn't in a draft yet, and a text may not be finished.
+impl Drop for Paint {
+    fn drop(&mut self) {
+        for sheet in &mut self.sheets {
+            sheet.finish(&self.tools);
+        }
+        for sheet in self.not_drafted() {
+            let image = sheet.whole(&self.tools);
+            if let Err(error) = self.drafts.keep(&sheet.key, &sheet.about(), &image) {
+                tracing::error!("What was drawn last in {} is lost: {error}", sheet.name());
+            }
+        }
     }
 }
 

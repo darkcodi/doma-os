@@ -13,6 +13,7 @@ use crate::{
     canvas::{Above, Act, Grip, Held, Pull},
     dialogs::Dialog,
     doc::{Document, Selection, inverted},
+    drafts::About,
     files::Form as Kind,
     fill::fill,
     image::{Flat, Image, Pixel, Turn, is_possible},
@@ -173,6 +174,14 @@ impl Sheet {
         self.doing = Doing::Nothing;
         self.scroll_by = Some(TO_THE_CORNER);
         self.changed();
+    }
+
+    /// For its draft.
+    pub fn about(&self) -> About {
+        About {
+            file: self.file.clone(),
+            zoom: self.zoom,
+        }
     }
 
     pub fn name(&self) -> String {
