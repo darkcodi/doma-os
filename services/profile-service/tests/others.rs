@@ -997,6 +997,28 @@ fn other_files_go_along_once_and_encrypted() {
 }
 
 #[test]
+fn an_image_is_as_large_as_what_goes_along() {
+    let me = mine();
+    let size = |extra: &[&str]| {
+        let request = ShareRequest {
+            form: "image".into(),
+            extra: extra.iter().map(|path| (*path).to_owned()).collect(),
+            unencrypted: !extra.is_empty(),
+            mode: Some("lightweight".into()),
+            ..ShareRequest::default()
+        };
+        let (shown, _) = share::review(me.here(), &request, None).unwrap();
+        let extra: u64 = shown.extra.iter().map(|file| file.size).sum();
+        (shown.image.unwrap().size, extra)
+    };
+    write(me.home(".config/app/film"), vec![7; 3_000_000]);
+    let (before, _) = size(&[]);
+    let (with, extra) = size(&["~/"]);
+    assert!(extra >= 3_000_000);
+    assert_eq!(with - before, extra, "everything counts once");
+}
+
+#[test]
 fn a_share_through_git_leads_back_to_exactly_this_version() {
     let me = mine();
     let public = me.at("public.git");

@@ -41,7 +41,6 @@ impl From<doma_installer::Error> for Failure {
 /// What is known before anything is built. Working it out exactly takes as long as evaluating three systems, so this goes by
 /// the image that was made before, and else by the system that is running.
 pub fn facts(places: &Places, review: &Review, lightweight: bool) -> ImageFacts {
-    let along = review.size() + review.other_files.iter().map(|file| file.size).sum::<u64>();
     let before = kept(places, lightweight);
     let image = std::fs::metadata(before.join("doma.iso")).map(|image| image.len());
     let known = image.is_ok();
@@ -50,7 +49,7 @@ pub fn facts(places: &Places, review: &Review, lightweight: bool) -> ImageFacts 
         false => like_this_system(places).unwrap_or(OFFLINE_SIZE),
     });
     ImageFacts {
-        size: size + along,
+        size: size + review.size(),
         download: if known { 0 } else { FIRST_DOWNLOAD },
         platform: format!("{}-linux", std::env::consts::ARCH),
     }
