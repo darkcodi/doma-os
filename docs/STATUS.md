@@ -150,6 +150,15 @@ The first measurements, with a release build on a virtual screen of 5120 × 2160
 - **After Doma's desktop was replaced,** the middle-click selection comes back only once its app has the keyboard again.
 - **Computers with ARM processors** were never built for. Images start only with UEFI.
 
+### Found while the app layer was tested
+
+None of these is dangerous. They come before version 0.3.0:
+
+- **An old set of apps stays on the disk too long.** At its end, `vm-apps` takes the apps out that nobody needs any more, and one set is still there after two minutes (`crates/machines/src/tests/apps.rs`). It costs only space.
+- **A service that is turned on right after the start can be taken back,** if the network has no address yet: `NetworkManager-wait-online.service` fails, and with it the switch. Trying again later works.
+- **Return uses the number that the system had.** After about 20 switches during visits, it could be missing in the menu before the start, because NixOS keeps only the newest 20.
+- **These tests of whole systems have never run with the app layer:** `vm-reboot`, `vm-replace`, `vm-third-party`, `vm-firefox`, `vm-stock`, `vm-from-linux`, `vm-power-cut` and `vm-desktop`. The whole suite runs before version 0.3.0.
+
 ### Found while 0.2.3 was tested
 
 None of these stops anybody, and none loses data by itself. They come next:
