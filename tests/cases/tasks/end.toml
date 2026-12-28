@@ -46,12 +46,6 @@ do = "settle"
 quiet-ms = 20000
 timeout-ms = 40000
 
-# The compositor may still have had something for a window, and only sends it when it wakes up to end that step.
-[[expect]]
-do = "settle"
-quiet-ms = 1000
-timeout-ms = 10000
-
 [[expect]]
 do = "stats"
 for-ms = 5000

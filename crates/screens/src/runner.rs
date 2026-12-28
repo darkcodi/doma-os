@@ -24,6 +24,9 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+/// How many milliseconds a window has, before a case measures anything, to hear of what happened earlier.
+const ARRIVES: u64 = 200;
+
 /// Everything a run needs to know besides its cases.
 #[derive(Debug, Clone)]
 pub struct Runner {
@@ -890,6 +893,9 @@ impl Attempt<'_> {
         else {
             return Ok(());
         };
+        // The compositor may have woken up for the step before, and sent the windows what it still had for them. On a busy
+        // computer they only hear of it now, and that isn't what this step is about.
+        client.step(Action::Stats { for_ms: ARRIVES })?;
         let outcome = client.step(Action::Stats { for_ms: *for_ms })?;
         self.outcomes.push(outcome.clone());
         let stats = outcome.stats.unwrap_or_default();
