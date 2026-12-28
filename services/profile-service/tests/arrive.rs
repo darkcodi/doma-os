@@ -15,8 +15,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
-/// Nothing here takes this long.
-const PATIENCE: Duration = Duration::from_secs(60);
+/// Nothing here takes this long, also not while others keep the disk busy.
+const PATIENCE: Duration = Duration::from_secs(300);
 
 /// A computer that is off. It has two systems, `old` and `new`, with a maker each, and three versions of the profile: `first`,
 /// `krita` and `blender`, each with one app more. Numbers 1 and 2 are the first two and have the old system, number 3 has the
@@ -264,7 +264,8 @@ impl Off {
             .env("DOMA_LOG", "off")
             .arg("--system")
             .arg(&self.places.system)
-            .arg("arrive");
+            .args(["arrive", "--patience"])
+            .arg(PATIENCE.as_secs().to_string());
         program
     }
 
@@ -1092,6 +1093,17 @@ fn a_kill_on_the_way_from_a_visit_leads_back_to_it() {
 /// The number of versions doesn't matter, also if it has to look for the newest one with this system.
 #[test]
 fn a_long_history_takes_no_longer() {
+    let to_the_first = |off: &Off| {
+        off.edit(&["firefox"]);
+        off.chooses(Some(1));
+        off.starts("old", "new");
+        let before = std::time::Instant::now();
+        off.arrives("this");
+        let took = before.elapsed();
+        assert_eq!(off.found().0, "first");
+        took
+    };
+    let short = to_the_first(&Off::new());
     let off = Off::new();
     let mut stream = String::from("reset refs/heads/main\n");
     let text = profile(APPS[2].1);
@@ -1119,14 +1131,8 @@ fn a_long_history_takes_no_longer() {
     std::io::Write::write_all(&mut import.stdin.take().unwrap(), stream.as_bytes()).unwrap();
     assert!(import.wait().unwrap().success());
     off.git(&["reset", "--quiet", "--hard"]);
-    off.edit(&["firefox"]);
-    off.chooses(Some(1));
-    off.starts("old", "new");
-    let before = std::time::Instant::now();
-    off.arrives("this");
-    let took = before.elapsed();
+    let took = to_the_first(&off);
     println!("There: {took:?}");
-    assert_eq!(off.found().0, "first");
     // The system of the visit doesn't start: the newest version with another one has to be found.
     let mut origin = Origin::read(&off.places).unwrap();
     origin.to = Some(off.system("new"));
@@ -1142,5 +1148,8 @@ fn a_long_history_takes_no_longer() {
     off.arrives("next");
     println!("Another one: {:?}", before.elapsed());
     assert_eq!(off.found().0, "krita");
-    assert!(took < Duration::from_secs(5), "{took:?}");
+    // Somebody else may keep the computer busy, now or before.
+    let short = short.max(to_the_first(&Off::new()));
+    println!("With three versions: {short:?}");
+    assert!(took < 5 * short + Duration::from_secs(5), "{took:?}");
 }

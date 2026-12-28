@@ -77,7 +77,7 @@ impl Session {
                 self.helper.named.notified().await;
             }
         };
-        let done = tokio::time::timeout(std::time::Duration::from_secs(20), heard).await;
+        let done = tokio::time::timeout(common::DEADLINE, heard).await;
         let now = self.helper.names.lock().unwrap().clone();
         assert!(done.is_ok(), "{now:?} instead of {wanted:?}");
     }

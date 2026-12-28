@@ -34,7 +34,11 @@ struct Line {
 #[derive(Subcommand)]
 enum Instead {
     /// Before anybody can sign in: goes to the version that somebody has chosen in the menu before the start.
-    Arrive,
+    Arrive {
+        /// How many seconds the way to that version may take.
+        #[arg(long, default_value_t = start::PATIENCE.as_secs())]
+        patience: u64,
+    },
 }
 
 fn main() -> ExitCode {
@@ -60,8 +64,8 @@ fn serve(line: Line) -> Result<()> {
         about: line.about,
         ..here
     };
-    if let Some(Instead::Arrive) = line.instead {
-        start::arrive(&places, &boot(), start::PATIENCE);
+    if let Some(Instead::Arrive { patience }) = line.instead {
+        start::arrive(&places, &boot(), Duration::from_secs(patience));
         return Ok(());
     }
     let runtime = tokio::runtime::Builder::new_current_thread()

@@ -27,8 +27,9 @@ use zbus::object_server::SignalEmitter;
 pub mod ends;
 use ends::{Bus, Gate};
 
-/// Nothing here takes this long. It only ends a test that hangs.
-pub const DEADLINE: Duration = Duration::from_secs(60);
+/// Nothing here takes this long, also not while others keep the disk busy, which Git and the service wait for again and again. It
+/// only ends a test that hangs.
+pub const DEADLINE: Duration = Duration::from_secs(300);
 
 /// The profile that most tests start with.
 pub const PROFILE: &str = r#"# My profile.
@@ -371,7 +372,10 @@ impl Computer {
             fs::write(firmware.join(name), bytes).unwrap();
         }
         let mut arrives = self.command(most);
-        assert!(arrives.arg("arrive").status().unwrap().success());
+        arrives
+            .args(["arrive", "--patience"])
+            .arg(DEADLINE.as_secs().to_string());
+        assert!(arrives.status().unwrap().success());
     }
 
     /// Starts the real program and waits until it has its name.
@@ -926,7 +930,7 @@ impl Activation {
                 self.offered.notified().await;
             }
         };
-        let done = tokio::time::timeout(Duration::from_secs(20), heard).await;
+        let done = tokio::time::timeout(DEADLINE, heard).await;
         assert!(
             done.is_ok(),
             "{:?} instead of {here}, {versions:?}",

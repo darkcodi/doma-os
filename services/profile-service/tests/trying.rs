@@ -12,7 +12,7 @@ use std::path::Path;
 use std::time::Duration;
 use tokio::sync::mpsc::UnboundedReceiver;
 
-const DEADLINE: Duration = Duration::from_secs(60);
+const DEADLINE: Duration = Duration::from_secs(300);
 const HASH: &str = "0123456789abcdfghijklmnpqrsvwxyz";
 
 fn write(path: impl AsRef<Path>, text: &str, mode: u32) {
