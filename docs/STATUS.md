@@ -36,7 +36,7 @@ Since 27 December 2026, [apps are beside the system](ARCHITECTURE.md#the-app-lay
 | The power fails right after an app was installed, and the app is there and complete | `vm-apps`. It hasn't passed. Open are a power cut while an app is on its way, removing one without a network, and clearing away |
 | Two computers with one profile get their apps | `vm-two-computers`. It hasn't passed since |
 
-**It isn't as fast as it should be yet.** Right after a start, an app was installed [after 5.6 seconds](PERFORMANCE.md#what-an-app-costs), and the budget is 3.
+**It isn't as fast as it should be yet.** Right after a start, an app was installed [after 5.6 seconds](PERFORMANCE.md#what-an-app-costs), and later after 4.4. The budget is 3.
 
 Virtual screens have shown the windows, with a stand-in for Nix. Of the 156 cases there, 154 passed on 27 December. `tasks.end` and `viewer.from-explorer` counted one wakeup more than they allow. The start of the computer, the notes about versions and everything that can go wrong with an app have tests of their own, also with stand-ins.
 
