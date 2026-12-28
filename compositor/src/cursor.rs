@@ -47,6 +47,12 @@ impl Cursor {
         }
     }
 
+    /// Changes the size, in logical pixels. The next frame shows it.
+    pub fn set_size(&mut self, size: u32) {
+        let name = self.settings.name.clone();
+        self.set_theme(CursorTheme { name, size });
+    }
+
     /// Changes the theme or its size. The next frame shows it.
     pub fn set_theme(&mut self, settings: CursorTheme) {
         if settings != self.settings {
@@ -151,16 +157,16 @@ fn load(theme: &xcursor::CursorTheme, icon: CursorIcon, size: u32) -> Option<Vec
     (!images.is_empty()).then_some(images)
 }
 
-/// One of the pointers that are built in. They are drawn for a size of 24.
+/// One of the pointers that are built in.
 fn drawn(icon: CursorIcon, size: u32) -> Image {
-    let factor = f64::from(size.clamp(8, 256)) / 24.0;
+    let factor = doma_pointers::factor(size.into());
     let art = doma_pointers::of(icon);
     let (width, height, pixels) = art.pixels(factor);
     let bytes: Vec<u8> = pixels
         .iter()
         .flat_map(|(white, opaque)| [*white, *white, *white, *opaque])
         .collect();
-    let tip = |at: usize| ((at as f64 + 0.5) * factor) as i32;
+    let tip = art.tip_at(factor);
     Image {
         picture: MemoryRenderBuffer::from_slice(
             &bytes,
@@ -170,10 +176,7 @@ fn drawn(icon: CursorIcon, size: u32) -> Image {
             Transform::Normal,
             None,
         ),
-        hotspot: match art.tip {
-            (0, 0) => Point::default(),
-            (x, y) => (tip(x), tip(y)).into(),
-        },
+        hotspot: (tip.0 as i32, tip.1 as i32).into(),
         delay: Duration::ZERO,
     }
 }
@@ -209,12 +212,15 @@ mod tests {
             CursorIcon::NsResize,
             CursorIcon::Progress,
         ] {
-            for size in [1, 24, 36, 48, 72] {
+            for size in [1, 24, 36, 48, 72, 108, 144] {
                 let at = drawn(icon, size).hotspot;
                 let (width, _, pixels) =
-                    doma_pointers::of(icon).pixels(f64::from(size.clamp(8, 256)) / 24.0);
-                let (_, opaque) = pixels[at.y as usize * width + at.x as usize];
-                assert!(opaque > 0, "{icon:?} at {size}");
+                    doma_pointers::of(icon).pixels(doma_pointers::factor(size.into()));
+                // The corner of a large arrow is a little round.
+                let opaque = |next: usize| {
+                    pixels[(at.y as usize + next) * width + at.x as usize + next].1 > 0
+                };
+                assert!(opaque(0) || opaque(1), "{icon:?} at {size}");
             }
         }
     }

@@ -66,9 +66,12 @@ fn write(theme: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// A pointer in the sizes 24 and 48.
+/// Normal, large and very large pointers at a scale of 1, 1.5 and 2. Whoever needs another size takes the nearest one.
+const SIZES: [u32; 7] = [24, 36, 48, 72, 96, 120, 144];
+
+/// A pointer in all of them.
 fn file(art: &Art) -> Vec<u8> {
-    let pictures = [(24, 1), (48, 2)].map(|(size, times)| (size, picture(art, size, times)));
+    let pictures = SIZES.map(|size| (size, picture(art, size)));
     let mut words = vec![16, 0x1_0000, pictures.len() as u32];
     let mut at = 16 + 12 * pictures.len();
     for (size, picture) in &pictures {
@@ -81,12 +84,13 @@ fn file(art: &Art) -> Vec<u8> {
     bytes
 }
 
-fn picture(art: &Art, size: u32, times: u32) -> Vec<u32> {
-    let (width, height, pixels) = art.pixels(times.into());
-    let tip = [art.tip.0, art.tip.1].map(|at| at as u32 * times);
+fn picture(art: &Art, size: u32) -> Vec<u32> {
+    let factor = doma_pointers::factor(size.into());
+    let (width, height, pixels) = art.pixels(factor);
+    let tip = art.tip_at(factor);
     // The length of this head, and at its end how long the picture stays in an animation.
     let mut words = vec![36, PICTURE, size, 1, width as u32, height as u32];
-    words.extend([tip[0], tip[1], 0]);
+    words.extend([tip.0 as u32, tip.1 as u32, 0]);
     let color = |(white, opaque): (u8, u8)| u32::from_be_bytes([opaque, white, white, white]);
     words.extend(pixels.into_iter().map(color));
     words
@@ -97,25 +101,36 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_app_finds_every_pointer_in_both_sizes() {
+    fn an_app_finds_every_pointer_in_all_sizes() {
         let folder = tempfile::tempdir().unwrap();
         write(folder.path()).unwrap();
         let icons = NAMES.iter().flat_map(|names| names.split(' '));
         for (name, icon) in icons.filter_map(|name| Some((name, name.parse().ok()?))) {
             let art = doma_pointers::of(icon);
+            let (width, height) = art.size();
             let read = fs::read(folder.path().join("cursors").join(name)).unwrap();
             let images = xcursor::parser::parse_xcursor(&read).unwrap();
-            assert_eq!(images.len(), 2, "{name}");
-            for (image, times) in images.iter().zip([1, 2]) {
-                let (width, height) = art.size();
-                assert_eq!(image.size, 24 * times, "{name}");
-                assert_eq!(
-                    (image.width, image.height),
-                    (width as u32 * times, height as u32 * times),
-                    "{name}"
-                );
-                let tip = (art.tip.0 as u32 * times, art.tip.1 as u32 * times);
-                assert_eq!((image.xhot, image.yhot), tip, "{name}");
+            assert_eq!(images.len(), SIZES.len(), "{name}");
+            for (image, size) in images.iter().zip(SIZES) {
+                let is = format!("{name} at {size}");
+                assert_eq!(image.size, size, "{is}");
+                let large = |length: usize| (length as u32 * size).div_ceil(24);
+                let whole = (large(width), large(height));
+                assert_eq!((image.width, image.height), whole, "{is}");
+                // The pixel that points is one of those that the drawing's own has become.
+                for (hot, tip) in [(image.xhot, art.tip.0), (image.yhot, art.tip.1)] {
+                    let tip = tip as u32;
+                    assert!(
+                        (tip * size / 24..(tip + 1) * size.div_ceil(24)).contains(&hot),
+                        "{is}"
+                    );
+                }
+                // The corner of a large arrow is a little round.
+                let opaque = |next: u32| {
+                    let at = (image.yhot + next) * image.width + image.xhot + next;
+                    image.pixels_rgba[at as usize * 4 + 3] > 0
+                };
+                assert!(opaque(0) || opaque(1), "{is}: it points with nothing");
             }
         }
     }

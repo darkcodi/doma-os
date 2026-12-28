@@ -1,4 +1,4 @@
-//! Keys: shortcuts, the tap on `Super`, layouts, and which surface they go to.
+//! Keys: shortcuts, the taps on `Super` and `Ctrl`, layouts, and which surface they go to.
 
 use std::time::Duration;
 
@@ -123,7 +123,7 @@ impl State {
         };
         let serial = SERIAL_COUNTER.next_serial();
         let found = keyboard.input(self, code, state, serial, time, |state, modifiers, key| {
-            state.understand(code, pressed, alone, ours, modifiers, key)
+            state.understand(code, pressed, alone, ours, time, modifiers, key)
         });
         if pressed && found.is_none() {
             let focus = keyboard.current_focus();
@@ -164,6 +164,9 @@ impl State {
             self.tell(Notice::SuperTapped);
             self.expect_menu();
         }
+        if std::mem::take(&mut self.seat.tapped_twice) {
+            self.show_where_the_pointer_is();
+        }
         // In the main menu, the first letter opens Search. The next one may come before the taskbar can say so.
         if std::mem::take(&mut self.seat.typed) && self.is_taskbar_menu_open() {
             self.expect_menu();
@@ -181,6 +184,7 @@ impl State {
         pressed: bool,
         alone: bool,
         ours: Ours,
+        time: InputTime,
         modifiers: &ModifiersState,
         key: KeysymHandle<'_>,
     ) -> FilterResult<Option<Found>> {
@@ -188,6 +192,7 @@ impl State {
         if !pressed {
             // The app saw Super go down, so it also sees it come up.
             self.seat.tapped = self.seat.tap.released(symbol) && ours.keys;
+            self.seat.tapped_twice = self.seat.twice.released(symbol, time) && ours.keys;
             return if self.seat.swallowed.remove(&code) {
                 FilterResult::Intercept(None)
             } else {
@@ -195,11 +200,12 @@ impl State {
             };
         }
         if self.seat.may == May::Nothing {
-            self.seat.tap.spoil();
+            self.spoil_taps();
             self.seat.swallowed.insert(code);
             return FilterResult::Intercept(None);
         }
         self.seat.tap.pressed(symbol, alone);
+        self.seat.twice.pressed(symbol, alone, time);
         let mut found =
             console(modifiers, &key).map(|number| Match::BuiltIn(BuiltIn::Console(number)));
         // Whatever has the keyboard, it may be stuck.

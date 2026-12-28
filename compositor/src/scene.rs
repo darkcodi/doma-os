@@ -5,7 +5,8 @@
 //!
 //! From the front: the cover, or else the menu of a window and the box of `Alt+Tab`, what is being dragged, the overlay layer,
 //! the top layer, windows with their popups and frames, the bottom layer and the background. The top layer goes away on a
-//! display that a window fills, also while a dialog of that window is open. The pointer is on top of it all.
+//! display that a window fills, also while a dialog of that window is open. The pointer is on top of it all, and right below it the
+//! rings that show where it is.
 
 use std::time::Duration;
 
@@ -341,6 +342,13 @@ impl State {
         let mut elements = Vec::new();
         if view.cursor {
             self.cursor_elements(renderer, view, &mut elements);
+            let pointer = view.place_exactly(self.seat.pointer_location());
+            if self.cover.is_none()
+                && let Some((rings, middle)) = self.rings.picture(view.scale)
+            {
+                let at = pointer - middle;
+                picture(renderer, at, rings, None, Kind::Unspecified, &mut elements);
+            }
         }
         // It is closed before the session is covered.
         if let Some(menu) = &self.seat.menu

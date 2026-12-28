@@ -63,6 +63,7 @@ pub struct State {
     pub decor: Box<dyn Decor>,
     pub seat: Seat,
     pub cursor: Cursor,
+    pub rings: crate::rings::Rings,
     pub protocols: Protocols,
     pub popups: PopupManager,
 
@@ -122,6 +123,7 @@ impl State {
             seat,
             protocols: Protocols::new(&display_handle, &clock),
             cursor: Cursor::new(options.cursor.clone()),
+            rings: Default::default(),
             display_handle,
             loop_handle,
             loop_signal,

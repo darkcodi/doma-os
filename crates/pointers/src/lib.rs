@@ -4,7 +4,7 @@
 //! lines sharp. The compositor shows them. The program of this crate makes a theme of them, for apps that load the pictures
 //! themselves.
 
-use cursor_icon::CursorIcon;
+pub use cursor_icon::CursorIcon;
 
 /// `#` is dark, `w` is white, and everything else is clear.
 type Rows = &'static [&'static str];
@@ -280,6 +280,50 @@ const QUESTION: Rows = &[
     "..wwww...",
 ];
 
+/// The size that the pointers are drawn for, as themes for pointers count it.
+pub const SIZE: u32 = 24;
+
+/// How often a pointer of this size, in pixels of the display, has the pixels of its drawing. From twice on, only as a whole: then
+/// all of its lines are equally wide and sharp, also on a display with a scale of 1.25 or 1.5.
+pub fn factor(size: f64) -> f64 {
+    let factor = size.clamp(8.0, 256.0) / f64::from(SIZE);
+    match factor < 2.0 {
+        true => factor,
+        false => factor.round(),
+    }
+}
+
+/// How often the rings around the pointer come closer, before they are gone.
+pub const STEPS: u32 = 12;
+
+/// Three rings that close in on the pointer, to show where it is: white with a dark line on both sides, without soft edges. How
+/// large a picture is, and its pixels as in [`Art::pixels`]. The pointer is in its middle.
+pub fn rings(step: u32, scale: f64) -> (usize, Vec<(u8, u8)>) {
+    const FIRST: f64 = 104.0;
+    const APART: f64 = 24.0;
+    const NEAREST: f64 = 8.0;
+    let line = scale.round().max(1.0);
+    let radius = FIRST - (FIRST - NEAREST) * f64::from(step.min(STEPS - 1)) / f64::from(STEPS - 1);
+    let radii: Vec<f64> = (0..3)
+        .map(|ring| radius - APART * f64::from(ring))
+        .filter(|radius| *radius >= NEAREST)
+        .map(|radius| (radius * scale).round())
+        .collect();
+    let half = (radius * scale).round() + 2.0 * line;
+    let side = 2 * half as usize;
+    let pixel = |at: usize| {
+        let away = |at: usize| at as f64 + 0.5 - half;
+        let way = away(at % side).hypot(away(at / side));
+        let near = radii.iter().map(|radius| (way - radius).abs());
+        match near.fold(f64::MAX, f64::min) {
+            near if near < line => (255, 255),
+            near if near < 2.0 * line => (0, 255),
+            _ => (0, 0),
+        }
+    };
+    (side, (0..side * side).map(pixel).collect())
+}
+
 /// One pointer: its letters, row by row, and the pixel that points.
 pub struct Art {
     width: usize,
@@ -332,6 +376,15 @@ impl Art {
 
     pub fn size(&self) -> (usize, usize) {
         (self.width, self.letters.len() / self.width)
+    }
+
+    /// The pixel that points, at `factor` times the size: the middle of what has become of it. That of an arrow stays its corner.
+    pub fn tip_at(&self, factor: f64) -> (usize, usize) {
+        let large = |at: usize| ((at as f64 + 0.5) * factor) as usize;
+        match self.tip {
+            (0, 0) => (0, 0),
+            (x, y) => (large(x), large(y)),
+        }
     }
 
     /// Beyond the edge, everything is clear.
@@ -497,6 +550,38 @@ mod tests {
                 .iter()
                 .any(|(_, opaque)| ![0, 255].contains(opaque))
         );
+    }
+
+    #[test]
+    fn large_ones_are_whole_multiples_on_every_display() {
+        for (size, scale, wanted) in [
+            (24.0, 1.0, 1.0),
+            (24.0, 1.5, 1.5),
+            (48.0, 1.0, 2.0),
+            (48.0, 1.5, 3.0),
+            (72.0, 1.0, 3.0),
+            (72.0, 1.25, 4.0),
+            (72.0, 1.5, 5.0),
+            (72.0, 2.0, 6.0),
+        ] {
+            assert_eq!(factor(size * scale), wanted, "{size} at {scale}");
+        }
+    }
+
+    #[test]
+    fn rings_come_closer_until_one_is_left_around_the_pointer() {
+        for scale in [1.0, 1.25, 1.5, 2.0] {
+            let sides: Vec<usize> = (0..STEPS).map(|step| rings(step, scale).0).collect();
+            assert!(sides.is_sorted_by(|before, after| before > after));
+            for step in 0..STEPS {
+                let (side, pixels) = rings(step, scale);
+                assert_eq!(pixels.len(), side * side);
+                let middle = pixels[side / 2 * side + side / 2];
+                assert_eq!(middle, (0, 0), "nothing covers the pointer");
+                let top = &pixels[side / 2..][..1];
+                assert_eq!(top, [(0, 255)], "the first ring touches the edge");
+            }
+        }
     }
 
     /// For somebody who wants to see them: all of them on a light and a dark ground, at every scale.

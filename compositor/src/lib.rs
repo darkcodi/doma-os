@@ -110,6 +110,7 @@ pub mod options;
 pub mod pace;
 pub mod picture;
 pub mod protocols;
+pub mod rings;
 pub mod run;
 pub mod scene;
 pub mod screen;

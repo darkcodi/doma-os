@@ -1,6 +1,9 @@
-//! Which keys do what: a table that is set from outside, the few keys that are built in, and the tap on `Super`.
+//! Which keys do what: a table that is set from outside, the few keys that are built in, and the taps on `Super` and `Ctrl`.
 
-use smithay::input::keyboard::{Keysym, ModifiersState, keysyms, xkb};
+use smithay::{
+    backend::input::InputTime,
+    input::keyboard::{Keysym, ModifiersState, keysyms, xkb},
+};
 
 /// What is held while the key goes down. Other modifiers, such as Caps Lock, don't matter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
@@ -238,6 +241,49 @@ impl Tap {
     }
 }
 
+/// Notices when `Ctrl` is pressed and released twice and nothing else happens in between.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Twice {
+    /// When `Ctrl` went down for the tap before this one.
+    before: Option<InputTime>,
+    /// When it went down, while it is held.
+    down: Option<InputTime>,
+}
+
+impl Twice {
+    /// How many milliseconds may lie between the first press and the last release.
+    const WITHIN: u32 = 600;
+
+    pub fn pressed(&mut self, key: Keysym, alone: bool, time: InputTime) {
+        match alone && is_ctrl(key) {
+            true => self.down = Some(time),
+            false => self.spoil(),
+        }
+    }
+
+    /// Returns whether that was the second time.
+    pub fn released(&mut self, key: Keysym, time: InputTime) -> bool {
+        let Some(down) = self.down.take().filter(|_| is_ctrl(key)) else {
+            self.spoil();
+            return false;
+        };
+        let soon = |before: InputTime| time.millis().wrapping_sub(before.millis()) <= Self::WITHIN;
+        let twice = self.before.take().is_some_and(soon);
+        // The third time is the first one again.
+        self.before = (!twice).then_some(down);
+        twice
+    }
+
+    /// Something else happened: another key, a click, scrolling, a touch.
+    pub fn spoil(&mut self) {
+        *self = Twice::default();
+    }
+}
+
+fn is_ctrl(key: Keysym) -> bool {
+    matches!(key.raw(), keysyms::KEY_Control_L | keysyms::KEY_Control_R)
+}
+
 fn is_super(key: Keysym) -> bool {
     matches!(key.raw(), keysyms::KEY_Super_L | keysyms::KEY_Super_R)
 }
@@ -358,5 +404,50 @@ mod tests {
 
         tap.pressed(Keysym::a, true);
         assert!(!tap.released(Keysym::a));
+    }
+
+    #[test]
+    fn only_ctrl_alone_two_times_in_a_row_counts() {
+        let (left, right) = (Keysym::Control_L, Keysym::Control_R);
+        let time = InputTime::from_millis;
+        let tap = |twice: &mut Twice, key, from: u32, to: u32| {
+            twice.pressed(key, true, time(from));
+            twice.released(key, time(to))
+        };
+        let mut twice = Twice::default();
+        assert!(!tap(&mut twice, left, 1000, 1080));
+        assert!(tap(&mut twice, right, 1250, 1350), "both keys are Ctrl");
+        assert!(!tap(&mut twice, left, 1450, 1500), "the third time");
+        assert!(tap(&mut twice, left, 1600, 1700), "the fourth time");
+
+        let mut twice = Twice::default();
+        assert!(!tap(&mut twice, left, 1000, 1080));
+        assert!(!tap(&mut twice, left, 1700, 1780), "too late");
+        assert!(tap(&mut twice, left, 1900, 1980), "but the first of two");
+
+        // Held for long, and at the end of the clock.
+        let mut twice = Twice::default();
+        assert!(!tap(&mut twice, left, 1000, 5000));
+        assert!(!tap(&mut twice, left, 5100, 5200));
+        let mut twice = Twice::default();
+        assert!(!tap(&mut twice, left, u32::MAX - 100, u32::MAX));
+        assert!(tap(&mut twice, left, 100, 200));
+
+        // Ctrl+C, a key between the two, another one that is held, and a click.
+        let mut twice = Twice::default();
+        assert!(!tap(&mut twice, left, 1000, 1050));
+        twice.pressed(left, true, time(1100));
+        twice.pressed(Keysym::c, false, time(1120));
+        twice.released(Keysym::c, time(1140));
+        assert!(!twice.released(left, time(1160)));
+        assert!(!tap(&mut twice, left, 1200, 1250), "begins again");
+        twice.pressed(Keysym::c, true, time(1260));
+        twice.released(Keysym::c, time(1270));
+        assert!(!tap(&mut twice, left, 1300, 1350));
+        twice.pressed(left, false, time(1360));
+        assert!(!twice.released(left, time(1370)));
+        assert!(!tap(&mut twice, left, 1400, 1450));
+        twice.spoil();
+        assert!(!tap(&mut twice, left, 1500, 1550));
     }
 }

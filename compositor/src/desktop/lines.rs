@@ -490,6 +490,8 @@ impl State {
             }
             ToCompositor::SetPointing(pointing) => {
                 self.set_devices(&pointing);
+                self.cursor.set_size(pointing.pointer_size.clamp(8, 256));
+                self.rings.on = pointing.ctrl_shows_pointer;
                 let lines = &mut self.desktop.lines;
                 if lines.clicks != pointing.clicks {
                     lines.clicks = pointing.clicks;

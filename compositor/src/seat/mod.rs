@@ -47,7 +47,7 @@ use crate::{
 };
 
 pub use pointer::{Owner, Under};
-use shortcuts::{Shortcuts, Tap};
+use shortcuts::{Shortcuts, Tap, Twice};
 
 /// The left button, as in `linux/input-event-codes.h`.
 pub const LEFT: u32 = 0x110;
@@ -177,6 +177,9 @@ pub struct Seat {
     tap: Tap,
     /// A tap was just completed.
     tapped: bool,
+    twice: Twice,
+    /// `Ctrl` was just pressed twice.
+    tapped_twice: bool,
     /// What the key that comes next may do.
     pub(crate) may: May,
     /// A letter went to an app just now.
@@ -228,6 +231,8 @@ impl Seat {
             shortcuts: Shortcuts::default(),
             tap: Tap::default(),
             tapped: false,
+            twice: Twice::default(),
+            tapped_twice: false,
             may: May::Anything,
             typed: false,
             swallowed: HashSet::new(),
@@ -345,10 +350,16 @@ impl State {
         }
     }
 
+    /// Something else than a key happened, so a key that is held isn't pressed alone.
+    fn spoil_taps(&mut self) {
+        self.seat.tap.spoil();
+        self.seat.twice.spoil();
+    }
+
     /// Ends whatever a person is in the middle of: a menu, a drag, a tap on `Super`. Used before the session is covered and
     /// when the devices go away.
     pub fn cancel_input(&mut self) {
-        self.seat.tap.spoil();
+        self.spoil_taps();
         self.dismiss_popups();
         self.close_window_menu();
         self.cancel_window_switch();
