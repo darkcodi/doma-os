@@ -9,12 +9,18 @@
 {
   name = "doma-apps";
   test = "apps";
-  nodes.machine = import ./lib/installed.nix {
-    inherit inputs pkgs desktop;
-    apps = [
-      "foot"
-      "tailscale"
+  nodes.machine = {
+    imports = [
+      (import ./lib/installed.nix {
+        inherit inputs pkgs desktop;
+        apps = [
+          "foot"
+          "tailscale"
+        ];
+      })
     ];
+    # A cable that nobody answers on keeps NetworkManager busy for minutes, and Tailscale waits for the network.
+    virtualisation.vlans = [ ];
   };
   facts = { nodes }: { first = nodes.machine.system.build.installed; };
 }

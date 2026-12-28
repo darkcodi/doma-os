@@ -33,13 +33,19 @@ in
 {
   name = "doma-switch";
   test = "switch";
-  nodes.machine = import ./lib/installed.nix {
-    inherit inputs pkgs desktop;
-    apps = [
-      "foot"
-      "tailscale"
-    ]
-    ++ others;
+  nodes.machine = {
+    imports = [
+      (import ./lib/installed.nix {
+        inherit inputs pkgs desktop;
+        apps = [
+          "foot"
+          "tailscale"
+        ]
+        ++ others;
+      })
+    ];
+    # A cable that nobody answers on keeps NetworkManager busy for minutes, and Tailscale waits for the network.
+    virtualisation.vlans = [ ];
   };
   facts =
     { nodes }:
