@@ -136,6 +136,8 @@ struct Said {
     text: doma_toolkit::TextLayout,
     at: Point,
     ink: Color,
+    /// What hides the line with the key, if the word stands on it.
+    below: Option<(Rect, Color)>,
 }
 
 impl Line {
@@ -238,11 +240,12 @@ impl Line {
             if number > 0 {
                 cx.fill(Rect::new(part.x, part.y, line, part.height), light);
             }
-            // The words stand beside the line with the key if there is room, before it or after it.
+            // The words stand beside the line with the key if there is room, before it or after it. Otherwise they stand on it.
             let rooms = match locks.filter(|x| *x > part.x && *x < part.right()) {
                 Some(x) => vec![
                     Rect::from_edges(part.x, part.y, x, part.bottom()),
                     Rect::from_edges(x + line, part.y, part.right(), part.bottom()),
+                    part,
                 ],
                 None => vec![part],
             };
@@ -252,7 +255,14 @@ impl Line {
                 let room = rooms.iter().find(|room| wide + 2 * line <= room.width)?;
                 let x = room.x + (room.width - wide + line) / 2;
                 let at = Point::new(x, cx.middle(*room, &text));
-                Some(Said { text, at, ink })
+                let below = Rect::new(x - line, room.y, wide + 2 * line, room.height);
+                let below = (rooms.len() > 1 && *room == part).then_some((below, ground));
+                Some(Said {
+                    text,
+                    at,
+                    ink,
+                    below,
+                })
             });
             said.extend(found);
         }
@@ -260,8 +270,11 @@ impl Line {
             let mark = cx.color(Paint::Version);
             cx.fill(Rect::new(x, place.y, line, place.height), mark);
         }
-        for Said { text, at, ink } in said {
-            cx.text_in(&text, at, ink);
+        for one in said {
+            if let Some((place, ground)) = one.below {
+                cx.fill(place, ground);
+            }
+            cx.text_in(&one.text, one.at, one.ink);
         }
     }
 
