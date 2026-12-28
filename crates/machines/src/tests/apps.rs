@@ -161,6 +161,8 @@ pub fn test() {
             .is("value", "With everything")
             .patience(BUILD),
     );
+    // The window hears of the visit when the profile is there. The apps come right after it.
+    has_program("foot", true, SOON);
     assert_eq!(app_set(), everything);
     open_app("foot");
     wait_for_window("foot");
