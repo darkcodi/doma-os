@@ -18,6 +18,28 @@ fn has(app: bool, service: bool, warm: bool) {
     menu_has("foot", app, PATIENCE);
 }
 
+/// **Go** in History, to the version that is selected.
+fn go_to_harbor() {
+    click("history", id("history.go"));
+    let clicked = Instant::now();
+    shows(
+        "history",
+        id("history.visiting").is("value", "Harbor").patience(BUILD),
+    );
+    let seconds = clicked.elapsed().as_secs_f32();
+    log(&format!(
+        "TIME on a visit {seconds:.1} s after the click on Go"
+    ));
+}
+
+fn come_back() {
+    click("history", id("history.return"));
+    shows(
+        "history",
+        id("history.visiting").is("gone", true).patience(BUILD),
+    );
+}
+
 pub fn test() {
     machine().start_and_let_it_restart();
     started_after(1);
@@ -87,27 +109,23 @@ pub fn test() {
     shows("history", id("history.version.2").is("name", "Harbor"));
     click("history", id("history.version.2"));
     photo("02-history");
-    click("history", id("history.go"));
-    let clicked = Instant::now();
-    shows(
-        "history",
-        id("history.visiting").is("value", "Harbor").patience(BUILD),
-    );
-    let seconds = clicked.elapsed().as_secs_f32();
-    log(&format!(
-        "TIME on the visit {seconds:.1} s after the click on Go"
-    ));
+    go_to_harbor();
     has(false, false, false);
     photo("03-on-a-visit");
-    // Nothing had to be built: it is the system that this version had.
-    assert_eq!(running(), one);
+    // The system from before the service. The first time, it is built, because Doma knows only the systems that it has built
+    // itself, and this computer began with one.
+    let visited = running();
+    assert_ne!(visited, three);
+
+    subtest("The second time, nothing has to be built");
+    come_back();
+    assert_eq!(running(), three);
+    click("history", id("history.version.2"));
+    go_to_harbor();
+    assert_eq!(running(), visited);
 
     subtest("And back, with everything as it was");
-    click("history", id("history.return"));
-    shows(
-        "history",
-        id("history.visiting").is("gone", true).patience(BUILD),
-    );
+    come_back();
     has(true, true, true);
     photo("04-back");
     assert_eq!(running(), three);
