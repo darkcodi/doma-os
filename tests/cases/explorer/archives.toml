@@ -42,6 +42,12 @@ path = "~/Documents/Summer.zip"
 exists = true
 timeout-ms = 10000
 
+# The window hears of it a moment later.
+[[step]]
+do = "wait"
+target = { window = "explorer", name = "Summer.zip" }
+timeout-ms = 10000
+
 # The first time, a double-click asks.
 [[step]]
 do = "open"
