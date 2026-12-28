@@ -43,6 +43,7 @@ Doma OS is being built. These docs describe it in the present tense, also the pa
 | [App isolation inside](APP_ISOLATION_DESIGN.md) | How it could work, part by part, the prototype, and where to begin |
 | [App isolation: the options](APP_ISOLATION_OPTIONS.md) | Every window that was shown and not chosen, and what other systems do |
 | [What apps did to your files](FILE_HISTORY.md) | A plan for later: which app made, changed or deleted a file, and how to undo it |
+| [Pure Rust](PURE_RUST.md) | A plan for later: building Doma with nothing but rustup, and programs that use no C library |
 
 ## How to read them
 

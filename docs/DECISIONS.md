@@ -9,6 +9,7 @@ New questions go here, with a recommendation and the milestone that needs an ans
 | Question | Recommendation | Needed for |
 | --- | --- | --- |
 | Does something of Doma's own replace NixOS? | Decide it after the first three steps to [fast changes](FAST_CHANGES.md#4-does-doma-still-need-nixos). If no reason on that list holds by then, keep NixOS | The end of [M12](ROADMAP.md#m12-one-system-for-everybody) |
+| Four questions about getting rid of C: what the tests may need, encryption without an audit, fingerprint readers and security keys, and code of Doma's own for touchpads | [One for each](PURE_RUST.md#open) | Steps 2, 3, 5 and 8 of [a plan for later](PURE_RUST.md#the-steps). No milestone yet |
 
 ## Settled
 
@@ -25,6 +26,7 @@ New questions go here, with a recommendation and the milestone that needs an ans
 | Doma has to be fast and light: next to no CPU at rest, every frame on time and little memory. Budgets are tested like everything else | [Performance](PERFORMANCE.md) |
 | One person per computer, for now | [Vision](VISION.md#who-it-is-for) |
 | **Only Rust, only compiled programs.** No JavaScript, TypeScript or Python in the repository, also not in tests, tools and mock-ups. The owner decided it on 26 December 2026 | [Rules](../AGENTS.md#rules-of-the-owner) |
+| **Getting rid of C is the goal,** and a plan for later: pure Rust everywhere, and ideally only rustup to build this repository. The owner decided it on 28 December 2026. How, in what order and what stays C is proposed | [Pure Rust](PURE_RUST.md) |
 | Doma is released under the MIT License | [LICENSE](../LICENSE) |
 
 ### The desktop
@@ -344,6 +346,7 @@ These details needed a first value before anyone could write code. Nobody has re
 | That an earlier Wi-Fi password or keyboard counts until then | [Architecture](ARCHITECTURE.md#from-the-menu-before-the-start) |
 | What happens if a chosen version can't be reached. The computer starts in any case | [Architecture](ARCHITECTURE.md#when-something-fails) |
 | How app isolation works: a home folder for each app, and the question at the first touch | [App isolation](APP_ISOLATION.md) |
+| What could take the place of each C library, in what order, and what stays C | [Pure Rust](PURE_RUST.md) |
 | Acceptance tests 14 to 32 | [Testing](TESTING.md#proposed-additions) |
 | What follows the design in milestone 0, and the order from milestone 4 on | [Roadmap](ROADMAP.md#the-milestones) |
 

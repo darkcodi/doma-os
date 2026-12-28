@@ -289,6 +289,7 @@ The owner added these four on 28 December 2026. The tests of 0.2.3 [found them](
 ## Later
 
 - [Which app made, changed or deleted a file](FILE_HISTORY.md), and taking it back
+- [Getting rid of C](PURE_RUST.md): building with nothing but rustup, and no C library in Doma's own programs
 - Letting an agent control the live desktop
 - Installing over the network with [nixos-anywhere](https://github.com/nix-community/nixos-anywhere)
 - Knowing for each app which folders it needs, so that installing it can keep them
