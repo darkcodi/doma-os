@@ -1650,7 +1650,7 @@ dependencies = [
 
 [[package]]
 name = "doma-pages"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "bytemuck",
  "doma-look",
@@ -1800,7 +1800,7 @@ dependencies = [
 
 [[package]]
 name = "doma-print"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "doma-beside",
  "doma-bus",
