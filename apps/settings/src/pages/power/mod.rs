@@ -22,7 +22,7 @@ use std::time::Duration;
 
 pub use words::{Alarmed, OneShown};
 
-/// The tabs. Without a battery, only the first and the last one are there, and a number that is too large leads to the last.
+/// The four tabs of a laptop. A UPS has its own tab just before Advanced.
 pub const MODE_TAB: usize = 0;
 pub const ALARMS_TAB: usize = 1;
 pub const METER_TAB: usize = 2;
@@ -566,15 +566,17 @@ impl Page for Power {
     }
 
     fn tabs(&self, _: &Desk) -> &'static [&'static str] {
-        match self.has_battery {
-            true => &TABS,
-            false => &["Power Mode", "Advanced"],
+        match (self.has_battery, self.state.ups.is_some()) {
+            (true, true) => &["Power Mode", "Alarms", "Power Meter", "UPS", "Advanced"],
+            (true, false) => &TABS,
+            (false, true) => &["Power Mode", "UPS", "Advanced"],
+            (false, false) => &["Power Mode", "Advanced"],
         }
     }
 
-    fn tab_of(&self, place: &str, _: &Desk) -> usize {
+    fn tab_of(&self, place: &str, desk: &Desk) -> usize {
         match place {
-            "lid" | "power-button" | "moon-key" | "darker" => ADVANCED_TAB,
+            "lid" | "power-button" | "moon-key" | "darker" => self.tabs(desk).len() - 1,
             "level" | "stop-charging" if self.has_battery => METER_TAB,
             "low" | "nearly-empty" if self.has_battery => ALARMS_TAB,
             _ => MODE_TAB,
@@ -582,10 +584,18 @@ impl Page for Power {
     }
 
     fn view_of(&self, tab: usize, desk: &Desk, _: &ViewCx) -> View {
-        let tab = match (self.has_battery, tab) {
-            (false, 1) => ADVANCED_TAB,
-            (_, tab) => tab,
-        };
+        let last = self.tabs(desk).len() - 1;
+        if tab == last - 1
+            && let Some(ups) = self.state.ups
+        {
+            let source = if self.state.plugged_in {
+                "Mains power"
+            } else {
+                self.source()
+            };
+            return view::power::ups(ups, source);
+        }
+        let tab = if tab >= last { ADVANCED_TAB } else { tab };
         view::power::view(self, tab, desk)
     }
 

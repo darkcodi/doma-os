@@ -87,9 +87,10 @@ impl Power {
     }
 
     pub fn source(&self) -> &'static str {
-        match self.state.plugged_in {
-            true => "Plugged in",
-            false => "Battery",
+        match (self.state.plugged_in, self.state.on_ups()) {
+            (true, _) => "Plugged in",
+            (_, true) => "UPS",
+            _ => "Battery",
         }
     }
 

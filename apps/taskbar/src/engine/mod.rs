@@ -237,8 +237,8 @@ impl Hands {
             }
             Order::Lock => services::lock(self.bus()?).await.map(done),
             Order::Sleep => services::leave(self.bus()?, "sleep").await.map(done),
-            Order::Warn { title, text } => {
-                let id = services::warn(self.bus()?, &title, &text).await?;
+            Order::Warn { ups, title, text } => {
+                let id = services::warn(self.bus()?, ups, &title, &text).await?;
                 Ok(Reply::Warned(id))
             }
             Order::TakeBack(id) => services::take_back(self.bus()?, id).await.map(done),

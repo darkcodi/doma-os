@@ -2259,7 +2259,18 @@ impl Session {
                 // Whoever is there had a minute to stay on, and a battery doesn't wait for a program that asks to wait.
                 Order::Leave(how) => {
                     let request = Request::Leave { how, anyway: true };
-                    let nobody = Waiting::Nobody("The battery is nearly empty".into());
+                    let ups = self
+                        .power
+                        .answer()
+                        .0
+                        .warning
+                        .is_some_and(|warning| warning.ups);
+                    let reason = if ups {
+                        "The UPS is nearly empty"
+                    } else {
+                        "The battery is nearly empty"
+                    };
+                    let nobody = Waiting::Nobody(reason.into());
                     self.ask(request, nobody);
                 }
                 Order::Lid(action) => self.do_it(action),

@@ -1589,6 +1589,7 @@ fn power(warning: Option<BatteryWarning>) -> News {
 
 fn warning(level: BatteryLevel, then: PowerAction) -> Option<BatteryWarning> {
     Some(BatteryWarning {
+        ups: false,
         level,
         then,
         seconds: (then != PowerAction::Nothing).then_some(60),
@@ -1737,7 +1738,12 @@ fn a_low_battery_is_said_once_until_the_computer_was_plugged_in() {
     let [
         Sent {
             ticket,
-            order: Order::Warn { title, text },
+            order:
+                Order::Warn {
+                    ups: false,
+                    title,
+                    text,
+                },
         },
     ] = said.as_slice()
     else {
@@ -2190,4 +2196,94 @@ fn what_makes_a_display_dark_asks_whether_it_stays() {
     desk.app.pass(Duration::from_secs(20));
     desk.says(displays(&DESK[..2], Some(Projection::Extend), None));
     assert!(!desk.app.has("projection.keep") && desk.orders().is_empty());
+}
+
+#[test]
+fn a_low_ups_warns_without_a_battery_sign() {
+    let mut desk = Desk::new();
+    desk.orders();
+    desk.hear(News::Battery(None));
+    let outage = |level, then, percent| {
+        power(Some(BatteryWarning {
+            ups: true,
+            percent: Some(percent),
+            ..warning(level, then).unwrap()
+        }))
+    };
+    desk.hear(outage(BatteryLevel::Low, PowerAction::Nothing, 10));
+    assert!(!desk.app.has("tray.battery"));
+    let sent = desk.sent.borrow_mut().split_off(0);
+    let [
+        Sent {
+            ticket,
+            order:
+                Order::Warn {
+                    ups: true,
+                    title,
+                    text,
+                },
+        },
+    ] = sent.as_slice()
+    else {
+        panic!("{sent:?}");
+    };
+    assert_eq!(title, "The UPS is low: 10%");
+    assert!(text.contains("Mains power is off"));
+    desk.hear(News::Answer(*ticket, Ok(Reply::Warned(7))));
+    desk.hear(outage(BatteryLevel::NearlyEmpty, PowerAction::Sleep, 5));
+    assert_eq!(desk.orders(), [Order::TakeBack(7)]);
+    assert_eq!(
+        desk.app.node("alert.question").name,
+        "The UPS is nearly empty: 5%."
+    );
+    assert!(
+        desk.app
+            .node("alert.more")
+            .name
+            .contains("sleep in 60 seconds")
+    );
+    desk.hear(outage(BatteryLevel::Empty, PowerAction::ShutDown, 2));
+    assert_eq!(
+        desk.app.node("alert.question").name,
+        "The UPS is empty: 2%."
+    );
+    desk.hear(power(None));
+    assert!(!desk.app.has("alert.question"));
+}
+
+#[test]
+fn a_second_outage_warns_even_without_power_modes() {
+    let mut desk = Desk::new();
+    desk.orders();
+    let mains = |mains| News::PowerSupply {
+        has_lid: false,
+        mains,
+    };
+    let low = || {
+        News::Power(PowerNow {
+            warning: Some(BatteryWarning {
+                ups: true,
+                percent: Some(10),
+                ..warning(BatteryLevel::Low, PowerAction::Nothing).unwrap()
+            }),
+            ..PowerNow::default()
+        })
+    };
+    desk.hear(mains(false));
+    desk.hear(low());
+    let ticket = desk.sent.borrow_mut().remove(0).ticket;
+    desk.hear(News::Answer(ticket, Ok(Reply::Warned(7))));
+    desk.hear(News::Power(PowerNow::default()));
+    assert!(
+        desk.orders().is_empty(),
+        "the session could just be restarting"
+    );
+    desk.hear(mains(true));
+    assert_eq!(desk.orders(), [Order::TakeBack(7)]);
+    desk.hear(mains(false));
+    desk.hear(low());
+    assert!(matches!(
+        desk.orders().as_slice(),
+        [Order::Warn { ups: true, .. }]
+    ));
 }

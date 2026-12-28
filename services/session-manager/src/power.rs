@@ -57,6 +57,7 @@ pub struct Lid {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Warning {
+    ups: bool,
     level: BatteryLevel,
     then: PowerAction,
     /// When that happens.
@@ -119,6 +120,7 @@ impl Power {
     /// Goes on from what another session manager knew. `today` is what a clock on the wall says, in seconds since 1970.
     pub fn go_on(notes: Notes, now: Instant, today: i64) -> Power {
         let warning = notes.warning.map(|warning| Warning {
+            ups: warning.ups,
             level: warning.level,
             then: warning.then,
             due: warning
@@ -170,8 +172,7 @@ impl Power {
 
     /// Without UPower, a computer counts as plugged in.
     pub fn on_battery(&self) -> bool {
-        let state = self.computer.as_ref();
-        state.is_some_and(|state| state.available && !state.plugged_in)
+        matches!(running_from(self.computer.as_ref()), Some((_, false)))
     }
 
     /// Also while nobody has said so.
@@ -243,6 +244,7 @@ impl Power {
     /// What `Power` answers, and when what the warning says happens.
     pub fn answer(&self) -> (PowerNow, Option<Instant>) {
         let warning = self.warning.map(|warning| BatteryWarning {
+            ups: warning.ups,
             level: warning.level,
             then: warning.then,
             seconds: None,
@@ -283,7 +285,7 @@ impl Power {
             self.charging_fully = false;
         }
         // A warning that shows goes by what counts now.
-        let battery = running_from(self.computer.as_ref());
+        let battery = running_from(self.computer.as_ref()).map(|(battery, _)| battery);
         self.warning = self
             .warning
             .filter(|warning| battery.is_none_or(|battery| wishes.reached(warning.level, battery)));
@@ -448,7 +450,7 @@ impl Power {
     }
 
     fn look_at_the_battery(&mut self, now: Instant) {
-        let Some(battery) = running_from(self.computer.as_ref()) else {
+        let Some((battery, ups)) = running_from(self.computer.as_ref()) else {
             // Plugged in, or there is none. While nobody knows, a warning from before stays.
             if self.computer.is_some() {
                 self.warning = None;
@@ -467,12 +469,14 @@ impl Power {
             .into_iter()
             .find(|level| wishes.reached(*level, battery));
         // Each comes once, and an earlier one doesn't come after a later one.
+        self.warning = self.warning.filter(|warning| warning.ups == ups);
         let had = self.warning.map(|warning| warning.level);
         if let Some(level) = level.filter(|level| had.is_none_or(|had| had < *level)) {
             let then = wishes.then(level);
             // Once it is empty, UPower turns the computer off by itself, and nobody can say no.
             let waits = then != PowerAction::Nothing && level != BatteryLevel::Empty;
             self.warning = Some(Warning {
+                ups,
                 level,
                 then,
                 due: waits.then(|| now + self.to_answer),
@@ -548,10 +552,12 @@ fn ends(awake: StaysAwake, now: Instant, today: i64) -> (StaysAwake, Option<Inst
     (awake, due)
 }
 
-/// The battery, while the computer runs from it.
-fn running_from(computer: Option<&PowerState>) -> Option<Battery> {
+/// The battery or UPS, while the computer runs from it.
+fn running_from(computer: Option<&PowerState>) -> Option<(Battery, bool)> {
     let state = computer.filter(|state| state.available && !state.plugged_in)?;
-    state.battery
+    let ups = state.on_ups();
+    let source = if ups { state.ups } else { state.battery };
+    source.map(|battery| (battery, ups))
 }
 
 /// Really, and not only as full as it may get.

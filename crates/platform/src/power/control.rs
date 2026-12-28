@@ -163,6 +163,7 @@ impl FakePowerControl {
         };
         self.change(|now| {
             now.warning = Some(BatteryWarning {
+                ups: false,
                 level,
                 then,
                 seconds,

@@ -389,9 +389,14 @@ pub async fn notify(bus: &Connection, title: &str, text: &str) -> Result<(), Ref
 const WARNS: i32 = 20_000;
 
 /// Says that the battery is low. A click leads to Power Options. Returns the number of the notification.
-pub async fn warn(bus: &Connection, title: &str, text: &str) -> Result<u32, Refusal> {
+pub async fn warn(bus: &Connection, ups: bool, title: &str, text: &str) -> Result<u32, Refusal> {
     let address = "doma:settings/power";
-    balloon(bus, "Battery", "battery-empty", title, text, address).await
+    let (app, sign) = if ups {
+        ("UPS", "plug")
+    } else {
+        ("Battery", "battery-empty")
+    };
+    balloon(bus, app, sign, title, text, address).await
 }
 
 /// Says that something needs the owner. A click leads to this address. Returns the number of the notification.

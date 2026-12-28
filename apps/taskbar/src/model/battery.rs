@@ -139,13 +139,19 @@ pub fn message(
     // How long it would still last doesn't matter any more once it is empty.
     let is_empty = warning.level == BatteryLevel::Empty;
     let lasts = |battery: &Battery| battery.minutes().filter(|_| !is_empty);
-    let text = match battery.map(|battery| (battery.percent, lasts(battery))) {
+    let source = if warning.ups { "UPS" } else { "battery" };
+    let left = if warning.ups {
+        warning.percent.map(|percent| (percent, None))
+    } else {
+        battery.map(|battery| (battery.percent, lasts(battery)))
+    };
+    let text = match left {
         Some((percent, Some(minutes))) => {
             let left = lasting(minutes);
-            format!("The battery is {level}: {percent}%, about {left}.")
+            format!("The {source} is {level}: {percent}%, about {left}.")
         }
-        Some((percent, None)) => format!("The battery is {level}: {percent}%."),
-        None => format!("The battery is {level}."),
+        Some((percent, None)) => format!("The {source} is {level}: {percent}%."),
+        None => format!("The {source} is {level}."),
     };
     let when = match seconds {
         Some(0) | None => "now".into(),
@@ -199,9 +205,19 @@ pub fn message(
             vec![button("battery.ok", "OK", Act::Wish(Wish::StayOn), true)],
         ),
     };
+    let more = if warning.ups {
+        match warning.then {
+            _ if is_empty => "Mains power is off. This computer turns itself off in a few seconds. What isn't saved is lost.".into(),
+            PowerAction::Sleep => format!("Mains power is off. This computer goes to sleep {when}. Save your work now."),
+            PowerAction::ShutDown => format!("Mains power is off. This computer shuts down {when}. What isn't saved is lost."),
+            _ => "Mains power is off. Save your work before the UPS runs out.".into(),
+        }
+    } else {
+        more
+    };
     Question {
-        icon: "battery-empty",
-        title: "Battery".into(),
+        icon: if warning.ups { "plug" } else { "battery-empty" },
+        title: if warning.ups { "UPS" } else { "Battery" }.into(),
         text,
         more: vec![more],
         buttons,
@@ -321,6 +337,7 @@ mod tests {
     #[test]
     fn the_message_says_what_happens_and_when() {
         let warning = |level, then| BatteryWarning {
+            ups: false,
             level,
             then,
             seconds: Some(60),

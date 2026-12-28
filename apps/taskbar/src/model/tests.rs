@@ -1762,7 +1762,10 @@ fn a_time_awake_that_was_chosen_again_begins_anew_and_midnight_changes_its_words
 #[test]
 fn a_laptop_stays_awake_even_with_the_lid_closed_if_somebody_wants_that() {
     let mut bar = bar();
-    bar.hear(News::HasLid(true));
+    bar.hear(News::PowerSupply {
+        has_lid: true,
+        mains: false,
+    });
     let hint = |bar: &Taskbar| sign(bar, "tray.awake").unwrap().hint;
     let after = |bar: &Taskbar| lines(&bar.menu(&Menu::Awake))[6..9].to_vec();
     assert_eq!(after(&bar), ["-", "Even with the lid closed", "-"]);

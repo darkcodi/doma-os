@@ -471,6 +471,7 @@ The window of Windows 2000 with four tabs: **Power Mode**, **Alarms**, **Power M
 - **At 2% there is nothing to choose any more.** The system turns the computer off a few seconds later. The message then only says so, and to plug it in, also if somebody has chosen **Stay on** or turned the alarms off.
 - **On a locked screen, nothing of this shows.** The message waits behind it, and what is typed for the password doesn't reach it. The computer sleeps all the same.
 - **Power Meter** has what is left, each battery by itself and how much it still holds, and **Stop charging at 80%**. Beside that, **Charge fully once** makes an exception, for a journey. A computer that can't stop earlier says so in a line, and one that stops at another number shows that.
+- **UPS** appears before **Advanced** when an uninterruptible power supply is present. It shows where the power comes from and how full the UPS is. A desktop keeps its power mode and times during an outage. If the UPS runs low, the warnings name it. A UPS alone adds no battery sign to the tray.
 - **Advanced** says what the lid, the power button and the key with the moon do, and whether the display is a little darker on battery. The lid has one choice for both. If somebody has set two with the command, the list shows both.
 - **Search** finds it also by *battery*, *lid*, *sleep*, *hibernate*, *power plan*, *performance*, *charge limit*, *screen timeout*, *brightness* and other words that people use for what is in there.
 

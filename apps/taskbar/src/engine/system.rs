@@ -136,7 +136,10 @@ impl System {
             News::Battery(battery(state))
         }));
         tasks.spawn(watch(self.power.state(), tell.clone(), |state| {
-            News::HasLid(state.has_lid)
+            News::PowerSupply {
+                has_lid: state.has_lid,
+                mains: state.available && state.plugged_in,
+            }
         }));
         if let Some(control) = &self.power_control {
             tasks.spawn(watch(control.state(), tell.clone(), |now| {
@@ -383,12 +386,13 @@ fn brightness(state: &BacklightState) -> Option<u8> {
 fn battery(state: &PowerState) -> Option<tray::Battery> {
     let battery = state.battery.filter(|_| state.available)?;
     let charging = battery.charge == Charge::Charging;
+    let plugged_in = state.plugged_in || state.on_ups();
     Some(tray::Battery {
         percent: battery.percent,
-        plugged_in: state.plugged_in,
-        charging: state.plugged_in && charging,
+        plugged_in,
+        charging: plugged_in && charging,
         // For a moment, the plug and the battery say different things.
-        minutes: battery.minutes.filter(|_| state.plugged_in == charging),
+        minutes: battery.minutes.filter(|_| plugged_in == charging),
         each: state
             .batteries
             .iter()

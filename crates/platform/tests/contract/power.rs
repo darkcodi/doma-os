@@ -233,6 +233,34 @@ impl Real {
     }
 }
 
+#[tokio::test]
+async fn an_external_ups_is_separate_from_the_computers_battery() {
+    soon(async {
+        let real = Real::new().await;
+        let mut state = real.power.state();
+        let set = |name, value| real.mock.set(SUMMARY, DEVICE, name, value);
+        set("Type", 3u32.into()).await;
+        set("Percentage", 100f64.into()).await;
+        set("State", 4u32.into()).await;
+        set("IsPresent", true.into()).await;
+        let full = battery(100, Charge::Full, None, Level::Fine);
+        let desktop = until(&mut state, |s| s.ups == full).await;
+        assert!(desktop.plugged_in && desktop.battery.is_none() && desktop.batteries.is_empty());
+        real.put_in("BAT0", 100.0, 4, 90.0).await;
+        real.put_in("BAT1", 72.0, 2, 90.0).await;
+        real.plug(false).await;
+        let both = until(&mut state, |s| s.batteries.len() == 2 && !s.plugged_in).await;
+        assert!(!both.on_ups());
+        assert_eq!(both.battery.unwrap().percent, 72);
+        assert_eq!(both.ups, full);
+
+        set("Type", 2u32.into()).await;
+        let laptop = until(&mut state, |s| s.battery == full).await;
+        assert!(laptop.ups.is_none());
+    })
+    .await;
+}
+
 fn path_of(id: &str) -> String {
     format!("{ROOT}/devices/battery_{id}")
 }

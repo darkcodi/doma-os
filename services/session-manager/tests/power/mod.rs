@@ -154,6 +154,7 @@ async fn a_battery_that_is_nearly_empty_asks_and_stops_when_it_is_plugged_in() {
     .await;
     stage.battery(10.0).await;
     let low = BatteryWarning {
+        ups: false,
         level: BatteryLevel::Low,
         then: PowerAction::Nothing,
         seconds: None,

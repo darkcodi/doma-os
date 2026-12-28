@@ -313,6 +313,8 @@ pub const PLACES: &[Place] = &[
             "batteries",
             "battery saver",
             "battery health",
+            "ups",
+            "uninterruptible power supply",
             "low battery",
             "lid",
             "closing the lid",

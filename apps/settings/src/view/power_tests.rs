@@ -483,3 +483,52 @@ fn staying_awake_says_that_the_times_do_not_count() {
         screen.until("awake.note", &says);
     }
 }
+
+#[test]
+fn a_ups_has_its_own_tab_and_keeps_the_desktop_times() {
+    let power = FakePower::new();
+    let ups = Battery {
+        percent: 100,
+        charge: Charge::Full,
+        minutes: None,
+        level: Level::Fine,
+    };
+    power.change(|state| state.ups = Some(ups));
+    let mut screen = on(power, PAGE);
+    assert!(!screen.all_words().contains("battery"));
+    assert_eq!(screen.power("sleep"), "Never");
+    screen.tab(1);
+    screen.until("ups.source", "Mains power");
+    screen.until("ups.charge", "100%");
+    screen.picture("ups-tab");
+    screen.power.change(|state| {
+        state.plugged_in = false;
+        state.ups = Some(Battery {
+            percent: 73,
+            charge: Charge::Discharging,
+            ..ups
+        });
+    });
+    screen.until("ups.source", "UPS");
+    screen.until("ups.charge", "73%");
+    screen.tab(0);
+    assert_eq!(screen.power("sleep"), "Never");
+    assert!(!screen.all_words().contains("battery"));
+    screen.tab(2);
+    assert!(screen.app.has("settings.power.power-button"));
+    screen.power.change(|state| state.ups = None);
+    screen
+        .app
+        .wait_until("UPS unplugged", |app| !app.has("settings.sheet.2"));
+    assert!(screen.app.has("settings.power.power-button"));
+
+    let power = FakePower::laptop();
+    power.change(|state| state.ups = Some(ups));
+    let mut screen = on(power, PAGE);
+    assert!(screen.app.has("settings.power.sleep-on-battery"));
+    screen.tab(3);
+    screen.until("ups.charge", "100%");
+    screen.until("ups.source", "Battery");
+    screen.tab(4);
+    assert!(screen.app.has("settings.power.lid"));
+}

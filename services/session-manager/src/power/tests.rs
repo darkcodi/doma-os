@@ -116,6 +116,31 @@ const EMPTY: BatteryLevel = BatteryLevel::NearlyEmpty;
 const GONE: BatteryLevel = BatteryLevel::Empty;
 const GOES_TO_SLEEP: [Order; 1] = [Order::Leave(How::Sleep)];
 
+#[test]
+fn a_power_cut_keeps_the_ups_warnings() {
+    let mut world = World::new(Wishes::default());
+    world.battery.ups = world.battery.battery.take();
+    world.say();
+    assert!(!world.power.has_battery() && !world.power.on_battery());
+    world.battery.plugged_in = false;
+    world.battery.ups = Some(Battery {
+        percent: 5,
+        charge: Charge::Discharging,
+        minutes: None,
+        level: Level::Critical,
+    });
+    world.say();
+    assert!(!world.power.on_battery());
+    assert_eq!(world.warning(), Some((EMPTY, Some(60), false)));
+    assert!(world.power.answer().0.warning.unwrap().ups);
+    world.battery.ups.as_mut().unwrap().level = Level::Empty;
+    world.say();
+    assert_eq!(world.warning(), Some((GONE, None, false)));
+    world.battery.plugged_in = true;
+    world.say();
+    assert_eq!(world.warning(), None);
+}
+
 /// Both levels, once each, and a minute after the second one.
 #[test]
 fn a_battery_runs_empty() {

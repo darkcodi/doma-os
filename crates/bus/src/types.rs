@@ -788,6 +788,9 @@ impl StaysAwake {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub struct BatteryWarning {
+    /// The UPS is running low during an outage. Older sessions only report laptop batteries.
+    #[serde(default)]
+    pub ups: bool,
     pub level: BatteryLevel,
     /// What happens then: `nothing`, `sleep` or `shut-down`.
     pub then: PowerAction,

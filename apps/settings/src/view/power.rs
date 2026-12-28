@@ -531,3 +531,21 @@ fn time_chosen(page: &mut Power, id: &str, at: usize, desk: &Desk, cx: &mut Cx<M
         page.change(when, new, desk, cx);
     }
 }
+
+pub fn ups(ups: doma_platform::power::Battery, source: &str) -> View {
+    let line = |id: &str, name: &str, value: &str| {
+        row([text(name).width(WORDS).rigid(), label(id, value).strong()]).gap(8.0)
+    };
+    column([
+        row([icon("plug", 32.0), paragraph("The uninterruptible power supply (UPS) keeps this computer running during a power cut.").grow()]).gap(12.0),
+        group("settings.power.ups", "Power status", [
+            line("settings.power.ups.source", "Current power source:", source),
+            line("settings.power.ups.charge", "UPS charge:", &format!("{}%", ups.percent)),
+            progress("settings.power.ups.level", "UPS charge", f64::from(ups.percent) / 100.0).margins(8.0,0.0,10.0,0.0),
+        ]),
+        group("settings.power.cut", "During a power cut", [
+            paragraph("The power mode and times stay the same."),
+            paragraph("Doma warns you when the UPS runs low."),
+        ]),
+    ])
+}

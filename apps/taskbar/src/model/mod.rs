@@ -82,8 +82,11 @@ pub enum News {
     Printing(Option<Printing>),
     Sound(Option<Sound>),
     Battery(Option<Battery>),
-    /// Whether this computer has a lid that can be closed.
-    HasLid(bool),
+    /// UPower knows when mains power returns even on a desktop without a battery sign.
+    PowerSupply {
+        has_lid: bool,
+        mains: bool,
+    },
     /// What the session manager does with power. Its seconds count from now on.
     Power(PowerNow),
     Brightness(Option<u8>),
@@ -206,6 +209,7 @@ pub enum Order {
     Sleep,
     /// Says that the battery is low.
     Warn {
+        ups: bool,
         title: String,
         text: String,
     },
@@ -452,6 +456,7 @@ pub struct Taskbar {
     seconds: Option<u32>,
     /// A balloon has said that the battery is low, and this is its number, or 0 if there is none any more.
     warned: Option<u32>,
+    mains: bool,
     still: Option<Still>,
     ticket: Ticket,
     waiting: BTreeMap<Ticket, Order>,
@@ -495,6 +500,7 @@ impl Taskbar {
             asking: None,
             seconds: None,
             warned: None,
+            mains: false,
             still: None,
             ticket: 0,
             waiting: BTreeMap::new(),
@@ -922,7 +928,11 @@ impl Taskbar {
                 self.system.power = power;
                 return self.warn();
             }
-            News::HasLid(has_lid) => self.system.has_lid = has_lid,
+            News::PowerSupply { has_lid, mains } => {
+                self.system.has_lid = has_lid;
+                self.mains = mains;
+                return self.warn();
+            }
             News::Brightness(brightness) => self.system.brightness = brightness,
             News::Microphone(on) => self.system.microphone = on,
             News::KeyboardLight(light) => self.system.keyboard_light = light,
@@ -1309,21 +1319,30 @@ impl Taskbar {
 
     /// Says that the battery is low, once, and takes that back when the computer is plugged in.
     fn warn(&mut self) -> Vec<Sent> {
-        let Some(battery) = &self.system.battery else {
-            return Vec::new();
-        };
         let power = &self.system.power;
+        let ups = power.warning.is_some_and(|warning| warning.ups);
+        let battery = self.system.battery.as_ref();
         // While nobody answers for the session, everything is empty, and that says nothing.
         let over = power.warning.is_none() && *power != PowerNow::default();
-        if battery.plugged_in || over {
+        if over || self.mains || (!ups && battery.is_some_and(|battery| battery.plugged_in)) {
             let id = self.warned.take().filter(|id| *id != 0);
             return id.map_or_else(Vec::new, |id| self.one(Order::TakeBack(id)));
         }
         match (&power.warning, self.warned) {
             (Some(warning), None) if battery::is_balloon(warning) && !warning.answered => {
-                let (title, text) = battery::balloon(battery, warning.percent);
+                let (title, text) = if ups {
+                    let title = warning.percent.map_or_else(
+                        || "The UPS is low".into(),
+                        |p| format!("The UPS is low: {p}%"),
+                    );
+                    (title, "Mains power is off. Save your work now.".into())
+                } else if let Some(battery) = battery {
+                    battery::balloon(battery, warning.percent)
+                } else {
+                    return Vec::new();
+                };
                 self.warned = Some(0);
-                self.one(Order::Warn { title, text })
+                self.one(Order::Warn { ups, title, text })
             }
             // The message says more than that.
             (Some(warning), Some(id)) if warning.level > BatteryLevel::Low && id != 0 => {

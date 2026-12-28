@@ -26,16 +26,29 @@ pub use modes::{FakeModes, ModeState, Modes, PowerProfiles};
 pub struct PowerState {
     /// False while UPower isn't running. Nothing else is known then.
     pub available: bool,
-    /// The computer runs from a socket in the wall. True for every computer without a battery.
+    /// The computer has mains power, even if a battery or a UPS is there too.
     pub plugged_in: bool,
     /// All batteries of the computer taken together. `None` if it has none.
     pub battery: Option<Battery>,
+    /// An external power supply for outages. The session still needs its warnings.
+    pub ups: Option<Battery>,
     /// Each battery by itself, in the order of the computer. Those of a mouse or of headphones aren't among them.
     pub batteries: Vec<OneBattery>,
     /// Charging can stop before they are full, to spare them. `None` if this computer can't do that.
     pub charge_limit: Option<ChargeLimit>,
     /// The computer has a lid that can be closed.
     pub has_lid: bool,
+}
+
+impl PowerState {
+    /// UPower reports a loss of mains power for a UPS, too. The laptop can still be plugged into it.
+    pub fn on_ups(&self) -> bool {
+        !self.plugged_in
+            && self.ups.is_some()
+            && self
+                .battery
+                .is_none_or(|battery| battery.charge != Charge::Discharging)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -219,10 +232,24 @@ impl Listener for News {
 }
 
 fn read(mirror: &Mirror) -> PowerState {
+    // UPower uses the same summary for a laptop battery and for a UPS.
+    let summary = mirror.object(SUMMARY);
+    let (battery, ups) = match summary.number(DEVICE, "Type") {
+        Some(2) => (battery(summary), supplies(mirror, 3).find_map(battery)),
+        Some(3) => {
+            // A full pack can be waiting while a second one powers the laptop.
+            let laptop = batteries(mirror)
+                .filter_map(battery)
+                .max_by_key(|pack| pack.charge == Charge::Discharging);
+            (laptop, battery(summary))
+        }
+        _ => (None, supplies(mirror, 3).find_map(battery)),
+    };
     PowerState {
         available: true,
         plugged_in: !mirror.object(ROOT).flag(MANAGER, "OnBattery"),
-        battery: battery(mirror.object(SUMMARY)),
+        battery,
+        ups,
         batteries: each(mirror),
         charge_limit: charge_limit(mirror),
         has_lid: mirror.object(ROOT).flag(MANAGER, "LidIsPresent"),
@@ -231,9 +258,13 @@ fn read(mirror: &Mirror) -> PowerState {
 
 /// Those that the computer runs from.
 fn batteries(mirror: &Mirror) -> impl Iterator<Item = Object<'_>> {
-    mirror.with(DEVICE).filter(|device| {
+    supplies(mirror, 2)
+}
+
+fn supplies(mirror: &Mirror, kind: u64) -> impl Iterator<Item = Object<'_>> {
+    mirror.with(DEVICE).filter(move |device| {
         device.path != SUMMARY
-            && device.number(DEVICE, "Type") == Some(2)
+            && device.number(DEVICE, "Type") == Some(kind)
             && device.flag(DEVICE, "PowerSupply")
             && device.flag(DEVICE, "IsPresent")
     })
@@ -286,9 +317,7 @@ fn charge_limit(mirror: &Mirror) -> Option<ChargeLimit> {
 }
 
 fn battery(summary: Object<'_>) -> Option<Battery> {
-    // 2: a battery, 3: one that stands beside the computer, for power cuts
-    if !summary.flag(DEVICE, "IsPresent") || !matches!(summary.number(DEVICE, "Type"), Some(2 | 3))
-    {
+    if !summary.flag(DEVICE, "IsPresent") {
         return None;
     }
     let percent = summary.real(DEVICE, "Percentage")?;
@@ -382,6 +411,7 @@ impl FakePower {
         power.set(PowerState {
             available: true,
             plugged_in: false,
+            ups: None,
             battery: Some(Battery {
                 percent: 62,
                 charge: Charge::Discharging,
