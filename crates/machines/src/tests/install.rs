@@ -133,14 +133,14 @@ pub fn test() {
 
     subtest("Without a network, apps come and go, and the system stays as it is");
     let system = running();
-    // Its files are on the disk, because every system has it.
-    machine().fail(format!("test -e {APPS}/bin/less"));
-    write_apps(&["hello", "less"]);
-    has_program("less", true, APP);
+    // Its files are on the disk, because every system has it. Most others have a manual as well, and systems leave that out.
+    machine().fail(format!("test -e {APPS}/bin/time"));
+    write_apps(&["hello", "time"]);
+    has_program("time", true, APP);
     has_program("foot", false, APP);
-    has_apps(&["hello", "less"], APP);
+    has_apps(&["hello", "time"], APP);
     write_apps(&["hello", "foot"]);
-    has_program("less", false, APP);
+    has_program("time", false, APP);
     has_program("foot", true, APP);
     programs_are_there("amber");
     has_apps(&["hello", "foot"], APP);
