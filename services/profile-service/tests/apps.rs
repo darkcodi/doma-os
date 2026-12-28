@@ -82,7 +82,7 @@ impl Session {
         if !computer.home(".config/doma/.git").exists() {
             computer.commit_by_hand();
         }
-        let mut session = Session::start(computer).await;
+        let session = Session::start(computer).await;
         // Notes down what is running.
         session.computer.status().await;
         session
