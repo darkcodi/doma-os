@@ -622,6 +622,7 @@ impl Bar {
                 "taskbar.clock" => self.toggle_popup(id, Which::Clock, cx),
                 "tray.volume" => self.toggle_popup(id, Which::Volume, cx),
                 "tray.night-light" => self.toggle_popup(id, Which::Night, cx),
+                "tray.layout" => self.toggle_popup(id, Which::Layout, cx),
                 "tray.battery" => self.toggle_popup(id, Which::Battery, cx),
                 "taskbar.missed" => self.toggle_popup(id, Which::Missed, cx),
                 "taskbar.changes" => {
@@ -733,9 +734,12 @@ impl App for Bar {
         let mut windows = vec![WindowSpec::bar(BAR, bar, size)];
         if let Some(popup) = &self.popup {
             let anchor = match popup.menu {
-                Which::Clock | Which::Volume | Which::Night | Which::Battery | Which::Missed => {
-                    place_of(&popup.anchor)
-                }
+                Which::Clock
+                | Which::Volume
+                | Which::Night
+                | Which::Layout
+                | Which::Battery
+                | Which::Missed => place_of(&popup.anchor),
                 _ => popup.anchor.clone(),
             };
             windows.push(WindowSpec::popup(popup.key(), BAR, anchor, Extent::Fit));
@@ -997,7 +1001,9 @@ fn items(entries: &[Entry], pictures: &Pictures) -> Vec<MenuItem> {
                     MenuItem::new(entry.id.as_str(), entry.text.as_str()).checked(on)
                 }
                 Sort::Strong => MenuItem::new(entry.id.as_str(), entry.text.as_str()).bold(),
-                Sort::Radio(on) => MenuItem::new(entry.id.as_str(), entry.text.as_str()).chosen(on),
+                Sort::Layout(on) | Sort::Radio(on) => {
+                    MenuItem::new(entry.id.as_str(), entry.text.as_str()).chosen(on)
+                }
                 _ => MenuItem::new(entry.id.as_str(), entry.text.as_str()),
             };
             let item = match &entry.icon {

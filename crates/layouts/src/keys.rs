@@ -72,16 +72,20 @@ impl Keys {
                 LOWER.collect(),
             ],
         };
-        let writes = |code: u32, level: u32| {
+        let symbol = |code: u32, level: u32| {
             let code = Keycode::new(code);
             let levels = keymap.num_levels_for_key(code, 0);
             let symbols = (level < levels).then(|| keymap.key_get_syms_by_level(code, 0, level));
-            symbols?.first().and_then(|symbol| letter(*symbol))
+            symbols?.first().copied()
         };
+        let writes = |code: u32, level: u32| letter(symbol(code, level)?);
         // xkb gives most layouts the same letters with AltGr, which no keyboard has printed on it.
         let is_filled_up = writes(28, 2) == Some('ŧ');
-        let of_its_own = |letter: &char| {
-            !is_filled_up || !FILLED_UP.contains(*letter) || (*letter == 'ł' && layout.code == "pl")
+        let is_of_its_own = |symbol: &Keysym| {
+            let waits = (FIRST_DEAD..=LAST_DEAD).contains(&symbol.raw());
+            let letter = letter(*symbol).unwrap_or_default();
+            let filled_up = waits || FILLED_UP.contains(letter);
+            !is_filled_up || !filled_up || letter == 'ł' && layout.code == "pl"
         };
         let mut keys = Vec::new();
         for (row, codes) in rows.into_iter().enumerate() {
@@ -93,7 +97,10 @@ impl Keys {
                     column,
                     alone,
                     shift,
-                    alt_gr: writes(code, 2).filter(is_new).filter(of_its_own),
+                    alt_gr: symbol(code, 2)
+                        .filter(is_of_its_own)
+                        .and_then(letter)
+                        .filter(is_new),
                     code,
                 });
             }
@@ -129,7 +136,10 @@ fn keymap(layout: &Layout) -> Option<Keymap> {
 }
 
 /// What xkb's block `latin` writes with AltGr. Braces, `@`, `\`, `²`, `³` and `µ` are in it, too, but keyboards do have those.
-const FILLED_UP: &str = "¹¼½¾¬ſ¶ŧ←↓→øþæßðđŋħĸł«»¢„“”‚‘’•·…–—×÷′″¸¨~´^`˝˛¯˘ˇ˙°˚ẞ";
+const FILLED_UP: &str = "¹¼½¾¬ſ¶ŧ←↓→øþæßðđŋħĸł«»¢„“”‚‘’•·…–—×÷′″˚ẞ";
+/// Keys that wait for the next letter. It fills up with them, too.
+const FIRST_DEAD: u32 = keysyms::KEY_dead_grave;
+const LAST_DEAD: u32 = keysyms::KEY_dead_greek;
 
 /// What a key puts on the screen. A key that waits for the next letter has the sign that it adds.
 fn letter(symbol: Keysym) -> Option<char> {
@@ -186,7 +196,7 @@ mod tests {
         assert_eq!(row(&german, 0, |key| key.shift), "°!\"§$%&/()=?`");
         assert_eq!(row(&german, 0, |key| key.alt_gr), "  ²³   {[]}\\ ");
         assert_eq!(row(&german, 1, |key| key.alone), "qwertzuiopü+");
-        assert_eq!(row(&german, 1, |key| key.alt_gr), "@ €         ");
+        assert_eq!(row(&german, 1, |key| key.alt_gr), "@ €        ~");
         assert_eq!(row(&german, 2, |key| key.alone), "asdfghjklöä#");
         assert_eq!(row(&german, 3, |key| key.alone), "<yxcvbnm,.-");
         assert_eq!(row(&german, 3, |key| key.alt_gr), "|      µ   ");

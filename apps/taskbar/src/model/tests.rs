@@ -136,7 +136,9 @@ fn lines(entries: &[Entry]) -> Vec<String> {
         .iter()
         .map(|entry| match &entry.kind {
             Kind::Separator => "-".into(),
-            Kind::Check(true) | Kind::Radio(true) => format!("[x] {}", entry.text),
+            Kind::Check(true) | Kind::Radio(true) | Kind::Layout(true) => {
+                format!("[x] {}", entry.text)
+            }
             Kind::Slider(value, _) => format!("{} {value}", entry.text),
             Kind::Note | Kind::Heading => format!("({})", entry.text),
             _ if entry.enabled => entry.text.clone(),
@@ -1847,4 +1849,46 @@ fn a_printer_has_a_sign_only_while_something_waits_for_it() {
     assert_eq!(shown.value, "has no paper");
     bar.hear(News::Printing(None));
     assert_eq!(sign(&bar, "tray.printer"), None);
+}
+
+#[test]
+fn the_keyboard_layout_shows_if_there_is_more_than_one() {
+    let mut bar = bar();
+    let sign = |bar: &Taskbar| {
+        let signs = bar.signs();
+        let sign = signs.iter().find(|sign| sign.id == "tray.layout");
+        sign.map(|sign| sign.hint.clone())
+    };
+    let names = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect();
+    bar.hear(News::Layouts(names(&["English (US)"]), 0));
+    assert_eq!(sign(&bar), None);
+    let all = ["English (US)", "German", "Greek"];
+    bar.hear(News::Layouts(names(&all), 1));
+    assert_eq!(sign(&bar).as_deref(), Some("Keyboard layout: German"));
+    assert_eq!(
+        bar.signs()[0].id,
+        "tray.layout",
+        "the first one, where nothing moves it"
+    );
+    let mut now = vec!["English (US)", "[x] German", "Greek", "-"];
+    let more = ["(Super+Space changes over)", "-", "Keyboard…"];
+    assert_eq!(
+        lines(&bar.menu(&Menu::Layout)),
+        [now.as_slice(), &more].concat()
+    );
+    let (_, order) = one(bar.choose(&Menu::Layout, "tray.layout.3"));
+    assert_eq!(order, Order::Layout(2));
+    // Without keys for it, nothing is said about them.
+    let mut keys = doma_profile::Keyboard::default();
+    let own: doma_profile::Shortcut =
+        serde_json::from_value(json!({"keys": "Super+space", "open": "blender"})).unwrap();
+    bar.hear(News::LayoutKeys(Keys::of(&keys, &[own])));
+    now.push("Keyboard…");
+    assert_eq!(lines(&bar.menu(&Menu::Layout)), now);
+    keys.next_layout = doma_profile::NextLayout::CapsLock;
+    keys.show_layout = false;
+    let keys = Keys::of(&keys, &[]);
+    assert_eq!(keys.next, Some("Caps Lock"));
+    bar.hear(News::LayoutKeys(keys));
+    assert_eq!(sign(&bar), None);
 }

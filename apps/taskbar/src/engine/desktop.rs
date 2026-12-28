@@ -9,7 +9,12 @@ use doma_screens::protocol;
 /// What the taskbar wants to hear from the compositor.
 pub fn watch() -> ToCompositor {
     ToCompositor::Watch {
-        what: vec![Topic::Windows, Topic::Displays, Topic::Super],
+        what: vec![
+            Topic::Windows,
+            Topic::Displays,
+            Topic::Super,
+            Topic::Keyboard,
+        ],
     }
 }
 
@@ -18,6 +23,7 @@ pub fn line(order: &Order) -> Option<ToCompositor> {
     Some(match order {
         Order::WindowMenu(id) => ToCompositor::WindowMenu { id: *id },
         Order::ToggleDesktop => ToCompositor::ToggleDesktop,
+        Order::Layout(layout) => ToCompositor::SetLayout { layout: *layout },
         Order::Window(id, what) => ToCompositor::Window {
             id: *id,
             action: match *what {
@@ -36,6 +42,7 @@ pub fn news(line: &ToProgram) -> Option<News> {
         ToProgram::WindowChanged { window: changed } => News::Window(window(changed)),
         ToProgram::WindowClosed { id } => News::WindowClosed(*id),
         ToProgram::WantsEnd { id } => News::WantsEnd(*id),
+        ToProgram::Keyboard { layouts, current } => News::Layouts(layouts.clone(), *current),
         ToProgram::Displays { list, .. } => News::Desktop(desktop(list)),
         _ => return None,
     })

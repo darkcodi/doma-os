@@ -1986,6 +1986,7 @@ dependencies = [
  "doma-desktop",
  "doma-devices",
  "doma-hardware",
+ "doma-layouts",
  "doma-lock",
  "doma-look",
  "doma-picture-reader",
@@ -2131,6 +2132,7 @@ version = "0.2.1"
 dependencies = [
  "doma-bus",
  "doma-desktop",
+ "doma-layouts",
  "doma-look",
  "doma-platform",
  "doma-printing",

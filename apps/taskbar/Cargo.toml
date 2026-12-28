@@ -13,6 +13,7 @@ workspace = true
 [dependencies]
 doma-bus.workspace = true
 doma-desktop.workspace = true
+doma-layouts.workspace = true
 doma-look.workspace = true
 doma-platform.workspace = true
 doma-printing.workspace = true

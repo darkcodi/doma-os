@@ -983,6 +983,19 @@ fn the_brightness_follows_the_hand_and_the_wheel() {
 }
 
 #[test]
+fn a_click_on_the_letters_opens_the_layouts() {
+    let mut desk = laptop();
+    assert!(!desk.app.has("tray.layout"));
+    let names = ["English (US)", "German", "Greek"].map(str::to_owned);
+    desk.hear(News::Layouts(names.into(), 0));
+    desk.app.click("tray.layout");
+    desk.save("layouts");
+    desk.app.click("tray.layout.2");
+    assert_eq!(desk.orders(), [Order::Layout(1)]);
+    assert_eq!(desk.app.windows().len(), 1);
+}
+
+#[test]
 fn the_slider_of_a_key_has_the_sign_that_is_in_the_tray() {
     // The left end of what a key shows, where the sign is.
     let sign = |percent: u8, brightness: bool| {

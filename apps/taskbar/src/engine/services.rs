@@ -1,6 +1,7 @@
 //! Doma's own services on the session bus: the profile service, the session manager and the notifications.
 
 use super::{Tell, refusal};
+use crate::model::layouts::Keys;
 use crate::model::tray::{Key, Night};
 use crate::model::{News, Refusal};
 use doma_bus::types::{Job, Missed, Shared, Sources, Status};
@@ -67,6 +68,8 @@ pub async fn follow_profile(bus: Connection, tell: Tell, patience: Duration) {
                     match answer.map(|text| parse::<Setup>(&text)) {
                         Ok(Some(setup)) => {
                             tell(News::Night(Night::of(&setup.night_light)));
+                            let keys = Keys::of(&setup.keyboard, &setup.shortcuts);
+                            tell(News::LayoutKeys(keys));
                             tell(News::Places(setup.start_menu));
                         }
                         Ok(None) => {}
@@ -130,7 +133,15 @@ async fn answered(waiting: &mut Option<Answer<'_>>) -> zbus::Result<String> {
 /// A key names a setting, a whole section, or with `profile` everything, when there is one now or none any more.
 fn concerns_us(key: &str) -> bool {
     let section = key.split('.').next().unwrap_or_default();
-    ["", "profile", "night-light", "start-menu"].contains(&section)
+    [
+        "",
+        "profile",
+        "night-light",
+        "keyboard",
+        "shortcut",
+        "start-menu",
+    ]
+    .contains(&section)
 }
 
 /// Says once which release this is. The next one brings a taskbar of its own.

@@ -28,6 +28,7 @@ pub struct System {
     /// Whether the microphone hears. `None`: there is none. The tray has no sign for it.
     pub microphone: Option<bool>,
     pub keyboard_light: Option<Light>,
+    pub layouts: super::layouts::Layouts,
 }
 
 /// What a printer does, for the sign and its menu.
@@ -609,7 +610,7 @@ fn in_thirds(percent: u8, icons: [&'static str; 3]) -> &'static str {
 /// The signs in the order of the mock. The battery isn't in it, and comes last.
 pub fn signs(system: &System) -> Vec<Sign> {
     let sign = Sign::new;
-    let mut signs = Vec::new();
+    let mut signs: Vec<Sign> = system.layouts.sign().into_iter().collect();
     if let Some(printing) = &system.printing {
         signs.push(Sign {
             badge: printing.needs_somebody.then_some("badge-warning"),
@@ -803,6 +804,7 @@ mod tests {
                 ..Battery::default()
             }),
             power: PowerNow::default(),
+            layouts: Default::default(),
         };
         let all: Vec<_> = signs(&system)
             .into_iter()

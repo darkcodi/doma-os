@@ -94,3 +94,9 @@ impl NextLayout {
         }
     }
 }
+
+/// Whether a shortcut of one's own has the keys that would change over. It comes first.
+pub fn next_layout_is_taken(next: NextLayout, shortcuts: &[crate::Shortcut]) -> bool {
+    let keys = crate::canonical_keys(next.title());
+    shortcuts.iter().any(|own| Ok(&own.keys) == keys.as_ref())
+}

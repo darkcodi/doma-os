@@ -9,6 +9,7 @@ pub mod apps;
 pub mod battery;
 pub mod changes;
 pub mod clock;
+pub mod layouts;
 pub mod menu;
 pub mod programs;
 pub mod tray;
@@ -23,6 +24,7 @@ use doma_bus::types::{BatteryLevel, Job, JobState, Missed, PowerNow, Shared, Sta
 use doma_platform::network::hold_still;
 use doma_profile::Change;
 use jiff::ZonedDateTime;
+use layouts::Keys;
 use menu::{Entry, Menu};
 use programs::{Named, Naming, Places};
 use serde_json::json;
@@ -61,6 +63,10 @@ pub enum News {
     /// Which release of Doma this is.
     Version(String),
     Night(Night),
+    /// The keyboard layouts by name, and the one in use.
+    Layouts(Vec<String>, u32),
+    /// What the profile says about them.
+    LayoutKeys(Keys),
     /// Where the owner has put apps in the Start menu.
     Places(Places),
     Status(Box<Status>),
@@ -146,6 +152,8 @@ pub enum Order {
     End(u32),
     /// The menu of a window, at the pointer.
     WindowMenu(u64),
+    /// Types with this one of the keyboard layouts from now on.
+    Layout(u32),
     /// Minimizes all windows, or brings them back.
     ToggleDesktop,
     Lock,
@@ -256,6 +264,7 @@ pub enum Act {
     Line(u64),
     WindowMenu(u64),
     ToggleDesktop,
+    Layout(u32),
     Wish(Wish),
     Lock,
     Sleep,
@@ -841,6 +850,10 @@ impl Taskbar {
             News::Recent(recent) => self.recent = recent,
             News::Version(version) => self.version = plain(&version, 10),
             News::Night(night) => self.system.night = Some(night),
+            News::Layouts(names, current) => {
+                (self.system.layouts.names, self.system.layouts.current) = (names, current);
+            }
+            News::LayoutKeys(keys) => self.system.layouts.keys = keys,
             News::Places(places) => self.places = places,
             News::Status(status) => {
                 self.known.status = Some(*status);
@@ -1079,6 +1092,7 @@ impl Taskbar {
             Order::StopSharing(_) => "The app may still see your screen".into(),
             Order::Window(..)
             | Order::WindowMenu(_)
+            | Order::Layout(_)
             | Order::ToggleDesktop
             | Order::Copy(_)
             | Order::System(Wish::Night(_))
@@ -1117,6 +1131,7 @@ impl Taskbar {
                     text => vec![format!("doma:search/{}", menu::in_address(text))],
                 },
             }),
+            Act::Layout(layout) => self.one(Order::Layout(layout)),
             Act::Changes => self.one(Order::Open {
                 app: "changes".into(),
                 files: Vec::new(),
@@ -1541,6 +1556,7 @@ impl Taskbar {
             "tray.printer" => Menu::Printer,
             "tray.volume" => Menu::Volume,
             "tray.night-light" => Menu::Night,
+            "tray.layout" => Menu::Layout,
             "tray.battery" => Menu::Battery,
             "tray.awake" => Menu::Awake,
             "tray.sharing" => Menu::Sharing,

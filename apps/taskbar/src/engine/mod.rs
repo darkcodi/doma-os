@@ -193,9 +193,11 @@ impl Hands {
         let done = |()| Reply::Done;
         match order {
             // See `desktop::line`: the window has the connection to the compositor.
-            Order::Window(..) | Order::WindowMenu(_) | Order::ToggleDesktop | Order::Copy(_) => {
-                Err(refusal("The compositor isn't there."))
-            }
+            Order::Window(..)
+            | Order::WindowMenu(_)
+            | Order::Layout(_)
+            | Order::ToggleDesktop
+            | Order::Copy(_) => Err(refusal("The compositor isn't there.")),
             Order::Open { app, files } => services::open(self.bus()?, &app, &files).await.map(done),
             Order::Ssh(target) => {
                 let (app, words) = doma_platform::tailscale::ssh(&target);

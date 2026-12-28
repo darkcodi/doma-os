@@ -264,7 +264,10 @@ impl Shown<'_> {
 
     fn sign(&self, sign: &Sign, cx: &ViewCx) -> View {
         let sizes = &cx.look().size.taskbar;
-        let drawing = icon(sign.icon.as_str(), cx.look().size.icon_small).disabled(!sign.on);
+        let drawing = match sign.id {
+            "tray.layout" => doma_layouts::badge(&sign.value),
+            _ => icon(sign.icon.as_str(), cx.look().size.icon_small).disabled(!sign.on),
+        };
         let badge = sign
             .badge
             .map(|badge| icon(badge, cx.look().size.icon_small));
@@ -469,6 +472,14 @@ impl Shown<'_> {
                 marked(on.then_some(signs::DOT), words).checked(*on),
                 Kit::MenuItemRadio,
             ),
+            Sort::Layout(on) => {
+                let letters = doma_layouts::badge(&entry.text).margins(1.0, 0.0, 0.0, 0.0);
+                let words = row([letters, words]).gap(6.0);
+                usable(
+                    marked(on.then_some(signs::DOT), words).checked(*on),
+                    Kit::MenuItemRadio,
+                )
+            }
             Sort::Command | Sort::Strong => usable(marked(None, words), Kit::MenuItem),
             Sort::Slider(value, silent) => level(entry, *value, *silent),
             Sort::Battery(sign, runs) => row([

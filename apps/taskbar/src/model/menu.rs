@@ -24,6 +24,8 @@ pub enum Menu {
     Printer,
     Volume,
     Night,
+    /// The keyboard layouts.
+    Layout,
     Battery,
     /// How long the computer stays awake.
     Awake,
@@ -58,6 +60,8 @@ pub enum Kind {
     Battery(&'static str, String),
     /// How full one of several batteries is, and what it does.
     Gauge(u8, &'static str),
+    /// A keyboard layout, with its two letters. Whether it is the one in use.
+    Layout(bool),
     Month(Month),
     /// A missed notification: title, text, and when. Its children are its buttons, the close box last. The buttons and the
     /// whole text show while it is open.
@@ -87,7 +91,7 @@ pub struct Entry {
 }
 
 impl Entry {
-    fn new(id: impl Into<String>, text: impl Into<String>, act: Act) -> Entry {
+    pub(super) fn new(id: impl Into<String>, text: impl Into<String>, act: Act) -> Entry {
         Entry {
             id: id.into(),
             text: text.into(),
@@ -107,7 +111,7 @@ impl Entry {
         self
     }
 
-    fn kind(mut self, kind: Kind) -> Entry {
+    pub(super) fn kind(mut self, kind: Kind) -> Entry {
         self.kind = kind;
         self
     }
@@ -117,7 +121,7 @@ impl Entry {
         self
     }
 
-    fn only(kind: Kind, text: impl Into<String>) -> Entry {
+    pub(super) fn only(kind: Kind, text: impl Into<String>) -> Entry {
         Entry {
             id: String::new(),
             text: text.into(),
@@ -223,6 +227,7 @@ impl Taskbar {
             Menu::Bluetooth => self.bluetooth(),
             Menu::Volume => self.volume(),
             Menu::Night => self.night(),
+            Menu::Layout => self.system().layouts.menu(),
             Menu::Battery => self.battery(),
             Menu::Awake => self.awake(),
             Menu::Sharing => self.sharing_menu(),
