@@ -647,6 +647,8 @@ async fn a_newer_build_replaces_the_running_one() {
     while listener.until(&second, JobState::Running).await.percent != Some(40) {}
     go.notify_waiters();
     assert_eq!(listener.end_of(&second).await.state, JobState::Done);
+    // The app has a job of its own.
+    computer.settled().await;
     let status = computer.status().await;
     assert!(
         status
