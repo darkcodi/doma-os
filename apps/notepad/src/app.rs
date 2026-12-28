@@ -1,6 +1,7 @@
 //! The texts that are open, and what happens to them.
 
 use std::{
+    ops::Range,
     path::{Path, PathBuf},
     rc::Rc,
     sync::{
@@ -131,6 +132,8 @@ pub(crate) struct Doc {
     drafted: Option<u64>,
     /// A draft is written soon, or right now.
     drafts: bool,
+    /// What was selected before the desktop was replaced, until the file is read.
+    returns_to: Option<Range<usize>>,
 }
 
 /// Later ones sort behind earlier ones, and none has the name of another.
@@ -163,6 +166,7 @@ impl Doc {
             draft: draft_name(),
             drafted: None,
             drafts: false,
+            returns_to: None,
         }
     }
 
@@ -222,6 +226,7 @@ impl Doc {
             file: self.file.clone(),
             format: self.format.clone(),
             stamp: self.stamp,
+            selected: Some(self.paper.selected()),
         }
     }
 
@@ -287,6 +292,8 @@ struct Saved {
     settings: Settings,
     /// The files that were open. They open again if the desktop was replaced meanwhile, and not at the next sign-in.
     files: Vec<PathBuf>,
+    /// What was selected in each of them, in the same order.
+    selected: Vec<Range<usize>>,
     session: Option<String>,
 }
 
@@ -322,15 +329,22 @@ impl Notepad {
             doc.draft = id;
             (doc.file, doc.format, doc.stamp) = (about.file, about.format, about.stamp);
             doc.paper.set(Prepared::new(&text));
+            // Whoever has typed goes on at the end.
+            doc.paper
+                .select(about.selected.unwrap_or(usize::MAX..usize::MAX));
             doc.drafted = Some(doc.paper.state());
             doc.saved = None;
             own.docs.push(doc);
         }
         if saved.session.is_some() && saved.session == session() {
-            saved
-                .files
-                .into_iter()
-                .for_each(|file| own.open(file, None, cx));
+            let mut selected = saved.selected.into_iter();
+            for file in saved.files {
+                own.open(file.clone(), None, cx);
+                let mut docs = own.docs.iter_mut();
+                if let Some(doc) = docs.rfind(|doc| doc.file.as_ref() == Some(&file)) {
+                    doc.returns_to = selected.next();
+                }
+            }
         }
         own.open_all(start.args, cx);
         if own.docs.is_empty() {
@@ -424,6 +438,9 @@ impl Notepad {
             }
         };
         doc.paper.set(opened.text);
+        if let Some(selected) = doc.returns_to.take() {
+            doc.paper.select(selected);
+        }
         doc.format = opened.format;
         doc.stamp = opened.stamp;
         doc.saved = Some((doc.paper.state(), doc.format.clone()));
@@ -972,10 +989,13 @@ impl Notepad {
     }
 
     pub(crate) fn saved_state(&self) -> serde_json::Value {
-        let files = self.docs.iter().filter(|doc| !doc.is_changed());
+        let docs = self.docs.iter().filter(|doc| !doc.is_changed());
+        let files = docs.filter_map(|doc| Some((doc.file.clone()?, doc.paper.selected())));
+        let (files, selected) = files.unzip();
         let saved = Saved {
             settings: self.settings,
-            files: files.filter_map(|doc| doc.file.clone()).collect(),
+            files,
+            selected,
             session: session(),
         };
         serde_json::to_value(saved).unwrap_or_default()
@@ -985,15 +1005,16 @@ impl Notepad {
 /// The session ends, or the desktop is replaced. What was typed in the last second isn't in a draft yet.
 impl Drop for Notepad {
     fn drop(&mut self) {
-        for doc in self
-            .docs
-            .iter()
-            .filter(|doc| doc.is_changed() && doc.drafted != Some(doc.paper.state()))
-        {
-            if let Err(error) = self
+        for doc in self.docs.iter().filter(|doc| doc.is_changed()) {
+            // Only the cursor may be somewhere else since.
+            if doc.drafted == Some(doc.paper.state()) {
+                let _ = self.drafts.note(&doc.draft, &doc.about());
+                continue;
+            }
+            let kept = self
                 .drafts
-                .keep(&doc.draft, &doc.about(), &doc.paper.parts())
-            {
+                .keep(&doc.draft, &doc.about(), &doc.paper.parts());
+            if let Err(error) = kept {
                 tracing::error!("What was typed last in {} is lost: {error}", doc.name());
             }
         }

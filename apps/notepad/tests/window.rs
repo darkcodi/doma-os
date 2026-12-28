@@ -265,6 +265,34 @@ fn unsaved_words_outlive_a_crash() {
     assert_eq!(titles(&desk.start(&[])), ["Untitled - Notepad"]);
 }
 
+/// As after an update of Doma, which starts every app again.
+#[test]
+fn typing_goes_on_where_it_was() {
+    let desk = Desk::new();
+    let mut app = desk.start(&[]);
+    app.type_text("bread");
+    app.pass(Duration::from_secs(2));
+    app.wait();
+    // The draft is written already.
+    app.press("Left");
+    app.press("Left");
+    drop(app);
+    let mut app = desk.start(&[]);
+    app.type_text("-");
+    assert_eq!(text(&app), "bre-ad");
+    drop(app);
+    // Doma 0.2.1 doesn't say where. Then it is most likely the end.
+    for file in fs::read_dir(desk.world.drafts()).unwrap() {
+        let file = file.unwrap().path();
+        if file.extension().is_some_and(|kind| kind == "json") {
+            fs::write(file, "{}").unwrap();
+        }
+    }
+    let mut app = desk.start(&[]);
+    app.type_text("!");
+    assert_eq!(text(&app), "bre-ad!");
+}
+
 #[test]
 fn a_file_that_somebody_else_changes_is_never_overwritten_unseen() {
     let desk = Desk::new();

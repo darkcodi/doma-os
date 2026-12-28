@@ -5,6 +5,7 @@ use std::{
     collections::HashSet,
     fs,
     io::{self, BufWriter, Write},
+    ops::Range,
     os::unix::fs::{DirBuilderExt, OpenOptionsExt},
     path::{Path, PathBuf},
     sync::{Arc, Mutex, PoisonError},
@@ -22,6 +23,8 @@ pub struct About {
     pub format: Format,
     /// What the file was like when the draft began.
     pub stamp: Option<Stamp>,
+    /// What was selected, in bytes, or where the cursor was. Doma 0.2.1 and earlier versions don't say it.
+    pub selected: Option<Range<usize>>,
 }
 
 /// The folder with all drafts. Cheap to clone.
@@ -64,6 +67,17 @@ impl Drafts {
                 .try_for_each(|part| to.write_all(part.as_bytes()))
         })?;
         whole(&json, |to| to.write_all(&serde_json::to_vec(about)?))
+    }
+
+    /// The same for a draft whose text is there already.
+    pub fn note(&self, id: &str, about: &About) -> io::Result<()> {
+        let gone = self.gone.lock().unwrap_or_else(PoisonError::into_inner);
+        if gone.contains(id) {
+            return Ok(());
+        }
+        whole(&self.files(id).0, |to| {
+            to.write_all(&serde_json::to_vec(about)?)
+        })
     }
 
     pub fn remove(&self, id: &str) {
