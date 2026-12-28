@@ -40,6 +40,8 @@ use tokio::sync::Notify;
 
 /// How many versions the menu takes.
 const OFFERED: usize = 100;
+/// No version ever gets this number.
+const NOBODYS: u32 = u32::MAX;
 /// How many versions can wait for their system. Most of those from another computer wait for good.
 const WAITING: usize = 100;
 /// How many notes stay.
@@ -249,18 +251,23 @@ pub async fn follow(service: Arc<Service>) {
 /// A set that a version would need: the file that makes it, and all apps of the version.
 type Missing = (PathBuf, Vec<String>);
 
-/// Writes down what has become true, and tells the menu.
 async fn look(service: &Arc<Service>) -> Result<()> {
     // Meanwhile, the profile, the system and the apps don't belong together.
     service.jobs.over(SWITCHING).await;
+    let missing = tell(service).await?;
+    make_next(service, missing);
+    Ok(())
+}
+
+/// Writes down what has become true, and tells the menu. Returns the sets that nobody has made yet.
+pub(crate) async fn tell(service: &Arc<Service>) -> Result<Vec<Missing>> {
     let _turn = service.notes.turn.lock().await;
     let found = service.apart(|service| note(service)).await?;
     let Some((offers, missing)) = found else {
-        return Ok(());
+        return Ok(Vec::new());
     };
     send(service, offers).await?;
-    make_next(service, missing);
-    Ok(())
+    Ok(missing)
 }
 
 /// Whether the running system can go to a version before anybody signs in. If not, nobody has to know any numbers.
@@ -466,11 +473,7 @@ fn offers(places: &Places, notes: &Notes, all: &Overview, leaving: &BTreeSet<Str
             }
         },
         (Some(visited), origin) => {
-            let visited = offered(visited);
             let home = origin.and_then(|origin| origin.system);
-            let starts_home = home
-                .as_deref()
-                .is_some_and(|home| by_default.as_deref() == Some(home));
             let returns_to = all.returns_to.as_deref();
             // Where Return leads can be a version like the others.
             let note = returns_to.and_then(offered);
@@ -479,11 +482,10 @@ fn offers(places: &Places, notes: &Notes, all: &Overview, leaving: &BTreeSet<Str
                 Some(_) => None,
                 None => as_it_was_left(returns_to, home),
             };
-            let back = note.map_or(0, |note| note.number);
-            match visited {
-                Some(note) if starts(&note.system) || !starts_home => (note.number, left),
-                _ => (back, left),
-            }
+            // Never 0, or the helper would take that for whatever starts by default, and not for where Return leads. The menu
+            // knows which system starts. If this version has no line, or another system, it finds one that fits.
+            let visited = notes.of(visited);
+            (visited.map_or(NOBODYS, |note| note.number), left)
         }
     };
     versions.splice(0..0, left);

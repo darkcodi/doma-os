@@ -360,10 +360,10 @@ pub trait Activation {
     /// the order of the timeline, the newest first, at most 100. The helper never opens the path that it is told. It compares
     /// it with the systems of the generations, and leaves out what isn't among them.
     ///
-    /// `here` is the number that a start without a choice leads to. The number 0 stands for the computer as it was left, if no
-    /// commit is just that: something is uncommitted, or the present commit hasn't been active here yet. For 0 the
-    /// default generation counts, whatever system is named with it. On a visit, 0 is where **Return** leads, with the system that is
-    /// named.
+    /// `here` is the number that a start without a choice leads to, or one that none of them has if that version has no line.
+    /// The number 0 stands for the computer as it was left, if no commit is just that: something is uncommitted, or the present
+    /// commit hasn't been active here yet. If `here` is 0 as well, the default generation counts for it, whatever system is named
+    /// with it. On a visit, `here` is never 0, and 0 is where **Return** leads, with the system that is named.
     fn offer_versions(&self, here: u32, versions: &[(u32, i64, &str, &str)]) -> zbus::Result<()>;
     /// Removes generations older than this, never the current one or the one before.
     fn tidy(&self, days: u32) -> zbus::Result<u32>;
