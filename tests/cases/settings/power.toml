@@ -1,4 +1,4 @@
-# docs/DESIGN.md, "Power Options": schemes, alarms and the lid. Every change counts at once and is part of the profile.
+# docs/DESIGN.md, "Power Options": modes, times, alarms and the lid. Every change counts at once and is part of the profile.
 schema = 1
 title = "Power Options changes what a laptop does by itself"
 fixture = "ana"
@@ -20,11 +20,15 @@ timeout-ms = 20000
 
 [[step]]
 do = "click"
-target = { id = "settings.power.scheme" }
+target = { id = "settings.power.mode-on-battery.performance" }
 
 [[step]]
 do = "click"
-target = { id = "settings.power.scheme.3" }
+target = { id = "settings.power.sleep-on-battery" }
+
+[[step]]
+do = "click"
+target = { id = "settings.power.sleep-on-battery.3" }
 
 [[step]]
 do = "wait"
@@ -67,6 +71,12 @@ do = "wait"
 target = { id = "settings.power.lid" }
 until = { value = "Lock" }
 timeout-ms = 10000
+
+[[expect]]
+do = "profile"
+key = "power-on-battery.mode"
+is = "performance"
+timeout-ms = 20000
 
 [[expect]]
 do = "profile"

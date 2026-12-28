@@ -12,8 +12,8 @@
 use crate::machine::{Code, How, Refusal};
 use crate::setup;
 use doma_bus::types::{BatteryLevel, BatteryWarning, PowerNow, StaysAwake};
-use doma_platform::power::{Battery, Charge, Level, PowerState, SpeedState};
-use doma_profile::{Percent, PowerAction, Speed};
+use doma_platform::power::{Battery, Charge, Level, ModeState, PowerState};
+use doma_profile::{Percent, PowerAction, PowerMode};
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -23,8 +23,8 @@ pub const TO_ANSWER: Duration = Duration::from_secs(60);
 /// What somebody asks for on the bus.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ask {
-    /// **Save power now**, or not any longer.
-    Save(bool),
+    /// This power mode for now, until somebody chooses the one of the profile again.
+    Mode(PowerMode),
     /// Charge fully this once, or not after all.
     ChargeFully(bool),
     /// **Stay on**, although the battery is nearly empty.
@@ -45,7 +45,7 @@ pub enum Order {
     /// The lid is closed, and nobody sees anything. Never [`PowerAction::Sleep`].
     Lid(PowerAction),
     LimitCharging(bool),
-    Run(Speed),
+    Run(PowerMode),
 }
 
 /// The lid, as the compositor sees it.
@@ -71,7 +71,7 @@ struct Warning {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
 pub struct Notes {
-    pub saving: bool,
+    pub for_now: Option<PowerMode>,
     pub charging_fully: bool,
     pub warning: Option<BatteryWarning>,
     pub awake: Option<StaysAwake>,
@@ -83,12 +83,14 @@ pub struct Power {
     wishes: Option<setup::Power>,
     /// `None` until UPower has said something, or was found missing.
     computer: Option<PowerState>,
-    speeds: SpeedState,
+    modes: ModeState,
     /// `None` if nobody watches it: there is no compositor, or an older one.
     lid: Option<Lid>,
     /// What this closing of the lid has led to already.
     lid_did: Option<PowerAction>,
-    saving: bool,
+    /// The mode that somebody has chosen for now, and the one before it, in case the computer refuses.
+    for_now: Option<PowerMode>,
+    before: Option<PowerMode>,
     charging_fully: bool,
     /// The last one. It stays until the computer is plugged in, so that none comes twice.
     warning: Option<Warning>,
@@ -98,7 +100,7 @@ pub struct Power {
     limit_asked: Option<bool>,
     /// The computer was told once that nobody wants charging to stop early.
     limit_cleared: bool,
-    speed_asked: Option<Speed>,
+    mode_asked: Option<PowerMode>,
     told: (PowerNow, Option<Instant>),
     to_answer: Duration,
 }
@@ -124,16 +126,17 @@ impl Power {
         Power {
             wishes: None,
             computer: None,
-            speeds: SpeedState::default(),
+            modes: ModeState::default(),
             lid: None,
             lid_did: None,
-            saving: notes.saving,
+            for_now: notes.for_now,
+            before: None,
             charging_fully: notes.charging_fully,
             warning,
             awake: notes.awake.map(|awake| ends(awake, now, today)),
             limit_asked: None,
             limit_cleared: false,
-            speed_asked: None,
+            mode_asked: None,
             told: (PowerNow::default(), None),
             to_answer: TO_ANSWER,
         }
@@ -142,7 +145,7 @@ impl Power {
     pub fn notes(&self, now: Instant) -> Notes {
         let (told, due) = self.answer();
         Notes {
-            saving: self.saving,
+            for_now: self.for_now,
             charging_fully: self.charging_fully,
             warning: told.warning.map(|warning| BatteryWarning {
                 seconds: seconds_until(due, now),
@@ -237,9 +240,9 @@ impl Power {
             answered: warning.answered || warning.acted,
         });
         let now = PowerNow {
-            speeds: self.speeds.speeds.clone(),
-            speed: self.speeds.now,
-            saving: self.saving,
+            modes: self.modes.modes.clone(),
+            mode: self.modes.now,
+            for_now: self.for_now,
             charging_fully: self.charging_fully,
             warning,
             awake: self.awake.map(|(awake, _)| awake),
@@ -255,7 +258,7 @@ impl Power {
             return;
         }
         self.wishes = wishes;
-        (self.limit_asked, self.speed_asked) = (None, None);
+        (self.limit_asked, self.mode_asked) = (None, None);
         let Some(wishes) = &self.wishes else {
             self.warning = None;
             return;
@@ -296,12 +299,12 @@ impl Power {
         self.computer = Some(state);
     }
 
-    pub fn speeds_are(&mut self, speeds: SpeedState) {
-        if speeds.speeds.is_empty() {
+    pub fn modes_are(&mut self, modes: ModeState) {
+        if modes.modes.is_empty() {
             // Whoever comes back has forgotten it.
-            self.speed_asked = None;
+            self.mode_asked = None;
         }
-        self.speeds = speeds;
+        self.modes = modes;
     }
 
     /// `None`: nobody watches it any more.
@@ -332,12 +335,15 @@ impl Power {
         let refused = |text: &str| Err(Refusal::new(Code::Refused, text));
         let missing = |text: &str| Err(Refusal::new(Code::Unavailable, text));
         match ask {
-            Ask::Save(true) if !self.speeds.speeds.contains(&Speed::SavePower) => {
-                missing("This computer has nothing that saves power when it is asked to.")
+            Ask::Mode(mode) if !self.modes.modes.contains(&mode) => {
+                let title = mode.title();
+                missing(&format!("This computer has no power mode \"{title}\"."))
             }
-            Ask::Save(on) => {
-                self.saving = on;
-                self.speed_asked = None;
+            Ask::Mode(mode) => {
+                let own = self.mode_of_the_profile();
+                self.before = self.for_now;
+                self.for_now = Some(mode).filter(|mode| Some(*mode) != own);
+                self.mode_asked = None;
                 Ok(())
             }
             Ask::ChargeFully(false) => {
@@ -390,7 +396,7 @@ impl Power {
     /// The computer has refused what somebody asked for.
     pub fn take_back(&mut self, ask: Ask) {
         match ask {
-            Ask::Save(on) => self.saving = !on,
+            Ask::Mode(_) => self.for_now = self.before,
             Ask::ChargeFully(on) => self.charging_fully = !on,
             Ask::StayOn | Ask::StayAwake(_) | Ask::ClosedLid(_) => {}
         }
@@ -416,7 +422,7 @@ impl Power {
             .filter(|(_, due)| due.is_none_or(|due| due > now));
         orders.extend(self.lid_does().map(Order::Lid));
         orders.extend(self.limit().map(Order::LimitCharging));
-        orders.extend(self.speed().map(Order::Run));
+        orders.extend(self.other_mode().map(Order::Run));
         let answer = self.answer();
         if answer != self.told {
             self.told = answer;
@@ -487,26 +493,33 @@ impl Power {
         Some(wanted)
     }
 
+    /// What the computer does if it can't do this.
+    fn possible(&self, mode: PowerMode) -> Option<PowerMode> {
+        let mut modes = [mode, PowerMode::Balanced].into_iter();
+        modes.find(|mode| self.modes.modes.contains(mode))
+    }
+
+    /// The mode that counts if nobody has chosen another one for now.
+    fn mode_of_the_profile(&self) -> Option<PowerMode> {
+        let wishes = self.wishes.as_ref()?;
+        self.possible(match self.on_battery() {
+            true => wishes.mode_on_battery,
+            false => wishes.mode,
+        })
+    }
+
     /// Only when something else is wanted than before. Other programs may change it meanwhile.
-    fn speed(&mut self) -> Option<Speed> {
+    fn other_mode(&mut self) -> Option<PowerMode> {
         self.computer.as_ref()?;
-        let wish = match (self.saving, &self.wishes) {
-            (true, _) => Speed::SavePower,
-            (false, Some(wishes)) if self.on_battery() => wishes.speed_on_battery,
-            (false, Some(wishes)) => wishes.speed,
-            // It was saving power until now.
-            (false, None) if self.speed_asked.is_none() => return None,
-            (false, None) => Speed::AsNeeded,
-        };
-        let has = |speed: &Speed| self.speeds.speeds.contains(speed);
-        let speed = Some(wish)
-            .filter(has)
-            .or(Some(Speed::AsNeeded).filter(has))?;
-        if self.speed_asked == Some(speed) {
+        let mode = match self.for_now {
+            Some(mode) => self.possible(mode),
+            None => self.mode_of_the_profile(),
+        }?;
+        if self.mode_asked == Some(mode) {
             return None;
         }
-        self.speed_asked = Some(speed);
-        (self.speeds.now != Some(speed)).then_some(speed)
+        self.mode_asked = Some(mode);
+        (self.modes.now != Some(mode)).then_some(mode)
     }
 }
 

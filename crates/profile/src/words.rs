@@ -968,14 +968,13 @@ fn power(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
         Percent::At(percent) => format!("at {percent}%"),
         Percent::Never => "never".into(),
     };
-    let quick = |speed: crate::Speed| speed.title().to_lowercase();
 
     let (before, now) = (&old.power, &new.power);
     said(
-        before.speed != now.speed,
-        "power.speed",
-        "Speed",
-        quick(now.speed),
+        before.mode != now.mode,
+        "power.mode",
+        "Power mode",
+        now.mode.title().into(),
     );
     let differs = before.power_button != now.power_button;
     said(
@@ -1021,12 +1020,12 @@ fn power(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
     );
 
     let (before, now) = (&old.power_on_battery, &new.power_on_battery);
-    let differs = before.speed != now.speed;
+    let differs = before.mode != now.mode;
     said(
         differs,
-        "power-on-battery.speed",
-        "Speed on battery",
-        quick(now.speed),
+        "power-on-battery.mode",
+        "Power mode on battery",
+        now.mode.title().into(),
     );
     let differs = before.darker != now.darker;
     let value = on_or_off(now.darker).into();
@@ -1036,20 +1035,6 @@ fn power(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
         "Darker display on battery",
         value,
     );
-
-    let (before, now) = (&old.power_schemes, &new.power_schemes);
-    let names: BTreeSet<&String> = before.keys().chain(now.keys()).collect();
-    for name in names {
-        let what = match (before.get(name), now.get(name)) {
-            (None, Some(_)) => "saved",
-            (Some(_), None) => "deleted",
-            (before, now) if before != now => "changed",
-            _ => continue,
-        };
-        let key = format!("power-schemes.{name}");
-        let text = format!("Power scheme {} {what}", plain(name));
-        out.push(Said::new(key, rank::SYSTEM, text));
-    }
 }
 
 fn keyboard(old: &Setup, new: &Setup, out: &mut Vec<Said>) {

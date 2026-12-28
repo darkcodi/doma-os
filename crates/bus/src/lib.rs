@@ -318,8 +318,9 @@ pub trait Session {
     fn preview_screen_saver(&self) -> zbus::Result<()>;
     /// What counts for power now. Returns [`types::PowerNow`].
     fn power(&self) -> zbus::Result<String>;
-    /// **Save power now**, or not any longer. Changes nothing in the profile.
-    fn save_power(&self, on: bool) -> zbus::Result<()>;
+    /// Runs in this mode for now: `power-saver`, `balanced` or `performance`. Changes nothing in the profile, and choosing the one
+    /// that the profile has at this moment ends it.
+    fn choose_power_mode(&self, mode: &str) -> zbus::Result<()>;
     /// Charges the batteries fully this once, although `power.stop-charging-at-80` is on, or stops at 80% again.
     fn charge_fully(&self, on: bool) -> zbus::Result<()>;
     /// The computer stays on although its battery is nearly empty. For the other button there is `leave`.

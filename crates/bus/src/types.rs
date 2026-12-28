@@ -1,6 +1,6 @@
 //! What travels over the bus as JSON.
 
-use doma_profile::{Activation, Difference, FolderState, PowerAction, Speed};
+use doma_profile::{Activation, Difference, FolderState, PowerAction, PowerMode};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy)]
@@ -782,12 +782,13 @@ pub enum Deed {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default)]
 pub struct PowerNow {
-    /// The speeds that this computer can have. Empty if there is nothing to choose.
-    pub speeds: Vec<Speed>,
-    /// The one that it has now.
-    pub speed: Option<Speed>,
-    /// **Save power now** is on, whatever the profile says about the speed. It ends with the session, or when somebody ends it.
-    pub saving: bool,
+    /// The modes that this computer can have. Empty if there is nothing to choose.
+    pub modes: Vec<PowerMode>,
+    /// The one in force.
+    pub mode: Option<PowerMode>,
+    /// Somebody has chosen this one for now, whatever the profile says. It ends with the session, or when somebody chooses the one
+    /// of the profile again.
+    pub for_now: Option<PowerMode>,
     /// The batteries are charged fully this once, although charging stops at 80% otherwise.
     pub charging_fully: bool,
     /// The battery is low. It goes away when the computer is plugged in.

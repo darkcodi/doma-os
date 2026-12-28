@@ -140,11 +140,11 @@ pub fn test() {
     assert!(power()["warning"].is_null());
 
     subtest(
-        "What sets the speed is there, has nothing to do in this machine, and only wakes up when UPower says something",
+        "What sets the power mode is there, has nothing to do in this machine, and only wakes up when UPower says something",
     );
     machine().wait_for_unit("power-profiles-daemon.service");
     assert_eq!(
-        power()["speeds"],
+        power()["modes"],
         json!([]),
         "a virtual processor has only one"
     );

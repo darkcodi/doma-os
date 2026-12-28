@@ -8,7 +8,7 @@ use crate::clock::Clock;
 use crate::names;
 use crate::night::NightLight;
 use anyhow::{Context, Result};
-use doma_profile::{Percent, Pointing, PowerAction, Speed};
+use doma_profile::{Percent, Pointing, PowerAction, PowerMode};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -187,8 +187,8 @@ fn sounds(section: &serde_json::Value) -> doma_profile::Sounds {
 pub struct Power {
     pub lid: PowerAction,
     pub lid_on_battery: PowerAction,
-    pub speed: Speed,
-    pub speed_on_battery: Speed,
+    pub mode: PowerMode,
+    pub mode_on_battery: PowerMode,
     pub power_button: PowerAction,
     pub moon_key: PowerAction,
     pub low_battery: Percent,
@@ -229,8 +229,8 @@ impl Power {
         Power {
             lid: lid(power, usual.lid),
             lid_on_battery: lid(on_battery, usual_on_battery.lid),
-            speed: read(power, "speed", usual.speed),
-            speed_on_battery: read(on_battery, "speed", usual_on_battery.speed),
+            mode: read(power, "mode", usual.mode),
+            mode_on_battery: read(on_battery, "mode", usual_on_battery.mode),
             power_button: read(power, "power-button", usual.power_button),
             moon_key: read(power, "moon-key", usual.moon_key),
             low_battery: read(power, "low-battery", usual.low_battery),
@@ -570,7 +570,7 @@ mod tests {
         assert_eq!(power(r#"{"power":{}}"#), Power::default());
         let read = power(
             r#"{"power":{"lid":"nothing","moon-key":"dance","low-battery":"never","nearly-empty":7,"new":1},
-                "power-on-battery":{"lid":"ask","speed":"full","darker":false}}"#,
+                "power-on-battery":{"lid":"ask","mode":"performance","darker":false}}"#,
         );
         assert_eq!(
             (read.lid, read.lid_on_battery),
@@ -582,8 +582,8 @@ mod tests {
             (Percent::Never, Percent::At(7))
         );
         assert_eq!(
-            (read.speed, read.speed_on_battery),
-            (Speed::AsNeeded, Speed::Full)
+            (read.mode, read.mode_on_battery),
+            (PowerMode::Balanced, PowerMode::Performance)
         );
         assert!(!read.darker && !read.stop_charging_at_80);
     }

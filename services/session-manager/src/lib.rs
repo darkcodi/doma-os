@@ -16,7 +16,7 @@
 //! | [`bus`], [`line`], [`surroundings`], [`apps`], [`setup`] | `os.doma.Session1`, logind and systemd, third-party apps, the profile |
 //! | [`journal`] | Where the session and its parts write what happens |
 //! | [`night`] | When the displays are warmer |
-//! | [`power`] | Every decision about the battery, the lid, the keys for power and the speed. Tested with made-up time |
+//! | [`power`] | Every decision about the battery, the lid, the keys for power and the power mode. Tested with made-up time |
 //! | [`darker`] | A darker display on battery |
 //! | [`clock`] | The time zone, and where the time comes from |
 //! | [`openers`] | Which app opens what, for other programs |

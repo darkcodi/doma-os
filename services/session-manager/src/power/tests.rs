@@ -5,7 +5,7 @@ use crate::setup::Power as Wishes;
 use doma_platform::power::ChargeLimit;
 use doma_profile::Percent::{At, Never};
 use doma_profile::PowerAction::{Lock, Nothing, ShutDown, Sleep};
-use doma_profile::Speed::{AsNeeded, Full, SavePower};
+use doma_profile::PowerMode::{Balanced, Performance, PowerSaver};
 
 const SECOND: Duration = Duration::from_secs(1);
 
@@ -461,71 +461,84 @@ fn only_what_isnt_sleep_is_taken_from_logind() {
     assert!(world.power.holds_the_moon_key());
 }
 
-fn speeds(all: &[Speed], now: Speed) -> SpeedState {
-    SpeedState {
-        speeds: all.to_vec(),
+fn modes(all: &[PowerMode], now: PowerMode) -> ModeState {
+    ModeState {
+        modes: all.to_vec(),
         now: Some(now),
     }
 }
 
 impl World {
     /// The computer does what it is told.
-    fn runs(&mut self) -> Option<Speed> {
+    fn runs(&mut self) -> Option<PowerMode> {
         self.settle();
-        let speed = self.orders().into_iter().find_map(|order| match order {
-            Order::Run(speed) => Some(speed),
+        let mode = self.orders().into_iter().find_map(|order| match order {
+            Order::Run(mode) => Some(mode),
             _ => None,
         })?;
-        let all = self.power.speeds.speeds.clone();
-        self.power.speeds_are(speeds(&all, speed));
+        let all = self.power.modes.modes.clone();
+        self.power.modes_are(modes(&all, mode));
         self.settle();
-        Some(speed)
+        Some(mode)
     }
 }
 
 #[test]
-fn the_speed_follows_the_plug_and_whoever_saves_power_now() {
+fn the_mode_follows_the_plug_and_whoever_chooses_one_for_now() {
     let mut world = World::new(Wishes::default());
-    let refused = world.power.ask(Ask::Save(true), world.now, 0).unwrap_err();
+    let save = Ask::Mode(PowerSaver);
+    let refused = world.power.ask(save, world.now, 0).unwrap_err();
     assert_eq!(refused.code, Code::Unavailable);
     world
         .power
-        .speeds_are(speeds(&[AsNeeded, SavePower], AsNeeded));
+        .modes_are(modes(&[Balanced, PowerSaver], Balanced));
     assert_eq!(world.runs(), None, "it is like that already");
     world.plug(false);
-    assert_eq!(world.runs(), Some(SavePower));
+    assert_eq!(world.runs(), Some(PowerSaver));
     world.plug(true);
-    assert_eq!(world.runs(), Some(AsNeeded));
-    world.power.ask(Ask::Save(true), world.now, 0).unwrap();
-    assert_eq!(world.runs(), Some(SavePower));
+    assert_eq!(world.runs(), Some(Balanced));
+    world.power.ask(save, world.now, 0).unwrap();
+    assert_eq!(world.runs(), Some(PowerSaver));
     world.plug(false);
     world.plug(true);
     assert_eq!(world.runs(), None, "it saves power until somebody ends it");
     let (now, _) = world.power.answer();
-    assert!(now.saving && now.speed == Some(SavePower));
-    world.power.ask(Ask::Save(false), world.now, 0).unwrap();
-    assert_eq!(world.runs(), Some(AsNeeded));
+    assert_eq!((now.for_now, now.mode), (Some(PowerSaver), now.for_now));
+    // The one of the profile ends it, whichever that is at this moment.
+    world.power.ask(Ask::Mode(Balanced), world.now, 0).unwrap();
+    assert_eq!(world.runs(), Some(Balanced));
+    assert_eq!(world.power.answer().0.for_now, None);
+    world.plug(false);
+    assert_eq!(world.runs(), Some(PowerSaver));
+    world.power.ask(Ask::Mode(Balanced), world.now, 0).unwrap();
+    assert_eq!(world.runs(), Some(Balanced));
+    assert_eq!(world.power.answer().0.for_now, Some(Balanced));
+    world.power.ask(save, world.now, 0).unwrap();
+    assert_eq!(world.runs(), Some(PowerSaver));
+    world.plug(true);
+    assert_eq!(world.runs(), Some(Balanced));
     // Another program has something else in mind. It isn't fought.
     world
         .power
-        .speeds_are(speeds(&[AsNeeded, SavePower], SavePower));
+        .modes_are(modes(&[Balanced, PowerSaver], PowerSaver));
     assert_eq!(world.runs(), None);
-    // A speed that this computer doesn't have.
-    world.wish(|wishes| wishes.speed = Full);
-    assert_eq!(world.runs(), Some(AsNeeded));
+    // A mode that this computer doesn't have.
+    world.wish(|wishes| wishes.mode = Performance);
+    assert_eq!(world.runs(), Some(Balanced));
     // The service starts again, and has forgotten everything.
     world.plug(false);
-    assert_eq!(world.runs(), Some(SavePower));
-    world.power.speeds_are(SpeedState::default());
+    assert_eq!(world.runs(), Some(PowerSaver));
+    world.power.modes_are(ModeState::default());
     assert_eq!(world.runs(), None);
     world
         .power
-        .speeds_are(speeds(&[AsNeeded, SavePower], AsNeeded));
-    assert_eq!(world.runs(), Some(SavePower));
+        .modes_are(modes(&[Balanced, PowerSaver], Balanced));
+    assert_eq!(world.runs(), Some(PowerSaver));
     // The computer has refused.
-    world.power.ask(Ask::Save(true), world.now, 0).unwrap();
-    world.power.take_back(Ask::Save(true));
-    assert!(!world.power.answer().0.saving);
+    let other = Ask::Mode(Balanced);
+    world.power.ask(other, world.now, 0).unwrap();
+    world.power.take_back(other);
+    assert_eq!(world.power.answer().0.for_now, None);
 }
 
 fn can_stop(on: bool) -> Option<ChargeLimit> {
@@ -684,8 +697,9 @@ fn another_session_manager_goes_on() {
     let mut world = World::new(Wishes::default());
     world
         .power
-        .speeds_are(speeds(&[AsNeeded, SavePower], AsNeeded));
-    world.power.ask(Ask::Save(true), world.now, 0).unwrap();
+        .modes_are(modes(&[Balanced, PowerSaver], Balanced));
+    let save = Ask::Mode(PowerSaver);
+    world.power.ask(save, world.now, 0).unwrap();
     world.plug(false);
     world.percent(5);
     world.pass(20 * SECOND);
@@ -696,7 +710,7 @@ fn another_session_manager_goes_on() {
     assert_eq!(world.warning(), Some((EMPTY, Some(40), false)));
     world.percent(4);
     assert_eq!(world.warning(), Some((EMPTY, Some(40), false)));
-    assert!(world.power.answer().0.saving);
+    assert_eq!(world.power.answer().0.for_now, Some(PowerSaver));
     world.orders();
     world.pass(40 * SECOND);
     assert_eq!(world.orders(), GOES_TO_SLEEP);

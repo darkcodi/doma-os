@@ -1148,8 +1148,8 @@ mod differences_in_plain_words {
             ),
             (
                 "",
-                "[power-on-battery]\nspeed = \"as-needed\"",
-                "Speed on battery: as needed",
+                "[power-on-battery]\nmode = \"balanced\"",
+                "Power mode on battery: Balanced",
             ),
             (
                 "",
@@ -1175,11 +1175,6 @@ mod differences_in_plain_words {
                 "",
                 "[system]\nformats = \"de_DE.UTF-8\"",
                 "Numbers, times and dates: German (DE)",
-            ),
-            (
-                "",
-                "[power-schemes.Train]\nplugged-in = { displays-off = 5, sleep = 5, speed = \"full\" }\non-battery = { displays-off = 5, sleep = 5, speed = \"full\" }",
-                "Power scheme Train saved",
             ),
             (
                 "",
@@ -1458,9 +1453,8 @@ mod differences_in_plain_words {
         for rest in [
             "[appearance]\nwallpaper = { file = \"assets/a.png\" }",
             "[screen-saver]\nshows = \"village\"\nphotos = \"~/a\"\nnext-photo = 7\nfolders-below = false\nrandom = true",
-            "[power]\nlid = \"lock\"\nspeed = \"full\"\npower-button = \"lock\"\nmoon-key = \"ask\"\nlow-battery = 1\nwhen-low = \"sleep\"\nnearly-empty = 1\nwhen-nearly-empty = \"nothing\"\nstop-charging-at-80 = true",
-            "[power-on-battery]\nlid = \"lock\"\nspeed = \"full\"\ndarker = false",
-            "[power-schemes.\"a.b\"]\nplugged-in = { displays-off = 5, sleep = 5, speed = \"full\" }\non-battery = { displays-off = 5, sleep = 5, speed = \"full\" }",
+            "[power]\nlid = \"lock\"\nmode = \"performance\"\npower-button = \"lock\"\nmoon-key = \"ask\"\nlow-battery = 1\nwhen-low = \"sleep\"\nnearly-empty = 1\nwhen-nearly-empty = \"nothing\"\nstop-charging-at-80 = true",
+            "[power-on-battery]\nlid = \"lock\"\nmode = \"performance\"\ndarker = false",
             "[mouse]\nleft-handed = true\none-click = true\ndouble-click = 200\nspeed = 1\nacceleration = false\nreverse-wheel = true\npointer-size = \"large\"\nctrl-shows-pointer = true",
             "[touchpad]\non = false\noff-with-mouse = true\nignore-while-typing = false\nspeed = 1\ntap = false\nright-button = \"two-fingers\"\npage-follows-fingers = false",
             "[trackpoint]\non = false\nspeed = 1\nmiddle-button = \"button\"",

@@ -1,7 +1,7 @@
 //! The batteries, and whether the computer is plugged in.
 //!
 //! [`UPower`] is the real thing, [`FakePower`] the one for tests and virtual screens. What the session manager does with power,
-//! such as **Save power now**, is in [`control`], and how fast the computer is, in [`speeds`].
+//! such as a mode that somebody has chosen for now, is in [`control`], and the modes that the computer has, in [`modes`].
 
 use crate::client::{Client, PATIENCE, shows};
 use crate::error::{Error, Result};
@@ -16,11 +16,11 @@ use tokio::sync::watch;
 use zbus::Connection;
 
 mod control;
+mod modes;
 mod pretended;
-mod speeds;
 
 pub use control::{FakePowerControl, PowerControl, SessionPower};
-pub use speeds::{FakeSpeeds, PowerProfiles, SpeedState, Speeds};
+pub use modes::{FakeModes, ModeState, Modes, PowerProfiles};
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct PowerState {

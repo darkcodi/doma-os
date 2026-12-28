@@ -5,7 +5,7 @@ use crate::plan::{Kind, Plan};
 use crate::power::{Ask, seconds_until, today};
 use doma_bus::types::StaysAwake;
 use doma_bus::{Error, types};
-use doma_profile::{SoundChoice, SoundEvent};
+use doma_profile::{PowerMode, SoundChoice, SoundEvent};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -266,10 +266,19 @@ impl Session {
         serde_json::to_string(&now).map_err(|e| Error::Failed(e.to_string()))
     }
 
-    async fn save_power(&self, on: bool, #[zbus(header)] header: Header<'_>) -> Result<(), Error> {
-        self.wish(Wish::Power(Ask::Save(on)), &header)
-            .await
-            .map(drop)
+    async fn choose_power_mode(
+        &self,
+        mode: String,
+        #[zbus(header)] header: Header<'_>,
+    ) -> Result<(), Error> {
+        let known = PowerMode::ALL.into_iter().find(|one| one.name() == mode);
+        let Some(mode) = known else {
+            return Err(Error::Refused(format!(
+                "\"{mode}\" isn't a power mode. Use power-saver, balanced or performance."
+            )));
+        };
+        let wish = Wish::Power(Ask::Mode(mode));
+        self.wish(wish, &header).await.map(drop)
     }
 
     async fn charge_fully(

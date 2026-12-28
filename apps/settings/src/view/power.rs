@@ -3,21 +3,17 @@
 use crate::desk::Desk;
 use crate::page::{Cx, WINDOW};
 use crate::pages::power::{
-    ACTION, ADVANCED_TAB, ALARMS_TAB, Alarm, DELETE, METER_TAB, Msg, New, Power, SAVE_AS, When,
+    ACTION, ADVANCED_TAB, ALARMS_TAB, Alarm, METER_TAB, Msg, New, Power, Values, When,
 };
-use crate::view::parts::{warning, words};
+use crate::view::parts::words;
 use crate::words::ahead;
-use doma_profile::{Minutes, PowerAction, Speed};
+use doma_profile::{Minutes, PowerAction, PowerMode};
 use doma_toolkit::{
-    Align, Choice, Event, Track, Value, View, What, WindowSpec, alert, button, check_box, column,
-    dialog, drop_down, grid, group, icon, label, paragraph, progress, row, slider, spacer, text,
-    text_field,
+    Align, Choice, Event, Track, Value, View, What, WindowSpec, button, check_box, column, dialog,
+    drop_down, grid, group, icon, label, paragraph, progress, radio, radios, row, slider, text,
 };
 
-const SCHEME: &str = "settings.power.scheme";
-const SAVE: &str = "settings.power.save-as";
-const REMOVE: &str = "settings.power.delete";
-const NAME: &str = "settings.power.name";
+const MODE: &str = "settings.power.mode";
 const AWAKE: &str = "settings.power.awake";
 const EACH: &str = "settings.power.each";
 const LIMIT: &str = "settings.power.stop-charging";
@@ -30,9 +26,11 @@ const THEN: &str = "settings.power.then";
 /// What the IDs in the column for the battery end with.
 const ON_BATTERY: &str = "-on-battery";
 
-/// A drop-down of a scheme, and the words before it.
+/// A column for plugged in or on battery, and the words before it.
 const WIDE: f32 = 122.0;
 const WORDS: f32 = 150.0;
+/// A line with a radio button.
+const LINE: f32 = 20.0;
 /// From a tick to what stands below its words.
 const INDENT: f32 = 18.0;
 
@@ -41,7 +39,7 @@ pub fn view(page: &Power, tab: usize, desk: &Desk) -> View {
         ALARMS_TAB => column(Alarm::ALL.map(|one| alarm(page, one, desk))),
         METER_TAB => meter(page, desk),
         ADVANCED_TAB => advanced(page, desk),
-        _ => schemes(page, desk),
+        _ => modes(page, desk),
     }
 }
 
@@ -65,41 +63,101 @@ fn list<T: PartialEq>(
         .enabled(!all.is_empty())
 }
 
-fn schemes(page: &Power, desk: &Desk) -> View {
-    let ready = desk.setup().is_some();
-    let all = page.schemes(desk);
-    let scheme = page.scheme(desk);
-    let names: Vec<String> = all.iter().map(|one| page.title(one)).collect();
-    let now = scheme.as_ref().map(|scheme| page.title(scheme));
-    let choose = list(SCHEME, "Power scheme", now.as_ref(), &names, String::clone);
-    let choose = match ready {
-        true => choose.unchosen("None of these"),
-        false => choose,
-    };
-    let below = row([
-        spacer(),
-        button(SAVE, "Save as…").enabled(ready),
-        button(REMOVE, "Delete").enabled(page.can_delete(desk)),
-    ])
-    .gap(6.0)
-    .margins(8.0, 0.0, 0.0, 0.0);
-    let title = match now {
-        Some(name) => format!("Settings for {name}"),
-        None => "Settings".into(),
-    };
+fn modes(page: &Power, desk: &Desk) -> View {
+    let note = page
+        .mode_note()
+        .map(|note| words("settings.power.mode.note", note).soft());
+    let mode = [mode(page, desk)].into_iter().chain(note);
     column([
         intro(
             page,
-            "Pick the scheme that suits how you use this computer. What you change below belongs to that scheme.",
+            "Choose how much power this computer uses, and what it does when nobody is there.",
         ),
         group(
-            "settings.power.schemes",
-            "Power schemes",
-            [column([choose, below])],
+            "settings.power.modes",
+            "Power mode",
+            [column(mode).gap(6.0)],
         ),
-        group("settings.power.settings", title, [values(page, desk)]),
+        group(
+            "settings.power.nobody",
+            "When nobody uses this computer",
+            [times(page, desk)],
+        ),
         awake(page, desk),
     ])
+}
+
+/// What each column is for, what its IDs end with, and what is added to the names in it.
+type Column = (When, &'static str, &'static str);
+
+/// One column, or two if there is a battery.
+fn columns(page: &Power) -> &'static [Column] {
+    match page.has_battery() {
+        true => &[
+            (When::PluggedIn, "", ", plugged in"),
+            (When::OnBattery, ON_BATTERY, ", on battery"),
+        ],
+        false => &[(When::PluggedIn, "", "")],
+    }
+}
+
+/// What stands above two columns.
+fn heads(page: &Power) -> Vec<View> {
+    let head = |sign: &str, words: &str| row([icon(sign, 16.0), text(words)]).gap(5.0).height(20.0);
+    match page.has_battery() {
+        true => vec![
+            View::new(),
+            head("plug", "Plugged in"),
+            head("battery", "On battery"),
+        ],
+        false => Vec::new(),
+    }
+}
+
+fn in_columns(page: &Power, cells: Vec<View>) -> View {
+    let words = match page.has_battery() {
+        true => WORDS,
+        // There is room, and one letter more.
+        false => WORDS + WIDE / 4.0,
+    };
+    let tracks = std::iter::once(Track::Is(words.into()))
+        .chain(columns(page).iter().map(|_| Track::Is(WIDE.into())));
+    grid(tracks.collect::<Vec<_>>(), cells)
+        .gap(10.0)
+        .line_gap(7.0)
+        .align(Align::Center)
+}
+
+/// What a mode does, in a few words.
+fn does(mode: PowerMode) -> &'static str {
+    match mode {
+        PowerMode::PowerSaver => "Slower, uses least power",
+        PowerMode::Balanced => "Fast when it has to be",
+        PowerMode::Performance => "Fastest, uses most power",
+    }
+}
+
+/// The three modes, once or twice.
+fn mode(page: &Power, desk: &Desk) -> View {
+    let line = |view: View| row([view]).height(LINE);
+    let mut cells = heads(page);
+    let explained =
+        PowerMode::ALL.map(|mode| line(text(does(mode)).soft().margins(1.0, 0.0, 0.0, 0.0)));
+    cells.push(column(explained));
+    cells.extend(columns(page).iter().map(|(when, end, name)| {
+        let id = format!("{MODE}{end}");
+        let now = page.values(*when, desk).map(|values| values.mode);
+        let one = |mode: PowerMode| {
+            let one = radio(
+                format!("{id}.{}", mode.name()),
+                mode.title(),
+                now == Some(mode),
+            );
+            line(one.enabled(now.is_some() && page.has_mode(mode)))
+        };
+        radios(&id, format!("Power mode{name}"), PowerMode::ALL.map(one))
+    }));
+    in_columns(page, cells)
 }
 
 /// **Stay awake**, and in one line that the times above don't count now.
@@ -117,83 +175,27 @@ fn awake(page: &Power, desk: &Desk) -> View {
     column([tick].into_iter().chain(says))
 }
 
-/// The times and the speed: one column, or two if there is a battery.
-fn values(page: &Power, desk: &Desk) -> View {
-    let columns: &[(When, &str, &str)] = match page.has_battery() {
-        true => &[
-            (When::PluggedIn, "", "plugged in"),
-            (When::OnBattery, ON_BATTERY, "on battery"),
-        ],
-        false => &[(When::PluggedIn, "", "")],
-    };
-    let named = |words: &str, when: &str| match when {
-        "" => words.to_owned(),
-        when => format!("{words}, {when}"),
-    };
-    let mut cells = Vec::new();
-    if page.has_battery() {
-        let head =
-            |sign: &str, words: &str| row([icon(sign, 16.0), text(words)]).gap(5.0).height(20.0);
-        cells.extend([
-            View::new(),
-            head("plug", "Plugged in"),
-            head("battery", "On battery"),
-        ]);
-    }
-    let times = |id: &str, words: &str, of: fn(&doma_profile::SchemeValues) -> Minutes| {
-        let lists = columns.iter().map(move |(when, end, name)| {
+fn times(page: &Power, desk: &Desk) -> View {
+    let mut cells = heads(page);
+    let mut line = |id: &str, words: &str, of: fn(&Values) -> Minutes| {
+        cells.push(text(words));
+        cells.extend(columns(page).iter().map(|(when, end, name)| {
             let now = page.values(*when, desk).as_ref().map(of);
             let all = now.map_or_else(Vec::new, Power::times);
             let id = format!("settings.power.{id}{end}");
-            list(&id, &named(words, name), now.as_ref(), &all, |time| {
+            list(&id, &format!("{words}{name}"), now.as_ref(), &all, |time| {
                 Power::time_words(*time)
             })
-        });
-        std::iter::once(text(words))
-            .chain(lists)
-            .collect::<Vec<_>>()
+        }));
     };
     let displays = match page.has_battery() {
         true => "Switch off the display after",
         // A computer on a desk often has several.
         false => "Switch off the displays after",
     };
-    cells.extend(times("displays-off", displays, |values| {
-        values.displays_off
-    }));
-    cells.extend(times("sleep", "Sleep after", |values| values.sleep));
-    let speeds: Vec<(Option<Speed>, Vec<Speed>)> = columns
-        .iter()
-        .map(|(when, ..)| {
-            let now = page.values(*when, desk).map(|values| values.speed);
-            (now, now.map_or_else(Vec::new, |now| page.speeds(now)))
-        })
-        .collect();
-    // Not every computer has a choice.
-    if speeds.iter().any(|(_, all)| !all.is_empty()) {
-        cells.push(text("Speed"));
-        for ((_, end, name), (now, all)) in columns.iter().zip(&speeds) {
-            let id = format!("settings.power.speed{end}");
-            cells.push(list(
-                &id,
-                &named("Speed", name),
-                now.as_ref(),
-                all,
-                |speed| speed.title().to_owned(),
-            ));
-        }
-    }
-    let words = match page.has_battery() {
-        true => WORDS,
-        // There is room, and one letter more.
-        false => WORDS + WIDE / 4.0,
-    };
-    let tracks = std::iter::once(Track::Is(words.into()))
-        .chain(columns.iter().map(|_| Track::Is(WIDE.into())));
-    grid(tracks.collect::<Vec<_>>(), cells)
-        .gap(10.0)
-        .line_gap(7.0)
-        .align(Align::Center)
+    line("displays-off", displays, |values| values.displays_off);
+    line("sleep", "Sleep after", |values| values.sleep);
+    in_columns(page, cells)
 }
 
 fn alarm(page: &Power, alarm: Alarm, desk: &Desk) -> View {
@@ -406,69 +408,21 @@ fn advanced(page: &Power, desk: &Desk) -> View {
 }
 
 pub fn windows(page: &Power) -> Vec<WindowSpec> {
-    let dialog =
-        |key: &str, title: &str, width| WindowSpec::dialog(key, title, WINDOW, width).icon("power");
-    let save = page
-        .new_name()
-        .map(|_| dialog(SAVE_AS, "Save scheme", 330.0));
-    let delete = page
-        .leaves()
-        .map(|_| WindowSpec::alert(DELETE, "Delete scheme?", WINDOW).icon("power"));
     let action = page.alarm().map(|alarm| {
         let title = match alarm {
             Alarm::Low => "Alarm action: low battery",
             Alarm::NearlyEmpty => "Alarm action: nearly empty",
         };
-        dialog(ACTION, title, 360.0)
+        WindowSpec::dialog(ACTION, title, WINDOW, 360.0).icon("power")
     });
-    save.into_iter().chain(delete).chain(action).collect()
+    action.into_iter().collect()
 }
 
 pub fn window(page: &Power, desk: &Desk) -> View {
-    if let Some(name) = page.new_name() {
-        return save_as(page, name, desk);
+    match page.alarm() {
+        Some(alarm) => action(page, alarm, desk),
+        None => View::new(),
     }
-    if let Some(alarm) = page.alarm() {
-        return action(page, alarm, desk);
-    }
-    let name = page.leaves().unwrap_or_default();
-    alert(
-        "settings.power.delete-scheme",
-        "question",
-        format!("Delete the scheme “{name}”?"),
-        "Only its name goes. This computer keeps the times and the speed that it has now.",
-        [
-            button("settings.power.delete.ok", "Delete").on_return(),
-            button("settings.power.cancel", "Cancel").on_escape(),
-        ],
-    )
-}
-
-fn save_as(page: &Power, name: &str, desk: &Desk) -> View {
-    let field = text_field(NAME, name)
-        .name("Save this power scheme as")
-        .first_focus()
-        .margins(4.0, 0.0, 0.0, 0.0);
-    let note = page.name_note(desk).map(|(bad, note)| {
-        let note = match bad {
-            true => warning("settings.power.name.note", &note),
-            false => words("settings.power.name.note", note).soft(),
-        };
-        note.margins(6.0, 0.0, 0.0, 0.0)
-    });
-    let content = [text("Save this power scheme as:"), field]
-        .into_iter()
-        .chain(note);
-    dialog(
-        "power",
-        content,
-        [
-            button("settings.power.save", "Save")
-                .enabled(!name.trim().is_empty())
-                .on_return(),
-            button("settings.power.cancel", "Cancel").on_escape(),
-        ],
-    )
 }
 
 fn action(page: &Power, alarm: Alarm, desk: &Desk) -> View {
@@ -500,13 +454,7 @@ pub fn event(page: &mut Power, event: &Event, desk: &Desk, cx: &mut Cx<Msg>) {
     let id = event.id.as_str();
     match (id, &event.what) {
         ("", What::Close | What::Cancel) if event.window != "power" => page.close_window(),
-        ("settings.power.cancel" | "settings.power.close", What::Activate) => page.close_window(),
-        (SCHEME, What::Change(Value::Choice(at))) => page.choose_scheme(*at, desk, cx),
-        (SAVE, What::Activate) => page.ask_for_name(desk),
-        (NAME, What::Change(Value::Text(name))) => page.type_name(name.clone()),
-        (NAME, What::Submit) | ("settings.power.save", What::Activate) => page.save_as(desk, cx),
-        (REMOVE, What::Activate) => page.ask_to_delete(desk),
-        ("settings.power.delete.ok", What::Activate) => page.delete(desk, cx),
+        ("settings.power.close", What::Activate) => page.close_window(),
         (EACH, What::Change(Value::Bool(on))) => page.each = *on,
         (LIMIT, What::Change(Value::Bool(on))) => page.set_stops_charging(*on, desk, cx),
         (FULLY, What::Activate) => page.charge_fully(!page.charges_fully(), cx),
@@ -533,7 +481,20 @@ pub fn event(page: &mut Power, event: &Event, desk: &Desk, cx: &mut Cx<Msg>) {
                 return;
             };
             if let What::Change(Value::Choice(at)) = what {
-                value_chosen(page, id, *at, desk, cx);
+                time_chosen(page, id, *at, desk, cx);
+            }
+            if let (Some((list, mode)), What::Change(Value::Bool(true))) =
+                (id.split_once('.'), what)
+            {
+                let when = match list {
+                    "mode" => Some(When::PluggedIn),
+                    "mode-on-battery" => Some(When::OnBattery),
+                    _ => None,
+                };
+                let mode = PowerMode::ALL.into_iter().find(|one| one.name() == mode);
+                if let (Some(when), Some(mode)) = (when, mode) {
+                    page.change(when, New::Mode(mode), desk, cx);
+                }
             }
             let alarm = Alarm::ALL.into_iter().find_map(|alarm| {
                 let rest = id.strip_prefix(alarm.id())?.strip_prefix('.')?;
@@ -552,8 +513,7 @@ pub fn event(page: &mut Power, event: &Event, desk: &Desk, cx: &mut Cx<Msg>) {
     }
 }
 
-/// A line of the scheme has another value.
-fn value_chosen(page: &mut Power, id: &str, at: usize, desk: &Desk, cx: &mut Cx<Msg>) {
+fn time_chosen(page: &mut Power, id: &str, at: usize, desk: &Desk, cx: &mut Cx<Msg>) {
     let (what, when) = match id.strip_suffix(ON_BATTERY) {
         Some(what) => (what, When::OnBattery),
         None => (id, When::PluggedIn),
@@ -565,7 +525,6 @@ fn value_chosen(page: &mut Power, id: &str, at: usize, desk: &Desk, cx: &mut Cx<
     let new = match what {
         "displays-off" => time(now.displays_off).map(New::DisplaysOff),
         "sleep" => time(now.sleep).map(New::Sleep),
-        "speed" => page.speeds(now.speed).get(at).copied().map(New::Speed),
         _ => None,
     };
     if let Some(new) = new {

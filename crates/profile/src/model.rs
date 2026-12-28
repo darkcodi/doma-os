@@ -32,10 +32,7 @@ pub struct Setup {
     pub power: Power,
     #[serde(default)]
     pub power_on_battery: PowerOnBattery,
-    /// Named sets of times and speeds of the owner, see [`schemes`](crate::schemes). One with the name of a scheme that comes with
-    /// Doma takes its place.
-    #[serde(default)]
-    pub power_schemes: BTreeMap<String, PowerScheme>,
+
     #[serde(default)]
     pub mouse: crate::Mouse,
     #[serde(default)]
@@ -404,7 +401,7 @@ impl Scene {
 pub struct Power {
     /// Never [`PowerAction::Ask`]: nobody sees a question behind a closed lid.
     pub lid: PowerAction,
-    pub speed: Speed,
+    pub mode: PowerMode,
     pub power_button: PowerAction,
     pub moon_key: PowerAction,
     /// A balloon says that the battery is low.
@@ -421,7 +418,7 @@ impl Default for Power {
     fn default() -> Self {
         Power {
             lid: PowerAction::Sleep,
-            speed: Speed::AsNeeded,
+            mode: PowerMode::Balanced,
             power_button: PowerAction::Ask,
             moon_key: PowerAction::Sleep,
             low_battery: Percent::At(10),
@@ -439,7 +436,7 @@ impl Default for Power {
 #[serde(rename_all = "kebab-case", deny_unknown_fields, default)]
 pub struct PowerOnBattery {
     pub lid: PowerAction,
-    pub speed: Speed,
+    pub mode: PowerMode,
     /// The display is a little darker than somebody has set it.
     pub darker: bool,
 }
@@ -448,7 +445,7 @@ impl Default for PowerOnBattery {
     fn default() -> Self {
         PowerOnBattery {
             lid: PowerAction::Sleep,
-            speed: Speed::SavePower,
+            mode: PowerMode::PowerSaver,
             darker: true,
         }
     }
@@ -501,42 +498,38 @@ impl PowerAction {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-pub enum Speed {
-    /// Fast when there is something to do.
-    AsNeeded,
+pub enum PowerMode {
     /// Big jobs take longer.
-    SavePower,
+    PowerSaver,
+    /// Fast when there is something to do.
+    Balanced,
     /// Not every computer has it.
-    Full,
+    Performance,
 }
 
-impl Speed {
-    pub const ALL: [Speed; 3] = [Speed::AsNeeded, Speed::SavePower, Speed::Full];
+impl PowerMode {
+    pub const ALL: [PowerMode; 3] = [
+        PowerMode::PowerSaver,
+        PowerMode::Balanced,
+        PowerMode::Performance,
+    ];
+
+    /// As in a profile, in the IDs of controls and on the bus.
+    pub fn name(self) -> &'static str {
+        match self {
+            PowerMode::PowerSaver => "power-saver",
+            PowerMode::Balanced => "balanced",
+            PowerMode::Performance => "performance",
+        }
+    }
 
     pub fn title(self) -> &'static str {
         match self {
-            Speed::AsNeeded => "As needed",
-            Speed::SavePower => "Save power",
-            Speed::Full => "Full speed",
+            PowerMode::PowerSaver => "Power saver",
+            PowerMode::Balanced => "Balanced",
+            PowerMode::Performance => "Performance",
         }
     }
-}
-
-/// A named set of the values that Power Schemes shows. **It is never in force itself:** choosing one writes its values to
-/// `away`, `away-on-battery`, `power` and `power-on-battery`. So nothing can say something else than what counts.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case", deny_unknown_fields)]
-pub struct PowerScheme {
-    pub plugged_in: SchemeValues,
-    pub on_battery: SchemeValues,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case", deny_unknown_fields)]
-pub struct SchemeValues {
-    pub displays_off: Minutes,
-    pub sleep: Minutes,
-    pub speed: Speed,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]

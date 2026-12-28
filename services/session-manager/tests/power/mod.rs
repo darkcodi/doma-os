@@ -1,9 +1,9 @@
-//! The battery, the lid, the keys for power and the speed, with made-up services.
+//! The battery, the lid, the keys for power and the power mode, with made-up services.
 
 use crate::stage::{Heard, Stage};
 use crate::{EARLY, LATE};
 use doma_bus::types::{BatteryLevel, BatteryWarning, PowerNow};
-use doma_profile::{PowerAction, Speed};
+use doma_profile::{PowerAction, PowerMode};
 use futures_util::StreamExt;
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -149,7 +149,7 @@ async fn a_battery_that_is_nearly_empty_asks_and_stops_when_it_is_plugged_in() {
     stage.plug(false).await;
     signed_in(&mut stage, json!({"power": {}, "power-on-battery": {}})).await;
     until(&stage, "it saves power", |now| {
-        now.speed == Some(Speed::SavePower)
+        now.mode == Some(PowerMode::PowerSaver)
     })
     .await;
     stage.battery(10.0).await;
@@ -194,7 +194,7 @@ async fn a_battery_that_is_nearly_empty_asks_and_stops_when_it_is_plugged_in() {
     assert_eq!(stage.manager_from(), "b");
     stage.battery(4.0).await;
     until(&stage, "it is still answered", |now| {
-        now.speed.is_some() && answered(now)
+        now.mode.is_some() && answered(now)
     })
     .await;
 }
@@ -215,23 +215,28 @@ async fn without_an_answer_the_computer_sleeps_whoever_objects() {
 }
 
 #[tokio::test]
-async fn power_is_saved_and_a_battery_charged_fully_when_somebody_asks() {
+async fn a_mode_is_chosen_for_now_and_a_battery_charged_fully_when_somebody_asks() {
     let mut stage = Stage::new().await;
     let setup = json!({"power": {"stop-charging-at-80": true}});
     signed_in(&mut stage, setup).await;
     assert_eq!(stage.wait("upower", "limit").await.data, true);
     let session = stage.session().await;
-    let there = until(&stage, "the speeds are known", |now| now.speed.is_some()).await;
-    assert_eq!(there.speeds, [Speed::AsNeeded, Speed::SavePower]);
+    let there = until(&stage, "the modes are known", |now| now.mode.is_some()).await;
+    assert_eq!(there.modes, [PowerMode::PowerSaver, PowerMode::Balanced]);
 
-    session.save_power(true).await.unwrap();
-    assert_eq!(stage.wait("speeds", "runs").await.data, "power-saver");
+    session.choose_power_mode("power-saver").await.unwrap();
+    assert_eq!(stage.wait("modes", "runs").await.data, "power-saver");
     until(&stage, "it saves power", |now| {
-        now.saving && now.speed == Some(Speed::SavePower)
+        now.for_now == Some(PowerMode::PowerSaver) && now.mode == now.for_now
     })
     .await;
-    session.save_power(false).await.unwrap();
-    assert_eq!(stage.wait("speeds", "runs").await.data, "balanced");
+    assert!(session.choose_power_mode("performance").await.is_err());
+    session.choose_power_mode("balanced").await.unwrap();
+    assert_eq!(stage.wait("modes", "runs").await.data, "balanced");
+    until(&stage, "the profile counts again", |now| {
+        now.for_now.is_none()
+    })
+    .await;
 
     session.charge_fully(true).await.unwrap();
     assert_eq!(stage.wait("upower", "limit").await.data, false);
@@ -281,7 +286,7 @@ async fn a_computer_that_cant_says_so() {
     let mut stage = Stage::new().await;
     stage.has_no_battery();
     signed_in(&mut stage, json!({"power": {"stop-charging-at-80": true}})).await;
-    until(&stage, "the speeds are known", |now| now.speed.is_some()).await;
+    until(&stage, "the modes are known", |now| now.mode.is_some()).await;
     let session = stage.session().await;
     let refused = session.charge_fully(true).await.unwrap_err().to_string();
     assert!(refused.contains("can't stop charging early"), "{refused}");

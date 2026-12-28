@@ -199,7 +199,7 @@ impl System {
             Wish::Output(id) | Wish::Input(id) => self.sound.choose(&id).await,
             Wish::Tailscale(on) => self.tailscale.set_connected(on).await,
             Wish::Exit(id) => self.tailscale.set_exit(id.as_deref()).await,
-            Wish::SavePower(on) => self.power_control()?.save_power(on).await,
+            Wish::Mode(mode) => self.power_control()?.choose_mode(mode).await,
             Wish::StayOn => self.power_control()?.stay_on().await,
             Wish::ClosedLid(on) => {
                 let control = self.power_control()?;

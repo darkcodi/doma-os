@@ -35,8 +35,7 @@ use doma_bus::types::BatteryLevel;
 use doma_platform::backlight::{Backlight, SystemBacklight};
 use doma_platform::plugs::{Plug, Plugs};
 use doma_platform::power::{
-    FakePower, FakeSpeeds, Power as Batteries, PowerProfiles, PowerState, SpeedState, Speeds,
-    UPower,
+    FakeModes, FakePower, ModeState, Modes, Power as Batteries, PowerProfiles, PowerState, UPower,
 };
 use doma_platform::sound::Playing;
 use doma_profile::{PowerAction, SoundEvent};
@@ -135,10 +134,10 @@ enum News {
     Plays(bool),
     /// What can be asked for something about power. What they say comes after it.
     Batteries(Arc<dyn Batteries>),
-    Speeds(Arc<dyn Speeds>),
+    Modes(Arc<dyn Modes>),
     Backlight(Arc<dyn Backlight>),
     PowerIs(PowerState),
-    SpeedsAre(SpeedState),
+    ModesAre(ModeState),
     /// The computer has refused what somebody asked for.
     Refused(Ask),
     Setup {
@@ -298,7 +297,7 @@ struct Session {
     warned: Option<BatteryLevel>,
     power: Power,
     batteries: Option<Arc<dyn Batteries>>,
-    speeds: Option<Arc<dyn Speeds>>,
+    modes: Option<Arc<dyn Modes>>,
     darker: Option<Darker>,
     /// What another session manager has done to the display.
     darkened: crate::darker::Darkened,
@@ -601,7 +600,7 @@ async fn session(
     } else if is_virtual {
         // What a virtual screen pretends to be. Its brightness is nobody's business.
         follow_batteries(Arc::new(FakePower::pretend()), &news);
-        follow_speeds(Arc::new(FakeSpeeds::pretend()), &news);
+        follow_modes(Arc::new(FakeModes::pretend()), &news);
     }
     let mut power = Power::go_on(before.power, Instant::now(), today());
     power.set_wishes(setup.power.clone(), Instant::now());
@@ -681,7 +680,7 @@ async fn session(
         warned,
         power,
         batteries: None,
-        speeds: None,
+        modes: None,
         darker: None,
         darkened: before.darkened,
         lid,
@@ -812,7 +811,7 @@ async fn find_power(session: Option<String>, news: mpsc::UnboundedSender<News>) 
     };
     tokio::join!(
         async { follow_batteries(Arc::new(UPower::start(&bus).await), &news) },
-        async { follow_speeds(Arc::new(PowerProfiles::start(&bus).await), &news) },
+        async { follow_modes(Arc::new(PowerProfiles::start(&bus).await), &news) },
         async {
             let light = SystemBacklight::start(&bus, session.as_deref()).await;
             let _ = news.send(News::Backlight(Arc::new(light)));
@@ -837,10 +836,10 @@ fn follow_batteries(batteries: Arc<dyn Batteries>, news: &mpsc::UnboundedSender<
     follow(state, news, News::PowerIs);
 }
 
-fn follow_speeds(speeds: Arc<dyn Speeds>, news: &mpsc::UnboundedSender<News>) {
-    let state = speeds.state();
-    let _ = news.send(News::Speeds(speeds));
-    follow(state, news, News::SpeedsAre);
+fn follow_modes(modes: Arc<dyn Modes>, news: &mpsc::UnboundedSender<News>) {
+    let state = modes.state();
+    let _ = news.send(News::Modes(modes));
+    follow(state, news, News::ModesAre);
 }
 
 /// Reports what is there now, and every change.
@@ -2260,9 +2259,9 @@ impl Session {
                         self.order_from_computer(ask, asker.take());
                     }
                 }
-                Order::Run(speed) => {
-                    if let Some(speeds) = self.speeds.clone() {
-                        let ask = async move { speeds.choose(speed).await };
+                Order::Run(mode) => {
+                    if let Some(modes) = self.modes.clone() {
+                        let ask = async move { modes.choose(mode).await };
                         self.order_from_computer(ask, asker.take());
                     }
                 }
@@ -2451,7 +2450,7 @@ impl Session {
                 self.send_awake();
             }
             News::Batteries(batteries) => self.batteries = Some(batteries),
-            News::Speeds(speeds) => self.speeds = Some(speeds),
+            News::Modes(modes) => self.modes = Some(modes),
             News::Backlight(light) => {
                 self.darker = Some(Darker::start(light, self.darkened.take()));
             }
@@ -2463,7 +2462,7 @@ impl Session {
                     self.send_away();
                 }
             }
-            News::SpeedsAre(speeds) => self.power.speeds_are(speeds),
+            News::ModesAre(modes) => self.power.modes_are(modes),
             News::Refused(ask) => self.power.take_back(ask),
             News::ProfileChanged { ours } => {
                 // A profile that has just been created is new as a whole.

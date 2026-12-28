@@ -14,7 +14,7 @@ use doma_platform::power::{FakePower, PowerControl, SessionPower};
 use doma_platform::region::FakeRegion;
 use doma_platform::sound::FakeSound;
 use doma_platform::tailscale::FakeTailscale;
-use doma_profile::{Activation, Difference, PowerAction, Speed};
+use doma_profile::{Activation, Difference, PowerAction, PowerMode};
 use doma_taskbar::engine::{self, System};
 use doma_taskbar::installed::Places;
 use doma_taskbar::model::changes::Changes;
@@ -627,8 +627,13 @@ impl Manager {
         serde_json::to_string(&*self.now.lock().unwrap()).unwrap()
     }
 
-    async fn save_power(&self, on: bool, #[zbus(signal_emitter)] emitter: SignalEmitter<'_>) {
-        self.now.lock().unwrap().saving = on;
+    async fn choose_power_mode(
+        &self,
+        mode: String,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+    ) {
+        let mode = PowerMode::ALL.into_iter().find(|one| one.name() == mode);
+        self.now.lock().unwrap().mode = mode;
         Manager::power_changed(&emitter).await.unwrap();
     }
 
@@ -660,7 +665,7 @@ async fn what_the_session_manager_says_about_power_is_shown_and_answered() {
         })
     };
     *manager.now.lock().unwrap() = PowerNow {
-        speeds: vec![Speed::AsNeeded, Speed::SavePower],
+        modes: PowerMode::ALL.into(),
         warning: warning(BatteryLevel::Low, PowerAction::Nothing),
         ..PowerNow::default()
     };
@@ -673,17 +678,18 @@ async fn what_the_session_manager_says_about_power_is_shown_and_answered() {
     connection.request_name("os.doma.Session").await.unwrap();
 
     let mut running = Running::start(Some(&bus)).await;
-    let saving = |bar: &Taskbar| bar.system().power.saving;
+    let saves = Some(PowerMode::PowerSaver);
+    let saving = |bar: &Taskbar| bar.system().power.mode == saves;
     running.until(|bar| bar.warned() == Some(1)).await;
     assert_eq!(
         notices.wait().await,
         "Battery battery-empty The battery is low: 62%: About 3:10 hours are left. Plug this computer in soon."
     );
-    running.act(Act::Wish(Wish::SavePower(true)));
+    running.act(Act::Wish(Wish::Mode(PowerMode::PowerSaver)));
     assert!(saving(&running.bar), "at once");
     let on = manager.now.clone();
     running
-        .until(|bar| saving(bar) && on.lock().unwrap().saving)
+        .until(|bar| saving(bar) && on.lock().unwrap().mode == saves)
         .await;
 
     // Now it is urgent, so the balloon goes and the message comes.

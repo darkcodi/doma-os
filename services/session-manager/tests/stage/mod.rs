@@ -89,7 +89,7 @@ pub struct World {
     /// See [`Stage::battery`].
     pub percent: Arc<Mutex<f64>>,
     /// How fast the computer is, in the words of power-profiles-daemon.
-    pub speed: Arc<Mutex<String>>,
+    pub mode: Arc<Mutex<String>>,
 }
 
 pub const PARTS: &[&str] = &[
@@ -152,7 +152,7 @@ impl Stage {
 
         let world = World::default();
         *world.percent.lock().unwrap() = 80.0;
-        *world.speed.lock().unwrap() = "balanced".into();
+        *world.mode.lock().unwrap() = "balanced".into();
         let bus = zbus::connection::Builder::address(address.as_str())
             .serve_at(
                 "/org/freedesktop/systemd1",
@@ -911,13 +911,13 @@ struct Profiles {
 impl Profiles {
     #[zbus(property)]
     fn active_profile(&self) -> String {
-        self.world.speed.lock().unwrap().clone()
+        self.world.mode.lock().unwrap().clone()
     }
 
     #[zbus(property)]
     fn set_active_profile(&self, name: String) {
-        report(&self.tell, "speeds", "runs", json!(name));
-        *self.world.speed.lock().unwrap() = name;
+        report(&self.tell, "modes", "runs", json!(name));
+        *self.world.mode.lock().unwrap() = name;
     }
 
     #[zbus(property)]

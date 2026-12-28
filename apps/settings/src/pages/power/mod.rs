@@ -1,6 +1,6 @@
-//! Power Options, as in Windows 2000: the power schemes, the alarms, the power meter, and what lid and buttons do.
+//! Power Options, after Windows 2000: the power mode and the times, the alarms, the power meter, and what lid and buttons do.
 //!
-//! What counts is in the profile, and every click changes it at once. A [scheme](doma_profile::SCHEMES) only lends its values.
+//! What counts is in the profile, and every click changes it at once.
 //! What the batteries say comes from UPower, and what counts for the moment from the session manager. A computer without a
 //! battery or a lid has nothing about them here.
 
@@ -13,27 +13,23 @@ use crate::service::Fault;
 use crate::view;
 use doma_bus::types::{PowerNow, StaysAwake};
 use doma_platform::power::{Battery, PowerControl, PowerState};
-use doma_profile::{
-    Change, Computers, Minutes, NamedScheme, Percent, PowerAction, SCHEMES, SchemeValues, Setup,
-    Speed,
-};
+use doma_profile::{Change, Minutes, Percent, PowerAction, PowerMode, Setup};
 use doma_toolkit::{Event, View, ViewCx, WindowSpec};
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::sync::Arc;
+use std::time::Duration;
 
 pub use words::{Alarmed, OneShown};
 
 /// The tabs. Without a battery, only the first and the last one are there, and a number that is too large leads to the last.
-pub const SCHEMES_TAB: usize = 0;
+pub const MODE_TAB: usize = 0;
 pub const ALARMS_TAB: usize = 1;
 pub const METER_TAB: usize = 2;
 pub const ADVANCED_TAB: usize = 3;
-const TABS: [&str; 4] = ["Power Schemes", "Alarms", "Power Meter", "Advanced"];
+const TABS: [&str; 4] = ["Power Mode", "Alarms", "Power Meter", "Advanced"];
 
-/// The windows of the page.
-pub const SAVE_AS: &str = "power.save-as";
-pub const DELETE: &str = "power.delete";
+/// The window of the page.
 pub const ACTION: &str = "power.alarm-action";
 
 /// After how long something can happen. One that isn't among them, from the command or another computer, joins them.
@@ -53,25 +49,33 @@ const TIMES: [Minutes; 13] = [
     Minutes::Never,
 ];
 
+/// How long the session manager has to say what it knows, before the page goes on without it.
+const TO_ANSWER: Duration = Duration::from_millis(500);
+
 /// Below that, no alarm ever comes: at 2% the system turns the computer off, see `nix/modules/power.nix`.
 const LEAST: u8 = 3;
 
-/// What schemes that come with Doma are called on a computer without a battery. The profile has one name for each.
-const WITHOUT_BATTERY: [(&str, &str); 2] = [("Laptop", "Normal"), ("Battery saver", "Power saver")];
-
-/// The two columns of a scheme.
+/// The two columns of the first tab.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum When {
     PluggedIn,
     OnBattery,
 }
 
-/// One line of a scheme, with its new value.
+/// What counts in one of them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Values {
+    pub mode: PowerMode,
+    pub displays_off: Minutes,
+    pub sleep: Minutes,
+}
+
+/// One of these with its new value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum New {
+    Mode(PowerMode),
     DisplaysOff(Minutes),
     Sleep(Minutes),
-    Speed(Speed),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -123,16 +127,6 @@ impl Alarm {
     }
 }
 
-/// What the page has open.
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum Open {
-    /// The name for a scheme, as far as it is typed.
-    SaveAs(String),
-    /// Whether to delete the scheme with this name.
-    Delete(String),
-    Action(Alarm),
-}
-
 /// Whoever knows about power on this computer.
 pub struct Parts {
     power: Arc<dyn doma_platform::power::Power>,
@@ -146,8 +140,6 @@ pub enum Msg {
     Now(PowerNow),
     /// Charging fully or staying awake was asked for.
     Asked(Result<(), String>),
-    /// A scheme was kept under a name of its own.
-    Saved(String, Result<(), Fault>),
 }
 
 pub struct Power {
@@ -162,13 +154,10 @@ pub struct Power {
     known: bool,
     has_battery: bool,
     has_lid: bool,
-    /// The scheme that was chosen last. Several can have the same values.
-    chosen: Option<String>,
     /// **Show each battery**.
     pub each: bool,
-    open: Option<Open>,
-    /// Why the scheme isn't saved.
-    refused: Option<String>,
+    /// The alarm whose window is open.
+    open: Option<Alarm>,
     /// The alarm whose slider moves right now.
     moves: Option<(Alarm, u8)>,
     /// Where the sliders were before their alarms were switched off.
@@ -188,10 +177,8 @@ impl Power {
             known: false,
             has_battery: true,
             has_lid: true,
-            chosen: None,
             each: true,
             open: None,
-            refused: None,
             moves: None,
             before: [None; 2],
         }
@@ -211,42 +198,19 @@ impl Power {
         self.state.battery.as_ref()
     }
 
-    pub fn schemes(&self, desk: &Desk) -> Vec<NamedScheme> {
-        desk.setup().map_or_else(Vec::new, doma_profile::schemes)
-    }
-
-    /// The scheme whose values count, or `None` if somebody has set others.
-    pub fn scheme(&self, desk: &Desk) -> Option<NamedScheme> {
-        doma_profile::scheme_in_force(desk.setup()?, self.chosen.as_deref())
-    }
-
-    /// What it is called in the window.
-    pub fn title(&self, scheme: &NamedScheme) -> String {
-        let here = WITHOUT_BATTERY
-            .iter()
-            .find(|(name, _)| !self.has_battery && scheme.comes_with_doma && *name == scheme.name);
-        here.map_or_else(|| scheme.name.clone(), |(_, title)| (*title).to_owned())
-    }
-
-    /// The other way round, for a name that somebody types.
-    fn name_of(&self, typed: &str) -> String {
-        let here = WITHOUT_BATTERY
-            .iter()
-            .find(|(_, title)| !self.has_battery && *title == typed);
-        here.map_or(typed, |(name, _)| name).to_owned()
-    }
-
-    /// Those that come with Doma stay.
-    pub fn can_delete(&self, desk: &Desk) -> bool {
-        self.scheme(desk)
-            .is_some_and(|scheme| !scheme.comes_with_doma)
-    }
-
-    pub fn values(&self, when: When, desk: &Desk) -> Option<SchemeValues> {
-        let values = doma_profile::values_in_force(desk.setup()?);
+    pub fn values(&self, when: When, desk: &Desk) -> Option<Values> {
+        let setup = desk.setup()?;
         Some(match when {
-            When::PluggedIn => values.plugged_in,
-            When::OnBattery => values.on_battery,
+            When::PluggedIn => Values {
+                mode: setup.power.mode,
+                displays_off: setup.away.displays_off,
+                sleep: setup.away.sleep,
+            },
+            When::OnBattery => Values {
+                mode: setup.power_on_battery.mode,
+                displays_off: setup.away_on_battery.displays_off,
+                sleep: setup.away_on_battery.sleep,
+            },
         })
     }
 
@@ -264,13 +228,35 @@ impl Power {
         times
     }
 
-    /// The speeds that this computer has. If there is nothing to choose, none.
-    pub fn speeds(&self, now: Speed) -> Vec<Speed> {
-        if self.now.speeds.len() < 2 {
-            return Vec::new();
+    /// Whether this computer has a mode. As long as nobody has said so, it does.
+    pub fn has_mode(&self, mode: PowerMode) -> bool {
+        self.parts.is_none() || self.now.modes.contains(&mode)
+    }
+
+    /// Why a mode can't be chosen, or why another one counts than the marked one.
+    pub fn mode_note(&self) -> Option<String> {
+        self.parts.as_ref()?;
+        let is_missing = |mode: &PowerMode| !self.now.modes.contains(mode);
+        let missing: Vec<&str> = PowerMode::ALL
+            .into_iter()
+            .filter(is_missing)
+            .map(PowerMode::title)
+            .collect();
+        if missing.len() == PowerMode::ALL.len() {
+            return Some(
+                "This computer always runs the same way, so there is no mode to choose.".into(),
+            );
         }
-        let has = |speed: &Speed| self.now.speeds.contains(speed) || *speed == now;
-        Speed::ALL.into_iter().filter(has).collect()
+        if !missing.is_empty() {
+            return Some(format!(
+                "This computer has no mode {}.",
+                missing.join(" and no mode ")
+            ));
+        }
+        let mode = self.now.for_now?.title();
+        Some(format!(
+            "{mode} counts until you sign out. It was chosen in the taskbar."
+        ))
     }
 
     /// Whether an alarm is on, and at how many percent. If it is off, the slider stays where it was.
@@ -289,10 +275,7 @@ impl Power {
 
     /// The alarm whose window is open.
     pub fn alarm(&self) -> Option<Alarm> {
-        match self.open {
-            Some(Open::Action(alarm)) => Some(alarm),
-            _ => None,
-        }
+        self.open
     }
 
     pub fn action(&self, alarm: Alarm, desk: &Desk) -> Option<PowerAction> {
@@ -312,7 +295,7 @@ impl Power {
         self.now.charging_fully
     }
 
-    /// Whether **Stay awake** is on, and until when. The times of the schemes don't count meanwhile.
+    /// Whether **Stay awake** is on, and until when. The times of the profile don't count meanwhile.
     pub fn awake(&self) -> Option<StaysAwake> {
         self.now.awake
     }
@@ -330,36 +313,6 @@ impl Power {
         Some((setup.power.lid, setup.power_on_battery.lid))
     }
 
-    /// The name that is being typed for a scheme.
-    pub fn new_name(&self) -> Option<&str> {
-        match &self.open {
-            Some(Open::SaveAs(name)) => Some(name),
-            _ => None,
-        }
-    }
-
-    /// Why it isn't saved, or that it takes the place of another one.
-    pub fn name_note(&self, desk: &Desk) -> Option<(bool, String)> {
-        if let Some(why) = &self.refused {
-            return Some((true, why.clone()));
-        }
-        let name = self.new_name()?.trim();
-        let known = self.name_of(name);
-        let same = self.schemes(desk).into_iter().any(|one| one.name == known);
-        same.then(|| {
-            let words = format!("There is a scheme “{name}” already. This one takes its place.");
-            (false, words)
-        })
-    }
-
-    /// The scheme that is about to be deleted.
-    pub fn leaves(&self) -> Option<&str> {
-        match &self.open {
-            Some(Open::Delete(name)) => Some(name),
-            _ => None,
-        }
-    }
-
     // What a person does.
 
     /// All of these settings belong to one computer.
@@ -371,116 +324,25 @@ impl Power {
         }
     }
 
-    pub fn choose_scheme(&mut self, at: usize, desk: &Desk, cx: &mut Cx<Msg>) {
-        if let Some(scheme) = self.schemes(desk).into_iter().nth(at) {
-            cx.apply(doma_profile::choose(
-                &scheme.scheme,
-                &desk.reach(Reach::Here),
-            ));
-            self.chosen = Some(scheme.name);
-        }
-    }
-
-    /// Changes a value. It belongs to the scheme that shows, if one does.
     pub fn change(&mut self, when: When, new: New, desk: &Desk, cx: &mut Cx<Msg>) {
-        let Some(setup) = desk.setup() else { return };
-        let before = doma_profile::values_in_force(setup);
-        let mut values = before;
-        let column = match when {
-            When::PluggedIn => &mut values.plugged_in,
-            When::OnBattery => &mut values.on_battery,
-        };
-        match new {
-            New::DisplaysOff(minutes) => column.displays_off = minutes,
-            New::Sleep(minutes) => column.sleep = minutes,
-            New::Speed(speed) => column.speed = speed,
-        }
-        if values == before {
+        let Some(before) = self.values(when, desk) else {
             return;
-        }
+        };
         let (away, power) = match when {
             When::PluggedIn => ("away", "power"),
             When::OnBattery => ("away-on-battery", "power-on-battery"),
         };
-        let mut changes = vec![match new {
-            New::DisplaysOff(minutes) => Self::set(&format!("{away}.displays-off"), minutes, desk),
-            New::Sleep(minutes) => Self::set(&format!("{away}.sleep"), minutes, desk),
-            New::Speed(speed) => Self::set(&format!("{power}.speed"), speed, desk),
-        }];
-        if let Some(scheme) = self.scheme(desk) {
-            // Only here, as the time itself. The other computers would have a name for their times that means others.
-            let (name, here) = (&scheme.name, desk.reach(Reach::Here));
-            let is_here = !desk.several() || Self::is_only_here(name, desk);
-            let first = SCHEMES.iter().find(|(first, _)| first == name);
-            changes.extend(match first {
-                Some((_, first)) if *first == values && !scheme.is_own => None,
-                // As it came with Doma, so the profile needs to say nothing about it.
-                Some((_, first)) if *first == values && is_here => {
-                    Some(doma_profile::delete_scheme(name, here))
-                }
-                _ => Some(doma_profile::save_scheme(name, &values, here)),
-            });
-            // Another one may have the same values now.
-            self.chosen = Some(scheme.name);
-        }
-        cx.apply(changes);
-    }
-
-    pub fn ask_for_name(&mut self, desk: &Desk) {
-        let scheme = self.scheme(desk).filter(|scheme| !scheme.comes_with_doma);
-        self.refused = None;
-        self.open = Some(Open::SaveAs(
-            scheme.map_or_else(String::new, |scheme| scheme.name),
-        ));
-    }
-
-    pub fn type_name(&mut self, name: String) {
-        self.refused = None;
-        if let Some(Open::SaveAs(typed)) = &mut self.open {
-            *typed = name;
-        }
-    }
-
-    /// Whether this computer has values of its own for a scheme.
-    fn is_only_here(name: &str, desk: &Desk) -> bool {
-        desk.is_own(&format!("power-schemes.{name}"))
-    }
-
-    /// Takes them away, so that what is next is for all computers.
-    fn same_as_others(name: &str, desk: &Desk) -> Option<Change> {
-        Self::is_only_here(name, desk)
-            .then(|| doma_profile::delete_scheme(name, desk.reach(Reach::Here)))
-    }
-
-    /// Keeps what counts now under the name that was typed, for all computers.
-    pub fn save_as(&mut self, desk: &Desk, cx: &mut Cx<Msg>) {
-        let name = self.name_of(self.new_name().unwrap_or_default().trim());
-        let Some(setup) = desk.setup().filter(|_| !name.is_empty()) else {
-            return;
+        let (key, value, is_new) = match new {
+            New::Mode(mode) => (format!("{power}.mode"), json!(mode), mode != before.mode),
+            New::DisplaysOff(time) => (
+                format!("{away}.displays-off"),
+                time.into(),
+                time != before.displays_off,
+            ),
+            New::Sleep(time) => (format!("{away}.sleep"), time.into(), time != before.sleep),
         };
-        let values = doma_profile::values_in_force(setup);
-        let save = doma_profile::save_scheme(&name, &values, Computers::All);
-        let changes = Self::same_as_others(&name, desk).into_iter().chain([save]);
-        cx.apply_then(changes.collect(), move |result| {
-            Msg::Saved(name.clone(), result)
-        });
-    }
-
-    pub fn ask_to_delete(&mut self, desk: &Desk) {
-        if self.can_delete(desk) {
-            self.open = self.scheme(desk).map(|scheme| Open::Delete(scheme.name));
-        }
-    }
-
-    /// Only its name goes. What counts on this computer stays as it is.
-    pub fn delete(&mut self, desk: &Desk, cx: &mut Cx<Msg>) {
-        if let Some(Open::Delete(name)) = self.open.take() {
-            let delete = doma_profile::delete_scheme(&name, Computers::All);
-            let changes = Self::same_as_others(&name, desk)
-                .into_iter()
-                .chain([delete]);
-            cx.apply(changes.collect());
-            self.chosen = None;
+        if is_new {
+            cx.apply(vec![Self::set(&key, value, desk)]);
         }
     }
 
@@ -514,7 +376,7 @@ impl Power {
     }
 
     pub fn show_action(&mut self, alarm: Alarm) {
-        self.open = Some(Open::Action(alarm));
+        self.open = Some(alarm);
     }
 
     pub fn set_action(&mut self, action: PowerAction, desk: &Desk, cx: &mut Cx<Msg>) {
@@ -525,7 +387,6 @@ impl Power {
 
     pub fn close_window(&mut self) {
         self.open = None;
-        self.refused = None;
     }
 
     pub fn set_stops_charging(&mut self, on: bool, desk: &Desk, cx: &mut Cx<Msg>) {
@@ -582,10 +443,15 @@ impl Power {
                 let control = self.system.power_control();
                 cx.ask(async move {
                     let (power, control) = tokio::join!(power, control);
-                    Msg::Ready(power.map(|power| Parts {
-                        power,
-                        control: control.ok(),
-                    }))
+                    let control = control.ok();
+                    // The desktop answers at once. Only if it has nothing to say, there is nothing to wait for, and until then the
+                    // window would say for a moment that there are no modes.
+                    if let Some(control) = &control {
+                        let mut now = control.state();
+                        let says = now.wait_for(|now| *now != PowerNow::default());
+                        let _ = tokio::time::timeout(TO_ANSWER, says).await;
+                    }
+                    Msg::Ready(power.map(|power| Parts { power, control }))
                 });
             }
             return;
@@ -662,19 +528,16 @@ impl Page for Power {
             Msg::Now(now) => self.now = now,
             Msg::Asked(Ok(())) => {}
             Msg::Asked(Err(why)) => cx.report(Fault::new(why)),
-            Msg::Saved(name, Ok(())) => {
-                self.chosen = Some(name);
-                if self.new_name().is_some() {
-                    self.close_window();
-                }
-            }
-            Msg::Saved(_, Err(fault)) => self.refused = Some(fault.text),
         }
     }
 
-    fn go_to(&mut self, place: &str, _: &Desk, _: &mut Cx<Msg>) -> Option<String> {
+    fn go_to(&mut self, place: &str, desk: &Desk, _: &mut Cx<Msg>) -> Option<String> {
         let id = match place {
-            "scheme" | "awake" | "displays-off" | "sleep" | "power-button" | "moon-key" => place,
+            "mode" => {
+                let now = self.values(When::PluggedIn, desk)?.mode;
+                return Some(format!("settings.power.mode.{}", now.name()));
+            }
+            "awake" | "displays-off" | "sleep" | "power-button" | "moon-key" => place,
             "lid" if self.has_lid => place,
             "level" | "stop-charging" | "low" | "nearly-empty" if self.has_battery => match place {
                 "level" => "each",
@@ -691,7 +554,6 @@ impl Page for Power {
         json!({
             "battery": self.has_battery,
             "lid": self.has_lid,
-            "scheme": self.chosen,
             "each": self.each,
         })
     }
@@ -702,13 +564,12 @@ impl Page for Power {
             (self.has_battery, self.has_lid) = (was("battery"), was("lid"));
         }
         self.each = was("each");
-        self.chosen = saved["scheme"].as_str().map(str::to_owned);
     }
 
     fn tabs(&self, _: &Desk) -> &'static [&'static str] {
         match self.has_battery {
             true => &TABS,
-            false => &["Power Schemes", "Advanced"],
+            false => &["Power Mode", "Advanced"],
         }
     }
 
@@ -717,7 +578,7 @@ impl Page for Power {
             "lid" | "power-button" | "moon-key" | "darker" => ADVANCED_TAB,
             "level" | "stop-charging" if self.has_battery => METER_TAB,
             "low" | "nearly-empty" if self.has_battery => ALARMS_TAB,
-            _ => SCHEMES_TAB,
+            _ => MODE_TAB,
         }
     }
 

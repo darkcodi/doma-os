@@ -499,7 +499,8 @@ pub(crate) fn label(address: &Address) -> String {
         "sounds.volume" => "Volume of Doma's sounds",
         "power.lid" => "Lid closed",
         "power-on-battery.lid" => "Lid closed on battery",
-        "power-on-battery.speed" => "Speed on battery",
+        "power.mode" => "Power mode",
+        "power-on-battery.mode" => "Power mode on battery",
         "power.low-battery" => "Warning about a low battery",
         "power.when-low" => "Battery low",
         "power.nearly-empty" => "Warning about a battery that is nearly empty",
@@ -532,7 +533,7 @@ pub(crate) fn label(address: &Address) -> String {
         ("files" | "keep.folders", Some(path)) => path.into(),
         ("software.apps", Some(app)) => app_title(app),
         ("wifi", Some(name)) => format!("Wi-Fi {name}"),
-        ("power-schemes", Some(name)) => format!("Power scheme {name}"),
+
         ("start-menu", Some(app)) => format!("{app} in the Start menu"),
         ("open-with", Some(kind)) => format!("{} open with", files_called(kind)),
         ("display", Some(name)) => format!("Display {name}"),

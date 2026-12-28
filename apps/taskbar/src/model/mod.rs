@@ -1022,9 +1022,7 @@ impl Taskbar {
             Order::Open { app, .. } => format!("{} didn't open", self.apps.name_of(app)),
             Order::Lock => "The screen isn't locked".into(),
             Order::Sleep => "The computer didn't go to sleep".into(),
-            Order::System(Wish::SavePower(on)) => {
-                format!("Saving power couldn't be turned {}", on_or_off(*on))
-            }
+            Order::System(Wish::Mode(_)) => "The power mode didn't change".into(),
             Order::System(Wish::StayOn) => "The computer may not stay on".into(),
             Order::System(Wish::ClosedLid(_)) => "Stay awake couldn't be changed".into(),
             Order::System(Wish::StayAwake(awake)) => {

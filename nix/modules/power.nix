@@ -30,7 +30,7 @@ in
     HandleSuspendKey = "suspend";
   };
 
-  # As needed, or slower to save power. It only does something when it is asked. Others with the same job can't run beside it.
+  # The power modes: Power saver, Balanced and Performance. It only does something when it is asked. Others with the same job can't run beside it.
   services.power-profiles-daemon = {
     enable = lib.mkDefault true;
     package = lib.mkDefault withoutCommand;

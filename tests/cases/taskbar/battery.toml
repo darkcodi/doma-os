@@ -40,8 +40,8 @@ target = { id = "tray.battery.settings" }
 
 [[step]]
 do = "wait"
-target = { window = "settings", id = "settings.power.scheme" }
-until = { value = "Laptop" }
+target = { window = "settings", id = "settings.power.mode.balanced" }
+until = { checked = true }
 timeout-ms = 20000
 
 [[step]]

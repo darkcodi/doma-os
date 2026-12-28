@@ -6,9 +6,8 @@ use super::clock::{self, Month};
 use super::programs::{Folder, Named};
 use super::tray::{AWAKE, ItemEntry, Link, Night, Output, System, Tailscale, Use, Wireless, Wish};
 use super::{Act, ItemUse, Recent, Taskbar};
-use doma_bus::types::{Missed, Shared, StaysAwake};
+use doma_bus::types::{Missed, PowerNow, Shared, StaysAwake};
 use doma_platform::network::signal_words;
-use doma_profile::Speed;
 
 /// Which menu.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -648,18 +647,7 @@ impl Taskbar {
             entries.extend(each);
             entries.push(Entry::separator());
         }
-        let saving = system.power.saving;
-        // Not every computer can.
-        if system.power.speeds.contains(&Speed::SavePower) {
-            entries.push(
-                Entry::new(
-                    "tray.battery.save",
-                    "Save power now",
-                    Act::Wish(Wish::SavePower(!saving)),
-                )
-                .kind(Kind::Check(saving)),
-            );
-        }
+        entries.extend(modes(&system.power));
         // How long is at the cup.
         let awake = system.power.awake.is_some();
         let wish = Wish::StayAwake((!awake).then(StaysAwake::default));
@@ -1056,4 +1044,19 @@ fn item_entries(key: &str, entries: &[ItemEntry]) -> Vec<Entry> {
             line
         })
         .collect()
+}
+
+/// The power modes that this computer has, with a mark at the one in force. Nothing if there is no choice.
+fn modes(power: &PowerNow) -> Vec<Entry> {
+    if power.modes.len() < 2 {
+        return Vec::new();
+    }
+    let mut entries = vec![Entry::only(Kind::Heading, "Power mode for now")];
+    entries.extend(power.modes.iter().map(|mode| {
+        let id = format!("tray.battery.mode.{}", mode.name());
+        Entry::new(id, mode.title(), Act::Wish(Wish::Mode(*mode)))
+            .kind(Kind::Radio(power.mode == Some(*mode)))
+    }));
+    entries.push(Entry::separator());
+    entries
 }

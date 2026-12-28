@@ -120,5 +120,5 @@ target = { window = "notifications.2", id = "notifications.item.2" }
 
 [[expect]]
 do = "wait"
-target = { window = "settings", id = "settings.power.scheme" }
+target = { window = "settings", id = "settings.power.mode" }
 timeout-ms = 20000

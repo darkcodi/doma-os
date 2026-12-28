@@ -375,20 +375,20 @@
       }
     },
     {
-      "key": "power.speed",
+      "key": "power.mode",
       "scope": "host",
       "storage": "profile",
       "activation": "live",
       "sensitive": false,
       "required": false,
       "place": "anywhere",
-      "default": "as-needed",
+      "default": "balanced",
       "value": {
         "is": "choice",
         "of": [
-          "as-needed",
-          "save-power",
-          "full"
+          "power-saver",
+          "balanced",
+          "performance"
         ]
       }
     },
@@ -529,20 +529,20 @@
       }
     },
     {
-      "key": "power-on-battery.speed",
+      "key": "power-on-battery.mode",
       "scope": "host",
       "storage": "profile",
       "activation": "live",
       "sensitive": false,
       "required": false,
       "place": "anywhere",
-      "default": "save-power",
+      "default": "power-saver",
       "value": {
         "is": "choice",
         "of": [
-          "as-needed",
-          "save-power",
-          "full"
+          "power-saver",
+          "balanced",
+          "performance"
         ]
       }
     },

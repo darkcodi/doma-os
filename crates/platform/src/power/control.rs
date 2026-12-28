@@ -1,4 +1,4 @@
-//! What the session manager does about power, over `os.doma.Session1`: how fast the computer is, whether it saves power for now,
+//! What the session manager does about power, over `os.doma.Session1`: the power mode that counts for now,
 //! and the warning when a battery is low.
 //!
 //! What the owner has chosen for good is in the profile, and whoever shows a setting writes it there. This is for what counts now.
@@ -9,7 +9,7 @@ use crate::fake::{Script, Stage};
 use crate::follow::Task;
 use doma_bus::SessionProxy;
 use doma_bus::types::{BatteryLevel, BatteryWarning, PowerNow, StaysAwake};
-use doma_profile::{PowerAction, Speed};
+use doma_profile::{PowerAction, PowerMode};
 use futures_util::StreamExt;
 use std::time::Duration;
 use tokio::sync::watch;
@@ -23,8 +23,8 @@ pub trait PowerControl: Send + Sync {
     /// [`BatteryWarning::seconds`] counts from the moment when this changed.
     fn state(&self) -> watch::Receiver<PowerNow>;
 
-    /// **Save power now**, or not any longer.
-    async fn save_power(&self, on: bool) -> Result<()>;
+    /// Runs in this mode for now. The one of the profile ends that.
+    async fn choose_mode(&self, mode: PowerMode) -> Result<()>;
 
     /// Charges the batteries fully this once.
     async fn charge_fully(&self, on: bool) -> Result<()>;
@@ -109,8 +109,8 @@ impl PowerControl for SessionPower {
         self.state.clone()
     }
 
-    async fn save_power(&self, on: bool) -> Result<()> {
-        ask(self.session.save_power(on)).await
+    async fn choose_mode(&self, mode: PowerMode) -> Result<()> {
+        ask(self.session.choose_power_mode(mode.name())).await
     }
 
     async fn charge_fully(&self, on: bool) -> Result<()> {
@@ -143,12 +143,12 @@ impl Default for FakePowerControl {
 }
 
 impl FakePowerControl {
-    /// A computer that can save power and hasn't been asked to.
+    /// A computer with all modes, and nobody has chosen another one than the profile's.
     pub fn new() -> FakePowerControl {
         FakePowerControl {
             stage: Stage::new(PowerNow {
-                speeds: vec![Speed::AsNeeded, Speed::SavePower],
-                speed: Some(Speed::AsNeeded),
+                modes: PowerMode::ALL.into(),
+                mode: Some(PowerMode::Balanced),
                 ..PowerNow::default()
             }),
         }
@@ -181,7 +181,7 @@ impl FakePowerControl {
         self.stage.change(change);
     }
 
-    /// What it was asked, such as `save-power:on`, `charge-fully:off`, `stay-on` or `stay-awake:60 minutes`, and how it answers.
+    /// What it was asked, such as `mode:performance`, `charge-fully:off`, `stay-on` or `stay-awake:60 minutes`, and how it answers.
     pub fn script(&self) -> &Script {
         &self.stage.script
     }
@@ -199,16 +199,12 @@ impl PowerControl for FakePowerControl {
         self.stage.state.subscribe()
     }
 
-    async fn save_power(&self, on: bool) -> Result<()> {
-        let word = if on { "on" } else { "off" };
-        self.stage.turn(format!("save-power:{word}")).await?;
+    async fn choose_mode(&self, mode: PowerMode) -> Result<()> {
+        self.stage.turn(format!("mode:{}", mode.name())).await?;
         self.change(|now| {
-            now.saving = on;
-            now.speed = Some(if on {
-                Speed::SavePower
-            } else {
-                Speed::AsNeeded
-            });
+            now.mode = Some(mode);
+            // As if it were plugged in.
+            now.for_now = Some(mode).filter(|mode| *mode != PowerMode::Balanced);
         });
         Ok(())
     }

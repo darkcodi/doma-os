@@ -2,10 +2,10 @@ use crate::bus::Bus;
 use crate::mock::{Mock, values};
 use crate::{PATIENCE, contract, soon, until};
 use doma_platform::power::{
-    Battery, Charge, ChargeLimit, FakePower, Level, OneBattery, Power, PowerProfiles, PowerState,
-    Speeds, Turn, UPower,
+    Battery, Charge, ChargeLimit, FakePower, Level, Modes, OneBattery, Power, PowerProfiles,
+    PowerState, Turn, UPower,
 };
-use doma_profile::Speed;
+use doma_profile::PowerMode;
 use zbus::ObjectPath;
 
 #[async_trait::async_trait]
@@ -383,33 +383,37 @@ async fn profiles(bus: &Bus, cpu: &'static str, names: &[&'static str]) -> Mock 
 }
 
 #[tokio::test]
-async fn a_computer_has_the_speeds_that_make_a_difference() {
+async fn a_computer_has_the_modes_that_make_a_difference() {
     soon(async {
         let bus = Bus::start();
         let connection = bus.connect().await;
-        let speeds = PowerProfiles::with_patience(&connection, PATIENCE).await;
-        let mut state = speeds.state();
-        assert!(state.borrow().speeds.is_empty());
-        assert!(speeds.choose(Speed::SavePower).await.is_err());
+        let modes = PowerProfiles::with_patience(&connection, PATIENCE).await;
+        let mut state = modes.state();
+        assert!(state.borrow().modes.is_empty());
+        assert!(modes.choose(PowerMode::PowerSaver).await.is_err());
 
         let mock = profiles(&bus, "intel_pstate", &["power-saver", "balanced"]).await;
         let there = until(&mut state, |s| s.now.is_some()).await;
-        assert_eq!(there.speeds, [Speed::AsNeeded, Speed::SavePower]);
-        assert_eq!(there.now, Some(Speed::AsNeeded));
-        speeds.choose(Speed::SavePower).await.unwrap();
-        assert_eq!(state.borrow().now, Some(Speed::SavePower));
+        assert_eq!(there.modes, [PowerMode::PowerSaver, PowerMode::Balanced]);
+        assert_eq!(there.now, Some(PowerMode::Balanced));
+        modes.choose(PowerMode::PowerSaver).await.unwrap();
+        assert_eq!(state.borrow().now, Some(PowerMode::PowerSaver));
         assert_eq!(
-            speeds.choose(Speed::Full).await.unwrap_err().to_string(),
-            "This computer has no \"Full speed\"."
+            modes
+                .choose(PowerMode::Performance)
+                .await
+                .unwrap_err()
+                .to_string(),
+            "This computer has no power mode \"Performance\"."
         );
         mock.stop().await;
-        until(&mut state, |s| s.speeds.is_empty()).await;
+        until(&mut state, |s| s.modes.is_empty()).await;
 
         // Names with nothing behind them are no choice.
         let names = ["power-saver", "balanced"];
         let _mock = profiles(&bus, "placeholder", &names).await;
-        let speeds = PowerProfiles::with_patience(&connection, PATIENCE).await;
-        assert!(speeds.state().borrow().speeds.is_empty());
+        let modes = PowerProfiles::with_patience(&connection, PATIENCE).await;
+        assert!(modes.state().borrow().modes.is_empty());
     })
     .await;
 }
@@ -461,7 +465,7 @@ mod control {
     use doma_bus::types::{BatteryLevel, PowerNow};
     use doma_bus::{Error, SESSION};
     use doma_platform::power::{FakePowerControl, PowerControl, SessionPower};
-    use doma_profile::Speed;
+    use doma_profile::PowerMode;
     use std::sync::{Arc, Mutex};
 
     #[tokio::test]
@@ -473,13 +477,13 @@ mod control {
         power.stay_on().await.unwrap();
         let warning = state.borrow().warning.unwrap();
         assert!(warning.answered && warning.seconds.is_none());
-        power.save_power(true).await.unwrap();
-        assert!(state.borrow().saving);
-        assert_eq!(state.borrow().speed, Some(Speed::SavePower));
-        assert_eq!(power.script().calls(), ["stay-on", "save-power:on"]);
+        power.choose_mode(PowerMode::PowerSaver).await.unwrap();
+        assert_eq!(state.borrow().for_now, Some(PowerMode::PowerSaver));
+        assert_eq!(state.borrow().mode, Some(PowerMode::PowerSaver));
+        assert_eq!(power.script().calls(), ["stay-on", "mode:power-saver"]);
     }
 
-    /// A session manager that can save power, and nothing else.
+    /// A session manager that can change the power mode, and nothing else.
     struct Manager(Arc<Mutex<PowerNow>>);
 
     #[zbus::interface(name = "os.doma.Session1")]
@@ -487,12 +491,13 @@ mod control {
         fn power(&self) -> String {
             serde_json::to_string(&*self.0.lock().unwrap()).unwrap()
         }
-        async fn save_power(
+        async fn choose_power_mode(
             &self,
-            on: bool,
+            mode: String,
             #[zbus(signal_emitter)] emitter: zbus::object_server::SignalEmitter<'_>,
         ) {
-            self.0.lock().unwrap().saving = on;
+            let mode = PowerMode::ALL.into_iter().find(|one| one.name() == mode);
+            self.0.lock().unwrap().for_now = mode;
             Manager::power_changed(&emitter).await.unwrap();
         }
         fn stay_on(&self) -> Result<(), Error> {
@@ -511,10 +516,10 @@ mod control {
             let power = SessionPower::start(&bus.connect().await).await.unwrap();
             let mut state = power.state();
             assert_eq!(*state.borrow(), PowerNow::default());
-            assert!(power.save_power(true).await.is_err());
+            assert!(power.choose_mode(PowerMode::PowerSaver).await.is_err());
 
             let now = PowerNow {
-                speeds: vec![Speed::AsNeeded, Speed::SavePower],
+                modes: vec![PowerMode::PowerSaver, PowerMode::Balanced],
                 ..PowerNow::default()
             };
             let manager = bus.connect().await;
@@ -525,9 +530,10 @@ mod control {
                 .await
                 .unwrap();
             manager.request_name(SESSION.bus).await.unwrap();
-            until(&mut state, |now| now.speeds.len() == 2).await;
-            power.save_power(true).await.unwrap();
-            until(&mut state, |now| now.saving).await;
+            until(&mut state, |now| now.modes.len() == 2).await;
+            power.choose_mode(PowerMode::PowerSaver).await.unwrap();
+            let saves = Some(PowerMode::PowerSaver);
+            until(&mut state, |now| now.for_now == saves).await;
             let refused = power.stay_on().await.unwrap_err();
             assert_eq!(refused.to_string(), "Nothing warns.");
             // The one before the last update doesn't know it.

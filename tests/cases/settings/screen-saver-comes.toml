@@ -237,5 +237,5 @@ target = { window = "settings", id = "settings.screen-saver.power" }
 
 [[expect]]
 do = "wait"
-target = { window = "settings", id = "settings.power.scheme" }
+target = { window = "settings", id = "settings.power.mode" }
 timeout-ms = 20000

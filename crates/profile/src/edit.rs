@@ -24,13 +24,12 @@ const HARDWARE: &str = "hardware.toml";
 const HOSTS: &str = "hosts";
 /// How the names of Doma's own temporary files begin. If the power fails, the next save finds and removes them.
 const TEMPORARY: &str = ".doma-";
-/// Settings that people try out, many of them with one click: a power scheme, or how long the screen saver waits.
-const TRIED: [&str; 6] = [
+/// Settings that people try out, many of them with one click: a power mode, or how long the screen saver waits.
+const TRIED: [&str; 5] = [
     "away",
     "away-on-battery",
     "power",
     "power-on-battery",
-    "power-schemes",
     "screen-saver",
 ];
 /// How often a save starts over because somebody else is writing at the same moment.
@@ -618,7 +617,7 @@ impl Profile {
         self.edit(file, |text| text.set(&path, &value))
     }
 
-    /// Whether this is what counts without a line for it. Somebody who tries a power scheme and goes back to the one before then has
+    /// Whether this is what counts without a line for it. Somebody who tries a power mode and goes back to the one before then has
     /// nothing to commit.
     ///
     /// Only for the [`TRIED`] sections. A line that says it already stays, and so does one with a comment. What is only for some

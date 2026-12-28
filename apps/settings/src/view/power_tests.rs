@@ -5,16 +5,15 @@ use crate::pages::devices::tests::system::Computer;
 use crate::testing::{Fake, PROFILE};
 use doma_platform::Error;
 use doma_platform::power::{Battery, Charge, FakePower, Level, Turn};
+use doma_profile::PowerMode;
 use std::sync::Arc;
 
 const PAGE: &str = "doma:settings/power";
-const LISTS: [&str; 6] = [
+const LISTS: [&str; 4] = [
     "displays-off",
     "displays-off-on-battery",
     "sleep",
     "sleep-on-battery",
-    "speed",
-    "speed-on-battery",
 ];
 
 fn on(power: FakePower, address: &str) -> Screen {
@@ -50,6 +49,14 @@ impl Screen {
         LISTS.map(|list| self.power(list)).into()
     }
 
+    /// The mode that is chosen in a column, by the end of its ID.
+    fn mode(&self, column: &str) -> Vec<&'static str> {
+        let id = |mode: PowerMode| format!("settings.power.{column}.{}", mode.name());
+        let mut modes = PowerMode::ALL.to_vec();
+        modes.retain(|mode| self.app.node(&id(*mode)).checked == Some(true));
+        modes.into_iter().map(PowerMode::name).collect()
+    }
+
     /// Everything that can be read in the window.
     fn all_words(&self) -> String {
         fn collect(node: &doma_screens::protocol::Node, words: &mut String) {
@@ -63,179 +70,43 @@ impl Screen {
 }
 
 #[test]
-fn a_scheme_lends_its_values_and_what_changes_belongs_to_it() {
-    let mut screen = laptop();
-    assert_eq!(screen.power("scheme"), "Laptop");
-    let laptop = [
-        "15 minutes",
-        "10 minutes",
-        "Never",
-        "20 minutes",
-        "As needed",
-        "Save power",
-    ];
-    assert_eq!(screen.values(), laptop);
-    screen.picture("power-schemes");
-    // Those that come with Doma stay.
-    assert!(screen.app.node("settings.power.delete").disabled);
-
-    screen.choose("settings.power.scheme", "settings.power.scheme.3");
-    assert_eq!(screen.power("scheme"), "Battery saver");
-    let saver = [
-        "5 minutes",
-        "3 minutes",
-        "15 minutes",
-        "5 minutes",
-        "Save power",
-        "Save power",
-    ];
-    assert_eq!(screen.values(), saver);
-    assert_eq!(
-        screen.name("settings.power.settings"),
-        "Settings for Battery saver"
-    );
-    // One change of the profile, or half of a scheme would count for a moment.
-    assert_eq!(screen.fake.sent("apply").len(), 1);
-
-    screen.choose(
-        "settings.power.sleep-on-battery",
-        "settings.power.sleep-on-battery.4",
-    );
-    assert_eq!(screen.power("sleep-on-battery"), "10 minutes");
-    assert_eq!(screen.power("scheme"), "Battery saver");
-    assert!(
-        screen.profile().contains("[power-schemes"),
-        "{}",
-        screen.profile()
-    );
-    screen.choose("settings.power.scheme", "settings.power.scheme.0");
-    assert_eq!(screen.values(), laptop);
-    screen.choose("settings.power.scheme", "settings.power.scheme.3");
-    assert_eq!(screen.power("sleep-on-battery"), "10 minutes");
-    // Back to what Doma has, and the profile says nothing about it any more.
-    screen.choose(
-        "settings.power.sleep-on-battery",
-        "settings.power.sleep-on-battery.3",
-    );
-    assert!(
-        !screen.profile().contains("Battery saver"),
-        "{}",
-        screen.profile()
-    );
-}
-
-/// Whoever has only looked at one has nothing to commit.
-#[test]
-fn trying_a_scheme_leaves_nothing_in_the_profile() {
+fn modes_and_times_count_at_once_and_each_by_itself() {
     let mut screen = laptop();
     let before = screen.profile();
-    screen.choose("settings.power.scheme", "settings.power.scheme.2");
-    assert_ne!(screen.profile(), before);
-    screen.choose("settings.power.scheme", "settings.power.scheme.0");
+    assert_eq!(screen.mode("mode"), ["balanced"]);
+    assert_eq!(screen.mode("mode-on-battery"), ["power-saver"]);
+    let times = ["15 minutes", "10 minutes", "Never", "20 minutes"];
+    assert_eq!(screen.values(), times);
+    assert!(!screen.app.has("settings.power.mode.note"));
+    screen.picture("power-mode");
+
+    screen.click("settings.power.mode.performance");
+    assert_eq!(screen.mode("mode"), ["performance"]);
+    assert_eq!(screen.mode("mode-on-battery"), ["power-saver"]);
+    assert_eq!(screen.values(), times, "a mode has no times of its own");
+    assert!(screen.profile().contains("[power]\nmode = \"performance\""));
+    // With the keyboard, as everywhere: the arrows stay in their column.
+    screen.press("Up");
+    screen.press("Up");
+    assert_eq!(screen.mode("mode"), ["power-saver"]);
+    screen.click("settings.power.mode-on-battery.balanced");
+    screen.choose("settings.power.sleep", "settings.power.sleep.9");
+    assert_eq!(screen.power("sleep"), "1 hour");
+    let profile = screen.profile();
+    assert!(
+        profile.contains("[power-on-battery]\nmode = \"balanced\""),
+        "{profile}"
+    );
+
+    // Whoever has only tried something has nothing to commit.
+    screen.click("settings.power.mode.balanced");
+    screen.click("settings.power.mode-on-battery.power-saver");
+    screen.choose("settings.power.sleep", "settings.power.sleep.12");
     assert_eq!(screen.profile(), before);
 }
 
-/// The times belong to one computer, and so does what is changed below a scheme. On the others it means what it meant before.
 #[test]
-fn a_scheme_that_is_changed_here_stays_as_it_was_on_the_other_computers() {
-    let computer = Computer {
-        power: Arc::new(FakePower::laptop()),
-        ..Computer::default()
-    };
-    let mut screen = Screen::on(Fake::new(), PAGE, computer);
-    let shared = screen.fake.file("doma.toml");
-    let own = |screen: &Screen| screen.fake.file("hosts/desktop/doma.toml");
-    let before = own(&screen);
-    screen.choose(
-        "settings.power.displays-off",
-        "settings.power.displays-off.3",
-    );
-    assert_eq!(screen.power("scheme"), "Laptop");
-    assert!(own(&screen).contains("[power-schemes"), "{}", own(&screen));
-    assert!(own(&screen).contains("displays-off = 5"));
-    assert_eq!(screen.fake.file("doma.toml"), shared);
-    screen.choose(
-        "settings.power.displays-off",
-        "settings.power.displays-off.5",
-    );
-    assert_eq!(own(&screen), before);
-
-    // With a name, it is for all of them, also if it was changed here before.
-    for (time, name) in [(3, "Train"), (4, "Train")] {
-        screen.choose(
-            "settings.power.displays-off",
-            &format!("settings.power.displays-off.{time}"),
-        );
-        screen.click("settings.power.save-as");
-        screen.fill("settings.power.name", name);
-        screen.press("Return");
-        assert_eq!(screen.power("scheme"), "Train");
-        assert!(screen.fake.file("doma.toml").contains("Train = "));
-        assert!(!own(&screen).contains("Train"), "{}", own(&screen));
-    }
-    screen.choose(
-        "settings.power.displays-off",
-        "settings.power.displays-off.6",
-    );
-    assert!(own(&screen).contains("Train = "));
-    screen.click("settings.power.delete");
-    screen.press("Return");
-    assert!(!own(&screen).contains("Train"));
-    assert!(!screen.fake.file("doma.toml").contains("Train"));
-}
-
-#[test]
-fn a_scheme_gets_a_name_and_loses_it_again() {
-    let mut screen = laptop();
-    screen.choose(
-        "settings.power.displays-off",
-        "settings.power.displays-off.8",
-    );
-    screen.click("settings.power.save-as");
-    assert!(screen.app.node("settings.power.name").focused);
-    assert!(screen.app.node("settings.power.save").disabled);
-    screen.app.type_text("Desk");
-    screen.app.wait();
-    assert!(
-        screen
-            .name("settings.power.name.note")
-            .contains("takes its place")
-    );
-    screen.picture("power-save-as");
-    screen.fill("settings.power.name", " Train 2.0 ");
-    assert!(!screen.app.has("settings.power.name.note"));
-    screen.press("Return");
-    assert!(!screen.app.has("settings.power.name"));
-    assert_eq!(screen.power("scheme"), "Train 2.0");
-    assert_eq!(screen.power("displays-off"), "45 minutes");
-
-    screen.click("settings.power.delete");
-    screen.picture("power-delete");
-    screen.press("Escape");
-    assert_eq!(screen.power("scheme"), "Train 2.0");
-    screen.click("settings.power.delete");
-    screen.press("Return");
-    assert!(!screen.profile().contains("Train"));
-    // The times are still those, and Laptop has the same.
-    assert_eq!(screen.power("displays-off"), "45 minutes");
-    assert_eq!(screen.power("scheme"), "Laptop");
-
-    // What the profile service refuses is said where the name is.
-    screen.click("settings.power.save-as");
-    screen.fake.refuse("apply", "The profile can't be written.");
-    screen.app.type_text("Boat");
-    screen.press("Return");
-    assert_eq!(
-        screen.name("settings.power.name.note"),
-        "The profile can't be written."
-    );
-    screen.press("Escape");
-    assert!(!screen.app.has("settings.power.name"));
-    assert_eq!(screen.power("scheme"), "Laptop");
-}
-
-#[test]
-fn values_of_no_scheme_are_shown_as_they_are() {
+fn a_time_that_is_not_in_the_list_joins_it() {
     let profile = format!("{PROFILE}\n[away]\ndisplays-off = 7\nsleep = 90\n");
     let computer = Computer {
         power: Arc::new(FakePower::laptop()),
@@ -244,11 +115,8 @@ fn values_of_no_scheme_are_shown_as_they_are() {
     let mut screen = Screen::on(Fake::with(&profile, &["thinkpad"]), PAGE, computer);
     assert_eq!(screen.power("displays-off"), "7 minutes");
     assert_eq!(screen.power("sleep"), "1:30 hours");
-    assert_eq!(screen.power("scheme"), "");
-    screen.picture("power-no-scheme");
     screen.choose("settings.power.sleep", "settings.power.sleep.0");
     assert_eq!(screen.power("sleep"), "1 minute");
-    assert!(!screen.profile().contains("power-schemes"));
 }
 
 #[test]
@@ -490,18 +358,9 @@ fn a_computer_without_a_battery_says_nothing_about_one() {
     screen.tab(0);
     screen.choose("settings.power.sleep", "settings.power.sleep.9");
     assert_eq!(screen.power("sleep"), "1 hour");
-    // The profile has one name for a scheme, whatever it is called here.
-    assert_eq!(screen.power("scheme"), "Normal");
-    assert!(screen.profile().contains("Laptop = "));
-    screen.choose("settings.power.scheme", "settings.power.scheme.3");
-    assert_eq!(screen.power("scheme"), "Power saver");
-    screen.click("settings.power.save-as");
-    screen.app.type_text("Normal");
-    screen.app.wait();
-    assert!(screen.app.has("settings.power.name.note"));
-    screen.press("Return");
-    assert_eq!(screen.power("scheme"), "Normal");
-    assert!(!screen.profile().contains("Normal"));
+    screen.click("settings.power.mode.performance");
+    assert!(screen.profile().contains("mode = \"performance\""));
+    assert!(!screen.app.has("settings.power.mode-on-battery"));
 
     // An address for a tab that isn't there leads to the first one, and one for the buttons to theirs.
     let screen = on(FakePower::new(), "doma:settings/power/power-button");
@@ -531,24 +390,48 @@ fn a_laptop_with_one_battery_has_no_list_of_them() {
 }
 
 #[test]
-fn speeds_are_there_only_if_the_computer_has_some() {
+fn a_mode_that_the_computer_does_not_have_says_so() {
     let mut screen = laptop();
-    screen.power_control.change(|now| now.speeds.clear());
-    let speed = "settings.power.speed";
-    screen.app.wait_until("no speeds", |app| !app.has(speed));
-    screen.picture("power-no-speeds");
-    screen
-        .power_control
-        .change(|now| now.speeds = doma_profile::Speed::ALL.into());
-    screen.app.wait_until("the speeds", |app| app.has(speed));
-    screen.choose("settings.power.speed", "settings.power.speed.2");
-    assert_eq!(screen.power("speed"), "Full speed");
+    let performance = "settings.power.mode.performance";
+    let saver = "settings.power.mode.power-saver";
+    screen.power_control.change(|now| {
+        now.modes.retain(|mode| *mode != PowerMode::Performance);
+    });
+    screen.until("mode.note", "This computer has no mode Performance.");
+    assert!(screen.app.node(performance).disabled);
+    assert!(!screen.app.node(saver).disabled);
+    screen.picture("power-mode-missing");
+    screen.power_control.change(|now| now.modes.clear());
+    screen.until(
+        "mode.note",
+        "This computer always runs the same way, so there is no mode to choose.",
+    );
+    assert!(screen.app.node(saver).disabled);
+    // What the profile says stays to be seen.
+    assert_eq!(screen.mode("mode"), ["balanced"]);
+    screen.picture("power-no-modes");
+}
+
+#[test]
+fn a_mode_that_counts_for_now_is_no_secret() {
+    let mut screen = laptop();
+    let before = screen.profile();
+    screen.power_control.change(|now| {
+        now.for_now = Some(PowerMode::Performance);
+    });
+    screen.until(
+        "mode.note",
+        "Performance counts until you sign out. It was chosen in the taskbar.",
+    );
+    assert_eq!(screen.mode("mode"), ["balanced"]);
+    assert_eq!(screen.profile(), before);
+    screen.picture("power-mode-for-now");
 }
 
 #[test]
 fn every_tab_works_with_the_keyboard_alone() {
     let mut screen = laptop();
-    for (tab, stops) in [(0, 11), (1, 8), (2, 4), (3, 6)] {
+    for (tab, stops) in [(0, 12), (1, 8), (2, 4), (3, 6)] {
         screen.tab(tab);
         let mut seen = std::collections::BTreeSet::new();
         let first = screen.app.node(&format!("settings.sheet.{tab}"));
@@ -559,7 +442,7 @@ fn every_tab_works_with_the_keyboard_alone() {
             seen.extend(focused(&tree));
         }
         let ours = seen.iter().filter(|id| id.starts_with("settings.power."));
-        let least = [8, 6, 2, 4][tab];
+        let least = [7, 6, 2, 4][tab];
         assert!(ours.count() >= least, "{tab}: {seen:?}");
     }
 }

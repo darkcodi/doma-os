@@ -21,43 +21,39 @@ wait-ready = true
 
 [[step]]
 do = "wait"
-target = { id = "settings.power.speed-on-battery" }
-until = { value = "Save power" }
+target = { id = "settings.power.mode-on-battery.power-saver" }
+until = { checked = true }
 timeout-ms = 20000
 
 [[step]]
 do = "file"
-path = "~/.local/state/doma/speed"
-text = "save-power"
+path = "~/.local/state/doma/power-mode"
+text = "power-saver"
 timeout-ms = 20000
 
 [[step]]
 do = "click"
-target = { id = "settings.power.speed-on-battery" }
-
-[[step]]
-do = "click"
-target = { id = "settings.power.speed-on-battery.0" }
+target = { id = "settings.power.mode-on-battery.balanced" }
 
 [[step]]
 do = "file"
-path = "~/.local/state/doma/speed"
-text = "as-needed"
+path = "~/.local/state/doma/power-mode"
+text = "balanced"
 timeout-ms = 20000
 
-# For now, whatever the scheme says.
+# For now, whatever the profile says.
 [[step]]
 do = "click"
 target = { window = "taskbar", id = "tray.battery" }
 
 [[step]]
 do = "click"
-target = { id = "tray.battery.save" }
+target = { id = "tray.battery.mode.power-saver" }
 
 [[step]]
 do = "file"
-path = "~/.local/state/doma/speed"
-text = "save-power"
+path = "~/.local/state/doma/power-mode"
+text = "power-saver"
 timeout-ms = 20000
 
 # The display goes off after a minute. The next key only switches it on again, so the first tab stays in front.
@@ -85,7 +81,7 @@ keys = "Left"
 
 [[step]]
 do = "wait"
-target = { window = "settings", id = "settings.power.scheme" }
+target = { window = "settings", id = "settings.power.mode" }
 timeout-ms = 10000
 
 [[step]]
@@ -108,7 +104,7 @@ timeout-ms = 20000
 
 [[step]]
 do = "check"
-target = { window = "settings", id = "settings.power.scheme" }
+target = { window = "settings", id = "settings.power.mode" }
 until = {}
 
 [[step]]

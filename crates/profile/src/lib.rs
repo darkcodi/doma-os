@@ -13,7 +13,6 @@ mod origin;
 mod pointing;
 mod problem;
 mod restart;
-mod schemes;
 mod sounds;
 mod words;
 
@@ -28,13 +27,12 @@ pub use merge::*;
 pub use model::{
     Account, Appearance, Away, AwayOnBattery, Cache, Changes, Disk, Display, FileRule, Fit, Git,
     Hardware, Keep, Kernel, Minutes, Network, NightLight, Nix, Percent, Portrait, Power,
-    PowerAction, PowerOnBattery, PowerScheme, SCHEMA, Scene, SchemeValues, ScreenSaver, Setup,
-    Shortcut, Software, Speed, Startup, Storage as Retention, System, Wallpaper, Wifi,
+    PowerAction, PowerMode, PowerOnBattery, SCHEMA, Scene, ScreenSaver, Setup, Shortcut, Software,
+    Startup, Storage as Retention, System, Wallpaper, Wifi,
 };
 pub use origin::*;
 pub use pointing::*;
 pub use problem::*;
 pub use restart::*;
-pub use schemes::*;
 pub use sounds::*;
 pub use words::*;

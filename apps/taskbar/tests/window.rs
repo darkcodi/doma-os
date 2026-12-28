@@ -6,7 +6,7 @@ use doma_bus::types::{
 };
 use doma_desktop::{ToCompositor, ToProgram, WindowAction};
 use doma_platform::power::Turn;
-use doma_profile::{Activation, Difference, Display, PowerAction, Speed};
+use doma_profile::{Activation, Difference, Display, PowerAction, PowerMode};
 use doma_screens::protocol::{Rect, Window};
 use doma_taskbar::app::{APP, Bar, Msg};
 use doma_taskbar::model::apps::{App as Installed, Catalog, Icon, Kind};
@@ -1567,11 +1567,11 @@ fn the_other_mouse_button_on_the_empty_taskbar_opens_its_menu() {
     assert_eq!(desk.app.told_desktop, [ToCompositor::ToggleDesktop]);
 }
 
-/// What the session manager says on a computer that can save power.
+/// What the session manager says on a computer with all power modes.
 fn power(warning: Option<BatteryWarning>) -> News {
     News::Power(PowerNow {
-        speeds: vec![Speed::AsNeeded, Speed::SavePower],
-        speed: Some(Speed::AsNeeded),
+        modes: PowerMode::ALL.into(),
+        mode: Some(PowerMode::Balanced),
         warning,
         ..PowerNow::default()
     })
@@ -1658,22 +1658,30 @@ fn a_click_on_the_battery_opens_what_there_is_to_know() {
     desk.save("battery-plugged-in");
     desk.hear(News::Battery(Some(low(7, 20))));
     desk.hear(News::Power(PowerNow {
-        speeds: vec![Speed::AsNeeded, Speed::SavePower],
-        saving: true,
+        modes: PowerMode::ALL.into(),
+        mode: Some(PowerMode::PowerSaver),
         ..PowerNow::default()
     }));
-    assert_eq!(desk.app.node("tray.battery.save").checked, Some(true));
+    let marked = |desk: &Desk| {
+        let id = |mode: &PowerMode| format!("tray.battery.mode.{}", mode.name());
+        let mut modes = PowerMode::ALL.to_vec();
+        modes.retain(|mode| desk.app.node(&id(mode)).checked == Some(true));
+        modes
+    };
+    assert_eq!(marked(&desk), [PowerMode::PowerSaver]);
     desk.save("battery-low");
 
     // With the keyboard, as in every menu.
     desk.orders();
     desk.app.activate_window(PANEL);
     desk.app.press("Down");
+    desk.app.press("Down");
     desk.app.press("Return");
-    assert_eq!(desk.orders(), [Order::System(Wish::SavePower(false))]);
+    let balanced = Wish::Mode(PowerMode::Balanced);
+    assert_eq!(desk.orders(), [Order::System(balanced)]);
     assert_eq!(desk.app.windows().len(), 1, "it closes");
     desk.app.click("tray.battery");
-    assert_eq!(desk.app.node("tray.battery.save").checked, Some(false));
+    assert_eq!(marked(&desk), [PowerMode::Balanced]);
     desk.app.click("tray.battery.settings");
     assert_eq!(
         desk.orders(),
@@ -1696,12 +1704,12 @@ fn what_a_computer_does_not_have_is_not_in_its_panel() {
         ..thinkpad()
     };
     desk.hear(News::Battery(Some(one)));
-    // An older session manager, or a computer with a single speed.
+    // An older session manager, or a computer with a single mode.
     desk.hear(News::Power(PowerNow::default()));
     desk.app.click("tray.battery");
     desk.save("battery-single");
     assert!(!desk.app.has("tray.battery.1"));
-    assert!(!desk.app.has("tray.battery.save"));
+    assert!(!desk.app.has("tray.battery.mode.balanced"));
     assert!(desk.app.has("tray.battery.settings"));
 }
 
@@ -1859,7 +1867,7 @@ fn nothing_wakes_up_for_a_battery_at_rest() {
 fn the_cup_is_always_there_and_opens_its_menu_with_both_buttons_and_the_keyboard() {
     let mut desk = Desk::new();
     let awake = |awake| PowerNow {
-        speeds: vec![Speed::AsNeeded, Speed::SavePower],
+        modes: PowerMode::ALL.into(),
         awake,
         ..PowerNow::default()
     };

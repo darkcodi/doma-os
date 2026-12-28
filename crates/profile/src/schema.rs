@@ -4,8 +4,8 @@
 //! another build, whose code never runs.
 
 use crate::{
-    Activation, DOUBLE_CLICKS, MiddleButton, PointerSize, Portrait, PowerAction, Problem,
-    RightButton, SCHEMA, SPEEDS, Scene, Scope, SoundEvent, Speed, Storage,
+    Activation, DOUBLE_CLICKS, MiddleButton, PointerSize, Portrait, PowerAction, PowerMode,
+    Problem, RightButton, SCHEMA, SPEEDS, Scene, Scope, SoundEvent, Storage,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
@@ -553,15 +553,8 @@ fn current() -> Schema {
         entry(key, Scope::Host, Storage::Profile, Live, value).starts_as(default)
     };
     let action = |action: PowerAction| Json::from(name_of(&action));
-    let speeds = || one_of_all(&Speed::ALL);
-    let speed = |speed: Speed| Json::from(name_of(&speed));
-    let scheme = || {
-        table(vec![
-            needs("displays-off", minutes()),
-            needs("sleep", minutes()),
-            needs("speed", speeds()),
-        ])
-    };
+    let modes = || one_of_all(&PowerMode::ALL);
+    let mode = |mode: PowerMode| Json::from(name_of(&mode));
     let mut profile = vec![
         system("schema", Live, integer(1, u32::MAX.into()))
             .required()
@@ -622,7 +615,7 @@ fn current() -> Schema {
             action(power.lid),
         )
         .sensitive(),
-        each("power.speed", speeds(), speed(power.speed)),
+        each("power.mode", modes(), mode(power.mode)),
         each(
             "power.power-button",
             one_of_all(&PowerAction::OF_BUTTONS),
@@ -665,25 +658,14 @@ fn current() -> Schema {
         )
         .sensitive(),
         each(
-            "power-on-battery.speed",
-            speeds(),
-            speed(power_on_battery.speed),
+            "power-on-battery.mode",
+            modes(),
+            mode(power_on_battery.mode),
         ),
         each(
             "power-on-battery.darker",
             Kind::Switch,
             power_on_battery.darker.into(),
-        ),
-        private(
-            "power-schemes",
-            Live,
-            Kind::Map {
-                keys: Format::Line,
-                of: Box::new(table(vec![
-                    needs("plugged-in", scheme()),
-                    needs("on-battery", scheme()),
-                ])),
-            },
         ),
         // Which layouts there are is in `system.keyboard`.
         system("keyboard.repeat-after", Live, integer(100, 2000)).starts_as(keys.repeat_after),

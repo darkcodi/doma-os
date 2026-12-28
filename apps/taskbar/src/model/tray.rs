@@ -5,6 +5,7 @@ pub use super::battery::Battery;
 use doma_bus::types::{PowerNow, StaysAwake};
 pub use doma_platform::backlight::{DARKEST, next_brightness};
 pub use doma_platform::keyboard_light::Light;
+use doma_profile::PowerMode;
 use std::sync::Arc;
 
 /// The state of the computer, as far as it is known. `None` is something this computer doesn't have, or a service that isn't
@@ -415,8 +416,8 @@ pub enum Wish {
     Exit(Option<String>),
     /// Something about a printer or a document.
     Print(doma_printing::Act),
-    /// **Save power now**, or not any longer.
-    SavePower(bool),
+    /// This power mode for now.
+    Mode(PowerMode),
     /// **Stay on**, although the battery is nearly empty.
     StayOn,
     /// **Stay awake**, until then or until somebody ends it. `None`: not any longer.
@@ -519,7 +520,7 @@ impl Wish {
                     };
                 }
             }
-            Wish::SavePower(on) => system.power.saving = *on,
+            Wish::Mode(mode) => system.power.mode = Some(*mode),
             Wish::StayAwake(awake) => system.power.awake = *awake,
             Wish::ClosedLid(on) => {
                 system.power.awake = StaysAwake::with_closed_lid(system.power.awake, *on);
