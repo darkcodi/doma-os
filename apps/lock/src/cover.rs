@@ -5,10 +5,9 @@
 
 use crate::card::{CAPS_LOCK, Card, Note, PASSWORD};
 use crate::clock::Clock;
-use crate::face::{self, face};
+use crate::face::{self, Face, face};
 use crate::field::{hidden_field, open_field};
 use crate::layouts::Layouts;
-use doma_profile::Portrait;
 use doma_toolkit::{
     Align, Control, DrawCx, Input, InputCx, Kit, Len, MeasureCx, Paint, Part, Point, Rect, Size,
     Space, State, TextSpec, Track, Type, View, ViewCx, What, balloon, button, buttons, click,
@@ -49,7 +48,7 @@ pub struct Dialog<'a> {
     /// At the right of the banner, where somebody looks at the time.
     pub clock: Option<&'a Clock>,
     /// Beside all of it, if they have chosen one.
-    pub picture: Option<Portrait>,
+    pub picture: Option<&'a Face>,
     /// Beside **Name**: who it is, or a way to say it.
     pub who: View,
     pub computer: Option<&'a str>,

@@ -397,7 +397,7 @@ impl App for LockScreen {
             words: WORDS,
             version: &self.version,
             clock: Some(&self.clock),
-            picture: self.lock.person.picture,
+            picture: self.lock.person.picture.as_ref(),
             who: fixed_field(WORDS.id("who"), "Name", &self.lock.person.name),
             computer: self.lock.computer.as_deref(),
             card,

@@ -6,8 +6,10 @@ use doma_lock::behind::Tries;
 use doma_lock::card::{CHECKING, TOO_LONG, WRONG};
 use doma_lock::checker::Program;
 use doma_lock::clock::Clock;
+use doma_lock::face::Face;
 use doma_lock::person::Person;
 use doma_lock::sleep::Sleep;
+use doma_look::Picture;
 use doma_profile::{Portrait, Scene, ScreenSaver};
 use doma_toolkit::{
     App, Control, Cx, DrawCx, Event, Harness, Key, KeyPress, Kit, Mods, Sender, View, ViewCx,
@@ -16,6 +18,7 @@ use doma_toolkit::{
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
 const WINDOW: &str = "lock@HEADLESS-1";
@@ -678,7 +681,8 @@ fn a_picture_stands_beside_the_name() {
     assert!(!screen.app.has("lock.picture-of"));
     let field = |screen: &Screen| screen.app.node("lock.password").bounds;
     let without = field(&screen);
-    let person = Person::new("ana", Some("Ana Sommer")).with_picture(Some(Portrait::SailingBoat));
+    let person =
+        Person::new("ana", Some("Ana Sommer")).with_picture(Some(Portrait::SailingBoat.into()));
     let mut screen = Screen::of(person);
     assert_eq!(screen.app.node("lock.picture-of").name, "Sailing boat");
     assert_eq!(field(&screen).y, without.y);
@@ -694,6 +698,33 @@ fn a_picture_stands_beside_the_name() {
         screen.app.set_scale(scale);
         if let Some(folder) = std::env::var_os("DOMA_PICTURES").map(PathBuf::from) {
             let path = folder.join(format!("lock-with-a-picture-{scale}.png"));
+            screen.app.save_picture(path).unwrap();
+        }
+    }
+}
+
+/// A photo of somebody's own is as large as a drawing, at every scale.
+#[test]
+fn a_photo_stands_where_the_drawing_was() {
+    let svg = include_str!("../../../tests/fixtures/photo/home/Pictures/ana-at-the-sea.svg");
+    let face = svg.replacen("0 0 900 600", "106 84 360 360", 1);
+    let face = Arc::new(Picture::from_svg(&face, 256, 256).unwrap());
+    let of = |picture: Face| Person::new("ana", Some("Ana Sommer")).with_picture(Some(picture));
+    let place = |screen: &Screen| screen.app.node("lock.picture-of").bounds;
+    let drawing = place(&Screen::of(of(Portrait::Cat.into())));
+    let mut screen = Screen::of(of(Face::Photo(face)));
+    assert_eq!(screen.app.node("lock.picture-of").name, "Photo");
+    assert_eq!(place(&screen), drawing);
+    for scale in [2.0, 1.5, 1.0] {
+        screen.app.set_scale(scale);
+        // Her hair, a bit above the middle of the picture.
+        let at = |part: f64| f64::from(scale) * part;
+        let x = at(drawing.x + drawing.width / 2.0) as u32;
+        let y = at(drawing.y + drawing.height * 0.2) as u32;
+        let [red, green, blue, _] = screen.app.picture_of(WINDOW).pixel(x, y);
+        assert!(red > blue && red < 140, "{scale}: {red} {green} {blue}");
+        if let Some(folder) = std::env::var_os("DOMA_PICTURES").map(PathBuf::from) {
+            let path = folder.join(format!("lock-with-a-photo-{scale}.png"));
             screen.app.save_picture(path).unwrap();
         }
     }

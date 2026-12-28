@@ -6,12 +6,15 @@
 //! The folder belongs to the owner and the greeter runs as another user. So everything in it is checked again here, and
 //! nothing in it can stop the greeter: it then shows less.
 
+use crate::face::Face;
 use crate::person::{Account, Person, System};
-use doma_profile::Portrait;
+use doma_look::Picture;
+use doma_profile::{PHOTO_PIXELS, PHOTO_SIDE, Portrait};
 use rustix::fs::{FileType, Mode, OFlags};
 use serde::Deserialize;
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 const LARGEST: u64 = 1024 * 1024;
 
@@ -20,6 +23,9 @@ const LARGEST: u64 = 1024 * 1024;
 #[serde(rename_all = "kebab-case", default)]
 pub struct Known {
     pub users: Vec<User>,
+    /// The pixels of the photo that one of them has. Not in `greeter.json`, but in a file beside it.
+    #[serde(skip)]
+    pub photo: Option<Arc<Picture>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -31,6 +37,9 @@ pub struct User {
     /// The name of one of Doma's pictures, or of one that only a newer Doma has.
     #[serde(default)]
     pub picture: Option<String>,
+    /// Whether they have a photo of their own, and which. A Doma that doesn't know photos shows the picture.
+    #[serde(default)]
+    pub photo: Option<String>,
 }
 
 /// Where it is. On a virtual screen, `DOMA_PERSISTENT` names another place than `/persistent`.
@@ -43,13 +52,17 @@ pub fn folder() -> PathBuf {
 
 impl Known {
     pub fn read(folder: &Path) -> Known {
-        read_file(&folder.join("greeter.json"))
+        let mut known: Known = read_file(&folder.join("greeter.json"))
             .and_then(|text| {
                 serde_json::from_slice(&text)
                     .inspect_err(|e| tracing::warn!("greeter.json isn't what Doma wrote: {e}"))
                     .ok()
             })
-            .unwrap_or_default()
+            .unwrap_or_default();
+        if known.users.iter().any(|user| user.photo.is_some()) {
+            known.photo = read_photo(&folder.join(PHOTO_PIXELS));
+        }
+        known
     }
 
     /// The full name that Doma has for an account.
@@ -61,10 +74,14 @@ impl Known {
             .filter(|name| !name.is_empty())
     }
 
-    /// The picture that an account has. A name that nobody knows counts as none.
-    pub fn picture_of(&self, account: &str) -> Option<Portrait> {
+    /// The picture that an account has: a photo, or else the drawing. A name that nobody knows counts as none.
+    pub fn picture_of(&self, account: &str) -> Option<Face> {
         let user = self.users.iter().find(|user| user.name == account)?;
-        Portrait::named(user.picture.as_deref()?)
+        let photo = self.photo.as_ref().filter(|_| user.photo.is_some());
+        photo.cloned().map(Face::Photo).or_else(|| {
+            let drawing = Portrait::named(user.picture.as_deref()?);
+            drawing.map(Face::Drawing)
+        })
     }
 
     /// Everyone in the file, whether they have an account or not.
@@ -107,6 +124,28 @@ impl Known {
             })
             .collect()
     }
+}
+
+/// The photo as the profile service has written it: a square of pixels and nothing else, so nothing is decoded here. A file of
+/// any other length is none.
+fn read_photo(path: &Path) -> Option<Arc<Picture>> {
+    let bytes = read_file(path)?;
+    let (pixels, rest) = bytes.as_chunks::<4>();
+    let side = pixels.len().isqrt();
+    if !rest.is_empty() || side * side != pixels.len() || !(1..=PHOTO_SIDE as usize).contains(&side)
+    {
+        tracing::warn!("The photo for the sign-in isn't what Doma wrote.");
+        return None;
+    }
+    // Nothing shows through a photo.
+    let pixels = pixels
+        .iter()
+        .map(|[red, green, blue, _]| [*red, *green, *blue, 255]);
+    Some(Arc::new(Picture {
+        width: side as u32,
+        height: side as u32,
+        pixels: pixels.collect(),
+    }))
 }
 
 /// A whole file, unless it is something else that would never end, such as a pipe.
@@ -163,9 +202,9 @@ ana:x:1000:100:Ana Lindqvist:/home/ana:/bin/sh
             std::fs::write(folder.path().join("greeter.json"), text).unwrap();
             let people = Known::read(folder.path()).people(&System::default(), ACCOUNTS);
             assert_eq!(people[0].name, "Ana");
-            people[0].picture
+            people[0].picture.clone()
         };
-        assert_eq!(picture(r#","picture":"cat""#), Some(Portrait::Cat));
+        assert_eq!(picture(r#","picture":"cat""#), Some(Portrait::Cat.into()));
         for more in [
             "",
             r#","picture":null"#,
@@ -174,6 +213,47 @@ ana:x:1000:100:Ana Lindqvist:/home/ana:/bin/sh
         ] {
             assert_eq!(picture(more), None, "{more}");
         }
+    }
+
+    #[test]
+    fn a_photo_is_pixels_and_nothing_else() {
+        let folder = tempfile::tempdir().unwrap();
+        let write =
+            |name: &str, bytes: &[u8]| std::fs::write(folder.path().join(name), bytes).unwrap();
+        let text =
+            r#"{"version":1,"users":[{"name":"ana","picture":"cat","photo":"1f"},{"name":"zoe"}]}"#;
+        write("greeter.json", text.as_bytes());
+        let picture = || Known::read(folder.path()).picture_of("ana");
+        // Whatever is wrong with the photo, there is still the drawing that was chosen before.
+        let drawing = Some(Face::Drawing(Portrait::Cat));
+        assert_eq!(picture(), drawing);
+        let png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0";
+        for broken in [
+            &[][..],
+            &[1; 5],
+            &[1; 4 * 3],
+            png,
+            &vec![9; 4 * 300 * 300],
+            &vec![9; 2 << 20],
+        ] {
+            write(PHOTO_PIXELS, broken);
+            assert_eq!(picture(), drawing, "{} bytes", broken.len());
+        }
+        write(PHOTO_PIXELS, &[7, 8, 9, 0].repeat(16));
+        let Some(Face::Photo(photo)) = picture() else {
+            panic!("a photo");
+        };
+        assert_eq!(
+            (photo.width, photo.height, photo.pixels[15]),
+            (4, 4, [7, 8, 9, 255])
+        );
+        assert_eq!(Known::read(folder.path()).picture_of("zoe"), None);
+        // A file from before, or a drawing that was chosen again.
+        write(
+            "greeter.json",
+            text.replace(r#","photo":"1f""#, "").as_bytes(),
+        );
+        assert_eq!(picture(), drawing);
     }
 
     #[test]
@@ -200,7 +280,9 @@ ana:x:1000:100:Ana Lindqvist:/home/ana:/bin/sh
                 name: "somebody-else".into(),
                 full_name: Some("Somebody Else".into()),
                 picture: None,
+                photo: None,
             }],
+            photo: None,
         };
         let people = known.people(&System::default(), ACCOUNTS);
         assert_eq!(names(&people), ["zoe", "Ana Lindqvist"]);
