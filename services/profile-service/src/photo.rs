@@ -41,7 +41,8 @@ impl Photo {
 
 /// Whether a computer has a photo that is only for it.
 pub fn is_own(places: &Places, computer: &str) -> bool {
-    places.profile.join(photo_place(Some(computer))).is_file()
+    let place = places.profile.join(photo_place(Some(computer)));
+    std::fs::symlink_metadata(place).is_ok_and(|about| about.is_file())
 }
 
 /// What some changes do to the photos of the profile. Nothing happens before [`Photos::carry_out`].
@@ -69,6 +70,10 @@ impl Photos {
         let photo = match file {
             None => None,
             Some((file, named)) => {
+                // Before anybody reads it: it can be a film.
+                if std::fs::metadata(&file).is_ok_and(|about| about.len() > PHOTO_LARGEST as u64) {
+                    return Err(Failure::refused("This photo is too large."));
+                }
                 let bytes = read_file(&file, named)?;
                 check_photo(&bytes).map_err(Failure::refused)?;
                 Some(bytes)
@@ -97,8 +102,13 @@ impl Photos {
     /// Leaves out what is so already. Returns the places where something changes.
     pub fn differ(&mut self, places: &Places) -> Vec<String> {
         self.0.retain(|place, photo| {
-            let there = std::fs::read(places.profile.join(place)).ok();
-            there != *photo
+            let place = places.profile.join(place);
+            match std::fs::symlink_metadata(&place) {
+                Err(_) => photo.is_some(),
+                // Another file may have been put there, or a link, which nobody follows.
+                Ok(about) if !about.is_file() || about.len() > PHOTO_LARGEST as u64 => true,
+                Ok(_) => std::fs::read(&place).ok() != *photo,
+            }
         });
         self.0.keys().cloned().collect()
     }

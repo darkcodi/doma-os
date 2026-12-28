@@ -1053,14 +1053,36 @@ async fn a_photo_of_your_own_comes_and_goes() {
     let applied = computer.apply(std::slice::from_ref(&cat)).await.unwrap();
     assert!(applied.changed && there().is_none());
     assert_eq!(listener.changed().await, ["account.picture"]);
-    assert!(!computer.apply(&[cat]).await.unwrap().changed);
+    assert!(
+        !computer
+            .apply(std::slice::from_ref(&cat))
+            .await
+            .unwrap()
+            .changed
+    );
+
+    // **Get changes** puts a file there or takes it away, and so does somebody by hand. A link counts for nothing.
+    std::fs::copy(computer.home("cut.png"), computer.home(PLACE)).unwrap();
+    assert_eq!(listener.changed().await, ["account.picture"]);
+    std::fs::remove_file(computer.home(PLACE)).unwrap();
+    assert_eq!(listener.changed().await, ["account.picture"]);
+    std::os::unix::fs::symlink("/dev/zero", computer.home(PLACE)).unwrap();
+    assert!(computer.apply(&[cat]).await.unwrap().changed);
+    assert!(std::fs::symlink_metadata(computer.home(PLACE)).is_err());
 
     // Whatever isn't such a photo stays outside, above all if it is a secret.
     computer.write(".ssh/id_ed25519", "-----BEGIN OPENSSH PRIVATE KEY-----");
     image::RgbImage::new(300, 200)
         .save(computer.home("wide.png"))
         .unwrap();
-    for file in ["~/.ssh/id_ed25519", "~/wide.png", "~/gone.png"] {
+    let film = std::fs::File::create(computer.home("film.png")).unwrap();
+    film.set_len(1 << 40).unwrap();
+    for file in [
+        "~/.ssh/id_ed25519",
+        "~/wide.png",
+        "~/gone.png",
+        "~/film.png",
+    ] {
         let wish = set("account.picture", json!(file));
         computer.apply(&[wish]).await.unwrap_err();
         assert_eq!(there(), None, "{file}");
