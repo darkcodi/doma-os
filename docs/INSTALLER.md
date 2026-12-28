@@ -54,7 +54,7 @@ Before it finishes an offline image, Doma verifies that everything needed for th
 
 ## Starting from the drive
 
-The computer has to start with UEFI. Turn off Secure Boot in its firmware first. Doma doesn't support it yet, so the drive wouldn't start.
+The computer has to start with UEFI. Turn off Secure Boot in its firmware first. Doma doesn't support it yet, so the drive wouldn't start. If Windows is on the same computer, have its recovery key ready before that: Windows may ask for it once Secure Boot is off.
 
 The drive asks what to start, in a dialog like the one you sign in with. The second choice is also inside the live desktop:
 
@@ -77,7 +77,7 @@ A computer that already runs another Linux can start a **Fully Offline** image f
 What it does, from the first page to the last:
 
 1. **It looks at the computer** before anything is downloaded: processor, memory, UEFI and Secure Boot, whether this Linux lets another system start, and the room on the disk. What is in the way is said with what helps.
-2. **It downloads one image,** the one of its own version, to `~/.cache/doma-try`. The app knows the size and the SHA-256 of that image, which are written into it when it is made. There is no key and no signature. So an old app always starts its old Doma, and whoever trusts the app trusts that image. A download that breaks off goes on where it was, also the next day.
+2. **It downloads one image,** the one of its own version, to `~/.cache/doma-try`. The app knows the size and the SHA-256 of that image, which are written into it when it is made. There is no key and no signature. So an old app always starts its old Doma, and whoever trusts the app trusts that image. A download that breaks off goes on where it was, also the next day. The image stays in that folder for the next time. Nothing else of the app stays on the disk, so delete the folder when you no longer need it.
 3. **You save your work,** and say so with a tick. There is no way on without it.
 4. **Start Doma asks for your password,** through the other Linux (`pkexec`). Only then does a part of the app run as root. It believes nothing that the window says: it looks at the computer again, copies the image to a place that only root can write to, and compares that copy.
 5. **You are signed out in the normal way** if the desktop is GNOME or KDE, so programs can ask about your work. Doma waits until the last of them is done. If you think better of it, it gives up five minutes after its window has closed. The app knows no such way for other desktops, and there everything ends at once.

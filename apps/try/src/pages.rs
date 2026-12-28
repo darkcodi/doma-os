@@ -269,9 +269,11 @@ fn starting(app: &Try) -> View {
         ),
         Stage::Starting => (1.0, "All programs are closing.", ""),
     };
-    let status = match app.can_cancel() || app.stage == Stage::Starting {
-        true => status,
-        false => "Everything is put back as it was.",
+    let status = match (app.can_cancel(), app.stage) {
+        (true, _) | (_, Stage::Starting) => status,
+        // It belongs to the other Linux, and this window waits for it.
+        (false, Stage::Password) => "Close the window that asks for your password, too.",
+        (false, _) => "Everything is put back as it was.",
     };
     wizard(
         banner("doma", "Starting Doma", "This can take some minutes."),
@@ -304,7 +306,7 @@ fn restart() -> View {
         "try.settings",
         "warning",
         "Restart into these settings now?",
-        "Save your work first. All programs close, and what isn't saved is lost.",
+        "Save your work first. All programs close, and what isn't saved is lost.\n\nIf Windows is on this computer, too, have its recovery key ready. It may ask for it once Secure Boot is off.",
         [
             button(ids::RESTART, "Restart"),
             button(ids::NOT_YET, "Not Yet").on_return().on_escape(),
