@@ -200,6 +200,7 @@ let
             config.services.colord.enable
             config.hardware.sane.enable
             config.services.printing.startWhenNeeded
+            config.services.printing.webInterface
           ])
           [
             plain
@@ -213,6 +214,7 @@ let
           false
           false
           true
+          true
         ]
         [
           true
@@ -221,6 +223,7 @@ let
           false
           false
           true
+          false
         ]
       ];
     };
@@ -228,8 +231,11 @@ let
       expr = map (line: lib.hasInfix line full.services.printing.extraConf) [
         "MaxJobTime 0"
         "PreserveJobFiles No"
+        # As long as a title is kept, CUPS runs.
+        "PreserveJobHistory 60\n"
       ];
       expected = [
+        true
         true
         true
       ];

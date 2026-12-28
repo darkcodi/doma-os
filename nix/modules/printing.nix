@@ -7,14 +7,17 @@
       printing = {
         # Starts with the first question, and ends when nothing prints and nobody asks.
         enable = true;
+        # The pages of CUPS on localhost:631. CUPS never ends by itself while it has them, and Printers does the same.
+        webInterface = lib.mkDefault false;
         # It would look for the printers of others all the time. Printers and apps find them without it.
         browsed.enable = false;
         extraConf = ''
           # A document waits until there is paper, also over a weekend. Usually it would be gone after three hours.
           MaxJobTime 0
-          # The queue is kept across restarts. What is printed doesn't stay with it, and its title only for a day.
+          # The queue is kept across restarts. What is printed doesn't stay with it. Its title stays for a
+          # minute, so that Doma can ask what became of it, and CUPS can't end before it is gone.
           PreserveJobFiles No
-          PreserveJobHistory 86400
+          PreserveJobHistory 60
         '';
       };
       # Finds printers in the network.
@@ -29,6 +32,8 @@
       # Nobody needs it, and it would stay once the first printer is added.
       colord.enable = lib.mkOverride 900 false;
     };
+    # Opens the pages that are off.
+    environment.extraSetup = "rm -f $out/share/applications/cups.desktop";
     # ipp-usb brings scanning along. The owner's own Nix code can turn it on.
     hardware.sane.enable = lib.mkOverride 900 false;
   };

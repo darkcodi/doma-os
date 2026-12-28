@@ -220,7 +220,7 @@ The session manager, and nobody else. It is there all the time anyway, knows mos
 
 CUPS prints. Doma's own programs talk to it in IPP over its socket, `/run/cups/cups.sock`, without its libraries (`crates/printing`). Three things make sure that a computer with a printer rests as well as one without:
 
-- **CUPS runs only while it is needed.** systemd starts it with the first question, and it ends a minute after the last document. Each question of Doma is a connection of its own, and none stays open.
+- **CUPS runs only while it is needed.** systemd starts it with the first question, and it ends about two minutes after the last document: one until its title is gone, and one more. Its own pages for the browser are off, because it would never end with them. Each question of Doma is a connection of its own, and none stays open.
 - **It says when something changes.** Doma asks it once to send a signal on the system bus for every change, and it remembers that across restarts. The taskbar and the folder listen there and look only then. The signal that CUPS starts or ends is ignored, or looking would start it again without an end. While it tries in vain to reach a printer, it says so every few seconds, and then Doma looks less and less often, at last every 20 seconds.
 - **Nothing looks for printers all the time.** `cups-browsed` is off. Only **Add Printer** looks, while its list shows, and so does an app while it asks where to print.
 

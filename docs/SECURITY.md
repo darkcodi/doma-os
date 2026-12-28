@@ -181,7 +181,7 @@ Printing is off until the owner turns it on. After that:
 - **Only the owner decides.** Adding, removing and pausing printers needs no password, because CUPS trusts the group `wheel`, and the kernel tells it who is at the other end of the socket. Everybody else on the computer may print and cancel their own documents.
 - **CUPS listens on this computer only.** Doma shares no printer with the network. The computer answers there to its name while printing is on, because Avahi finds printers and `ipp-usb` needs it.
 - **Names and titles come from strangers.** A printer in a hotel can call itself anything, and so can a web page that is printed. Doma shows them as one short line, without characters that could hide something or turn the direction of writing. No answer of CUPS is trusted to be well-formed. A signal on the bus may come from any program, so it only means that a look is worth it.
-- **What waits is kept, and what is printed isn't.** Documents that wait are in persistent storage, in `/var/spool/cups`, where only root and CUPS can read them. Once one is printed, its file goes. Its title stays for a day.
+- **What waits is kept, and what is printed isn't.** Documents that wait are in persistent storage, in `/var/spool/cups`, where only root and CUPS can read them. Once one is printed, its file goes. Its title stays for a minute.
 - **Whoever prints on a printer of somebody else** hands the document to it. Most printers can also be asked without encryption, and Doma doesn't say which one was.
 
 ## A text for whoever helps
