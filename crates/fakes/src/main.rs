@@ -65,7 +65,7 @@ enum Part {
     },
     /// The print service, with printers that nobody has
     Cups {
-        /// `studio`: one prints and one has no paper. `quiet`: nothing waits
+        /// `studio`: one prints and one has no paper. `quiet`: nothing waits. `none`: no printer
         #[arg(default_value = "quiet")]
         world: String,
     },

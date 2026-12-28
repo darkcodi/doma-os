@@ -59,6 +59,7 @@ pub fn world(name: &str) -> Result<World, String> {
     match name {
         "studio" => Ok(World::studio()),
         "quiet" => Ok(World::quiet()),
-        _ => Err(format!("\"{name}\" isn't studio or quiet.")),
+        "none" => Ok(World::default()),
+        _ => Err(format!("\"{name}\" isn't studio, quiet or none.")),
     }
 }
