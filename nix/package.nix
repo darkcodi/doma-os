@@ -680,7 +680,11 @@ in
     ;
 
   # The same, but for the part that reads photos of phones.
-  without-heic = (import ./package.nix { inherit pkgs crane lib; heic = false; }).doma;
+  without-heic =
+    (import ./package.nix {
+      inherit pkgs crane lib;
+      heic = false;
+    }).doma;
 
   # Everything in a system that nobody but Doma offers ready-made (`nix/programs.sh`).
   finished = [
