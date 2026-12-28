@@ -136,10 +136,17 @@ impl FakePower {
         Ok(power)
     }
 
-    /// The computer of a virtual screen: it [follows](FakePower::following) the file `laptop` in the folder `DOMA_STATE`. A
-    /// fixture can bring that along, in `home/.local/state/doma`.
+    /// The computer of a virtual screen: it [follows](FakePower::following) the file `laptop` in Doma's folder for state, which is
+    /// `~/.local/state/doma` there. A fixture can bring it along, and a test can change it.
     pub fn pretend() -> FakePower {
-        let state = std::env::var_os("DOMA_STATE").map(PathBuf::from);
+        let set = |name: &str| {
+            let folder = std::env::var_os(name).filter(|folder| !folder.is_empty());
+            folder.map(PathBuf::from)
+        };
+        // Only the session manager has the first one. The others have the same folder without it.
+        let state = set("DOMA_STATE")
+            .or_else(|| Some(set("XDG_STATE_HOME")?.join("doma")))
+            .or_else(|| Some(set("HOME")?.join(".local/state/doma")));
         let follows = state.map(|state| FakePower::following(state.join("laptop")));
         follows.and_then(Result::ok).unwrap_or_default()
     }
