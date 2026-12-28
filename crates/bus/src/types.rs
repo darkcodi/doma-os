@@ -256,10 +256,12 @@ pub enum JobState {
     Cancelled,
 }
 
-/// What **Doma Update** shows. All computers that share a profile use the same versions, so this isn't about one of them.
+/// What **Doma Update** shows. The profile shares package versions. A folder belongs to one computer.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default)]
 pub struct Updates {
+    /// Doma comes from a folder on this computer, whatever the shared profile names.
+    pub from_folder: bool,
     /// When Doma last looked, RFC 3339. `None` if it never has.
     pub checked: Option<String>,
     /// Newer versions of what is installed, security fixes first. Empty if everything is up to date.

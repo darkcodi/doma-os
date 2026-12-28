@@ -921,3 +921,34 @@ fn it_opens_again_after_its_last_window_was_closed() {
     let saved: Saved = serde_json::from_str(r#"{"about-closed": true}"#).unwrap();
     assert!(About::new(Some(saved), None).is_about_open());
 }
+
+#[test]
+fn folder_updates_are_checked_and_installed_without_choosing_the_folder_again() {
+    let now = at("2026-12-24T14:05:00+01:00[Europe/Vienna]");
+    let mut desk = Desk::new();
+    desk.fake.setup.build = "A folder on this computer".into();
+    desk.offers.updates = Some(Updates {
+        from_folder: true,
+        ..Updates::default()
+    });
+    desk.news(News::StatusChanged);
+    let shown = desk.about.newer(&now).unwrap();
+    assert!(shown.check && !shown.others && !shown.update);
+    desk.act(Act::Check);
+    assert!(desk.about.newer(&now).unwrap().text.contains("folder"));
+    desk.offers.updates = Some(Updates {
+        from_folder: true,
+        ..newer()
+    });
+    desk.news(News::Job(
+        job("look-1", "look-for-updates", JobState::Done).into(),
+    ));
+    let shown = desk.about.newer(&now).unwrap();
+    assert!(shown.update && shown.title.contains("folder"));
+    desk.act(Act::Update);
+    assert!(desk.offers.asked.contains(&offers::Ask::InstallFolder));
+    let mut done = job("update-1", "update", JobState::Done);
+    done.result = Some(serde_json::json!({"needs-restart":false}));
+    desk.news(News::Job(done.into()));
+    assert!(desk.fake.done.is_empty(), "no second build");
+}

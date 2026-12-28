@@ -29,6 +29,8 @@ pub enum Ask {
     Look,
     /// Takes them into the profile.
     Update,
+    /// Rebuild and activate the changed local source in one job.
+    InstallFolder,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -83,6 +85,11 @@ async fn answer_from(profile: &ProfileProxy<'_>, ask: Ask) -> Reply {
             .map(Answer::Job)
             .map_err(failure),
         Ask::Update => profile.update().await.map(Answer::Job).map_err(failure),
+        Ask::InstallFolder => profile
+            .install_updates(Vec::new())
+            .await
+            .map(Answer::Job)
+            .map_err(failure),
     }
 }
 
@@ -181,7 +188,7 @@ pub mod fake {
                 },
                 Ask::Updates => self.updates.clone().map(Answer::Updates).ok_or_else(old),
                 Ask::Look => Ok(Answer::Job("look-1".into())),
-                Ask::Update => Ok(Answer::Job("update-1".into())),
+                Ask::Update | Ask::InstallFolder => Ok(Answer::Job("update-1".into())),
             }
         }
     }

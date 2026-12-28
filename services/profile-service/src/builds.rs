@@ -836,7 +836,7 @@ pub fn freeze(service: &Service, folder: &Path, loaded: &Loaded) -> Result<Snaps
 }
 
 /// Freezes the profile as it is now. Starts over if it changes meanwhile.
-fn wanted(service: &Service) -> Result<Wanted> {
+pub(crate) fn wanted(service: &Service) -> Result<Wanted> {
     let places = &service.places;
     for _ in 0..5 {
         let Now::Good(loaded) = service.now() else {

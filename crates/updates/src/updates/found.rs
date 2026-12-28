@@ -28,6 +28,8 @@ pub struct Found {
     base: String,
     /// The Doma build that the profile named.
     base_build: String,
+    /// The snapshot offered for a rebuild from a folder, without changing the profile.
+    pub folder_snapshot: Option<String>,
     /// A newer Doma build, if it has a name of its own: a release, or the address of one. A branch keeps its address.
     build: Option<String>,
     /// What there is to download. `None` if there is nothing newer.
@@ -118,7 +120,7 @@ fn hash(lock: Option<&[u8]>) -> String {
 
 impl Found {
     /// `build` and `lock` are those of the profile now.
-    pub(super) fn new(checked: String, build: &str, lock: Option<&[u8]>) -> Found {
+    pub fn new(checked: String, build: &str, lock: Option<&[u8]>) -> Found {
         Found {
             checked,
             base: hash(lock),
@@ -147,7 +149,7 @@ impl Found {
 
     /// There is something newer.
     pub fn is_offer(&self) -> bool {
-        self.next.is_some() || self.lock.is_some()
+        self.folder_snapshot.is_some() || self.next.is_some() || self.lock.is_some()
     }
 
     /// Reads what was found last. A file that makes no sense counts as none: the next look writes a new one.
@@ -181,7 +183,9 @@ impl Found {
         self.is_offer()
             && before.is_none_or(|before| {
                 let known = fixes(before);
-                self.build != before.build || fixes(self).iter().any(|fix| !known.contains(fix))
+                self.build != before.build
+                    || self.folder_snapshot != before.folder_snapshot
+                    || fixes(self).iter().any(|fix| !known.contains(fix))
             })
     }
 
@@ -199,11 +203,13 @@ impl Found {
     /// The same versions for the same profile.
     pub fn is_the_same_offer(&self, other: &Found) -> bool {
         let same = match (&self.next, &other.next) {
+            (None, None) if self.folder_snapshot.is_some() => true,
             // Written by an earlier Doma.
             (None, None) => self.lock.is_some() && self.lock == other.lock,
             (one, other) => one == other,
         };
         same && self.build == other.build
+            && self.folder_snapshot == other.folder_snapshot
             && (&self.base, &self.base_build) == (&other.base, &other.base_build)
     }
 

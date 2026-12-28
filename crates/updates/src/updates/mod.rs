@@ -126,7 +126,7 @@ pub struct Places {
 /// The profile and the computer as they are.
 #[derive(Debug, Clone, Copy)]
 pub struct Now<'a> {
-    /// The Doma build that the profile names.
+    /// The Doma build that the profile names, or the absolute path chosen on this computer.
     pub build: &'a str,
     /// The profile's `flake.lock`, if it has one.
     pub lock: Option<&'a [u8]>,
@@ -166,9 +166,27 @@ pub fn look(
 ) -> Result<Found, Error> {
     let mut found = Found::new(at.to_string(), now.build, now.lock);
     let before = Found::load(places);
-    watch.say("Looking for a newer Doma", Some(10));
     let locked = now.lock.map(Lock::parse).transpose()?;
-    let newer = newer_build(now.build, locked.as_ref(), world, watch);
+    let folder = Path::new(now.build).is_absolute();
+    let newer = if folder {
+        // The folder matches again. Drop a stale rebuild even when the package channel is offline.
+        // A previous offer of packages, on the other hand, is still good until the channel answers.
+        if before
+            .as_ref()
+            .is_none_or(|old| old.folder_snapshot.is_some() || !old.is_about(now.build, now.lock))
+        {
+            found.save(places)?;
+        }
+        // No package set to follow yet. Never ask the web for the build that a folder replaces.
+        if locked.is_none() {
+            found.save(places)?;
+            return Ok(found);
+        }
+        Ok(None)
+    } else {
+        watch.say("Looking for a newer Doma", Some(10));
+        newer_build(now.build, locked.as_ref(), world, watch)
+    };
     let present = match locked {
         Some(locked) => locked,
         // Until its first update, a profile uses the versions that its build was released with.
@@ -182,6 +200,7 @@ pub fn look(
     stop(watch)?;
     // Without anything newer, what is new in the present Doma stays there to be read.
     found.news = match &newer {
+        _ if folder => None,
         Some(build) => notes(build, world, watch),
         None => before.as_ref().and_then(|before| before.news_of(now.lock)),
     };

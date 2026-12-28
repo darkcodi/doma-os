@@ -1883,3 +1883,47 @@ fn a_real_check() {
         }
     }
 }
+
+#[test]
+fn folder_updates_drop_a_reverted_edit_even_when_packages_are_offline() {
+    let owner = Owner::new();
+    let folder = "/home/owner/src/doma";
+    let mut edit = Found::new(
+        "2026-12-24T11:00:00Z".into(),
+        folder,
+        owner.lock().as_deref(),
+    );
+    edit.folder_snapshot = Some("sha256-local-edit".into());
+    edit.list.push(Update {
+        name: "doma".into(),
+        ..Update::default()
+    });
+    edit.save(&owner.places()).unwrap();
+    let mut world = Recorded::new();
+    world.silent = vec!["newest"];
+    assert!(matches!(
+        owner.look_as(folder, &world, &Quiet),
+        Err(Error::Offline(_))
+    ));
+    let found = Found::load(&owner.places()).unwrap();
+    assert!(!found.is_offer() && found.list.is_empty());
+    assert_eq!(world.times("branches"), 0);
+}
+
+#[test]
+fn folder_updates_still_follow_packages_without_asking_for_releases() {
+    let owner = Owner::new();
+    let world = Recorded::with_release();
+    let mut found = owner.get_as("/home/owner/src/doma", &world).unwrap();
+    assert_eq!(world.times("branches"), 0);
+    assert_eq!(world.times("newest"), 1);
+    assert!(!found.list.is_empty() && !names(&found.list).contains(&"doma"));
+    found.passed("sha256-1");
+    assert!(
+        found
+            .proposal("/home/owner/src/doma", owner.lock().as_deref())
+            .unwrap()
+            .build
+            .is_none()
+    );
+}

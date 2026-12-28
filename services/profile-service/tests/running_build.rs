@@ -140,3 +140,66 @@ async fn a_build_is_shown_with_its_commit() {
         assert_eq!(sources.official_build, official);
     }
 }
+
+#[tokio::test]
+async fn folder_updates_build_only_changed_source_and_switch_in_one_click() {
+    let mut computer = Computer::empty().await;
+    computer.write(".config/doma/doma.toml", MINE);
+    computer.write(".config/doma/flake.lock", common::lock('1'));
+    computer.start().await;
+    a_doma_folder(&computer);
+    let helper = Activation::default();
+    let _served = helper.on(&computer).await;
+    let _prompt = Prompt::on(&computer, "yes").await;
+    let profile = computer.proxy().await;
+    let mut jobs = computer.listen().await;
+    let folder = computer.home("src/doma").display().to_string();
+    let git = |args: &[&str]| {
+        assert!(
+            std::process::Command::new("git")
+                .current_dir(&folder)
+                .args(args)
+                .status()
+                .unwrap()
+                .success()
+        );
+    };
+    git(&["init", "-q"]);
+    git(&["add", "."]);
+    let opened: Opened =
+        serde_json::from_str(&profile.open_on("", "", &folder).await.unwrap()).unwrap();
+    let job = profile.use_here(&opened.snapshot, &[]).await.unwrap();
+    assert_eq!(jobs.end_of(&job).await.state, JobState::Done);
+    let before = helper.calls();
+    computer.write("src/doma/target/debug/doma", "irrelevant");
+    computer.write("src/doma/.git/description", "irrelevant");
+    let shown = || async {
+        serde_json::from_str::<doma_bus::types::Updates>(&profile.updates().await.unwrap()).unwrap()
+    };
+    for changed in [false, true, false, true] {
+        let source = if changed {
+            "{ outputs = _: { }; } # fixed"
+        } else {
+            "{ outputs = _: { }; }"
+        };
+        computer.write("src/doma/flake.nix", source);
+        let job = profile.look_for_updates().await.unwrap();
+        let done = jobs.end_of(&job).await;
+        assert_eq!(done.state, JobState::Done, "{done:?}");
+        let updates = shown().await;
+        assert!(updates.from_folder && updates.checked.is_some());
+        assert_eq!(updates.list.len(), usize::from(changed));
+        assert_eq!(helper.calls(), before);
+    }
+    assert_eq!(shown().await.list[0].name, "doma");
+    let job = profile.install_updates(vec![]).await.unwrap();
+    let done = jobs.end_of(&job).await;
+    assert_eq!(done.state, JobState::Done, "{done:?}");
+    assert_eq!(&helper.calls()[before.len()..], ["prepare", "switch now"]);
+    assert_eq!(computer.doma_toml(), MINE);
+    assert_eq!(computer.read(".config/doma/flake.lock"), common::lock('1'));
+    assert!(shown().await.list.is_empty());
+    let job = profile.look_for_updates().await.unwrap();
+    assert_eq!(jobs.end_of(&job).await.state, JobState::Done);
+    assert!(shown().await.list.is_empty());
+}

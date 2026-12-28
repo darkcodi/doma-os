@@ -583,6 +583,8 @@ Doma Update finds security fixes and new versions of what you have. One look is 
 
 **It looks by itself when it opens,** unless somebody has looked in the last ten minutes, and Doma also looks once a day. A bar and a sentence show what it asks right now. A look downloads nothing but the answer, because you may be on the internet through your phone. If the daily look finds something new, a balloon says so once, and a click opens the window.
 
+**If Doma comes from a folder,** **Look again** compares it with the running version. **Install** builds and activates what changed, including edits you haven’t committed. You can also choose **Check now** and **Update** in System Properties. When the folder matches, the next check looks for package updates.
+
 **Everything is said before the click,** and never as more certain than it is:
 
 - **How much there is to download.** If only Doma is newer, its size is known: *About 130 MB to download.* With new versions of apps, nobody knows the whole size before, so it says *More than 68 MB*. The exact number shows as soon as the download begins.

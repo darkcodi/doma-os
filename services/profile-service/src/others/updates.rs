@@ -11,9 +11,9 @@ use crate::jobs::{Handle, Order};
 use crate::places::Places;
 use crate::service::{Loaded, News, Now, Service};
 use crate::{Failure, Result, sets};
-use doma_bus::types::{Pending, PendingState, Prepared, Updates};
+use doma_bus::types::{Pending, PendingState, Prepared, Update, Updates};
 use doma_profile::is_official_build;
-use doma_snapshot::Snapshot;
+use doma_snapshot::{Build, DOMA_SOURCE, Manifest, Snapshot};
 use doma_updates::Catalog;
 use doma_updates::updates::trial::{self, Bench};
 use doma_updates::updates::{self, Error, Found, Inside, Internet, Now as Versions, Watch};
@@ -75,6 +75,7 @@ pub(super) fn folders(places: &Places) -> updates::Places {
 /// The profile's versions, and the apps of all its computers.
 struct Present {
     loaded: Arc<Loaded>,
+    folder: Option<String>,
     lock: Option<Vec<u8>>,
     apps: Vec<String>,
     /// What the running system is made of.
@@ -92,6 +93,7 @@ impl Present {
         let apps = crate::own::apps(&loaded)?.into_keys().collect();
         Ok(Present {
             loaded,
+            folder: super::local_build(&service.places),
             lock,
             apps,
             running: Inside::default(),
@@ -123,7 +125,7 @@ impl Present {
     }
 
     fn build(&self) -> &str {
-        &self.loaded.setup.build
+        self.folder.as_deref().unwrap_or(&self.loaded.setup.build)
     }
 }
 
@@ -260,9 +262,11 @@ pub async fn known(service: &Arc<Service>) -> Result<Updates> {
         }
         let found = Found::load(&folders(&service.places));
         let present = Present::of(service)?;
-        Ok(found.map_or_else(Updates::default, |found| {
+        let mut shown = found.map_or_else(Updates::default, |found| {
             found.shown(present.build(), present.lock.as_deref())
-        }))
+        });
+        shown.from_folder = present.folder.is_some();
+        Ok(shown)
     };
     service.apart(known).await
 }
@@ -280,15 +284,20 @@ async fn look_and(service: &Arc<Service>, tell: bool) -> Result<String> {
     let order = Order::new("look-for-updates", "Looking for updates").about("updates");
     let service = Arc::clone(service);
     Ok(Arc::clone(&service.jobs).start(order, |handle| async move {
-        let nix = nix::nix(&service.places)?.places.nix.join("nix");
         let watch = handle.clone();
         let looking = service.apart(move |service| {
             let places = &service.places;
-            let present = Present::with_the_system(service, &nix)?;
-            let world = Internet::new("git".into(), nix, places.state.clone());
             let at = jiff::Timestamp::now();
             let before = Found::load(&folders(places));
-            let found = updates::look(&present.versions(), at, &folders(places), &world, &watch)?;
+            let found = if let Some(found) = in_folder(service, at, &watch)? {
+                found.save(&folders(places))?;
+                found
+            } else {
+                let nix = nix::nix(places)?.places.nix.join("nix");
+                let present = Present::with_the_system(service, &nix)?;
+                let world = Internet::new("git".into(), nix, places.state.clone());
+                updates::look(&present.versions(), at, &folders(places), &world, &watch)?
+            };
             Ok((found.list.len(), found.is_worth_telling(before.as_ref())))
         });
         let (count, is_new) = handle.unless_cancelled(looking).await?;
@@ -298,6 +307,51 @@ async fn look_and(service: &Arc<Service>, tell: bool) -> Result<String> {
         }
         Ok(json!({"updates": count}))
     }))
+}
+
+/// Compare only Doma itself. Profile edits and changes to Git's own files don't make a newer Doma.
+/// A local fix goes first, so even a package server that doesn't answer can't delay it.
+fn in_folder(service: &Service, at: jiff::Timestamp, watch: &Handle) -> Result<Option<Found>> {
+    let places = &service.places;
+    let Some(folder) = super::local_build(places) else {
+        return Ok(None);
+    };
+    watch.say("Checking the Doma folder", None);
+    let present = Present::of(service)?;
+    let snapshot = builds::freeze(service, &places.profile, &present.loaded)?;
+    let current = places.recorded("snapshot.json");
+    let running: Manifest =
+        serde_json::from_slice(&std::fs::read(&current).map_err(Failure::io(&current))?)?;
+    let next = snapshot.manifest()?;
+    watch.check()?;
+    if next.build != Build::Folder || present.build() != folder {
+        return Err(Error::Changed.into());
+    }
+    let source = |(name, _): &(&String, &_)| Path::new(name).starts_with(DOMA_SOURCE);
+    let same = running.build == Build::Folder
+        && running
+            .files
+            .iter()
+            .filter(source)
+            .eq(next.files.iter().filter(source));
+    if same && present.lock.is_some() {
+        return Ok(None);
+    }
+    let mut found = Found::new(at.to_string(), &folder, present.lock.as_deref());
+    if !same {
+        found.folder_snapshot = Some(snapshot.id);
+        found.list.push(Update {
+            name: "doma".into(),
+            title: "Doma".into(),
+            from: "Running".into(),
+            to: "Folder".into(),
+            text: Some(
+                "Doma has changed in its folder. Installing compiles it on this computer.".into(),
+            ),
+            ..Update::default()
+        });
+    }
+    Ok(Some(found))
 }
 
 /// Makes the lock file fit the Doma build that the profile names. Whoever chooses another build only changes its name, and
@@ -419,6 +473,39 @@ async fn get(service: &Arc<Service>, known: Option<Vec<String>>) -> Result<Strin
     let service = Arc::clone(service);
     Ok(Arc::clone(&service.jobs).start(order, |handle| async move {
         let mut found = handle.unless_cancelled(service.apart(wanted)).await?;
+        if let Some(snapshot) = found.folder_snapshot.as_deref() {
+            let Some(known) = known else {
+                return Err(Failure::refused(
+                    "Install the changes from the folder in Doma Update.",
+                ));
+            };
+            let check = service.apart(move |service| {
+                let loaded = service.loaded()?;
+                let pending = builds::pending(service, &loaded)?;
+                if pending.iter().any(|one| {
+                    one.app_of_the_set().is_none() && !known.contains(&one.difference.key)
+                }) {
+                    return Err(Error::Changed.into());
+                }
+                builds::wanted(service)
+            });
+            let wanted = handle.unless_cancelled(check).await?;
+            if wanted.snapshot.id != snapshot {
+                return Err(Error::Changed.into());
+            }
+            let apps = wanted.snapshot.setup.software.apps.clone();
+            let prepared = builds::build_now(&service, &handle, &wanted).await?;
+            let switched =
+                super::calls::switch_to(&service, &handle, true, apps, wanted, prepared).await?;
+            let folders = folders(&service.places);
+            if Found::load(&folders).is_some_and(|now| now.is_the_same_offer(&found)) {
+                found.folder_snapshot = None;
+                found.list.clear();
+                found.save(&folders)?;
+            }
+            service.tell(News::Status);
+            return Ok(switched);
+        }
         if found.needs_test() {
             let nix = nix::nix(&service.places)?;
             let present;

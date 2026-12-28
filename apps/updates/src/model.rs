@@ -182,6 +182,7 @@ pub struct Model {
     arrived: bool,
     /// They are.
     finished: bool,
+    folder_restart: bool,
     taken: Vec<Update>,
     selected: Option<String>,
     details: bool,
@@ -303,6 +304,17 @@ impl Model {
         // Now it is known what is in it, or why it didn't work.
         self.ask_updates();
         let taking = std::mem::take(&mut self.taking);
+        if job.state == JobState::Done
+            && job
+                .result
+                .as_ref()
+                .is_some_and(|result| result["needs-restart"] == true)
+        {
+            self.folder_restart = true;
+            self.goes_on = None;
+            self.work.settle();
+            return;
+        }
         let activates = |job: &Job| job.result.as_ref()?.get("activate").cloned();
         if job.state == JobState::Done && activates(&job).is_some() {
             // The service does the rest.
@@ -640,6 +652,9 @@ impl Model {
     }
 
     pub fn phase(&self) -> Phase {
+        if self.folder_restart {
+            return Phase::Restart;
+        }
         if self.finished {
             return Phase::Done;
         }
@@ -848,6 +863,9 @@ impl Model {
                     false => "Nothing was closed. Apps are new when you open them again.",
                 })
             }
+            Phase::Nothing if updates.is_some_and(|updates| updates.from_folder) => {
+                one("Doma matches the source in its folder.")
+            }
             Phase::Nothing => {
                 let build = self
                     .work
@@ -985,6 +1003,13 @@ impl Model {
 
     /// Where Doma comes from, short enough for the status bar.
     fn origin(&self) -> String {
+        if self
+            .updates
+            .as_ref()
+            .is_some_and(|updates| updates.from_folder)
+        {
+            return "A folder on this computer".into();
+        }
         let Some(state) = self.work.state() else {
             return String::new();
         };
@@ -1015,6 +1040,9 @@ const TOGETHER: &str = "The new versions don't work together yet. ";
 
 /// How much there is to download, as exactly as anybody knows.
 fn how_much(updates: &Updates) -> String {
+    if updates.from_folder && updates.list.iter().any(|update| update.name == "doma") {
+        return "Doma has changed in its folder. Install compiles it on this computer.".into();
+    }
     let kept = updates.kept.map(size);
     match (updates.download, updates.at_least) {
         _ if updates.list.iter().any(|update| update.tested) => {

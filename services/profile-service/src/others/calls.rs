@@ -386,6 +386,17 @@ async fn build_and_switch(
         return Ok(nothing);
     }
     let (wanted, prepared) = builds::build_present(service, handle).await?;
+    switch_to(service, handle, from_folder, apps, wanted, prepared).await
+}
+
+pub(super) async fn switch_to(
+    service: &Arc<Service>,
+    handle: &Handle,
+    from_folder: bool,
+    apps: Vec<String>,
+    wanted: builds::Wanted,
+    prepared: doma_bus::types::Prepared,
+) -> Result<Value> {
     let system = Path::new(&prepared.system);
     let set = its_apps(service, handle, system, &apps).await?;
     handle

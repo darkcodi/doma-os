@@ -32,7 +32,7 @@ Once a computer has a profile, nothing replaces it as a whole. Enter the address
 | **Official, main branch** | What is being worked on, or another branch | What was added to the branch |
 | **Fork releases** | The newest finished version of a fork | The next one of the same fork |
 | **Fork, main branch** | The same for a fork, or another branch of it | What was added to the branch |
-| **Folder** | Doma's source on this computer, including uncommitted edits | Nothing |
+| **Folder** | Doma's source on this computer, including uncommitted edits | What has changed in that folder |
 
 - **A fork is named as `owner/name`,** or by the address of its repository on any Git host.
 - **Choosing installs nothing.** Doma prepares the new version, and **Activate** puts it in place. The version before it stays in [History](DESIGN.md#history).

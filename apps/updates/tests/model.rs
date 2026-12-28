@@ -784,3 +784,22 @@ fn at_rest_nothing_is_asked() {
     world.settle();
     assert_eq!(world.doma.asked.len(), asked);
 }
+
+#[test]
+fn folder_updates_offer_one_install_and_explain_the_local_build() {
+    let mut world = World::found(|updates| {
+        updates.from_folder = true;
+        updates.list = vec![doma_bus::types::Update {
+            name: "doma".into(),
+            ..Default::default()
+        }];
+        updates.news = None;
+        updates.download = None;
+    });
+    let window = world.window();
+    assert_eq!(window.origin, "A folder on this computer");
+    assert_eq!(window.buttons, [Button::Install]);
+    assert!(window.under[0].contains("compiles"));
+    world.press(Button::Install);
+    assert_eq!(world.times(installs), 1);
+}

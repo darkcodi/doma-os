@@ -458,17 +458,11 @@ impl About {
             return None;
         }
         let (address, at) = match Origin::of(&sources.build) {
-            Origin::Folder(_) => {
-                return Some(Newer {
-                    title: "This Doma was compiled here".into(),
-                    text: "To use what has changed in the folder since then, choose it again."
-                        .into(),
-                    ..Newer::default()
-                });
-            }
+            Origin::Folder(_) => (String::new(), At::Default),
             Origin::Release(build) => (OFFICIAL_REPOSITORY.into(), At::Release(build)),
             Origin::Repository { address, at } => (address, at),
         };
+        let folder = address.is_empty();
         let busy = |title: &str, text: String| {
             Some(Newer {
                 title: title.into(),
@@ -501,12 +495,13 @@ impl About {
         if self.checking {
             let text = match &self.looking {
                 Some(doing) => format!("{doing}."),
+                None if folder => "Checking the Doma folder.".into(),
                 None => format!("Asking {}.", host(&address)),
             };
             return busy("Looking for a newer version", text);
         }
         let mut newer = Newer {
-            others: true,
+            others: !folder,
             check: true,
             ..Newer::default()
         };
@@ -519,6 +514,13 @@ impl About {
             }
             Load::Ready(updates) => updates,
         };
+        if folder && !updates.from_folder {
+            return Some(Newer {
+                title: "This Doma was compiled here".into(),
+                text: "To use what has changed in the folder since then, choose it again.".into(),
+                ..Newer::default()
+            });
+        }
         let checked = updates.checked.as_deref().and_then(|c| checked(c, now));
         let Some(update) = updates.list.iter().find(|update| update.name == "doma") else {
             (newer.title, newer.text) = match checked {
@@ -531,6 +533,7 @@ impl About {
             return Some(newer);
         };
         newer.title = match at {
+            _ if folder => "Doma has changed in its folder".into(),
             At::Release(_) => format!("Doma {} is available", short(&update.to)),
             _ => "There are newer changes".into(),
         };
@@ -553,7 +556,7 @@ impl About {
             )),
             (None, None) => None,
         };
-        let text = if updates.compiles {
+        let text = if updates.compiles || folder {
             vec![Some(COMPILES.into()), checked]
         } else if let Some(why) = &updates.trouble {
             let why = cut(&plain(why), LONGEST_REASON);
@@ -799,7 +802,7 @@ impl About {
         if !self.checking
             && !self.taking
             && self.getting.is_none()
-            && self.running_place().is_some()
+            && self.sources.ready().is_some()
         {
             self.note = None;
             self.checking = true;
@@ -813,7 +816,15 @@ impl About {
         if !self.checking && !self.taking && self.getting.is_none() {
             self.note = None;
             self.taking = true;
-            self.ask_offers(offers::Ask::Update);
+            let local = self
+                .updates
+                .ready()
+                .is_some_and(|updates| updates.from_folder);
+            self.ask_offers(if local {
+                offers::Ask::InstallFolder
+            } else {
+                offers::Ask::Update
+            });
         }
     }
 
@@ -887,7 +898,7 @@ impl About {
                     self.updates = Load::Failed(reply.err().unwrap_or_else(other));
                 }
             }
-            (Asked::Look | Asked::Update, Ok(Told::Job(job))) => {
+            (Asked::Look | Asked::Update | Asked::InstallFolder, Ok(Told::Job(job))) => {
                 self.desk.ask(Why::Job(job.clone()), Ask::Job(job));
             }
             (ask, reply) => {
@@ -931,7 +942,15 @@ impl About {
                 return;
             }
             let is_said_below = matches!(job.code.as_deref(), Some("unfinished" | "not-together"));
-            if done {
+            if done
+                && job
+                    .result
+                    .as_ref()
+                    .is_some_and(|result| result.get("needs-restart").is_some())
+            {
+                // A folder was built and switched as part of the update itself.
+                self.ask_all();
+            } else if done {
                 self.desk.ask_anew(Why::Build, Ask::Build);
             } else if !is_said_below {
                 self.note = Some(error(job));
