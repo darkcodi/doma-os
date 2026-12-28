@@ -92,6 +92,8 @@ So nothing in Doma looks into a picture on its own account. A program without ri
 
 Thumbnails, the pane in Explorer, Picture Viewer, wallpapers, Control Panel and the photos on the lock screen all read pictures this way. If a photo breaks its reader, the next one shows, and the session stays locked. The picture of a shared desktop in System Properties has a cage of its own, with the same rules. The icons of apps are read by the desktop itself, because installing an app means trusting it. Paint reads its PNG, JPEG and BMP files itself, and only those that somebody opens in it.
 
+**The photo beside your name** is read twice this way, and never at the sign-in. Control Panel gets its pixels, takes the middle and makes a new file of it. The profile service takes only a small square PNG without any notes in it, so nobody can bring another file into your repository that way. Whoever can push to your repository can put anything there, though. So the profile service has the photo read by the program without rights as well, and writes the plain pixels to `/persistent/doma/greeter/photo`. The greeter and the lock screen only count them: a file of any other length is no photo, and the drawing shows.
+
 ### Finished programs
 
 Doma's programs come from [two entries](ARCHITECTURE.md#finished-programs) on the Releases page of the repository that the source comes from. They aren't signed. Instead, `nix/programs.json` in the source has the hash of each, and the source is chosen by its commit.

@@ -156,6 +156,7 @@ New questions go here, with a recommendation and the milestone that needs an ans
 | Doma's menu stands before systemd-boot and decides nothing. systemd-boot still starts every version, counts its tries and is the way out | [Architecture](ARCHITECTURE.md#how-a-computer-starts) |
 | **The menu shows the names of the versions,** although the partition with them isn't encrypted. Nothing else that is private may be there. The owner decided it on 27 December 2026 | [Security](SECURITY.md#what-anybody-can-read) |
 | **Users and Passwords is one window, with a dialog of its own for the password.** The owner chose it on 27 December 2026 out of three proposals. The others were pages with links, as in XP, and one window with three tabs. The box of `Ctrl+Alt+Del` stays without a way to it | [Design](DESIGN.md#users-and-passwords) |
+| **The picture beside your name can be a photo, and Doma takes the middle of it.** The owner chose it on 27 December 2026 out of two proposals. The other one had a second window, where a square is moved over the photo. The photo is a file in the profile and no setting, so that an older Doma still opens the profile | [Design](DESIGN.md#users-and-passwords), [Profiles](PROFILES.md#a-photo-of-your-own) |
 | Software offers every package in nixpkgs, by its name there, with well-known apps first | [Design](DESIGN.md#software) |
 
 ### Sharing and trust

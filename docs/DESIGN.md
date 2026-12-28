@@ -353,10 +353,12 @@ The window has the name and the parts of the one in Windows 2000. That one had a
 
 - **Your name** counts as soon as the keyboard leaves the field: at once at the sign-in and on the lock screen, and everywhere else after the next activation.
 - **Your picture** is one of twelve that are drawn for Doma. The profile has its name, such as `picture = "sailing-boat"`. It stands beside your name at the sign-in and on the lock screen. Who has chosen none sees none there.
+- **A photo of your own** can stand there instead. **Browse…** in **Choose a Picture** opens the window with the files. The one that is selected shows beside the list as it will be: Doma uses the middle of the photo. **Choose** is the last click. If a file can't be used, the window says why below the list and stays.
+- **A photo stays behind when you share,** and the window says so. Choosing one of the drawings, also the one from before, takes it out of the profile. As long as there is a photo, a line below the drawings says that, and that earlier versions in your repository still have it. [Profiles](PROFILES.md#a-photo-of-your-own) says what is stored.
 - **Change Password…** opens a dialog with **OK** and **Cancel**, the only one in Control Panel: half a password can't count at once. It asks for the old one and twice for the new one, shows the keyboard layout and Caps Lock, and says how good the new one is. That is only a hint, and a weak one is allowed. What you type shows only while the tick is set at **Show what I type**. The old one and the new one can be pasted, and nothing can be copied. The new one has to be typed the second time, because nothing can be pasted at the sign-in.
 - **At every moment, one of the two passwords works,** and [Security](SECURITY.md#a-new-password) says how. The dialog says when both have to be remembered, and that the change is done only when the new one signs you in and is stored for the next start. If a step fails, it says which password counts now.
 
-The passphrase of the disk is another secret and stays as it is. Starting without a password and a photo of your own aren't there yet. The box of `Ctrl+Alt+Del` has no **Change Password…**: it is for when something is stuck.
+The passphrase of the disk is another secret and stays as it is. Starting without a password isn't there yet. The box of `Ctrl+Alt+Del` has no **Change Password…**: it is for when something is stuck.
 
 #### When nobody is there
 

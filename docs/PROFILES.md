@@ -139,9 +139,20 @@ A setting that declares no scope can't be exported.
 | Encrypted files | `private` | `secret` | `live` |
 | The SSH key for your Git host | `private` | `local` | `immediate` |
 | Your account name | `private` | `profile` | `rebuild` |
-| Your name and your picture | `private` | `profile` | `rebuild` and `live`. The sign-in and the lock screen have both at once |
+| Your name and your picture | `private` | `profile` | `rebuild` and `live`. The sign-in and the lock screen have both at once. A photo is a [file](#a-photo-of-your-own) |
 
 A clean root would forget your password at every boot. Its hash is therefore kept in persistent storage, and never in the profile.
+
+### A photo of your own
+
+The picture beside your name can be a photo. It is no setting: if the profile has a file `assets/account-photo.png`, that is the photo, and `hosts/<name>/assets/account-photo.png` is one for a single computer. No line in `doma.toml` names it.
+
+- **An older Doma still opens the profile.** It refuses values that it doesn't know, so there is none. `picture` keeps the drawing that was chosen before, and an older Doma shows that.
+- **It is small.** Doma keeps only the square in its middle, 256 by 256 pixels or less, which is enough for any display. The photo that you chose stays where it is. When and where it was taken isn't in the copy.
+- **It is in your private repository without encryption,** as your name is, so that your other computers get it with **Get changes**. Once you take it away, earlier versions still have it.
+- **It never goes along when you share,** because no setting that is shared names it. Only if you add the folder of your profile or all of your files under **Other files…**, it is among them, and the review says so.
+
+For the sign-in, Doma's profile service puts the pixels beside your name in persistent storage, see [Security](SECURITY.md#pictures-from-strangers).
 
 The time zone is used before you sign in, too, when nobody can read your profile yet. So the last one that counted is kept in persistent storage, together with the switch for the time from the internet. The date and time that you set by hand aren't a setting. They are only on the clock of that computer.
 
