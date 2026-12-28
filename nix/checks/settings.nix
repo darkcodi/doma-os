@@ -264,7 +264,10 @@ let
     what-the-computer-cant-do-without-always-starts = {
       expr =
         map
-          (name: refused (configWith { setup.service-start.${name} = "never"; }).systemd.services.${name}.enable)
+          (
+            name:
+            refused (configWith { setup.service-start.${name} = "never"; }).systemd.services.${name}.enable
+          )
           [
             "systemd-logind"
             "dbus-broker"
