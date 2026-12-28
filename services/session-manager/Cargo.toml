@@ -58,6 +58,8 @@ doma-log = { workspace = true, optional = true }
 zbus = { workspace = true, optional = true }
 
 [dev-dependencies]
+# For the stand-in of PipeWire, as in `doma-platform`
+pulseaudio = "0.3.2"
 async-trait = "0.1.92"
 tempfile.workspace = true
 rustix = { workspace = true, features = ["event", "net"] }

@@ -1795,6 +1795,96 @@ async fn nobody_there_puts_the_computer_to_sleep_and_a_refusal_bothers_nobody() 
     assert!(!stage.has_heard(notified));
 }
 
+/// PipeWire in the session of the stage, with one app that plays until `quiet` is told.
+async fn play(stage: &Stage) -> tokio::sync::oneshot::Sender<()> {
+    use pulseaudio::protocol::{self as pulse, Command};
+    use std::io::Cursor;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    std::fs::create_dir_all(stage.path("run/pulse")).unwrap();
+    let listener = tokio::net::UnixListener::bind(stage.path("run/pulse/native")).unwrap();
+    let (quiet, mut told) = tokio::sync::oneshot::channel();
+    tokio::spawn(async move {
+        let version = pulse::MAX_VERSION;
+        let mut plays = true;
+        loop {
+            let (mut client, _) = listener.accept().await.unwrap();
+            loop {
+                let mut head = [0; pulse::DESCRIPTOR_SIZE];
+                let mut reply = Vec::new();
+                tokio::select! {
+                    read = client.read_exact(&mut head) => if read.is_err() { break },
+                    _ = &mut told, if plays => {
+                        plays = false;
+                        let event = pulse::SubscriptionEvent {
+                            event_facility: pulse::SubscriptionEventFacility::SinkInput,
+                            event_type: pulse::SubscriptionEventType::Removed,
+                            index: Some(1),
+                        };
+                        let event = Command::SubscribeEvent(event);
+                        pulse::write_command_message(&mut reply, u32::MAX, &event, version).unwrap();
+                        client.write_all(&reply).await.unwrap();
+                        continue;
+                    }
+                }
+                let length = pulse::read_descriptor(&mut Cursor::new(&head));
+                let mut message = head.to_vec();
+                message.resize(head.len() + length.unwrap().length as usize, 0);
+                client.read_exact(&mut message[head.len()..]).await.unwrap();
+                let read = pulse::read_command_message(&mut Cursor::new(&message), version);
+                let (tag, command) = read.unwrap();
+                let into = &mut reply;
+                match command {
+                    Command::Auth(_) => {
+                        let auth = pulse::AuthReply {
+                            version,
+                            use_memfd: false,
+                            use_shm: false,
+                        };
+                        pulse::write_reply_message(into, tag, &auth, version).unwrap();
+                    }
+                    Command::SetClientName(_) => {
+                        let name = pulse::SetClientNameReply { client_id: 7 };
+                        pulse::write_reply_message(into, tag, &name, version).unwrap();
+                    }
+                    Command::GetSinkInputInfoList => {
+                        let song = pulse::SinkInputInfo {
+                            name: c"Song".into(),
+                            cvolume: pulse::ChannelVolume::norm(2),
+                            ..Default::default()
+                        };
+                        let list = Vec::from_iter(plays.then_some(song));
+                        pulse::write_reply_message(into, tag, &list, version).unwrap();
+                    }
+                    _ => pulse::write_ack_message(into, tag).unwrap(),
+                }
+                client.write_all(&reply).await.unwrap();
+            }
+        }
+    });
+    quiet
+}
+
+#[tokio::test]
+async fn music_keeps_the_computer_from_sleeping_until_it_ends() {
+    let mut stage = Stage::new().await;
+    stage.build("a", LATE);
+    stage.setup(json!({}));
+    let quiet = play(&stage).await;
+    stage.sign_in("a").await;
+    let compositor = stage.started("compositor").await;
+    told(&mut stage, awake(false, false)).await;
+    stage.say(&compositor, json!({"type": "sleep"}));
+    told(&mut stage, awake(false, true)).await;
+    quiet.send(()).unwrap();
+    told(&mut stage, awake(false, false)).await;
+    let suspends = |h: &Heard| h.what == "suspend";
+    assert!(!stage.has_heard(suspends), "the minutes count again first");
+    // The compositor has counted them, and nothing plays any more.
+    stage.say(&compositor, json!({"type": "sleep"}));
+    stage.wait("logind", "suspend").await;
+}
+
 #[tokio::test]
 async fn the_time_zone_follows_the_profile_and_not_the_copy_in_the_system() {
     let mut stage = Stage::new().await;
