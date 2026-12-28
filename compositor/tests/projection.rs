@@ -274,3 +274,30 @@ fn an_app_goes_on_drawing_after_its_display_went_dark() {
         app.until("it may draw the next picture", |app| told(app) > before);
     }
 }
+
+/// The profile gets what somebody has said yes to a moment later. By then, they may be trying the next one.
+#[test]
+fn a_profile_that_says_nothing_new_leaves_a_trial_alone() {
+    let session = Session::with(&["800x600", "640x480"], |_| {});
+    let prefer = |show| {
+        let together = [(format!("{FIRST} + {SECOND}"), show)];
+        session.call(move |state| {
+            let done = state.prefer_displays(vec![], vec![], Some(together.into()));
+            (done.unwrap(), state.projection_before_trial()).1
+        })
+    };
+    let try_first = || {
+        let minute = Duration::from_secs(60);
+        session.call(move |state| state.try_projection(OnlyFirst, minute).unwrap());
+    };
+    project(&session, OnlySecond);
+    try_first();
+    assert_eq!(prefer(OnlySecond), Some(OnlySecond));
+    assert_eq!(on(&session).0, names(&[FIRST]));
+    session.call(State::drop_displays).unwrap();
+    assert_eq!(on(&session).0, names(&[SECOND]));
+    // What is new counts at once, and there is nothing more to say yes to.
+    try_first();
+    assert_eq!(prefer(Extend), None);
+    assert_eq!(on(&session).0, names(&[FIRST, SECOND]));
+}

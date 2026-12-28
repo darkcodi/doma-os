@@ -191,6 +191,14 @@ impl State {
         off: Vec<String>,
         together: Option<BTreeMap<String, Projection>>,
     ) -> Result<(), BackendError> {
+        if let Some(trial) = &self.trials.running {
+            let mut wish = trial.wish.clone();
+            wish.change(displays.clone(), off.clone(), together.clone());
+            // The profile has got what somebody said yes to a moment ago, and they are trying the next one already.
+            if wish == trial.wish {
+                return Ok(());
+            }
+        }
         self.with_backend(|backend, state| {
             super::check(&displays)?;
             backend.prefer_displays(state, displays, off, together)
