@@ -8,7 +8,6 @@ use crate::disk::read::Entry;
 use crate::disk::transfer::{Answer, Order, Progress, Question, Sum};
 use crate::disk::trash::Trashed;
 use crate::disk::watch::{Changes, Closeness};
-use crate::kinds::Kind;
 use crate::model::Openers;
 use doma_bus::types::{Cleared, FileVersion, Job, Status};
 use doma_profile::{Change, Setup};
@@ -170,8 +169,8 @@ pub enum Ask {
     Terminal(PathBuf),
     /// Opens a web page in the browser.
     Browse(String),
-    /// Shows an app in Software, or all of them.
-    Software(Option<String>),
+    /// Opens Software, without naming an app: Doma suggests none.
+    Software,
     /// The page in Control Panel about how long files stay.
     Settings(String),
     /// Opens System Properties, which are the properties of this computer.
@@ -261,7 +260,7 @@ impl std::fmt::Debug for Password {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NotOpened {
     /// No app on this computer opens files like this.
-    NoApp(Kind),
+    NoApp,
     /// It is a link, and what it leads to isn't there.
     Link(PathBuf),
     Because(Sentence),

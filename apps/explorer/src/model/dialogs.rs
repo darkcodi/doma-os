@@ -1,7 +1,6 @@
 //! Messages, and the question for a new name or a password.
 
 use super::*;
-use crate::kinds::Kind;
 use std::path::Component;
 
 /// What a button in a message leads to.
@@ -14,7 +13,7 @@ pub(super) enum Then {
     MoveInto(Vec<PathBuf>, PathBuf),
     /// Into the repository, encrypted, or out of it.
     SetFiles(Vec<PathBuf>, bool),
-    Software(Option<String>),
+    Software,
     Trash(Vec<PathBuf>),
     /// This archive, and every later one with a double-click.
     Extract(PathBuf),
@@ -163,7 +162,7 @@ impl Explorer {
             Then::SetFiles(paths, include) => {
                 self.set_files(&paths, include, include.then_some(true));
             }
-            Then::Software(app) => self.ask(Ask::Software(app)),
+            Then::Software => self.ask(Ask::Software),
             Then::Trash(paths) => self.throw_away(parent.as_deref(), paths),
             Then::Extract(archive) => self.extract_from_now_on(archive, parent.as_deref()),
             Then::Erase(items) => self.erase(items),
@@ -217,39 +216,27 @@ impl Explorer {
 
     pub(super) fn not_opened(&mut self, path: &Path, why: NotOpened) {
         let name = name_of(path);
-        let kind = match why {
-            NotOpened::NoApp(kind) => kind,
+        match why {
+            NotOpened::NoApp => {}
             NotOpened::Link(to) => return self.leads_nowhere(path, &to),
             NotOpened::Because(why) => {
                 let text = format!("{name} can't be opened.");
                 return self.sorry(&name, text, &sentence(&why));
             }
-        };
+        }
         if crate::kinds::is_archive(&name) {
             return self.open_archive(path);
         }
-        let app = match kind {
-            Kind::Model => Some(("Blender", "blender")),
-            Kind::Table | Kind::Document | Kind::Slides => Some(("LibreOffice", "libreoffice")),
-            Kind::Image => Some(("GIMP", "gimp")),
-            Kind::Video | Kind::Audio => Some(("VLC", "vlc")),
-            _ => None,
-        };
-        let more = match app {
-            Some((app, _)) => format!("{app} can. You find it in Software."),
-            None => "Look for one in Software.".into(),
-        };
-        let search = app.map(|(_, id)| id.to_owned());
         self.alert(
             None,
             Alert {
                 title: name.clone(),
-                icon: "question",
-                text: format!("No app opens {name} yet."),
-                more,
+                icon: "info",
+                text: format!("No app on this computer opens {name}."),
+                more: String::new(),
                 buttons: vec![
-                    AlertButton::plain("Cancel", Then::Nothing),
-                    AlertButton::main("Open Software", Then::Software(search)),
+                    AlertButton::plain("Open Software", Then::Software),
+                    AlertButton::main("OK", Then::Nothing),
                 ],
             },
         );

@@ -1650,27 +1650,20 @@ fn open_with_has_the_apps_for_what_is_selected() {
 }
 
 #[test]
-fn no_app_for_a_file_leads_to_software() {
+fn no_app_for_a_file_is_said_without_naming_one() {
     let mut s = home();
     s.write("~/Projects/robot.blend", "BLENDER");
     s.open("~/Projects");
     s.open_in("~/Projects", "robot.blend");
     let path = s.path("~/Projects/robot.blend");
     assert_eq!(s.sent.pop(), Some(Ask::Open(path.clone())));
-    let result = Err(doma_explorer::model::NotOpened::NoApp(
-        doma_explorer::kinds::Kind::Model,
-    ));
+    let result = Err(doma_explorer::model::NotOpened::NoApp);
     s.hears(News::Opened { path, result });
-    assert_eq!(
-        s.message().unwrap(),
-        (
-            "No app opens robot.blend yet.".into(),
-            "Blender can. You find it in Software.".into()
-        )
-    );
+    let said = "No app on this computer opens robot.blend.";
+    assert_eq!(s.message().unwrap(), (said.into(), String::new()));
     let key = s.last().key.clone();
     s.click(&key, "alert.open-software");
-    assert_eq!(s.sent.pop(), Some(Ask::Software(Some("blender".into()))));
+    assert_eq!(s.sent.pop(), Some(Ask::Software));
 }
 
 // Earlier versions and Cleared away.

@@ -6,7 +6,7 @@
 use super::apps::Apps;
 use super::{send, versions};
 use crate::disk::{self, drives::Drive};
-use crate::home::{Home, name_of};
+use crate::home::Home;
 use crate::model::{Ask, Moving, News, NotOpened, Sent};
 use doma_bus::{FoldersProxy, ProfileProxy, SessionProxy, types};
 use doma_platform::drives::{Access, Drives, DrivesState, FakeDrives, Sort, UDisks};
@@ -355,13 +355,7 @@ impl Services {
                 };
                 failed("The web page", result)?
             }
-            Ask::Software(app) => {
-                let address: Vec<String> = app
-                    .iter()
-                    .map(|app| format!("doma:software/{app}"))
-                    .collect();
-                failed("Software", self.start("software", &address).await)?
-            }
+            Ask::Software => failed("Software", self.start("software", &[]).await)?,
             Ask::About => failed("System Properties", self.start("about", &[]).await)?,
             Ask::Installer => failed("The installer", self.start("installer", &[]).await)?,
             Ask::Settings(page) => failed(
@@ -422,9 +416,8 @@ impl Services {
         }
         let file = path.to_owned();
         let app = self.apps_look(move |apps| apps.for_file(&file)).await;
-        let name = name_of(path);
         let Some(app) = app else {
-            return Err(NotOpened::NoApp(crate::kinds::kind_of(&name, false)));
+            return Err(NotOpened::NoApp);
         };
         self.start(&app, &[text(path)])
             .await

@@ -202,11 +202,10 @@ impl Explorer {
                     title,
                     icon: "warn",
                     text: format!("Doma can't extract {those}."),
-                    more: "RAR is the format of one company, and Explorer doesn't know it. An app from Software may open it."
-                        .into(),
+                    more: "RAR is the format of one company, and Explorer doesn't know it.".into(),
                     buttons: vec![
-                        AlertButton::plain("Cancel", Then::Nothing),
-                        AlertButton::main("Open Software", Then::Software(None)),
+                        AlertButton::plain("Open Software", Then::Software),
+                        AlertButton::main("OK", Then::Nothing),
                     ],
                 },
             ),
