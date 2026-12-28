@@ -1269,7 +1269,9 @@ fn whoever_unplugs_the_only_display_that_is_on_goes_on_with_the_other_one() {
         .call(move |state| state.try_projection(OnlySecond, minute))
         .unwrap();
     card.plug(0, false);
-    wait(&session, "the first one is on again", |it| displays(it) == first);
+    wait(&session, "the first one is on again", |it| {
+        displays(it) == first
+    });
     session.call(State::drop_displays).unwrap();
     assert_eq!(displays(&session), first);
     card.plug(0, true);

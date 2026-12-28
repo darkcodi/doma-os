@@ -1066,6 +1066,9 @@ mod tests {
         let mut wish = projected(&all[..2], OnlyFirst);
         assert_eq!(wish.projection(&all[..2], true), None);
         assert!(!wish.project(&all[..2], true, Extend));
-        assert_eq!(shown(&wish.resolve(&all[..2], true, false)), [&*wide().name]);
+        assert_eq!(
+            shown(&wish.resolve(&all[..2], true, false)),
+            [&*wide().name]
+        );
     }
 }
