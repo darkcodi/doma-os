@@ -159,15 +159,18 @@ impl Maker {
 
     fn piece(&mut self, text: &str, form: &Form, at: usize) -> Piece {
         let rest = &text[at..];
-        let end = rest.find('\n');
-        let after = end.map(|end| at + end + 1);
-        let line = &rest[..end.unwrap_or(rest.len())];
-        let is_whole = line.len() <= PIECE;
-        let mut to = line.len().min(PIECE);
-        if !is_whole {
-            to = line.floor_char_boundary(to);
-        }
-        let said = clean(&line[..to]);
+        // Nobody looks further than one piece, or a line with a whole file in it would be read for each of them.
+        let near = &rest.as_bytes()[..rest.len().min(PIECE + 1)];
+        let end = near.iter().position(|byte| *byte == b'\n');
+        // The end of the last line doesn't begin another one, so it is never alone on a page.
+        let after = end.map(|end| at + end + 1).filter(|at| *at < text.len());
+        let is_whole = end.is_some() || rest.len() <= PIECE;
+        let to = match is_whole {
+            true => end.unwrap_or(rest.len()),
+            false => rest.floor_char_boundary(PIECE),
+        };
+        let line = &rest[..to];
+        let said = clean(line);
         let width = ((form.width - form.margins[1] - form.margins[3]).max(20.0) * PARTS) as i32;
         let text: Arc<str> = said.into();
         let spec = TextSpec {

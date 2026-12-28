@@ -370,11 +370,14 @@ fn a_page_can_be_had_without_the_ones_before_it() {
         false
     });
     assert_eq!(told, 1);
-    assert_eq!(starts_of_nothing(), 1);
+    assert_eq!(starts_of(""), 1);
+    // A full page that ends with its last line has no empty one after it.
+    let full = (30..90).rfind(|lines| starts_of(&["a"].repeat(*lines).join("\n")) == 1);
+    assert_eq!(starts_of(&"a\n".repeat(full.unwrap())), 1);
 }
 
-fn starts_of_nothing() -> usize {
-    starts("", &form()).len()
+fn starts_of(text: &str) -> usize {
+    starts(text, &form()).len()
 }
 
 #[test]
