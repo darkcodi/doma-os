@@ -72,6 +72,7 @@ pub fn state(row: &Row, now: &ZonedDateTime) -> String {
         State::Done => with("Done"),
         State::Failed => with("Failed"),
         State::Starting => "Starting".into(),
+        State::Restarting => "It ends again and again, and systemd restarts it".into(),
         State::Stopping => "Stopping".into(),
         State::Off if row.key.unit == "search-index" && row.starts != Starts::Never => "On".into(),
         State::Off => "Not running".into(),
@@ -282,15 +283,18 @@ fn list(app: &Services, cx: &ViewCx) -> View {
         .show(cx, |at| {
             let one = &rows[at];
             let pale = |view: View| if one.is_systems() { view.soft() } else { view };
+            let name = pale(item_name(one.name.as_str()));
+            // Only a name that nobody has chosen for this list is longer, and then there is no room for a second one.
+            let is_long = one.name.chars().count() > 28;
             let named = row([
                 icon(one.icon, 16.0),
-                pale(item_name(one.name.as_str())).rigid(),
+                if is_long { name } else { name.rigid() },
                 // Also for the eyes of whoever looks for it by the name that systemd has.
                 text(one.key.unit.as_str())
                     .soft()
                     .cut_end()
                     .margins(0.0, 0.0, 0.0, 3.0)
-                    .when(one.key.unit == one.name, |_| View::new()),
+                    .when(is_long || one.key.unit == one.name, |_| View::new()),
             ])
             .gap(3.0)
             .align(Align::Center);
@@ -324,7 +328,7 @@ pub(crate) fn question(app: &Services, asking: &Asking) -> Option<View> {
     let row = app.any(&asking.key)?;
     let unit = &row.key.unit;
     let act = act_word(asking.act);
-    let ends = row.known.is_some_and(|known| known.ends);
+    let ends = row.ends();
     let asks = match row.known.and_then(|known| known.without.as_deref()) {
         _ if ends => format!(
             "Without {unit}, your session ends, and everything that is open is lost. {act} it?"

@@ -7,6 +7,7 @@ use doma_bus::types::PendingState;
 use doma_toolkit::*;
 use doma_units::act::Act;
 use doma_units::systemd::Starts;
+use doma_units::table::Needs;
 
 pub const WAYS: [(Starts, &str); 3] = [
     (Starts::ByItself, "service.starts.by-itself"),
@@ -72,7 +73,12 @@ fn general(app: &Services, sheet: &Sheet, one: &Row, cx: &ViewCx) -> View {
         .map(|service| service.about.as_str())
         .unwrap_or_default();
     if one.known.is_none() && !makers.is_empty() && makers != one.about {
-        what = format!("{} {what}", sentence(makers));
+        // There is room for two lines. All of it is one line of the list.
+        let short = match makers.char_indices().nth(60) {
+            Some((at, _)) => format!("{}...", makers[..at].trim_end()),
+            None => sentence(makers),
+        };
+        what = format!("{short} {what}");
     }
     let mut now = state(one, cx.now());
     if let Some(memory) = app.memory.get(&one.key).filter(|_| one.is_on()) {
@@ -96,6 +102,9 @@ fn general(app: &Services, sheet: &Sheet, one: &Row, cx: &ViewCx) -> View {
         .gap(6.0),
         _ if is_live => paragraph(
             "Never forgets the names of your files, and Search doesn't find them any more.",
+        ),
+        _ if one.needs == Some(Needs::Base) => paragraph(
+            "This computer can't start or be repaired without it, so Doma makes no version where that is different.",
         ),
         _ if one.service.is_none() => paragraph(
             "It isn't on this computer yet. What it takes is downloaded once, and then you activate it.",

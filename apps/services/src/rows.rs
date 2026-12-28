@@ -56,6 +56,11 @@ impl Row {
         self.needs.is_some_and(|needs| needs != Needs::Nobody)
     }
 
+    /// The session ends with it.
+    pub fn ends(&self) -> bool {
+        table::ends_session(&self.key.unit, self.key.session)
+    }
+
     pub fn state(&self) -> State {
         self.service
             .as_ref()
@@ -66,7 +71,7 @@ impl Row {
     pub fn is_on(&self) -> bool {
         matches!(
             self.state(),
-            State::Running | State::Starting | State::Done | State::Stopping
+            State::Running | State::Starting | State::Restarting | State::Done | State::Stopping
         )
     }
 
@@ -75,6 +80,7 @@ impl Row {
             State::Off => "",
             State::Starting => "Starting",
             State::Running => "Running",
+            State::Restarting => "Restarting",
             State::Stopping => "Stopping",
             State::Done => "Done",
             State::Failed => "Failed",

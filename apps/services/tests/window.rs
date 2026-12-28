@@ -220,11 +220,18 @@ fn usual() -> Vec<(&'static str, Unit)> {
 
 fn open_at(studio: &Arc<Studio>, args: &[&str]) -> App {
     let pretended = Pretended(studio.clone());
-    let args = args.iter().map(|arg| (*arg).to_owned()).collect();
-    let mut app = Harness::with(APP, 1.0, Value::Null, args, move |start, cx| {
+    let words = args.iter().map(|arg| (*arg).to_owned()).collect();
+    let mut app = Harness::with(APP, 1.0, Value::Null, words, move |start, cx| {
         Services::with(pretended.clone(), start, cx)
     });
-    app.wait_until("the list is there", |app| app.has("services.list"));
+    let opens = args.iter().any(|arg| arg.contains("properties/"));
+    // The window with the properties is in front of the list.
+    let first = if opens {
+        "service.what"
+    } else {
+        "services.list"
+    };
+    app.wait_until("the list is there", |app| app.has(first));
     app
 }
 
@@ -352,7 +359,9 @@ fn what_the_system_needs_stops_only_after_a_question() {
         "logrotate-checkconf wasn't started."
     );
     app.press("Return");
-    assert_eq!(state(&app, "logrotate-checkconf"), "Failed By itself");
+    app.wait_until("the list says so, too", |app| {
+        state(app, "logrotate-checkconf") == "Failed By itself"
+    });
 }
 
 #[test]
@@ -417,10 +426,78 @@ fn what_the_computer_cant_do_without_always_starts() {
     app.wait_until("its properties", |app| app.has("service.always"));
     assert!(app.node("service.starts.never").disabled);
     picture(&mut app, "properties:polkit", "properties-always");
-    app.press("Escape");
+    // Somebody has written it into the profile by hand. No version can be made like that, so it can go from there.
+    let own = ("polkit".to_owned(), "never".to_owned());
+    studio
+        .known
+        .lock()
+        .unwrap()
+        .setup
+        .service_start
+        .extend([own]);
+    studio.changed.notify_one();
+    app.wait_until("it can be changed", |app| {
+        !app.node("service.starts.by-itself").disabled
+    });
+    app.click("service.starts.by-itself");
+    app.click("service.ok");
+    app.wait();
+    let written = serde_json::to_value(&studio.written.lock().unwrap()[0].0).unwrap();
+    assert_eq!(
+        (&written[0]["do"], &written[0]["key"]),
+        (&json!("unset"), &json!("service-start.polkit"))
+    );
     // Of the system, but somebody may do without it.
     app.double_click("services.row.NetworkManager");
     assert!(!app.node("service.starts.never").disabled);
+}
+
+#[test]
+fn one_that_crashes_stops_and_one_that_is_stuck_leaves_the_window_usable() {
+    let mut units = usual();
+    let crashes = Unit {
+        again: true,
+        ..runs("Crashes")
+    };
+    units.push(("crashes", crashes));
+    units.push((
+        "stuck",
+        Unit {
+            stuck: true,
+            ..runs("Stuck")
+        },
+    ));
+    units.push(("user@1000", runs("User Manager")));
+    units.push(("getty@tty1", runs("Getty")));
+    let studio = studio(units);
+    let mut app = open_at(&studio, &[]);
+    assert_eq!(state(&app, "crashes"), "Restarting By itself");
+    app.click("services.row.crashes");
+    app.click("services.stop");
+    app.wait_until("it ends", |app| state(app, "crashes") == "By itself");
+    app.click("services.row.stuck");
+    app.click("services.stop");
+    app.wait_until("it takes long", |app| {
+        state(app, "stuck") == "Stopping By itself"
+    });
+    assert!(app.node("services.stop").disabled);
+    app.click("services.row.docker");
+    assert!(!app.node("services.stop").disabled);
+    {
+        let _runtime = doma_toolkit::enter_runtime();
+        let studio = studio.clone();
+        tokio::spawn(async move { studio.systemd.give_up("stuck").await });
+    }
+    app.wait_until("it has ended", |app| state(app, "stuck") == "By itself");
+    // Everything open goes with this one, although nobody has given it a plain name.
+    app.click("services.system");
+    app.wait_until("all are there", |app| app.has("services.row.getty@tty1"));
+    app.click("services.row.getty@tty1");
+    assert!(app.node("services.restart").disabled);
+    app.click("services.row.user@1000");
+    app.click("services.stop");
+    let asks = app.node("ask.question").name;
+    assert!(asks.contains("everything that is open is lost"), "{asks}");
 }
 
 #[test]

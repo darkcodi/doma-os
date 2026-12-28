@@ -11,7 +11,7 @@ use doma_profile::{Change, Computers};
 use doma_toolkit::*;
 use doma_units::act::Act;
 use doma_units::systemd::{Service, Starts, State};
-use doma_units::table::Needs;
+use doma_units::table::{self, Needs};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap};
 use std::time::Duration;
@@ -46,6 +46,9 @@ pub(crate) struct Sheet {
     pub starts: Option<Starts>,
     /// `None` until they are read.
     pub lines: Option<Vec<Line>>,
+    /// They are read right now, and once more if it has written something since then.
+    is_reading: bool,
+    again: bool,
 }
 
 /// Whether to stop one that the system needs.
@@ -216,6 +219,22 @@ impl Services {
         self.rows = rows;
     }
 
+    /// The windows about a service that has vanished end, and don't come back with it. While systemd is away, they wait.
+    fn forget_what_is_gone(&mut self, session: bool) {
+        let list = if session { &self.session } else { &self.system };
+        if list.is_none() {
+            return;
+        }
+        let sheets = self.sheets.iter().map(|sheet| &sheet.key);
+        let keys = sheets.chain(self.asking.iter().map(|asking| &asking.key));
+        let gone: BTreeSet<Key> = keys
+            .filter(|key| key.session == session && self.any(key).is_none())
+            .cloned()
+            .collect();
+        self.sheets.retain(|sheet| !gone.contains(&sheet.key));
+        self.asking.take_if(|asking| gone.contains(&asking.key));
+    }
+
     // --- Memory ---------------------------------------------------------------------------------------------------------
 
     fn read_memory(&mut self, cx: &mut Cx<Msg>) {
@@ -253,9 +272,12 @@ impl Services {
         if !row.can_act() || self.busy.contains(&row.key) {
             return false;
         }
+        // The helper refuses the others.
+        let starts = table::can_be_started(&row.key.unit, row.key.session);
         match act {
-            Act::Start => !row.is_on() && row.starts != Starts::Never,
-            Act::Stop | Act::Restart => row.is_on(),
+            Act::Start => !row.is_on() && row.starts != Starts::Never && starts,
+            Act::Stop => row.is_on(),
+            Act::Restart => row.is_on() && starts,
         }
     }
 
@@ -267,7 +289,7 @@ impl Services {
         else {
             return;
         };
-        let ends = row.known.is_some_and(|known| known.ends);
+        let ends = row.ends();
         let asks = match act {
             Act::Start => false,
             Act::Stop => row.is_systems(),
@@ -299,14 +321,28 @@ impl Services {
         if self.sheets.iter().any(|sheet| sheet.key == key) {
             return cx.raise(sheet::window(&key));
         }
-        if key.unit != "search-index" {
-            self.outside.lines(key.clone(), cx);
-        }
         self.sheets.push(Sheet {
-            key,
+            key: key.clone(),
             starts: None,
             lines: None,
+            is_reading: false,
+            again: false,
         });
+        if key.unit != "search-index" {
+            self.read_lines(&key, cx);
+        }
+    }
+
+    /// One at a time: a service that crashes again and again would start more and more of them.
+    fn read_lines(&mut self, key: &Key, cx: &mut Cx<Msg>) {
+        let Some(sheet) = self.sheets.iter_mut().find(|sheet| sheet.key == *key) else {
+            return;
+        };
+        if std::mem::replace(&mut sheet.is_reading, true) {
+            sheet.again = true;
+        } else {
+            self.outside.lines(key.clone(), cx);
+        }
     }
 
     /// How it starts by the profile, whether that is active or not.
@@ -359,13 +395,22 @@ impl Services {
             .collect()
     }
 
+    /// Whether the profile says how it starts.
+    pub(crate) fn has_own(&self, row: &Row) -> bool {
+        let setup = self.known.as_ref().map(|known| &known.setup);
+        setup.is_some_and(|setup| {
+            !row.key.session && setup.service_start.contains_key(&row.key.unit)
+        })
+    }
+
     /// Why nobody can choose here how it starts.
     pub(crate) fn always(&self, row: &Row) -> Option<&'static str> {
         match row.needs {
             _ if row.key.session => {
                 Some("It belongs to your session, and starts and ends with it.")
             }
-            Some(Needs::Base) => Some(
+            // Somebody has written it into the profile by hand, so it can go from there.
+            Some(Needs::Base) if !self.has_own(row) => Some(
                 "This computer can't start or be repaired without it, so this can't be changed.",
             ),
             _ => None,
@@ -407,8 +452,7 @@ impl Services {
             return self.outside.write(vec![change], !is_live, cx);
         }
         let key = format!("{START}.{}", row.key.unit);
-        let setup = self.known.as_ref().map(|known| &known.setup);
-        let has_own = setup.is_some_and(|setup| setup.service_start.contains_key(&row.key.unit));
+        let has_own = self.has_own(&row);
         let word = match way {
             Starts::Never => Some("never"),
             // Without a line in the profile, it is as it was.
@@ -651,20 +695,21 @@ impl App for Services {
                 self.arrange();
                 self.arrive(cx);
                 self.read_memory(cx);
+                self.forget_what_is_gone(session);
                 // It has said something when it began or ended.
                 let now = if session { &self.session } else { &self.system };
                 let state = |list: &Option<Vec<Service>>, unit: &str| {
                     let one = list.iter().flatten().find(|service| service.unit == unit)?;
                     Some((one.state, one.since))
                 };
-                for sheet in self
-                    .sheets
-                    .iter()
-                    .filter(|sheet| sheet.key.session == session)
-                {
-                    if state(&before, &sheet.key.unit) != state(now, &sheet.key.unit) {
-                        self.outside.lines(sheet.key.clone(), cx);
-                    }
+                let keys = self.sheets.iter().map(|sheet| sheet.key.clone());
+                let keys: Vec<Key> = keys
+                    .filter(|key| {
+                        key.session == session && state(&before, &key.unit) != state(now, &key.unit)
+                    })
+                    .collect();
+                for key in keys {
+                    self.read_lines(&key, cx);
                 }
             }
             Msg::Known(known) => {
@@ -690,6 +735,10 @@ impl App for Services {
             Msg::Lines(key, lines) => {
                 if let Some(sheet) = self.sheets.iter_mut().find(|sheet| sheet.key == key) {
                     sheet.lines = Some(lines);
+                    sheet.is_reading = false;
+                    if std::mem::take(&mut sheet.again) {
+                        self.read_lines(&key, cx);
+                    }
                 }
             }
             Msg::Did(key, act, did) => {
