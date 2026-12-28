@@ -4,10 +4,11 @@ mod common;
 
 use std::time::Duration;
 
-use common::*;
+use common::{app::Seen, *};
 use doma_compositor::{notice::Notice, options::parse_display, state::State};
 use doma_profile::Projection::{self, *};
 use doma_screens::protocol::Display;
+use smithay::output::Output;
 
 const FIRST: &str = "HEADLESS-1";
 const SECOND: &str = "HEADLESS-2";
@@ -251,4 +252,25 @@ fn what_makes_a_display_dark_goes_back_without_a_yes() {
     session.call(State::keep_displays).unwrap();
     assert_eq!((on(&session).0, was()), (names(&[SECOND]), None));
     assert_eq!(session.call(State::projection), Some(OnlySecond));
+}
+
+/// Until an app hears that its picture was shown, it draws no other one. It looks as if it hangs.
+#[test]
+fn an_app_goes_on_drawing_after_its_display_went_dark() {
+    let session = Session::with(&["800x600", "640x480"], |_| {});
+    let mut app = session.app();
+    app.window("One", (200, 150), RED);
+    session.put("One", 100, 100);
+    session.rest();
+    // Whoever has heard of a display may hold on to it after it is gone.
+    let _held: Vec<Output> = session.call(|state| state.displays.outputs().cloned().collect());
+    for show in [OnlySecond, Extend, OnlySecond] {
+        project(&session, show);
+        session.rest();
+        let told = |app: &app::App| app.count(|seen| matches!(seen, Seen::Frame(_)));
+        let before = told(&app);
+        app.paint("One", if show == Extend { RED } else { BLUE });
+        app.ask_for_frame("One");
+        app.until("it may draw the next picture", |app| told(app) > before);
+    }
 }

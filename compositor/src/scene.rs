@@ -565,6 +565,7 @@ impl State {
         let now = Duration::from(self.clock.now()).as_millis() as u32;
         let mut feedback = OutputPresentationFeedback::new(output);
         let mut told = false;
+        let lit: Vec<Output> = self.displays.outputs().cloned().collect();
         self.for_each_surface(|surface, data| {
             let main = update_surface_primary_scanout_output(
                 surface,
@@ -572,7 +573,11 @@ impl State {
                 data,
                 None,
                 states,
-                default_primary_scanout_output_compare,
+                |main, had, output, has| match lit.contains(main) {
+                    true => default_primary_scanout_output_compare(main, had, output, has),
+                    // One that went dark draws no more, so nobody hears there that the surface has left.
+                    false => output,
+                },
             );
             if main.as_ref() != Some(output) {
                 return;
