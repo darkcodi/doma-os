@@ -264,7 +264,7 @@ displays-off = 15
 sleep = 30
 ```
 
-These are the values that count if the profile says nothing. A computer without a battery only uses `[away]`. Under `hosts/laptop`, the same lines count for that computer alone.
+These are the values that count if the profile says nothing. A computer without a battery only uses `[away]`. In `hosts/laptop/doma.toml`, the same lines count for that computer alone.
 
 - **They come in any order.** With `password = 5` and `picture = 10`, the session locks first, and the picture comes over the locked screen.
 - **A change counts at once,** also in the middle, and so does plugging in or out. If something is late by then, it happens right away. What has happened already stays until somebody touches the computer.
