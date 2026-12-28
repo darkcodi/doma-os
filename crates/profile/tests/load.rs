@@ -2385,7 +2385,7 @@ mod anything_at_all {
         ]);
         let mut dice = Dice(0x5eed);
         let mut accepted = 0;
-        for _ in 0..1500 {
+        for _ in 0..3000 {
             let mut text = good.to_owned();
             for _ in 0..=dice.roll(3) {
                 let mut from = dice.roll(text.len() + 1);
