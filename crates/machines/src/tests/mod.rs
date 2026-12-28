@@ -21,6 +21,7 @@ mod bad_update;
 mod boot_menu;
 mod events;
 mod firefox;
+mod first;
 mod from_linux;
 mod going_back;
 mod install;
@@ -63,6 +64,7 @@ pub const ALL: &[(&str, fn())] = tests! {
     boot_menu
     events
     firefox
+    first
     from_linux
     going_back
     install

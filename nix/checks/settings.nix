@@ -584,9 +584,11 @@ let
         plain.systemd.user.services.pipewire.serviceConfig.MemorySwapMax
         plain.systemd.user.services.pipewire.serviceConfig.OOMScoreAdjust
         plain.systemd.user.services.doma-portal.serviceConfig.OOMScoreAdjust
-        (map (service: lib.any (limit: limit.item == "rtprio" && limit.value == 1) service.limits) [
-          plain.security.pam.services.greetd
-          plain.security.pam.services.systemd-user
+        # What the system really reads. `limits` of a service can be there and do nothing.
+        (map (service: lib.hasInfix "doma-on-time.conf" plain.security.pam.services.${service}.text) [
+          "greetd"
+          "login"
+          "systemd-user"
         ])
       ];
       expected = [
@@ -596,6 +598,7 @@ let
         100
         [
           true
+          false
           false
         ]
       ];
