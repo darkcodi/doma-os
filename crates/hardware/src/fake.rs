@@ -785,3 +785,22 @@ pub fn machine(root: &Path) -> io::Result<Machine> {
     };
     Ok(Machine::at(&files, &space))
 }
+
+/// Plugs a mouse into the laptop, on USB.
+pub fn mouse(root: &Path) -> io::Result<()> {
+    let words = [
+        ("manufacturer", "Logitech"),
+        ("product", "USB Optical Mouse"),
+        ("removable", "removable"),
+    ];
+    let parts = [(["03", "01", "02"], "usbhid")];
+    let at = usb(root, "1-1", ["046d", "c077"], &parts, &words)?;
+    let part = format!("{at}/1-1:1.0/0003:046D:C077.0001");
+    input(
+        root,
+        23,
+        &part,
+        "Logitech USB Optical Mouse",
+        "ID_INPUT_MOUSE",
+    )
+}

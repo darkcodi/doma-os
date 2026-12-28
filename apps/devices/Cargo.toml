@@ -15,7 +15,6 @@ doma-bus.workspace = true
 # With the made-up laptop, which a virtual screen shows in place of the computer that it runs on.
 doma-hardware = { workspace = true, features = ["fake"] }
 doma-toolkit.workspace = true
-rustix.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true

@@ -16,10 +16,12 @@ mod displays;
 pub mod fake;
 mod files;
 pub mod names;
+mod news;
 
 pub use disks::{Disk, Space};
 pub use displays::Display;
 pub use files::{Files, Notes, last};
+pub use news::News;
 
 use names::{device_name, maker, with_maker};
 use std::collections::BTreeSet;

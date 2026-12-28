@@ -55,6 +55,16 @@ pub struct Devices {
     pub has_log: bool,
 }
 
+/// How a device moves the pointer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pointing {
+    /// Also a trackball, and whatever else there is.
+    Mouse,
+    Touchpad,
+    /// The TrackPoint between the keys, and its like.
+    Stick,
+}
+
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Device {
     /// Stays the same for as long as it is plugged in there, such as `0000:04:00.0` or `1-9`.
@@ -71,6 +81,8 @@ pub struct Device {
     pub state: State,
     /// What else is known, for people who know what it means.
     pub facts: Vec<Fact>,
+    /// For what moves the pointer, except for fingers on a display and pens.
+    pub pointing: Option<Pointing>,
     /// Its folder in `/sys/devices`.
     folder: PathBuf,
     /// What the kernel's messages call it.
@@ -256,7 +268,19 @@ struct Finder<'a> {
     all: Vec<Device>,
 }
 
-impl Finder<'_> {
+impl<'a> Finder<'a> {
+    fn new(files: &'a Files, beside: &'a Beside) -> Finder<'a> {
+        // Laptops, tablets and what folds into both.
+        let shape = files.number("sys/class/dmi/id/chassis_type");
+        Finder {
+            files,
+            beside,
+            log: Log::new(beside.log.as_deref().unwrap_or_default()),
+            is_portable: matches!(shape, Some(8..=10 | 14 | 30..=32)),
+            all: Vec::new(),
+        }
+    }
+
     /// The device that this folder belongs to: the nearest one above it, or itself.
     fn owner(&mut self, folder: &Path) -> Option<&mut Device> {
         let within = self.all.iter_mut();
@@ -280,15 +304,7 @@ impl Finder<'_> {
 impl Devices {
     pub fn read(files: &Files, beside: &Beside) -> Devices {
         let linux = files.read("proc/sys/kernel/osrelease").unwrap_or_default();
-        // Laptops, tablets and what folds into both.
-        let shape = files.number("sys/class/dmi/id/chassis_type");
-        let mut finder = Finder {
-            files,
-            beside,
-            log: Log::new(beside.log.as_deref().unwrap_or_default()),
-            is_portable: matches!(shape, Some(8..=10 | 14 | 30..=32)),
-            all: Vec::new(),
-        };
+        let mut finder = Finder::new(files, beside);
         pci::add(&mut finder);
         // Before what else is on USB, because a receiver for a mouse is a mouse to everybody.
         parts::input(&mut finder);
@@ -313,6 +329,18 @@ impl Devices {
             linux,
             has_log: beside.log.is_some(),
         }
+    }
+
+    /// Only what people type on and point with. Unlike [`read`](Devices::read), this is quick, and says nothing of drivers that are
+    /// missing.
+    pub fn inputs(files: &Files) -> Vec<Device> {
+        let beside = Beside::default();
+        let mut finder = Finder::new(files, &beside);
+        parts::input(&mut finder);
+        finder.all.sort_by_cached_key(|device| {
+            (device.group, device.name.to_lowercase(), device.id.clone())
+        });
+        finder.all
     }
 
     pub fn get(&self, id: &str) -> Option<&Device> {

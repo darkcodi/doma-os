@@ -6,14 +6,9 @@
 use crate::app::Msg;
 use doma_bus::SessionProxy;
 use doma_hardware::devices::{Beside, Devices, Health, kernel_log};
-use doma_hardware::{Files, fake};
+use doma_hardware::{Files, News, fake};
 use doma_toolkit::{Cx, Sender};
-use rustix::io::Errno;
-use rustix::net::{
-    AddressFamily, RecvFlags, SocketFlags, SocketType, bind, netlink, recv, socket_with,
-};
 use std::collections::HashMap;
-use std::os::fd::OwnedFd;
 use std::path::PathBuf;
 use std::time::Duration;
 use tokio::io::unix::AsyncFd;
@@ -250,20 +245,29 @@ fn ask_networks(objects: &Objects, beside: &mut Beside) {
 /// One device is often a dozen of them to the kernel, and they come one after the other.
 const CALM: Duration = Duration::from_millis(400);
 
-/// Listens to what udev tells everybody, once it has written down what it knows about a device.
+/// What the window shows.
+const SHOWN: [&str; 10] = [
+    "pci",
+    "usb",
+    "input",
+    "block",
+    "drm",
+    "net",
+    "power_supply",
+    "bluetooth",
+    "tty",
+    "rfkill",
+];
+
+/// Listens to what udev tells everybody.
 async fn follow(sender: &Sender<Msg>) -> std::io::Result<()> {
-    const UDEV: u32 = 2;
-    let flags = SocketFlags::CLOEXEC | SocketFlags::NONBLOCK;
-    let kind = Some(netlink::KOBJECT_UEVENT);
-    let socket = socket_with(AddressFamily::NETLINK, SocketType::DGRAM, flags, kind)?;
-    bind(&socket, &netlink::SocketAddrNetlink::new(0, UDEV))?;
-    // SAFETY: `OwnedFd` always gives the same descriptor and keeps it open until `AsyncFd` has let go of it.
-    let socket = unsafe { AsyncFd::register(socket) }?;
+    // SAFETY: `News` always gives the same descriptor and keeps it open until `AsyncFd` has let go of it.
+    let news = unsafe { AsyncFd::register(News::listen()?) }?;
     loop {
-        if !heard(&socket).await? {
+        if !heard(&news).await? {
             continue;
         }
-        while let Ok(more) = tokio::time::timeout(CALM, heard(&socket)).await {
+        while let Ok(more) = tokio::time::timeout(CALM, heard(&news)).await {
             more?;
         }
         sender.send(Msg::Changed);
@@ -271,87 +275,9 @@ async fn follow(sender: &Sender<Msg>) -> std::io::Result<()> {
 }
 
 /// Waits for news. Returns whether they matter here.
-async fn heard(socket: &AsyncFd<OwnedFd>) -> std::io::Result<bool> {
-    let mut ready = socket.readable().await?;
-    let mut message = [0; 8192];
-    let mut counts = false;
-    loop {
-        match recv(socket, &mut message, RecvFlags::empty()) {
-            Ok((length, _)) => counts |= matters(&message[..length]),
-            Err(Errno::AGAIN) => {
-                ready.clear_ready();
-                return Ok(counts);
-            }
-            // There was more than fits, so nobody knows what it was.
-            Err(Errno::NOBUFS) => counts = true,
-            Err(Errno::INTR) => {}
-            Err(error) => return Err(error.into()),
-        }
-    }
-}
-
-/// Whether a message of udev is about something that the window shows. A battery tells every few seconds how full it is, and
-/// that isn't.
-fn matters(message: &[u8]) -> bool {
-    // "libudev", a number, the length of this head, and where the text begins, each with 4 bytes
-    let start = message.get(16..20).and_then(|bytes| bytes.try_into().ok());
-    let start = start.map_or(0, u32::from_ne_bytes) as usize;
-    let Some(text) = message
-        .get(start..)
-        .filter(|_| message.starts_with(b"libudev\0"))
-    else {
-        return false;
-    };
-    let say = |name: &[u8]| {
-        let mut parts = text.split(|byte| *byte == 0);
-        parts
-            .find_map(|part| part.strip_prefix(name))
-            .unwrap_or_default()
-    };
-    let shown: [&[u8]; 10] = [
-        b"pci",
-        b"usb",
-        b"input",
-        b"block",
-        b"drm",
-        b"net",
-        b"power_supply",
-        b"bluetooth",
-        b"tty",
-        b"rfkill",
-    ];
-    let from = say(b"SUBSYSTEM=");
-    match say(b"ACTION=") {
-        b"add" | b"remove" | b"bind" | b"unbind" => shown.contains(&from),
-        // A display is plugged in, and a radio is switched off.
-        b"change" => from == b"drm" || from == b"rfkill",
-        _ => false,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_new_device_counts_and_a_battery_that_gets_empty_does_not() {
-        let message = |text: &str| {
-            let mut message = b"libudev\0".to_vec();
-            for number in [0_u32, 40, 40, 0, 0, 0, 0, 0] {
-                message.extend(number.to_ne_bytes());
-            }
-            message.extend(text.as_bytes());
-            message
-        };
-        assert!(matters(&message(
-            "ACTION=add\0DEVPATH=/devices/x\0SUBSYSTEM=usb\0"
-        )));
-        assert!(matters(&message("ACTION=change\0SUBSYSTEM=drm\0")));
-        assert!(!matters(&message(
-            "ACTION=change\0SUBSYSTEM=power_supply\0"
-        )));
-        assert!(!matters(&message("ACTION=add\0SUBSYSTEM=bdi\0")));
-        assert!(!matters(b"add@/devices/x\0ACTION=add\0SUBSYSTEM=usb\0"));
-        assert!(!matters(b"libudev\0"));
-    }
+async fn heard(news: &AsyncFd<News>) -> std::io::Result<bool> {
+    let mut ready = news.readable().await?;
+    let counts = news.get_ref().read(&SHOWN)?;
+    ready.clear_ready();
+    Ok(counts)
 }
