@@ -320,7 +320,7 @@ A change counts for all your [computers](PROFILES.md#several-computers), unless 
 | Tailscale | The [private network](#tailscale) of your computers and phones: signing in, its devices, and the way to the internet through one of them |
 | Display Properties | One window with the tabs **Background**, **Screen saver**, **Night light** and **Settings**, as in Windows 2000. Screen saver has what shows when nobody is there, when it comes and when the password is needed, and [a line of time](#when-nobody-is-there) says what happens when. Search finds each tab also as Appearance, Lock screen and Displays |
 | Power Options | [What the computer does](#power-options) by itself, with its lid and its buttons, and when the battery runs out |
-| Sounds and Multimedia | [Which loudspeaker plays and which microphone listens](#sounds-and-multimedia), how loud each is, and the sound devices. Volume Control has a column for each app |
+| Sounds and Multimedia | [What Doma plays when something happens](#sounds), and [which loudspeaker plays and which microphone listens](#sounds-and-multimedia), how loud each is, and the sound devices. Volume Control has a column for each app |
 | Mouse Properties | [What the buttons, the touchpad and the TrackPoint do](#mouse-properties), and how fast the pointer is |
 | Date and time | The time zone, by the name of a city, a country or an abbreviation such as PST. Whether the time comes from the internet, which is on at first. When it is off, you set the date and the time yourself |
 | Shortcuts | Which keys open or do what |
@@ -397,17 +397,33 @@ For a talk, a film or a long download: no screen saver, no password, no dark dis
 
 #### Sounds and Multimedia
 
-The window of Windows 2000 with the tabs **Audio** and **Hardware**. The tab Sounds isn't there, because Doma makes no sounds yet.
+The window of Windows 2000 with the tabs **Sounds**, **Audio** and **Hardware**.
 
+- **Sounds** lists what can happen, with a small loudspeaker before each line that has a sound. Below the list are the sound for the chosen line, which is Doma's, a file of your own or none, and **Play**, which a double click does as well. **Browse…** takes a WAV file of at most 10 seconds, and your other computers get it, too. **Play these sounds** turns all of them off and on, and the slider says how loud they are. The sounds themselves are described [below](#sounds). There is no list of sound schemes, because Doma has only one.
 - **Audio** has the loudspeaker and the microphone in use, each with its slider and **Mute**. **Test** plays a short bell at the left and then a higher one at the right, which Doma makes itself. **Say something** shows how loud it is at the microphone. What is built in is called that, and not by the name of its chip.
 - **Volume Control** opens with **Volume…** and from the tray, and is a window of its own: a column for the loudspeaker, one for each app that plays, and one for the microphone. An app with several sounds is one column. It is gone as soon as the app stops, and a line says so if nothing plays. With more than two apps, the columns scroll sideways.
-- **The microphone is only on while somebody can see its level.** It goes off when the window closes, on the tab Hardware, while the window is minimized, behind the lock screen, and while the displays are off. The level comes twelve times a second, and nothing else of what the microphone hears.
+- **The microphone is only on while somebody can see its level.** It goes off when the window closes, on the tabs Sounds and Hardware, while the window is minimized, behind the lock screen, and while the displays are off. The level comes twelve times a second, and nothing else of what the microphone hears.
 - **A Bluetooth headset isn't listened to by itself,** because many can't play well and listen at the same time. **Try the microphone** is in the place of the level.
 - **A slider that is held only changes the device it was taken for.** If that one is pulled out meanwhile, the next one keeps its own volume.
 - **Moving a slider is also the way out of silence,** as in the tray. Only a muted microphone stays muted until somebody turns it on.
 - **Hardware** lists the sound devices, also those without a cable, and leads to Device Manager.
-- **Nothing of this is in the profile.** PipeWire remembers the choice and the volume of each device, also after a restart. A headset that is plugged in takes over, and gives back when it goes.
-- **Search** finds it also by *sound*, *volume*, *microphone*, *headset* and *mixer*, and by its name in Windows XP.
+- **The sounds and how loud they are belong to the profile,** and nothing else of this does. PipeWire remembers the choice and the volume of each device, also after a restart. A headset that is plugged in takes over, and gives back when it goes.
+- **Search** finds it also by *sound*, *volume*, *microphone*, *headset* and *mixer*, and by its name in Windows XP. *Beep*, *startup sound* and *mute sounds* lead to the tab Sounds.
+
+#### Sounds
+
+Doma has a sound for twelve things: signing in, signing out or shutting down, a question, a warning, something that went wrong, a notification, a device that is plugged in or out, a low battery, the Trash being emptied, and the screen being locked and unlocked. They are warm bells over soft strings, and for the Trash a hand crumples a sheet of paper. **D and A,** the first and the last letter of Doma, are in the first sound and in the last one. A question goes up and stays open, a mistake goes down to notes that rub, and what happens often is softer.
+
+Doma stays silent more often than it could play:
+
+- **Never two at once.** While one is heard, and for a second after it began, another one is left out. Only what matters more ends it: a question or a warning comes before the small ones, a mistake and a low battery before those, and leaving before everything.
+- **The one for signing in comes once.** Not when the desktop is replaced, and not when the screen is unlocked. Before the sign-in there is no sound at all.
+- **Leaving never waits longer than for its sound,** and after 3 seconds not even for that. Most of the time, the apps take longer to close.
+- **A film or a game in full screen isn't disturbed** by the small ones: notifications, devices, the Trash and the lock.
+- **On a locked screen, only a low battery and mistakes are heard.** If the screen locks by itself, because nobody is there, it does so without a sound.
+- **Notifications that bring a sound of their own** don't get another one on top. An app that only changes what its notification says, or calls it unimportant, is silent.
+- **Devices that come back after sleeping** aren't new.
+- **A preview, a virtual screen and a session in a window are silent.**
 
 #### Networks
 

@@ -175,6 +175,23 @@ The session manager decides, and every decision is in `services/session-manager/
 ### Displays that come and go
 
 The compositor keeps every window's place on its display, also while that display isn't there. The window is moved into sight meanwhile, and goes back when the display does, whether the session is locked or not. The displays have an order, the one in which they came for the first time in the session, and the panel of a laptop is the first. So a panel that comes back when the lid opens is the first again. The taskbar and the icons are always on the first display. A part of the desktop whose display goes is told to close, and its program makes a new one. A display that comes while the session is locked is covered before the lock screen has drawn anything on it.
+## Who plays a sound
+
+The session manager, and nobody else. It is there all the time anyway, knows most of what happens itself, and can tell when it is better to stay silent. [Design](DESIGN.md#sounds) has the rules, and `services/session-manager/src/sounds.rs` carries them out.
+
+| What happens | Who says so |
+| --- | --- |
+| Signing in, leaving, the lock, a low battery | The session manager itself |
+| A device is plugged in or out | udev, over a socket of the kernel. A filter in the kernel lets only USB and memory cards through, so that a battery that says every few seconds how full it is wakes nobody |
+| A question, a warning, a mistake | The toolkit, when a window with such a message opens |
+| A notification | Doma's notifications, unless the app has a sound of its own |
+| The Trash was emptied | Explorer |
+| Something covers a whole display | The compositor, for the session manager alone |
+
+- **Programs say what has happened, and not what to play:** `Sound("question")` of `os.doma.Session1`. They don't hear whether it was played. `Hear` is for the button **Play**: it plays at once, whatever the rules say, and returns when it is over.
+- **The sounds are files,** `share/doma/sounds/question.wav` and eleven more, 2.4 MB together. `crates/tunes` works them out while Doma is built. No program does that while somebody waits.
+- **A file of somebody's own** can come from a stranger, together with a profile. A small reader in `crates/platform/src/sound/clip.rs` believes nothing that its head says, and takes no more than 10 seconds of it. If it can't be read, Doma's own sound plays.
+- **At rest there is no connection to PipeWire.** Each sound opens one, sends everything at once, and closes it when it has been heard.
 
 ## Where a setting can be
 
@@ -479,7 +496,7 @@ crates/
   platform/     adapters for networking, Bluetooth, sound, sessions, Tailscale and Nix
   switches/     the kernel's switches for radios
   screens/      virtual screens, control tree and replays
-  tunes/        the sounds, worked out from numbers
+  tunes/        the sounds, worked out from numbers while Doma is built
 design/         the approved design, as a picture that clicks
 docs/
 nix/            NixOS and Home Manager modules, images, VM tests
