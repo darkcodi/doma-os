@@ -69,6 +69,17 @@ in
         # For a session that starts with the recorded setup.
         // lib.optionalAttrs (setup.appearance ? wallpaper && exists setup.appearance.wallpaper.file) {
           ${setup.appearance.wallpaper.file} = file setup.appearance.wallpaper.file;
+        }
+        # Which passwords the system has, each by the hash of its encrypted file. The snapshot doesn't have them, because every
+        # version works with those of today, and Doma has to know whether a system still does.
+        // {
+          "passwords.json" = builtins.toFile "passwords.json" (
+            builtins.toJSON (
+              lib.mapAttrs (_: name: builtins.hashFile "sha256" (file "secrets/${name}")) (
+                if exists "secrets/secrets.json" then (json "secrets/secrets.json").secrets else { }
+              )
+            )
+          );
         };
       passwords =
         if exists "secrets/secrets.json" then

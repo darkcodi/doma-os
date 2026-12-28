@@ -307,6 +307,16 @@ let
       expr = folders.apart.doma.config.doma.recorded."make-apps.nix";
       expected = folders.amber.doma.config.doma.recorded."make-apps.nix";
     };
+    # Otherwise nobody could tell whether the system of an installation has the passwords of today.
+    a-system-says-which-passwords-it-has = {
+      expr = lib.mapAttrs (
+        _: systems: lib.importJSON systems.doma.config.doma.recorded."passwords.json"
+      ) folders;
+      expected = {
+        amber = { };
+        apart.home = "6ee913e3e7517e36f9d7f7a3499fea2388daeb0d17ef305bcf8e90bf70ed0fd9";
+      };
+    };
     # The folder says whether somebody else makes the set.
     a-system-brings-its-apps-along-unless-they-are-apart = {
       expr = lib.mapAttrs (
@@ -1565,6 +1575,7 @@ let
           "hardware.json"
           "make-apps.nix"
           "needs-system.txt"
+          "passwords.json"
           "setup.json"
           "snapshot.json"
         ]
