@@ -49,7 +49,7 @@ pub enum Ask {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Answer {
     Setup(Box<Setup>),
-    Status(Status),
+    Status(Box<Status>),
     Sources(Sources),
     Applied(Applied),
     Opened(Box<Opened>),

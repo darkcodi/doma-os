@@ -754,7 +754,7 @@ impl About {
                     self.sources = Load::Failed(failure);
                 }
             }
-            (Why::Status, Ok(Answer::Status(status))) => self.new_status(status),
+            (Why::Status, Ok(Answer::Status(status))) => self.new_status(*status),
             (Why::Setup, Ok(Answer::Setup(setup))) => {
                 if self
                     .sources

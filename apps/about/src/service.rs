@@ -58,7 +58,7 @@ impl Service {
         let name = |result: zbus::Result<String>| result.map(Answer::Name);
         let answer = match ask {
             Ask::Setup => return read(profile.setup().await, |s| Answer::Setup(Box::new(s))),
-            Ask::Status => return read(profile.status().await, Answer::Status),
+            Ask::Status => return read(profile.status().await, |s| Answer::Status(Box::new(s))),
             Ask::Sources => return read(profile.sources().await, Answer::Sources),
             Ask::Apply(changes) => {
                 let changes = write(&changes)?;

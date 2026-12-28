@@ -235,7 +235,7 @@ impl Fake {
         let missing = |what: &str| Failure::new(Code::NotFound, format!("There is no {what}."));
         Ok(match ask {
             Ask::Setup => Answer::Setup(Box::new(self.setup.clone())),
-            Ask::Status => Answer::Status(self.status.clone()),
+            Ask::Status => Answer::Status(Box::new(self.status.clone())),
             Ask::Sources => Answer::Sources(Sources {
                 build: self.setup.build.clone(),
                 official_build: doma_profile::is_official_build(&self.setup.build),
