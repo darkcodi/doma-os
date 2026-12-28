@@ -23,6 +23,16 @@ async fn committed() -> Computer {
     computer
 }
 
+/// Makes Doma 1.1 known on this computer, which runs it. So nobody has to ask GitHub what it is made of.
+async fn runs_1_1(computer: &Computer) {
+    let mut setup = computer.setup().await;
+    setup.build = "1.1".into();
+    let setup = serde_json::to_string(&setup).unwrap();
+    for (name, text) in [("setup.json", setup), ("flake.lock", common::lock('1'))] {
+        std::fs::write(computer.outside("system/doma").join(name), text).unwrap();
+    }
+}
+
 /// Files that somebody has begun to write.
 fn drafts(folder: &Path) -> Vec<String> {
     let mut found = Vec::new();
@@ -232,6 +242,7 @@ async fn the_build_is_changed_as_a_whole_or_not_at_all() {
         let _bus = helper.on(&computer).await;
         let (_prompt, _prompt_bus) = Prompt::on(&computer, "yes").await;
         let service = computer.proxy().await;
+        runs_1_1(&computer).await;
         let opened = in_time(service.open_on("", "", "1.1")).await;
         let opened: Opened = serde_json::from_str(&opened.unwrap()).unwrap();
         in_time(service.use_here(&opened.snapshot, &[]))

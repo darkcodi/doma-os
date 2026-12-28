@@ -110,6 +110,16 @@ async fn a_build_that_doesnt_work_says_so_in_the_tray() {
     let _helper = helper.on(&computer).await;
     let (_prompt, _bus) = Prompt::on(&computer, "yes").await;
     let service = computer.proxy().await;
+    let mut setup = computer.setup().await;
+    setup.build = "1.1".into();
+    let printing = setup.services.get("printing") == Some(&true);
+    setup.services.insert("printing".into(), !printing);
+    let setup = serde_json::to_string(&setup).unwrap();
+    // It runs Doma 1.1 already, so nobody has to ask GitHub what that is made of. Printing differs, so there is something to
+    // build.
+    for (name, text) in [("setup.json", setup), ("flake.lock", common::lock('1'))] {
+        std::fs::write(computer.outside("system/doma").join(name), text).unwrap();
+    }
     let opened = in_time(service.open_on("", "", "1.1")).await.unwrap();
     let opened: Opened = serde_json::from_str(&opened).unwrap();
     let why = "Doma can't be built.\n\nerror: builder failed";

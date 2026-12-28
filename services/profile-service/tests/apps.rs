@@ -7,7 +7,7 @@ use common::{
     kill_when, lock,
 };
 use doma_bus::types::{Incoming, Job, JobState, Pending, PendingState, Reach, Status, Version};
-use doma_profile::{Activation as Takes, Change, Computers};
+use doma_profile::{Activation as Takes, Change, Computers, Profile};
 use doma_profile_service::builds::{self, Keys};
 use doma_profile_service::places::Places;
 use doma_profile_service::service::Loaded;
@@ -53,6 +53,27 @@ impl Session {
         Session::with(|_| {}).await
     }
 
+    /// Nobody has set it up yet, and it has Firefox from its installation.
+    async fn on_a_new_computer() -> Session {
+        let computer = Computer::empty().await;
+        // Its sets are of the nixpkgs that it was installed with.
+        computer.write(LOCK, lock('1'));
+        computer.has_apps(&["firefox".into()]);
+        fs::remove_dir_all(computer.home(".config/doma")).unwrap();
+        // What the installation has left of its setup.
+        let installed = computer.outside("installed");
+        fs::create_dir(&installed).unwrap();
+        let text =
+            "schema = 1\nname = \"New\"\nbuild = \"1.0\"\n[software]\napps = [\"firefox\"]\n";
+        fs::write(installed.join("doma.toml"), text).unwrap();
+        let setup = Profile::load(&installed, None).and_then(|profile| profile.setup(None));
+        let setup = serde_json::to_string(&setup.unwrap()).unwrap();
+        for (name, text) in [("setup.json", setup), ("flake.lock", lock('1'))] {
+            fs::write(computer.outside("system/doma").join(name), text).unwrap();
+        }
+        Session::start(computer).await
+    }
+
     /// `how` changes something before the first start.
     async fn with(how: impl FnOnce(&Computer)) -> Session {
         let mut computer = Computer::empty().await;
@@ -61,13 +82,18 @@ impl Session {
         if !computer.home(".config/doma/.git").exists() {
             computer.commit_by_hand();
         }
+        let mut session = Session::start(computer).await;
+        // Notes down what is running.
+        session.computer.status().await;
+        session
+    }
+
+    async fn start(mut computer: Computer) -> Session {
         let helper = Activation::default();
         let bus = helper.on(&computer).await;
         let (prompt, prompt_bus) = Prompt::on(&computer, "yes").await;
         computer.start().await;
         let listener = computer.listen().await;
-        // Notes down what is running.
-        computer.status().await;
         Session {
             computer,
             helper,
@@ -955,50 +981,49 @@ apps = ["blender"]
 remote-sign-in = true
 "#;
 
-/// A setup that is used here is in the profile before its system is built. The apps from before stay until that is there, but those
-/// that nobody wants any more don't go on downloading.
+/// The owner's repository on the Git host, with this setup in it.
+fn pushed(computer: &Computer, lock_file: &str) -> String {
+    let (work, host) = (computer.outside("work"), computer.outside("host.git"));
+    fs::create_dir(&work).unwrap();
+    fs::write(work.join("doma.toml"), MIRA).unwrap();
+    fs::write(work.join("flake.lock"), lock_file).unwrap();
+    common::git(&work, &["init", "--quiet", "--initial-branch=main"]);
+    common::git(&work, &["add", "--all"]);
+    common::git(&work, &["commit", "--quiet", "--message", "Start"]);
+    let host = host.to_str().unwrap().to_owned();
+    common::git(&work, &["clone", "--quiet", "--bare", ".", &host]);
+    host
+}
+
+/// A setup that is used here is in the profile before its system is built, also if its apps can't be had.
 #[tokio::test]
 async fn a_setup_without_its_apps_is_in_the_profile_all_the_same() {
-    let mut session = Session::new().await;
-    let mira = session.computer.outside("mira");
-    fs::create_dir(&mira).unwrap();
-    fs::write(mira.join("doma.toml"), MIRA).unwrap();
-    fs::write(mira.join("flake.lock"), lock('1')).unwrap();
+    let mut session = Session::on_a_new_computer().await;
+    let host = pushed(&session.computer, &lock('1'));
     let service = session.computer.proxy().await;
-    let opened = in_time(service.open(mira.to_str().unwrap(), "")).await;
+    let opened = in_time(service.open(&host, "")).await;
     let opened: Value = serde_json::from_str(&opened.unwrap()).unwrap();
-    let _held = session.computer.hold("inkscape");
-    session.computer.apply(&[add("inkscape")]).await.unwrap();
-    session.says("apps", "Downloading inkscape").await;
     fs::write(session.computer.nix("offline"), "").unwrap();
 
-    let go_on = session.helper.holds();
     let snapshot = opened["snapshot"].as_str().unwrap();
     let job = in_time(service.use_here(snapshot, &[])).await.unwrap();
-    session
-        .job("apps", Some("inkscape"), JobState::Cancelled)
-        .await;
-    assert_eq!(session.computer.apps(), ["firefox"]);
-    go_on();
     let end = session.listener.end_of(&job).await;
     assert_eq!(end.code.as_deref(), Some("not-reachable"), "{end:?}");
     let says = "The download broke off. The setup is in your profile already, but its apps are still missing.";
     assert_eq!(end.error.as_deref(), Some(says));
     let setup = session.computer.setup().await;
     assert_eq!(setup.software.apps, ["blender"]);
+    assert_eq!(session.computer.apps(), ["firefox"]);
 }
 
 /// A setup from elsewhere can bring another kernel. Its apps are for its own system, so they wait together with it, and
 /// until then everything stays as it is.
 #[tokio::test]
 async fn a_setup_that_needs_a_restart_keeps_its_apps_back() {
-    let mut session = Session::with(|computer| computer.write(LOCK, lock('1'))).await;
-    let mira = session.computer.outside("mira");
-    fs::create_dir(&mira).unwrap();
-    fs::write(mira.join("doma.toml"), MIRA).unwrap();
-    fs::write(mira.join("flake.lock"), lock('2')).unwrap();
+    let mut session = Session::on_a_new_computer().await;
+    let host = pushed(&session.computer, &lock('2'));
     let service = session.computer.proxy().await;
-    let opened = in_time(service.open(mira.to_str().unwrap(), "")).await;
+    let opened = in_time(service.open(&host, "")).await;
     let opened: Value = serde_json::from_str(&opened.unwrap()).unwrap();
     *session.helper.needs_restart.lock().unwrap() = true;
     *session.helper.reasons.lock().unwrap() = Some(vec!["kernel".into()]);

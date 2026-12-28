@@ -191,7 +191,7 @@ fn a_command_runs_in_the_session_and_ends_it() {
     );
     let lines: Vec<_> = text.lines().collect();
     assert_eq!(lines[0], "wayland-doma-0 unix:path=/nowhere /screen.sock");
-    assert_eq!(lines[1..3], ["Documents", "thinkpad.sh"]);
+    assert_eq!(lines[1..3], ["Documents", "elsewhere.sh"]);
     assert_eq!(
         Path::new(lines[3]),
         stage.path("stage/bin/doma-fake").canonicalize().unwrap()

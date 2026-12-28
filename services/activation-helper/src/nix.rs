@@ -1261,6 +1261,10 @@ mod tests {
     #[test]
     fn a_set_that_somebody_waits_for_isnt_lazy_but_has_the_limit() {
         let nix = Nix::new(Places::default());
-        assert_eq!(nix.limits_for(true), ["MemorySwapMax=0", "MemoryMax=2G"]);
+        let limits = nix.limits_for(true);
+        assert_eq!(
+            limits,
+            ["OOMScoreAdjust=500", "MemorySwapMax=0", "MemoryMax=2G"]
+        );
     }
 }
