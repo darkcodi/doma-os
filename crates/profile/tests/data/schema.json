@@ -1187,27 +1187,6 @@
       }
     },
     {
-      "key": "service-start",
-      "scope": "system",
-      "storage": "profile",
-      "activation": "rebuild",
-      "sensitive": false,
-      "required": false,
-      "place": "anywhere",
-      "value": {
-        "is": "map",
-        "keys": "service-name",
-        "of": {
-          "is": "choice",
-          "of": [
-            "never",
-            "when-needed",
-            "by-itself"
-          ]
-        }
-      }
-    },
-    {
       "key": "printing.drivers",
       "scope": "system",
       "storage": "profile",
@@ -1227,6 +1206,27 @@
           ]
         },
         "ordered": false
+      }
+    },
+    {
+      "key": "service-start",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "rebuild",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "value": {
+        "is": "map",
+        "keys": "service-name",
+        "of": {
+          "is": "choice",
+          "of": [
+            "never",
+            "when-needed",
+            "by-itself"
+          ]
+        }
       }
     },
     {
