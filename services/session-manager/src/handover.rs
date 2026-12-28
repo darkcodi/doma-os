@@ -58,6 +58,11 @@ pub enum ToCompositor {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         on: Option<bool>,
     },
+    /// How mice, touchpads and TrackPoints behave: `doma_profile::Pointing`.
+    SetPointing {
+        #[serde(flatten)]
+        pointing: serde_json::Map<String, serde_json::Value>,
+    },
     /// What happens when nobody has touched the computer for so many seconds. Without a number: never.
     Away {
         #[serde(default, skip_serializing_if = "Option::is_none")]

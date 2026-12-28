@@ -24,11 +24,11 @@ use common::{app::Seen, *};
 use doma_compositor::{
     input::devices::Settings,
     options::{Mode, Options, Renderer},
-    seat::LEFT,
+    seat::{LEFT, RIGHT},
 };
 use doma_screens::protocol::Display;
 use lid::Lid;
-use touchpad::Touchpad;
+use touchpad::{MIDDLE, Mouse, Touchpad};
 
 /// Only a machine that exists for this has this folder.
 const OUT: &str = "/out";
@@ -434,7 +434,7 @@ fn a_touchpad_scrolls_like_paper_and_takes_taps_unless_somebody_wants_it_otherwi
 
     let settings = Settings {
         tap: false,
-        touchpad_natural: false,
+        page_follows_fingers: false,
         ..Settings::default()
     };
     session.call(move |state| state.set_devices(&settings));
@@ -444,6 +444,151 @@ fn a_touchpad_scrolls_like_paper_and_takes_taps_unless_somebody_wants_it_otherwi
     touchpad.push_up();
     app.until("the view moves up", |app| scrolled(app) < -20.0);
     assert!(!app.saw(&Seen::Button(LEFT, true)), "a tap still clicks");
+}
+
+#[test]
+#[ignore = "takes over the displays"]
+fn a_trackpoint_has_its_own_speed_and_a_middle_button_that_scrolls() {
+    let Some(session) = session(|_| {}) else {
+        return;
+    };
+    let mut app = session.app();
+    app.window("One", (300, 200), RED);
+    let stick = Mouse::stick();
+    wait(&session, "the TrackPoint is there", |_| {
+        written(&format!("{} is there", Mouse::STICK)) > 0
+    });
+    let (x, y, ..) = session.place("One");
+    let middle = (f64::from(x + 100), f64::from(y + 100));
+    session.call(move |state| state.input(motion(middle.0, middle.1)));
+    session.rest();
+    app.take();
+
+    // Held, the middle button scrolls. Pressed for a moment, it is a button.
+    stick.press(MIDDLE, true);
+    stick.push(0, 200);
+    app.until("holding and pushing scrolls", |app| scrolled(app) > 20.0);
+    stick.press(MIDDLE, false);
+    assert!(!app.saw(&Seen::Button(MIDDLE.into(), true)));
+    stick.press(MIDDLE, true);
+    stick.press(MIDDLE, false);
+    app.until("a short press is a click", |app| {
+        app.saw(&Seen::Button(MIDDLE.into(), true))
+    });
+
+    let only_a_button = Settings {
+        trackpoint_scrolls: false,
+        ..Settings::default()
+    };
+    session.call(move |state| state.set_devices(&only_a_button));
+    app.take();
+    stick.press(MIDDLE, true);
+    app.until("it is a button at once", |app| {
+        app.saw(&Seen::Button(MIDDLE.into(), true))
+    });
+    stick.press(MIDDLE, false);
+
+    // The same push goes further, and the speed of the mouse has nothing to do with it.
+    let mut pushed = |settings: Settings| {
+        session.call(move |state| {
+            state.set_devices(&settings);
+            state.input(motion(middle.0, middle.1));
+        });
+        session.rest();
+        app.take();
+        stick.push(40, 0);
+        app.roundtrip();
+        let mut far = middle.0;
+        app.take().into_iter().for_each(|seen| {
+            if let Seen::PointerMove(x, _) = seen {
+                far = x;
+            }
+        });
+        far
+    };
+    let speed = |trackpoint_speed, mouse_speed| Settings {
+        trackpoint_speed,
+        mouse_speed,
+        ..Settings::default()
+    };
+    let (slow, fast) = (pushed(speed(-10, 10)), pushed(speed(10, -10)));
+    assert!(fast > slow + 10.0, "slow {slow}, fast {fast}");
+    let off = Settings {
+        trackpoint: false,
+        ..Settings::default()
+    };
+    session.call(move |state| state.set_devices(&off));
+    app.take();
+    stick.press(touchpad::LEFT, true);
+    stick.press(touchpad::LEFT, false);
+    let quiet = app.hears_nothing_for(Duration::from_millis(300));
+    assert!(quiet, "it still clicks");
+}
+
+#[test]
+#[ignore = "takes over the displays"]
+fn a_touchpad_rests_beside_a_mouse_and_not_beside_a_trackpoint() {
+    let Some(session) = session(|_| {}) else {
+        return;
+    };
+    let mut app = session.app();
+    app.window("One", (300, 200), RED);
+    let mut touchpad = Touchpad::plug_in();
+    let _stick = Mouse::stick();
+    let there = |name: &str| written(&format!("{name} is there"));
+    wait(&session, "both are there", |_| {
+        there(touchpad::NAME) > 0 && there(Mouse::STICK) > 0
+    });
+    let (x, y, ..) = session.place("One");
+    session.call(move |state| state.input(motion(f64::from(x + 100), f64::from(y + 100))));
+    let settings = Settings {
+        touchpad_off_with_mouse: true,
+        two_finger_press: true,
+        left_handed: true,
+        ..Settings::default()
+    };
+    session.call(move |state| state.set_devices(&settings));
+    session.rest();
+    app.take();
+    touchpad.tap();
+    app.until("a TrackPoint is no mouse", |app| {
+        app.saw(&Seen::Button(LEFT, true))
+    });
+    // It has no buttons that could change places, so that is the same for somebody who is left-handed.
+    app.take();
+    touchpad.click(&[(40, 25), (60, 25)]);
+    app.until("two fingers press it", |app| {
+        app.saw(&Seen::Button(RIGHT, true)) && app.saw(&Seen::Button(RIGHT, false))
+    });
+    touchpad.click(&[(80, 55)]);
+    app.until("one finger presses the corner", |app| {
+        app.saw(&Seen::Button(LEFT, true))
+    });
+
+    let mouse = Mouse::plug_in();
+    wait(&session, "the mouse is there", |_| there(Mouse::NAME) > 0);
+    session.rest();
+    app.take();
+    touchpad.tap();
+    mouse.press(touchpad::LEFT, true);
+    mouse.press(touchpad::LEFT, false);
+    app.until("the mouse is left-handed", |app| {
+        app.saw(&Seen::Button(RIGHT, true))
+    });
+    assert!(!app.saw(&Seen::Button(LEFT, true)), "the touchpad taps");
+    mouse.turn_wheel(-1);
+    app.until("the wheel turns", |app| scrolled(app) > 0.0);
+
+    drop(mouse);
+    wait(&session, "the mouse is gone", |_| {
+        written(&format!("{} is gone", Mouse::NAME)) > 0
+    });
+    session.rest();
+    app.take();
+    touchpad.tap();
+    app.until("it is needed again", |app| {
+        app.saw(&Seen::Button(LEFT, true))
+    });
 }
 
 #[test]

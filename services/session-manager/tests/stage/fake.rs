@@ -246,7 +246,13 @@ async fn play(open: Vec<RawFd>) -> i32 {
     let mut services = Vec::new();
     if name == "profile-service" && does != "hang" {
         let service = zbus::connection::Builder::session()
-            .serve_at("/os/doma/Profile", Profile { root: root.clone() })
+            .serve_at(
+                "/os/doma/Profile",
+                Profile {
+                    root: root.clone(),
+                    report: report.clone(),
+                },
+            )
             .name("os.doma.Profile")
             .build()
             .await;
@@ -363,6 +369,7 @@ fn take_listener(number: String) -> UnixListener {
 /// `broken`, the profile has a problem, and the setup is the copy of the running system.
 struct Profile {
     root: PathBuf,
+    report: mpsc::UnboundedSender<Value>,
 }
 
 #[zbus::interface(name = "os.doma.Profile1")]
@@ -381,6 +388,20 @@ impl Profile {
 
     fn displays(&self) -> String {
         std::fs::read_to_string(self.root.join("displays.json")).unwrap_or("[]".into())
+    }
+
+    fn status(&self) -> String {
+        json!({"incoming": [], "newest": null, "looked": null, "pending": [], "restart": null, "uncommitted": [],
+               "unpushed": [], "visiting": null, "computer": "thinkpad", "computers": ["thinkpad", "desk"], "notice": null})
+        .to_string()
+    }
+
+    fn apply(&self, changes: &str) -> &'static str {
+        let changes: Value = serde_json::from_str(changes).unwrap_or_default();
+        let _ = self
+            .report
+            .send(json!({"what": "apply", "changes": changes}));
+        "{}"
     }
 
     #[zbus(signal)]

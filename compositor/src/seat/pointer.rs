@@ -64,23 +64,23 @@ pub(super) struct Clicks {
 }
 
 impl Clicks {
-    /// Two clicks belong together within this many milliseconds.
-    const PAUSE: u32 = 400;
     const NEAR: f64 = 4.0;
 
+    /// Two clicks belong together if no more than `pause` milliseconds are between them.
     fn count(
         &mut self,
         button: u32,
         window: WindowId,
         at: Point<f64, Logical>,
         time: InputTime,
+        pause: u32,
     ) -> u32 {
         let again = self.last.is_some_and(|(other, on, before, when)| {
             let way = at - before;
             other == button
                 && on == window
                 && way.x.abs().max(way.y.abs()) <= Self::NEAR
-                && time.millis().wrapping_sub(when.millis()) <= Self::PAUSE
+                && time.millis().wrapping_sub(when.millis()) <= pause
         });
         self.count = if again { self.count + 1 } else { 1 };
         self.last = Some((button, window, at, time));
@@ -421,7 +421,8 @@ impl State {
     pub(super) fn press_decor(&mut self, spot: Spot, holder: Holder, button: u32, time: InputTime) {
         self.focused_layer = None;
         let at = self.holder_location(holder);
-        let count = self.seat.clicks.count(button, spot.window, at, time);
+        let pause = self.desktop.double_click();
+        let count = self.seat.clicks.count(button, spot.window, at, time, pause);
         self.seat.hover.decor = Some(spot);
         let answer = self.tell_decor(spot, Pointer::Press { button, count });
         self.act(answer.acts, holder, button);
@@ -635,32 +636,48 @@ fn surface_under(
 mod tests {
     use super::*;
 
+    const PAUSE: u32 = 400;
+
     #[test]
     fn clicks_count_only_if_they_belong_together() {
         let mut clicks = Clicks::default();
         let time = InputTime::from_millis;
         let (one, two) = (WindowId(1), WindowId(2));
         let here = Point::from((5.0, 5.0));
-        assert_eq!(clicks.count(LEFT, one, here, time(1000)), 1);
-        assert_eq!(clicks.count(LEFT, one, here, time(1300)), 2);
-        assert_eq!(clicks.count(LEFT, one, here, time(1600)), 3);
-        assert_eq!(clicks.count(LEFT, one, here, time(2001)), 1, "too late");
+        assert_eq!(clicks.count(LEFT, one, here, time(1000), PAUSE), 1);
+        assert_eq!(clicks.count(LEFT, one, here, time(1300), PAUSE), 2);
+        assert_eq!(clicks.count(LEFT, one, here, time(1600), PAUSE), 3);
         assert_eq!(
-            clicks.count(LEFT, two, here, time(2002)),
+            clicks.count(LEFT, one, here, time(2001), PAUSE),
+            1,
+            "too late"
+        );
+        assert_eq!(
+            clicks.count(LEFT, two, here, time(2002), PAUSE),
             1,
             "another window"
         );
-        assert_eq!(clicks.count(RIGHT, two, here, time(2003)), 1);
+        assert_eq!(clicks.count(RIGHT, two, here, time(2003), PAUSE), 1);
         let there = Point::from((50.0, 5.0));
-        assert_eq!(clicks.count(RIGHT, two, there, time(2004)), 1, "too far");
+        assert_eq!(
+            clicks.count(RIGHT, two, there, time(2004), PAUSE),
+            1,
+            "too far"
+        );
     }
 
     #[test]
     fn clicks_survive_the_end_of_the_clock() {
         let mut clicks = Clicks::default();
         let here = Point::from((5.0, 5.0));
-        clicks.count(LEFT, WindowId(1), here, InputTime::from_millis(u32::MAX));
+        clicks.count(
+            LEFT,
+            WindowId(1),
+            here,
+            InputTime::from_millis(u32::MAX),
+            PAUSE,
+        );
         let after = InputTime::from_millis(100);
-        assert_eq!(clicks.count(LEFT, WindowId(1), here, after), 2);
+        assert_eq!(clicks.count(LEFT, WindowId(1), here, after, PAUSE), 2);
     }
 }

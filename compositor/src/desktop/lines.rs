@@ -64,6 +64,8 @@ pub(super) struct Lines {
     windows: BTreeMap<u64, Window>,
     /// Something may be different from that.
     news: bool,
+    /// What a click does, as the session manager says it.
+    clicks: doma_desktop::Clicks,
 }
 
 struct Program {
@@ -129,6 +131,11 @@ impl Lines {
 
     pub fn set_session(&mut self, pid: u32) {
         self.session = pid;
+    }
+
+    /// How many milliseconds may lie between the two clicks of a double-click.
+    pub fn double_click(&self) -> u32 {
+        self.clicks.double_click.clamp(100, 2000)
     }
 
     /// Whether this shortcut locks the session.
@@ -479,6 +486,14 @@ impl State {
                         .tell(Topic::Shortcuts, &ToProgram::Touchpad { on });
                 }
             }
+            ToCompositor::SetPointing(pointing) => {
+                self.set_devices(&pointing);
+                let lines = &mut self.desktop.lines;
+                if lines.clicks != pointing.clicks {
+                    lines.clicks = pointing.clicks;
+                    lines.tell(Topic::Clicks, &ToProgram::Clicks(pointing.clicks));
+                }
+            }
             ToCompositor::SetShortcuts { list } => {
                 let locks = list.iter().filter(|shortcut| shortcut.locks);
                 lines.locks = locks.map(|shortcut| shortcut.id.clone()).collect();
@@ -598,6 +613,7 @@ impl State {
                         .map(|_| ToProgram::Super)
                 }
                 Topic::Shortcuts => None,
+                Topic::Clicks => Some(ToProgram::Clicks(self.desktop.lines.clicks)),
                 Topic::Unknown => continue,
             };
             let lines = &mut self.desktop.lines;

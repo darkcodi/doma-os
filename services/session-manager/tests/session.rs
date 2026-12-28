@@ -2316,3 +2316,54 @@ async fn the_key_for_play_is_for_whatever_plays() {
     players.pop().unwrap().close().await.unwrap();
     assert_eq!(press("XF86AudioPlay").await, ("browser", "play or pause"));
 }
+
+#[tokio::test]
+async fn mice_and_touchpads_follow_the_profile_and_the_key_of_the_touchpad_writes_it() {
+    let mut stage = Stage::new().await;
+    stage.build("a", LATE);
+    let setup = |on: bool| {
+        json!({"mouse": {"left-handed": true, "speed": -3, "something-new": 7},
+               "touchpad": {"on": on, "right-button": "somewhere-new", "tap": false}})
+    };
+    stage.setup(setup(true));
+    stage.sign_in("a").await;
+    let compositor = stage.started("compositor").await;
+    let service = stage.started("profile-service").await;
+    // What only a newer version knows doesn't matter, and what is missing is as in a new profile.
+    let sent = stage.wait("compositor", "set-pointing").await.data["line"].clone();
+    let says = |key: &str| sent[key].clone();
+    assert_eq!(says("left-handed"), true);
+    assert_eq!(
+        (says("mouse-speed"), says("double-click")),
+        (json!(-3), json!(400))
+    );
+    assert_eq!(
+        (says("tap"), says("two-finger-press")),
+        (json!(false), json!(false))
+    );
+    assert_eq!(
+        (says("touchpad"), says("trackpoint")),
+        (json!(true), json!(true))
+    );
+
+    // The key is quick, and the profile hears of it afterwards. Only this computer has that touchpad.
+    stage.say(
+        &compositor,
+        json!({"type": "shortcut", "id": "XF86TouchpadToggle"}),
+    );
+    stage.wait("compositor", "touchpad").await;
+    stage.say(&compositor, json!({"type": "touchpad", "on": false}));
+    let shown = stage.wait("taskbar", "action").await;
+    assert_eq!(shown.data["name"], "touchpad-off");
+    let wrote = stage.wait("profile-service", "apply").await;
+    assert_eq!(
+        wrote.data["changes"],
+        json!([{"do": "set", "key": "touchpad.on", "value": false, "computers": {"only": ["thinkpad"]}}])
+    );
+
+    // Then the switch in the window turns it on again.
+    stage.setup(setup(true));
+    stage.order(&service, json!({"changed": ["touchpad.on"]}));
+    let sent = stage.wait("compositor", "set-pointing").await;
+    assert_eq!(sent.data["line"]["touchpad"], true);
+}

@@ -67,6 +67,11 @@ impl Desktop {
         self.lines.set_session(pid);
     }
 
+    /// How many milliseconds may lie between the two clicks of a double-click.
+    pub fn double_click(&self) -> u32 {
+        self.lines.double_click()
+    }
+
     /// Where `desktop.sock` is, for programs that are started from here.
     pub fn path(&self) -> Option<&Path> {
         self.lines.path.as_deref()

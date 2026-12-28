@@ -8,7 +8,7 @@ use crate::clock::Clock;
 use crate::names;
 use crate::night::NightLight;
 use anyhow::{Context, Result};
-use doma_profile::{Percent, PowerAction, Speed};
+use doma_profile::{Percent, Pointing, PowerAction, Speed};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -247,6 +247,8 @@ pub struct Setup {
     /// `None` without a profile, for the same reason.
     pub power: Option<Power>,
     pub clock: Clock,
+    /// Mice, touchpads and TrackPoints. `None` if nobody has said anything about them.
+    pub pointing: Option<Pointing>,
     /// Kinds of files and the ID of the app that opens them.
     pub open_with: BTreeMap<String, String>,
     /// The displays of this computer, as the profile service gives them. They aren't part of the setup itself, so `None` says
@@ -287,6 +289,7 @@ impl Setup {
             away_on_battery: Away::default(),
             power: None,
             clock: Clock::default(),
+            pointing: None,
             open_with: BTreeMap::new(),
             displays: None,
         }
@@ -360,6 +363,14 @@ impl Setup {
                 Power::parse(power, on_battery.unwrap_or(&serde_json::Value::Null))
             }),
             clock: setup.get("system").map(Clock::parse).unwrap_or_default(),
+            pointing: setup.contains_key("mouse").then(|| {
+                let section = |name: &str| setup.get(name).unwrap_or(&serde_json::Value::Null);
+                Pointing::of(
+                    &known(section("mouse")),
+                    &known(section("touchpad")),
+                    &known(section("trackpoint")),
+                )
+            }),
             open_with: setup
                 .get("open-with")
                 .and_then(|value| serde_json::from_value(value.clone()).ok())
@@ -378,6 +389,23 @@ impl Setup {
             .with_context(|| format!("{} can't be read.", path.display()))?;
         Setup::parse(&text)
     }
+}
+
+/// Reads a section of the setup key by key. What is missing, or what only a newer version knows, is as in a new profile.
+fn known<T: Default + Serialize + serde::de::DeserializeOwned>(section: &serde_json::Value) -> T {
+    let usual = serde_json::to_value(T::default()).unwrap_or_default();
+    let keys = usual.as_object().into_iter().flat_map(|usual| usual.keys());
+    let read = keys.fold(usual.clone(), |read, key| {
+        let mut with = read.clone();
+        if let Some(value) = section.get(key) {
+            with[key] = value.clone();
+        }
+        match serde_json::from_value::<T>(with.clone()) {
+            Ok(_) => with,
+            Err(_) => read,
+        }
+    });
+    serde_json::from_value(read).unwrap_or_default()
 }
 
 /// Keyboard layouts the way the compositor takes them: a list, and a list of variants of the same length.

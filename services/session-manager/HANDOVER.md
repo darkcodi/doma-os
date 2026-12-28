@@ -70,6 +70,7 @@ Right after starting the compositor, the session manager connects to `doma/deskt
 | `{"type":"night-light","warmth":3400}` * | Colors all displays as warm as this, in kelvin. Without `warmth`, they are as usual. The session manager knows the times and sends this when one has come |
 | `{"type":"set-keyboard","layouts":"us,de","variants":"intl,"}` * | The owner has changed the layouts. Written as in `--keyboard` and `--keyboard-variant`. If one doesn't exist, everything stays as it was |
 | `{"type":"touchpad","on":false}` * | Turns the touchpad off or on, or the other way round without `on` |
+| `{"type":"set-pointing","left-handed":false,"double-click":400,"mouse-speed":0,…}` * | How mice, touchpads and TrackPoints behave, and what a click does in Doma's windows: `doma_profile::Pointing`. What is missing is as in a new profile. After every start, if the profile says something about it, and whenever that changes |
 | `{"type":"lock","request":3}` * | Cover every display at once, without waiting for a lock screen. Answer with a `lock` line, also if the session was covered already. `done` is welcome and not needed |
 | `{"type":"lock-screen","pid":4711}` * | This process is the lock screen. Let no other one lock or unlock |
 | `{"type":"away","picture":300,"password":600,"displays-off":900,"sleep":1800}` * | What happens when nobody has touched the computer for so many seconds. A missing number means never. What is due by now happens at once. With `"after-sleep":true`, the compositor also locks whenever the computer has slept, unless that has happened before. It is missing if the owner has turned the password off |
@@ -86,7 +87,7 @@ For a shortcut that does something to a window, the session manager opens a seco
 | `{"type":"sleep"}` | Nobody has touched the computer for so long that it may sleep. The session manager asks logind |
 | `{"type":"lock-screen-stuck","pid":4711}` | The lock screen hasn't locked within 10 seconds of its start, or hasn't answered for as long after a key was pressed. The session manager ends it and starts another one. The compositor waits twice as long each time |
 | `{"type":"shortcut","id":"Super+B"}` | It was pressed. While the session is covered, only keys that are about the computer itself, such as the volume |
-| `{"type":"touchpad","on":true}` | The answer to `touchpad`: how it is now. There is none without a touchpad |
+| `{"type":"touchpad","on":true}` | The answer to `touchpad`: how it is now. There is none without a touchpad. The session manager writes it to the profile |
 | `{"type":"lid","closed":true,"alone":true}` | On `watch`, also on a computer without a lid, and on every change. `alone`: it is closed, and no other display is plugged in, so nobody sees anything. The compositor switches the displays off then. What else happens is up to the session manager, which holds logind back only if that isn't sleep. **It never does that with a compositor that doesn't send this line** |
 | `{"type":"leave","how":"sign-out"}` | The session should end, for example because the outer window was closed. Same values as `Leave` on the bus |
 | `{"type":"done","request":5,"ok":true,"result":{"token":"…"}}` | |

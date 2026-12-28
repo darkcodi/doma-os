@@ -274,6 +274,8 @@ struct Session {
     setup: Setup,
     /// What [`night::follow`] goes by, and what it said last.
     night_light: watch::Sender<Option<NightLight>>,
+    /// Whether the touchpad is on, for the profile, after somebody has pressed its key.
+    touchpad: watch::Sender<Option<bool>>,
     warmth: Option<u32>,
     askers: Askers,
     sleep_blocked: bool,
@@ -528,9 +530,11 @@ async fn session(
         tell = Some(sender);
     }
     let (say, words) = mpsc::unbounded_channel();
+    let (touchpad, touchpad_now) = watch::channel(None);
     if let Some(bus) = &bus {
         tokio::spawn(speak(bus.clone(), words));
         tokio::spawn(watch_profile(bus.clone(), news.clone()));
+        tokio::spawn(remember_touchpad(bus.clone(), touchpad_now));
     }
 
     let mut setup = before.setup.carried();
@@ -617,6 +621,7 @@ async fn session(
         next_request: 1,
         setup,
         night_light,
+        touchpad,
         warmth: None,
         askers,
         sleep_blocked: false,
@@ -846,6 +851,9 @@ async fn watch_profile(bus: Connection, news: mpsc::UnboundedSender<News>) {
                 "away",
                 "screen-saver",
                 "power",
+                "mouse",
+                "touchpad",
+                "trackpoint",
             ];
             ours.iter().any(|name| key.starts_with(name)) || key == "system"
         };
@@ -854,6 +862,34 @@ async fn watch_profile(bus: Connection, news: mpsc::UnboundedSender<News>) {
             .is_ok_and(|args| args.keys.iter().any(concerns));
         if news.send(News::ProfileChanged { ours }).is_err() {
             return;
+        }
+    }
+}
+
+/// Writes down for this computer what the key of the touchpad has done, each time it says something new.
+async fn remember_touchpad(bus: Connection, mut touchpad: watch::Receiver<Option<bool>>) {
+    while touchpad.changed().await.is_ok() {
+        let Some(on) = *touchpad.borrow_and_update() else {
+            continue;
+        };
+        let write = async {
+            let profile = doma_bus::ProfileProxy::new(&bus).await?;
+            let status: Option<doma_bus::types::Status> =
+                serde_json::from_str(&profile.status().await?).ok();
+            let here = status.and_then(|status| status.computer);
+            let change = doma_profile::Change::Set {
+                key: "touchpad.on".into(),
+                value: on.into(),
+                computers: match here {
+                    Some(here) => doma_profile::Computers::Only(vec![here]),
+                    None => doma_profile::Computers::All,
+                },
+            };
+            let changes = serde_json::to_string(&[change]).unwrap_or_default();
+            profile.apply(&changes).await
+        };
+        if let Err(error) = within(PATIENCE, write).await {
+            tracing::warn!("the touchpad is as before after the next sign-in: {error}");
         }
     }
 }
@@ -1728,6 +1764,7 @@ impl Session {
                     );
                     self.send_shortcuts();
                     self.send_displays();
+                    self.send_pointing();
                     self.hold_the_power_button();
                     if self.warmth.is_some() {
                         self.send_warmth();
@@ -1858,7 +1895,14 @@ impl Session {
                 self.queue.push_back(Event::LockScreenStuck { pid });
             }
             Ok(FromCompositor::Touchpad { on }) => {
-                self.tell_taskbar(format!("touchpad-{}", if on { "on" } else { "off" }))
+                self.tell_taskbar(format!("touchpad-{}", if on { "on" } else { "off" }));
+                // The switch in Mouse Properties says the same from now on, also after the next sign-in.
+                if let Some(pointing) = &mut self.setup.pointing
+                    && pointing.touchpad != on
+                {
+                    pointing.touchpad = on;
+                    self.touchpad.send_replace(Some(on));
+                }
             }
             Ok(FromCompositor::Lid { alone, .. }) => self.power.lid_is(Some(Lid { alone })),
             Ok(FromCompositor::Leave { how }) => match bus::parse_how(&how) {
@@ -1938,6 +1982,14 @@ impl Session {
             let request = self.next_request;
             self.next_request += 1;
             link.send(&ToCompositor::SetDisplays { request, displays });
+        }
+    }
+
+    fn send_pointing(&self) {
+        let Some((_, link)) = &self.link else { return };
+        let pointing = self.setup.pointing.map(serde_json::to_value);
+        if let Some(Ok(serde_json::Value::Object(pointing))) = pointing {
+            link.send(&ToCompositor::SetPointing { pointing });
         }
     }
 
@@ -2376,6 +2428,9 @@ impl Session {
                 });
             }
             self.keyboard = keyboard;
+        }
+        if self.setup.pointing != before.pointing {
+            self.send_pointing();
         }
         let away = |setup: &Setup| (setup.away, setup.away_on_battery);
         if away(&self.setup) != away(&before) {
