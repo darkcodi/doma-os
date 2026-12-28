@@ -110,10 +110,7 @@ pub fn test() {
     has_program("gawk", true, PATIENCE);
 
     subtest("Nothing but the set keeps the files of its apps");
-    open_page("Services");
-    click("settings", id("settings.service.ssh"));
-    shows("settings", id("settings.service.ssh").is("checked", true));
-    close_page();
+    turn_on("tailscaled");
     activate();
     commit("With everything");
     machine().succeed("sync");
