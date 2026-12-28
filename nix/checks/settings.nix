@@ -471,6 +471,29 @@ let
         true
       ];
     };
+    a-new-password-goes-through-passwd = {
+      expr =
+        let
+          rules = plain.security.pam.services.passwd.rules.password;
+          keep = plain.systemd.services.doma-keep-password;
+        in
+        [
+          rules.unix.control
+          rules.unix.settings.minlen
+          rules.oo7.enable
+          plain.security.wrappers.passwd.setuid
+          keep.environment.DOMA_OWNER
+          keep.environment.DOMA_FILE
+        ];
+      expected = [
+        "requisite"
+        1
+        true
+        true
+        "amber"
+        "/persistent/doma/accounts/amber.hash"
+      ];
+    };
     a-profile-without-an-account = {
       expr =
         refused

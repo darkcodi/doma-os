@@ -8,6 +8,7 @@
 //! | [`cover`], [`field`] | What it looks like. The greeter looks the same |
 //! | [`scene`] | The picture that covers all of it while nobody is there |
 //! | [`checker`] | Runs `doma-check-password`, the only program here that talks to PAM |
+//! | [`change`] | Changes the password, for Control Panel, in steps that always leave one that works |
 //! | [`talk`] | The lines between that program and this one |
 //! | [`known`] | What Doma keeps for the time before anybody has signed in: who can sign in |
 //! | [`sleep`] | Hears from logind when the computer goes to sleep and wakes up |
@@ -20,6 +21,7 @@
 pub mod app;
 pub mod behind;
 pub mod card;
+pub mod change;
 pub mod checker;
 pub mod clock;
 pub mod cover;

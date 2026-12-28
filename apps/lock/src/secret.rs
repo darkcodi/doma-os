@@ -68,6 +68,39 @@ pub fn keep_out() {
     let _ = set_dumpable_behavior(DumpableBehavior::NotDumpable);
 }
 
+/// The same as [`keep_out`], and only for as long as this lives. For a program in which somebody types a password now and then,
+/// such as Control Panel. Meanwhile, others can't tell which program it is, so it can't ask them for anything big.
+#[derive(Debug)]
+pub struct KeptOut {
+    before: rustix::process::Rlimit,
+}
+
+impl KeptOut {
+    pub fn begin() -> KeptOut {
+        use rustix::process::{DumpableBehavior, Resource, Rlimit};
+        let before = rustix::process::getrlimit(Resource::Core);
+        let none = Rlimit {
+            current: Some(0),
+            maximum: before.maximum,
+        };
+        let _ = rustix::process::setrlimit(Resource::Core, none);
+        let _ = rustix::process::set_dumpable_behavior(DumpableBehavior::NotDumpable);
+        KeptOut { before }
+    }
+}
+
+impl Drop for KeptOut {
+    fn drop(&mut self) {
+        use rustix::process::{DumpableBehavior, Resource, Rlimit};
+        let before = Rlimit {
+            current: self.before.current,
+            maximum: self.before.maximum,
+        };
+        let _ = rustix::process::setrlimit(Resource::Core, before);
+        let _ = rustix::process::set_dumpable_behavior(DumpableBehavior::Dumpable);
+    }
+}
+
 impl Drop for Secret {
     fn drop(&mut self) {
         self.0.zeroize();
@@ -109,6 +142,15 @@ mod tests {
         secret.pop();
         assert_eq!(secret.letters(), 299);
         Secret::default().pop();
+    }
+
+    #[test]
+    fn others_are_kept_out_only_for_a_while() {
+        use rustix::process::{DumpableBehavior, dumpable_behavior};
+        let kept = KeptOut::begin();
+        assert_eq!(dumpable_behavior().unwrap(), DumpableBehavior::NotDumpable);
+        drop(kept);
+        assert_eq!(dumpable_behavior().unwrap(), DumpableBehavior::Dumpable);
     }
 
     #[test]

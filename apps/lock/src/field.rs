@@ -23,6 +23,8 @@ struct Field {
     shown: Shown,
     /// Nothing can be typed, because it only says who signs in.
     fixed: bool,
+    /// The clipboard can be put in. Only in a window of the session, where everybody can see it anyway.
+    pastes: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -50,14 +52,39 @@ pub fn fixed_field(id: impl Into<String>, what: &str, text: &str) -> View {
     let field = Field {
         shown: Shown::Text(text.to_owned()),
         fixed: true,
+        pastes: false,
     };
     View::of(id, Kit::TextInput, field).name(what).value(text)
 }
 
+/// The one of these two that somebody has chosen, in a window of the session. What is on the clipboard can be put in: that is
+/// where a program for passwords leaves them.
+#[track_caller]
+pub fn new_field(id: impl Into<String>, question: &str, typed: &Secret, shows: bool) -> View {
+    let (role, shown) = match shows {
+        true => (Kit::TextInput, Shown::Text(typed.expose().to_owned())),
+        false => (Kit::PasswordInput, Shown::Dots(typed.letters())),
+    };
+    let field = Field {
+        shown,
+        fixed: false,
+        pastes: true,
+    };
+    let view = View::of(id, role, field).name(question);
+    match shows {
+        true => view.value(typed.expose()),
+        false => view,
+    }
+}
+
 #[track_caller]
 fn field(id: impl Into<String>, role: Kit, question: &str, shown: Shown) -> View {
-    let fixed = false;
-    View::of(id, role, Field { shown, fixed }).name(question)
+    let field = Field {
+        shown,
+        fixed: false,
+        pastes: false,
+    };
+    View::of(id, role, field).name(question)
 }
 
 /// What an event of a field does to its text.
@@ -78,6 +105,8 @@ impl Field {
         match press.key {
             Key::Backspace if press.mods.is_command() => cx.tell(What::Part(CLEAR)),
             Key::Backspace => cx.tell(What::Part(BACKSPACE)),
+            Key::Char('v') if self.pastes && press.mods.ctrl => cx.paste(),
+            Key::Insert if self.pastes && press.mods.shift => cx.paste(),
             // As in terminals, for those who know that they mistyped somewhere.
             Key::Char('u') if press.mods.ctrl => cx.tell(What::Part(CLEAR)),
             _ if press.mods.ctrl || press.mods.logo => return false,
@@ -159,6 +188,15 @@ impl Control for Field {
                 true
             }
             Input::Key(press) => self.key(press, cx),
+            Input::Paste(text) if self.pastes => {
+                // A line break behind it isn't a part of it.
+                let text: String = text.trim_end_matches(['\r', '\n']).into();
+                let fits = !text.is_empty() && !text.contains(char::is_control);
+                if fits {
+                    cx.tell(What::Change(Value::Text(text)));
+                }
+                true
+            }
             _ => false,
         }
     }

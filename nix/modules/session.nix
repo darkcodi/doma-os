@@ -98,7 +98,7 @@ in
     '';
   };
 
-  # `passwd` works as anywhere else, also for the owner. NixOS takes that away when accounts come from its settings, because
+  # `passwd` works as anywhere else, also for the owner, and Users and Passwords in Control Panel uses it. NixOS takes that away when accounts come from its settings, because
   # it would forget the new password.
   security.wrappers.passwd = {
     setuid = true;
@@ -110,6 +110,8 @@ in
     # The stored passwords of apps follow to the new password, but only once the account has it.
     oo7.enable = true;
     rules.password.unix.control = lib.mkForce "requisite";
+    # A short one is allowed, as in the installer. Whoever types it reads how good it is.
+    rules.password.unix.settings.minlen = 1;
   };
   # A changed password goes to where the next start finds it.
   systemd.paths.doma-keep-password = {
@@ -123,23 +125,14 @@ in
       Type = "oneshot";
       UMask = "0077";
     };
-    script = ''
-      file=${lib.escapeShellArg config.users.users.${config.doma.owner}.hashedPasswordFile}
-      hash=$(${lib.getExe pkgs.gawk} -F : -v user=${lib.escapeShellArg config.doma.owner} '$1 == user { print $2 }' /etc/shadow)
-      # Anything else means that there is no password right now, and that must not become permanent.
-      case $hash in
-        '$'*) ;;
-        *) exit 0 ;;
-      esac
-      if [ -e "$file" ] && [ "$(<"$file")" = "$hash" ]; then
-        exit 0
-      fi
-      mkdir -p "$(dirname "$file")"
-      echo "$hash" > "$file.new"
-      sync "$file.new"
-      mv "$file.new" "$file"
-      sync "$(dirname "$file")"
-    '';
+    path = [ pkgs.gawk ];
+    environment = {
+      DOMA_OWNER = config.doma.owner;
+      DOMA_FILE = config.users.users.${config.doma.owner}.hashedPasswordFile;
+    };
+    # Somebody who changes it a few times in a row is no reason to give up.
+    startLimitIntervalSec = 0;
+    script = builtins.readFile ./keep-password.sh;
   };
 
   # The session manager starts and ends this target, and services that wait for a desktop come along.

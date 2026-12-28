@@ -47,3 +47,7 @@ path = "src/bin/doma-check-password/main.rs"
 # Accepts the password `amber`. For tests and virtual screens, never part of a build.
 [[example]]
 name = "fake-checker"
+
+# Changes that password, as `passwd` would. For tests, never part of a build.
+[[example]]
+name = "fake-passwd"
