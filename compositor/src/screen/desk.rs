@@ -343,7 +343,11 @@ impl Desk<'_> {
         let now = Instant::now();
         let sent = self.served.hand.sent;
         let to = sent.and_then(|sent| self.find(sent.to?));
-        let got_it = sent.and_then(|sent| Some((to.as_ref()?.pid?, sent.at)));
+        // A click on **Lock now** or **Preview** covers the window that got it. That gets no frames any more and can't show what is
+        // new, so nobody waits for it longer than for any other program.
+        let is_covered = self.state.is_covered();
+        let got_it = sent.filter(|sent| !is_covered || sent.to >= Some(NOT_WINDOWS));
+        let got_it = got_it.and_then(|sent| Some((to.as_ref()?.pid?, sent.at)));
         match self.served.apps.busy(got_it, now) {
             Busy::Yes => return false,
             Busy::Until(end) => {
