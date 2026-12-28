@@ -23,11 +23,20 @@ const REFUSED: i32 = 127;
 /// How this program is started once more. An AppImage has to be started as a whole, because nobody but its own user can read
 /// what is in it.
 pub fn myself() -> OsString {
-    let set = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty());
-    let packaged = || Some(Path::new(&set("DOMA_TRY")?).join("doma-try").into());
-    set("APPIMAGE")
-        .or_else(packaged)
-        .unwrap_or("doma-try".into())
+    whole(|name| std::env::var_os(name).filter(|value| !value.is_empty()))
+}
+
+fn whole(set: impl Fn(&str) -> Option<OsString>) -> OsString {
+    let Some(own) = set("DOMA_TRY") else {
+        return "doma-try".into();
+    };
+    // A terminal that is an AppImage itself leaves both names to everything that is started in it. That one must never get the
+    // rights of root.
+    let is_own = |folder: &OsString| std::fs::canonicalize(folder).is_ok_and(|at| at == *own);
+    set("APPDIR")
+        .filter(is_own)
+        .and_then(|_| set("APPIMAGE"))
+        .unwrap_or_else(|| Path::new(&own).join("doma-try").into())
 }
 
 /// Asks for the password, and then does everything up to the start.
@@ -128,4 +137,28 @@ pub fn follow(
         }
     }
     ended
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_its_own_file_is_started_again() {
+        let folder = tempfile::tempdir().unwrap();
+        let own = folder.path().canonicalize().unwrap();
+        let other = tempfile::tempdir().unwrap();
+        let with = |appdir: Option<&Path>| {
+            whole(|name| match name {
+                "DOMA_TRY" => Some(own.clone().into()),
+                "APPDIR" => appdir.map(|appdir| appdir.into()),
+                "APPIMAGE" => appdir.map(|_| "/home/ada/Some.AppImage".into()),
+                _ => None,
+            })
+        };
+        let installed = OsString::from(own.join("doma-try"));
+        assert_eq!(with(None), installed);
+        assert_eq!(with(Some(&own)), "/home/ada/Some.AppImage");
+        assert_eq!(with(Some(other.path())), installed);
+    }
 }
