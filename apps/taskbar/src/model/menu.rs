@@ -4,7 +4,7 @@ use super::apps::{App, Catalog, Icon};
 use super::battery;
 use super::clock::{self, Month};
 use super::programs::{Folder, Named};
-use super::tray::{AWHILE, ItemEntry, Link, Night, System, Tailscale, Use, Wireless, Wish};
+use super::tray::{AWHILE, ItemEntry, Link, Night, Output, System, Tailscale, Use, Wireless, Wish};
 use super::{Act, ItemUse, Recent, Taskbar};
 use doma_bus::types::{Missed, Shared, StaysAwake};
 use doma_platform::network::signal_words;
@@ -179,6 +179,18 @@ pub(super) fn sees(shared: &Shared) -> String {
         more => format!("{} windows and displays", more.len()),
     };
     format!("{app} sees {what}")
+}
+
+/// Loudspeakers or microphones to choose from. The one in use comes first, as in the list of networks.
+fn devices(sort: &str, all: &[Output], wish: fn(String) -> Wish) -> Vec<Entry> {
+    let mut all: Vec<_> = all.iter().collect();
+    all.sort_by_key(|device| !device.chosen);
+    let line = |device: &Output| {
+        let id = format!("tray.volume.{sort}.{}", device.name);
+        let wish = Act::Wish(wish(device.id.clone()));
+        Entry::new(id, device.name.clone(), wish).kind(Kind::Radio(device.chosen))
+    };
+    all.into_iter().take(MOST_LINES).map(line).collect()
 }
 
 fn adjust_clock() -> Entry {
@@ -482,18 +494,18 @@ impl Taskbar {
         if !sound.outputs.is_empty() {
             entries.push(Entry::separator());
         }
-        // The one in use comes first, as in the list of networks.
-        let mut outputs: Vec<_> = sound.outputs.iter().collect();
-        outputs.sort_by_key(|output| !output.chosen);
-        for output in outputs.into_iter().take(MOST_LINES) {
-            entries.push(
-                Entry::new(
-                    format!("tray.volume.output.{}", output.name),
-                    output.name.clone(),
-                    Act::Wish(Wish::Output(output.id.clone())),
-                )
-                .kind(Kind::Radio(output.chosen)),
-            );
+        entries.extend(devices("output", &sound.outputs, Wish::Output));
+        if !sound.inputs.is_empty() {
+            entries.extend([Entry::separator(), Entry::only(Kind::Heading, "Microphone")]);
+        }
+        entries.extend(devices("input", &sound.inputs, Wish::Input));
+        entries.push(Entry::separator());
+        for (id, words, page) in [
+            ("control", "Volume Control…", "volume"),
+            ("settings", "Sounds and Multimedia…", "sound"),
+        ] {
+            let id = format!("tray.volume.{id}");
+            entries.push(Entry::new(id, words, Act::Settings(page.into())));
         }
         entries
     }

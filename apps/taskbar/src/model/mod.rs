@@ -1052,6 +1052,7 @@ impl Taskbar {
             }
             Order::System(Wish::Volume(_)) => "The volume didn't change".into(),
             Order::System(Wish::Output(_)) => "The sound still comes from the same place".into(),
+            Order::System(Wish::Input(_)) => "The microphone is still the same".into(),
             Order::System(Wish::Mute(_)) => "The sound didn't change".into(),
             Order::System(Wish::Microphone(_)) => "The microphone didn't change".into(),
             // A key that is held would say it ten times a second. The log has the reason.

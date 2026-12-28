@@ -88,6 +88,18 @@ fn bar() -> Taskbar {
                     chosen: false,
                 },
             ],
+            inputs: vec![
+                Output {
+                    id: "3".into(),
+                    name: "Built-in microphone".into(),
+                    chosen: true,
+                },
+                Output {
+                    id: "4".into(),
+                    name: "Headset".into(),
+                    chosen: false,
+                },
+            ],
         })),
     ] {
         assert!(bar.hear(news).is_empty());
@@ -676,16 +688,35 @@ fn the_sound_menu_is_that_of_the_mock() {
             "Mute",
             "-",
             "[x] Studio speaker",
-            "Built-in sound"
+            "Built-in sound",
+            "-",
+            "(Microphone)",
+            "[x] Built-in microphone",
+            "Headset",
+            "-",
+            "Volume Control…",
+            "Sounds and Multimedia…",
         ]
     );
     let (_, order) = one(bar.choose(&Menu::Volume, "tray.volume.output.Built-in sound"));
     assert_eq!(order, Order::System(Wish::Output("2".into())));
     assert_eq!(
-        lines(&bar.menu(&Menu::Volume))[3..],
+        lines(&bar.menu(&Menu::Volume))[3..5],
         ["[x] Built-in sound", "Studio speaker"],
         "the one in use comes first"
     );
+    let (_, order) = one(bar.choose(&Menu::Volume, "tray.volume.input.Headset"));
+    assert_eq!(order, Order::System(Wish::Input("4".into())));
+    assert_eq!(
+        lines(&bar.menu(&Menu::Volume))[7..9],
+        ["[x] Headset", "Built-in microphone"]
+    );
+    // Without a microphone, there is nothing about one.
+    let mut sound = bar.system.sound.clone().unwrap();
+    sound.inputs.clear();
+    bar.hear(News::Sound(Some(sound)));
+    let menu = lines(&bar.menu(&Menu::Volume)).join("\n");
+    assert!(!menu.contains("icrophone"), "{menu}");
 }
 
 #[test]

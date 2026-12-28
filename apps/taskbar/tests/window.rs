@@ -171,6 +171,10 @@ impl Desk {
                 output("Studio speaker", true),
                 output("Built-in sound", false),
             ],
+            inputs: vec![
+                output("Built-in microphone", true),
+                output("Headset", false),
+            ],
         })));
         desk.says(ToProgram::Displays {
             list: vec![Display {

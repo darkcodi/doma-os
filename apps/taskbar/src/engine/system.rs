@@ -15,7 +15,7 @@ use doma_platform::power::{
     Charge, FakePower, Power, PowerControl, PowerState, SessionPower, UPower,
 };
 use doma_platform::region::{FakeRegion, Region, SystemRegion};
-use doma_platform::sound::{self, FakeSound, PipeWire, Sound, SoundDevice, SoundState};
+use doma_platform::sound::{FakeSound, PipeWire, Sound, SoundDevice, SoundState};
 use doma_platform::tailscale::{self, FakeTailscale, Tailscale, TailscaleState, Tailscaled};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -102,28 +102,10 @@ impl System {
         let _ = bluetooth.disconnect("AC:DE:48:00:11:03").await;
         let _ = bluetooth.rest().await;
 
-        let speakers = FakeSound::new();
-        let before: Vec<String> = ids(&speakers.state().borrow());
-        for (id, name, percent) in [
-            ("studio", "Studio speaker", 62),
-            ("built-in", "Built-in sound", 40),
-        ] {
-            speakers.plug(SoundDevice {
-                id: id.into(),
-                name: name.into(),
-                port: None,
-                sort: sound::Sort::Speaker,
-                percent,
-                muted: false,
-                chosen: false,
-            });
-        }
-        let _ = speakers.choose("studio").await;
-        before.iter().for_each(|id| speakers.pull(id));
         System {
             network: Arc::new(network),
             bluetooth: Arc::new(bluetooth),
-            sound: Arc::new(speakers),
+            sound: Arc::new(FakeSound::pretend()),
             power: Arc::new(FakePower::pretend()),
             // The screen has a session manager of its own.
             power_control: power_control(session_bus).await,
@@ -214,7 +196,7 @@ impl System {
                 result
             }
             Wish::Light(level) => self.keyboard_light.set(level).await,
-            Wish::Output(id) => self.sound.choose(&id).await,
+            Wish::Output(id) | Wish::Input(id) => self.sound.choose(&id).await,
             Wish::Tailscale(on) => self.tailscale.set_connected(on).await,
             Wish::Exit(id) => self.tailscale.set_exit(id.as_deref()).await,
             Wish::SavePower(on) => self.power_control()?.save_power(on).await,
@@ -373,28 +355,18 @@ fn tailscale(state: &TailscaleState) -> Option<tray::Tailscale> {
     })
 }
 
-fn ids(state: &SoundState) -> Vec<String> {
-    state
-        .outputs
-        .iter()
-        .map(|output| output.id.clone())
-        .collect()
-}
-
 fn speakers(state: &SoundState) -> Option<tray::Sound> {
     let output = state.output().filter(|_| state.available)?;
+    let device = |device: &SoundDevice| tray::Output {
+        id: device.id.clone(),
+        name: device.title(),
+        chosen: device.chosen,
+    };
     Some(tray::Sound {
         volume: output.percent,
         muted: output.muted,
-        outputs: state
-            .outputs
-            .iter()
-            .map(|device| tray::Output {
-                id: device.id.clone(),
-                name: device.name.clone(),
-                chosen: device.chosen,
-            })
-            .collect(),
+        outputs: state.outputs.iter().map(device).collect(),
+        inputs: state.inputs.iter().map(device).collect(),
     })
 }
 
@@ -465,7 +437,7 @@ mod tests {
         assert_eq!(devices.iter().filter(|d| d.used == Use::Yes).count(), 2);
         assert_eq!(devices.len(), 3);
         let sound = speakers(&system.sound.state().borrow()).unwrap();
-        assert_eq!((sound.volume, sound.outputs.len()), (62, 2));
+        assert_eq!((sound.volume, sound.outputs.len()), (62, 3));
 
         system.make(Wish::Volume(20)).await.unwrap();
         assert_eq!(speakers(&system.sound.state().borrow()).unwrap().volume, 20);

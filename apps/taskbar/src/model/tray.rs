@@ -176,6 +176,8 @@ pub struct Sound {
     pub volume: u8,
     pub muted: bool,
     pub outputs: Vec<Output>,
+    /// Microphones.
+    pub inputs: Vec<Output>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -380,6 +382,8 @@ pub enum Wish {
     /// The light of the keyboard, in its own steps.
     Light(u32),
     Output(String),
+    /// Listens to this microphone.
+    Input(String),
     Night(Night),
     /// Connects to the private network, or disconnects.
     Tailscale(bool),
@@ -470,6 +474,11 @@ impl Wish {
             Wish::Output(id) => {
                 for output in system.sound.iter_mut().flat_map(|s| &mut s.outputs) {
                     output.chosen = output.id == *id;
+                }
+            }
+            Wish::Input(id) => {
+                for input in system.sound.iter_mut().flat_map(|s| &mut s.inputs) {
+                    input.chosen = input.id == *id;
                 }
             }
             Wish::Night(night) => system.night = Some(*night),
