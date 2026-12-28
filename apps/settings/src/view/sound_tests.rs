@@ -7,10 +7,12 @@ use crate::testing::Fake;
 use doma_platform::sound::{FakeSound, Sound as _, SoundApp};
 use doma_toolkit::MouseButton;
 use std::sync::Arc;
+use std::time::Duration;
 
 const SOUNDS: &str = "doma:settings/sound";
 const SOUND: &str = "doma:settings/sound/output";
 const VOLUME: &str = "doma:settings/volume";
+const PATIENCE: Duration = Duration::from_secs(20);
 
 fn open(sound: FakeSound, address: &str) -> (Screen, Arc<FakeSound>) {
     let sound = Arc::new(sound);
@@ -108,10 +110,15 @@ fn a_test_plays_once_at_a_time() {
     assert_eq!(screen.name("settings.trouble"), words);
 }
 
-/// The one who listens stops on a thread of its own, a moment later.
+/// The one who listens stops on a thread of its own, a moment later, and nobody tells the app.
 fn nobody_listens(screen: &mut Screen, sound: &FakeSound, when: &str) {
-    let what = format!("nobody listens: {when}");
-    screen.app.wait_until(&what, |_| sound.listeners() == 0);
+    screen.app.wait();
+    let patient = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()
+        .unwrap();
+    let quiet = patient.block_on(async { tokio::time::timeout(PATIENCE, sound.unheard()).await });
+    assert!(quiet.is_ok(), "somebody listens: {when}");
 }
 
 #[test]

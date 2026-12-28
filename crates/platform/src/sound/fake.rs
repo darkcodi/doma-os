@@ -143,6 +143,11 @@ impl FakeSound {
         self.level.receiver_count()
     }
 
+    /// Ends once nobody listens to a microphone.
+    pub async fn unheard(&self) {
+        self.level.closed().await;
+    }
+
     /// The service stops. Every request fails until it starts again.
     pub fn stop(&self) {
         let before = self.stage.state.send_replace(SoundState::default());
