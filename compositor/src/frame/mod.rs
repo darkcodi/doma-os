@@ -40,7 +40,7 @@ use smithay::{
 use self::{
     bar::{Button, Buttons, Title, icon_area},
     edges::{Edges, insets},
-    icons::Icons,
+    icons::{Icons, News},
     menu::Menu,
     pen::Pen,
     style::Style,
@@ -67,6 +67,8 @@ pub struct Frames {
     place: LookPlace,
     style: Style,
     pen: Pen,
+    /// See [`Frames::with_news`].
+    news: Option<News>,
     icons: Icons,
     windows: HashMap<WindowId, Kept>,
     edges: HashMap<u32, Edges>,
@@ -112,8 +114,9 @@ impl Frames {
             tracing::warn!("{problem}");
         }
         Ok(Frames {
-            icons: Icons::new(place, &look, look.size.icon_small),
-            large: Icons::new(place, &look, look.size.icon),
+            icons: Icons::new(place, &look, look.size.icon_small, None),
+            large: Icons::new(place, &look, look.size.icon, None),
+            news: None,
             pen: Pen::new(place, look.clone())?,
             style: Style::new(look),
             place: place.clone(),
@@ -124,6 +127,15 @@ impl Frames {
             menus: Vec::new(),
             switches: Vec::new(),
         })
+    }
+
+    /// Icons are read on another thread, and `news` is called when one comes later than its title. Without this, the first picture
+    /// of a title waits for the drive.
+    pub fn with_news(mut self, news: News) -> Frames {
+        self.icons.news = Some(news.clone());
+        self.large.news = Some(news.clone());
+        self.news = Some(news);
+        self
     }
 
     /// How many pictures of titles and buttons were painted so far. It stays the same while windows only move.
@@ -428,7 +440,10 @@ impl Decor for Frames {
         if self.switches.len() >= 2 {
             self.switches.remove(0);
         }
-        self.switches.push((shown.clone(), scale, picture.clone()));
+        // One of its icons may still come.
+        if !self.large.is_waiting() {
+            self.switches.push((shown.clone(), scale, picture.clone()));
+        }
         Some(picture)
     }
 
@@ -447,8 +462,9 @@ impl Decor for Frames {
         match fresh {
             Ok((look, pen)) => {
                 let painted = self.pen.painted;
-                self.icons = Icons::new(&self.place, &look, look.size.icon_small);
-                self.large = Icons::new(&self.place, &look, look.size.icon);
+                self.icons =
+                    Icons::new(&self.place, &look, look.size.icon_small, self.news.clone());
+                self.large = Icons::new(&self.place, &look, look.size.icon, self.news.clone());
                 self.style = Style::new(look);
                 self.pen = pen;
                 self.pen.painted = painted;

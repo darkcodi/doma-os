@@ -3,7 +3,9 @@
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc},
+    thread,
+    time::Duration,
 };
 
 use doma_look::{IconState, Look, LookPlace, Picture};
@@ -35,35 +37,71 @@ const FOLDERS: [&str; 10] = [
 /// More icons than there are open windows on a busy desktop.
 const MANY: usize = 256;
 
+/// So long a title waits for a file. Usually it is in memory, and nobody sees the plain icon first. But a drive that has much to do
+/// can take a second, and the pointer and all windows would stand still.
+const PATIENCE: Duration = Duration::from_millis(4);
+
+/// Lets the titles be painted again, once a file has come after all. Called from another thread.
+pub type News = Arc<dyn Fn() + Send + Sync>;
+
 pub(super) struct Icons {
     drawn: doma_look::Icons,
+    files: Files,
+    /// Files are read on another thread if somebody wants to hear about them.
+    pub news: Option<News>,
+    /// By app, or by the name that a window gave, and by the size in pixels. `None`: there is none.
+    known: HashMap<(String, i32), Option<Arc<Picture>>>,
+    /// What is still being read.
+    asked: HashMap<(String, i32), Arc<Mutex<Answer>>>,
+}
+
+/// What a thread has found, and whether anybody still waits for it.
+#[derive(Default)]
+struct Answer {
+    found: Option<Found>,
+    is_late: bool,
+}
+
+enum Found {
+    /// One of Doma's own.
+    Own(String),
+    File(Picture),
+    Nothing,
+}
+
+/// Where the icons of apps are.
+#[derive(Clone)]
+struct Files {
     /// In logical pixels.
     size: f32,
     /// Folders with `applications/` and `icons/` in them, the most important first.
     data: Vec<PathBuf>,
-    /// By app, or by the name that a window gave, and by the size in pixels.
-    known: HashMap<(String, i32), Arc<Picture>>,
 }
 
 impl Icons {
     /// `size` is in logical pixels.
-    pub fn new(place: &LookPlace, look: &Look, size: f32) -> Icons {
+    pub fn new(place: &LookPlace, look: &Look, size: f32, news: Option<News>) -> Icons {
+        let data = data_folders();
         Icons {
             drawn: doma_look::Icons::new(look, place),
-            size,
-            data: data_folders(),
+            files: Files { size, data },
+            news,
             known: HashMap::new(),
+            asked: HashMap::new(),
         }
     }
 
     /// The icon of a window, in the size for this scale.
     pub fn of(&mut self, app: &str, own: Option<&Icon>, scale: f32) -> Arc<Picture> {
-        let size = px(self.size, scale);
+        let size = px(self.files.size, scale);
         if let Some(own) = own {
-            if let Some(name) = &own.name
-                && let Some(picture) = self.named(name, scale)
-            {
-                return picture;
+            if let Some(name) = own.name.clone() {
+                // An app can have the name of an icon, and then its icon would be another one.
+                let key = format!("icon {name}");
+                if let Some(picture) = self.find(key, scale, move |files| files.named(&name, size))
+                {
+                    return picture;
+                }
             }
             let fits =
                 |(picture, _): &&(crate::picture::Picture, i32)| picture.width as i32 >= size;
@@ -72,50 +110,115 @@ impl Icons {
                 return Arc::new(sized(&multiplied(picture), size));
             }
         }
-        if let Some(known) = self.known.get(&(app.to_owned(), size)) {
+        let name = app.to_owned();
+        self.find(app.to_owned(), scale, move |files| {
+            files.of_app(&name, size)
+        })
+        .unwrap_or_else(|| self.drawn(PLAIN, scale))
+    }
+
+    /// Whether an icon that somebody has asked for is still being read.
+    pub fn is_waiting(&self) -> bool {
+        self.asked
+            .values()
+            .any(|answer| locked(answer).found.is_none())
+    }
+
+    fn drawn(&mut self, name: &str, scale: f32) -> Arc<Picture> {
+        self.drawn
+            .icon(name, self.files.size, scale, IconState::default())
+    }
+
+    /// What is known by this name, or what `look` finds. `None` if there is nothing, or nothing yet.
+    fn find(
+        &mut self,
+        name: String,
+        scale: f32,
+        look: impl FnOnce(&Files) -> Found + Send + 'static,
+    ) -> Option<Arc<Picture>> {
+        let key = (name, px(self.files.size, scale));
+        if let Some(known) = self.known.get(&key) {
             return known.clone();
         }
-        let last = app.rsplit('.').next().unwrap_or(app).to_lowercase();
-        let picture = self
-            .named(&last, scale)
-            .or_else(|| {
-                let name = self
-                    .name_in_menu(app)
-                    .or_else(|| self.name_in_menu(&last))?;
-                self.named(&name, scale)
-            })
-            .unwrap_or_else(|| {
-                self.drawn
-                    .icon(PLAIN, self.size, scale, IconState::default())
-            });
-        self.keep(app, size, picture)
-    }
-
-    /// The icon with this name: one of Doma's, or one from the icon theme.
-    fn named(&mut self, name: &str, scale: f32) -> Option<Arc<Picture>> {
-        let short = name.rsplit('.').next().unwrap_or(name).to_lowercase();
-        if doma_look::icon_names().any(|icon| icon == short) {
-            return Some(
-                self.drawn
-                    .icon(&short, self.size, scale, IconState::default()),
-            );
-        }
-        let size = px(self.size, scale);
-        // An app can have the name of an icon, and then its icon would be another one.
-        let key = format!("icon {name}");
-        if let Some(known) = self.known.get(&(key.clone(), size)) {
-            return Some(known.clone());
-        }
-        let picture = read(&self.file(name)?, size as u32)?;
-        Some(self.keep(&key, size, Arc::new(sized(&picture, size))))
-    }
-
-    fn keep(&mut self, name: &str, size: i32, picture: Arc<Picture>) -> Arc<Picture> {
+        let found = match (self.asked.get(&key), &self.news) {
+            (Some(asked), _) => locked(asked).found.take(),
+            (None, None) => Some(look(&self.files)),
+            (None, Some(news)) => {
+                let answer = Arc::new(Mutex::new(Answer::default()));
+                let found = ask(&self.files, look, &answer, news.clone());
+                if found.is_none() {
+                    self.asked.insert(key.clone(), answer);
+                }
+                found
+            }
+        }?;
+        let picture = match found {
+            Found::Own(name) => Some(self.drawn(&name, scale)),
+            Found::File(picture) => Some(Arc::new(sized(&picture, key.1))),
+            Found::Nothing => None,
+        };
+        self.asked.remove(&key);
         if self.known.len() > MANY {
             self.known.clear();
         }
-        self.known.insert((name.to_owned(), size), picture.clone());
+        self.known.insert(key, picture.clone());
         picture
+    }
+}
+
+fn locked(answer: &Mutex<Answer>) -> MutexGuard<'_, Answer> {
+    answer.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Looks on another thread. Waits for a moment, and after that `news` says when it is done.
+fn ask(
+    files: &Files,
+    look: impl FnOnce(&Files) -> Found + Send + 'static,
+    answer: &Arc<Mutex<Answer>>,
+    news: News,
+) -> Option<Found> {
+    let (files, theirs) = (files.clone(), answer.clone());
+    let (tell, done) = mpsc::sync_channel(1);
+    let started = thread::Builder::new().spawn(move || {
+        let found = look(&files);
+        let mut answer = locked(&theirs);
+        answer.found = Some(found);
+        let is_late = answer.is_late;
+        drop(answer);
+        let _ = tell.send(());
+        if is_late {
+            news();
+        }
+    });
+    if let Err(error) = started {
+        tracing::warn!("No icons can be read: {error}");
+        return Some(Found::Nothing);
+    }
+    let _ = done.recv_timeout(PATIENCE);
+    let mut answer = locked(answer);
+    answer.is_late = answer.found.is_none();
+    answer.found.take()
+}
+
+impl Files {
+    /// The icon with this name: one of Doma's, or one from the icon theme.
+    fn named(&self, name: &str, size: i32) -> Found {
+        let short = name.rsplit('.').next().unwrap_or(name).to_lowercase();
+        if doma_look::icon_names().any(|icon| icon == short) {
+            return Found::Own(short);
+        }
+        let picture = self.file(name).and_then(|file| read(&file, size as u32));
+        picture.map_or(Found::Nothing, Found::File)
+    }
+
+    fn of_app(&self, app: &str, size: i32) -> Found {
+        let last = app.rsplit('.').next().unwrap_or(app).to_lowercase();
+        let found = self.named(&last, size);
+        if !matches!(found, Found::Nothing) {
+            return found;
+        }
+        let name = self.name_in_menu(app).or_else(|| self.name_in_menu(&last));
+        name.map_or(Found::Nothing, |name| self.named(&name, size))
     }
 
     /// What the desktop file of an app says about its icon.
@@ -242,4 +345,46 @@ fn sized(picture: &Picture, size: i32) -> Picture {
         return picture.clone();
     }
     resize(picture, Size::new(size, size))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_title_doesnt_wait_for_a_slow_drive() {
+        let place = LookPlace::find();
+        let look = place.load().0;
+        let (tell, news) = mpsc::channel();
+        let news_come = Arc::new(move || tell.send(()).unwrap());
+        let mut icons = Icons::new(&place, &look, look.size.icon_small, Some(news_come));
+        let picture = || Picture {
+            width: 1,
+            height: 1,
+            pixels: vec![[1, 2, 3, 255]].into(),
+        };
+
+        let (drive, slow) = mpsc::channel::<()>();
+        let waits = move |_: &Files| {
+            slow.recv().unwrap();
+            Found::File(picture())
+        };
+        assert!(icons.find("slow".into(), 1.0, waits).is_none());
+        // Painted again meanwhile, and nobody asks the drive for the same once more.
+        let never = |_: &Files| -> Found { panic!("asked again") };
+        assert!(icons.find("slow".into(), 1.0, never).is_none());
+        assert!(icons.is_waiting());
+        assert!(news.try_recv().is_err());
+
+        drive.send(()).unwrap();
+        news.recv_timeout(Duration::from_secs(20)).unwrap();
+        assert!(!icons.is_waiting());
+        for _ in 0..2 {
+            let icon = icons.find("slow".into(), 1.0, never).unwrap();
+            assert_eq!(icon.width, look.size.icon_small as u32);
+        }
+        // One that isn't there is looked for only once.
+        assert!(icons.find("none".into(), 1.0, |_| Found::Nothing).is_none());
+        assert!(icons.find("none".into(), 1.0, never).is_none());
+    }
 }

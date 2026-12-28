@@ -6,6 +6,7 @@ use std::{
     os::fd::{OwnedFd, RawFd},
     path::PathBuf,
     process::ExitCode,
+    sync::Arc,
     time::Duration,
 };
 
@@ -15,6 +16,7 @@ use doma_compositor::{
     options::{CursorTheme, Keyboard, Listen, Mode, Options, Renderer, parse_display},
     run::{Compositor, StartError},
     sockets::{SocketError, take, take_writer},
+    state::State,
     thirdparty,
 };
 use doma_look::LookPlace;
@@ -181,7 +183,12 @@ fn start(options: Options) -> Result<Compositor, StartError> {
     compositor.stop_on_signals()?;
     if framed {
         match Frames::new(&LookPlace::find()) {
-            Ok(frames) => compositor.state().set_decor(Box::new(frames)),
+            Ok(frames) => {
+                let remote = compositor.remote()?;
+                let news = move || drop(remote.send(State::redraw_all));
+                let frames = frames.with_news(Arc::new(news));
+                compositor.state().set_decor(Box::new(frames));
+            }
             // `Super` and a button still move and resize windows, so the owner can work and repair it.
             Err(error) => tracing::error!("{error}"),
         }
