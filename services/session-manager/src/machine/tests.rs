@@ -219,7 +219,15 @@ impl World {
                     });
                 }
             }
-            Effect::KeepState { .. } => queue.push_back(Event::StateKept),
+            Effect::KeepState { .. } => {
+                // This is when the session manager of the next build is asked, once.
+                let parts = self.machine.parts();
+                assert!(
+                    self.machine.between().is_some(),
+                    "nobody could take over: {parts:?}"
+                );
+                queue.push_back(Event::StateKept);
+            }
             Effect::Answer { ticket, answer } => {
                 let first = self.answers.insert(*ticket, answer.clone());
                 assert!(first.is_none(), "{ticket} was answered twice");
@@ -784,6 +792,58 @@ fn a_new_compositor_that_doesnt_start_brings_the_previous_one_back() {
         // One try is enough to know.
         let tries = world.started.iter().filter(|s| *s == "b/compositor");
         assert_eq!(tries.count(), 1);
+    }
+}
+
+#[test]
+fn a_build_that_fails_while_its_proxy_starts_leaves_nothing_behind() {
+    let new = || {
+        let mut plan = desktop("b");
+        let proxy = plan.parts.iter_mut().find(|p| p.role == Role::Proxy);
+        Arc::make_mut(proxy.unwrap()).file = "/bin/another-proxy".into();
+        plan
+    };
+    let does = |proxy| {
+        [
+            ("b", "compositor", Does::Crashes),
+            ("b", "app-proxy", proxy),
+        ]
+    };
+    let (hangs, crashes) = (does(Does::Hangs), does(Does::Crashes));
+
+    // It takes a moment longer than the compositor takes to fail. By then it may have apps, so nobody ends it.
+    let mut world = World::with(desktop("a"), &hangs);
+    let retires = |world: &mut World| {
+        let instance = world.instance("app-proxy");
+        world.send(Event::CanRetire { instance });
+        instance
+    };
+    retires(&mut world);
+    let ticket = world.replace(new());
+    assert!(!world.runs("compositor") && !world.answers.contains_key(&ticket));
+    // The proxy of the first build has closed its last app.
+    world.ends("retired", Exit::Code(0));
+    let instance = retires(&mut world);
+    world.send(Event::Ready {
+        instance,
+        x11: None,
+    });
+    assert!(world.refusal(ticket).text.contains("doesn't start"));
+    assert_eq!(world.build_of("compositor"), "a");
+    assert_eq!(world.build_of("app-proxy"), "a");
+    assert_eq!(world.instance("retired"), instance);
+
+    // It never gets ready, or it can't run either.
+    for does in [hangs, crashes] {
+        let mut world = World::with(desktop("a"), &does);
+        retires(&mut world);
+        let ticket = world.replace(new());
+        world.pass(Duration::from_secs(20));
+        assert!(world.refusal(ticket).text.contains("doesn't start"));
+        assert_eq!(world.build_of("compositor"), "a");
+        assert_eq!(world.build_of("app-proxy"), "a");
+        let tries = world.started.iter().filter(|s| *s == "b/app-proxy");
+        assert_eq!(tries.count(), 1, "{:?}", world.started);
     }
 }
 
@@ -1415,7 +1475,7 @@ fn whatever_happens_it_stays_in_order() {
             Does::Deaf,
         ];
         for build in ["a", "b", "c"] {
-            for part in ["compositor", "taskbar", "lock", "explorer"] {
+            for part in ["compositor", "taskbar", "lock", "explorer", "app-proxy"] {
                 if pick(4) == 0 {
                     let does = kinds[pick(5) as usize];
                     world.does.insert((build.into(), part.into()), does);

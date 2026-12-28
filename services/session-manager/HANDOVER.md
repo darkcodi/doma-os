@@ -124,7 +124,7 @@ The next compositor starts only after the last one has exited. Until then it cou
 `Replace` on the bus names a new build. The session manager then takes these steps:
 
 1. It checks that the build has a desktop that this session manager can start.
-2. Doma's own apps and parts get `SIGTERM`, save, and exit. Then the compositor does. The app proxy stays.
+2. Doma's own apps and parts get `SIGTERM`, save, and exit. Then the compositor does. The app proxy stays. If it is only just starting, the session manager waits until it is ready, and if it has stopped, the next build starts its own.
 3. The saved state is copied to `before/`, as this version left it. If the build has another session manager, that one [takes over](#8-another-session-manager) now.
 4. The new compositor starts, with the same sockets, and with `--locked` if the session is locked.
 5. Once it is ready, the parts and apps of the new build start and find their saved state.

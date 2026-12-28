@@ -670,6 +670,30 @@ async fn back_and_forth_the_session_manager_is_always_that_of_the_build() {
 }
 
 #[tokio::test]
+async fn a_build_that_fails_while_its_app_proxy_starts_gives_everything_back() {
+    let mut stage = Stage::new().await;
+    stage.build("a", LATE);
+    stage.setup(json!({}));
+    stage.sign_in("a").await;
+    stage.started("taskbar").await;
+    let mut app = stage.app().await;
+    let session = stage.session().await;
+    // The compositor gives up before the proxy is ready, whatever the computer is busy with.
+    for proxy in ["hang", "crash"] {
+        let bad = stage.build(proxy, &["compositor=fail", &format!("app-proxy={proxy}")]);
+        let soon = ("role = \"proxy\"", "role = \"proxy\"\nready-within = 0.5");
+        stage.describe(proxy, &[soon]);
+        let e = session.replace(bad.to_str().unwrap()).await.unwrap_err();
+        assert!(e.to_string().contains("No display is connected."), "{e}");
+        let says = format!("{proxy}/bin/doma-session-manager takes over");
+        assert!(stage.log().contains(&says), "{}", stage.log());
+        assert_eq!(stage.manager_from(), "a", "{}", stage.log());
+        assert_eq!(app.talk().await, "a/app-proxy", "the same connection");
+        assert_eq!(stage.app().await.talk().await, "a/app-proxy");
+    }
+}
+
+#[tokio::test]
 async fn a_session_manager_that_cant_go_on_leaves_the_old_one() {
     let mut stage = Stage::new().await;
     stage.build(

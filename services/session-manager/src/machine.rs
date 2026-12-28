@@ -500,7 +500,7 @@ impl State {
 enum Phase {
     /// All parts should run, one way or another.
     Running,
-    /// On the way to another build: everything stops, except what survives.
+    /// On the way to another build: everything stops, except the app proxy, and that has to be ready.
     Down(Move),
     /// Everything has stopped, and the saved state is being copied.
     Keeping {
@@ -1463,8 +1463,11 @@ impl Machine {
         };
         let now = match &self.phase {
             Phase::Running | Phase::Up(_) => true,
+            // The app proxy goes along, because apps are connected to it. If it has stopped, the next build starts its own.
             Phase::Down(change) | Phase::Keeping { change, .. } => {
-                slot.part.role == Role::Proxy && change.to.has(Role::Proxy)
+                slot.part.role == Role::Proxy
+                    && change.to.has(Role::Proxy)
+                    && matches!(slot.state, State::Starting { .. } | State::Up { .. })
             }
             Phase::Leaving { .. } | Phase::Over => false,
         };
@@ -1676,8 +1679,12 @@ impl Machine {
             }
             Phase::Down(change) => {
                 let going_back = change.back.is_some();
-                let still = (0..self.slots.len())
-                    .any(|i| self.slots[i].state.run().is_some() && !self.wanted(i));
+                // An app proxy that is only starting can have apps before anybody has read that it is ready. Another session
+                // manager couldn't go on from there: see `between`.
+                let still = (0..self.slots.len()).any(|i| match &self.slots[i].state {
+                    State::Starting { .. } => true,
+                    state => state.run().is_some() && !self.wanted(i),
+                });
                 if still {
                     return false;
                 }
