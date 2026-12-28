@@ -105,5 +105,5 @@ timeout-ms = 20000
 [[expect]]
 do = "profile"
 key = "printing.drivers"
-is = []
+absent = true
 timeout-ms = 20000

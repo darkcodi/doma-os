@@ -31,6 +31,8 @@ struct Studio {
     /// What the owner knew about, for each driver that was asked for.
     asked: Mutex<Vec<(Driver, Vec<String>)>>,
     given_back: Mutex<Vec<Driver>>,
+    /// The driver that goes with it, for each time that somebody has stopped one on its way.
+    stopped: Mutex<Vec<Option<Driver>>>,
     balloons: Mutex<Vec<[String; 3]>>,
 }
 
@@ -174,6 +176,11 @@ impl Outside for Pretended {
         });
     }
 
+    fn stop(&mut self, driver: Option<Driver>, cx: &mut Cx<Msg>) {
+        self.0.stopped.lock().unwrap().push(driver);
+        cx.spawn(async { Msg::GaveBack(Ok(())) });
+    }
+
     fn give_back(&mut self, driver: Driver, cx: &mut Cx<Msg>) {
         self.0.given_back.lock().unwrap().push(driver);
         cx.spawn(async { Msg::GaveBack(Ok(())) });
@@ -210,6 +217,7 @@ fn studio(world: Option<World>) -> Arc<Studio> {
         steps: Mutex::default(),
         asked: Mutex::default(),
         given_back: Mutex::default(),
+        stopped: Mutex::default(),
         balloons: Mutex::default(),
     });
     if let Some(world) = world {
@@ -595,7 +603,8 @@ fn a_driver_that_fits_is_installed_and_the_printer_added() {
         &[
             ("software.apps.blender", "Blender installed"),
             ("network.open-ports.8080", "Network port 8080 opened"),
-            ("services.tailscale", "Tailscale on"),
+            ("printing.drivers.brlaser", "Printer driver brlaser removed"),
+            ("printing.drivers.splix", "Printer driver SpliX installed"),
         ],
     );
     app.wait_until("it names what else waits", |app| app.has("add.also"));
@@ -671,9 +680,12 @@ fn a_model_can_be_chosen_from_the_list() {
     app.type_text("Sam");
     app.settle();
     assert!(!app.has("add.picked"));
-    // The heads of the columns come in between.
+    // The heads of the columns come in between, and what was chosen still shows.
     app.press("Tab");
     app.press("Tab");
+    let (makers, chosen) = (app.node("add.makers").bounds, app.node("add.maker.27"));
+    assert_eq!(chosen.name, "Samsung");
+    assert!(chosen.bounds.y + chosen.bounds.height <= makers.y + makers.height);
     app.type_text("ML-1640");
     app.settle();
     assert_eq!(says(&app, "add.picked"), "1 MB to download");
@@ -689,7 +701,7 @@ fn a_model_can_be_chosen_from_the_list() {
     picture(&mut app, "printers.add", "driver-trouble");
     app.click("add.cancel");
     assert_eq!(windows(&app), ["Printers"]);
-    assert_eq!(*studio.given_back.lock().unwrap(), [Driver::Splix]);
+    assert_eq!(*studio.stopped.lock().unwrap(), [Some(Driver::Splix)]);
 }
 
 #[test]
@@ -761,5 +773,26 @@ fn something_new_in_your_changes_has_to_be_seen_first() {
     // Escape means the same as Cancel, and not that it goes on.
     app.press("Escape");
     assert_eq!(windows(&app), ["Printers"]);
-    assert_eq!(*studio.given_back.lock().unwrap(), [Driver::Splix]);
+    assert_eq!(*studio.stopped.lock().unwrap(), [Some(Driver::Splix)]);
+}
+
+#[test]
+fn a_driver_that_was_in_the_profile_before_stays_there_when_its_way_is_stopped() {
+    let studio = studio(Some(World::quiet()));
+    *studio.known.lock().unwrap() = Some(Known {
+        on: true,
+        drivers: vec![Driver::Splix],
+        waits: vec![Waiting {
+            key: "printing.drivers.splix".into(),
+            text: "Printer driver SpliX installed".into(),
+        }],
+        ..Known::default()
+    });
+    let (mut app, _steps) = add_from(&studio, SAMSUNG);
+    assert!(!app.has("add.also"), "it is what the page is about");
+    app.click("add.next");
+    app.wait();
+    app.click("add.cancel");
+    assert_eq!(windows(&app), ["Printers"]);
+    assert_eq!(*studio.stopped.lock().unwrap(), [None]);
 }

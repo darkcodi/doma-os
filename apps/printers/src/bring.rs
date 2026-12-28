@@ -10,12 +10,17 @@ use doma_profile::{Change, Computers, Setup};
 use doma_toolkit::Sender;
 use futures_util::StreamExt;
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 use zbus::{Connection, Variant};
 
 /// The setting with the drivers.
 pub const SETTING: &str = "printing.drivers";
+
+/// How a driver is called among what waits in Your changes.
+pub fn key_of(driver: Driver) -> String {
+    format!("{SETTING}.{}", driver.name())
+}
 
 /// What goes on while a printer with a driver is added.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
@@ -60,11 +65,24 @@ pub fn waits(status: &Status) -> Vec<Waiting> {
     .collect()
 }
 
-/// The job that runs, so that somebody can stop it.
-pub type Running = Arc<Mutex<Option<String>>>;
+/// One driver on its way into the system, so that somebody can stop it.
+#[derive(Debug, Clone, Default)]
+pub struct Running(Arc<Mutex<Run>>);
 
-fn note(running: &Running, job: Option<String>) {
-    *running.lock().unwrap_or_else(|e| e.into_inner()) = job;
+#[derive(Debug, Default)]
+struct Run {
+    job: Option<String>,
+    stopped: bool,
+}
+
+impl Running {
+    fn run(&self) -> MutexGuard<'_, Run> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn is_stopped(&self) -> bool {
+        self.run().stopped
+    }
 }
 
 /// Writes the driver into the profile, makes the new version ready, and activates it. `agreed` are the keys of what else the owner
@@ -80,7 +98,14 @@ pub async fn bring(
     let work = async {
         let bus = Connection::session().await?;
         let profile = ProfileProxy::new(&bus).await?;
-        write(&profile, driver, true).await?;
+        let is_new = write(&profile, driver, true).await?;
+        if running.is_stopped() {
+            // Whoever has stopped it may have looked into the profile before the driver was in there.
+            if is_new {
+                write(&profile, driver, false).await?;
+            }
+            return Ok(stopped());
+        }
         let tell = |stage| {
             move |job: &Job| {
                 sender.send(Msg::Brings {
@@ -98,7 +123,7 @@ pub async fn bring(
         )
         .await?;
         let Some(built) = built else {
-            return Ok(End::Failed("It was stopped.".into()));
+            return Ok(stopped());
         };
         let result = built.result.unwrap_or_default();
         let Some(snapshot) = result["snapshot"].as_str() else {
@@ -107,9 +132,13 @@ pub async fn bring(
             ));
         };
         let status: Status = serde_json::from_str(&profile.status().await?).unwrap_or_default();
-        let is_agreed = |one: &Waiting| one.key.starts_with(SETTING) || agreed.contains(&one.key);
+        let own = key_of(driver);
+        let is_agreed = |one: &Waiting| one.key == own || agreed.contains(&one.key);
         if !waits(&status).iter().all(is_agreed) {
             return Ok(End::Others);
+        }
+        if running.is_stopped() {
+            return Ok(stopped());
         }
         let begins = Msg::Brings {
             turn,
@@ -122,7 +151,7 @@ pub async fn bring(
             .await?
             .is_none()
         {
-            return Ok(End::Failed("It was stopped.".into()));
+            return Ok(stopped());
         }
         Ok(match answers_again(cups).await {
             true => End::Ready,
@@ -130,8 +159,13 @@ pub async fn bring(
         })
     };
     let end = work.await;
-    note(running, None);
+    running.run().job = None;
     end.unwrap_or_else(|error| End::Failed(plain(error)))
+}
+
+/// Nobody reads that: whoever has stopped it has closed the page.
+fn stopped() -> End {
+    End::Failed("It was stopped.".into())
 }
 
 /// CUPS starts again with the new drivers.
@@ -152,7 +186,12 @@ async fn follow(
     running: &Running,
     tell: impl Fn(&Job),
 ) -> zbus::Result<Option<Job>> {
-    note(running, Some(id.clone()));
+    running.run().job = Some(id.clone());
+    if running.is_stopped()
+        && let Err(error) = profile.cancel(&id).await
+    {
+        tracing::info!("the job goes on: {error}");
+    }
     // Listening comes first, or its end could be missed.
     let mut news = profile.receive_job_changed().await?;
     let mut now = profile.job(&id).await?;
@@ -176,9 +215,14 @@ async fn follow(
     }
 }
 
-/// Stops what runs, and takes the driver out of the profile again. If it is active already, Your changes says that it goes.
-pub async fn give_back(driver: Driver, running: &Running) -> Result<(), String> {
-    let job = running.lock().unwrap_or_else(|e| e.into_inner()).clone();
+/// Stops what runs, and takes this driver out of the profile again, if it got there for that. If it is active already, Your
+/// changes says that it goes.
+pub async fn stop(driver: Option<Driver>, running: &Running) -> Result<(), String> {
+    let job = {
+        let mut run = running.run();
+        run.stopped = true;
+        run.job.clone()
+    };
     let work = async {
         let bus = Connection::session().await?;
         let profile = ProfileProxy::new(&bus).await?;
@@ -188,17 +232,30 @@ pub async fn give_back(driver: Driver, running: &Running) -> Result<(), String> 
             // It can't be stopped halfway. The driver is taken out after that.
             tracing::info!("the job goes on: {error}");
         }
-        write(&profile, driver, false).await
+        if let Some(driver) = driver {
+            write(&profile, driver, false).await?;
+        }
+        Ok(())
     };
     work.await.map_err(plain)
 }
 
-async fn write(profile: &ProfileProxy<'_>, driver: Driver, on: bool) -> zbus::Result<()> {
+/// Takes a driver out of the profile.
+pub async fn give_back(driver: Driver) -> Result<(), String> {
+    let work = async {
+        let bus = Connection::session().await?;
+        write(&ProfileProxy::new(&bus).await?, driver, false).await
+    };
+    work.await.map(drop).map_err(plain)
+}
+
+/// Returns whether the profile is different now.
+async fn write(profile: &ProfileProxy<'_>, driver: Driver, on: bool) -> zbus::Result<bool> {
     let odd = |_| zbus::Error::Failure("Doma can't read your profile.".into());
     let setup: Setup = serde_json::from_str(&profile.setup().await?).map_err(odd)?;
     let mut drivers = setup.printing.drivers;
     if drivers.iter().any(|name| name == driver.name()) == on {
-        return Ok(());
+        return Ok(false);
     }
     drivers.retain(|name| name != driver.name());
     if on {
@@ -216,7 +273,7 @@ async fn write(profile: &ProfileProxy<'_>, driver: Driver, on: bool) -> zbus::Re
         },
     };
     let changes = serde_json::to_string(&[change]).unwrap_or_default();
-    profile.apply(&changes).await.map(drop)
+    profile.apply(&changes).await.map(|_| true)
 }
 
 fn plain(error: zbus::Error) -> String {

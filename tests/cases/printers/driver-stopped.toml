@@ -1,0 +1,100 @@
+# docs/DESIGN.md, "Printers": **Cancel** stops a driver on its way and takes it out of the profile again. Nothing of it is activated.
+schema = 1
+title = "A driver that is stopped on its way is neither activated nor left in the profile"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["printers"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { id = "printers.on" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "printers.on" }
+
+[[step]]
+do = "wait"
+target = { id = "changes.activate" }
+until = { disabled = false }
+timeout-ms = 30000
+
+[[step]]
+do = "click"
+target = { id = "changes.activate" }
+
+[[step]]
+do = "wait"
+target = { id = "printers.printer.add" }
+timeout-ms = 30000
+
+[[step]]
+do = "run"
+command = ["printers", "doma:printers/add"]
+
+[[step]]
+do = "wait"
+target = { id = "add.found.2" }
+until = { name = "Samsung ML-1640" }
+timeout-ms = 30000
+
+[[step]]
+do = "click"
+target = { id = "add.found.2" }
+
+[[step]]
+do = "click"
+target = { id = "add.next" }
+
+[[step]]
+do = "wait"
+target = { id = "add.driver" }
+timeout-ms = 20000
+
+[[step]]
+do = "run"
+command = ["bash", "-c", "echo 'takes-ms = 3000' > ~/.local/state/doma/fake.toml"]
+
+[[step]]
+do = "click"
+target = { id = "add.next" }
+
+[[step]]
+do = "wait"
+target = { id = "add.going" }
+until = { name = "Downloading SpliX" }
+timeout-ms = 10000
+
+[[step]]
+do = "profile"
+key = "printing.drivers"
+is = ["splix"]
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { id = "add.cancel" }
+
+[[expect]]
+do = "profile"
+key = "printing.drivers"
+absent = true
+timeout-ms = 20000
+
+# Another build only begins when the first one is over. The one switch is that for printing itself.
+[[expect]]
+do = "run"
+command = [
+  "bash", "-c",
+  "doma profile build; grep -c '\"call\":\"Switch\"' ~/.local/state/doma/fake-calls.jsonl > ~/switches",
+]
+
+[[expect]]
+do = "file"
+path = "~/switches"
+text = "1\n"
+timeout-ms = 30000

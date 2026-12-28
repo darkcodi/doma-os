@@ -62,7 +62,9 @@ pub trait Outside: 'static {
     /// Brings a driver into the system, with [`Msg::Brings`] and at the end [`Msg::Brought`]. `agreed` are the keys of what else
     /// may be activated.
     fn bring(&mut self, turn: u64, driver: Driver, agreed: Vec<String>, cx: &mut Cx<Msg>);
-    /// Stops that, and takes a driver out of the profile.
+    /// Stops that, and takes this driver out of the profile again. Ends in [`Msg::GaveBack`].
+    fn stop(&mut self, driver: Option<Driver>, cx: &mut Cx<Msg>);
+    /// Takes a driver that nothing prints with any more out of the profile. Ends in [`Msg::GaveBack`].
     fn give_back(&mut self, driver: Driver, cx: &mut Cx<Msg>);
     /// A balloon. A click on it opens the address.
     fn say(&mut self, title: String, text: String, address: String, cx: &mut Cx<Msg>);
@@ -178,6 +180,8 @@ impl Outside for Here {
     }
 
     fn bring(&mut self, turn: u64, driver: Driver, agreed: Vec<String>, cx: &mut Cx<Msg>) {
+        // What was stopped before stays stopped.
+        self.running = Running::default();
         let (cups, running) = (self.cups.clone(), self.running.clone());
         cx.listen(|sender| async move {
             let end = bring::bring(&cups, driver, &agreed, &running, turn, &sender).await;
@@ -185,9 +189,13 @@ impl Outside for Here {
         });
     }
 
-    fn give_back(&mut self, driver: Driver, cx: &mut Cx<Msg>) {
+    fn stop(&mut self, driver: Option<Driver>, cx: &mut Cx<Msg>) {
         let running = self.running.clone();
-        cx.spawn(async move { Msg::GaveBack(bring::give_back(driver, &running).await) });
+        cx.spawn(async move { Msg::GaveBack(bring::stop(driver, &running).await) });
+    }
+
+    fn give_back(&mut self, driver: Driver, cx: &mut Cx<Msg>) {
+        cx.spawn(async move { Msg::GaveBack(bring::give_back(driver).await) });
     }
 
     fn say(&mut self, title: String, text: String, address: String, cx: &mut Cx<Msg>) {

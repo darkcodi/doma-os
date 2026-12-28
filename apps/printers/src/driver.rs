@@ -4,7 +4,7 @@
 //! What a page decides is in here. `add` shows these pages with its own, and `bring` does the work outside.
 
 use crate::app::{Msg, Page, Printers, Wizard};
-use crate::bring::{End, Stage, Waiting};
+use crate::bring::{End, Stage, Waiting, key_of};
 use crate::outside::Known;
 use doma_printing::drivers::{self, Driver, Fits, Model, Needs};
 use doma_printing::{Found, Trouble, words};
@@ -101,19 +101,15 @@ fn is_there(known: Option<&Known>, driver: Driver) -> bool {
     })
 }
 
-pub fn key_of(driver: Driver) -> String {
-    format!("printing.drivers.{}", driver.name())
-}
-
 /// Whether something has to be named before the driver is installed, for which the page with the list has no room.
 fn has_more_to_say(known: Option<&Known>, driver: Driver) -> bool {
-    !is_there(known, driver) && others(known).next().is_some()
+    !is_there(known, driver) && others(known, driver).next().is_some()
 }
 
-/// What else would be activated.
-fn others(known: Option<&Known>) -> impl Iterator<Item = &Waiting> {
+/// What else would be activated, such as another driver.
+fn others(known: Option<&Known>, driver: Driver) -> impl Iterator<Item = &Waiting> {
     let waits = known.into_iter().flat_map(|known| &known.waits);
-    waits.filter(|waits| !waits.key.starts_with("printing.drivers."))
+    waits.filter(move |waits| waits.key != key_of(driver))
 }
 
 // What the pages do.
@@ -149,7 +145,9 @@ impl Printers {
         if !known.is_some_and(|known| known.drivers.contains(&driver)) {
             need.brought = Some(driver);
         }
-        let agreed = others(known).map(|other| other.key.clone()).collect();
+        let agreed = others(known, driver)
+            .map(|other| other.key.clone())
+            .collect();
         self.outside.bring(self.turns, driver, agreed, cx);
     }
 
@@ -231,12 +229,15 @@ impl Printers {
         }
     }
 
-    /// **Cancel**: what was begun is stopped, and the driver leaves the profile again.
+    /// **Cancel**: what was begun is stopped, and the driver leaves the profile again, unless it was in there before.
     pub(crate) fn stop_bringing(&mut self, cx: &mut Cx<Msg>) {
-        let need = self.wizard.as_mut().map(|wizard| &mut wizard.need);
-        if let Some(driver) = need.and_then(|need| need.brought.take()) {
+        let Some(wizard) = &mut self.wizard else {
+            return;
+        };
+        let brought = wizard.need.brought.take();
+        if brought.is_some() || wizard.page == Page::Bringing {
             self.owes += 1;
-            self.outside.give_back(driver, cx);
+            self.outside.stop(brought, cx);
         }
     }
 
@@ -390,10 +391,12 @@ fn other_model() -> View {
 }
 
 /// What **Install** does, with what else it activates.
-fn does(known: Option<&Known>) -> View {
+fn does(known: Option<&Known>, driver: Driver) -> View {
     /// More of them don't fit.
     const NAMED: usize = 2;
-    let all: Vec<&str> = others(known).map(|other| other.text.as_str()).collect();
+    let all: Vec<&str> = others(known, driver)
+        .map(|other| other.text.as_str())
+        .collect();
     let more = match all.as_slice() {
         [] => {
             return paragraph(
@@ -448,10 +451,10 @@ fn fits(need: &Need, known: Option<&Known>) -> View {
                 .ink(Paint::Warn),
         ),
         None if is_there => {}
-        None => all.push(does(known)),
+        None => all.push(does(known, driver)),
     }
     if need.trouble.is_some() && has_more_to_say(known, driver) {
-        all.push(does(known));
+        all.push(does(known, driver));
     }
     all.extend([spacer(), other_model()]);
     column(all).gap(10.0)
