@@ -611,6 +611,30 @@ mod tests {
         assert!(PLACES.iter().all(|p| page_name(p.page).is_some()));
     }
 
+    /// Search shows each place with the icon that has the name of its page.
+    #[test]
+    fn every_page_has_an_icon_for_search() {
+        for (page, _) in PAGES {
+            assert!(doma_look::icon_names().any(|icon| icon == *page), "{page}");
+        }
+    }
+
+    #[test]
+    fn users_and_passwords_is_found_by_what_people_call_it() {
+        for word in [
+            "password",
+            "user",
+            "account",
+            "name",
+            "picture",
+            "passwd",
+            "user accounts",
+        ] {
+            let mut found = PLACES.iter().filter(|place| place.words.contains(&word));
+            assert!(found.any(|place| place.page == "users"), "{word}");
+        }
+    }
+
     #[test]
     fn tailscale_is_found_by_what_people_call_it() {
         for word in ["tailscale", "vpn", "exit node", "private network"] {
