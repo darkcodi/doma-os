@@ -607,6 +607,17 @@ fn after_sleeping_everything_is_there_and_nothing_stays_busy() {
     let sleeps = session.sleeps();
     session.quiet(Duration::from_secs(1));
     assert_eq!(session.sleeps(), sleeps, "something keeps it awake");
+
+    // Nobody has locked it before. So it is the first thing that happens after waking up.
+    session.call(|state| state.lock_after_sleep(true));
+    assert!(!session.call(|state| state.is_covered()));
+    sleep();
+    wait(&session, "it is locked", |session| {
+        session.call(|state| state.is_covered())
+    });
+    Photo::until(0, "nothing of it shows", |photo| {
+        photo.pixel(100, 100) == DESK
+    });
 }
 
 /// How many displays get a signal, as the kernel says.
