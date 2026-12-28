@@ -6,6 +6,16 @@
 
 use doma_machines::*;
 
+/// Without a profile, as during Welcome, Doma does nothing about the battery or the lid by itself. What is missing here is as in a
+/// new profile.
+const PROFILE: &str = r#"schema = 1
+name = "Doma"
+build = "0.2.1"
+
+[account]
+name = "amber"
+"#;
+
 /// What logind waits after a start and after each sleep before it looks at the lid, and some more.
 const HOLDOFF: Duration = Duration::from_secs(45);
 
@@ -36,9 +46,36 @@ fn power() -> Value {
 
 /// The level that Doma warns of, or nothing.
 fn warns_of(level: &str) {
-    wait_until(SOON, "Doma doesn't notice how full the battery is", || {
-        power()["warning"]["level"].as_str().unwrap_or_default() == level
-    });
+    let begin = Instant::now();
+    while power()["warning"]["level"].as_str().unwrap_or_default() != level {
+        if begin.elapsed() > SOON {
+            say_what_is_known();
+            panic!(
+                "Doma doesn't say \"{level}\", for {} seconds",
+                SOON.as_secs()
+            );
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+}
+
+/// What the kernel, UPower and the session manager say about the battery, for whoever reads why this test has failed.
+fn say_what_is_known() {
+    let (_, kernel) = machine().execute(
+        "grep -H . /sys/class/power_supply/*/{type,status,online,capacity,scope} 2>/dev/null",
+    );
+    let (_, upower) = machine().execute(
+        "upower --dump 2>&1; for of in '' /devices/DisplayDevice; do \
+         busctl introspect org.freedesktop.UPower /org/freedesktop/UPower$of 2>&1 | grep property; done",
+    );
+    log(&format!(
+        "the kernel says:\n{kernel}\nUPower says:\n{upower}"
+    ));
+    log(&format!("the session manager says: {}", power()));
+    log(&format!(
+        "the profile says: {}",
+        profile_service("Setup")["power"]
+    ));
 }
 
 fn lid(closed: bool) {
@@ -89,6 +126,8 @@ pub fn test() {
     started();
     battery("battery_capacity", "50");
     plug(true);
+    machine().write_file("/run/profile.toml", PROFILE.as_bytes());
+    amber("mkdir -p .config/doma && cat /run/profile.toml > .config/doma/doma.toml");
     sign_in();
 
     subtest("Doma sees a battery, and what UPower remembers survives a restart");
