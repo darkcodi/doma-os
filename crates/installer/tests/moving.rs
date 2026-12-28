@@ -265,6 +265,11 @@ fn everything_comes_back_from_the_repository() {
     // The key is on the new disk only.
     assert!(!new.computer.places.work.join("state").exists());
 
+    // This computer pushes to where everything came from.
+    let profile = doma_profile::Profile::load(&new.kept(".config/doma"), None).unwrap();
+    let private = profile.setup(None).unwrap().git.private;
+    assert_eq!(private.as_deref(), Some(&*address));
+
     let repository = Repository::open(&new.kept(".config/doma"), Options::default()).unwrap();
     let versions = repository.versions(0).unwrap().into_iter();
     let versions: Vec<String> = versions.map(|version| version.message).collect();

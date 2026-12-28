@@ -198,6 +198,8 @@ pub enum UseState {
     Working(Option<Job>),
     Done {
         needs_restart: bool,
+        /// Strangers can read the repository that everything came from, so nothing gets pushed there.
+        open_to_strangers: bool,
     },
     Failed(Failure),
 }
@@ -831,13 +833,13 @@ impl About {
         ) {
             review.state = match job.state {
                 JobState::Running | JobState::Waiting => UseState::Working(Some(job)),
-                JobState::Done => UseState::Done {
-                    needs_restart: job
-                        .result
-                        .as_ref()
-                        .and_then(|r| r.get("needs-restart")?.as_bool())
-                        .unwrap_or(false),
-                },
+                JobState::Done => {
+                    let said = |key: &str| job.result.as_ref()?.get(key)?.as_bool();
+                    UseState::Done {
+                        needs_restart: said("needs-restart").unwrap_or(false),
+                        open_to_strangers: said("pushes") == Some(false),
+                    }
+                }
                 JobState::Cancelled => UseState::Reviewing,
                 JobState::Failed => UseState::Failed(error(job)),
             };

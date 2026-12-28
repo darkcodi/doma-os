@@ -22,7 +22,7 @@ use doma_snapshot::{
 use doma_updates::updates::{self, Internet, World};
 use serde_json::{Value, json};
 use std::os::fd::OwnedFd;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -416,8 +416,15 @@ fn join(service: &Arc<Service>, snapshot: &Snapshot, work: &dyn Work) -> Result<
     let writer = service.write()?;
     // The lock of the writer is in the folder that is being made, so it isn't held here. Nobody else can use a profile
     // that isn't there yet.
-    doma_history::Repository::join(&places.profile, &address, options, &Cancel::new())?;
-    remember_address(places, &address)?;
+    let repository =
+        doma_history::Repository::join(&places.profile, &address, options, &Cancel::new())?;
+    let open = repository.is_open_to_strangers(&address);
+    drop(repository);
+    // Everything is there by now, so the rest goes on without it.
+    let pushes = remember_address(&places.profile, &address, open).unwrap_or_else(|failure| {
+        tracing::warn!("This computer can't remember where to push: {failure}");
+        false
+    });
     add_this_computer(places)?;
     service.forget_visit();
     writer.reload();
@@ -429,21 +436,27 @@ fn join(service: &Arc<Service>, snapshot: &Snapshot, work: &dyn Work) -> Result<
         tracing::warn!("This computer can't ask for the secrets: {failure}");
     }
     service.tell(News::Status);
-    Ok(json!({"new-files": new_files, "snapshot": snapshot.id}))
+    Ok(json!({"new-files": new_files, "snapshot": snapshot.id, "pushes": pushes}))
 }
 
-/// The repository that everything came from is the one to push to, unless the profile names one.
-fn remember_address(places: &places::Places, address: &str) -> Result<()> {
-    let mut profile = Profile::load(&places.profile, None)?;
-    if profile.setup(None)?.git.private.is_none() {
-        profile.apply(&Change::Set {
-            key: "git.private".into(),
-            value: address.into(),
-            computers: doma_profile::Computers::All,
-        })?;
-        profile.save()?;
+/// The repository that everything came from is the one to push to, unless the profile names one. If strangers can read it, such
+/// as the public one that version 0.2 had, nothing gets pushed there: from now on, the profile has everything in it. Returns
+/// whether there is a place to push to.
+fn remember_address(profile: &Path, address: &str, open: bool) -> Result<bool> {
+    let mut profile = Profile::load(profile, None)?;
+    if profile.setup(None)?.git.private.is_some() {
+        return Ok(true);
     }
-    Ok(())
+    if open {
+        return Ok(false);
+    }
+    profile.apply(&Change::Set {
+        key: "git.private".into(),
+        value: address.into(),
+        computers: doma_profile::Computers::All,
+    })?;
+    profile.save()?;
+    Ok(true)
 }
 
 /// Puts what this computer has inside into the profile it has just joined. With that, it is one of the owner's computers:
@@ -763,4 +776,29 @@ pub async fn install_updates(
     known: Vec<String>,
 ) -> Result<String> {
     super::updates::install(service, caller, known).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nothing_is_pushed_to_where_strangers_can_read_it() {
+        let folder = tempfile::tempdir().unwrap();
+        let old = "schema = 1\nname = \"A\"\nbuild = \"1.0\"\n\n[git]\npublic = \"https://example.org/a\"\n";
+        std::fs::write(folder.path().join("doma.toml"), old).unwrap();
+        let private = || {
+            let profile = Profile::load(folder.path(), None).unwrap();
+            profile.setup(None).unwrap().git.private
+        };
+        let remember =
+            |address: &str, open| remember_address(folder.path(), address, open).unwrap();
+        assert!(!remember("https://example.org/a", true));
+        assert_eq!(private(), None);
+        assert!(remember("https://example.org/b", false));
+        assert_eq!(private().as_deref(), Some("https://example.org/b"));
+        // What the profile says counts, wherever it was read from.
+        assert!(remember("https://example.org/a", true));
+        assert_eq!(private().as_deref(), Some("https://example.org/b"));
+    }
 }

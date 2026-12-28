@@ -143,6 +143,8 @@ struct State {
     ids: Option<Ids>,
     /// Where an installation is, or how far the last one came.
     at: Option<Step>,
+    /// Strangers can read the repository, so nothing gets pushed there.
+    open_to_strangers: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -268,6 +270,7 @@ impl Installer {
         let options = desktop::options(&self.places, None, "Doma");
         let repository = Repository::join(&folder, address, options, &job.git)?;
         std::fs::write(self.places.work.join("address"), address).map_err(at(&folder))?;
+        lock(&self.state).open_to_strangers = repository.is_open_to_strangers(address);
         let versions = repository.versions(500)?.into_iter();
         Ok(versions
             .map(|v| Version {
@@ -355,7 +358,8 @@ impl Installer {
         let mut hardware = self.computer(job)?.hardware;
         hardware.disks = vec![a_disk(places)?];
         let which = &wanted.which;
-        let trial = desktop::prepare(places, &base, wanted, None, &hardware, job)?;
+        let push_to = self.push_to(wanted);
+        let trial = desktop::prepare(places, &base, wanted, None, &hardware, push_to, job)?;
         let passwords = trial_passwords(places, &trial, which)?;
         let (snapshot, machine) = (&trial.snapshot, &trial.machine);
         let passwords = passwords.as_deref();
@@ -543,8 +547,17 @@ impl Installer {
         };
         let mut hardware = self.computer(job)?.hardware;
         hardware.disks = vec![plan.hardware()];
-        let prepared =
-            desktop::prepare(places, &base, &order.wanted, Some(&person), &hardware, job)?;
+        let push_to = self.push_to(&order.wanted);
+        let person = Some(&person);
+        let prepared = desktop::prepare(
+            places,
+            &base,
+            &order.wanted,
+            person,
+            &hardware,
+            push_to,
+            job,
+        )?;
         let mut installed = Installed::default();
         let secrets = self.open_secrets(order, &prepared, own, &mut installed)?;
         let system = system::build(
@@ -680,6 +693,17 @@ impl Installer {
         Ok(())
     }
 
+    /// Where the new computer pushes to, unless the profile names a repository. Never where strangers can read, such as the public
+    /// one that version 0.2 had: from now on, the profile has everything in it.
+    fn push_to<'a>(&self, wanted: &'a Wanted) -> Option<&'a str> {
+        match &wanted.desktop {
+            Desktop::Repository { address, .. } if !lock(&self.state).open_to_strangers => {
+                Some(address.trim())
+            }
+            _ => None,
+        }
+    }
+
     /// The profile on the new disk, as this computer sees it.
     fn repository(&self, order: &Order, author: &str, home: &Home) -> Result<Repository> {
         let options = desktop::options(&self.places, Some(order.wanted.which.name()), author);
@@ -725,16 +749,19 @@ impl Installer {
 
     /// Tells the other computers. This one works without that, so nothing that happens here stops the installation.
     fn push(&self, order: &Order, home: &Home, installed: &mut Installed, job: &Job) {
-        let Desktop::Repository { address, .. } = &order.wanted.desktop else {
-            return;
-        };
-        if !order.push {
+        if !order.push || !matches!(order.wanted.desktop, Desktop::Repository { .. }) {
             return;
         }
+        let Some(address) = self.push_to(&order.wanted) else {
+            let note = "Anybody can read your repository, so Doma pushed nothing there. Enter the address of a private one in \
+                        Control Panel, under Git.";
+            installed.notes.push(note.into());
+            return;
+        };
         job.say("Telling your other computers");
         let pushed = self
             .repository(order, "Doma", home)
-            .and_then(|repository| Ok(repository.push(address.trim(), &job.git)?));
+            .and_then(|repository| Ok(repository.push(address, &job.git)?));
         installed.notes.extend(match pushed {
             Ok(Pushed::Done { .. }) => None,
             Ok(Pushed::NeedsChanges) => Some(

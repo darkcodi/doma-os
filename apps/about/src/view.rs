@@ -422,7 +422,18 @@ pub fn use_view(review: &Review, beside: &Beside, cx: &ViewCx) -> View {
     let lines = lines(&review.opened, review.restores);
     let at = beside.at.get(&review.key).copied();
     let (title, more) = match (&review.state, review.restores) {
-        (UseState::Done { needs_restart }, true) => (
+        (
+            UseState::Done {
+                open_to_strangers: true,
+                ..
+            },
+            true,
+        ) => (
+            "Your setup is back.",
+            "Anybody can read that repository, so nothing gets pushed there. Enter the address of a private one in Control \
+             Panel, under Git.",
+        ),
+        (UseState::Done { needs_restart, .. }, true) => (
             "Your setup is back.",
             match needs_restart {
                 true => {
@@ -431,7 +442,7 @@ pub fn use_view(review: &Review, beside: &Beside, cx: &ViewCx) -> View {
                 false => "Your recovery key opens passwords and encrypted files.",
             },
         ),
-        (UseState::Done { needs_restart }, false) => (
+        (UseState::Done { needs_restart, .. }, false) => (
             "Doma has changed.",
             match needs_restart {
                 true => {

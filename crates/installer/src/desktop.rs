@@ -157,6 +157,7 @@ pub(crate) fn prepare(
     wanted: &Wanted,
     person: Option<&Person>,
     hardware: &Hardware,
+    push_to: Option<&str>,
     job: &Job,
 ) -> Result<Prepared> {
     let Wanted {
@@ -245,6 +246,20 @@ pub(crate) fn prepare(
                 };
                 profile.apply(&change)?;
             }
+        }
+    }
+    if let Some(address) = push_to
+        && profile.setup(Some(name))?.git.private.is_none()
+    {
+        let mut with = profile.clone();
+        let change = Change::Set {
+            key: "git.private".into(),
+            value: address.into(),
+            computers: Computers::All,
+        };
+        // Without it, everything else works, and Control Panel asks for the address.
+        if with.apply(&change).is_ok() {
+            profile = with;
         }
     }
     profile.save()?;

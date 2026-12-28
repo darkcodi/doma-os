@@ -817,7 +817,8 @@ fn a_review_and_a_click_come_before_anything_changes() {
     assert_eq!(
         desk.review().state,
         UseState::Done {
-            needs_restart: true
+            needs_restart: true,
+            open_to_strangers: false
         }
     );
 }
@@ -867,7 +868,8 @@ fn everything_is_there_again_after_a_restart() {
     assert_eq!(
         review.state,
         UseState::Done {
-            needs_restart: false
+            needs_restart: false,
+            open_to_strangers: false
         }
     );
     let origin = again.about.origin().unwrap();
