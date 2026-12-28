@@ -11,7 +11,7 @@ What gets built, in what order, and how we know each step is done. The milestone
 5. **Installation comes after all of that.** It needs everything else: a repository to restore from, hardware support and secrets.
 6. **Then Doma has to reach people.** Whoever is curious today would need a USB drive and a program to write it. A demo in the browser and an app that you download and open take that away. With them comes the first public release.
 7. **Loose ends come last.** M10 gathers what the other milestones left open, so that nothing gets lost.
-8. **Fast changes don't wait for that.** M11 to M13 need nothing from M9 or M10. So M11 comes next: version 0.3.0 brings apps without a build.
+8. **Fast changes don't wait for that.** M11 to M13 need nothing from M9 or M10. Version 0.3.0 brings [apps without a build](#m11-apps-without-a-build) and [apps that ask](#m13-apps-that-ask).
 
 ```mermaid
 flowchart LR
@@ -264,9 +264,9 @@ Proof outside of virtual machines and stand-ins:
 
 ### M13: Apps that ask
 
-**Goal:** an app reads your files only after you allowed it. [App isolation](APP_ISOLATION.md) describes how. The sources and the order are settled, and the way it works is [proposed](DECISIONS.md#filled-in-by-these-docs).
+**Goal:** an app reads your files only after you allowed it. This is a part of version 0.3.0, together with [M11](#m11-apps-without-a-build). [App isolation](APP_ISOLATION.md) describes how. The sources and the order are settled, and the way it works is [proposed](DECISIONS.md#filled-in-by-these-docs).
 
-1. A prototype of the question at the first touch, with a browser, GIMP and a game.
+1. A prototype of the question at the first touch, with a browser, GIMP and a game. [How it works inside](APP_ISOLATION_DESIGN.md) has the questions and the split of the work.
 2. The windows. The owner has [chosen them](APP_ISOLATION.md#the-windows) already.
 3. Apps from Flathub and downloaded files in Software, isolated from the first day.
 4. Isolation for apps from nixpkgs.
