@@ -39,6 +39,7 @@
     ./setup.nix
     ./splash.nix
     ./storage.nix
+    ./store.nix
   ];
 
   doma.build = builds.${pkgs.stdenv.hostPlatform.system};

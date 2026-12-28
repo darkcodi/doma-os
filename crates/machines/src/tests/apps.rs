@@ -83,6 +83,25 @@ pub fn test() {
     assert!(early > 0, "the power never failed before the app was there");
     assert_eq!(running(), first);
 
+    subtest("Nix knows of a file that the power cut has taken, and the app comes all the same");
+    // The plan for a set with one more app. Nix writes it into its database at once, and the file a moment later.
+    wanted.push("gawk");
+    let plan = amber(format!(
+        "{NIX} eval --raw --file /run/current-system/doma/make-apps.nix --argstr apps {} drvPath",
+        quote(&json!(wanted).to_string())
+    ));
+    machine().succeed(format!(
+        "sync && unshare --mount sh -c 'mount -o remount,rw,bind /nix/store && rm {plan}' && sync"
+    ));
+    cut_the_power();
+    machine().wait_for_unit("doma-whole-store.service");
+    machine().log(&journal("doma-whole-store.service"));
+    machine().fail(format!("nix-store --check-validity {plan}"));
+    sign_in();
+    write_apps(&wanted);
+    has_apps(&wanted, APP);
+    has_program("gawk", true, PATIENCE);
+
     subtest("Nothing but the set keeps the files of its apps");
     open_page("Services");
     click("settings", id("settings.service.ssh"));
