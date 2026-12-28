@@ -88,6 +88,9 @@ pub fn test() {
     });
 
     subtest("That fails. It stays locked and dark, and doesn't try again at once");
+    // Whatever is asked while the kernel puts the devices of the machine to sleep never gets an answer, and the test would wait for
+    // it forever. Both tries together take two or three seconds.
+    std::thread::sleep(Duration::from_secs(15));
     wait_until(SOON, "it still tries", is_over);
     let tries = said("PM: suspend entry");
     std::thread::sleep(Duration::from_secs(90));
