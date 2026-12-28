@@ -126,7 +126,19 @@ let
     # Its plan hides what the packages are put together from. That includes their manuals, although no system shows them.
     ++ lib.concatMap (
       package: map (output: package.${output}) (package.meta.outputsToInstall or [ "out" ])
-    ) other.environment.systemPackages;
+    ) (other.environment.systemPackages ++ aroundCups other);
+
+  # The same for the folder that CUPS has its programs in. Every driver for a printer leads to a new one.
+  aroundCups =
+    other:
+    lib.optionals other.services.printing.enable (
+      with pkgs;
+      [
+        libcupsfilters
+        cups-filters
+        ghostscript
+      ]
+    );
 
   installed = systemWith own { } {
     imports = [ more ];
