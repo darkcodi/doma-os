@@ -1,6 +1,5 @@
 # docs/DESIGN.md, "Several displays": Super+P opens a list with what they can show, and the profile remembers it for the displays that
-# are plugged in together. The taskbar is always on the first one that is on. Case files can't hold Super while they press P, so the
-# list opens with the key that has a projector on it and stays.
+# are plugged in together. The taskbar is always on the first one that is on. Case files can't hold Super while they press P twice.
 schema = 1
 title = "A list shows the desktop on both displays, on one, or twice"
 fixture = "studio"
@@ -26,10 +25,20 @@ wait-ready = true
 do = "places"
 keep = "both"
 
-# Super is let go at once, so nothing changes, and no list stays.
+# Super is let go at once. Nothing changes, and the list stays until somebody says what they want.
 [[step]]
 do = "press"
 keys = "Super+P"
+
+[[step]]
+do = "wait"
+target = { window = "taskbar.projection", id = "projection" }
+until = { name = "What the screens show" }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Escape"
 
 [[step]]
 do = "wait"
@@ -80,6 +89,11 @@ do = "press"
 keys = "XF86Display"
 
 [[step]]
+do = "wait"
+target = { window = "taskbar.projection", id = "projection.0" }
+timeout-ms = 20000
+
+[[step]]
 do = "click"
 target = { window = "taskbar.projection", id = "projection.0" }
 
@@ -102,6 +116,11 @@ timeout-ms = 20000
 [[step]]
 do = "press"
 keys = "XF86Display"
+
+[[step]]
+do = "wait"
+target = { window = "taskbar.projection", id = "projection.1" }
+timeout-ms = 20000
 
 [[step]]
 do = "click"
@@ -156,6 +175,11 @@ displays = [
 [[step]]
 do = "press"
 keys = "XF86Display"
+
+[[step]]
+do = "wait"
+target = { window = "taskbar.projection", id = "projection.2" }
+timeout-ms = 20000
 
 [[step]]
 do = "click"

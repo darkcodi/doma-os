@@ -2026,9 +2026,10 @@ fn super_p_opens_a_list_that_takes_what_is_marked_when_super_is_let_go() {
     super_p(&mut desk);
     desk.app.hold(SUPER);
     assert_eq!(chosen(&desk), ["Extend"]);
-    // Let go at once.
+    // Let go at once, it stays.
     desk.app.hold(Mods::NONE);
-    assert!(!desk.app.has("projection") && desk.app.told_desktop.is_empty());
+    assert!(desk.app.has("projection") && desk.app.told_desktop.is_empty());
+    desk.app.press("Escape");
 
     super_p(&mut desk);
     desk.app.hold(SUPER);

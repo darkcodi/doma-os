@@ -425,6 +425,8 @@ pub struct Taskbar {
     together: Together,
     choosing: Option<Choosing>,
     staying: Option<Asked>,
+    /// What shows on these displays, until the profile has it.
+    unwritten: Option<(Vec<String>, Projection)>,
     apps: Catalog,
     places: Places,
     known: Known,
@@ -474,6 +476,7 @@ impl Taskbar {
             together: Together::default(),
             choosing: None,
             staying: None,
+            unwritten: None,
             apps: Catalog::default(),
             places: Places::new(),
             known: Known::default(),
@@ -880,6 +883,7 @@ impl Taskbar {
             News::Status(status) => {
                 self.known.status = Some(*status);
                 self.known.gone = false;
+                return self.write_projection().into_iter().collect();
             }
             News::Job(job) => {
                 // Another system is in place, and it may have other apps.
@@ -1065,6 +1069,7 @@ impl Taskbar {
                 {
                     "The Start menu didn't change".into()
                 }
+                Some(Change::SetProjection { .. }) => "What the screens show isn't saved".into(),
                 _ => "Night light didn't change".into(),
             },
             Order::KeepVersion => "This version wasn't kept".into(),

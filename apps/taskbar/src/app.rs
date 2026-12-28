@@ -719,7 +719,7 @@ impl Bar {
     /// Something happened in the list behind `Super+P`. `Super` may be held meanwhile, so that it doesn't count for a key.
     fn projection_event(&mut self, event: Event, cx: &mut Cx<Msg>) {
         let sent = match event.what {
-            What::Held(mods) if mods.is_none() => self.model.project_let_go(),
+            What::Held(mods) => self.model.project_held(!mods.is_none()),
             What::Activate => {
                 let at = event.id.strip_prefix("projection.");
                 let at = at.and_then(|at| at.parse::<usize>().ok());

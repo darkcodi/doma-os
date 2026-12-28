@@ -377,11 +377,11 @@ Moving a display applies the new layout at once and starts a countdown. Without 
 +-----------------------------------------------+
 ```
 
-- **It opens on what is set now.** While `Super` is held, each further `P` goes to the next one, and letting go takes it. So a press that lets go at once changes nothing. The arrow keys, `Return` and a click work as well, and `Esc` or a click elsewhere leaves everything as it is.
-- **The key with a projector** opens it, too. Nobody can hold that one, so the list stays until one is chosen. A shortcut of your own with `do = "project"` works like `Super+P` if something is held with it, and like this key otherwise.
+- **It opens on what is set now.** While `Super` is held, each further `P` goes to the next one, and letting go takes it. After a single press, letting go changes nothing, and the list stays, as on Windows. The arrow keys, `Return` and a click work as well, and `Esc` or a click elsewhere leaves everything as it is.
+- **The key with a projector** opens it, too. Nobody can hold that one, so the list stays until one is chosen, and each further press goes to the next one. The key of many laptops sends `Super+P` and lets go at once, which comes to the same. A shortcut of your own with `do = "project"` works like `Super+P` if something is held with it, and like this key otherwise.
 - **Each display shows its number** large in its upper right corner while the list is open, because two monitors of the same kind can't be told apart otherwise. Two that show the same have `1 | 2`.
 - **With a single display,** the first one is chosen, the others are pale and say *Plug in a second screen first*.
-- **A display that goes dark needs a yes.** Doma then asks *Keep this layout?* on a display that shows something, and goes back by itself after 15 seconds. The compositor does that, also if the taskbar is gone. After Duplicate and Extend it doesn't ask.
+- **A display that goes dark needs a yes.** Doma then asks *Keep this layout?* on a display that shows something, and goes back by itself after 15 seconds, or at once if a display comes or goes or a lid closes meanwhile. The compositor does that, also if the taskbar is gone. After Duplicate and Extend it doesn't ask.
 - **Behind the lock screen, `Super+P` and the key do nothing.** What shows then is the lock screen, on every display that is on.
 
 **No word assumes a laptop.** Only with a screen that is built in, and only while its lid is open, there is a "laptop". Everywhere else the words have the numbers of Display Properties, where 1 is the display with the taskbar. `crates/desktop/src/several.rs` has all of them.
@@ -391,7 +391,7 @@ Moving a display applies the new layout at once and starts a countdown. Without 
 | Two displays | **Laptop only**, **Duplicate**, **Extend**, **Second screen only** | **Screen 1 only**, **Duplicate**, **Extend**, **Screen 2 only** |
 | More | The last one is **All but the laptop** | The last one is **All but screen 1** |
 
-**Display Properties has the same four** on the tab Settings, in the list *Use both screens to* below the drawing of the displays. It counts at once, with the same question, and follows when `Super+P` changes it. With Duplicate, the drawing has both as one, `1 | 2`, and the resolution and the scale are those of both. With a single display the list isn't there. The screen that is built in is called *Laptop*, and isn't in the drawing while its lid is closed.
+**Display Properties has the same four** on the tab Settings, in the list *With two screens* below the drawing of the displays. It counts at once, with the same question, and follows when `Super+P` changes it. With Duplicate, the drawing has both as one, `1 | 2`, and the resolution and the scale are those of both. With three or more it is called *With several screens*, and with a single display it isn't there. The screen that is built in is called *Laptop*, and isn't in the drawing while its lid is closed.
 
 What each of them does:
 

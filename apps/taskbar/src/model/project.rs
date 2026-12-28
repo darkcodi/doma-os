@@ -2,8 +2,8 @@
 //! it, and the profile remembers it for the displays that are plugged in together.
 //!
 //! `Super+P` opens a [list](Choosing) with the four, on what shows now. As long as `Super` is held, each further `P` goes to the
-//! next one, and letting go takes it. So a press that lets go at once changes nothing. The key with a projector on it can't be
-//! held like that, and then the list stays until one is chosen.
+//! next one, and letting go takes it. After a single press nothing is taken, and the list stays until one is chosen. The key with
+//! a projector on it can't be held at all, and many of them send `Super+P` and let go at once.
 //!
 //! What makes a display dark is on trial first, and the taskbar asks whether it stays, also if somebody has chosen it in Display
 //! Properties. The compositor goes back by itself, whether the taskbar is still there or not.
@@ -29,8 +29,11 @@ pub struct Together {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Choosing {
     pub chosen: Projection,
-    /// Letting go of `Super` takes what is chosen.
-    pub held: bool,
+    /// `Super` is down.
+    held: bool,
+    /// So many keys have come since it went down: `P`, or an arrow. With the second one, somebody goes through the list, and
+    /// letting go takes what is chosen.
+    keys: u32,
 }
 
 /// The question whether something stays that has made a display dark.
@@ -44,16 +47,23 @@ pub struct Staying {
 }
 
 impl Taskbar {
-    /// `Super+P`, or the key with a projector on it.
+    /// `Super+P`, or the key with a projector on it, which holds nothing.
     pub(super) fn project_key(&mut self, held: bool) {
-        match &mut self.choosing {
+        match &self.choosing {
             Some(choosing) => {
-                choosing.held |= held;
+                let keys = choosing.keys + u32::from(held && choosing.held);
                 self.project_step(true);
+                if let Some(choosing) = &mut self.choosing {
+                    choosing.keys = keys;
+                }
             }
             None => {
                 let chosen = self.together.several.show();
-                self.choosing = Some(Choosing { chosen, held });
+                self.choosing = Some(Choosing {
+                    chosen,
+                    held,
+                    keys: held.into(),
+                });
             }
         }
     }
@@ -76,13 +86,21 @@ impl Taskbar {
             let at = all.iter().position(|one| *one == choosing.chosen);
             let by = if down { 1 } else { all.len() - 1 };
             choosing.chosen = all[(at.unwrap_or(0) + by) % all.len()];
+            choosing.keys += u32::from(choosing.held);
         }
     }
 
-    /// `Super` was let go.
-    pub fn project_let_go(&mut self) -> Vec<Sent> {
-        match self.choosing {
-            Some(Choosing { chosen, held: true }) => self.project(chosen),
+    /// `Super` went down or was let go, while the list is open.
+    pub fn project_held(&mut self, held: bool) -> Vec<Sent> {
+        match &mut self.choosing {
+            Some(choosing) if choosing.held != held => {
+                let (chosen, keys) = (choosing.chosen, std::mem::take(&mut choosing.keys));
+                choosing.held = held;
+                match !held && keys > 1 {
+                    true => self.project(chosen),
+                    false => Vec::new(),
+                }
+            }
             _ => Vec::new(),
         }
     }
@@ -110,9 +128,14 @@ impl Taskbar {
 
     /// Writes to the profile what shows on these displays.
     fn remember(&mut self, show: Projection) -> Option<Sent> {
-        let status = self.known.status.as_ref();
-        let computer = status.and_then(|status| status.computer.clone())?;
-        let displays = self.together.several.names();
+        self.unwritten = Some((self.together.several.names(), show));
+        self.write_projection()
+    }
+
+    /// Right after the start nobody knows yet which computer this is, and the compositor has shown it already. So it waits.
+    pub(super) fn write_projection(&mut self) -> Option<Sent> {
+        let computer = self.known.status.as_ref()?.computer.clone()?;
+        let (displays, show) = self.unwritten.take()?;
         let change = Change::SetProjection {
             computer,
             displays,
@@ -132,7 +155,17 @@ impl Taskbar {
             choosing.chosen = several.show();
         }
         let show = several.show();
-        let kept = self.staying.take().and_then(|staying| staying.answer);
+        let names = |together: &Together| {
+            let names = together.several.names();
+            Projection::of(names.iter().map(String::as_str))
+        };
+        let same = names(&before) == names(&self.together);
+        let asked = self.staying.take();
+        // One of them came or went, or a lid did. So what somebody would say yes to isn't there any more.
+        if asked.is_some() && self.together.trial.is_some() && !same {
+            return vec![self.send(Order::DropDisplays)];
+        }
+        let kept = asked.and_then(|asked| asked.answer).filter(|_| same);
         match self.together.trial {
             Some(left) => {
                 let answer = kept.filter(|_| before.several.show() == show);

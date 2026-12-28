@@ -1943,25 +1943,57 @@ fn letting_go_takes_what_the_key_has_come_to() {
     let mut bar = projecting();
     let both = ["eDP-1", "Beam"];
     plugged(&mut bar, &both, Projection::Extend, None);
-    // Let go at once: nothing changes.
+    let chosen = |bar: &Taskbar| bar.choosing().map(|choosing| choosing.chosen);
+    // Let go at once: nothing changes, and the list stays.
     assert!(bar.hear(PRESS).is_empty());
-    assert_eq!(bar.choosing().unwrap().chosen, Projection::Extend);
-    assert!(bar.project_let_go().is_empty() && bar.choosing().is_none());
-    // Three more presses go around to Duplicate, which nobody has to confirm.
-    for _ in 0..4 {
+    assert!(bar.project_held(false).is_empty());
+    assert_eq!(chosen(&bar), Some(Projection::Extend));
+    // The key of a laptop that sends the same goes on with each press, and takes nothing.
+    for next in [Projection::OnlySecond, Projection::OnlyFirst] {
+        bar.project_held(true);
         bar.hear(PRESS);
+        assert!(bar.project_held(false).is_empty());
+        assert_eq!(chosen(&bar), Some(next));
     }
-    let sent = orders(bar.project_let_go());
+    // While `Super` stays down, more presses go around to Duplicate, which nobody has to confirm.
+    bar.project_held(true);
+    for _ in 0..5 {
+        assert!(bar.hear(PRESS).is_empty());
+    }
+    let sent = orders(bar.project_held(false));
     let wanted = [
         Order::Project(Projection::Duplicate, None),
         written(&both, Projection::Duplicate),
     ];
-    assert_eq!(sent, wanted);
-    // The key with the projector can't be held, so nothing is taken by itself.
-    bar.hear(News::Key(Key::named("project-stays").unwrap()));
-    assert!(bar.project_let_go().is_empty() && bar.choosing().is_some());
-    bar.project_nothing();
-    assert_eq!(bar.choosing(), None);
+    assert_eq!((sent, chosen(&bar)), (wanted.into(), None));
+    // The key with the projector can't be held, so nothing is taken by itself, also if it comes before the list has heard that
+    // `Super` was let go.
+    let projector = || News::Key(Key::named("project-stays").unwrap());
+    for first in [PRESS, projector()] {
+        bar.hear(first);
+        bar.hear(projector());
+        assert!(bar.project_held(false).is_empty() && bar.choosing().is_some());
+        bar.project_nothing();
+        assert_eq!(bar.choosing(), None);
+    }
+}
+
+#[test]
+fn what_shows_is_written_as_soon_as_the_computer_has_a_name() {
+    let mut bar = bar();
+    let both = ["eDP-1", "Beam"];
+    plugged(&mut bar, &both, Projection::Extend, None);
+    let sent = orders(bar.project(Projection::Duplicate));
+    assert_eq!(sent, [Order::Project(Projection::Duplicate, None)]);
+    let status = || {
+        News::Status(Box::new(Status {
+            computer: Some("desktop".into()),
+            ..Status::default()
+        }))
+    };
+    let wanted = [written(&both, Projection::Duplicate)];
+    assert_eq!(orders(bar.hear(status())), wanted);
+    assert!(bar.hear(status()).is_empty(), "once");
 }
 
 #[test]
@@ -1980,7 +2012,26 @@ fn a_display_that_goes_away_changes_what_can_be_chosen() {
     bar.hear(PRESS);
     assert_eq!(bar.choosing().unwrap().chosen, Projection::OnlyFirst);
     assert!(bar.project(Projection::Extend).is_empty());
-    assert!(bar.project_let_go().is_empty());
+    assert!(bar.project_held(false).is_empty());
+}
+
+#[test]
+fn a_display_that_comes_or_goes_ends_the_question() {
+    let mut bar = projecting();
+    let (three, two) = (["One", "Two", "Three"], ["One", "Two"]);
+    let dark = Projection::OnlySecond;
+    for answered in [false, true] {
+        plugged(&mut bar, &three, Projection::Extend, None);
+        bar.project(dark);
+        plugged(&mut bar, &three, dark, Some(15));
+        if answered {
+            bar.stays(true);
+        }
+        let sent = plugged(&mut bar, &two, dark, Some(9));
+        assert_eq!(sent, [Order::DropDisplays]);
+        assert_eq!(bar.staying(), None);
+        assert!(plugged(&mut bar, &two, Projection::Extend, None).is_empty());
+    }
 }
 
 #[test]
