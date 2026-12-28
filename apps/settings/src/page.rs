@@ -80,9 +80,15 @@ pub trait Page: 'static {
         false
     }
 
-    /// The names of its tabs. A page with one tab needs no name for it, and one with none stands in its window by itself.
+    /// The names of its tabs. A page with one tab needs no name for it, and one without any stands on the window itself.
     fn tabs(&self, _desk: &Desk) -> &'static [&'static str] {
         &["General"]
+    }
+
+    /// Whether nothing in its window belongs to the profile. Such a window says nothing about commits, and one without tabs
+    /// uses all of its room.
+    fn stands_alone(&self) -> bool {
+        false
     }
 
     /// The tab with a place for [`Page::go_to`].
@@ -399,6 +405,7 @@ pub trait AnyPage: 'static {
     fn restore(&mut self, saved: &Value);
     fn takes_back(&self, id: &str, desk: &Desk) -> bool;
     fn tabs(&self, desk: &Desk) -> &'static [&'static str];
+    fn stands_alone(&self) -> bool;
     fn tab_of(&self, place: &str, desk: &Desk) -> usize;
     fn view_of(&self, tab: usize, desk: &Desk, cx: &ViewCx) -> View;
     fn event(&mut self, event: &Event, desk: &Desk, cx: &mut Cx<AnyMessage>);
@@ -464,6 +471,10 @@ impl<P: Page> AnyPage for P {
 
     fn tabs(&self, desk: &Desk) -> &'static [&'static str] {
         Page::tabs(self, desk)
+    }
+
+    fn stands_alone(&self) -> bool {
+        Page::stands_alone(self)
     }
 
     fn tab_of(&self, place: &str, desk: &Desk) -> usize {

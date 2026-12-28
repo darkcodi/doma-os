@@ -18,6 +18,7 @@ pub const PAGES: &[(&str, &str)] = &[
     ("services", "Services"),
     ("storage", "Storage"),
     ("computers", "Computers"),
+    ("users", "Users and Passwords"),
     ("git", "Git"),
 ];
 
@@ -482,6 +483,42 @@ pub const PLACES: &[Place] = &[
         "recovery-key",
         "Recovery key",
         &["password", "secrets", "lost"],
+    ),
+    place(
+        "users",
+        "",
+        "Users and Passwords",
+        &[
+            "user",
+            "users",
+            "user accounts",
+            "account",
+            "accounts",
+            "password",
+            "passwords",
+            "sign in",
+            "sign-in",
+            "log in",
+            "login",
+        ],
+    ),
+    place(
+        "users",
+        "password",
+        "Change your password",
+        &["password", "passwd", "new password", "sign in"],
+    ),
+    place(
+        "users",
+        "name",
+        "Your name",
+        &["name", "full name", "user name", "account", "rename"],
+    ),
+    place(
+        "users",
+        "picture",
+        "Your picture",
+        &["picture", "account picture", "avatar", "photo", "user"],
     ),
     place("git", "", "Git", &["repository", "push", "commit"]),
     place(

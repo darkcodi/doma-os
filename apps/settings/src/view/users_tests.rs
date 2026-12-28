@@ -1,0 +1,382 @@
+//! Clicks and keys through Users and Passwords, with an account that is made up. The real way of a password is in the tests of
+//! `doma-lock`.
+
+use super::tests::Screen;
+use crate::pages::users::FindWays;
+use crate::testing::{Fake, PROFILE};
+use doma_lock::change::{Verdict, Ways};
+use doma_lock::secret::Secret;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex};
+
+const PAGE: &str = "doma:settings/users";
+
+/// The account of whoever sits here. The password is `amber`.
+pub struct Account {
+    pub password: String,
+    /// What the next start would ask for.
+    pub stored: String,
+    /// The system takes no other one, and says why.
+    pub refuses: Option<&'static str>,
+    pub full: bool,
+    /// The disk waits until the test says so.
+    gate: Option<Receiver<()>>,
+}
+
+impl Default for Account {
+    fn default() -> Account {
+        Account {
+            password: "amber".into(),
+            stored: "amber".into(),
+            refuses: None,
+            full: false,
+            gate: None,
+        }
+    }
+}
+
+#[derive(Clone, Default)]
+pub struct Shared(Arc<Mutex<Account>>);
+
+impl Shared {
+    pub fn ways(&self) -> FindWays {
+        let shared = self.clone();
+        Arc::new(move || Ok(Box::new(shared.clone())))
+    }
+
+    pub fn with<T>(&self, run: impl FnOnce(&mut Account) -> T) -> T {
+        run(&mut self.0.lock().unwrap())
+    }
+
+    /// From now on, the disk waits for this.
+    fn hold(&self) -> Sender<()> {
+        let (go, gate) = channel();
+        self.with(|account| account.gate = Some(gate));
+        go
+    }
+}
+
+impl Ways for Shared {
+    fn check(&mut self, password: &Secret) -> Verdict {
+        match self.with(|account| account.password == password.expose()) {
+            true => Verdict::Yes,
+            false => Verdict::No,
+        }
+    }
+
+    fn swap(&mut self, _: &Secret, new: &Secret) -> Result<(), String> {
+        self.with(|account| match account.refuses {
+            Some(why) => Err(why.into()),
+            None => {
+                account.password = new.expose().into();
+                Ok(())
+            }
+        })
+    }
+
+    fn store(&mut self) -> Result<(), String> {
+        if let Some(gate) = self.with(|account| account.gate.take()) {
+            let _ = gate.recv();
+        }
+        self.with(|account| match account.full {
+            true => Err("The disk is full.".into()),
+            false => {
+                account.stored.clone_from(&account.password);
+                Ok(())
+            }
+        })
+    }
+}
+
+fn users(profile: &str, computers: &[&str]) -> Screen {
+    Screen::at(Fake::with(profile, computers), PAGE)
+}
+
+fn with_account() -> String {
+    format!(
+        "{PROFILE}\n[account]\nname = \"ana\"\nfull-name = \"Ana Sommer\"\npicture = \"sailing-boat\"\n"
+    )
+}
+
+fn ana() -> Screen {
+    users(&with_account(), &["thinkpad"])
+}
+
+impl Screen {
+    fn open_password(&mut self) {
+        self.click("settings.users.password");
+        assert!(self.app.node("settings.users.old").focused);
+    }
+
+    /// Types all three as a person does, and waits until the computer has answered.
+    fn types(&mut self, old: &str, new: &str, again: &str) {
+        for text in [old, new, again] {
+            self.app.type_text(text);
+            self.app.press("Tab");
+        }
+        self.app.click("settings.users.ok");
+        self.app
+            .wait_until("the end", |app| !app.has("settings.users.step"));
+    }
+
+    fn balloon(&self) -> Option<String> {
+        self.app
+            .has("settings.users.wrong")
+            .then(|| self.name("settings.users.wrong"))
+    }
+
+    fn ended(&self) -> String {
+        format!(
+            "{} {}",
+            self.name("settings.users.ended"),
+            self.name("settings.users.ended.more")
+        )
+    }
+}
+
+#[test]
+fn the_window_shows_who_sits_here() {
+    let mut screen = ana();
+    assert_eq!(screen.value("settings.users.name"), "Ana Sommer");
+    assert_eq!(screen.name("settings.users.account"), "ana");
+    assert_eq!(screen.name("settings.users.face"), "Sailing boat");
+    assert_eq!(screen.name("settings.users.of"), "Password for Ana Sommer");
+    for scale in [1.0, 1.5, 2.0] {
+        screen.app.set_scale(scale);
+        screen.picture(&format!("users-{scale}"));
+    }
+}
+
+#[test]
+fn a_name_counts_when_the_keyboard_leaves_the_field() {
+    let mut screen = ana();
+    screen.fill("settings.users.name", "  Ana Li ");
+    assert!(!screen.profile().contains("Ana Li"));
+    screen.press("Tab");
+    assert!(screen.profile().contains("full-name = \"Ana Li\"\n"));
+    assert_eq!(screen.name("settings.users.of"), "Password for Ana Li");
+
+    // `Esc` takes back what was typed, and the window stays.
+    screen.fill("settings.users.name", "Someone");
+    screen.press("Escape");
+    assert_eq!(screen.value("settings.users.name"), "Ana Li");
+
+    // Without a name, it is the account.
+    screen.fill("settings.users.name", " ");
+    screen.press("Return");
+    assert!(!screen.profile().contains("full-name"));
+    assert_eq!(screen.name("settings.users.of"), "Password for ana");
+
+    // A name that the list of accounts can't hold is refused, and the page says why.
+    screen.fill("settings.users.name", "a:b");
+    screen.press("Return");
+    assert!(screen.app.has("settings.trouble"));
+    assert!(!screen.profile().contains("a:b"));
+
+    // What was typed counts, too, if the window closes.
+    screen.fill("settings.users.name", "Ana");
+    screen.app.close("users");
+    screen.app.wait();
+    assert!(screen.profile().contains("full-name = \"Ana\"\n"));
+}
+
+#[test]
+fn an_account_that_the_profile_doesnt_have_gets_into_it() {
+    let mut screen = users(PROFILE, &["thinkpad"]);
+    assert_eq!(screen.name("settings.users.face"), "No picture");
+    screen.picture("users-new");
+    screen.fill("settings.users.name", "Ana");
+    screen.press("Return");
+    let profile = screen.profile();
+    assert!(profile.contains("name = \"ana\"") && profile.contains("full-name = \"Ana\""));
+}
+
+#[test]
+fn a_picture_is_chosen_with_the_mouse_and_with_the_keyboard() {
+    let mut screen = ana();
+    screen.click("settings.users.picture");
+    assert!(
+        screen
+            .app
+            .node("settings.users.picture.sailing-boat")
+            .focused
+    );
+    for scale in [2.0, 1.5, 1.0] {
+        screen.app.set_scale(scale);
+        screen.picture(&format!("users-pictures-{scale}"));
+    }
+    screen.click("settings.users.picture.rocket");
+    assert!(screen.profile().contains("picture = \"rocket\""));
+    for (key, name) in [
+        ("Down", "balloon"),
+        ("Right", "balloon"),
+        ("Left", "lighthouse"),
+        ("Up", "flower"),
+        ("Home", "sailing-boat"),
+        ("Up", "sailing-boat"),
+        ("Right", "cat"),
+    ] {
+        screen.press(key);
+        let says = format!("picture = \"{name}\"");
+        assert!(screen.profile().contains(&says), "{key}");
+        let id = format!("settings.users.picture.{name}");
+        assert!(screen.app.node(&id).focused, "{key}");
+    }
+    screen.press("Escape");
+    assert!(!screen.app.has("settings.users.picture.cat"));
+    assert_eq!(screen.name("settings.users.face"), "Cat");
+}
+
+#[test]
+fn a_password_changes_and_the_window_says_when_it_lasts() {
+    let mut screen = ana();
+    screen.app.set_keyboard_layouts(&["English (US)", "German"]);
+    screen.open_password();
+    assert!(screen.app.node("settings.users.ok").disabled);
+    screen.app.type_text("amber");
+    screen.press("Tab");
+    screen.app.type_text("correct horse");
+    assert_eq!(screen.name("settings.users.good.words"), "Hard to guess");
+    screen.press("Tab");
+    screen.app.type_text("correct horse");
+    screen.app.set_keyboard(true, 0);
+    assert_eq!(screen.name("settings.users.caps-lock"), "Caps Lock is on");
+    assert_eq!(screen.name("settings.users.keyboard"), "English (US)");
+    // Nobody who asks for the controls of the window gets one, until the tick is there.
+    let tree = |screen: &Screen| format!("{:?}", screen.app.tree());
+    assert!(!tree(&screen).contains("horse") && !tree(&screen).contains("amber"));
+    for scale in [2.0, 1.5, 1.0] {
+        screen.app.set_scale(scale);
+        screen.picture(&format!("users-password-{scale}"));
+    }
+    screen.click("settings.users.show");
+    assert!(tree(&screen).contains("horse"));
+    screen.picture("users-password-shown");
+    screen.click("settings.users.show");
+    assert!(!tree(&screen).contains("horse"));
+
+    // Until the disk has it, both have to be remembered, and the window stays.
+    let go = screen.account.hold();
+    screen.app.click("settings.users.ok");
+    screen.app.wait_until("the disk", |app| {
+        app.has("settings.users.step")
+            && app.node("settings.users.step").name.starts_with("Storing")
+    });
+    assert!(screen.name("settings.users.step").contains("remember both"));
+    screen.picture("users-password-storing");
+    screen.app.close("users.password");
+    screen.app.close("users");
+    assert!(screen.app.node("settings.users.cancel").disabled);
+    assert_eq!(screen.account.with(|a| a.stored.clone()), "amber");
+    go.send(()).unwrap();
+    screen
+        .app
+        .wait_until("the end", |app| app.has("settings.users.ended"));
+    assert_eq!(
+        screen.ended(),
+        "Your password is changed. Doma has tried it, and it signs you in. It is stored for the next start, too."
+    );
+    assert_eq!(screen.account.with(|a| a.stored.clone()), "correct horse");
+    screen.picture("users-password-done");
+    screen.press("Return");
+    assert!(!screen.app.has("settings.users.ended"));
+    assert!(!screen.profile().contains("horse"));
+}
+
+#[test]
+fn what_is_wrong_says_so_below_its_field() {
+    let mut screen = ana();
+    screen.open_password();
+    screen.types("ember", "correct horse", "correct horse");
+    assert_eq!(
+        screen.balloon().as_deref(),
+        Some("The old password isn't right")
+    );
+    assert!(screen.app.node("settings.users.old").focused);
+    for scale in [2.0, 1.5, 1.0] {
+        screen.app.set_scale(scale);
+        screen.picture(&format!("users-password-wrong-{scale}"));
+    }
+    assert_eq!(screen.account.with(|a| a.password.clone()), "amber");
+    // Only the old one has to be typed again.
+    screen.app.type_text("amber");
+    assert_eq!(screen.balloon(), None);
+    screen.app.press("Return");
+    screen
+        .app
+        .wait_until("the end", |app| app.has("settings.users.ended"));
+    assert_eq!(screen.account.with(|a| a.password.clone()), "correct horse");
+    screen.press("Escape");
+
+    screen.open_password();
+    screen.types("correct horse", "blue boat", "blue baot");
+    assert_eq!(screen.balloon().as_deref(), Some("That wasn't the same"));
+    screen.picture("users-password-different");
+    screen.press("Escape");
+    // Nothing of it is there the next time.
+    screen.open_password();
+    assert!(screen.app.node("settings.users.ok").disabled);
+}
+
+#[test]
+fn a_failure_says_which_password_counts() {
+    let mut screen = ana();
+    screen
+        .account
+        .with(|account| account.refuses = Some("You must choose a longer password."));
+    screen.open_password();
+    screen.types("amber", "ab", "ab");
+    let said = screen.ended();
+    assert!(
+        said.contains("The old one counts.") && said.contains("longer password"),
+        "{said}"
+    );
+    screen.picture("users-password-refused");
+    screen.press("Return");
+
+    screen
+        .account
+        .with(|account| (account.refuses, account.full) = (None, true));
+    screen.open_password();
+    screen.types("amber", "correct horse", "correct horse");
+    let said = screen.ended();
+    assert!(
+        said.contains("only until the next restart") && said.contains("Remember both"),
+        "{said}"
+    );
+    screen.picture("users-password-not-stored");
+}
+
+#[test]
+fn a_new_password_can_be_pasted_and_never_copied() {
+    let mut screen = ana();
+    *screen.app.clipboard() = "correct horse\n".into();
+    screen.open_password();
+    screen.app.type_text("amber");
+    for _ in 0..2 {
+        screen.press("Tab");
+        screen.press("Ctrl+V");
+        screen.app.settle();
+    }
+    screen.press("Ctrl+A");
+    screen.press("Ctrl+C");
+    assert_eq!(screen.app.clipboard(), "correct horse\n");
+    screen.app.press("Return");
+    screen
+        .app
+        .wait_until("the end", |app| app.has("settings.users.ended"));
+    assert_eq!(screen.account.with(|a| a.password.clone()), "correct horse");
+}
+
+#[test]
+fn the_name_can_be_another_one_on_this_computer() {
+    let mut screen = users(&with_account(), &["desktop", "thinkpad"]);
+    screen.choose("settings.scope.users", "settings.scope.here");
+    screen.fill("settings.users.name", "Ana at work");
+    screen.press("Return");
+    assert!(!screen.profile().contains("Ana at work"));
+    assert_eq!(screen.value("settings.users.name"), "Ana at work");
+    screen.picture("users-only-here");
+    screen.click("settings.same-as-others");
+    assert_eq!(screen.value("settings.users.name"), "Ana Sommer");
+}

@@ -449,6 +449,7 @@ pub fn sheet_size(page: &str, look: &Look) -> (f32, f32) {
         "services" => all.services,
         "storage" => all.storage,
         "computers" => all.computers,
+        "users" => all.users,
         _ => all.git,
     };
     let [across, down] = look.size.panel.sheet;
@@ -470,22 +471,21 @@ pub fn sheet(tab: usize, page: &dyn AnyPage, desk: &Desk, cx: &ViewCx) -> View {
     }
     let content = content.gap(cx.look().size.settings.gap).grow();
     // That everything is committed is normal, and needs no words here.
-    // Nothing in a window without tabs belongs to the profile.
-    let uncommitted = parts::uncommitted(desk).filter(|_| !names.is_empty());
+    let uncommitted = parts::uncommitted(desk).filter(|_| !page.stands_alone());
     let foot = row(uncommitted
         .into_iter()
         .chain([spacer(), button("settings.sheet.close", "Close")]))
     .align(Align::Center);
     let [above, beside] = cx.look().size.sheet.around;
-    column([
-        match names {
-            [] => content,
-            names => tabs(SHEET, tab, names.iter().copied(), content),
-        },
-        foot.margins(above, 0.0, 0.0, 0.0).rigid(),
-    ])
-    .paddings(above, beside, above, beside)
-    .min_height(sheet_size(page.key(), cx.look()).1)
+    let content = match names {
+        [] if page.stands_alone() => content,
+        // As much room as on a tab, without the edge of one.
+        [] => content.paddings(5.0, beside, 0.0, beside),
+        names => tabs(SHEET, tab, names.iter().copied(), content),
+    };
+    column([content, foot.margins(above, 0.0, 0.0, 0.0).rigid()])
+        .paddings(above, beside, above, beside)
+        .min_height(sheet_size(page.key(), cx.look()).1)
 }
 
 /// Where a link or an icon leads.

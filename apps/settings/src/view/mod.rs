@@ -24,3 +24,6 @@ pub mod tailscale;
 #[cfg(test)]
 pub(crate) mod tests;
 pub mod time;
+pub mod users;
+#[cfg(test)]
+mod users_tests;

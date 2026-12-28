@@ -16,10 +16,12 @@ use crate::pages::power::Power;
 use crate::pages::sound::Sounds;
 use crate::pages::tailscale::Tailscale;
 use crate::pages::time::DateAndTime;
+use crate::pages::users::Users;
 use crate::service::{Fault, News};
 use crate::testing::{Fake, NOW, PROFILE};
 use crate::words::Clock;
 use doma_bus::types::{Asking, Cleared, Repository, Uncommitted};
+use doma_lock::person::Person;
 use doma_look::LookPlace;
 use doma_platform::power::{FakePower, FakePowerControl};
 use doma_platform::region::{FakeRegion, Region as _};
@@ -62,6 +64,7 @@ pub struct Screen {
     pub power: Arc<FakePower>,
     pub power_control: Arc<FakePowerControl>,
     kept: Arc<Mutex<Kept>>,
+    pub account: super::users_tests::Shared,
 }
 
 impl Screen {
@@ -89,6 +92,8 @@ impl Screen {
         let (power, power_control) = (computer.power.clone(), computer.power_control.clone());
         let (region, tailscale) = (computer.region.clone(), computer.tailscale.clone());
         let kept = computer.kept.clone();
+        let account = super::users_tests::Shared::default();
+        let ways = account.ways();
         let system = Arc::new(computer);
         // Doma's own pictures come from the look. The profile starts without any.
         let folders = Folders {
@@ -115,6 +120,8 @@ impl Screen {
             pages.push(Box::new(Sounds::new(system.clone())));
             pages.push(Box::new(Sounds::volume_control(system.clone())));
             pages.push(Box::new(DateAndTime::new(system.clone())));
+            let me = Person::new("ana", None);
+            pages.push(Box::new(Users::new(me, ways.clone())));
             pages.extend(of_the_profile(&folders));
             ControlPanel::new(
                 Arc::new(service.clone()),
@@ -136,6 +143,7 @@ impl Screen {
             power,
             power_control,
             kept,
+            account,
         }
     }
 
@@ -234,7 +242,7 @@ fn home() -> TempDir {
 }
 
 /// The pages that aren't somebody else's in here.
-const PAGES: [&str; 10] = [
+const PAGES: [&str; 12] = [
     "tailscale",
     "display",
     "mouse",
@@ -245,6 +253,7 @@ const PAGES: [&str; 10] = [
     "services",
     "storage",
     "computers",
+    "users",
     "git",
 ];
 

@@ -461,6 +461,10 @@ impl Page for Sounds {
         }
     }
 
+    fn stands_alone(&self) -> bool {
+        self.key == VOLUME
+    }
+
     fn tab_of(&self, place: &str, _: &Desk) -> usize {
         match place {
             "devices" | "device-manager" => HARDWARE_TAB,

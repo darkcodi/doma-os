@@ -15,6 +15,7 @@ pub mod sound;
 pub mod storage;
 pub mod tailscale;
 pub mod time;
+pub mod users;
 
 use crate::folders::Folders;
 use crate::page::AnyPage;

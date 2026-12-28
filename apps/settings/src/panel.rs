@@ -223,6 +223,12 @@ pub const ITEMS: &[Item] = &[
         &["network connections", "vpn"],
     ),
     item(
+        ("users", "Users and Passwords", "person"),
+        Opens::Page("users"),
+        "Your name, your picture and your password.",
+        &["user accounts", "account", "password", "sign in", "passwd"],
+    ),
+    item(
         ("wifi", "Wi-Fi", "wifi"),
         Opens::Page("wifi"),
         "The wireless networks nearby, and their passwords.",
@@ -320,9 +326,11 @@ pub const CATEGORIES: &[Category] = &[
         key: "computers",
         name: "Computers and Git",
         icon: "computers",
-        about: "Names, keys and repositories",
-        items: &["computers", "git"],
+        about: "Names, passwords and repositories",
+        items: &["computers", "git", "users"],
         tasks: &[
+            ("Change your password", At("users", "password")),
+            ("Choose a picture for yourself", At("users", "picture")),
             ("Give this computer another name", At("computers", "name")),
             (
                 "Write down the recovery key",

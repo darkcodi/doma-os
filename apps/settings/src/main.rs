@@ -1,12 +1,15 @@
 //! Control Panel.
 
+use doma_lock::person::Person;
 use doma_look::LookPlace;
 use doma_settings::app::{APP, ControlPanel};
 use doma_settings::bus::Bus;
 use doma_settings::folders::Folders;
 use doma_settings::gallery;
 use doma_settings::page::AnyPage;
-use doma_settings::pages::{devices, display, mouse, of_the_profile, power, sound, tailscale, time};
+use doma_settings::pages::{
+    devices, display, mouse, of_the_profile, power, sound, tailscale, time, users,
+};
 use doma_settings::words::Clock;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -30,6 +33,7 @@ fn main() -> ExitCode {
             Box::new(sound::Sounds::new(system.clone())),
             Box::new(sound::Sounds::volume_control(system.clone())),
             Box::new(time::DateAndTime::new(system)),
+            Box::new(users::Users::new(Person::me(), users::programs())),
         ];
         pages.extend(of_the_profile(&folders));
         ControlPanel::new(Arc::new(Bus::new()), Clock::from_env(), pages, start, cx)
