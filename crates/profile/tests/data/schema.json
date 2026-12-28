@@ -168,7 +168,7 @@
     },
     {
       "key": "away.displays-off",
-      "scope": "system",
+      "scope": "host",
       "storage": "profile",
       "activation": "live",
       "sensitive": false,
@@ -182,7 +182,7 @@
     },
     {
       "key": "away.sleep",
-      "scope": "system",
+      "scope": "host",
       "storage": "profile",
       "activation": "live",
       "sensitive": false,
@@ -224,13 +224,13 @@
     },
     {
       "key": "away-on-battery.displays-off",
-      "scope": "system",
+      "scope": "host",
       "storage": "profile",
       "activation": "live",
       "sensitive": false,
       "required": false,
       "place": "anywhere",
-      "default": 15,
+      "default": 10,
       "value": {
         "is": "minutes",
         "max": 1440
@@ -238,16 +238,388 @@
     },
     {
       "key": "away-on-battery.sleep",
+      "scope": "host",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": 20,
+      "value": {
+        "is": "minutes",
+        "max": 1440
+      }
+    },
+    {
+      "key": "screen-saver.shows",
       "scope": "system",
       "storage": "profile",
       "activation": "live",
       "sensitive": false,
       "required": false,
       "place": "anywhere",
-      "default": 30,
+      "default": "doma-street",
       "value": {
-        "is": "minutes",
-        "max": 1440
+        "is": "choice",
+        "of": [
+          "none",
+          "doma-street",
+          "village",
+          "lighthouse",
+          "photos",
+          "blue"
+        ]
+      }
+    },
+    {
+      "key": "screen-saver.photos",
+      "scope": "private",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "value": {
+        "is": "text",
+        "format": "home-path"
+      }
+    },
+    {
+      "key": "screen-saver.next-photo",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": 60,
+      "value": {
+        "is": "integer",
+        "min": 5,
+        "max": 86400,
+        "step": 1
+      }
+    },
+    {
+      "key": "screen-saver.folders-below",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": true,
+      "value": {
+        "is": "switch"
+      }
+    },
+    {
+      "key": "screen-saver.random",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": false,
+      "value": {
+        "is": "switch"
+      }
+    },
+    {
+      "key": "power.lid",
+      "scope": "host",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": "sleep",
+      "value": {
+        "is": "choice",
+        "of": [
+          "sleep",
+          "lock",
+          "shut-down",
+          "nothing"
+        ]
+      }
+    },
+    {
+      "key": "power.speed",
+      "scope": "host",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": "as-needed",
+      "value": {
+        "is": "choice",
+        "of": [
+          "as-needed",
+          "save-power",
+          "full"
+        ]
+      }
+    },
+    {
+      "key": "power.power-button",
+      "scope": "host",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": "ask",
+      "value": {
+        "is": "choice",
+        "of": [
+          "ask",
+          "sleep",
+          "lock",
+          "shut-down",
+          "nothing"
+        ]
+      }
+    },
+    {
+      "key": "power.moon-key",
+      "scope": "host",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": "sleep",
+      "value": {
+        "is": "choice",
+        "of": [
+          "ask",
+          "sleep",
+          "lock",
+          "shut-down",
+          "nothing"
+        ]
+      }
+    },
+    {
+      "key": "power.low-battery",
+      "scope": "host",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": 10,
+      "value": {
+        "is": "percent",
+        "max": 50
+      }
+    },
+    {
+      "key": "power.when-low",
+      "scope": "host",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": "nothing",
+      "value": {
+        "is": "choice",
+        "of": [
+          "nothing",
+          "sleep",
+          "shut-down"
+        ]
+      }
+    },
+    {
+      "key": "power.nearly-empty",
+      "scope": "host",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": 5,
+      "value": {
+        "is": "percent",
+        "max": 20
+      }
+    },
+    {
+      "key": "power.when-nearly-empty",
+      "scope": "host",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": "sleep",
+      "value": {
+        "is": "choice",
+        "of": [
+          "nothing",
+          "sleep",
+          "shut-down"
+        ]
+      }
+    },
+    {
+      "key": "power.stop-charging-at-80",
+      "scope": "host",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": false,
+      "value": {
+        "is": "switch"
+      }
+    },
+    {
+      "key": "power-on-battery.lid",
+      "scope": "host",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": "sleep",
+      "value": {
+        "is": "choice",
+        "of": [
+          "sleep",
+          "lock",
+          "shut-down",
+          "nothing"
+        ]
+      }
+    },
+    {
+      "key": "power-on-battery.speed",
+      "scope": "host",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": "save-power",
+      "value": {
+        "is": "choice",
+        "of": [
+          "as-needed",
+          "save-power",
+          "full"
+        ]
+      }
+    },
+    {
+      "key": "power-on-battery.darker",
+      "scope": "host",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": true,
+      "value": {
+        "is": "switch"
+      }
+    },
+    {
+      "key": "power-schemes",
+      "scope": "private",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "value": {
+        "is": "map",
+        "keys": "line",
+        "of": {
+          "is": "table",
+          "fields": [
+            {
+              "key": "plugged-in",
+              "required": true,
+              "value": {
+                "is": "table",
+                "fields": [
+                  {
+                    "key": "displays-off",
+                    "required": true,
+                    "value": {
+                      "is": "minutes",
+                      "max": 1440
+                    }
+                  },
+                  {
+                    "key": "sleep",
+                    "required": true,
+                    "value": {
+                      "is": "minutes",
+                      "max": 1440
+                    }
+                  },
+                  {
+                    "key": "speed",
+                    "required": true,
+                    "value": {
+                      "is": "choice",
+                      "of": [
+                        "as-needed",
+                        "save-power",
+                        "full"
+                      ]
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "key": "on-battery",
+              "required": true,
+              "value": {
+                "is": "table",
+                "fields": [
+                  {
+                    "key": "displays-off",
+                    "required": true,
+                    "value": {
+                      "is": "minutes",
+                      "max": 1440
+                    }
+                  },
+                  {
+                    "key": "sleep",
+                    "required": true,
+                    "value": {
+                      "is": "minutes",
+                      "max": 1440
+                    }
+                  },
+                  {
+                    "key": "speed",
+                    "required": true,
+                    "value": {
+                      "is": "choice",
+                      "of": [
+                        "as-needed",
+                        "save-power",
+                        "full"
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
       }
     },
     {

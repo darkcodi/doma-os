@@ -3,7 +3,7 @@
 //! The schema is data. The same checks therefore work for the schema of this build and for the one that came with
 //! another build, whose code never runs.
 
-use crate::{Activation, Problem, SCHEMA, Scope, Storage};
+use crate::{Activation, PowerAction, Problem, SCHEMA, Scene, Scope, Speed, Storage};
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
 use std::net::IpAddr;
@@ -79,6 +79,10 @@ pub enum Kind {
     },
     /// A number of minutes from 1 to `max`, or `never`.
     Minutes {
+        max: i64,
+    },
+    /// A whole number of percent from 1 to `max`, or `never`.
+    Percent {
         max: i64,
     },
     Number {
@@ -377,6 +381,18 @@ fn integer(min: i64, max: i64) -> Kind {
 fn minutes() -> Kind {
     Kind::Minutes { max: 1440 }
 }
+/// A choice that is an enum in the model, by the names that it has in a file.
+fn one_of_all<T: Serialize>(of: &[T]) -> Kind {
+    Kind::Choice {
+        of: of.iter().filter_map(name_of).collect(),
+    }
+}
+fn name_of<T: Serialize>(value: &T) -> Option<String> {
+    serde_json::to_value(value)
+        .ok()?
+        .as_str()
+        .map(str::to_owned)
+}
 fn list(of: Kind) -> Kind {
     Kind::List {
         of: Box::new(of),
@@ -444,6 +460,22 @@ fn current() -> Schema {
     let system_defaults = crate::System::default();
     let days = crate::Retention::default();
     let (away, away_on_battery) = (crate::Away::default(), crate::AwayOnBattery::default());
+    let (saver, power) = (crate::ScreenSaver::default(), crate::Power::default());
+    let power_on_battery = crate::PowerOnBattery::default();
+    // Each computer decides for itself. With a single one, even this is in doma.toml.
+    let each = |key: &str, value, default: Json| {
+        entry(key, Scope::Host, Storage::Profile, Live, value).starts_as(default)
+    };
+    let action = |action: PowerAction| Json::from(name_of(&action));
+    let speeds = || one_of_all(&Speed::ALL);
+    let speed = |speed: Speed| Json::from(name_of(&speed));
+    let scheme = || {
+        table(vec![
+            needs("displays-off", minutes()),
+            needs("sleep", minutes()),
+            needs("speed", speeds()),
+        ])
+    };
     let mut profile = vec![
         system("schema", Live, integer(1, u32::MAX.into()))
             .required()
@@ -473,15 +505,96 @@ fn current() -> Schema {
         system("away.password", Live, minutes())
             .sensitive()
             .starts_as(away.password),
-        system("away.displays-off", Live, minutes()).starts_as(away.displays_off),
-        system("away.sleep", Live, minutes()).starts_as(away.sleep),
+        each("away.displays-off", minutes(), away.displays_off.into()),
+        each("away.sleep", minutes(), away.sleep.into()),
         system("away-on-battery.picture", Live, minutes()).starts_as(away_on_battery.picture),
         system("away-on-battery.password", Live, minutes())
             .sensitive()
             .starts_as(away_on_battery.password),
-        system("away-on-battery.displays-off", Live, minutes())
-            .starts_as(away_on_battery.displays_off),
-        system("away-on-battery.sleep", Live, minutes()).starts_as(away_on_battery.sleep),
+        each(
+            "away-on-battery.displays-off",
+            minutes(),
+            away_on_battery.displays_off.into(),
+        ),
+        each(
+            "away-on-battery.sleep",
+            minutes(),
+            away_on_battery.sleep.into(),
+        ),
+        system("screen-saver.shows", Live, one_of_all(&Scene::ALL))
+            .starts_as(name_of(&saver.shows)),
+        // Where somebody has their photos is nobody else's business, and nobody else's profile may show them.
+        private("screen-saver.photos", Live, text(Format::HomePath)),
+        system("screen-saver.next-photo", Live, integer(5, 86400)).starts_as(saver.next_photo),
+        system("screen-saver.folders-below", Live, Kind::Switch).starts_as(saver.folders_below),
+        system("screen-saver.random", Live, Kind::Switch).starts_as(saver.random),
+        each(
+            "power.lid",
+            one_of_all(&PowerAction::OF_LID),
+            action(power.lid),
+        ),
+        each("power.speed", speeds(), speed(power.speed)),
+        each(
+            "power.power-button",
+            one_of_all(&PowerAction::OF_BUTTONS),
+            action(power.power_button),
+        ),
+        each(
+            "power.moon-key",
+            one_of_all(&PowerAction::OF_BUTTONS),
+            action(power.moon_key),
+        ),
+        each(
+            "power.low-battery",
+            Kind::Percent { max: 50 },
+            power.low_battery.into(),
+        ),
+        each(
+            "power.when-low",
+            one_of_all(&PowerAction::OF_BATTERY),
+            action(power.when_low),
+        ),
+        each(
+            "power.nearly-empty",
+            Kind::Percent { max: 20 },
+            power.nearly_empty.into(),
+        ),
+        each(
+            "power.when-nearly-empty",
+            one_of_all(&PowerAction::OF_BATTERY),
+            action(power.when_nearly_empty),
+        ),
+        each(
+            "power.stop-charging-at-80",
+            Kind::Switch,
+            power.stop_charging_at_80.into(),
+        ),
+        each(
+            "power-on-battery.lid",
+            one_of_all(&PowerAction::OF_LID),
+            action(power_on_battery.lid),
+        ),
+        each(
+            "power-on-battery.speed",
+            speeds(),
+            speed(power_on_battery.speed),
+        ),
+        each(
+            "power-on-battery.darker",
+            Kind::Switch,
+            power_on_battery.darker.into(),
+        ),
+        private(
+            "power-schemes",
+            Live,
+            Kind::Map {
+                keys: Format::Line,
+                of: Box::new(table(vec![
+                    needs("plugged-in", scheme()),
+                    needs("on-battery", scheme()),
+                ])),
+            },
+        ),
         system("software.apps", Rebuild, list(text(Format::App))),
         // An app by the ID of its desktop file, which is any name that a file can have.
         system(
@@ -602,15 +715,7 @@ fn current() -> Schema {
                 ]),
             ),
         ),
-        // Each computer decides for itself. With a single one, even this is in doma.toml.
-        entry(
-            "changes.automatic",
-            Scope::Host,
-            Storage::Profile,
-            Live,
-            Kind::Switch,
-        )
-        .starts_as(false),
+        each("changes.automatic", Kind::Switch, false.into()),
     ]);
 
     let hardware = vec![
@@ -713,6 +818,7 @@ impl Kind {
             Kind::Switch => "true or false".into(),
             Kind::Integer { .. } => "a whole number".into(),
             Kind::Minutes { .. } => "a number of minutes, or \"never\"".into(),
+            Kind::Percent { .. } => "a number of percent, or \"never\"".into(),
             Kind::Number { .. } => "a number".into(),
             Kind::List { of, .. } => match &**of {
                 Kind::Text { .. } | Kind::Choice { .. } => "a list of text".into(),

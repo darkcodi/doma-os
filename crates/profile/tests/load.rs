@@ -579,6 +579,14 @@ mod mistakes {
                 "doma.toml:5: \"picture\" in [away] has to be between 1 and 1440 minutes, or \"never\", not 0",
             ),
             (
+                "[power]\nlow-battery = 51\n",
+                "doma.toml:5: \"low-battery\" in [power] has to be between 1 and 50 percent, or \"never\", not 51",
+            ),
+            (
+                "[power]\nnearly-empty = \"soon\"\n",
+                "doma.toml:5: \"nearly-empty\" in [power] has to be a number of percent, or \"never\", not \"soon\"",
+            ),
+            (
                 "[away-on-battery]\nsleep = \"soon\"\n",
                 "doma.toml:5: \"sleep\" in [away-on-battery] has to be a number of minutes, or \"never\", not \"soon\"",
             ),

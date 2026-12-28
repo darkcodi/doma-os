@@ -2696,3 +2696,59 @@ mod opening_files {
         }
     }
 }
+
+mod power_schemes {
+    use super::*;
+
+    fn here() -> Computers {
+        Computers::Only(vec!["thinkpad".into()])
+    }
+
+    #[track_caller]
+    fn in_force(fixture: &Fixture, computer: &str) -> Option<String> {
+        let setup = fixture.profile.setup(Some(computer)).unwrap();
+        scheme_in_force(&setup, None).map(|named| named.name)
+    }
+
+    #[test]
+    fn choosing_one_writes_its_values_for_one_computer() {
+        let mut fixture = Fixture::two("", "", "");
+        for change in choose(&SCHEMES[1].1, &here()) {
+            fixture.click(change);
+        }
+        assert_eq!(in_force(&fixture, "thinkpad").as_deref(), Some("Desk"));
+        assert_eq!(in_force(&fixture, "desktop").as_deref(), Some("Laptop"));
+        assert!(!fixture.read("doma.toml").contains("sleep"));
+        // What is somebody else's computer to do with that?
+        let problem = fixture.refused(set("power.lid", json!("nothing"), All));
+        assert_eq!(problem.code, "choose-computer");
+    }
+
+    #[test]
+    fn ones_own_are_for_all_computers_until_they_are_deleted() {
+        let mut fixture = Fixture::two("", "", "");
+        let mut mine = SCHEMES[0].1;
+        mine.on_battery.sleep = Minutes::After(7);
+        fixture.click(save_scheme("My train, 7.40", &mine));
+        fixture.click(save_scheme("Laptop", &mine));
+        assert!(
+            fixture
+                .shared()
+                .contains("[power-schemes]\n\"My train, 7.40\" = {"),
+            "{}",
+            fixture.shared()
+        );
+        // The values that count are still the first ones, and no scheme has them any more.
+        assert_eq!(in_force(&fixture, "thinkpad"), None);
+        for change in choose(&mine, &here()) {
+            fixture.click(change);
+        }
+        let name = in_force(&fixture, "thinkpad");
+        assert_eq!(name.as_deref(), Some("My train, 7.40"));
+        fixture.click(delete_scheme("My train, 7.40"));
+        assert_eq!(in_force(&fixture, "thinkpad").as_deref(), Some("Laptop"));
+        fixture.click(delete_scheme("Laptop"));
+        assert_eq!(in_force(&fixture, "desktop").as_deref(), Some("Laptop"));
+        assert_eq!(in_force(&fixture, "thinkpad"), None);
+    }
+}

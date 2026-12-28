@@ -1087,6 +1087,72 @@ mod differences_in_plain_words {
                 "[away-on-battery]\npassword = 3",
                 "Password needed after 3 minutes on battery",
             ),
+            ("", "[screen-saver]\nshows = \"none\"", "Screen saver: none"),
+            (
+                "",
+                "[screen-saver]\nshows = \"blue\"",
+                "Screen saver: Plain blue",
+            ),
+            (
+                "",
+                "[screen-saver]\nphotos = \"~/Pictures/Norway\"",
+                "Photos of the screen saver: ~/Pictures/Norway",
+            ),
+            (
+                "",
+                "[screen-saver]\nnext-photo = 30",
+                "Next photo after 30 seconds",
+            ),
+            (
+                "",
+                "[screen-saver]\nrandom = true",
+                "Photos in random order: on",
+            ),
+            (
+                "",
+                "[power]\nlid = \"nothing\"",
+                "Lid closed: nothing happens",
+            ),
+            (
+                "",
+                "[power-on-battery]\nlid = \"shut-down\"",
+                "Lid closed on battery: shut down",
+            ),
+            (
+                "",
+                "[power]\npower-button = \"sleep\"",
+                "Power button: sleep",
+            ),
+            (
+                "",
+                "[power]\nlow-battery = 20",
+                "Warning about a low battery: at 20%",
+            ),
+            (
+                "",
+                "[power]\nnearly-empty = \"never\"",
+                "Warning about a battery that is nearly empty: never",
+            ),
+            (
+                "",
+                "[power]\nstop-charging-at-80 = true",
+                "Stop charging at 80%: on",
+            ),
+            (
+                "",
+                "[power-on-battery]\nspeed = \"as-needed\"",
+                "Speed on battery: as needed",
+            ),
+            (
+                "",
+                "[power-on-battery]\ndarker = false",
+                "Darker display on battery: off",
+            ),
+            (
+                "",
+                "[power-schemes.Train]\nplugged-in = { displays-off = 5, sleep = 5, speed = \"full\" }\non-battery = { displays-off = 5, sleep = 5, speed = \"full\" }",
+                "Power scheme Train saved",
+            ),
             ("", "[night-light]\nwarmth = 3000", "Night light: 3000 K"),
             ("", "[night-light]\nwarmth = 4000", "Night light: 4000 K"),
             (
@@ -1299,6 +1365,10 @@ mod differences_in_plain_words {
     fn each_difference_belongs_to_a_setting() {
         for rest in [
             "[appearance]\nwallpaper = { file = \"assets/a.png\" }",
+            "[screen-saver]\nshows = \"village\"\nphotos = \"~/a\"\nnext-photo = 7\nfolders-below = false\nrandom = true",
+            "[power]\nlid = \"lock\"\nspeed = \"full\"\npower-button = \"lock\"\nmoon-key = \"ask\"\nlow-battery = 1\nwhen-low = \"sleep\"\nnearly-empty = 1\nwhen-nearly-empty = \"nothing\"\nstop-charging-at-80 = true",
+            "[power-on-battery]\nlid = \"lock\"\nspeed = \"full\"\ndarker = false",
+            "[power-schemes.\"a.b\"]\nplugged-in = { displays-off = 5, sleep = 5, speed = \"full\" }\non-battery = { displays-off = 5, sleep = 5, speed = \"full\" }",
             "[night-light]\non = true\nwarmth = 3000\nfrom = \"21:00\"\nto = \"06:00\"",
             "[software]\napps = [\"kdePackages.kate\"]",
             "[services]\nprinting = true\nremote-sign-in = true",

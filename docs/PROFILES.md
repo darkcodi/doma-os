@@ -119,7 +119,9 @@ A setting that declares no scope can't be exported.
 
 | Setting | Scope | Storage | Activation |
 | --- | --- | --- | --- |
-| Keyboard shortcuts, night light, wallpaper, folders in the Start menu, which app opens a file, what happens when nobody is there | `system` | `profile` | `live` |
+| Keyboard shortcuts, night light, wallpaper, folders in the Start menu, which app opens a file, when the picture comes and the password is needed, the screen saver | `system` | `profile` | `live` |
+| When the displays switch off and the computer sleeps, lid, power button, speed and battery | `host` | `profile` | `live` |
+| Which photos the screen saver shows, power schemes of your own | `private` | `profile` | `live` |
 | Apps, services | `system` | `profile` | `rebuild` |
 | Kernel | `system` | `profile` | `reboot` |
 | Folders to keep | `system` | `profile` | `live` |
@@ -252,7 +254,7 @@ Four things happen by themselves if nobody touches the computer. Each time is a 
 
 ```toml
 [away]                      # While the computer is plugged in
-picture = 5                 # A picture covers the displays. The first movement or key takes it away
+picture = 5                 # The screen saver covers the displays. The first movement or key takes it away
 password = 10               # From here on, nobody gets in without the password
 displays-off = 15
 sleep = "never"
@@ -260,19 +262,78 @@ sleep = "never"
 [away-on-battery]           # While it isn't
 picture = 5
 password = 10
-displays-off = 15
-sleep = 30
+displays-off = 10
+sleep = 20
 ```
 
 These are the values that count if the profile says nothing. A computer without a battery only uses `[away]`. In `hosts/laptop/doma.toml`, the same lines count for that computer alone.
 
 - **They come in any order.** With `password = 5` and `picture = 10`, the session locks first, and the picture comes over the locked screen.
 - **A change counts at once,** also in the middle, and so does plugging in or out. If something is late by then, it happens right away. What has happened already stays until somebody touches the computer.
-- **`password = "never"` doesn't lock by itself.** `Super+L` still does, and the computer always locks before it sleeps. To lock later or never is a [sensitive setting](SECURITY.md#sensitive-settings): another program can't do that without a question, and a profile from somebody else shows it first.
+- **`password = "never"` turns the password off.** Then nothing locks by itself, and waking up doesn't ask for it either, whatever has put the computer to sleep. `Super+L`, **Lock** and **Lock now** still lock. If it is only turned off for one of the two sections, a computer with a battery still locks before it sleeps, because nobody knows where it is opened again. To lock later or never is a [sensitive setting](SECURITY.md#sensitive-settings): another program can't do that without a question, and a profile from somebody else shows it first.
 - **A video, a game or a shared window holds all of it up,** and music or a download only the sleep. [Architecture](ARCHITECTURE.md#when-nobody-is-there) says how Doma knows. After the end, the minutes count from there.
 - **Without a profile nothing happens by itself,** such as while Doma is being installed.
 
-Until Control Panel has a page for it, the command changes them: `doma profile set away.displays-off 20`, `doma profile set --here away-on-battery.sleep never`. ([Proposed](DECISIONS.md#filled-in-by-these-docs): the names of the keys)
+Display Properties and Power Options change them, and so does the command: `doma profile set --here away.displays-off 20`. The times for the displays and for sleeping belong to one computer each, and the other two are the same on all of them unless you say otherwise. ([Proposed](DECISIONS.md#filled-in-by-these-docs): the names of the keys)
+
+### The screen saver
+
+What the picture shows:
+
+```toml
+[screen-saver]
+shows = "doma-street"       # Doma at night. Or "village", "lighthouse", "blue", "photos", "none"
+photos = "~/Pictures/Norway"
+next-photo = 60             # Seconds, from 5 to 86400
+folders-below = true
+random = false
+```
+
+- **Everything from `photos` on is only for `shows = "photos"`.** It is one picture, or a folder with pictures. Which one it is stays private: it is never shared, and a profile from somebody else can't show your photos.
+- **If the photos are missing,** the street at night shows instead. The same if nobody can read this setting. The lock never depends on it.
+- **With `"none"`,** nothing covers the displays before the password is needed, whatever `picture` says. The dialog for the password then stands on plain blue.
+- **A photo changes together with the clock** if you leave it at 60 seconds. A shorter time wakes the computer more often, but only while the displays are on.
+
+## Power
+
+What the lid and the keys do, how fast the computer is, and what happens when the battery runs out:
+
+```toml
+[power]                     # While the computer is plugged in, and for what is the same anyway
+lid = "sleep"               # Or "lock", "shut-down", "nothing"
+speed = "as-needed"         # Or "save-power", "full"
+power-button = "ask"        # Or "sleep", "lock", "shut-down", "nothing"
+moon-key = "sleep"          # The same
+low-battery = 10            # Percent, up to 50, or "never". A balloon says so
+when-low = "nothing"        # Or "sleep", "shut-down"
+nearly-empty = 5            # Percent, up to 20, or "never". A question in front of everything
+when-nearly-empty = "sleep" # The same as for when-low, one minute later
+stop-charging-at-80 = false # Batteries that are rarely full last for more years
+
+[power-on-battery]          # While it isn't plugged in
+lid = "sleep"
+speed = "save-power"
+darker = true               # The display is a little darker than you have set it
+```
+
+These are the values that count if the profile says nothing. **All of them belong to one computer,** because a desktop has no lid. With several computers, each has its own in `hosts/<name>/doma.toml`, `doma profile set` needs `--here` or `--only`, and they are never shared. What a computer doesn't have, such as a lid, a battery or a full speed, is ignored there.
+
+- **`lid = "nothing"` leaves the computer on in a bag,** where it gets hot. With another display plugged in, the lid never puts the computer to sleep.
+- **At 2%, the computer turns itself off,** whatever you have chosen. The system below Doma does that.
+- **`lock` always asks for the password,** also if it is turned off otherwise.
+
+### Power schemes
+
+A scheme is a name for six values: when the displays switch off, when the computer sleeps, and how fast it is, each plugged in and on battery. Doma has *Laptop*, which are the first values, *Desk*, *Presentation* and *Battery saver*. Yours are in the profile, for all your computers, and are never shared:
+
+```toml
+[power-schemes]
+"My train" = { plugged-in = { displays-off = 15, sleep = "never", speed = "as-needed" }, on-battery = { displays-off = 2, sleep = 10, speed = "save-power" } }
+```
+
+**A scheme is never in force itself.** Choosing one writes its values to `away`, `away-on-battery`, `power` and `power-on-battery`, and those count. Power Options shows the name of the scheme whose values they are. So the name and what really happens can't contradict each other. One of yours with the name of a scheme that Doma has takes its place, and deleting it brings the first one back.
+
+([Proposed](DECISIONS.md#filled-in-by-these-docs): the names of the keys, and the values of the other three schemes)
 
 ## Files in your repository
 

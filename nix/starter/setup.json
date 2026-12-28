@@ -7,10 +7,10 @@
     "sleep": "never"
   },
   "away-on-battery": {
-    "displays-off": 15,
+    "displays-off": 10,
     "password": 10,
     "picture": 5,
-    "sleep": 30
+    "sleep": 20
   },
   "build": "0.2.1",
   "changes": {
@@ -54,7 +54,30 @@
     "caches": []
   },
   "open-with": {},
+  "power": {
+    "lid": "sleep",
+    "low-battery": 10,
+    "moon-key": "sleep",
+    "nearly-empty": 5,
+    "power-button": "ask",
+    "speed": "as-needed",
+    "stop-charging-at-80": false,
+    "when-low": "nothing",
+    "when-nearly-empty": "sleep"
+  },
+  "power-on-battery": {
+    "darker": true,
+    "lid": "sleep",
+    "speed": "save-power"
+  },
+  "power-schemes": {},
   "schema": 1,
+  "screen-saver": {
+    "folders-below": true,
+    "next-photo": 60,
+    "random": false,
+    "shows": "doma-street"
+  },
   "services": {
     "bluetooth": true,
     "printing": false,

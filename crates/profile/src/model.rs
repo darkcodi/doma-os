@@ -25,6 +25,16 @@ pub struct Setup {
     #[serde(default)]
     pub away_on_battery: AwayOnBattery,
     #[serde(default)]
+    pub screen_saver: ScreenSaver,
+    #[serde(default)]
+    pub power: Power,
+    #[serde(default)]
+    pub power_on_battery: PowerOnBattery,
+    /// Named sets of times and speeds of the owner, see [`schemes`](crate::schemes). One with the name of a scheme that comes with
+    /// Doma takes its place.
+    #[serde(default)]
+    pub power_schemes: BTreeMap<String, PowerScheme>,
+    #[serde(default)]
     pub software: Software,
     /// Where an app is in the Start menu, by the ID of its desktop file: `Work/Drawing`, or empty for no folder. Doma sorts
     /// the others.
@@ -173,8 +183,8 @@ impl Default for AwayOnBattery {
         AwayOnBattery {
             picture: Minutes::After(5),
             password: Minutes::After(10),
-            displays_off: Minutes::After(15),
-            sleep: Minutes::After(30),
+            displays_off: Minutes::After(10),
+            sleep: Minutes::After(20),
         }
     }
 }
@@ -209,6 +219,245 @@ impl TryFrom<serde_json::Value> for Minutes {
             )),
         }
     }
+}
+
+/// `10`, or `"never"`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(into = "serde_json::Value", try_from = "serde_json::Value")]
+pub enum Percent {
+    At(u8),
+    Never,
+}
+
+impl From<Percent> for serde_json::Value {
+    fn from(percent: Percent) -> Self {
+        match percent {
+            Percent::At(percent) => percent.into(),
+            Percent::Never => "never".into(),
+        }
+    }
+}
+
+impl TryFrom<serde_json::Value> for Percent {
+    type Error = String;
+
+    fn try_from(value: serde_json::Value) -> Result<Self, String> {
+        let number = value.as_u64().filter(|percent| (1..=100).contains(percent));
+        match number.and_then(|percent| percent.try_into().ok()) {
+            Some(percent) => Ok(Percent::At(percent)),
+            None if value == "never" => Ok(Percent::Never),
+            None => Err(format!("{value} is neither a percentage nor \"never\"")),
+        }
+    }
+}
+
+/// What covers the displays when nobody is there. When it comes is in [`Away`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields, default)]
+pub struct ScreenSaver {
+    pub shows: Scene,
+    /// A picture, or a folder with pictures, that starts with `~/`. Only for [`Scene::Photos`]. If it is missing, gone or has
+    /// no pictures in it, the first scene shows.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub photos: Option<String>,
+    /// After how many seconds another photo comes.
+    pub next_photo: u32,
+    /// Also the photos in the folders inside of that folder.
+    pub folders_below: bool,
+    pub random: bool,
+}
+
+impl Default for ScreenSaver {
+    fn default() -> Self {
+        ScreenSaver {
+            shows: Scene::default(),
+            photos: None,
+            // Together with the clock, so that nothing wakes up more often than it does anyway.
+            next_photo: 60,
+            folders_below: true,
+            random: false,
+        }
+    }
+}
+
+/// What the screen saver shows. [`Scene::title`] is its name for people.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Scene {
+    /// A street at night, with lights in the windows.
+    #[default]
+    DomaStreet,
+    Village,
+    Lighthouse,
+    /// The blue of the desktop, and what time it is.
+    Blue,
+    Photos,
+    /// Nothing comes when nobody is there. The dialog for the password then stands on plain blue.
+    None,
+}
+
+impl Scene {
+    /// In the order of the list in Display Properties.
+    pub const ALL: [Scene; 6] = [
+        Scene::None,
+        Scene::DomaStreet,
+        Scene::Village,
+        Scene::Lighthouse,
+        Scene::Photos,
+        Scene::Blue,
+    ];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Scene::DomaStreet => "Doma at night",
+            Scene::Village => "Village",
+            Scene::Lighthouse => "Lighthouse",
+            Scene::Blue => "Plain blue",
+            Scene::Photos => "My photos",
+            Scene::None => "None",
+        }
+    }
+}
+
+/// What the buttons do, what happens when the battery runs out, and how fast the computer is while it is plugged in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields, default)]
+pub struct Power {
+    /// Never [`PowerAction::Ask`]: nobody sees a question behind a closed lid.
+    pub lid: PowerAction,
+    pub speed: Speed,
+    pub power_button: PowerAction,
+    pub moon_key: PowerAction,
+    /// A balloon says that the battery is low.
+    pub low_battery: Percent,
+    /// [`PowerAction::Nothing`], [`PowerAction::Sleep`] or [`PowerAction::ShutDown`], as in `when_nearly_empty`.
+    pub when_low: PowerAction,
+    /// A question in front of everything, and a minute later `when_nearly_empty`.
+    pub nearly_empty: Percent,
+    pub when_nearly_empty: PowerAction,
+    pub stop_charging_at_80: bool,
+}
+
+impl Default for Power {
+    fn default() -> Self {
+        Power {
+            lid: PowerAction::Sleep,
+            speed: Speed::AsNeeded,
+            power_button: PowerAction::Ask,
+            moon_key: PowerAction::Sleep,
+            low_battery: Percent::At(10),
+            when_low: PowerAction::Nothing,
+            nearly_empty: Percent::At(5),
+            when_nearly_empty: PowerAction::Sleep,
+            // Whoever leaves the house with it would miss a fifth, and wouldn't know why.
+            stop_charging_at_80: false,
+        }
+    }
+}
+
+/// What is different from [`Power`] while the computer isn't plugged in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields, default)]
+pub struct PowerOnBattery {
+    pub lid: PowerAction,
+    pub speed: Speed,
+    /// The display is a little darker than somebody has set it.
+    pub darker: bool,
+}
+
+impl Default for PowerOnBattery {
+    fn default() -> Self {
+        PowerOnBattery {
+            lid: PowerAction::Sleep,
+            speed: Speed::SavePower,
+            darker: true,
+        }
+    }
+}
+
+/// What a button, the lid or an empty battery leads to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PowerAction {
+    /// A box with everything to choose from.
+    Ask,
+    Sleep,
+    /// Asks for the password from now on, also if it is turned off otherwise.
+    Lock,
+    ShutDown,
+    Nothing,
+}
+
+impl PowerAction {
+    /// For the power button and the key with the moon.
+    pub const OF_BUTTONS: [PowerAction; 5] = [
+        PowerAction::Ask,
+        PowerAction::Sleep,
+        PowerAction::Lock,
+        PowerAction::ShutDown,
+        PowerAction::Nothing,
+    ];
+    pub const OF_LID: [PowerAction; 4] = [
+        PowerAction::Sleep,
+        PowerAction::Lock,
+        PowerAction::ShutDown,
+        PowerAction::Nothing,
+    ];
+    pub const OF_BATTERY: [PowerAction; 3] = [
+        PowerAction::Nothing,
+        PowerAction::Sleep,
+        PowerAction::ShutDown,
+    ];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            PowerAction::Ask => "Ask me what to do",
+            PowerAction::Sleep => "Sleep",
+            PowerAction::Lock => "Lock",
+            PowerAction::ShutDown => "Shut down",
+            PowerAction::Nothing => "Do nothing",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Speed {
+    /// Fast when there is something to do.
+    AsNeeded,
+    /// Big jobs take longer.
+    SavePower,
+    /// Not every computer has it.
+    Full,
+}
+
+impl Speed {
+    pub const ALL: [Speed; 3] = [Speed::AsNeeded, Speed::SavePower, Speed::Full];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Speed::AsNeeded => "As needed",
+            Speed::SavePower => "Save power",
+            Speed::Full => "Full speed",
+        }
+    }
+}
+
+/// A named set of the values that Power Schemes shows. **It is never in force itself:** choosing one writes its values to
+/// `away`, `away-on-battery`, `power` and `power-on-battery`. So nothing can say something else than what counts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+pub struct PowerScheme {
+    pub plugged_in: SchemeValues,
+    pub on_battery: SchemeValues,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+pub struct SchemeValues {
+    pub displays_off: Minutes,
+    pub sleep: Minutes,
+    pub speed: Speed,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]

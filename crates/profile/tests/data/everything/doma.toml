@@ -24,6 +24,33 @@ password = 2
 displays-off = 5
 sleep = 15
 
+[screen-saver]
+shows = "photos"
+photos = "~/Pictures/Norway"
+next-photo = 30
+folders-below = false
+random = true
+
+[power]
+lid = "lock"
+speed = "full"
+power-button = "sleep"
+moon-key = "nothing"
+low-battery = 20
+when-low = "sleep"
+nearly-empty = "never"
+when-nearly-empty = "shut-down"
+stop-charging-at-80 = true
+
+[power-on-battery]
+lid = "shut-down"
+speed = "as-needed"
+darker = false
+
+[power-schemes.Train]
+plugged-in = { displays-off = 5, sleep = "never", speed = "as-needed" }
+on-battery = { displays-off = 2, sleep = 10, speed = "save-power" }
+
 [software]
 apps = [
   "firefox",

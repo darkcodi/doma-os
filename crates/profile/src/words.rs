@@ -5,8 +5,8 @@
 
 use crate::{
     Activation, ActsByItself, Difference, FileRule, Fit, FolderState, Format, Kernel, Minutes,
-    Problems, Profile, Schema, Setup, Shortcut, Wallpaper, acts_by_itself, check_folder, file_rule,
-    folder_state, from_doma, setting_for,
+    Percent, PowerAction, Problems, Profile, Schema, Setup, Shortcut, Wallpaper, acts_by_itself,
+    check_folder, file_rule, folder_state, from_doma, setting_for,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -688,6 +688,164 @@ fn looks(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
     let (was, is) = (before.displays_off, now.displays_off);
     on_battery("away-on-battery.displays-off", DISPLAYS_OFF, was, is);
     on_battery("away-on-battery.sleep", SLEEP, before.sleep, now.sleep);
+    screen_saver(old, new, out);
+    power(old, new, out);
+}
+
+fn screen_saver(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
+    let (before, now) = (&old.screen_saver, &new.screen_saver);
+    let mut said = |differs: bool, key: &str, what: &str, link: &'static str, value: String| {
+        if differs {
+            let key = format!("screen-saver.{key}");
+            out.push(Said::new(key, rank::LOOK, what).then(link, value));
+        }
+    };
+    let shows = match now.shows {
+        crate::Scene::None => "none".into(),
+        scene => scene.title().into(),
+    };
+    said(
+        before.shows != now.shows,
+        "shows",
+        "Screen saver",
+        ": ",
+        shows,
+    );
+    let photos = now.photos.as_deref().map_or("none".into(), plain);
+    let what = "Photos of the screen saver";
+    said(before.photos != now.photos, "photos", what, ": ", photos);
+    let differs = before.next_photo != now.next_photo;
+    let seconds = format!("{} seconds", now.next_photo);
+    said(differs, "next-photo", "Next photo after", " ", seconds);
+    let differs = before.folders_below != now.folders_below;
+    let value = on_or_off(now.folders_below).into();
+    said(
+        differs,
+        "folders-below",
+        "Photos in the folders below",
+        ": ",
+        value,
+    );
+    let value = on_or_off(now.random).into();
+    said(
+        before.random != now.random,
+        "random",
+        "Photos in random order",
+        ": ",
+        value,
+    );
+}
+
+fn power(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
+    let mut said = |differs: bool, key: &str, what: &str, value: String| {
+        if differs {
+            out.push(Said::new(key, rank::SYSTEM, what).then(": ", value));
+        }
+    };
+    let does = |action: PowerAction| match action {
+        PowerAction::Ask => "asks what to do".to_owned(),
+        PowerAction::Nothing => "nothing happens".into(),
+        action => action.title().to_lowercase(),
+    };
+    let at = |percent: Percent| match percent {
+        Percent::At(percent) => format!("at {percent}%"),
+        Percent::Never => "never".into(),
+    };
+    let quick = |speed: crate::Speed| speed.title().to_lowercase();
+
+    let (before, now) = (&old.power, &new.power);
+    said(
+        before.lid != now.lid,
+        "power.lid",
+        "Lid closed",
+        does(now.lid),
+    );
+    said(
+        before.speed != now.speed,
+        "power.speed",
+        "Speed",
+        quick(now.speed),
+    );
+    let differs = before.power_button != now.power_button;
+    said(
+        differs,
+        "power.power-button",
+        "Power button",
+        does(now.power_button),
+    );
+    let differs = before.moon_key != now.moon_key;
+    said(
+        differs,
+        "power.moon-key",
+        "Key with the moon",
+        does(now.moon_key),
+    );
+    let differs = before.low_battery != now.low_battery;
+    said(
+        differs,
+        "power.low-battery",
+        "Warning about a low battery",
+        at(now.low_battery),
+    );
+    let differs = before.when_low != now.when_low;
+    said(differs, "power.when-low", "Battery low", does(now.when_low));
+    let differs = before.nearly_empty != now.nearly_empty;
+    let what = "Warning about a battery that is nearly empty";
+    said(differs, "power.nearly-empty", what, at(now.nearly_empty));
+    let differs = before.when_nearly_empty != now.when_nearly_empty;
+    let key = "power.when-nearly-empty";
+    said(
+        differs,
+        key,
+        "Battery nearly empty",
+        does(now.when_nearly_empty),
+    );
+    let differs = before.stop_charging_at_80 != now.stop_charging_at_80;
+    let value = on_or_off(now.stop_charging_at_80).into();
+    said(
+        differs,
+        "power.stop-charging-at-80",
+        "Stop charging at 80%",
+        value,
+    );
+
+    let (before, now) = (&old.power_on_battery, &new.power_on_battery);
+    let differs = before.lid != now.lid;
+    said(
+        differs,
+        "power-on-battery.lid",
+        "Lid closed on battery",
+        does(now.lid),
+    );
+    let differs = before.speed != now.speed;
+    said(
+        differs,
+        "power-on-battery.speed",
+        "Speed on battery",
+        quick(now.speed),
+    );
+    let differs = before.darker != now.darker;
+    let value = on_or_off(now.darker).into();
+    said(
+        differs,
+        "power-on-battery.darker",
+        "Darker display on battery",
+        value,
+    );
+
+    let (before, now) = (&old.power_schemes, &new.power_schemes);
+    let names: BTreeSet<&String> = before.keys().chain(now.keys()).collect();
+    for name in names {
+        let what = match (before.get(name), now.get(name)) {
+            (None, Some(_)) => "saved",
+            (Some(_), None) => "deleted",
+            (before, now) if before != now => "changed",
+            _ => continue,
+        };
+        let key = format!("power-schemes.{name}");
+        let text = format!("Power scheme {} {what}", plain(name));
+        out.push(Said::new(key, rank::SYSTEM, text));
+    }
 }
 
 /// The four things that happen when nobody is there.
