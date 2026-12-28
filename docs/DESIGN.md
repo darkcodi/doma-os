@@ -683,7 +683,7 @@ System Properties says what this computer is and what runs on it. It is a sheet 
 | Updates | [Where Doma comes from](INSTALLER.md#where-doma-comes-from), and what is newer |
 | Advanced | A group with a button each. **Your profile** has the version that runs, with its commit, and **History…**. **Startup and Recovery** says how to start an [earlier version](#before-the-start) and what the [recovery key](SECURITY.md#secrets) is for, and **Recovery key…** leads to where it is made or typed in. **Problems** has **Event Viewer…** |
 
-A line that nobody knows anything for isn't there. All of this is read once, when the window opens.
+A line that nobody knows anything for isn't there. All of this is read once, when the window opens. Search finds the tab Advanced as *Startup and Recovery*, and also by *boot*, *restore* and *earlier version*.
 
 ### Device Manager
 

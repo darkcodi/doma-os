@@ -4,7 +4,7 @@
 //! [`Effect`]. An answer may come late, more than once or never: apps, windows and settings are here already and show at
 //! once, and files join them when they come.
 
-use crate::apps::{App, Apps, Picture};
+use crate::apps::{App, Apps, Picture, TABS};
 use crate::files::{Found, Hit};
 use crate::learn::Learned;
 use crate::rank::{Fit, Kind, Query, file_points};
@@ -568,13 +568,15 @@ impl Model {
         self.close(effects);
         effects.push(match row.act {
             Act::Open { app, files } => Effect::Open {
-                app,
-                files,
                 // What would be missing is the app that shows it.
                 name: match row.kind {
-                    Kind::Setting => CONTROL_PANEL.into(),
+                    Kind::Setting if app == "settings" => CONTROL_PANEL.into(),
+                    // A tab of another window, and its name is beside it.
+                    Kind::Setting => row.detail,
                     _ => row.name,
                 },
+                app,
+                files,
             },
             Act::Show(window) => Effect::ShowWindow(window),
             Act::Run(window, command) => Effect::RunCommand { window, command },
@@ -633,6 +635,7 @@ impl Model {
         self.find_apps(&mut rows);
         self.find_windows(&mut rows);
         self.find_settings(&mut rows);
+        self.find_tabs(&mut rows);
         self.find_commands(&mut rows);
         let points = self.learned.points(&self.query, self.now);
         for row in &mut rows {
@@ -732,6 +735,32 @@ impl Model {
                     files: vec![place.address()],
                 },
                 key: Some(format!("setting:{}/{}", place.page, place.place)),
+                points: Kind::Setting.points() + fit.points(),
+            });
+        }
+    }
+
+    /// Tabs of other windows than Control Panel.
+    fn find_tabs(&self, rows: &mut Vec<Row>) {
+        for tab in TABS {
+            let Some(app) = self.apps.find(tab.app) else {
+                continue;
+            };
+            let Some(fit) = self.fit(tab.name, &app.name, tab.words, true) else {
+                continue;
+            };
+            rows.push(Row {
+                kind: Kind::Setting,
+                picture: app.picture.clone(),
+                name: tab.name.into(),
+                marks: self.query.marks(tab.name),
+                detail: app.name.clone(),
+                temporary: false,
+                act: Act::Open {
+                    app: tab.app.into(),
+                    files: vec![tab.address.into()],
+                },
+                key: Some(format!("setting:{}", tab.address)),
                 points: Kind::Setting.points() + fit.points(),
             });
         }

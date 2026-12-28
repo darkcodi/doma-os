@@ -31,6 +31,30 @@ pub struct App {
     pub hidden: bool,
 }
 
+/// A tab of one of the windows of Doma's own apps that is found by itself. Those of Control Panel are in `doma_settings::places`.
+pub struct Tab {
+    pub app: &'static str,
+    pub address: &'static str,
+    pub name: &'static str,
+    pub words: &'static [&'static str],
+}
+
+pub const TABS: &[Tab] = &[Tab {
+    app: "about",
+    address: "doma:system/advanced",
+    name: "Startup and Recovery",
+    words: &[
+        "startup",
+        "boot",
+        "boot menu",
+        "recovery",
+        "restore",
+        "earlier version",
+        "previous version",
+        "advanced",
+    ],
+}];
+
 /// Doma's own apps: short name, name, picture and other words.
 const OWN: &[(&str, &str, &str, &[&str])] = &[
     (

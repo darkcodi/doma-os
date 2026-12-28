@@ -102,6 +102,30 @@ fn every_kind_of_thing_opens_in_its_own_way() {
 }
 
 #[test]
+fn a_tab_of_system_properties_is_found_by_what_it_is_for() {
+    let mut desktop = Desktop::new();
+    let row = "Startup and Recovery | System Properties | Control Panel";
+    for typed in [
+        "startup",
+        "recovery",
+        "boot",
+        "earlier version",
+        "startup and recovery",
+    ] {
+        desktop.search_for(typed);
+        assert!(
+            desktop.rows().contains(&row.to_string()),
+            "{typed}: {:?}",
+            desktop.rows()
+        );
+    }
+    desktop.search_for("startup and");
+    desktop.press("Return");
+    let effect = opened("about", &["doma:system/advanced"], "System Properties");
+    assert_eq!(desktop.done, [effect]);
+}
+
+#[test]
 fn an_app_that_isnt_installed_is_never_mentioned() {
     let mut desktop = Desktop::new();
     for typed in ["inkscape", "inksc", "vlc", "libreoffice", "vector drawing"] {
