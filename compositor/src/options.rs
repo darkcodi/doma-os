@@ -109,6 +109,16 @@ impl Keyboard {
         }
     }
 
+    /// The same with these layouts.
+    pub(crate) fn with_layouts(&self, layouts: &[(&str, &str)]) -> Keyboard {
+        let (codes, variants): (Vec<&str>, Vec<&str>) = layouts.iter().copied().unzip();
+        Keyboard {
+            layout: codes.join(","),
+            variant: variants.join(","),
+            ..self.clone()
+        }
+    }
+
     /// Each layout with its variant, in order.
     pub(crate) fn layouts(&self) -> Vec<(&str, &str)> {
         let mut variants = self.variant.split(',');

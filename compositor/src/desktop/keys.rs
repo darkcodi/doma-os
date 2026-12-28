@@ -20,6 +20,7 @@ impl State {
             self.desktop.layouts = now;
             let line = self.describe_layouts();
             self.desktop.lines.tell(Topic::Keyboard, &line);
+            self.save_soon();
         }
     }
 
@@ -28,6 +29,20 @@ impl State {
         ToProgram::Keyboard {
             layouts: names,
             current,
+        }
+    }
+
+    /// The name of the one in use, for the compositor after this one.
+    pub(super) fn layout_name(&self) -> Option<&str> {
+        let Layouts { names, current } = &self.desktop.layouts;
+        names.get(*current as usize).map(String::as_str)
+    }
+
+    /// Goes on with the layout that was in use before the desktop was replaced. Whoever is typing a password doesn't notice that.
+    pub(super) fn go_on_with_layout(&mut self, name: &str) {
+        let names = &self.desktop.layouts.names;
+        if let Some(at) = names.iter().position(|known| known == name) {
+            self.set_layout(at as u32);
         }
     }
 

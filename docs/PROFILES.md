@@ -410,7 +410,7 @@ formats = "de_DE.UTF-8"     # How numbers, times, dates, money and paper look. W
 keyboard = "us,de(nodeadkeys)"
 ```
 
-- **The first layout is the one for the passphrase of the disk** and for signing in. The desktop follows a change at once. The unlock screen is a part of the system, so it needs an activation in [Your changes](DESIGN.md#your-changes) and a restart. A layout without Latin letters, such as Greek, can't type every passphrase, and Keyboard Properties says so.
+- **The first layout is the one for the passphrase of the disk** and for signing in. The desktop follows a change at once. The unlock screen is a part of the system, so it needs an activation in [Your changes](DESIGN.md#your-changes) and a restart. A layout without Latin letters, such as Greek, can't type every passphrase, and Keyboard Properties says so. If none of the layouts has Latin letters, English (US) is there behind them. One that nobody knows is left out at the start, and the others count.
 - **The codes are those of xkeyboard-config,** with a variant in parentheses. Keyboard Properties has the whole list by name.
 - **`language` and `formats` need an activation,** and apps have them when they are started again.
 

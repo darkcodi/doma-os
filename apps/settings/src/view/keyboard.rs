@@ -184,6 +184,10 @@ fn layouts(page: &Keyboard, desk: &Desk, cx: &ViewCx) -> View {
     ])
     .gap(6.0);
     let (sign, words) = match page.first_without_latin(desk) {
+        Some(name) if page.has_no_latin(desk) => (
+            "warning",
+            format!("{name} has no Latin letters, so English (US) is there, too, for passwords. The passphrase of the disk is typed with {name} after an activation and a restart."),
+        ),
         Some(name) => (
             "warning",
             format!("{name} has no Latin letters. If the passphrase of the disk has some, you can't type it after an activation and a restart."),

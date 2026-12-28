@@ -194,6 +194,13 @@ impl Keyboard {
         (!keys.has_latin()).then(|| self.name(&first)).flatten()
     }
 
+    /// None of them has Latin letters. The compositor adds the American one then, because a password couldn't be typed otherwise.
+    pub fn has_no_latin(&self, desk: &Desk) -> bool {
+        let layouts = self.layouts(desk);
+        let lacks = |layout: &Layout| Keys::of(layout).is_some_and(|keys| !keys.has_latin());
+        !layouts.is_empty() && layouts.iter().all(lacks)
+    }
+
     pub fn chosen(&self, desk: &Desk) -> Option<usize> {
         let count = self.layouts(desk).len();
         (count > 0).then(|| self.row.min(count - 1))

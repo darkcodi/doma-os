@@ -132,6 +132,8 @@ fn the_window_warns_about_a_first_layout_without_latin_letters() {
     assert!(about(&screen).starts_with("Greek has no Latin letters."));
     screen.pictures("keyboard-greek-first");
     assert!(screen.has_line("keyboard = \"gr,us,de(nodeadkeys),fr\""));
+    let screen = layouts("[system]\nkeyboard = \"gr\"");
+    assert!(about(&screen).contains("so English (US) is there, too, for passwords."));
 }
 
 #[test]

@@ -3,7 +3,7 @@
 //! | File in `--state` | Holds | Read |
 //! | --- | --- | --- |
 //! | `places.json` | Where the windows of an app were last, by app and key | Always |
-//! | `windows.json` | All windows and how they are | By a compositor of the same session |
+//! | `windows.json` | All windows and how they are, and the keyboard layout in use | By a compositor of the same session |
 //!
 //! After a sign-in, nobody comes back for the windows of yesterday, so they are only taken over within one session. The process
 //! that started both compositors tells which one it is.
@@ -161,10 +161,13 @@ pub(super) fn start(state: &mut State, folder: Option<PathBuf>) {
     }
     let session = session();
     let places: SavedPlaces = read(&folder.join(PLACES)).unwrap_or_default();
-    let windows = read::<Value>(&folder.join(WINDOWS))
+    let saved = read::<Value>(&folder.join(WINDOWS))
         // A version that doesn't write the session wrote it for this one, as far as anybody knows.
-        .filter(|saved| saved.get("session").is_none_or(|of| *of == *session))
-        .and_then(|saved| serde_json::from_value::<SavedWindows>(saved).ok());
+        .filter(|saved| saved.get("session").is_none_or(|of| *of == *session));
+    let layout = saved
+        .as_ref()
+        .and_then(|saved| saved.get("layout")?.as_str().map(str::to_owned));
+    let windows = saved.and_then(|saved| serde_json::from_value::<SavedWindows>(saved).ok());
     let mut wm = windows.map_or_else(Wm::new, Wm::restore);
     wm.restore_places(places);
     wm.set_frames(state.decor.frames());
@@ -187,6 +190,9 @@ pub(super) fn start(state: &mut State, folder: Option<PathBuf>) {
         session,
         ..Saved::default()
     };
+    if let Some(layout) = layout {
+        state.go_on_with_layout(&layout);
+    }
 }
 
 /// Adds the windows that were there before and aren't any more, each between the same ones as then.
@@ -259,6 +265,7 @@ impl State {
         };
         let mut windows = serde_json::to_value(windows).unwrap_or_default();
         windows["session"] = self.desktop.saved.session.clone().into();
+        windows["layout"] = self.layout_name().into();
         let places = self.windows.wm.save_places();
         [
             (WINDOWS, serde_json::to_vec_pretty(&windows)),

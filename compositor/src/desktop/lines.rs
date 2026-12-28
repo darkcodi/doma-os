@@ -902,7 +902,7 @@ impl State {
 /// Keyboard and displays.
 impl State {
     /// The one with this number among the layouts that are set. Also for the lock screen, so it works while covered.
-    fn set_layout(&mut self, layout: u32) {
+    pub(super) fn set_layout(&mut self, layout: u32) {
         let keyboard = self.seat.keyboard().clone();
         keyboard.with_xkb_state(self, |mut context| {
             let known = context

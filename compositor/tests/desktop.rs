@@ -3580,6 +3580,37 @@ mod handover {
         (x, y)
     }
 
+    /// Somebody who types with the second one goes on with it, also on the lock screen.
+    #[test]
+    fn the_keyboard_layout_stays_when_the_desktop_is_replaced() {
+        let state = tempfile::tempdir().unwrap();
+        let with = |layouts: &str| {
+            let (folder, layouts) = (state.path().to_owned(), layouts.to_owned());
+            start_with(&["400x300"], |options| {
+                options.state = Some(folder);
+                options.keyboard.layout = layouts;
+            })
+        };
+        let in_use = |session: &Session| {
+            session.call(|state| {
+                let keyboard = state.seat.keyboard().clone();
+                keyboard.with_xkb_state(state, |context| {
+                    let xkb = context.xkb().lock().unwrap();
+                    xkb.layout_name(xkb.active_layout()).to_owned()
+                })
+            })
+        };
+        let session = with("us,de");
+        session.call(|state| state.next_layout());
+        session.stop();
+        let session = with("us,fr,de");
+        assert_eq!(in_use(&session), "German");
+        session.stop();
+        let session = with("us,fr");
+        assert_eq!(in_use(&session), "English (US)");
+        session.stop();
+    }
+
     #[test]
     fn places_outlive_the_session_and_windows_do_not() {
         let state = tempfile::tempdir().unwrap();

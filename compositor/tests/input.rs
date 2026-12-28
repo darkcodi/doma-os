@@ -1399,6 +1399,27 @@ mod layouts {
         assert_eq!(group(&mut app), 0);
     }
 
+    /// A slip in a profile that was written by hand, and one without the letters of most passwords. Nobody may be locked out by that.
+    #[test]
+    fn a_password_can_be_typed_with_whatever_a_profile_says() {
+        let starts_with = |layouts: &str| {
+            let session = Session::with(&["800x600"], |options| {
+                options.keyboard = Keyboard::of(layouts.into(), String::new(), None);
+            });
+            layout_names(&session)
+        };
+        assert_eq!(starts_with("klingon,de,fr"), ["German", "French"]);
+        assert_eq!(starts_with("gr"), ["Greek", "English (US)"]);
+        assert_eq!(starts_with("klingon,ru"), ["Russian", "English (US)"]);
+        assert_eq!(starts_with("gr,ru,ua,il,de").len(), 4);
+        let (session, _app) = start(NextLayout::SuperSpace);
+        let greek = Keyboard::of("gr".into(), String::new(), None);
+        session
+            .call(move |state| state.set_keyboard(&greek))
+            .unwrap();
+        assert_eq!(layout_names(&session), ["Greek", "English (US)"]);
+    }
+
     #[test]
     fn a_single_layout_leaves_the_keys_to_apps() {
         let session = Session::start("800x600");

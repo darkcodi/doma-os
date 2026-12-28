@@ -28,7 +28,7 @@ use smithay::{
     backend::input::{InputTime, Keycode},
     input::{
         Seat as Handle, SeatState,
-        keyboard::{KeyboardHandle, Keysym, LedState, XkbConfig},
+        keyboard::{KeyboardHandle, Keysym, LedState, XkbConfig, xkb},
         pointer::{AxisFrame, PointerHandle},
         touch::TouchHandle,
     },
@@ -223,9 +223,13 @@ impl Seat {
     pub(crate) fn new(display: &DisplayHandle, keyboard: &Keyboard) -> Result<Self, NoSuchLayout> {
         let mut state = SeatState::new();
         let mut handle = state.new_wl_seat(display, "seat0");
-        let mut settings = keyboard.clone();
+        let known = that_exist(keyboard);
+        if known != *keyboard {
+            tracing::error!("{}", NoSuchLayout(keyboard.layout.clone()));
+        }
+        let mut settings = with_latin(&known);
         let keys = handle
-            .add_keyboard(xkb(keyboard), keyboard.delay, keyboard.rate)
+            .add_keyboard(config(&settings), keyboard.delay, keyboard.rate)
             .or_else(|error| {
                 tracing::error!("{}: {error}", NoSuchLayout(keyboard.layout.clone()));
                 settings = Keyboard {
@@ -233,7 +237,7 @@ impl Seat {
                     rate: keyboard.rate,
                     ..Keyboard::default()
                 };
-                handle.add_keyboard(xkb(&settings), keyboard.delay, keyboard.rate)
+                handle.add_keyboard(config(&settings), keyboard.delay, keyboard.rate)
             })
             .map_err(|_| NoSuchLayout(Keyboard::default().layout))?;
         let mut shortcuts = Shortcuts::default();
@@ -319,7 +323,66 @@ impl Seat {
     }
 }
 
-fn xkb(keyboard: &Keyboard) -> XkbConfig<'_> {
+/// The layouts without those that nobody knows. A slip in a profile that was written by hand costs only that one layout: at the
+/// sign-in, a password would have to be typed with a keyboard that its owner never had.
+fn that_exist(settings: &Keyboard) -> Keyboard {
+    if keymap(settings).is_some() {
+        return settings.clone();
+    }
+    let mut layouts = settings.layouts();
+    layouts.retain(|layout| keymap(&settings.with_layouts(&[*layout])).is_some());
+    match layouts.is_empty() {
+        true => settings.clone(),
+        false => settings.with_layouts(&layouts),
+    }
+}
+
+/// Adds the American layout behind the others if none of them has Latin letters. Otherwise nobody could type most passwords, also
+/// on the lock screen, and shortcuts such as `Ctrl+C` would have no key.
+fn with_latin(settings: &Keyboard) -> Keyboard {
+    let mut layouts = settings.layouts();
+    if layouts.contains(&("us", "")) || keymap(settings).is_none_or(|keymap| has_latin(&keymap)) {
+        return settings.clone();
+    }
+    // xkb has no room for more than four.
+    layouts.truncate(3);
+    layouts.push(("us", ""));
+    settings.with_layouts(&layouts)
+}
+
+fn has_latin(keymap: &xkb::Keymap) -> bool {
+    let writes_a = |key, layout| keymap.key_get_syms_by_level(key, layout, 0) == [Keysym::a];
+    (keymap.min_keycode().raw()..=keymap.max_keycode().raw()).any(|key| {
+        let key = Keycode::new(key);
+        (0..keymap.num_layouts_for_key(key)).any(|layout| writes_a(key, layout))
+    })
+}
+
+/// `None` if one of the layouts doesn't exist.
+fn keymap(settings: &Keyboard) -> Option<xkb::Keymap> {
+    let mut context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
+    // Whoever uses the layouts says what is wrong.
+    context.set_log_level(xkb::LogLevel::Critical);
+    let options = settings.options.clone();
+    let Keyboard {
+        rules,
+        model,
+        layout,
+        variant,
+        ..
+    } = settings;
+    xkb::Keymap::new_from_names(
+        &context,
+        rules,
+        model,
+        layout,
+        variant,
+        options,
+        xkb::KEYMAP_COMPILE_NO_FLAGS,
+    )
+}
+
+fn config(keyboard: &Keyboard) -> XkbConfig<'_> {
     XkbConfig {
         rules: &keyboard.rules,
         model: &keyboard.model,
