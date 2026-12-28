@@ -637,7 +637,6 @@ fn named(setting: &str) -> String {
         "Package cache ",
         "Private repository",
         "Proxy",
-        "Public repository",
         "Time zone",
         "Wallpaper",
         "Warmth of ",

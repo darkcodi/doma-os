@@ -131,3 +131,83 @@ async fn a_build_that_doesnt_work_says_so_in_the_tray() {
     let job = in_time(service.build()).await.unwrap();
     assert_eq!(listener.end_of(&job).await.state, JobState::Done);
 }
+
+/// A profile from version 0.1.0 with everything in it, also what only sharing needed, on a computer that was erased. The secrets
+/// come with the recovery key, and from then on it is an ordinary profile.
+#[tokio::test]
+async fn an_old_profile_comes_back_with_its_secrets_and_goes_on() {
+    let mut computer = Computer::empty().await;
+    let host = computer.outside("host.git").display().to_string();
+    let public = computer.outside("public.git");
+    git(
+        &computer.outside("."),
+        &["init", "--quiet", "--bare", public.to_str().unwrap()],
+    );
+    let git_section = format!(
+        "\n[git]\nprivate = \"{host}\" # mine\npublic = \"{}\"\n",
+        public.display()
+    );
+    let files = "\n[files]\n\"~/notes.txt\" = { include = true }\n\"~/.token\" = { include = true, encrypted = true }\n";
+    let shortcut = "\n[[shortcut]]\nkeys = \"Super+S\"\nopen = \"share\"\n";
+    let text = format!("{}{git_section}{files}{shortcut}", common::PROFILE);
+    let (work, _) = pushed(&computer, &text);
+    let old_home = computer.outside("old-home");
+    fs::create_dir_all(&old_home).unwrap();
+    fs::write(old_home.join(".token"), "secret").unwrap();
+    let key = doma_secrets::RecoveryKey::generate();
+    let secrets = doma_secrets::Secrets::open(&work, &computer.outside("old-key")).unwrap();
+    secrets.set_up("thinkpad", &key).unwrap();
+    let all = doma_secrets::For::All;
+    assert!(secrets.encrypt_file(&old_home, "~/.token", &all).unwrap());
+    git(&work, &["add", "--all"]);
+    git(&work, &["commit", "--quiet", "--message", "A token"]);
+    git(&work, &["push", "--quiet", &host, "main"]);
+
+    computer.start().await;
+    let mut listener = computer.listen().await;
+    let service = computer.proxy().await;
+    {
+        let (_prompt, _bus) = Prompt::on(&computer, "yes").await;
+        let opened = open(&computer, &host).await;
+        let job = in_time(service.use_here(&opened.snapshot, &[])).await;
+        let done = listener.end_of(&job.unwrap()).await;
+        assert_eq!(done.state, JobState::Done, "{done:?}");
+        assert_eq!(done.result.unwrap()["pushes"], true);
+    }
+    assert_eq!(computer.read("notes.txt"), "mine");
+    assert!(!computer.home(".token").exists(), "nobody can read it yet");
+    computer.type_recovery_key("Recover", &key).await;
+    assert_eq!(computer.read(".token"), "secret");
+
+    // It changes, and what is gone stays in the file, so that an older Doma can still use it.
+    let blender = doma_profile::Change::AddApp {
+        app: "blender".into(),
+        computers: doma_profile::Computers::All,
+    };
+    computer.apply(&[blender]).await.unwrap();
+    computer.write("notes.txt", "mine, and more");
+    computer.status().await;
+    in_time(service.commit("Go on", &[])).await.unwrap();
+    let toml = computer.doma_toml();
+    assert!(toml.contains(&git_section) && toml.contains(shortcut) && toml.contains("blender"));
+
+    // And it is pushed to the private one only.
+    let job = in_time(service.push()).await.unwrap();
+    assert_eq!(listener.end_of(&job).await.state, JobState::Done);
+    let there = git(host.as_ref(), &["show", "main:home/notes.txt"]);
+    assert_eq!(there, "mine, and more");
+    assert_eq!(git(&public, &["for-each-ref"]), "");
+
+    // Back to what was there on the old computer.
+    let first = git(&work, &["rev-parse", "HEAD~1"]);
+    let helper = Activation::default();
+    let _helper = helper.on(&computer).await;
+    let (_prompt, _bus) = Prompt::on(&computer, "yes").await;
+    let job = in_time(service.visit(&first)).await.unwrap();
+    let end = listener.end_of(&job).await;
+    assert_eq!(end.state, JobState::Done, "{end:?}");
+    assert_eq!(computer.setup().await.software.apps, ["firefox"]);
+    let job = in_time(service.end_visit()).await.unwrap();
+    assert_eq!(listener.end_of(&job).await.state, JobState::Done);
+    assert_eq!(computer.doma_toml(), toml);
+}
