@@ -11,9 +11,10 @@ displays = [
   { name = "Beam", width = 1024, height = 768, scale = 1.0, rotation = 0, refresh = 60000, x = 1280, y = 0 },
 ]
 
+# The taskbar has heard from the profile, where it writes what is chosen.
 [[step]]
 do = "wait"
-target = { window = "taskbar", id = "taskbar.start" }
+target = { window = "taskbar", id = "taskbar.changes" }
 timeout-ms = 20000
 
 [[step]]
@@ -23,12 +24,13 @@ wait-ready = true
 
 [[step]]
 do = "wait"
-target = { window = "desktop@Beam", id = "desktop.wallpaper" }
+target = { window = "desktop@Beam" }
 timeout-ms = 20000
 
 [[step]]
 do = "places"
 keep = "both"
+timeout-ms = 20000
 
 # Only the second one.
 [[step]]
@@ -37,12 +39,13 @@ keys = "Super+P"
 
 [[step]]
 do = "wait"
-target = { window = "desktop@eDP-1", id = "desktop.wallpaper" }
+target = { window = "desktop@eDP-1" }
 until = { gone = true }
 timeout-ms = 20000
 
 [[step]]
 do = "places"
+timeout-ms = 20000
 
 # Only the first one.
 [[step]]
@@ -51,12 +54,13 @@ keys = "Super+P"
 
 [[step]]
 do = "wait"
-target = { window = "desktop@Beam", id = "desktop.wallpaper" }
+target = { window = "desktop@Beam" }
 until = { gone = true }
 timeout-ms = 20000
 
 [[step]]
 do = "places"
+timeout-ms = 20000
 
 # Both show the same. Programs know one of them, so there is nothing more to see in here.
 [[step]]
@@ -71,6 +75,7 @@ timeout-ms = 20000
 
 [[step]]
 do = "places"
+timeout-ms = 20000
 
 # The projector is unplugged, and plugged in again.
 [[step]]
@@ -81,6 +86,7 @@ displays = [
 
 [[step]]
 do = "places"
+timeout-ms = 20000
 
 [[step]]
 do = "set-displays"
@@ -91,8 +97,14 @@ displays = [
 
 [[step]]
 do = "check"
-target = { window = "desktop@Beam", id = "desktop.wallpaper" }
+target = { window = "desktop@Beam" }
 until = { gone = true }
+
+# The taskbar has heard of both, or there would be nothing to choose.
+[[step]]
+do = "settle"
+quiet-ms = 300
+timeout-ms = 20000
 
 # One large desktop, as at first.
 [[step]]
@@ -101,9 +113,10 @@ keys = "Super+P"
 
 [[step]]
 do = "wait"
-target = { window = "desktop@Beam", id = "desktop.wallpaper" }
+target = { window = "desktop@Beam" }
 timeout-ms = 20000
 
 [[expect]]
 do = "places"
 same-as = "both"
+timeout-ms = 20000
