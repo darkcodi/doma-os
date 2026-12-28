@@ -402,6 +402,16 @@ fn a_full_partition_keeps_what_it_has() {
 }
 
 #[test]
+fn what_a_power_cut_has_left_goes_also_if_nothing_is_to_be_replaced() {
+    let computer = Computer::new();
+    computer.run("install", "menu-1.efi");
+    let whole = computer.files();
+    fs::write(computer.at("boot/EFI/doma/menu.efi.new"), "half of another").unwrap();
+    computer.run("install", "menu-1.efi");
+    assert_eq!(computer.files(), whole);
+}
+
+#[test]
 fn a_firmware_with_a_mind_of_its_own() {
     let install = ["install", "boot", "notes", "menu-1.efi"];
     let doma = "\\EFI\\doma\\menu.efi";

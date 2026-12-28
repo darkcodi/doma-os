@@ -30,6 +30,8 @@ trap 'rm -rf "${work:?}"' EXIT
 # Replaces a file. Each step says by itself whether it has worked, because whoever calls this may look at the result, and
 # then bash wouldn't stop at a failure.
 put() {
+  # What a power cut may have left, also if the file itself is the right one by now.
+  rm --force "$2.new"
   ! cmp --silent "$1" "$2" || return 0
   if cp "$1" "$2.new" && sync "$2.new" && cmp --silent "$1" "$2.new" && mv --force "$2.new" "$2"; then
     sync --file-system "$2"
