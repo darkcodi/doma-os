@@ -443,8 +443,17 @@ mod tests {
         assert_eq!(speakers(&system.sound.state().borrow()).unwrap().volume, 20);
         system.make(Wish::Mute(true)).await.unwrap();
         assert!(speakers(&system.sound.state().borrow()).unwrap().muted);
-        system.make(Wish::Output("built-in".into())).await.unwrap();
+        system
+            .make(Wish::Output("bluez-studio".into()))
+            .await
+            .unwrap();
         assert_eq!(speakers(&system.sound.state().borrow()).unwrap().volume, 40);
+        let headset = Wish::Input("bluez-headset".into());
+        system.make(headset).await.unwrap();
+        let sound = speakers(&system.sound.state().borrow()).unwrap();
+        let chosen: Vec<_> = sound.inputs.iter().filter(|input| input.chosen).collect();
+        assert_eq!((sound.inputs.len(), chosen.len()), (2, 1));
+        assert_eq!(chosen[0].name, "Headset");
     }
 
     #[tokio::test]
