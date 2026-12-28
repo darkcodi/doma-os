@@ -298,17 +298,23 @@ pub fn drag(from: (f64, f64), to: (f64, f64)) {
 
 /// Has a window of one of these apps come to the front by its line in the taskbar, unless it is there.
 pub fn bring(apps: &[&str]) {
-    let of_app = |window: &Value| apps.contains(&text(&window["app"]));
-    let window = windows().into_iter().find(of_app);
-    let window = window.unwrap_or_else(|| panic!("there is no window of {apps:?}"));
+    bring_window(&format!("{apps:?}"), |window| {
+        apps.contains(&text(&window["app"]))
+    });
+}
+
+/// The same for one window of several that an app has. `what` is how to call it if it doesn't come.
+pub fn bring_window(what: &str, is_it: impl Fn(&Value) -> bool) {
+    let window = windows().into_iter().find(&is_it);
+    let window = window.unwrap_or_else(|| panic!("there is no window of {what}"));
     if window["active"] != true {
         click("taskbar", named(text(&window["title"])));
     }
     // A key that is faster than the taskbar would go to the window that was in front, and `Super+Q` close that one.
-    wait_until(SOON, &format!("{apps:?} doesn't come to the front"), || {
+    wait_until(SOON, &format!("{what} doesn't come to the front"), || {
         windows()
             .iter()
-            .any(|window| window["active"] == true && of_app(window))
+            .any(|window| window["active"] == true && is_it(window))
     });
 }
 

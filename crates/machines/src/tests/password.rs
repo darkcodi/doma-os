@@ -1,6 +1,6 @@
 //! Another password in Users and Passwords, as its owner does it. The power fails right before the disk has the new one, and
 //! then the old one signs in. The second time all of it goes well: the new one unlocks the screen, signs in after a restart,
-//! and opens the passwords that apps have saved.
+//! and opens the passwords that apps have saved, also when the power fails right after the change.
 
 use doma_machines::*;
 
@@ -22,6 +22,36 @@ fn as_amber(command: &str) -> String {
     format!(
         "runuser -u amber -- env DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus timeout 20 {command}"
     )
+}
+
+/// Where Control Panel looks whether the passwords of apps have followed, as `apps/lock/src/saved.rs` finds it.
+fn looked_for_in() -> String {
+    let settings = wait_for_window("settings");
+    let environment =
+        machine().succeed(format!(r"tr '\0' '\n' < /proc/{}/environ", settings["pid"]));
+    let named = |name: &str| environment.lines().find_map(|line| line.strip_prefix(name));
+    let data = named("XDG_DATA_HOME=").map(String::from);
+    let data = data.or_else(|| Some(format!("{}/.local/share", named("HOME=")?)));
+    data.expect("Control Panel has no home folder") + "/keyrings/v1/"
+}
+
+/// Every file that oo7 has, wherever it is: its path, which file it is and when it was written, and what is in it.
+fn keyrings() -> Vec<[String; 3]> {
+    let found = machine().succeed(
+        r#"find /home/amber -name '*.keyring' | while read -r file; do
+             echo "$file|$(stat -c '%i %y' "$file")|$(sha256sum < "$file")"; done"#,
+    );
+    let parts = |line: &str| {
+        let mut parts = line.splitn(3, '|').map(String::from);
+        [(); 3].map(|()| parts.next().unwrap_or_default())
+    };
+    found.lines().map(parts).collect()
+}
+
+/// Waits until oo7 hands out what an app has saved. It opens its files with the password of the sign-in.
+fn has_saved(account: &str, password: &str) {
+    let look_up = as_amber(&format!("secret-tool lookup account {account}"));
+    machine().wait_until_succeeds_within(format!(r#"test "$({look_up})" = {password}"#), SOON);
 }
 
 pub fn test() {
@@ -69,9 +99,16 @@ pub fn test() {
     machine().start();
     started();
     sign_in();
+    // The disk has neither of the two, so they still belong together.
+    has_saved("mail", "sesame");
 
     subtest("The second time, it is stored before the window says so");
     open_page("Users and Passwords");
+    let (folder, before) = (looked_for_in(), keyrings());
+    assert!(
+        !before.is_empty() && before.iter().all(|[path, ..]| path.starts_with(&folder)),
+        "Control Panel looks in {folder}, and oo7 has {before:?}"
+    );
     change("amber", NEW);
     shows(
         "settings",
@@ -88,6 +125,15 @@ pub fn test() {
         id("settings.users.ended.more").is("name", "It is stored for the next start, too."),
     );
     photo("03-done");
+    let after = keyrings();
+    for [path, written, inside] in &before {
+        let now = after.iter().find(|[now, ..]| now == path);
+        let [_, written_now, inside_now] = now.unwrap_or_else(|| panic!("{path} is gone"));
+        assert!(
+            written != written_now && inside != inside_now,
+            "{path} hasn't followed: {before:?}, {after:?}"
+        );
+    }
     // Nothing else may have to happen after these words.
     machine().crash();
     machine().start();
@@ -102,6 +148,7 @@ pub fn test() {
     );
     sign_in_with(NEW);
     assert_ne!(machine().succeed(format!("cat {HASH}")), old);
+    has_saved("mail", "sesame");
 
     subtest("The name and a picture show on the lock screen, and the new password unlocks it");
     open_page("Users and Passwords");
@@ -146,6 +193,6 @@ pub fn test() {
     );
     photo("05-greeter");
     sign_in();
-    let look_up = as_amber("secret-tool lookup account chat");
-    machine().wait_until_succeeds(format!(r#"test "$({look_up})" = open"#));
+    has_saved("chat", "open");
+    has_saved("mail", "sesame");
 }
