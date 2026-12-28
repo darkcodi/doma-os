@@ -1,0 +1,158 @@
+# A laptop at 150% and a larger display beside it, whose upper edge is lower. Windows go from one to the other with the mouse and
+# with the keys, and a file from one window to another.
+schema = 1
+title = "Windows and files go from one display to the other"
+fixture = "studio"
+
+[[step]]
+do = "set-displays"
+displays = [
+  { name = "Panel", width = 1920, height = 1080, scale = 1.5, rotation = 0, refresh = 60000, x = 0, y = 0 },
+  { name = "Dock", width = 2560, height = 1440, scale = 1.0, rotation = 0, refresh = 60000, x = 1280, y = 300 },
+]
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "taskbar.start" }
+timeout-ms = 20000
+
+[[step]]
+do = "run"
+command = ["notepad"]
+wait-ready = true
+
+[[step]]
+do = "drag"
+from = { window = "notepad", id = "window.notepad.title" }
+to = { at = [2000, 600] }
+
+[[step]]
+do = "places"
+keep = "dock"
+timeout-ms = 20000
+
+# It is really there: a click on that spot of the other display gives it the keyboard back.
+[[step]]
+do = "click"
+target = { at = [1000, 600] }
+
+[[step]]
+do = "click"
+target = { at = [2000, 800] }
+
+[[step]]
+do = "type"
+text = "across"
+
+[[step]]
+do = "wait"
+target = { window = "notepad", id = "notepad.text" }
+until = { value = "across" }
+timeout-ms = 10000
+
+# To the display on the left and back, exactly to where it was.
+[[step]]
+do = "press"
+keys = "Super+Shift+Left"
+
+[[step]]
+do = "settle"
+quiet-ms = 300
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Super+Shift+Right"
+
+[[step]]
+do = "places"
+same-as = "dock"
+timeout-ms = 20000
+
+# Maximized, it fills the other display. Pulled off there by its title, it comes back with the pointer.
+[[step]]
+do = "press"
+keys = "Super+Up"
+
+[[step]]
+do = "press"
+keys = "Super+Shift+Left"
+
+[[step]]
+do = "settle"
+quiet-ms = 300
+timeout-ms = 20000
+
+[[step]]
+do = "drag"
+from = { at = [640, 8] }
+to = { at = [2000, 600] }
+
+[[step]]
+do = "click"
+target = { at = [1000, 600] }
+
+[[step]]
+do = "click"
+target = { at = [2000, 800] }
+
+[[step]]
+do = "type"
+text = " again"
+
+[[step]]
+do = "wait"
+target = { window = "notepad", id = "notepad.text" }
+until = { value = "across again" }
+timeout-ms = 10000
+
+[[step]]
+do = "press"
+keys = "Super+Down"
+
+# A file, from a window on one display to one on the other. Without an active window, new ones open where the pointer is.
+[[step]]
+do = "click"
+target = { at = [1000, 600] }
+
+[[step]]
+do = "run"
+command = ["bash", "-c", "exec doma-explorer ~"]
+
+[[step]]
+do = "wait"
+target = { window = "explorer", name = "shopping.txt" }
+timeout-ms = 20000
+
+[[step]]
+do = "run"
+command = ["bash", "-c", "exec doma-explorer ~/Documents"]
+
+[[step]]
+do = "wait"
+target = { window = "explorer", name = "reading-list.txt" }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Super+Shift+Right"
+
+[[step]]
+do = "settle"
+quiet-ms = 300
+timeout-ms = 20000
+
+[[step]]
+do = "drag"
+from = { window = "#2", name = "shopping.txt" }
+to = { at = [2500, 1200] }
+
+[[expect]]
+do = "file"
+path = "~/Documents/shopping.txt"
+exists = true
+timeout-ms = 20000
+
+[[expect]]
+do = "places"
+timeout-ms = 20000

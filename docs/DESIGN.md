@@ -73,7 +73,7 @@ In this sketch, `(t)` stands for the small clock on the icon of a temporary item
 
 - **Double-click the title** to maximize the window, and again to restore it. A double-click on its icon closes it.
 - **Drag a maximized window by its title,** and it gets its size back below the pointer and comes along.
-- **Right-click the title,** or the button in the taskbar, for the window menu: **Restore**, **Move**, **Size**, **Minimize**, **Maximize** and **Close**.
+- **Right-click the title,** or the button in the taskbar, for the window menu: **Restore**, **Move**, **Size**, **Minimize**, **Maximize** and **Close**. With more than one display, it also has **Move to the other display**.
 - **A maximized window** fills everything above the taskbar and keeps its title bar. Only a full screen, such as a film, covers the taskbar too.
 - **A minimized window** is in the taskbar and nowhere else.
 - **A question or a property sheet** has only the button to close it, and stays in front of the window that it belongs to.
@@ -86,6 +86,7 @@ In this sketch, `(t)` stands for the small clock on the icon of a temporary item
 | `Alt+Space` | Open the window menu |
 | `Alt` alone, `F10` | Open the first menu of the window, and go on with the arrow keys |
 | `Super+Up`, `Super+Down` | Maximize, and restore or minimize |
+| `Super+Shift` with an arrow | Move the window to [the display on that side](#several-displays) |
 | `Super+D` | Show the desktop, and bring the windows back |
 | `Super+P` | Change [what several displays show](#several-displays) |
 | `Super` | Open the Start menu |
@@ -101,6 +102,14 @@ In this sketch, `(t)` stands for the small clock on the icon of a temporary item
 Your own shortcuts come first, and Control Panel can turn off any of these.
 
 Doma asks apps that draw their own title bar to hide it. An app that doesn't listen shows both.
+
+### Several displays
+
+- **A window that is dragged stays with the pointer,** also between two displays with different scales and where their edges don't line up. The pointer goes over only where the other display begins. Let go behind the taskbar or in a corner where no display is, the title comes back into sight.
+- **It has the scale of the display that shows most of it.** On the other one, its content is a little blurred until it is all on one side. Its title and its menus are sharp on both.
+- **`Super+Shift` with an arrow** moves the window in front to the display on that side, to the same part of it and with the same part of its size. A maximized window and one in full screen fill the other display, and a window that can't be resized keeps its size. Its dialogs come along. If nobody has touched it since, the way back leads exactly to where it was. Without a display on that side, nothing happens.
+- **A new window** opens where that app was last. Without such a place, it opens on the display with the active window, or on the one with the pointer if no window is active. A dialog opens over its window.
+- **What happens to windows when a display goes** is in [Architecture](ARCHITECTURE.md#displays-that-come-and-go).
 
 ### An app that doesn't answer
 

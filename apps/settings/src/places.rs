@@ -568,7 +568,13 @@ pub const PLACES: &[Place] = &[
         "shortcuts",
         "",
         "Shortcuts",
-        &["keys", "keyboard", "hotkey", "key combination"],
+        &[
+            "keys",
+            "keyboard",
+            "hotkey",
+            "key combination",
+            "move window to other display",
+        ],
     ),
     place(
         "shortcuts",
