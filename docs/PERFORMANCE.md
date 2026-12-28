@@ -34,7 +34,7 @@ For the whole system, a [comparison from October 2026](https://computingforgeeks
 
 ## Watching without waking up
 
-Two things in Doma look at what other programs do, and neither may cost anything at rest.
+Some parts of Doma look at what other programs, the clock or the computer do. None of that may cost anything at rest.
 
 **The watcher** notices [apps that are stuck](DESIGN.md#when-something-is-stuck). It gives every process of every app a timer of the kernel's that counts only the time on a processor. The kernel also says when a program starts, and when programs have to wait for memory. Measured in a virtual machine with systemd, beside 50 apps at rest and one that draws a little all the time:
 
@@ -47,6 +47,10 @@ Two things in Doma look at what other programs do, and neither may cost anything
 | Something stuck | One look a minute, until it isn't |
 
 **Task Manager** reads everything once a second, but only while somebody can see it. A minimized window and one behind a locked screen read nothing, and the case `tasks.end` counts 0 frames and 0 wakeups for it.
+
+**While nobody is there,** the lock screen wakes up once a minute, when the clock goes on, and makes the picture anew: about 50 ms of a processor at 1920 × 1080, on a thread of its own. Once the displays are off, it doesn't wake up at all. Photos that change faster than once a minute need a timer of their own, also only while the displays are on. In Display Properties, the small monitor is drawn once and kept. The case `lock.at-rest` counts.
+
+**Batteries** are never looked at by a timer. UPower says when something is new, and the session manager and the taskbar listen. There is one timer, for the minute before an empty battery puts the computer to sleep, and one for the seconds in the message about it. The cases `taskbar.battery-at-rest` and `settings.display-at-rest` count 0 frames and 0 wakeups.
 
 Whether an app still answers is only asked after a click or a key: one short message, one answer, and a timer that is taken back.
 

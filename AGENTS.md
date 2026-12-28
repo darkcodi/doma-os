@@ -106,7 +106,7 @@ cargo fmt -p doma-explorer
 | Folder | Package | What it does | Its tests |
 | --- | --- | --- | --- |
 | `services/profile-service` | `doma-profile-service` | The only program that writes a profile | The real program on a bus of its own |
-| `services/session-manager` | `doma-session-manager` | Starts the parts of a session and keeps them running. [HANDOVER.md](services/session-manager/HANDOVER.md) is its contract with the compositor | The real program with made-up parts |
+| `services/session-manager` | `doma-session-manager` | Starts the parts of a session and keeps them running. [HANDOVER.md](services/session-manager/HANDOVER.md) is its contract with the compositor. `src/power.rs` decides what the lid, the keys for power and an empty battery lead to | The real program with made-up parts, and a made-up logind, UPower and power-profiles-daemon |
 | `services/activation-helper` | `doma-activation-helper` | Root. Prepares and switches systems | Stand-ins for Nix, systemd and NixOS |
 | `services/folder-helper` | `doma-folder-helper` | Root. Keeps folders across restarts | Real mounts in a user namespace, and a stop at every step. Takes about three minutes |
 | `services/radio-keeper` | `doma-radio-keeper` | Root. Remembers which radios are off, and turns them off again at the next start. Takes no requests | A made-up kernel, NetworkManager and BlueZ. `vm-radios` tries the real ones |
@@ -134,7 +134,7 @@ What an app decides is in its library and is tested without a window. How it loo
 | Folder | Package | What it is |
 | --- | --- | --- |
 | `apps/explorer` | `doma-explorer` | Explorer: folders and **Keep after restart**. With `--desktop`, the wallpaper and the icons on it |
-| `apps/settings` | `doma-settings` | Control Panel. A page about devices uses `crates/platform` |
+| `apps/settings` | `doma-settings` | Control Panel. A page about devices uses `crates/platform`. `src/pages/display.rs` is Display Properties with its four tabs, `src/pages/saver` the one for the screen saver, and `src/pages/power` Power Options |
 | `apps/software`, `apps/updates` | `doma-software`, `doma-updates-app` | Apps to install, and newer versions |
 | `apps/changes` | `doma-changes` | Your changes: activate, commit, push, get |
 | `apps/history` | `doma-history-app` | Going back and forth between versions |

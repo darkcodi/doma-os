@@ -89,7 +89,7 @@ So nothing in Doma looks into a picture on its own account. A program without ri
 - **It has limits** for memory and time. If it breaks them or crashes, the picture counts as damaged, and Explorer goes on.
 - **Its answer isn't trusted either.** The app checks that it holds as many pixels as it says.
 
-Thumbnails, the pane in Explorer, Picture Viewer, wallpapers and Control Panel all read pictures this way. The picture of a shared desktop in System Properties has a cage of its own, with the same rules. The icons of apps are read by the desktop itself, because installing an app means trusting it. Paint reads its PNG, JPEG and BMP files itself, and only those that somebody opens in it.
+Thumbnails, the pane in Explorer, Picture Viewer, wallpapers, Control Panel and the photos on the lock screen all read pictures this way. If a photo breaks its reader, the next one shows, and the session stays locked. The picture of a shared desktop in System Properties has a cage of its own, with the same rules. The icons of apps are read by the desktop itself, because installing an app means trusting it. Paint reads its PNG, JPEG and BMP files itself, and only those that somebody opens in it.
 
 ### Finished programs
 
