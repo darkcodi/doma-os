@@ -299,8 +299,8 @@ async fn a_printer_with_a_driver_is_added_only_if_the_driver_is_there() {
     let look = cups.look().await.unwrap();
     let new = look.printer(&id).unwrap();
     assert_eq!(
-        (new.model.as_str(), new.place.as_str()),
-        ("Samsung ML-1640", "Study")
+        (new.model.as_str(), new.place.as_str(), new.with_driver),
+        ("Samsung ML-1640", "Study", true)
     );
     assert_eq!(
         doma_printing::drivers::of_printer(new).unwrap().name(),

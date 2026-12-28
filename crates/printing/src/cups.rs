@@ -59,6 +59,8 @@ pub struct Printer {
     pub name: String,
     pub place: String,
     pub model: String,
+    /// It prints with a driver, which has written its name behind the model.
+    pub with_driver: bool,
     /// Where it is, as an address.
     pub address: String,
     pub state: State,
@@ -97,9 +99,10 @@ pub enum Stage {
 }
 
 impl Printer {
-    /// It says by itself what it can do. An app that found one by itself never uses a driver either.
+    /// It says by itself what it can do. An app that found one by itself never uses a driver either. Some older ones speak
+    /// IPP in the network and need a driver all the same.
     pub fn needs_no_driver(&self) -> bool {
-        self.temporary || is_driverless(&self.address)
+        self.temporary || is_driverless(&self.address) && !self.with_driver
     }
 }
 
@@ -845,6 +848,7 @@ fn printer(group: &Group) -> Option<Printer> {
         name: name.unwrap_or_else(|| id.replace('_', " ")),
         place: line("printer-location"),
         model: model_of(&line("printer-make-and-model")),
+        with_driver: crate::drivers::has_driver(&line("printer-make-and-model")),
         address: group.text("device-uri").unwrap_or_default().into(),
         state: state_of(group.number("printer-state")),
         reasons: reasons.filter(|reason| reason != "none").take(20).collect(),

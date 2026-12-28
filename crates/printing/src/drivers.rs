@@ -332,6 +332,11 @@ pub fn of_printer(printer: &Printer) -> Option<Driver> {
     known.iter().find_map(|at| LIST.models[*at].driver())
 }
 
+/// Whether a driver has written something behind the model.
+pub(crate) fn has_driver(model: &str) -> bool {
+    without_driver(model) != model
+}
+
 /// The model of a printer, without what a driver writes behind it: `Samsung ML-1640, 2.0.0`, `Brother HL-2030, using brlaser
 /// v6`, `Epson XP-960 Series, Epson Inkjet Printer Driver (ESC/P-R) for Linux`.
 pub(crate) fn without_driver(model: &str) -> &str {
@@ -499,6 +504,7 @@ mod tests {
         for model in models() {
             let description = model.description().unwrap_or_default();
             assert!(!model.name.is_empty() && !model.maker.is_empty());
+            assert!(!model.name.starts_with("TRANSLATE"), "{}", model.name);
             assert!(
                 description.chars().all(fits) && !description.contains(".."),
                 "{description}"
@@ -518,6 +524,7 @@ mod tests {
         let of = |model: &str, address: &str| {
             of_printer(&Printer {
                 model: without_driver(model).to_owned(),
+                with_driver: has_driver(model),
                 address: address.into(),
                 ..Printer::default()
             })
@@ -537,6 +544,14 @@ mod tests {
         assert_eq!(
             of("Epson ET-2830 Series", "ipps://ET-2830.local/ipp/print"),
             None
+        );
+        // An older one that speaks IPP, and can't print without a driver all the same.
+        assert_eq!(
+            of(
+                "Brother HL-2030 series, using brlaser v6.2.8",
+                "dnssd://Brother%20HL-2030._ipp._tcp.local/"
+            ),
+            Some(Driver::Brlaser)
         );
         assert_eq!(of("HP LaserJet 1010, hpcups 3.26.6", USB), None);
         assert_eq!(

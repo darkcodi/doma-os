@@ -166,6 +166,10 @@ fn from_descriptions(folder: &Path, driver: Driver, list: &mut List) -> Outcome<
         let whole = value("*ModelName").ok_or("a description has no name")?;
         let maker = value("*Manufacturer").ok_or("a description has no maker")?;
         let name = without(&maker, &whole).to_owned();
+        if name.starts_with("TRANSLATE") {
+            // One in French that nobody has finished. The same model is there in English.
+            continue;
+        }
         let file = path.strip_prefix(&folder)?.to_str().ok_or("an odd name")?;
         let row = Row {
             needs: driver.name(),
