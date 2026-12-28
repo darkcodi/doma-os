@@ -15,6 +15,8 @@
 
 use std::time::Duration;
 
+use rustix::time::{ClockId, clock_gettime};
+
 /// What happens when nobody is there. If two are due at once, they come in this order: **whatever hides or locks the session
 /// goes before everything else.**
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -64,7 +66,7 @@ pub struct Held {
     pub sleep: bool,
 }
 
-/// See the [module documentation](self). Times are those of a clock that only goes forward.
+/// See the [module documentation](self). Times are those of a clock that only goes forward, also while the computer sleeps.
 #[derive(Debug, Clone, Default)]
 pub struct Away {
     times: Times,
@@ -136,6 +138,21 @@ impl Away {
             self.passed.retain(|moment| *moment != Moment::Sleep);
         }
     }
+}
+
+/// The time since the computer was started, and the hours that it slept are in there. Timers go by one that stands still
+/// meanwhile, so they come too late after that.
+pub(crate) fn clock() -> Duration {
+    read(ClockId::Boottime)
+}
+
+/// How long the computer has slept since it was started.
+pub(crate) fn slept() -> Duration {
+    clock().saturating_sub(read(ClockId::Monotonic))
+}
+
+fn read(clock: ClockId) -> Duration {
+    Duration::try_from(clock_gettime(clock)).unwrap_or_default()
 }
 
 #[cfg(test)]

@@ -400,6 +400,8 @@ impl<W: Way> Drm<W> {
             })
             .map_err(|error| failed(&error))?;
         rhythm::on_waking(state, |state| {
+            // Before anything is drawn, and also while another session is in front.
+            state.notice_sleep();
             with::<W, _>(state, Drm::woken);
         })
         .map_err(|error| failed(&error))?;
@@ -722,6 +724,7 @@ impl<W: Way> Drm<W> {
     fn pause(&mut self, state: &mut State) {
         tracing::info!("Another session has the displays now");
         self.paused = true;
+        state.is_in_front(false);
         self.libinput.suspend();
         for card in &mut self.cards {
             card.manager.pause();
@@ -757,6 +760,7 @@ impl<W: Way> Drm<W> {
             }
         }
         self.paused = false;
+        state.is_in_front(true);
         self.look_again(state);
         somebody_came(state);
     }

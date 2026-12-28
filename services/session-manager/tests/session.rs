@@ -1658,11 +1658,10 @@ async fn what_happens_when_nobody_is_there_follows_the_profile_and_the_plug() {
     stage.setup(setup(json!(15)));
     stage.sign_in("a").await;
     let service = stage.started("profile-service").await;
-    let line =
-        |off: u32| json!({"type": "away", "picture": 300, "password": 600, "displays-off": off});
+    let line = |off: u32| json!({"type": "away", "picture": 300, "password": 600, "displays-off": off, "after-sleep": true});
     told(&mut stage, line(900)).await;
     stage.plug(false).await;
-    let battery = json!({"type": "away", "password": 120, "displays-off": 180, "sleep": 1800});
+    let battery = json!({"type": "away", "password": 120, "displays-off": 180, "sleep": 1800, "after-sleep": true});
     told(&mut stage, battery.clone()).await;
     stage.plug(true).await;
     told(&mut stage, line(900)).await;
@@ -1684,9 +1683,9 @@ async fn without_a_profile_nothing_happens_by_itself() {
     let mut stage = Stage::new().await;
     stage.build("a", LATE);
     stage.sign_in("a").await;
-    told(&mut stage, json!({"type": "away"})).await;
-    let other =
-        |h: &Heard| h.data["line"]["type"] == "away" && h.data["line"] != json!({"type": "away"});
+    let nothing = json!({"type": "away", "after-sleep": true});
+    told(&mut stage, nothing.clone()).await;
+    let other = |h: &Heard| h.data["line"]["type"] == "away" && h.data["line"] != nothing;
     stage.started("taskbar").await;
     assert!(!stage.has_heard(other));
 }

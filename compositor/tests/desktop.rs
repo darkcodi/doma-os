@@ -1107,6 +1107,7 @@ mod nobody {
                 password: Some(600),
                 displays_off,
                 sleep,
+                after_sleep: false,
             });
             desk.sync();
         };
@@ -1379,6 +1380,74 @@ mod nobody {
         new.lock_and_cover(2, WHITE);
         assert!(covered(&session));
         assert_eq!(last_state(&mut desk), Locked);
+    }
+
+    /// The session manager locks before the computer sleeps. If that came too late, the compositor does it afterwards.
+    #[test]
+    fn a_computer_that_wakes_up_is_locked() {
+        let sleep = |session: &Session, time| {
+            session.call(move |state| state.pass_sleep(minutes(time)));
+        };
+        // Behind the picture, however short it was.
+        let (session, _app, mut desk) = alone([5, 10, 15, 30]);
+        pass(&session, 5);
+        sleep(&session, 1);
+        assert_eq!(last_state(&mut desk), Covered);
+        session.input(motion(60.0, 60.0));
+        assert!(covered(&session));
+
+        // The first key is faster than the news.
+        let (session, mut app, mut desk) = alone([5, 10, 15, 30]);
+        pass(&session, 5);
+        session.call(|state| {
+            state.pass_sleep(minutes(1));
+            state.input(key_down(keys::A));
+            state.input(key_up(keys::A));
+        });
+        assert_eq!(last_state(&mut desk), Covered);
+        assert!(!was_touched(&mut app));
+
+        // Without a picture, the hours count like any other. Nobody puts it to sleep again because of them.
+        let (session, _app, mut desk) = alone([0, 60, 15, 30]);
+        sleep(&session, 20);
+        assert_eq!(last_state(&mut desk), Open);
+        sleep(&session, 60);
+        assert_eq!(last_state(&mut desk), Covered);
+        assert!(!off(&session));
+        assert_eq!(sleeps(&mut desk), 0);
+        pass(&session, 30);
+        assert_eq!(sleeps(&mut desk), 1);
+
+        // And if there is a lock screen, every sleep locks, whatever the profile says about the minutes.
+        let (session, _app, mut desk) = alone([0, 0, 0, 0]);
+        sleep(&session, 600);
+        assert_eq!(last_state(&mut desk), Open);
+        desk.client.send(&ToCompositor::Away {
+            picture: None,
+            password: None,
+            displays_off: None,
+            sleep: None,
+            after_sleep: true,
+        });
+        desk.sync();
+        assert_eq!(last_state(&mut desk), Open);
+        sleep(&session, 1);
+        assert_eq!(last_state(&mut desk), Covered);
+    }
+
+    /// `Ctrl+Alt+F3`, and somebody works there.
+    #[test]
+    fn while_another_session_is_in_front_it_locks_but_never_sleeps() {
+        let (session, _app, mut desk) = alone([5, 10, 15, 30]);
+        session.call(|state| state.is_in_front(false));
+        pass(&session, 100);
+        assert_eq!(last_state(&mut desk), Covered);
+        assert_eq!(sleeps(&mut desk), 0);
+        session.call(|state| state.is_in_front(true));
+        pass(&session, 29);
+        assert_eq!(sleeps(&mut desk), 0);
+        pass(&session, 1);
+        assert_eq!(sleeps(&mut desk), 1);
     }
 
     /// The real timer, and the real clock.

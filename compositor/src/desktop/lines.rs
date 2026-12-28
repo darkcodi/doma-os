@@ -482,7 +482,9 @@ impl State {
                 password,
                 displays_off,
                 sleep,
+                after_sleep,
             } => {
+                self.lock_after_sleep(after_sleep);
                 let time = |seconds: Option<u32>| Some(Duration::from_secs(seconds?.into()));
                 self.set_away_times(Times {
                     picture: time(picture),

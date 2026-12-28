@@ -114,7 +114,7 @@ The compositor has the clock, because every movement and every key goes through 
 | The picture | The compositor covers the session, and the lock screen's program draws the picture | Brings the session back, without a password. After a key, what is typed in one go goes nowhere: whoever does that may be typing a password without looking |
 | The password | The session locks, as with `Super+L`. The picture stays | Brings the dialog for the password. A letter is typed into it at once |
 | The displays go off | They get no signal any more, and nothing is drawn. One that is plugged in now stays off, too | Switches them on, and nothing else |
-| Sleep | The session manager asks logind | Wakes the computer |
+| Sleep | The session manager asks logind | Wakes the computer, which is locked in any case |
 
 **Locking comes first, and drawing second.** The compositor locks by itself, before anything is drawn and before another program hears of it. So the lock screen can be late or crash, and the session is covered all the same. Before it takes a movement for a reason to open the session, it looks at the clock, so nobody gets in because a timer was late. What is typed while the lock screen is on its way waits for it, and reaches nothing else.
 
@@ -128,6 +128,7 @@ What keeps the computer awake:
 | Chromium with music or a download | `org.freedesktop.PowerManagement` on the session bus | Sleep |
 | Apps in a sandbox | The portal `org.freedesktop.portal.Inhibit` | Everything or sleep, as they ask |
 | `systemd-inhibit`, and services of the system | logind, `sleep` or `idle` as a `block` | Sleep |
+| Another session that is in front, such as a console after `Ctrl+Alt+F3` | The compositor knows. Nobody here sees what is typed there | Sleep |
 | Any app that plays something that can be heard | PipeWire. It is asked when it is time to sleep, and not before | Sleep |
 
 A program that ends holds nothing up any more. And **once the session is covered, nothing can put off the password:** a video that begins behind the picture only keeps the computer from sleeping. A command in Terminal can't keep the session open either, because `systemd-inhibit` only counts for sleep.

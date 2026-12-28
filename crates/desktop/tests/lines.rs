@@ -39,6 +39,7 @@ fn to_compositor() -> Vec<String> {
         r#"{"type":"set-keyboard","layouts":"us,de","variants":"intl,"}"#,
         r#"{"type":"touchpad"}"#,
         r#"{"type":"away","picture":300,"password":600,"displays-off":900,"sleep":1800}"#,
+        r#"{"type":"away","password":600,"after-sleep":true}"#,
         r#"{"type":"away"}"#,
         r#"{"type":"keep-awake","displays":false,"sleep":true}"#,
         r#"{"type":"touchpad","on":true}"#,

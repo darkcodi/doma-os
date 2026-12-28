@@ -9,7 +9,8 @@
 //!
 //! **Locking doesn't depend on anything that could fail or be late.** The state of the lock changes in this process, before
 //! anything is drawn and before any other program hears of it. The timer isn't trusted either: every touch first looks at the
-//! clock, so nobody gets in because they were quicker than a timer. And no program can take the picture away. Only
+//! clock, so nobody gets in because they were quicker than a timer. That clock goes on while the computer sleeps, and a computer
+//! that wakes up is locked, see [`State::notice_sleep`]. And no program can take the picture away. Only
 //! [`State::somebody_is_there`] does, which only input and waking up lead to.
 
 use std::{collections::BTreeSet, time::Duration};
@@ -24,7 +25,7 @@ use smithay::{
 };
 
 use crate::{
-    away::{Away, Held, Moment, Times},
+    away::{self, Away, Held, Moment, Times},
     seat::{Gesture, Input},
     state::State,
     thirdparty::tablet::Pen,
@@ -42,6 +43,14 @@ pub(super) struct Nobody {
     away: Away,
     /// What the session manager knows of that keeps the computer awake.
     others: Held,
+    /// Another session has the displays and the keyboard. Somebody may be busy there, and nobody here hears of it.
+    elsewhere: bool,
+    /// The session is locked after every sleep. The session manager says whether there is a lock screen for that.
+    locks_after_sleep: bool,
+    /// How long the computer had slept when that was looked at last.
+    slept: Duration,
+    /// And so much in addition. For tests.
+    slept_in_tests: Duration,
     /// When it rings, and the timer.
     timer: Option<(Duration, RegistrationToken)>,
     /// What those who watch have heard last: the picture shows, and the displays are off.
@@ -90,6 +99,11 @@ impl Nobody {
     pub(super) fn new(stands_still: bool) -> Nobody {
         Nobody {
             stands_still,
+            slept: if stands_still {
+                Duration::ZERO
+            } else {
+                away::slept()
+            },
             ..Nobody::default()
         }
     }
@@ -141,7 +155,7 @@ impl State {
         let nobody = &self.desktop.nobody;
         match nobody.stands_still {
             true => nobody.ahead,
-            false => Duration::from(self.clock.now()) + nobody.ahead,
+            false => away::clock() + nobody.ahead,
         }
     }
 
@@ -168,6 +182,53 @@ impl State {
         self.desktop.nobody.ahead += time;
     }
 
+    /// The computer has slept for so long, and nobody has noticed yet. For tests.
+    pub fn pass_sleep(&mut self, time: Duration) {
+        self.desktop.nobody.ahead += time;
+        self.desktop.nobody.slept_in_tests += time;
+    }
+
+    /// Whether the session is locked whenever the computer has slept. For the session manager, and for tests.
+    pub fn lock_after_sleep(&mut self, locks: bool) {
+        self.desktop.nobody.locks_after_sleep = locks;
+    }
+
+    /// Locks if the computer has slept, whatever happened before that. The session manager does so before every sleep, but
+    /// logind doesn't wait for it forever, and a computer can go to sleep without asking anybody. Then this comes first after
+    /// waking up: before anything is drawn, and before a key or a movement counts.
+    pub(crate) fn notice_sleep(&mut self) {
+        let nobody = &mut self.desktop.nobody;
+        // It is no business of a virtual screen that the computer slept.
+        let real = if nobody.stands_still {
+            Duration::ZERO
+        } else {
+            away::slept()
+        };
+        let slept = real + nobody.slept_in_tests;
+        // The two clocks behind that aren't read in the same moment.
+        if slept.saturating_sub(nobody.slept) < Duration::from_millis(100) {
+            return;
+        }
+        nobody.slept = slept;
+        // It stood still meanwhile. The end of this turn sets it again.
+        if let Some((_, late)) = nobody.timer.take() {
+            self.loop_handle.remove(late);
+        }
+        let now = self.away_clock();
+        let nobody = &mut self.desktop.nobody;
+        let is_late = nobody.away.take_due(now).contains(&Moment::Password);
+        // Nobody is asked to sleep again because of the hours that it has just slept.
+        nobody.away.touch(now);
+        if is_late || nobody.locks_after_sleep || self.desktop.lock.state == LockState::Picture {
+            self.lock_session();
+        }
+    }
+
+    /// Whether this session has the displays and the keyboard, or another one.
+    pub fn is_in_front(&mut self, is_in_front: bool) {
+        self.desktop.nobody.elsewhere = !is_in_front;
+    }
+
     /// Other times than before. For the session manager, and for tests.
     pub fn set_away_times(&mut self, times: Times) {
         self.desktop.nobody.away.set_times(times);
@@ -185,6 +246,7 @@ impl State {
 
     /// Part of the end of every turn: windows may have come or gone, or a video has ended.
     pub(super) fn settle_nobody(&mut self) {
+        self.notice_sleep();
         let now = self.away_clock();
         let covered = self.is_covered();
         let others = self.desktop.nobody.others;
@@ -192,7 +254,9 @@ impl State {
         let held = Held {
             everything: watched || others.everything && !covered,
             // Behind the lock screen nobody watches anything. What asked for it still has something to do.
-            sleep: others.sleep || others.everything,
+            sleep: others.sleep || others.everything
+                // The minutes count again from the moment when somebody comes back to this session.
+                || self.desktop.nobody.elsewhere,
         };
         self.desktop.nobody.away.hold(held, now);
         self.moments_pass();
@@ -256,6 +320,7 @@ impl State {
 
     /// Something that a person did, before anything else hears of it.
     pub(crate) fn touched(&mut self, input: &Input) -> Touch {
+        self.notice_sleep();
         if self.desktop.nobody.is_rest(input) {
             return Touch::Wakes;
         }
@@ -320,6 +385,7 @@ impl State {
 
     /// Everything that only came because nobody was there goes away. A session that is locked stays locked.
     pub(crate) fn somebody_is_there(&mut self) {
+        self.notice_sleep();
         self.moments_pass();
         let now = self.away_clock();
         self.desktop.nobody.away.touch(now);

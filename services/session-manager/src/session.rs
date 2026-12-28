@@ -1831,6 +1831,8 @@ impl Session {
             password: away.password,
             displays_off: away.displays_off,
             sleep: away.sleep,
+            // As before every sleep, see `Event::SleepComing`. Whatever the profile says about the minutes.
+            after_sleep: matches!(self.mode, Mode::Real) && self.machine.can_lock(),
         });
     }
 

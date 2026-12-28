@@ -126,6 +126,9 @@ pub enum ToCompositor {
         /// [`ToProgram::Sleep`]
         #[serde(default, skip_serializing_if = "Option::is_none")]
         sleep: Option<u32>,
+        /// The session is locked whenever the computer has slept, even if nobody has locked it before.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        after_sleep: bool,
     },
     /// What keeps the computer awake besides the windows that the compositor knows of. `displays`: nothing happens at all, as
     /// during a video. It doesn't count once the session is covered. `sleep`: all but sleeping happens, as with music. Only

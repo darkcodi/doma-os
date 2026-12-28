@@ -68,6 +68,9 @@ pub enum ToCompositor {
         displays_off: Option<u32>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         sleep: Option<u32>,
+        /// The compositor locks after every sleep, in case that nobody got to it before.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        after_sleep: bool,
     },
     /// What keeps the computer awake besides windows. `displays`: nothing of the above happens. `sleep`: all but that.
     KeepAwake { displays: bool, sleep: bool },
