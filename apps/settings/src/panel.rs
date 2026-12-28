@@ -60,7 +60,7 @@ pub const ITEMS: &[Item] = &[
         ("bluetooth", "Bluetooth", "bluetooth"),
         Opens::Page("bluetooth"),
         "Headphones, mice and other devices without a cable.",
-        &["add hardware", "mouse", "sound"],
+        &["add hardware", "mouse", "wireless headphones"],
     ),
     item(
         ("computers", "Computers", "computers"),
@@ -178,6 +178,19 @@ pub const ITEMS: &[Item] = &[
         &["add or remove programs", "apps", "install"],
     ),
     item(
+        ("sound", "Sounds and Multimedia", "speaker"),
+        Opens::Page("sound"),
+        "Loudspeakers and microphones, and how loud they are.",
+        &[
+            "sounds and audio devices",
+            "volume",
+            "microphone",
+            "headset",
+            "headphones",
+            "speakers",
+        ],
+    ),
+    item(
         ("storage", "Storage", "storage"),
         Opens::Page("storage"),
         "What takes up the disk, and how long old files and versions stay.",
@@ -250,10 +263,12 @@ pub const CATEGORIES: &[Category] = &[
         key: "devices",
         name: "Printers and Other Devices",
         icon: "print",
-        about: "Bluetooth, printing and shortcuts",
-        items: &["bluetooth", "devices", "printers", "shortcuts"],
+        about: "Bluetooth, sound and printing",
+        items: &["bluetooth", "devices", "printers", "shortcuts", "sound"],
         tasks: &[
             ("Connect a Bluetooth device", Page("bluetooth")),
+            ("Change the volume of an app", Page("volume")),
+            ("Choose and try the microphone", At("sound", "input")),
             ("Switch printing on", At("services", "printing")),
             ("See which keys do what", Page("shortcuts")),
             ("Make a shortcut of your own", At("shortcuts", "add")),
@@ -542,21 +557,28 @@ impl State {
             on: "",
             opens: item.opens,
         });
+        // Volume Control is a window without an icon of its own.
+        let opens = |place: &places::Place| match place.place {
+            "" => Opens::Page(place.page),
+            inside => Opens::Place(place.page, inside),
+        };
         let places = PLACES
             .iter()
-            .filter(|place| !place.place.is_empty() && fits(place.title, place.words))
+            .filter(|place| fits(place.title, place.words))
             // Printing has an icon already.
             .filter(|place| {
-                let opens = Opens::Place(place.page, place.place);
+                let opens = opens(place);
                 ITEMS.iter().all(|item| item.opens != opens)
             });
-        let places = places.filter_map(|place| {
-            Some(Hit {
-                name: place.title,
-                icon: item_of(place.page)?.icon,
-                on: place.page_name(),
-                opens: Opens::Place(place.page, place.place),
-            })
+        let places = places.map(|place| Hit {
+            name: place.title,
+            icon: item_of(place.page).map_or("speaker", |item| item.icon),
+            on: if place.place.is_empty() {
+                ""
+            } else {
+                place.page_name()
+            },
+            opens: opens(place),
         });
         items.chain(places).collect()
     }
@@ -608,7 +630,12 @@ mod tests {
     #[test]
     fn every_page_has_an_icon_and_every_link_leads_somewhere() {
         for (page, _) in places::PAGES {
-            assert!(ITEMS.iter().any(|item| item.opens == Page(page)), "{page}");
+            // Volume Control belongs to Sounds and Multimedia, as it always did.
+            let item_page = if *page == "volume" { "sound" } else { page };
+            assert!(
+                ITEMS.iter().any(|item| item.opens == Page(item_page)),
+                "{page}"
+            );
         }
         let there = |opens: &Opens| match *opens {
             App(app) => ITEMS.iter().any(|item| item.opens == App(app)),
@@ -655,6 +682,17 @@ mod tests {
         for words in ["battery", "lid", "sleep", "hibernate", "power options"] {
             assert_eq!(first(words), Some("Power Options"), "{words}");
         }
+        for words in [
+            "sound",
+            "volume",
+            "microphone",
+            "headset",
+            "sounds and audio devices",
+        ] {
+            assert_eq!(first(words), Some("Sounds and Multimedia"), "{words}");
+        }
+        assert_eq!(first("mixer"), Some("Volume Control"));
+        assert_eq!(first("volume control"), Some("Volume Control"));
         assert_eq!(first("nothing like this"), None);
         assert_eq!(first(" "), None);
     }

@@ -371,8 +371,10 @@ impl ControlPanel {
     fn sheet(&self, page: &'static str) -> WindowSpec {
         let (width, _) = shown::sheet_size(page, Look::built_in());
         let item = panel::item_of(page);
-        let name = item.map_or(page, |item| item.name);
-        WindowSpec::dialog(page, name, "", width).icon(item.map_or("settings", |item| item.icon))
+        let name = item.map(|item| item.name).or(places::page_name(page));
+        // Volume Control has no icon in Control Panel.
+        let icon = item.map_or("speaker", |item| item.icon);
+        WindowSpec::dialog(page, name.unwrap_or(page), "", width).icon(icon)
     }
 }
 

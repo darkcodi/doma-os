@@ -1,0 +1,281 @@
+//! Clicks and keys through Sounds and Multimedia and Volume Control, with loudspeakers and microphones that exist only here.
+
+use super::tests::Screen;
+use crate::app::MAIN;
+use crate::pages::devices::tests::system::Computer;
+use crate::testing::Fake;
+use doma_platform::sound::{FakeSound, Sound as _, SoundApp};
+use std::sync::Arc;
+
+const SOUND: &str = "doma:settings/sound";
+const VOLUME: &str = "doma:settings/volume";
+const SCALES: [f32; 3] = [1.0, 1.5, 2.0];
+
+fn open(sound: FakeSound, address: &str) -> (Screen, Arc<FakeSound>) {
+    let sound = Arc::new(sound);
+    let computer = Computer {
+        sound: sound.clone(),
+        ..Computer::default()
+    };
+    (Screen::on(Fake::new(), address, computer), sound)
+}
+
+/// Apps that play, by their names.
+fn apps<const N: usize>(names: [&str; N]) -> Vec<SoundApp> {
+    let app = |name: &str| SoundApp {
+        id: name.to_lowercase(),
+        name: name.into(),
+        icons: vec![name.to_lowercase()],
+        title: None,
+        percent: 100,
+        muted: false,
+    };
+    names.map(app).into()
+}
+
+impl Screen {
+    fn sound(&self, id: &str) -> String {
+        self.value(&format!("settings.sound.{id}"))
+    }
+
+    fn focus(&mut self, id: &str) {
+        let window = self.app.active_window().to_owned();
+        self.app.invoke(&window, id, "focus", None).unwrap();
+    }
+
+    fn wait_for_value(&mut self, id: &str, value: &str) {
+        self.app.wait_until(&format!("{id}: {value}"), |app| {
+            app.has(id) && app.node(id).value.as_deref() == Some(value)
+        });
+    }
+
+    fn pictures(&mut self, name: &str) {
+        for scale in SCALES {
+            self.app.set_scale(scale);
+            self.picture(&format!("{name}-{scale}"));
+        }
+    }
+}
+
+#[test]
+fn the_tab_audio_is_the_approved_one() {
+    let (mut screen, sound) = open(FakeSound::pretend(), SOUND);
+    assert_eq!(screen.sound("output"), "Built-in loudspeakers");
+    assert_eq!(screen.sound("volume"), "62%");
+    assert_eq!(screen.sound("input"), "Built-in microphone");
+    assert_eq!(screen.sound("input-volume"), "70%");
+    screen.wait_for_value("settings.sound.level", "62%");
+    screen.pictures("sound-audio");
+    sound.speak(20);
+    screen.wait_for_value("settings.sound.level", "20%");
+
+    screen.choose("settings.sound.output", "settings.sound.output.2");
+    assert_eq!(
+        sound.state().borrow().output().unwrap().name,
+        "Studio speaker"
+    );
+    assert_eq!(screen.sound("volume"), "40%");
+    // With the keyboard, in the steps of the tray.
+    screen.focus("settings.sound.volume");
+    screen.press("Right");
+    assert_eq!(screen.sound("volume"), "45%");
+    screen.click("settings.sound.mute");
+    assert!(sound.state().borrow().output().unwrap().muted);
+    // Moving the slider is the way out of silence, but no way to turn on a microphone.
+    screen.focus("settings.sound.volume");
+    screen.press("Left");
+    screen.click("settings.sound.input-mute");
+    screen.focus("settings.sound.input-volume");
+    screen.press("Home");
+    let state = sound.state().borrow().clone();
+    let (output, input) = (state.output().unwrap(), state.input().unwrap());
+    assert_eq!((output.percent, output.muted), (40, false));
+    assert_eq!((input.percent, input.muted), (0, true));
+
+    screen.click("settings.sound.test");
+    assert!(sound.script().calls().contains(&"test bluez-studio".into()));
+    screen.click("settings.sound.control");
+    assert_eq!(screen.opened(), ["settings doma:settings/volume"]);
+}
+
+#[test]
+fn a_test_plays_once_at_a_time() {
+    let (mut screen, sound) = open(FakeSound::pretend(), SOUND);
+    let plays = sound.script().hold();
+    screen.app.click("settings.sound.test");
+    assert!(screen.app.node("settings.sound.test").disabled);
+    plays.open();
+    screen.app.wait_until("the end of the sound", |app| {
+        !app.node("settings.sound.test").disabled
+    });
+    sound.script().deny();
+    screen.click("settings.sound.test");
+    let words = "Your account isn't allowed to do this.";
+    assert_eq!(screen.name("settings.trouble"), words);
+}
+
+#[test]
+fn a_microphone_is_only_on_while_a_window_shows_it() {
+    let (mut screen, sound) = open(FakeSound::pretend(), "");
+    assert_eq!(sound.listeners(), 0);
+    for page in ["sound", "volume"] {
+        screen.app.call(&[&format!("doma:settings/{page}")]);
+        screen.app.wait();
+        assert_eq!(sound.listeners(), 1, "{page}");
+        screen.app.close(page);
+        screen.app.wait();
+        assert_eq!(sound.listeners(), 0, "{page}");
+    }
+    assert_eq!(screen.app.active_window(), MAIN);
+}
+
+#[test]
+fn a_headset_without_a_cable_is_only_heard_if_somebody_asks() {
+    let (mut screen, sound) = open(FakeSound::pretend(), SOUND);
+    screen.choose("settings.sound.input", "settings.sound.input.1");
+    assert_eq!(sound.listeners(), 0);
+    assert!(!screen.app.has("settings.sound.level"));
+    screen.pictures("sound-headset");
+    screen.click("settings.sound.try");
+    screen.wait_for_value("settings.sound.level", "62%");
+    assert_eq!(sound.listeners(), 1);
+    // Another device changes nothing about that, and another choice ends it.
+    screen.choose("settings.sound.output", "settings.sound.output.1");
+    assert_eq!(sound.listeners(), 1);
+    sound.pull("bluez-headset");
+    screen.wait_for_value("settings.sound.input", "Built-in microphone");
+    screen.wait_for_value("settings.sound.level", "62%");
+}
+
+#[test]
+fn what_isnt_there_is_said_in_a_line() {
+    let (mut screen, sound) = open(FakeSound::pretend(), SOUND);
+    for id in ["built-in-voice", "bluez-headset"] {
+        sound.pull(id);
+    }
+    screen
+        .app
+        .wait_until("no microphone", |app| app.has("settings.sound.no-input"));
+    assert!(!screen.app.has("settings.sound.input"));
+    screen.pictures("sound-no-microphone");
+    for id in ["built-in", "built-in-socket", "bluez-studio"] {
+        sound.pull(id);
+    }
+    screen
+        .app
+        .wait_until("no loudspeaker", |app| app.has("settings.sound.no-output"));
+    sound.stop();
+    screen
+        .app
+        .wait_until("no sound", |app| app.has("settings.sound.gone"));
+    sound.start();
+    screen
+        .app
+        .wait_until("sound again", |app| !app.has("settings.sound.gone"));
+
+    let (mut screen, sound) = open(FakeSound::pretend(), VOLUME);
+    for id in ["built-in-voice", "bluez-headset"] {
+        sound.pull(id);
+    }
+    screen.app.wait_until("no microphone", |app| {
+        !app.has("settings.volume.microphone")
+    });
+    screen.pictures("volume-no-microphone");
+}
+
+#[test]
+fn the_tab_hardware_leads_to_device_manager() {
+    let (mut screen, _) = open(FakeSound::pretend(), &format!("{SOUND}/devices"));
+    let line = |at: usize| format!("settings.sound.devices.{at}");
+    let names: Vec<_> = (0..3).map(|at| screen.name(&line(at))).collect();
+    let chip = "Intel HD Audio, Realtek ALC293";
+    assert_eq!(names, [chip, "Studio speaker", "Headset"]);
+    screen.pictures("sound-hardware");
+    screen.click(&line(1));
+    screen.press("Down");
+    assert!(screen.app.node(&line(2)).selected);
+    screen.click("settings.sound.device-manager");
+    assert_eq!(screen.opened(), ["devices "]);
+}
+
+#[test]
+fn volume_control_has_a_column_for_each_app() {
+    let (mut screen, sound) = open(FakeSound::pretend(), VOLUME);
+    let app = |name: &str| format!("settings.volume.app.{name}");
+    assert_eq!(screen.value("settings.volume.all"), "62%");
+    assert_eq!(screen.value(&app("firefox")), "100%");
+    assert_eq!(screen.name(&app("audacity")), "Audacity, Harbor.flac");
+    screen.wait_for_value("settings.volume.level", "62%");
+    screen.pictures("volume");
+    screen.focus(&app("audacity"));
+    screen.press("Down");
+    assert_eq!(screen.value(&app("audacity")), "75%");
+    screen.click(&app("firefox.mute"));
+    screen.click("settings.volume.microphone.mute");
+    let calls = sound.script().calls();
+    let last = [
+        "set-app-volume audacity 75",
+        "set-app-muted firefox true",
+        "set-muted built-in-voice true",
+    ];
+    assert_eq!(calls[calls.len() - 3..], last);
+
+    // What stops is gone, also if somebody is just moving it.
+    let held = sound.script().hold();
+    screen.focus(&app("firefox"));
+    screen.app.press("Down");
+    sound.play(apps(["Audacity"]));
+    held.open();
+    screen
+        .app
+        .wait_until("one app", |window| !window.has(&app("firefox")));
+    screen.app.wait();
+    assert!(!screen.app.has("settings.trouble"));
+    sound.play(Vec::new());
+    screen
+        .app
+        .wait_until("nothing plays", |app| app.has("settings.volume.nothing"));
+    screen.pictures("volume-nothing");
+}
+
+#[test]
+fn many_apps_scroll_sideways() {
+    let (mut screen, sound) = open(FakeSound::pretend(), VOLUME);
+    let names = [
+        "Firefox",
+        "Audacity",
+        "Vlc",
+        "Elisa",
+        "A long name of an app",
+        "Mpv",
+    ];
+    let before = screen.app.size_of("volume").0;
+    sound.play(apps(names));
+    screen
+        .app
+        .wait_until("six apps", |app| app.has("settings.volume.app.mpv"));
+    assert_eq!(screen.app.size_of("volume").0, before);
+    screen.pictures("volume-many");
+    screen.app.set_scale(1.0);
+    screen.focus("settings.volume.app.mpv");
+    let all = screen.app.node("settings.volume.apps").bounds;
+    let last = screen.app.node("settings.volume.app.mpv").bounds;
+    assert!(last.x >= all.x && last.x + last.width <= all.x + all.width);
+}
+
+#[test]
+fn a_slider_is_faster_than_the_sound_server() {
+    let (mut screen, sound) = open(FakeSound::pretend(), SOUND);
+    let held = sound.script().hold();
+    screen.focus("settings.sound.volume");
+    for _ in 0..4 {
+        screen.app.press("Right");
+    }
+    assert_eq!(screen.sound("volume"), "82%");
+    held.open();
+    screen.app.wait();
+    assert_eq!(screen.sound("volume"), "82%");
+    let calls = sound.script().calls();
+    let last = ["set-volume built-in 67", "set-volume built-in 82"];
+    assert_eq!(calls[calls.len() - 2..], last);
+}

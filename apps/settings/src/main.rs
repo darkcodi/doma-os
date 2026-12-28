@@ -6,7 +6,7 @@ use doma_settings::bus::Bus;
 use doma_settings::folders::Folders;
 use doma_settings::gallery;
 use doma_settings::page::AnyPage;
-use doma_settings::pages::{devices, display, of_the_profile, power, tailscale, time};
+use doma_settings::pages::{devices, display, of_the_profile, power, sound, tailscale, time};
 use doma_settings::words::Clock;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -26,6 +26,8 @@ fn main() -> ExitCode {
                 system.clone(),
             )),
             Box::new(power::Power::new(system.clone())),
+            Box::new(sound::Sounds::new(system.clone())),
+            Box::new(sound::Sounds::volume_control(system.clone())),
             Box::new(time::DateAndTime::new(system)),
         ];
         pages.extend(of_the_profile(&folders));

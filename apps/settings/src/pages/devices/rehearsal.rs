@@ -5,17 +5,22 @@ use std::sync::Arc;
 use doma_platform::bluetooth::{Ask, Bluetooth as _, FakeBluetooth, FakeDevice, Sort};
 use doma_platform::network::{FakeNetwork, Network as _, Security};
 use doma_platform::region::{FakeRegion, Region, RegionState};
+use doma_platform::sound::FakeSound;
 use doma_platform::tailscale::FakeTailscale;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU32, Ordering};
 use tokio::sync::{OnceCell, watch};
 
+use crate::pages::sound::Part;
+
 #[derive(Default)]
 pub struct Rehearsal {
     network: OnceCell<Arc<FakeNetwork>>,
     bluetooth: OnceCell<Arc<FakeBluetooth>>,
     tailscale: OnceLock<Arc<FakeTailscale>>,
+    /// Both windows about sound have the same.
+    sound: OnceLock<Arc<FakeSound>>,
     /// How many times a page was opened.
     pages: AtomicU32,
 }
@@ -80,6 +85,22 @@ impl Rehearsal {
                 .unwrap_or_else(|| Arc::new(FakeTailscale::absent()))
         });
         tailscale.clone()
+    }
+
+    pub fn sound(&self) -> Arc<FakeSound> {
+        let sound = self.sound.get_or_init(|| Arc::new(FakeSound::pretend()));
+        sound.clone()
+    }
+
+    pub fn sound_parts(&self) -> Vec<Part> {
+        vec![Part {
+            name: "Intel HD Audio, Realtek ALC293".into(),
+            sort: "Sound card",
+            icon: "speaker",
+            maker: "Intel".into(),
+            place: "Built in",
+            works: true,
+        }]
     }
 
     /// There is no web on a virtual screen. The pretended person signs in when the page is opened a second time, so that

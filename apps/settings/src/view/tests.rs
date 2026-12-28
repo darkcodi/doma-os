@@ -12,6 +12,7 @@ use crate::pages::devices::tests::system::{Computer, Kept};
 use crate::pages::display::Display;
 use crate::pages::of_the_profile;
 use crate::pages::power::Power;
+use crate::pages::sound::Sounds;
 use crate::pages::tailscale::Tailscale;
 use crate::pages::time::DateAndTime;
 use crate::service::{Fault, News};
@@ -109,6 +110,8 @@ impl Screen {
                 system.clone(),
             )));
             pages.push(Box::new(Power::new(system.clone())));
+            pages.push(Box::new(Sounds::new(system.clone())));
+            pages.push(Box::new(Sounds::volume_control(system.clone())));
             pages.push(Box::new(DateAndTime::new(system.clone())));
             pages.extend(of_the_profile(&folders));
             ControlPanel::new(
@@ -229,10 +232,11 @@ fn home() -> TempDir {
 }
 
 /// The pages that aren't somebody else's in here.
-const PAGES: [&str; 9] = [
+const PAGES: [&str; 10] = [
     "tailscale",
     "display",
     "power",
+    "sound",
     "time",
     "shortcuts",
     "services",

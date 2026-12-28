@@ -441,6 +441,8 @@ pub fn sheet_size(page: &str, look: &Look) -> (f32, f32) {
         "tailscale" => all.tailscale,
         "display" => all.display,
         "power" => all.power,
+        "sound" => all.sound,
+        "volume" => all.volume,
         "time" => all.time,
         "shortcuts" => all.shortcuts,
         "services" => all.services,
@@ -455,7 +457,7 @@ pub fn sheet_size(page: &str, look: &Look) -> (f32, f32) {
 /// The window of a page, like the properties of a file. What is changed counts at once, so there is only one button.
 pub fn sheet(tab: usize, page: &dyn AnyPage, desk: &Desk, cx: &ViewCx) -> View {
     let names = page.tabs(desk);
-    let tab = tab.min(names.len() - 1);
+    let tab = tab.min(names.len().saturating_sub(1));
     let mut content = page.view_of(tab, desk, cx);
     content.children.extend(parts::trouble(desk));
     for part in content.children.iter_mut().skip(1) {
@@ -467,13 +469,18 @@ pub fn sheet(tab: usize, page: &dyn AnyPage, desk: &Desk, cx: &ViewCx) -> View {
     }
     let content = content.gap(cx.look().size.settings.gap).grow();
     // That everything is committed is normal, and needs no words here.
-    let foot = row(parts::uncommitted(desk)
+    // Nothing in a window without tabs belongs to the profile.
+    let uncommitted = parts::uncommitted(desk).filter(|_| !names.is_empty());
+    let foot = row(uncommitted
         .into_iter()
         .chain([spacer(), button("settings.sheet.close", "Close")]))
     .align(Align::Center);
     let [above, beside] = cx.look().size.sheet.around;
     column([
-        tabs(SHEET, tab, names.iter().copied(), content),
+        match names {
+            [] => content,
+            names => tabs(SHEET, tab, names.iter().copied(), content),
+        },
         foot.margins(above, 0.0, 0.0, 0.0).rigid(),
     ])
     .paddings(above, beside, above, beside)

@@ -77,7 +77,7 @@ pub trait Page: 'static {
         false
     }
 
-    /// The names of its tabs. A page with one tab needs no name for it.
+    /// The names of its tabs. A page with one tab needs no name for it, and one with none stands in its window by itself.
     fn tabs(&self, _desk: &Desk) -> &'static [&'static str] {
         &["General"]
     }

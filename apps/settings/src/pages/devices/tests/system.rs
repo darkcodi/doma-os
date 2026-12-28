@@ -7,6 +7,7 @@ use doma_platform::bluetooth::{Bluetooth, FakeBluetooth};
 use doma_platform::network::{FakeNetwork, Network};
 use doma_platform::power::{FakePower, FakePowerControl, Power, PowerControl};
 use doma_platform::region::{FakeRegion, Region};
+use doma_platform::sound::{FakeSound, Sound};
 use doma_platform::tailscale::{FakeTailscale, Tailscale};
 use doma_profile::Display;
 use zeroize::Zeroizing;
@@ -15,6 +16,7 @@ use super::displays_page::Desktop;
 use crate::pages::devices::rehearsal::Rehearsal;
 use crate::pages::devices::screens::{Compositor, Screens};
 use crate::pages::devices::system::System;
+use crate::pages::sound::Part;
 use crate::service::{Answer, Fault};
 
 #[derive(Clone, Default)]
@@ -25,6 +27,7 @@ pub struct Computer {
     pub tailscale: Arc<FakeTailscale>,
     pub power: Arc<FakePower>,
     pub power_control: Arc<FakePowerControl>,
+    pub sound: Arc<FakeSound>,
     /// `None` until a test starts one.
     pub desktop: Option<Arc<Desktop>>,
     /// Instead of the desktop: screens without a socket.
@@ -102,6 +105,15 @@ impl System for Computer {
     fn power_control(&self) -> Answer<Arc<dyn PowerControl>> {
         let power = self.power_control.clone();
         Box::pin(async move { Ok(power as Arc<dyn PowerControl>) })
+    }
+
+    fn sound(&self) -> Answer<Arc<dyn Sound>> {
+        let sound = self.sound.clone();
+        Box::pin(async move { Ok(sound as Arc<dyn Sound>) })
+    }
+
+    fn sound_parts(&self) -> Answer<Vec<Part>> {
+        Box::pin(async { Ok(Rehearsal::default().sound_parts()) })
     }
 
     fn open_page(&self, address: String) -> Answer<()> {

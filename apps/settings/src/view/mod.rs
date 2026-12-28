@@ -15,6 +15,9 @@ mod power_tests;
 pub mod saver;
 pub mod services;
 pub mod shortcuts;
+pub mod sound;
+#[cfg(test)]
+mod sound_tests;
 pub mod storage;
 pub mod tailscale;
 #[cfg(test)]
