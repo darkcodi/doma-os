@@ -30,6 +30,7 @@ use rustix::fd::{AsFd, OwnedFd};
 use rustix::io::Errno;
 use std::collections::HashSet;
 use std::sync::Arc;
+use std::time::Instant;
 
 const MANIFEST: &str = "manifest";
 const FILES: &str = "files";
@@ -107,7 +108,17 @@ impl Helper {
         cancel: &Arc<Cancel>,
     ) -> Result<()> {
         let turn = self.begin(person, path, cancel)?;
+        let begin = Instant::now();
         let result = self.keep_now(person, path, wish, report, cancel);
+        match &result {
+            Ok(()) => tracing::info!(
+                "{path} is kept. That took {:.1} s.",
+                begin.elapsed().as_secs_f64()
+            ),
+            // Whoever sent a whole list tries it once more, with patience.
+            Err(_) if wish == Wish::Early => {}
+            Err(e) => tracing::warn!("{e}"),
+        }
         // Whoever changed their mind in the last moment was told that it worked, so it has to.
         if turn.end() == Some(Why::Stopped) && result.is_ok() {
             let _ = self.stop_keeping(person, path);
@@ -875,8 +886,9 @@ impl Helper {
             match self.keep_as(person, path, Wish::Early, report, cancel) {
                 Ok(()) => {}
                 // There is something left to do, so once more, and with patience.
-                Err(_) if cancel.why().is_none() && self.is_noted(person, path)? => {
-                    waiting.push(path)
+                Err(e) if cancel.why().is_none() && self.is_noted(person, path)? => {
+                    tracing::info!("{e} The other folders go first.");
+                    waiting.push(path);
                 }
                 Err(e) => problems.push(e),
             }
@@ -928,6 +940,7 @@ impl Helper {
     /// long before its turn comes.
     fn announce(&self, person: &Person, new: &[HomePath]) -> Result<()> {
         let (list, moves) = (self.list(person)?, self.moves()?);
+        let mut notes = Vec::new();
         for path in topmost(new) {
             let is_kept = match list.cover(&path) {
                 Some(top) => self.is_shown(person, &top)?,
@@ -941,10 +954,9 @@ impl Helper {
             if there.and_then(|()| self.open_new(person, &path)).is_err() {
                 continue;
             }
-            let note = self.new_note(person, &path, Wish::Entry)?;
-            note.save(&moves, &*self.steps)?;
+            notes.push(self.new_note(person, &path, Wish::Entry)?);
         }
-        Ok(())
+        Note::save_all(&notes, &moves, &*self.steps)
     }
 
     fn is_noted(&self, person: &Person, path: &HomePath) -> Result<bool> {
@@ -1049,6 +1061,7 @@ impl<'a> Waiting<'a> {
         let say = || format!("{} can't be watched", self.path);
         let names = held.names();
         if names != self.said {
+            tracing::info!("{} has to wait for open files of {names}.", self.path);
             self.job
                 .report
                 .moving(&self.path, Phase::Waiting, 0, 0, &names);

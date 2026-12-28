@@ -74,9 +74,22 @@ impl Note {
     /// Writes the note, and returns once it is on the disk.
     pub fn save(&self, moves: &OwnedFd, steps: &dyn Steps) -> Result<()> {
         let say = || format!("The note about {} can't be saved", self.path);
-        let text =
-            serde_json::to_vec(self).map_err(|e| Error::failed(format!("{}: {e}.", say())))?;
-        disk::write_whole(moves, &format!("{}.json", self.id), &text, steps).or_say(say)
+        let (name, text) = self.as_file()?;
+        disk::write_whole(moves, &name, &text, steps).or_say(say)
+    }
+
+    /// Saves several notes, and waits for the disk only once.
+    pub fn save_all(notes: &[Note], moves: &OwnedFd, steps: &dyn Steps) -> Result<()> {
+        let files: Vec<_> = notes.iter().map(Note::as_file).collect::<Result<_>>()?;
+        disk::write_together(moves, &files, steps)
+            .or_say(|| "The notes about the folders can't be saved".into())
+    }
+
+    fn as_file(&self) -> Result<(String, Vec<u8>)> {
+        let text = serde_json::to_vec(self).map_err(|e| {
+            Error::failed(format!("The note about {} can't be saved: {e}.", self.path))
+        })?;
+        Ok((format!("{}.json", self.id), text))
     }
 
     /// Says that the move has come this far.
