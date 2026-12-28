@@ -20,10 +20,6 @@ impl Secret {
     pub fn expose(&self) -> &str {
         &self.0
     }
-
-    pub(crate) fn for_age(&self) -> age::secrecy::SecretString {
-        age::secrecy::SecretString::from(self.expose())
-    }
 }
 
 impl fmt::Debug for Secret {

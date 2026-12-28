@@ -156,7 +156,7 @@ pub enum Step {
     Partition,
     /// 6. Hardware settings, account, host keys.
     SetUp,
-    /// 7. The system and the files that came along.
+    /// 7. The system and the files of the profile.
     Install,
 }
 
@@ -196,8 +196,6 @@ pub struct Drive {
     pub offer: Offer,
     /// Bytes that have to be downloaded. 0 on an offline drive.
     pub missing: u64,
-    /// Files that the owner added to the image.
-    pub files: Option<LockedFiles>,
 }
 
 /// A desktop that can be installed.
@@ -237,21 +235,6 @@ pub struct Computer {
     pub layouts: String,
     /// Such as `Last change 12 December`. May be empty.
     pub detail: String,
-}
-
-/// Files that came along. Before they are open, not even their number is known.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct LockedFiles {
-    /// They need a passphrase.
-    pub encrypted: bool,
-    pub bytes: u64,
-}
-
-/// What was in them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-pub struct OpenedFiles {
-    pub count: u64,
-    pub bytes: u64,
 }
 
 /// A version in the owner's repository.
@@ -348,8 +331,6 @@ pub struct Order {
     pub disk: Disk,
     /// `None` leaves the disk unencrypted, as the owner decided.
     pub passphrase: Option<Secret>,
-    /// The files that came along go into the new home folder. They are open then.
-    pub take_files: bool,
     pub recovery_key: Option<Secret>,
     /// Add this computer to the owner's repository, so that another one can let it in.
     pub push: bool,
@@ -362,8 +343,6 @@ pub struct Order {
 pub struct Installed {
     /// The code to compare when another computer lets this one read the secrets. `None` if they are open or there are none.
     pub code: Option<String>,
-    /// Files in folders that aren't kept. The first start clears them away.
-    pub temporary: Vec<String>,
     /// Files that weren't copied, because another one has the same name.
     pub skipped: Vec<String>,
     /// Other things that the owner should know.
@@ -373,8 +352,7 @@ pub struct Installed {
 pub trait Engine: Send + Sync {
     /// Step 1.
     fn check_hardware(&self, job: &Job) -> Result<Hardware, Trouble>;
-    /// Reads what is on the drive, without checking all of it. Once the files that came along are open, the owner's own
-    /// repository may be among them, and there is more to choose from.
+    /// Reads what is on the drive, without checking all of it.
     fn read_drive(&self, job: &Job) -> Result<Drive, Trouble>;
     /// The public half of the key for the Git host, made on first use.
     fn git_key(&self, job: &Job) -> Result<String, Trouble>;
@@ -384,8 +362,6 @@ pub trait Engine: Send + Sync {
     /// Step 2. Checks everything that is needed, and downloads what is missing to the free space of the drive.
     /// Goes on where it was stopped the last time.
     fn verify(&self, wanted: &Wanted, job: &Job) -> Result<(), Trouble>;
-    /// Opens the files that came along, in memory. The passphrase is `None` if they need none.
-    fn open_files(&self, passphrase: Option<&Secret>, job: &Job) -> Result<OpenedFiles, Trouble>;
     /// Whether this recovery key opens the secrets.
     fn try_recovery_key(&self, wanted: &Wanted, key: &Secret, job: &Job) -> Result<(), Trouble>;
     fn disks(&self, job: &Job) -> Result<Vec<Disk>, Trouble>;

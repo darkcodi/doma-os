@@ -37,7 +37,6 @@ pub fn first_field(model: &Model) -> &'static str {
 pub fn refused(model: &Model) -> Option<&'static str> {
     let wrong = |why: Option<&Trouble>| why.is_some_and(|w| w.kind == TroubleKind::WrongSecret);
     match model.page() {
-        Page::Desktop if wrong(model.files.trouble()) => Some(ids::FILES_PASSPHRASE),
         Page::Network if wrong(model.joining.trouble()) => Some(ids::NETWORK_PASSWORD),
         Page::Drive if wrong(model.secrets.trouble()) => Some(ids::SECRETS_KEY),
         _ => None,
@@ -151,14 +150,8 @@ fn buttons(model: &Model) -> Vec<View> {
 
 /// The button inside of a page that comes before **Next**, once something is typed for it. `Return` uses it then.
 fn own_button(model: &Model) -> Option<&'static str> {
-    let files = model.locked_files().is_some_and(|files| files.encrypted) && !model.files_left_out;
     let secrets = model.offer().is_some_and(|offer| offer.locked_secrets);
     match model.page() {
-        Page::Desktop
-            if files && model.files.ready().is_none() && !model.files_passphrase.is_empty() =>
-        {
-            Some(ids::FILES_OPEN)
-        }
         Page::Network if model.can_join() => Some(ids::NETWORK_JOIN),
         Page::Repository
             if model.versions.ready().is_none() && !model.address.trim().is_empty() =>
@@ -300,7 +293,6 @@ fn desktop(model: &Model) -> Vec<View> {
             size(missing)
         )));
     }
-    parts.extend(files(model));
     parts.push(spacer());
     parts.push(
         paragraph("You can cancel until the last question, and this computer stays as it was.")
@@ -343,66 +335,6 @@ fn keyboard(model: &Model, (chooser, tried): (Option<&Chooser>, &str), cx: &View
     };
     parts.push(paragraph(words).id(ids::KEYBOARD_NOTE).soft());
     (above, parts)
-}
-
-/// The files that came along on the drive. They come first, because the owner's profile can be among them.
-fn files(model: &Model) -> Option<View> {
-    let files = model.locked_files()?;
-    let waiting = model.files.is_waiting();
-    let mut inside = Vec::new();
-    if let Some(opened) = model.files.ready() {
-        let words = format!(
-            "{}, {}. They go into your home folder.",
-            count(opened.count as usize, "file", "files"),
-            size(opened.bytes)
-        );
-        inside.push(row([tick(), label(ids::FILES_STATE, words).value("ready").grow()]).gap(8.0));
-    } else {
-        let closed = model.files_left_out || waiting;
-        let about = if files.encrypted {
-            "They are encrypted."
-        } else {
-            "They go into your home folder."
-        };
-        inside.push(paragraph(format!(
-            "{} came along on this drive. {about}",
-            size(files.bytes)
-        )));
-        if files.encrypted {
-            inside.push(
-                row([
-                    password_field(ids::FILES_PASSPHRASE, model.files_passphrase.expose())
-                        .name("Passphrase")
-                        .hint("Passphrase")
-                        .disabled(model.files_left_out)
-                        // Turned off, it would lose the keyboard, and a wrong passphrase couldn't be typed again.
-                        .when(waiting, View::read_only)
-                        .grow(),
-                    inner(
-                        model,
-                        ids::FILES_OPEN,
-                        if waiting { "Opening…" } else { "Open" },
-                    )
-                    .disabled(closed || model.files_passphrase.is_empty()),
-                ])
-                .gap(9.0),
-            );
-        } else if waiting {
-            let words = model
-                .files
-                .progress()
-                .map(|progress| progress.text.clone())
-                .unwrap_or_default();
-            inside.push(label(ids::FILES_STATE, words).value("waiting").soft());
-        }
-        inside.extend(trouble(ids::FILES_STATE, &model.files));
-        inside.push(check_box(
-            ids::FILES_LEAVE_OUT,
-            "Install without them",
-            model.files_left_out,
-        ));
-    }
-    Some(section("installer.files", "Your files", inside))
 }
 
 fn network(model: &Model, tables: &Tables, cx: &ViewCx) -> Parts {
@@ -1381,22 +1313,9 @@ fn notes(installed: &Installed) -> Vec<String> {
     let named =
         |paths: &[String]| some_of(&paths.iter().map(String::as_str).collect::<Vec<_>>(), 2);
     let mut notes = Vec::new();
-    if !installed.temporary.is_empty() {
-        let (what, them) = if installed.temporary.len() == 1 {
-            ("a folder that isn't", "it")
-        } else {
-            ("folders that aren't", "them")
-        };
-        notes.push(format!(
-            "{} went into {what} kept: {}. The next restart clears {them} away, and Explorer still has {them} under Cleared \
-             away for a few days.",
-            count(installed.temporary.len(), "file", "files"),
-            named(&installed.temporary)
-        ));
-    }
     if !installed.skipped.is_empty() {
         notes.push(format!(
-            "{} stayed on the drive, because another file has the same name: {}.",
+            "{} stayed in the repository, because another file has the same name: {}.",
             count(installed.skipped.len(), "file", "files"),
             named(&installed.skipped)
         ));

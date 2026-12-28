@@ -1,9 +1,9 @@
 //! Makes the dangerous calls for real, on disks that exist only in a virtual machine. `tests/vm/disks.nix` runs it there.
 //!
-//! It takes no other disk than one with the serial number `doma-test-target` or `doma-test-usb`. No disk that anybody can
+//! It takes no other disk than one with the serial number `doma-test-target`. No disk that anybody can
 //! buy has one of these, so running this by mistake does nothing.
 
-use doma_installer::danger::{self, Claim, Consent};
+use doma_installer::danger::{self, Consent};
 use doma_installer::disks::{self, Disk};
 use doma_installer::plan::{Ids, Plan};
 use doma_installer::{Error, Job, Kind, Places, Report, Result, Secret};
@@ -23,7 +23,6 @@ fn main() {
     let done = std::fs::create_dir_all(&places.work)
         .map_err(|error| Error::new(Kind::Other, error.to_string(), ""))
         .and_then(|()| match words[..] {
-            ["write-image", image] => write_image(&places, Path::new(image), &job),
             ["make-room", bytes] => make_room(&places, bytes, &job),
             ["install", kind] => install(&places, kind == "encrypted", true, &job),
             ["break-off"] => install(&places, true, false, &job),
@@ -41,11 +40,6 @@ fn find(places: &Places, serial: &str) -> Result<Disk> {
     found
         .next()
         .ok_or_else(|| Error::new(Kind::Gone, format!("There is no disk {serial}."), ""))
-}
-
-fn write_image(places: &Places, image: &Path, job: &Job) -> Result<()> {
-    let consent = Consent::to_write_image(&find(places, "doma-test-usb")?);
-    danger::write_image(Claim::new(places, &consent)?, image, None, job)
 }
 
 fn make_room(places: &Places, bytes: &str, job: &Job) -> Result<()> {

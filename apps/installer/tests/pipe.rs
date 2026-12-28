@@ -47,20 +47,6 @@ fn everything_arrives_as_it_was() {
     assert_eq!(remote.read_version("x", "y", &job), Ok(fake::own()));
     let disk = &fake::disks()[0];
     assert_eq!(remote.plan(disk, true, &job), Ok(fake::plan(disk, true)));
-    let wrong = remote
-        .open_files(Some(&Secret::new("wrong")), &job)
-        .unwrap_err();
-    assert_eq!(
-        (wrong.kind, wrong.message.as_str()),
-        (TroubleKind::WrongSecret, "That isn't the passphrase.")
-    );
-    assert_eq!(
-        remote
-            .open_files(Some(&Secret::new(fake::FILES_PASSPHRASE)), &job)
-            .unwrap()
-            .count,
-        2318
-    );
 }
 
 #[test]

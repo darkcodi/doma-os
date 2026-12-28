@@ -199,10 +199,6 @@ impl Engine for Real {
         Ok(Drive {
             offer: offer(drive.offer),
             missing: drive.missing,
-            files: drive.files.map(|files| LockedFiles {
-                encrypted: files.encrypted,
-                bytes: files.bytes,
-            }),
         })
     }
 
@@ -230,17 +226,6 @@ impl Engine for Real {
 
     fn verify(&self, what: &Wanted, job: &Job) -> Result<(), Trouble> {
         self.run(job, |installer, job| installer.verify(&wanted(what), job))
-    }
-
-    fn open_files(&self, passphrase: Option<&Secret>, job: &Job) -> Result<OpenedFiles, Trouble> {
-        let passphrase = passphrase.map(secret);
-        let opened = self.run(job, |installer, job| {
-            installer.open_files(passphrase.as_ref(), job)
-        })?;
-        Ok(OpenedFiles {
-            count: opened.count,
-            bytes: opened.bytes,
-        })
     }
 
     fn try_recovery_key(&self, what: &Wanted, key: &Secret, job: &Job) -> Result<(), Trouble> {
@@ -284,11 +269,6 @@ impl Engine for Real {
             },
             plan: plan.ok_or_else(other_disk)?,
             passphrase: order.passphrase.as_ref().map(secret),
-            files: if order.take_files {
-                real::Files::Take
-            } else {
-                real::Files::LeaveOut
-            },
             recovery_key: order.recovery_key.as_ref().map(secret),
             push: order.push,
         };
@@ -298,7 +278,6 @@ impl Engine for Real {
         })?;
         Ok(Installed {
             code: installed.code,
-            temporary: installed.temporary,
             skipped: installed.skipped,
             notes: installed.notes,
         })

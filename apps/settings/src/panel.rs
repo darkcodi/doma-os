@@ -112,8 +112,8 @@ pub const ITEMS: &[Item] = &[
     item(
         ("git", "Git", "git"),
         Opens::Page("git"),
-        "The repositories of your profile, and the key that opens them.",
-        &["repository"],
+        "The private repository with everything about this computer, and the key that opens it.",
+        &["repository", "backup", "restore"],
     ),
     item(
         ("history", "History", "history"),
@@ -211,12 +211,6 @@ pub const ITEMS: &[Item] = &[
             "cups",
             "stop a service",
         ],
-    ),
-    item(
-        ("share", "Share", "share"),
-        Opens::App("share"),
-        "Hands your setup to somebody else.",
-        &["export", "publish"],
     ),
     item(
         ("shortcuts", "Shortcuts", "shortcuts"),
@@ -361,7 +355,7 @@ pub const CATEGORIES: &[Category] = &[
         key: "computers",
         name: "Computers and Git",
         icon: "computers",
-        about: "Names, passwords and repositories",
+        about: "Names, passwords and your repository",
         items: &["computers", "git", "users"],
         tasks: &[
             ("Change your password", At("users", "password")),
@@ -433,12 +427,11 @@ pub const CATEGORIES: &[Category] = &[
         key: "changes",
         name: "Changes and History",
         icon: "history",
-        about: "Commit, go back and share",
-        items: &["history", "share", "changes"],
+        about: "Commit, push and go back",
+        items: &["history", "changes"],
         tasks: &[
             ("Commit and push your changes", App("changes")),
             ("Go back to an earlier version", App("history")),
-            ("Hand your setup to somebody else", App("share")),
         ],
     },
 ];

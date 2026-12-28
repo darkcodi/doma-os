@@ -125,7 +125,6 @@ fn first_setup() -> Setup {
     ];
     setup.git = Git {
         private: Some("git@example.org:ana/doma.git".into()),
-        public: None,
     };
     setup
 }

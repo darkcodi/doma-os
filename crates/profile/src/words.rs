@@ -290,7 +290,6 @@ const OWN: &[(&str, &str)] = &[
     ("notepad", "Notepad"),
     ("search", "Search"),
     ("settings", "Control Panel"),
-    ("share", "Share"),
     ("software", "Software"),
     ("solitaire", "Solitaire"),
     ("terminal", "Terminal"),
@@ -1541,24 +1540,10 @@ fn owner(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
         let what = format!("Cleared files stay for {}", days(now.cleared_days));
         out.push(Said::new("storage.cleared-days", rank::OWNER, what));
     }
-    for (key, what, before, now) in [
-        (
-            "git.private",
-            "Private repository",
-            &old.git.private,
-            &new.git.private,
-        ),
-        (
-            "git.public",
-            "Public repository",
-            &old.git.public,
-            &new.git.public,
-        ),
-    ] {
-        if before != now {
-            let value = now.as_deref().map_or("none".into(), address);
-            out.push(Said::new(key, rank::OWNER, what).then(": ", value));
-        }
+    if old.git.private != new.git.private {
+        let value = new.git.private.as_deref().map_or("none".into(), address);
+        let said = Said::new("git.private", rank::OWNER, "Private repository");
+        out.push(said.then(": ", value));
     }
     if old.changes.automatic != new.changes.automatic {
         let said = Said::new(

@@ -3,16 +3,12 @@
 use crate::error::{Error, Result, from_bus};
 use crate::output::note;
 use doma_bus::types::{
-    Answer, Applied, Folder, Incoming, Job, JobState, Opened, ShareRequest, ShareReview, Status,
-    Version, Visit,
+    Answer, Applied, Folder, Incoming, Job, JobState, Opened, Status, Version, Visit,
 };
 use doma_bus::{PROFILE, ProfileProxy};
 use doma_profile::{Change, Setup};
 use futures_util::StreamExt;
 use serde::de::DeserializeOwned;
-use std::fs::File;
-use std::io::{Seek, Write};
-use std::os::fd::AsFd;
 
 pub struct Service {
     proxy: ProfileProxy<'static>,
@@ -129,25 +125,6 @@ impl Service {
         read(self.proxy.check_build(snapshot).await)
     }
 
-    pub async fn save_as(&self, snapshot: &str, folder: &str) -> Result<()> {
-        let done = self.proxy.save_as(snapshot, folder).await;
-        done.map_err(|e| from_bus(&e))
-    }
-
-    pub async fn review_share(
-        &self,
-        request: &ShareRequest,
-        passphrase: Option<&str>,
-    ) -> Result<ShareReview> {
-        let request = serde_json::to_string(request).map_err(|e| Error::failed(e.to_string()))?;
-        let words = passphrase.map(hidden).transpose()?;
-        let words = words
-            .iter()
-            .map(|file| zbus::Fd::from(file.as_fd()))
-            .collect();
-        read(self.proxy.review_share(&request, words).await)
-    }
-
     /// Starts a job and waits for its end. What it says on the way goes to stderr.
     pub async fn run(&self, start: Start<'_>, wait: bool) -> Result<Job> {
         // First the ears, then the question. A job can be over before its number is here.
@@ -219,12 +196,7 @@ impl Service {
             Start::Activate(snapshot) => proxy.activate(snapshot).await,
             Start::Visit(version) => proxy.visit(version).await,
             Start::EndVisit => proxy.end_visit().await,
-            Start::Try(snapshot) => proxy.try_desktop(snapshot).await,
-            Start::Use(snapshot, computers) => {
-                let computers: Vec<&str> = computers.iter().map(String::as_str).collect();
-                proxy.use_here(snapshot, &computers).await
-            }
-            Start::Share(review) => proxy.share(review).await,
+            Start::Use(snapshot) => proxy.use_here(snapshot, &[]).await,
         }
     }
 }
@@ -240,9 +212,7 @@ pub enum Start<'a> {
     Activate(&'a str),
     Visit(&'a str),
     EndVisit,
-    Try(&'a str),
-    Use(&'a str, &'a [String]),
-    Share(&'a str),
+    Use(&'a str),
 }
 
 /// The last word about a job: itself, or why it failed.
@@ -265,15 +235,4 @@ fn gone() -> Error {
         "unavailable",
         "Doma's profile service ended in the middle of this. Look at \"doma profile status\", and try again.",
     )
-}
-
-/// A file that has no name anywhere and is never on a disk.
-fn hidden(words: &str) -> Result<File> {
-    let failed =
-        |e: std::io::Error| Error::failed(format!("The passphrase can't be handed over: {e}."));
-    let file = rustix::fs::memfd_create("doma-passphrase", rustix::fs::MemfdFlags::CLOEXEC);
-    let mut file = File::from(file.map_err(|e| failed(e.into()))?);
-    file.write_all(words.as_bytes()).map_err(failed)?;
-    file.rewind().map_err(failed)?;
-    Ok(file)
 }

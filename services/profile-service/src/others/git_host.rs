@@ -25,8 +25,6 @@ const LOCAL: Duration = Duration::from_secs(30);
 #[serde(rename_all = "kebab-case", default)]
 struct Notes {
     pushed: Option<Pushed>,
-    /// RFC 3339.
-    shared: Option<String>,
 }
 
 fn notes(places: &Places) -> Notes {
@@ -47,16 +45,11 @@ pub fn note_pushed(places: &Places, time: String, message: String) -> Result<()>
     })
 }
 
-pub fn note_shared(places: &Places, time: String) -> Result<()> {
-    note(places, |notes| notes.shared = Some(time))
-}
-
 /// What Control Panel shows about both repositories. Asks nobody on the network, and makes no key.
 pub fn state(places: &Places) -> GitState {
     let notes = notes(places);
     GitState {
         pushed: notes.pushed,
-        shared: notes.shared,
         key: key_at(places, &git_key(places)).ok(),
     }
 }

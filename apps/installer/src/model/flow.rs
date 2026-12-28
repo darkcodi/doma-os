@@ -219,18 +219,6 @@ impl Model {
         }
     }
 
-    /// Files that came along on the drive, open or not.
-    pub fn locked_files(&self) -> Option<LockedFiles> {
-        self.drive
-            .ready()
-            .filter(|_| self.source == Source::Drive)?
-            .files
-    }
-
-    pub(super) fn takes_files(&self) -> bool {
-        self.locked_files().is_some() && !self.files_left_out
-    }
-
     /// The owner's repository is the source, so this computer can be added to it.
     pub fn can_push(&self) -> bool {
         self.source == Source::Repository
@@ -317,7 +305,7 @@ impl Model {
         let text = match page {
             Page::Desktop => match (&self.source, &self.drive) {
                 (Source::Repository, _) => return None,
-                (_, Load::Ready(_)) => return self.files_obstacle(),
+                (_, Load::Ready(_)) => return None,
                 (_, Load::Failed(trouble)) => trouble.message.clone(),
                 _ => "Reading the drive…".into(),
             },
@@ -362,18 +350,6 @@ impl Model {
             Page::Confirm => return self.passphrase_problem().map(Into::into),
         };
         Some(text)
-    }
-
-    /// The files are opened before the computer is chosen, because the owner's repository can be among them.
-    fn files_obstacle(&self) -> Option<String> {
-        if !self.takes_files() {
-            return None;
-        }
-        match &self.files {
-            Load::Ready(_) if self.reading_again.is_none() => None,
-            Load::Ready(_) | Load::Waiting(..) => Some("Opening your files…".into()),
-            _ => Some("Open the files that came along, or leave them out.".into()),
-        }
     }
 
     fn secrets_obstacle(&self) -> Option<String> {

@@ -1,8 +1,7 @@
 //! Answers in sentences, for `doma` without `--json`.
 
 use doma_bus::types::{
-    Applied, Incoming, Opened, Pending, PendingState, ShareReview, SharedFile, Status, Unchecked,
-    Version, Visit, Warning,
+    Applied, Incoming, Opened, Pending, PendingState, Status, Unchecked, Version, Visit, Warning,
 };
 use doma_profile::{Activation, Difference};
 use serde_json::Value;
@@ -225,10 +224,6 @@ pub fn size(bytes: u64) -> String {
     format!("{size:.digits$} {}", units[unit])
 }
 
-fn file(file: &SharedFile) -> String {
-    format!("{} ({})", file.path, size(file.size))
-}
-
 pub fn opened(opened: &Opened) -> String {
     let mut out = format!("{} from {}\n", opened.name, opened.source);
     if let Some(revision) = &opened.revision {
@@ -258,50 +253,8 @@ pub fn opened(opened: &Opened) -> String {
         "Different from this computer",
         all_said(&opened.differences),
     );
-    section(
-        &mut out,
-        "Files that come along",
-        opened.files.iter().map(file),
-    );
-    section(&mut out, "Missing", opened.missing.iter().cloned());
     let id = short(&opened.snapshot);
-    let _ = writeln!(
-        out,
-        "Try it with \"doma profile try {id}\", or use it with \"doma profile use {id}\"."
-    );
-    out
-}
-
-pub fn review(review: &ShareReview) -> String {
-    let mut out = String::new();
-    section(&mut out, "Your setup", review.setup.iter().cloned());
-    section(&mut out, "Files", review.files.iter().map(file));
-    section(&mut out, "Just this once", review.extra.iter().map(file));
-    section(
-        &mut out,
-        "Look at these first",
-        review.warnings.iter().map(|w| w.text.clone()),
-    );
-    section(
-        &mut out,
-        "In the profile, but gone",
-        review.gone.iter().cloned(),
-    );
-    section(
-        &mut out,
-        "Needed, but can't go along",
-        review.missing.iter().cloned(),
-    );
-    if let Some(image) = &review.image {
-        let _ = writeln!(
-            out,
-            "The image has about {} and starts on {}. {} have to be downloaded first.",
-            size(image.size),
-            image.platform,
-            size(image.download)
-        );
-    }
-    out += "Nothing has been shared. Run the same command with --yes to share exactly this.";
+    let _ = writeln!(out, "Use it with \"doma profile use {id}\".");
     out
 }
 

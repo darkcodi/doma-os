@@ -53,7 +53,6 @@ const SAME: &[(&str, &str)] = &[
     ("mail", "thunderbird"),
     ("network", "computers"),
     ("package", "archive"),
-    ("preview", "display"),
     ("printer", "print"),
     ("program", "app"),
     ("region", "internet"),

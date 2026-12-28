@@ -336,7 +336,7 @@ fn only_what_was_included_without_encryption_comes_along() {
     let again = Snapshot::open(&place.store(), &from_repository.id).unwrap();
     assert_eq!(again.along().unwrap().len(), 4);
     assert_eq!(again.source, from_repository.source);
-    // The whole profile with its comments is there as well, for Save Profile As…
+    // The whole profile with its comments is there as well.
     let kept = again.profile_folder().unwrap();
     assert_eq!(
         std::fs::read_to_string(kept.join("doma.toml")).unwrap(),

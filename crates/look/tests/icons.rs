@@ -47,11 +47,11 @@ fn there_is_an_icon_for_everything_the_apps_show() {
     let wanted = "folder folder-open projects downloads documents music pictures videos desktop home computer trash \
         trash-full explorer \
         file text note toml image video audio sheet table pdf document slides model archive key-file key font program \
-        disk-image code web bundle calendar mail \
+        disk-image code web calendar mail \
         usb sd-card disc drive disk storage laptop display displays phone tablet headphones speaker sound microphone \
         keyboard mouse gamepad printer print camera battery network internet maintenance computers \
         processor memory graphics \
-        doma about app apps recent window preview software settings history updates share changes search installer \
+        doma about app apps recent window software settings history updates changes search installer \
         wifi bluetooth time appearance shortcuts services git person lock shutdown restart sleep sign-out cleared package \
         info question warning warn error notifications sum \
         devices paint paint-free-select paint-select paint-eraser paint-fill paint-pick paint-pencil paint-brush paint-spray paint-text \

@@ -21,7 +21,6 @@ pub struct Saved {
     pub full_name: String,
     pub login: Option<String>,
     pub unencrypted: bool,
-    pub files_left_out: bool,
     pub not_pushed: bool,
     /// The disk that isn't what it was any more.
     pub erased: Option<String>,
@@ -50,7 +49,6 @@ impl Saved {
             full_name: field(value, "full-name"),
             login: field(value, "login"),
             unencrypted: field(value, "unencrypted"),
-            files_left_out: field(value, "files-left-out"),
             not_pushed: field(value, "not-pushed"),
             erased: field(value, "erased"),
             working: field(value, "working"),
@@ -80,7 +78,6 @@ impl Model {
             full_name: self.full_name.clone(),
             login: typed(&self.login),
             unencrypted: self.unencrypted,
-            files_left_out: self.files_left_out,
             not_pushed: self.not_pushed,
             erased: self.erased.clone(),
             working: self.work.as_ref().is_some_and(Work::is_running),
@@ -111,7 +108,6 @@ impl Model {
             }
         }
         self.unencrypted = saved.unencrypted;
-        self.files_left_out = saved.files_left_out;
         self.not_pushed = saved.not_pushed;
         self.erased = saved.erased;
         // Passwords have to be typed again, and lists have to be read again.

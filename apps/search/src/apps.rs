@@ -70,12 +70,6 @@ const OWN: &[(&str, &str, &str, &[&str])] = &[
         &["commit", "push", "changes", "diff"],
     ),
     (
-        "share",
-        "Share",
-        "share",
-        &["export", "publish", "usb drive"],
-    ),
-    (
         "about",
         "System Properties",
         "computer",
@@ -218,7 +212,6 @@ const OWN: &[(&str, &str, &str, &[&str])] = &[
 /// Windows of Doma that nobody opens by name.
 const PARTS: &[(&str, &str, &str)] = &[
     ("welcome", "Welcome to Doma", "doma"),
-    ("preview", "Preview", "window"),
     ("installer", "Install Doma", "installer"),
 ];
 

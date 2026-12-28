@@ -65,7 +65,7 @@ struct Latest {
 struct GoingOn {
     key: String,
     job: String,
-    /// The job does nothing else. Others go on afterwards, such as **Use on This Machine**.
+    /// The job does nothing else. Others go on afterwards, such as **Use this Doma**.
     alone: bool,
 }
 

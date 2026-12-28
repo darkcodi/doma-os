@@ -1,6 +1,6 @@
 //! Talking to QEMU, one JSON object per line (QMP).
 
-use crate::process::ready;
+use rustix::event::{PollFd, PollFlags, poll};
 use rustix::net::{SendAncillaryBuffer, SendAncillaryMessage, SendFlags};
 use serde_json::{Value, json};
 use std::collections::VecDeque;
@@ -166,5 +166,26 @@ impl Control {
             .split(|byte| *byte == b'\n')
             .filter_map(|line| serde_json::from_slice(line).ok())
             .collect()
+    }
+}
+
+/// Waits until there is something to read. `false` if that takes too long.
+pub fn ready(fd: &impl std::os::fd::AsFd, deadline: Option<Instant>) -> bool {
+    loop {
+        let mut fds = [PollFd::new(fd, PollFlags::IN)];
+        let left = deadline.map(|d| timespec(d.saturating_duration_since(Instant::now())));
+        match poll(&mut fds, left.as_ref()) {
+            Ok(0) => return false,
+            Ok(_) => return true,
+            Err(rustix::io::Errno::INTR) => {}
+            Err(_) => return false,
+        }
+    }
+}
+
+fn timespec(time: std::time::Duration) -> rustix::event::Timespec {
+    rustix::event::Timespec {
+        tv_sec: time.as_secs() as _,
+        tv_nsec: time.subsec_nanos() as _,
     }
 }

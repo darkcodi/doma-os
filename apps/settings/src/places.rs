@@ -667,14 +667,8 @@ pub const PLACES: &[Place] = &[
     place(
         "git",
         "private",
-        "Address of your profile",
-        &["repository", "remote"],
-    ),
-    place(
-        "git",
-        "public",
-        "Address for sharing",
-        &["repository", "remote", "public"],
+        "Address of your repository",
+        &["repository", "remote", "backup", "restore"],
     ),
     place("git", "choose-key", "SSH key", &["key", "ssh"]),
 ];

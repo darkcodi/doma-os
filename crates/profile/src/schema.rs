@@ -233,6 +233,7 @@ pub(crate) fn renamed(key: &str, name: &str) -> Option<&'static str> {
     Some(match (key, name) {
         ("open", "files") => "explorer",
         ("open", "tray") => "changes",
+        ("open", "share") => "changes",
         ("do", "hide-window") => "minimize-window",
         ("do", "zoom-window") => "maximize-window",
         ("do", _) if matches!(name.strip_prefix("workspace-")?.as_bytes(), [b'1'..=b'9']) => {
@@ -244,14 +245,13 @@ pub(crate) fn renamed(key: &str, name: &str) -> Option<&'static str> {
 
 /// Settings that earlier versions of Doma had and this one hasn't. Old profiles have them, and so have the setups of old
 /// systems. So they are read forever, do nothing and are never written.
-const GONE: &[&str] = &["services.remote-sign-in"];
+const GONE: &[&str] = &["git.public", "services.remote-sign-in"];
 
 pub(crate) fn gone(key: &str) -> bool {
     GONE.contains(&key)
 }
 
-/// Settings that are never in a TOML file of the profile. They are known here so that a share can prove that it leaves
-/// them out.
+/// Settings that are never in a TOML file of the profile. They are known here, because the docs say about each one where it is.
 const ELSEWHERE: &[(&str, Scope, Storage, Activation)] = {
     use Activation::{Immediate, Live, Rebuild};
     use Scope::{Host, Private};
@@ -831,7 +831,6 @@ fn current() -> Schema {
         private("account.full-name", Rebuild, text(Format::PersonName)),
         private("account.picture", Live, one_of_all(&Portrait::ALL)),
         private("git.private", Live, text(Format::GitAddress)),
-        private("git.public", Live, text(Format::GitAddress)),
         private(
             "wifi",
             Rebuild,

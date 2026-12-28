@@ -202,10 +202,10 @@ impl WelcomeWindow {
             ),
             choice(
                 "welcome.open-profile",
-                "toml",
-                "Open a profile",
-                "From your repository, a file or a link.",
-                "Open a profile…",
+                "git",
+                "Get your setup back",
+                "Apps, settings and files from your private repository.",
+                "Restore…",
             ),
             spacer(),
         ]

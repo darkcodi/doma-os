@@ -1,12 +1,10 @@
 //! The new home folder: what goes into it, and which of it survives the first restart.
 //!
 //! A clean root starts at every boot, also at the first one after the installation. So a file that belongs into a folder
-//! that is kept goes to where such folders really are, `/persistent/home/<user>`. The others go into the root, exactly
-//! where they were on the old computer: the first boot clears them away, and Explorer lists them under **Cleared away**.
-//! Files of the owner's repository are the exception, because the folder helper carries those over
+//! that is kept goes to where such folders really are, `/persistent/home/<user>`. The others go into the root, and the folder helper carries them over
 //! (docs/PROFILES.md, "Files in your repository").
 //!
-//! Nothing here ever replaces a file. The ones that the owner added come first, then those of the profile.
+//! Nothing here ever replaces a file.
 
 use crate::error::{Error, Result, at};
 use crate::extra;
@@ -27,10 +25,6 @@ pub(crate) struct Home {
     /// What goes into the root at the end. On the same file system, so that moving a file costs nothing.
     cleared: Folder,
     rules: Vec<String>,
-    /// What came along and is in no kept folder. Paths in the home folder.
-    temporary: Vec<PathBuf>,
-    /// The files came along with the very profile that is installed, from the same home folder.
-    is_complete: bool,
     /// Files that weren't written, because something with that name was there already.
     pub skipped: Vec<String>,
 }
@@ -55,8 +49,6 @@ impl Home {
             kept,
             cleared,
             rules,
-            temporary: Vec::new(),
-            is_complete: false,
             skipped: Vec::new(),
         })
     }
@@ -70,103 +62,9 @@ impl Home {
         folder_state(&self.rules, &shown(path)) != FolderState::Temporary
     }
 
-    /// Whether some folder inside this one is kept.
-    fn has_kept_inside(&self, path: &Path) -> bool {
-        let start = format!("{}/", shown(path));
-        self.rules.iter().any(|rule| rule.starts_with(&start))
-    }
-
-    /// Where the owner's own files are unpacked first.
-    pub fn staging(places: &Places) -> PathBuf {
-        places.persistent().join(NEW).join("files")
-    }
-
     /// Where the profile is.
     pub fn profile(&self) -> PathBuf {
         self.kept().join(extra::PROFILE)
-    }
-
-    /// Moves the files that the owner added from [`Home::staging`] to their places. `profile_is_used` says that this
-    /// installation was made from the profile among them. Then it becomes the one at [`Home::profile`].
-    pub fn take_files(&mut self, places: &Places, profile_is_used: bool) -> Result<()> {
-        let staging = Home::staging(places);
-        for old in [extra::PROFILE, extra::STATE] {
-            let path = staging.join(old);
-            // Not through a link that has one of these names.
-            let real = path
-                .ancestors()
-                .take_while(|above| *above != staging)
-                .all(|part| std::fs::symlink_metadata(part).is_ok_and(|about| about.is_dir()));
-            if !real {
-                continue;
-            }
-            if old == extra::PROFILE {
-                let (above, name) = (Path::new(".config"), OsStr::new("doma"));
-                // The owner may have chosen another one. This one can have changes that are nowhere else, so it doesn't just
-                // go.
-                let root = if profile_is_used {
-                    &self.kept
-                } else {
-                    &self.cleared
-                };
-                let from = Folder::own(&path.with_file_name(""))?;
-                let to = self.folder_like(root, &from, above)?;
-                match to {
-                    Some(to) if to.take(&from, name)? => {}
-                    _ => return Err(Error::other("The new disk isn't empty.")),
-                }
-                if !profile_is_used {
-                    self.temporary.push(old.into());
-                }
-                self.is_complete = profile_is_used;
-            } else {
-                // It is about the old computer.
-                std::fs::remove_dir_all(&path).map_err(at(&path))?;
-            }
-        }
-        let from = Folder::own(&staging)?;
-        self.merge(&from, Path::new(""))?;
-        std::fs::remove_dir_all(&staging).map_err(at(&staging))
-    }
-
-    fn merge(&mut self, from: &Folder, inside: &Path) -> Result<()> {
-        for (name, is_folder) in from.entries()? {
-            let path = inside.join(&name);
-            let kept = self.is_kept(&path);
-            let whole = !is_folder || kept || !self.has_kept_inside(&path);
-            let root = if kept { &self.kept } else { &self.cleared };
-            // Only makes the folders above it if there is something to put there.
-            if whole && let Some(to) = self.folder_like(root, from, inside)? {
-                if !to.has(&name) && to.take(from, &name)? {
-                    if !kept {
-                        self.temporary.push(path);
-                    }
-                    continue;
-                }
-                if !is_folder {
-                    self.skipped.push(shown(&path));
-                    continue;
-                }
-            } else if whole {
-                self.skipped.push(shown(&path));
-                continue;
-            }
-            let Some(below) = from.below(Path::new(&name), 0o700)? else {
-                continue;
-            };
-            self.merge(&below, &path)?;
-        }
-        Ok(())
-    }
-
-    /// The same folder below `root`, with the permissions it has in `from`.
-    fn folder_like(&self, root: &Folder, from: &Folder, inside: &Path) -> Result<Option<Folder>> {
-        let is_new = std::fs::symlink_metadata(root.path().join(inside)).is_err();
-        let folder = root.below(inside, 0o700)?;
-        if let (Some(folder), true) = (&folder, is_new && inside != Path::new("")) {
-            folder.look_like(from)?;
-        }
-        Ok(folder)
     }
 
     /// Copies the files that a profile includes without encryption.
@@ -230,10 +128,7 @@ impl Home {
                         )?
                     }
                 };
-                // An included file is in the home folder and in the repository, so it usually comes along twice. If the two
-                // differ, the one from the home folder is the newer one.
                 let done = done
-                    || self.is_complete
                     || folder.map_or(Ok(false), |folder| folder.has_same(name, entry.path()))?;
                 if !done {
                     self.skipped.push(title);
@@ -252,7 +147,7 @@ impl Home {
                 false => self.cleared.path(),
             };
             let done = match secrets.open_file(root, &path, Replace::Never) {
-                Ok(opened) => opened != doma_secrets::Opened::Differs || self.is_complete,
+                Ok(opened) => opened != doma_secrets::Opened::Differs,
                 // One damaged file doesn't stop an installation. It stays in the repository.
                 Err(_) => false,
             };
@@ -285,26 +180,9 @@ impl Home {
         carried
     }
 
-    /// Everything in `path` that the first boot really clears away.
-    fn without(&self, carried: &[PathBuf], path: &Path, left: &mut Vec<String>) -> Result<()> {
-        if !carried.iter().any(|file| file.starts_with(path)) {
-            left.push(shown(path));
-        } else if carried.binary_search_by(|file| (**file).cmp(path)).is_err() {
-            for (name, _) in Folder::own(&self.cleared.path().join(path))?.entries()? {
-                self.without(carried, &path.join(name), left)?;
-            }
-        }
-        Ok(())
-    }
-
-    /// Writes the folder helper's own list of what to keep. Before the first sign-in, nobody else could tell it. Returns
-    /// what the first boot will clear away, starting with `~/`.
-    pub fn finish(&self, places: &Places, login: &str, setup: &Setup) -> Result<Vec<String>> {
+    /// Writes the folder helper's own list of what to keep. Before the first sign-in, nobody else could tell it.
+    pub fn finish(&self, places: &Places, login: &str, setup: &Setup) -> Result<()> {
         let carried = self.carried(setup);
-        let mut temporary = Vec::new();
-        for path in &self.temporary {
-            self.without(&carried, path, &mut temporary)?;
-        }
         let carried: Vec<String> = carried.iter().map(|path| shown(path)).collect();
         let folder = places.persistent().join("doma/folders");
         std::fs::create_dir_all(&folder).map_err(at(&folder))?;
@@ -318,8 +196,7 @@ impl Home {
             "carried": carried,
             "cleared-days": setup.storage.cleared_days,
         });
-        std::fs::write(&path, format!("{list}\n")).map_err(at(&path))?;
-        Ok(temporary)
+        std::fs::write(&path, format!("{list}\n")).map_err(at(&path))
     }
 
     /// Moves what isn't kept into the new root, and removes the installer's own folder. `top` is the folder with all

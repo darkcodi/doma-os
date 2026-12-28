@@ -1685,19 +1685,6 @@
       }
     },
     {
-      "key": "git.public",
-      "scope": "private",
-      "storage": "profile",
-      "activation": "live",
-      "sensitive": false,
-      "required": false,
-      "place": "anywhere",
-      "value": {
-        "is": "text",
-        "format": "git-address"
-      }
-    },
-    {
       "key": "wifi",
       "scope": "private",
       "storage": "profile",

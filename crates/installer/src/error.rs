@@ -108,7 +108,6 @@ impl From<doma_snapshot::bundle::Error> for Error {
     fn from(error: doma_snapshot::bundle::Error) -> Error {
         use doma_snapshot::bundle::Error as E;
         let kind = match &error {
-            E::WrongPassphrase | E::PassphraseNeeded => Kind::WrongSecret,
             E::Cancelled => return Error::cancelled(),
             _ => Kind::Other,
         };

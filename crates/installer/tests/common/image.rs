@@ -3,12 +3,11 @@
 
 use super::Computer;
 use doma_installer::drive::{Manifest, Missing, Stored};
-use doma_snapshot::bundle::{self, Extra, Item, What};
+use doma_snapshot::bundle::{self, Item, What};
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::io::Read;
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::Path;
 
 pub const LOCK: &str = r#"{"nodes": {
@@ -64,17 +63,15 @@ pub fn shared(folder: &Path) {
     put(folder, "home/tips.txt", "save often");
 }
 
-fn items(folder: &Path, extra: bool) -> Vec<Item> {
+fn items(folder: &Path) -> Vec<Item> {
     let mut items: Vec<Item> = walkdir::WalkDir::new(folder)
         .min_depth(1)
         .into_iter()
         .map(|entry| entry.unwrap())
-        .filter(|entry| extra || !entry.file_type().is_dir())
+        .filter(|entry| !entry.file_type().is_dir())
         .map(|entry| {
             let about = entry.metadata().unwrap();
-            let what = if about.is_dir() {
-                What::Folder
-            } else if about.is_symlink() {
+            let what = if about.is_symlink() {
                 What::Link {
                     target: fs::read_link(entry.path())
                         .unwrap()
@@ -99,11 +96,10 @@ fn items(folder: &Path, extra: bool) -> Vec<Item> {
                     .to_vec(),
                 mode: match what {
                     What::Link { .. } => 0o777,
-                    What::File { .. } if !extra => 0o644,
-                    _ => about.permissions().mode() & 0o777,
+                    _ => 0o644,
                 },
                 what,
-                modified: extra.then(|| about.mtime()),
+                modified: None,
             }
         })
         .collect();
@@ -111,13 +107,8 @@ fn items(folder: &Path, extra: bool) -> Vec<Item> {
     items
 }
 
-/// Writes everything that an image brings. `home` holds other files, with their passphrase if they are encrypted.
-pub fn make(
-    computer: &Computer,
-    profile: &Path,
-    home: Option<(&Path, Option<&str>)>,
-    change: impl FnOnce(&mut Manifest),
-) {
+/// Writes everything that an image brings.
+pub fn make(computer: &Computer, profile: &Path, change: impl FnOnce(&mut Manifest)) {
     let drive = &computer.places.drive;
     put(drive, "nix-store.squashfs", vec![7; 3 << 20]);
     let open = |root: &Path| {
@@ -128,26 +119,9 @@ pub fn make(
             ))
         }
     };
-    let passphrase = home
-        .and_then(|(_, passphrase)| passphrase)
-        .map(age::secrecy::SecretString::from);
-    let others = home.map(|(home, _)| (items(home, true), open(home)));
-    let mut others = others;
-    let extra = others.as_mut().map(|(items, open)| Extra {
-        items,
-        open,
-        passphrase: passphrase.as_ref(),
-    });
     fs::create_dir_all(drive.join("doma")).unwrap();
     let file = fs::File::create(drive.join("doma/desktop.doma")).unwrap();
-    bundle::write(
-        file,
-        &items(profile, false),
-        &mut open(profile),
-        extra,
-        &mut |_| true,
-    )
-    .unwrap();
+    bundle::write(file, &items(profile), &mut open(profile), &mut |_| true).unwrap();
 
     let files = [
         ("nix-store.squashfs", "the system"),

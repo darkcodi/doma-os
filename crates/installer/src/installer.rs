@@ -6,7 +6,7 @@ use crate::disks::{self, Disk};
 use crate::download;
 use crate::drive;
 use crate::error::{Error, Kind, Result, at};
-use crate::extra::{self, Locked, Opened, Part};
+use crate::extra::{self, Part};
 use crate::folder::{copy_all, give_to};
 use crate::hardware::{self, Computer};
 use crate::home::{Home, root_file};
@@ -42,7 +42,7 @@ pub enum Step {
 /// Which desktop goes onto the computer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Desktop {
-    /// The one on the drive. If the owner's repository was among the files that came along, that one.
+    /// The one on the drive.
     Drive,
     Repository {
         address: String,
@@ -65,8 +65,6 @@ pub struct Drive {
     pub offer: Offer,
     /// Bytes that have to be downloaded. 0 on an offline drive.
     pub missing: u64,
-    /// Files that the owner added to the image.
-    pub files: Option<Locked>,
 }
 
 /// A version in the owner's repository.
@@ -86,16 +84,6 @@ pub struct Account {
     pub password: Secret,
 }
 
-/// What happens to the files that came along.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub enum Files {
-    /// They go into the new home folder. They have to be opened first.
-    #[default]
-    Take,
-    /// They stay on the drive.
-    LeaveOut,
-}
-
 /// Everything that the owner has decided, to be confirmed in step 4.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Order {
@@ -106,7 +94,6 @@ pub struct Order {
     pub plan: Plan,
     /// Encrypts the disk. `None` for a plan without encryption.
     pub passphrase: Option<Secret>,
-    pub files: Files,
     pub recovery_key: Option<Secret>,
     /// Push the new computer to the owner's repository, so that another one can let it in. Only for
     /// [`Desktop::Repository`].
@@ -126,9 +113,6 @@ pub struct Installed {
     /// The code to compare when another computer lets this one read the secrets. `None` if they are open, or there are
     /// none.
     pub code: Option<String>,
-    /// Files that are in no folder that is kept. The first start clears them away, and Explorer lists them under
-    /// **Cleared away**.
-    pub temporary: Vec<String>,
     /// Files that weren't copied, because another one has the same name.
     pub skipped: Vec<String>,
     /// Other things that the owner should know. Doma works all the same.
@@ -156,7 +140,6 @@ struct State {
     /// All files on the drive are what they should be.
     drive_is_fine: bool,
     verified: Option<Verified>,
-    opened: Option<(Opened, Option<Secret>)>,
     ids: Option<Ids>,
     /// Where an installation is, or how far the last one came.
     at: Option<Step>,
@@ -208,28 +191,19 @@ impl Installer {
 
     // What there is to install
 
-    /// Reads what is on the drive, without checking all of it. After [`Installer::open_files`], this can be more than
-    /// before: the owner's repository may have been among the files.
+    /// Reads what is on the drive, without checking all of it.
     pub fn read_drive(&self, job: &Job) -> Result<Drive> {
         let _turn = lock(&self.working);
         let manifest = drive::Manifest::read(&self.places)?;
-        let (folder, own) = self.drive_desktop(job)?;
+        let folder = self.drive_desktop(job)?;
         Ok(Drive {
-            offer: desktop::offer(&folder, own)?,
+            offer: desktop::offer(&folder, false)?,
             missing: manifest.missing_bytes(),
-            files: extra::look(&drive::bundle(&self.places))?,
         })
     }
 
-    /// The profile on the drive, and whether it is the owner's own repository.
-    fn drive_desktop(&self, job: &Job) -> Result<(PathBuf, bool)> {
-        let opened = lock(&self.state)
-            .opened
-            .as_ref()
-            .is_some_and(|(opened, _)| opened.has_profile);
-        if opened {
-            return Ok((self.own_profile(), true));
-        }
+    /// The profile on the drive.
+    fn drive_desktop(&self, job: &Job) -> Result<PathBuf> {
         let folder = self.places.work.join("shared");
         if !folder.exists() {
             job.say("Reading the drive");
@@ -244,11 +218,7 @@ impl Installer {
             }
             std::fs::rename(&new, &folder).map_err(at(&folder))?;
         }
-        Ok((folder, false))
-    }
-
-    fn own_profile(&self) -> PathBuf {
-        self.places.work.join("own")
+        Ok(folder)
     }
 
     /// The public half of the key for the Git host, made on first use.
@@ -347,9 +317,10 @@ impl Installer {
         Ok(())
     }
 
+    /// The profile to install, and whether it is from the owner's own repository.
     fn base(&self, desktop: &Desktop, job: &Job) -> Result<(PathBuf, bool)> {
         match desktop {
-            Desktop::Drive => self.drive_desktop(job),
+            Desktop::Drive => Ok((self.drive_desktop(job)?, false)),
             Desktop::Repository { address, version } => {
                 self.go_to(address, version, job)?;
                 Ok((self.repository_folder(), true))
@@ -383,9 +354,8 @@ impl Installer {
         let (base, _) = self.base(&wanted.desktop, job)?;
         let mut hardware = self.computer(job)?.hardware;
         hardware.disks = vec![a_disk(places)?];
-        let old = self.old_computer();
         let which = &wanted.which;
-        let trial = desktop::prepare(places, &base, wanted, None, &hardware, old.as_deref(), job)?;
+        let trial = desktop::prepare(places, &base, wanted, None, &hardware, job)?;
         let passwords = trial_passwords(places, &trial, which)?;
         let (snapshot, machine) = (&trial.snapshot, &trial.machine);
         let passwords = passwords.as_deref();
@@ -409,12 +379,6 @@ impl Installer {
     fn computer(&self, job: &Job) -> Result<Computer> {
         let known = lock(&self.state).computer.clone();
         known.map_or_else(|| self.check_hardware(job), Ok)
-    }
-
-    /// The computer that the files come from, if they were opened.
-    fn old_computer(&self) -> Option<String> {
-        let state = lock(&self.state);
-        state.opened.as_ref()?.0.computer.clone()
     }
 
     fn supply(&self, desktop: &Desktop, manifest: &drive::Manifest, job: &Job) -> Result<Supply> {
@@ -449,33 +413,6 @@ impl Installer {
         }
     }
 
-    /// Tries the passphrase of the files that came along, and reads all of them. If the owner's repository is among them,
-    /// there is more to choose from: read the drive again, and verify again.
-    pub fn open_files(&self, passphrase: Option<&Secret>, job: &Job) -> Result<Opened> {
-        let _turn = lock(&self.working);
-        let had_profile = lock(&self.state)
-            .opened
-            .take()
-            .is_some_and(|(opened, _)| opened.has_profile);
-        let (bundle, own) = (drive::bundle(&self.places), self.own_profile());
-        let mut opened = extra::open(&bundle, passphrase, &own, Part::Setup, job)?;
-        if opened.has_profile && Profile::load(&own, None).is_err() {
-            // The wallpaper can be one of the files for the home folder.
-            opened = extra::open(&bundle, passphrase, &own, Part::Everything, job)?;
-        }
-        let mut state = lock(&self.state);
-        if (opened.has_profile || had_profile)
-            && state
-                .verified
-                .as_ref()
-                .is_some_and(|verified| verified.wanted.desktop == Desktop::Drive)
-        {
-            state.verified = None;
-        }
-        state.opened = Some((opened.clone(), passphrase.cloned()));
-        Ok(opened)
-    }
-
     /// Whether this recovery key opens the secrets. Changes nothing.
     pub fn try_recovery_key(&self, wanted: &Wanted, key: &Secret, job: &Job) -> Result<()> {
         let _turn = lock(&self.working);
@@ -507,14 +444,7 @@ impl Installer {
     pub fn plan(&self, disk: &Disk, encrypted: bool, _job: &Job) -> Result<Plan> {
         let disk = disks::again(&self.places, &disk.identity)?;
         let system = drive::Manifest::read(&self.places)?.system_bytes;
-        // Other people's desktops have their files in the profile. The owner's own ones are among those that came along.
-        let opened = lock(&self.state).opened.clone().map(|(opened, _)| opened);
-        let files = opened.as_ref().map_or(0, |opened| opened.bytes);
-        let shared = match opened.is_some_and(|opened| opened.has_profile) {
-            true => 0,
-            false => extra::shared_bytes(&drive::bundle(&self.places))?,
-        };
-        let files = files.saturating_add(shared);
+        let files = extra::shared_bytes(&drive::bundle(&self.places))?;
         let ids = Ids::draw()?;
         let plan = Plan::new(&disk, encrypted, system.saturating_add(files), ids.clone())?;
         lock(&self.state).ids = Some(ids);
@@ -547,12 +477,6 @@ impl Installer {
             .is_none_or(|verified| verified.wanted != order.wanted)
         {
             return missing("This desktop hasn't been verified yet.");
-        }
-        if state.opened.is_none()
-            && order.files == Files::Take
-            && extra::look(&drive::bundle(&self.places))?.is_some()
-        {
-            return missing("The files that came along haven't been opened yet.");
         }
         if order.plan.encrypted
             != order
@@ -619,16 +543,8 @@ impl Installer {
         };
         let mut hardware = self.computer(job)?.hardware;
         hardware.disks = vec![plan.hardware()];
-        let old = self.old_computer().filter(|_| order.files == Files::Take);
-        let prepared = desktop::prepare(
-            places,
-            &base,
-            &order.wanted,
-            Some(&person),
-            &hardware,
-            old.as_deref(),
-            job,
-        )?;
+        let prepared =
+            desktop::prepare(places, &base, &order.wanted, Some(&person), &hardware, job)?;
         let mut installed = Installed::default();
         let secrets = self.open_secrets(order, &prepared, own, &mut installed)?;
         let system = system::build(
@@ -656,7 +572,7 @@ impl Installer {
         self.arrive(Step::Install, job);
         system::install(places, &system, &supply, job)?;
         self.bring_files(order, &prepared, own, &mut home, &mut installed, job)?;
-        installed.temporary = home.finish(places, &prepared.login, &prepared.snapshot.setup)?;
+        home.finish(places, &prepared.login, &prepared.snapshot.setup)?;
         installed.skipped = std::mem::take(&mut home.skipped);
         job.check()?;
 
@@ -743,30 +659,13 @@ impl Installer {
         &self,
         order: &Order,
         prepared: &Prepared,
-        own: bool,
         home: &Home,
         installed: &mut Installed,
         job: &Job,
     ) -> Result<()> {
         let (places, profile) = (&self.places, home.profile());
-        if profile.exists() {
-            // It was among the files.
-        } else if let Desktop::Repository { .. } = &order.wanted.desktop {
+        if let Desktop::Repository { .. } = &order.wanted.desktop {
             copy_all(&self.repository_folder(), &profile, |_| !job.is_stopped())?;
-        } else if own {
-            // It came along, and the other files stay on the drive.
-            let passphrase = lock(&self.state)
-                .opened
-                .clone()
-                .and_then(|(_, secret)| secret);
-            let bundle = drive::bundle(places);
-            extra::open(
-                &bundle,
-                passphrase.as_ref(),
-                &profile,
-                Part::Everything,
-                job,
-            )?;
         } else {
             job.say("Copying your files");
             extra::unpack_shared(&drive::bundle(places), Part::Everything, &profile, job)?;
@@ -849,7 +748,7 @@ impl Installer {
         });
     }
 
-    /// The end of step 7: files that came along, the profile with its files, and the key for the Git host.
+    /// The end of step 7: the profile with its files, and the key for the Git host.
     fn bring_files(
         &self,
         order: &Order,
@@ -860,23 +759,7 @@ impl Installer {
         job: &Job,
     ) -> Result<()> {
         let places = &self.places;
-        let opened = lock(&self.state)
-            .opened
-            .clone()
-            .filter(|_| order.files == Files::Take);
-        if let Some((opened, passphrase)) = opened {
-            let staging = Home::staging(places);
-            extra::unpack(
-                &drive::bundle(places),
-                passphrase.as_ref(),
-                &staging,
-                opened.bytes,
-                job,
-            )?;
-            let is_used = opened.has_profile && order.wanted.desktop == Desktop::Drive;
-            home.take_files(places, is_used)?;
-        }
-        self.bring_profile(order, prepared, own, home, installed, job)?;
+        self.bring_profile(order, prepared, home, installed, job)?;
         job.check()?;
         let setup = &prepared.snapshot.setup;
         home.take_included(&home.profile(), order.wanted.which.name(), setup)?;

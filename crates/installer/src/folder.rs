@@ -1,11 +1,11 @@
 //! Writing below a folder without ever following a link.
 //!
-//! The installer is root, and puts files from two places into one home folder: the ones that the owner added, and the ones
-//! in a profile, which somebody else may have written. A link from one of them must not lead a file of the other out of it.
+//! The installer is root, and puts files from a profile into a home folder. Somebody else may have changed that profile, and a link
+//! in it must not lead another file out of the folder.
 
 use crate::drive::hash;
 use crate::error::{Error, Result, at};
-use rustix::fs::{AtFlags, FileType, Mode, OFlags, RenameFlags, Timespec, Timestamps};
+use rustix::fs::{AtFlags, Mode, OFlags, Timespec, Timestamps};
 use rustix::io::Errno;
 use std::ffi::OsStr;
 use std::fs::File;
@@ -65,10 +65,6 @@ impl Folder {
 
     pub fn path(&self) -> &Path {
         &self.path
-    }
-
-    pub fn has(&self, name: &OsStr) -> bool {
-        rustix::fs::statat(&self.fd, name, AtFlags::SYMLINK_NOFOLLOW).is_ok()
     }
 
     /// Writes a new file. `false` if there is one already.
@@ -136,15 +132,6 @@ impl Folder {
         }
     }
 
-    /// Moves something here from another folder on the same file system. `false` if the name is taken.
-    pub fn take(&self, from: &Folder, name: &OsStr) -> Result<bool> {
-        match rustix::fs::renameat_with(&from.fd, name, &self.fd, name, RenameFlags::NOREPLACE) {
-            Ok(()) => Ok(true),
-            Err(Errno::EXIST) => Ok(false),
-            Err(error) => Err(at(from.path.join(name))(error)),
-        }
-    }
-
     /// Gives this folder the permissions and times of another one.
     pub fn look_like(&self, other: &Folder) -> Result<()> {
         let stat = rustix::fs::fstat(&other.fd).map_err(at(&other.path))?;
@@ -161,26 +148,6 @@ impl Folder {
             },
         };
         rustix::fs::futimens(&self.fd, &times).map_err(at(&self.path))
-    }
-
-    /// The names in here, and which of them are folders. Sorted.
-    pub fn entries(&self) -> Result<Vec<(std::ffi::OsString, bool)>> {
-        let mut entries = Vec::new();
-        for entry in rustix::fs::Dir::read_from(&self.fd).map_err(at(&self.path))? {
-            let entry = entry.map_err(at(&self.path))?;
-            let name = OsStr::from_bytes(entry.file_name().to_bytes()).to_owned();
-            if name == "." || name == ".." {
-                continue;
-            }
-            let stat = rustix::fs::statat(&self.fd, &name, AtFlags::SYMLINK_NOFOLLOW)
-                .map_err(at(self.path.join(&name)))?;
-            entries.push((
-                name,
-                FileType::from_raw_mode(stat.st_mode) == FileType::Directory,
-            ));
-        }
-        entries.sort();
-        Ok(entries)
     }
 }
 

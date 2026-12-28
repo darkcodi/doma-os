@@ -676,10 +676,10 @@ impl Default for Storage {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case", deny_unknown_fields, default)]
+// Not `deny_unknown_fields`: a system of version 0.2 has written down a public repository, too.
+#[serde(rename_all = "kebab-case", default)]
 pub struct Git {
     pub private: Option<String>,
-    pub public: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -55,7 +55,6 @@ notifications = ["doma-taskbar", "doma-notifications"]
 portal = ["doma-explorer", "doma-portal"]
 search = ["doma-explorer", "doma-search", "doma-settings", "doma-software"]
 settings = ["doma-taskbar", "doma-settings", "doma-lock", "doma-notifications", "doma-changes", "doma-explorer"]
-share = ["doma-share"]
 software = ["doma-software", "doma-updates"]
 story = [
   "doma-taskbar",

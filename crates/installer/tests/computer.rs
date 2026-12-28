@@ -5,7 +5,6 @@ mod common;
 use common::Computer;
 use doma_installer::disks::{self, Refusal};
 use doma_installer::hardware::{self, Verdict};
-use doma_installer::usb;
 use doma_installer::{Installer, Job, Step};
 use std::path::Path;
 
@@ -214,23 +213,6 @@ fn disks_that_are_no_choice_say_why() {
         ]
     );
     assert_eq!(Refusal::TooSmall.to_string(), "Too small. Doma needs 40 GB");
-}
-
-#[test]
-fn images_can_only_go_to_drives_that_can_be_pulled_out() {
-    let computer = Computer::new();
-    computer.disk("sda", "Inside", TB);
-    computer.started_from("sdb", 4 << 30, 64 * GB);
-    computer.disk("sdc", "Stick", 16 * GB);
-    computer.write("sys/block/sdc/removable", "1\n");
-    let drives = usb::drives(&computer.places).unwrap();
-    assert_eq!(
-        drives
-            .iter()
-            .map(|drive| drive.model.as_str())
-            .collect::<Vec<_>>(),
-        ["Stick"]
-    );
 }
 
 #[test]

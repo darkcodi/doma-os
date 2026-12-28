@@ -105,26 +105,16 @@ async fn whatever_was_answered_survives_a_kill() {
     computer.git(&["fsck", "--strict"]);
 }
 
-const MIRA: &str =
-    "schema = 1\nname = \"Mira's studio\"\nbuild = \"1.0\"\n[software]\napps = [\"blender\"]\n";
-
-/// The `flake.lock` of another version of Doma.
-const LOCK: &str = r#"{"nodes":{"doma":{"original":{"type":"github","owner":"darkcodi","repo":"doma-os"},"locked":{"type":"github","owner":"darkcodi","repo":"doma-os","rev":"1111111111111111111111111111111111111111","narHash":"sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}},"root":{"inputs":{"doma":"doma"}}},"root":"root","version":7}"#;
-
 #[tokio::test]
-async fn a_setup_is_taken_over_as_a_whole_or_not_at_all() {
+async fn the_build_is_changed_as_a_whole_or_not_at_all() {
     let (mut mine, mut theirs) = (0, 0);
     for round in 0..16 {
         let mut computer = committed().await;
         let helper = Activation::default();
         let _bus = helper.on(&computer).await;
         let (_prompt, _prompt_bus) = Prompt::on(&computer, "yes").await;
-        let folder = computer.outside("mira");
-        std::fs::create_dir_all(&folder).unwrap();
-        std::fs::write(folder.join("doma.toml"), MIRA).unwrap();
-        std::fs::write(folder.join("flake.lock"), LOCK).unwrap();
         let service = computer.proxy().await;
-        let opened = in_time(service.open(folder.to_str().unwrap(), "")).await;
+        let opened = in_time(service.open_on("", "", "1.1")).await;
         let opened: Opened = serde_json::from_str(&opened.unwrap()).unwrap();
         in_time(service.use_here(&opened.snapshot, &[]))
             .await
@@ -143,20 +133,17 @@ async fn a_setup_is_taken_over_as_a_whole_or_not_at_all() {
         computer.start().await;
         let status = computer.status().await;
         assert_eq!(drafts(&computer.home(".config/doma")), [""; 0], "{round}");
-        let has_lock = computer.home(".config/doma/flake.lock").exists();
         if computer.doma_toml() == PROFILE {
-            assert!(!has_lock, "{round}");
             assert!(status.uncommitted.is_empty(), "{:?}", status.uncommitted);
             mine += 1;
         } else {
-            assert!(has_lock, "{round}");
-            assert_eq!(computer.setup().await.software.apps, ["blender"]);
+            assert_eq!(computer.setup().await.build, "1.1");
             theirs += 1;
         }
     }
     assert!(
         mine > 0 && theirs > 0,
-        "{mine} times it was the owner's, {theirs} times the author's"
+        "{mine} times it was the old one, {theirs} times the new one"
     );
 }
 

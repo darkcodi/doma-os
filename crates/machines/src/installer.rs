@@ -42,14 +42,11 @@ pub fn write(name: &str, text: &str) {
     screen_settles();
 }
 
-/// From the open installer until the computer goes off to restart. The passphrases open the file that came along, and the
-/// disk later on.
-pub fn install_doma(of_the_files: &str, of_the_disk: &str) {
-    subtest("Install Doma opens the installer, and the passphrase the file that came along");
+/// From the open installer until the computer goes off to restart. The passphrase is that of the disk.
+pub fn install_doma(of_the_disk: &str) {
+    subtest("Install Doma opens the installer");
     see("status");
-    write("files.passphrase", &format!("{of_the_files}\n"));
-    see_value("files.state", "ready", SOON);
-    photo("02-files");
+    photo("02-desktop");
     choose("next");
 
     subtest(

@@ -89,7 +89,6 @@ const OWN_APPS: &[(&str, &str)] = &[
     ("updates", "Doma Update"),
     ("history", "History"),
     ("search", "Search"),
-    ("share", "Share"),
     ("about", "System Properties"),
     ("calculator", "Calculator"),
     ("notepad", "Notepad"),

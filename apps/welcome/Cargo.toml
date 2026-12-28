@@ -1,6 +1,6 @@
 [package]
 name = "doma-welcome"
-description = "Start fresh, or open a profile"
+description = "Start fresh, or get everything back"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

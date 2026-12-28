@@ -29,7 +29,6 @@
 //! | [`plan`] | The new disk as data: shown first, then handed to disko |
 //! | [`danger`] | The calls that write to a device |
 //! | [`drive`] | What is on the drive, for whoever builds images |
-//! | [`usb`] | Writing an image to a USB drive |
 //!
 //! Every call blocks and reports through its [`Job`], which also stops it. All of it has to run as root.
 
@@ -59,7 +58,6 @@ mod secret;
 mod system;
 mod try_apps;
 mod udev;
-pub mod usb;
 mod words;
 
 #[cfg(test)]
@@ -68,9 +66,9 @@ mod testing;
 
 pub use desktop::{App, Known, Offer, Which};
 pub use error::{Error, Kind, Result};
-pub use extra::{Locked, Opened};
+
 pub use installer::{
-    Account, Confirmed, Desktop, Drive, Files, Installed, Installer, Order, Step, Version, Wanted,
+    Account, Confirmed, Desktop, Drive, Installed, Installer, Order, Step, Version, Wanted,
 };
 pub use job::{Job, Progress, Report};
 pub use places::{Devices, Owner, Places};

@@ -148,9 +148,6 @@ fn perform(engine: &dyn Engine, ask: Ask, job: &Job) -> Answer {
             Answer::Offer(engine.read_version(&address, &version, job))
         }
         Ask::Verify(wanted) => Answer::Verified(engine.verify(&wanted, job)),
-        Ask::OpenFiles(passphrase) => {
-            Answer::FilesOpened(engine.open_files(passphrase.as_ref(), job))
-        }
         Ask::RecoveryKey { wanted, key } => {
             Answer::RecoveryKey(engine.try_recovery_key(&wanted, &key, job))
         }

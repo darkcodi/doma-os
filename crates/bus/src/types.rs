@@ -189,7 +189,7 @@ pub struct Answer {
 pub struct Job {
     pub id: String,
     /// `keep`, `build`, `activate`, `push`, `look`, `get-changes`, `visit`, `try`, `try-app`, `look-for-updates`, `update`,
-    /// `share`, `use`.
+    /// `use`, `build`.
     pub kind: String,
     pub state: JobState,
     pub text: String,
@@ -291,18 +291,6 @@ pub struct Opened {
     pub computers: Vec<String>,
     /// How it differs from this machine. Sensitive settings come first.
     pub differences: Vec<Difference>,
-    /// Files that came along.
-    pub files: Vec<SharedFile>,
-    /// What the setup needs and can't bring.
-    pub missing: Vec<String>,
-    /// The frozen copy of its wallpaper on this disk. Somebody else made this file, so whoever shows it decodes it in a
-    /// process that can't reach anything (docs/SECURITY.md, "Sensitive settings").
-    #[serde(default)]
-    pub wallpaper: Option<String>,
-    /// The owner's own entries whose file is gone. Named before a try, because a preview can read what is included, and
-    /// something else may have the content now.
-    #[serde(default)]
-    pub gone: Vec<String>,
 }
 
 /// A Doma build that calls itself an official release. Only somebody who asks the network can tell whether it is one.
@@ -315,7 +303,7 @@ pub enum Unchecked {
     CouldNot,
 }
 
-/// What is running: a Doma build and a system profile (docs/SHARING.md, "Two choices").
+/// What is running: a Doma build and a system profile.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub struct Sources {
@@ -359,101 +347,6 @@ pub struct BuildAt {
     pub commit: String,
     /// RFC 3339. `None` if the host doesn't tell.
     pub time: Option<String>,
-}
-
-/// What a `try` job has as its `result` while the other desktop is running. When it ended, it is
-/// `{"new-files":[SharedFile]}`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub struct PreviewRunning {
-    /// A private socket with QEMU's D-Bus display on it. `None` if the preview has a window of its own.
-    #[serde(default)]
-    pub display: Option<String>,
-}
-
-/// A drive that an image can be written to. Never one that the system runs from.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub struct Drive {
-    /// For `ShareRequest::drive`. Another drive in the same port has another one.
-    pub id: String,
-    /// What is printed on it, such as `Kingston DataTraveler`.
-    pub model: String,
-    pub size: u64,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub struct ShareRequest {
-    /// `git`, `folder`, `bundle`, `single-file` or `image`.
-    pub form: String,
-    pub target: Option<String>,
-    /// Other files, just this once. Only for `bundle` and `image`.
-    #[serde(default)]
-    pub extra: Vec<String>,
-    /// The owner chose not to encrypt `extra`. Otherwise a passphrase has to come along.
-    #[serde(default)]
-    pub unencrypted: bool,
-    /// Paths as in `ShareReview::files` that stay behind this time. The profile doesn't change. Without its wallpaper, a
-    /// setup has Doma's own.
-    #[serde(default)]
-    pub leave_out: Vec<String>,
-    /// Only for `image`: `offline` or `lightweight`.
-    #[serde(default)]
-    pub mode: Option<String>,
-    /// Only for `image`: the [`Drive`] to erase and write to, after the owner has confirmed it. Instead of `target`.
-    #[serde(default)]
-    pub drive: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub struct ShareReview {
-    pub id: String,
-    pub snapshot: String,
-    pub setup: Vec<String>,
-    pub files: Vec<SharedFile>,
-    pub warnings: Vec<Warning>,
-    /// Entries whose file is gone.
-    pub gone: Vec<String>,
-    pub missing: Vec<String>,
-    /// The same as `setup`, with the key of each setting. Empty if the service doesn't know them.
-    #[serde(default)]
-    pub settings: Vec<Difference>,
-    /// What was added just this once.
-    #[serde(default)]
-    pub extra: Vec<SharedFile>,
-    /// Only for `image`.
-    #[serde(default)]
-    pub image: Option<ImageFacts>,
-}
-
-/// What Doma knows about an image before it is built (docs/INSTALLER.md, "Making an image").
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub struct ImageFacts {
-    /// An estimate, in bytes.
-    pub size: u64,
-    /// What has to be downloaded first, in bytes.
-    pub download: u64,
-    /// Which computers can start from it, such as `x86_64-linux`.
-    pub platform: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub struct SharedFile {
-    pub path: String,
-    pub size: u64,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub struct Warning {
-    /// `large`, `looks-secret`, `own-picture`, `name`, `unfree`.
-    pub kind: String,
-    pub path: Option<String>,
-    pub text: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -556,14 +449,12 @@ pub struct Computer {
     pub different: Vec<String>,
 }
 
-/// Both repositories, and the key that opens them.
+/// The repository, and the key that opens it.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default)]
 pub struct GitState {
-    /// The last push to the private one.
+    /// The last push to it.
     pub pushed: Option<Pushed>,
-    /// When something was last shared to the public one, RFC 3339.
-    pub shared: Option<String>,
     pub key: Option<GitKey>,
 }
 
@@ -587,6 +478,23 @@ pub struct GitKey {
     pub made_by_doma: bool,
     /// When the file was made, RFC 3339.
     pub made: Option<String>,
+}
+
+/// A file in the repository.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct SharedFile {
+    pub path: String,
+    pub size: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct Warning {
+    /// Such as `large` or `looks-secret`.
+    pub kind: String,
+    pub path: Option<String>,
+    pub text: String,
 }
 
 /// Whether this computer can read the secrets.

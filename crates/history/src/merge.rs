@@ -480,7 +480,6 @@ pub(crate) fn label(address: &Address) -> String {
         "storage.versions-days" => "How long earlier versions stay",
         "storage.cleared-days" => "How long cleared files stay",
         "git.private" => "Private repository",
-        "git.public" => "Public repository",
         "changes.automatic" => "Get changes without a click",
         "away.picture" => "When the screen saver comes",
         "away-on-battery.picture" => "When the screen saver comes on battery",

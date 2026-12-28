@@ -36,7 +36,6 @@ pub const OWN_APPS: &[&str] = &[
     "minesweeper",
     "search",
     "settings",
-    "share",
     "software",
     "solitaire",
     "changes",

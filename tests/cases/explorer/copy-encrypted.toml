@@ -1,4 +1,4 @@
-# docs/SHARING.md: what is encrypted stays behind when somebody shares. A copy in a folder that goes along must, too.
+# docs/PROFILES.md, "Files in your repository": the Git host can't read what is encrypted, and that goes for a copy, too.
 schema = 1
 title = "A copy of an encrypted file is encrypted in a folder that is in the repository"
 fixture = "studio"

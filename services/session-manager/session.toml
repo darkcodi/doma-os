@@ -100,10 +100,6 @@ name = "changes"
 program = "doma-changes"
 
 [[app]]
-name = "share"
-program = "doma-share"
-
-[[app]]
 name = "about"
 program = "doma-about"
 

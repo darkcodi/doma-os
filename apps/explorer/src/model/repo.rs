@@ -445,22 +445,22 @@ impl Explorer {
         Some(self.closing.remove(at).1)
     }
 
-    /// The profile couldn't be changed, so others can read a copy of something that they can't.
+    /// The profile couldn't be changed, so the repository has a copy in plain text of something that it hasn't like that.
     pub(super) fn copies_stayed_open(&mut self, copies: Vec<PathBuf>, why: &str) {
         let names: Vec<String> = copies.iter().map(|path| name_of(path)).collect();
-        let (goes, it) = if copies.len() == 1 {
-            ("goes", "it")
+        let (is, it) = if copies.len() == 1 {
+            ("is", "it")
         } else {
-            ("go", "them")
+            ("are", "them")
         };
         self.alert(
             None,
             Alert {
                 title: "In your repo".into(),
                 icon: "warn",
-                text: format!("{} {goes} along when you share.", words::names(&names)),
+                text: format!("{} {is} in your repo without encryption.", words::names(&names)),
                 more: format!(
-                    "Others can't read what you copied, but they can read the copy, like everything around it. {}",
+                    "What you copied is encrypted there or stays out of it, but the copy is like everything around it. {}",
                     sentence(why)
                 ),
                 buttons: vec![
@@ -475,7 +475,7 @@ impl Explorer {
         );
     }
 
-    /// A file that others couldn't read got into a folder that they can.
+    /// A file that the repository didn't have in plain text got into a folder that it has like that.
     fn warn_of_reading(&mut self, path: &Path, before: Repo) {
         let name = name_of(path);
         let was = if before == Repo::Encrypted {
@@ -492,9 +492,9 @@ impl Explorer {
             Alert {
                 title: "In your repo".into(),
                 icon: "warn",
-                text: format!("{name} goes along when you share."),
+                text: format!("{name} is in your repo without encryption."),
                 more: format!(
-                    "It {was} before. Everything in {folder} is in your repo, for others to read."
+                    "It {was} before. Everything in {folder} is in your repo, and whoever can read the repo can read it."
                 ),
                 buttons: vec![
                     AlertButton::plain("Leave it", Then::Nothing),

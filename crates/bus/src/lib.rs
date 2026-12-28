@@ -201,7 +201,7 @@ pub trait Profile {
     fn check_repository(&self, address: &str) -> zbus::Result<String>;
     /// The public half of the SSH key for the Git host, made on first use.
     fn git_key(&self) -> zbus::Result<String>;
-    /// What Control Panel shows about both repositories and the key that opens them. Returns [`types::GitState`]. Asks nobody
+    /// What Control Panel shows about the repository and the key that opens it. Returns [`types::GitState`]. Asks nobody
     /// on the network.
     fn git_state(&self) -> zbus::Result<String>;
     /// Uses this SSH key for the Git host from now on: the path of a private key, absolute or starting with `~/`. An
@@ -236,11 +236,10 @@ pub trait Profile {
     /// Stores a password. It travels as a descriptor, so that nothing listening on the bus sees it.
     fn set_secret(&self, name: &str, value: zbus::Fd<'_>) -> zbus::Result<()>;
 
-    /// Reads a profile from a file, folder, bundle, repository or link. Runs nothing. Returns [`types::Opened`].
+    /// Reads the profile in the owner's repository, for a computer that has none yet. Runs nothing. Returns [`types::Opened`].
     fn open(&self, source: &str, computer: &str) -> zbus::Result<String>;
-    /// Like `open`, but put together with another Doma build than the one it was made with: a release, an address or a
-    /// folder with its source. `source` can also be the name of a snapshot that `open` returned, for exactly the same
-    /// profile again, or empty for the owner's own.
+    /// The same for the profile of this computer, if `source` is empty, and put together with another Doma build than the one it
+    /// names: a release, an address or a folder with its source.
     fn open_on(&self, source: &str, computer: &str, build: &str) -> zbus::Result<String>;
     /// Asks the network whether the Doma build of an opened profile really is the release that it is called, and returns
     /// [`types::Opened`] again with the answer. Can take a minute. Nothing else has to wait for it.
@@ -251,31 +250,9 @@ pub trait Profile {
     fn builds_at(&self, repository: &str, branch: &str) -> zbus::Result<String>;
     /// Which Doma build and which version of the profile are running. Returns [`types::Sources`].
     fn sources(&self) -> zbus::Result<String>;
-    /// Boots an opened profile in a virtual machine. Returns a job ID. While the desktop runs, the job's result is a
-    /// [`types::PreviewRunning`].
-    fn try_desktop(&self, snapshot: &str) -> zbus::Result<String>;
-    /// The files made or changed inside a preview so far, by the ID of its job. Returns a list of
-    /// [`types::SharedFile`]. After a crash they stay until `end_preview`.
-    fn preview_files(&self, job: &str) -> zbus::Result<String>;
-    /// Copies files out of a preview. Never replaces one of the owner's. Returns the paths they got, in the same order.
-    fn take_files(&self, job: &str, paths: &[&str]) -> zbus::Result<Vec<String>>;
-    /// Freezes the profile of a preview with everything that was changed inside it, for `save_as`. Returns the name of
-    /// the snapshot.
-    fn preview_setup(&self, job: &str) -> zbus::Result<String>;
-    /// Ends a preview and throws away what wasn't taken.
-    fn end_preview(&self, job: &str) -> zbus::Result<()>;
-    fn save_as(&self, snapshot: &str, folder: &str) -> zbus::Result<()>;
-    /// Makes an opened profile this machine's own, for the named computers, or this one if none is named. The caller has
-    /// shown the review. Returns a job ID.
+    /// Uses what `open` or `open_on` has read: on a computer without a profile, everything from the owner's repository, and else
+    /// another Doma build. The caller has shown the review. `computers` counts for nothing any more. Returns a job ID.
     fn use_here(&self, snapshot: &str, computers: &[&str]) -> zbus::Result<String>;
-    /// Takes [`types::ShareRequest`], and the passphrase for extra files as a descriptor (none or one).
-    /// Returns [`types::ShareReview`]. Nothing leaves the computer.
-    fn review_share(&self, request: &str, passphrase: Vec<zbus::Fd<'_>>) -> zbus::Result<String>;
-    /// Shares exactly what the review with this ID listed. Returns a job ID.
-    fn share(&self, review: &str) -> zbus::Result<String>;
-    /// USB drives that an image can be written to. Returns a list of [`types::Drive`].
-    fn drives(&self) -> zbus::Result<String>;
-
     /// Returns [`types::Job`].
     fn job(&self, id: &str) -> zbus::Result<String>;
     fn cancel(&self, id: &str) -> zbus::Result<()>;

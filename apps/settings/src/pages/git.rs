@@ -1,4 +1,4 @@
-//! Git: the addresses of both repositories, and the SSH key that opens them.
+//! Git: the address of the repository with everything in it, and the SSH key that opens it.
 
 use crate::chooser::{Chooser, Listed, Wanted};
 use crate::desk::Desk;
@@ -14,22 +14,7 @@ use doma_toolkit::{Event, View, ViewCx, WindowSpec};
 use serde_json::{Value, json};
 use std::path::Path;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Which {
-    /// The profile itself.
-    Private,
-    /// For sharing.
-    Public,
-}
-
-impl Which {
-    fn key(self) -> &'static str {
-        match self {
-            Which::Private => "git.private",
-            Which::Public => "git.public",
-        }
-    }
-}
+const KEY: &str = "git.private";
 
 /// How a line is meant.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -54,7 +39,7 @@ pub struct KeyWords {
 pub enum Msg {
     State(u64, Result<GitState, Fault>),
     Checked(u64, Result<Repository, Fault>),
-    Saved(Which, Result<(), Fault>),
+    Saved(Result<(), Fault>),
     Key(Result<String, Fault>),
     Chosen(Result<(), Fault>),
     Listed(Listed),
@@ -83,8 +68,7 @@ pub struct Git {
     folders: Folders,
     state: Option<GitState>,
     states: Latest,
-    private: Address,
-    public: Address,
+    address: Address,
     check: Check,
     checks: Latest,
     /// The address that was checked.
@@ -100,8 +84,7 @@ impl Git {
             folders,
             state: None,
             states: Latest::default(),
-            private: Address::default(),
-            public: Address::default(),
+            address: Address::default(),
             check: Check::None,
             checks: Latest::default(),
             checked: None,
@@ -116,9 +99,9 @@ impl Git {
         cx.ask(async move { Msg::State(asked, answer.await) });
     }
 
-    /// Finds out whether strangers can read the private repository.
+    /// Finds out whether strangers can read the repository.
     fn check(&mut self, desk: &Desk, cx: &mut Cx<Msg>) {
-        let address = saved(Which::Private, desk).map(str::to_owned);
+        let address = saved(desk).map(str::to_owned);
         self.checked = address.clone();
         let asked = self.checks.next();
         self.check = match address {
@@ -131,41 +114,27 @@ impl Git {
         };
     }
 
-    fn of(&self, which: Which) -> &Address {
-        match which {
-            Which::Private => &self.private,
-            Which::Public => &self.public,
-        }
-    }
-
-    fn of_mut(&mut self, which: Which) -> &mut Address {
-        match which {
-            Which::Private => &mut self.private,
-            Which::Public => &mut self.public,
-        }
-    }
-
     /// What the field shows.
-    pub fn address(&self, which: Which, desk: &Desk) -> String {
-        match &self.of(which).typed {
+    pub fn address(&self, desk: &Desk) -> String {
+        match &self.address.typed {
             Some(typed) => typed.clone(),
-            None => saved(which, desk).unwrap_or_default().to_owned(),
+            None => saved(desk).unwrap_or_default().to_owned(),
         }
     }
 
     /// Something was typed. Nothing is saved yet.
-    pub fn edit(&mut self, which: Which, text: impl Into<String>, desk: &Desk) {
+    pub fn edit(&mut self, text: impl Into<String>, desk: &Desk) {
         let text = text.into();
-        let same = saved(which, desk).unwrap_or_default() == text;
-        let field = self.of_mut(which);
+        let same = saved(desk).unwrap_or_default() == text;
+        let field = &mut self.address;
         field.typed = (!same).then_some(text);
         field.problem = None;
     }
 
     /// Something is typed that the profile doesn't have yet.
-    fn is_unsaved(&self, which: Which, desk: &Desk) -> bool {
-        let saved = saved(which, desk).unwrap_or_default();
-        self.of(which)
+    fn is_unsaved(&self, desk: &Desk) -> bool {
+        let saved = saved(desk).unwrap_or_default();
+        self.address
             .typed
             .as_deref()
             .is_some_and(|typed| typed.trim() != saved)
@@ -185,9 +154,9 @@ impl Git {
     }
 
     /// `Return` in the field, or the keyboard goes somewhere else.
-    pub fn commit(&mut self, which: Which, desk: &Desk, cx: &mut Cx<Msg>) {
-        let now = saved(which, desk).unwrap_or_default().to_owned();
-        let field = self.of_mut(which);
+    pub fn commit(&mut self, desk: &Desk, cx: &mut Cx<Msg>) {
+        let now = saved(desk).unwrap_or_default().to_owned();
+        let field = &mut self.address;
         if field.saving || desk.setup().is_none() {
             return;
         }
@@ -200,101 +169,87 @@ impl Git {
         }
         let change = if typed.is_empty() {
             Change::Unset {
-                key: which.key().into(),
+                key: KEY.into(),
                 computers: Computers::All,
             }
         } else {
             Change::Set {
-                key: which.key().into(),
+                key: KEY.into(),
                 value: typed.into(),
                 computers: Computers::All,
             }
         };
         field.saving = true;
-        cx.apply_then(vec![change], move |result| Msg::Saved(which, result));
+        cx.apply_then(vec![change], Msg::Saved);
     }
 
     /// `Esc` in the field: what was there before.
-    pub fn undo(&mut self, which: Which) {
-        let field = self.of_mut(which);
+    pub fn undo(&mut self) {
+        let field = &mut self.address;
         field.typed = None;
         field.problem = None;
     }
 
     /// Whether what is typed can't be used.
-    pub fn has_problem(&self, which: Which) -> bool {
-        self.of(which).problem.is_some()
+    pub fn has_problem(&self) -> bool {
+        self.address.problem.is_some()
     }
 
     /// The line below an address that says when it was used last.
-    pub fn last(&self, which: Which, desk: &Desk) -> Option<String> {
-        saved(which, desk)?;
+    pub fn last(&self, desk: &Desk) -> Option<String> {
+        saved(desk)?;
         let state = self.state.as_ref()?;
-        Some(match which {
-            Which::Private => match &state.pushed {
-                Some(pushed) => format!(
-                    "Last push: {}, “{}”",
-                    words::when(&pushed.time, &desk.now())?,
-                    pushed.message.lines().next().unwrap_or_default()
-                ),
-                None => "Nothing pushed yet".into(),
-            },
-            Which::Public => match &state.shared {
-                Some(time) => format!("Last shared: {}", words::day(time, &desk.now())?),
-                None => "Nothing shared yet".into(),
-            },
+        Some(match &state.pushed {
+            Some(pushed) => format!(
+                "Last push: {}, “{}”",
+                words::when(&pushed.time, &desk.now())?,
+                pushed.message.lines().next().unwrap_or_default()
+            ),
+            None => "Nothing pushed yet".into(),
         })
     }
 
     /// The line that says how things stand.
-    pub fn standing(&self, which: Which, desk: &Desk) -> Option<(Tone, String)> {
-        if let Some(problem) = &self.of(which).problem {
+    pub fn standing(&self, desk: &Desk) -> Option<(Tone, String)> {
+        if let Some(problem) = &self.address.problem {
             return Some((Tone::Warning, problem.clone()));
         }
         desk.setup()?;
-        if self.is_unsaved(which, desk) {
+        if self.is_unsaved(desk) {
             let words = "Not saved yet. Press Return to save it.";
             return Some((Tone::Plain, words.into()));
         }
-        let known = saved(which, desk).is_some();
-        let (tone, words) = match which {
-            Which::Public if known => (Tone::Plain, "Holds only what you reviewed in Share."),
-            Which::Public => (
-                Tone::Plain,
-                "An empty, public repository. It gets only what you review in Share.",
+        if saved(desk).is_none() {
+            let words = "An empty, private repository. Push brings everything there.";
+            return Some((Tone::Plain, words.into()));
+        }
+        let (tone, words) = match &self.check {
+            Check::None => return None,
+            Check::Asking => (Tone::Plain, "Checking who can read it"),
+            Check::Failed(problem) => (Tone::Warning, problem.as_str()),
+            Check::Done(repository) if repository.open_to_strangers => (
+                Tone::Warning,
+                "Strangers can read it. Make it private at your Git host before you push.",
             ),
-            Which::Private if !known => (
+            Check::Done(repository) if repository.reachable && repository.unsure => (
                 Tone::Plain,
-                "An empty, private repository. Push brings your profile there.",
+                "It opens with your key. Doma couldn't find out whether strangers can read it.",
             ),
-            Which::Private => match &self.check {
-                Check::None => return None,
-                Check::Asking => (Tone::Plain, "Checking who can read it"),
-                Check::Failed(problem) => (Tone::Warning, problem.as_str()),
-                Check::Done(repository) if repository.open_to_strangers => (
-                    Tone::Warning,
-                    "Strangers can read it. Make it private at your Git host before you push.",
-                ),
-                Check::Done(repository) if repository.reachable && repository.unsure => (
-                    Tone::Plain,
-                    "It opens with your key. Doma couldn't find out whether strangers can read it.",
-                ),
-                Check::Done(repository) if repository.reachable => {
-                    (Tone::Good, "Only you can read it. Checked today.")
-                }
-                Check::Done(repository) => (
-                    Tone::Warning,
-                    repository
-                        .error
-                        .as_deref()
-                        .unwrap_or("It can't be reached right now."),
-                ),
-            },
+            Check::Done(repository) if repository.reachable => {
+                (Tone::Good, "Only you can read it. Checked today.")
+            }
+            Check::Done(repository) => (
+                Tone::Warning,
+                repository
+                    .error
+                    .as_deref()
+                    .unwrap_or("It can't be reached right now."),
+            ),
         };
         Some((tone, words.to_owned()))
     }
 
-    /// Whether strangers can read the private repository. The value that tests wait for.
+    /// Whether strangers can read the repository. The value that tests wait for.
     pub fn readers(&self) -> &'static str {
         match &self.check {
             Check::None => "unknown",
@@ -409,12 +364,8 @@ impl Git {
     }
 }
 
-fn saved(which: Which, desk: &Desk) -> Option<&str> {
-    let git = &desk.setup()?.git;
-    match which {
-        Which::Private => git.private.as_deref(),
-        Which::Public => git.public.as_deref(),
-    }
+fn saved(desk: &Desk) -> Option<&str> {
+    desk.setup()?.git.private.as_deref()
 }
 
 impl Page for Git {
@@ -433,8 +384,7 @@ impl Page for Git {
     }
 
     fn leave(&mut self, desk: &Desk, cx: &mut Cx<Msg>) {
-        self.commit(Which::Private, desk, cx);
-        self.commit(Which::Public, desk, cx);
+        self.commit(desk, cx);
     }
 
     fn hide(&mut self) {
@@ -447,9 +397,7 @@ impl Page for Git {
         // A push changes what is known about the last one.
         self.read(desk, cx);
         // An address that was just typed is only asked about once it is in the profile.
-        if desk.setup().is_some()
-            && !self.private.saving
-            && self.checked.as_deref() != saved(Which::Private, desk)
+        if desk.setup().is_some() && !self.address.saving && self.checked.as_deref() != saved(desk)
         {
             self.check(desk, cx);
         }
@@ -466,8 +414,8 @@ impl Page for Git {
                 }
             }
             Msg::Checked(..) => {}
-            Msg::Saved(which, result) => {
-                let field = self.of_mut(which);
+            Msg::Saved(result) => {
+                let field = &mut self.address;
                 field.saving = false;
                 match result {
                     Ok(()) => {
@@ -508,24 +456,21 @@ impl Page for Git {
     }
 
     fn go_to(&mut self, place: &str, _: &Desk, _: &mut Cx<Msg>) -> Option<String> {
-        ["private", "public", "choose-key", "copy-key"]
+        ["private", "choose-key", "copy-key"]
             .contains(&place)
             .then(|| format!("settings.git.{place}"))
     }
 
     fn save(&self) -> Value {
-        json!({ "private": self.private.typed, "public": self.public.typed })
+        json!({ "private": self.address.typed })
     }
 
     fn restore(&mut self, saved: &Value) {
-        let typed = |name: &str| saved[name].as_str().map(str::to_owned);
-        self.private.typed = typed("private");
-        self.public.typed = typed("public");
+        self.address.typed = saved["private"].as_str().map(str::to_owned);
     }
 
     fn takes_back(&self, id: &str, _: &Desk) -> bool {
-        let which = view::git::which(id);
-        which.is_some_and(|which| self.of(which).typed.is_some())
+        id == view::git::ADDRESS && self.address.typed.is_some()
     }
 
     fn view(&self, desk: &Desk, cx: &ViewCx) -> View {
@@ -581,17 +526,17 @@ mod tests {
         bench.page::<Git>()
     }
 
-    fn standing(bench: &Bench, which: Which) -> (Tone, String) {
-        page(bench).standing(which, bench.frame.desk()).unwrap()
+    fn standing(bench: &Bench) -> (Tone, String) {
+        page(bench).standing(bench.frame.desk()).unwrap()
     }
 
-    fn address(bench: &Bench, which: Which) -> String {
-        page(bench).address(which, bench.frame.desk())
+    fn address(bench: &Bench) -> String {
+        page(bench).address(bench.frame.desk())
     }
 
-    fn enter(bench: &mut Bench, which: Which, text: &str) {
-        bench.on::<Git>(|page, desk, _| page.edit(which, text, desk));
-        bench.on::<Git>(|page, desk, cx| page.commit(which, desk, cx));
+    fn enter(bench: &mut Bench, text: &str) {
+        bench.on::<Git>(|page, desk, _| page.edit(text, desk));
+        bench.on::<Git>(|page, desk, cx| page.commit(desk, cx));
     }
 
     fn open_to_strangers() -> Repository {
@@ -606,30 +551,15 @@ mod tests {
     #[test]
     fn shows_what_is_known() {
         let (bench, _home) = bench(Fake::new());
-        assert_eq!(
-            address(&bench, Which::Private),
-            "git@codeberg.org:studio/doma-profile.git"
-        );
-        assert_eq!(
-            address(&bench, Which::Public),
-            "git@codeberg.org:studio/my-desktop.git"
-        );
+        assert_eq!(address(&bench), "git@codeberg.org:studio/doma-profile.git");
         let desk = bench.frame.desk();
         assert_eq!(
-            page(&bench).last(Which::Private, desk).unwrap(),
+            page(&bench).last(desk).unwrap(),
             "Last push: today 09:14, “Warmer evenings”"
         );
         assert_eq!(
-            page(&bench).last(Which::Public, desk).unwrap(),
-            "Last shared: 2 December"
-        );
-        assert_eq!(
-            standing(&bench, Which::Private),
+            standing(&bench),
             (Tone::Good, "Only you can read it. Checked today.".into())
-        );
-        assert_eq!(
-            standing(&bench, Which::Public),
-            (Tone::Plain, "Holds only what you reviewed in Share.".into())
         );
         let key = page(&bench).key_words(desk).unwrap();
         assert_eq!(key.title, "Made by Doma, 30 November");
@@ -648,26 +578,15 @@ mod tests {
         let (mut bench, _home) = bench(fake);
         assert_eq!(page(&bench).readers(), "checking");
         assert_eq!(
-            standing(&bench, Which::Private),
+            standing(&bench),
             (Tone::Plain, "Checking who can read it".into())
         );
         bench.fake.release("check_repository");
         bench.settle();
-        let (tone, words) = standing(&bench, Which::Private);
+        let (tone, words) = standing(&bench);
         assert_eq!(tone, Tone::Warning);
         assert!(words.starts_with("Strangers can read it."));
         assert_eq!(page(&bench).readers(), "strangers");
-        // It is the owner's decision, so nothing is locked.
-        enter(
-            &mut bench,
-            Which::Public,
-            "https://example.org/me/desktop.git",
-        );
-        bench.settle();
-        assert_eq!(
-            address(&bench, Which::Public),
-            "https://example.org/me/desktop.git"
-        );
     }
 
     #[test]
@@ -678,12 +597,9 @@ mod tests {
             .world()
             .repositories
             .insert("https://example.org/open.git".into(), open_to_strangers());
-        enter(&mut bench, Which::Private, " https://example.org/open.git ");
+        enter(&mut bench, " https://example.org/open.git ");
         bench.settle();
-        assert_eq!(
-            address(&bench, Which::Private),
-            "https://example.org/open.git"
-        );
+        assert_eq!(address(&bench), "https://example.org/open.git");
         assert!(
             bench
                 .fake
@@ -695,7 +611,7 @@ mod tests {
         assert_eq!(checks.last().unwrap(), "https://example.org/open.git");
         assert_eq!(checks.len(), 2);
         // The same address again asks nobody.
-        enter(&mut bench, Which::Private, "https://example.org/open.git");
+        enter(&mut bench, "https://example.org/open.git");
         bench.settle();
         assert_eq!(bench.fake.sent("apply").len(), 1);
     }
@@ -703,35 +619,32 @@ mod tests {
     #[test]
     fn a_wrong_address_stays_in_the_field_with_the_reason() {
         let (mut bench, _home) = bench(Fake::new());
-        enter(&mut bench, Which::Private, "codeberg");
+        enter(&mut bench, "codeberg");
         bench.settle();
-        assert_eq!(address(&bench, Which::Private), "codeberg");
-        let (tone, words) = standing(&bench, Which::Private);
+        assert_eq!(address(&bench), "codeberg");
+        let (tone, words) = standing(&bench);
         assert_eq!(tone, Tone::Warning);
         assert!(words.contains("codeberg"), "{words}");
         // Shown there, and not once more for the whole window.
         assert!(bench.frame.desk().trouble().is_none());
         assert_eq!(bench.fake.sent("check_repository").len(), 1);
-        bench.on::<Git>(|page, _, _| page.undo(Which::Private));
-        assert_eq!(
-            address(&bench, Which::Private),
-            "git@codeberg.org:studio/doma-profile.git"
-        );
-        assert_eq!(standing(&bench, Which::Private).0, Tone::Good);
+        bench.on::<Git>(|page, _, _| page.undo());
+        assert_eq!(address(&bench), "git@codeberg.org:studio/doma-profile.git");
+        assert_eq!(standing(&bench).0, Tone::Good);
     }
 
     #[test]
     fn an_empty_field_removes_the_address() {
         let (mut bench, _home) = bench(Fake::new());
-        enter(&mut bench, Which::Private, "");
+        enter(&mut bench, "");
         bench.settle();
         assert!(!bench.fake.file("doma.toml").contains("private"));
         assert!(
-            standing(&bench, Which::Private)
+            standing(&bench)
                 .1
                 .starts_with("An empty, private repository")
         );
-        assert_eq!(page(&bench).last(Which::Private, bench.frame.desk()), None);
+        assert_eq!(page(&bench).last(bench.frame.desk()), None);
         assert_eq!(page(&bench).readers(), "unknown");
     }
 
@@ -750,7 +663,7 @@ mod tests {
         );
         let (bench, _home) = bench(fake);
         assert_eq!(
-            standing(&bench, Which::Private),
+            standing(&bench),
             (
                 Tone::Warning,
                 "Your repository can't be reached: no route to host.".into()
@@ -772,7 +685,7 @@ mod tests {
             },
         );
         let (bench, _home) = bench(fake);
-        let (tone, words) = standing(&bench, Which::Private);
+        let (tone, words) = standing(&bench);
         assert_eq!(tone, Tone::Plain);
         assert!(words.contains("couldn't find out"), "{words}");
         assert_eq!(page(&bench).readers(), "unknown");
@@ -787,7 +700,7 @@ mod tests {
         );
         fake.hold("check_repository");
         let (mut bench, _home) = bench(fake);
-        enter(&mut bench, Which::Private, "https://example.org/closed.git");
+        enter(&mut bench, "https://example.org/closed.git");
         bench.settle();
         bench.fake.release("check_repository");
         bench.settle();
@@ -805,9 +718,7 @@ mod tests {
         bench.fake.tell(News::Status);
         bench.settle();
         assert_eq!(
-            page(&bench)
-                .last(Which::Private, bench.frame.desk())
-                .unwrap(),
+            page(&bench).last(bench.frame.desk()).unwrap(),
             "Last push: today 14:05, “Set up my animation studio”"
         );
     }
@@ -831,14 +742,7 @@ mod tests {
             page(&bench).key_words(desk).unwrap().title,
             "Doma makes one for you"
         );
-        assert_eq!(
-            page(&bench).last(Which::Private, desk).unwrap(),
-            "Nothing pushed yet"
-        );
-        assert_eq!(
-            page(&bench).last(Which::Public, desk).unwrap(),
-            "Nothing shared yet"
-        );
+        assert_eq!(page(&bench).last(desk).unwrap(), "Nothing pushed yet");
         bench.on::<Git>(|page, desk, cx| page.copy(desk, cx));
         assert!(!page(&bench).is_copied());
         bench.settle();
@@ -895,17 +799,8 @@ mod tests {
     fn an_empty_profile_says_what_to_do() {
         let profile = &PROFILE[..PROFILE.find("[git]").unwrap()];
         let (bench, _home) = bench(Fake::with(profile, &["desktop"]));
-        assert_eq!(address(&bench, Which::Private), "");
-        assert!(
-            standing(&bench, Which::Private)
-                .1
-                .contains("private repository")
-        );
-        assert!(
-            standing(&bench, Which::Public)
-                .1
-                .contains("public repository")
-        );
+        assert_eq!(address(&bench), "");
+        assert!(standing(&bench).1.contains("private repository"));
         assert!(bench.fake.sent("check_repository").is_empty());
     }
 
@@ -914,17 +809,17 @@ mod tests {
     #[test]
     fn an_address_says_that_it_isnt_saved_until_it_is() {
         let (mut bench, _home) = bench(Fake::new());
-        bench.on::<Git>(|page, desk, _| page.edit(Which::Private, NEW, desk));
+        bench.on::<Git>(|page, desk, _| page.edit(NEW, desk));
         assert_eq!(
-            standing(&bench, Which::Private),
+            standing(&bench),
             (
                 Tone::Plain,
                 "Not saved yet. Press Return to save it.".into()
             )
         );
-        bench.on::<Git>(|page, desk, cx| page.commit(Which::Private, desk, cx));
+        bench.on::<Git>(|page, desk, cx| page.commit(desk, cx));
         bench.settle();
-        assert_eq!(standing(&bench, Which::Private).0, Tone::Good);
+        assert_eq!(standing(&bench).0, Tone::Good);
         assert_eq!(bench.fake.sent("check_repository").last().unwrap(), NEW);
     }
 
@@ -932,7 +827,7 @@ mod tests {
     fn closing_saves_what_was_typed() {
         let (mut bench, _home) = bench(Fake::new());
         bench.fake.hold("apply");
-        bench.on::<Git>(|page, desk, _| page.edit(Which::Private, NEW, desk));
+        bench.on::<Git>(|page, desk, _| page.edit(NEW, desk));
         bench.act(|frame, cx| frame.close_wanted("git", cx));
         bench.settle();
         // The window waits until it is written.
@@ -947,11 +842,11 @@ mod tests {
     fn a_window_with_an_address_that_cant_be_saved_stays_open_once() {
         let (mut bench, _home) = bench(Fake::new());
         bench.fake.refuse("apply", "\"codeberg\" isn't an address.");
-        bench.on::<Git>(|page, desk, _| page.edit(Which::Private, "codeberg", desk));
+        bench.on::<Git>(|page, desk, _| page.edit("codeberg", desk));
         bench.act(|frame, cx| frame.close_wanted("git", cx));
         bench.settle();
         assert!(is_open(&bench));
-        assert_eq!(standing(&bench, Which::Private).0, Tone::Warning);
+        assert_eq!(standing(&bench).0, Tone::Warning);
         // Nobody has to mend it. A profile service that says nothing doesn't keep the window either.
         bench.fake.hold("apply");
         bench.act(|frame, cx| frame.close_wanted("git", cx));
@@ -972,7 +867,7 @@ mod tests {
         bench.settle();
         bench.fake.hold("apply");
         bench.fake.refuse("apply", "\"codeberg\" isn't an address.");
-        bench.on::<Git>(|page, desk, _| page.edit(Which::Private, "codeberg", desk));
+        bench.on::<Git>(|page, desk, _| page.edit("codeberg", desk));
         bench.act(|frame, cx| {
             frame.show("shortcuts", cx);
             frame.close_wanted("git", cx);
@@ -1010,12 +905,12 @@ mod tests {
         );
         bench.on::<Git>(|page, desk, cx| page.copy(desk, cx));
         bench.settle();
-        assert!(standing(&bench, Which::Private).1.starts_with("Add this"));
+        assert!(standing(&bench).1.starts_with("Add this"));
         // The owner adds it in the browser and comes back.
         set(&bench.fake, None);
         bench.on::<Git>(|page, desk, cx| page.look_again(desk, cx));
         bench.settle();
-        assert_eq!(standing(&bench, Which::Private).0, Tone::Good);
+        assert_eq!(standing(&bench).0, Tone::Good);
         // Nobody asks again about what is right.
         let asked = bench.fake.sent("check_repository").len();
         bench.on::<Git>(|page, desk, cx| page.look_again(desk, cx));
@@ -1026,17 +921,13 @@ mod tests {
     #[test]
     fn a_half_typed_address_outlives_a_restart() {
         let (mut bench, home) = bench(Fake::new());
-        bench.on::<Git>(|page, desk, _| page.edit(Which::Public, "https://exam", desk));
+        bench.on::<Git>(|page, desk, _| page.edit("https://exam", desk));
         let saved = bench.frame.save();
         let fake = Fake::new();
         let folders = page(&bench).folders.clone();
         let mut again = Bench::start(fake, vec![Box::new(Git::new(folders))], Some(&saved), &[]);
         again.settle();
-        assert_eq!(address(&again, Which::Public), "https://exam");
-        assert_eq!(
-            address(&again, Which::Private),
-            "git@codeberg.org:studio/doma-profile.git"
-        );
+        assert_eq!(address(&again), "https://exam");
         drop(home);
     }
 }

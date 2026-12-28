@@ -42,7 +42,7 @@ impl Try {
         let it = Try::empty();
         let profile = it.from.path().join("shared");
         image::shared(&profile);
-        image::make(&it.computer, &profile, None, |_| {});
+        image::make(&it.computer, &profile, |_| {});
         it
     }
 
@@ -72,7 +72,6 @@ impl Try {
             },
             plan,
             passphrase: Some(Secret::new(PASSPHRASE)),
-            files: Files::Take,
             recovery_key: None,
             push: false,
         }
@@ -101,10 +100,10 @@ fn mode(path: impl AsRef<Path>) -> u32 {
 }
 
 #[test]
-fn somebody_elses_desktop_offline() {
+fn the_desktop_on_the_drive_offline() {
     let it = Try::offline();
     let offer = it.installer.read_drive(&quiet()).unwrap();
-    assert_eq!((offer.missing, offer.files), (0, None));
+    assert_eq!(offer.missing, 0);
     let offer = offer.offer;
     assert_eq!(
         (offer.name.as_str(), offer.build.as_str(), offer.own),
@@ -541,7 +540,7 @@ fn files_of_the_desktop_wait_for_the_new_disk() {
         let toml = image::SHARED.replace("assets/harbor.jpg", wallpaper);
         image::put(from.path(), "doma.toml", toml);
         let it = Try::empty();
-        image::make(&it.computer, from.path(), None, |_| {});
+        image::make(&it.computer, from.path(), |_| {});
         let all = |it: &Try| -> u64 {
             let files = walkdir::WalkDir::new(&it.computer.places.work).into_iter();
             files

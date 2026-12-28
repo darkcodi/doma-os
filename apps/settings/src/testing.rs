@@ -52,7 +52,6 @@ folders = [
 
 [git]
 private = "git@codeberg.org:studio/doma-profile.git"
-public = "git@codeberg.org:studio/my-desktop.git"
 
 [[shortcut]]
 keys = "Super+E"
@@ -156,7 +155,6 @@ impl Fake {
                     time: "2026-12-24T09:14:00+01:00".into(),
                     message: "Warmer evenings".into(),
                 }),
-                shared: Some("2026-12-02T18:00:00+01:00".into()),
                 key: Some(GitKey {
                     public: PUBLIC_KEY.into(),
                     path: "~/.ssh/doma_ed25519".into(),

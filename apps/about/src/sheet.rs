@@ -3,7 +3,7 @@
 use crate::machine::{self, built_in};
 use crate::model::{About, Tab};
 use crate::view::{Beside, build_line, ids, newer_lines, profile_line, trouble_line, windows};
-use doma_share::words::plain;
+use crate::words::plain;
 use doma_toolkit::*;
 
 pub fn window() -> WindowSpec {
@@ -32,7 +32,6 @@ pub fn view(about: &About, beside: &Beside, cx: &ViewCx) -> View {
     .min_height(cx.look().size.open.system[1])
     .id(ids::ABOUT_WINDOW)
     .name("System Properties")
-    .accepts(&[FILES])
 }
 
 /// `about.tab.hardware`
@@ -205,26 +204,14 @@ fn updates(about: &About, cx: &ViewCx) -> View {
 }
 
 fn advanced(about: &About) -> View {
-    column([
-        group(
-            "about.system-profile",
-            "System profile",
-            [
-                paragraph("Everything you have set up is in your profile. This version of it is running:"),
-                profile_line(about).margins(4.0, 0.0, 0.0, 0.0),
-                paragraph("You can look at the desktop of somebody else and try it in a window, before you decide anything.")
-                    .margins(12.0, 0.0, 0.0, 0.0),
-                buttons([button(ids::OPEN, "Open someone’s desktop…")]).margins(8.0, 0.0, 0.0, 0.0),
-            ],
-        ),
-        group(
-            "about.share-group",
-            "Share",
-            [
-                paragraph("Hand your setup to somebody else: as a repository, as a file or as an image that starts a computer."),
-                buttons([button(ids::SHARE, "Share…")]).margins(8.0, 0.0, 0.0, 0.0),
-            ],
-        )
-        .margins(18.0, 0.0, 0.0, 0.0),
-    ])
+    group(
+        "about.system-profile",
+        "System profile",
+        [
+            paragraph(
+                "Everything you have set up is in your profile. This version of it is running:",
+            ),
+            profile_line(about).margins(4.0, 0.0, 0.0, 0.0),
+        ],
+    )
 }

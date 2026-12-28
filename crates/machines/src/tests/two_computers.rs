@@ -349,22 +349,6 @@ pub fn test() {
     has("Sample/here.txt", "mine");
     save_and_push("Sample stays here");
 
-    subtest("A share from the thinkpad has the setup of that computer, and no names of computers");
-    doma_asks(
-        "profile share --form folder --to /home/amber/shared --yes",
-        SOON,
-    );
-    let shared = machine().succeed("cat /home/amber/shared/doma.toml");
-    assert!(
-        shared.contains(r#""foot""#)
-            && !shared.contains(r#""tree""#)
-            && shared.contains("assets/harbor.png"),
-        "{shared}"
-    );
-    machine().fail("grep -rwiE 'thinkpad|attic|hosts' /home/amber/shared");
-    machine().fail("find /home/amber/shared | grep -E 'hosts|secrets|credentials'");
-    machine().fail(format!("grep -rF {SECRET} /home/amber/shared"));
-
     subtest("A third computer has the profile, and can't read the credentials");
     at(&attic);
     sign_in();

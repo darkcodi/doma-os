@@ -293,7 +293,7 @@ fn mistakes_have_exit_codes() {
         ("profile activate 12", 4, "not-found"),
         ("profile activate", 4, "not-found"),
         ("profile build", 9, "unavailable"),
-        ("profile open .", 7, "invalid-profile"),
+        ("profile open .", 3, "refused"),
         ("include nowhere.txt", 4, "not-found"),
     ] {
         let answer = computer.shell(&format!("doma {line} --json"));

@@ -1,11 +1,10 @@
 //! Where Doma itself comes from: the question that chooses it, and what is new there.
 
-use super::names::short;
 use super::*;
 use crate::offers::{self, Place};
+use crate::words::size;
 use doma_bus::types::BuildsAt;
 use doma_profile::{At, OFFICIAL_REPOSITORY, Origin, repository_address, repository_name};
-use doma_share::words::size;
 use jiff::{Timestamp, ZonedDateTime};
 
 /// What a menu can show without becoming a book.
@@ -771,7 +770,7 @@ impl About {
         }
     }
 
-    /// Reviews the owner's own profile with this Doma build. **Use on This Machine** then makes it so.
+    /// Reviews the owner's own profile with this Doma build. **Use this Doma** then makes it so.
     fn open_own_on(&mut self, build: String) {
         if let Some(dialog) = &mut self.origin {
             dialog.step = OriginStep::Working;

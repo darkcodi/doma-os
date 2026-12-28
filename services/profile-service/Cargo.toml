@@ -23,10 +23,7 @@ doma-activation-helper = { path = "../activation-helper" }
 doma-beside.workspace = true
 doma-bus.workspace = true
 doma-history.workspace = true
-# Finishes bootable images. Installs nothing here.
-doma-installer.workspace = true
 doma-pictures.workspace = true
-doma-preview.workspace = true
 doma-profile.workspace = true
 doma-secrets.workspace = true
 doma-snapshot.workspace = true

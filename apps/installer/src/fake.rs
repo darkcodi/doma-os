@@ -9,8 +9,6 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::Mutex;
 use std::time::Duration;
 
-/// The passphrase that opens the files on the drive, the recovery key and the Wi-Fi password.
-pub const FILES_PASSPHRASE: &str = "lighthouse keeper paints blue";
 pub const RECOVERY_KEY: &str = "harbor lamp robot violin";
 pub const WIFI_PASSWORD: &str = "atelier2026";
 pub const GIT_KEY: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOm3YtQx1f8Kp0wJb7nZ4sR2vDc6eHgTqLuXyA9w9wQa doma@thinkpad-t460s";
@@ -22,8 +20,6 @@ pub struct Script {
     pub pace: Duration,
     pub hardware: Hardware,
     pub drive: Drive,
-    /// What the drive offers once the files on it are open.
-    pub with_files: Option<Offer>,
     /// What the repository offers, whichever version is asked for.
     pub repository: Offer,
     pub versions: Vec<Version>,
@@ -43,7 +39,6 @@ impl Default for Script {
             pace: Duration::ZERO,
             hardware: hardware(),
             drive: drive(someone_elses()),
-            with_files: None,
             repository: own(),
             versions: versions(),
             disks: disks(),
@@ -62,17 +57,8 @@ pub fn scenario(name: &str) -> Option<Script> {
         ..Script::default()
     };
     match name {
-        // Somebody else's desktop on a full drive.
+        // The desktop of a release on a full drive.
         "offline" => {}
-        // The owner moves to a new laptop, with files, and the repository among them.
-        "moving" => {
-            script.drive.files = Some(LockedFiles {
-                encrypted: true,
-                bytes: 41_300_000_000,
-            });
-            script.with_files = Some(own());
-            script.code = Some("4821 0937 5566".into());
-        }
         "lightweight" => script.drive.missing = 6_400_000_000,
         "repository" => script.code = Some("4821 0937 5566".into()),
         // Its owner types on a German keyboard, and the drive has an American one.
@@ -255,21 +241,6 @@ impl Engine for FakeComputer {
         *lock(&self.verified) = Some(wanted.clone());
         Ok(())
     }
-    fn open_files(&self, passphrase: Option<&Secret>, job: &Job) -> Result<OpenedFiles, Trouble> {
-        self.call("open_files", job)?;
-        if let Some(passphrase) = passphrase {
-            right(passphrase, FILES_PASSPHRASE, "That isn't the passphrase.")?;
-        }
-        let mut script = lock(&self.script);
-        if let Some(offer) = script.with_files.take() {
-            script.drive.offer = offer;
-            *lock(&self.verified) = None;
-        }
-        Ok(OpenedFiles {
-            count: 2318,
-            bytes: script.drive.files.map_or(0, |files| files.bytes),
-        })
-    }
     fn try_recovery_key(&self, _: &Wanted, key: &Secret, job: &Job) -> Result<(), Trouble> {
         self.call("try_recovery_key", job)?;
         right(key, RECOVERY_KEY, "That isn't the recovery key.")
@@ -343,11 +314,6 @@ impl Engine for FakeComputer {
         }
         Ok(Installed {
             code: script.code.filter(|_| order.recovery_key.is_none()),
-            temporary: if order.take_files {
-                vec!["Renders/night-pass.mp4".into()]
-            } else {
-                vec![]
-            },
             ..Installed::default()
         })
     }
@@ -558,9 +524,5 @@ pub fn networks() -> FakeNetwork {
 
 /// An offline drive with this desktop.
 pub fn drive(offer: Offer) -> Drive {
-    Drive {
-        offer,
-        missing: 0,
-        files: None,
-    }
+    Drive { offer, missing: 0 }
 }

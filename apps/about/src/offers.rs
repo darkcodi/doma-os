@@ -1,11 +1,11 @@
 //! What there is of Doma itself: newer versions, and others to choose from.
 //!
-//! The service that answers is the one behind `doma_share::ask`. Share has no use for these questions, so they are here,
+//! The service that answers is the one behind `crate::ask`. They are here,
 //! and go over a connection of their own.
 
+use crate::ask::{Code, Failure};
 use doma_bus::ProfileProxy;
 use doma_bus::types::{BuildsAt, Updates};
-use doma_share::ask::{Code, Failure};
 use serde::de::DeserializeOwned;
 use std::sync::Arc;
 use tokio::sync::OnceCell;
@@ -126,8 +126,8 @@ fn failure(error: zbus::Error) -> Failure {
 pub mod fake {
     pub use super::Ask;
     use super::{Answer, Place, Reply};
+    use crate::ask::{Code, Failure};
     use doma_bus::types::{BuildAt, BuildsAt, Update, Updates};
-    use doma_share::ask::{Code, Failure};
     use std::collections::BTreeMap;
     use std::sync::{Arc, Mutex};
 

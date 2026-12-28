@@ -3,7 +3,7 @@
 //! Git can be talked into running programs by its address alone (`ext::sh -c …`, `-oProxyCommand=…`). So an
 //! address is taken apart here, and Git only ever sees the four kinds in [`Remote`].
 
-use crate::{Error, Source, bundle};
+use crate::{Error, Source};
 use percent_encoding::percent_decode_str;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -94,12 +94,8 @@ fn local(path: &Path) -> Result<Source, Error> {
         .and_then(|file| file.take(HEAD).read_to_end(&mut head))
         .map_err(Error::io(&path))?;
     match kind_of(&head) {
-        Kind::Bundle => Ok(Source::Bundle { path }),
         Kind::Text => Ok(Source::File { path }),
-        Kind::Page | Kind::Other => Err(refused(format!(
-            "{} is neither a profile nor a bundle.",
-            path.display()
-        ))),
+        Kind::Page | Kind::Other => Err(refused(format!("{} isn't a profile.", path.display()))),
     }
 }
 
@@ -108,7 +104,6 @@ pub(crate) const HEAD: u64 = 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Kind {
-    Bundle,
     /// Could be TOML.
     Text,
     /// A web page, which is what most servers send when they don't have a file.
@@ -118,9 +113,6 @@ pub(crate) enum Kind {
 
 /// What a file is, by its first bytes. Names and content types are often wrong.
 pub(crate) fn kind_of(head: &[u8]) -> Kind {
-    if bundle::is_bundle(head) {
-        return Kind::Bundle;
-    }
     let text = match std::str::from_utf8(head) {
         Ok(text) => text,
         // The end may have been cut off in the middle of a character.
@@ -795,7 +787,7 @@ mod tests {
             parse("picture.jpg")
                 .unwrap_err()
                 .to_string()
-                .ends_with("is neither a profile nor a bundle.")
+                .ends_with("isn't a profile.")
         );
     }
 

@@ -8,9 +8,7 @@ use crate::job::Job;
 use crate::places::Places;
 use doma_activation_helper::flake::Machine;
 use doma_history::{Options, Repository};
-use doma_profile::{
-    Change, Computers, FolderState, Hardware, Profile, app_title, check_computer_name, folder_state,
-};
+use doma_profile::{Change, Computers, Hardware, Profile, app_title, check_computer_name};
 use doma_snapshot::{Computer as Whose, Snapshot, Source};
 use std::collections::BTreeSet;
 use std::ffi::OsStr;
@@ -153,14 +151,12 @@ pub(crate) struct Prepared {
 /// Puts the profile together: a copy of `base` with this computer in it. `base` itself stays as it is.
 ///
 /// Other keyboard layouts than the profile has count for this computer alone, unless it is the only one.
-/// `old` is the computer that the owner's files come from. What was kept there is kept here, too.
 pub(crate) fn prepare(
     places: &Places,
     base: &Path,
     wanted: &Wanted,
     person: Option<&Person>,
     hardware: &Hardware,
-    old: Option<&str>,
     job: &Job,
 ) -> Result<Prepared> {
     let Wanted {
@@ -234,15 +230,6 @@ pub(crate) fn prepare(
                 false => Computers::Only(vec![name.to_owned()]),
             },
         })?;
-    }
-    if let Some(old) = old.filter(|old| *old != name && there.iter().any(|there| there == old)) {
-        let kept = profile.setup(Some(name))?.keep.folders;
-        for folder in profile.setup(Some(old))?.keep.folders {
-            if folder_state(&kept, &folder) == FolderState::Temporary {
-                let computers = Computers::Only(vec![name.to_owned()]);
-                profile.apply(&Change::Keep { folder, computers })?;
-            }
-        }
     }
     let known = profile.setup(Some(name))?.account;
     if known.is_none() {

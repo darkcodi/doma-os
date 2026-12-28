@@ -1388,7 +1388,10 @@ fn an_encrypted_file_that_becomes_readable_is_pointed_out() {
     s.select("~/safe", &["pin.txt"]);
     s.click("~/safe", "explorer.cut");
     s.click("~/Projects", "explorer.paste");
-    assert_eq!(s.message().unwrap().0, "pin.txt goes along when you share.");
+    assert_eq!(
+        s.message().unwrap().0,
+        "pin.txt is in your repo without encryption."
+    );
     let key = s.last().key.clone();
     s.click(&key, "alert.encrypt-it");
     assert_eq!(s.service.rule("~/Projects/pin.txt"), Some((true, true)));
@@ -1478,7 +1481,10 @@ fn a_copy_that_couldnt_be_closed_to_others_is_pointed_out() {
     s.service.refuses = Some("the disk is full".into());
     s.click("~/Projects", "explorer.paste");
     let (text, more) = s.message().unwrap();
-    assert_eq!(text, "recovery-codes.txt goes along when you share.");
+    assert_eq!(
+        text,
+        "recovery-codes.txt is in your repo without encryption."
+    );
     assert!(more.ends_with("The disk is full."), "{more}");
     s.service.refuses = None;
     let key = s.last().key.clone();

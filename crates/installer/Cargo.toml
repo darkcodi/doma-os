@@ -11,7 +11,6 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-age.workspace = true
 # The folder that Nix evaluates. The installer has to write the same bytes as everybody else who builds a system.
 doma-activation-helper = { path = "../../services/activation-helper" }
 doma-download.workspace = true

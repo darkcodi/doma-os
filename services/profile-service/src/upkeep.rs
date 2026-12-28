@@ -140,6 +140,10 @@ pub async fn tidy(service: &Arc<Service>) -> Result<()> {
                 .map(|ready| ready.snapshot)
                 .collect();
             doma_snapshot::collect_garbage(&places.snapshots(), &keep, UNUSED)?;
+            // What earlier versions kept to share a setup. An image had several gigabytes.
+            for left in ["images", "opened", "shared.git"] {
+                let _ = std::fs::remove_dir_all(places.state.join(left));
+            }
             // What a visit left behind that was interrupted.
             let visits: PathBuf = places.state.join("visits");
             for left in std::fs::read_dir(&visits).into_iter().flatten().flatten() {

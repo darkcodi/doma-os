@@ -133,7 +133,7 @@ impl Work {
         match &self.service {
             Service::Starting | Service::Here => None,
             Service::NoProfile => Some(
-                "There is no profile yet. Choose Start fresh or Open a profile in the welcome window first.",
+                "There is no profile yet. Choose Start fresh or Get your setup back in the welcome window first.",
             ),
             Service::Trouble(text) => Some(text),
         }

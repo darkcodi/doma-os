@@ -87,7 +87,7 @@ pub fn test() {
     assert_eq!(machine().succeed("cat /var/tmp/letter.txt"), "mine\n");
 
     with_the_script("install");
-    install_doma(&fact("passphrase"), OF_THE_DISK);
+    install_doma(OF_THE_DISK);
 
     subtest("The computer starts Doma from its disk");
     at(&installed);
@@ -98,10 +98,7 @@ pub fn test() {
     photo("08-signed-in");
     let kinds = machine().succeed("lsblk --noheadings --output FSTYPE /dev/vda");
     assert!(kinds.contains("crypto_LUKS"), "{kinds}");
-    assert_eq!(
-        amber("cat Documents/tips.txt Documents/private.txt"),
-        "save often\na letter only for me\n"
-    );
+    assert_eq!(amber("cat Documents/tips.txt"), "save often\n");
     let failed = machine().succeed("systemctl list-units --failed --no-legend --plain");
     assert_eq!(failed.trim(), "");
 }

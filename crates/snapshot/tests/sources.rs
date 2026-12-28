@@ -5,18 +5,11 @@ mod common;
 use common::*;
 use doma_snapshot::{Computer, Error, Options, Snapshot, Source, resolve, resolve_with};
 
-fn make_bundle(place: &Place, profile: &std::path::Path) -> std::path::PathBuf {
-    let path = place.path("amber.doma");
-    pack(profile, &path);
-    path
-}
-
 /// Acceptance test 5, as far as the resolver goes: one profile, all sources.
 #[test]
 fn every_source_of_the_same_profile_gives_the_same_snapshot() {
     let place = Place::new();
     let profile = place.profile("amber");
-    let bundle = make_bundle(&place, &profile);
     let repositories = place.path("repositories");
     place.repository("amber");
     std::fs::create_dir(&repositories).unwrap();
@@ -34,7 +27,6 @@ fn every_source_of_the_same_profile_gives_the_same_snapshot() {
     let commit = git(&profile, &["rev-parse", "HEAD"]);
     let server = Server::with_repositories(Some(repositories));
     server.put_folder("/amber", &profile);
-    server.put("/amber.doma", Page::File(std::fs::read(&bundle).unwrap()));
 
     let expected = place.resolve(&folder(&profile)).unwrap();
     assert_eq!(expected.setup.name, "Animation studio");
@@ -42,23 +34,12 @@ fn every_source_of_the_same_profile_gives_the_same_snapshot() {
     assert_eq!(expected.setup.shortcuts[0].keys, "Super+B");
     assert_eq!(expected.revision, None);
 
-    let content_hash = |path: &std::path::Path| {
-        use sha2::Digest;
-        let bytes = std::fs::read(path).unwrap();
-        format!("sha256-{}", hex::encode(sha2::Sha256::digest(bytes)))
-    };
     let sources = [
         (
             Source::File {
                 path: profile.join("doma.toml"),
             },
             None,
-        ),
-        (
-            Source::Bundle {
-                path: bundle.clone(),
-            },
-            Some(content_hash(&bundle)),
         ),
         (repository(&profile, None), Some(commit.clone())),
         (repository(&bare, Some("main")), Some(commit.clone())),
@@ -70,7 +51,6 @@ fn every_source_of_the_same_profile_gives_the_same_snapshot() {
             repository(server.url("/git/amber.git"), Some(&commit)),
             Some(commit.clone()),
         ),
-        (link(server.url("/amber.doma")), Some(content_hash(&bundle))),
         // A link that shows only when it is opened that it leads to a repository.
         (link(server.url("/git/amber.git")), Some(commit.clone())),
         (link(server.url("/git/amber.git#main")), Some(commit)),
@@ -370,44 +350,29 @@ fn a_pinned_link_stays_what_it_was() {
     assert_eq!((&again.id, &again.revision), (&before.id, &before.revision));
 
     // A server has no earlier versions of a file, but it can't show another one without anybody noticing.
-    let bundle = std::fs::read(make_bundle(&place, &profile)).unwrap();
-    server.put("/amber.doma", Page::File(bundle));
     server.put_folder("/amber", &profile);
-    for address in ["/amber.doma", "/amber/doma.toml"] {
-        let address = server.url(address);
-        let before = place.resolve(&link(&address)).unwrap();
-        let pinned = before.pinned_source();
-        assert_eq!(
-            pinned,
-            link(format!("{address}#{}", before.revision.as_ref().unwrap()))
-        );
-        let again = place.resolve(&pinned).unwrap();
-        assert_eq!(again, before);
-        // The owner sees the address as they know it.
-        assert_eq!(again.source.to_string(), address);
-        assert_eq!(again.pinned_source(), pinned);
-    }
-    let pinned = |address: &str| {
-        let snapshot = place.resolve(&link(server.url(address))).unwrap();
-        snapshot.pinned_source()
-    };
-    let (file, entry) = (pinned("/amber.doma"), pinned("/amber/doma.toml"));
+    let address = server.url("/amber/doma.toml");
+    let before = place.resolve(&link(&address)).unwrap();
+    let pinned = before.pinned_source();
+    assert_eq!(
+        pinned,
+        link(format!("{address}#{}", before.revision.as_ref().unwrap()))
+    );
+    let again = place.resolve(&pinned).unwrap();
+    assert_eq!(again, before);
+    // The owner sees the address as they know it.
+    assert_eq!(again.source.to_string(), address);
+    assert_eq!(again.pinned_source(), pinned);
+
     place.write("repos/amber/assets/harbor.jpg", "another harbor");
-    let bundle = std::fs::read(make_bundle(&place, &profile)).unwrap();
-    server.put("/amber.doma", Page::File(bundle));
     server.put_folder("/amber", &profile);
-    for (source, address) in [(&file, "/amber.doma"), (&entry, "/amber/doma.toml")] {
-        assert_eq!(
-            place.resolve(source).unwrap_err().to_string(),
-            format!(
-                "{} has changed since you looked at it. Open it again.",
-                server.url(address)
-            )
-        );
-    }
+    assert_eq!(
+        place.resolve(&pinned).unwrap_err().to_string(),
+        format!("{address} has changed since you looked at it. Open it again.")
+    );
     // Not even if it is something else altogether now.
-    server.put("/amber.doma", Page::Html("<html></html>"));
-    let error = place.resolve(&file).unwrap_err().to_string();
+    server.put("/amber/doma.toml", Page::Html("<html></html>"));
+    let error = place.resolve(&pinned).unwrap_err().to_string();
     assert!(error.contains("has changed since"), "{error}");
     assert_eq!(place.leftovers(), [""; 0]);
 }
@@ -462,7 +427,7 @@ fn what_is_not_there_is_said_plainly() {
     let url = server.url("/page");
     assert!(
         error(link(&url)).starts_with(&format!(
-            "{url} leads to neither a profile, a bundle nor a repository."
+            "{url} leads to neither a profile nor a repository."
         )),
         "{}",
         error(link(&url))

@@ -171,10 +171,6 @@ pub fn good(ask: &Ask) -> Answer {
         Ask::Versions { .. } => Answer::Versions(Ok(fake::versions())),
         Ask::Offer { .. } => Answer::Offer(Ok(fake::own())),
         Ask::Verify(_) => Answer::Verified(Ok(())),
-        Ask::OpenFiles(_) => Answer::FilesOpened(Ok(OpenedFiles {
-            count: 12,
-            bytes: 9_000,
-        })),
         Ask::RecoveryKey { .. } => Answer::RecoveryKey(Ok(())),
         Ask::Disks => Answer::Disks(Ok(fake::disks())),
         Ask::Plan { disk, encrypted } => Answer::Plan(Ok(fake::plan(disk, *encrypted))),
@@ -229,7 +225,6 @@ pub fn bad(ask: &Ask, trouble: Trouble) -> Answer {
         Ask::Versions { .. } => Answer::Versions(Err(trouble)),
         Ask::Offer { .. } => Answer::Offer(Err(trouble)),
         Ask::Verify(_) => Answer::Verified(Err(trouble)),
-        Ask::OpenFiles(_) => Answer::FilesOpened(Err(trouble)),
         Ask::RecoveryKey { .. } => Answer::RecoveryKey(Err(trouble)),
         Ask::Disks => Answer::Disks(Err(trouble)),
         Ask::Plan { .. } => Answer::Plan(Err(trouble)),

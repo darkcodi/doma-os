@@ -157,7 +157,7 @@ impl Try {
         computer.started_from("sdb", 2 << 30, bytes);
         let from = tempfile::tempdir().unwrap();
         image::shared(from.path());
-        image::make(&computer, from.path(), None, |manifest| {
+        image::make(&computer, from.path(), |manifest| {
             manifest.missing = files()
                 .iter()
                 .map(|(path, content)| image::missing(path, content))

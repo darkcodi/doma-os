@@ -67,13 +67,7 @@ fn anything(dice: &mut Dice, late: bool) -> Act {
         36 => Act::Yes,
         37 if dice.roll(4) == 0 => Act::Cancel,
         37 => Act::No,
-        38 => dice.pick(&[
-            Act::Retry,
-            Act::OtherDisk,
-            Act::Restart,
-            Act::LeaveFilesOut(true),
-            Act::ReadDrive,
-        ]),
+        38 => dice.pick(&[Act::Retry, Act::OtherDisk, Act::Restart, Act::ReadDrive]),
         _ => Act::Install,
     }
 }

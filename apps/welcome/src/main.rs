@@ -1,4 +1,4 @@
-//! Start fresh, or open a profile.
+//! Start fresh, or get everything back from the repository.
 
 use doma_welcome::app::{Here, INFO, WelcomeWindow};
 use doma_welcome::service::Service;

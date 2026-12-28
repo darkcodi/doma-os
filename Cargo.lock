@@ -1007,18 +1007,11 @@ version = "0.2.2"
 dependencies = [
  "doma-about",
  "doma-bus",
- "doma-desktop",
  "doma-hardware",
- "doma-look",
  "doma-profile",
- "doma-share",
  "doma-toolkit",
  "futures-util",
- "image",
  "jiff",
- "libc",
- "rustix 1.1.7",
- "seccompiler",
  "serde",
  "serde_json",
  "tempfile",
@@ -1301,11 +1294,11 @@ dependencies = [
 name = "doma-events"
 version = "0.2.2"
 dependencies = [
+ "doma-about",
  "doma-bus",
  "doma-hardware",
  "doma-profile",
  "doma-screens",
- "doma-share",
  "doma-toolkit",
  "jiff",
  "rustix 1.1.7",
@@ -1476,7 +1469,6 @@ dependencies = [
 name = "doma-installer"
 version = "0.2.2"
 dependencies = [
- "age",
  "doma-activation-helper",
  "doma-download",
  "doma-history",
@@ -1797,18 +1789,8 @@ dependencies = [
 name = "doma-preview"
 version = "0.2.2"
 dependencies = [
- "doma-profile",
- "doma-snapshot",
- "jiff",
  "rustix 1.1.7",
- "serde",
  "serde_json",
- "tempfile",
- "thiserror 2.0.24",
- "tokio",
- "toml 1.2.3+spec-1.1.0",
- "tracing",
- "zbus",
 ]
 
 [[package]]
@@ -1895,11 +1877,9 @@ dependencies = [
  "doma-beside",
  "doma-bus",
  "doma-history",
- "doma-installer",
  "doma-log",
  "doma-picture-reader",
  "doma-pictures",
- "doma-preview",
  "doma-profile",
  "doma-secrets",
  "doma-snapshot",
@@ -2092,24 +2072,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "doma-share"
-version = "0.2.2"
-dependencies = [
- "doma-bus",
- "doma-profile",
- "doma-share",
- "doma-toolkit",
- "futures-util",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "tracing",
- "zbus",
- "zeroize",
-]
-
-[[package]]
 name = "doma-small-vm"
 version = "0.2.2"
 dependencies = [
@@ -2124,7 +2086,6 @@ dependencies = [
 name = "doma-snapshot"
 version = "0.2.2"
 dependencies = [
- "age",
  "doma-profile",
  "hex",
  "percent-encoding",

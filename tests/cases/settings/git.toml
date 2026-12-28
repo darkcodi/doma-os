@@ -1,6 +1,6 @@
-# docs/DESIGN.md, "Control Panel": the addresses of both repositories. A typo stays in the field, with the reason below it.
+# docs/DESIGN.md, "Control Panel": the address of the repository. A typo stays in the field, with the reason below it.
 schema = 1
-title = "The addresses of the repositories"
+title = "The address of the repository"
 fixture = "studio"
 
 [[step]]
@@ -10,13 +10,13 @@ wait-ready = true
 
 [[step]]
 do = "wait"
-target = { id = "settings.git.public" }
+target = { id = "settings.git.private" }
 until = { disabled = false }
 timeout-ms = 20000
 
 [[step]]
 do = "click"
-target = { id = "settings.git.public" }
+target = { id = "settings.git.private" }
 
 [[step]]
 do = "type"
@@ -28,7 +28,7 @@ keys = "Return"
 
 [[step]]
 do = "wait"
-target = { id = "settings.git.public.standing" }
+target = { id = "settings.git.private.standing" }
 until = { value = "problem" }
 timeout-ms = 20000
 
@@ -38,7 +38,7 @@ keys = "Ctrl+A"
 
 [[step]]
 do = "type"
-text = "https://example.org/ana/my-desktop.git"
+text = "https://example.org/ana/doma-profile.git"
 
 [[step]]
 do = "press"
@@ -46,12 +46,12 @@ keys = "Return"
 
 [[step]]
 do = "wait"
-target = { id = "settings.git.public.standing" }
-until = { value = "" }
+target = { id = "settings.git.private.standing" }
+until = { value = "unreachable" }
 timeout-ms = 20000
 
 [[expect]]
 do = "profile"
-key = "git.public"
-is = "https://example.org/ana/my-desktop.git"
+key = "git.private"
+is = "https://example.org/ana/doma-profile.git"
 timeout-ms = 10000

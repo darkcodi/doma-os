@@ -15,7 +15,7 @@ const NEVER: &[&str] = &["~/.config/doma", "~/.local/state/doma"];
 ///
 /// Returns the entry as it is written in the profile, so that a caller can say where a rule comes from. A path that
 /// leaves the home folder has no entry. If any entry can't be understood, nothing has one: it could be the one that
-/// keeps a file out of a share. A checked profile has no such entries.
+/// keeps a file out of the repository. A checked profile has no such entries.
 pub fn file_rule(rules: &BTreeMap<String, FileRule>, path: &str) -> Option<(String, FileRule)> {
     let path = names(path)?;
     if NEVER.iter().any(|folder| is_in(&path, folder)) {

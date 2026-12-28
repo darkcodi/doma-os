@@ -1333,9 +1333,9 @@ mod differences_in_plain_words {
                 "Private repository: git@example.org:amber/doma.git",
             ),
             (
-                "[git]\npublic = \"https://example.org/amber\"",
+                "[git]\nprivate = \"https://example.org/amber\"",
                 "",
-                "Public repository: none",
+                "Private repository: none",
             ),
             (
                 "",
@@ -1476,7 +1476,7 @@ mod differences_in_plain_words {
             "[[startup]]\nrun = \"a.b\"\n[[startup]]\nopen = \"explorer\"",
             "[files]\n\"~/a.b\" = { include = true }",
             "[storage]\nversions-days = 1\ncleared-days = 2",
-            "[git]\nprivate = \"git@a.example:b\"\npublic = \"https://a.example/b\"",
+            "[git]\nprivate = \"git@a.example:b\"",
             "[[wifi]]\nname = \"a.b\"",
             "[changes]\nautomatic = true",
             "[account]\nname = \"amber\"\nfull-name = \"Amber\"",
@@ -1884,7 +1884,6 @@ mod sensitive_settings {
         });
         new.git = Git {
             private: Some(evil.into()),
-            public: Some(evil.into()),
         };
         let list = differences_with(&setup(), &new, &|app| app.to_string());
         assert!(list.len() > 20, "{}", list.len());

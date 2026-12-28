@@ -263,30 +263,33 @@ fn the_keyboard_is_chosen_before_the_first_password() {
     );
 }
 
+fn to_the_versions(app: &mut App) {
+    app.wait();
+    app.click(ids::SOURCE_REPOSITORY);
+    app.wait();
+    next(app);
+    app.wait_until("the networks", |app| app.has(ids::NETWORK_LIST));
+    let list = app.node(ids::NETWORK_LIST);
+    let atelier = list.children.iter().find(|row| row.name == "Atelier");
+    let atelier = atelier.expect("Atelier").id.clone();
+    app.click(&atelier);
+    fill(app, ids::NETWORK_PASSWORD, fake::WIFI_PASSWORD);
+    app.click(ids::NETWORK_JOIN);
+    app.wait_until("a connection", |app| {
+        app.node(ids::NETWORK_STATE).value.as_deref() == Some("online")
+    });
+    next(app);
+    app.wait();
+    let address = "git@codeberg.org:studio/doma-profile.git";
+    fill(app, ids::REPOSITORY_ADDRESS, address);
+    app.press("Return");
+    app.wait();
+}
+
 #[test]
 fn moving_to_a_new_laptop() {
-    let (mut app, _) = open(quick("moving"));
-    app.wait();
-    look(&mut app, "20-files");
-    assert!(app.node(ids::NEXT).disabled);
-    fill(&mut app, ids::FILES_PASSPHRASE, "wrong");
-    app.press("Return");
-    app.wait();
-    assert!(app.node(ids::FILES_PASSPHRASE).focused);
-    app.click(ids::FILES_OPEN);
-    app.wait();
-    look(&mut app, "21-wrong-passphrase");
-    assert!(
-        app.node(ids::FILES_STATE)
-            .name
-            .contains("isn't the passphrase")
-    );
-    // The keyboard is where it was, although the button had it in the meantime.
-    app.press("Ctrl+A");
-    app.type_text(fake::FILES_PASSPHRASE);
-    app.press("Return");
-    app.wait();
-    look(&mut app, "22-files-open");
+    let (mut app, _) = open(quick("repository"));
+    to_the_versions(&mut app);
     next(&mut app);
     look(&mut app, "23-which-computer");
     app.click(&ids::computer("desktop"));
@@ -319,7 +322,6 @@ fn moving_to_a_new_laptop() {
     app.wait();
     look(&mut app, "28-done-with-code");
     assert_eq!(app.node(ids::CODE).value.as_deref(), Some("4821 0937 5566"));
-    assert!(app.has(ids::NOTES));
 }
 
 #[test]

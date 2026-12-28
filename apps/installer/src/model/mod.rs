@@ -47,7 +47,6 @@ pub enum Ask {
     },
     Verify(Wanted),
     /// Without a passphrase if they need none.
-    OpenFiles(Option<Secret>),
     RecoveryKey {
         wanted: Wanted,
         key: Secret,
@@ -89,7 +88,6 @@ pub enum Answer {
     Versions(Result<Vec<Version>, Trouble>),
     Offer(Result<Offer, Trouble>),
     Verified(Result<(), Trouble>),
-    FilesOpened(Result<OpenedFiles, Trouble>),
     RecoveryKey(Result<(), Trouble>),
     Disks(Result<Vec<Disk>, Trouble>),
     Plan(Result<Plan, Trouble>),
@@ -139,9 +137,6 @@ pub enum Act {
     ReadDrive,
     CheckHardware,
     Verify,
-    FilesPassphrase(Secret),
-    OpenFiles,
-    LeaveFilesOut(bool),
     RecoveryKey(Secret),
     OpenSecrets,
     /// Add this computer to the owner's repository.
@@ -338,11 +333,6 @@ pub struct Model {
     /// What `verified` is about.
     wanted: Option<Wanted>,
     pub verified: Load<()>,
-    pub files_passphrase: Secret,
-    pub files: Load<OpenedFiles>,
-    pub files_left_out: bool,
-    /// The drive is read again, because the files on it are open now.
-    reading_again: Option<Ticket>,
     pub recovery_key: Secret,
     pub secrets: Load<()>,
     not_pushed: bool,
@@ -526,12 +516,6 @@ impl Model {
             }
             Act::CheckHardware if !self.hardware.is_waiting() => self.check_hardware(out),
             Act::Verify if self.verified.trouble().is_some() => self.verified = Load::Idle,
-            Act::FilesPassphrase(passphrase) => {
-                self.files_passphrase = passphrase;
-                self.drop_load(out, |m| &mut m.files);
-            }
-            Act::OpenFiles => self.open_files(out),
-            Act::LeaveFilesOut(out_of_it) => self.files_left_out = out_of_it,
             Act::Push(push) => self.not_pushed = !push,
             Act::RecoveryKey(key) => {
                 self.recovery_key = key;
@@ -633,7 +617,6 @@ impl Model {
             },
             disk,
             passphrase: self.encrypted().then(|| self.passphrase.clone()),
-            take_files: self.takes_files() && self.files.ready().is_some(),
             recovery_key: self.secrets.ready().map(|()| self.recovery_key.clone()),
             push: self.pushed_version().is_some(),
             confirmed,
@@ -691,7 +674,6 @@ impl Model {
             self.versions.report(ticket, &progress);
             self.offer.report(ticket, &progress);
             self.verified.report(ticket, &progress);
-            self.files.report(ticket, &progress);
             self.disks.report(ticket, &progress);
         }
     }
@@ -704,14 +686,7 @@ impl Model {
                 }
             }
             Answer::Drive(answer) => {
-                if self.reading_again == Some(ticket) {
-                    self.reading_again = None;
-                    self.drive = match answer {
-                        Ok(drive) => Load::Ready(drive),
-                        Err(trouble) => Load::Failed(trouble),
-                    };
-                    self.offer_arrived();
-                } else if self.drive.take(ticket, answer) {
+                if self.drive.take(ticket, answer) {
                     self.offer_arrived();
                 }
             }
@@ -740,14 +715,6 @@ impl Model {
             }
             Answer::Verified(answer) => {
                 self.verified.take(ticket, answer);
-            }
-            Answer::FilesOpened(answer) => {
-                if self.files.take(ticket, answer) && self.files.ready().is_some() {
-                    // The owner's repository may be among them. Then this can be one of its computers.
-                    self.reading_again = Some(self.ask(out, Ask::Drive));
-                    self.drop_load(out, |m| &mut m.verified);
-                    self.wanted = None;
-                }
             }
             Answer::RecoveryKey(answer) => {
                 self.secrets.take(ticket, answer);
@@ -825,17 +792,12 @@ impl Model {
             self.erased = Some(work.order.disk.model.clone());
             return;
         }
-        if self.reading_again == Some(ticket) {
-            self.reading_again = None;
-            self.drive = Load::Failed(lost());
-        }
         self.hardware.lose(ticket);
         self.drive.lose(ticket);
         self.key.lose(ticket);
         self.versions.lose(ticket);
         self.offer.lose(ticket);
         self.verified.lose(ticket);
-        self.files.lose(ticket);
         self.secrets.lose(ticket);
         self.disks.lose(ticket);
         self.plan.lose(ticket);
@@ -930,13 +892,11 @@ impl Model {
         stop(&mut self.versions, out);
         stop(&mut self.offer, out);
         stop(&mut self.verified, out);
-        stop(&mut self.files, out);
         stop(&mut self.secrets, out);
         stop(&mut self.disks, out);
         stop(&mut self.plan, out);
         stop(&mut self.joining, out);
         stop(&mut self.looking, out);
-        out.extend(self.reading_again.take().map(Do::Stop));
     }
 
     fn read_drive(&mut self, out: &mut Vec<Do>) {
@@ -1005,20 +965,6 @@ impl Model {
         let ticket = self.ask(out, ask);
         self.offer = Load::Waiting(ticket, Progress::default());
         self.version = Some(id);
-    }
-
-    fn open_files(&mut self, out: &mut Vec<Do>) {
-        let Some(files) = self.locked_files() else {
-            return;
-        };
-        if files.encrypted && self.files_passphrase.is_empty()
-            || !matches!(self.files, Load::Idle | Load::Failed(_))
-        {
-            return;
-        }
-        let passphrase = files.encrypted.then(|| self.files_passphrase.clone());
-        let ticket = self.ask(out, Ask::OpenFiles(passphrase));
-        self.files = Load::Waiting(ticket, Progress::default());
     }
 
     fn open_secrets(&mut self, out: &mut Vec<Do>) {
@@ -1091,7 +1037,6 @@ impl Model {
     fn other_desktop(&mut self) {
         self.known = None;
         self.without.clear();
-        self.files_left_out = false;
         self.suggest_names();
     }
 
@@ -1123,13 +1068,6 @@ impl Model {
     /// Starts and stops what follows from the state: the check of the drive runs while the owner fills in the rest.
     fn keep_up(&mut self, out: &mut Vec<Do>) {
         self.follow_the_keyboard(out);
-        // Files without a passphrase need no question.
-        if self.files == Load::Idle
-            && self.takes_files()
-            && self.locked_files().is_some_and(|files| !files.encrypted)
-        {
-            self.open_files(out);
-        }
         if self.page > Page::Computer && self.came_from.is_none() {
             let wanted = self.wanted();
             if wanted != self.wanted {
@@ -1153,7 +1091,6 @@ impl Model {
             &mut self.password_again,
             &mut self.passphrase,
             &mut self.passphrase_again,
-            &mut self.files_passphrase,
             &mut self.recovery_key,
             &mut self.network_password,
         ] {

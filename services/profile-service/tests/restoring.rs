@@ -1,0 +1,133 @@
+//! Getting everything back from the owner's repository, and changing the Doma build, over the bus, where a job goes through
+//! several programs.
+
+mod common;
+
+use common::{Activation, Computer, Prompt, error, git, in_time};
+use doma_bus::types::{JobState, Opened, PendingState};
+use std::fs;
+use std::path::PathBuf;
+
+/// What the owner pushed from the computer before. Returns the folder it came from, and the repository on the Git host.
+fn pushed(computer: &Computer, text: &str) -> (PathBuf, PathBuf) {
+    let (work, host) = (computer.outside("work"), computer.outside("host.git"));
+    fs::create_dir_all(work.join("home")).unwrap();
+    fs::write(work.join("doma.toml"), text).unwrap();
+    fs::write(work.join("home/notes.txt"), "mine").unwrap();
+    for name in ["attic", "thinkpad"] {
+        let folder = work.join("hosts").join(name);
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("doma.toml"), "[software]\napps = [\"krita\"]\n").unwrap();
+    }
+    git(&work, &["init", "--quiet", "--initial-branch=main"]);
+    git(&work, &["add", "--all"]);
+    git(&work, &["commit", "--quiet", "--message", "Start"]);
+    let to = host.to_str().unwrap();
+    git(&work, &["clone", "--quiet", "--bare", ".", to]);
+    (work, host)
+}
+
+const SETUP: &str = "schema = 1\nname = \"Mine\"\nbuild = \"1.0\"\n";
+const NOTES: &str = "[files]\n\"~/notes.txt\" = { include = true }\n";
+
+async fn open(computer: &Computer, source: &str) -> Opened {
+    let opened = in_time(computer.proxy().await.open(source, "")).await;
+    serde_json::from_str(&opened.unwrap()).unwrap()
+}
+
+#[tokio::test]
+async fn a_new_computer_gets_everything_back() {
+    let mut computer = Computer::empty().await;
+    let private = computer.outside("host.git").display().to_string();
+    // Version 0.2 had a public repository, too.
+    let git_section =
+        format!("[git]\nprivate = \"{private}\"\npublic = \"https://example.org/x\"\n");
+    let text = format!("{SETUP}{git_section}{NOTES}");
+    let (work, host) = pushed(&computer, &text);
+    let inside = r#"{"computer":"desktop","hardware":{"platform":"x86_64-linux","firmware":true}}"#;
+    let hardware = computer.outside("system/doma/hardware.json");
+    fs::write(hardware, inside).unwrap();
+
+    computer.start().await;
+    let (prompt, _bus) = Prompt::on(&computer, "no").await;
+    let service = computer.proxy().await;
+    let opened = open(&computer, host.to_str().unwrap()).await;
+    let krita = |change: &doma_profile::Difference| change.key.contains("krita");
+    assert!(
+        !opened.snapshot.is_empty() && !opened.differences.iter().any(krita),
+        "it gets what all of them have, and doesn't have to be one of them"
+    );
+    // A program that isn't one of Doma's own has to ask.
+    let refused = in_time(service.use_here(&opened.snapshot, &[])).await;
+    assert_eq!(error(refused).0, "Denied");
+    assert_eq!(prompt.asked()[0].differences, opened.differences);
+    assert!(!computer.home(".config/doma/doma.toml").exists());
+    *prompt.answer.lock().unwrap() = "yes";
+
+    let mut listener = computer.listen().await;
+    let job = in_time(service.use_here(&opened.snapshot, &[]));
+    let done = listener.end_of(&job.await.unwrap()).await;
+    assert_eq!(done.state, JobState::Done, "{done:?}");
+    assert_eq!(
+        computer.doma_toml(),
+        text,
+        "the same profile, to the letter"
+    );
+    assert_eq!(computer.read("notes.txt"), "mine");
+    let head = computer.git(&["rev-parse", "HEAD"]);
+    assert_eq!(head, git(&work, &["rev-parse", "HEAD"]), "with its history");
+    assert_eq!(
+        computer.read(".config/doma/hosts/desktop/hardware.toml"),
+        "platform = \"x86_64-linux\"\nfirmware = true\n",
+        "it is one of the computers now"
+    );
+
+    // Nothing else gets in on top of that.
+    let (code, text) = error(service.open(host.to_str().unwrap(), "").await);
+    assert_eq!(code, "Refused");
+    assert!(text.contains("Get changes"), "{text}");
+}
+
+#[tokio::test]
+async fn where_everything_came_from_is_where_it_is_pushed() {
+    let mut computer = Computer::empty().await;
+    let (_, host) = pushed(&computer, &format!("{SETUP}{NOTES}"));
+    computer.start().await;
+    let (_prompt, _bus) = Prompt::on(&computer, "yes").await;
+    let opened = open(&computer, host.to_str().unwrap()).await;
+    let mut listener = computer.listen().await;
+    let service = computer.proxy().await;
+    let job = in_time(service.use_here(&opened.snapshot, &[]));
+    let done = listener.end_of(&job.await.unwrap()).await;
+    assert_eq!(done.state, JobState::Done, "{done:?}");
+    let private = computer.setup().await.git.private;
+    assert_eq!(private.as_deref(), host.to_str());
+}
+
+#[tokio::test]
+async fn a_build_that_doesnt_work_says_so_in_the_tray() {
+    let computer = Computer::with(common::PROFILE).await;
+    let helper = Activation::default();
+    let _helper = helper.on(&computer).await;
+    let (_prompt, _bus) = Prompt::on(&computer, "yes").await;
+    let service = computer.proxy().await;
+    let opened = in_time(service.open_on("", "", "1.1")).await.unwrap();
+    let opened: Opened = serde_json::from_str(&opened).unwrap();
+    let why = "Doma can't be built.\n\nerror: builder failed";
+    *helper.fails.lock().unwrap() = Some(why.into());
+    let mut listener = computer.listen().await;
+    let job = in_time(service.use_here(&opened.snapshot, &[]));
+    let end = listener.end_of(&job.await.unwrap()).await;
+    assert_eq!(end.state, JobState::Failed);
+    assert_eq!(end.error.as_deref(), Some("Doma can't be built."));
+    let pending = computer.status().await.pending;
+    assert!(!pending.is_empty());
+    for pending in &pending {
+        assert_eq!(pending.state, PendingState::Failed, "{pending:?}");
+        assert_eq!(pending.log.as_deref(), Some("error: builder failed"));
+    }
+    // Retry.
+    *helper.fails.lock().unwrap() = None;
+    let job = in_time(service.build()).await.unwrap();
+    assert_eq!(listener.end_of(&job).await.state, JobState::Done);
+}

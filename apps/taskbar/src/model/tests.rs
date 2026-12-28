@@ -193,7 +193,6 @@ fn the_menu_is_that_of_the_mock() {
             "Printers",
             "Search",
             "Services",
-            "Share",
             "Software",
             "System Properties",
             "Task Manager",
@@ -208,7 +207,6 @@ fn the_menu_is_that_of_the_mock() {
     for id in [
         "menu.software",
         "menu.firefox",
-        "menu.system.share",
         "menu.system.explorer",
         "menu.about",
         "menu.lock",

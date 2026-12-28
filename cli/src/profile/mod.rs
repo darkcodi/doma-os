@@ -10,9 +10,9 @@ pub mod words;
 use crate::error::{Error, Result};
 use crate::output::{Said, note};
 use crate::paths;
-use clap::{Subcommand, ValueEnum};
+use clap::Subcommand;
 use doma_bus::types::{
-    Answer, Applied, Folder, Job, JobState, Pending, PendingState, ShareRequest, Status, Unchecked,
+    Answer, Applied, Folder, Job, JobState, Pending, PendingState, Status, Unchecked,
 };
 use doma_profile::{Change, Computers, FolderState, Profile};
 use serde_json::json;
@@ -204,76 +204,23 @@ enum Command {
     EndVisit(Wait),
     /// Make the visited version the current one
     KeepVersion,
-    /// Look at somebody else's profile, or at a folder. Runs nothing
+    /// Look at the profile in your repository, to get everything back from it on a computer without one. With --build, see what
+    /// another Doma would change here. Runs nothing
     Open {
-        /// A file, folder, bundle, repository or link
-        source: String,
+        /// The address of your repository. Nothing for the profile of this computer
+        source: Option<String>,
         #[arg(long, value_name = "NAME")]
         computer: Option<String>,
         /// Another Doma build than the one the profile names
         #[arg(long, value_name = "BUILD")]
         build: Option<String>,
     },
-    /// Try an opened desktop in a virtual machine
-    Try {
-        snapshot: String,
-        #[command(flatten)]
-        wait: Wait,
-    },
-    /// Use an opened desktop on this machine
+    /// Use what you have opened on this computer
     Use {
         snapshot: String,
-        /// The computers it is for. This one, unless given
-        #[arg(long = "for", value_name = "COMPUTER", value_delimiter = ',')]
-        computers: Vec<String>,
         #[command(flatten)]
         wait: Wait,
     },
-    /// Save an opened profile as a folder of your own
-    SaveAs { snapshot: String, folder: PathBuf },
-    /// Share this setup. Shows what would go along, and shares it with --yes
-    Share {
-        #[arg(long)]
-        form: Form,
-        /// A file, a folder or the address of a repository
-        #[arg(long, value_name = "TARGET")]
-        to: Option<String>,
-        /// Another file, just this once
-        #[arg(long, value_name = "PATH")]
-        extra: Vec<String>,
-        /// A file with the passphrase for extra files. A hyphen reads it from the input
-        #[arg(long, value_name = "FILE")]
-        passphrase: Option<PathBuf>,
-        /// Leave extra files unencrypted
-        #[arg(long, conflicts_with = "passphrase")]
-        unencrypted: bool,
-        /// A file that stays behind this time
-        #[arg(long, value_name = "PATH")]
-        leave_out: Vec<String>,
-        /// For an image: everything in it, or download the rest later
-        #[arg(long)]
-        mode: Option<ImageMode>,
-        /// Share exactly what the review lists
-        #[arg(long)]
-        yes: bool,
-        #[command(flatten)]
-        wait: Wait,
-    },
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
-enum Form {
-    Git,
-    Folder,
-    Bundle,
-    SingleFile,
-    Image,
-}
-
-#[derive(Debug, Clone, Copy, ValueEnum)]
-enum ImageMode {
-    Offline,
-    Lightweight,
 }
 
 /// Whose profile it is about, and who does the work.
@@ -615,7 +562,8 @@ async fn work(args: Args) -> Result<Said> {
             computer,
             build,
         } => {
-            let source = paths::source(&source)?;
+            let source = source.map(|source| paths::source(&source));
+            let source = source.transpose()?.unwrap_or_default();
             let build = build.map(|build| paths::build(&build)).transpose()?;
             let computer = computer.unwrap_or_default();
             let opened = service.open(&source, &computer, build.as_deref());
@@ -630,75 +578,9 @@ async fn work(args: Args) -> Result<Said> {
             let text = words::opened(&opened);
             Said::new(&opened, text)
         }
-        Command::Try { snapshot, wait } => {
-            let snapshot = whole_name(&snapshot)?;
-            way.run(Start::Try(&snapshot), wait).await?
-        }
-        Command::Use {
-            snapshot,
-            mut computers,
-            wait,
-        } => {
-            let snapshot = whole_name(&snapshot)?;
-            if computers.is_empty() {
-                computers.extend(way.status().await?.computer);
-            }
-            way.run(Start::Use(&snapshot, &computers), wait).await?
-        }
-        Command::SaveAs { snapshot, folder } => {
-            let path = paths::absolute(&folder)?;
-            let snapshot = whole_name(&snapshot)?;
-            let target = path.to_string_lossy();
-            service.save_as(&snapshot, &target).await?;
-            let text = format!("Saved in {target}.");
-            Said::new(&json!({"path": path}), text)
-        }
-        Command::Share {
-            form,
-            to,
-            extra,
-            passphrase,
-            unencrypted,
-            leave_out,
-            mode,
-            yes,
-            wait,
-        } => {
-            let target = match to {
-                // The address of a repository can be a path as well, and Git knows what to do with that.
-                Some(to) if form == Form::Git => Some(paths::source(&to)?),
-                Some(to) => Some(
-                    paths::absolute(Path::new(&to))?
-                        .to_string_lossy()
-                        .into_owned(),
-                ),
-                None => None,
-            };
-            let request = ShareRequest {
-                form: name_of(form),
-                target,
-                extra: extra
-                    .iter()
-                    .map(|p| paths::in_home(p))
-                    .collect::<Result<_>>()?,
-                unencrypted,
-                leave_out,
-                mode: mode.map(name_of),
-                drive: None,
-            };
-            let words = passphrase.map(|file| read_text(&file)).transpose()?;
-            let words = words
-                .as_deref()
-                .map(|text| text.trim_end_matches(['\r', '\n']));
-            let review = service.review_share(&request, words).await?;
-            if !yes {
-                let text = words::review(&review);
-                return Ok(Said::new(&review, text));
-            }
-            for warning in &review.warnings {
-                note(&warning.text);
-            }
-            way.run(Start::Share(&review.id), wait).await?
+        Command::Use { snapshot, wait } => {
+            let snapshot = whole_id(&snapshot)?;
+            way.run(Start::Use(&snapshot), wait).await?
         }
     })
 }
@@ -722,12 +604,6 @@ fn ready(status: &Status) -> Result<String> {
             ),
         }
     })
-}
-
-fn name_of(value: impl ValueEnum) -> String {
-    let name = value.to_possible_value();
-    name.map(|name| name.get_name().to_owned())
-        .unwrap_or_default()
 }
 
 async fn setup(way: &Way, computer: Option<&str>) -> Result<doma_profile::Setup> {
@@ -866,47 +742,6 @@ fn id_in(store: &Path, given: &str) -> Result<String> {
     }
 }
 
-/// The name of an opened profile: its ID, a plus, and what stands for the files that came along. Of both, the first
-/// digits are enough. Without the second part, it has to be clear which files are meant, because the ID doesn't say.
-fn whole_name(given: &str) -> Result<String> {
-    name_in(&paths::state()?.join("snapshots"), given)
-}
-
-fn name_in(store: &Path, given: &str) -> Result<String> {
-    let (id, beside) = match given.split_once('+') {
-        Some((id, beside)) => (id, Some(beside)),
-        None => (given, None),
-    };
-    let id = id_in(store, id)?;
-    let digits = beside.unwrap_or_default();
-    if !is_hex(digits) || digits.len() > 64 || (beside.is_some() && digits.len() < 8) {
-        return Err(Error::not_found(format!(
-            "\"{given}\" isn't the name of an opened profile. Give at least 8 digits behind the plus."
-        )));
-    }
-    if digits.len() == 64 {
-        return Ok(format!("{id}+{digits}"));
-    }
-    let mut found = names_in(&store.join(".along").join(&id), digits);
-    // Next to them is a note about which one came last.
-    found.retain(|name| name.len() == 64 && is_hex(name));
-    match (found.as_slice(), beside) {
-        ([one], _) => Ok(format!("{id}+{one}")),
-        // The service knows whether there is such a snapshot at all.
-        ([], None) => Ok(id),
-        ([], Some(_)) => Err(Error::not_found(format!(
-            "There is no opened profile {given}. Open its source again."
-        ))),
-        (_, _) => Err(Error::new(
-            "ambiguous",
-            format!(
-                "{given} was opened more than once, from other places or with other files. Use the whole name that \
-                 \"doma profile open\" gave you."
-            ),
-        )),
-    }
-}
-
 fn is_hex(digits: &str) -> bool {
     digits.bytes().all(|b| b.is_ascii_hexdigit())
 }
@@ -919,43 +754,18 @@ fn names_in(folder: &Path, start: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{id_in, name_in};
+    use super::id_in;
     use std::path::Path;
 
     #[test]
-    fn the_name_of_an_opened_profile_has_two_parts() {
-        let (id, beside) = ("a1".repeat(32), "0c".repeat(32));
+    fn an_id_is_whole_or_looked_up() {
+        let id = "a1".repeat(32);
         let nowhere = Path::new("/nowhere");
-        for name in [id.clone(), format!("{id}+{beside}")] {
-            let whole = format!("sha256-{name}");
-            assert_eq!(name_in(nowhere, &whole).unwrap(), whole);
-            assert_eq!(name_in(nowhere, &name).unwrap(), whole);
+        for name in [id.clone(), format!("sha256-{id}")] {
+            assert_eq!(id_in(nowhere, &name).unwrap(), format!("sha256-{id}"));
         }
-        for wrong in ["a1", "sha256-", "../a1a1a1a1", "a1a1a1a1+b2+c3"] {
+        for wrong in ["a1", "sha256-", "../a1a1a1a1", "a1a1a1a1+b2"] {
             assert_eq!(id_in(nowhere, wrong).unwrap_err().code, "not-found");
-            assert_eq!(name_in(nowhere, wrong).unwrap_err().code, "not-found");
         }
-    }
-
-    #[test]
-    fn a_short_name_never_leads_to_files_that_nobody_chose() {
-        let store = tempfile::tempdir().unwrap();
-        let id = format!("sha256-{}", "a1".repeat(32));
-        let (first, second) = ("0c".repeat(32), "0d".repeat(32));
-        let open = |beside: &str| {
-            std::fs::create_dir_all(store.path().join(".along").join(&id).join(beside)).unwrap();
-        };
-        std::fs::create_dir(store.path().join(&id)).unwrap();
-        open(&first);
-        std::fs::write(store.path().join(".along").join(&id).join("latest"), "").unwrap();
-        let name = |given: &str| name_in(store.path(), given);
-        assert_eq!(name("a1a1a1a1").unwrap(), format!("{id}+{first}"));
-
-        open(&second);
-        assert_eq!(name("a1a1a1a1").unwrap_err().code, "ambiguous");
-        assert_eq!(name(&id).unwrap_err().code, "ambiguous");
-        let short = "sha256-a1a1a1a1a1a1+0c0c0c0c0c0c";
-        assert_eq!(name(short).unwrap(), format!("{id}+{first}"));
-        assert_eq!(name("a1a1a1a1+0e0e0e0e").unwrap_err().code, "not-found");
     }
 }
