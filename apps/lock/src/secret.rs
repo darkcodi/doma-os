@@ -147,10 +147,18 @@ mod tests {
     #[test]
     fn others_are_kept_out_only_for_a_while() {
         use rustix::process::{DumpableBehavior, dumpable_behavior};
+        // As the profile service finds out who asks for something.
+        let is_known = || {
+            let exe = format!("/proc/{}/exe", std::process::id());
+            let asks = std::process::Command::new("readlink").arg(exe).output();
+            asks.unwrap().status.success()
+        };
         let kept = KeptOut::begin();
         assert_eq!(dumpable_behavior().unwrap(), DumpableBehavior::NotDumpable);
+        assert!(!is_known());
         drop(kept);
         assert_eq!(dumpable_behavior().unwrap(), DumpableBehavior::Dumpable);
+        assert!(is_known());
     }
 
     #[test]
