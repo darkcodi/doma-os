@@ -202,6 +202,8 @@ pub fn test() {
     let forgets = old == "0.2.1";
     machine().start_and_let_it_restart();
     started_after(1);
+    // This start has to be a good one before its entry is written again, or systemd wouldn't find that any more.
+    marked_good(1);
     // As the installer does it. A disk that was made without a firmware has only what every firmware starts.
     machine()
         .succeed("NIXOS_INSTALL_BOOTLOADER=1 /run/current-system/bin/switch-to-configuration boot");
