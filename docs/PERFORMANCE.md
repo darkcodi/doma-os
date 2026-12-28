@@ -83,13 +83,15 @@ The whole way from the click was measured in a virtual machine with 2 processors
 | --- | --- | --- |
 | Version 0.2.1, at rest, with one more click on **Activate** | 30.9 s | About 33 s |
 | Version 0.2.1, on a busy computer | 42 to 82 s | |
-| The first app, 18 seconds after the start | 5.6 s | 7.2 s |
-| One more beside 19 others, 18 seconds after the start | 6.9 s | 8.7 s |
-| The same, once Nix has been used since the start | TIMES | TIMES |
+| The first app, 18 seconds after the start, in four runs | 5.3 to 12.3 s | 6.9 to 13.9 s |
+| One more beside 19 others, 18 seconds after the start, in two runs | 5.5 to 6.9 s | 7.2 to 8.7 s |
+| One more beside 18 others, once Nix has been used since the start | 4.4 s | 5.9 s |
 
-- **So right after a start, it is still above the budget.** 4.5 of the 5.6 seconds went into working out the set, and only 1.1 of them were a processor. The rest was reading nixpkgs from the disk for the first time.
-- **The test is a part of these times.** Each click takes about 0.3 seconds, and opening the Start menu and the app about 1.5.
-- **19 apps at once,** from one edit by hand, took 68 seconds.
+- **So it is still above the budget.** The number of apps hardly matters.
+- **Right after a start, reading takes the longest.** In a run with 5.6 seconds until the first app was installed, 4.5 went into working out the set, and only 1.1 of them were a processor. The rest was reading nixpkgs from the disk for the first time.
+- **Later, building the set does.** With 19 apps, putting the links, icons and file types together took 2.0 of the 4.4 seconds, and working out the set 1.4.
+- **The test is a part of these times.** Opening the Start menu and the app takes it about 1.6 seconds.
+- **19 apps at once,** from one edit by hand, took 57 to 68 seconds.
 
 `vm-switch` measures all of that again. Nobody has measured it on a real computer.
 
