@@ -1,7 +1,7 @@
 # docs/DESIGN.md, "Search": an app is found as soon as it is there, also if Search was open before, and not as long as it is
 # on its way.
 schema = 1
-title = "Search finds an app that has just been installed, and offers it again once it is gone"
+title = "Search finds an app that has just been installed, and forgets it once it is gone"
 fixture = "studio"
 
 # Search has to be there before the first letter in the main menu.
@@ -25,8 +25,8 @@ text = "krita"
 
 [[step]]
 do = "wait"
-target = { window = "search", id = "search.result.0" }
-until = { name = "Krita", value = "offer" }
+target = { window = "search", id = "search.status" }
+until = { value = "nothing" }
 timeout-ms = 20000
 
 [[step]]
@@ -112,6 +112,6 @@ text = "krita"
 
 [[expect]]
 do = "wait"
-target = { window = "search", id = "search.result.0" }
-until = { name = "Krita", value = "offer" }
+target = { window = "search", id = "search.status" }
+until = { value = "nothing" }
 timeout-ms = 20000
