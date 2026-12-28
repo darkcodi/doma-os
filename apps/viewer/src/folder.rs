@@ -68,10 +68,12 @@ impl Row {
     /// The one after this, or before it. After the last comes the first.
     pub fn beside(&self, forward: bool) -> Option<&Path> {
         let count = self.files.len();
-        let step = if forward { 1 } else { count.checked_sub(1)? };
+        if count < 2 {
+            return None;
+        }
+        let step = if forward { 1 } else { count - 1 };
         self.files
             .get((self.at + step) % count)
-            .filter(|_| count > 1)
             .map(PathBuf::as_path)
     }
 
@@ -151,7 +153,8 @@ mod tests {
         assert_eq!(name(three.now()), "b", "it was the last");
         assert_eq!(name(three.beside(true)), "nothing");
         three.remove(Path::new("b"));
-        assert!(three.now().is_none() && three.beside(false).is_none());
+        let beside = [true, false].map(|forward| three.beside(forward));
+        assert!(three.now().is_none() && beside == [None, None]);
         three.go(false);
     }
 
