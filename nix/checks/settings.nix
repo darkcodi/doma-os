@@ -1223,6 +1223,8 @@ let
         (lib.subtractLists (map lib.getName plain.fonts.packages) [
           "noto-fonts-cjk-sans"
           "noto-fonts-color-emoji"
+          "dejavu-fonts"
+          "unifont"
         ])
       ];
       expected = [

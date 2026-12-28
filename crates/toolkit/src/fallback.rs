@@ -11,9 +11,15 @@ use parley::fontique::{Collection, FallbackKey, GenericFamily, Language, Script}
 use crate::look::Look;
 
 const EMOJI: &str = "Noto Color Emoji";
-/// For signs that nothing of Doma's has, such as ❯ and ✗, which are common in a terminal. NixOS installs the first ones. The
-/// last one has pictures in places that Unicode leaves free, for whoever has installed it.
-const SIGNS: [&str; 3] = ["DejaVu Sans Mono", "DejaVu Sans", "Symbols Nerd Font Mono"];
+/// For signs that nothing of Doma's has, such as ❯ and ✗, which are common in a terminal. NixOS installs all but the third
+/// one, which has pictures in places that Unicode leaves free, for whoever has installed it. The last one has nearly every
+/// sign, but its letters are made of large pixels, so every other font goes first, see [`join_signs`].
+const SIGNS: [&str; 4] = [
+    "DejaVu Sans Mono",
+    "DejaVu Sans",
+    "Symbols Nerd Font Mono",
+    "Unifont",
+];
 
 /// What was looked for already. Whatever wasn't there won't be there the next time either.
 #[derive(Default)]
@@ -52,16 +58,41 @@ impl Needs {
                 | 0xfe30..=0xfe4f
                 | 0xff00..=0xffef
                 | 0x20000..=0x3ffff => needs.han = true,
-                0x2600..=0x27bf => (needs.emoji, needs.signs) = (true, true),
+                sign if is_colored(sign) => (needs.emoji, needs.signs) = (true, true),
                 0xfe0f | 0x1f000..=0x1faff => needs.emoji = true,
                 0x2196..=0x25ff | 0x27c0..=0x2bff | 0xe000..=0xf8ff | 0xf0000..=0xfffff => {
                     needs.signs = true;
                 }
+                sign if is_rare(sign) => needs.signs = true,
                 _ => {}
             }
         }
         needs
     }
+}
+
+/// Whether Unicode wants a sign in color, unless the text says otherwise. The other fonts have some of these, too, but only with
+/// one color. From U+2600 on, so many are that all of them count.
+fn is_colored(sign: u32) -> bool {
+    matches!(
+        sign,
+        0x231a | 0x231b | 0x23e9..=0x23ec | 0x23f0 | 0x23f3 | 0x25fd | 0x25fe | 0x2600..=0x27bf
+            | 0x2b1b | 0x2b1c | 0x2b50 | 0x2b55
+    )
+}
+
+/// From U+2000 to U+2195 are punctuation, small digits, currencies and letters that are used as signs, and most texts have some
+/// of them. These are the ones that the fonts of Doma lack.
+fn is_rare(sign: u32) -> bool {
+    matches!(
+        sign,
+        0x2017 | 0x201b | 0x201f | 0x2023..=0x2025 | 0x2027 | 0x2031 | 0x2034..=0x2038 | 0x203b
+            | 0x203f..=0x2041 | 0x2043 | 0x2045 | 0x2046 | 0x204a..=0x2050 | 0x2052 | 0x2054
+            | 0x2055 | 0x2057 | 0x205c | 0x2071..=0x2073 | 0x207a..=0x207f | 0x208a..=0x20a0
+            | 0x20a2 | 0x20a3 | 0x20a5 | 0x20a7 | 0x20af | 0x20b0 | 0x20b3 | 0x20b6 | 0x20b7
+            | 0x20bb | 0x20c2 | 0x20c5..=0x2112 | 0x2114 | 0x2115 | 0x2117..=0x2121
+            | 0x2123..=0x2125 | 0x2127..=0x212d | 0x212f..=0x214f | 0x2152 | 0x215f..=0x218f
+    )
 }
 
 /// The family for single letters and signs that the font of the interface lacks, such as Greek and arrows.
@@ -101,26 +132,25 @@ impl Fallbacks {
                 collection.set_generic_families(GenericFamily::Emoji, std::iter::once(family));
             }
         }
-        if needs.signs && !std::mem::replace(&mut self.signs, true) {
+        let is_east_asian = needs.kana || needs.hangul || needs.han;
+        let new_signs = needs.signs && !std::mem::replace(&mut self.signs, true);
+        let new_east_asian = is_east_asian && !std::mem::replace(&mut self.east_asian, true);
+        if new_signs {
             let folders = font_folders();
-            let usual = for_the_rest(look).into_iter();
-            let families = usual.chain(SIGNS).filter_map(|name| {
+            for name in SIGNS {
                 if collection.family_id(name).is_none() {
                     load(name, &folders, collection);
                 }
-                collection.family_id(name)
-            });
-            let families: Vec<_> = families.collect();
-            // A sign counts as a part of the words around it, and as Latin if there are none.
-            for script in [*b"Latn", *b"Zyyy", *b"Zzzz"] {
-                collection.set_fallbacks(Script::from_bytes(script), families.iter().copied());
             }
         }
-        if !(needs.kana || needs.hangul || needs.han) {
-            return None;
-        }
-        if !std::mem::replace(&mut self.east_asian, true) {
+        if new_east_asian {
             self.load_east_asian(collection, look);
+        }
+        if self.signs && (new_signs || new_east_asian) {
+            join_signs(collection, look);
+        }
+        if !is_east_asian {
+            return None;
         }
         let language = if needs.kana {
             "ja".to_string()
@@ -165,6 +195,22 @@ impl Fallbacks {
                 "Chinese, Japanese and Korean show as empty boxes: Noto Sans CJK isn't in {folders:?}."
             );
         }
+    }
+}
+
+/// Says which fonts are asked for a sign, and in which order. It counts as a part of the words around it, and as Latin if
+/// there are none.
+fn join_signs(collection: &mut Collection, look: &Look) {
+    let [first @ .., last] = SIGNS;
+    let names = for_the_rest(look).into_iter().chain(first);
+    let mut families: Vec<_> = names
+        .filter_map(|name| collection.family_id(name))
+        .collect();
+    // Punctuation such as 。 counts as a sign, too, and the last font also has that.
+    families.extend(collection.fallback_families(Script::from_bytes(*b"Hani")));
+    families.extend(collection.family_id(last));
+    for script in [*b"Latn", *b"Zyyy", *b"Zzzz"] {
+        collection.set_fallbacks(Script::from_bytes(script), families.iter().copied());
     }
 }
 
@@ -248,6 +294,9 @@ fn belongs_to(file: &str, family: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use parley::fontique::{Blob, CollectionOptions, FontInfoOverride};
+    use skrifa::MetadataProvider;
+
     use super::*;
 
     #[test]
@@ -263,6 +312,81 @@ mod tests {
         assert!(Needs::of("Done 🎉").emoji);
         assert!(Needs::of("❯ ls").signs);
         assert!(!Needs::of("日本語").signs);
+        assert!(Needs::of("※ ℂ").signs);
+        // These come in color, also if nothing before them has asked for it.
+        for colored in "⌚⌛⏩⏪⏫⏬⏰⏳◽◾⬛⬜⭐⭕".chars() {
+            let needs = Needs::of(&colored.to_string());
+            assert!(needs.emoji && needs.signs, "{colored}");
+        }
+        // And these as letters.
+        assert!(!Needs::of("⏱⏎⎇").emoji);
+    }
+
+    /// A font that comes with Doma.
+    fn font(file: &str) -> Vec<u8> {
+        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../look/assets/fonts");
+        std::fs::read(Path::new(folder).join(file)).unwrap()
+    }
+
+    #[test]
+    fn of_the_usual_signs_only_those_that_doma_lacks_ask_for_more_fonts() {
+        let signs = 0x2000..=0x2195u32;
+        let [rest, mono, ui] = [
+            "IBMPlexSans-Regular.ttf",
+            "IBMPlexMono-Regular.ttf",
+            "tahoma.ttf",
+        ]
+        .map(|file| {
+            let bytes = font(file);
+            let letters = skrifa::FontRef::new(&bytes).unwrap().charmap();
+            let has = signs.clone().filter(|sign| letters.map(*sign).is_some());
+            has.collect::<Vec<_>>()
+        });
+        for sign in signs {
+            let known = rest.contains(&sign) || mono.contains(&sign) && ui.contains(&sign);
+            // Such as marks for the direction of writing.
+            let shows_nothing = matches!(sign, 0x200b..=0x200f | 0x202a..=0x202e | 0x205f..=0x206f);
+            let text = char::from_u32(sign).unwrap().to_string();
+            assert_eq!(
+                Needs::of(&text).signs,
+                !known && !shows_nothing,
+                "U+{sign:04X}"
+            );
+        }
+    }
+
+    #[test]
+    fn unifont_is_the_last_one_whatever_was_needed_first() {
+        let look = Look::built_in();
+        // Only the names count here, so this needs no font of the system.
+        let bytes = Blob::new(std::sync::Arc::new(font("tahoma.ttf")));
+        for texts in [["❯", "。"], ["。", "❯"]] {
+            let mut collection = Collection::new(CollectionOptions {
+                shared: false,
+                system_fonts: false,
+            });
+            let chinese = "Noto Sans CJK SC";
+            for name in ["DejaVu Sans Mono", "DejaVu Sans", "Unifont", chinese] {
+                let named = FontInfoOverride {
+                    family_name: Some(name),
+                    ..FontInfoOverride::default()
+                };
+                collection.register_fonts(bytes.clone(), Some(named));
+            }
+            let mut fallbacks = Fallbacks::new(&mut collection, look);
+            for text in texts {
+                fallbacks.prepare(text, &mut collection, look);
+            }
+            let [signs, chinese, last] =
+                ["DejaVu Sans", chinese, "Unifont"].map(|name| collection.family_id(name));
+            let order: Vec<_> = collection
+                .fallback_families(Script::from_bytes(*b"Latn"))
+                .map(Some)
+                .collect();
+            let at = |family| order.iter().position(|one| *one == family);
+            assert!(at(signs).is_some() && at(signs) < at(chinese), "{texts:?}");
+            assert_eq!(order.last(), Some(&last), "{texts:?}");
+        }
     }
 
     #[test]
@@ -284,5 +408,14 @@ mod tests {
             assert!(!belongs_to(file, family), "{file}");
         }
         assert!(belongs_to("NotoColorEmoji.ttf", EMOJI));
+        assert!(belongs_to("unifont.otf", "Unifont"));
+        for other in [
+            "unifont_jp.otf",
+            "unifont_upper.otf",
+            "unifont_csur.otf",
+            "unifont.pcf.gz",
+        ] {
+            assert!(!belongs_to(other, "Unifont"), "{other}");
+        }
     }
 }
