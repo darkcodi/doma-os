@@ -922,6 +922,7 @@ async fn watch_profile(bus: Connection, news: mpsc::UnboundedSender<News>) {
                 "profile",
                 "shortcut",
                 "display",
+                "projection",
                 "night-light",
                 "open-with",
                 "system.keyboard",
@@ -989,15 +990,17 @@ async fn load_setup(bus: Option<Connection>, system: PathBuf) -> Loaded {
         let displays = profile.displays().await;
         let displays =
             displays.inspect_err(|e| tracing::warn!("nobody knows where the displays stand: {e}"));
-        zbus::Result::Ok((setup, displays.ok(), is_whole))
+        let projection = profile.projection().await.ok();
+        zbus::Result::Ok((setup, displays.ok(), projection, is_whole))
     };
     let problem = match within(PATIENCE, asked).await {
-        Ok((json, displays, is_whole)) => match Setup::parse(&json) {
+        Ok((json, displays, projection, is_whole)) => match Setup::parse(&json) {
             Ok(mut setup) => {
                 if !is_whole {
                     setup.clock = Clock::default();
                 }
                 setup.displays = displays.and_then(|json| serde_json::from_str(&json).ok());
+                setup.projection = projection.and_then(|json| serde_json::from_str(&json).ok());
                 return Loaded::Profile(setup);
             }
             Err(e) => format!("{e:#}"),
@@ -2100,10 +2103,17 @@ impl Session {
 
     fn send_displays(&mut self) {
         let displays = self.setup.displays.clone().unwrap_or_default();
-        if let Some((_, link)) = self.link.as_ref().filter(|_| !displays.is_empty()) {
+        let projection = self.setup.projection.clone();
+        let nothing =
+            displays.is_empty() && projection.as_ref().is_none_or(|known| known.is_empty());
+        if let Some((_, link)) = self.link.as_ref().filter(|_| !nothing) {
             let request = self.next_request;
             self.next_request += 1;
-            link.send(&ToCompositor::SetDisplays { request, displays });
+            link.send(&ToCompositor::SetDisplays {
+                request,
+                displays,
+                projection,
+            });
         }
     }
 
@@ -2578,7 +2588,10 @@ impl Session {
         }
         if self.setup.displays.is_none() {
             self.setup.displays = before.displays.take();
-        } else if self.setup.displays != before.displays {
+            self.setup.projection = before.projection.take();
+        } else if self.setup.displays != before.displays
+            || self.setup.projection != before.projection
+        {
             self.send_displays();
         }
         // The system still has the old layouts until its next version is there. This session needn't wait for that.

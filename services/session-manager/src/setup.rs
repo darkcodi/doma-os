@@ -36,6 +36,7 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("Super+Q", "close-window"),
     ("Super+L", "lock"),
     ("Print", "screenshot"),
+    ("Super+P", "project"),
     ("XF86PowerOff", "power-button"),
     ("XF86Sleep", "moon-key"),
     // The compositor lets it through to nobody else, like the one for Task Manager below.
@@ -112,7 +113,7 @@ fn renamed(action: Action) -> Option<Action> {
     Some(new)
 }
 
-/// Whether this is about the computer itself. The taskbar does it, because it knows the sound and the screen. A lock screen
+/// Whether this is about the computer itself. The taskbar does it, because it knows the sound and the displays. A lock screen
 /// doesn't stand in the way: nobody types a password on a screen that is too dark to see.
 pub fn is_for_the_computer(action: &str) -> bool {
     matches!(
@@ -131,6 +132,7 @@ pub fn is_for_the_computer(action: &str) -> bool {
             | "show-wifi"
             | "show-bluetooth"
             | "show-radios"
+            | "project"
     )
 }
 
@@ -268,6 +270,8 @@ pub struct Setup {
     /// The displays of this computer, as the profile service gives them. They aren't part of the setup itself, so `None` says
     /// that nobody has asked for them.
     pub displays: Option<Vec<serde_json::Value>>,
+    /// What shows on several of them, in the same way.
+    pub projection: Option<BTreeMap<String, serde_json::Value>>,
 }
 
 impl Default for Setup {
@@ -307,6 +311,7 @@ impl Setup {
             sounds: doma_profile::Sounds::default(),
             open_with: BTreeMap::new(),
             displays: None,
+            projection: None,
         }
     }
 

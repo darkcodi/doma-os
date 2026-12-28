@@ -1,0 +1,109 @@
+# docs/DESIGN.md, "Several displays": Super+P goes through what they show, and the profile remembers it for the displays that are
+# plugged in together. The taskbar is always on the first one that is on.
+schema = 1
+title = "Super+P shows the desktop on both displays, on one, or twice"
+fixture = "studio"
+
+[[step]]
+do = "set-displays"
+displays = [
+  { name = "eDP-1", width = 1920, height = 1080, scale = 1.5, rotation = 0, refresh = 60000, x = 0, y = 0 },
+  { name = "Beam", width = 1024, height = 768, scale = 1.0, rotation = 0, refresh = 60000, x = 1280, y = 0 },
+]
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "taskbar.start" }
+timeout-ms = 20000
+
+[[step]]
+do = "run"
+command = ["notepad"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { window = "desktop@Beam", id = "desktop.wallpaper" }
+timeout-ms = 20000
+
+[[step]]
+do = "places"
+keep = "both"
+
+# Only the second one.
+[[step]]
+do = "press"
+keys = "Super+P"
+
+[[step]]
+do = "wait"
+target = { window = "desktop@eDP-1", id = "desktop.wallpaper" }
+until = { gone = true }
+timeout-ms = 20000
+
+[[step]]
+do = "places"
+
+# Only the first one.
+[[step]]
+do = "press"
+keys = "Super+P"
+
+[[step]]
+do = "wait"
+target = { window = "desktop@Beam", id = "desktop.wallpaper" }
+until = { gone = true }
+timeout-ms = 20000
+
+[[step]]
+do = "places"
+
+# Both show the same. Programs know one of them, so there is nothing more to see in here.
+[[step]]
+do = "press"
+keys = "Super+P"
+
+[[step]]
+do = "file"
+path = "~/.config/doma/hosts/desktop/hardware.toml"
+contains = "\"Beam + eDP-1\" = \"duplicate\""
+timeout-ms = 20000
+
+[[step]]
+do = "places"
+
+# The projector is unplugged, and plugged in again.
+[[step]]
+do = "set-displays"
+displays = [
+  { name = "eDP-1", width = 1920, height = 1080, scale = 1.5, rotation = 0, refresh = 60000, x = 0, y = 0 },
+]
+
+[[step]]
+do = "places"
+
+[[step]]
+do = "set-displays"
+displays = [
+  { name = "eDP-1", width = 1920, height = 1080, scale = 1.5, rotation = 0, refresh = 60000, x = 0, y = 0 },
+  { name = "Beam", width = 1024, height = 768, scale = 1.0, rotation = 0, refresh = 60000, x = 1280, y = 0 },
+]
+
+[[step]]
+do = "check"
+target = { window = "desktop@Beam", id = "desktop.wallpaper" }
+until = { gone = true }
+
+# One large desktop, as at first.
+[[step]]
+do = "press"
+keys = "Super+P"
+
+[[step]]
+do = "wait"
+target = { window = "desktop@Beam", id = "desktop.wallpaper" }
+timeout-ms = 20000
+
+[[expect]]
+do = "places"
+same-as = "both"

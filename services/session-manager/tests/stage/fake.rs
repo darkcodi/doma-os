@@ -390,6 +390,10 @@ impl Profile {
         std::fs::read_to_string(self.root.join("displays.json")).unwrap_or("[]".into())
     }
 
+    fn projection(&self) -> String {
+        std::fs::read_to_string(self.root.join("projection.json")).unwrap_or("{}".into())
+    }
+
     fn status(&self) -> String {
         json!({"incoming": [], "newest": null, "looked": null, "pending": [], "restart": null, "uncommitted": [],
                "unpushed": [], "visiting": null, "computer": "thinkpad", "computers": ["thinkpad", "desk"], "notice": null})

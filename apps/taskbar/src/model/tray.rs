@@ -335,6 +335,8 @@ pub enum Key {
     Missed,
     /// Asks what the computer should do.
     Power,
+    /// Something else shows on the displays: [`super::project`].
+    Project,
     /// `Ctrl+Alt+Del`: a box with what helps when nothing else works.
     Box,
 }
@@ -375,6 +377,7 @@ impl Key {
             "notifications" => Key::Missed,
             "power-button" => Key::Power,
             "ctrl-alt-del" => Key::Box,
+            "project" => Key::Project,
             _ => return None,
         })
     }

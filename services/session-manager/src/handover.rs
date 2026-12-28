@@ -45,6 +45,9 @@ pub enum ToCompositor {
     SetDisplays {
         request: u64,
         displays: Vec<serde_json::Value>,
+        /// `projection` of the hardware settings, as it is. Without it, the compositor keeps what it knows.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        projection: Option<std::collections::BTreeMap<String, serde_json::Value>>,
     },
     /// Colors all displays as warm as this, in kelvin. Without `warmth`, they are as usual.
     NightLight {

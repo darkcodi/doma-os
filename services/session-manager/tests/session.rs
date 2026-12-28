@@ -1167,7 +1167,7 @@ async fn startup_entries_and_shortcuts_come_from_the_profile() {
     let on_the_keyboard = list
         .iter()
         .filter(|line| line["keys"].as_str().unwrap().starts_with("XF86"));
-    assert_eq!((list.len(), on_the_keyboard.count()), (56, 47));
+    assert_eq!((list.len(), on_the_keyboard.count()), (57, 47));
     stage.say(&compositor, json!({"type": "shortcut", "id": "Super+B"}));
     let blender = stage.started("blender").await;
     assert_eq!(blender.env("XDG_ACTIVATION_TOKEN"), "token-from-compositor");
@@ -1627,6 +1627,8 @@ async fn displays_night_light_and_keyboard_follow_the_profile() {
     let displays =
         json!([{"name": "Dell U2723QE 7H3K", "x": 0, "y": 0, "width": 3840, "height": 2160}]);
     std::fs::write(stage.path("displays.json"), displays.to_string()).unwrap();
+    let together = json!({"Dell U2723QE 7H3K + eDP-1": "duplicate"});
+    std::fs::write(stage.path("projection.json"), together.to_string()).unwrap();
     // The same time twice is always night, whenever this runs.
     let setup = |on: bool, keyboard: &str| {
         json!({"system": {"keyboard": keyboard},
@@ -1637,6 +1639,7 @@ async fn displays_night_light_and_keyboard_follow_the_profile() {
     let service = stage.started("profile-service").await;
     let sent = stage.wait("compositor", "set-displays").await;
     assert_eq!(sent.data["line"]["displays"], displays);
+    assert_eq!(sent.data["line"]["projection"], together);
     let sent = stage.wait("compositor", "night-light").await;
     assert_eq!(sent.data["line"]["warmth"], 2700);
 

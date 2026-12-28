@@ -197,6 +197,7 @@ impl Hands {
             | Order::WindowMenu(_)
             | Order::Layout(_)
             | Order::ToggleDesktop
+            | Order::Project(_)
             | Order::Copy(_) => Err(refusal("The compositor isn't there.")),
             Order::Open { app, files } => services::open(self.bus()?, &app, &files).await.map(done),
             Order::Ssh(target) => {

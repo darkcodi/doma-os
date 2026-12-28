@@ -1399,9 +1399,9 @@ fn more_apps_than_fit_are_in_menus_of_their_own() {
     let count = |bar: &Taskbar| programs(&bar.menu(&Menu::Start)).len();
     // Above them are the two folders with Doma's own.
     bar.hear(News::Apps(Catalog::new((0..30).map(app).collect())));
-    bar.hear(News::Desktop(Area::new(0.0, 0.0, 1440.0, 900.0)));
+    bar.hear(News::Displays(Area::new(0.0, 0.0, 1440.0, 900.0), None));
     assert_eq!(count(&bar), 2 + 30);
-    bar.hear(News::Desktop(Area::new(0.0, 0.0, 1280.0, 600.0)));
+    bar.hear(News::Displays(Area::new(0.0, 0.0, 1280.0, 600.0), None));
     assert_eq!(count(&bar), 2 + 2);
     let parts = |folder: &Entry| -> Vec<(String, usize)> {
         let parts = folder.children.iter();
@@ -1891,4 +1891,35 @@ fn the_keyboard_layout_shows_if_there_is_more_than_one() {
     assert_eq!(keys.next, Some("Caps Lock"));
     bar.hear(News::LayoutKeys(keys));
     assert_eq!(sign(&bar), None);
+}
+
+#[test]
+fn a_key_changes_what_several_displays_show() {
+    let mut bar = bar();
+    let area = Area::new(0.0, 0.0, 1280.0, 720.0);
+    bar.hear(News::Status(Box::new(Status {
+        computer: Some("desktop".into()),
+        ..Status::default()
+    })));
+    assert!(
+        bar.hear(News::Key(Key::Project)).is_empty(),
+        "nothing to choose"
+    );
+    let displays = vec!["eDP-1".to_owned(), "Example 27 1".to_owned()];
+    let together = project::Together {
+        show: Projection::Extend,
+        displays: displays.clone(),
+    };
+    bar.hear(News::Displays(area, Some(together)));
+    // The second time comes before the displays have changed.
+    for show in [Projection::OnlySecond, Projection::OnlyFirst] {
+        let sent = bar.hear(News::Key(Key::named("project").unwrap()));
+        let orders: Vec<Order> = sent.into_iter().map(|sent| sent.order).collect();
+        let change = Change::SetProjection {
+            computer: "desktop".into(),
+            displays: displays.clone(),
+            show,
+        };
+        assert_eq!(orders, [Order::Project(show), Order::Apply(vec![change])]);
+    }
 }

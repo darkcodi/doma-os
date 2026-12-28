@@ -12,6 +12,7 @@ pub mod clock;
 pub mod layouts;
 pub mod menu;
 pub mod programs;
+pub mod project;
 pub mod tray;
 pub mod windows;
 
@@ -22,11 +23,12 @@ use apps::Catalog;
 use changes::{Changes, Known, Saying};
 use doma_bus::types::{BatteryLevel, Job, JobState, Missed, PowerNow, Shared, Status, StaysAwake};
 use doma_platform::network::hold_still;
-use doma_profile::Change;
+use doma_profile::{Change, Projection};
 use jiff::ZonedDateTime;
 use layouts::Keys;
 use menu::{Entry, Menu};
 use programs::{Named, Naming, Places};
+use project::Together;
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
 use tray::{
@@ -54,8 +56,8 @@ pub enum News {
     Called,
     /// A key with a picture was pressed, such as the ones for the volume.
     Key(Key),
-    /// All displays together.
-    Desktop(Area),
+    /// All displays that are parts of the desktop, and what shows on the ones that are plugged in, if there are several.
+    Displays(Area, Option<Together>),
 
     Apps(Catalog),
     /// The files that were opened last, the latest first.
@@ -155,6 +157,8 @@ pub enum Order {
     /// Types with this one of the keyboard layouts from now on.
     Layout(u32),
     /// Minimizes all windows, or brings them back.
+    /// Shows this on the displays that are plugged in.
+    Project(Projection),
     ToggleDesktop,
     Lock,
     /// Which folders would lose something by a restart.
@@ -413,6 +417,8 @@ enum Asking {
 pub struct Taskbar {
     now: ZonedDateTime,
     windows: Windows,
+    /// The displays that are plugged in, if there are several.
+    together: Option<Together>,
     apps: Catalog,
     places: Places,
     known: Known,
@@ -459,6 +465,7 @@ impl Taskbar {
         Taskbar {
             now,
             windows: Windows::default(),
+            together: None,
             apps: Catalog::default(),
             places: Places::new(),
             known: Known::default(),
@@ -849,7 +856,10 @@ impl Taskbar {
                 self.by_key = !self.by_key;
                 self.front_before = self.windows.front();
             }
-            News::Desktop(area) => self.windows.desktop = area,
+            News::Displays(area, together) => {
+                self.windows.desktop = area;
+                self.together = together;
+            }
             News::Apps(apps) => self.apps = apps,
             News::Recent(recent) => self.recent = recent,
             News::Version(version) => self.version = plain(&version, 10),
@@ -1096,6 +1106,7 @@ impl Taskbar {
             | Order::WindowMenu(_)
             | Order::Layout(_)
             | Order::ToggleDesktop
+            | Order::Project(_)
             | Order::Copy(_)
             | Order::System(Wish::Night(_))
             | Order::AtRisk
@@ -1361,7 +1372,7 @@ impl Taskbar {
             Key::Wifi => (wifi, Shows::Wifi),
             Key::Bluetooth => (bluetooth, Shows::Bluetooth),
             Key::Radios => (wifi || bluetooth, Shows::Radios),
-            Key::Missed | Key::Power | Key::Box => return None,
+            Key::Missed | Key::Power | Key::Box | Key::Project => return None,
         };
         there.then_some(shows)
     }
@@ -1429,6 +1440,9 @@ impl Taskbar {
                 _ => self.act(Act::OpenBox),
             };
         }
+        if key == Key::Project {
+            return self.project_next();
+        }
         let system = self.system();
         let wish = match key {
             Key::Louder | Key::Quieter => system
@@ -1454,7 +1468,8 @@ impl Taskbar {
             | Key::Radios
             | Key::Missed
             | Key::Power
-            | Key::Box => None,
+            | Key::Box
+            | Key::Project => None,
         };
         match wish {
             // There is no such thing here, or nothing to change.

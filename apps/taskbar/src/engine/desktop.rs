@@ -1,5 +1,6 @@
 //! Windows and displays, from the compositor.
 
+use crate::model::project::Together;
 use crate::model::windows::{Area, Window};
 use crate::model::{News, Order, WindowUse};
 use doma_desktop::{ToCompositor, ToProgram, Topic, WindowAction};
@@ -23,6 +24,7 @@ pub fn line(order: &Order) -> Option<ToCompositor> {
     Some(match order {
         Order::WindowMenu(id) => ToCompositor::WindowMenu { id: *id },
         Order::ToggleDesktop => ToCompositor::ToggleDesktop,
+        Order::Project(show) => ToCompositor::Project { show: *show },
         Order::Layout(layout) => ToCompositor::SetLayout { layout: *layout },
         Order::Window(id, what) => ToCompositor::Window {
             id: *id,
@@ -43,7 +45,18 @@ pub fn news(line: &ToProgram) -> Option<News> {
         ToProgram::WindowClosed { id } => News::WindowClosed(*id),
         ToProgram::WantsEnd { id } => News::WantsEnd(*id),
         ToProgram::Keyboard { layouts, current } => News::Layouts(layouts.clone(), *current),
-        ToProgram::Displays { list, .. } => News::Desktop(desktop(list)),
+        ToProgram::Displays {
+            list,
+            screens,
+            projection,
+            ..
+        } => News::Displays(
+            desktop(list),
+            projection.map(|show| Together {
+                show,
+                displays: screens.iter().map(|screen| screen.name.clone()).collect(),
+            }),
+        ),
         _ => return None,
     })
 }

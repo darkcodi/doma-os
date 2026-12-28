@@ -43,6 +43,11 @@ const BUILT_IN: &[(&str, &[&str], &str)] = &[
     ("Super+Q", &["Super+Q"], "Close the window"),
     ("Alt+Tab", &["Alt+Tab"], "Go to the next window"),
     ("Alt+Shift+Tab", &["Alt+Shift+Tab"], "Go back one window"),
+    (
+        "Super+P",
+        &["Super+P"],
+        "Change what a second display shows",
+    ),
     ("Print", &["Print"], "Take a picture of the screen"),
 ];
 
@@ -73,6 +78,7 @@ const OWN_APPS: &[(&str, &str)] = &[
 const ACTIONS: &[(&str, &str)] = &[
     ("lock", "Lock the screen"),
     ("screenshot", "Take a picture of the screen"),
+    ("project", "Change what a second display shows"),
     ("close-window", "Close the window"),
     ("next-window", "Go to the next window"),
     ("minimize-window", "Minimize the window"),
@@ -409,6 +415,7 @@ fn in_use(setup: &Setup, keys: &str) -> Option<String> {
         "Alt+F4" | "Super+Q" => "closes the window",
         "Alt+Tab" => "goes to the next window",
         "Alt+Shift+Tab" => "goes back one window",
+        "Super+P" => "changes what a second display shows",
         "Print" => "takes a picture of the screen",
         "Super+space" if goes_to_next_layout(setup) => "goes to the next keyboard layout",
         keys => pictures::does(keys)?,
@@ -420,6 +427,7 @@ fn does_words(action: &str) -> String {
     match action {
         "lock" => "locks the screen".into(),
         "screenshot" => "takes a picture of the screen".into(),
+        "project" => "changes what a second display shows".into(),
         "close-window" => "closes the window".into(),
         "next-window" => "goes to the next window".into(),
         "minimize-window" => "minimizes the window".into(),
@@ -599,6 +607,7 @@ mod tests {
                 ("Super+Q", "Close the window"),
                 ("Alt+Tab", "Go to the next window"),
                 ("Alt+Shift+Tab", "Go back one window"),
+                ("Super+P", "Change what a second display shows"),
                 ("Print", "Take a picture of the screen"),
             ]
             .map(|(k, t)| (k.to_string(), t.to_string()))
