@@ -523,7 +523,7 @@ impl Taskbar {
         entries.push(Entry::new(
             "tray.night-light.settings",
             "Display settings…",
-            Act::Settings("displays".into()),
+            Act::Settings("display/night-light".into()),
         ));
         entries
     }

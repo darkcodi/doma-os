@@ -91,6 +91,10 @@ pub const ITEMS: &[Item] = &[
             "desktop background",
             "monitor",
             "lock screen",
+            "auto lock",
+            "screensaver",
+            "slide show",
+            "slideshow",
         ],
     ),
     item(
@@ -123,11 +127,24 @@ pub const ITEMS: &[Item] = &[
         "When the displays switch off and this computer sleeps, and what its buttons do.",
         &[
             "battery",
+            "battery saver",
+            "low battery",
             "lid",
+            "close the lid",
             "sleep",
             "standby",
             "hibernate",
             "power management",
+            "power saver",
+            "save power",
+            "charging",
+            "charge limit",
+            "stop charging",
+            "screen off",
+            "screen timeout",
+            "turn off the screen",
+            "brightness",
+            "dim the display",
         ],
     ),
     item(
@@ -512,9 +529,11 @@ impl State {
         }
         let fits = |name: &str, words: &[&str]| {
             let name = name.to_lowercase();
-            wanted
-                .iter()
-                .all(|w| name.contains(w) || words.iter().any(|word| word.contains(w.as_str())))
+            // Another word for it only counts from its beginning, or a slide show would have a lid.
+            let others = words.iter().flat_map(|words| words.split(' '));
+            wanted.iter().all(|wanted| {
+                name.contains(wanted) || others.clone().any(|word| word.starts_with(wanted))
+            })
         };
         let items = ITEMS.iter().filter(|item| fits(item.name, item.words));
         let items = items.map(|item| Hit {

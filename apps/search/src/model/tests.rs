@@ -228,6 +228,37 @@ fn other_words_and_slips_lead_there_too() {
     }
     assert_eq!(first("blendr"), "Blender | Apps");
     assert_eq!(first("commit"), "Your changes | Apps");
+    // What people type who don't know what the window is called.
+    let mut leads_to = |typed: &str, window: &str| {
+        desktop.search_for(typed);
+        let rows = desktop.rows();
+        assert!(rows.iter().any(|row| row.contains(window)), "{typed}");
+    };
+    for typed in ["screensaver", "slideshow", "auto lock"] {
+        leads_to(typed, "Display Properties");
+    }
+    for typed in [
+        "close lid",
+        "screen off",
+        "turn off screen",
+        "screen timeout",
+        "battery saver",
+        "power saver",
+        "save power",
+        "charge",
+        "charging",
+        "charge limit",
+        "stop charging",
+        "low battery",
+        "brightness",
+        "dim",
+    ] {
+        leads_to(typed, "Power Options");
+    }
+    let mut first = |typed: &str| {
+        desktop.search_for(typed);
+        desktop.rows().first().cloned().unwrap_or_default()
+    };
     assert_eq!(
         first("projects blue"),
         "blueprints | Projects | Folders and files"

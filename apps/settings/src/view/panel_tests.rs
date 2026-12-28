@@ -151,6 +151,19 @@ fn a_search_finds_places_and_opens_them() {
     assert!(screen.app.has("settings.time.zones"));
     screen.press("Escape");
     screen.app.activate_window(MAIN);
+    // The words of people who don't know what a window is called.
+    for (words, name) in [
+        ("screensaver", "Display Properties"),
+        ("slideshow", "Display Properties"),
+        ("close lid", "Power Options"),
+        ("charging", "Power Options"),
+        ("low battery", "Power Options"),
+        ("battery saver", "Power Options"),
+        ("turn off screen", "Power Options"),
+    ] {
+        screen.fill("settings.search.words", words);
+        assert!(screen.name("settings.found.0").contains(name), "{words}");
+    }
     screen.fill("settings.search.words", "nothing of this kind");
     screen.picture("found-nothing");
     screen.click("settings.search.close");

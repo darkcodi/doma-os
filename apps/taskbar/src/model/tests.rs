@@ -731,6 +731,12 @@ fn night_light_is_a_change_of_the_profile() {
         lines(&bar.menu(&Menu::Night)),
         ["Off", "[x] Warm", "Warmer", "-", "Display settings…"]
     );
+    // Its hours are on that tab of Display Properties.
+    let (_, order) = one(bar.choose(&Menu::Night, "tray.night-light.settings"));
+    assert!(
+        format!("{order:?}").contains("doma:settings/display/night-light"),
+        "{order:?}"
+    );
     let (ticket, order) = one(bar.choose(&Menu::Night, "tray.night-light.off"));
     let Order::Apply(changes) = order else {
         panic!("{order:?}");
