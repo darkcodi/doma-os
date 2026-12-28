@@ -57,7 +57,13 @@ use smithay::{
             timer::{TimeoutAction, Timer},
         },
         drm::control::crtc,
-        input::{Device, DeviceCapability, Libinput},
+        input::{
+            Device, DeviceCapability, Libinput,
+            event::{
+                EventTrait,
+                keyboard::{KeyboardEventTrait, KeyboardKeyEvent},
+            },
+        },
         rustix::fs::OFlags,
         wayland_protocols::wp::presentation_time::server::wp_presentation_feedback::Kind,
     },
@@ -812,6 +818,15 @@ fn somebody_came(state: &mut State) {
     state.after_turn.push(Box::new(State::somebody_is_there));
 }
 
+/// `KEY_WAKEUP` from the power button. The kernel presses it whenever the devices wake up, also if the computer couldn't sleep
+/// because one of them refused. That is no reason to switch the displays on: nobody is there, and it would go on like that until
+/// the battery is empty. After a real sleep, [`rhythm::on_waking`] says so. On a keyboard it is a key like any other, such as `Fn`.
+fn is_said_by_the_kernel(event: &KeyboardKeyEvent) -> bool {
+    const WAKEUP: u32 = 143;
+    const SPACE: u32 = 57;
+    event.key() == WAKEUP && event.device().keyboard_has_key(SPACE) == Ok(false)
+}
+
 /// Something came from a mouse, a keyboard or another device.
 fn happened<W: Way>(state: &mut State, event: InputEvent<LibinputInputBackend>) {
     match event {
@@ -853,6 +868,7 @@ fn happened<W: Way>(state: &mut State, event: InputEvent<LibinputInputBackend>) 
                 drm.arrange_somehow(state);
             });
         }
+        InputEvent::Keyboard { event } if is_said_by_the_kernel(&event) => {}
         event => {
             let inputs = with::<W, _>(state, |drm, _| translate(event, |device| drm.area(device)));
             for input in inputs.into_iter().flatten() {

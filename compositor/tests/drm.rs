@@ -565,9 +565,19 @@ fn another_console_and_back() {
 
 /// The machine goes to sleep as deeply as it can without being switched off, and the kernel wakes it after a second.
 fn sleep() {
+    sleep_until("core");
+}
+
+/// As when a driver refuses: all devices go to sleep and come back, but the machine itself never slept.
+fn sleep_in_vain() {
+    sleep_until("devices");
+}
+
+/// The kernel goes that far and then back.
+fn sleep_until(step: &str) {
     let write = |path: &str, words: &str| std::fs::write(path, words).expect(path);
     write("/sys/module/suspend/parameters/pm_test_delay", "1");
-    write("/sys/power/pm_test", "core");
+    write("/sys/power/pm_test", step);
     write("/sys/power/mem_sleep", "deep");
     // Returns when the machine is awake again.
     write("/sys/power/state", "mem");
@@ -618,6 +628,41 @@ fn after_sleeping_everything_is_there_and_nothing_stays_busy() {
     Photo::until(0, "nothing of it shows", |photo| {
         photo.pixel(100, 100) == DESK
     });
+}
+
+/// The power button says `KEY_WAKEUP` then, although nobody has touched it.
+#[test]
+#[ignore = "takes over the displays"]
+fn after_a_sleep_that_failed_it_stays_locked_and_the_displays_stay_off() {
+    let Some(session) = session(|_| {}) else {
+        return;
+    };
+    wait(&session, "there is a power button", |_| {
+        written("Power Button is there") == 1
+    });
+    let minutes = |minutes: u64| Duration::from_secs(60 * minutes);
+    session.call(move |state| {
+        state.set_away_times(doma_compositor::away::Times {
+            password: Some(minutes(10)),
+            displays_off: Some(minutes(15)),
+            ..Default::default()
+        });
+        state.pass_time(minutes(15));
+    });
+    wait(&session, "no display has a signal", |_| lit() == 0);
+    for _ in 0..2 {
+        sleep_in_vain();
+        session.rest();
+        session.quiet(Duration::from_millis(500));
+        assert_eq!(written("The computer is awake again"), 0, "it has slept");
+        assert!(session.call(|state| state.displays_are_off()));
+        assert_eq!(lit(), 0);
+        assert!(session.call(|state| state.is_covered()));
+    }
+    // A real key still does it.
+    send(&[key("b", true), key("b", false)].join(","));
+    wait(&session, "every display has a signal again", |_| lit() == 1);
+    assert!(session.call(|state| state.is_covered()));
 }
 
 /// How many displays get a signal, as the kernel says.
