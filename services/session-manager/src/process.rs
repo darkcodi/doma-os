@@ -216,18 +216,17 @@ fn to_signal(signal: Signal) -> rustix::process::Signal {
     }
 }
 
-/// A program and what it has started, as far as they are in the same group of the kernel's as this process. What has gone into a
-/// group of its own, as browsers do, isn't among them.
-pub fn started_by(pid: u32) -> Vec<u32> {
+/// A program and what it has started, as far as they are in one of these groups of the kernel's. What has gone into a group of its
+/// own, as browsers do, isn't among them.
+pub fn started_by(pid: u32, groups: &[String]) -> Vec<u32> {
     let mut reader = doma_processes::Reader::default();
     let look = reader.look();
     let group = |pid| doma_processes::group(reader.proc(), pid);
-    let ours = group(std::process::id() as i32);
     let all = look
         .below(pid as i32)
         .into_iter()
         .map(|process| process.pid);
-    all.filter(|pid| group(*pid) == ours)
+    all.filter(|pid| group(*pid).is_some_and(|group| groups.contains(&group)))
         .map(|pid| pid as u32)
         .collect()
 }

@@ -17,6 +17,8 @@ struct Desk {
     folder: TempDir,
     /// What it wanted from the desktop.
     asked: Arc<Mutex<Vec<Wish>>>,
+    /// The shells that it wanted a group for.
+    groups: Arc<Mutex<Vec<u32>>>,
 }
 
 /// A shell that is the same on every computer.
@@ -32,9 +34,13 @@ fn with(command: Vec<String>) -> Desk {
     std::fs::create_dir(&own).unwrap();
     let settings = folder.path().join("settings.json");
     let asked = Arc::<Mutex<Vec<Wish>>>::default();
-    let heard = asked.clone();
+    let groups = Arc::<Mutex<Vec<u32>>>::default();
+    let (heard, separated) = (asked.clone(), groups.clone());
     let ask: Ask = Arc::new(move |wish| {
-        heard.lock().unwrap().push(wish);
+        match wish {
+            Wish::Group(pid) => separated.lock().unwrap().push(pid),
+            wish => heard.lock().unwrap().push(wish),
+        }
         Box::pin(async { Ok(()) })
     });
     let app = Harness::new(APP, move |_, cx| {
@@ -44,7 +50,12 @@ fn with(command: Vec<String>) -> Desk {
         };
         Terminal::new(order, Some(settings.clone()), ask.clone(), cx)
     });
-    Desk { app, folder, asked }
+    Desk {
+        app,
+        folder,
+        asked,
+        groups,
+    }
 }
 
 fn script(text: &str) -> Desk {
@@ -705,4 +716,22 @@ fn a_tab_behind_another_one_keeps_its_name_up_to_date() {
         app.node("terminal.tab.1").name == "Projects"
     });
     assert!(desk.app.node("terminal.tab.2").selected);
+}
+
+#[test]
+fn each_tab_asks_for_a_group_of_its_own() {
+    let mut desk = desk();
+    desk.run("echo $$ is here", "is here\n$");
+    let text = desk.text();
+    desk.app.press("Ctrl+Shift+T");
+    let groups = desk.groups.lock().unwrap().clone();
+    let [first, second] = groups[..] else {
+        panic!("{groups:?}")
+    };
+    assert!(text.contains(&format!("{first} is here")), "{text}");
+    // Somebody else, who was started from here as well.
+    assert_ne!(first, second);
+    let stat = std::fs::read_to_string(format!("/proc/{second}/stat")).unwrap();
+    let parent = stat.rsplit_once(')').unwrap().1.split(' ').nth(2).unwrap();
+    assert_eq!(parent, std::process::id().to_string());
 }

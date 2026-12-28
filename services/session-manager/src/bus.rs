@@ -109,6 +109,8 @@ pub struct Session {
     pub previews: mpsc::UnboundedSender<oneshot::Sender<Result<(), String>>>,
     /// Where builds may be. `None`: anywhere.
     pub store: Option<PathBuf>,
+    /// Who gives tabs of Terminal a group of their own.
+    pub tabs: mpsc::UnboundedSender<u32>,
 }
 
 impl Session {
@@ -194,6 +196,11 @@ impl Session {
 
     async fn end(&self, pid: u32, #[zbus(header)] header: Header<'_>) -> Result<(), Error> {
         self.ask(Request::End { pid }, &header).await.map(drop)
+    }
+
+    fn separate_tab(&self, pid: u32) {
+        // On a virtual screen nobody listens, because there are no groups.
+        let _ = self.tabs.send(pid);
     }
 
     async fn replace(

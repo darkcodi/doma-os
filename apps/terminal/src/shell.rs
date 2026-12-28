@@ -196,6 +196,11 @@ pub struct Inside {
 }
 
 impl Inside {
+    /// The program that was started here, usually a shell.
+    pub fn first(&self) -> u32 {
+        self.first.as_raw_nonzero().get() as u32
+    }
+
     /// The program that has the keyboard, if that isn't a shell that waits for a command.
     pub fn busy_with(&self) -> Option<String> {
         let front = self.front();

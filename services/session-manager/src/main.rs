@@ -2,6 +2,7 @@
 
 use anyhow::{Context, Result, bail};
 use clap::Parser;
+use doma_session_manager::groups;
 use doma_session_manager::journal;
 use doma_session_manager::process::{self, Environment};
 use doma_session_manager::session::{self, Mode, Options};
@@ -70,6 +71,14 @@ struct Arguments {
 
 fn main() -> ExitCode {
     keep_descriptors();
+    let mut words = std::env::args_os().skip(1);
+    if words.next().is_some_and(|first| first == groups::STAYS) {
+        let groups: Vec<PathBuf> = words.map(PathBuf::from).collect();
+        return match groups::stay_for(&groups) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(_) => ExitCode::FAILURE,
+        };
+    }
     let arguments = Arguments::parse();
     let notes = arguments.take_over.map(|number| {
         if arguments.answer_fd.is_some() {

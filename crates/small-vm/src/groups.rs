@@ -25,6 +25,7 @@ impl Groups {
         let shared = Shared::new(self.common.keep.as_deref())?;
         a_person(&shared, &self.common.name)?;
         shared.write("setup", "#!/usr/bin/bash\n")?;
+        shared.write("last", include_str!("groups/last.sh"))?;
         // Here, systemd's manager for the person has to run, and their bus.
         shared.write(
             "etc/pam.d/systemd-user",

@@ -8,6 +8,7 @@ use crate::awake::{self, Askers, What};
 use crate::bus::{self, Asked, Caller, View, Wish};
 use crate::clock::{self, Clock};
 use crate::darker::Darker;
+use crate::groups;
 use crate::handover::{self, FromCompositor, Keys, Ready, ToCompositor};
 use crate::journal;
 use crate::line;
@@ -470,11 +471,13 @@ async fn session(
         power: doma_bus::types::PowerNow::default(),
         due: None,
     }));
+    let (tabs, new_tabs) = mpsc::unbounded_channel();
     let service = bus::Session {
         view: view.clone(),
         requests,
         previews,
         store: options.store.clone(),
+        tabs,
     };
     let address = private_bus.as_ref().map(|bus| bus.address.as_str());
     let take = |number: Option<RawFd>| number.and_then(|number| process::take(number).ok());
@@ -540,6 +543,9 @@ async fn session(
         // Before any part starts, because it could be the first to have something started.
         if !goes_on {
             shared.set(&variables).await;
+        }
+        if real {
+            tokio::spawn(groups::separate_tabs(shared.clone(), new_tabs));
         }
         let (sender, tasks) = mpsc::unbounded_channel();
         tokio::spawn(tell_surroundings(shared, tasks));
@@ -619,6 +625,18 @@ async fn session(
     let mut sounds = Sounds::new(player, profile.unwrap_or_else(|| home.join(".config/doma")));
     sounds.wishes = setup.sounds.clone();
     let warned = power.answer().0.warning.map(|warning| warning.level);
+
+    if real {
+        tokio::spawn(async {
+            let first =
+                async { groups::desktop_goes_first(&surroundings::system_bus().await?).await };
+            if let Err(e) = first.await {
+                tracing::warn!(
+                    "the desktop has to share the processors with everybody else: {e:#}"
+                );
+            }
+        });
+    }
 
     let mut endings = Endings::new()?;
     // Everything that can go wrong on the way here has gone well.
@@ -2966,6 +2984,15 @@ impl Session {
             self.tell(Tell::Restore(done));
             // Each of the few calls has its own time limit. This one is for all of them.
             let _ = tokio::time::timeout(3 * PATIENCE, restored).await;
+        }
+        if matches!(self.mode, Mode::Real) && !matches!(how, How::Restart | How::ShutDown) {
+            let stays = match std::env::current_exe() {
+                Ok(program) => groups::stay_for_tabs(&program, &self.base).await,
+                Err(e) => Err(e.into()),
+            };
+            if let Err(e) = stays {
+                tracing::warn!("what still runs in Terminal ends with this session: {e:#}");
+            }
         }
         if let Some(error) = error {
             bail!(error);

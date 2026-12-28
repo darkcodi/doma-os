@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use doma_processes::{Reader, group};
 use doma_session_manager::{
+    groups,
     machine::Signal,
     process::{self, Program, Started},
     surroundings::Shared,
@@ -105,4 +106,110 @@ async fn an_app_and_what_it_has_started_already_get_a_group() {
     for app in [office, browser, short] {
         process::signal_group(app.pid, Signal::Kill);
     }
+}
+
+fn group_of(pid: u32) -> Option<String> {
+    group(Path::new("/proc"), pid as i32)
+}
+
+fn read(group: &str, name: &str) -> String {
+    let path = format!("/sys/fs/cgroup{group}/{name}");
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
+    text.trim().to_owned()
+}
+
+async fn until(what: &str, mut done: impl FnMut() -> bool) {
+    let limit = Instant::now() + SOON;
+    while !done() {
+        assert!(Instant::now() < limit, "{what}");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+/// The number that a script has written into this file.
+async fn number(file: &str) -> u32 {
+    let read = || std::fs::read_to_string(file).ok()?.trim().parse().ok();
+    until(file, || read().is_some()).await;
+    read().unwrap()
+}
+
+/// What closing a tab does to those in there, and what doesn't end with it.
+#[tokio::test]
+#[ignore = "needs the small virtual machine"]
+async fn the_desktop_goes_before_a_tab_and_what_was_meant_to_stay_does() {
+    let (bus, system) = (
+        Connection::session().await.unwrap(),
+        Connection::system().await.unwrap(),
+    );
+    let shared = Shared::connect(&bus, true, BTreeMap::new()).await.unwrap();
+    groups::desktop_goes_first(&system).await.unwrap();
+    let desktop = group_of(std::process::id()).unwrap();
+    assert_eq!(read(&desktop, "cpu.weight"), "1000");
+
+    // Terminal, with a tab. Its shell has a program that ends with the tab, one that was started with nohup, and one in a
+    // session of its own, such as the server of tmux.
+    let shell = "echo $$ > /tmp/shell; sleep 1001 & echo $! > /tmp/ends; \
+        nohup sleep 1002 > /dev/null 2>&1 & echo $! > /tmp/nohup; \
+        setsid --fork bash -c 'echo $$ > /tmp/tmux; exec sleep 1003'; \
+        trap 'kill $(cat /tmp/ends); exit' HUP; while :; do wait; done";
+    let terminal = start(&format!(
+        "setsid bash -c \"{}\" & wait",
+        shell.replace('$', "\\$")
+    ));
+    let shell = number("/tmp/shell").await;
+    let (ends, nohup) = (number("/tmp/ends").await, number("/tmp/nohup").await);
+    let tmux = number("/tmp/tmux").await;
+    shared.separate("terminal", terminal.pid).await;
+    shared.separate_tab(shell).await;
+    let tab = format!("doma-tab-{shell}.scope");
+    let mine = [shell, ends, nohup].map(|pid| group_of(pid).unwrap());
+    assert!(mine.iter().all(|group| group.ends_with(&tab)), "{mine:?}");
+    let terminals = group_of(terminal.pid).unwrap();
+    assert!(terminals.ends_with(&format!("app-doma-terminal-{}.scope", terminal.pid)));
+    // It is below the group of apps, which has a tenth of the desktop's weight.
+    let person = desktop.rsplit_once('/').unwrap().0;
+    let apps = format!("{person}/user@1000.service");
+    assert!(mine[0].starts_with(&apps), "{mine:?}");
+    assert_eq!(read(&apps, "cpu.weight"), "100");
+
+    // What starts from now on is in there as well, also in the background.
+    process::signal(shell, Signal::Retire);
+    // The tab is closed. Whoever ends today ends, and nobody else.
+    let hang_up = rustix::process::Signal::HUP;
+    let shell = rustix::process::Pid::from_raw(shell as i32).unwrap();
+    rustix::process::kill_process_group(shell, hang_up).unwrap();
+    until("the shell ends", || group_of(ends).is_none()).await;
+    for stays in [nohup, tmux] {
+        assert!(group_of(stays).is_some(), "{stays} should stay");
+    }
+    // The group goes with the last one in it.
+    let folder = format!("/sys/fs/cgroup{}", mine[0]);
+    assert!(Path::new(&folder).exists());
+    process::signal(nohup, Signal::Kill);
+    process::signal(tmux, Signal::Kill);
+    until("the group is gone", || !Path::new(&folder).exists()).await;
+    process::signal_group(terminal.pid, Signal::Kill);
+}
+
+/// The last test of all: the machine signs out after it, and looks whether this one stays (`last.sh`).
+#[tokio::test]
+#[ignore = "needs the small virtual machine"]
+async fn z_after_signing_out_a_program_from_terminal_goes_on() {
+    let bus = Connection::session().await.unwrap();
+    let shared = Shared::connect(&bus, true, BTreeMap::new()).await.unwrap();
+    let environment = ["PATH", "XDG_RUNTIME_DIR"]
+        .map(|name| (OsString::from(name), std::env::var_os(name).unwrap()))
+        .into();
+    let program = std::env::var("DOMA_TEST_PROGRAMS").unwrap() + "/doma-session-manager";
+    // Nobody is left in any tab, so nothing stays.
+    groups::stay_for_tabs(Path::new(&program), &environment)
+        .await
+        .unwrap();
+    let shell = start("trap '' HUP; exec sleep 1004");
+    shared.separate_tab(shell.pid).await;
+    assert!(group_of(shell.pid).unwrap().contains("doma-tab-"));
+    groups::stay_for_tabs(Path::new(&program), &environment)
+        .await
+        .unwrap();
+    std::fs::write("/out/stays", shell.pid.to_string()).unwrap();
 }

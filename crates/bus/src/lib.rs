@@ -300,6 +300,9 @@ pub trait Session {
     /// Ends the app that this process belongs to, at once and without asking it. One of Doma's own isn't started again. For an app
     /// that doesn't answer.
     fn end(&self, pid: u32) -> zbus::Result<()>;
+    /// Gives a program that Terminal has started in a tab a group of its own, with all that it starts. So the desktop and the other
+    /// apps go before a build in there. Doesn't wait for it.
+    fn separate_tab(&self, pid: u32) -> zbus::Result<()>;
     /// Replaces the whole desktop with the build at this store path, windows staying open.
     fn replace(&self, build: &str) -> zbus::Result<()>;
     fn lock(&self) -> zbus::Result<()>;

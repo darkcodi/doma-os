@@ -141,6 +141,7 @@ impl Terminal {
         let palette = self.palette.clone();
         match Session::start(number, order, &self.settings, &palette, call) {
             Ok(session) => {
+                self.ask(Wish::Group(session.shell()), cx);
                 let at = (self.front + 1).min(self.tabs.len());
                 self.tabs.insert(at, Rc::new(session));
                 self.go(at, cx);

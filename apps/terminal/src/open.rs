@@ -19,6 +19,8 @@ pub enum Wish {
     About,
     /// Another window of Terminal, in this folder.
     Window(Option<PathBuf>),
+    /// A group of its own for this program, a shell in a tab. So the desktop goes before whatever it starts.
+    Group(u32),
 }
 
 pub type Answer = Pin<Box<dyn Future<Output = Result<(), String>> + Send>>;
@@ -45,6 +47,17 @@ async fn fulfill(wish: Wish) -> Result<(), String> {
         }
         Wish::About => start("about", &[], "").await,
         Wish::Window(folder) => another_window(folder),
+        Wish::Group(pid) => {
+            let asked = async {
+                let bus = Connection::session().await?;
+                SessionProxy::new(&bus).await?.separate_tab(pid).await
+            };
+            // Nobody has to know. Without it, everything works, and a build may be in the way.
+            if let Err(error) = asked.await {
+                tracing::debug!("{pid} stays in the group of Terminal: {error}");
+            }
+            Ok(())
+        }
     }
 }
 

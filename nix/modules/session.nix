@@ -142,6 +142,9 @@ in
     wants = [ "graphical-session-pre.target" ];
     after = [ "graphical-session-pre.target" ];
   };
+  # What the desktop has among the services of its owner, such as sound and balloons, goes before apps, too. The desktop itself does
+  # that by its own weight, see `services/session-manager/src/groups.rs`.
+  systemd.user.slices.session.sliceConfig.CPUWeight = 1000;
   systemd.user.services = {
     # Not part of the target: the session manager asks for it first, because it knows the shortcuts and displays.
     doma-profile-service = {
