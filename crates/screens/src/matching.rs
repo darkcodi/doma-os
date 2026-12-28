@@ -77,6 +77,16 @@ impl Miss {
     }
 }
 
+impl Seen {
+    /// Whether `desktop@DP-1` means this one.
+    fn is_on_a_display(&self, name: &str) -> bool {
+        let named = name.rsplit_once('@');
+        named.is_some_and(|(app, display)| {
+            self.window.app == app && self.window.display.as_deref() == Some(display)
+        })
+    }
+}
+
 impl View {
     /// Asks the screen for everything it knows right now.
     pub fn of(screen: &(impl Screen + ?Sized)) -> View {
@@ -156,7 +166,8 @@ impl View {
             .then_some(app)
     }
 
-    /// `explorer` is the active window of Explorer, `#7` the window with this number.
+    /// `explorer` is the active window of Explorer, `desktop@DP-1` the wallpaper on this display, and `#7` the window with this
+    /// number.
     pub fn named(&self, name: &str) -> Result<&Seen, Miss> {
         if let Some(number) = name.strip_prefix('#').and_then(|n| n.parse().ok()) {
             return self.window(number).ok_or_else(|| {
@@ -169,7 +180,7 @@ impl View {
         // The most recently active comes first, so an app in the background has an active window as well.
         self.windows
             .iter()
-            .filter(|w| w.window.app == name)
+            .filter(|w| w.window.app == name || w.is_on_a_display(name))
             .min_by_key(|w| !w.window.active)
             .map_or_else(
                 || {

@@ -145,6 +145,7 @@ mod tests {
             attention: false,
             silent: false,
             icon: None,
+            display: None,
         }
     }
 

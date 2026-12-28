@@ -821,6 +821,7 @@ impl State {
             attention: info.attention,
             silent: info.silent,
             icon: self.windows.icon_name(info.id),
+            display: None,
         }
     }
 

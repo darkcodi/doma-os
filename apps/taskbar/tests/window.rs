@@ -73,6 +73,7 @@ fn window(id: u64, app: &str, title: &str, area: (f64, f64, f64, f64)) -> Window
         attention: false,
         silent: false,
         icon: None,
+        display: None,
     }
 }
 

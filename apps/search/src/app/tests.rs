@@ -35,6 +35,7 @@ fn windows() -> ToProgram {
         attention: false,
         silent: false,
         icon: None,
+        display: None,
     });
     ToProgram::Windows {
         list: list.collect(),

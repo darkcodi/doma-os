@@ -97,7 +97,7 @@ doma screen diff explorer-test --profile
 doma screen destroy explorer-test
 ```
 
-The name of an app means its active window, and `explorer.persistence` belongs to the folder selected there. Anything else would be ambiguous once a second folder is open.
+The name of an app means its active window, `desktop@DP-1` the wallpaper on this display, and `explorer.persistence` belongs to the folder selected there. Anything else would be ambiguous once a second folder is open.
 
 The command is a client of a versioned local API and prints JSON. An optional MCP adapter offers the same API to agents as a tool.
 
