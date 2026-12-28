@@ -138,6 +138,7 @@ The list of shortcuts in Control Panel has only keys without a picture. Any of t
 
 **A press asks what the computer should do,** with the same question as **Shut down…** in the Start menu, in front of everything. It only counts once: a second press opens nothing more and answers nothing.
 
+- **Something else** can be chosen in [Power Options](#power-options): sleep, lock, shut down or nothing.
 - **At the sign-in and on the lock screen** there is a small question as well, with **Shut down**, **Restart** and **Cancel**. The lock screen doesn't say which files would be gone, or what is in the way if the computer has to stay on.
 - **Where nobody can ask,** the press turns the computer off in an orderly way: while the passphrase of the disk is asked for, on a text console, and if the taskbar is missing. A preview turns itself off, too, because its window presses the button when it closes.
 - **A press that wakes the computer** does nothing else.
@@ -309,15 +310,15 @@ Whoever has used Windows XP knows their way around: categories first, all icons 
 - **What is an app of its own** and still belongs here has an icon, too: Software, Doma Update, History, Your changes, Share, System Properties, Device Manager and Event Viewer.
 - **Search** in the tool bar finds pages and places on them, also by the names that they had in Windows XP. *Add or remove programs* finds Software.
 
-A change counts for all your [computers](PROFILES.md#several-computers), unless you choose **Only on this computer**. The setting then says so, and **Same as the others** takes it back. Displays always belong to one computer. With a single computer, none of this appears.
+A change counts for all your [computers](PROFILES.md#several-computers), unless you choose **Only on this computer**. The setting then says so, and **Same as the others** takes it back. Displays and what is in Power Options always belong to one computer. With a single computer, none of this appears.
 
 | Page | What you set |
 | --- | --- |
 | Wi-Fi, Bluetooth | [Networks](#networks) and devices, and whether a password is included in your repository, where it is always encrypted. Whatever you turn off stays off until you turn it on again, also after a restart |
 | Tailscale | The [private network](#tailscale) of your computers and phones: signing in, its devices, and the way to the internet through one of them |
-| Displays | Layout, resolution and night light. What happens when nobody is there: a picture after 5 minutes at first, the password after 10, displays off after 15, and on battery sleep after 30. Each can be turned off |
+| Display Properties | One window with the tabs **Background**, **Screen saver**, **Night light** and **Settings**, as in Windows 2000. Screen saver has what shows when nobody is there, when it comes and when the password is needed, and [a line of time](#when-nobody-is-there) says what happens when. Search finds each tab also as Appearance, Lock screen and Displays |
+| Power Options | [What the computer does](#power-options) by itself, with its lid and its buttons, and when the battery runs out |
 | Date and time | The time zone, by the name of a city, a country or an abbreviation such as PST. Whether the time comes from the internet, which is on at first. When it is off, you set the date and the time yourself |
-| Appearance | The wallpaper: one of Doma's pictures, or one of yours |
 | Shortcuts | Which keys open or do what |
 | Services | Switches for what runs in the background, such as printing. The one for Tailscale leads to its page |
 | Storage | What fills the disk, and what is gone after the next restart although you may miss it: caches aren't in this list. **Keep after restart** and **Don't warn again** are below it. How long earlier versions stay, and how long temporary files of earlier starts stay. Both start at 7 days |
@@ -325,6 +326,23 @@ A change counts for all your [computers](PROFILES.md#several-computers), unless 
 | Git | The addresses of your private profile repository and of the public one for sharing, and the SSH key that opens them. Doma creates a key, and you can choose another. If strangers can read the private one, Doma warns you before the first push |
 
 Moving a display applies the new layout at once and starts a countdown. Without a confirmation, the previous layout returns, so a layout you can't see is never a trap.
+
+#### When nobody is there
+
+The tab **Screen saver** is the one of Windows 2000, with a small monitor that shows the choice, **Settings...** for photos, **Preview** on the whole screen and **Lock now**. **A line of time** is new: a strip for *Plugged in* and one for *On battery* show what is on the display from now on, and a key marks from when on the password is needed. If the displays switch off before the screen saver comes, the screen saver is missing there, and you see why. Nothing is forbidden. A computer without a battery has one strip and no word about batteries.
+
+At first the street at night shows, **Doma at night**. In the list are also a village, a lighthouse, your own photos, plain blue and none. The first movement takes the screen saver away. After 5 minutes it comes, after 10 the password is needed, and the displays switch off after 15, or after 10 on battery.
+
+**Without a password, sleep doesn't lock either.** Whoever turns the password off isn't asked for it after opening the lid. `Super+L`, **Lock** in the Start menu and **Lock now** still lock, because somebody has asked for that.
+
+#### Power Options
+
+The window of Windows 2000 with four tabs: **Power Schemes**, **Alarms**, **Power Meter** and **Advanced**. There is no hibernation, and no word about it. A computer without a battery has no Alarms and no Power Meter, and one without a lid says nothing about lids.
+
+- **Power Schemes** has the times for the displays and for sleeping and the speed, plugged in and on battery. Sleep never comes while the computer is plugged in, and after 20 minutes on battery. A scheme is [a name for these values](PROFILES.md#power-schemes), and what you change belongs to the scheme that shows.
+- **Alarms:** at 10% a balloon says that the battery is low. It comes once, and again only after the computer was plugged in. At 5% a message stands in front of everything, and a minute later the computer sleeps. **Stay on** is allowed. The message goes away by itself when the computer is plugged in.
+- **Power Meter** has what is left, each battery by itself and how much it still holds, and **Stop charging at 80%**.
+- **Advanced** says what the lid, the power button and the key with the moon do, and whether the display is a little darker on battery.
 
 #### Networks
 
@@ -734,7 +752,7 @@ One dialog in the middle of the screen signs you in: your name, your password, t
 
 **No display goes dark from the unlock screen until the computer is off.** Each picture stays until the next one is complete: the dialog until the desktop is there with its wallpaper and its taskbar, and the desktop until the screen for going down is there. `Ctrl+Alt+F1` to `Ctrl+Alt+F6` lead to a sign-in in text, and `Ctrl+Alt+F7` leads back. Everything has the same size from the unlock screen on: the scale that the profile has for the built-in display, or for the only one. Without that, it suits the display.
 
-The lock screen is the same dialog. It says that this computer is locked, by whom, and what time it is. It covers the session until you sign in again, even if the lock screen itself crashes. When nobody has been there for some minutes, [a picture](PROFILES.md#when-nobody-is-there) lies over everything. For now, that is the blue of the desktop with the time. A key that takes it away takes everything along that is typed in one go after it, so a password that somebody types without looking reaches no app.
+The lock screen is the same dialog. It says that this computer is locked, by whom, and what time it is. It covers the session until you sign in again, even if the lock screen itself crashes. When nobody has been there for some minutes, [a picture](PROFILES.md#when-nobody-is-there) lies over everything: the [screen saver](#when-nobody-is-there). A key that takes it away takes everything along that is typed in one go after it, so a password that somebody types without looking reaches no app.
 
 If the computer has no profile yet, a small window, **Getting started**, offers two choices when you first sign in: **Start fresh**, or **Open a profile** from your repository, a file or a link. At its left it lists the steps, with a tick at those that are done. The [installer](INSTALLER.md) is a wizard, with **Back**, **Next** and **Cancel**.
 
