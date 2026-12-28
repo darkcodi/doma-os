@@ -1,4 +1,4 @@
-//! The lock screen, in parts that can be tested without a compositor.
+//! | [`scene`], [`behind`], [`photos`] | The picture around the dialog, which covers all of it while nobody is there |The lock screen, in parts that can be tested without a compositor.
 //!
 //! | Module | What it does |
 //! | --- | --- |
@@ -18,6 +18,7 @@
 //! signal or an update, sends no such request.
 
 pub mod app;
+pub mod behind;
 pub mod card;
 pub mod checker;
 pub mod clock;
@@ -27,6 +28,7 @@ pub mod known;
 pub mod layouts;
 pub mod lock;
 pub mod person;
+pub mod photos;
 pub mod power;
 pub mod scene;
 pub mod secret;

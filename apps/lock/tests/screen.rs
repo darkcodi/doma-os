@@ -1,14 +1,16 @@
 //! The lock screen as somebody in front of it sees it: keys, clicks and words. Its checker is `fake-checker`.
 
-use doma_desktop::{LockState, ToProgram};
+use doma_desktop::{LockState, ToCompositor, ToProgram};
 use doma_lock::app::{INFO, LockScreen, Msg, Start};
+use doma_lock::behind::Tries;
 use doma_lock::card::{CHECKING, TOO_LONG, WRONG};
 use doma_lock::checker::Program;
 use doma_lock::person::Person;
 use doma_lock::sleep::Sleep;
+use doma_profile::{Scene, ScreenSaver};
 use doma_toolkit::{Harness, Key, KeyPress, Mods, Sender};
 use std::cell::RefCell;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -22,12 +24,36 @@ struct Screen {
 
 impl Screen {
     fn with(keyboard: &[&str], checker: Result<Program, String>) -> Screen {
-        let mut screen = Screen::before_it_knows(keyboard, checker);
+        let mut screen = Screen::before_it_knows(keyboard, checker, saver(Scene::DomaStreet));
         screen.says(LockState::Locked);
+        // Somebody has pressed a key already.
+        screen.nobody_is_there(false, false);
         screen
     }
 
-    fn before_it_knows(keyboard: &[&str], checker: Result<Program, String>) -> Screen {
+    /// Somebody has just locked this session.
+    fn showing(saver: ScreenSaver) -> Screen {
+        let mut screen = Screen::before_it_knows(&["English (US)"], Ok(fake()), saver);
+        screen.says(LockState::Locked);
+        screen.nobody_is_there(true, false);
+        screen
+    }
+
+    fn before_it_knows(
+        keyboard: &[&str],
+        checker: Result<Program, String>,
+        saver: ScreenSaver,
+    ) -> Screen {
+        Screen::at_home(keyboard, checker, saver, "/nonexistent".as_ref())
+    }
+
+    fn at_home(
+        keyboard: &[&str],
+        checker: Result<Program, String>,
+        saver: ScreenSaver,
+        home: &Path,
+    ) -> Screen {
+        let home = home.to_owned();
         let sender = Rc::new(RefCell::new(None));
         let give = sender.clone();
         let app = Harness::new(INFO, move |_, cx| {
@@ -38,6 +64,9 @@ impl Screen {
                 version: "Version 1.0".into(),
                 checker: checker.clone(),
                 hears_system: false,
+                saver: Some(saver.clone()),
+                home: home.clone(),
+                tries: Tries::default(),
             };
             LockScreen::start(start, cx)
         });
@@ -89,8 +118,42 @@ impl Screen {
         });
     }
 
+    /// What the compositor was told about the picture, the oldest first.
+    fn told_about_picture(&self) -> Vec<bool> {
+        let picture = |line: &ToCompositor| match line {
+            ToCompositor::LockPicture { shows } => Some(*shows),
+            _ => None,
+        };
+        self.app.told_desktop.iter().filter_map(picture).collect()
+    }
+
+    /// Waits until a drawing has this color at this place, for a display of 1280 x 720.
+    fn until_color(&mut self, what: &str, (x, y): (u32, u32), color: [u8; 3]) {
+        self.app.wait_until(what, |app| {
+            let [r, g, b, _] = app.picture_of(WINDOW).pixel(x, y);
+            let is = [r, g, b];
+            is.iter()
+                .zip(color)
+                .all(|(is, wanted)| is.abs_diff(wanted) <= 14)
+        });
+    }
+
+    /// Waits until there is light in this place, or none.
+    fn until_lit(&mut self, what: &str, (x, y): (u32, u32), lit: bool) {
+        self.app.wait_until(what, |app| {
+            (app.picture_of(WINDOW).pixel(x, y)[0] > 200) == lit
+        });
+    }
+
     fn is_open(&self) -> bool {
         self.app.windows().is_empty()
+    }
+}
+
+fn saver(shows: Scene) -> ScreenSaver {
+    ScreenSaver {
+        shows,
+        ..ScreenSaver::default()
     }
 }
 
@@ -311,38 +374,197 @@ fn the_layout_goes_on_to_the_next_one() {
 
 #[test]
 fn while_nobody_is_there_the_picture_lies_over_the_dialog() {
-    let mut screen = Screen::new();
+    let mut screen = Screen::with(&["English (US)"], Ok(fake()));
     assert!(!screen.app.has("lock.picture"));
-    let dialog = screen.app.picture_of(WINDOW);
     screen.nobody_is_there(true, false);
     assert_eq!(screen.app.node("lock.picture").name, "14:05");
-    let picture = screen.app.picture_of(WINDOW);
-    assert_ne!(picture, dialog);
     // Whoever types blind has typed the password.
     screen.enter("amber");
     screen
         .app
         .wait_until("the session opens", |app| app.windows().is_empty());
 
-    // Before a password is needed it looks the same, and it doesn't open by itself.
-    let mut screen = Screen::new();
-    screen.says(LockState::Picture);
-    assert_eq!(screen.app.picture_of(WINDOW), picture);
-    screen.says(LockState::Covered);
-    assert_eq!(screen.app.picture_of(WINDOW), dialog);
-    assert!(!screen.is_open());
+    // Before a password is needed it is the same picture, and it doesn't open by itself.
+    let mut screen = Screen::showing(saver(Scene::Blue));
+    let picture = screen.app.picture_of(WINDOW);
+    let mut early = Screen::before_it_knows(&["English (US)"], Ok(fake()), saver(Scene::Blue));
+    early.says(LockState::Picture);
+    assert_eq!(early.app.picture_of(WINDOW), picture);
+    early.nobody_is_there(true, false);
+    early.says(LockState::Locked);
+    assert_eq!(early.app.picture_of(WINDOW), picture);
+    early.nobody_is_there(false, false);
+    assert_ne!(early.app.picture_of(WINDOW), picture);
+    assert!(early.app.has("lock.password") && !early.is_open());
 }
 
 /// The dialog for a moment, and then the picture, would look like a mistake.
 #[test]
 fn before_it_knows_what_to_show_it_is_only_blue() {
-    let mut screen = Screen::new();
-    screen.says(LockState::Picture);
-    let mut early = Screen::before_it_knows(&["English (US)"], Ok(fake()));
-    assert!(!early.app.has("lock.picture"));
+    let mut early =
+        Screen::before_it_knows(&["English (US)"], Ok(fake()), saver(Scene::DomaStreet));
     let blue = early.app.picture_of(WINDOW);
+    assert!(!early.app.has("lock.picture"));
+    let one = blue.pixels[0];
+    assert!(blue.pixels.iter().all(|pixel| *pixel == one));
     early.says(LockState::Locked);
+    assert_eq!(
+        early.app.picture_of(WINDOW),
+        blue,
+        "nobody has said whether somebody is there"
+    );
+    early.nobody_is_there(false, false);
     assert_ne!(early.app.picture_of(WINDOW), blue);
+}
+
+/// The street at night, with somebody who comes back.
+#[test]
+fn lights_go_on_in_your_houses_while_you_type() {
+    const WALL: ((u32, u32), [u8; 3]) = ((280, 583), [39, 97, 166]);
+    // At five past two, everything has moved aside by five pixels.
+    const PANES: [(u32, u32); 4] = [(249, 567), (311, 531), (311, 566), (376, 561)];
+    let mut screen = Screen::showing(saver(Scene::DomaStreet));
+    screen.app.resize(WINDOW, 1280.0, 720.0);
+    // The time is there before the picture is, and nothing waits for that.
+    assert_eq!(screen.app.node("lock.picture").name, "14:05");
+    screen.until_color("the street", WALL.0, WALL.1);
+    screen.until_lit("nobody is at home", PANES[0], false);
+
+    screen.nobody_is_there(false, false);
+    assert!(!screen.app.has("lock.picture") && screen.app.node("lock.password").focused);
+    for letter in ["l", "a", "t"] {
+        screen.app.type_text(letter);
+    }
+    screen.until_lit("three letters", PANES[2], true);
+    screen.until_lit("the last house is still dark", PANES[3], false);
+    screen.app.type_text("e");
+    screen.until_lit("four letters", PANES[3], true);
+    screen.app.press("Return");
+    // They stay on until somebody knows.
+    screen.until_lit("it is checked", PANES[3], true);
+    screen.until(WRONG);
+    for pane in PANES {
+        screen.until_lit("all of them are dark again", pane, false);
+    }
+}
+
+#[test]
+fn escape_and_a_pause_lead_back_to_the_picture_with_an_empty_field() {
+    let mut screen = Screen::new();
+    screen.app.type_text("amb");
+    screen.app.press("Escape");
+    assert_eq!(screen.told_about_picture(), [true]);
+    screen.nobody_is_there(true, false);
+    screen.nobody_is_there(false, false);
+    screen.enter("amb");
+    screen.until(WRONG);
+    // The compositor says that nobody has been there for a while.
+    screen.app.type_text("amb");
+    press_the_power_button(&mut screen);
+    screen.nobody_is_there(true, false);
+    assert_eq!(screen.app.node("lock.picture").name, "14:05");
+    screen.nobody_is_there(false, false);
+    assert!(!screen.app.has("lock.message") && screen.app.node("lock.password").focused);
+    screen.enter("amber");
+    screen
+        .app
+        .wait_until("the session opens", |app| app.windows().is_empty());
+}
+
+/// Whoever wants no picture still has a password.
+#[test]
+fn without_a_picture_the_dialog_is_there_at_once_on_plain_blue() {
+    let mut screen = Screen::showing(saver(Scene::None));
+    assert!(!screen.app.has("lock.picture") && screen.app.node("lock.password").focused);
+    // So that the space bar is the first letter of a password.
+    assert_eq!(screen.told_about_picture(), [false]);
+    let corner = screen.app.picture_of(WINDOW).pixels[0];
+    let blue = Screen::showing(saver(Scene::Blue))
+        .app
+        .picture_of(WINDOW)
+        .pixels[0];
+    assert_eq!(corner, blue);
+    screen.app.press("Escape");
+    assert_eq!(screen.told_about_picture(), [false]);
+    screen.enter("amber");
+    screen
+        .app
+        .wait_until("the session opens", |app| app.windows().is_empty());
+}
+
+/// They were on a stick that somebody has taken along.
+#[test]
+fn without_any_photo_it_is_plain_blue_with_the_time() {
+    let mut plain = Screen::showing(saver(Scene::Blue));
+    let blue = plain.app.picture_of(WINDOW);
+    for photos in [
+        None,
+        Some("~/gone"),
+        Some("~/gone.jpg"),
+        Some("/etc/passwd"),
+    ] {
+        let mut screen = Screen::showing(ScreenSaver {
+            photos: photos.map(str::to_owned),
+            ..saver(Scene::Photos)
+        });
+        screen.app.settle();
+        assert_eq!(screen.app.picture_of(WINDOW), blue, "{photos:?}");
+        // The clock goes on, and the dialog doesn't mind.
+        screen.app.pass(Duration::from_secs(61));
+        assert_eq!(screen.app.node("lock.picture").name, "14:06");
+        screen.nobody_is_there(false, false);
+        screen.enter("amber");
+        screen
+            .app
+            .wait_until("the session opens", |app| app.windows().is_empty());
+    }
+}
+
+/// What reads the pictures of this test, started by it.
+#[test]
+fn reads_pictures() {
+    doma_picture_reader::testing::reader();
+}
+
+/// Everything about the time of the next one, with photos of one color each.
+#[test]
+fn photos_follow_each_other_after_the_time_that_was_chosen() {
+    doma_picture_reader::testing::read_here("reads_pictures");
+    let home = tempfile::tempdir().unwrap();
+    let colors = [[200, 30, 30], [30, 200, 30], [30, 30, 200]];
+    for (n, [r, g, b]) in colors.into_iter().enumerate() {
+        let photo = image::RgbImage::from_pixel(64, 36, image::Rgb([r, g, b]));
+        photo.save(home.path().join(format!("{n}.png"))).unwrap();
+    }
+    for (next_photo, step, times) in [(60, 61, 1), (120, 61, 2), (5, 6, 1)] {
+        let saver = ScreenSaver {
+            photos: Some("~/".into()),
+            next_photo,
+            ..saver(Scene::Photos)
+        };
+        let mut screen = Screen::at_home(&[], Ok(fake()), saver, home.path());
+        screen.app.resize(WINDOW, 1280.0, 720.0);
+        screen.says(LockState::Locked);
+        screen.nobody_is_there(true, false);
+        let place = (900, 700);
+        screen.until_color("the first photo", place, colors[0]);
+        for color in [colors[1], colors[2], colors[0]] {
+            for _ in 0..times {
+                screen.app.pass(Duration::from_secs(step));
+            }
+            screen.until_color(
+                &format!("the next one after {next_photo} seconds"),
+                place,
+                color,
+            );
+        }
+        // While the displays are off, they stay where they are.
+        screen.nobody_is_there(true, true);
+        screen.app.pass(Duration::from_secs(600));
+        let before = screen.app.counts().frames;
+        screen.app.pass(Duration::from_secs(600));
+        assert_eq!(screen.app.counts().frames, before);
+    }
 }
 
 #[test]
@@ -370,6 +592,9 @@ fn pictures() {
     };
     save(&mut screen, "empty");
     screen.nobody_is_there(true, false);
+    screen.app.wait_until("the street", |app| {
+        app.picture_of(WINDOW).pixel(10, 10)[2] < 60
+    });
     save(&mut screen, "picture");
     screen.nobody_is_there(false, false);
     screen.app.type_text("late");

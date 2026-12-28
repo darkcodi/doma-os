@@ -13,6 +13,11 @@ pub struct Clock {
     pub date: String,
     /// The minutes since midnight, for a picture that looks different in the evening.
     pub minutes: u16,
+    /// The day of the year, from 1 on, and how many minutes this clock is ahead of the time of the world. The sun goes by them.
+    pub day: u16,
+    pub ahead: i32,
+    /// `Europe/Berlin`
+    pub zone: Option<String>,
 }
 
 impl Clock {
@@ -22,6 +27,9 @@ impl Clock {
             date: now.strftime("%A, %-d %B").to_string(),
             minutes: 60 * u16::from(now.hour().unsigned_abs())
                 + u16::from(now.minute().unsigned_abs()),
+            day: now.day_of_year().unsigned_abs(),
+            ahead: now.offset().seconds() / 60,
+            zone: now.time_zone().iana_name().map(str::to_owned),
         }
     }
 }

@@ -91,7 +91,7 @@ impl Control for Ground {
 
 impl Dialog<'_> {
     /// The window, and the balloon in front of it.
-    fn view(self, cx: &ViewCx) -> Vec<View> {
+    pub(crate) fn view(self, cx: &ViewCx) -> Vec<View> {
         let look = cx.look();
         let (frame, sizes) = (&look.size.window, &look.size.sign_in);
         let title = frame.title + frame.title_below;

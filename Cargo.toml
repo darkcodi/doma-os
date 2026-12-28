@@ -86,6 +86,10 @@ debug = false
 [profile.dev.package.doma-paint]
 opt-level = 1
 
+# The same for the picture of the lock screen, and nobody waits for a slow one.
+[profile.dev.package.doma-lock]
+opt-level = 1
+
 [profile.release]
 lto = "thin"
 codegen-units = 4

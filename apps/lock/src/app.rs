@@ -1,22 +1,26 @@
 //! The lock screen as an app: carries out what [`Lock`] decides, and shows it.
 
+use crate::behind::{self, Behind, Made, Order, Tries, What as Picture};
 use crate::card::{Attempt, PATIENCE};
 use crate::checker::{Check, Program};
 use crate::clock::{self, Clock, until_next_minute};
-use crate::cover::{Dialog, Words, cover, cover_with, ground, version};
+use crate::cover::{Dialog, Words, cover_with, ground, version};
 use crate::field::{edit, fixed_field};
 use crate::known::{self, Known};
 use crate::layouts::Layouts;
 use crate::lock::{Do, Lock};
 use crate::person::{Person, System, computer, state_folder};
+use crate::photos::Photos;
 use crate::power::{self, About, Leave};
-use crate::scene::scene;
+use crate::scene;
 use crate::sleep;
 use crate::talk::Say;
 use doma_desktop::{LockState, ToCompositor, ToProgram, Topic};
-use doma_profile::Scene;
+use doma_profile::{Scene, ScreenSaver, Setup};
 use doma_toolkit::{App, AppInfo, Cx, Event, Key, Kind, View, ViewCx, What, WindowSpec};
 use std::cell::RefCell;
+use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 pub const INFO: AppInfo = AppInfo {
@@ -42,6 +46,11 @@ pub struct Start {
     pub checker: Result<Program, String>,
     /// Whether to listen for sleep and for another time zone.
     pub hears_system: bool,
+    /// What shows while nobody is there. `None` asks the profile.
+    pub saver: Option<ScreenSaver>,
+    pub home: PathBuf,
+    /// Where to remember that a picture has ended this program.
+    pub tries: Tries,
 }
 
 impl Start {
@@ -56,6 +65,11 @@ impl Start {
             version: version(system.release()),
             checker: Program::here(),
             hears_system: true,
+            saver: None,
+            home: std::env::var_os("HOME")
+                .map(PathBuf::from)
+                .unwrap_or_default(),
+            tries: Tries::new(std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from)),
         }
     }
 }
@@ -71,7 +85,16 @@ pub enum Msg {
     Sleep(sleep::Sleep),
     /// The computer was asked to turn off or to restart, and doesn't.
     Stays(String),
+    /// What the owner has chosen to see while nobody is there.
+    Saver(ScreenSaver),
+    Found(Arc<Photos>),
+    Painted(Made),
+    /// It is time for another photo.
+    NextPhoto(u32),
 }
+
+/// The profile service may just be starting. Until it has answered, there is only the time on plain blue.
+const PROFILE_PATIENCE: Duration = Duration::from_secs(3);
 
 /// A press of the power button that has woken the computer isn't a question. It can arrive this much later.
 const WAKES: Duration = Duration::from_secs(2);
@@ -95,9 +118,23 @@ pub struct LockScreen {
     woke: Option<jiff::ZonedDateTime>,
     /// What the compositor says about the session. `None` until it has said something.
     state: Option<LockState>,
-    /// Nobody is there: the picture lies over everything, and the displays may be off.
-    picture: bool,
+    /// Nobody is there: the picture lies over everything, and the displays may be off. `None` until the compositor has said so.
+    picture: Option<bool>,
     displays_off: bool,
+    home: PathBuf,
+    /// `None` until the profile is read.
+    saver: Option<ScreenSaver>,
+    behind: Behind,
+    /// Those that the owner has chosen, once they are found.
+    photos: Option<Arc<Photos>>,
+    /// Counts on with every photo.
+    photo: usize,
+    /// For how many minutes it has been there.
+    photo_minutes: u32,
+    /// Only the newest timer for the next photo counts.
+    photo_timer: u32,
+    /// How many letters the password has that is being checked. The lights in the windows stay on until it is wrong.
+    checked: usize,
 }
 
 impl LockScreen {
@@ -115,8 +152,16 @@ impl LockScreen {
             asking: None,
             woke: None,
             state: None,
-            picture: false,
+            picture: None,
             displays_off: false,
+            home: start.home,
+            saver: None,
+            behind: Behind::new(cx.sender(), start.tries),
+            photos: None,
+            photo: 0,
+            photo_minutes: 0,
+            photo_timer: 0,
+            checked: 0,
         };
         screen.look_at_the_clock(cx);
         cx.desktop(ToCompositor::Watch {
@@ -125,6 +170,10 @@ impl LockScreen {
         if start.hears_system {
             cx.listen(|tell| sleep::listen(move |sleep| tell.send(Msg::Sleep(sleep))));
             cx.listen(|tell| clock::listen(move || tell.send(Msg::Zone)));
+        }
+        match start.saver {
+            Some(saver) => screen.shows(saver, cx),
+            None => cx.spawn(async { Msg::Saver(chosen().await) }),
         }
         screen
     }
@@ -138,14 +187,120 @@ impl LockScreen {
         }
     }
 
-    /// What lies over the dialog. It is there all the same and takes letters: whoever types the password at once, without
-    /// looking, has typed it.
-    fn over_the_dialog(&self) -> Option<View> {
+    /// The owner wants to see this while nobody is there.
+    fn shows(&mut self, saver: ScreenSaver, cx: &mut Cx<Msg>) {
+        if saver.shows == Scene::Photos {
+            let (saver, home) = (saver.clone(), self.home.clone());
+            let luck = cx.now().timestamp().as_nanosecond() as u64;
+            cx.work(move || Msg::Found(Arc::new(Photos::find(&saver, &home, luck))));
+        }
+        self.saver = Some(saver);
+        self.leave_no_picture(cx);
+    }
+
+    fn scene(&self) -> Scene {
+        // Before anybody knows, it is plain blue with the time. That is no secret and needs nothing.
+        self.saver.as_ref().map_or(Scene::Blue, |saver| saver.shows)
+    }
+
+    /// Without a picture there is nothing to put in front of the dialog. The compositor has to know, because the space bar only
+    /// takes a picture away, and otherwise it is the first letter of a password.
+    fn leave_no_picture(&self, cx: &mut Cx<Msg>) {
+        if self.is_locked() && self.picture == Some(true) && self.scene() == Scene::None {
+            cx.desktop(ToCompositor::LockPicture { shows: false });
+        }
+    }
+
+    fn is_locked(&self) -> bool {
+        !matches!(self.state, None | Some(LockState::Picture))
+    }
+
+    /// Whether the picture lies over the dialog. That is there all the same and takes letters: whoever types the password at once,
+    /// without looking, has typed it.
+    fn covers(&self) -> bool {
         match self.state {
-            // Showing the dialog for a moment, and then the picture, would look like a mistake.
-            None => Some(ground()),
-            Some(LockState::Picture) => Some(scene(WORDS, Scene::Blue, &self.clock)),
-            Some(_) => self.picture.then(|| scene(WORDS, Scene::Blue, &self.clock)),
+            Some(LockState::Picture) => true,
+            _ => self.picture == Some(true) && self.scene() != Scene::None,
+        }
+    }
+
+    /// Letters that light windows.
+    fn letters(&self) -> usize {
+        let typed = self.lock.card.typed().letters();
+        match self.lock.card.is_busy() {
+            true => typed.max(self.checked),
+            false => typed,
+        }
+    }
+
+    /// What this display shows around the dialog, or in front of it. The time goes away where the dialog has it.
+    fn picture(&self, window: &str, covers: bool, has_dialog: bool, cx: &ViewCx) -> View {
+        let shows = self.scene();
+        let what = match shows {
+            Scene::DomaStreet | Scene::Village | Scene::Lighthouse => Some(Picture::Drawn {
+                shows,
+                clock: self.clock.clone(),
+                letters: (!covers).then(|| behind::letters(self.letters())),
+            }),
+            Scene::Photos => {
+                let photos = self.photos.as_ref().filter(|photos| !photos.is_empty());
+                photos.map(|photos| Picture::Photo {
+                    photos: photos.clone(),
+                    number: self.photo,
+                })
+            }
+            Scene::None | Scene::Blue => None,
+        };
+        let (width, height) = cx.window_size();
+        let (width, height) = (cx.px(width).max(1) as u32, cx.px(height).max(1) as u32);
+        let order = what.map(|what| Order {
+            width,
+            height,
+            what,
+        });
+        let shown = order
+            .filter(|_| !cx.is_trial())
+            .and_then(|order| self.behind.get(window, &order));
+        let has_time = !has_dialog && (covers || shows != Scene::None);
+        let id = if covers { "picture" } else { "behind" };
+        let clock = has_time.then_some(&self.clock);
+        scene::cover(WORDS.id(id), shows, shown, clock)
+    }
+
+    /// Whether it is time for another photo, now that another minute has begun.
+    fn count_photo_minute(&mut self) {
+        let next = self.saver.as_ref().map_or(60, |saver| saver.next_photo);
+        self.photo_minutes += 1;
+        if next.is_multiple_of(60) && self.photo_minutes >= next / 60 {
+            self.next_photo();
+        }
+    }
+
+    fn next_photo(&mut self) {
+        // One alone just stays.
+        if self.photos.as_ref().is_some_and(|photos| photos.len() > 1) {
+            self.photo += 1;
+        }
+        self.photo_minutes = 0;
+    }
+
+    /// Photos that don't change together with the clock have a timer, while somebody could see them.
+    fn wait_for_photo(&mut self, cx: &mut Cx<Msg>) {
+        self.photo_timer = self.photo_timer.wrapping_add(1);
+        let several = self.photos.as_ref().is_some_and(|photos| photos.len() > 1);
+        let next = self.saver.as_ref().map_or(60, |saver| saver.next_photo);
+        if several && !self.displays_off && !next.is_multiple_of(60) {
+            let time = Duration::from_secs(next.into());
+            cx.after(time, Msg::NextPhoto(self.photo_timer));
+        }
+    }
+
+    /// Nobody is there any more. Whoever comes next begins with an empty field.
+    fn forget(&mut self, cx: &mut Cx<Msg>) {
+        self.asking = None;
+        if !self.lock.card.is_busy() {
+            let next = self.lock.cancel();
+            self.follow(next, cx);
         }
     }
 
@@ -211,10 +366,21 @@ impl App for LockScreen {
     fn view(&self, window: &str, cx: &ViewCx) -> View {
         // Until a display has got the keyboard, any of them could.
         let has_keyboard = self.active.as_deref().is_none_or(|active| active == window);
-        let over = self.over_the_dialog();
+        // Showing the dialog for a moment, and then the picture, would look like a mistake.
+        let is_unknown = self.state.is_none() || self.is_locked() && self.picture.is_none();
+        let covers = self.covers();
+        let picture = match is_unknown {
+            true => ground(),
+            false => self.picture(window, covers, has_keyboard && !covers, cx),
+        };
+        let (behind, over) = match is_unknown || covers {
+            true => (None, Some(picture)),
+            false => (Some(picture), None),
+        };
         if let Some(about) = self.asking.filter(|_| has_keyboard) {
             let question = power::question(WORDS, about, cx);
-            return cover_with(WORDS, std::iter::once(question).chain(over));
+            let all = behind.into_iter().chain([question]).chain(over);
+            return cover_with(WORDS, all);
         }
         let card = &self.lock.card;
         let layouts = Layouts::of(cx);
@@ -231,7 +397,8 @@ impl App for LockScreen {
             layouts: &layouts,
             more: vec![],
         });
-        cover(WORDS, dialog, over, cx)
+        let dialog = dialog.into_iter().flat_map(|dialog| dialog.view(cx));
+        cover_with(WORDS, behind.into_iter().chain(dialog).chain(over))
     }
 
     fn desktop(&mut self, line: &ToProgram, cx: &mut Cx<Msg>) {
@@ -241,9 +408,14 @@ impl App for LockScreen {
                 picture,
                 displays_off,
             } => {
-                self.picture = *picture;
+                let before = self.picture.replace(*picture);
+                if *picture && before == Some(false) && self.is_locked() {
+                    self.forget(cx);
+                }
+                self.leave_no_picture(cx);
                 if std::mem::replace(&mut self.displays_off, *displays_off) && !displays_off {
                     self.look_at_the_clock(cx);
+                    self.wait_for_photo(cx);
                 }
             }
             _ => {}
@@ -276,9 +448,15 @@ impl App for LockScreen {
             (_, What::Cancel) => {
                 let next = self.lock.cancel();
                 self.follow(next, cx);
+                // Whoever does that is leaving. The picture comes when the compositor says so, which then knows that the next
+                // key takes it away.
+                if self.scene() != Scene::None {
+                    cx.desktop(ToCompositor::LockPicture { shows: true });
+                }
             }
             ("lock.unlock", What::Activate) => {
                 cx.focus(event.window, "lock.password");
+                self.checked = self.lock.card.typed().letters();
                 let next = self.lock.submit();
                 self.follow(next, cx);
             }
@@ -308,8 +486,23 @@ impl App for LockScreen {
             }
             Msg::Minute(minute) if minute == self.minute && !self.displays_off => {
                 self.look_at_the_clock(cx);
+                self.count_photo_minute();
             }
             Msg::Minute(_) => {}
+            Msg::Saver(saver) => self.shows(saver, cx),
+            Msg::Found(photos) => {
+                self.photos = Some(photos);
+                self.wait_for_photo(cx);
+            }
+            Msg::Painted(made) => {
+                self.photo = made.photo.unwrap_or(self.photo);
+                self.behind.painted(made);
+            }
+            Msg::NextPhoto(timer) if timer == self.photo_timer && !self.displays_off => {
+                self.next_photo();
+                self.wait_for_photo(cx);
+            }
+            Msg::NextPhoto(_) => {}
             Msg::Zone => self.look_at_the_clock(cx),
             Msg::Sleep(sleep::Sleep::Coming) => {
                 let next = self.lock.falls_asleep();
@@ -325,6 +518,27 @@ impl App for LockScreen {
                 // Timers stand still during sleep, and the time doesn't.
                 self.look_at_the_clock(cx);
             }
+        }
+    }
+}
+
+/// What the profile says. **Without an answer it is the street,** as on a new computer: the lock never depends on this.
+async fn chosen() -> ScreenSaver {
+    let asked = async {
+        let bus = zbus::Connection::session()
+            .await
+            .map_err(|e| e.to_string())?;
+        let profile = doma_bus::ProfileProxy::new(&bus).await;
+        let setup = profile.map_err(|e| e.to_string())?.setup().await;
+        let setup = setup.map_err(|e| e.to_string())?;
+        serde_json::from_str::<Setup>(&setup).map_err(|e| e.to_string())
+    };
+    let answer = tokio::time::timeout(PROFILE_PATIENCE, asked).await;
+    match answer.unwrap_or_else(|_| Err("no answer".into())) {
+        Ok(setup) => setup.screen_saver,
+        Err(why) => {
+            tracing::warn!("Nobody knows what the lock screen should show: {why}");
+            ScreenSaver::default()
         }
     }
 }
