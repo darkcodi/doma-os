@@ -87,6 +87,7 @@ In this sketch, `(t)` stands for the small clock on the icon of a temporary item
 | `Alt` alone, `F10` | Open the first menu of the window, and go on with the arrow keys |
 | `Super+Up`, `Super+Down` | Maximize, and restore or minimize |
 | `Super+D` | Show the desktop, and bring the windows back |
+| `Super+P` | Change [what several displays show](#several-displays) |
 | `Super` | Open the Start menu |
 | `Super+E` | Open Explorer |
 | `Super+T` | Open a new window of Terminal |
@@ -346,6 +347,24 @@ A change counts for all your [computers](PROFILES.md#several-computers), unless 
 | Users and Passwords | [Your name, your picture and your password](#users-and-passwords) |
 
 Moving a display applies the new layout at once and starts a countdown. Without a confirmation, the previous layout returns, so a layout you can't see is never a trap.
+
+#### Several displays
+
+`Super+P` goes through what shows on the displays that are plugged in, as on Windows. For now it goes to the next one at once, without a window. With a single display it does nothing.
+
+| | With two displays | With more |
+| --- | --- | --- |
+| **Only the first** | The one with the taskbar. On a laptop, that is its own | The same |
+| **Duplicate** | Both show the same | All show the same |
+| **Extend** | Each one is a part of one large desktop. It is like this at first | The same |
+| **Only the second** | The other one | All but the first |
+
+- **It belongs to the displays that are plugged in together,** and comes back with them: the projector at work shows the same as the laptop, and the display at home is a second one.
+- **Nobody is left in the dark.** If the only display that is on is unplugged, the other one goes on by itself. If the second one doesn't work, the first one stays on.
+- **A display that somebody has turned off in Display Properties stays off,** as long as enough others are left.
+- **Duplicate has the size and the scale of the first display.** Another one that can show just as many pixels does, and is as sharp. Otherwise the picture is made larger or smaller, as a whole and with the pointer, and black is where the shape is different.
+- **What shows on two displays is there once.** There is one taskbar and one lock screen, and a picture of the screen or a call has it once.
+- **A closed lid does what it always does:** another display that is on goes on, also as the only one of two that showed the same. With **Only the first** there is none, so it is as if nothing else were plugged in.
 
 #### Users and Passwords
 

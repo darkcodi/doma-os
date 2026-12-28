@@ -131,6 +131,7 @@ A setting that declares no scope can't be exported.
 | What may go at a restart without a warning | `private` | `profile` | `live` |
 | Time zone, and whether the time comes from the internet | `private` | `profile` | `live` |
 | Display layout | `host` | `host` | `live`, with a countdown |
+| [What several displays show](#several-displays) | `host` | `host` | `live` |
 | How long earlier versions and cleared files stay | `private` | `profile` | `live` |
 | Volume, brightness | `host` | `local` | `immediate` |
 | Wi-Fi passwords and other credentials you want on every computer | `private` | `secret` | `rebuild` |
@@ -359,6 +360,18 @@ These are the values that count if the profile says nothing. **All of them belon
 - **`darker`** makes the display darker by about a third when you unplug the computer, and as bright as before when you plug it in. If you have set the brightness yourself meanwhile, yours stays.
 - **At 2%, the computer turns itself off,** whatever you have chosen. The system below Doma does that, and a message says so a few seconds before. So a warning at 1% or 2% never comes.
 - **`lock` always asks for the password,** also if it is turned off otherwise.
+
+## Several displays
+
+`Super+P` writes [what shows](DESIGN.md#several-displays) on the displays that are plugged in together to `hosts/<computer>/hardware.toml`, below the place of each one:
+
+```toml
+[projection]
+"Example Beam 3 + eDP-1" = "duplicate"
+"Example Office 27 2 + eDP-1" = "extend"
+```
+
+The names are the ones of the displays, in any order, with ` + ` between them. The values are `only-first`, `duplicate`, `extend` and `only-second`. Displays that aren't in the list are extended, except for those with `on = false`. A shortcut of your own does the same as `Super+P` with `do = "project"`.
 
 ## Mouse, touchpad and TrackPoint
 
