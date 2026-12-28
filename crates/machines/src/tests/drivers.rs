@@ -4,7 +4,7 @@
 use doma_machines::*;
 
 const PAGE: &str = "/var/lib/page.prn";
-const PRINTER: &str = "printers.printer.Brother_HL-2030";
+const PRINTER: &str = "printers.printer.Brother_HL-2030_series";
 
 pub fn test() {
     machine().start_and_let_it_restart();
@@ -51,7 +51,7 @@ pub fn test() {
         2 * SOON,
     );
     let known = machine().succeed("lpstat -v");
-    assert!(known.contains("Brother_HL-2030"), "{known}");
+    assert!(known.contains("Brother_HL-2030_series"), "{known}");
     shows("printers", id(PRINTER).patience(SOON));
     photo("folder");
 
