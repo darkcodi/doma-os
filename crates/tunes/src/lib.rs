@@ -13,9 +13,9 @@
 //! | A warning | The same twice |
 //! | Something went wrong | Goes down to two notes that don't fit |
 //! | A notification | One light note, with a short one before it |
-//! | A device | A knock and then a note, and the other way round when it goes |
+//! | A device | Two short strokes: up when it comes, down when it goes |
 //! | The battery is low | Three notes down, each later and softer than it should be |
-//! | The Trash | Many small things that fall |
+//! | The Trash | Paper, the same in every set, and never a note |
 //! | The screen | A chord that closes with a latch, or a latch and a chord that opens |
 
 pub mod measure;
@@ -144,9 +144,10 @@ impl Event {
     /// The shortest and the longest that it may be, in seconds.
     pub fn length(self) -> [f32; 2] {
         match self {
-            Event::Start => [2.0, 4.0],
+            Event::Start => [1.5, 4.0],
             Event::Leave => [1.0, 2.0],
             Event::Wrong | Event::BatteryLow => [0.2, 1.3],
+            Event::Trash => [0.5, 1.0],
             _ => [0.1, 0.9],
         }
     }
@@ -155,30 +156,53 @@ impl Event {
 /// Sounds that belong together.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Set {
-    /// Warm bells over soft chords, as an office computer of 2001.
+    /// Warm bells over soft strings, as an office computer of 2001.
     Bells,
-    /// The steel comb of a music box on a shelf at home.
-    MusicBox,
-    /// Knocks on wood and muted strings, for whoever wants hardly anything.
-    Wood,
+    /// An electric piano and strings in a wide room, with a little glass on top.
+    Piano,
+    /// The same tunes on small bells of glass and short plucks, for whom the piano is too much.
+    Glass,
 }
 
 impl Set {
-    pub const ALL: [Set; 3] = [Set::Bells, Set::MusicBox, Set::Wood];
+    pub const ALL: [Set; 3] = [Set::Bells, Set::Piano, Set::Glass];
 
     /// The name of its folder.
     pub fn name(self) -> &'static str {
         match self {
             Set::Bells => "bells",
-            Set::MusicBox => "music-box",
-            Set::Wood => "wood",
+            Set::Piano => "piano",
+            Set::Glass => "glass",
         }
     }
 }
 
-/// Works one out. It takes a few milliseconds and is the same every time.
+/// The ways in which the Trash can be emptied. One of them is in the sets, and the others are there to choose from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Paper {
+    /// A hand crumples a sheet, quickly.
+    Crumple,
+    /// It takes its time, and the ball falls into the basket.
+    Basket,
+    /// Sheets slide out.
+    Slide,
+}
+
+impl Paper {
+    pub const ALL: [Paper; 3] = [Paper::Crumple, Paper::Basket, Paper::Slide];
+}
+
+/// Works one out. It is the same every time, and takes a few milliseconds, or a third of a second with many strings.
 pub fn sound(set: Set, event: Event) -> Sound {
-    let mut sound = sets::play(set, event);
+    level(sets::play(set, event), event)
+}
+
+/// One way to empty the Trash.
+pub fn paper(paper: Paper) -> Sound {
+    level(sets::paper(paper), Event::Trash)
+}
+
+fn level(mut sound: Sound, event: Event) -> Sound {
     let louder = event.loudness() - measure::loudness(&sound);
     sound.louder(10f32.powf(louder / 20.0));
     sound

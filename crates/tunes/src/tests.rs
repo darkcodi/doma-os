@@ -110,12 +110,7 @@ fn chords_are_in_tune() {
     for set in Set::ALL {
         for event in [Event::Start, Event::Leave, Event::Question] {
             let sound = get(set, event);
-            let from = if set == Set::Wood {
-                sound.seconds() * 0.35
-            } else {
-                0.0
-            };
-            for Tone(hertz, _) in Spectrum::new(sound, from, sound.seconds()).tones(0.3) {
+            for Tone(hertz, _) in Spectrum::new(sound, 0.0, sound.seconds()).tones(0.3) {
                 let off = off(hertz);
                 assert!(
                     off.abs() < 12.0,
@@ -143,7 +138,7 @@ fn a_question_and_a_mistake_cannot_be_confused() {
 
 #[test]
 fn a_file_says_what_is_in_it() {
-    let sound = get(Set::Wood, Event::Locked);
+    let sound = get(Set::Glass, Event::Locked);
     let file = wav::bytes(sound);
     let number = |at: usize| u32::from_le_bytes(file[at..at + 4].try_into().unwrap());
     assert_eq!(
@@ -168,5 +163,53 @@ fn no_two_events_of_a_set_sound_the_same() {
                 );
             }
         }
+    }
+}
+
+/// The first strings kept their tone from the first moment to the last, and so they were an organ.
+#[test]
+fn strings_open_and_close() {
+    let mut piece = synth::Piece::new(3.0);
+    piece.strings(&["A4"], 0.0, [1.0, 0.8, 1.2], 0.1);
+    let middle = |from, to| Spectrum::new(&piece.sound, from, to).middle();
+    let [soft, full, gone] = [middle(0.1, 0.4), middle(1.1, 1.7), middle(2.6, 2.9)];
+    assert!(full > soft * 1.2, "opens from {soft} to {full}");
+    assert!(full > gone * 1.2, "closes from {full} to {gone}");
+}
+
+/// Six players who sway don't stay on one line of the spectrum, as a pipe does.
+#[test]
+fn strings_sway_once_they_have_settled() {
+    let mut piece = synth::Piece::new(3.0);
+    piece.strings(&["A4"], 0.0, [0.1, 2.8, 0.1], 0.1);
+    // How much of what is around the third tone is more than 8 Hz away from it.
+    let away = |from, to| {
+        let part = Spectrum::new(&piece.sound, from, to);
+        let between = |low, high| part.below(high) - part.below(low);
+        1.0 - between(1312.0, 1328.0) / between(1270.0, 1370.0)
+    };
+    let [early, late] = [away(0.1, 0.6), away(1.6, 2.1)];
+    assert!(late > early * 1.5, "{early} and then {late}");
+}
+
+/// The first Trash was full of small bells, and the owner expected paper.
+#[test]
+fn the_trash_is_paper_and_never_a_note() {
+    let sounds = Paper::ALL.map(paper);
+    for (which, sound) in Paper::ALL.iter().zip(&sounds) {
+        // In noise no height is alone.
+        let tones = Spectrum::new(sound, 0.0, sound.seconds()).tones(0.3);
+        assert!(tones.len() > 20, "{which:?}: only {} tones", tones.len());
+        assert!(click(sound) < -50.0, "{which:?}: {} dB", click(sound));
+        assert!(end(sound) < -50.0, "{which:?}: ends with {}", end(sound));
+        assert!((0.5..=1.0).contains(&sound.seconds()), "{which:?}");
+        assert!(sound.peak() < 0.5, "{which:?}: {}", sound.peak());
+    }
+    for set in Set::ALL {
+        assert_eq!(get(set, Event::Trash), &sounds[1], "{set:?}");
+    }
+    let [one, two, three] = sounds.each_ref().map(picture);
+    for alike in [alike(&one, &two), alike(&one, &three), alike(&two, &three)] {
+        assert!(alike < 0.8, "{alike}");
     }
 }

@@ -38,36 +38,54 @@ impl Body {
         }
     }
 
-    /// A tooth of a steel comb, held at one end. Such a thing swings 6.27 and 17.5 times as fast, too.
-    pub fn tooth() -> Body {
+    /// An electric piano: a small hammer on a thin rod beside a bar that sings with it. Round, with a little glass in the stroke.
+    pub fn piano() -> Body {
         Body {
             swings: vec![
-                Swing(1.0, 1.0, 1.5),
-                Swing(2.0, 0.10, 0.6),
-                Swing(3.0, 0.05, 0.35),
-                Swing(6.27, 0.16, 0.16),
-                Swing(17.5, 0.02, 0.04),
+                Swing(1.0, 1.0, 2.4),
+                Swing(2.0, 0.34, 1.3),
+                Swing(3.0, 0.13, 0.7),
+                Swing(4.0, 0.07, 0.45),
+                Swing(5.0, 0.03, 0.3),
+                Swing(7.02, 0.06, 0.16),
+                Swing(13.9, 0.03, 0.06),
             ],
-            attack: 0.002,
-            tick: (0.10, 4200.0),
-            apart: 1.0,
+            attack: 0.004,
+            tick: (0.03, 1500.0),
+            apart: 4.0,
         }
     }
 
-    /// A string of gut, plucked at a fifth of its length.
-    pub fn string(seconds: f32) -> Body {
+    /// A small bell of glass: one clear tone, and high ones that are gone at once.
+    pub fn glass() -> Body {
+        Body {
+            swings: vec![
+                Swing(1.0, 1.0, 1.7),
+                Swing(2.0, 0.12, 0.9),
+                Swing(3.01, 0.12, 0.6),
+                Swing(5.41, 0.15, 0.3),
+                Swing(8.9, 0.05, 0.12),
+            ],
+            attack: 0.003,
+            tick: (0.02, 4000.0),
+            apart: 3.0,
+        }
+    }
+
+    /// A thin string, plucked near its end, which makes it bright.
+    pub fn pluck(seconds: f32) -> Body {
         let swing = |n: u16| {
             let n = f32::from(n);
-            // Thick strings are a little too high in their upper tones.
-            let high = n * (1.0 + 0.0002 * n * n);
-            let strength = (n * PI / 5.0).sin().abs() / n.powf(1.35);
-            Swing(high, strength, seconds / (1.0 + 0.12 * n * n))
+            // Strings are a little too high in their upper tones.
+            let high = n * (1.0 + 0.0001 * n * n);
+            let strength = (n * PI / 7.0).sin().abs() / (PI / 7.0).sin() / n.powf(1.6);
+            Swing(high, strength, seconds / (1.0 + 0.08 * n * n))
         };
         Body {
-            swings: (1..=14).map(swing).collect(),
+            swings: (1..=16).map(swing).collect(),
             attack: 0.002,
-            tick: (0.05, 2200.0),
-            apart: 1.5,
+            tick: (0.04, 2600.0),
+            apart: 2.0,
         }
     }
 
@@ -212,51 +230,103 @@ impl Piece {
         self.rustle(stroke.at, 0.006, [high, high], tick, stroke.place);
     }
 
-    /// Noise around a height that moves, as of paper or of air.
-    pub fn rustle(&mut self, at: f32, seconds: f32, hertz: [f32; 2], strength: f32, place: f32) {
+    /// Noise around a height that moves, without what is above `top`, or each stroke would click. `loud` says how strong it is at
+    /// each moment.
+    fn noise(
+        &mut self,
+        at: f32,
+        seconds: f32,
+        hertz: [f32; 2],
+        top: f64,
+        place: f32,
+        loud: impl Fn(f32) -> f32,
+    ) {
         let angle = (place.clamp(-1.0, 1.0) + 1.0) * PI / 4.0;
         let mut noise: Vec<f32> = (0..samples(seconds))
             .map(|_| self.dice() * 2.0 - 1.0)
             .collect();
-        // Without what is far above it, or each stroke would click.
         for _ in 0..3 {
-            noise = Filter::below(5000.0).all(&noise);
+            noise = Filter::below(top).all(&noise);
         }
         for (side, share) in [angle.cos(), angle.sin()].into_iter().enumerate() {
             let (mut low, mut band) = (0.0f32, 0.0f32);
             let mut noise = noise.iter();
             self.add(side, at, seconds, |t| {
-                let part = t / seconds;
-                let now = hertz[0] * (hertz[1] / hertz[0]).powf(part);
+                let now = hertz[0] * (hertz[1] / hertz[0]).powf(t / seconds);
                 // Chamberlin's filter, which lets through what is around `now`.
                 let step = 2.0 * (PI * now / RATE as f32).sin();
                 low += step * band;
                 let high = noise.next().copied().unwrap_or(0.0) - low - 0.9 * band;
                 band += step * high;
-                let shape = ease(part / 0.2) * ease((1.0 - part) / 0.8);
-                band * shape * strength * share
+                band * loud(t) * share
             });
         }
     }
 
-    /// A chord of strings that comes and goes slowly.
-    pub fn pad(&mut self, notes: &[&str], at: f32, [come, stay, go]: [f32; 3], strength: f32) {
-        for (i, name) in notes.iter().enumerate() {
-            for side in 0..2 {
-                for n in 1..=7u8 {
-                    // Each side has two players, and nobody is exactly in tune.
-                    for (cents, phase) in [(-5.0, 0.3), (4.0, 2.1)] {
-                        let cents = cents + side as f32 * 2.0 + i as f32 * 0.7;
+    /// Something soft that brushes past.
+    pub fn rustle(&mut self, at: f32, seconds: f32, hertz: [f32; 2], strength: f32, place: f32) {
+        self.noise(at, seconds, hertz, 5000.0, place, |t| {
+            let part = t / seconds;
+            strength * ease(part / 0.2) * ease((1.0 - part) / 0.8)
+        });
+    }
+
+    /// A hand closes around a sheet of paper: tiny cracks, few of them loud, close together in the middle and rare at both ends.
+    pub fn crumple(&mut self, at: f32, seconds: f32, cracks: u8, strength: f32) {
+        self.rustle(at, seconds, [2400.0, 3600.0], strength * 0.06, 0.0);
+        for _ in 0..cracks {
+            let when = at + seconds * (self.dice() + self.dice() + self.dice()) / 3.0;
+            let loud = strength * (0.15 + 0.85 * self.dice().powi(3));
+            let high = 1800.0 * 3.4f32.powf(self.dice());
+            let long = 0.005 + 0.022 * self.dice();
+            let place = self.dice() - 0.5;
+            self.noise(when, long, [high, high * 0.8], 8500.0, place, |t| {
+                loud * ease(t / 0.0008) * (-5.0 * t / long).exp() * ease((long - t) / 0.002)
+            });
+        }
+    }
+
+    /// A sheet that slides over another one, and trembles a little.
+    pub fn slide(&mut self, at: f32, seconds: f32, hertz: [f32; 2], strength: f32, place: f32) {
+        self.noise(at, seconds, hertz, 7000.0, place, |t| {
+            let part = t / seconds;
+            let trembles = 0.75 + 0.25 * (TAU * 27.0 * t + 3.0 * (TAU * 6.0 * t).sin()).sin();
+            strength * trembles * ease(part / 0.4) * ease((1.0 - part) / 0.6)
+        });
+    }
+
+    /// A chord of strings that swells and fades: how many seconds it comes, stays and goes.
+    ///
+    /// A steady tone is the pipe of an organ. So six players share each note, three on each side. None of them begins at the same
+    /// moment or is exactly in tune, each lets the tone sway once it has settled, and the bows press harder in the middle: there
+    /// it isn't only louder, but brighter, too.
+    pub fn strings(&mut self, notes: &[&str], at: f32, [come, stay, go]: [f32; 3], strength: f32) {
+        for name in notes {
+            for (player, cents) in [-7.0, 6.5, 4.0, -4.5, -0.5, 1.0].into_iter().enumerate() {
+                let hertz = note(name) * 2f32.powf((cents + 2.0 * self.dice() - 1.0) / 1200.0);
+                let late = 0.07 * self.dice();
+                let whole = come + stay + go - late;
+                let sways = 4.6 + 1.2 * self.dice();
+                // Up to a tenth of a semitone to each side.
+                let sway = 0.004 + 0.002 * self.dice();
+                // Added up in f64, or the rounding would hiss.
+                let mut turn = f64::from(self.dice());
+                self.add(player % 2, at + late, whole, |t| {
+                    let shape = ease(t / come) * ease((whole - t) / go);
+                    let settled = ease((t - 0.45) / 0.9);
+                    let off = sway * settled * (TAU * sways * t).sin();
+                    turn = (turn + f64::from(hertz * (1.0 + off)) / f64::from(RATE)).fract();
+                    let (sin, cos) = (TAU * turn as f32).sin_cos();
+                    let open = 450.0 * 5f32.powf(shape);
+                    let (mut s, mut c, mut all) = (sin, cos, 0.0);
+                    for n in 1..=12u8 {
                         let n = f32::from(n);
-                        let hertz = note(name) * n * 2f32.powf(cents / 1200.0);
-                        let loud = strength / n.powf(1.9);
-                        let phase = phase * (n + i as f32) + side as f32;
-                        self.add(side, at, come + stay + go, |t| {
-                            let shape = ease(t / come) * ease((come + stay + go - t) / go);
-                            loud * shape * (TAU * hertz * t + phase).sin()
-                        });
+                        let above = (n * hertz / open).powi(2);
+                        all += s / n / (1.0 + above * above).sqrt();
+                        (s, c) = (s * cos + c * sin, c * cos - s * sin);
                     }
-                }
+                    0.7 * strength * shape * all
+                });
             }
         }
     }
