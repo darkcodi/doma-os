@@ -14,6 +14,7 @@
 //! | `alive.rs` | A lock screen that hangs |
 //! | `lines.rs` | `desktop.sock`: windows, `Super`, shortcuts, menus, tokens |
 //! | `early.rs` | Letters that are typed before Search is there |
+//! | `sights.rs` | What somebody sees of each window |
 //! | `displays.rs` | Layouts in the words of the profile. Trying one is in [`crate::backend`] |
 //! | `saved.rs` | Windows and places that outlive the compositor |
 //!
@@ -32,6 +33,7 @@ mod lines;
 mod lock;
 mod nobody;
 mod saved;
+mod sights;
 
 use std::path::Path;
 
@@ -60,6 +62,7 @@ pub struct Desktop {
     lines: lines::Lines,
     saved: saved::Saved,
     early: early::Early,
+    sights: sights::Sights,
 }
 
 impl Desktop {
@@ -91,6 +94,7 @@ pub(crate) fn start(state: &mut State, options: &Options) -> Result<(), StartErr
         lines: lines::Lines::new(),
         saved: saved::Saved::default(),
         early: early::Early::default(),
+        sights: sights::Sights::default(),
     };
     state.tell_layouts();
     state.start_counting();
@@ -146,6 +150,7 @@ pub(crate) fn settled(state: &mut State) {
     state.read_lines();
     state.settle_nobody();
     state.tell_news();
+    state.tell_sights();
     state.settle_saved();
 }
 

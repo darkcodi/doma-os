@@ -6,6 +6,7 @@ use std::{
     time::Duration,
 };
 
+use doma_desktop::ToCompositor;
 use doma_terminal::{APP, Ask, Order, Terminal, Wish};
 use doma_toolkit::{Cursor, Harness, Input, Mods, MouseButton};
 use tempfile::TempDir;
@@ -734,4 +735,27 @@ fn each_tab_asks_for_a_group_of_its_own() {
     let stat = std::fs::read_to_string(format!("/proc/{second}/stat")).unwrap();
     let parent = stat.rsplit_once(')').unwrap().1.split(' ').nth(2).unwrap();
     assert_eq!(parent, std::process::id().to_string());
+}
+
+/// So that what runs in the tab that somebody sees goes before the others.
+#[test]
+fn the_desktop_hears_which_tab_shows() {
+    let mut desk = desk();
+    desk.app.press("Ctrl+Shift+T");
+    let shows = |desk: &mut Desk| {
+        let lines = std::mem::take(&mut desk.app.told_desktop).into_iter();
+        let shows = lines.filter_map(|line| match line {
+            ToCompositor::Runs { pid, .. } => pid,
+            _ => None,
+        });
+        shows.last()
+    };
+    let groups = desk.groups.lock().unwrap().clone();
+    assert_eq!(shows(&mut desk), Some(groups[1]));
+    desk.app.press("Ctrl+Tab");
+    assert_eq!(shows(&mut desk), Some(groups[0]));
+    // Another desktop has replaced this one, and its window is there again.
+    desk.app.leave_window("main");
+    desk.app.activate_window("main");
+    assert_eq!(shows(&mut desk), Some(groups[0]));
 }

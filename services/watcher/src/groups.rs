@@ -30,13 +30,19 @@ pub enum Priority {
     Low,
     /// As before.
     Usual,
+    /// So much more or less than the usual [`USUAL`].
+    Weight(u64),
 }
+
+/// What the kernel gives a group without a weight of its own.
+pub const USUAL: u64 = 100;
 
 pub async fn set(bus: &Connection, unit: &str, priority: Priority) -> zbus::Result<()> {
     // `CGROUP_WEIGHT_IDLE`, and `CGROUP_WEIGHT_INVALID` for none of its own.
     let weight = match priority {
         Priority::Low => 0,
         Priority::Usual => u64::MAX,
+        Priority::Weight(weight) => weight,
     };
     let set = async {
         let systemd = UserManagerProxy::new(bus).await?;
@@ -89,13 +95,18 @@ fn processes_in(folder: &Path, found: &mut Vec<i32>) {
 fn units(place: &Path) -> Vec<(String, PathBuf)> {
     let mut found = Vec::new();
     for (name, folder) in folders(place) {
-        match name.ends_with(".scope") || name.ends_with(".service") {
+        match is_unit(&name) {
             true if is_ours(&name) => {}
             true => found.push((name, folder)),
             false => found.extend(units(&folder)),
         }
     }
     found
+}
+
+/// Whether programs are in there, and not only other groups.
+fn is_unit(name: &str) -> bool {
+    name.ends_with(".scope") || name.ends_with(".service")
 }
 
 fn folders(folder: &Path) -> impl Iterator<Item = (String, PathBuf)> {
@@ -117,13 +128,72 @@ pub fn is_low(place: &Path, unit: &str) -> Option<bool> {
     Some(idle.trim() == "1")
 }
 
-/// Whether nobody has given this unit a priority of its own, in its file for example. Only then "as before" means the usual one.
+/// Whether nobody has given this unit a priority of its own, in its file for example. Only then "as before" means what Doma gives it.
 pub fn is_usual(place: &Path, unit: &str) -> bool {
     let found = units(place).into_iter().find(|(name, _)| name == unit);
     found.is_some_and(|(_, folder)| {
-        let read = |name| fs::read_to_string(folder.join(name)).unwrap_or_default();
-        read("cpu.idle").trim() == "0" && read("cpu.weight").trim() == "100"
+        weight(&folder).is_some_and(|weight| weight == USUAL || crate::first::is_ours(weight))
     })
+}
+
+/// What a group gets of the processors compared with its neighbors. `None` if everything else goes first, or if it has gone. As long
+/// as nobody has given any of them a weight, the kernel has none to show.
+pub fn weight(folder: &Path) -> Option<u64> {
+    let read = |name| fs::read_to_string(folder.join(name));
+    if read("cpu.idle").is_ok_and(|idle| idle.trim() == "1") {
+        return None;
+    }
+    match read("cpu.weight") {
+        Ok(weight) => weight.trim().parse().ok(),
+        Err(_) => folder.is_dir().then_some(USUAL),
+    }
+}
+
+/// The groups that lead to this process, from the one next to other apps down to the unit that it is in. Empty for what is no app,
+/// such as the parts of the desktop.
+pub fn way_to(proc: &Path, place: &Path, pid: u32) -> Vec<(String, PathBuf)> {
+    let group = i32::try_from(pid)
+        .ok()
+        .and_then(|pid| doma_processes::group(proc, pid));
+    let whole = group.map(|group| Path::new("/sys/fs/cgroup").join(group.trim_start_matches('/')));
+    let Some(rest) = whole
+        .as_deref()
+        .and_then(|whole| whole.strip_prefix(place).ok())
+    else {
+        return Vec::new();
+    };
+    let mut folder = place.to_owned();
+    let mut way = Vec::new();
+    for part in rest {
+        folder.push(part);
+        let name = part.to_string_lossy().into_owned();
+        let is_last = is_unit(&name);
+        way.push((name, folder.clone()));
+        if is_last {
+            return way;
+        }
+    }
+    Vec::new()
+}
+
+/// Every group next to or below those of apps that can have a weight, with those of Doma.
+pub fn all(place: &Path) -> Vec<(String, PathBuf)> {
+    let mut found = Vec::new();
+    for (name, folder) in folders(place) {
+        if !is_unit(&name) {
+            found.extend(all(&folder));
+        }
+        found.push((name, folder));
+    }
+    found
+}
+
+/// Whether an app has a program that plays or records sound.
+pub fn plays_sound(proc: &Path, folder: &Path) -> bool {
+    let mut pids = Vec::new();
+    processes_in(folder, &mut pids);
+    let mut pids = pids.into_iter();
+    pids.any(|pid| doma_processes::plays_sound(proc, pid))
 }
 
 /// Apps of the session manager's that have a low priority. Nobody but the watcher does that to them.
@@ -155,9 +225,12 @@ pub fn held(place: &Path) -> Vec<(String, u64)> {
     all.map(|(unit, folder)| (unit, of(&folder))).collect()
 }
 
-/// A service of Doma's own, which the session manager looks after.
+/// A service of Doma's own, which the session manager looks after, or Terminal, or what was started in it.
 fn is_ours(unit: &str) -> bool {
-    unit.starts_with("doma-") || unit.contains("os.doma.")
+    ["doma-", "app-doma-terminal-"]
+        .iter()
+        .any(|own| unit.starts_with(own))
+        || unit.contains("os.doma.")
 }
 
 /// The app that a unit is for, by the ways in which desktops name them: `app-doma-firefox-4123.scope`,

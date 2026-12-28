@@ -23,7 +23,7 @@
 //! ```
 
 use crate::{
-    Clicks, Command, Commands, LockState, Refusal, Screen, Server, ServerEvent, ToCompositor,
+    Clicks, Command, Commands, LockState, Refusal, Screen, Seen, Server, ServerEvent, ToCompositor,
     ToProgram, Token, Topic, VERSION, WindowAction, code,
 };
 use crate::{Mode, ProgramId};
@@ -233,6 +233,13 @@ impl Fake {
         self.inner.lock().set_window(window);
     }
 
+    /// Says how much somebody sees of each window. It has nothing to do with [`Fake::windows`], and nobody sees any at first.
+    pub fn set_seen(&self, seen: Vec<Seen>) {
+        let mut state = self.inner.lock();
+        state.seen = seen.clone();
+        state.tell(Topic::Seen, &ToProgram::Seen { list: seen });
+    }
+
     pub fn close_window(&self, id: u64) {
         self.inner.lock().close_window(id);
     }
@@ -336,6 +343,7 @@ struct State {
     programs: BTreeMap<ProgramId, Program>,
     watchers: BTreeMap<ProgramId, BTreeSet<Topic>>,
     windows: Vec<Window>,
+    seen: Vec<Seen>,
     lock: LockState,
     /// The keyboard layouts, and the one in use.
     layouts: (Vec<String>, u32),
@@ -359,6 +367,7 @@ impl State {
         };
         State {
             server,
+            seen: Vec::new(),
             programs: BTreeMap::new(),
             watchers: BTreeMap::new(),
             windows: vec![
@@ -430,7 +439,7 @@ impl State {
             ToCompositor::Watch { what } => self.watch(id, what),
             ToCompositor::Window { id, action } => self.act(id, action),
             // Its three windows belong to nobody who could send this.
-            ToCompositor::OwnWindow { .. } => {}
+            ToCompositor::OwnWindow { .. } | ToCompositor::Runs { .. } => {}
             ToCompositor::ToggleDesktop => self.toggle_desktop(),
             ToCompositor::Commands {
                 request,
@@ -547,6 +556,9 @@ impl State {
                 },
                 Topic::Clicks => ToProgram::Clicks(Clicks::default()),
                 Topic::FullScreen => ToProgram::FullScreen { on: false },
+                Topic::Seen => ToProgram::Seen {
+                    list: self.seen.clone(),
+                },
                 Topic::Super | Topic::Shortcuts | Topic::Unknown => continue,
             };
             self.server.send(id, &line);

@@ -2182,6 +2182,7 @@ version = "0.2.1"
 dependencies = [
  "alacritty_terminal",
  "doma-bus",
+ "doma-desktop",
  "doma-toolkit",
  "libc",
  "memchr",

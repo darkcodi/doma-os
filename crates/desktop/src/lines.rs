@@ -43,6 +43,13 @@ pub enum ToCompositor {
         #[serde(flatten)]
         action: WindowAction,
     },
+    /// What a window of the program that sends this shows is the work of another process: the shell in the tab that is in front in
+    /// Terminal. For [`Topic::Seen`]. Without `pid`, it is the program itself again.
+    Runs {
+        window: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pid: Option<u32>,
+    },
     /// Opens the menu of a window at the pointer: Restore, Move, Size, Minimize, Maximize and Close. For the taskbar, whose
     /// buttons have the same menu as the titles.
     WindowMenu { id: u64 },
@@ -189,6 +196,7 @@ impl ToCompositor {
             | ToCompositor::Watch { .. }
             | ToCompositor::Window { .. }
             | ToCompositor::OwnWindow { .. }
+            | ToCompositor::Runs { .. }
             | ToCompositor::AskForAnswer { .. }
             | ToCompositor::WindowMenu { .. }
             | ToCompositor::ToggleDesktop
@@ -306,6 +314,11 @@ pub enum ToProgram {
     WindowClosed {
         id: u64,
     },
+    /// To those who watch [`Topic::Seen`]: how much somebody sees of every window. On `watch`, and all of it on every change. While
+    /// a window is being dragged, nothing comes.
+    Seen {
+        list: Vec<Seen>,
+    },
     /// Somebody wants to close a window whose app doesn't answer. To those who watch [`Topic::Windows`], so that one of them can
     /// ask whether to end the app.
     WantsEnd {
@@ -404,6 +417,7 @@ impl ToProgram {
             | ToProgram::WindowChanged { .. }
             | ToProgram::WindowClosed { .. }
             | ToProgram::WantsEnd { .. }
+            | ToProgram::Seen { .. }
             | ToProgram::Super
             | ToProgram::FullScreen { .. }
             | ToProgram::Shortcut { .. }
@@ -584,8 +598,41 @@ pub enum Topic {
     FullScreen,
     /// The layouts of the keyboard. For the taskbar.
     Keyboard,
+    /// Who shows something, and who has the keyboard. For the watcher, which lets them go first.
+    Seen,
     #[serde(other, skip_serializing)]
     Unknown,
+}
+
+/// How much somebody sees of a window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Sight {
+    /// It is the one that somebody works in.
+    Front,
+    /// A part of it at least.
+    Part,
+    /// Nothing: it is minimized, others cover all of it, the screen is locked, or the displays are off.
+    ///
+    /// Also what a newer compositor says and nobody knows here.
+    #[default]
+    #[serde(other)]
+    Hidden,
+}
+
+/// A window in [`ToProgram::Seen`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct Seen {
+    /// As in [`Window::app`].
+    pub app: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pid: Option<u32>,
+    #[serde(default)]
+    pub sight: Sight,
+    /// See [`ToCompositor::Runs`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runs: Option<u32>,
 }
 
 /// What to do to a window.

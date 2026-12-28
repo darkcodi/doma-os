@@ -273,6 +273,7 @@ impl State {
         if !std::mem::take(&mut self.layout_changed) {
             return;
         }
+        self.sights_may_differ();
         if self
             .focused_layer
             .as_ref()

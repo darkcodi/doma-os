@@ -395,6 +395,10 @@ impl State {
                     self.act_on(own.id, action);
                 }
             }
+            ToCompositor::Runs { window, pid } => {
+                let own = lines.programs[&id].pid;
+                self.runs(own, window, pid);
+            }
             ToCompositor::AskForAnswer { id } => self.ask_for_answer(WindowId(id)),
             ToCompositor::WindowMenu { id } => {
                 self.leave_taskbar();
@@ -606,6 +610,7 @@ impl State {
                 }),
                 Topic::Away => Some(self.describe_nobody()),
                 Topic::Displays => Some(self.describe_displays()),
+                Topic::Seen => Some(self.first_sights()),
                 Topic::Shortcuts | Topic::Lid | Topic::FullScreen
                     if !self.desktop.lines.is_session(id) =>
                 {
@@ -675,6 +680,7 @@ impl State {
 
     pub(super) fn news(&mut self) {
         self.desktop.lines.news = true;
+        self.sights_may_differ();
     }
 
     /// Somebody wants to close a window whose app doesn't answer. The taskbar asks whether to end it.

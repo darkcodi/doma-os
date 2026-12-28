@@ -27,8 +27,8 @@ use doma_compositor::{
     wm::{Frames, WindowId},
 };
 use doma_desktop::{
-    Client, ClientEvent, Command as MenuLine, Commands, LockState, Refusal, Shortcut, ToCompositor,
-    ToProgram, Topic, WindowAction, code,
+    Client, ClientEvent, Command as MenuLine, Commands, LockState, Refusal, Shortcut, Sight,
+    ToCompositor, ToProgram, Topic, WindowAction, code,
 };
 use doma_screens::protocol::Window;
 use rustix::{
@@ -1135,6 +1135,25 @@ mod nobody {
         assert_eq!(last_state(&mut desk), Locked);
         session.input(motion(60.0, 60.0));
         assert!(covered(&session));
+    }
+
+    #[test]
+    fn nobody_sees_a_window_while_the_displays_are_off() {
+        let (session, _app, mut desk) = alone([0, 0, 15, 0]);
+        desk.watch(&[Topic::Seen]);
+        let mut is_seen = || {
+            desk.sync();
+            let mut lines = desk.lines.iter().rev();
+            lines.find_map(|line| match line {
+                ToProgram::Seen { list } => Some(list.iter().any(|it| it.sight != Sight::Hidden)),
+                _ => None,
+            })
+        };
+        assert_eq!(is_seen(), Some(true));
+        pass(&session, 15);
+        assert_eq!(is_seen(), Some(false));
+        session.input(motion(60.0, 60.0));
+        assert_eq!(is_seen(), Some(true));
     }
 
     /// What those who watch were told about the picture since the last time.
@@ -2995,6 +3014,95 @@ mod lines {
         assert!(!app.saw(&Seen::CloseWindow("Home".into())));
     }
 
+    /// What was said last about these windows.
+    fn sights<const N: usize>(desk: &mut Desk, names: [&str; N]) -> [Sight; N] {
+        desk.sync();
+        let list = desk.lines.iter().rev().find_map(|line| match line {
+            ToProgram::Seen { list } => Some(list.clone()),
+            _ => None,
+        });
+        let list = list.expect("a list");
+        names.map(|name| list.iter().find(|seen| seen.app == name).unwrap().sight)
+    }
+
+    #[test]
+    fn the_watcher_hears_which_windows_somebody_sees() {
+        use Sight::{Front, Hidden, Part as Seen};
+        let session = start(&["800x600"]);
+        let mut apps = ["editor", "video", "mail"].map(|name| {
+            let mut app = session.app();
+            app.window(name, (300, 200), RED);
+            app.toplevel(name).set_app_id(name.into());
+            app.roundtrip();
+            app
+        });
+        session.put("editor", 0, 40);
+        session.put("video", 400, 40);
+        session.put("mail", 0, 300);
+        let mut watcher = Desk::of(&session, "watcher");
+        watcher.watch(&[Topic::Seen]);
+        let names = ["editor", "video", "mail"];
+        assert_eq!(sights(&mut watcher, names), [Seen, Seen, Front]);
+
+        // Exactly over the video. It isn't opaque, so far as anybody knows.
+        session.put("mail", 400, 40);
+        assert_eq!(sights(&mut watcher, names), [Seen, Seen, Front]);
+        let surface = apps[2].surface("mail").clone();
+        apps[2].opaque(&surface, (300, 200));
+        apps[2].paint("mail", GREEN);
+        apps[2].roundtrip();
+        session.put("mail", 401, 40);
+        assert_eq!(sights(&mut watcher, names), [Seen, Seen, Front]);
+        session.put("mail", 400, 40);
+        assert_eq!(sights(&mut watcher, names), [Seen, Hidden, Front]);
+
+        // A new title or picture is no news.
+        watcher.take();
+        apps[0].toplevel("editor").set_title("letter.txt".into());
+        apps[0].paint("editor", GREEN);
+        apps[0].roundtrip();
+        watcher.sync();
+        let news = watcher.take();
+        assert!(
+            !news
+                .iter()
+                .any(|line| matches!(line, ToProgram::Seen { .. })),
+            "{news:?}"
+        );
+
+        let id = session.window("mail");
+        session.call(move |state| state.minimize_window(id));
+        let [editor, video, mail] = sights(&mut watcher, names);
+        assert_eq!(mail, Hidden);
+        assert!(matches!((editor, video), (Seen, Front) | (Front, Seen)));
+        session.call(|state| state.cover());
+        assert_eq!(sights(&mut watcher, names), [Hidden; 3]);
+        session.call(|state| state.uncover());
+        assert_eq!(sights(&mut watcher, names), [editor, video, Hidden]);
+    }
+
+    #[test]
+    fn terminal_says_which_shell_its_window_shows() {
+        let session = start(&["800x600"]);
+        let (_app, mut files) = files(&session);
+        let mut watcher = Desk::of(&session, "watcher");
+        watcher.watch(&[Topic::Seen]);
+        let mut runs = |pid: Option<u32>, window: &str| {
+            let window = window.into();
+            files.client.send(&ToCompositor::Runs { window, pid });
+            files.sync();
+            watcher.sync();
+            let lines = watcher.lines.iter().rev();
+            let mut lists = lines.filter_map(|line| match line {
+                ToProgram::Seen { list } => Some(list),
+                _ => None,
+            });
+            lists.next().unwrap()[0].runs
+        };
+        assert_eq!(runs(Some(4711), "~"), Some(4711));
+        assert_eq!(runs(Some(12), "a window that isn't there"), Some(4711));
+        assert_eq!(runs(None, "~"), None);
+    }
     #[test]
     fn a_frame_can_be_wished_for_before_or_after_the_window_opens() {
         let session = start(&["800x600"]);

@@ -18,7 +18,8 @@ use tokio::sync::{mpsc, oneshot};
 use zbus::Connection;
 use zbus::object_server::SignalEmitter;
 
-use crate::groups::{self, Priority};
+use crate::first::First;
+use crate::groups::{self, Priority, USUAL};
 use crate::judge::{self, Case, Look, Verdict, Window};
 use crate::state::{State, did};
 use crate::timers::{Alarms, Shortage, Starts, Timer};
@@ -149,6 +150,8 @@ pub struct Watcher {
     owed: HashMap<String, Instant>,
     /// Balloons that are open.
     balloons: BTreeSet<u32>,
+    /// Which apps go before others, because somebody sees them.
+    first: First,
 }
 
 /// Runs until `end`. Every priority is as before then.
@@ -173,8 +176,12 @@ pub async fn run(pace: Pace, end: impl Future<Output = ()>) -> zbus::Result<()> 
         reminded: None,
         owed: HashMap::new(),
         balloons: BTreeSet::new(),
+        first: First::default(),
     };
     watcher.put_back_what_was_left().await;
+    if watcher.place.is_some() {
+        watcher.first.connect();
+    }
     let mut alarms = Alarms::new()?;
     let (mut starts, mut shortage) = (None, None);
     // Whether the kernel tells such things here. Older ones don't.
@@ -217,12 +224,15 @@ pub async fn run(pace: Pace, end: impl Future<Output = ()>) -> zbus::Result<()> 
                 watcher.memory_is_short().await;
             }
             () = readable(&watcher.desktop) => watcher.hear_desktop().await,
+            () = watcher.first.readable() => watcher.first.hear(),
             Some(wish) = wishes.recv() => watcher.do_wish(wish).await,
             Some(Ok(click)) = clicks.next() => watcher.clicked(&click).await,
             () = sleep => watcher.look_again().await,
         }
     }
     watcher.put_all_back(Deed::BackAtEnd).await;
+    watcher.first.end();
+    watcher.put_in_order().await;
     // The next one does what is left, but that may be after the next sign-in.
     if !watcher.owed.is_empty() {
         tokio::time::sleep(AGAIN).await;
@@ -269,6 +279,7 @@ impl Watcher {
         let suspects = self.suspects.values().map(|suspect| suspect.next);
         let owed = self.owed.values().copied();
         let others = self.settle.into_iter().chain(self.reminded).chain(owed);
+        let others = others.chain(self.first.due);
         suspects.chain(others).min()
     }
 
@@ -464,6 +475,9 @@ impl Watcher {
         }
         self.reminded = self.reminded.filter(|at| *at > now);
         self.pay().await;
+        if self.first.is_due() {
+            self.put_in_order().await;
+        }
         let due = self
             .suspects
             .iter()
@@ -638,6 +652,23 @@ impl Watcher {
         set.is_ok()
     }
 
+    /// Gives each app its place in the line, by what somebody sees of it.
+    async fn put_in_order(&mut self) {
+        let Some(place) = &self.place else { return };
+        let is_low = |unit: &str| {
+            self.owed.contains_key(unit) || self.state.low.iter().any(|low| low == unit)
+        };
+        let changes = self.first.changes(self.reader.proc(), place, is_low);
+        for change in changes {
+            let (unit, weight) = (&change.unit, change.weight);
+            tracing::debug!("{unit} gets the weight {weight}");
+            if let Err(e) = groups::set(&self.bus, unit, as_before(weight)).await {
+                // Usually because the app has just ended.
+                tracing::debug!("{unit} keeps its weight: {e}");
+            }
+        }
+    }
+
     /// Gives a unit its priority back, unless somebody else in it is stuck.
     async fn raise(&mut self, unit: &str) {
         let others = self.suspects.values();
@@ -659,7 +690,8 @@ impl Watcher {
         let now = Instant::now();
         let due = self.owed.iter().filter(|(_, at)| **at <= now);
         for unit in due.map(|(unit, _)| unit.clone()).collect::<Vec<_>>() {
-            if let Err(e) = groups::set(&self.bus, &unit, Priority::Usual).await {
+            let priority = as_before(self.first.weight(&unit).unwrap_or(USUAL));
+            if let Err(e) = groups::set(&self.bus, &unit, priority).await {
                 // Usually because the app has ended, and its unit with it.
                 tracing::debug!("{unit} can't get its priority back: {e}");
             }
@@ -901,6 +933,14 @@ impl Watcher {
             }
             _ => {}
         }
+    }
+}
+
+/// The priority of an app that isn't stuck.
+fn as_before(weight: u64) -> Priority {
+    match weight {
+        USUAL => Priority::Usual,
+        weight => Priority::Weight(weight),
     }
 }
 
