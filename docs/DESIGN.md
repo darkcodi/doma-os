@@ -69,14 +69,16 @@ In this sketch, `(t)` stands for the small clock on the icon of a temporary item
 
 ## Windows
 
-**Every window stands alone.** It has a title bar with its icon, its title and three buttons: minimize, maximize and close. Every edge and corner resizes it. A new window opens a little lower and further right than the last one. There are no groups of windows and no second desktop to lose one on. Tiling can come later.
+**Every window stands alone.** It has a title bar with its icon, its title and three buttons: minimize, maximize and close. Every edge and corner resizes it. A new window opens a little lower and further right than the last one. There are no groups of windows and no second desktop to lose one on. Two of them can share the screen, half and half.
 
 - **Double-click the title** to maximize the window, and again to restore it. A double-click on its icon closes it.
 - **Drag a maximized window by its title,** and it gets its size back below the pointer and comes along.
+- **Drag a title to the left or right edge of the screen** until the pointer is at the edge, and a line shows half of the screen. Let go, and the window has that half. At the upper edge, the line goes around everything, and the window is maximized. The line looks like the one that a window was moved with in Windows 2000. Between two displays the pointer just goes across, and `Esc` puts the window back.
+- **A window on a half** is beside the taskbar and not under it, and keeps its frame. An app that needs more than that gets it, from the edge on. Drag an edge of the window, and it is a window like any other again. Drag its title, and it gets its size back below the pointer. **Restore** takes it back to where it was before, also after an update or when it opens the next time. If another window of the same app has that half already, a new one opens beside it.
 - **Right-click the title,** or the button in the taskbar, for the window menu: **Restore**, **Move**, **Size**, **Minimize**, **Maximize** and **Close**. With more than one display, it also has **Move to the other display**.
 - **A maximized window** fills everything above the taskbar and keeps its title bar. Only a full screen, such as a film, covers the taskbar too.
 - **A minimized window** is in the taskbar and nowhere else.
-- **A question or a property sheet** has only the button to close it, and stays in front of the window that it belongs to.
+- **A question or a property sheet** has only the button to close it, has no half of the screen, and stays in front of the window that it belongs to.
 - **A menu, a list or a tooltip** is above all windows and the taskbar, also if it belongs to the desktop or to a window further back. Only a question of Doma and an app that fills the screen stay above what opens behind them.
 
 | Keys | What they do |
@@ -86,6 +88,7 @@ In this sketch, `(t)` stands for the small clock on the icon of a temporary item
 | `Alt+Space` | Open the window menu |
 | `Alt` alone, `F10` | Open the first menu of the window, and go on with the arrow keys |
 | `Super+Up`, `Super+Down` | Maximize, and restore or minimize |
+| `Super+Left`, `Super+Right` | Put the window onto the left or right half of the screen. The same key again takes it to the nearer half of the display on that side, and the other one back to where it was |
 | `Super+Shift` with an arrow | Move the window to [the display on that side](#windows-on-several-displays) |
 | `Super+D` | Show the desktop, and bring the windows back |
 | `Super+P` | Change [what several displays show](#several-displays) |
@@ -107,7 +110,7 @@ Doma asks apps that draw their own title bar to hide it. An app that doesn't lis
 
 - **A window that is dragged stays with the pointer,** also between two displays with different scales and where their edges don't line up. The pointer goes over only where the other display begins. Let go behind the taskbar or in a corner where no display is, the title comes back into sight.
 - **It has the scale of the display that shows most of it.** On the other one, its content is a little blurred until it is all on one side. Its title and its menus are sharp on both.
-- **`Super+Shift` with an arrow** moves the window in front to the display on that side, to the same part of it and with the same part of its size. A maximized window and one in full screen fill the other display, and a window that can't be resized keeps its size. Its dialogs come along. If nobody has touched it since, the way back leads exactly to where it was. Without a display on that side, nothing happens.
+- **`Super+Shift` with an arrow** moves the window in front to the display on that side, to the same part of it and with the same part of its size. A maximized window and one in full screen fill the other display, one on a half gets the same half there, and a window that can't be resized keeps its size. Its dialogs come along. If nobody has touched it since, the way back leads exactly to where it was. Without a display on that side, nothing happens.
 - **A new window** opens where that app was last. Without such a place, it opens on the display with the active window, or on the one with the pointer if no window is active. A dialog opens over its window.
 - **What happens to windows when a display goes** is in [Architecture](ARCHITECTURE.md#displays-that-come-and-go).
 

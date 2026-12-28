@@ -1,0 +1,157 @@
+# docs/DESIGN.md, "Windows": two windows side by side with Super and the arrows, on a laptop at 150%. Then with a second display, on
+# to that one and back.
+schema = 1
+title = "Super and the arrows put windows onto the halves of the screen, and back"
+fixture = "studio"
+
+[[step]]
+do = "set-displays"
+displays = [
+  { name = "Panel", width = 1920, height = 1080, scale = 1.5, rotation = 0, refresh = 60000, x = 0, y = 0 },
+]
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "taskbar.start" }
+timeout-ms = 20000
+
+[[step]]
+do = "run"
+command = ["notepad"]
+wait-ready = true
+
+[[step]]
+do = "places"
+keep = "at-first"
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Super+Left"
+
+[[step]]
+do = "run"
+command = ["terminal"]
+wait-ready = true
+
+[[step]]
+do = "press"
+keys = "Super+Right"
+
+[[step]]
+do = "settle"
+quiet-ms = 300
+timeout-ms = 20000
+
+# Each of them reaches the middle, and nothing of them is under the taskbar.
+[[step]]
+do = "click"
+target = { at = [620, 600] }
+
+[[step]]
+do = "type"
+text = "left"
+
+[[step]]
+do = "wait"
+target = { window = "notepad", id = "notepad.text" }
+until = { value = "left" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { at = [660, 600] }
+
+[[step]]
+do = "type"
+text = "touch ~/right\n"
+
+[[step]]
+do = "file"
+path = "~/right"
+exists = true
+timeout-ms = 10000
+
+[[step]]
+do = "places"
+keep = "side-by-side"
+timeout-ms = 20000
+
+# Another display comes. The same key goes on to its nearer half, and the other one comes back.
+[[step]]
+do = "set-displays"
+displays = [
+  { name = "Panel", width = 1920, height = 1080, scale = 1.5, rotation = 0, refresh = 60000, x = 0, y = 0 },
+  { name = "Dock", width = 2560, height = 1440, scale = 1.0, rotation = 0, refresh = 60000, x = 1280, y = 0 },
+]
+
+[[step]]
+do = "places"
+same-as = "side-by-side"
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Super+Right"
+
+[[step]]
+do = "settle"
+quiet-ms = 300
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { at = [620, 600] }
+
+[[step]]
+do = "click"
+target = { at = [2540, 1300] }
+
+[[step]]
+do = "type"
+text = "touch ~/dock\n"
+
+[[step]]
+do = "file"
+path = "~/dock"
+exists = true
+timeout-ms = 10000
+
+# It goes away and takes nothing along.
+[[step]]
+do = "set-displays"
+displays = [
+  { name = "Panel", width = 1920, height = 1080, scale = 1.5, rotation = 0, refresh = 60000, x = 0, y = 0 },
+]
+
+[[step]]
+do = "places"
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Super+Q"
+
+# All of it, and back to where it was at first.
+[[step]]
+do = "wait"
+target = { window = "terminal" }
+until = { gone = true }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Super+Up"
+
+[[step]]
+do = "press"
+keys = "Super+Left"
+
+[[step]]
+do = "press"
+keys = "Super+Down"
+
+[[expect]]
+do = "places"
+same-as = "at-first"
+timeout-ms = 20000

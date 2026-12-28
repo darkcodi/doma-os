@@ -1,0 +1,113 @@
+# docs/DESIGN.md, "Windows": a title that is dragged to an edge of the screen. The pointer goes to the edge itself, as if it was
+# pushed against it.
+schema = 1
+title = "A window dragged to an edge of the screen gets half of it, and at the top all of it"
+fixture = "studio"
+
+[[step]]
+do = "set-displays"
+displays = [
+  { name = "Panel", width = 1920, height = 1080, scale = 1.5, rotation = 0, refresh = 60000, x = 0, y = 0 },
+]
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "taskbar.start" }
+timeout-ms = 20000
+
+[[step]]
+do = "run"
+command = ["notepad"]
+wait-ready = true
+
+[[step]]
+do = "places"
+keep = "at-first"
+timeout-ms = 20000
+
+[[step]]
+do = "drag"
+from = { window = "notepad", id = "window.notepad.title" }
+to = { at = [1279, 400] }
+
+[[step]]
+do = "settle"
+quiet-ms = 300
+timeout-ms = 20000
+
+# The other half is the desktop. A click there takes the keyboard away, and one at the lower end of the window gives it back.
+[[step]]
+do = "click"
+target = { at = [620, 600] }
+
+[[step]]
+do = "click"
+target = { at = [660, 600] }
+
+[[step]]
+do = "type"
+text = "right"
+
+[[step]]
+do = "wait"
+target = { window = "notepad", id = "notepad.text" }
+until = { value = "right" }
+timeout-ms = 10000
+
+[[step]]
+do = "press"
+keys = "Super+Down"
+
+[[step]]
+do = "places"
+same-as = "at-first"
+timeout-ms = 20000
+
+# At the upper edge it gets everything.
+[[step]]
+do = "drag"
+from = { window = "notepad", id = "window.notepad.title" }
+to = { at = [500, 0] }
+
+[[step]]
+do = "settle"
+quiet-ms = 300
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { at = [20, 600] }
+
+[[step]]
+do = "press"
+keys = "Ctrl+End"
+
+[[step]]
+do = "type"
+text = " all"
+
+[[step]]
+do = "wait"
+target = { window = "notepad", id = "notepad.text" }
+until = { value = "right all" }
+timeout-ms = 10000
+
+# From there to the left half, and pulled off that by its title.
+[[step]]
+do = "drag"
+from = { at = [640, 8] }
+to = { at = [0, 400] }
+
+[[step]]
+do = "settle"
+quiet-ms = 300
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Super+Down"
+
+[[expect]]
+do = "places"
+same-as = "at-first"
+timeout-ms = 20000
