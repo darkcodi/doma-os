@@ -21,6 +21,7 @@
 pub mod answer;
 mod ask;
 mod moving;
+mod square;
 #[doc(hidden)]
 pub mod testing;
 mod turn;
@@ -29,6 +30,7 @@ use std::{fmt, io, path::Path};
 
 pub use ask::{Level, Shown, Small, small, whole};
 pub use moving::{Frame, Moving, moving};
+pub use square::square;
 pub use turn::{can_save_turn, save_turn};
 
 /// Why there is no picture. What it says is meant for people.

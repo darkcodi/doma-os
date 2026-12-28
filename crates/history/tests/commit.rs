@@ -623,3 +623,42 @@ fn undo_before_the_first_version() {
     assert!(computer.has("doma.toml"));
     assert_eq!(computer.versions().len(), 1);
 }
+
+/// It is a file that no setting names, because an older Doma would refuse a setting that it doesn't know.
+#[test]
+fn a_photo_of_your_own_is_your_picture() {
+    let computer = studio();
+    computer.commit("Start");
+    let account = "\n[account]\nname = \"ana\"\npicture = \"cat\"\n";
+    let text = computer.read("doma.toml");
+    computer.write("doma.toml", format!("{text}{account}"));
+    computer.commit("Me");
+    computer.write("assets/account-photo.png", "a photo");
+    let changes = computer.uncommitted();
+    assert_eq!(changes.len(), 1);
+    let difference = &changes[0].difference;
+    assert_eq!(difference.key, "account.picture");
+    assert_eq!(difference.text, "Your picture: a photo of your own");
+    computer.commit("My photo");
+
+    computer.write("assets/account-photo.png", "another photo");
+    assert_eq!(computer.said(), ["Your picture: another photo of your own"]);
+    let change = computer.change("Your picture");
+    computer.repository.undo(&[change]).unwrap();
+    assert_eq!(computer.read("assets/account-photo.png"), "a photo");
+
+    // The drawing from before, and then another one: one click, one change.
+    computer.remove("assets/account-photo.png");
+    assert_eq!(
+        computer.said(),
+        ["Your picture: no photo of your own any more"]
+    );
+    computer.edit("doma.toml", "\"cat\"", "\"duck\"");
+    assert_eq!(computer.said(), ["Your picture: Duck"]);
+    computer.commit("A duck");
+    // Earlier versions still have it. The page says so.
+    assert_eq!(
+        computer.git(&["show", "HEAD~1:assets/account-photo.png"]),
+        "a photo"
+    );
+}
