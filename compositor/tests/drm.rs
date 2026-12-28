@@ -1263,4 +1263,17 @@ fn whoever_unplugs_the_only_display_that_is_on_goes_on_with_the_other_one() {
             it.call(State::projection) == Some(show) && displays(it) == now
         });
     }
+    // The same while somebody is asked whether it stays, on the display that they pull out.
+    let minute = Duration::from_secs(60);
+    session
+        .call(move |state| state.try_projection(OnlySecond, minute))
+        .unwrap();
+    card.plug(0, false);
+    wait(&session, "the first one is on again", |it| displays(it) == first);
+    session.call(State::drop_displays).unwrap();
+    assert_eq!(displays(&session), first);
+    card.plug(0, true);
+    wait(&session, "what was tried is forgotten", |it| {
+        it.call(State::projection) == Some(Duplicate) && displays(it) == first
+    });
 }
