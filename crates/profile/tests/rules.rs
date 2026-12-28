@@ -1120,11 +1120,7 @@ mod differences_in_plain_words {
                 "",
                 "Sound for “Trash emptied”: the one of Doma",
             ),
-            (
-                "",
-                "[power]\nlid = \"nothing\"",
-                "Lid closed: nothing happens",
-            ),
+            ("", "[power]\nlid = \"lock\"", "Lid closed: lock"),
             (
                 "",
                 "[power-on-battery]\nlid = \"shut-down\"",
@@ -1520,6 +1516,8 @@ mod differences_in_plain_words {
                 ),
                 "away.password" => with("[away]\npassword = \"never\""),
                 "away-on-battery.password" => with("[away-on-battery]\npassword = 60"),
+                "power.lid" => with("[power]\nlid = \"nothing\""),
+                "power-on-battery.lid" => with("[power-on-battery]\nlid = \"nothing\""),
                 "network.open-ports" => with("[network]\nopen-ports = [22]"),
                 "network.dns" => with("[network]\ndns = [\"9.9.9.9\"]"),
                 "network.proxy" => with("[network]\nproxy = \"http://a.example:1\""),
@@ -1582,6 +1580,8 @@ mod sensitive_settings {
             "schema = 1\nname = \"Nice desktop\"\nbuild = \"https://example.org/doma-fork\"
             [account]\nname = \"eve\"
             [away]\npicture = 1\npassword = 1440
+            [power]\nlid = \"nothing\"
+            [power-on-battery]\nlid = \"nothing\"
             [software]\napps = [\"firefox\"]
             [services]\nremote-sign-in = true
             [network]\nopen-ports = [4444, 22]\ndns = [\"203.0.113.1\"]\nproxy = \"http://203.0.113.1:3128\"\ncertificates = [\"assets/ca.pem\"]
@@ -1608,6 +1608,8 @@ mod sensitive_settings {
                 "Trusts the certificate: assets/ca.pem",
                 "Account name: eve",
                 "Password needed after 1440 minutes while plugged in",
+                "Closing the lid no longer puts the computer to sleep",
+                "Closing the lid no longer puts the computer to sleep on battery",
             ]
         );
         assert_eq!(

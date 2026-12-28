@@ -556,6 +556,97 @@ async fn no_other_program_turns_off_the_lock_without_a_question() {
     assert_eq!(prompt.asked().len(), 2);
 }
 
+/// A laptop that stays on with its lid closed gets hot in a bag.
+#[tokio::test]
+async fn no_other_program_lets_a_closed_lid_do_nothing_without_a_question() {
+    let computer = Computer::with(PROFILE).await;
+    let (prompt, _bus) = Prompt::on(&computer, "no").await;
+    let sections = [
+        ("power", " while plugged in"),
+        ("power-on-battery", " on battery"),
+    ];
+    let lid = |section: &str, does: &str| [set(&format!("{section}.lid"), json!(does))];
+    for (section, when) in sections {
+        // Whatever it did before, the question says what no longer happens.
+        for (before, says) in [
+            ("lock", "locks the computer"),
+            ("shut-down", "shuts the computer down"),
+            ("sleep", "puts the computer to sleep"),
+        ] {
+            assert!(computer.apply(&lid(section, before)).await.unwrap().changed);
+            let profile = computer.doma_toml();
+            let answer = computer.apply(&lid(section, "nothing")).await;
+            assert_eq!(error(answer).0, "Denied");
+            assert_eq!(computer.doma_toml(), profile);
+            let asked = prompt.asked();
+            let differences = &asked.last().unwrap().differences;
+            assert_eq!(differences.len(), 1);
+            let says = format!("Closing the lid no longer {says}{when}");
+            assert_eq!(differences[0].text, says);
+        }
+    }
+    assert_eq!(prompt.asked().len(), 6);
+
+    *prompt.answer.lock().unwrap() = "yes";
+    for (section, _) in sections {
+        assert!(
+            computer
+                .apply(&lid(section, "nothing"))
+                .await
+                .unwrap()
+                .changed
+        );
+    }
+    // The way back is safe, and so is what the other buttons do.
+    for (section, _) in sections {
+        assert!(
+            computer
+                .apply(&lid(section, "sleep"))
+                .await
+                .unwrap()
+                .changed
+        );
+    }
+    let button = set("power.power-button", json!("nothing"));
+    assert!(computer.apply(&[button]).await.unwrap().changed);
+    assert_eq!(prompt.asked().len(), 8);
+}
+
+/// In Power Options, the click was the answer.
+#[tokio::test]
+async fn a_window_of_doma_sets_the_lid_without_a_question() {
+    let computer = Computer::with(PROFILE).await;
+    let (prompt, _bus) = Prompt::on(&computer, "no").await;
+    // The service knows Doma's programs by their name and their folder. So this one runs again as one of them.
+    let service = std::path::Path::new(env!("CARGO_BIN_EXE_doma-profile-service"));
+    let window = service.with_file_name(format!("doma-test-window-{}", std::process::id()));
+    std::fs::hard_link(std::env::current_exe().unwrap(), &window).unwrap();
+    let ran = tokio::process::Command::new(&window)
+        .args(["--ignored", "--exact", "as_a_window_of_doma"])
+        .env("DOMA_TEST_BUS", &computer.address)
+        .output();
+    let ran = in_time(ran).await;
+    std::fs::remove_file(&window).unwrap();
+    let ran = ran.unwrap();
+    assert!(
+        ran.status.success(),
+        "{}",
+        String::from_utf8_lossy(&ran.stdout)
+    );
+    assert_eq!(computer.doma_toml().matches("lid = \"nothing\"").count(), 2);
+    assert!(prompt.asked().is_empty());
+}
+
+#[tokio::test]
+#[ignore = "the test above starts it, under another name"]
+async fn as_a_window_of_doma() {
+    let bus = common::connect(&std::env::var("DOMA_TEST_BUS").unwrap()).await;
+    let profile = doma_bus::ProfileProxy::new(&bus).await.unwrap();
+    let lid = ["power.lid", "power-on-battery.lid"].map(|key| set(key, json!("nothing")));
+    let changes = serde_json::to_string(&lid).unwrap();
+    in_time(profile.apply(&changes)).await.unwrap();
+}
+
 // Folders to keep.
 
 #[tokio::test]

@@ -1,3 +1,4 @@
+| **Doma asks before a program from outside lets the closed lid do nothing,** as it does for the password. The owner decided it on 27 December 2026. Every other choice for the lid, the way back and Power Options need no question | [Security](SECURITY.md#sensitive-settings), [Profiles](PROFILES.md#power) |
 # Decisions
 
 What is still open, what is settled, and what these docs filled in.

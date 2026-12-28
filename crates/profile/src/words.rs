@@ -320,6 +320,7 @@ mod rank {
     pub const NETWORK: u8 = 4;
     pub const USER: u8 = 5;
     pub const LOCK: u8 = 6;
+    pub const LID: u8 = 7;
     /// From here on, nothing is sensitive.
     pub const APP: u8 = 10;
     pub const SERVICE: u8 = 11;
@@ -919,15 +920,49 @@ fn sounds(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
 }
 
 fn power(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
-    let mut said = |differs: bool, key: &str, what: &str, value: String| {
-        if differs {
-            out.push(Said::new(key, rank::SYSTEM, what).then(": ", value));
-        }
-    };
     let does = |action: PowerAction| match action {
         PowerAction::Ask => "asks what to do".to_owned(),
         PowerAction::Nothing => "nothing happens".into(),
         action => action.title().to_lowercase(),
+    };
+    let plugged_in = (old.power.lid, new.power.lid);
+    let on_battery = (old.power_on_battery.lid, new.power_on_battery.lid);
+    // Whoever is asked for this has to know that it isn't all.
+    let when = match plugged_in.1 == on_battery.1 {
+        true => "",
+        false => " while plugged in",
+    };
+    for (key, what, (before, now), when) in [
+        ("power.lid", "Lid closed", plugged_in, when),
+        (
+            "power-on-battery.lid",
+            "Lid closed on battery",
+            on_battery,
+            " on battery",
+        ),
+    ] {
+        if before == now {
+            continue;
+        }
+        // A laptop that stays on in a bag gets hot. Every other choice is safe there.
+        out.push(if now == PowerAction::Nothing {
+            let no_longer = match before {
+                PowerAction::Sleep => "puts the computer to sleep",
+                PowerAction::Lock => "locks the computer",
+                PowerAction::ShutDown => "shuts the computer down",
+                PowerAction::Ask | PowerAction::Nothing => "does anything",
+            };
+            let what = format!("Closing the lid no longer {no_longer}{when}");
+            Said::new(key, rank::LID, what)
+        } else {
+            Said::new(key, rank::SYSTEM, what).then(": ", does(now))
+        });
+    }
+
+    let mut said = |differs: bool, key: &str, what: &str, value: String| {
+        if differs {
+            out.push(Said::new(key, rank::SYSTEM, what).then(": ", value));
+        }
     };
     let at = |percent: Percent| match percent {
         Percent::At(percent) => format!("at {percent}%"),
@@ -936,12 +971,6 @@ fn power(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
     let quick = |speed: crate::Speed| speed.title().to_lowercase();
 
     let (before, now) = (&old.power, &new.power);
-    said(
-        before.lid != now.lid,
-        "power.lid",
-        "Lid closed",
-        does(now.lid),
-    );
     said(
         before.speed != now.speed,
         "power.speed",
@@ -992,13 +1021,6 @@ fn power(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
     );
 
     let (before, now) = (&old.power_on_battery, &new.power_on_battery);
-    let differs = before.lid != now.lid;
-    said(
-        differs,
-        "power-on-battery.lid",
-        "Lid closed on battery",
-        does(now.lid),
-    );
     let differs = before.speed != now.speed;
     said(
         differs,

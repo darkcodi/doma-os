@@ -41,7 +41,7 @@ folders = [
 pub struct Computer {
     pub folder: tempfile::TempDir,
     bus: Child,
-    address: String,
+    pub address: String,
     service: Option<Child>,
     /// The connection of the test. It has the name of no program, so the service asks before anything big.
     pub connection: zbus::Connection,
@@ -745,7 +745,7 @@ pub async fn in_time<F: Future>(work: F) -> F::Output {
     tokio::time::timeout(DEADLINE, work).await.expect("in time")
 }
 
-async fn connect(address: &str) -> zbus::Connection {
+pub async fn connect(address: &str) -> zbus::Connection {
     let builder = zbus::connection::Builder::address(address);
     builder.build().await.unwrap()
 }

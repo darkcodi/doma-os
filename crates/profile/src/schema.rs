@@ -620,7 +620,8 @@ fn current() -> Schema {
             "power.lid",
             one_of_all(&PowerAction::OF_LID),
             action(power.lid),
-        ),
+        )
+        .sensitive(),
         each("power.speed", speeds(), speed(power.speed)),
         each(
             "power.power-button",
@@ -661,7 +662,8 @@ fn current() -> Schema {
             "power-on-battery.lid",
             one_of_all(&PowerAction::OF_LID),
             action(power_on_battery.lid),
-        ),
+        )
+        .sensitive(),
         each(
             "power-on-battery.speed",
             speeds(),
@@ -2045,6 +2047,8 @@ mod tests {
                 "build",
                 "away.password",
                 "away-on-battery.password",
+                "power.lid",
+                "power-on-battery.lid",
                 "services.tailscale-incoming",
                 "services.remote-sign-in",
                 "network.open-ports",

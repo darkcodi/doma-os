@@ -72,6 +72,7 @@ A profile without a line of code can still do harm. When you choose **Use on Thi
 - Changing DNS, proxies or trusted certificates
 - Adding users or changing their rights
 - Locking later when nobody is there, or never
+- Doing nothing when the lid is closed, plugged in or on battery, because a laptop that stays on in a bag gets hot. Every other choice for the lid is safe
 
 A build isn't official because it is called `1.0`: GitHub also hands out the commits of forks under the address of the original. Once you have opened a profile, Doma therefore asks GitHub and NixOS which versions they released. It doesn't say who asks. You can choose **Try** or **Use on This Machine** before the answer is there.
 
@@ -112,7 +113,7 @@ About the entries themselves:
 
 You type your password to sign in and to unlock the screen. After that, Doma doesn't ask for it again: not when you go back in History, and not for installing, updating or `sudo` either. There is one person per computer, and the computer is theirs. ([Proposed](DECISIONS.md#filled-in-by-these-docs) for everything but History)
 
-Doma's own apps still wait for your click before they change the system. If another program asks Doma for a change, a prompt says which program it is and what it wants. That keeps you informed. It isn't a barrier, because `sudo` runs at once.
+Doma's own apps still wait for your click before they change the system. If another program asks Doma for a change, a prompt says which program it is and what it wants. For a change of the profile, it comes only if that brings one of the [sensitive settings](#sensitive-settings). That keeps you informed. It isn't a barrier, because `sudo` runs at once.
 
 **The catch:** a harmful program that runs as you can change the system, and not just your files. A password prompt wouldn't protect those files either, and on a computer with one person they matter most.
 
