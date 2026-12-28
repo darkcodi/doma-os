@@ -166,7 +166,7 @@ The list of shortcuts in Control Panel has only keys without a picture. Any of t
 | Network | A menu with the [networks](#networks), to change over to another one. For Wi-Fi it is a dot, and the better the signal, the more waves are above it: none to three. All of it is grey while Wi-Fi is off, and only the waves while it connects. A red cross says that there is no connection, and a red mark that the connection doesn't lead to the internet |
 | Bluetooth | A menu with the devices, to change over to another one |
 | Nine beads in three rows, four dark and five pale | [Tailscale](#tailscale), while it is on: whether this computer is connected, the devices that are online, and the exit node. A green arrow on it says that everything goes to the internet through another device, and a red mark that something is wrong |
-| Volume | A small panel with the slider. The speaker has one, two or three waves, one for each third, and a red cross while it is silent |
+| Volume | A small panel with the slider, the loudspeakers and the microphones to choose from, and the ways to **Volume Control…** and **Sounds and Multimedia…**. Nothing listens to the microphone there, and without one there is nothing about it. The speaker has one, two or three waves, one for each third, and a red cross while it is silent |
 | Sun or moon | A small panel with the brightness and the night light. It is a moon while the night light is on. The brighter the screen, the more and longer rays the sun has, and the fuller the moon is, in three steps |
 | Battery | A panel with what is left and for how long, each battery by itself, **Save power now**, [**Stay awake**](#stay-awake) and **Power Options…**. The sign is green, yellow, and red from 10% on. A flash says that it charges, and a plug that it is plugged in and doesn't. Only on a computer with a battery |
 | Plug | The same choices on a computer without a battery |
@@ -320,6 +320,7 @@ A change counts for all your [computers](PROFILES.md#several-computers), unless 
 | Tailscale | The [private network](#tailscale) of your computers and phones: signing in, its devices, and the way to the internet through one of them |
 | Display Properties | One window with the tabs **Background**, **Screen saver**, **Night light** and **Settings**, as in Windows 2000. Screen saver has what shows when nobody is there, when it comes and when the password is needed, and [a line of time](#when-nobody-is-there) says what happens when. Search finds each tab also as Appearance, Lock screen and Displays |
 | Power Options | [What the computer does](#power-options) by itself, with its lid and its buttons, and when the battery runs out |
+| Sounds and Multimedia | [Which loudspeaker plays and which microphone listens](#sounds-and-multimedia), how loud each is, and the sound devices. Volume Control has a column for each app |
 | Date and time | The time zone, by the name of a city, a country or an abbreviation such as PST. Whether the time comes from the internet, which is on at first. When it is off, you set the date and the time yourself |
 | Shortcuts | Which keys open or do what |
 | Services | Switches for what runs in the background, such as printing. The one for Tailscale leads to its page |
@@ -366,6 +367,19 @@ For a talk, a film or a long download: no screen saver, no password, no dark dis
 - **What somebody does counts as always:** `Super+L`, **Lock**, the lid, the key with the moon, and an empty battery. Behind a lock screen that somebody asked for, the displays go off after their time, and only the computer doesn't sleep.
 - **Power Schemes** has the same tick, and one line that the times above don't count now, and until when.
 - **Search** finds it by *stay awake*, *presentation*, *caffeine* and *don't sleep*.
+
+#### Sounds and Multimedia
+
+The window of Windows 2000 with the tabs **Audio** and **Hardware**. The tab Sounds isn't there, because Doma makes no sounds yet.
+
+- **Audio** has the loudspeaker and the microphone in use, each with its slider and **Mute**. **Test** plays a short bell at the left and then a higher one at the right, which Doma makes itself. **Say something** shows how loud it is at the microphone. What is built in is called that, and not by the name of its chip.
+- **Volume Control** opens with **Volume…** and from the tray, and is a window of its own: a column for the loudspeaker, one for each app that plays, and one for the microphone. An app with several sounds is one column. It is gone as soon as the app stops, and a line says so if nothing plays. With more than two apps, the columns scroll sideways.
+- **The microphone is only on while one of the two windows is open.** The level comes twelve times a second, and nothing else of what the microphone hears.
+- **A Bluetooth headset isn't listened to by itself,** because many can't play well and listen at the same time. **Try the microphone** is in the place of the level.
+- **Moving a slider is also the way out of silence,** as in the tray. Only a muted microphone stays muted until somebody turns it on.
+- **Hardware** lists the sound devices, also those without a cable, and leads to Device Manager.
+- **Nothing of this is in the profile.** PipeWire remembers the choice and the volume of each device, also after a restart. A headset that is plugged in takes over, and gives back when it goes.
+- **Search** finds it also by *sound*, *volume*, *microphone*, *headset* and *mixer*, and by its name in Windows XP.
 
 #### Networks
 
