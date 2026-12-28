@@ -687,7 +687,11 @@ impl Control for Items {
             Input::Key(press) if cx.is_focused() => self.key(press, cx),
             Input::Wake => {
                 cx.state::<Typing>().0.clear();
-                let rests = cx.state::<Rests>().0.filter(|_| cx.window_is_active());
+                // Whoever holds Ctrl or Shift is picking several, and rests on the next one before the click.
+                let rests = cx
+                    .state::<Rests>()
+                    .0
+                    .filter(|_| cx.window_is_active() && cx.mods().is_none());
                 if let Some(item) = rests.filter(|item| !self.selection.contains(*item)) {
                     self.select(item, Mods::NONE, cx);
                 }

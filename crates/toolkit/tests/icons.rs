@@ -303,6 +303,12 @@ fn pointing_at_an_item_selects_it_after_a_moment() {
     app.hover("item.Picture 2");
     pass(&mut app);
     assert_eq!(selected(&app), ["Folder", "Picture 2"]);
+    // Somebody holds Ctrl and takes a moment before the next click.
+    app.hold(Mods::CTRL);
+    app.hover("item.Picture 3");
+    pass(&mut app);
+    app.click_with("item.Picture 3", MouseButton::Left, Mods::CTRL);
+    assert_eq!(selected(&app), ["Folder", "Picture 2", "Picture 3"]);
     assert_eq!(log(&app), "");
 }
 
