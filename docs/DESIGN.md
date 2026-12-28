@@ -91,7 +91,7 @@ In this sketch, `(t)` stands for the small clock on the icon of a temporary item
 | `Super+Left`, `Super+Right` | Put the window onto the left or right half of the screen. The same key again takes it to the nearer half of the display on that side, and the other one back to where it was |
 | `Super+Shift` with an arrow | Move the window to [the display on that side](#windows-on-several-displays) |
 | `Super+D` | Show the desktop, and bring the windows back |
-| `Super+P` | Change [what several displays show](#several-displays) |
+| `Super+P` | Choose [what several displays show](#several-displays) |
 | `Super` | Open the Start menu |
 | `Super+E` | Open Explorer |
 | `Super+T` | Open a new window of Terminal |
@@ -132,7 +132,7 @@ Keys do what their picture shows, on a laptop as on any other keyboard. They wor
 | --- | --- |
 | Loudspeaker, crossed-out microphone, sun | Volume, microphone, brightness |
 | Play, stop, back, forward | For the app that is playing, or the one that did last |
-| Projector | Opens the tab Settings of Display Properties |
+| Projector | Opens the list with [what several displays show](#several-displays) |
 | Antenna or airplane | Turns the radios off and on. The kernel does that by itself, also before anybody has signed in, and Doma shows what has become of it |
 | Gear | Opens Control Panel |
 | Magnifier | Opens [Search](#search), or closes it |
@@ -361,7 +361,39 @@ Moving a display applies the new layout at once and starts a countdown. Without 
 
 #### Several displays
 
-`Super+P` goes through what shows on the displays that are plugged in, as on Windows. For now it goes to the next one at once, without a window. With a single display it does nothing.
+`Super+P` opens a list in the middle of the display with the taskbar: the four ways to use the displays that are plugged in, each with a drawing and a line that says what happens to which one.
+
+```text
++-----------------------------------------------+
+| [o][ ]  Laptop only                           |
+|         Dell U2720Q goes dark                 |
+| [o][o]  Duplicate                             |
+|         The same picture on both screens      |
+| [o  o]  Extend                                |
+|         One large desktop across both screens |
+| [ ][o]  Second screen only                    |
+|         Only Dell U2720Q. The laptop goes dark|
+|    P Next   Return Take it   Esc Leave it ... |
++-----------------------------------------------+
+```
+
+- **It opens on what is set now.** While `Super` is held, each further `P` goes to the next one, and letting go takes it. So a press that lets go at once changes nothing. The arrow keys, `Return` and a click work as well, and `Esc` or a click elsewhere leaves everything as it is.
+- **The key with a projector** opens it, too. Nobody can hold that one, so the list stays until one is chosen. A shortcut of your own with `do = "project"` works like `Super+P` if something is held with it, and like this key otherwise.
+- **Each display shows its number** large in its upper right corner while the list is open, because two monitors of the same kind can't be told apart otherwise. Two that show the same have `1 | 2`.
+- **With a single display,** the first one is chosen, the others are pale and say *Plug in a second screen first*.
+- **A display that goes dark needs a yes.** Doma then asks *Keep this layout?* on a display that shows something, and goes back by itself after 15 seconds. The compositor does that, also if the taskbar is gone. After Duplicate and Extend it doesn't ask.
+- **Behind the lock screen, `Super+P` and the key do nothing.** What shows then is the lock screen, on every display that is on.
+
+**No word assumes a laptop.** Only with a screen that is built in, and only while its lid is open, there is a "laptop". Everywhere else the words have the numbers of Display Properties, where 1 is the display with the taskbar. `crates/desktop/src/several.rs` has all of them.
+
+| | On a laptop | On any other computer, and with the lid closed |
+| --- | --- | --- |
+| Two displays | **Laptop only**, **Duplicate**, **Extend**, **Second screen only** | **Screen 1 only**, **Duplicate**, **Extend**, **Screen 2 only** |
+| More | The last one is **All but the laptop** | The last one is **All but screen 1** |
+
+**Display Properties has the same four** on the tab Settings, in the list *Use both screens to* below the drawing of the displays. It counts at once, with the same question, and follows when `Super+P` changes it. With Duplicate, the drawing has both as one, `1 | 2`, and the resolution and the scale are those of both. With a single display the list isn't there. The screen that is built in is called *Laptop*, and isn't in the drawing while its lid is closed.
+
+What each of them does:
 
 | | With two displays | With more |
 | --- | --- | --- |
@@ -375,7 +407,7 @@ Moving a display applies the new layout at once and starts a countdown. Without 
 - **A display that somebody has turned off in Display Properties stays off,** as long as enough others are left.
 - **Duplicate has the size and the scale of the first display.** Another one that can show just as many pixels does, and is as sharp. Otherwise the picture is made larger or smaller, as a whole and with the pointer, and black is where the shape is different.
 - **What shows on two displays is there once.** There is one taskbar and one lock screen, and a picture of the screen or a call has it once.
-- **With the lid closed, the other displays go on,** also as the only one of two that showed the same. That counts for one that was off, too, such as with **Only the first**: nobody can see the panel, and nobody is left in the dark.
+- **With the lid closed, the other displays go on,** also as the only one of two that showed the same. That counts for one that was off, too, such as with **Only the first**: nobody can see the panel, and nobody is left in the dark. Two or more displays beside a closed laptop have a choice of their own, which begins with what was chosen before.
 
 #### Users and Passwords
 
