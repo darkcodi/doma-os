@@ -1,0 +1,235 @@
+//! What is outside of the windows: the print service, the profile that says whether printing is on, and other apps.
+//!
+//! Between two changes, nothing happens. CUPS says on the system bus when something is printed or goes wrong, and the profile
+//! service when a setting is different. Only **Add Printer** looks again and again, while its list shows.
+
+use crate::app::Msg;
+use doma_bus::types::{JobState, Status};
+use doma_bus::{ProfileProxy, SessionProxy};
+use doma_printing::{Act, Changes, Cups, Trouble};
+use doma_profile::{Change, Computers, Setup};
+use doma_toolkit::{Cx, Sender};
+use futures_util::StreamExt;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+use zbus::Connection;
+
+/// The setting that switches the print service on.
+pub const SETTING: &str = "services.printing";
+/// How long one look for printers takes.
+const LOOKS: u16 = 8;
+const SOON: Duration = Duration::from_secs(10);
+
+/// What the profile says about printing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Known {
+    pub on: bool,
+    /// How many changes aren't committed.
+    pub uncommitted: usize,
+}
+
+pub trait Outside: 'static {
+    /// Follows the profile, with [`Msg::Known`].
+    fn listen(&mut self, cx: &mut Cx<Msg>);
+    /// Whether there is a print service on this computer.
+    fn is_there(&self) -> bool;
+    /// Follows the print service, with [`Msg::Look`]. Calling it again does nothing while it goes on.
+    fn follow(&mut self, cx: &mut Cx<Msg>);
+    /// Ends in [`Msg::Did`].
+    fn act(&mut self, act: Act, cx: &mut Cx<Msg>);
+    /// Looks once for printers that are switched on, with [`Msg::Found`].
+    fn find(&mut self, turn: u64, cx: &mut Cx<Msg>);
+    /// Ends in [`Msg::Added`].
+    fn add(&mut self, turn: u64, address: String, name: String, place: String, cx: &mut Cx<Msg>);
+    /// Writes into the profile that printing is on, and ends in [`Msg::TurnedOn`].
+    fn turn_on(&mut self, cx: &mut Cx<Msg>);
+    /// Opens another app of Doma.
+    fn open(&mut self, app: &str, what: Vec<String>, cx: &mut Cx<Msg>);
+}
+
+/// This computer.
+pub struct Here {
+    cups: Cups,
+    follows: Arc<AtomicBool>,
+}
+
+impl Here {
+    pub fn new() -> Here {
+        Here::with(Cups::here())
+    }
+
+    pub fn with(cups: Cups) -> Here {
+        Here {
+            cups,
+            follows: Arc::default(),
+        }
+    }
+}
+
+impl Default for Here {
+    fn default() -> Here {
+        Here::new()
+    }
+}
+
+impl Outside for Here {
+    fn listen(&mut self, cx: &mut Cx<Msg>) {
+        cx.listen(|sender| async move {
+            if let Err(error) = follow_profile(&sender).await {
+                tracing::warn!("nothing is known about the profile: {error}");
+            }
+        });
+    }
+
+    fn is_there(&self) -> bool {
+        self.cups.is_there()
+    }
+
+    fn follow(&mut self, cx: &mut Cx<Msg>) {
+        if self.follows.swap(true, Ordering::Relaxed) {
+            return;
+        }
+        let (cups, follows) = (self.cups.clone(), self.follows.clone());
+        cx.listen(|sender| async move {
+            let trouble = look_at_changes(&cups, &sender).await;
+            follows.store(false, Ordering::Relaxed);
+            sender.send(Msg::Look(Err(trouble)));
+        });
+    }
+
+    fn act(&mut self, act: Act, cx: &mut Cx<Msg>) {
+        let cups = self.cups.clone();
+        cx.spawn(async move { Msg::Did(cups.act(&act).await) });
+    }
+
+    fn find(&mut self, turn: u64, cx: &mut Cx<Msg>) {
+        let cups = self.cups.clone();
+        cx.listen(|sender| async move {
+            let tell = |list| {
+                sender.send(Msg::Found {
+                    turn,
+                    list,
+                    over: false,
+                })
+            };
+            match cups.find(LOOKS, tell).await {
+                Ok(list) => sender.send(Msg::Found {
+                    turn,
+                    list,
+                    over: true,
+                }),
+                Err(trouble) => sender.send(Msg::NotFound { turn, trouble }),
+            }
+        });
+    }
+
+    fn add(&mut self, turn: u64, address: String, name: String, place: String, cx: &mut Cx<Msg>) {
+        let cups = self.cups.clone();
+        cx.spawn(async move { Msg::Added(turn, cups.add(&address, &name, &place).await) });
+    }
+
+    fn turn_on(&mut self, cx: &mut Cx<Msg>) {
+        cx.spawn(async {
+            let change = Change::Set {
+                key: SETTING.into(),
+                value: true.into(),
+                computers: Computers::All,
+            };
+            let work = async {
+                let changes = serde_json::to_string(&[change]).unwrap_or_default();
+                let bus = Connection::session().await?;
+                let profile = ProfileProxy::new(&bus).await?;
+                profile.apply(&changes).await?;
+                // As with an app: it is made ready, and the owner activates it. Your changes says how that goes.
+                if let Err(error) = profile.build().await {
+                    tracing::info!("nothing is built yet: {error}");
+                }
+                Ok(())
+            };
+            Msg::TurnedOn(match tokio::time::timeout(SOON, work).await {
+                Ok(Ok(_)) => Ok(()),
+                Ok(Err(zbus::Error::MethodError(_, Some(why), _))) => Err(why),
+                Ok(Err(error)) => {
+                    tracing::warn!("printing can't be turned on: {error}");
+                    Err("Doma's profile service isn't running. It starts again by itself.".into())
+                }
+                Err(_) => {
+                    Err("Doma's profile service doesn't answer. Try it again in a moment.".into())
+                }
+            })
+        });
+    }
+
+    fn open(&mut self, app: &str, what: Vec<String>, cx: &mut Cx<Msg>) {
+        let app = app.to_owned();
+        cx.spawn(async move {
+            let opened = async {
+                let bus = Connection::session().await?;
+                let what: Vec<&str> = what.iter().map(String::as_str).collect();
+                SessionProxy::new(&bus).await?.open(&app, &what, "").await
+            };
+            let opened = tokio::time::timeout(SOON, opened).await;
+            if !matches!(opened, Ok(Ok(_))) {
+                tracing::warn!("{app} can't be opened: {opened:?}");
+            }
+            Msg::Opened(matches!(opened, Ok(Ok(_))))
+        });
+    }
+}
+
+/// Looks now, and whenever CUPS says that something is different. Returns why it can't any more.
+async fn look_at_changes(cups: &Cups, sender: &Sender<Msg>) -> Trouble {
+    let mut changes = match Changes::of(cups).await {
+        Ok(changes) => changes,
+        Err(trouble) => return trouble,
+    };
+    let mut last = None;
+    loop {
+        let look = Some(cups.look().await);
+        let is_new = look != last;
+        if is_new && let Some(look) = look.clone() {
+            sender.send(Msg::Look(look));
+        }
+        last = look;
+        if !changes.next(is_new).await {
+            return Trouble::Gone;
+        }
+    }
+}
+
+async fn follow_profile(sender: &Sender<Msg>) -> zbus::Result<()> {
+    let bus = Connection::session().await?;
+    let profile = ProfileProxy::new(&bus).await?;
+    // Listening comes first, or a change in between would be missed.
+    let mut status = profile.receive_status_changed().await?;
+    let mut changed = profile.receive_changed().await?;
+    let mut jobs = profile.receive_job_changed().await?;
+    loop {
+        let known = async {
+            let setup: Setup = serde_json::from_str(&profile.setup().await.ok()?).ok()?;
+            let status: Status = serde_json::from_str(&profile.status().await.ok()?).ok()?;
+            Some(Known {
+                on: setup.services.get("printing").copied().unwrap_or(false),
+                uncommitted: status.uncommitted.len(),
+            })
+        };
+        sender.send(Msg::Known(known.await));
+        loop {
+            tokio::select! {
+                Some(_) = status.next() => break,
+                Some(_) = changed.next() => break,
+                Some(job) = jobs.next() => {
+                    // The print service is there once the new version runs. Its progress doesn't matter here.
+                    let job = job.args().ok().and_then(|args| {
+                        serde_json::from_str::<doma_bus::types::Job>(&args.job).ok()
+                    });
+                    if job.is_some_and(|job| job.state != JobState::Running) {
+                        break;
+                    }
+                }
+                else => return Ok(()),
+            }
+        }
+    }
+}

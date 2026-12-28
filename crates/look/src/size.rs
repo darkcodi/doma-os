@@ -49,7 +49,7 @@ sizes! {
         software: SoftwareSize, changes: ChangesSize, history: HistorySize, diff: DiffSize, terminal: TerminalSize, settings: SettingsSize,
         solitaire: SolitaireSize,
         panel: PanelSize, sheets: SheetsSize, sign_in: SignInSize, calculator: CalculatorSize, events: EventsSize, open: OpenSize,
-        system: SystemSize, devices: DevicesSize, graph: GraphSize, tasks: TasksSize,
+        system: SystemSize, devices: DevicesSize, printers: PrintersSize, graph: GraphSize, tasks: TasksSize,
         minesweeper: MinesweeperSize, paint: PaintSize, viewer: ViewerSize,
     }
     /// Solitaire.
@@ -230,6 +230,11 @@ sizes! {
     DevicesSize {
         sum: f32, label: f32, fact: f32,
     }
+    /// Printers.
+    PrintersSize {
+        found: f32, name: f32,
+        place: f32, needs: f32, document: f32, state: f32, pages: f32, kilobytes: f32, since: f32, label: f32, fact: f32, state_line: f32,
+    }
     /// Minesweeper.
     MinesweeperSize {
         field: f32, around: f32, above: [f32; 2], digit: [f32; 2], line: f32, face: f32,
@@ -250,6 +255,6 @@ sizes! {
         source: [f32; 2], include: [f32; 2],
         rename: [f32; 2],
         notepad: [f32; 2],
-        devices: [f32; 2], events: [f32; 2], device: [f32; 2], tasks: [f32; 2], process: [f32; 2],
+        devices: [f32; 2], printers: [f32; 2], queue: [f32; 2], printer: [f32; 2], add_printer: [f32; 2], events: [f32; 2], device: [f32; 2], tasks: [f32; 2], process: [f32; 2],
     }
 }

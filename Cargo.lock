@@ -1338,6 +1338,7 @@ dependencies = [
  "doma-activation-helper",
  "doma-bus",
  "doma-look",
+ "doma-printing",
  "doma-profile",
  "doma-screens",
  "doma-snapshot",
@@ -1766,6 +1767,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "doma-printers"
+version = "0.2.1"
+dependencies = [
+ "doma-bus",
+ "doma-printing",
+ "doma-profile",
+ "doma-toolkit",
+ "futures-util",
+ "jiff",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "zbus",
+]
+
+[[package]]
 name = "doma-printing"
 version = "0.2.1"
 dependencies = [
@@ -2103,6 +2122,7 @@ dependencies = [
  "doma-desktop",
  "doma-look",
  "doma-platform",
+ "doma-printing",
  "doma-profile",
  "doma-screens",
  "doma-toolkit",

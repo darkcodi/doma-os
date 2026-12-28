@@ -281,6 +281,7 @@ const OWN: &[(&str, &str)] = &[
     ("changes", "Your changes"),
     ("devices", "Device Manager"),
     ("events", "Event Viewer"),
+    ("printers", "Printers"),
     ("tasks", "Task Manager"),
     ("explorer", "Explorer"),
     ("history", "History"),

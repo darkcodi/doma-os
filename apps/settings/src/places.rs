@@ -476,7 +476,7 @@ pub const PLACES: &[Place] = &[
         &["keys", "keyboard", "hotkey"],
     ),
     place("services", "", "Services", &["background"]),
-    place("services", "printing", "Printing", &["printer", "cups"]),
+    place("services", "printing", "Switch for printing", &["cups"]),
     place(
         "services",
         "ssh",

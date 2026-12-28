@@ -163,9 +163,9 @@ pub const ITEMS: &[Item] = &[
     ),
     item(
         ("printers", "Printers", "print"),
-        Opens::Place("services", "printing"),
-        "Switches printing on. Doma then finds the printers on your network.",
-        &["printers and faxes", "print"],
+        Opens::App("printers"),
+        "Your printers and what waits for them. New ones are added here, too.",
+        &["printers and faxes", "print", "add printer", "print queue"],
     ),
     item(
         ("services", "Services", "services"),
@@ -300,7 +300,7 @@ pub const CATEGORIES: &[Category] = &[
             ("Change the volume of an app", Page("volume")),
             ("Choose and try the microphone", At("sound", "input")),
             ("Choose the sounds of Doma", At("sound", "sounds")),
-            ("Switch printing on", At("services", "printing")),
+            ("Add a printer", App("printers")),
             ("See which keys do what", Page("shortcuts")),
             ("Make a shortcut of your own", At("shortcuts", "add")),
         ],

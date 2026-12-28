@@ -24,6 +24,7 @@ pub const OWN_APPS: &[&str] = &[
     "confirm",
     "devices",
     "events",
+    "printers",
     "tasks",
     "taskbar",
     "explorer",

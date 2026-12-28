@@ -1046,6 +1046,20 @@ description = 92
 help = 530
 text = 220                 # how high the text for help is
 
+[size.printers]             # Printers
+found = 112                # the list of what is switched on, in Add Printer
+name = 150                 # its columns
+place = 74
+needs = 100
+document = 170             # the columns of what waits
+state = 130
+pages = 54
+kilobytes = 60
+since = 60
+label = 44                 # "Place:", before its field
+fact = 82                  # "Both sides:", before its value
+state-line = 152           # the right end of the status bar
+
 [size.open]
 events = [784, 512]       # Event Viewer
 explorer = [744, 413]
@@ -1068,6 +1082,10 @@ source = [430, 222]
 include = [402, 200]
 rename = [364, 128]
 devices = [440, 420]      # Device Manager
+printers = [492, 345]      # Printers
+queue = [632, 190]         # what waits for a printer
+printer = [320, 345]       # the properties of a printer
+add-printer = [388, 345]
 notepad = [560, 430]
 device = [404, 417]       # properties, as large as those of a file
 tasks = [490, 500]        # Task Manager
