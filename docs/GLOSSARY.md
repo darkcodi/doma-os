@@ -9,17 +9,19 @@
 | **Snapshot** | A frozen copy of everything that decides the result, with an ID | When Doma previews, tests, activates or exports |
 | **Generation** | A built system the computer can boot. It records the snapshot it came from | When you activate a change that needs a build |
 
-On screen, Doma calls a commit and the system built from it a **version**. Versions are what [History](DESIGN.md#history) lists.
+On screen, Doma calls a commit a **version**, together with the system and the apps that belong to it. Versions are what [History](DESIGN.md#history) lists.
 
 ## All the others
 
 **Activation.** Making a change take effect: immediately, by live reload, after a rebuild or after a restart.
 
-**App layer.** The place for your apps beside the system, so that installing one needs no build. [Planned](FAST_CHANGES.md#1-apps-get-a-layer-of-their-own).
+**App layer.** [The place for your apps](ARCHITECTURE.md#the-app-layer) beside the system, so that installing one needs no build.
 
 **App proxy.** Keeps third-party apps connected while the compositor is replaced.
 
-**App set.** All apps that are installed at one moment, as one folder of links in the app layer. Planned.
+**App set,** or set of apps. All apps that are there at one moment, as one folder of links in the app layer. It never changes, and another app means another set.
+
+**Arrival.** The step of a start in which Doma goes to the version that was chosen [before the start](ARCHITECTURE.md#from-the-menu-before-the-start), and moves the link to its apps. The unit is `doma-arrival.service`.
 
 **Asset.** A file a profile needs besides its TOML, such as a wallpaper.
 
@@ -75,13 +77,17 @@ On screen, Doma calls a commit and the system built from it a **version**. Versi
 
 **Kept, or persistent.** Survives a restart. Doma says "kept" on screen, and tests check for `persistent`.
 
-**Link.** An address that opens one published revision and no other.
+**Link.** An address that opens one published revision and no other. **The link to your apps** is something else: it says which app set counts.
 
 **Local prerequisite.** Something a shared profile needs and can't bring along, such as a sign-in.
 
 **Lock file.** `flake.lock`, which records the exact version of every input.
 
+**Maker.** The file in a system that makes the app sets for it.
+
 **Mock.** A picture of a design that clicks. It contains none of Doma's code. The approved one is in `design/`.
+
+**Note.** What the profile service writes down about a version: its number, and the system and the app set that it had here. The menu before the start has a line for each.
 
 **Notepad.** Doma's app for plain text. Its program is `doma-notepad`, and profiles, shortcuts and cases call it `notepad`.
 

@@ -50,11 +50,13 @@ Names can be private too. A list of apps or a folder called `~/Projects/secret-c
 
 A computer has to start before anybody can type the passphrase. So one small partition of the disk isn't encrypted: `/boot`, with the kernel and with what the [menu before the start](DESIGN.md#before-the-start) shows. Whoever has the computer in their hands can read it, without the passphrase and without you.
 
-- **The names of your versions are there,** as in [History](DESIGN.md#history): what you wrote when you committed, such as *Add Blender*, with the day and the time. That goes for every version that is still on the disk. The owner decided it on 27 December 2026. If a name says more than others should know, choose other words when you commit.
+- **The names of your versions are there,** as in [History](DESIGN.md#history): what you wrote when you committed, such as *Add Blender*, with the day and the time. That goes for every version that the menu can start, up to 100, and also for one that only changed a wallpaper. The owner decided it on 27 December 2026. If a name says more than others should know, choose other words when you commit.
 - **The computer's name is there, too,** because NixOS writes it into the name of every system. The menu doesn't use it.
-- **Nothing else that is yours.** The menu gets a number, a time and a name for each version, and how large it has to draw. Your name, your files, your repository and your list of apps are on the encrypted part.
+- **Nothing else that is yours.** The menu gets a number, a time and a name for each version, which system belongs to it, where a start without a choice leads, and how large it has to draw. The partition also has the number of the version that was started last. Your name, your files, your repository and your list of apps are on the encrypted part, and so are the IDs of your commits.
 
-The names come from a repository that others may have written to. So they are cleaned and shortened twice, before they are written there and before they are drawn. They are only ever drawn: which versions there are and which one starts, the menu knows from systemd-boot's own files.
+The names come from a repository that others may have written to. So they are cleaned and shortened twice, before they are written there and before they are drawn. They are only ever drawn. Which systems there are, the menu knows from systemd-boot's own files.
+
+**Whoever changes that list can't choose for you.** A choice leaves only a number behind, in the memory of the firmware. Doma looks it up on the encrypted part, and it only counts there if the version with that number has the very system that has started.
 
 ## Sensitive settings
 
@@ -110,6 +112,22 @@ You type your password to sign in and to unlock the screen. After that, Doma doe
 Doma's own apps still wait for your click before they change the system. If another program asks Doma for a change, a prompt says which program it is and what it wants. That keeps you informed. It isn't a barrier, because `sudo` runs at once.
 
 **The catch:** a harmful program that runs as you can change the system, and not just your files. A password prompt wouldn't protect those files either, and on a computer with one person they matter most.
+
+### Who may install an app
+
+Most apps [need no root and no **Activate**](ARCHITECTURE.md#the-app-layer). So the question comes before anything is downloaded: ([Proposed](DECISIONS.md#filled-in-by-these-docs))
+
+- **In Doma's own windows,** your click is the answer.
+- **Another program that asks Doma** has to wait for the prompt, such as a script with `doma profile add`. So does that command if you type it yourself. The prompt names the program and the app. The same goes for removing an app, for taking a change back and for **Get changes**, if apps would come or go with it.
+- **Whoever edits the profile by hand isn't asked.** A program that runs as you can do that, too.
+
+**The link to your apps belongs to you.** A program that runs as you can let it lead somewhere else, and then your session finds other programs under the names of your apps. `sudo` does as well, if you type only a name. Such a program can do no more with that than without it, because `sudo` runs at once anyway. Nothing that starts as root by itself looks for programs there. The activation helper never opens a path that somebody names. It only compares it with those that it knows.
+
+**An app can't become a part of the system on its own.** Rules for polkit and services for the message bus of the system only count from the system's own folder, and only a switch changes that. An app that has some is [built into the system](ARCHITECTURE.md#apps-that-need-a-part-of-the-system), and you activate it.
+
+**An app can't answer for Doma.** Whatever it brings for a name that belongs to Doma on the message bus of your session, such as the prompt or notifications, is left out of the set.
+
+**Apps only come from package caches that sign what they have.** The entries with [Doma's finished programs](#finished-programs) don't, and there is no list of hashes for apps. So Nix doesn't ask them when it gets apps.
 
 ## Secrets
 

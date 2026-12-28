@@ -100,7 +100,7 @@ With your own repository, the installer also asks which [computer](PROFILES.md#s
 
 The disk is encrypted unless you turn that off in step 4. You then type the passphrase whenever the computer starts.
 
-The installed desktop has the exported apps, versions and settings. The profile stays editable, so later updates work as they do on any other Doma machine.
+The installed desktop has the exported apps, versions and settings. Its system brings [the apps along](ARCHITECTURE.md#systems-with-their-apps-inside), so all of them are there at the first start, also without a network. The profile stays editable, so later updates work as they do on any other Doma machine.
 
 If your profile repository came along, or you installed from it, your secrets are there but still locked. [Another of your computers or your recovery key](SECURITY.md#secrets) opens them, during the installation or later. Until then, Doma works without them.
 

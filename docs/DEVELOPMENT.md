@@ -81,6 +81,23 @@ Two changes can pass on their own and fail together. Before merging, the combine
 
 Releases are checked on a clean Nix build, and on both of the [first computers](DECISIONS.md#the-first-computers) for graphics, sleep, hotplug and the lock screen.
 
+## When nixpkgs moves
+
+After a change of nixpkgs in `flake.lock`, two lists have to follow. One script makes both. It takes about 7 minutes and needs a network, and `nix develop` has its tools:
+
+```sh
+tests/queue.sh nix/catalog/update.sh
+```
+
+| It writes | What that is |
+| --- | --- |
+| `nix/catalog/sources.json` | Where the list of all packages for Software comes from |
+| `crates/profile/src/needs-system.txt` | The [apps that need a part of the system](ARCHITECTURE.md#apps-that-need-a-part-of-the-system) |
+
+For the second one, it downloads no package. cache.nixos.org has a list of files beside each one, and the script looks for rules for polkit and for services of the system's message bus in there. The cache has no unfree packages, and some apps need settings and not files. So those are in `nix/catalog/needs-system-by-hand.txt`, each with its reason.
+
+**If an app is missing from that list,** it can be installed, and a part of it doesn't work. An app that should ask for permission says that it isn't allowed to, for example. Add its name to the file for those by hand, and run the script again.
+
 ## Finished programs
 
 Computers [download Doma's programs](ARCHITECTURE.md#finished-programs) instead of compiling them. The programs go up **before** the commits do. Otherwise computers are offered a version whose programs aren't there yet.

@@ -41,7 +41,7 @@ You install Blender, give it a shortcut and pick a wallpaper. This is the commit
 Three clicks, three small changes. A picture that comes with Doma is only a name, because every computer with Doma has it. One of your own is copied to `assets/`, so that it goes along to your other computers. The copy goes away again when no setting names it any more. What you put into `assets/` yourself stays.
 
 - **`build`** names the Doma build the profile was made with: a release, or the address of a repository with a branch, release or commit, such as `https://github.com/mira/doma#main`.
-- **`apps`** lists packages by their name in nixpkgs. Blender's version isn't here. It follows from the locked package set, which only an update changes.
+- **`apps`** lists packages by their name in nixpkgs. Blender's version isn't here. It follows from the locked package set, which only an update changes. Most apps are [beside the system](ARCHITECTURE.md#the-app-layer) and come without a build.
 - **`services`** are switches that the Doma build offers. `tailscale` turns on the private network, and `tailscale-incoming = false` lets no other device of it connect to this computer. Signing in isn't part of a profile, and neither is what you choose there, such as an exit node.
 
 ## What is in the repository
@@ -120,7 +120,7 @@ A setting that declares no scope can't be exported.
 | Setting | Scope | Storage | Activation |
 | --- | --- | --- | --- |
 | Keyboard shortcuts, night light, wallpaper, folders in the Start menu, which app opens a file | `system` | `profile` | `live` |
-| Apps | `system` | `profile` | `live`, or `rebuild` for the few that need a part of the system, such as Steam |
+| Apps | `system` | `profile` | `live`, or `rebuild` for the few that [need a part of the system](ARCHITECTURE.md#apps-that-need-a-part-of-the-system) |
 | Services | `system` | `profile` | `rebuild` |
 | Kernel | `system` | `profile` | `reboot` |
 | Folders to keep | `system` | `profile` | `live` |

@@ -2,7 +2,7 @@
 
 On a phone, an app can't read your photos until you allow it. On a computer, every app you start can read everything that you can. Doma should be closer to the phone.
 
-**None of it is built yet.** On 27 December 2026, the owner agreed to [the sources](#where-apps-come-from) and [the order](#the-order). How the isolation works is [proposed](DECISIONS.md#filled-in-by-these-docs). It builds on the app layer, the first step to [fast changes](FAST_CHANGES.md#1-apps-get-a-layer-of-their-own).
+**None of it is built yet.** On 27 December 2026, the owner agreed to [the sources](#where-apps-come-from) and [the order](#the-order). How the isolation works is [proposed](DECISIONS.md#filled-in-by-these-docs). It builds on the [app layer](ARCHITECTURE.md#the-app-layer).
 
 ## How it should feel
 

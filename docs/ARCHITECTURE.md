@@ -18,6 +18,7 @@ flowchart TB
     repo[("Profile repository")]
     helper["Activation helper"]
     system["System generations"]
+    sets["App sets"]
     vm["Preview VM"]
 
     apps --> service
@@ -27,6 +28,7 @@ flowchart TB
     service -->|"settings that need no build"| comp
     service -->|"approved snapshot"| helper
     helper --> system
+    service -->|"apps"| sets
     service -->|"Try"| vm
 ```
 
@@ -38,7 +40,7 @@ flowchart TB
 | Greeter | Its own system user | Signs you in, before any session exists |
 | Lock screen | You | Covers the session until you sign in again |
 | Taskbar, Search, notifications and core apps | You | The interface. They ask the profile service for changes and never run Nix themselves |
-| Profile service | You | The only code that writes a profile. It checks every change, whether it comes from the GUI or the `doma` command |
+| Profile service | You | The only code that writes a profile. It checks every change, whether it comes from the GUI or the `doma` command. It also gets [your apps](#the-app-layer) |
 | Confirmation prompt | You | Asks for your click when a program from outside Doma wants to change the system. There is [no password to type](SECURITY.md#no-passwords-after-sign-in) |
 | Watcher | You | Notices [apps that are stuck](DESIGN.md#when-something-is-stuck), and lets everything else go first. Sleeps until the kernel has something to say |
 | Activation helper | Root | Switches to a system you approved |
@@ -100,7 +102,7 @@ Third-party apps run through Wayland and XWayland. Browsers, editors and chat ap
 
 What you set goes first: preferences in Firefox, `programs.firefox` in Nix code of your own, and a `userChrome.css` or `userContent.css` that you put into a profile. To have Firefox as Mozilla draws it, choose another theme under **Extensions and Themes**, such as Light. An empty `userChrome.css` in `chrome` takes away only the edges and pictures of the window. If you just delete a link, it comes back.
 
-**The programs of your apps are in `/etc/profiles/per-user/<name>/bin`.** Up to version 0.2.1 they were in `/run/current-system/sw/bin`, where only those of the system are now, and those of [apps that need a part of it](PROFILES.md#three-questions-about-every-setting), such as Steam. Your session finds them by their names, and so does `sudo vim`. What has the whole path in it needs the new one, such as a shortcut or a unit of your own. A shell of root, as after `sudo -i`, only looks in the system and needs the whole path, too.
+**The programs of your apps are in `/etc/profiles/per-user/<name>/bin`.** Up to version 0.2.1 they were in `/run/current-system/sw/bin`, where only those of the system are now, and those of [apps that need a part of it](#apps-that-need-a-part-of-the-system), such as Steam. Your session finds them by their names, and so does `sudo vim`. What has the whole path in it needs the new one, such as a shortcut or a unit of your own. A shell of root, as after `sudo -i`, only looks in the system and needs the whole path, too.
 
 Apps made for one particular desktop, such as GNOME's or KDE's own, get no special support. If they run, good.
 
@@ -138,7 +140,8 @@ Two changes are written last, once they have worked: a display layout, after you
 | --- | --- | --- |
 | Immediate | Volume, brightness | Applies it directly |
 | Live reload | Wallpaper, night light, displays | Refreshes without a rebuild. Reverts an unconfirmed display change |
-| Rebuild | Packages, services | Builds first, then asks before it activates |
+| Live reload | Apps | Downloads what is missing, then moves [one link](#the-app-layer) |
+| Rebuild | Services, [some apps](#apps-that-need-a-part-of-the-system) | Builds first, then asks before it activates |
 | Restart | Kernel | Prepares the next boot and keeps a working generation |
 
 Builds run in [Nix's sandbox](https://nix.dev/manual/nix/stable/command-ref/conf-file.html#conf-sandbox), which can't read your home folder. Only the last step needs root. You approve a snapshot together with the hardware settings. The helper then works out for itself which system those two lead to, and switches to that one only. It doesn't trust what a finished build says about itself, because any program you run could have started one.
@@ -147,15 +150,15 @@ Builds run in [Nix's sandbox](https://nix.dev/manual/nix/stable/command-ref/conf
 
 In a **build**, Nix reads your profile, puts together a complete system and stores it on the disk, read-only. The computer boots the result, a generation, and not the profile itself.
 
-Only what has to be installed or set up goes that way: packages, services, drivers, the kernel, your account and stored passwords. The session reads everything else straight from the profile, such as the wallpaper, shortcuts and the folders to keep. ([Why](DECISIONS.md#small-settings-skip-the-build))
+Only what is a part of the system goes that way: services, drivers, the kernel, your account, stored passwords and [a few apps](#apps-that-need-a-part-of-the-system). All other apps are [beside the system](#the-app-layer). The session reads everything else straight from the profile, such as the wallpaper, shortcuts and the folders to keep. ([Why](DECISIONS.md#small-settings-skip-the-build))
 
 This has three effects worth protecting:
 
 - A new wallpaper is still there after a restart, although nothing was rebuilt.
 - A kept folder is still there after you boot an earlier version, although that version was built before the folder was kept.
-- [History](DESIGN.md#history) can move between versions at once when they differ only in such settings.
+- [History](DESIGN.md#history) can move between versions at once when they differ only in such settings, or in apps that are still on the disk.
 
-[Fast changes](FAST_CHANGES.md) is the plan to take apps, services and the other settings out of the build, one after the other.
+Apps were the first to leave the build. [Fast changes](FAST_CHANGES.md) is the plan for services and the remaining settings.
 
 Two programs can't read the profile directly. The greeter runs before anyone has signed in, so it finds your name and your keyboard layouts in a small file in `/persistent`. The folder helper keeps a plain copy of the list of folders there. It can then mount them before you sign in, and after you go back to a version of Doma that can't read a newer profile.
 
@@ -189,12 +192,12 @@ You may be on the internet through your phone, so a check only asks. Everything 
 - **nixpkgs:** which commit is the newest in the channel, and what people wrote about the changes since yours. nixpkgs describes each of them in one line, such as `curl: 8.17.0 -> 8.18.0`, and says there which security holes it closes. Git can send these messages without any files, about 50 KB for a day. The next check asks only for the ones after that. If more than 14 days lie in between, a check reads none of them.
 - **After the click** come the sources (7 MB for Doma, 55 MB for nixpkgs), the list of everything in the new nixpkgs (11 MB), and then whatever your system needs of it. Nix knows how much that is before it begins.
 
-**On a connection that costs,** Doma does nothing without a click: neither the daily check nor the look for [changes from your other computers](#getting-changes-from-your-other-computers). NetworkManager knows such connections, and recognizes most phones by itself. The look is made up for once there is another network.
+**On a connection that costs,** Doma does nothing without a click: neither the daily check nor the look for [changes from your other computers](#getting-changes-from-your-other-computers), and it gets no app that has been missing since the start. NetworkManager knows such connections, and recognizes most phones by itself. Both are made up for once there is another network.
 
 **Install** is one request to the profile service, `InstallUpdates`, and closing the window doesn't end it:
 
 1. The service downloads the sources and writes the new `flake.lock`, in a copy of the profile.
-2. It builds the whole system with it and starts every app once. The activation helper makes that system ready.
+2. It builds the whole system and its [set of apps](#the-app-layer) with it, and starts every app once. The activation helper makes that system ready.
 3. It writes the new versions into the profile. Up to here, nothing has changed, and **Stop** works.
 4. It activates the system that was tried out, with a job of its own. Changes that weren't active yet take effect with it. The window has named them, and sends their names along. If there is another one by now, the service leaves this step to the owner.
 
@@ -206,26 +209,88 @@ A window of a newer Doma can meet an earlier service, which only knows `Update`.
 
 Before a build, the profile service makes `flake.lock` fit the Doma build that the profile names. Otherwise another release would be the old code with a new number. It leaves the file alone for a setup that was just reviewed, on the way through History, and for a folder.
 
+## The app layer
+
+Your apps are beside the system and not in it. So a new one takes a download and no build, and nothing else changes. (How it works inside is [proposed](DECISIONS.md#filled-in-by-these-docs))
+
+- **An app set is one folder of links** to what the apps of a profile bring: programs, menu entries, icons and the list of file types that they open. Nix makes it, and it never changes. With another app, there is another set.
+- **One link says which set counts:** `/nix/var/nix/profiles/per-user/<name>/profile`. Every session looks for apps in `/etc/profiles/per-user/<name>`, which leads to that link.
+- **The profile service makes the sets and moves the link.** It runs as you, and nothing of it needs root.
+- **Each system brings the maker of its sets,** a small Nix file at `doma/make-apps.nix`. It takes the apps from the same nixpkgs as the system. So a set fits its system, such as the graphics drivers, and working it out needs no network. With the same versions, the same apps are the same set on every computer.
+
+### From a click to an app
+
+1. **Install** writes the app into the profile, as it does with every other change.
+2. The profile service compares the apps that the profile names with those in the set. Each app that is missing gets a job of its own.
+3. Nix works out a set with that app, downloads what is missing, checks it and puts the set together.
+4. The service waits until all of it is safely on the disk. Then it moves the link in one step, and the app is there.
+
+- **A small app doesn't wait for a large one,** and one that can't be had keeps no other out. Three download at the same time, and the others stand in line.
+- **It doesn't matter where a wish comes from.** **Remove**, **Discard**, an edit by hand and **Get changes** only change what the profile names. The rest is the same.
+- **Nothing repeats by itself.** What went wrong waits for **Retry**, for another change of that app, or for your next sign-in.
+- **Whoever is running already hears of it.** If an app brings services for the session, the message bus and the service manager read their files again.
+
+### Apps that need a part of the system
+
+Some apps bring files that only count in the system's own folder, `/run/current-system/sw`: rules for polkit, and services for the message bus of the system. Steam needs settings of the system. These apps are a part of the system and go through a build, as services do. [Software](DESIGN.md#software) says so before.
+
+About 300 names are in [`needs-system.txt`](../crates/profile/src/needs-system.txt), such as Steam, 1Password and Bitwarden. [A script](DEVELOPMENT.md#when-nixpkgs-moves) makes that list from what is in the packages. Two versions of Doma can have different lists, so each system brings the one that it was made with.
+
+### Which version an app has
+
+**Installing an app never changes another one, and never begins an update.** A set for now is always made by the maker of the running system. So while an update waits for **Activate** or for a restart:
+
+- **A new app** comes at the version that fits the running system. With the new system, all apps change to their new versions together.
+- **An app that only the newer nixpkgs has** waits, and comes with the new system.
+
+Whatever switches to another system brings the set for it along, and makes it before anything changes:
+
+- **You don't lose an app that way.** If one that is there now can't be had for the new system, **Activate** says so and switches nothing.
+- **An app that is still on its way** doesn't hold it up. It comes afterwards.
+- **If the system waits for a restart, its apps do, too.** The [start of the computer](#from-the-menu-before-the-start) moves the link.
+
+### How long a set stays
+
+A second link keeps each set from being cleared away. It goes when the set hasn't been used for 7 days, or for as long as Control Panel says. Then Nix clears away what nothing else needs. Some sets stay in any case: the present one, the one before it, the one that **Return** leads to, and the last one of each system that can still be started.
+
+### Systems with their apps inside
+
+- **An installation, an image and a preview** have their set in the system. They have to work with nothing else around them. A new computer begins with that set, and makes every other one itself.
+- **In a preview and in the live system of an image, the apps stay as they are,** because nothing can be built there.
+- **[A system from before the app layer](#versions-from-before-the-app-layer)** has all apps in it.
+
+### Where the code is
+
+| What | Where |
+| --- | --- |
+| The maker, and how a system brings it along | `nix/app-set`, `nix/modules/apps.nix` |
+| The sets on the disk, and the link | `services/profile-service/src/sets.rs` |
+| What is wanted and what is there, and the jobs between them | `services/profile-service/src/apps.rs` |
+| Which system and which set each version had | `services/profile-service/src/notes.rs` |
+| The way to a version before the sign-in | `services/profile-service/src/start.rs`, `nix/modules/arrival.nix` |
+| The list for the menu before the start | `services/activation-helper/src/names.rs` |
+
 ## Going back and forth
 
 **A version is a commit, with its system, its apps and its settings.** There are two ways to an earlier one, and both lead to the same place:
 
-- **From the boot menu**, when the computer starts, such as after a broken update. [Each commit has an entry](FAST_CHANGES.md#a-commit-is-an-entry-in-the-boot-menu) there.
+- **From the [menu before the start](DESIGN.md#before-the-start)**, such as after a broken update. How that works is [below](#from-the-menu-before-the-start).
 - **From [History](DESIGN.md#history)**, while everything is running.
 
 Either way it is a visit. Newer versions stay, **Your changes** says which one you are looking at, and Doma doesn't build a newer one again until you ask.
 
-Going to a version takes four steps ([proposed](DECISIONS.md#filled-in-by-these-docs)). From the boot menu, the system is there already, and the other steps are done before anyone signs in:
+Going to a version takes four steps ([proposed](DECISIONS.md#filled-in-by-these-docs)). Before the first one, Doma makes the system and the apps of that version ready, and downloads or builds what isn't on the disk any more. Until then, nothing has changed.
 
 1. Save uncommitted changes as a version of their own. It stays on this computer.
 2. Put the profile of the chosen version on disk, as far as it concerns this computer. Commits, your own files, hardware settings, secrets, the lists of kept folders and included files, and everything about your other computers don't change.
 3. Apply the settings that need no build.
-4. If the system differs, switch to the generation that belongs to that version and this computer. If it isn't on the disk any more, build it first.
+4. Move the link to the apps of that version. If the system differs, switch to the one that belongs to that version and this computer.
 
 | What differs | What happens |
 | --- | --- |
 | Settings that need no build | They change at once |
-| Apps and services | NixOS [switches the running system](https://nixos.org/manual/nixos/stable/#sec-switching-systems). Open apps keep their version until you close them, and changed services restart |
+| Apps | The link leads to [another set](#the-app-layer), and no system is switched. Open apps keep their version until you close them |
+| Services, and apps that need a part of the system | NixOS [switches the running system](https://nixos.org/manual/nixos/stable/#sec-switching-systems). Changed services restart |
 | Doma's desktop | It is [replaced in place](#replacing-the-desktop-in-place) |
 | The kernel, drivers or a few core parts | The whole version waits for a restart, so that you never run a mix of two |
 | What only shows while the computer starts, such as the unlock screen and microcode | The version is active at once. **Your changes** names this part until the next restart |
@@ -233,6 +298,36 @@ Going to a version takes four steps ([proposed](DECISIONS.md#filled-in-by-these-
 Doma knows which case applies before you click. NixOS can list what a switch would do without doing it, and Doma compares the kernel and drivers with the ones that are running. If a restart is needed, **Activate** has a sentence beside it that says why, such as *It needs a restart, because the kernel is new.*
 
 After a switch, Doma compares the initrd that the computer was started with and the new one. The initrd is the small system that opens the disk. Doma looks at the files in it, because Nix often builds the same initrd again under another name. Firmware outside the initrd, and the boot menu, never count.
+
+### From the menu before the start
+
+systemd-boot starts a system, and many versions can share one. So three things work together to get to a version ([proposed](DECISIONS.md#filled-in-by-these-docs)):
+
+1. **A note for each version.** The profile service writes down which system and which set a version had here, with a number, as soon as both are there. The version alone doesn't say that: the Wi-Fi passwords, the keyboard and the account [are those of today](DESIGN.md#history), so the same version can lead to another system next week.
+2. **A line for each note in the menu.** A choice starts the system of that version, and leaves the number in the firmware for this one start.
+3. **A small unit before the greeter,** `doma-arrival.service`. It runs as you and not as root. It reads the number, goes to that version as History does, and moves the link to its apps.
+
+Nobody has to choose anything for the third one to matter. At every start, it sees to it that the link leads to apps that fit the system that has started. That is also how the apps of an update come after a restart.
+
+**After you have signed in,** Doma makes that system the one that starts by default. So the next start leads to the same version, until you choose **Return** or **Keep this version**. If the computer starts again before anybody has signed in, the visit is over, and the start leads to where you were.
+
+**Until then, one thing is different from History.** The system is the one that the version had back then. If a Wi-Fi password, the language or the keyboard has changed since, the old one counts at the greeter, and also for the passphrase of the disk. After the sign-in, Doma builds that version with those of today and switches to it. On a connection that costs, it waits for another one.
+
+**Some versions have no line in the menu,** and only History leads to them:
+
+- those that were never active here, such as most commits from your other computers
+- those whose system or apps aren't on the disk any more
+- those whose system is from before the app layer
+- all but the newest 100
+
+**What isn't committed has a line of its own,** at the top. It stands for the computer as you left it, and a start without a choice leads there. If you choose another one, your changes become a version of their own first, as in History.
+
+### Versions from before the app layer
+
+Up to version 0.2.1, a system had all apps in it. Such a system has no maker, and that is how Doma knows it.
+
+- **History** goes there and back. The link stays where it is meanwhile, because such a system doesn't look at it.
+- **The menu before the start** has a line for each such system, below the commits. Starting it changes only the system, and your settings stay as they are, as it was in those versions.
 
 ## Getting changes from your other computers
 
@@ -244,7 +339,7 @@ When you choose **Get changes**, Doma takes these steps ([proposed](DECISIONS.md
 2. Put both sides together, setting by setting and not line by line. Where both changed the same setting or file, ask. A file that was here before is never replaced without asking either. If both updated the locked versions, take the newer ones.
 3. Show what would change on this computer.
 4. If another computer has stopped keeping a folder, go on keeping it here, as an entry in this computer's own file. Otherwise its files would be cleared away.
-5. Apply the settings that need no build, and build the rest. It then waits in **Your changes** like any other change.
+5. Apply the settings that need no build, get the new apps, and build the rest. What was built then waits in **Your changes** like any other change.
 
 If you turn it on for a computer, it takes these steps without a click and activates the result. It then waits for you only when both changed the same setting or file, or when a restart is needed.
 
@@ -293,16 +388,18 @@ If the running session manager is too old for this, or the new one can't go on, 
 | --- | --- | --- |
 | 1 | The firmware of the computer. It has a list of what it can start | It takes the next one on its list |
 | 2 | [Doma's menu](DESIGN.md#before-the-start), `EFI/doma/menu.efi`. It shows a picture for one second, and the versions if somebody presses `Space` | The firmware goes on with systemd-boot, which comes right after it on the list |
-| 3 | systemd-boot. It starts the version that was chosen or the newest one, and counts the starts of a new one | The next version, see [When something fails](#when-something-fails) |
+| 3 | systemd-boot. It starts the system that was chosen or the newest one, and counts the starts of a new one | The next system, see [When something fails](#when-something-fails) |
 | 4 | The kernel, and the [unlock screen](DESIGN.md#unlocking-the-disk) | |
+| 5 | `doma-arrival.service`. It goes to [the version that was chosen](#from-the-menu-before-the-start), and moves the link to its apps | Nothing waits for it for more than 25 seconds. The profile and the apps stay as they are |
+| 6 | The greeter | The next system, as in step 3 |
 
-**Doma's menu decides nothing.** It tells systemd-boot which version somebody has chosen, for this one start, and systemd-boot does the rest as it does without the menu. The menu loads systemd-boot before it draws anything, so there is always something to hand over to.
+**Doma's menu decides nothing.** It tells systemd-boot which system to start, for this one start, and systemd-boot does the rest as it does without the menu. The menu loads systemd-boot before it draws anything, so there is always something to hand over to.
 
 **A menu that is broken can't keep a computer from starting.** Before it draws, it writes a note, and takes it back once it got through. If it hangs, the computer restarts by itself after 30 seconds, and that start goes without the menu. It may try once more after that. If it gets stuck again, it stays away until another version of the menu is installed. Only if the processor itself stops, somebody has to hold the power button.
 
 **Every activation brings the menu up to date,** with `nix/boot-menu/install.sh`. It replaces a file whole or not at all, and writes the firmware's list last. If the partition is full or the power fails, the menu from before stays. systemd-boot, its entry on the list and `EFI/BOOT`, where every firmware looks, are never touched. A menu that couldn't be installed doesn't stop an update.
 
-**What the versions are called** comes from History. The profile service tells it to the activation helper after a commit and after an activation. The helper writes `/var/lib/doma/activation/versions`, and a small service takes that to the partition, which [isn't encrypted](SECURITY.md#what-anybody-can-read).
+**Which versions there are and what they are called** comes from the profile service. It tells the activation helper whenever that changes, and once after each start. The helper compares the systems with those that can be started, and writes `/var/lib/doma/activation/versions`. A small service takes that to the partition, which [isn't encrypted](SECURITY.md#what-anybody-can-read). It does so once in every start, too, because the power can fail in between.
 
 ### If something is wrong with the menu
 
@@ -320,7 +417,7 @@ Doma starts every boot with a clean root filesystem.
 | Location | Survives | Holds |
 | --- | --- | --- |
 | `/` | No | Everything that isn't listed below |
-| `/nix` | Yes | Packages and system generations |
+| `/nix` | Yes | Packages, system generations, sets of apps, and the link that says which one counts |
 | `/persistent` | Yes | Kept folders, the profile repository, and system state such as the machine ID, logs, the time zone, network connections and the sign-ins of services like Tailscale |
 | `/boot` | Yes | Kernels, boot entries and the menu. [Not encrypted](SECURITY.md#what-anybody-can-read) |
 
@@ -378,21 +475,25 @@ The GUI, the `doma` command and agents all share this code. Two details matter w
 
 The NixOS and Home Manager modules come with the Doma build and never from a profile. Doma reads the TOML, checks it, merges its parts and hands the modules the result as JSON. With a single TOML parser, Doma and Nix can't disagree about what a file says. ([Proposed](DECISIONS.md#filled-in-by-these-docs))
 
-**A Doma build of your own can add packages or change some.** `doma.apps.overlays` names files with [overlays](https://nixos.org/manual/nixpkgs/stable/#chap-overlays) for nixpkgs, and the system and the apps of a profile both get them. With `nixpkgs.overlays` only the system would, so Doma stops such a build and says that. What is meant for the system alone goes into `nix/modules/setup.nix`.
+**A Doma build of your own can add packages or change some.** `doma.apps.overlays` names files with [overlays](https://nixos.org/manual/nixpkgs/stable/#chap-overlays) for nixpkgs, and the system and the [sets of apps](#the-app-layer) both get them. With `nixpkgs.overlays` only the system would, so Doma stops such a build and says that. The same goes for a function in `nixpkgs.config`, because the maker of a set can only take what fits into a file. What is meant for the system alone goes into `nix/modules/setup.nix`.
 
 ## When something fails
 
 | Failure | What must hold |
 | --- | --- |
 | A build fails | The running system is unchanged. The edit stays in the profile, and **Your changes** shows the error with **Retry** and **Undo** |
+| An app can't be had | The other apps come, and those that are there stay. **Your changes** shows the error at that app, with **Retry** and **Undo** |
+| Power is lost while apps come or go | The link leads to the set from before or to the new one, and each is complete. What was still on its way goes on after the sign-in |
 | Activation fails partway | The helper returns to the previous generation and says so |
 | A new generation doesn't boot, or never reaches the greeter | An earlier one is in the boot menu, and starts by itself after repeated failures. systemd-boot [counts them](https://systemd.io/AUTOMATIC_BOOT_ASSESSMENT/), in NixOS since 26.11. It calls a boot good before any desktop is up, so Doma adds a check that the greeter has started |
+| The version that was chosen before the start can't be reached, or it takes longer than 10 seconds | The computer gets to the greeter, with the system of that version. The profile stays where it was, and after the sign-in **Your changes** says why |
+| An update doesn't start, and the earlier system does | The apps go back with the system. The profile stays the newer one, because nobody has chosen anything |
 | A new compositor doesn't start | The previous one is started again, with the same windows |
 | A preview crashes | Files you made or changed in it are kept until you have seen the list |
 | A display layout is unusable | The previous layout returns without any input |
 | Power is lost while a folder is being kept | Every file is complete, in the kept folder or in the previous root |
 | The profile was edited by hand | Doma picks up the edit and never overwrites it |
-| The profile can't be read at sign-in | The session starts with the copy recorded in the running generation, and says so |
+| The profile can't be read at sign-in | The session starts with the copy recorded in the running generation, and says so. The apps stay as they are |
 | The lock screen crashes | The session stays covered |
 
 ## Where the code goes
@@ -412,7 +513,7 @@ crates/
   screens/      virtual screens, control tree and replays
 design/         the approved design, as a picture that clicks
 docs/
-nix/            NixOS and Home Manager modules, images, VM tests
+nix/            NixOS and Home Manager modules, the maker of app sets, images, VM tests
 profiles/       example profiles, such as amber
 services/       profile service, session manager, app proxy, login service, activation and folder helpers, radio keeper
 tests/          cases and fixtures
