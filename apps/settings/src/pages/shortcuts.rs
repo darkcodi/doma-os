@@ -6,7 +6,9 @@ use super::scope::Scope;
 use crate::desk::{Desk, Reach};
 use crate::page::{Cx, Page};
 use crate::view;
-use doma_profile::{Change, Setup, Shortcut, app_title, canonical_keys};
+use doma_profile::{
+    Change, NextLayout, Setup, Shortcut, app_title, canonical_keys, next_layout_is_taken,
+};
 use doma_toolkit::{Event, View, ViewCx};
 use serde_json::{Value, json};
 
@@ -183,7 +185,16 @@ impl Shortcuts {
                 built_in: true,
                 only_here: false,
             });
-        own.chain(built_in).collect()
+        // Only somebody with several layouts has a use for it, and which keys do it is in Keyboard Properties.
+        let taken = next_layout_is_taken(NextLayout::SuperSpace, &setup.shortcuts);
+        let next_layout = (goes_to_next_layout(setup) && !taken).then(|| Row {
+            keys: NextLayout::SuperSpace.title().into(),
+            app: None,
+            text: "Go to the next keyboard layout".into(),
+            built_in: true,
+            only_here: false,
+        });
+        own.chain(built_in).chain(next_layout).collect()
     }
 
     pub fn selected(&self) -> Option<&str> {
@@ -369,6 +380,11 @@ fn says(shortcut: &Shortcut) -> (Option<String>, String) {
     }
 }
 
+/// `Super+Space` changes over between several keyboard layouts.
+fn goes_to_next_layout(setup: &Setup) -> bool {
+    setup.keyboard.next_layout == NextLayout::SuperSpace && setup.system.keyboard.contains(',')
+}
+
 /// What these keys do so far, for the middle of a sentence.
 fn in_use(setup: &Setup, keys: &str) -> Option<String> {
     if let Some(there) = setup.shortcuts.iter().find(|s| s.keys == keys) {
@@ -392,6 +408,7 @@ fn in_use(setup: &Setup, keys: &str) -> Option<String> {
         "Alt+Tab" => "goes to the next window",
         "Alt+Shift+Tab" => "goes back one window",
         "Print" => "takes a picture of the screen",
+        "Super+space" if goes_to_next_layout(setup) => "goes to the next keyboard layout",
         keys => pictures::does(keys)?,
     };
     Some(does.into())
@@ -583,6 +600,28 @@ mod tests {
             ]
             .map(|(k, t)| (k.to_string(), t.to_string()))
         );
+    }
+
+    #[test]
+    fn super_and_space_are_listed_with_several_keyboard_layouts() {
+        let mut bench = bench();
+        let next = (
+            "Super+Space".to_owned(),
+            "Go to the next keyboard layout".to_owned(),
+        );
+        assert!(!rows(&bench).contains(&next));
+        bench.act(|frame, cx| {
+            frame.with_desk(cx, |desk, cx| {
+                let change = Change::Set {
+                    key: "system.keyboard".into(),
+                    value: "us,de".into(),
+                    computers: desk.reach(Reach::All),
+                };
+                desk.apply(vec![change], None, cx);
+            });
+        });
+        bench.settle();
+        assert_eq!(rows(&bench).last(), Some(&next));
     }
 
     #[test]

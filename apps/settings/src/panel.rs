@@ -391,7 +391,7 @@ pub const CATEGORIES: &[Category] = &[
         key: "time",
         name: "Date and Time",
         icon: "time",
-        about: "The clock, the time zone and the language",
+        about: "Time zone, language and formats",
         items: &["time", "region"],
         tasks: &[
             ("Change the date and the time", Page("time")),
