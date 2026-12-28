@@ -9,7 +9,7 @@ use doma_bus::types::Access;
 use doma_bus::{ProfileProxy, SessionProxy, handler};
 use doma_platform::bluetooth::{BlueZ, Bluetooth};
 use doma_platform::network::{Network, NetworkManager};
-use doma_platform::power::{FakePower, Power, UPower};
+use doma_platform::power::{FakePower, Power, PowerControl, SessionPower, UPower};
 use doma_platform::region::{Region, SystemRegion};
 use doma_platform::tailscale::{Tailscale, Tailscaled};
 use doma_profile::Display;
@@ -113,6 +113,17 @@ impl System for Live {
             }
             let machine = live.machine().await?;
             Ok(Arc::new(UPower::start(&machine).await) as Arc<dyn Power>)
+        })
+    }
+
+    /// A virtual screen has a session manager of its own, so nothing is pretended here.
+    fn power_control(&self) -> Answer<Arc<dyn PowerControl>> {
+        let live = self.clone();
+        patiently(async move {
+            let session = live.session.get_or_try_init(Connection::session).await;
+            let session = session.map_err(|_| Fault::gone())?;
+            let power = SessionPower::start(session).await.map_err(fault)?;
+            Ok(Arc::new(power) as Arc<dyn PowerControl>)
         })
     }
 

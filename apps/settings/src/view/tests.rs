@@ -11,6 +11,7 @@ use crate::page::{AnyPage, Cx, Page};
 use crate::pages::devices::tests::system::{Computer, Kept};
 use crate::pages::display::Display;
 use crate::pages::of_the_profile;
+use crate::pages::power::Power;
 use crate::pages::tailscale::Tailscale;
 use crate::pages::time::DateAndTime;
 use crate::service::{Fault, News};
@@ -18,7 +19,7 @@ use crate::testing::{Fake, NOW, PROFILE};
 use crate::words::Clock;
 use doma_bus::types::{Asking, Cleared, Repository, Uncommitted};
 use doma_look::LookPlace;
-use doma_platform::power::FakePower;
+use doma_platform::power::{FakePower, FakePowerControl};
 use doma_platform::region::{FakeRegion, Region as _};
 use doma_platform::tailscale::{
     Exit, FakeTailscale, Offer, Status, Tailscale as _, TailscaleState,
@@ -57,6 +58,7 @@ pub struct Screen {
     tailscale: Arc<FakeTailscale>,
     /// Without a battery at first.
     pub power: Arc<FakePower>,
+    pub power_control: Arc<FakePowerControl>,
     kept: Arc<Mutex<Kept>>,
 }
 
@@ -72,13 +74,19 @@ impl Screen {
     }
 
     fn with(fake: Fake, page: &str, tailscale: FakeTailscale) -> Screen {
-        let home = home();
         let computer = Computer {
             tailscale: Arc::new(tailscale),
             ..Computer::default()
         };
+        Screen::on(fake, page, computer)
+    }
+
+    /// The same on a certain computer.
+    pub fn on(fake: Fake, page: &str, computer: Computer) -> Screen {
+        let home = home();
+        let (power, power_control) = (computer.power.clone(), computer.power_control.clone());
         let (region, tailscale) = (computer.region.clone(), computer.tailscale.clone());
-        let (kept, power) = (computer.kept.clone(), computer.power.clone());
+        let kept = computer.kept.clone();
         let system = Arc::new(computer);
         // Doma's own pictures come from the look. The profile starts without any.
         let folders = Folders {
@@ -100,6 +108,7 @@ impl Screen {
                 gallery,
                 system.clone(),
             )));
+            pages.push(Box::new(Power::new(system.clone())));
             pages.push(Box::new(DateAndTime::new(system.clone())));
             pages.extend(of_the_profile(&folders));
             ControlPanel::new(
@@ -120,6 +129,7 @@ impl Screen {
             region,
             tailscale,
             power,
+            power_control,
             kept,
         }
     }
@@ -139,7 +149,7 @@ impl Screen {
     }
 
     /// Chooses a line in a drop-down.
-    fn choose(&mut self, id: &str, line: &str) {
+    pub fn choose(&mut self, id: &str, line: &str) {
         self.app.click(id);
         self.app.click(line);
         self.app.wait();
@@ -162,7 +172,7 @@ impl Screen {
         self.home.path().into()
     }
 
-    fn name(&self, id: &str) -> String {
+    pub fn name(&self, id: &str) -> String {
         self.app.node(id).name
     }
 
@@ -175,7 +185,7 @@ impl Screen {
         self.fake.sent("open")
     }
 
-    fn profile(&self) -> String {
+    pub fn profile(&self) -> String {
         self.fake.file("doma.toml")
     }
 
@@ -219,9 +229,10 @@ fn home() -> TempDir {
 }
 
 /// The pages that aren't somebody else's in here.
-const PAGES: [&str; 8] = [
+const PAGES: [&str; 9] = [
     "tailscale",
     "display",
+    "power",
     "time",
     "shortcuts",
     "services",

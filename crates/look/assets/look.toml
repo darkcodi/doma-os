@@ -961,6 +961,7 @@ services = [452, 250]
 storage = [466, 340]
 computers = [452, 372]
 git = [452, 308]
+power = [440, 300]
 
 [size.paint]
 tool = 25                 # a tool of the box at the left, as wide as high. There are two beside each other

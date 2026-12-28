@@ -118,6 +118,19 @@ pub const ITEMS: &[Item] = &[
         &["system restore", "backup"],
     ),
     item(
+        ("power", "Power Options", "power"),
+        Opens::Page("power"),
+        "When the displays switch off and this computer sleeps, and what its buttons do.",
+        &[
+            "battery",
+            "lid",
+            "sleep",
+            "standby",
+            "hibernate",
+            "power management",
+        ],
+    ),
+    item(
         ("printers", "Printers", "print"),
         Opens::Place("services", "printing"),
         "Switches printing on. Doma then finds the printers on your network.",
@@ -294,10 +307,15 @@ pub const CATEGORIES: &[Category] = &[
         key: "maintenance",
         name: "Performance and Maintenance",
         icon: "maintenance",
-        about: "Disk space and services",
-        items: &["events", "services", "storage", "system"],
+        about: "Power, disk space and services",
+        items: &["events", "power", "services", "storage", "system"],
         tasks: &[
             ("See what this computer is", App("about")),
+            ("Choose when this computer sleeps", At("power", "sleep")),
+            (
+                "Choose what the power button does",
+                At("power", "power-button"),
+            ),
             ("See what takes up the disk", Page("storage")),
             (
                 "Choose how long temporary files stay",
@@ -613,6 +631,10 @@ mod tests {
         assert_eq!(first("wallpaper"), Some("Wallpaper"));
         for word in ["appearance", "displays", "lock screen", "themes"] {
             assert_eq!(first(word), Some("Display Properties"), "{word}");
+        }
+        // Doma can't hibernate, and whoever looks for it wants to say when the computer sleeps.
+        for words in ["battery", "lid", "sleep", "hibernate", "power options"] {
+            assert_eq!(first(words), Some("Power Options"), "{words}");
         }
         assert_eq!(first("nothing like this"), None);
         assert_eq!(first(" "), None);

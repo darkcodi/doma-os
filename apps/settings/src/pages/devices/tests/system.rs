@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use doma_platform::bluetooth::{Bluetooth, FakeBluetooth};
 use doma_platform::network::{FakeNetwork, Network};
-use doma_platform::power::{FakePower, Power};
+use doma_platform::power::{FakePower, FakePowerControl, Power, PowerControl};
 use doma_platform::region::{FakeRegion, Region};
 use doma_platform::tailscale::{FakeTailscale, Tailscale};
 use doma_profile::Display;
@@ -24,6 +24,7 @@ pub struct Computer {
     pub region: Arc<FakeRegion>,
     pub tailscale: Arc<FakeTailscale>,
     pub power: Arc<FakePower>,
+    pub power_control: Arc<FakePowerControl>,
     /// `None` until a test starts one.
     pub desktop: Option<Arc<Desktop>>,
     /// Instead of the desktop: screens without a socket.
@@ -96,6 +97,11 @@ impl System for Computer {
     fn power(&self) -> Answer<Arc<dyn Power>> {
         let power = self.power.clone();
         Box::pin(async move { Ok(power as Arc<dyn Power>) })
+    }
+
+    fn power_control(&self) -> Answer<Arc<dyn PowerControl>> {
+        let power = self.power_control.clone();
+        Box::pin(async move { Ok(power as Arc<dyn PowerControl>) })
     }
 
     fn open_page(&self, address: String) -> Answer<()> {

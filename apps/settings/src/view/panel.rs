@@ -440,6 +440,7 @@ pub fn sheet_size(page: &str, look: &Look) -> (f32, f32) {
         "bluetooth" => all.bluetooth,
         "tailscale" => all.tailscale,
         "display" => all.display,
+        "power" => all.power,
         "time" => all.time,
         "shortcuts" => all.shortcuts,
         "services" => all.services,

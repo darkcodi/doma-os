@@ -9,6 +9,9 @@ pub mod panel;
 #[cfg(test)]
 mod panel_tests;
 pub mod parts;
+pub mod power;
+#[cfg(test)]
+mod power_tests;
 pub mod saver;
 pub mod services;
 pub mod shortcuts;

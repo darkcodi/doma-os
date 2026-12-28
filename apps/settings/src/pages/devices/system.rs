@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use doma_platform::bluetooth::Bluetooth;
 use doma_platform::network::Network;
-use doma_platform::power::Power;
+use doma_platform::power::{Power, PowerControl};
 use doma_platform::region::Region;
 use doma_platform::tailscale::Tailscale;
 use doma_profile::Display;
@@ -28,6 +28,9 @@ pub trait System: Send + Sync + 'static {
 
     /// The batteries, and whether the computer is plugged in.
     fn power(&self) -> Answer<Arc<dyn Power>>;
+
+    /// What the session manager does with power.
+    fn power_control(&self) -> Answer<Arc<dyn PowerControl>>;
 
     /// Shows a web page in the browser.
     fn open_page(&self, address: String) -> Answer<()>;
