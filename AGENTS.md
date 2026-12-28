@@ -194,6 +194,7 @@ Test the package you changed, then the packages that use it: `cargo tree --works
 | nixpkgs in `flake.lock`, or an app that needs a part of the system | `nix/catalog/update.sh`, see [Development](docs/DEVELOPMENT.md#when-nixpkgs-moves) |
 | How a set of apps is made, `nix/app-set` or `nix/modules/apps.nix` | The checks `app-set` and `settings`, then `vm-switch`. A set that comes out otherwise has to be made anew on every computer |
 | What happens between the menu before the start and the sign-in | `cargo test -p doma-profile-service --test arrive --test notes`, the check `units`, then `vm-commits` |
+| What happens to the Nix store after a power cut, `nix/modules/store.*` | The check `whole-store`, then `vm-apps` |
 
 ## The system, in virtual machines
 

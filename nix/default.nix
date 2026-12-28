@@ -299,6 +299,12 @@ in
         pkgs = pkgsFor.${system};
         inherit fromFolderWith;
       };
+      whole-store = import ./checks/store.nix {
+        pkgs = pkgsFor.${system};
+        unit =
+          (fromFolder ./checks/folders/amber)
+          .nixosConfigurations.doma.config.systemd.services.doma-whole-store;
+      };
       finished-programs = import ./checks/programs.nix {
         pkgs = pkgsFor.${system};
         inherit (buildFor.${system}) finished;

@@ -6,7 +6,10 @@
 #
 # Nix can wait for each file (`fsync-store-paths`). That makes every download longer: 7,000 files took 14 seconds on a laptop.
 # So this looks afterwards instead, only if the computer wasn't shut down, and only at what was new then. What is broken goes,
-# and is made or downloaded again when somebody wants it. Nix waits for that. The greeter doesn't.
+# and is made or downloaded again when somebody wants it. Only what the computer runs with or can start stays as it is.
+#
+# Nix waits for that, for a minute at most. The greeter doesn't, unless a Doma build has something in `doma.home`: Home Manager
+# asks Nix for something before anybody can sign in.
 {
   config,
   lib,
@@ -14,7 +17,7 @@
   ...
 }:
 let
-  mark = "/nix/var/nix/doma-in-use";
+  whole-store = pkgs.writeShellScript "doma-whole-store" (builtins.readFile ./store.sh);
 in
 {
   config = lib.mkIf (config.nix.enable && !config.doma.apps.fixed) {
@@ -37,40 +40,12 @@ in
       serviceConfig = {
         Type = "oneshot";
         RemainAfterExit = true;
-        TimeoutStartSec = 600;
+        # If the time is up, the mark stays where it is, also at the shutdown, and the next start goes on from there.
+        TimeoutStartSec = 60;
+        ExecStart = "${whole-store} look";
         # Everything else at the end of a session has written its files by now.
-        ExecStop = pkgs.writeShellScript "doma-store-is-whole" ''
-          sync --file-system /nix/var/nix && rm --force ${mark}
-        '';
+        ExecStop = "${whole-store} note";
       };
-      script = ''
-        look() {
-          # Linux writes a file within about a minute. Whatever is older than that is on the disk.
-          sqlite3 -cmd '.timeout 60000' /nix/var/nix/db/db.sqlite \
-            'select path from ValidPaths where registrationTime > (select max(registrationTime) from ValidPaths) - 300' |
-            { nix store verify --no-trust --stdin 2>&1 || true; } | { grep --invert-match '^checking ' || true; } |
-            { grep --only-matching --extended-regexp '/nix/store/[0-9a-z]{32}-[0-9a-zA-Z+._?=-]+' || true; } | sort --unique
-        }
-        if [ -e ${mark} ]; then
-          broken=()
-          for path in $(look); do
-            nix-store --verify-path "$path" || broken+=("$path")
-          done
-          if [ "''${#broken[@]}" != 0 ]; then
-            # What leads to them is just as new, and of no use without them. A set of apps has a link that keeps it.
-            gone=$(nix-store --query --referrers-closure "''${broken[@]}")
-            for link in /nix/var/nix/profiles/per-user/*/doma/*; do
-              if [ -L "$link" ] && grep --quiet --line-regexp --fixed-strings "$(readlink "$link")" <<< "$gone"; then
-                rm "$link"
-              fi
-            done
-            # shellcheck disable=SC2086
-            nix-store --delete --ignore-liveness $gone || echo "Something still needs them, so they stay as they are."
-          fi
-        fi
-        : > ${mark}
-        sync ${mark} "$(dirname ${mark})"
-      '';
     };
     systemd.services.nix-daemon.wants = [ "doma-whole-store.service" ];
   };
