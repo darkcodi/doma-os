@@ -1,0 +1,67 @@
+# docs/DESIGN.md, "Power Options": a battery that runs out opens nothing on a locked screen.
+schema = 1
+title = "A message about the battery waits behind the lock screen, and the password is still needed"
+fixture = "ana"
+
+[[step]]
+do = "run"
+command = ["bash", "-c", "echo > ~/.local/state/doma/laptop"]
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "tray.battery" }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Super+L"
+
+[[step]]
+do = "wait"
+target = { window = "lock", id = "lock.password" }
+until = { focused = true }
+timeout-ms = 20000
+
+[[step]]
+do = "run"
+command = [
+  "bash",
+  "-c",
+  '''echo '{"percent": 5, "minutes": 14}' > ~/.local/state/doma/laptop''',
+]
+
+# A window that nobody sees draws nothing, so there is nothing to wait for but that it has had its time.
+[[step]]
+do = "settle"
+quiet-ms = 1000
+timeout-ms = 10000
+
+# What is typed doesn't reach the message, and neither does Return.
+[[step]]
+do = "check"
+target = { window = "lock", id = "lock.password" }
+until = { focused = true }
+
+[[step]]
+do = "type"
+text = "amber"
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[step]]
+do = "wait"
+target = { window = "lock", id = "lock.password" }
+until = { gone = true }
+timeout-ms = 20000
+
+[[expect]]
+do = "click"
+target = { window = "taskbar", id = "battery.stay-on" }
+
+[[expect]]
+do = "wait"
+target = { id = "battery.stay-on" }
+until = { gone = true }
+timeout-ms = 10000

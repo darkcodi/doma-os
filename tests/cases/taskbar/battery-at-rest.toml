@@ -1,0 +1,39 @@
+# docs/PERFORMANCE.md: at rest, nothing wakes up. What the battery has to say comes by itself, and nobody looks for it.
+schema = 1
+title = "A battery in the tray costs nothing while nothing changes"
+fixture = "temporary-home"
+
+[[step]]
+do = "run"
+command = ["bash", "-c", "echo > ~/.local/state/doma/laptop"]
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "tray.battery" }
+timeout-ms = 20000
+
+# The panel was open, and a message has counted.
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "tray.battery" }
+
+[[step]]
+do = "wait"
+target = { id = "tray.battery.left" }
+timeout-ms = 10000
+
+[[step]]
+do = "press"
+keys = "Escape"
+
+[[step]]
+do = "settle"
+quiet-ms = 65000
+timeout-ms = 90000
+
+[[expect]]
+do = "stats"
+for-ms = 60000
+frames = 0
+wakeups = 0
+cpu-ms = 60

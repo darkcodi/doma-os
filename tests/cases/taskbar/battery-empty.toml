@@ -1,0 +1,101 @@
+# docs/DESIGN.md, "Power Options": the warnings of a battery, from the battery to the display.
+schema = 1
+title = "A low battery is said once, and before it is empty a message takes an answer"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["bash", "-c", "echo > ~/.local/state/doma/laptop"]
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "tray.battery" }
+until = { value = "62%, 3:10 hours left" }
+timeout-ms = 20000
+
+[[step]]
+do = "run"
+command = [
+  "bash",
+  "-c",
+  '''echo '{"percent": 10, "minutes": 25}' > ~/.local/state/doma/laptop''',
+]
+
+[[step]]
+do = "wait"
+target = { id = "notifications.item.1" }
+until = { name = "The battery is low: 10%" }
+timeout-ms = 20000
+
+# Now the message says more, and the balloon goes.
+[[step]]
+do = "run"
+command = [
+  "bash",
+  "-c",
+  '''echo '{"percent": 5, "minutes": 14}' > ~/.local/state/doma/laptop''',
+]
+
+[[step]]
+do = "wait"
+target = { id = "alert.question" }
+until = { name = "The battery is nearly empty: 5%, about 14 minutes." }
+timeout-ms = 20000
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "taskbar.missed" }
+until = { gone = true }
+timeout-ms = 10000
+
+[[step]]
+do = "press"
+keys = "Escape"
+
+[[step]]
+do = "wait"
+target = { id = "battery.stay-on" }
+until = { gone = true }
+timeout-ms = 10000
+
+# Plugged in and out again, it is another warning. That one goes by itself with the plug, and nobody has to answer.
+[[step]]
+do = "run"
+command = [
+  "bash",
+  "-c",
+  '''echo '{"percent": 6, "plugged-in": true}' > ~/.local/state/doma/laptop''',
+]
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "tray.battery" }
+until = { value = "6%, charged in 3:10 hours" }
+timeout-ms = 10000
+
+[[step]]
+do = "run"
+command = [
+  "bash",
+  "-c",
+  '''echo '{"percent": 5, "minutes": 14}' > ~/.local/state/doma/laptop''',
+]
+
+[[step]]
+do = "wait"
+target = { id = "battery.stay-on" }
+timeout-ms = 20000
+
+[[step]]
+do = "run"
+command = [
+  "bash",
+  "-c",
+  '''echo '{"percent": 5, "plugged-in": true}' > ~/.local/state/doma/laptop''',
+]
+
+[[expect]]
+do = "wait"
+target = { id = "battery.stay-on" }
+until = { gone = true }
+timeout-ms = 20000

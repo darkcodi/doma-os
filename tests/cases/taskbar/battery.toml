@@ -1,0 +1,88 @@
+# docs/DESIGN.md, "Power Options": the battery in the tray, on a screen that becomes a laptop halfway.
+schema = 1
+title = "A click on the battery shows both batteries and leads to Power Options, where charging stops at 80%"
+fixture = "studio"
+
+# A computer without a battery says nothing about one.
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "tray.volume" }
+timeout-ms = 20000
+
+[[step]]
+do = "check"
+target = { window = "taskbar", id = "tray.battery" }
+until = { gone = true }
+
+[[step]]
+do = "run"
+command = ["bash", "-c", "echo > ~/.local/state/doma/laptop"]
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "tray.battery" }
+until = { value = "62%, 3:10 hours left" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "tray.battery" }
+
+[[step]]
+do = "wait"
+target = { id = "tray.battery.2" }
+until = { value = "46%, in use" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { id = "tray.battery.settings" }
+
+[[step]]
+do = "wait"
+target = { window = "settings", id = "settings.power.scheme" }
+until = { value = "Laptop" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "settings", id = "settings.sheet.2" }
+
+[[step]]
+do = "wait"
+target = { window = "settings", id = "settings.power.stop-charging" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "settings", id = "settings.power.stop-charging" }
+
+# There is an exception to be made now.
+[[step]]
+do = "wait"
+target = { window = "settings", id = "settings.power.charge-fully" }
+timeout-ms = 10000
+
+# The session manager tells the battery, and that is what the tray shows. It follows while it is open.
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "tray.battery" }
+
+# Only what is different, because the other half is what the session manager has written.
+[[step]]
+do = "run"
+command = [
+  "bash",
+  "-c",
+  '''
+cd ~/.local/state/doma &&
+  jq -s 'add + {"percent": 80, "plugged-in": true, "charge": "holding"}' laptop > laptop.new &&
+  mv laptop.new laptop''',
+]
+
+[[expect]]
+do = "wait"
+target = { id = "tray.battery.runs" }
+until = { name = "Plugged in. Charging stops at 80%." }
+timeout-ms = 10000

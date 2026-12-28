@@ -1,0 +1,87 @@
+# docs/DESIGN.md, "Power Options": schemes, alarms and the lid. Every change counts at once and is part of the profile.
+schema = 1
+title = "Power Options changes what a laptop does by itself"
+fixture = "ana"
+
+[[step]]
+do = "run"
+command = ["bash", "-c", "echo > ~/.local/state/doma/laptop"]
+
+[[step]]
+do = "run"
+command = ["settings", "doma:settings/power"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { id = "settings.power.sleep-on-battery" }
+until = { value = "20 minutes" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "settings.power.scheme" }
+
+[[step]]
+do = "click"
+target = { id = "settings.power.scheme.3" }
+
+[[step]]
+do = "wait"
+target = { id = "settings.power.sleep-on-battery" }
+until = { value = "5 minutes" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { id = "settings.sheet.1" }
+
+[[step]]
+do = "click"
+target = { id = "settings.power.low.level" }
+
+[[step]]
+do = "press"
+keys = "Home"
+
+[[step]]
+do = "wait"
+target = { id = "settings.power.low.percent" }
+until = { name = "1%" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { id = "settings.sheet.3" }
+
+[[step]]
+do = "click"
+target = { id = "settings.power.lid" }
+
+[[step]]
+do = "click"
+target = { id = "settings.power.lid.1" }
+
+[[step]]
+do = "wait"
+target = { id = "settings.power.lid" }
+until = { value = "Lock" }
+timeout-ms = 10000
+
+[[expect]]
+do = "profile"
+key = "away-on-battery.sleep"
+is = 5
+timeout-ms = 20000
+
+[[expect]]
+do = "profile"
+key = "power.low-battery"
+is = 1
+timeout-ms = 20000
+
+[[expect]]
+do = "profile"
+key = "power-on-battery.lid"
+is = "lock"
+timeout-ms = 20000
