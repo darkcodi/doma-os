@@ -526,6 +526,7 @@ impl State {
                     alone: false,
                 },
                 Topic::Clicks => ToProgram::Clicks(Clicks::default()),
+                Topic::FullScreen => ToProgram::FullScreen { on: false },
                 Topic::Super | Topic::Shortcuts | Topic::Unknown => continue,
             };
             self.server.send(id, &line);

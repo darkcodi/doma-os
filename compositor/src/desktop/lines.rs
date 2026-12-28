@@ -66,6 +66,8 @@ pub(super) struct Lines {
     news: bool,
     /// What a click does, as the session manager says it.
     clicks: doma_desktop::Clicks,
+    /// What the session manager knows.
+    full_screen: bool,
 }
 
 struct Program {
@@ -603,7 +605,16 @@ impl State {
                 }),
                 Topic::Away => Some(self.describe_nobody()),
                 Topic::Displays => Some(self.describe_displays()),
-                Topic::Shortcuts | Topic::Lid if !self.desktop.lines.is_session(id) => continue,
+                Topic::Shortcuts | Topic::Lid | Topic::FullScreen
+                    if !self.desktop.lines.is_session(id) =>
+                {
+                    continue;
+                }
+                Topic::FullScreen => {
+                    let on = self.is_full_screen();
+                    self.desktop.lines.full_screen = on;
+                    Some(ToProgram::FullScreen { on })
+                }
                 Topic::Lid => Some(self.describe_lid()),
                 Topic::Super => {
                     // Right after sign-in, a tap is quicker than the taskbar.
@@ -637,6 +648,11 @@ impl State {
     fn tell_differences(&mut self) {
         if !std::mem::take(&mut self.desktop.lines.news) {
             return;
+        }
+        let on = self.is_full_screen();
+        if std::mem::replace(&mut self.desktop.lines.full_screen, on) != on {
+            let line = ToProgram::FullScreen { on };
+            self.desktop.lines.tell(Topic::FullScreen, &line);
         }
         if self.desktop.lines.is_watched(Topic::Windows) {
             let now = self.describe_windows();
@@ -746,6 +762,12 @@ impl State {
 
 /// Windows, for the taskbar and Search.
 impl State {
+    /// Whether somebody looks at a film, or at anything else that covers a whole display.
+    fn is_full_screen(&self) -> bool {
+        let mut windows = self.windows.wm.windows();
+        windows.any(|info| info.visible && info.fullscreen)
+    }
+
     fn describe_windows(&self) -> Vec<Window> {
         self.windows
             .wm

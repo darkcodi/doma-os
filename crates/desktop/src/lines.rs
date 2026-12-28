@@ -335,6 +335,10 @@ pub enum ToProgram {
         /// It is closed, and no other display is plugged in. So nobody sees anything.
         alone: bool,
     },
+    /// Whether a window that somebody can see covers a whole display, such as a film. On `watch`, and on every change.
+    FullScreen {
+        on: bool,
+    },
     /// The lock screen with this process hangs, and nobody can get in. Only to the session manager, which starts another one.
     LockScreenStuck {
         pid: u32,
@@ -384,6 +388,7 @@ impl ToProgram {
             | ToProgram::WindowClosed { .. }
             | ToProgram::WantsEnd { .. }
             | ToProgram::Super
+            | ToProgram::FullScreen { .. }
             | ToProgram::Shortcut { .. }
             | ToProgram::Touchpad { .. }
             | ToProgram::Clicks(_)
@@ -551,6 +556,8 @@ pub enum Topic {
     Lid,
     /// How a double-click is counted, and whether one click opens files. For whoever shows windows.
     Clicks,
+    /// Only for the session manager.
+    FullScreen,
     #[serde(other, skip_serializing)]
     Unknown,
 }

@@ -803,6 +803,35 @@ mod nobody {
         assert_eq!(lids(&mut other), []);
     }
 
+    /// Small sounds stay out of a film.
+    #[test]
+    fn the_session_hears_whether_somebody_looks_at_a_film() {
+        let (session, _app, mut desk) = alone([0, 0, 0, 0]);
+        let films = |desk: &mut Desk| -> Vec<bool> {
+            desk.sync();
+            let film = |line: &ToProgram| match line {
+                ToProgram::FullScreen { on } => Some(*on),
+                _ => None,
+            };
+            desk.lines.iter().filter_map(film).collect()
+        };
+        desk.watch(&[Topic::FullScreen]);
+        assert_eq!(films(&mut desk), [false]);
+        session.call(|state| {
+            let id = state.windows.wm.active().unwrap();
+            state.windows.wm.set_fullscreen(id, true, None);
+            state.windows_changed();
+        });
+        assert_eq!(films(&mut desk), [false, true]);
+        // Nobody sees it any more.
+        session.call(|state| {
+            let id = state.windows.wm.active().unwrap();
+            state.windows.wm.minimize(id);
+            state.windows_changed();
+        });
+        assert_eq!(films(&mut desk), [false, true, false]);
+    }
+
     /// The lock screen asks what to do, but only if that is what the owner wants.
     #[test]
     fn behind_the_lock_screen_the_power_button_does_what_the_owner_wants() {
