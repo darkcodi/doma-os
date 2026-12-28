@@ -35,6 +35,7 @@ pub mod bus;
 pub mod clock;
 #[cfg(feature = "manager")]
 pub mod darker;
+#[cfg(feature = "manager")]
 pub mod groups;
 #[cfg(feature = "manager")]
 pub mod journal;
