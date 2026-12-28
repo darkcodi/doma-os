@@ -21,6 +21,7 @@ clap.workspace = true
 doma-activation-helper = { path = "../../services/activation-helper" }
 doma-bus.workspace = true
 doma-look.workspace = true
+doma-printing = { workspace = true, features = ["fake"] }
 doma-profile.workspace = true
 # Only for fixtures.
 doma-screens.workspace = true

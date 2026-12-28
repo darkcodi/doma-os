@@ -324,12 +324,13 @@ impl Shared {
         if same.is_none() {
             systems.generations.push(Generation {
                 number,
-                system,
+                system: system.clone(),
                 snapshot: Some(snapshot),
                 time: self.screen.now(),
             });
         }
         systems.go(number, when);
+        crate::cups::activated(&system);
         self.save(&systems)
     }
 

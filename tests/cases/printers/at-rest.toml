@@ -1,0 +1,39 @@
+# docs/PERFORMANCE.md: at rest, nothing wakes up. The print service says when something changes, and nobody asks it.
+schema = 1
+title = "An open folder with printers costs nothing while nothing is printed"
+fixture = "temporary-home"
+
+[[step]]
+do = "run"
+command = ["bash", "-c", "doma-fake cups quiet"]
+
+# The taskbar looks for a print service when it starts, and after an activation.
+[[step]]
+do = "run"
+command = [
+  "bash",
+  "-c",
+  "until doma-fake cups-wish well canon; do :; done; busctl --user call os.doma.Session /os/doma/Session os.doma.Session1 Restart s taskbar",
+]
+
+[[step]]
+do = "run"
+command = ["printers"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { id = "printers.printer.Canon_TS5300" }
+timeout-ms = 20000
+
+[[step]]
+do = "settle"
+quiet-ms = 65000
+timeout-ms = 90000
+
+[[expect]]
+do = "stats"
+for-ms = 60000
+frames = 0
+wakeups = 0
+cpu-ms = 60
