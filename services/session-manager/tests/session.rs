@@ -1360,6 +1360,8 @@ async fn the_power_button_asks() {
     let compositor = stage.started("compositor").await;
     stage.started("taskbar").await;
     stage.running("taskbar").await;
+    // It runs a moment before anybody can ask it something.
+    stage.named("os.doma.App.taskbar").await;
     // logind would turn it off without a word.
     let held = stage
         .find("that logind leaves the button alone", |h| {

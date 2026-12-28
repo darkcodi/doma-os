@@ -1129,10 +1129,7 @@ async fn a_photo_can_be_only_on_one_computer() {
     let cut = photo(&computer, 10);
     let one = std::fs::read(&cut).unwrap();
     computer.apply(&[pick(json!(cut), here())]).await.unwrap();
-    assert_eq!(
-        (there(""), there("hosts/thinkpad/")),
-        (None, Some(one.clone()))
-    );
+    assert_eq!((there(""), there("hosts/thinkpad/")), (None, Some(one)));
     assert!(own().await.contains(&"account.picture".to_owned()));
 
     // From now on, a click is about that one, whatever it says.
@@ -1142,19 +1139,14 @@ async fn a_photo_can_be_only_on_one_computer() {
         .apply(&[pick(json!(cut), Computers::All)])
         .await
         .unwrap();
-    assert_eq!(
-        (there(""), there("hosts/thinkpad/")),
-        (None, Some(two.clone()))
-    );
+    assert_eq!((there(""), there("hosts/thinkpad/")), (None, Some(two)));
 
-    // For all computers: the photo that is in the profile moves.
-    let from = computer.home(".config/doma/hosts/thinkpad/assets/account-photo.png");
+    // Taking it out is about that one, too.
     let unset = Change::Unset {
         key: "account.picture".into(),
-        computers: here(),
+        computers: Computers::All,
     };
-    let all = pick(json!(from), Computers::All);
-    computer.apply(&[unset, all]).await.unwrap();
-    assert_eq!((there(""), there("hosts/thinkpad/")), (Some(two), None));
+    computer.apply(&[unset]).await.unwrap();
+    assert_eq!((there(""), there("hosts/thinkpad/")), (None, None));
     assert!(!own().await.contains(&"account.picture".to_owned()));
 }
