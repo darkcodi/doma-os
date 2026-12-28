@@ -246,7 +246,10 @@ fn home() -> PathBuf {
 pub fn expand(path: &str) -> PathBuf {
     match path.strip_prefix('~') {
         Some(rest) if rest.is_empty() || rest.starts_with('/') => {
-            home().join(rest.trim_start_matches('/'))
+            match rest.trim_start_matches('/') {
+                "" => home(),
+                rest => home().join(rest),
+            }
         }
         _ if path.is_empty() => "/".into(),
         _ => path.into(),

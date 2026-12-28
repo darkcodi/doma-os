@@ -210,10 +210,11 @@ impl Chooser {
                     return self.act(Act::Open(name.clone()));
                 }
                 if self.chosen.is_empty() {
-                    let open = if self.folder.is_empty() {
-                        "/"
-                    } else {
-                        &self.folder
+                    let open = match self.folder.as_str() {
+                        "" => "/",
+                        // Everywhere else in Doma, a path in the home folder starts with `~/`, and this is the shortest.
+                        "~" => "~/",
+                        folder => folder,
                     };
                     return Step::Chosen(vec![open.into()]);
                 }
@@ -327,7 +328,7 @@ mod tests {
             Step::Chosen(vec!["~/Projects".into(), "~/notes.txt".into()])
         );
         choose(&mut chooser, &[]);
-        assert_eq!(chooser.act(Act::Confirm), Step::Chosen(vec!["~".into()]));
+        assert_eq!(chooser.act(Act::Confirm), Step::Chosen(vec!["~/".into()]));
     }
 
     #[test]

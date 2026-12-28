@@ -515,9 +515,10 @@ impl Share {
         self.review.is_loading()
     }
     pub fn stays_behind(&self) -> Option<String> {
-        self.form
-            .carries_files()
-            .then(|| self.setup.as_deref().and_then(stays_behind))?
+        let setup = self.setup.as_deref()?;
+        let extra = self.review.ready().map_or(&[][..], |review| &review.extra);
+        let carries = self.form.carries_files();
+        carries.then(|| stays_behind(setup, extra))?
     }
     fn public_address(&self) -> Option<&str> {
         self.setup.as_ref()?.git.public.as_deref()
@@ -1042,7 +1043,8 @@ impl Share {
             Some(Dialog::OtherFiles(files)) => {
                 for path in paths {
                     let inside = |a: &str, b: &str| {
-                        a.strip_prefix(b)
+                        // `~/` and `/` have the slash already.
+                        a.strip_prefix(b.trim_end_matches('/'))
                             .is_some_and(|r| r.is_empty() || r.starts_with('/'))
                     };
                     // A folder brings everything in it along, so nothing in it has to be listed again.

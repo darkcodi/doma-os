@@ -447,7 +447,7 @@ fn file_rows(
 
 /// "contract.pdf is encrypted, so it stays behind." Only for files that somebody could expect to go along, because the
 /// folder around them does.
-pub fn stays_behind(setup: &Setup) -> Option<String> {
+pub fn stays_behind(setup: &Setup, extra: &[SharedFile]) -> Option<String> {
     let inside: Vec<String> = setup
         .files
         .iter()
@@ -458,6 +458,8 @@ pub fn stays_behind(setup: &Setup) -> Option<String> {
                     .files
                     .iter()
                     .any(|(above, r)| is_readable(r) && above != *path && is_inside(above, path))
+                // Just this once, it does go along.
+                && !extra.iter().any(|f| f.path == **path || is_inside(path, &f.path))
         })
         .map(|(path, _)| plain(last(path)))
         .collect();

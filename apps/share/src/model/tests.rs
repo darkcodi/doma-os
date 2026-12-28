@@ -484,6 +484,33 @@ fn the_owner_can_turn_encryption_off() {
 }
 
 #[test]
+fn add_without_a_choice_means_the_whole_home_folder() {
+    let mut desktop = Desktop::new();
+    with_keys(&mut desktop, "four small boats sail");
+    let add = |desktop: &mut Desktop, names: &[&str]| {
+        desktop.act(Act::AddFiles);
+        let names = names.iter().map(|name| name.to_string()).collect();
+        desktop.act(Act::Chooser(chooser::Act::Choose(names)));
+        desktop.act(Act::Chooser(chooser::Act::Confirm));
+    };
+    add(&mut desktop, &[]);
+    // It is in there already.
+    add(&mut desktop, &["Projects"]);
+    desktop.share.act(Act::ExtrasDone);
+    let asked = desktop.share.take_asks();
+    let Some(Ask::Review(request, Some(_))) = asked.last().map(|a| &a.ask) else {
+        panic!("{asked:?}")
+    };
+    // The way that the profile service knows it, see its test `the_whole_home_folder_goes_along`.
+    assert_eq!(request.extra, ["~/"]);
+    // What is encrypted in the repository is among them, so nothing says that it stays behind.
+    let setup = desktop.share.setup.clone().unwrap();
+    assert!(stays_behind(&setup, &[]).is_some());
+    let extra = [file("~/Projects/contract.pdf", 1)];
+    assert_eq!(stays_behind(&setup, &extra), None);
+}
+
+#[test]
 fn other_files_only_go_into_a_file_or_an_image() {
     let mut desktop = Desktop::new();
     with_keys(&mut desktop, "four small boats sail");

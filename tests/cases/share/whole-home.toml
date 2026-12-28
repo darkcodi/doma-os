@@ -1,0 +1,89 @@
+# docs/SHARING.md, "Moving to a new computer": Add without a choice in the home folder means all of it.
+schema = 1
+title = "The whole home folder goes along in a bundle"
+fixture = "friend"
+
+[[step]]
+do = "run"
+command = ["share"]
+wait-ready = true
+
+[[step]]
+do = "click"
+target = { id = "share.form.bundle" }
+
+[[step]]
+do = "click"
+target = { id = "share.next" }
+
+[[step]]
+do = "wait"
+target = { id = "share.next" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "share.other-files" }
+
+[[step]]
+do = "wait"
+target = { id = "choose.confirm" }
+until = { disabled = false }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { id = "choose.confirm" }
+
+[[step]]
+do = "type"
+target = { id = "share.passphrase" }
+text = "four small boats sail"
+
+[[step]]
+do = "type"
+target = { id = "share.passphrase-again" }
+text = "four small boats sail"
+
+[[step]]
+do = "click"
+target = { id = "alert.done" }
+
+# The key of this computer is the one thing that never goes along.
+[[step]]
+do = "wait"
+target = { name = "doma stays behind" }
+timeout-ms = 20000
+
+[[step]]
+do = "wait"
+target = { id = "share.next" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "share.next" }
+
+[[step]]
+do = "wait"
+target = { id = "share.save" }
+until = { disabled = false }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { id = "share.save" }
+
+[[expect]]
+do = "wait"
+target = { id = "share.status" }
+until = { name = "Saved as Documents/my-desktop.doma" }
+timeout-ms = 30000
+
+[[expect]]
+do = "file"
+path = "~/Documents/my-desktop.doma"
+exists = true
+timeout-ms = 1000
