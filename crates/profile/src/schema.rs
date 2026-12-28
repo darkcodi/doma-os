@@ -547,6 +547,7 @@ fn current() -> Schema {
     let (saver, power) = (crate::ScreenSaver::default(), crate::Power::default());
     let power_on_battery = crate::PowerOnBattery::default();
     let sounds = crate::Sounds::default();
+    let keys = crate::Keyboard::default();
     // Each computer decides for itself. With a single one, even this is in doma.toml.
     let each = |key: &str, value, default: Json| {
         entry(key, Scope::Host, Storage::Profile, Live, value).starts_as(default)
@@ -682,6 +683,24 @@ fn current() -> Schema {
                 ])),
             },
         ),
+        // Which layouts there are is in `system.keyboard`.
+        system("keyboard.repeat-after", Live, integer(100, 2000)).starts_as(keys.repeat_after),
+        system("keyboard.repeats-per-second", Live, integer(1, 60))
+            .starts_as(keys.repeats_per_second),
+        system("keyboard.num-lock", Live, Kind::Switch).starts_as(keys.num_lock),
+        system(
+            "keyboard.caps-lock",
+            Live,
+            one_of_all(&crate::CapsLock::ALL),
+        )
+        .starts_as(name_of(&keys.caps_lock)),
+        system(
+            "keyboard.next-layout",
+            Live,
+            one_of_all(&crate::NextLayout::ALL),
+        )
+        .starts_as(name_of(&keys.next_layout)),
+        system("keyboard.show-layout", Live, Kind::Switch).starts_as(keys.show_layout),
         system("software.apps", Rebuild, list(text(Format::App))),
         // An app by the ID of its desktop file, which is any name that a file can have.
         system(
@@ -714,6 +733,7 @@ fn current() -> Schema {
         system("system.kernel", Reboot, choice(&["default", "latest"])).starts_as("default"),
         private("system.language", Rebuild, text(Format::Locale))
             .starts_as(system_defaults.language),
+        private("system.formats", Rebuild, text(Format::Locale)),
         private("system.keyboard", Rebuild, text(Format::Keyboard))
             .starts_as(system_defaults.keyboard),
         // The session manager follows both.

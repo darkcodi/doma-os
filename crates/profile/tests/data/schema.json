@@ -652,6 +652,103 @@
       }
     },
     {
+      "key": "keyboard.repeat-after",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": 400,
+      "value": {
+        "is": "integer",
+        "min": 100,
+        "max": 2000,
+        "step": 1
+      }
+    },
+    {
+      "key": "keyboard.repeats-per-second",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": 30,
+      "value": {
+        "is": "integer",
+        "min": 1,
+        "max": 60,
+        "step": 1
+      }
+    },
+    {
+      "key": "keyboard.num-lock",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": false,
+      "value": {
+        "is": "switch"
+      }
+    },
+    {
+      "key": "keyboard.caps-lock",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": "capitals",
+      "value": {
+        "is": "choice",
+        "of": [
+          "capitals",
+          "ctrl",
+          "esc",
+          "nothing"
+        ]
+      }
+    },
+    {
+      "key": "keyboard.next-layout",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": "super-space",
+      "value": {
+        "is": "choice",
+        "of": [
+          "super-space",
+          "left-alt-shift",
+          "ctrl-shift",
+          "caps-lock",
+          "none"
+        ]
+      }
+    },
+    {
+      "key": "keyboard.show-layout",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": true,
+      "value": {
+        "is": "switch"
+      }
+    },
+    {
       "key": "software.apps",
       "scope": "system",
       "storage": "profile",
@@ -1220,6 +1317,19 @@
       "required": false,
       "place": "anywhere",
       "default": "en_US.UTF-8",
+      "value": {
+        "is": "text",
+        "format": "locale"
+      }
+    },
+    {
+      "key": "system.formats",
+      "scope": "private",
+      "storage": "profile",
+      "activation": "rebuild",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
       "value": {
         "is": "text",
         "format": "locale"

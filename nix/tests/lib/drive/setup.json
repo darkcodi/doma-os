@@ -30,6 +30,14 @@
     "private": null,
     "public": null
   },
+  "keyboard": {
+    "caps-lock": "capitals",
+    "next-layout": "super-space",
+    "num-lock": false,
+    "repeat-after": 400,
+    "repeats-per-second": 30,
+    "show-layout": true
+  },
   "keep": {
     "folders": [
       "~/Documents"

@@ -43,6 +43,8 @@ pub struct Setup {
     #[serde(default)]
     pub trackpoint: crate::TrackPoint,
     #[serde(default)]
+    pub keyboard: crate::Keyboard,
+    #[serde(default)]
     pub software: Software,
     /// Where an app is in the Start menu, by the ID of its desktop file: `Work/Drawing`, or empty for no folder. Doma sorts
     /// the others.
@@ -550,6 +552,9 @@ pub struct Software {
 pub struct System {
     pub kernel: Kernel,
     pub language: String,
+    /// How numbers, times and dates look: another locale, or that of `language`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub formats: Option<String>,
     pub keyboard: String,
     pub time_zone: String,
     /// Whether the time comes from the internet.
@@ -561,6 +566,7 @@ impl Default for System {
         System {
             kernel: Kernel::Default,
             language: "en_US.UTF-8".into(),
+            formats: None,
             keyboard: "us".into(),
             time_zone: "UTC".into(),
             automatic_time: true,

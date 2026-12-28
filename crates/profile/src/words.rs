@@ -692,6 +692,7 @@ fn looks(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
     sounds(old, new, out);
     power(old, new, out);
     pointing(old, new, out);
+    keyboard(old, new, out);
 }
 
 /// Mice, touchpads and TrackPoints.
@@ -1029,6 +1030,48 @@ fn power(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
     }
 }
 
+fn keyboard(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
+    let (before, now) = (&old.keyboard, &new.keyboard);
+    let mut add = |key: &str, what: &str, value: String| {
+        out.push(Said::new(key, rank::SYSTEM, what).then(": ", value));
+    };
+    if before.repeat_after != now.repeat_after {
+        let value = format!("{} milliseconds", now.repeat_after);
+        add("keyboard.repeat-after", "Until a held key repeats", value);
+    }
+    if before.repeats_per_second != now.repeats_per_second {
+        let value = format!("{} times a second", now.repeats_per_second);
+        add("keyboard.repeats-per-second", "A held key repeats", value);
+    }
+    if before.num_lock != now.num_lock {
+        let value = on_or_off(now.num_lock).into();
+        add("keyboard.num-lock", "Num Lock after the start", value);
+    }
+    if before.caps_lock != now.caps_lock {
+        let value = now.caps_lock.title();
+        add("keyboard.caps-lock", "Caps Lock", in_a_sentence(value));
+    }
+    if before.next_layout != now.next_layout {
+        let value = now.next_layout.title().into();
+        add("keyboard.next-layout", "Next keyboard layout", value);
+    }
+    if before.show_layout != now.show_layout {
+        let value = on_or_off(now.show_layout).into();
+        add(
+            "keyboard.show-layout",
+            "Keyboard layout in the taskbar",
+            value,
+        );
+    }
+}
+
+fn in_a_sentence(title: &str) -> String {
+    let mut letters = title.chars();
+    letters.next().map_or_else(String::new, |first| {
+        first.to_lowercase().chain(letters).collect()
+    })
+}
+
 /// The four things that happen when nobody is there.
 const PICTURE: &str = "Picture";
 const PASSWORD: &str = "Password needed";
@@ -1097,6 +1140,13 @@ fn system(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
     }
     if before.language != now.language {
         add("system.language", "Language", language(&now.language));
+    }
+    if before.formats != now.formats {
+        let value = now
+            .formats
+            .as_deref()
+            .map_or_else(|| "as the language".into(), language);
+        add("system.formats", "Numbers, times and dates", value);
     }
     if before.keyboard != now.keyboard {
         add("system.keyboard", "Keyboard layout", plain(&now.keyboard));

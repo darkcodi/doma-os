@@ -399,6 +399,34 @@ These are the values that count if the profile says nothing. `mouse.speed`, `[to
 - **`one-click` and `double-click` count in Doma's own windows,** and `double-click` also for the titles of all windows. Other apps have their own settings for that.
 
 ([Proposed](DECISIONS.md#filled-in-by-these-docs): the names of the keys)
+## The keyboard, the language and the formats
+
+The layouts, the language and the time zone belong to the person, so they never go along when somebody else gets the setup:
+
+```toml
+[system]
+language = "en_US.UTF-8"    # Of the apps. Doma itself is in English for now
+formats = "de_DE.UTF-8"     # How numbers, times, dates, money and paper look. Without this line, as in the language
+keyboard = "us,de(nodeadkeys)"
+```
+
+- **The first layout is the one for the passphrase of the disk** and for signing in. The desktop follows a change at once. The unlock screen is a part of the system, so it needs an activation in [Your changes](DESIGN.md#your-changes) and a restart. A layout without Latin letters, such as Greek, can't type every passphrase, and Keyboard Properties says so.
+- **The codes are those of xkeyboard-config,** with a variant in parentheses. Keyboard Properties has the whole list by name.
+- **`language` and `formats` need an activation,** and apps have them when they are started again.
+
+How the keys behave is in a table of its own, and all of it counts at once. These are the values if the profile says nothing:
+
+```toml
+[keyboard]
+repeat-after = 400          # Milliseconds until a held key repeats, from 100 to 2000
+repeats-per-second = 30     # From 1 to 60
+num-lock = false            # On when a session begins
+caps-lock = "capitals"      # Or "ctrl", "esc", "nothing"
+next-layout = "super-space" # Or "left-alt-shift", "ctrl-shift", "caps-lock", "none"
+show-layout = true          # The two letters in the taskbar, if there is more than one layout
+```
+
+A [shortcut](#shortcuts) of your own with `Super+Space` comes before the next layout. With `next-layout = "caps-lock"`, that key changes over, whatever `caps-lock` says, and writes capitals with Shift.
 
 ## Files in your repository
 

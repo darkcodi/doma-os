@@ -96,6 +96,7 @@ remote-sign-in = true
 [system]
 kernel = "latest"
 language = "de_DE.UTF-8"
+formats = "el_GR.UTF-8"
 keyboard = "de(nodeadkeys)"
 time-zone = "Europe/Berlin"
 

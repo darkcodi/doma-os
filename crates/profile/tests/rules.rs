@@ -1162,6 +1162,26 @@ mod differences_in_plain_words {
             ),
             (
                 "",
+                "[keyboard]\nrepeat-after = 250",
+                "Until a held key repeats: 250 milliseconds",
+            ),
+            (
+                "",
+                "[keyboard]\ncaps-lock = \"ctrl\"",
+                "Caps Lock: is another Ctrl",
+            ),
+            (
+                "",
+                "[keyboard]\nnext-layout = \"left-alt-shift\"",
+                "Next keyboard layout: Left Alt+Shift",
+            ),
+            (
+                "",
+                "[system]\nformats = \"de_DE.UTF-8\"",
+                "Numbers, times and dates: German (DE)",
+            ),
+            (
+                "",
                 "[power-schemes.Train]\nplugged-in = { displays-off = 5, sleep = 5, speed = \"full\" }\non-battery = { displays-off = 5, sleep = 5, speed = \"full\" }",
                 "Power scheme Train saved",
             ),
@@ -1449,10 +1469,11 @@ mod differences_in_plain_words {
             "[touchpad]\non = false\noff-with-mouse = true\nignore-while-typing = false\nspeed = 1\ntap = false\nright-button = \"two-fingers\"\npage-follows-fingers = false",
             "[trackpoint]\non = false\nspeed = 1\nmiddle-button = \"button\"",
             "[sounds]\non = false\nvolume = 1\nstart = \"none\"\nbattery-low = \"assets/a.wav\"",
+            "[keyboard]\nrepeat-after = 250\nrepeats-per-second = 20\nnum-lock = true\ncaps-lock = \"esc\"\nnext-layout = \"none\"\nshow-layout = false",
             "[night-light]\non = true\nwarmth = 3000\nfrom = \"21:00\"\nto = \"06:00\"",
             "[software]\napps = [\"kdePackages.kate\"]",
             "[services]\nprinting = true\nremote-sign-in = true",
-            "[system]\nkernel = \"latest\"\nlanguage = \"de_DE.UTF-8\"\nkeyboard = \"de\"\ntime-zone = \"Europe/Berlin\"\nautomatic-time = false",
+            "[system]\nkernel = \"latest\"\nlanguage = \"de_DE.UTF-8\"\nformats = \"el_GR.UTF-8\"\nkeyboard = \"de\"\ntime-zone = \"Europe/Berlin\"\nautomatic-time = false",
             "[network]\nopen-ports = [22]\ndns = [\"9.9.9.9\"]\nproxy = \"http://a.example:1\"\ncertificates = [\"assets/a.pem\"]",
             "[[nix.caches]]\nurl = \"https://a.example\"\nkey = \"a-1:x\"",
             "[keep]\nfolders = [\"~/.x.y\"]",
@@ -1849,6 +1870,7 @@ mod sensitive_settings {
         };
         new.system.language = evil.into();
         new.system.keyboard = evil.into();
+        new.system.formats = Some(evil.into());
         new.system.time_zone = evil.into();
         new.wifi.push(Wifi {
             name: evil.into(),
