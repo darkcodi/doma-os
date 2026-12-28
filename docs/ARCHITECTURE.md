@@ -134,6 +134,7 @@ What keeps the computer awake:
 | Firefox, Chromium and mpv with a video, Picture Viewer with a slide show | `zwp_idle_inhibit_manager_v1`, or `org.freedesktop.ScreenSaver` on the session bus | Everything |
 | VLC, games | `org.freedesktop.ScreenSaver` | Everything |
 | Somebody who shares a window or a display | The compositor knows | Everything |
+| [Stay awake](DESIGN.md#stay-awake), for an hour or until somebody turns it off | `StayAwake` of the session manager, which ends it | Everything |
 | Chromium with music or a download | `org.freedesktop.PowerManagement` on the session bus | Sleep |
 | Explorer with a copy, a move or an archive that takes more than ten seconds, and the installer | The same, with `crates/platform/src/awake.rs`. A copy that waits for an answer keeps nobody awake | Sleep |
 | The activation helper, while it prepares another version or switches to it: an update, an app that is installed | logind, `idle` as a `block`. So whoever closes the lid or chooses **Sleep** still gets it | Sleep |
@@ -166,6 +167,10 @@ The session manager decides, and every decision is in `services/session-manager/
 **A laptop remembers where charging stops,** also if Windows or another Linux has set that. UPower only knows of its own limit and says that there is none. So the session manager asks it once in each session to take away any limit, unless the owner wants one.
 
 **The display gets its brightness back** when the session ends, too. Otherwise the computer would remember the darker one for its next start.
+
+### Displays that come and go
+
+The compositor keeps every window's place on its display, also while that display isn't there. The window is moved into sight meanwhile, and goes back when the display does, whether the session is locked or not. The displays have an order, the one in which they came for the first time in the session, and the panel of a laptop is the first. So a panel that comes back when the lid opens is the first again. The taskbar and the icons are always on the first display. A part of the desktop whose display goes is told to close, and its program makes a new one. A display that comes while the session is locked is covered before the lock screen has drawn anything on it.
 
 ## Where a setting can be
 

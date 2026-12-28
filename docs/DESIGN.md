@@ -168,7 +168,9 @@ The list of shortcuts in Control Panel has only keys without a picture. Any of t
 | Nine beads in three rows, four dark and five pale | [Tailscale](#tailscale), while it is on: whether this computer is connected, the devices that are online, and the exit node. A green arrow on it says that everything goes to the internet through another device, and a red mark that something is wrong |
 | Volume | A small panel with the slider. The speaker has one, two or three waves, one for each third, and a red cross while it is silent |
 | Sun or moon | A small panel with the brightness and the night light. It is a moon while the night light is on. The brighter the screen, the more and longer rays the sun has, and the fuller the moon is, in three steps |
-| Battery | A panel with what is left and for how long, each battery by itself, **Save power now** and **Power Options…**. The sign is green, yellow, and red from 10% on. A flash says that it charges, and a plug that it is plugged in and doesn't. Only on a computer with a battery |
+| Battery | A panel with what is left and for how long, each battery by itself, **Save power now**, [**Stay awake**](#stay-awake) and **Power Options…**. The sign is green, yellow, and red from 10% on. A flash says that it charges, and a plug that it is plugged in and doesn't. Only on a computer with a battery |
+| Plug | The same choices on a computer without a battery |
+| Cup of coffee | Nothing: a click ends [Stay awake](#stay-awake). It is only there while that is on, and says until when |
 | Bell | Notifications that you missed |
 | Signs of third-party apps | Whatever the app has there |
 
@@ -356,6 +358,14 @@ The window of Windows 2000 with four tabs: **Power Schemes**, **Alarms**, **Powe
 - **Power Meter** has what is left, each battery by itself and how much it still holds, and **Stop charging at 80%**. Beside that, **Charge fully once** makes an exception, for a journey. A computer that can't stop earlier says so in a line, and one that stops at another number shows that.
 - **Advanced** says what the lid, the power button and the key with the moon do, and whether the display is a little darker on battery. The lid has one choice for both. If somebody has set two with the command, the list shows both.
 - **Search** finds it also by *battery*, *lid*, *sleep*, *hibernate*, *charge limit*, *screen timeout*, *brightness* and other words that people use for what is in there.
+
+#### Stay awake
+
+For a talk, a film or a long download: no screen saver, no password, no dark display and no sleep by themselves. It is in the panel of the battery, or of the plug on a computer without one, as two lines with a tick: **Stay awake** until somebody turns it off, and **Stay awake for one hour**. A cup in the tray says so for as long as it lasts, and a click on it ends it. It also ends with the session, and nothing of it is in the profile.
+
+- **What somebody does counts as always:** `Super+L`, **Lock**, the lid, the key with the moon, and an empty battery. Behind a lock screen that somebody asked for, the displays go off after their time, and only the computer doesn't sleep.
+- **Power Schemes** has the same tick, and one line that the times above don't count now, and until when.
+- **Search** finds it by *stay awake*, *presentation*, *caffeine* and *don't sleep*.
 
 #### Networks
 
@@ -772,7 +782,7 @@ The lock screen is the same dialog. It says that this computer is locked, by who
 - **Any key or the mouse brings the dialog at once,** and nothing fades. A letter is the first one of the password already. The space bar, `Return` and `Esc` only bring the dialog. After a click on **Lock** or **Preview**, the mouse has to move a little further than a hand that lets go of it.
 - **`Esc`, or 30 seconds without a key or the mouse,** bring the picture back. What was typed is forgotten, also if no picture is chosen, and the field for the password has the keyboard again.
 - **After sleep the dialog is there straight away,** because somebody has opened the lid.
-- **Several displays** all have the picture, and the one with the keyboard has the dialog.
+- **Several displays** all have the picture, and the one with the keyboard has the dialog. When displays come or go, the dialog moves to one that is there, with what is typed so far.
 
 If the computer has no profile yet, a small window, **Getting started**, offers two choices when you first sign in: **Start fresh**, or **Open a profile** from your repository, a file or a link. At its left it lists the steps, with a tick at those that are done. The [installer](INSTALLER.md) is a wizard, with **Back**, **Next** and **Cancel**.
 
