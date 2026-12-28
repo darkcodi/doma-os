@@ -72,7 +72,7 @@ pub struct Wish {
 impl Wish {
     /// Exactly these are parts of the desktop, of all that are plugged in now. Others that were known keep their places for later.
     pub fn set(&mut self, plugged: &[Plugged], lid_closed: bool, on: Vec<Display>) {
-        let together = Projection::of(names(&usable(plugged)));
+        let together = Projection::of(names(&self.meant(plugged, lid_closed)));
         if self.together.contains_key(&together) {
             let mut now = self.resolve(plugged, lid_closed, false);
             now.retain(|placed| placed.same_as.is_none());
@@ -86,7 +86,11 @@ impl Wish {
             }
             self.together.remove(&together);
         }
-        for display in plugged {
+        // The panel behind a closed lid isn't off. It comes back with the lid.
+        for display in plugged
+            .iter()
+            .filter(|one| !is_behind_the_lid(one, plugged, lid_closed))
+        {
             self.known.insert(display.name.clone(), None);
         }
         for display in on {
@@ -139,10 +143,11 @@ impl Wish {
             };
         }
         self.together = before.together.clone();
-        if !self
-            .together
-            .contains_key(&Projection::of(names(&usable(plugged))))
-        {
+        let chosen = [false, true].iter().any(|closed| {
+            let meant = Projection::of(names(&self.meant(plugged, *closed)));
+            self.together.contains_key(&meant)
+        });
+        if !chosen {
             self.known.extend(off.into_iter().map(|name| (name, None)));
         }
         self.known
@@ -155,25 +160,38 @@ impl Wish {
     }
 
     /// Shows this on the displays that are plugged in, now and whenever they are again. Returns whether there are enough of them.
-    pub fn project(&mut self, plugged: &[Plugged], show: Projection) -> bool {
-        let usable = usable(plugged);
-        if usable.len() < 2 {
+    pub fn project(&mut self, plugged: &[Plugged], lid_closed: bool, show: Projection) -> bool {
+        let open = open(plugged, lid_closed);
+        if open.len() < 2 {
             return false;
         }
-        self.together.insert(Projection::of(names(&usable)), show);
+        self.together.insert(Projection::of(names(&open)), show);
         true
     }
 
-    /// What shows on the displays that are plugged in. `None` if there are fewer than two.
-    pub fn projection(&self, plugged: &[Plugged]) -> Option<Projection> {
-        let usable = usable(plugged);
-        let first = usable.first().filter(|_| usable.len() > 1)?;
-        if let Some(show) = self.together.get(&Projection::of(names(&usable))) {
+    /// The displays that this is about: all of them, or those beside a closed laptop if somebody has chosen something for them. Until
+    /// then, what was chosen with the lid open goes on to count.
+    fn meant<'a>(&self, plugged: &'a [Plugged], lid_closed: bool) -> Vec<&'a Plugged> {
+        let open = open(plugged, lid_closed);
+        match open.len() > 1 && self.together.contains_key(&Projection::of(names(&open))) {
+            true => open,
+            false => usable(plugged),
+        }
+    }
+
+    /// What shows on the displays that are plugged in. `None` if there are fewer than two. A laptop with its lid closed is like a
+    /// computer without a panel.
+    pub fn projection(&self, plugged: &[Plugged], lid_closed: bool) -> Option<Projection> {
+        let open = open(plugged, lid_closed);
+        let first = open.first().filter(|_| open.len() > 1)?;
+        if let Some(show) = self.together.get(&Projection::of(names(&open))) {
             return Some(*show);
         }
-        // Nobody has chosen one, but somebody may have turned some of them off.
-        let on = self.resolve(plugged, false, false);
+        // Nobody has chosen one for these, but somebody may have turned some of them off, or chosen one with the lid open.
+        let on = self.resolve(plugged, lid_closed, false);
+        let twice = on.iter().any(|placed| placed.same_as.is_some());
         Some(match known_in(&on, &first.name) {
+            true if twice => Projection::Duplicate,
             true if on.len() == 1 => Projection::OnlyFirst,
             true => Projection::Extend,
             false => Projection::OnlySecond,
@@ -183,7 +201,7 @@ impl Wish {
     /// The layout for what is plugged in, the first display first. `lid_closed` turns the panel of the laptop off if there is
     /// another display, also one that was off. `dark` allows that nothing is on, which only a layout on trial may do.
     pub fn resolve(&self, plugged: &[Plugged], lid_closed: bool, dark: bool) -> Vec<Placed> {
-        let usable = usable(plugged);
+        let usable = self.meant(plugged, lid_closed);
         let wants = |display: &&Plugged| !matches!(self.known.get(&display.name), Some(None));
         let mut on: Vec<&Plugged> = usable.iter().copied().filter(wants).collect();
         let show = self.together.get(&Projection::of(names(&usable)));
@@ -250,6 +268,18 @@ impl Wish {
 fn usable(plugged: &[Plugged]) -> Vec<&Plugged> {
     let shows = |display: &&Plugged| !display.modes.is_empty();
     plugged.iter().filter(shows).collect()
+}
+
+/// Whether nobody means this display: it is the panel of a laptop whose lid is closed, and there is another one.
+pub fn is_behind_the_lid(display: &Plugged, plugged: &[Plugged], lid_closed: bool) -> bool {
+    lid_closed && display.built_in && usable(plugged).iter().any(|other| !other.built_in)
+}
+
+/// All that a person can look at.
+fn open(plugged: &[Plugged], lid_closed: bool) -> Vec<&Plugged> {
+    let mut open = usable(plugged);
+    open.retain(|display| !is_behind_the_lid(display, plugged, lid_closed));
+    open
 }
 
 fn names<'a>(displays: &[&'a Plugged]) -> Vec<&'a str> {
@@ -780,7 +810,7 @@ mod tests {
 
     fn projected(plugged: &[Plugged], show: Projection) -> Wish {
         let mut wish = Wish::default();
-        assert!(wish.project(plugged, show));
+        assert!(wish.project(plugged, false, show));
         wish
     }
 
@@ -794,7 +824,7 @@ mod tests {
         let three = [laptop(), office(), wide()];
         let shows = |plugged: &[Plugged], show, closed| -> Vec<(String, Option<String>)> {
             let wish = projected(plugged, show);
-            assert_eq!(wish.projection(plugged), Some(show));
+            assert_eq!(wish.projection(plugged, false), Some(show));
             let placed = wish.resolve(plugged, closed, false);
             let owned = copies(&placed).into_iter();
             owned
@@ -854,15 +884,15 @@ mod tests {
         }
         // One display has no choice.
         let mut wish = Wish::default();
-        assert!(!wish.project(&[laptop()], Duplicate));
-        assert_eq!(wish.projection(&[laptop()]), None);
+        assert!(!wish.project(&[laptop()], false, Duplicate));
+        assert_eq!(wish.projection(&[laptop()], false), None);
     }
 
     #[test]
     fn what_shows_belongs_to_the_displays_that_are_plugged_in_together() {
         let home = [laptop(), office()];
         let mut wish = projected(&home, Projection::OnlySecond);
-        assert!(wish.project(&[laptop(), wide()], Projection::Duplicate));
+        assert!(wish.project(&[laptop(), wide()], false, Projection::Duplicate));
         // The only one that was on is unplugged. The other one goes on by itself.
         assert_eq!(shown(&wish.resolve(&[laptop()], false, false)), ["eDP-1"]);
         assert_eq!(shown(&wish.resolve(&home, false, false)), [OFFICE]);
@@ -870,11 +900,11 @@ mod tests {
         assert_eq!(copies(&work), [("eDP-1", None), (WIDE, Some("eDP-1"))]);
         // Nobody has said anything about these two.
         let new = [office(), wide()];
-        assert_eq!(wish.projection(&new), Some(Projection::Extend));
+        assert_eq!(wish.projection(&new, false), Some(Projection::Extend));
         // The profile can have the names in any order, and one that says nothing changes nothing.
         let written = [(format!("eDP-1 + {OFFICE}"), Projection::Extend)];
         wish.replace(vec![], vec![], Some(written.into()));
-        assert_eq!(wish.projection(&home), Some(Projection::Extend));
+        assert_eq!(wish.projection(&home, false), Some(Projection::Extend));
         wish.replace(vec![], vec!["eDP-1".into()], None);
         assert_eq!(wish.resolve(&home, false, false).len(), 2);
     }
@@ -935,7 +965,7 @@ mod tests {
         // Whoever turns the other one on for itself wants it for itself.
         let two = vec![wanted(&laptop(), 0, 0), wanted(&office(), 1920, 0)];
         wish.set(&both, false, two);
-        assert_eq!(wish.projection(&both), Some(Projection::Extend));
+        assert_eq!(wish.projection(&both, false), Some(Projection::Extend));
         assert!(
             wish.resolve(&both, false, false)
                 .iter()
@@ -943,13 +973,13 @@ mod tests {
         );
         // And if that was only a trial, both show the same again, and the place at home isn't forgotten.
         wish.restore(&both, vec![wanted(&laptop(), 0, 0)], vec![], &before);
-        assert_eq!(wish.projection(&both), Some(Projection::Duplicate));
+        assert_eq!(wish.projection(&both, false), Some(Projection::Duplicate));
         assert_eq!(wish.known[OFFICE].as_ref().unwrap().x, -2560);
         // Turned off by hand, it is off, and that has a name, too.
         wish.set(&both, false, vec![]);
         wish.set(&both, false, vec![wanted(&laptop(), 0, 0)]);
-        assert_eq!(wish.projection(&both), Some(Projection::OnlyFirst));
-        assert!(wish.project(&both, Projection::Extend));
+        assert_eq!(wish.projection(&both, false), Some(Projection::OnlyFirst));
+        assert!(wish.project(&both, false, Projection::Extend));
         assert_eq!(wish.resolve(&both, false, false).len(), 2);
     }
 
@@ -959,13 +989,13 @@ mod tests {
         let mut wish = Wish::default();
         let on = vec![wanted(&laptop(), 0, 0), wanted(&office(), 1920, 0)];
         wish.set(&three, false, on);
-        assert_eq!(wish.projection(&three), Some(Projection::Extend));
+        assert_eq!(wish.projection(&three, false), Some(Projection::Extend));
         for (show, on) in [
             (Projection::Duplicate, vec!["eDP-1", OFFICE]),
             (Projection::Extend, vec!["eDP-1", OFFICE]),
             (Projection::OnlySecond, vec![OFFICE]),
         ] {
-            wish.project(&three, show);
+            wish.project(&three, false, show);
             assert_eq!(shown(&wish.resolve(&three, false, false)), on);
         }
     }
@@ -1006,5 +1036,36 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn with_its_lid_closed_a_laptop_is_like_a_computer_without_a_panel() {
+        use Projection::*;
+        let all = [laptop(), wide(), office()];
+        let mut wish = projected(&all, Extend);
+        assert_eq!(wish.projection(&all, true), Some(Extend));
+        // The first one that somebody can look at is meant, and not the panel.
+        assert!(wish.project(&all, true, OnlyFirst));
+        assert_eq!(shown(&wish.resolve(&all, true, false)), [&*wide().name]);
+        assert_eq!(wish.projection(&all, true), Some(OnlyFirst));
+        assert!(wish.project(&all, true, Duplicate));
+        let placed = wish.resolve(&all, true, false);
+        assert_eq!(placed.len(), 2);
+        assert_eq!(placed[1].same_as.as_ref(), Some(&wide().name));
+        // With the lid open, what was chosen for that counts.
+        assert_eq!(wish.projection(&all, false), Some(Extend));
+        assert_eq!(shown(&wish.resolve(&all, false, false)).len(), 3);
+        // Moving a display with the lid closed doesn't turn the panel off.
+        assert!(wish.project(&all, true, Extend));
+        wish.set(&all, true, vec![wanted(&wide(), 0, 0)]);
+        assert_eq!(shown(&wish.resolve(&all, true, false)), [&*wide().name]);
+        wish.together.clear();
+        assert!(shown(&wish.resolve(&all, false, false)).contains(&&*laptop().name));
+
+        // With a single one beside it, there is nothing to choose, and that one is on.
+        let mut wish = projected(&all[..2], OnlyFirst);
+        assert_eq!(wish.projection(&all[..2], true), None);
+        assert!(!wish.project(&all[..2], true, Extend));
+        assert_eq!(shown(&wish.resolve(&all[..2], true, false)), [&*wide().name]);
     }
 }

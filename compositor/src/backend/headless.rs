@@ -252,13 +252,15 @@ impl Backend for Headless {
     }
 
     fn projection(&self, state: &mut State) -> Option<Projection> {
-        self.wish.projection(&self.plugged(state))
+        self.wish.projection(&self.plugged(state), false)
     }
 
     fn project(&mut self, state: &mut State, show: Projection) -> Result<(), BackendError> {
         let plugged = self.plugged(state);
         let mut enough = false;
-        self.arrange(state, false, |wish| enough = wish.project(&plugged, show))?;
+        self.arrange(state, false, |wish| {
+            enough = wish.project(&plugged, false, show)
+        })?;
         enough.then_some(()).ok_or(BackendError::Alone)
     }
 }

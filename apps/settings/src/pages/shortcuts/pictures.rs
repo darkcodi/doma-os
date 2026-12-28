@@ -64,7 +64,11 @@ const PICTURES: &[(&str, &str, &str)] = &[
         "Airplane",
         "turns Wi-Fi and Bluetooth off and on",
     ),
-    ("XF86Display", "Display", "opens Display Properties"),
+    (
+        "XF86Display",
+        "Display",
+        "changes what a second display shows",
+    ),
     ("XF86DisplayToggle", "Display", "opens Display Properties"),
     ("XF86Keyboard", "Keyboard", "opens the page Shortcuts"),
     ("XF86Search", "Search", "opens Search"),

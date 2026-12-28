@@ -55,6 +55,7 @@ impl State {
             screens: self.screens(),
             projection: self.projection(),
             copies: self.displays.copies().map(|copy| copy.name()).collect(),
+            was: self.projection_before_trial(),
         }
     }
 }

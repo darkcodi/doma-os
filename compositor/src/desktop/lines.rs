@@ -452,8 +452,12 @@ impl State {
                 let done = self.drop_displays();
                 self.answer_displays(id, request, done);
             }
-            ToCompositor::Project { show } => {
-                if let Err(error) = self.project(show) {
+            ToCompositor::Project { show, seconds } => {
+                let done = match seconds {
+                    Some(seconds) => self.try_projection(show, Duration::from_secs(seconds.into())),
+                    None => self.project(show),
+                };
+                if let Err(error) = done {
                     tracing::warn!("The displays stay as they are: {error}");
                 }
             }

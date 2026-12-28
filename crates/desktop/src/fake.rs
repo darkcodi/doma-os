@@ -335,6 +335,8 @@ fn serve(inner: &Inner, listener: &UnixListener, readable: &OwnedFd, stop: &Owne
 /// A layout on trial.
 struct Trial {
     before: Vec<Display>,
+    /// What showed on them, if that is what changed.
+    was: Option<Projection>,
     seconds: u32,
 }
 
@@ -458,7 +460,11 @@ impl State {
                 let old = std::mem::replace(&mut self.displays, displays);
                 // A second trial goes back to where the first one began.
                 let before = self.trial.take().map_or(old, |trial| trial.before);
-                self.trial = Some(Trial { before, seconds });
+                self.trial = Some(Trial {
+                    before,
+                    was: None,
+                    seconds,
+                });
                 self.tell_displays();
                 self.server.answer(id, request, Ok(()));
             }
@@ -470,8 +476,13 @@ impl State {
                 let answer = self.end_trial(false);
                 self.server.answer(id, request, answer);
             }
-            ToCompositor::Project { show } => {
-                self.projection = Some(show);
+            ToCompositor::Project { show, seconds } => {
+                let was = self.projection.replace(show);
+                self.trial = seconds.map(|seconds| Trial {
+                    before: self.displays.clone(),
+                    was,
+                    seconds,
+                });
                 self.tell_displays();
             }
             ToCompositor::SetDisplays {
@@ -606,6 +617,7 @@ impl State {
                     refresh: 60_000,
                 },
             ],
+            ..Screen::default()
         });
         ToProgram::Displays {
             list: self.displays.clone(),
@@ -614,6 +626,7 @@ impl State {
             screens: screens.collect(),
             projection: self.projection,
             copies: Vec::new(),
+            was: self.trial.as_ref().and_then(|trial| trial.was),
         }
     }
 
@@ -631,6 +644,7 @@ impl State {
         };
         if !keep {
             self.displays = trial.before;
+            self.projection = trial.was.or(self.projection);
         }
         self.tell_displays();
         Ok(())

@@ -28,7 +28,7 @@ use jiff::ZonedDateTime;
 use layouts::Keys;
 use menu::{Entry, Menu};
 use programs::{Named, Naming, Places};
-use project::Together;
+use project::{Asked, Choosing, Together};
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
 use tray::{
@@ -56,8 +56,8 @@ pub enum News {
     Called,
     /// A key with a picture was pressed, such as the ones for the volume.
     Key(Key),
-    /// All displays that are parts of the desktop, and what shows on the ones that are plugged in, if there are several.
-    Displays(Area, Option<Together>),
+    /// All displays that are parts of the desktop, and what shows on the ones that are plugged in.
+    Displays(Area, Together),
 
     Apps(Catalog),
     /// The files that were opened last, the latest first.
@@ -157,9 +157,13 @@ pub enum Order {
     /// Types with this one of the keyboard layouts from now on.
     Layout(u32),
     /// Minimizes all windows, or brings them back.
-    /// Shows this on the displays that are plugged in.
-    Project(Projection),
     ToggleDesktop,
+    /// Shows this on the displays that are plugged in. With seconds, it goes back after them without a yes.
+    Project(Projection, Option<u32>),
+    /// What is on trial on the displays stays.
+    KeepDisplays,
+    /// It goes back at once.
+    DropDisplays,
     Lock,
     /// Which folders would lose something by a restart.
     AtRisk,
@@ -417,8 +421,10 @@ enum Asking {
 pub struct Taskbar {
     now: ZonedDateTime,
     windows: Windows,
-    /// The displays that are plugged in, if there are several.
-    together: Option<Together>,
+    /// The displays that are plugged in.
+    together: Together,
+    choosing: Option<Choosing>,
+    staying: Option<Asked>,
     apps: Catalog,
     places: Places,
     known: Known,
@@ -465,7 +471,9 @@ impl Taskbar {
         Taskbar {
             now,
             windows: Windows::default(),
-            together: None,
+            together: Together::default(),
+            choosing: None,
+            staying: None,
             apps: Catalog::default(),
             places: Places::new(),
             known: Known::default(),
@@ -858,7 +866,7 @@ impl Taskbar {
             }
             News::Displays(area, together) => {
                 self.windows.desktop = area;
-                self.together = together;
+                return self.displays_are(together);
             }
             News::Apps(apps) => self.apps = apps,
             News::Recent(recent) => self.recent = recent,
@@ -1106,7 +1114,9 @@ impl Taskbar {
             | Order::WindowMenu(_)
             | Order::Layout(_)
             | Order::ToggleDesktop
-            | Order::Project(_)
+            | Order::Project(..)
+            | Order::KeepDisplays
+            | Order::DropDisplays
             | Order::Copy(_)
             | Order::System(Wish::Night(_))
             | Order::AtRisk
@@ -1372,7 +1382,7 @@ impl Taskbar {
             Key::Wifi => (wifi, Shows::Wifi),
             Key::Bluetooth => (bluetooth, Shows::Bluetooth),
             Key::Radios => (wifi || bluetooth, Shows::Radios),
-            Key::Missed | Key::Power | Key::Box | Key::Project => return None,
+            Key::Missed | Key::Power | Key::Box | Key::Project(_) => return None,
         };
         there.then_some(shows)
     }
@@ -1440,8 +1450,9 @@ impl Taskbar {
                 _ => self.act(Act::OpenBox),
             };
         }
-        if key == Key::Project {
-            return self.project_next();
+        if let Key::Project(held) = key {
+            self.project_key(held);
+            return Vec::new();
         }
         let system = self.system();
         let wish = match key {
@@ -1469,7 +1480,7 @@ impl Taskbar {
             | Key::Missed
             | Key::Power
             | Key::Box
-            | Key::Project => None,
+            | Key::Project(_) => None,
         };
         match wish {
             // There is no such thing here, or nothing to change.

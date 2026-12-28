@@ -1,7 +1,8 @@
-# docs/DESIGN.md, "Several displays": Super+P goes through what they show, and the profile remembers it for the displays that are
-# plugged in together. The taskbar is always on the first one that is on.
+# docs/DESIGN.md, "Several displays": Super+P opens a list with what they can show, and the profile remembers it for the displays that
+# are plugged in together. The taskbar is always on the first one that is on. Case files can't hold Super while they press P, so the
+# list opens with the key that has a projector on it and stays.
 schema = 1
-title = "Super+P shows the desktop on both displays, on one, or twice"
+title = "A list shows the desktop on both displays, on one, or twice"
 fixture = "studio"
 
 [[step]]
@@ -11,10 +12,9 @@ displays = [
   { name = "Beam", width = 1024, height = 768, scale = 1.0, rotation = 0, refresh = 60000, x = 1280, y = 0 },
 ]
 
-# The taskbar has heard from the profile, where it writes what is chosen.
 [[step]]
 do = "wait"
-target = { window = "taskbar", id = "taskbar.changes" }
+target = { window = "taskbar", id = "taskbar.start" }
 timeout-ms = 20000
 
 [[step]]
@@ -23,49 +23,89 @@ command = ["notepad"]
 wait-ready = true
 
 [[step]]
-do = "wait"
-target = { window = "desktop@Beam" }
-timeout-ms = 20000
-
-[[step]]
 do = "places"
 keep = "both"
-timeout-ms = 20000
 
-# Only the second one.
+# Super is let go at once, so nothing changes, and no list stays.
 [[step]]
 do = "press"
 keys = "Super+P"
 
 [[step]]
 do = "wait"
-target = { window = "desktop@eDP-1" }
+target = { window = "taskbar.projection", id = "projection" }
 until = { gone = true }
 timeout-ms = 20000
 
-[[step]]
-do = "places"
-timeout-ms = 20000
-
-# Only the first one.
+# Only the second one. The laptop goes dark, and somebody has to say that this is fine.
 [[step]]
 do = "press"
-keys = "Super+P"
+keys = "XF86Display"
 
 [[step]]
 do = "wait"
-target = { window = "desktop@Beam" }
-until = { gone = true }
+target = { window = "taskbar.projection", id = "projection.2.says" }
+until = { name = "One large desktop across both screens" }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Down"
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[step]]
+do = "wait"
+target = { id = "projection.keep" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "projection.keep" }
+
+[[step]]
+do = "file"
+path = "~/.config/doma/hosts/desktop/hardware.toml"
+contains = "\"Beam + eDP-1\" = \"only-second\""
 timeout-ms = 20000
 
 [[step]]
 do = "places"
-timeout-ms = 20000
 
-# Both show the same. Programs know one of them, so there is nothing more to see in here.
+# Only the first one, and no.
 [[step]]
 do = "press"
-keys = "Super+P"
+keys = "XF86Display"
+
+[[step]]
+do = "click"
+target = { window = "taskbar.projection", id = "projection.0" }
+
+[[step]]
+do = "wait"
+target = { id = "projection.go-back" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "projection.go-back" }
+
+[[step]]
+do = "file"
+path = "~/.config/doma/hosts/desktop/hardware.toml"
+contains = "\"Beam + eDP-1\" = \"only-second\""
+timeout-ms = 20000
+
+# Both show the same, and nobody asks. Programs know one of them, so there is nothing more to see in here.
+[[step]]
+do = "press"
+keys = "XF86Display"
+
+[[step]]
+do = "click"
+target = { window = "taskbar.projection", id = "projection.1" }
 
 [[step]]
 do = "file"
@@ -75,9 +115,17 @@ timeout-ms = 20000
 
 [[step]]
 do = "places"
+
+# The projector is unplugged while the list is open, and plugged in again.
+[[step]]
+do = "press"
+keys = "XF86Display"
+
+[[step]]
+do = "wait"
+target = { window = "taskbar.projection", id = "projection.0" }
 timeout-ms = 20000
 
-# The projector is unplugged, and plugged in again.
 [[step]]
 do = "set-displays"
 displays = [
@@ -85,8 +133,17 @@ displays = [
 ]
 
 [[step]]
-do = "places"
+do = "wait"
+target = { window = "taskbar.projection", id = "projection.1" }
+until = { disabled = true }
 timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Escape"
+
+[[step]]
+do = "places"
 
 [[step]]
 do = "set-displays"
@@ -95,28 +152,21 @@ displays = [
   { name = "Beam", width = 1024, height = 768, scale = 1.0, rotation = 0, refresh = 60000, x = 1280, y = 0 },
 ]
 
-[[step]]
-do = "check"
-target = { window = "desktop@Beam" }
-until = { gone = true }
-
-# The taskbar has heard of both, or there would be nothing to choose.
-[[step]]
-do = "settle"
-quiet-ms = 300
-timeout-ms = 20000
-
 # One large desktop, as at first.
 [[step]]
 do = "press"
-keys = "Super+P"
+keys = "XF86Display"
 
 [[step]]
-do = "wait"
-target = { window = "desktop@Beam" }
+do = "click"
+target = { window = "taskbar.projection", id = "projection.2" }
+
+[[step]]
+do = "file"
+path = "~/.config/doma/hosts/desktop/hardware.toml"
+contains = "\"Beam + eDP-1\" = \"extend\""
 timeout-ms = 20000
 
 [[expect]]
 do = "places"
 same-as = "both"
-timeout-ms = 20000

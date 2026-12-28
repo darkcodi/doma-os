@@ -4,16 +4,16 @@ use doma_bus::types::{
     BatteryLevel, BatteryWarning, Job, JobState, Missed, Pending, PendingState, PowerNow, Reach,
     Status, StaysAwake, Uncommitted, Version,
 };
-use doma_desktop::{ToCompositor, ToProgram, WindowAction};
+use doma_desktop::{Screen, ToCompositor, ToProgram, WindowAction};
 use doma_platform::power::Turn;
-use doma_profile::{Activation, Difference, Display, PowerAction, PowerMode};
-use doma_screens::protocol::{Rect, Window};
+use doma_profile::{Activation, Change, Difference, Display, PowerAction, PowerMode, Projection};
+use doma_screens::protocol::{Node, Rect, Window};
 use doma_taskbar::app::{APP, Bar, Msg};
 use doma_taskbar::model::apps::{App as Installed, Catalog, Icon, Kind};
 use doma_taskbar::model::tray::*;
 use doma_taskbar::model::{How, ItemUse, News, Order, Recent, Refusal, Reply, Sent};
 use doma_taskbar::view::SIGN;
-use doma_toolkit::{Harness, Kind as Sort, Layer, MouseButton, Sender};
+use doma_toolkit::{Harness, Kind as Sort, Layer, Mods, MouseButton, Sender};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -194,6 +194,7 @@ impl Desk {
             screens: vec![],
             projection: None,
             copies: vec![],
+            was: None,
         });
         desk.says(ToProgram::Windows { list: windows() });
         desk
@@ -1924,4 +1925,263 @@ fn the_cup_is_always_there_and_opens_its_menu_with_both_buttons_and_the_keyboard
     desk.save("awake-battery");
     desk.app.click("tray.battery.awake");
     assert_eq!(desk.orders(), [Order::System(Wish::StayAwake(None))]);
+}
+
+/// Which displays are plugged in, and what shows on them.
+fn displays(
+    names: &[(&str, &str)],
+    show: Option<Projection>,
+    trial: Option<Projection>,
+) -> ToProgram {
+    let on = |at: usize| match show {
+        Some(Projection::OnlyFirst | Projection::Duplicate) => at == 0,
+        Some(Projection::OnlySecond) => at > 0,
+        _ => true,
+    };
+    let list = names.iter().enumerate().filter(|(at, _)| on(*at));
+    let twice = show == Some(Projection::Duplicate);
+    let copies = names.iter().skip(1).filter(|_| twice);
+    ToProgram::Displays {
+        list: list
+            .map(|(at, (name, _))| Display {
+                name: (*name).into(),
+                on: true,
+                x: 1920 * at as i32,
+                y: 0,
+                width: 1920,
+                height: 1080,
+                refresh: 60_000,
+                scale: 1.0,
+                rotation: 0,
+            })
+            .collect(),
+        unconfirmed: trial.is_some(),
+        seconds: trial.map(|_| 15),
+        screens: names
+            .iter()
+            .map(|(name, title)| Screen {
+                name: (*name).into(),
+                title: (*title).into(),
+                built_in: name.starts_with("eDP"),
+                ..Screen::default()
+            })
+            .collect(),
+        projection: show,
+        copies: copies.map(|(name, _)| (*name).into()).collect(),
+        was: trial,
+    }
+}
+
+const LAPTOP: [(&str, &str); 2] = [("eDP-1", "B140HAN"), ("Dell 1", "Dell U2720Q")];
+const DESK: [(&str, &str); 3] = [
+    ("LG 1", "LG 40WP95C"),
+    ("Dell 1", "Dell U2720Q"),
+    ("Dell 2", "Dell U2720Q"),
+];
+const LIST: &str = "taskbar.projection";
+
+/// A computer with these displays.
+fn with_displays(names: &[(&str, &str)], show: Option<Projection>) -> Desk {
+    let mut desk = Desk::new();
+    let status = Status {
+        computer: Some("desktop".into()),
+        ..Status::default()
+    };
+    desk.hear(News::Status(Box::new(status)));
+    desk.says(displays(names, show, None));
+    desk.app.told_desktop.clear();
+    desk.orders();
+    desk
+}
+
+fn chosen(desk: &Desk) -> Vec<String> {
+    let rows = desk.app.node("projection").children.into_iter();
+    rows.filter(|row| row.selected)
+        .map(|row| row.name)
+        .collect()
+}
+
+/// What is written on a display.
+fn number(node: &Node) -> Option<String> {
+    match node.id == "projection.number" {
+        true => Some(node.name.clone()),
+        false => node.children.iter().find_map(number),
+    }
+}
+
+/// `Super+P`. `Super` stays down.
+fn super_p(desk: &mut Desk) {
+    desk.hear(News::Key(Key::named("project").unwrap()));
+    desk.app.activate_window(LIST);
+}
+
+const SUPER: Mods = Mods {
+    logo: true,
+    ..Mods::NONE
+};
+
+#[test]
+fn super_p_opens_a_list_that_takes_what_is_marked_when_super_is_let_go() {
+    let mut desk = with_displays(&LAPTOP, Some(Projection::Extend));
+    super_p(&mut desk);
+    desk.app.hold(SUPER);
+    assert_eq!(chosen(&desk), ["Extend"]);
+    // Let go at once.
+    desk.app.hold(Mods::NONE);
+    assert!(!desk.app.has("projection") && desk.app.told_desktop.is_empty());
+
+    super_p(&mut desk);
+    desk.app.hold(SUPER);
+    super_p(&mut desk);
+    assert_eq!(chosen(&desk), ["Second screen only"]);
+    desk.app.press("Super+Up");
+    desk.app.press("Super+Up");
+    assert_eq!(chosen(&desk), ["Duplicate"]);
+    desk.app.hold(Mods::NONE);
+    let project = |show, seconds| ToCompositor::Project { show, seconds };
+    assert_eq!(
+        desk.app.told_desktop,
+        [project(Projection::Duplicate, None)]
+    );
+    let change = Change::SetProjection {
+        computer: "desktop".into(),
+        displays: vec!["eDP-1".into(), "Dell 1".into()],
+        show: Projection::Duplicate,
+    };
+    assert_eq!(desk.orders(), [Order::Apply(vec![change])]);
+    desk.says(displays(&LAPTOP, Some(Projection::Duplicate), None));
+
+    // `Esc` leaves everything as it is, also while `Super` is held, and so do a click elsewhere and the lock screen.
+    for leave in ["Escape", "Super+Escape", ""] {
+        super_p(&mut desk);
+        desk.app.hold(SUPER);
+        super_p(&mut desk);
+        match leave {
+            "" => desk.app.leave_window(LIST),
+            keys => desk.app.press(keys),
+        }
+        assert!(!desk.app.has("projection"), "{leave:?}");
+        desk.app.hold(Mods::NONE);
+    }
+    assert_eq!(desk.app.told_desktop.len(), 1);
+}
+
+#[test]
+fn the_key_with_a_projector_leaves_the_list_open_until_one_is_chosen() {
+    let mut desk = with_displays(&LAPTOP, Some(Projection::Duplicate));
+    let open = |desk: &mut Desk| {
+        desk.hear(News::Key(Key::named("project-stays").unwrap()));
+        desk.app.activate_window(LIST);
+        desk.app.hold(Mods::NONE);
+    };
+    let shows = |desk: &Desk| match desk.app.told_desktop.last() {
+        Some(ToCompositor::Project { show, .. }) => Some(*show),
+        _ => None,
+    };
+    open(&mut desk);
+    assert_eq!(chosen(&desk), ["Duplicate"]);
+    // The key once more, `P` alone and the arrows go on.
+    open(&mut desk);
+    assert_eq!(chosen(&desk), ["Extend"]);
+    desk.app.press("P");
+    desk.app.press("Down");
+    desk.app.press("Down");
+    desk.app.press("Down");
+    assert_eq!(chosen(&desk), ["Extend"]);
+    desk.app.press("Return");
+    assert_eq!(shows(&desk), Some(Projection::Extend));
+    assert!(!desk.app.has("projection"));
+    open(&mut desk);
+    desk.app.click("projection.0");
+    assert_eq!(shows(&desk), Some(Projection::OnlyFirst));
+    assert!(!desk.app.has("projection"));
+}
+
+#[test]
+fn the_list_says_what_is_true_for_the_displays_that_are_there() {
+    let laptop = |show| (&LAPTOP[..], Some(show));
+    let cases = [
+        ("laptop", laptop(Projection::Extend)),
+        ("laptop-twice", laptop(Projection::Duplicate)),
+        ("laptop-alone", (&LAPTOP[..1], None)),
+        ("desk", (&DESK[..2], Some(Projection::Extend))),
+        ("desk-alone", (&DESK[..1], None)),
+        ("desk-same", (&DESK[1..], Some(Projection::OnlyFirst))),
+        ("desk-three", (&DESK[..], Some(Projection::Extend))),
+    ];
+    for scale in [1.0, 1.5, 2.0] {
+        for (name, (screens, show)) in cases {
+            let mut desk = with_displays(screens, show);
+            desk.app.set_scale(scale);
+            super_p(&mut desk);
+            desk.app.hold(SUPER);
+            desk.save(&format!("projection-{name}-{scale}"));
+            let numbers: Vec<String> = desk
+                .app
+                .windows()
+                .iter()
+                .filter(|window| window.key.starts_with("screen-number@"))
+                .map(|window| window.key.clone())
+                .collect();
+            let numbers: Vec<String> = numbers
+                .iter()
+                .map(|key| number(&desk.app.tree_of(key)).unwrap())
+                .collect();
+            let wanted: &[&str] = match name {
+                "laptop" | "desk" => &["1", "2"],
+                "laptop-twice" => &["1 | 2"],
+                "desk-same" => &["1"],
+                "desk-three" => &["1", "2", "3"],
+                _ => &[],
+            };
+            assert_eq!(numbers, wanted, "{name}");
+            if name.ends_with("alone") {
+                super_p(&mut desk);
+                assert!(desk.app.node("projection.1").disabled);
+                let says = desk.app.node("projection.1.says").name;
+                assert_eq!(says, "Plug in a second screen first");
+                desk.app.press("Return");
+                assert!(desk.app.told_desktop.is_empty());
+            }
+        }
+    }
+}
+
+#[test]
+fn what_makes_a_display_dark_asks_whether_it_stays() {
+    let mut desk = with_displays(&DESK[..2], Some(Projection::Extend));
+    let dark = Projection::OnlySecond;
+    super_p(&mut desk);
+    desk.app.click("projection.3");
+    let project = ToCompositor::Project {
+        show: dark,
+        seconds: Some(15),
+    };
+    assert_eq!(desk.app.told_desktop, [project]);
+    assert!(desk.orders().is_empty(), "nobody has said yes");
+    let on_trial = displays(&DESK[..2], Some(dark), Some(Projection::Extend));
+    for scale in [1.0, 1.5, 2.0] {
+        desk.app.set_scale(scale);
+        desk.says(on_trial.clone());
+        desk.app.activate_window("projection.trial");
+        desk.save(&format!("projection-trial-{scale}"));
+    }
+    desk.app.pass(Duration::from_secs(1));
+    let more = desk.app.node("projection.trial.more").name;
+    assert_eq!(more, "The previous one returns in 14 seconds.");
+    desk.app.told_desktop.clear();
+    desk.app.click("projection.keep");
+    assert_eq!(
+        desk.app.told_desktop,
+        [ToCompositor::KeepDisplays { request: 0 }]
+    );
+    desk.says(displays(&DESK[..2], Some(dark), None));
+    assert!(matches!(&desk.orders()[..], [Order::Apply(_)]));
+    assert!(!desk.app.has("projection.keep"));
+
+    // Without an answer the compositor goes back, and the question with it. Nothing is written, and nothing goes on to count.
+    desk.says(on_trial);
+    desk.app.pass(Duration::from_secs(20));
+    desk.says(displays(&DESK[..2], Some(Projection::Extend), None));
+    assert!(!desk.app.has("projection.keep") && desk.orders().is_empty());
 }

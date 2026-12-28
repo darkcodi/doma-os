@@ -162,6 +162,7 @@ names! {
         StripeVersion = "stripe-version",
         ScreenNumber = "screen-number",
         ScreenName = "screen-name",
+        ScreenMark = "screen-mark",
         Mono = "mono",
         Diff = "diff",
         DiffStrong = "diff-strong",

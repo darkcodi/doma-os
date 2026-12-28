@@ -1088,12 +1088,15 @@ impl<W: Way> Backend for Drm<W> {
     }
 
     fn projection(&self, state: &mut State) -> Option<Projection> {
-        self.wish.projection(&self.plugged(state))
+        self.wish.projection(&self.plugged(state), self.lid_closed)
     }
 
     fn project(&mut self, state: &mut State, show: Projection) -> Result<(), BackendError> {
         let before = self.wish.clone();
-        if !self.wish.project(&self.plugged(state), show) {
+        if !self
+            .wish
+            .project(&self.plugged(state), self.lid_closed, show)
+        {
             return Err(BackendError::Alone);
         }
         self.dark = false;
@@ -1110,6 +1113,10 @@ impl<W: Way> Backend for Drm<W> {
     }
 
     fn screens(&self, _: &State) -> Vec<Screen> {
+        let plugged: Vec<Plugged> = self
+            .heads()
+            .map(|(_, _, head)| head.plugged.clone())
+            .collect();
         self.heads()
             .map(|(_, _, head)| {
                 let mut modes: Vec<doma_desktop::Mode> = Vec::new();
@@ -1127,6 +1134,8 @@ impl<W: Way> Backend for Drm<W> {
                     name: head.plugged.name.clone(),
                     title: head.identity.title.clone(),
                     modes,
+                    built_in: head.plugged.built_in,
+                    closed: layout::is_behind_the_lid(&head.plugged, &plugged, self.lid_closed),
                 }
             })
             .collect()

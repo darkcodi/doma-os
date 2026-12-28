@@ -192,9 +192,12 @@ pub(crate) fn is_taskbar(layer: &LayerSurface) -> bool {
     layer.namespace() == TASKBAR
 }
 
-/// The taskbar, and the balloons that point at one of its signs.
+/// The taskbar, the balloons that point at one of its signs, and the list behind `Super+P`.
 fn is_at_the_taskbar(name: &str) -> bool {
-    name == TASKBAR || name == "taskbar.balloon" || name.starts_with("notifications.")
+    name == TASKBAR
+        || name == "taskbar.balloon"
+        || name == "taskbar.projection"
+        || name.starts_with("notifications.")
 }
 
 impl State {

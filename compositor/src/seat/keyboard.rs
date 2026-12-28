@@ -282,6 +282,14 @@ impl State {
         if found == next && key.xkb().lock().is_ok_and(|xkb| xkb.layouts().count() < 2) {
             found = None;
         }
+        let is_about_a_window = matches!(
+            found,
+            Some(Match::BuiltIn(BuiltIn::WindowUp | BuiltIn::WindowDown))
+        );
+        // In a part that lies over everything, they go through its list. `Super` is held in the one behind `Super+P`.
+        if is_about_a_window && !switching && self.is_search_in_front() {
+            found = None;
+        }
         let goes_on_switching = matches!(
             found,
             Some(Match::BuiltIn(
@@ -375,6 +383,8 @@ impl State {
         match found.key {
             // Search goes away by itself if it is open.
             Keysym::XF86_Search | Keysym::XF86_Assistant => true,
+            // The next one in the list that this key has opened. If something else is in front, the list takes the keyboard itself.
+            Keysym::XF86_Display => true,
             // Whoever sees Search in front means that, and not the window behind it.
             Keysym::XF86_Close if self.focused_layer.is_some() => {
                 self.focus_layer(None);

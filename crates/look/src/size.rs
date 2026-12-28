@@ -44,7 +44,7 @@ sizes! {
         window: WindowSize, menu: MenuSize, tool: ToolSize, button: ButtonSize,
         field: FieldSize, check: CheckSize, slider: SliderSize, meter: MeterSize, full: FullSize, progress: ProgressSize, group: GroupSize,
         sheet: SheetSize, scroll: ScrollSize, list: ListSize, cells: CellsSize, pane: PaneSize, balloon: BalloonSize,
-        switcher: SwitcherSize,
+        switcher: SwitcherSize, projection: ProjectionSize,
         wizard: WizardSize, message: MessageSize, taskbar: TaskbarSize, desk: DeskSize, search: SearchSize,
         software: SoftwareSize, changes: ChangesSize, history: HistorySize, diff: DiffSize, terminal: TerminalSize, settings: SettingsSize,
         solitaire: SolitaireSize,
@@ -52,6 +52,8 @@ sizes! {
         system: SystemSize, devices: DevicesSize, printers: PrintersSize, services: ServicesSize, graph: GraphSize, tasks: TasksSize,
         minesweeper: MinesweeperSize, paint: PaintSize, viewer: ViewerSize, print: PrintSize,
     }
+    /// The list behind `Super+P`.
+    ProjectionSize { width: f32, row: f32, drawing: [f32; 2], gap: f32, side: f32, padding: f32, above: f32, mark: [f32; 2], corner: f32 }
     /// Solitaire.
     SolitaireSize {
         card: [f32; 2], corner: f32, above: f32, beside: f32, between: f32, closed: [f32; 2], open: [f32; 2], fan: f32,

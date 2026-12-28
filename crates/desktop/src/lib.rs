@@ -25,6 +25,7 @@ pub mod fake;
 mod lines;
 mod link;
 mod server;
+pub mod several;
 
 pub use client::*;
 /// What the lines are made of. Whoever sends or reads them needs no other crate.

@@ -427,6 +427,28 @@ mod places {
         });
     }
 
+    /// In the list behind `Super+P`, `Super` is held while the arrow keys go through it.
+    #[test]
+    fn the_arrows_with_super_are_for_the_part_that_is_in_front() {
+        let session = start(&["800x600"]);
+        let mut app = session.app();
+        app.window("One", (300, 200), RED);
+        let mut parts = Part::connect(&session.shell_socket());
+        parts.layer("taskbar.projection", overlay().with_keys(), GREEN);
+        parts.until("it has the keyboard", |parts| {
+            parts.saw(&Seen::KeyboardEnter("taskbar.projection".into()))
+        });
+        session.input(key_down(keys::SUPER));
+        session.tap(keys::DOWN_ARROW);
+        parts.until("it gets the key", |parts| {
+            parts.saw(&Seen::Key(keys::DOWN_ARROW, true))
+        });
+        session.input(key_up(keys::SUPER));
+        let id = session.window("One");
+        let one = session.call(move |state| state.windows.wm.info(id).unwrap());
+        assert!(!one.minimized);
+    }
+
     /// Somebody started a slow app and goes on typing in Search.
     #[test]
     fn a_window_that_opens_takes_the_keyboard_from_the_taskbar_and_not_from_search() {

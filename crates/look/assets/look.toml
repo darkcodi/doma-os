@@ -192,6 +192,7 @@ stripe = { size = 16.2, line = 22, weight = 700 }                   # reads upwa
 stripe-version = { size = 16.2, line = 22, weight = 400 }
 screen-number = { size = 28, line = 30, weight = 700 }              # on the displays in Control Panel
 screen-name = { size = 12, line = 14, weight = 400 }
+screen-mark = { size = 64, line = 68, weight = 700 }                # the number of a display on itself, while Super+P is open
 mono = { family = "mono", size = 13, line = 17, weight = 400 }
 diff = { family = "mono", size = 12, line = 16, weight = 400 }
 diff-strong = { family = "mono", size = 12, line = 16, weight = 600 }
@@ -780,6 +781,16 @@ padding = 12              # around everything, with the edge
 gap = 8                   # from the icons to the words
 words = 22
 words-side = 4
+[size.projection]         # the list behind Super+P
+width = 376
+row = 54
+drawing = [81, 42]
+gap = 14                  # from a drawing to the words
+side = 10                 # left and right in a row
+padding = 10              # around everything, with the edge
+above = 9                 # from the list to the keys
+mark = [9, 22]            # around the number of a display: above and below, left and right
+corner = 24               # from there to the corner of the display
 [size.balloon]
 padding = [8, 9]          # above and below, left and right, inside its line
 gap = 8

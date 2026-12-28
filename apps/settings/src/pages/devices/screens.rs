@@ -5,8 +5,9 @@ use std::os::fd::{AsFd, OwnedFd};
 use std::path::Path;
 use std::sync::Arc;
 
+use doma_desktop::several::Several;
 use doma_desktop::{Client, ClientEvent, Refusal, ToCompositor, ToProgram, Topic, code};
-use doma_profile::Display;
+use doma_profile::{Display, Projection};
 use tokio::io::Interest;
 use tokio::io::unix::AsyncFd;
 use tokio::sync::{mpsc, oneshot, watch};
@@ -26,6 +27,10 @@ pub trait Screens: Send + Sync {
     fn keep(&self) -> Answer<()>;
 
     fn go_back(&self) -> Answer<()>;
+
+    /// Shows this on the screens that are plugged in, and goes back after so many seconds without a yes. What comes of it is in the
+    /// state.
+    fn project(&self, show: Projection, seconds: Option<u32>);
 }
 
 /// Not `settings`, which is the connection of the window with its controls.
@@ -35,9 +40,16 @@ const BUILD: &str = env!("CARGO_PKG_VERSION");
 type Question = Box<dyn FnOnce(u64) -> ToCompositor + Send>;
 type Reply = oneshot::Sender<Result<(), Fault>>;
 
+/// What the connection should send.
+enum Word {
+    Ask(Question, Reply),
+    /// Nobody answers it.
+    Say(Box<ToCompositor>),
+}
+
 /// The compositor of this session. The connection ends when this value is dropped. A layout on trial goes on without it.
 pub struct Compositor {
-    ask: mpsc::UnboundedSender<(Question, Reply)>,
+    ask: mpsc::UnboundedSender<Word>,
     state: watch::Receiver<Known<Seen>>,
 }
 
@@ -76,7 +88,7 @@ impl Compositor {
     fn ask(&self, question: impl FnOnce(u64) -> ToCompositor + Send + 'static) -> Answer<()> {
         let (reply, answer) = oneshot::channel();
         // If nobody takes the question, the reply is dropped with it, and the answer says so.
-        let _ = self.ask.send((Box::new(question), reply));
+        let _ = self.ask.send(Word::Ask(Box::new(question), reply));
         Box::pin(async move { answer.await.unwrap_or_else(|_| Err(gone())) })
     }
 }
@@ -101,6 +113,13 @@ impl Screens for Compositor {
     fn go_back(&self) -> Answer<()> {
         self.ask(|request| ToCompositor::DropDisplays { request })
     }
+
+    fn project(&self, show: Projection, seconds: Option<u32>) {
+        // If the connection is gone, the page hears of that anyway.
+        let _ = self
+            .ask
+            .send(Word::Say(Box::new(ToCompositor::Project { show, seconds })));
+    }
 }
 
 fn gone() -> Fault {
@@ -113,7 +132,7 @@ fn gone() -> Fault {
 async fn run(
     mut client: Client,
     ready: AsyncFd<OwnedFd>,
-    mut asked: mpsc::UnboundedReceiver<(Question, Reply)>,
+    mut asked: mpsc::UnboundedReceiver<Word>,
     tell: watch::Sender<Known<Seen>>,
 ) {
     let mut waiting: HashMap<u64, Reply> = HashMap::new();
@@ -128,8 +147,13 @@ async fn run(
                 Err(_) => vec![ClientEvent::Gone],
             },
             question = asked.recv() => {
-                let Some((question, reply)) = question else { return };
-                waiting.insert(client.ask(question), reply);
+                match question {
+                    Some(Word::Ask(question, reply)) => {
+                        waiting.insert(client.ask(question), reply);
+                    }
+                    Some(Word::Say(line)) => client.send(&line),
+                    None => return,
+                }
                 continue;
             }
         };
@@ -151,11 +175,14 @@ async fn run(
                     screens,
                     projection,
                     copies,
+                    was,
                 } => {
+                    let several = Several::of(&screens, projection);
+                    let ours = unconfirmed && was.is_none();
                     tell.send_replace(Known::Seen(Seen {
                         screens: described(list, screens, &copies),
-                        trial: unconfirmed.then(|| seconds.unwrap_or(SECONDS)),
-                        projection,
+                        trial: ours.then(|| seconds.unwrap_or(SECONDS)),
+                        several,
                     }));
                 }
                 ToProgram::Done(done) => {
@@ -182,14 +209,15 @@ async fn run(
     }
 }
 
-/// Puts what a screen shows and what it can do together. One that is plugged in and has no place on the desktop is off.
+/// Puts what a screen shows and what it can do together. One that is plugged in and has no place on the desktop is off, except for
+/// the panel behind a closed lid: nobody looks for that one here.
 fn described(
     list: Vec<Display>,
     screens: Vec<doma_desktop::Screen>,
     copies: &[String],
 ) -> Vec<Screen> {
     let mut known: Vec<Screen> = Vec::new();
-    for screen in screens {
+    for screen in screens.into_iter().filter(|screen| !screen.closed) {
         let modes: Vec<Mode> = screen
             .modes
             .iter()
@@ -216,7 +244,10 @@ fn described(
         });
         known.extend(display.map(|display| Screen {
             display,
-            title: screen.title,
+            title: match screen.built_in {
+                true => "Laptop".into(),
+                false => screen.title,
+            },
             modes,
             copy: copies.contains(&screen.name),
         }));

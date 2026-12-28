@@ -76,10 +76,17 @@ pub enum ToCompositor {
     KeepDisplays { request: u64 },
     /// Goes back to the layout before the trial at once.
     DropDisplays { request: u64 },
-    /// What shows on the displays that are plugged in now, at once and without a countdown. It stays like that whenever exactly
-    /// these are plugged in, until somebody chooses something else. A layout on trial goes back first. Nothing answers. What comes
-    /// of it arrives as [`ToProgram::Displays`], and whoever asks writes it to the profile.
-    Project { show: Projection },
+    /// What shows on the displays that are plugged in now, at once. It stays like that whenever exactly these are plugged in,
+    /// until somebody chooses something else. A layout on trial goes back first. Nothing answers. What comes of it arrives as
+    /// [`ToProgram::Displays`], and whoever asks writes it to the profile.
+    ///
+    /// With `seconds` it is on trial, as with [`ToCompositor::TryDisplays`]: for whatever makes a display dark. Then the taskbar
+    /// asks whether it stays, whoever has sent this, and writes it to the profile after a yes.
+    Project {
+        show: Projection,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        seconds: Option<u32>,
+    },
     /// The frame around a window. That of a preview has another color.
     Frame {
         /// A window of the program that sends this.
@@ -407,6 +414,10 @@ pub enum ToProgram {
         /// desktop of their own.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         copies: Vec<String>,
+        /// What showed before, if somebody has chosen something else with [`ToCompositor::Project`] and it is on trial. `None` for
+        /// a layout on trial: whoever asked for that asks the person, too.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        was: Option<Projection>,
     },
     /// The session should end, for example because the outer window was closed. Same values as `Leave` on the bus. Only to the
     /// session manager.
@@ -741,6 +752,12 @@ pub struct Screen {
     pub title: String,
     /// Empty if nobody knows.
     pub modes: Vec<Mode>,
+    /// It is the panel of a laptop.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub built_in: bool,
+    /// The lid is closed, and there is another display. So nobody means this one.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub closed: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]

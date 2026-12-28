@@ -1236,11 +1236,17 @@ async fn what_doma_does_itself_is_a_shortcut_away() {
         stage.wait("taskbar", "action").await.data["name"],
         "volume-up"
     );
+    // The list with what several displays show. The key with a projector can't be held, so the list stays open.
+    for (keys, name) in [("Super+P", "project"), ("XF86Display", "project-stays")] {
+        stage.say(&compositor, json!({"type": "shortcut", "id": keys}));
+        assert_eq!(stage.wait("taskbar", "action").await.data["name"], name);
+    }
     stage.say(&compositor, json!({"type": "shortcut", "id": "Super+L"}));
     stage.started("lock").await;
     assert!(stage.session().await.locked().await.unwrap());
     // Behind the lock screen, only the keys for the computer itself do something.
     stage.say(&compositor, json!({"type": "shortcut", "id": "Print"}));
+    stage.say(&compositor, json!({"type": "shortcut", "id": "Super+P"}));
     let brighter = json!({"type": "shortcut", "id": "XF86MonBrightnessUp"});
     stage.say(&compositor, brighter);
     assert_eq!(
@@ -1297,7 +1303,7 @@ async fn keys_with_a_picture_do_what_it_shows() {
         ("XF86Tools", "doma-settings", json!([])),
         ("XF86Search", "doma-search", json!([])),
         (
-            "XF86Display",
+            "XF86DisplayToggle",
             "doma-settings",
             json!(["doma:settings/displays"]),
         ),

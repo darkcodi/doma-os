@@ -2654,6 +2654,9 @@ impl Session {
             return;
         }
         match action {
+            Some(Action::Do(what)) if what == "project" && !setup::is_held(id) => {
+                self.act("project-stays")
+            }
             Some(Action::Do(what)) => self.act(&what),
             Some(Action::Run(command)) => self.run_command(&command),
             Some(Action::Open(app)) => self.open_with_token(app, Vec::new()),
@@ -2697,8 +2700,9 @@ impl Session {
                 self.moon_key();
                 return;
             }
-            // The taskbar has the list of what was missed, and the box with what helps when nothing else works.
-            "notifications" | "ctrl-alt-del" => {
+            // The taskbar has the list of what was missed, the box with what helps when nothing else works, and the list with
+            // what several displays can show. It stays open if nothing is held that could be let go.
+            "notifications" | "ctrl-alt-del" | "project" | "project-stays" => {
                 self.tell_taskbar(what.to_owned());
                 return;
             }

@@ -285,6 +285,8 @@ fn pretended(now: Display) -> Screen {
     let others = usual.into_iter().filter(|other| *other != size);
     Screen {
         title: now.name.clone(),
+        built_in: now.name.starts_with("eDP"),
+        closed: false,
         name: now.name,
         modes: std::iter::once(size)
             .chain(others)

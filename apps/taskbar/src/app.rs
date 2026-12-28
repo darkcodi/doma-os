@@ -13,6 +13,7 @@ use crate::model::{Act, How, ItemUse, News, Order, Reply, Sent, Taskbar};
 use crate::pictures::{self, Pictures};
 use crate::view::{Shown, place_of};
 use doma_desktop::ToProgram;
+use doma_profile::Projection;
 use doma_toolkit::*;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -39,6 +40,12 @@ const LEAVING: &str = "leaving";
 const FOLDER: &str = "folder";
 /// The slider that shows while a key moves it.
 const LEVEL: &str = "taskbar.level";
+/// The list behind `Super+P`.
+const PROJECTION: &str = "taskbar.projection";
+/// The number of a display on itself, while that list is open. The name of the display follows.
+const NUMBER: &str = "screen-number@";
+/// The question whether something stays that has made a display dark.
+const STAYING: &str = "projection.trial";
 /// What there is to say about changes.
 const BALLOON: &str = "taskbar.balloon";
 /// From a balloon to the right edge of the display.
@@ -68,6 +75,8 @@ pub enum Msg {
     Blink,
     /// The message about the battery has a second less, if this is still the same count.
     Second(u32),
+    /// The same for the question whether what the displays show stays.
+    Staying(u32),
 }
 
 /// What is there after a restart. Whatever is missing has a default, and what a newer version added is ignored.
@@ -150,6 +159,8 @@ pub struct Bar {
     blinks: u32,
     /// How many times the message about the battery has begun to count.
     counts: u32,
+    /// The same for the question about the displays.
+    trials: u32,
 }
 
 impl Bar {
@@ -186,6 +197,7 @@ impl Bar {
             calling: Vec::new(),
             blinks: 0,
             counts: 0,
+            trials: 0,
         }
     }
 
@@ -197,6 +209,7 @@ impl Bar {
         let items = matches!(news, News::Items(_));
         let called = news == News::Called;
         let power = matches!(news, News::Power(_));
+        let displays = matches!(news, News::Displays(..));
         let had_message = self.model.message().is_some();
         let key = match news {
             News::Key(key) => Some(key),
@@ -231,6 +244,17 @@ impl Bar {
         if power {
             self.counts = self.counts.wrapping_add(1);
             self.wait_a_second(cx);
+        }
+        if displays {
+            self.trials = self.trials.wrapping_add(1);
+            if self.model.staying().is_some() {
+                cx.after(Duration::from_secs(1), Msg::Staying(self.trials));
+            }
+        }
+        if matches!(key, Some(Pressed::Project(_))) {
+            // It takes the keyboard, and nobody goes on in what is below it.
+            self.close_popup(cx);
+            self.level = None;
         }
         if !had_message && self.model.message().is_some() {
             // Nothing lies above it.
@@ -692,6 +716,37 @@ impl Bar {
         }
     }
 
+    /// Something happened in the list behind `Super+P`. `Super` may be held meanwhile, so that it doesn't count for a key.
+    fn projection_event(&mut self, event: Event, cx: &mut Cx<Msg>) {
+        let sent = match event.what {
+            What::Held(mods) if mods.is_none() => self.model.project_let_go(),
+            What::Activate => {
+                let at = event.id.strip_prefix("projection.");
+                let at = at.and_then(|at| at.parse::<usize>().ok());
+                match at.and_then(|at| Projection::ALL.get(at)) {
+                    Some(show) => self.model.project(*show),
+                    None => return,
+                }
+            }
+            What::Key(press) => match press.key {
+                Key::Down | Key::Tab | Key::Char('p') => return self.model.project_step(true),
+                Key::Up => return self.model.project_step(false),
+                Key::Return if !press.repeat => match self.model.choosing() {
+                    Some(choosing) => self.model.project(choosing.chosen),
+                    None => return,
+                },
+                Key::Escape => return self.model.project_nothing(),
+                _ => return,
+            },
+            // A click elsewhere, the lock screen, or its display is gone.
+            What::Cancel | What::Close | What::Active(false) => {
+                return self.model.project_nothing();
+            }
+            _ => return,
+        };
+        self.send(sent, cx);
+    }
+
     fn shown(&self) -> HashMap<String, Arc<Picture>> {
         self.items
             .iter()
@@ -722,6 +777,8 @@ impl App for Bar {
                 && self.model.leaving().is_none()
                 && self.model.naming().is_none()
                 && !self.model.has_box()
+                && self.model.staying().is_none()
+                && self.model.choosing().is_none()
             {
                 BarKeyboard::Exclusive
             } else {
@@ -756,6 +813,39 @@ impl App for Bar {
             };
             windows.push(WindowSpec::bar(LEVEL, bar, Extent::Fit));
         }
+        if self.model.choosing().is_some() {
+            let together = self.model.together();
+            let parts = together
+                .parts
+                .iter()
+                .filter(|_| !together.several.is_alone());
+            for display in parts {
+                let corner = look.size.projection.corner;
+                let bar = doma_toolkit::Bar {
+                    name: "screen-number".into(),
+                    layer: Layer::Overlay,
+                    // Where no icons are.
+                    sides: [true, true, false, false],
+                    margins: [corner, corner, 0.0, 0.0].map(Into::into),
+                    display: Some(display.clone()),
+                    ..doma_toolkit::Bar::default()
+                };
+                windows.push(WindowSpec::bar(
+                    format!("{NUMBER}{display}"),
+                    bar,
+                    Extent::Fit,
+                ));
+            }
+            // The last one that opens has the keyboard.
+            let bar = doma_toolkit::Bar {
+                name: PROJECTION.into(),
+                // Also above a talk that fills the display, which is where it is needed most.
+                layer: Layer::Overlay,
+                keyboard: BarKeyboard::OnDemand,
+                ..doma_toolkit::Bar::default()
+            };
+            windows.push(WindowSpec::bar(PROJECTION, bar, Extent::Fit).tells_held());
+        }
         if self.balloon.is_some() {
             let bar = doma_toolkit::Bar {
                 name: BALLOON.into(),
@@ -783,6 +873,9 @@ impl App for Bar {
         if let Some(message) = self.model.message() {
             windows.push(WindowSpec::alert(BATTERY, message.title, "").icon(message.icon));
         }
+        if self.model.staying().is_some() {
+            windows.push(WindowSpec::alert(STAYING, "New display layout", "").icon("display"));
+        }
         if let Some(question) = self.model.question() {
             windows.push(WindowSpec::alert(QUESTION, question.title, "").icon(question.icon));
         }
@@ -800,8 +893,19 @@ impl App for Bar {
             lit: self.blinks.is_multiple_of(2),
             place: &self.place,
         };
+        if let Some(display) = window.strip_prefix(NUMBER) {
+            return shown.number_of(display, cx);
+        }
         match (window, &self.popup, self.model.question()) {
             (BAR, ..) => shown.bar(cx),
+            (PROJECTION, ..) => match self.model.choosing() {
+                Some(choosing) => shown.projection(choosing, cx),
+                None => View::new(),
+            },
+            (STAYING, ..) => match self.model.staying() {
+                Some(staying) => shown.staying(&staying),
+                None => View::new(),
+            },
             (QUESTION, _, Some(question)) => shown.question(&question),
             (BOX, ..) => shown.box_of_five(),
             (BATTERY, ..) => match self.model.message() {
@@ -846,6 +950,17 @@ impl App for Bar {
     fn event(&mut self, event: Event, cx: &mut Cx<Msg>) {
         match event.window.as_str() {
             BAR => self.bar_event(event, cx),
+            PROJECTION => self.projection_event(event, cx),
+            STAYING => {
+                let yes = match (event.what, event.id.as_str()) {
+                    (What::Activate, "projection.keep") => true,
+                    (What::Activate, "projection.go-back") | (What::Close, _) => false,
+                    _ => return,
+                };
+                let sent = self.model.stays(yes);
+                self.send(sent, cx);
+            }
+            window if window.starts_with(NUMBER) => {}
             QUESTION => {
                 let question = self.model.question();
                 let act = match event.what {
@@ -953,6 +1068,12 @@ impl App for Bar {
                 self.wait_a_second(cx);
             }
             Msg::Second(_) => {}
+            Msg::Staying(trials) if trials == self.trials => {
+                if self.model.staying_counts() {
+                    cx.after(Duration::from_secs(1), Msg::Staying(trials));
+                }
+            }
+            Msg::Staying(_) => {}
             Msg::Blink => {
                 self.blinks = self.blinks.saturating_sub(1);
                 if self.calling.is_empty() {

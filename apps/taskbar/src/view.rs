@@ -1,15 +1,18 @@
 //! How the taskbar looks. Every size and color comes from the look, and every word from the model.
 
 use crate::controls::{Cross, Drawing, Face, Knob, Mark, Marked, Place, Progress};
+use crate::drawn::{Screens, drawn};
 use crate::model::apps::Icon;
 use crate::model::changes::Saying;
 use crate::model::clock::{Month, WEEKDAYS};
 use crate::model::menu::{Entry, Kind as Sort, Menu as Which, folder_name};
 use crate::model::programs::{Named, Naming};
+use crate::model::project::{Choosing, Staying};
 use crate::model::tray::{Item, ItemStatus, Opens, Picture as ItemPicture, Shows, Sign};
 use crate::model::windows::WindowRow;
 use crate::model::{How, Leaving, Question, Risk, Taskbar};
 use crate::pictures::Pictures;
+use doma_profile::Projection;
 use doma_toolkit::*;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -646,6 +649,116 @@ impl Shown<'_> {
         ])
         .gap(10.0)
         .padding(12.0)
+    }
+
+    /// What `Super+P` opens: the four ways to use several displays, each with a drawing and what it means here.
+    pub fn projection(&self, choosing: &Choosing, cx: &ViewCx) -> View {
+        let sizes = &cx.look().size.projection;
+        let several = &self.model.together().several;
+        let rows = Projection::ALL.iter().enumerate().map(|(at, show)| {
+            let chosen = *show == choosing.chosen;
+            let off = several.is_alone() && at > 0;
+            let ink = match (chosen, off) {
+                (true, _) => Paint::SelectInk,
+                (_, true) => Paint::InkSoft,
+                _ => Paint::Ink,
+            };
+            let (name, says) = (several.name(*show), several.says(*show));
+            let words = column([
+                text(name).text(Type::ControlStrong).ink(ink),
+                text(says.as_str())
+                    .ink(ink)
+                    .id(format!("projection.{at}.says"))
+                    .role(Kit::Label),
+            ]);
+            let screens = Screens {
+                show: *show,
+                laptop: several.is_laptop(),
+                second: !several.is_alone(),
+            };
+            row([drawn(screens, sizes.drawing), words.gap(1.0).grow()])
+                .gap(sizes.gap)
+                .align(Align::Center)
+                .paddings(0.0, sizes.side, 0.0, sizes.side)
+                .surface(Part::MenuItem)
+                .selected(chosen)
+                .height(sizes.row)
+                .id(format!("projection.{at}"))
+                .role(Kit::MenuItemRadio)
+                .name(name)
+                .value(says)
+                .enabled(!off)
+                .clickable()
+        });
+        let key = |key: &str, does: &str| {
+            row([text(key).text(Type::ControlStrong), text(does)])
+                .gap(5.0)
+                .rigid()
+        };
+        let keys = match several.is_alone() {
+            true => vec![key("Esc", "Close")],
+            false => vec![
+                key("P", "Next"),
+                key("Return", "Take it"),
+                key("Esc", "Leave it as it is"),
+            ],
+        };
+        column([
+            column(rows)
+                .surface(Part::Sunk)
+                .id("projection")
+                .role(Kit::Menu)
+                .name("What the screens show"),
+            row(keys).gap(20.0).justify(Justify::Center),
+        ])
+        .gap(sizes.above)
+        .padding(sizes.padding)
+        .width(sizes.width)
+        .surface(Part::Window)
+    }
+
+    /// The number of a display, large in its corner while the list is open. Two that show the same have both.
+    pub fn number_of(&self, display: &str, cx: &ViewCx) -> View {
+        let together = self.model.together();
+        let shown = std::iter::once(display).chain(
+            together
+                .copies
+                .iter()
+                .map(String::as_str)
+                .filter(|_| together.parts.first().is_some_and(|first| first == display)),
+        );
+        let numbers: Vec<String> = shown
+            .filter_map(|name| together.several.number(name))
+            .map(|number| number.to_string())
+            .collect();
+        let sizes = &cx.look().size.projection;
+        let number = text(numbers.join(" | ")).text(Type::ScreenMark);
+        row([number.id("projection.number").role(Kit::Label)])
+            .justify(Justify::Center)
+            .align(Align::Center)
+            .paddings(sizes.mark[0], sizes.mark[1], sizes.mark[0], sizes.mark[1])
+            .surface(Part::Window)
+    }
+
+    /// Asks whether something stays that has made a display dark. Display Properties asks the same about a layout.
+    pub fn staying(&self, staying: &Staying) -> View {
+        let mut left = Countdown::new(staying.of);
+        left.set_left(staying.left);
+        countdown(
+            "projection.trial",
+            "display",
+            "Keep this layout?",
+            staying.text.as_str(),
+            left,
+            [
+                button("projection.keep", "Keep this layout")
+                    .on_return()
+                    .disabled(staying.busy),
+                button("projection.go-back", "Go back")
+                    .on_escape()
+                    .disabled(staying.busy),
+            ],
+        )
     }
 
     /// Asks what the computer should do, and says what that would erase.

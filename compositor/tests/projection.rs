@@ -218,3 +218,37 @@ fn a_layout_on_trial_goes_back_to_two_that_show_the_same() {
     assert_eq!(session.call(|state| state.displays_on_trial()), None);
     assert_eq!(on(&session).0, names(&[FIRST, SECOND]));
 }
+
+#[test]
+fn what_makes_a_display_dark_goes_back_without_a_yes() {
+    let session = Session::with(&["800x600", "640x480"], |_| {});
+    let try_out = |show, time| {
+        session.call(move |state| {
+            state
+                .try_projection(show, Duration::from_millis(time))
+                .unwrap()
+        });
+    };
+    let was = || session.call(|state| state.projection_before_trial());
+    project(&session, Duplicate);
+    let before = on(&session);
+    try_out(OnlySecond, 60_000);
+    assert_eq!(on(&session).0, names(&[SECOND]));
+    // A second one goes back to what was there before the first.
+    try_out(OnlyFirst, 60_000);
+    assert_eq!((on(&session).0, was()), (names(&[FIRST]), Some(Duplicate)));
+    session.call(State::drop_displays).unwrap();
+    assert_eq!((on(&session), was()), (before.clone(), None));
+    // Nobody says anything. A second is the shortest that it waits.
+    try_out(OnlySecond, 0);
+    session.until("the displays go back", |notice| {
+        *notice == Notice::DisplaysChanged
+            && session.call(|state| state.displays_on_trial().is_none())
+    });
+    assert_eq!(on(&session), before);
+    assert_eq!(session.call(State::projection), Some(Duplicate));
+    try_out(OnlySecond, 60_000);
+    session.call(State::keep_displays).unwrap();
+    assert_eq!((on(&session).0, was()), (names(&[SECOND]), None));
+    assert_eq!(session.call(State::projection), Some(OnlySecond));
+}

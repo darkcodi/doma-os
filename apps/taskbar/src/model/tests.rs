@@ -3,6 +3,7 @@
 use super::apps::{App, Icon};
 use super::menu::Kind;
 use super::programs::Group;
+use super::project::Together;
 use super::tray::{
     Device, Exit, Internet, ItemEntry, Link, Output, Peer, Picture, Use, Wifi, Wireless,
 };
@@ -1400,9 +1401,10 @@ fn more_apps_than_fit_are_in_menus_of_their_own() {
     let count = |bar: &Taskbar| programs(&bar.menu(&Menu::Start)).len();
     // Above them are the two folders with Doma's own.
     bar.hear(News::Apps(Catalog::new((0..30).map(app).collect())));
-    bar.hear(News::Displays(Area::new(0.0, 0.0, 1440.0, 900.0), None));
+    let shows = |height| News::Displays(Area::new(0.0, 0.0, 1440.0, height), Together::default());
+    bar.hear(shows(900.0));
     assert_eq!(count(&bar), 2 + 30);
-    bar.hear(News::Displays(Area::new(0.0, 0.0, 1280.0, 600.0), None));
+    bar.hear(shows(600.0));
     assert_eq!(count(&bar), 2 + 2);
     let parts = |folder: &Entry| -> Vec<(String, usize)> {
         let parts = folder.children.iter();
@@ -1894,33 +1896,120 @@ fn the_keyboard_layout_shows_if_there_is_more_than_one() {
     assert_eq!(sign(&bar), None);
 }
 
-#[test]
-fn a_key_changes_what_several_displays_show() {
+/// These displays are plugged in, and a computer without a panel has numbers in place of the laptop.
+fn plugged(bar: &mut Taskbar, names: &[&str], show: Projection, trial: Option<u32>) -> Vec<Order> {
+    let screens: Vec<doma_desktop::Screen> = names
+        .iter()
+        .map(|name| doma_desktop::Screen {
+            name: (*name).into(),
+            built_in: name.starts_with("eDP"),
+            ..Default::default()
+        })
+        .collect();
+    let together = Together {
+        several: doma_desktop::several::Several::of(&screens, Some(show)),
+        trial,
+        ..Together::default()
+    };
+    orders(bar.hear(News::Displays(Area::new(0.0, 0.0, 1280.0, 720.0), together)))
+}
+
+fn orders(sent: Vec<Sent>) -> Vec<Order> {
+    sent.into_iter().map(|sent| sent.order).collect()
+}
+
+/// What the profile gets.
+fn written(displays: &[&str], show: Projection) -> Order {
+    Order::Apply(vec![Change::SetProjection {
+        computer: "desktop".into(),
+        displays: displays.iter().map(|name| (*name).into()).collect(),
+        show,
+    }])
+}
+
+fn projecting() -> Taskbar {
     let mut bar = bar();
-    let area = Area::new(0.0, 0.0, 1280.0, 720.0);
     bar.hear(News::Status(Box::new(Status {
         computer: Some("desktop".into()),
         ..Status::default()
     })));
-    assert!(
-        bar.hear(News::Key(Key::Project)).is_empty(),
-        "nothing to choose"
-    );
-    let displays = vec!["eDP-1".to_owned(), "Example 27 1".to_owned()];
-    let together = project::Together {
-        show: Projection::Extend,
-        displays: displays.clone(),
-    };
-    bar.hear(News::Displays(area, Some(together)));
-    // The second time comes before the displays have changed.
-    for show in [Projection::OnlySecond, Projection::OnlyFirst] {
-        let sent = bar.hear(News::Key(Key::named("project").unwrap()));
-        let orders: Vec<Order> = sent.into_iter().map(|sent| sent.order).collect();
-        let change = Change::SetProjection {
-            computer: "desktop".into(),
-            displays: displays.clone(),
-            show,
-        };
-        assert_eq!(orders, [Order::Project(show), Order::Apply(vec![change])]);
+    bar
+}
+
+const PRESS: News = News::Key(Key::Project(true));
+
+#[test]
+fn letting_go_takes_what_the_key_has_come_to() {
+    let mut bar = projecting();
+    let both = ["eDP-1", "Beam"];
+    plugged(&mut bar, &both, Projection::Extend, None);
+    // Let go at once: nothing changes.
+    assert!(bar.hear(PRESS).is_empty());
+    assert_eq!(bar.choosing().unwrap().chosen, Projection::Extend);
+    assert!(bar.project_let_go().is_empty() && bar.choosing().is_none());
+    // Three more presses go around to Duplicate, which nobody has to confirm.
+    for _ in 0..4 {
+        bar.hear(PRESS);
     }
+    let sent = orders(bar.project_let_go());
+    let wanted = [
+        Order::Project(Projection::Duplicate, None),
+        written(&both, Projection::Duplicate),
+    ];
+    assert_eq!(sent, wanted);
+    // The key with the projector can't be held, so nothing is taken by itself.
+    bar.hear(News::Key(Key::named("project-stays").unwrap()));
+    assert!(bar.project_let_go().is_empty() && bar.choosing().is_some());
+    bar.project_nothing();
+    assert_eq!(bar.choosing(), None);
+}
+
+#[test]
+fn a_display_that_goes_away_changes_what_can_be_chosen() {
+    let mut bar = projecting();
+    let (three, two) = (["One", "Two", "Three"], ["One", "Two"]);
+    plugged(&mut bar, &three, Projection::Extend, None);
+    bar.hear(PRESS);
+    bar.hear(PRESS);
+    assert_eq!(bar.choosing().unwrap().chosen, Projection::OnlySecond);
+    // It was meant for three.
+    plugged(&mut bar, &two, Projection::Duplicate, None);
+    assert_eq!(bar.choosing().unwrap().chosen, Projection::Duplicate);
+    bar.hear(PRESS);
+    plugged(&mut bar, &two[..1], Projection::Extend, None);
+    bar.hear(PRESS);
+    assert_eq!(bar.choosing().unwrap().chosen, Projection::OnlyFirst);
+    assert!(bar.project(Projection::Extend).is_empty());
+    assert!(bar.project_let_go().is_empty());
+}
+
+#[test]
+fn what_makes_a_display_dark_is_written_after_a_yes_in_time() {
+    let mut bar = projecting();
+    let both = ["One", "Two"];
+    let dark = Projection::OnlySecond;
+    let go = |bar: &mut Taskbar| {
+        plugged(bar, &both, Projection::Extend, None);
+        assert_eq!(orders(bar.project(dark)), [Order::Project(dark, Some(15))]);
+        assert!(plugged(bar, &both, dark, Some(15)).is_empty());
+        let staying = bar.staying().unwrap();
+        assert_eq!(staying.text, "The previous one returns in 15 seconds.");
+    };
+    go(&mut bar);
+    assert_eq!(orders(bar.stays(true)), [Order::KeepDisplays]);
+    assert!(bar.staying().unwrap().busy && bar.stays(true).is_empty());
+    assert_eq!(plugged(&mut bar, &both, dark, None), [written(&both, dark)]);
+    assert_eq!(bar.staying(), None);
+    // The yes came too late, or nobody said anything.
+    go(&mut bar);
+    bar.stays(true);
+    assert!(plugged(&mut bar, &both, Projection::Extend, None).is_empty());
+    go(&mut bar);
+    assert!((1..15).all(|_| bar.staying_counts()) && !bar.staying_counts());
+    assert_eq!(bar.staying().unwrap().text, "The previous one returns now.");
+    assert!(plugged(&mut bar, &both, Projection::Extend, None).is_empty());
+    assert_eq!(bar.staying(), None);
+    // No.
+    go(&mut bar);
+    assert_eq!(orders(bar.stays(false)), [Order::DropDisplays]);
 }

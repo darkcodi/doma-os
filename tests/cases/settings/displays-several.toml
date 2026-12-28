@@ -1,0 +1,72 @@
+# docs/DESIGN.md, "Several displays": the list in Display Properties does the same as Super+P. The taskbar asks whether it stays, and
+# without an answer the previous one returns.
+schema = 1
+title = "What makes a display dark goes back by itself, also from Display Properties"
+fixture = "studio"
+
+[[step]]
+do = "set-displays"
+displays = [
+  { name = "Studio 27", width = 2560, height = 1440, scale = 1.0, rotation = 0, refresh = 60000, x = 0, y = 0 },
+  { name = "Side 24", width = 1920, height = 1200, scale = 1.0, rotation = 0, refresh = 60000, x = 2560, y = 0 },
+]
+
+[[step]]
+do = "run"
+command = ["settings", "doma:settings/displays"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { id = "settings.displays.projection" }
+until = { value = "Extend: one large desktop" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "settings.displays.projection" }
+
+[[step]]
+do = "click"
+target = { id = "settings.displays.projection.3" }
+
+[[step]]
+do = "wait"
+target = { id = "projection.keep" }
+timeout-ms = 20000
+
+[[step]]
+do = "check"
+target = { window = "settings", id = "settings.displays.projection" }
+until = { value = "Screen 2 only" }
+
+[[step]]
+do = "wait"
+target = { id = "projection.keep" }
+until = { gone = true }
+timeout-ms = 30000
+
+[[step]]
+do = "wait"
+target = { id = "settings.displays.projection" }
+until = { value = "Extend: one large desktop" }
+timeout-ms = 20000
+
+# The list behind Super+P opens in front of it and says the same.
+[[step]]
+do = "press"
+keys = "XF86Display"
+
+[[step]]
+do = "wait"
+target = { window = "taskbar.projection", id = "projection.3.says" }
+until = { name = "Only Side 24. Studio 27 goes dark" }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Escape"
+
+[[expect]]
+do = "profile"
+changed = []

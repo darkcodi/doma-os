@@ -3,6 +3,7 @@
 use crate::model::project::Together;
 use crate::model::windows::{Area, Window};
 use crate::model::{News, Order, WindowUse};
+use doma_desktop::several::Several;
 use doma_desktop::{ToCompositor, ToProgram, Topic, WindowAction};
 use doma_profile::Display;
 use doma_screens::protocol;
@@ -24,7 +25,13 @@ pub fn line(order: &Order) -> Option<ToCompositor> {
     Some(match order {
         Order::WindowMenu(id) => ToCompositor::WindowMenu { id: *id },
         Order::ToggleDesktop => ToCompositor::ToggleDesktop,
-        Order::Project(show) => ToCompositor::Project { show: *show },
+        Order::Project(show, seconds) => ToCompositor::Project {
+            show: *show,
+            seconds: *seconds,
+        },
+        // What comes of it is in the next line about the displays, so nobody waits for the answer.
+        Order::KeepDisplays => ToCompositor::KeepDisplays { request: 0 },
+        Order::DropDisplays => ToCompositor::DropDisplays { request: 0 },
         Order::Layout(layout) => ToCompositor::SetLayout { layout: *layout },
         Order::Window(id, what) => ToCompositor::Window {
             id: *id,
@@ -49,13 +56,18 @@ pub fn news(line: &ToProgram) -> Option<News> {
             list,
             screens,
             projection,
+            copies,
+            was,
+            seconds,
             ..
         } => News::Displays(
             desktop(list),
-            projection.map(|show| Together {
-                show,
-                displays: screens.iter().map(|screen| screen.name.clone()).collect(),
-            }),
+            Together {
+                several: Several::of(screens, *projection),
+                parts: list.iter().map(|display| display.name.clone()).collect(),
+                copies: copies.clone(),
+                trial: was.and(*seconds),
+            },
         ),
         _ => return None,
     })

@@ -127,7 +127,13 @@ impl Displays {
                 self.seen.insert(at, display.name.clone());
             }
         }
-        plugged.sort_by_key(|display| self.seen.iter().position(|seen| *seen == display.name));
+        plugged.sort_by_key(|display| self.turn(&display.name));
+    }
+
+    /// The place of a display in the order of this session. One that nobody has seen yet comes last.
+    pub(crate) fn turn(&self, name: &str) -> usize {
+        let at = self.seen.iter().position(|seen| seen == name);
+        at.unwrap_or(self.seen.len())
     }
 
     fn insert(&mut self, entry: Entry) {

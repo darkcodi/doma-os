@@ -71,7 +71,7 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("XF86SelectiveScreenshot", "screenshot"),
     ("XF86Close", "close-window"),
     ("XF86NotificationCenter", "notifications"),
-    ("XF86Display", "settings/displays"),
+    ("XF86Display", "project"),
     ("XF86DisplayToggle", "settings/displays"),
     ("XF86Keyboard", "settings/shortcuts"),
     ("XF86WWW", "browser"),
@@ -132,8 +132,15 @@ pub fn is_for_the_computer(action: &str) -> bool {
             | "show-wifi"
             | "show-bluetooth"
             | "show-radios"
-            | "project"
     )
+}
+
+/// Whether something is held while the keys of a shortcut are pressed, so that it can be let go again: `Super+P`, and not the key
+/// with the projector.
+pub fn is_held(keys: &str) -> bool {
+    ["Super+", "Ctrl+", "Alt+", "Shift+"]
+        .iter()
+        .any(|held| keys.contains(held))
 }
 
 /// Whether this also works behind the lock screen: it opens nothing and shows nothing private.

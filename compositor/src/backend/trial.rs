@@ -17,7 +17,7 @@ use smithay::{
     },
 };
 
-use super::{BackendError, drm::layout::Wish};
+use super::{Backend, BackendError, drm::layout::Wish};
 use crate::{notice::Notice, state::State};
 
 /// A trial that ends before anybody can look is as bad as one that never ends.
@@ -40,6 +40,8 @@ struct Trial {
     off: Vec<String>,
     /// What somebody had wished for, also for displays that aren't there.
     wish: Wish,
+    /// What showed on several displays, if that is what is tried. The taskbar asks about it, and nobody else.
+    was: Option<Projection>,
     until: Duration,
     timer: RegistrationToken,
 }
@@ -53,6 +55,33 @@ impl State {
         displays: Vec<Display>,
         time: Duration,
     ) -> Result<(), BackendError> {
+        self.on_trial(time, None, |backend, state| {
+            super::check(&displays)?;
+            backend.set_displays(state, displays)
+        })
+    }
+
+    /// Shows something else on several displays, and goes back like [`State::try_displays`]. For whatever makes a display dark: it
+    /// can be the only one that somebody sees.
+    pub fn try_projection(&mut self, show: Projection, time: Duration) -> Result<(), BackendError> {
+        let was = match &self.trials.running {
+            // A layout that was moved can't be confirmed any more.
+            Some(Trial { was: None, .. }) => {
+                self.end_trial();
+                self.projection()
+            }
+            Some(trial) => trial.was,
+            None => self.projection(),
+        };
+        self.on_trial(time, was, |backend, state| backend.project(state, show))
+    }
+
+    fn on_trial(
+        &mut self,
+        time: Duration,
+        was: Option<Projection>,
+        change: impl FnOnce(&mut dyn Backend, &mut State) -> Result<(), BackendError>,
+    ) -> Result<(), BackendError> {
         let (before, off, wish) = match &self.trials.running {
             Some(trial) => (trial.before.clone(), trial.off.clone(), trial.wish.clone()),
             None => {
@@ -60,6 +89,8 @@ impl State {
                 let mut off: Vec<String> = self
                     .screens()
                     .into_iter()
+                    // Behind a closed lid it isn't off. It comes back with the lid.
+                    .filter(|screen| !screen.closed)
                     .map(|screen| screen.name)
                     .collect();
                 off.retain(|name| before.iter().all(|display| display.name != *name));
@@ -83,10 +114,7 @@ impl State {
                     "The new display layout isn't shown, because nothing would bring the old one back: {error}"
                 ))
             })?;
-        if let Err(error) = self.with_backend(|backend, state| {
-            super::check(&displays)?;
-            backend.set_displays(state, displays)
-        }) {
+        if let Err(error) = self.with_backend(change) {
             // An earlier trial goes on as if nobody had asked.
             self.loop_handle.remove(timer);
             return Err(error);
@@ -95,6 +123,7 @@ impl State {
             before,
             off,
             wish,
+            was,
             until: Duration::from(self.clock.now()) + time,
             timer,
         };
@@ -139,12 +168,18 @@ impl State {
         Some(trial.until.saturating_sub(self.clock.now().into()))
     }
 
+    /// What showed on several displays before the trial, if that is what is tried.
+    pub fn projection_before_trial(&self) -> Option<Projection> {
+        self.trials.running.as_ref()?.was
+    }
+
     /// What is plugged in, whether it is on or not, and what it can show.
     pub fn screens(&self) -> Vec<Screen> {
-        self.backend
-            .as_ref()
-            .map(|backend| backend.screens(self))
-            .unwrap_or_default()
+        let screens = self.backend.as_ref().map(|backend| backend.screens(self));
+        let mut screens = screens.unwrap_or_default();
+        // As people count them: the first one has the taskbar.
+        screens.sort_by_key(|screen| self.displays.turn(&screen.name));
+        screens
     }
 
     /// The layout from the profile. In contrast to [`State::set_displays`], it may name displays that aren't plugged in. Their

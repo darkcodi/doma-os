@@ -83,6 +83,19 @@ impl DisplaysPage {
         match (ask, &self.screens) {
             (Ask::Tick(round), _) => cx.after(Duration::from_secs(1), Msg::Tick(round)),
             (Ask::Change(changes), _) => cx.apply(changes),
+            (Ask::Project(show, seconds), Some(screens)) => {
+                screens.project(show, seconds);
+                let computer = desk.here().map(str::to_owned);
+                if let (None, Some(computer), Some((displays, _))) =
+                    (seconds, computer, self.model.projection())
+                {
+                    cx.apply(vec![Change::SetProjection {
+                        computer,
+                        displays,
+                        show,
+                    }]);
+                }
+            }
             (Ask::Save { ticket, displays }, _) => {
                 let saved = self.system.saved_displays();
                 let projection = self.model.projection();
@@ -127,7 +140,7 @@ impl DisplaysPage {
                 cx.ask(async move { answer(ticket, done.await) });
             }
             // Without a connection there is no picture to change.
-            (Ask::Try { .. } | Ask::Keep(_) | Ask::GoBack(_), None) => {}
+            (Ask::Try { .. } | Ask::Keep(_) | Ask::GoBack(_) | Ask::Project(..), None) => {}
         }
     }
 
@@ -250,7 +263,7 @@ impl Page for DisplaysPage {
             let night = self.model.night().unwrap_or(displays::Night::Off);
             return Some(night.id().into());
         }
-        ["resolution", "rate", "scale", "rotation"]
+        ["projection", "resolution", "rate", "scale", "rotation"]
             .contains(&place)
             .then(|| format!("settings.displays.{place}"))
     }

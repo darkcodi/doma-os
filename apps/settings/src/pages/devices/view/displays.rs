@@ -21,6 +21,8 @@ pub const LAYOUT: &str = "display.layout";
 const FIRST: f32 = 130.0;
 const SECOND: f32 = 84.0;
 const HOURS: f32 = 168.0;
+const SEVERAL: f32 = 260.0;
+
 pub(crate) fn view(page: &DisplaysPage, tab: usize, desk: &Desk, cx: &ViewCx) -> View {
     let model = &page.model;
     let trouble = model.trouble().map(|trouble| {
@@ -56,12 +58,22 @@ pub(crate) fn view(page: &DisplaysPage, tab: usize, desk: &Desk, cx: &ViewCx) ->
                 .clip()
         }
     };
+    let several = model.several().map(|several| {
+        row([text(several.name).rigid(), menu(several, SEVERAL)])
+            .gap(12.0)
+            .align(Align::Center)
+    });
+    let hint = match model.is_twice() {
+        true => "Choose Extend to put them beside each other again.",
+        false => "Drag a screen to where it stands on your desk.",
+    };
     let content = [
         Some(screens.height(plane.1).rigid()),
+        several,
         trouble,
         model.details().map(box_of),
         Some(column([
-            paragraph("Drag a screen to where it stands on your desk."),
+            paragraph(hint),
             paragraph("Displays are only set for this computer."),
         ])),
     ];
@@ -69,21 +81,32 @@ pub(crate) fn view(page: &DisplaysPage, tab: usize, desk: &Desk, cx: &ViewCx) ->
 }
 
 fn screen(screen: &Picture) -> View {
-    let number = text(screen.number.to_string()).text(Type::ScreenNumber);
+    let place = |view: View| {
+        view.surface(Part::Screen)
+            .size(screen.width as f32, screen.height as f32)
+            .at(screen.left as f32, screen.top as f32)
+    };
+    if screen.behind {
+        return place(View::new());
+    }
+    let number = text(screen.number.as_str()).text(Type::ScreenNumber);
     let title = text(screen.title.as_str()).text(Type::ScreenName);
     let off = (!screen.on).then(|| text("Off").text(Type::ScreenName).text_center());
+    // The line between two numbers reaches down to the words.
+    let gap = if screen.number.contains('|') {
+        3.0
+    } else {
+        0.0
+    };
     let words = column(
         [number.text_center(), title.text_center()]
             .into_iter()
             .chain(off),
     )
+    .gap(gap)
     .justify(Justify::Center);
-    column([words.grow()])
-        .paddings(0.0, 0.0, 4.0, 0.0)
-        .surface(Part::Screen)
+    place(column([words.grow()]).paddings(0.0, 0.0, 4.0, 0.0))
         .selected(screen.selected)
-        .size(screen.width as f32, screen.height as f32)
-        .at(screen.left as f32, screen.top as f32)
         .id(screen.id.as_str())
         .role(Kit::Button)
         .name(format!("{}: {}", screen.number, screen.title))
