@@ -155,6 +155,18 @@ pub fn from_folder(profile: &Path, built: &Path, to: &Path, work: &Path, job: &J
     std::fs::write(&beside, format!("{digest}  {name}\n")).map_err(at(&beside))
 }
 
+/// Deletes the folder that [`from_folder`] worked in. The snapshot in it can't be written to, and so can't be deleted just like that.
+pub fn clean(work: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    for entry in walkdir::WalkDir::new(work) {
+        let entry = entry?;
+        if entry.file_type().is_dir() {
+            std::fs::set_permissions(entry.path(), PermissionsExt::from_mode(0o700))?;
+        }
+    }
+    std::fs::remove_dir_all(work)
+}
+
 const SETUP: &str = "setup.json";
 
 /// The snapshot of a profile, and the profile itself as a bundle.
@@ -392,6 +404,9 @@ mod tests {
             let again = place.path().join("again");
             std::fs::create_dir(&again).unwrap();
             assert!(freeze(&profile, &again, &Job::quiet()).is_err(), "{name}");
+            // Nothing of that stays beside the image.
+            clean(place.path()).unwrap();
+            assert!(!place.path().exists(), "{name}");
         }
     }
 

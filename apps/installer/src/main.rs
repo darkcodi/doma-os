@@ -51,14 +51,15 @@ fn main() -> ExitCode {
 fn make_image(profile: &Path, built: &Path, to: &Path) -> ExitCode {
     let work = to.with_extension("work");
     let job = doma_installer::Job::quiet();
-    let done = std::fs::create_dir(&work)
-        .map_err(|error| format!("{}: {error}", work.display()))
-        .and_then(|()| {
-            doma_installer::image::from_folder(profile, built, to, &work, &job)
-                .map_err(|error| format!("{} {}", error, error.details))
-        });
-    let _ = std::fs::remove_dir_all(&work);
-    match done {
+    if let Err(error) = std::fs::create_dir(&work) {
+        return refuse(&format!("{}: {error}", work.display()));
+    }
+    let done = doma_installer::image::from_folder(profile, built, to, &work, &job)
+        .map_err(|error| format!("{} {}", error, error.details));
+    // What is left would become a part of the image's folder in the Nix store.
+    let cleaned = doma_installer::image::clean(&work)
+        .map_err(|error| format!("{} can't be deleted: {error}", work.display()));
+    match done.and(cleaned) {
         Ok(()) => ExitCode::SUCCESS,
         Err(why) => refuse(&why),
     }
