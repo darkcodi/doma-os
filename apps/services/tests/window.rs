@@ -512,10 +512,11 @@ fn a_service_that_vanishes_a_hundred_of_them_and_words_that_lie() {
     let lies = format!("Part of Doma\n\u{202e}{}", "Don't stop it! ".repeat(40));
     units.push((long, runs(&lies)));
     let studio = studio(units);
-    let mut app = open_at(&studio, &[&format!("doma:services/properties/{long}")]);
-    app.wait_until("its properties", |app| app.has("service.what"));
+    let mut app = open_at(&studio, &[]);
     assert_eq!(app.node("services.count").name, "105 services");
     picture(&mut app, "services", "long");
+    app.double_click(&format!("services.row.{long}"));
+    app.wait_until("its properties", |app| app.has("service.what"));
     picture(&mut app, &format!("properties:{long}"), "properties-long");
     {
         let _runtime = doma_toolkit::enter_runtime();
