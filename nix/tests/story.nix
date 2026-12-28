@@ -12,22 +12,25 @@
 }:
 let
   installed =
-    computer:
-    import ./lib/installed.nix {
-      inherit
-        inputs
-        pkgs
-        desktop
-        computer
-        ;
-      apps = [ "foot" ];
-    };
+    computer: more:
+    import ./lib/installed.nix (
+      more
+      // {
+        inherit
+          inputs
+          pkgs
+          desktop
+          computer
+          ;
+        apps = [ "foot" ];
+      }
+    );
 in
 {
   name = "doma-story";
   nodes = {
-    desktop = installed "desktop";
-    laptop = installed "laptop";
+    desktop = installed "desktop" { };
+    laptop = installed "laptop" { takesThePlaceOf = "desktop"; };
     home =
       { config, lib, ... }:
       {

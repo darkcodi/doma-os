@@ -23,6 +23,9 @@
   build ? null,
   # Another Doma that the test leads to. What its versions are put together from is on the disk, too.
   next ? null,
+  # The name of another computer whose place this one takes: with a setup from a repository, it gets that name, too. Its start
+  # and whatever else has the name in it are on the disk already, because they take more tools than any other change.
+  takesThePlaceOf ? null,
 }:
 let
   inherit (inputs.nixpkgs) lib;
@@ -140,6 +143,8 @@ let
       ]
     );
 
+  inItsPlace = systemWith own { } { doma.computer = lib.mkForce takesThePlaceOf; };
+
   installed = systemWith own { } {
     imports = [ more ];
     system.extraDependencies =
@@ -150,6 +155,9 @@ let
           # Most of it is the same in the version that the test makes.
           (systemWith next { } { }).system.build.toplevel
         ]
+      )
+      ++ lib.optionals (takesThePlaceOf != null) (
+        toolsOf inItsPlace ++ [ inItsPlace.system.build.toplevel ]
       )
       ++ lib.concatMap (name: pkgs.${name}.all) apps;
     doma.virtual.size = "24G";

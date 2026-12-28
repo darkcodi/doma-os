@@ -258,7 +258,10 @@ pub fn test() {
     write_into("about", id("source.address"), &repository);
     photo("14-a-new-laptop");
     click("about", id("source.go"));
-    shows("about", id("use.confirm").is("disabled", false).patience(SOON));
+    shows(
+        "about",
+        id("use.confirm").is("disabled", false).patience(SOON),
+    );
     photo("15-the-review");
 
     subtest("Restore it: the laptop builds the system from the commit, and switches to it");
@@ -289,13 +292,16 @@ pub fn test() {
         .map(|(part, there)| format!("{part}: {} here, {there} there", here[part]))
         .collect();
     assert!(different.is_empty(), "{}", different.join("\n"));
-    // It goes on with the same versions, and only has something to add: itself.
+    // It goes on with the same versions. What it may add is what it is built of, in the place of the one before.
     assert_eq!(amber("git -C .config/doma rev-parse HEAD").trim(), version);
     let uncommitted: Vec<Value> = list(&status()["uncommitted"])
         .iter()
         .map(|change| change["difference"]["key"].clone())
         .collect();
-    assert_eq!(uncommitted, ["computers.laptop"]);
+    let its_own = |key: &Value| {
+        text(key).starts_with("computers.desktop") || text(key).starts_with("hardware")
+    };
+    assert!(uncommitted.iter().all(its_own), "{uncommitted:?}");
     machine().fail("test -e /home/amber/Documents/letter.txt");
 
     subtest("And it stays that way after a restart");
