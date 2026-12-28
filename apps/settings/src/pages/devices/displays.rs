@@ -795,9 +795,9 @@ impl Displays {
         (!several.is_alone()).then(|| Choice {
             id: PROJECTION,
             name: if count > 2 {
-                "Use all screens to"
+                "With several screens"
             } else {
-                "Use both screens to"
+                "With two screens"
             },
             options: Projection::ALL
                 .iter()

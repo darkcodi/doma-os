@@ -655,7 +655,7 @@ fn what_several_screens_show_is_chosen_from_a_list() {
     let mut page = Displays::new(Saved::default());
     page.seen(two(Projection::Extend));
     let choice = page.several().unwrap();
-    assert_eq!((choice.name, choice.at), ("Use both screens to", 2));
+    assert_eq!((choice.name, choice.at), ("With two screens", 2));
     assert_eq!(
         choice.options,
         [
