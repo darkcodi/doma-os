@@ -60,11 +60,12 @@ impl Wm {
         }
     }
 
-    /// Takes a minimized window back to how it was before, and a maximized one to its place.
+    /// Takes a minimized window back to how it was before, and one that is maximized or on a half to its place.
     pub fn restore_window(&mut self, id: WindowId) {
         if self.is_minimized(id) {
             self.activate(id);
         } else {
+            self.set_half(id, None);
             self.set_maximized(id, false);
         }
     }

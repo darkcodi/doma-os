@@ -4,8 +4,8 @@
 //! second part does thousands of things at random and checks after each one that the rules in `src/wm/mod.rs` hold.
 
 use doma_compositor::wm::{
-    Ask, Changes, Display, Drawn, Edges, Frame, Frames, Hints, Hit, Info, Insets, NewWindow, Part,
-    Point, Rect, Refusal, SavedPlaces, SavedWindows, Side, Size, WindowId, Wm,
+    Ask, Changes, Display, Drawn, Edges, Frame, Frames, Half, Hints, Hit, Info, Insets, NewWindow,
+    Part, Point, Rect, Refusal, SavedPlaces, SavedWindows, Side, Size, WindowId, Wm,
 };
 
 const BORDER: i32 = 4;
@@ -713,6 +713,410 @@ fn a_window_that_opens_maximized_can_choose_its_size_later() {
     assert_eq!(desk.content(a).size(), Size::new(900, 600));
     let area = desk.wm.displays()[0].area();
     assert!(area.covers(desk.wm.drawn()[0].outer));
+}
+
+// Halves of a display
+
+/// The half of the room above a taskbar of 30, as content inside of the frame.
+fn left_half() -> Rect {
+    Rect::new(
+        BORDER,
+        BORDER + TITLE,
+        800 - 2 * BORDER,
+        970 - 2 * BORDER - TITLE,
+    )
+}
+
+fn right_half() -> Rect {
+    left_half().moved(Point::new(800, 0))
+}
+
+fn with_taskbar() -> Desk {
+    let mut desk = Desk::new();
+    desk.wm.reserve("main", Insets::new(0, 0, 0, 30));
+    desk
+}
+
+/// Two displays side by side, the taskbar on the first.
+fn with_dock() -> Desk {
+    let mut desk = Desk::with(vec![Display::new("main", 1600, 1000), second("dock", 1600)]);
+    desk.wm.reserve("main", Insets::new(0, 0, 0, 30));
+    desk
+}
+
+#[test]
+fn a_window_takes_half_of_the_room_with_its_frame_and_goes_back() {
+    let mut desk = with_taskbar();
+    let a = desk.open("a");
+    let before = desk.content(a);
+    desk.wm.to_half(a, Half::Left);
+    let changes = desk.turn();
+    let ask = changes.asks[0].1;
+    assert!(ask.tiled && !ask.maximized);
+    assert!(changes.places, "it opens like this the next time");
+    assert_eq!(desk.content(a), left_half());
+    let drawn = &desk.wm.drawn()[0];
+    assert_eq!(drawn.outer, Rect::new(0, 0, 800, 970), "beside the taskbar");
+    assert_eq!(desk.info(a).title_bar.height, TITLE);
+    assert!(desk.turn().is_empty());
+
+    // The same key again: there is no display on that side.
+    desk.wm.to_half(a, Half::Left);
+    desk.turn();
+    assert_eq!(desk.content(a), left_half());
+    // The other direction takes it back, and only then goes on to the other half.
+    desk.wm.to_half(a, Half::Right);
+    assert!(!desk.turn().asks[0].1.tiled);
+    assert_eq!(desk.content(a), before);
+    desk.wm.to_half(a, Half::Right);
+    desk.turn();
+    assert_eq!(desk.content(a), right_half());
+
+    // Up makes all of it out of half, and from there it goes back to its place.
+    desk.wm.toggle_maximized(a);
+    desk.turn();
+    assert!(desk.info(a).maximized && desk.info(a).half.is_none());
+    desk.wm.to_half(a, Half::Right);
+    desk.turn();
+    assert!(!desk.info(a).maximized);
+    assert_eq!(desk.content(a), right_half());
+    desk.wm.restore_window(a);
+    desk.turn();
+    assert_eq!(desk.content(a), before);
+
+    // What neither an app nor somebody else moves, as with a maximized one.
+    desk.wm.to_half(a, Half::Right);
+    desk.turn();
+    desk.wm.move_to(a, Point::new(5, 5));
+    desk.wm.resize_to(a, Size::new(300, 300));
+    desk.turn();
+    assert_eq!(desk.content(a), right_half());
+    // A terminal draws whole lines. It keeps to the edge of the display.
+    desk.wm.committed(a, Size::new(781, 930), true);
+    assert_eq!(desk.content(a).right(), right_half().right());
+    desk.wm.minimize(a);
+    desk.wm.restore_window(a);
+    assert_eq!(desk.info(a).half, Some(Half::Right));
+    desk.wm.restore_window(a);
+    desk.turn();
+    assert_eq!(desk.content(a), before);
+}
+
+#[test]
+fn the_same_key_again_goes_on_to_the_nearer_half_of_the_next_display() {
+    let mut desk = with_dock();
+    let a = desk.open("a");
+    let before = desk.content(a);
+    let dock = |half: Half| {
+        let left = Rect::new(1600 + BORDER, BORDER + TITLE, 632, 772);
+        match half {
+            Half::Left => left,
+            Half::Right => left.moved(Point::new(640, 0)),
+        }
+    };
+    let mut steps = |keys: &[Half]| {
+        for half in keys {
+            desk.wm.to_half(a, *half);
+            desk.turn();
+        }
+        desk.content(a)
+    };
+    use Half::*;
+    assert_eq!(steps(&[Right]), right_half());
+    assert_eq!(steps(&[Right]), dock(Left));
+    let on_dock = steps(&[Right]);
+    assert!(
+        on_dock.x > 1600 && on_dock.width < 632,
+        "its own place there"
+    );
+    assert_eq!(steps(&[Right]), dock(Right));
+    assert_eq!(steps(&[Right]), dock(Right), "nothing is behind it");
+    assert_eq!(steps(&[Left]), on_dock);
+    assert_eq!(steps(&[Left]), dock(Left));
+    assert_eq!(steps(&[Left]), right_half());
+    // Nobody has touched it since, so it is exactly where it was.
+    assert_eq!(steps(&[Left]), before);
+}
+
+#[test]
+fn a_half_stays_a_half_on_another_display_and_when_displays_come_and_go() {
+    let mut desk = with_dock();
+    let a = desk.open("a");
+    desk.wm.to_half(a, Half::Left);
+    desk.wm.send_to_display(a, "dock").unwrap();
+    desk.turn();
+    let on_dock = Rect::new(1600 + BORDER, BORDER + TITLE, 632, 772);
+    assert_eq!(desk.content(a), on_dock);
+    // The lid of a laptop closes, another scale, and the display above the other one.
+    desk.wm.set_displays(vec![Display::new("main", 1600, 1000)]);
+    desk.turn();
+    assert_eq!(desk.wm.drawn()[0].outer, Rect::new(0, 0, 800, 1000));
+    desk.wm.to_half(a, Half::Left);
+    let above = Display {
+        x: 100,
+        y: -533,
+        scale: 1.5,
+        ..Display::new("dock", 1280, 800)
+    };
+    desk.wm
+        .set_displays(vec![Display::new("main", 1600, 1000), above]);
+    desk.turn();
+    assert_eq!(desk.wm.drawn()[0].outer, Rect::new(100, -533, 426, 533));
+    desk.wm.to_half(a, Half::Left);
+    desk.turn();
+    assert_eq!(
+        desk.wm.drawn()[0].outer,
+        Rect::new(100, -533, 426, 533),
+        "a display below isn't one beside it"
+    );
+    desk.wm
+        .set_displays(vec![Display::new("main", 1600, 1000), second("dock", 1600)]);
+    desk.turn();
+    assert_eq!(desk.content(a), on_dock);
+}
+
+#[test]
+fn an_edge_of_a_half_can_be_dragged_and_then_it_is_a_window_like_any_other() {
+    let mut desk = with_taskbar();
+    let a = desk.open("a");
+    desk.wm.to_half(a, Half::Left);
+    desk.turn();
+    let edge = Point::new(798, 500);
+    assert_eq!(desk.wm.hit(edge).unwrap().part, Part::Border(RIGHT));
+    assert!(desk.wm.begin_resize(a, edge, RIGHT));
+    desk.wm.drag_to(edge);
+    assert_eq!(desk.info(a).half, Some(Half::Left), "only a click");
+    desk.wm.drag_to(Point::new(898, 500));
+    desk.turn();
+    let wider = Rect {
+        width: left_half().width + 100,
+        ..left_half()
+    };
+    assert_eq!((desk.content(a), desk.info(a).half), (wider, None));
+    desk.wm.cancel_drag();
+    desk.turn();
+    assert_eq!(desk.info(a).half, Some(Half::Left), "after Esc");
+    assert!(desk.wm.begin_resize(a, edge, RIGHT));
+    desk.wm.drag_to(Point::new(898, 500));
+    desk.wm.end_drag();
+    desk.turn();
+    desk.wm.restore_window(a);
+    desk.turn();
+    assert_eq!(desk.content(a), wider);
+}
+
+#[test]
+fn an_app_that_needs_more_than_a_half_gets_it_from_the_edge_and_stays_in_reach() {
+    let mut desk = with_taskbar();
+    let wide = desk.open("wide");
+    let hints = |width| limits(Size::new(width, 100), Size::default());
+    desk.wm.set_hints(wide, hints(1000));
+    for (half, x) in [(Half::Left, 0), (Half::Right, 1600 - 1008)] {
+        desk.wm.set_half(wide, Some(half));
+        desk.turn();
+        let outer = desk.wm.drawn()[0].outer;
+        assert_eq!(outer, Rect::new(x, 0, 1008, 970));
+    }
+    desk.wm.set_hints(wide, hints(3000));
+    desk.turn();
+    assert_eq!(desk.wm.drawn()[0].outer.x, 0, "its title begins in sight");
+
+    let fixed = desk.open("fixed");
+    let size = Size::new(400, 300);
+    desk.wm.set_hints(fixed, limits(size, size));
+    let dialog = desk.dialog(wide, false);
+    for id in [fixed, dialog] {
+        let before = desk.content(id);
+        desk.wm.to_half(id, Half::Left);
+        let title = desk.title(id);
+        desk.wm.begin_move(id, title);
+        desk.wm.drag_to(Point::new(0, 400));
+        assert_eq!(desk.wm.outline(), None);
+        desk.wm.cancel_drag();
+        desk.turn();
+        assert_eq!((desk.content(id), desk.info(id).half), (before, None));
+    }
+    // One that becomes a dialog goes back to its place, too.
+    let a = desk.open("a");
+    desk.wm.to_half(a, Half::Left);
+    desk.wm.set_parent(a, Some(wide));
+    desk.turn();
+    assert_eq!(desk.info(a).half, None);
+    // A film stays what it is.
+    let film = desk.open("film");
+    desk.wm.set_fullscreen(film, true, None);
+    desk.wm.to_half(film, Half::Left);
+    assert_eq!(desk.info(film).half, None);
+}
+
+#[test]
+fn a_title_dragged_to_an_edge_of_the_screen_gets_what_the_outline_shows() {
+    let mut desk = with_taskbar();
+    let a = desk.open("a");
+    let before = desk.content(a);
+    let title = desk.title(a);
+    for (at, outline, half) in [
+        (
+            Point::new(0, 500),
+            Rect::new(0, 0, 800, 970),
+            Some(Half::Left),
+        ),
+        (
+            Point::new(1599, 500),
+            Rect::new(800, 0, 800, 970),
+            Some(Half::Right),
+        ),
+        (Point::new(700, 0), Rect::new(0, 0, 1600, 970), None),
+    ] {
+        assert!(desk.wm.begin_move(a, title));
+        desk.wm.drag_to(Point::new(300, 300));
+        desk.turn();
+        assert_eq!(desk.wm.outline(), None);
+        desk.wm.drag_to(at);
+        let changes = desk.turn();
+        assert_eq!(desk.wm.outline(), Some(outline));
+        let shown = Rect::new(outline.x, outline.y, outline.width, BORDER);
+        let drawn = |changes: &Changes| changes.damage.iter().any(|rect| rect.covers(shown));
+        assert!(drawn(&changes), "{changes:?}");
+        // Away from the edge, it is gone.
+        desk.wm.drag_to(Point::new(300, 300));
+        let changes = desk.turn();
+        assert!(drawn(&changes) && desk.wm.outline().is_none());
+        desk.wm.drag_to(at);
+        desk.wm.end_drag();
+        desk.turn();
+        assert_eq!(desk.wm.outline(), None);
+        assert_eq!(desk.wm.drawn()[0].outer.size(), outline.size());
+        assert_eq!(desk.info(a).half, half);
+        assert_eq!(desk.info(a).maximized, half.is_none());
+        desk.wm.restore_window(a);
+        desk.turn();
+        assert_eq!(desk.content(a), before, "not half out of sight");
+    }
+    // After `Esc`, nothing has happened.
+    assert!(desk.wm.begin_move(a, title));
+    desk.wm.drag_to(Point::new(0, 500));
+    desk.wm.cancel_drag();
+    desk.turn();
+    assert_eq!((desk.content(a), desk.wm.outline()), (before, None));
+}
+
+#[test]
+fn a_window_that_is_pulled_off_a_half_gets_its_size_back_below_the_pointer() {
+    let mut desk = with_taskbar();
+    let a = desk.open("a");
+    let size = desk.content(a).size();
+    desk.wm.to_half(a, Half::Right);
+    desk.turn();
+    // At three quarters of the title.
+    let title = desk.info(a).title_bar;
+    let from = Point::new(title.x + title.width * 3 / 4, title.y + 8);
+    assert!(desk.wm.begin_move(a, from));
+    let to = Point::new(700, 300);
+    desk.wm.drag_to(to);
+    desk.turn();
+    let info = desk.info(a);
+    assert_eq!((info.content.size(), info.half), (size, None));
+    assert_eq!(to.x - info.title_bar.x, size.width * 3 / 4);
+    assert!(info.title_bar.contains(to));
+    desk.wm.cancel_drag();
+    desk.turn();
+    assert_eq!(desk.content(a), right_half());
+}
+
+#[test]
+fn between_two_displays_the_pointer_goes_across_and_a_goal_is_on_its_own_display() {
+    let mut desk = with_dock();
+    let a = desk.open("a");
+    let before = desk.content(a);
+    let title = desk.title(a);
+    assert!(desk.wm.begin_move(a, title));
+    for x in [1599, 1600] {
+        desk.wm.drag_to(Point::new(x, 500));
+        assert_eq!(desk.wm.outline(), None);
+    }
+    desk.wm.drag_to(Point::new(1599, 900));
+    assert!(desk.wm.outline().is_some(), "the other display ends above");
+    desk.wm.drag_to(Point::new(1600 + 1279, 500));
+    assert_eq!(desk.wm.outline(), Some(Rect::new(2240, 0, 640, 800)));
+    desk.wm.end_drag();
+    desk.turn();
+    assert_eq!(desk.wm.drawn()[0].outer, Rect::new(2240, 0, 640, 800));
+    // Its own place is on this display now, in proportion.
+    desk.wm.restore_window(a);
+    desk.turn();
+    let after = desk.content(a);
+    assert!(after.x > 1600 && after.width < before.width);
+    // If the display goes in the middle of it, so does the outline.
+    let title = desk.title(a);
+    assert!(desk.wm.begin_move(a, title));
+    desk.wm.drag_to(Point::new(1600 + 1279, 500));
+    desk.wm.set_displays(vec![Display::new("main", 1600, 1000)]);
+    assert_eq!(desk.wm.outline(), None);
+    desk.wm.end_drag();
+    assert_eq!(desk.info(a).half, None);
+}
+
+#[test]
+fn a_half_is_remembered_with_the_size_before() {
+    let mut desk = with_taskbar();
+    let a = desk.open("editor");
+    let before = desk.content(a);
+    desk.wm.to_half(a, Half::Right);
+    desk.turn();
+    let places = serde_json::to_string(&desk.wm.save_places()).unwrap();
+    let windows = serde_json::to_string(&desk.wm.save()).unwrap();
+
+    // An update of the desktop.
+    let mut wm = Wm::restore(serde_json::from_str(&windows).unwrap());
+    wm.set_frames(frames());
+    wm.set_displays(vec![Display::new("main", 1600, 1000)]);
+    wm.reserve("main", Insets::new(0, 0, 0, 30));
+    let mut desk = Desk {
+        wm,
+        seen: Vec::new(),
+    };
+    let back = desk.open_as(NewWindow {
+        size: right_half().size(),
+        ..new("editor")
+    });
+    assert_eq!((back, desk.content(back)), (a, right_half()));
+    desk.wm.restore_window(back);
+    desk.turn();
+    assert_eq!(desk.content(back), before);
+
+    // A new session. The app hears before its first picture how large it is.
+    let mut desk = with_taskbar();
+    desk.wm
+        .restore_places(serde_json::from_str(&places).unwrap());
+    let unknown = NewWindow {
+        size: Size::default(),
+        ..new("editor")
+    };
+    let ask = desk.wm.first_ask(&unknown);
+    assert!(ask.tiled);
+    assert_eq!(ask.size, Some(right_half().size()));
+    let first = desk.open_as(NewWindow {
+        size: right_half().size(),
+        ..new("editor")
+    });
+    assert_eq!(desk.content(first), right_half());
+    // A second one doesn't hide it.
+    assert!(!desk.wm.first_ask(&unknown).tiled);
+    let second = desk.open("editor");
+    assert_eq!(desk.info(second).half, None);
+    assert_eq!(desk.content(second).size(), before.size());
+    desk.wm.restore_window(first);
+    desk.turn();
+    assert_eq!(desk.content(first), before);
+
+    // What another version writes there is no reason to lose the window.
+    let odd = places.replace("\"half\":\"right\"", "\"half\":\"upper\"");
+    assert_ne!(odd, places);
+    let mut desk = with_taskbar();
+    desk.wm.restore_places(serde_json::from_str(&odd).unwrap());
+    let a = desk.open("editor");
+    assert_eq!(desk.content(a), before);
 }
 
 #[test]
@@ -1484,6 +1888,7 @@ mod random {
         Committed(usize, (i32, i32), bool),
         Frame(i32, i32),
         Maximize(usize, bool),
+        Half(usize, bool),
         Fullscreen(usize, bool, Option<u8>),
         MoveTo(usize, (i32, i32)),
         ResizeTo(usize, (i32, i32)),
@@ -1576,6 +1981,7 @@ mod random {
             6 => (id(), pair(), any::<bool>()).prop_map(|(id, size, up)| Op::Committed(id, size, up)),
             1 => (0..60i32, 0..60i32).prop_map(|(border, title)| Op::Frame(border, title)),
             4 => (id(), any::<bool>()).prop_map(|(id, on)| Op::Maximize(id, on)),
+            4 => (id(), any::<bool>()).prop_map(|(id, left)| Op::Half(id, left)),
             2 => (id(), any::<bool>(), proptest::option::of(0..4u8)).prop_map(|(id, on, d)| Op::Fullscreen(id, on, d)),
             4 => (id(), spot()).prop_map(|(id, to)| Op::MoveTo(id, to)),
             4 => (id(), pair()).prop_map(|(id, to)| Op::ResizeTo(id, to)),
@@ -1696,6 +2102,10 @@ mod random {
                     });
                 }
                 Op::Maximize(id, on) => self.wm.set_maximized(self.pick(id), on),
+                Op::Half(id, left) => {
+                    let half = if left { Half::Left } else { Half::Right };
+                    self.wm.to_half(self.pick(id), half);
+                }
                 Op::Fullscreen(id, on, display) => {
                     let display = display.map(name);
                     self.wm

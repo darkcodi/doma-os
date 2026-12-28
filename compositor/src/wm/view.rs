@@ -128,6 +128,7 @@ impl Wm {
             visible: !self.layout.dark && self.is_shown(window.id),
             minimized: self.is_minimized(window.id),
             maximized: window.maximized,
+            half: window.half,
             fullscreen,
             attention: window.attention,
             silent: window.silent,
@@ -146,7 +147,7 @@ impl Wm {
             .is_some_and(|drag| drag.resizes() && drag.window == id);
         let size = match &window.fullscreen {
             Some(fullscreen) => Some(self.screen(window, fullscreen).size()),
-            None if window.spot.size.is_empty() && !window.maximized => None,
+            None if window.spot.size.is_empty() && !window.is_placed() => None,
             None => Some(self.target(window).size()),
         };
         let display = self.layout.find(&window.spot).0;
@@ -155,6 +156,7 @@ impl Wm {
             bounds: display.usable().shrunk(self.frame(window).border).size(),
             active: self.active == Some(id),
             maximized: window.maximized,
+            tiled: window.half.is_some(),
             fullscreen: window.fullscreen.is_some(),
             resizing,
             hidden: self.layout.dark || self.covered || !self.is_shown(id),

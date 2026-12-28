@@ -32,6 +32,12 @@ impl Wm {
             is(window.parent.is_none() || !window.maximized, || {
                 format!("window {id} is a dialog and maximized")
             })?;
+            is(window.parent.is_none() || window.half.is_none(), || {
+                format!("window {id} is a dialog on a half")
+            })?;
+            is(!window.maximized || window.half.is_none(), || {
+                format!("window {id} is maximized on a half")
+            })?;
         }
         Ok(())
     }

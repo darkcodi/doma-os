@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use super::display::Spot;
 use super::geometry::{Point, Rect, Size};
+use super::half::Half;
 
 /// Counts up from 1 and is never used again, not even after the desktop was replaced in place.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -98,6 +99,8 @@ pub struct Ask {
     pub active: bool,
     /// It fills the space for windows, and should draw no corners or shadows.
     pub maximized: bool,
+    /// It has half of the display. All its edges meet something, so it should draw no corners or shadows either.
+    pub tiled: bool,
     pub fullscreen: bool,
     /// A person is resizing it right now.
     pub resizing: bool,
@@ -125,6 +128,8 @@ pub struct Info {
     /// Only the taskbar shows it.
     pub minimized: bool,
     pub maximized: bool,
+    /// The half of its display that it has. Never together with `maximized`.
+    pub half: Option<Half>,
     pub fullscreen: bool,
     /// It wants to be looked at, and hasn't been yet.
     pub attention: bool,
@@ -153,11 +158,12 @@ pub(super) struct Window {
     pub unanswered: bool,
     /// What it has been told last.
     pub told: Ask,
-    /// Its place when it isn't maximized.
+    /// Its place when it isn't maximized and hasn't a half of its display.
     pub spot: Spot,
     /// For a dialog, the state of the window at its root counts instead.
     pub minimized: bool,
     pub maximized: bool,
+    pub half: Option<Half>,
     pub fullscreen: Option<Fullscreen>,
     /// Edges that stay where they are while an app is slower than the person who resizes: the right one and the bottom one.
     pub hold_right: bool,
@@ -176,9 +182,14 @@ pub(super) struct Window {
 }
 
 impl Window {
-    /// The display or the space for windows decides about its size and place, and nobody else.
+    /// It has all of a display or of the space for windows, so it can neither be moved nor resized.
     pub fn fills(&self) -> bool {
         self.maximized || self.fullscreen.is_some()
+    }
+
+    /// Its display decides about its size and place, and neither its spot nor its app.
+    pub fn is_placed(&self) -> bool {
+        self.fills() || self.half.is_some()
     }
 }
 

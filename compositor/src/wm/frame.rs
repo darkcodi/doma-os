@@ -100,23 +100,24 @@ impl Drawn {
 
     /// Only the frame.
     pub fn frame(&self) -> impl Iterator<Item = Rect> {
-        let (outer, content) = (self.outer, self.content);
-        let above = content.y - outer.y;
-        let below = outer.bottom() - content.bottom();
-        [
-            Rect::new(outer.x, outer.y, outer.width, above),
-            Rect::new(outer.x, content.bottom(), outer.width, below),
-            Rect::new(outer.x, content.y, content.x - outer.x, content.height),
-            Rect::new(
-                content.right(),
-                content.y,
-                outer.right() - content.right(),
-                content.height,
-            ),
-        ]
-        .into_iter()
-        .filter(|piece| self.fullscreen.is_none() && !piece.is_empty())
+        let whole = self.fullscreen.is_none();
+        pieces(self.outer, self.content).filter(move |_| whole)
     }
+}
+
+/// What lies between two rectangles, one inside of the other.
+pub(super) fn pieces(outer: Rect, inner: Rect) -> impl Iterator<Item = Rect> {
+    let above = inner.y - outer.y;
+    let below = outer.bottom() - inner.bottom();
+    let after = outer.right() - inner.right();
+    [
+        Rect::new(outer.x, outer.y, outer.width, above),
+        Rect::new(outer.x, inner.bottom(), outer.width, below),
+        Rect::new(outer.x, inner.y, inner.x - outer.x, inner.height),
+        Rect::new(inner.right(), inner.y, after, inner.height),
+    ]
+    .into_iter()
+    .filter(|piece| !piece.is_empty())
 }
 
 #[cfg(test)]

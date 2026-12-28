@@ -12,6 +12,7 @@ use doma_session_manager::names;
 
 use super::display::Spot;
 use super::geometry::{Point, Size};
+use super::half::Half;
 
 pub(super) const VERSION: u32 = 2;
 
@@ -214,6 +215,12 @@ pub struct SavedWindow {
     pub minimized: bool,
     #[serde(deserialize_with = "or_default")]
     pub maximized: bool,
+    /// Versions before this one put the window back to its spot.
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "or_default"
+    )]
+    pub half: Option<Half>,
     #[serde(deserialize_with = "or_default")]
     pub fullscreen: bool,
     /// The app asked to fill this one.

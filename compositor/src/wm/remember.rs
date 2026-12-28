@@ -7,6 +7,7 @@ use doma_session_manager::names;
 use serde::{Deserialize, Serialize};
 
 use super::display::Spot;
+use super::half::Half;
 use super::saved::{self, SavedSpot};
 
 /// So many places are kept. After that, the one that hasn't been used for the longest time goes.
@@ -16,6 +17,7 @@ const MOST: usize = 1000;
 pub(super) struct Remembered {
     pub spot: Spot,
     pub maximized: bool,
+    pub half: Option<Half>,
     used: u64,
 }
 
@@ -36,7 +38,14 @@ impl Places {
     }
 
     /// An app without a name can't be told from another one, so nothing is remembered for it.
-    pub fn put(&mut self, app: &Arc<str>, key: &Option<Arc<str>>, spot: Spot, maximized: bool) {
+    pub fn put(
+        &mut self,
+        app: &Arc<str>,
+        key: &Option<Arc<str>>,
+        spot: Spot,
+        maximized: bool,
+        half: Option<Half>,
+    ) {
         if app.is_empty() || spot.size.is_empty() {
             return;
         }
@@ -44,13 +53,14 @@ impl Places {
         let place = Remembered {
             spot,
             maximized,
+            half,
             used: self.clock,
         };
         let before = self
             .places
             .insert((app.clone(), key.clone()), place.clone());
-        self.changed |= before
-            .is_none_or(|before| (before.spot, before.maximized) != (place.spot, place.maximized));
+        let what = |place: Remembered| (place.spot, place.maximized, place.half);
+        self.changed |= before.is_none_or(|before| what(before) != what(place));
         if self.places.len() > MOST {
             let oldest = self
                 .places
@@ -96,6 +106,7 @@ impl Places {
                     key: key.as_deref().map(str::to_owned),
                     spot: SavedSpot::from(&place.spot),
                     maximized: place.maximized,
+                    half: place.half,
                 })
                 .collect(),
         }
@@ -109,6 +120,7 @@ impl Places {
                 &place.key.map(Into::into),
                 place.spot.into(),
                 place.maximized,
+                place.half,
             );
         }
         places.changed = false;
@@ -148,6 +160,13 @@ pub struct SavedPlace {
     /// Older versions called it `zoomed`.
     #[serde(default, alias = "zoomed", deserialize_with = "saved::or_default")]
     pub maximized: bool,
+    /// Versions before this one open the window at its spot.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "saved::or_default"
+    )]
+    pub half: Option<Half>,
 }
 
 #[cfg(test)]
@@ -165,7 +184,7 @@ mod tests {
     }
 
     fn put(places: &mut Places, key: &str, x: i32) {
-        places.put(&"explorer".into(), &Some(key.into()), spot(x), false);
+        places.put(&"explorer".into(), &Some(key.into()), spot(x), false, None);
     }
 
     fn x(places: &Places, key: &str) -> Option<i32> {
@@ -220,7 +239,7 @@ mod tests {
         assert!(std::mem::take(&mut places.changed));
         put(&mut places, "~", 5);
         assert!(!places.changed);
-        places.put(&"".into(), &None, spot(1), false);
+        places.put(&"".into(), &None, spot(1), false, None);
         assert!(!places.changed, "an app without a name has no place");
     }
 }

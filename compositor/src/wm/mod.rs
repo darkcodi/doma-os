@@ -16,8 +16,12 @@
 //! - **Every window stands alone**, with a frame and a title bar of its own. How large they are says [`Wm::set_frames`].
 //! - **A window is in its place, maximized, minimized or fills the display.** Maximized, it takes all the room that the taskbar
 //!   leaves. Minimized, only the taskbar shows it. Out of each of these it goes back to where it was.
+//! - **A window can have half of a display,** the left or the right one of what the taskbar leaves. It has its frame then, and
+//!   gets more if it needs that. Out of there it goes back to where it was, too. Once an edge of it is dragged, it is a window
+//!   in its place again. Let go at an outer edge of the screen, a window gets such a half, and at the upper one all of it.
 //! - **A dialog belongs to its parent.** It is directly in front of it, and visible only while the parent is. It can't be
-//!   minimized or maximized. While a modal dialog is open, its parent can't become active: the dialog does instead.
+//!   minimized, maximized or put onto a half. While a modal dialog is open, its parent can't become active: the dialog does
+//!   instead.
 //! - **At most one window is active**, and it is visible. If it goes away, the next one takes over: the parent of a dialog, else
 //!   the one in front. No window is active only if there is none, or after a click on the desktop.
 //! - **A window has a spot on a display**, and its place on the screen follows from that and the displays that are there. When a
@@ -31,6 +35,7 @@ mod drag;
 mod focus;
 mod frame;
 mod geometry;
+mod half;
 mod place;
 mod remember;
 mod saved;
@@ -44,6 +49,7 @@ pub use changes::Changes;
 pub use display::{Display, Side, Spot};
 pub use frame::{Drawn, Frame, Frames};
 pub use geometry::{Edges, Insets, Point, Rect, Size};
+pub use half::Half;
 pub use remember::{SavedPlace, SavedPlaces};
 pub use saved::{SavedSpot, SavedWindow, SavedWindows};
 pub use window::{Ask, Hints, Hit, Info, NewWindow, Part, WindowId};
@@ -165,6 +171,7 @@ impl Wm {
             if let Some(window) = self.windows.get_mut(&id)
                 && window.spot.size.is_empty()
                 && !window.maximized
+                && window.half.is_none()
             {
                 // The saved state didn't say where it was.
                 window.spot.size = size;
@@ -198,6 +205,7 @@ impl Wm {
                 },
                 minimized: false,
                 maximized: false,
+                half: None,
                 fullscreen: new.fullscreen.then_some(Fullscreen { display: None }),
                 hold_right: false,
                 hold_bottom: false,
@@ -217,10 +225,15 @@ impl Wm {
             None => self.places.get(&app, &key).cloned(),
         };
         let mut maximized = new.maximized;
+        let mut half = None;
         if let Some(place) = remembered {
             maximized |= place.maximized;
-            // An app that fills the display has drawn in that size, which isn't the one to go back to.
-            let size = if size.is_empty() || maximized || new.fullscreen {
+            let display = &self.layout.find(&place.spot).0.name;
+            half = place
+                .half
+                .filter(|half| !maximized && self.is_free(&app, *half, display));
+            // An app that fills the display or half of it has drawn in that size, which isn't the one to go back to.
+            let size = if size.is_empty() || maximized || half.is_some() || new.fullscreen {
                 place.spot.size
             } else {
                 size
@@ -239,6 +252,10 @@ impl Wm {
             self.windows
                 .entry(id)
                 .and_modify(|window| window.maximized = true);
+        } else if half.is_some() && self.can_maximize(id) {
+            self.windows
+                .entry(id)
+                .and_modify(|window| window.half = half);
         }
 
         let parent_hidden = self.windows[&id]
@@ -288,7 +305,7 @@ impl Wm {
         window.size = size;
         let answered = up_to_date && std::mem::take(&mut window.unanswered);
         let own_wish = up_to_date && !answered && !resizing;
-        if !window.fills() && up_to_date && !resizing {
+        if !window.is_placed() && up_to_date && !resizing {
             if window.spot.size.is_empty() {
                 // It was asked to choose a size, and here it is.
                 self.place(
@@ -436,7 +453,11 @@ impl Wm {
         let Some(window) = self.windows.get_mut(&id).filter(|window| window.here) else {
             return;
         };
-        if replace(&mut window.maximized, maximized) {
+        let mut other = replace(&mut window.maximized, maximized);
+        if maximized {
+            other |= window.half.take().is_some();
+        }
+        if other {
             window.hold_right = false;
             window.hold_bottom = false;
             self.end_resize(id);
@@ -459,9 +480,9 @@ impl Wm {
         }
     }
 
-    /// Puts the corner of the content here. Nothing happens while it is maximized or fills the display.
+    /// Puts the corner of the content here. Nothing happens while the display decides about that.
     pub fn move_to(&mut self, id: WindowId, corner: Point) {
-        if let Some(window) = self.here(id).filter(|window| !window.fills()) {
+        if let Some(window) = self.here(id).filter(|window| !window.is_placed()) {
             let size = self.target(window).size();
             self.put(id, Rect::at(corner.limited(), size));
             self.remember(id);
@@ -469,10 +490,10 @@ impl Wm {
         }
     }
 
-    /// Resizes the content, within the limits of the window. The corner at the top left stays. Nothing happens while it is
-    /// maximized or fills the display.
+    /// Resizes the content, within the limits of the window. The corner at the top left stays. Nothing happens while the
+    /// display decides about that.
     pub fn resize_to(&mut self, id: WindowId, size: Size) {
-        if let Some(window) = self.here(id).filter(|window| !window.fills()) {
+        if let Some(window) = self.here(id).filter(|window| !window.is_placed()) {
             let size = self.limits(window).clamp(size.limited());
             let corner = self.content(window).origin();
             self.put(id, Rect::at(corner, size));
@@ -605,6 +626,7 @@ impl Wm {
                 &window.key,
                 window.spot.clone(),
                 window.maximized,
+                window.half,
             );
         }
     }
@@ -635,6 +657,9 @@ impl Wm {
             // Its app may not have drawn it yet in the size that it has now.
             let over = match parent.fullscreen {
                 Some(_) => self.outer(parent),
+                None if parent.half.is_some() => {
+                    self.target(parent).grown(self.frames.normal.border)
+                }
                 None => {
                     let size = self.target(parent).size();
                     let border = self.frame(parent).border;
@@ -703,22 +728,22 @@ impl Wm {
         }
     }
 
-    /// The corners of everything visible on a display except this window, from the back to the front. A maximized window counts
-    /// with the place that it goes back to.
+    /// The corners of everything visible on a display except this window, from the back to the front. One that is
+    /// maximized or on a half counts with the place that it goes back to.
     fn corners(&self, except: WindowId, display: &str) -> Vec<(WindowId, Point)> {
         self.order
             .iter()
             .filter(|id| **id != except && self.is_shown(**id))
             .filter_map(|id| self.windows.get(id))
-            .map(
-                |window| match window.maximized && !window.spot.size.is_empty() {
+            .map(|window| {
+                match (window.maximized || window.half.is_some()) && !window.spot.size.is_empty() {
                     true => (
                         window.id,
                         self.home(window).grown(self.frames.normal.border),
                     ),
                     false => (window.id, self.outer(window)),
-                },
-            )
+                }
+            })
             .filter(|(_, outer)| self.layout.showing(*outer).name == display)
             .map(|(id, outer)| (id, outer.origin()))
             .collect()
@@ -831,6 +856,7 @@ impl Wm {
         };
         let before = resized(self);
         self.layout.set(displays);
+        self.forget_goal();
         // The edge isn't where the pointer holds it any more.
         if before != resized(self) {
             self.end_drag();
@@ -880,6 +906,7 @@ impl Wm {
                 modal: window.modal,
                 minimized: window.minimized,
                 maximized: window.maximized,
+                half: window.half,
                 fullscreen: window.fullscreen.is_some(),
                 fullscreen_display: window
                     .fullscreen
@@ -935,6 +962,7 @@ impl Wm {
                     spot: window.spot.map(Spot::from).unwrap_or_default(),
                     minimized: window.minimized,
                     maximized: window.maximized,
+                    half: window.half.filter(|_| !window.maximized),
                     fullscreen: window.fullscreen.then_some(Fullscreen {
                         display: window.fullscreen_display,
                     }),
@@ -1063,6 +1091,7 @@ impl Wm {
             window.parent = parent;
             if parent.is_some() {
                 window.maximized = false;
+                window.half = None;
             } else {
                 window.minimized = minimized;
                 window.centered = false;
@@ -1120,7 +1149,8 @@ impl Wm {
         }
     }
 
-    /// Where the content belongs while it isn't maximized, and how large it should be, whatever its app draws right now.
+    /// Where the content belongs while its display doesn't decide about that, and how large it should be, whatever its app draws
+    /// right now.
     fn home(&self, window: &Window) -> Rect {
         let spot = &window.spot;
         let limits = self.limits(window);
@@ -1142,10 +1172,14 @@ impl Wm {
 
     /// Where the content belongs now and how large it should be, but for full screen.
     fn target(&self, window: &Window) -> Rect {
-        if !window.maximized {
+        if !(window.maximized || window.half.is_some()) {
             return self.home(window);
         }
         let (display, _) = self.layout.find(&window.spot);
+        if let Some(half) = window.half {
+            let outer = self.outer_half(window, half, display.usable());
+            return outer.shrunk(self.frames.normal.border);
+        }
         let room = display.usable().shrunk(self.frames.maximized.border);
         Rect::at(room.origin(), self.limits(window).clamp(room.size()))
     }
@@ -1175,6 +1209,11 @@ impl Wm {
         };
         if window.hold_right {
             content.x = target.right() - content.width;
+        } else if window.half == Some(Half::Right) {
+            // Whatever its app draws, it keeps to its edge of the display.
+            let room = self.layout.find(&window.spot).0.usable();
+            let first = room.shrunk(self.frames.normal.border).x;
+            content.x = (target.right() - content.width).max(first);
         }
         if window.hold_bottom {
             content.y = target.bottom() - content.height;
