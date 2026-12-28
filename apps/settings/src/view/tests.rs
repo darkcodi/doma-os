@@ -10,6 +10,7 @@ use crate::gallery;
 use crate::page::{AnyPage, Cx, Page};
 use crate::pages::devices::tests::system::{Computer, Kept};
 use crate::pages::display::Display;
+use crate::pages::mouse::Mouse;
 use crate::pages::of_the_profile;
 use crate::pages::power::Power;
 use crate::pages::sound::Sounds;
@@ -109,6 +110,7 @@ impl Screen {
                 gallery,
                 system.clone(),
             )));
+            pages.push(Box::new(Mouse::new(system.clone())));
             pages.push(Box::new(Power::new(system.clone())));
             pages.push(Box::new(Sounds::new(system.clone())));
             pages.push(Box::new(Sounds::volume_control(system.clone())));
@@ -235,6 +237,7 @@ fn home() -> TempDir {
 const PAGES: [&str; 10] = [
     "tailscale",
     "display",
+    "mouse",
     "power",
     "sound",
     "time",

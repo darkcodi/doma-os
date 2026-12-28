@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use doma_hardware::devices::Device;
 use doma_platform::bluetooth::Bluetooth;
 use doma_platform::network::Network;
 use doma_platform::power::{Power, PowerControl};
@@ -9,6 +10,7 @@ use doma_platform::region::Region;
 use doma_platform::sound::Sound;
 use doma_platform::tailscale::Tailscale;
 use doma_profile::Display;
+use tokio::sync::watch;
 use zeroize::Zeroizing;
 
 use super::screens::Screens;
@@ -39,6 +41,9 @@ pub trait System: Send + Sync + 'static {
 
     /// The sound devices of this computer, as Device Manager knows them.
     fn sound_parts(&self) -> Answer<Vec<Part>>;
+
+    /// What is plugged in to type on and to point with, now and after every change.
+    fn inputs(&self) -> Answer<watch::Receiver<Vec<Device>>>;
 
     /// Shows a web page in the browser.
     fn open_page(&self, address: String) -> Answer<()>;

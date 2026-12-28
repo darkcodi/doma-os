@@ -83,6 +83,31 @@ impl ControlPanel {
         }
     }
 
+    /// The names of the tabs that each open page has now.
+    fn tabs(&self) -> Vec<(&'static str, &'static [&'static str])> {
+        let desk = self.frame.desk();
+        let pages = self
+            .frame
+            .shown()
+            .filter_map(|key| self.frame.page_named(key));
+        pages.map(|page| (page.key(), page.tabs(desk))).collect()
+    }
+
+    /// Something was plugged in or out, and a page has more tabs or fewer. The one in front stays there if there still is one.
+    fn keep_tabs(&mut self, before: Vec<(&'static str, &'static [&'static str])>) {
+        for (key, before) in before {
+            let page = self.frame.page_named(key);
+            let Some(now) = page.map(|page| page.tabs(self.frame.desk())) else {
+                continue;
+            };
+            if now != before {
+                let front = before.get(self.state.tab(key).min(before.len() - 1));
+                let at = now.iter().position(|name| Some(name) == front);
+                self.state.tabs.insert(key.to_owned(), at.unwrap_or(0));
+            }
+        }
+    }
+
     /// Forgets the tabs of windows that have closed, and ends with the last one.
     fn after(&mut self, cx: &mut Cx<Msg>) {
         let frame = &self.frame;
@@ -450,7 +475,9 @@ impl App for ControlPanel {
     }
 
     fn message(&mut self, message: Msg, cx: &mut Cx<Msg>) {
+        let tabs = self.tabs();
         self.act(cx, |frame, cx| frame.message(message, cx));
+        self.keep_tabs(tabs);
         self.after(cx);
     }
 

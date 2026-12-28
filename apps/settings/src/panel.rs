@@ -122,6 +122,20 @@ pub const ITEMS: &[Item] = &[
         &["system restore", "backup"],
     ),
     item(
+        ("mouse", "Mouse Properties", "mouse"),
+        Opens::Page("mouse"),
+        "The buttons, how fast the pointer is, and what the touchpad and the TrackPoint do.",
+        &[
+            "touchpad",
+            "trackpad",
+            "trackpoint",
+            "pointer options",
+            "left-handed",
+            "double-click",
+            "scroll",
+        ],
+    ),
+    item(
         ("power", "Power Options", "power"),
         Opens::Page("power"),
         "When the displays switch off and this computer sleeps, and what its buttons do.",
@@ -263,9 +277,18 @@ pub const CATEGORIES: &[Category] = &[
         key: "devices",
         name: "Printers and Other Devices",
         icon: "print",
-        about: "Bluetooth, sound and printing",
-        items: &["bluetooth", "devices", "printers", "shortcuts", "sound"],
+        about: "Mouse, Bluetooth, sound and printing",
+        items: &[
+            "bluetooth",
+            "devices",
+            "mouse",
+            "printers",
+            "shortcuts",
+            "sound",
+        ],
         tasks: &[
+            ("Make the pointer faster or slower", At("mouse", "speed")),
+            ("Choose what the touchpad does", At("mouse", "touchpad")),
             ("Connect a Bluetooth device", Page("bluetooth")),
             ("Change the volume of an app", Page("volume")),
             ("Choose and try the microphone", At("sound", "input")),
@@ -550,8 +573,11 @@ impl State {
                 name.contains(wanted) || others.clone().any(|word| word.starts_with(wanted))
             })
         };
-        let items = ITEMS.iter().filter(|item| fits(item.name, item.words));
-        let items = items.map(|item| Hit {
+        let mut items: Vec<&Item> = ITEMS.iter().collect();
+        items.retain(|item| fits(item.name, item.words));
+        // What is called like that comes before what only has to do with it.
+        items.sort_by_key(|item| !fits(item.name, &[]));
+        let items = items.into_iter().map(|item| Hit {
             name: item.name,
             icon: item.icon,
             on: "",
@@ -693,6 +719,19 @@ mod tests {
         }
         assert_eq!(first("mixer"), Some("Volume Control"));
         assert_eq!(first("volume control"), Some("Volume Control"));
+        for words in [
+            "mouse",
+            "touchpad",
+            "trackpad",
+            "trackpoint",
+            "scroll",
+            "left-handed",
+            "double-click",
+            "mouse properties",
+            "pointer options",
+        ] {
+            assert_eq!(first(words), Some("Mouse Properties"), "{words}");
+        }
         assert_eq!(first("nothing like this"), None);
         assert_eq!(first(" "), None);
     }

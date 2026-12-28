@@ -974,6 +974,7 @@ git = [452, 308]
 power = [440, 300]
 sound = [372, 330]
 volume = [388, 180]
+mouse = [390, 365]
 
 [size.paint]
 tool = 25                 # a tool of the box at the left, as wide as high. There are two beside each other

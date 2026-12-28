@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use doma_hardware::devices::Device;
 use doma_platform::bluetooth::{Bluetooth, FakeBluetooth};
 use doma_platform::network::{FakeNetwork, Network};
 use doma_platform::power::{FakePower, FakePowerControl, Power, PowerControl};
@@ -10,6 +11,7 @@ use doma_platform::region::{FakeRegion, Region};
 use doma_platform::sound::{FakeSound, Sound};
 use doma_platform::tailscale::{FakeTailscale, Tailscale};
 use doma_profile::Display;
+use tokio::sync::watch;
 use zeroize::Zeroizing;
 
 use super::displays_page::Desktop;
@@ -28,6 +30,8 @@ pub struct Computer {
     pub power: Arc<FakePower>,
     pub power_control: Arc<FakePowerControl>,
     pub sound: Arc<FakeSound>,
+    /// Mice and the like. Nothing is plugged in until a test says so.
+    pub inputs: watch::Sender<Vec<Device>>,
     /// `None` until a test starts one.
     pub desktop: Option<Arc<Desktop>>,
     /// Instead of the desktop: screens without a socket.
@@ -114,6 +118,11 @@ impl System for Computer {
 
     fn sound_parts(&self) -> Answer<Vec<Part>> {
         Box::pin(async { Ok(Rehearsal::default().sound_parts()) })
+    }
+
+    fn inputs(&self) -> Answer<watch::Receiver<Vec<Device>>> {
+        let inputs = self.inputs.subscribe();
+        Box::pin(async move { Ok(inputs) })
     }
 
     fn open_page(&self, address: String) -> Answer<()> {

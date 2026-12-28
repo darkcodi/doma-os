@@ -5,6 +5,7 @@ pub mod chooser;
 pub mod computers;
 pub mod git;
 mod monitor;
+pub mod mouse;
 pub mod panel;
 #[cfg(test)]
 mod panel_tests;

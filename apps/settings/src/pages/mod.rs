@@ -5,6 +5,7 @@ pub mod computers;
 pub mod devices;
 pub mod display;
 pub mod git;
+pub mod mouse;
 pub mod power;
 pub mod saver;
 pub mod scope;

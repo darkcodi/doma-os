@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use doma_bus::types::Access;
 use doma_bus::{ProfileProxy, SessionProxy, handler};
+use doma_hardware::devices::Device;
 use doma_platform::bluetooth::{BlueZ, Bluetooth};
 use doma_platform::network::{Network, NetworkManager};
 use doma_platform::power::{FakePower, Power, PowerControl, SessionPower, UPower};
@@ -14,10 +15,11 @@ use doma_platform::region::{Region, SystemRegion};
 use doma_platform::sound::{PipeWire, Sound};
 use doma_platform::tailscale::{Tailscale, Tailscaled};
 use doma_profile::Display;
-use tokio::sync::OnceCell;
+use tokio::sync::{OnceCell, watch};
 use zbus::Connection;
 use zeroize::Zeroizing;
 
+use super::plugged;
 use super::rehearsal::Rehearsal;
 use super::screens::{Compositor, Screens};
 use super::system::System;
@@ -148,6 +150,16 @@ impl System for Live {
             // It reads many small files.
             let parts = tokio::task::spawn_blocking(parts::here).await;
             Ok(parts.unwrap_or_default())
+        })
+    }
+
+    fn inputs(&self) -> Answer<watch::Receiver<Vec<Device>>> {
+        let pretends = self.rehearsal.is_some();
+        Box::pin(async move {
+            match pretends {
+                true => plugged::pretended().await,
+                false => plugged::here().await,
+            }
         })
     }
 

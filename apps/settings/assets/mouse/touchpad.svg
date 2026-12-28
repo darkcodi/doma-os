@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 150 104">
+<defs><linearGradient id="p" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4A4E55"/><stop offset="1" stop-color="#2E3136"/></linearGradient><linearGradient id="t" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5B6068"/><stop offset="1" stop-color="#3C4046"/></linearGradient><linearGradient id="k" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6A6F78"/><stop offset="1" stop-color="#44484F"/></linearGradient></defs>
+<path d="M.5 .5H149.500V103.500H.5Z" fill="url(#p)" stroke="#17191D"/><path d="M1.500 102V1.500H148" fill="none" stroke="#7A828E"/>
+<path d="M22.500 6.500H57.500V22.500H22.500Z" fill="url(#k)" stroke="#0E0F12"/><path d="M58.500 6.500H91.500V22.500H58.500Z" fill="url(#k)" stroke="#0E0F12"/><path d="M92.500 6.500H127.500V22.500H92.500Z" fill="url(#k)" stroke="#0E0F12"/>
+<path d="M27 19H53M97 19H123" stroke="#D4402F" stroke-width="1.6"/><path d="M71 18h1.600v1.600h-1.600ZM74.500 18h1.600v1.600h-1.600ZM78 18h1.600v1.600h-1.600Z" fill="#8CBCEF"/>
+<path d="M22.500 25.500H127.500V96.500H22.500Z" fill="url(#t)" stroke="#0E0F12"/><path d="M23.500 95.500V26.500H126.500" fill="none" stroke="#7A828E"/>
+<!--corner--><path d="M96 78H126.500V95.500H96Z" fill="#2F62B8" stroke="#8CBCEF"/><!--end-->
+<g fill="#FFDC73" stroke="#6B4A08"><circle cx="58" cy="60" r="6.500"/><circle cx="76" cy="57" r="6.500"/></g><path d="M67 34v11M63 38l4-4 4 4M67 90v-14M63 86l4 4 4-4" fill="none" stroke="#FFDC73" stroke-width="1.800"/>
+</svg>
