@@ -5,7 +5,7 @@
 //! | The picture | The session is covered, and the lock screen draws its picture | Brings the session back, without a password. After a key, [the rest of what is typed](State::is_typed_blind) goes nowhere |
 //! | The password | The session locks, as with `Super+L`. The picture stays | Brings the dialog for the password. A letter is typed into it already |
 //! | The displays go off | They get no signal any more, and nothing is drawn | Switches them on |
-//! | Sleep | The session manager hears of it and asks logind | Wakes the computer, if it can |
+//! | Sleep | The session manager hears of it and asks logind. If that fails, [a few times more](crate::away) | Wakes the computer, if it can |
 //!
 //! **Locking doesn't depend on anything that could fail or be late.** The state of the lock changes in this process, before
 //! anything is drawn and before any other program hears of it. The timer isn't trusted either: every touch first looks at the

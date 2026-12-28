@@ -735,8 +735,16 @@ mod nobody {
         assert_eq!(sleeps(&mut desk), 0);
         pass(&session, 15);
         assert_eq!(sleeps(&mut desk), 1);
+        // It doesn't fall asleep: something refuses. It is asked a few times more, each time after twice as long, and then
+        // never again. Nobody sees anything of that.
+        pass(&session, 30);
+        assert_eq!(sleeps(&mut desk), 2);
         pass(&session, 1000);
-        assert_eq!(sleeps(&mut desk), 1);
+        assert_eq!(sleeps(&mut desk), 4);
+        pass(&session, 100_000);
+        assert_eq!(sleeps(&mut desk), 4);
+        assert!(off(&session));
+        assert_eq!(last_state(&mut desk), Locked);
 
         // Somebody comes back. The first key only switches the displays on.
         session.tap(keys::A);

@@ -116,6 +116,8 @@ The compositor has the clock, because every movement and every key goes through 
 | The displays go off | They get no signal any more, and nothing is drawn. One that is plugged in now stays off, too | Switches them on, and nothing else |
 | Sleep | The session manager asks logind | Wakes the computer, which is locked in any case |
 
+**Sleep can fail,** because a driver refuses or another program is in the way. Then the session stays locked and the displays stay off. It is tried again when nobody has been there for twice as long, up to four times: after 30, 60, 120 and 240 minutes, for example. After that the computer stays awake until somebody comes.
+
 **Locking comes first, and drawing second.** The compositor locks by itself, before anything is drawn and before another program hears of it. So the lock screen can be late or crash, and the session is covered all the same. Before it takes a movement for a reason to open the session, it looks at the clock, so nobody gets in because a timer was late. What is typed while the lock screen is on its way waits for it, and reaches nothing else.
 
 What keeps the computer awake:

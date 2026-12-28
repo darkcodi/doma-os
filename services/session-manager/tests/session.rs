@@ -1014,8 +1014,9 @@ async fn the_computer_sleeps_only_once_the_session_is_covered() {
 
     // Now logind says that it is about to happen, as it also does when the lid closes.
     assert!(stage.delays("sleep"));
+    let bus = stage.bus.clone();
     let sleeping = |start: bool| {
-        let bus = stage.bus.clone();
+        let bus = bus.clone();
         async move {
             bus.emit_signal(
                 Option::<&str>::None,
@@ -1028,15 +1029,24 @@ async fn the_computer_sleeps_only_once_the_session_is_covered() {
             .unwrap();
         }
     };
-    sleeping(true).await;
-    stage.let_go("sleep").await;
-    sleeping(false).await;
-    stage
-        .find("the next delay", |h| {
-            h.who == "logind" && h.what == "inhibit" && h.data[0] == "sleep"
-        })
-        .await;
-    assert!(stage.delays("sleep") && stage.delays("shutdown"));
+    let compositor = order.iter().find(|h| h.who == "compositor").unwrap();
+    // The first time it sleeps, and the second time a driver refuses. logind says the same about both, and it stays locked.
+    for _ in 0..2 {
+        sleeping(true).await;
+        stage.let_go("sleep").await;
+        sleeping(false).await;
+        stage
+            .find("the next delay", |h| {
+                h.who == "logind" && h.what == "inhibit" && h.data[0] == "sleep"
+            })
+            .await;
+        assert!(stage.delays("sleep") && stage.delays("shutdown"));
+        assert!(session.locked().await.unwrap());
+        // Nobody has come, and the compositor says that it is time again.
+        stage.say(compositor, json!({"type": "sleep"}));
+        stage.wait("logind", "suspend").await;
+    }
+    assert!(!stage.has_heard(|h| h.what == "locked-hint" && h.data == false));
 }
 
 #[tokio::test]

@@ -10,6 +10,10 @@
 //! order, and each of them can be missing. **There is one clock and one timer,** which is set for the next moment and for
 //! nothing else. Without a moment to come there is no timer.
 //!
+//! Each of them comes once. **Only sleep comes again,** because it can fail: a driver refuses, or a mouse moves in the last
+//! moment. Then a laptop would run until its battery is empty. So it is time again once nobody has been there for twice as long,
+//! and after [`TRIES`] it stays awake until somebody comes.
+//!
 //! This file only counts. What a moment does to the session is in [`crate::desktop`] (`nobody.rs`), and who may open the
 //! session again is in its `lock.rs`.
 
@@ -36,6 +40,10 @@ const ALL: [Moment; 4] = [
     Moment::DisplaysOff,
     Moment::Sleep,
 ];
+
+/// How often the computer is sent to sleep before somebody comes. After 30 minutes, for example, and if it is still awake then,
+/// after 60, 120 and 240.
+const TRIES: u32 = 4;
 
 /// How long after the last touch each moment comes. `None`: never.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -75,8 +83,10 @@ pub struct Away {
     since: Duration,
     /// The same for sleeping, which has reasons of its own to wait.
     sleep_since: Duration,
-    /// What has happened since the last touch.
+    /// What has happened since the last touch. Sleep is counted in `tries`.
     passed: Vec<Moment>,
+    /// How often it was time to sleep. A computer that has slept begins again, see [`Away::touch`].
+    tries: u32,
 }
 
 impl Away {
@@ -92,7 +102,13 @@ impl Away {
         if held || self.has_passed(moment) {
             return None;
         }
-        Some(since.saturating_add(self.times.of(moment)?))
+        let after = self.times.of(moment)?;
+        let after = match moment {
+            Moment::Sleep if self.tries >= TRIES => return None,
+            Moment::Sleep => after.saturating_mul(1 << self.tries),
+            _ => after,
+        };
+        Some(since.saturating_add(after))
     }
 
     /// When the next moment comes. This is what the timer is set for.
@@ -100,17 +116,23 @@ impl Away {
         ALL.into_iter().filter_map(|moment| self.due(moment)).min()
     }
 
-    /// The moments that have come by now, each of them once.
+    /// The moments that have come by now.
     pub fn take_due(&mut self, now: Duration) -> Vec<Moment> {
         let is_due = |moment: &Moment| self.due(*moment).is_some_and(|due| due <= now);
         let due: Vec<Moment> = ALL.into_iter().filter(is_due).collect();
-        self.passed.extend(&due);
+        let once = due.iter().filter(|moment| **moment != Moment::Sleep);
+        self.passed.extend(once);
+        // One that comes late counts for all that it has missed.
+        while self.due(Moment::Sleep).is_some_and(|due| due <= now) {
+            self.tries += 1;
+        }
         due
     }
 
     /// Somebody is there. Everything counts from now on.
     pub fn touch(&mut self, now: Duration) {
         self.passed.clear();
+        self.tries = 0;
         self.since = now;
         self.sleep_since = now;
     }
@@ -135,7 +157,7 @@ impl Away {
         }
         if !sleeps {
             // It may have been due, and this was in the way. Then it is due again afterwards.
-            self.passed.retain(|moment| *moment != Moment::Sleep);
+            self.tries = 0;
         }
     }
 }
@@ -174,13 +196,17 @@ mod tests {
         }
     }
 
-    /// Everything that happens if nobody comes, with the minute.
+    /// Everything that happens if nobody comes, with the minute. Of the times to sleep only the first one.
     fn all(away: &mut Away) -> Vec<(u64, Moment)> {
-        let mut all = Vec::new();
+        let mut all: Vec<(u64, Moment)> = Vec::new();
         while let Some(next) = away.next() {
             let due = away.take_due(next);
             assert!(!due.is_empty(), "the timer rang for nothing");
-            all.extend(due.into_iter().map(|moment| (next.as_secs() / 60, moment)));
+            for moment in due {
+                if moment != Sleep || all.iter().all(|(_, before)| *before != Sleep) {
+                    all.push((next.as_secs() / 60, moment));
+                }
+            }
         }
         all
     }
@@ -213,6 +239,32 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_computer_that_doesnt_fall_asleep_is_asked_a_few_times_more() {
+        let mut away = after([5, 10, 15, 30]);
+        away.take_due(minutes(15));
+        for minute in [30, 60, 120, 240] {
+            assert_eq!(away.next(), Some(minutes(minute)));
+            assert_eq!(away.take_due(minutes(minute)), [Sleep]);
+        }
+        assert_eq!(away.next(), None, "it goes on forever");
+        // Somebody was there, or it has slept after all.
+        away.touch(minutes(1000));
+        away.take_due(minutes(1015));
+        assert_eq!(away.next(), Some(minutes(1030)));
+
+        // One that comes late, or without any time between, doesn't come several times at once.
+        assert_eq!(away.take_due(minutes(1100)), [Sleep]);
+        assert_eq!(away.next(), Some(minutes(1120)));
+        let mut away = Away::default();
+        away.set_times(Times {
+            sleep: Some(Duration::ZERO),
+            ..Times::default()
+        });
+        assert_eq!(away.take_due(minutes(1)), [Sleep]);
+        assert_eq!(away.next(), None);
     }
 
     #[test]
