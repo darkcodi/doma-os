@@ -69,7 +69,7 @@ flowchart LR
 | 13 | Search | M5: apps, open windows and settings | M7: files, sums, and commands in menus |
 | 14 | Control Panel | M5: wallpaper, shortcuts, services, storage and Git | M7: displays, Wi-Fi, Bluetooth. M10: hours of the night light, when nobody is there |
 | 15 | Activation helper, confirmation prompt | M5 | M7: updates |
-| 16 | Software | M5: Try, Install, Remove | |
+| 16 | Software | M5: Install, Remove | |
 | 17 | History | M5: settings, apps and services | M7: versions of the desktop itself |
 | 18 | Where Doma comes from | M6 | |
 | 19 | Lock screen, notifications | M7 | M10: locks by itself |
@@ -158,7 +158,7 @@ A milestone is done when its checks pass. Numbers refer to the [acceptance tests
 2. Control Panel: wallpaper and shortcuts, without a build. Services, storage and Git.
 3. Activation: build, ask and switch, with the confirmation prompt.
 4. Going back from the boot menu, and by itself when the greeter doesn't start.
-5. Software: Try, Install and Remove, with a catalog of apps.
+5. Software: Install and Remove, with a catalog of apps.
 6. Your changes: review the diff, commit, connect a repository and push.
 7. [History](DESIGN.md#history): go to any version and return while the desktop is running.
 

@@ -1,13 +1,13 @@
 //! What Software looks like. Reads the model and decides nothing.
 
 use crate::app::Software;
-use crate::model::{Button, Detail, DialogView, Going, Row, TrialView};
+use crate::model::{Button, Detail, DialogView, Going, Row};
 use crate::parts;
 use crate::pictures::Source;
 use doma_toolkit::{
     Align, Fit, Icon, Justify, Kit, Len, List, Look, Menu, MenuItem, Paint, Part, Selection, Type,
     View, ViewCx, WindowSpec, alert, button, column, form, icon_as, image, item_name, label,
-    menu_bar, paragraph, row, scroll, search_field, separator, spacer, tabs, text,
+    menu_bar, paragraph, row, scroll, search_field, separator, tabs, text,
 };
 use std::path::PathBuf;
 
@@ -206,7 +206,6 @@ fn detail(software: &Software, detail: &Detail, cx: &ViewCx) -> View {
         })
     };
     let buttons = row([
-        choice("software.try", "Try", Some(detail.try_it)),
         choice(
             "software.install",
             "Install",
@@ -233,9 +232,8 @@ fn detail(software: &Software, detail: &Detail, cx: &ViewCx) -> View {
             .ink(Paint::No)
     });
     let going = detail.going.as_ref().map(|going| self::going(going, cx));
-    let trial = detail.trial.as_ref().map(|trial| self::trial(trial, cx));
     // What is going on is more important than a picture, and needs its place.
-    let busy = trouble.is_some() || going.is_some() || trial.is_some();
+    let busy = trouble.is_some() || going.is_some();
     let room = !busy && cx.window_size().1 >= ROOM_FOR_PICTURE;
     let shot = Source::at_work(&app.name)
         .filter(|_| room)
@@ -272,19 +270,13 @@ fn detail(software: &Software, detail: &Detail, cx: &ViewCx) -> View {
     .line_gap(2.0)
     .margins(-2.0, 0.0, 0.0, 0.0)
     .rigid();
-    let hint = label(
-        "software.try-hint",
-        "Try runs it once and throws its settings away.",
-    )
-    .rigid();
     // As it opens, everything about most apps fits. A long text, or a smaller window, makes it scroll.
     let rest = std::iter::once(buttons)
         .chain(trouble)
-        .chain(trial)
         .chain(going)
         .chain(shot)
         .chain(about)
-        .chain([facts, spacer(), hint]);
+        .chain([facts]);
     // All of it is directly in there, because the picture only gives way to what is beside it.
     // Another app begins at its top.
     scroll(format!("software.detail.{}", app.name), heading)
@@ -377,20 +369,6 @@ fn going(going: &Going, _: &ViewCx) -> View {
         }
         Going::Note(note) => section(vec![state(note, "note").wrapped()]),
     }
-}
-
-fn trial(trial: &TrialView, _: &ViewCx) -> View {
-    let words = label("software.trial", trial.text.as_str())
-        .value(if trial.can_cancel { "starting" } else { "open" })
-        .wrapped();
-    let cancel = trial.can_cancel.then(|| {
-        row([
-            parts::percent("software.trial.progress", &trial.text, trial.percent).grow(),
-            button("software.try.cancel", "Cancel"),
-        ])
-        .gap(8.0)
-    });
-    column([words].into_iter().chain(cancel)).gap(6.0).rigid()
 }
 
 fn question(dialog: &DialogView, _: &ViewCx) -> View {

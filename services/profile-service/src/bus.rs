@@ -238,10 +238,6 @@ impl Interface {
         json(self.apart(|service| own::apps(&*service.loaded()?)).await?)
     }
 
-    async fn try_app(&self, app: String) -> Result<String, Error> {
-        Ok(others::try_app(&self.service, &app).await?)
-    }
-
     async fn updates(&self) -> Result<String, Error> {
         json(others::updates(&self.service).await?)
     }

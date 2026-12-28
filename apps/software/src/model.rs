@@ -4,8 +4,8 @@ use crate::service::{Ask, Reply, Told, Trouble};
 use crate::shelf::{App, Shelf};
 use crate::words::{about, and, keys, number, size};
 pub use crate::work::Going;
-use crate::work::{News, Work, over};
-use doma_bus::types::{Job, JobState, PendingState};
+use crate::work::{News, Work};
+use doma_bus::types::PendingState;
 use doma_profile::{Change, Computers, needs_system};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -50,7 +50,6 @@ pub struct Button {
 pub struct Detail {
     pub app: App,
     pub summary: String,
-    pub try_it: Button,
     pub install: Option<Button>,
     pub remove: Option<Button>,
     pub open: Option<Button>,
@@ -58,17 +57,8 @@ pub struct Detail {
     pub facts: Vec<(&'static str, String)>,
     /// What is going on with it.
     pub going: Option<Going>,
-    pub trial: Option<TrialView>,
     /// Something didn't work.
     pub trouble: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct TrialView {
-    pub text: String,
-    pub percent: Option<u8>,
-    /// It hasn't started yet, so there is no window to close.
-    pub can_cancel: bool,
 }
 
 /// A window with a question, in front of the main one.
@@ -112,8 +102,6 @@ struct Saved {
     query: String,
     only_installed: bool,
     selected: Option<String>,
-    /// Apps on trial and their jobs, which go on without this window.
-    trials: BTreeMap<String, String>,
     dialog: Option<serde_json::Value>,
 }
 
@@ -137,11 +125,6 @@ enum Rows {
     Names(Vec<String>),
 }
 
-struct Trial {
-    /// Until the service has given it one, there is none.
-    job: Option<Job>,
-}
-
 pub struct Model {
     shelf: Option<Arc<dyn Shelf>>,
     shelf_trouble: Option<String>,
@@ -159,7 +142,6 @@ pub struct Model {
     wanted: Option<String>,
 
     work: Work,
-    trials: BTreeMap<String, Trial>,
     dialog: Option<Dialog>,
     /// To do once the version on the visit is kept.
     keeping: Option<Intent>,
@@ -172,20 +154,6 @@ impl Model {
         let saved: Saved = saved
             .and_then(|saved| serde_json::from_value(saved).ok())
             .unwrap_or_default();
-        let trials = saved.trials.into_iter().map(|(app, id)| {
-            let job = Job {
-                id,
-                kind: "try-app".into(),
-                about: None,
-                state: JobState::Waiting,
-                text: String::new(),
-                percent: None,
-                error: None,
-                code: None,
-                result: None,
-            };
-            (app, Trial { job: Some(job) })
-        });
         Model {
             shelf: None,
             shelf_trouble: None,
@@ -198,7 +166,6 @@ impl Model {
             at: None,
             wanted,
             work: Work::default(),
-            trials: trials.collect(),
             dialog: saved.dialog.and_then(|d| serde_json::from_value(d).ok()),
             keeping: None,
             out: vec![Effect::ReadShelf],
@@ -206,14 +173,10 @@ impl Model {
     }
 
     pub fn save(&self) -> serde_json::Value {
-        let trials = self.trials.iter();
-        let trials =
-            trials.filter_map(|(app, trial)| Some((app.clone(), trial.job.as_ref()?.id.clone())));
         let saved = Saved {
             query: self.query.clone(),
             only_installed: self.only_installed,
             selected: self.selected.clone(),
-            trials: trials.collect(),
             dialog: self
                 .dialog
                 .as_ref()
@@ -496,26 +459,15 @@ impl Model {
     /// Something came back, or happened by itself.
     pub fn told(&mut self, told: Told) {
         match self.work.told(told) {
-            Some(News::Ready) => {
-                let jobs = self.trials.values().filter_map(|trial| trial.job.as_ref());
-                for job in jobs.map(|job| job.id.clone()).collect::<Vec<_>>() {
-                    self.work.ask(Ask::Job(job));
-                }
-            }
-            Some(News::Gone) => {
-                self.trials.clear();
-                self.keeping = None;
-            }
             Some(News::State) if self.only_installed => self.fill(),
             Some(News::Kept) => {
                 if let Some(intent) = self.keeping.take() {
                     self.apply(&intent);
                 }
             }
-            Some(News::Refused) => self.keeping = None,
-            Some(News::Job(job)) => self.trial_moved(job),
+            Some(News::Gone | News::Refused) => self.keeping = None,
             Some(News::Answer { ask, reply }) => self.answered(ask, reply),
-            Some(News::State) | None => {}
+            Some(News::Ready | News::State | News::Job(_)) | None => {}
         }
     }
 
@@ -529,41 +481,8 @@ impl Model {
     }
 
     fn answered(&mut self, ask: Ask, reply: Result<Reply, Trouble>) {
-        match (ask, reply) {
-            (Ask::Try(app), Ok(Reply::Job(job))) => {
-                let trial = Trial {
-                    job: Some((*job).clone()),
-                };
-                self.trials.insert(app, trial);
-                // It may be over already.
-                self.told(Told::JobChanged(job));
-            }
-            (Ask::Job(_), Ok(Reply::Job(job))) => self.told(Told::JobChanged(job)),
-            // From before this window was opened again, and nobody remembers it.
-            (Ask::Job(id), Err(_)) => self
-                .trials
-                .retain(|_, trial| trial.job.as_ref().is_none_or(|job| job.id != id)),
-            (Ask::Try(app), Err(trouble)) => {
-                self.trials.remove(&app);
-                self.work.complain(Some(key(&app)), trouble.text);
-            }
-            (Ask::Cancel(_) | Ask::Open(_), Err(trouble)) => self.work.complain(None, trouble.text),
-            _ => {}
-        }
-    }
-
-    fn trial_moved(&mut self, job: Job) {
-        let mut trials = self.trials.iter_mut();
-        let trial = trials.find(|(_, t)| t.job.as_ref().is_some_and(|j| j.id == job.id));
-        let Some((app, trial)) = trial else { return };
-        if over(&job) {
-            let app = app.clone();
-            self.trials.remove(&app);
-            if let Some(error) = job.error {
-                self.work.complain(Some(key(&app)), error);
-            }
-        } else {
-            trial.job = Some(job);
+        if let (Ask::Cancel(_) | Ask::Open(_), Err(trouble)) = (ask, reply) {
+            self.work.complain(None, trouble.text)
         }
     }
 
@@ -603,7 +522,6 @@ impl Model {
             }
         );
         let free = self.work.is_free();
-        let trial = self.trials.get(&app.name);
         let is_there = stays || standing == Standing::Installed;
         let open = (is_there && app.has_window != Some(false)).then_some(Button {
             enabled: true,
@@ -611,10 +529,6 @@ impl Model {
         });
         Some(Detail {
             summary: summary(&app, &standing),
-            try_it: Button {
-                enabled: self.work.is_there() && trial.is_none(),
-                default: false,
-            },
             install: (!here).then_some(Button {
                 enabled: free,
                 default: open.is_none(),
@@ -626,7 +540,6 @@ impl Model {
             open,
             facts: self.facts(&app, &standing),
             going: self.work.going(&key(&app.name)),
-            trial: trial.map(|trial| self.trial(&app, trial)),
             trouble: self.work.trouble(&key(&app.name)).map(Into::into),
             app,
         })
@@ -662,58 +575,11 @@ impl Model {
         }
         facts
     }
-
-    fn trial(&self, app: &App, trial: &Trial) -> TrialView {
-        let open = trial
-            .job
-            .as_ref()
-            .is_some_and(|job| job.state == JobState::Waiting);
-        let text = trial
-            .job
-            .as_ref()
-            .map(|job| job.text.clone())
-            .unwrap_or_default();
-        TrialView {
-            text: if open {
-                format!(
-                    "{} is open for a try. Close it, and its settings are gone.",
-                    app.title
-                )
-            } else if text.is_empty() {
-                format!("Getting {} ready", app.title)
-            } else {
-                text
-            },
-            percent: trial
-                .job
-                .as_ref()
-                .filter(|_| !open)
-                .and_then(|job| job.percent),
-            can_cancel: !open && trial.job.is_some(),
-        }
-    }
 }
 
 // Doing something.
 
 impl Model {
-    pub fn try_app(&mut self) {
-        let Some(detail) = self.detail().filter(|detail| detail.try_it.enabled) else {
-            return;
-        };
-        self.work.forget_trouble();
-        self.trials
-            .insert(detail.app.name.clone(), Trial { job: None });
-        self.out.push(Effect::Ask(Ask::Try(detail.app.name)));
-    }
-
-    pub fn cancel_trial(&mut self) {
-        let trial = self.current().and_then(|app| self.trials.get(&app));
-        if let Some(job) = trial.and_then(|trial| trial.job.as_ref()) {
-            self.out.push(Effect::Ask(Ask::Cancel(job.id.clone())));
-        }
-    }
-
     pub fn open(&mut self) {
         if let Some(detail) = self.detail().filter(|detail| detail.open.is_some()) {
             self.work.forget_trouble();

@@ -121,8 +121,6 @@ On screen, Doma calls a commit a **version**, together with the system and the a
 
 **Tray.** The right end of the taskbar, with small signs and the time.
 
-**Try.** Use without keeping: an app in a temporary session.
-
 **Try Doma.** The app that starts Doma out of another Linux. It isn't in Doma itself. Its program is `doma-try`.
 
 **Virtual screen.** A complete Doma session without a monitor, for tests and agents.

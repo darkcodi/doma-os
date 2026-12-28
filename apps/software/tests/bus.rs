@@ -190,11 +190,6 @@ async fn every_question_reaches_its_method() {
         other => panic!("{other:?}"),
     };
     started(
-        reply(&services, Ask::Try("blender".into())).await,
-        "try-app",
-    );
-    started(reply(&services, Ask::Job("job-1".into())).await, "try-app");
-    started(
         reply(&services, Ask::LookForUpdates).await,
         "look-for-updates",
     );
@@ -282,7 +277,7 @@ impl Older {
     fn status(&self) -> String {
         r#"{"computer":"desktop","computers":["desktop"],"something-new":1}"#.into()
     }
-    fn try_app(&self, _app: &str) -> String {
+    fn build(&self) -> String {
         "job-1".into()
     }
 }
@@ -308,7 +303,7 @@ async fn an_older_service_still_says_what_is_installed_here() {
         .expect_err("it can't");
     assert_eq!(trouble.kind, Kind::Unsupported);
     // The job runs, even if nobody can say how it is doing.
-    let Ok(Reply::Job(job)) = reply(&services, Ask::Try("gimp".into())).await else {
+    let Ok(Reply::Job(job)) = reply(&services, Ask::Build).await else {
         panic!("no job")
     };
     assert_eq!((job.id.as_str(), job.state), ("job-1", JobState::Running));

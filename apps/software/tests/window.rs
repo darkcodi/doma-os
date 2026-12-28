@@ -291,22 +291,6 @@ fn a_failed_build_says_why() {
 }
 
 #[test]
-fn a_trial_shows_how_far_it_is() {
-    let mut window = Window::open(FakeDoma::new());
-    window.click("software.app.blender");
-    window.click("software.try");
-    window
-        .desktop
-        .doma(|doma| doma.progress("job-1", 63, "Downloading Blender, 880 MB of 1.4 GB"));
-    window.app.wait();
-    window.picture("trying");
-    window.desktop.doma(|doma| doma.opened("job-1"));
-    window.app.wait();
-    assert_eq!(window.value("software.trial"), "open");
-    window.picture("tried");
-}
-
-#[test]
 fn very_long_words_stay_in_their_place() {
     let mut shelf = FakeShelf::new();
     let app = &mut shelf.apps[1];
@@ -407,10 +391,10 @@ fn the_picture_gives_way_to_a_long_text() {
     window.click("software.app.blender");
     window.picture("long-text");
     let list = window.app.node("software.apps").bounds;
-    let hint = window.app.node("software.try-hint").bounds;
+    let last = window.app.node("software.fact.size").bounds;
     assert!(
-        hint.y + hint.height <= list.y + list.height,
-        "{hint:?} below {list:?}"
+        last.y + last.height <= list.y + list.height,
+        "{last:?} below {list:?}"
     );
 }
 

@@ -220,7 +220,7 @@ pub struct Answer {
 #[serde(rename_all = "kebab-case")]
 pub struct Job {
     pub id: String,
-    /// `keep`, `build`, `activate`, `push`, `look`, `get-changes`, `visit`, `try`, `try-app`, `look-for-updates`, `update`,
+    /// `keep`, `build`, `activate`, `push`, `look`, `get-changes`, `visit`, `look-for-updates`, `update`,
     /// `use`, `build`, `apps`.
     ///
     /// `apps` gets apps for the set and takes others out of it. Nobody asks for such a job. It begins when the profile names

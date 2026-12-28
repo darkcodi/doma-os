@@ -186,9 +186,6 @@ pub trait Profile {
     fn undo(&self, change: &str) -> zbus::Result<()>;
     /// Which computers have which app. Returns a map from the app's name in nixpkgs to the names of its computers.
     fn apps(&self) -> zbus::Result<String>;
-    /// **Try** in Software: runs an app in a temporary session. Returns a job ID. The job is `running` while the app is
-    /// downloaded and started, `waiting` while its window is open, and `done` once it is closed and its settings are gone.
-    fn try_app(&self, app: &str) -> zbus::Result<String>;
     /// What the last look for updates found, without looking again. Returns [`types::Updates`].
     fn updates(&self) -> zbus::Result<String>;
     /// Looks for security fixes and newer versions. Returns a job ID. Downloads nothing but the answer.

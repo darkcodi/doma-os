@@ -17,7 +17,7 @@ It has the spirit of an office PC of the year 2000: grey windows with a blue tit
 - **It is all of one piece.** An old theme on top of a modern desktop would be something else.
 - **The icons, the logo and the words are Doma's own.** There is one look, and no dark mode.
 
-The rest of this page says what the desktop and its apps do. The sketches show what is in a window. The sketches, the words on screen and the details of **Keep after restart**, **Try** and **History** are [proposed](DECISIONS.md#filled-in-by-these-docs).
+The rest of this page says what the desktop and its apps do. The sketches show what is in a window. The sketches, the words on screen and the details of **Keep after restart** and **History** are [proposed](DECISIONS.md#filled-in-by-these-docs).
 
 ## How it should feel
 
@@ -548,9 +548,8 @@ The page has one thing to do at a time: **Turn on**, **Your changes** until that
 
 Software offers everything in nixpkgs. It opens with a list of apps in the order of their names. None of them is recommended, goes first or is selected before somebody chooses one. Search finds all others. **Everything** and **Installed** are two tabs.
 
-1. Find Blender and choose **Try**. It runs in a temporary session: it can open your files, but its own settings are thrown away when you close it. Your profile doesn't change.
-2. Choose **Install** to keep it.
-3. Doma adds Blender to the profile and downloads it. The list says **Downloading**, and beside the app is a bar. Then Blender is in the Start menu and in Search. There is nothing to activate, and [no other app changes](ARCHITECTURE.md#which-version-an-app-has).
+1. Find Blender and choose **Install**.
+2. Doma adds Blender to the profile and downloads it. The list says **Downloading**, and beside the app is a bar. Then Blender is in the Start menu and in Search. There is nothing to activate, and [no other app changes](ARCHITECTURE.md#which-version-an-app-has).
 
 **Remove** works the same way in reverse, after a question, and also ends a download that isn't over yet.
 
@@ -1013,7 +1012,6 @@ The small app for [other Linux systems](INSTALLER.md#without-a-usb-drive) is a w
 | Version | A commit, with its system, its apps and its settings | Revision, generation, derivation |
 | Downloading, Getting Blender ready | An app is on its way, and comes by itself | Realising, substituting, app set |
 | Go to this version | Put that version in place. Nothing is deleted | Roll back, check out |
-| Try | Use without keeping | Sandbox, dev shell |
 | Exit node | The device through which everything goes to the internet. It is the name that Tailscale and its other apps have for it, so it stays | Gateway, VPN server |
 | Get changes | Fetch what is new in your repository, and put it together with what is here | Pull, merge, rebase |
 | Commit, Push | What they mean in Git. They're in the slogan, so they stay | Sync, save to cloud |

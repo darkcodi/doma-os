@@ -125,14 +125,6 @@ impl Profile {
         self.job(Ask::Activate(snapshot), connection).await
     }
 
-    async fn try_app(
-        &self,
-        app: String,
-        #[zbus(connection)] connection: &zbus::Connection,
-    ) -> Result<String, Error> {
-        self.job(Ask::Try(app), connection).await
-    }
-
     async fn look_for_updates(
         &self,
         #[zbus(connection)] connection: &zbus::Connection,

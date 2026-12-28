@@ -257,8 +257,6 @@ impl App for Software {
             ("software.about", What::Activate) => model.open_about(),
             ("software.read-again", What::Activate) => model.read_shelf_again(),
             ("software.try-again", What::Activate) => model.try_service_again(),
-            ("software.try", What::Activate) => model.try_app(),
-            ("software.try.cancel", What::Activate) => model.cancel_trial(),
             ("software.install", What::Activate) => model.install(),
             ("software.remove", What::Activate) => model.remove(),
             ("software.open", What::Activate) => model.open(),

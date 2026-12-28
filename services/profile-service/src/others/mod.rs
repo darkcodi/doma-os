@@ -4,7 +4,7 @@
 //! | --- | --- |
 //! | `calls` | One function for each method of the bus, with the same name, and what is remembered between two calls |
 //! | [`open`](mod@open) | Read a profile and say how it differs from this computer. Runs nothing |
-//! | `nix`, `try_app` | Building what is needed, and **Try** in Software |
+//! | `nix` | Building what is needed |
 //! | [`use_here`](mod@use_here) | Another Doma build for the profile of this computer |
 //! | [`updates`](mod@updates) | Newer versions: look for them, try them out, take them |
 //! | [`secrets`] | Passwords and encrypted files, letting a computer in, the recovery key |
@@ -21,7 +21,6 @@ pub(crate) mod nix;
 pub mod open;
 pub mod place;
 pub mod secrets;
-mod try_app;
 pub mod updates;
 pub mod use_here;
 

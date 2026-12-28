@@ -26,8 +26,6 @@ pub enum Ask {
     Activate(String),
     /// Takes the change with this ID back out of the profile.
     Undo(String),
-    /// Runs an app in a temporary session.
-    Try(String),
     Cancel(String),
     /// How a job that was started earlier is doing.
     Job(String),
@@ -266,7 +264,6 @@ impl Services {
             }
             Ask::Build => self.started("build", profile.build()).await?,
             Ask::Activate(snapshot) => self.started("activate", profile.activate(snapshot)).await?,
-            Ask::Try(app) => self.started("try-app", profile.try_app(app)).await?,
             Ask::LookForUpdates => {
                 self.started("look-for-updates", profile.look_for_updates())
                     .await?

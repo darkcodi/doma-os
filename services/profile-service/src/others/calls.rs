@@ -777,11 +777,6 @@ pub fn encrypt_files(
     secrets::encrypt_files(own.here(writer.service), seen)
 }
 
-/// Runs an app in a temporary session.
-pub async fn try_app(service: &Arc<Service>, app: &str) -> Result<String> {
-    super::try_app::start(service, app).await
-}
-
 /// What the last look for updates found.
 pub async fn updates(service: &Arc<Service>) -> Result<doma_bus::types::Updates> {
     super::updates::known(service).await

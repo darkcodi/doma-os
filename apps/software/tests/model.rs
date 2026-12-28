@@ -159,7 +159,6 @@ fn the_window_says_something_before_anyone_has_answered() {
             default: true
         })
     );
-    assert!(!detail.try_it.enabled);
     app.install();
     assert_eq!(app.dialog(), None);
 }
@@ -844,100 +843,7 @@ fn removing_works_the_same_way_in_reverse() {
     assert_eq!(world.times(|ask| *ask == Ask::Build), 0);
 }
 
-// Trying.
-
-#[test]
-fn trying_changes_nothing_in_the_profile() {
-    let mut world = World::new(FakeDoma::new());
-    world.select("blender");
-    world.app.try_app();
-    world.app.try_app();
-    let trial = world.app.detail().expect("blender").trial.expect("a trial");
-    assert_eq!(
-        (trial.text.as_str(), trial.can_cancel),
-        ("Getting Blender ready", false)
-    );
-    world.settle();
-    assert_eq!(world.times(|ask| *ask == Ask::Try("blender".into())), 1);
-
-    world.doma.progress("job-1", 30, "Downloading Blender");
-    world.settle();
-    let detail = world.app.detail().expect("blender");
-    let trial = detail.trial.expect("a trial");
-    assert_eq!(
-        (trial.text.as_str(), trial.percent, trial.can_cancel),
-        ("Downloading Blender", Some(30), true)
-    );
-    assert_eq!(detail.install, DEFAULT, "it can be installed meanwhile");
-
-    world.doma.opened("job-1");
-    world.settle();
-    let trial = world.app.detail().expect("blender").trial.expect("a trial");
-    assert_eq!(
-        trial.text,
-        "Blender is open for a try. Close it, and its settings are gone."
-    );
-    assert!(!trial.can_cancel);
-
-    world.doma.finish("job-1", JobState::Done, None);
-    world.settle();
-    let detail = world.app.detail().expect("blender");
-    assert_eq!((detail.trial, detail.try_it.enabled), (None, true));
-    assert!(world.applied().is_empty());
-    assert_eq!(world.label("blender"), "");
-}
-
-#[test]
-fn a_trial_can_be_cancelled_and_can_fail() {
-    let mut world = World::new(FakeDoma::new());
-    world.select("blender");
-    world.app.try_app();
-    world.settle();
-    world.app.cancel_trial();
-    world.settle();
-    assert_eq!(world.app.detail().expect("blender").trial, None);
-    world.app.try_app();
-    world.settle();
-    world.doma.finish(
-        "job-2",
-        JobState::Failed,
-        Some("Blender doesn't run on this computer."),
-    );
-    world.settle();
-    let trouble = world.app.detail().expect("blender").trouble;
-    assert_eq!(
-        trouble.as_deref(),
-        Some("Blender doesn't run on this computer.")
-    );
-    // It is about Blender and nothing else.
-    world.select("gimp");
-    assert_eq!(world.app.detail().expect("gimp").trouble, None);
-}
-
 // Late answers, refusals, and services that go away.
-
-#[test]
-fn a_job_can_end_before_the_answer_that_names_it() {
-    let mut world = World::new(FakeDoma::new());
-    world.select("blender");
-    world.app.try_app();
-    world.carry_out();
-    let late = world.mail.pop_front().expect("the answer");
-    world.doma.finish(
-        "job-1",
-        JobState::Failed,
-        Some("There is no room on the disk."),
-    );
-    world.settle();
-    world.app.told(late);
-    world.settle();
-    let detail = world.app.detail().expect("blender");
-    assert_eq!(detail.trial, None);
-    assert_eq!(
-        detail.trouble.as_deref(),
-        Some("There is no room on the disk.")
-    );
-}
 
 #[test]
 fn a_look_from_before_a_change_doesnt_hide_the_change() {
@@ -1030,8 +936,6 @@ fn a_refused_activation_leaves_the_button() {
 fn a_service_that_vanishes_ends_what_was_going_on_and_comes_back() {
     let mut world = World::new(FakeDoma::new());
     world.select("blender");
-    world.app.try_app();
-    world.settle();
     world.app.install();
     world.app.confirm();
     // It stops before it has answered.
@@ -1046,7 +950,6 @@ fn a_service_that_vanishes_ends_what_was_going_on_and_comes_back() {
         Some("Doma's profile service has stopped.")
     );
     let detail = world.app.detail().expect("blender");
-    assert_eq!(detail.trial, None);
     assert_eq!(
         detail.install,
         Some(Button {
@@ -1104,7 +1007,6 @@ fn without_a_profile_apps_can_be_tried_but_not_installed() {
             .expect("a sentence")
             .starts_with("There is no profile yet.")
     );
-    assert!(detail.try_it.enabled);
     assert_eq!(
         detail.install,
         Some(Button {
@@ -1168,8 +1070,6 @@ fn everything_is_where_it_was_after_a_restart() {
     world.app.find("bl");
     world.settle();
     world.select("blobby");
-    world.app.try_app();
-    world.settle();
     world.app.show_only_installed(false);
     let (saved, dialog) = (world.app.save(), world.app.dialog());
 
@@ -1178,19 +1078,7 @@ fn everything_is_where_it_was_after_a_restart() {
     assert_eq!(world.app.query(), "bl");
     let detail = world.app.detail().expect("blobby");
     assert_eq!(detail.app.name, "blobby");
-    assert!(detail.trial.is_some(), "it is still being tried");
     assert_eq!(world.app.dialog(), dialog);
-}
-
-#[test]
-fn a_trial_that_ended_meanwhile_is_forgotten() {
-    let mut world = World::new(FakeDoma::new());
-    world.select("firefox");
-    world.app.try_app();
-    world.settle();
-    let saved = world.app.save();
-    let world = World::restored(FakeDoma::new(), Some(saved));
-    assert_eq!(world.app.detail().expect("firefox").trial, None);
 }
 
 #[test]

@@ -356,7 +356,6 @@ impl FakeDoma {
             }
             Ask::Build => Ok(self.build()),
             Ask::Activate(_) => Ok(self.job("activate")),
-            Ask::Try(_) => Ok(self.job("try-app")),
             Ask::LookForUpdates => Ok(self.job("look-for-updates")),
             Ask::Update => Ok(self.job("update")),
             Ask::Install(known) => {
@@ -566,14 +565,6 @@ impl FakeDoma {
         if let Some(job) = self.jobs.get_mut(id) {
             job.percent = Some(percent);
             job.text = text.into();
-            self.news.push(Told::JobChanged(Box::new(job.clone())));
-        }
-    }
-
-    /// An app on trial has opened its window.
-    pub fn opened(&mut self, id: &str) {
-        if let Some(job) = self.jobs.get_mut(id) {
-            job.state = JobState::Waiting;
             self.news.push(Told::JobChanged(Box::new(job.clone())));
         }
     }
