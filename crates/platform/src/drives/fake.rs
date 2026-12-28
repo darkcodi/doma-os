@@ -1,6 +1,6 @@
 //! Drives that exist only in memory.
 
-use super::{Access, Drive, Drives, DrivesState, Sort, Volume, words};
+use super::{Access, BuiltIn, Drive, Drives, DrivesState, Sort, Volume, words};
 use crate::Result;
 use crate::fake::{Script, Stage};
 use rustix::fs::inotify::{self, CreateFlags, WatchFlags};
@@ -41,7 +41,7 @@ impl FakeDrives {
         FakeDrives {
             stage: Stage::new(DrivesState {
                 available: true,
-                drives: Vec::new(),
+                ..DrivesState::default()
             }),
             more: Mutex::new(More {
                 folder: folder.into(),
@@ -127,6 +127,11 @@ impl FakeDrives {
         });
     }
 
+    /// The computer has had this disk in it all the time.
+    pub fn build_in(&self, disk: BuiltIn) {
+        self.stage.change(|state| state.built_in.push(disk));
+    }
+
     /// Somebody pulls it out, without asking first.
     pub fn pull(&self, drive: &str) {
         self.stage
@@ -185,8 +190,10 @@ impl FakeDrives {
 
     fn update(&self, id: &str, change: impl FnOnce(&mut super::Volume)) {
         self.stage.change(|state| {
-            let mut volumes = state.drives.iter_mut().flat_map(|drive| &mut drive.volumes);
-            if let Some(volume) = volumes.find(|volume| volume.id == id) {
+            let drives = state.drives.iter_mut().flat_map(|drive| &mut drive.volumes);
+            let built_in = state.built_in.iter_mut();
+            let built_in = built_in.flat_map(|disk| &mut disk.volumes);
+            if let Some(volume) = drives.chain(built_in).find(|volume| volume.id == id) {
                 change(volume);
             }
         });

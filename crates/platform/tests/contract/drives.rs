@@ -2,7 +2,9 @@ use crate::bus::Bus;
 use crate::mock::{Call, Mock, Values, path, values};
 use crate::{PATIENCE, contract, until, when};
 use doma_platform::Error;
-use doma_platform::drives::{Access, Drive, Drives, DrivesState, FakeDrives, Sort, UDisks, Volume};
+use doma_platform::drives::{
+    Access, BuiltIn, Drive, Drives, DrivesState, FakeDrives, Sort, UDisks, Volume,
+};
 use std::any::Any;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -60,7 +62,7 @@ async fn lists_a_drive_and_opens_it(world: &dyn World) {
         *drives.state().borrow(),
         DrivesState {
             available: true,
-            drives: vec![]
+            ..DrivesState::default()
         }
     );
     let mut state = plugged(world, "sdb", "PHOTOS").await;
@@ -324,6 +326,13 @@ fn closed() -> Values {
     values([("MountPoints", Vec::<Vec<u8>>::new().into())])
 }
 
+fn open(folders: &[&str]) -> Values {
+    let folders = folders
+        .iter()
+        .map(|folder| [folder.as_bytes(), b"\0"].concat());
+    values([("MountPoints", folders.collect::<Vec<_>>().into())])
+}
+
 fn at(device: &str) -> String {
     format!("{ROOT}/block_devices/{device}")
 }
@@ -365,7 +374,7 @@ impl Real {
             [
                 (BLOCK, root),
                 (PARTITION, Values::new()),
-                (FILESYSTEM, closed()),
+                (FILESYSTEM, open(&["/"])),
             ],
         )
         .await;
@@ -554,6 +563,107 @@ impl World for Real {
 }
 
 // What only the real adapter has to deal with
+
+/// A computer with Windows beside Doma, and a second disk with files on it.
+#[tokio::test]
+async fn windows_and_a_second_disk_can_be_opened_and_doma_itself_cannot() {
+    let real = Real::new().await;
+    let inside = |device: &str, on: &str, label: &str, format: &str| {
+        let mut block = block(device, &drive_at(on), label, format);
+        block.extend(values([("HintSystem", true.into())]));
+        block
+    };
+    let part = |kind: &str| values([("Type", kind.into())]);
+    let data = "ebd0a0a2-b9e5-4433-87c0-68b6b72699c7";
+    // What is on the disk of Doma: the start of the computer, Windows with what it keeps for itself, and somebody's files.
+    for (device, label, format, kind) in [
+        (
+            "nvme0n1p2",
+            "",
+            "vfat",
+            "c12a7328-f81f-11d2-ba4b-00a0c93ec93b",
+        ),
+        ("nvme0n1p3", "", "", "E3C9E316-0B5C-4DB8-817D-F92DF00215AE"),
+        ("nvme0n1p4", "", "ntfs", data),
+        ("nvme0n1p5", "Games", "ntfs", data),
+        (
+            "nvme0n1p6",
+            "",
+            "ntfs",
+            "de94bba4-06d1-4d40-a16a-bfd50179d6ac",
+        ),
+    ] {
+        let block = inside(device, "inside", label, format);
+        let all = [(BLOCK, block), (PARTITION, part(kind))];
+        real.mock.add(&at(device), all).await;
+        if !format.is_empty() {
+            real.mock.add(&at(device), [(FILESYSTEM, closed())]).await;
+        }
+    }
+    // An encrypted Doma: one file system with many folders, and only some of them say whose it is.
+    let system = at("dm_2d0");
+    let content = block("dm-0", "/", "", "btrfs");
+    let folders = open(&["/home/amber/Documents", "/nix", "/persistent", "/"]);
+    let content = [(BLOCK, content), (FILESYSTEM, folders)];
+    real.mock.add(&system, content).await;
+    let encrypted = [
+        (BLOCK, inside("nvme0n1p7", "inside", "", "crypto_LUKS")),
+        (PARTITION, part("0fc63daf-8483-4772-8e79-3d69d8477de4")),
+        (ENCRYPTED, values([("CleartextDevice", path(&system))])),
+    ];
+    real.mock.add(&at("nvme0n1p7"), encrypted).await;
+    real.mock
+        .add(&drive_at("old"), [(DRIVE, stick(false))])
+        .await;
+    real.mock
+        .add(&at("sda"), [(BLOCK, inside("sda", "old", "", ""))])
+        .await;
+    let locked = values([("CleartextDevice", path("/"))]);
+    let block = inside("sda1", "old", "", "crypto_LUKS");
+    let kinds = [
+        (BLOCK, block),
+        (PARTITION, part(data)),
+        (ENCRYPTED, locked),
+        ("test", values([("Label", "Archive".into())])),
+    ];
+    real.mock.add(&at("sda1"), kinds).await;
+    let mut state = real.drives.state();
+    let now = until(&mut state, |s| {
+        s.volume("sda1").is_some() && s.volume("nvme0n1p5").is_some()
+    })
+    .await;
+    assert!(now.drives.is_empty(), "nobody can take them out");
+    let ids = |disk: &BuiltIn| -> Vec<String> {
+        disk.volumes
+            .iter()
+            .map(|volume| volume.id.clone())
+            .collect()
+    };
+    let [doma, old] = now.built_in.as_slice() else {
+        panic!("{now:?}")
+    };
+    assert_eq!(ids(doma), ["nvme0n1p4", "nvme0n1p5"]);
+    assert_eq!(doma.windows.as_deref(), Some("nvme0n1p4"));
+    assert_eq!((ids(old), &old.windows), (vec!["sda1".into()], &None));
+    assert_eq!(real.mock.calls().len(), 0, "nothing opens by itself");
+
+    let drives = &real.drives;
+    drives.mount("nvme0n1p5").await.unwrap();
+    let open = Some(Access::Open("/run/media/amber/Games".into()));
+    assert_eq!(access(&state.borrow(), "nvme0n1p5"), open);
+    drives.unlock("sda1", "correct horse").await.unwrap();
+    let folder = drives.mount("sda1").await.unwrap();
+    assert!(folder.ends_with("Archive"));
+    for id in ["nvme0n1p1", "nvme0n1p2", "nvme0n1p6", "nvme0n1p7"] {
+        let answer = drives.mount(id).await;
+        assert!(
+            matches!(answer, Err(Error::NotFound(_))),
+            "{id}: {answer:?}"
+        );
+    }
+    let answer = drives.eject("nvme0n1p5").await;
+    assert!(matches!(answer, Err(Error::NotFound(_))), "{answer:?}");
+}
 
 fn last(real: &Real) -> String {
     real.mock.calls().pop().unwrap()

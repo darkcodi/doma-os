@@ -23,13 +23,34 @@ pub struct DrivesState {
     pub available: bool,
     /// In the order of their devices. An empty card reader isn't in it, and neither is a drive that belongs to the computer.
     pub drives: Vec<Drive>,
+    /// The disks that stay in the computer and have something on them besides Doma, such as a second disk or Windows. In the
+    /// order of their devices. They can be opened like the drives, and never ejected.
+    pub built_in: Vec<BuiltIn>,
 }
 
 impl DrivesState {
+    /// A volume of any of them.
     pub fn volume(&self, id: &str) -> Option<&Volume> {
-        let mut volumes = self.drives.iter().flat_map(|drive| &drive.volumes);
-        volumes.find(|volume| volume.id == id)
+        let drives = self.drives.iter().flat_map(|drive| &drive.volumes);
+        let built_in = self.built_in.iter().flat_map(|disk| &disk.volumes);
+        drives.chain(built_in).find(|volume| volume.id == id)
     }
+}
+
+/// A disk that stays in the computer.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct BuiltIn {
+    /// Stays the same for as long as the computer runs.
+    pub id: String,
+    /// Maker and model. Can be empty.
+    pub name: String,
+    /// The device of the whole disk, such as `/dev/nvme0n1`.
+    pub device: PathBuf,
+    /// Its parts with files on them, in their order. Nothing of Doma is in it, and nothing that a computer only needs to start
+    /// or to repair itself.
+    pub volumes: Vec<Volume>,
+    /// The volume that Windows is on, as far as the parts around it tell.
+    pub windows: Option<String>,
 }
 
 /// The whole thing that can be taken out.
