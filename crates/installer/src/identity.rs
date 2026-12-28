@@ -33,8 +33,8 @@ pub(crate) fn write_password(places: &Places, login: &str, password: &Secret) ->
     )
 }
 
-/// The number of this installation, and the key that it shows to whoever signs in from elsewhere.
-pub(crate) fn write_machine(places: &Places, computer: &str, job: &Job) -> Result<()> {
+/// The number of this installation.
+pub(crate) fn write_machine(places: &Places) -> Result<()> {
     let etc = places.persistent().join("system/etc");
     let mut id = random::<16>()?;
     // systemd wants a random UUID, version 4.
@@ -49,14 +49,7 @@ pub(crate) fn write_machine(places: &Places, computer: &str, job: &Job) -> Resul
             0o444,
         )?;
     }
-    let ssh = etc.join("ssh");
-    std::fs::create_dir_all(&ssh).map_err(at(&ssh))?;
-    make_key(
-        places,
-        &ssh.join("ssh_host_ed25519_key"),
-        &format!("root@{computer}"),
-        job,
-    )
+    Ok(())
 }
 
 /// Makes an SSH key without a passphrase.

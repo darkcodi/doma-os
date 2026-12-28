@@ -2,6 +2,7 @@
 
 use std::{path::PathBuf, rc::Rc, time::Duration};
 
+use doma_desktop::ToCompositor;
 use doma_toolkit::*;
 
 use crate::{
@@ -141,6 +142,7 @@ impl Terminal {
         let palette = self.palette.clone();
         match Session::start(number, order, &self.settings, &palette, call) {
             Ok(session) => {
+                self.ask(Wish::Group(session.shell()), cx);
                 let at = (self.front + 1).min(self.tabs.len());
                 self.tabs.insert(at, Rc::new(session));
                 self.go(at, cx);
@@ -173,8 +175,18 @@ impl Terminal {
         if self.active {
             tab.focus(true);
         }
+        self.say_what_shows(cx);
         cx.focus(MAIN, SCREEN);
         self.wake_cursor(cx);
+    }
+
+    /// What is seen of a window goes before what is hidden, and what runs in here isn't Terminal. Also said to a desktop that has
+    /// replaced the one before.
+    fn say_what_shows(&self, cx: &mut Cx<Msg>) {
+        cx.desktop(ToCompositor::Runs {
+            window: MAIN.into(),
+            pid: self.tab().map(|tab| tab.shell()),
+        });
     }
 
     /// A tab is gone, and the one beside it comes to the front.
@@ -417,6 +429,9 @@ impl Terminal {
             Did::Focus(has) => {
                 self.active = has;
                 self.ctrl = false;
+                if has {
+                    self.say_what_shows(cx);
+                }
                 if let Some(tab) = self.tab().filter(|_| has) {
                     tab.rang.set(false);
                 }

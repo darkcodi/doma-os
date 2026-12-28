@@ -10,6 +10,7 @@ mod choose;
 mod columns;
 mod desk;
 mod dialogs;
+mod disks;
 mod folder;
 mod frame;
 mod guess;
@@ -29,6 +30,7 @@ pub use choose::{Bring, Choose};
 pub use columns::{COLUMNS, ColumnOf};
 pub use desk::{DESK, Fixed, Thing};
 pub use dialogs::{Alert, AlertButton, Locked, Rename, Unlock};
+pub use disks::Fullness;
 pub use folder::{
     Around, Folder, Look, MOST_FOUND, Persistence, Reading, Row, Sort, View, natural,
 };
@@ -39,7 +41,7 @@ pub use lists::{ClearedList, TrashList};
 pub use menus::{Item, Menu};
 pub use openers::{AppIcon, OpenWith, Opener, Openers};
 pub use properties::{Earlier, Of, One, Properties, Tick, Ticks};
-pub use repo::{Computer, Include};
+pub use repo::Include;
 pub use saved::{Saved, SavedWork};
 pub use work::{Job as Work, WorkKind};
 
@@ -74,7 +76,7 @@ pub struct Window {
 #[derive(Debug, Clone)]
 pub enum Show {
     Folder(Box<Folder>),
-    /// Home, the drives and the Trash. Rows of [`Explorer::in_computer`] are selected.
+    /// The disks and drives. Rows of [`Explorer::in_computer`] are selected.
     Computer(BTreeSet<usize>),
     Trash(TrashList),
     Cleared(ClearedList),
@@ -118,10 +120,6 @@ pub struct Explorer {
     rules: Option<Rules>,
     /// Why nobody knows what is kept.
     unknown: Option<String>,
-    computers: Vec<String>,
-    this_computer: Option<String>,
-    /// Whether somebody has answered the question about them, even if only that there is no answer.
-    knows_computers: bool,
     /// Files with changes that aren't committed.
     uncommitted: BTreeSet<String>,
     status_is_old: bool,
@@ -148,7 +146,9 @@ pub struct Explorer {
     /// Another program has put files on the clipboard.
     others_clip: bool,
     looks: saved::Looks,
+    /// All but the one with Doma on it.
     drives: Vec<Drive>,
+    disks: disks::Disks,
     /// Who takes files, for **Send to**. `None` if this computer isn't connected to other devices.
     devices: Option<Vec<Device>>,
     trash: Option<Vec<Trashed>>,
@@ -184,9 +184,6 @@ impl Explorer {
             new_item: None,
             rules: None,
             unknown: None,
-            computers: Vec::new(),
-            this_computer: None,
-            knows_computers: false,
             uncommitted: BTreeSet::new(),
             status_is_old: false,
             lapsing: BTreeSet::new(),
@@ -204,6 +201,7 @@ impl Explorer {
             others_clip: false,
             looks: saved::Looks::default(),
             drives: Vec::new(),
+            disks: disks::Disks::default(),
             devices: None,
             trash: None,
             desk: desk::Desk::default(),
@@ -643,15 +641,11 @@ impl Explorer {
                     .map(|entry| Place::Folder(folder.path.join(&entry.name)))
                     .collect()
             }
-            Some(Show::Computer(selected)) => {
-                let all = self.in_computer();
-                let chosen = selected.iter().filter_map(|row| all.get(*row));
-                chosen
-                    .filter_map(|node| match node {
-                        Node::Place(place) => Some(place.clone()),
-                        Node::Drive(_) => None,
-                    })
-                    .collect()
+            Some(Show::Computer(_)) => {
+                let folder = self
+                    .chosen_disk(key)
+                    .and_then(|drive| drive.mounted.clone());
+                folder.map(Place::Folder).into_iter().collect()
             }
             _ => Vec::new(),
         };
@@ -757,25 +751,6 @@ impl Explorer {
             }
         }
         true
-    }
-
-    fn click_computer(&mut self, key: &str, id: &str) {
-        let Some(Show::Computer(selected)) = self.window(key).map(|window| &window.what) else {
-            return;
-        };
-        let all = self.in_computer();
-        let chosen = selected.iter().find_map(|row| all.get(*row)).cloned();
-        match (id, chosen) {
-            ("explorer.open", Some(node)) => self.go_to_node(key, &node),
-            ("trash.empty-all", _) => self.empty_trash(),
-            ("explorer.properties", chosen) => {
-                let node = chosen.unwrap_or(Node::Place(Place::Computer));
-                self.show_properties_of_node(Some(key), &node);
-            }
-            _ => {
-                self.click_frame(key, id);
-            }
-        }
     }
 
     fn click_folder(&mut self, key: &str, id: &str) {
@@ -935,7 +910,7 @@ impl Explorer {
 
     /// The same in a window that is there.
     pub(super) fn open_drive_in(&mut self, id: &str, key: Option<&str>) {
-        let Some(drive) = self.drives.iter().find(|drive| drive.id == id) else {
+        let Some(drive) = self.disk(id) else {
             return;
         };
         let (mounted, locked) = (drive.mounted.clone(), drive.locked);
@@ -980,10 +955,11 @@ impl Explorer {
                     .any(|drive| drive.mounted.as_ref() == Some(place))
             })
             .collect();
-        self.drives = drives;
+        self.change_disks(|files| files.drives = drives);
         for place in gone {
             self.leave_folders_in(&place, &Place::Computer);
         }
+        self.disks_changed();
         if self
             .windows
             .iter()
@@ -997,6 +973,17 @@ impl Explorer {
 
     /// Takes an answer or a piece of news.
     pub fn news(&mut self, news: News) {
+        let fills_disks = matches!(
+            news,
+            News::Transferred { .. } | News::Erased(_) | News::ErasedCleared(_)
+        );
+        self.learn(news);
+        if fills_disks {
+            self.disks_changed();
+        }
+    }
+
+    fn learn(&mut self, news: News) {
         match news {
             News::Read {
                 folder,
@@ -1169,19 +1156,14 @@ impl Explorer {
                 // Without an answer, the last one counts, and the next question that depends on it asks again.
                 self.status_is_old |= result.is_err();
                 if let Ok(status) = result {
-                    self.computers = status.computers;
-                    self.this_computer = status.computer;
                     self.uncommitted = status
                         .uncommitted
                         .into_iter()
                         .flat_map(|change| change.files)
                         .collect();
                     self.status_is_old = false;
-                    self.computers_known();
                     self.changes_known();
                 }
-                self.knows_computers = true;
-                self.include_without_a_question();
             }
             News::Lapsing(folders) => {
                 for (folder, lapsing) in folders {
@@ -1221,6 +1203,8 @@ impl Explorer {
             News::BroughtBack { path, result } => self.has_brought_back(&path, result),
             News::VersionThere { path, result } => self.has_version(&path, result),
             News::Space { turn, all, free } => self.has_space(turn, all, free),
+            News::Full { place, full } => self.has_fullness(place, full),
+            News::LocalDisk(disk) => self.change_disks(|files| files.disks.local = disk),
             News::Service(there) => self.service(there),
             News::Cleared(result) => self.has_cleared(result),
             News::BroughtBackCleared(results) => self.has_brought_back_cleared(results),
@@ -1286,7 +1270,7 @@ impl Explorer {
     }
 
     fn drive_title(&self, id: &str) -> String {
-        let drive = self.drives.iter().find(|drive| drive.id == id);
+        let drive = self.disk(id);
         drive.map_or_else(|| "The drive".into(), Drive::title)
     }
 

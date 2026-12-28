@@ -8,11 +8,11 @@ use std::time::Duration;
 use doma_desktop::{
     Done, Mode, Refusal, Screen, Server, ServerEvent, ToCompositor, ToProgram, Topic, code,
 };
-use doma_profile::Display;
+use doma_profile::{Display, Projection};
 use tempfile::TempDir;
 
 use super::system::Computer;
-use crate::pages::devices::displays::{Ask, Displays};
+use crate::pages::devices::displays::{Ask, Displays, PROJECTION};
 use crate::pages::devices::displays_page::DisplaysPage;
 use crate::testing::{Bench, Fake};
 
@@ -29,6 +29,8 @@ struct State {
     before: Option<Vec<Display>>,
     left: u32,
     refuse: Option<&'static str>,
+    projection: Option<Projection>,
+    was: Option<Projection>,
 }
 
 fn display(name: &str, x: i32, y: i32, width: u32, height: u32) -> Display {
@@ -65,6 +67,8 @@ impl Desktop {
                 before: None,
                 left: 0,
                 refuse: None,
+                projection: None,
+                was: None,
             }),
         })
     }
@@ -126,6 +130,12 @@ impl Desktop {
                         let done = Done::new(request, answer);
                         state.server.send(id, &ToProgram::Done(done));
                     }
+                    ToCompositor::Project { show, seconds } => {
+                        let before = state.projection.replace(show);
+                        state.was = before.filter(|_| seconds.is_some());
+                        state.left = seconds.unwrap_or_default();
+                        state.announce();
+                    }
                     ToCompositor::DropDisplays { request } => {
                         state.go_back();
                         let done = Done::new(request, Ok(()));
@@ -164,12 +174,16 @@ impl State {
                 height: 1200,
                 refresh: 60_000,
             }],
+            ..Screen::default()
         });
         let line = ToProgram::Displays {
             list: self.displays.clone(),
-            unconfirmed: self.before.is_some(),
-            seconds: self.before.is_some().then_some(self.left),
+            unconfirmed: self.before.is_some() || self.was.is_some(),
+            seconds: (self.before.is_some() || self.was.is_some()).then_some(self.left),
             screens: screens.collect(),
+            projection: self.projection,
+            copies: Vec::new(),
+            was: self.was,
         };
         for id in &self.watchers {
             self.server.send(*id, &line);
@@ -347,4 +361,29 @@ async fn night_light_changes_the_profile() {
     assert_eq!(model(&bench).night(), Some(Night::Warmer), "at once");
     bench.settle();
     assert!(bench.fake.file("doma.toml").contains("warmth = 2700"));
+}
+
+#[tokio::test]
+async fn what_several_screens_show_is_written_unless_the_taskbar_asks() {
+    let (mut bench, desktop, _) = start().await;
+    desktop.with(|state| {
+        state.projection = Some(Projection::Extend);
+        state.announce();
+    });
+    let shows = |at| move |page: &Displays| page.several().is_some_and(|choice| choice.at == at);
+    until(&mut bench, &desktop, shows(2)).await;
+    act(&mut bench, |page| page.choose(PROJECTION, 1));
+    until(&mut bench, &desktop, shows(1)).await;
+    bench.settle();
+    let hardware = bench.fake.file("hosts/desktop/hardware.toml");
+    let line = "\"Side 24 002 + Studio 27 001\" = \"duplicate\"";
+    assert!(hardware.contains(line), "{hardware}");
+    // This one makes a screen dark. The question about it isn't here.
+    act(&mut bench, |page| page.choose(PROJECTION, 3));
+    until(&mut bench, &desktop, shows(3)).await;
+    bench.settle();
+    assert_eq!(desktop.with(|state| state.left), 15);
+    assert_eq!(model(&bench).countdown(), None);
+    let hardware = bench.fake.file("hosts/desktop/hardware.toml");
+    assert!(hardware.contains(line), "{hardware}");
 }

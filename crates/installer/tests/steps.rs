@@ -27,6 +27,7 @@ fn quiet() -> Job {
 
 fn new(name: &str) -> Wanted {
     Wanted {
+        keyboard: None,
         desktop: Desktop::Drive,
         which: Which::New {
             name: name.into(),
@@ -41,7 +42,7 @@ impl Try {
         let it = Try::empty();
         let profile = it.from.path().join("shared");
         image::shared(&profile);
-        image::make(&it.computer, &profile, None, |_| {});
+        image::make(&it.computer, &profile, |_| {});
         it
     }
 
@@ -71,7 +72,6 @@ impl Try {
             },
             plan,
             passphrase: Some(Secret::new(PASSPHRASE)),
-            files: Files::Take,
             recovery_key: None,
             push: false,
         }
@@ -100,10 +100,10 @@ fn mode(path: impl AsRef<Path>) -> u32 {
 }
 
 #[test]
-fn somebody_elses_desktop_offline() {
+fn the_desktop_on_the_drive_offline() {
     let it = Try::offline();
     let offer = it.installer.read_drive(&quiet()).unwrap();
-    assert_eq!((offer.missing, offer.files), (0, None));
+    assert_eq!(offer.missing, 0);
     let offer = offer.offer;
     assert_eq!(
         (offer.name.as_str(), offer.build.as_str(), offer.own),
@@ -118,11 +118,15 @@ fn somebody_elses_desktop_offline() {
         ["Blender", "Firefox"]
     );
     assert_eq!(
-        (offer.keyboard.as_str(), offer.login, offer.computers.len()),
-        ("English (US)", None, 0)
+        (offer.layouts.as_str(), offer.login, offer.computers.len()),
+        ("us", None, 0)
     );
 
-    let confirmed = it.up_to_confirm(new("thinkpad"));
+    let wanted = Wanted {
+        keyboard: Some("de(nodeadkeys)".into()),
+        ..new("thinkpad")
+    };
+    let confirmed = it.up_to_confirm(wanted);
     let said: Arc<Mutex<Vec<Report>>> = Arc::default();
     let hear = said.clone();
     let installed = it
@@ -184,6 +188,8 @@ fn somebody_elses_desktop_offline() {
         setup["account"],
         serde_json::json!({"name": "ana", "full-name": "Ana Lindqvist"})
     );
+    // With the keys that the owner has chosen, for the passphrase, too.
+    assert_eq!(setup["system"]["keyboard"], "de(nodeadkeys)");
     assert!(
         calls.contains("--system /nix/store/00000000000000000000000000000000-nixos-system-doma")
     );
@@ -202,16 +208,13 @@ fn somebody_elses_desktop_offline() {
         read(persistent.join("system/etc/machine-id")).trim().len(),
         32
     );
-    assert_eq!(
-        mode(persistent.join("system/etc/ssh/ssh_host_ed25519_key")),
-        0o600
-    );
 
     // The profile is a repository of the owner's own.
     let home = persistent.join("home/ana");
     assert_eq!(mode(&home), 0o700);
     let toml = read(home.join(".config/doma/doma.toml"));
     assert!(toml.contains("name = \"ana\"") && toml.contains("blender"));
+    assert!(toml.contains("keyboard = \"de(nodeadkeys)\""), "{toml}");
     let own = read(home.join(".config/doma/hosts/thinkpad/hardware.toml"));
     assert!(
         own.contains(id) && own.contains("graphics = [\"i915\"]"),
@@ -537,7 +540,7 @@ fn files_of_the_desktop_wait_for_the_new_disk() {
         let toml = image::SHARED.replace("assets/harbor.jpg", wallpaper);
         image::put(from.path(), "doma.toml", toml);
         let it = Try::empty();
-        image::make(&it.computer, from.path(), None, |_| {});
+        image::make(&it.computer, from.path(), |_| {});
         let all = |it: &Try| -> u64 {
             let files = walkdir::WalkDir::new(&it.computer.places.work).into_iter();
             files
@@ -644,6 +647,7 @@ fn a_new_computer_leaves_out_what_was_unticked() {
         without: vec!["blender".into()],
     };
     let wanted = Wanted {
+        keyboard: None,
         desktop: Desktop::Drive,
         which,
     };

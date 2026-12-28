@@ -5,10 +5,9 @@ use crate::model::{Button, Detail, DialogView, Going, Row, TrialView};
 use crate::parts;
 use crate::pictures::Source;
 use doma_toolkit::{
-    Align, Fit, Icon, Justify, Kit, Len, List, Look, Menu, MenuItem, Paint, Part, RichText,
-    Selection, Type, View, ViewCx, WindowSpec, alert, button, check_box, column, form, icon_as,
-    image, item_name, label, menu_bar, paragraph, row, scroll, search_field, separator, spacer,
-    tabs, text,
+    Align, Fit, Icon, Justify, Kit, Len, List, Look, Menu, MenuItem, Paint, Part, Selection, Type,
+    View, ViewCx, WindowSpec, alert, button, column, form, icon_as, image, item_name, label,
+    menu_bar, paragraph, row, scroll, search_field, separator, spacer, tabs, text,
 };
 use std::path::PathBuf;
 
@@ -26,12 +25,6 @@ const ABOUT: usize = 280;
 const CHANGES: usize = 6;
 /// Lower than this, a window has no room for the picture of an app.
 const ROOM_FOR_PICTURE: f32 = 440.0;
-
-/// The computer of a tick box: `install.computer.desktop`.
-pub fn computer_of(id: &str) -> Option<&str> {
-    id.strip_prefix("install.computer.")
-        .or_else(|| id.strip_prefix("remove.computer."))
-}
 
 pub fn windows(software: &Software) -> Vec<WindowSpec> {
     let open = &Look::built_in().size.open;
@@ -401,26 +394,7 @@ fn trial(trial: &TrialView, _: &ViewCx) -> View {
 }
 
 fn question(dialog: &DialogView, _: &ViewCx) -> View {
-    let prefix = if dialog.confirm == "Install" {
-        "install.computer"
-    } else {
-        "remove.computer"
-    };
-    let ticks = dialog.computers.iter().map(|tick| {
-        let words = RichText::new()
-            .plain(&tick.computer)
-            .soft(&format!("\u{2002}{}", tick.note));
-        check_box(format!("{prefix}.{}", tick.computer), words, tick.on)
-            .name(tick.computer.as_str())
-            .disabled(tick.fixed)
-    });
-    let ticks = column(ticks).gap(4.0).margins(10.0, 0.0, 0.0, 0.0);
-    let more = dialog
-        .more
-        .iter()
-        .map(|more| paragraph(more.as_str()).margins(8.0, 0.0, 0.0, 0.0));
     let (cancel, confirm) = match dialog.confirm {
-        "Install" => ("install.cancel", "install.confirm"),
         "Remove" => ("alert.cancel", "alert.remove"),
         _ => ("alert.cancel", "alert.keep-this-version"),
     };
@@ -431,12 +405,6 @@ fn question(dialog: &DialogView, _: &ViewCx) -> View {
         button(cancel, "Cancel").on_escape(),
     ];
     let picture = parts::known(&dialog.icon, "app");
-    if dialog.computers.is_empty() {
-        let more = dialog.more.join(" ");
-        return alert("alert", picture, dialog.heading.as_str(), more, buttons);
-    }
-    let heading = label("alert.question", dialog.heading.as_str()).wrapped();
-    doma_toolkit::dialog(picture, [heading, ticks].into_iter().chain(more), buttons)
-        .name(dialog.heading.as_str())
-        .role(Kit::AlertDialog)
+    let more = dialog.more.join(" ");
+    alert("alert", picture, dialog.heading.as_str(), more, buttons)
 }

@@ -1,20 +1,15 @@
-//! Reads somebody's profile and says what it would mean here. Nothing in it runs (docs/SECURITY.md, rule 2).
+//! Reads the owner's own profile and says what it would mean here: the one in their repository, to get everything back, or the one
+//! of this computer with another Doma build. Nothing in it runs (docs/SECURITY.md, rule 2).
 
+use super::Here;
 use super::calls::local_build;
-use super::copies::{self, Origin};
-use super::place::same_bytes;
-use super::use_here::Assets;
-use super::{Here, save_as};
 use crate::places::Places;
 use crate::{Failure, Result};
-use doma_bus::types::{Opened, SharedFile, Unchecked};
-use doma_profile::{
-    Activation, Difference, Profile, Schema, Scope, Setup, differences, from_doma,
-    is_official_build,
-};
+use doma_bus::types::{Opened, Unchecked};
+use doma_profile::{Activation, Difference, Profile, Setup, differences, is_official_build};
 use doma_snapshot::{
-    Along, Build, Computer, Frozen, Manifest, Options, Snapshot, Source, parse_source,
-    pinned_commit, resolve_with, share,
+    Build, Computer, Frozen, Manifest, Options, Snapshot, Source, parse_source, pinned_commit,
+    resolve_with,
 };
 use doma_updates::updates::{Quiet, Watch, World, is_released, lock_of_release};
 use serde_json::Value;
@@ -22,9 +17,6 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-/// The two lists that belong to a person's files, although they go along in a share.
-const FOLDERS: &str = "keep.folders";
-const FILES: &str = "files";
 const LOCK: &str = "flake.lock";
 
 /// Remembers what a source with several computers was pinned to while the owner chooses one. Otherwise a branch that
@@ -54,8 +46,8 @@ const FOLDER: &str = "a folder on this computer";
 const MOST_ASKED: usize = 16;
 
 impl Opener {
-    /// Reads a profile from a file, folder, bundle, repository or link. With several computers in it and none chosen,
-    /// the result has no snapshot and lists them. The source can also be a snapshot that is open already.
+    /// Reads the profile in a repository, or the one of this computer. With several computers in it and none chosen, the
+    /// result has no snapshot and lists them.
     ///
     /// `build` puts it together with another Doma build than the one it names.
     pub fn open(
@@ -83,10 +75,6 @@ impl Opener {
             .transpose()?
             .flatten();
         let versions = versions.as_deref();
-        if argument.starts_with("sha256-") {
-            let snapshot = Snapshot::open(&here.places.snapshots(), argument)?;
-            return self.open_again(here, &snapshot, build, versions);
-        }
         let mut asked = hold(&self.asked);
         let known = asked.iter().position(|(name, _)| name == argument);
         let pinned = match (computer, known) {
@@ -103,27 +91,21 @@ impl Opener {
             build,
             versions,
             ssh_key: here.ssh_key,
-            // The files that came along stay what they were when the owner looked at them.
-            along: Some(true),
+            // They come with the repository itself.
+            along: Some(false),
             ..Options::default()
         };
         let store = here.places.snapshots();
-        // On a new computer of the owner, their own repository is no choice between the others. This one gets what all of
-        // them have, or what it had before.
+        // On a freshly installed computer, the owner's own repository is no choice between somebody's computers. This one takes
+        // the place of the computer in it, and has its name from then on.
         let is_new = |snapshot: &Snapshot| {
-            here.profile.is_none() && computer.is_none() && is_the_owners_own(snapshot)
+            here.profile.is_none() && computer.is_none() && repository_of(snapshot).is_some()
         };
         match resolve_with(&source, &store, &options) {
-            Ok(mut snapshot) => {
-                let of_another = |name: &str| name != here.computer;
-                if is_new(&snapshot) && snapshot.computer.as_deref().is_some_and(of_another) {
-                    let common = Options {
-                        computer: Computer::Common,
-                        ..options
-                    };
-                    snapshot = resolve_with(&snapshot.pinned_source(), &store, &common)?;
+            Ok(snapshot) => {
+                if here.profile.is_none() && repository_of(&snapshot).is_none() {
+                    return Err(no_repository(argument));
                 }
-                let snapshot = with_versions(here, snapshot)?;
                 let opened = self.show(here, &snapshot)?;
                 if let (Some(folder), Build::Folder) = (build, snapshot.manifest()?.build) {
                     self.remember_build(&opened.snapshot, folder);
@@ -136,15 +118,13 @@ impl Opener {
                     ..options
                 };
                 let mut snapshot = resolve_with(&source, &store, &common)?;
-                if is_new(&snapshot) {
-                    if computers.iter().any(|name| name == here.computer) {
-                        let named = Options {
-                            computer: Computer::Named(here.computer),
-                            ..common
-                        };
-                        snapshot = resolve_with(&snapshot.pinned_source(), &store, &named)?;
-                    }
-                    return self.show(here, &with_versions(here, snapshot)?);
+                if is_new(&snapshot) && computers.iter().any(|name| name == here.computer) {
+                    let named = Options {
+                        computer: Computer::Named(here.computer),
+                        ..common
+                    };
+                    snapshot = resolve_with(&snapshot.pinned_source(), &store, &named)?;
+                    return self.show(here, &snapshot);
                 }
                 let mut asked = hold(&self.asked);
                 asked.retain(|(name, _)| name != argument);
@@ -156,67 +136,11 @@ impl Opener {
                     snapshot: String::new(),
                     computers,
                     differences: Vec::new(),
-                    files: Vec::new(),
-                    missing: Vec::new(),
-                    wallpaper: None,
-                    gone: Vec::new(),
                     ..self.show(here, &snapshot)?
                 })
             }
             Err(error) => Err(error.into()),
         }
-    }
-
-    /// What was opened before, put together with another Doma build. A branch or link leads to what it was then. A file or
-    /// folder has to be unchanged, because the owner has seen it as it was.
-    fn open_again(
-        &self,
-        here: Here,
-        snapshot: &Snapshot,
-        build: Option<&str>,
-        versions: Option<&[u8]>,
-    ) -> Result<Opened> {
-        let Some(build) = build else {
-            return self.show(here, snapshot);
-        };
-        let computer = snapshot.computer.as_deref();
-        let source = snapshot.pinned_source();
-        let with = |build: Option<&str>, versions: Option<&[u8]>| {
-            let options = Options {
-                computer: computer.map_or(Computer::Common, Computer::Named),
-                build,
-                versions,
-                ssh_key: here.ssh_key,
-                along: Some(true),
-                ..Options::default()
-            };
-            with_versions(
-                here,
-                resolve_with(&source, &here.places.snapshots(), &options)?,
-            )
-        };
-        // The address of anything else says exactly which version it was.
-        let on_disk = matches!(
-            source,
-            Source::File { .. } | Source::Folder { .. } | Source::Bundle { .. }
-        );
-        if on_disk {
-            let before = match snapshot.manifest()?.build {
-                Build::Folder => Some(
-                    self.build_folder(&snapshot.reference())
-                        .ok_or_else(|| copies::lost_build(snapshot))?,
-                ),
-                _ => chosen_build(snapshot)?,
-            };
-            let lock = lock_in(&snapshot.folder)?;
-            let now = with(before.as_deref(), lock.as_deref())?;
-            unchanged(here.places, snapshot, &now)?;
-        }
-        let snapshot = with(Some(build), versions)?;
-        if snapshot.manifest()?.build == Build::Folder {
-            self.remember_build(&snapshot.reference(), build);
-        }
-        self.show(here, &snapshot)
     }
 
     /// For somebody who opens a profile. If Doma couldn't check its build the last time, it may try again.
@@ -288,16 +212,14 @@ impl Opener {
         if is_folder {
             theirs.build = FOLDER.into();
         }
-        // The same picture in another folder is no difference.
-        let assets = Assets::plan(here, snapshot).and_then(|assets| assets.renamed(&theirs));
-        let theirs_here = match assets {
-            Ok(renamed) => serde_json::from_value(renamed)?,
-            Err(_) => theirs.clone(),
-        };
-        let mut said = differences(here.setup, &with_own_things(here.setup, &theirs_here)?);
+        let mut said = differences(here.setup, &theirs);
         let (official, unchecked) = self.standing(snapshot)?;
         let other = other_versions(here, snapshot, &theirs, official, unchecked);
         let build = |difference: &Difference| difference.key == "build";
+        // Where there is a profile, only another Doma build can be opened for it, and nothing else changes with that.
+        if here.profile.is_some() {
+            said.retain(build);
+        }
         // The same name with another lock file can still be other code.
         if !official
             && matches!(snapshot.manifest()?.build, Build::Release { .. })
@@ -312,33 +234,16 @@ impl Opener {
             _ => said.len(),
         };
         said.splice(place..place, other);
-        let origin = Origin::of(here.places, snapshot);
-        let wallpaper = snapshot.setup.appearance.shown();
         Ok(Opened {
-            // With the files that came along. The ID alone doesn't cover them.
             snapshot: snapshot.reference(),
             name: theirs.name.clone(),
-            source: origin.source,
-            revision: origin.revision,
+            source: snapshot.source.to_string(),
+            revision: snapshot.revision.clone(),
             official_build: official,
             unchecked,
             build: theirs.build.clone(),
             computers: computers_in(snapshot),
             differences: said,
-            files: snapshot
-                .along()?
-                .into_iter()
-                .map(|file| SharedFile {
-                    path: file.path,
-                    size: file.size,
-                })
-                .collect(),
-            missing: share::needs(&theirs),
-            gone: gone(here),
-            wallpaper: Some(match from_doma(&wallpaper.file) {
-                Some(_) => wallpaper.file,
-                None => snapshot.folder.join(&wallpaper.file).display().to_string(),
-            }),
         })
     }
 
@@ -346,7 +251,6 @@ impl Opener {
         hold(&self.folders).insert(snapshot.to_owned(), folder.to_owned());
     }
 
-    /// The folder on this computer that the Doma build of a snapshot was read from, if it was.
     /// The lock file of a release that somebody chose for a profile: the owner's own if they use this release, or what
     /// the release was made with. `None` if the build isn't a release, or if there is nobody to ask.
     fn versions(
@@ -376,6 +280,7 @@ impl Opener {
         Ok(Some(lock))
     }
 
+    /// The folder on this computer that the Doma build of a snapshot was read from, if it was.
     pub fn build_folder(&self, snapshot: &str) -> Option<String> {
         hold(&self.folders).get(snapshot).cloned()
     }
@@ -389,130 +294,50 @@ pub fn reviewed(places: &Places, name: &str) -> Result<Snapshot> {
         return Ok(snapshot);
     }
     Err(Failure::refused(format!(
-        "{name} names only the settings of \"{}\". The files that came along may have changed since you looked at them. \
-         Open {} again, and use the whole name that you get.",
-        snapshot.setup.name,
-        Origin::of(places, &snapshot).source
+        "{name} isn't the whole name of what you looked at. Open {} again, and use the name that you get.",
+        snapshot.source
     )))
 }
 
-/// Refuses if a file or folder of this computer isn't any more what the owner reviewed. `now` is the same source, just
-/// resolved again with its files along.
-pub(super) fn unchanged(places: &Places, reviewed: &Snapshot, now: &Snapshot) -> Result<()> {
-    let same_setup = reviewed.id == now.id || same_but_for_doma(reviewed, now)?;
-    if same_setup && reviewed.beside == now.beside {
-        return Ok(());
-    }
-    let source = Origin::of(places, reviewed).source;
-    let file = match same_setup {
-        true => changed_file(&reviewed.along()?, &now.along()?),
-        false => None,
-    };
-    let what = match file {
-        Some(file) => format!("{file} in {source}"),
-        None => source,
-    };
-    Err(Failure::new(
-        "changed",
-        format!("{what} has changed since you opened it. Open it again."),
-    ))
-}
-
-/// Whether two snapshots differ at most in the source of a Doma build that is in a folder here. Whoever works on that
-/// build changes it all the time, and it is no part of the profile.
-fn same_but_for_doma(one: &Snapshot, two: &Snapshot) -> Result<bool> {
-    let (mut one, mut two) = (one.manifest()?, two.manifest()?);
-    if one.build != Build::Folder || two.build != Build::Folder {
-        return Ok(false);
-    }
-    for manifest in [&mut one, &mut two] {
-        manifest
-            .files
-            .retain(|path, _| !Path::new(path).starts_with("doma-source"));
-    }
-    Ok((one.schema, one.entry, one.files) == (two.schema, two.entry, two.files))
-}
-
-/// The first of the files that came along that isn't what it was, is new, or is gone.
-fn changed_file(before: &[Along], now: &[Along]) -> Option<String> {
-    let same = |a: &Along, b: &Along| {
-        let content = || {
-            let open = |file: &Along| std::fs::File::open(&file.file);
-            let (Ok(mut a), Ok(mut b)) = (open(a), open(b)) else {
-                return false;
-            };
-            same_bytes(&mut a, &mut b).unwrap_or(false)
-        };
-        a.size == b.size && a.link == b.link && (a.link.is_some() || content())
-    };
-    let differs = |file: &&Along, others: &[Along]| {
-        let other = others.iter().find(|other| other.path == file.path);
-        !other.is_some_and(|other| same(file, other))
-    };
-    let changed = before.iter().find(|file| differs(file, now));
-    let changed = changed.or_else(|| now.iter().find(|file| differs(file, before)));
-    changed.map(|file| file.path.clone())
-}
-
-/// Whether this is the private repository of the owner, which they open on a new computer. Its own settings say where
-/// it is, and a share never has those.
-pub(super) fn is_the_owners_own(snapshot: &Snapshot) -> bool {
-    let place = |address: &str| match parse_source(address) {
-        Ok(Source::Repository { url, .. } | Source::Link { url }) => {
-            let url = url.trim_end_matches('/');
-            Some(url.strip_suffix(".git").unwrap_or(url).to_owned())
-        }
+/// The address that a snapshot was read from, if that is a repository.
+pub(super) fn repository_of(snapshot: &Snapshot) -> Option<String> {
+    match snapshot.pinned_source() {
+        Source::Repository { url, .. } => Some(url),
         _ => None,
-    };
-    let private = snapshot.setup.git.private.as_deref().and_then(place);
-    let opened = match &snapshot.source {
-        Source::Repository { url, .. } => place(url),
-        _ => None,
-    };
-    private.is_some() && private == opened
+    }
 }
 
-/// A path, repository or link. A path has to be whole, because the service isn't in the folder of whoever asks.
+/// The address of the owner's repository: on a Git host, or a folder that has one, such as on a USB drive. A path has to be whole,
+/// because the service isn't in the folder of whoever asks.
 fn parse(here: Here, argument: &str) -> Result<Source> {
-    if argument.is_empty() {
-        return Err(Failure::refused(
-            "Name a file, a folder, a repository or a link.",
-        ));
+    if argument == here.places.profile.to_string_lossy() {
+        return Ok(Source::Folder {
+            path: here.places.profile.clone(),
+            entry: None,
+        });
     }
     let source = match argument.strip_prefix("~/") {
-        Some(_) => parse_source(&here.places.at_home(argument).to_string_lossy())?,
-        None => parse_source(argument)?,
+        _ if argument.is_empty() => None,
+        Some(_) => Some(here.places.at_home(argument).to_string_lossy().into_owned()),
+        None => Some(argument.to_owned()),
     };
-    let on_disk = matches!(
-        source,
-        Source::File { .. } | Source::Folder { .. } | Source::Bundle { .. }
-    );
-    if on_disk && !argument.starts_with(['/', '~']) {
-        return Err(Failure::refused(format!(
-            "{argument} could be in any folder. Name the whole path, starting with / or ~/."
-        )));
+    match source.map(|source| parse_source(&source)).transpose()? {
+        Some(Source::Folder { path, .. }) if path.join(".git").exists() => Ok(Source::Repository {
+            url: path.to_string_lossy().into_owned(),
+            revision: None,
+            entry: None,
+        }),
+        Some(source @ (Source::Repository { .. } | Source::Link { .. })) => Ok(source),
+        _ => Err(no_repository(argument)),
     }
-    Ok(source)
 }
 
-/// A single `doma.toml` names no versions. It gets those that this computer uses with the same Doma build, so that there
-/// is something to build, and so that nothing changes that its author didn't ask for.
-fn with_versions(here: Here, snapshot: Snapshot) -> Result<Snapshot> {
-    let Build::Release { version } = snapshot.manifest()?.build else {
-        // Any other build brings its own.
-        return Ok(snapshot);
-    };
-    if snapshot.folder.join(LOCK).exists() {
-        return Ok(snapshot);
-    }
-    let (Some(lock), Some(root)) = (own_versions(here, &version), snapshot.profile_folder()) else {
-        return Ok(snapshot);
-    };
-    let parts = save_as::parts(&root, &snapshot.manifest()?.entry)?;
-    copies::make(here, &snapshot, None, |copy| {
-        save_as::copy_parts(&root, &parts, copy)?;
-        let into = copy.join(LOCK);
-        std::fs::write(&into, &lock).map_err(Failure::io(&into))
+fn no_repository(address: &str) -> Failure {
+    Failure::refused(match address {
+        "" => "Enter the address of your repository.".into(),
+        address => format!(
+            "There is no repository at {address}. Enter the address of yours, such as git@example.org:me/doma.git."
+        ),
     })
 }
 
@@ -547,26 +372,6 @@ pub(super) fn lock_in(folder: &Path) -> Result<Option<Vec<u8>>> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(Failure::io(&path)(error)),
     }
-}
-
-/// What to ask for to get a snapshot with the same build again. `None` if that is the one that the profile names. A
-/// release needs the [lock file](lock_in) of the snapshot as well.
-pub(super) fn chosen_build(snapshot: &Snapshot) -> Result<Option<String>> {
-    let build = chosen_setup(snapshot)?.build;
-    let is_release = matches!(snapshot.manifest()?.build, Build::Release { .. });
-    let is_theirs = || -> Result<bool> {
-        let theirs = snapshot.profile_folder().map(|folder| lock_in(&folder));
-        Ok(theirs.transpose()?.flatten() == lock_in(&snapshot.folder)?)
-    };
-    let same = build == snapshot.setup.build && (!is_release || is_theirs()?);
-    Ok((!same).then_some(build))
-}
-
-/// The owner's own entries without a file. Something else may have its content now, under a name that nobody wrote a rule
-/// for.
-pub(crate) fn gone(here: Here) -> Vec<String> {
-    let missing = |path: &&String| std::fs::symlink_metadata(here.places.at_home(path)).is_err();
-    here.setup.files.keys().filter(missing).cloned().collect()
 }
 
 /// `None` for any other build, and without a lock file.
@@ -668,73 +473,6 @@ pub(super) fn names(build: &str, url: &str) -> bool {
     }
 }
 
-/// The author's setup with everything that belongs to the owner of this computer: their account, language, keyboard,
-/// networks and how long things stay. Their own folders to keep are still there and the author's are added, and so are
-/// the entries for files.
-pub fn with_own_things(mine: &Setup, theirs: &Setup) -> Result<Setup> {
-    let json = |setup: &Setup| {
-        serde_json::to_value(setup)
-            .map_err(|error| Failure::failed(format!("Doma can't compare the setups: {error}.")))
-    };
-    let (own, mut result) = (json(mine)?, json(theirs)?);
-    for entry in &Schema::current().profile {
-        if entry.scope != Scope::System {
-            set(&mut result, &entry.key, get(&own, &entry.key).cloned());
-        }
-    }
-    // An account is there as a whole or not at all: without a name, it isn't one.
-    if let Some(result) = result.as_object_mut() {
-        match own.get("account") {
-            Some(account) => result.insert("account".into(), account.clone()),
-            None => result.remove("account"),
-        };
-    }
-    let mut setup: Setup = serde_json::from_value(result)
-        .map_err(|error| Failure::failed(format!("Doma can't compare the setups: {error}.")))?;
-    let mut folders = mine.keep.folders.clone();
-    for folder in &theirs.keep.folders {
-        if !folders.contains(folder) {
-            folders.push(folder.clone());
-        }
-    }
-    folders.sort();
-    setup.keep.folders = folders;
-    for (path, rule) in &mine.files {
-        setup.files.insert(path.clone(), *rule);
-    }
-    Ok(setup)
-}
-
-/// The value of a dotted key.
-pub(crate) fn get<'v>(value: &'v Value, key: &str) -> Option<&'v Value> {
-    let value = key
-        .split('.')
-        .try_fold(value, |value, key| value.get(key))?;
-    (!value.is_null()).then_some(value)
-}
-
-fn set(value: &mut Value, key: &str, new: Option<Value>) {
-    let (section, name) = key.rsplit_once('.').unwrap_or(("", key));
-    let mut table = value;
-    for part in section.split('.').filter(|part| !part.is_empty()) {
-        let Some(inner) = table.get_mut(part) else {
-            return;
-        };
-        table = inner;
-    }
-    if let Some(table) = table.as_object_mut() {
-        match new {
-            Some(new) => table.insert(name.to_owned(), new),
-            None => table.remove(name),
-        };
-    }
-}
-
-/// Whether a setting is one of the author's that **Use on This Machine** takes over as it is.
-pub(crate) fn is_the_authors(entry: &doma_profile::Entry) -> bool {
-    entry.scope == Scope::System && ![FOLDERS, FILES, "schema"].contains(&entry.key.as_str())
-}
-
 /// All computers of a profile use the same versions, so somebody else's come to all of them.
 ///
 /// GitHub hands out the commits of a fork of nixpkgs under the address of the original. Only the check of an `official`
@@ -761,10 +499,7 @@ fn other_versions(
         .collect();
     let is_known = |content: &Option<String>| content.as_ref().is_some_and(|c| known.contains(c));
     let strange = !official && there.is_some_and(|lock| !contents(&lock).iter().all(is_known));
-    let mut text = String::from(match here.computers.len() {
-        0 | 1 => "Other versions of your apps",
-        _ => "Other versions of your apps, on all your computers",
-    });
+    let mut text = String::from("Other versions of your apps");
     if strange {
         text.push_str(match unchecked {
             Some(Unchecked::NotYet) => ". Doma hasn't checked yet whether they come from NixOS",

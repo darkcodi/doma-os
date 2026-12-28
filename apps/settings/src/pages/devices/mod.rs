@@ -13,6 +13,7 @@ pub mod bluetooth_page;
 pub mod displays;
 pub mod displays_page;
 pub mod live;
+pub mod plugged;
 mod rehearsal;
 mod request;
 pub mod screens;

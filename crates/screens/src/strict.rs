@@ -28,6 +28,7 @@ pub const ACTIONS: &[&str] = &[
     "capture",
     "reload-look",
     "set-displays",
+    "leave-alone",
     "stats",
     "take-over",
     "hand-back",
@@ -57,6 +58,7 @@ impl Action {
             Action::Capture { .. } => "capture",
             Action::ReloadLook => "reload-look",
             Action::SetDisplays { .. } => "set-displays",
+            Action::LeaveAlone { .. } => "leave-alone",
             Action::Stats { .. } => "stats",
             Action::TakeOver => "take-over",
             Action::HandBack => "hand-back",
@@ -97,6 +99,7 @@ impl Action {
                 | Action::Invoke { .. }
                 | Action::ReloadLook
                 | Action::SetDisplays { .. }
+                | Action::LeaveAlone { .. }
         )
     }
 }
@@ -208,6 +211,9 @@ pub fn check_action(action: &Action) -> Result<(), String> {
             Err("Say how long to measure, such as \"for-ms\": 10000.".into())
         }
         Action::SetDisplays { displays } => check_displays(displays),
+        Action::LeaveAlone { minutes: 0 } => {
+            Err("Say for how long, such as \"minutes\": 5.".into())
+        }
         _ => Ok(()),
     }
 }
@@ -368,6 +374,7 @@ mod tests {
             Action::SetDisplays {
                 displays: vec![Display::default()],
             },
+            Action::LeaveAlone { minutes: 5 },
             Action::Stats { for_ms: 1 },
             Action::TakeOver,
             Action::HandBack,

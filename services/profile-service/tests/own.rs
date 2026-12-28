@@ -4,7 +4,7 @@ mod common;
 
 use common::{Computer, Helper, PROFILE, Prompt, Signal, error, in_time};
 use doma_bus::types::JobState;
-use doma_profile::{Activation, Change, Computers, FolderState, Shortcut};
+use doma_profile::{Activation, Change, Computers, FolderState, Shortcut, SoundChoice};
 use serde_json::json;
 use std::sync::Arc;
 use tokio::sync::Notify;
@@ -244,7 +244,37 @@ async fn a_wallpaper_that_was_only_tried_leaves_nothing_behind() {
 }
 
 #[tokio::test]
-async fn a_value_of_this_computer_stays_its_own() {
+async fn a_sound_of_ones_own_comes_into_the_profile_and_goes_with_its_last_event() {
+    let computer = Computer::with(PROFILE).await;
+    computer.write("Music/ding.wav", "a sound");
+    for event in ["sounds.question", "sounds.trash"] {
+        let change = set(event, json!("~/Music/ding.wav"));
+        computer.apply(&[change]).await.unwrap();
+    }
+    let sounds = computer.setup().await.sounds;
+    let copy = SoundChoice::File("assets/ding.wav".into());
+    assert_eq!((&sounds.question, &sounds.trash), (&copy, &copy));
+    let there = || computer.home(".config/doma/assets/ding.wav").exists();
+    computer
+        .apply(&[set("sounds.trash", json!("none"))])
+        .await
+        .unwrap();
+    assert!(there());
+    computer
+        .apply(&[set("sounds.question", json!("doma"))])
+        .await
+        .unwrap();
+    assert!(!there());
+    let (name, text) = error(
+        computer
+            .apply(&[set("sounds.start", json!("ding.mp3"))])
+            .await,
+    );
+    assert_eq!(name, "Refused", "{text}");
+}
+
+#[tokio::test]
+async fn a_change_counts_for_this_computer_alone() {
     let mut computer = Computer::empty().await;
     computer.write(
         ".config/doma/doma.toml",
@@ -279,26 +309,40 @@ async fn a_value_of_this_computer_stays_its_own() {
     assert_eq!(applied.files, ["hosts/desktop/doma.toml"]);
     assert_eq!(computer.doma_toml(), shared);
 
-    // **For all my computers** takes the own value away first. Then there is none any more, and "all" means all.
-    let here = Computers::Only(vec!["desktop".into()]);
+    // What nobody has a value for of their own is for this computer too, and the other one keeps what it has.
     computer
         .apply(&[
-            Change::Unset {
-                key: "services.printing".into(),
-                computers: here,
+            set("system.time-zone", json!("Europe/Lisbon")),
+            add_app("gimp"),
+            Change::RemoveApp {
+                app: "firefox".into(),
+                computers: Computers::All,
             },
-            set("services.printing", json!(true)),
         ])
         .await
         .unwrap();
-    assert!(computer.doma_toml().contains("printing = true"));
-    assert_eq!(profile.own().await.unwrap(), ["software.apps.blender"]);
+    let setup = computer.setup().await;
+    assert_eq!(setup.system.time_zone, "Europe/Lisbon");
+    let mut here = setup.software.apps;
+    here.sort();
+    assert_eq!(here, ["blender", "gimp"]);
+    let apps: serde_json::Value = serde_json::from_str(&profile.apps().await.unwrap()).unwrap();
+    assert_eq!(apps["firefox"], json!(["thinkpad"]));
+    assert_eq!(apps["gimp"], json!(["desktop"]));
+    assert!(!computer.doma_toml().contains("Lisbon"));
+    // A name is the same in the whole setup.
+    computer.apply(&[set("name", json!("Ours"))]).await.unwrap();
+    assert!(computer.doma_toml().contains("name = \"Ours\""));
 
     let list: Vec<doma_bus::types::Computer> =
         serde_json::from_str(&profile.computers().await.unwrap()).unwrap();
     assert_eq!(list[0].name, "desktop");
     assert!(list[0].this && !list[1].this);
-    assert_eq!(list[0].different, ["Blender is only here"]);
+    assert!(
+        list[0]
+            .different
+            .contains(&"Blender is only here".to_owned())
+    );
 }
 
 #[tokio::test]
@@ -496,6 +540,131 @@ async fn something_sensitive_asks_the_owner_when_another_program_wants_it() {
         .await
         .unwrap();
     assert_eq!(prompt.asked().len(), 2);
+}
+
+/// Whoever turns off the lock gets in when nobody is there.
+#[tokio::test]
+async fn no_other_program_turns_off_the_lock_without_a_question() {
+    let computer = Computer::with(PROFILE).await;
+    let (prompt, _bus) = Prompt::on(&computer, "no").await;
+    let set = |key: &str| Change::Set {
+        key: key.into(),
+        value: json!("never"),
+        computers: Computers::All,
+    };
+    for (key, says) in [
+        ("away.password", "Password needed never while plugged in"),
+        (
+            "away-on-battery.password",
+            "Password needed never on battery",
+        ),
+    ] {
+        assert_eq!(error(computer.apply(&[set(key)]).await).0, "Denied");
+        let asked = prompt.asked();
+        assert_eq!(asked.last().unwrap().differences[0].text, says);
+        assert_eq!(computer.doma_toml(), PROFILE);
+    }
+    // The other times let nobody in, and neither does a password that is needed earlier.
+    let earlier = Change::Set {
+        key: "away.password".into(),
+        value: json!(1),
+        computers: Computers::All,
+    };
+    assert!(computer.apply(&[earlier]).await.unwrap().changed);
+    let others = ["picture", "displays-off", "sleep"].map(|key| set(&format!("away.{key}")));
+    assert!(computer.apply(&others).await.unwrap().changed);
+    assert_eq!(prompt.asked().len(), 2);
+}
+
+/// A laptop that stays on with its lid closed gets hot in a bag.
+#[tokio::test]
+async fn no_other_program_lets_a_closed_lid_do_nothing_without_a_question() {
+    let computer = Computer::with(PROFILE).await;
+    let (prompt, _bus) = Prompt::on(&computer, "no").await;
+    let sections = [
+        ("power", " while plugged in"),
+        ("power-on-battery", " on battery"),
+    ];
+    let lid = |section: &str, does: &str| [set(&format!("{section}.lid"), json!(does))];
+    for (section, when) in sections {
+        // Whatever it did before, the question says what no longer happens.
+        for (before, says) in [
+            ("lock", "locks the computer"),
+            ("shut-down", "shuts the computer down"),
+            ("sleep", "puts the computer to sleep"),
+        ] {
+            assert!(computer.apply(&lid(section, before)).await.unwrap().changed);
+            let profile = computer.doma_toml();
+            let answer = computer.apply(&lid(section, "nothing")).await;
+            assert_eq!(error(answer).0, "Denied");
+            assert_eq!(computer.doma_toml(), profile);
+            let asked = prompt.asked();
+            let differences = &asked.last().unwrap().differences;
+            assert_eq!(differences.len(), 1);
+            let says = format!("Closing the lid no longer {says}{when}");
+            assert_eq!(differences[0].text, says);
+        }
+    }
+    assert_eq!(prompt.asked().len(), 6);
+
+    *prompt.answer.lock().unwrap() = "yes";
+    for (section, _) in sections {
+        assert!(
+            computer
+                .apply(&lid(section, "nothing"))
+                .await
+                .unwrap()
+                .changed
+        );
+    }
+    // The way back is safe, and so is what the other buttons do.
+    for (section, _) in sections {
+        assert!(
+            computer
+                .apply(&lid(section, "sleep"))
+                .await
+                .unwrap()
+                .changed
+        );
+    }
+    let button = set("power.power-button", json!("nothing"));
+    assert!(computer.apply(&[button]).await.unwrap().changed);
+    assert_eq!(prompt.asked().len(), 8);
+}
+
+/// In Power Options, the click was the answer.
+#[tokio::test]
+async fn a_window_of_doma_sets_the_lid_without_a_question() {
+    let computer = Computer::with(PROFILE).await;
+    let (prompt, _bus) = Prompt::on(&computer, "no").await;
+    // The service knows Doma's programs by their name and their folder. So this one runs again as one of them.
+    let service = std::path::Path::new(env!("CARGO_BIN_EXE_doma-profile-service"));
+    let window = service.with_file_name(format!("doma-test-window-{}", std::process::id()));
+    std::fs::hard_link(std::env::current_exe().unwrap(), &window).unwrap();
+    let ran = tokio::process::Command::new(&window)
+        .args(["--ignored", "--exact", "as_a_window_of_doma"])
+        .env("DOMA_TEST_BUS", computer.address())
+        .output();
+    let ran = in_time(ran).await;
+    std::fs::remove_file(&window).unwrap();
+    let ran = ran.unwrap();
+    assert!(
+        ran.status.success(),
+        "{}",
+        String::from_utf8_lossy(&ran.stdout)
+    );
+    assert_eq!(computer.doma_toml().matches("lid = \"nothing\"").count(), 2);
+    assert!(prompt.asked().is_empty());
+}
+
+#[tokio::test]
+#[ignore = "the test above starts it, under another name"]
+async fn as_a_window_of_doma() {
+    let bus = common::connect(&std::env::var("DOMA_TEST_BUS").unwrap()).await;
+    let profile = doma_bus::ProfileProxy::new(&bus).await.unwrap();
+    let lid = ["power.lid", "power-on-battery.lid"].map(|key| set(key, json!("nothing")));
+    let changes = serde_json::to_string(&lid).unwrap();
+    in_time(profile.apply(&changes)).await.unwrap();
 }
 
 // Folders to keep.
@@ -703,7 +872,9 @@ async fn folders_at_risk_have_files_that_would_be_gone() {
 
 #[tokio::test]
 async fn the_greeter_hears_who_signs_in() {
-    let text = format!("{PROFILE}\n[account]\nname = \"amber\"\nfull-name = \"Amber\"\n");
+    let text = format!(
+        "{PROFILE}\n[account]\nname = \"amber\"\nfull-name = \"Amber\"\npicture = \"cat\"\n"
+    );
     let computer = Computer::with(&text).await;
     let file = computer.outside("persistent/doma/greeter/greeter.json");
     let known = in_time(async {
@@ -718,7 +889,7 @@ async fn the_greeter_hears_who_signs_in() {
     .await;
     assert_eq!(
         known["users"],
-        json!([{"name": "amber", "full-name": "Amber"}])
+        json!([{"name": "amber", "full-name": "Amber", "picture": "cat"}])
     );
     assert_eq!(known["keyboard"], json!("us"));
 }
@@ -842,9 +1013,10 @@ async fn the_owner_is_asked_about_risks_on_their_other_computers() {
     assert_eq!(difference.computers, ["thinkpad"]);
     assert!(difference.text.ends_with(" on thinkpad"), "{difference:?}");
 
-    // For all of them it is one question, and a yes is enough.
+    // For both it is one question, and a yes is enough.
     *prompt.answer.lock().unwrap() = "yes";
-    computer.apply(&[run(Computers::All)]).await.unwrap();
+    let both = Computers::Only(vec!["desktop".into(), "thinkpad".into()]);
+    computer.apply(&[run(both)]).await.unwrap();
     assert_eq!(prompt.asked().len(), 2);
     assert_eq!(prompt.asked()[1].differences.len(), 1);
     // The command is known on every computer by now, so giving one its own changes nothing.
@@ -858,4 +1030,129 @@ async fn the_owner_is_asked_about_risks_on_their_other_computers() {
     };
     computer.apply(&[include]).await.unwrap();
     assert_eq!(prompt.asked().len(), 2);
+}
+
+/// A photo as Control Panel makes it, in a file that is only there until the profile has it.
+fn photo(computer: &Computer, red: u8) -> String {
+    let path = computer.home("cut.png");
+    let color = image::Rgb([red, 90, 60]);
+    image::RgbImage::from_pixel(256, 256, color)
+        .save(&path)
+        .unwrap();
+    path.to_str().unwrap().to_owned()
+}
+
+#[tokio::test]
+async fn a_photo_of_your_own_comes_and_goes() {
+    const PLACE: &str = ".config/doma/assets/account-photo.png";
+    let text = format!("{PROFILE}\n[account]\nname = \"amber\"\npicture = \"cat\"\n");
+    let computer = Computer::with(&text).await;
+    let there = || std::fs::read(computer.home(PLACE)).ok();
+    let mut listener = computer.listen().await;
+
+    let cut = photo(&computer, 200);
+    let bytes = std::fs::read(&cut).unwrap();
+    let applied = computer
+        .apply(&[set("account.picture", json!(cut))])
+        .await
+        .unwrap();
+    assert!(applied.changed);
+    assert_eq!(applied.files, ["assets/account-photo.png"]);
+    assert_eq!(listener.changed().await, ["account.picture"]);
+    assert_eq!(there(), Some(bytes));
+    // An older Doma refuses a value that it doesn't know. So nothing in the settings is different, and it goes on with the cat.
+    assert_eq!(computer.doma_toml(), text);
+    let said = computer.status().await.uncommitted;
+    let said: Vec<&str> = said.iter().map(|c| c.difference.text.as_str()).collect();
+    assert!(
+        said.contains(&"Your picture: a photo of your own"),
+        "{said:?}"
+    );
+
+    // The same drawing as before is a choice, too.
+    let cat = set("account.picture", json!("cat"));
+    let applied = computer.apply(std::slice::from_ref(&cat)).await.unwrap();
+    assert!(applied.changed && there().is_none());
+    assert_eq!(listener.changed().await, ["account.picture"]);
+    assert!(
+        !computer
+            .apply(std::slice::from_ref(&cat))
+            .await
+            .unwrap()
+            .changed
+    );
+
+    // **Get changes** puts a file there or takes it away, and so does somebody by hand. A link counts for nothing.
+    std::fs::copy(computer.home("cut.png"), computer.home(PLACE)).unwrap();
+    assert_eq!(listener.changed().await, ["account.picture"]);
+    std::fs::remove_file(computer.home(PLACE)).unwrap();
+    assert_eq!(listener.changed().await, ["account.picture"]);
+    std::os::unix::fs::symlink("/dev/zero", computer.home(PLACE)).unwrap();
+    assert!(computer.apply(&[cat]).await.unwrap().changed);
+    assert!(std::fs::symlink_metadata(computer.home(PLACE)).is_err());
+
+    // Whatever isn't such a photo stays outside, above all if it is a secret.
+    computer.write(".ssh/id_ed25519", "-----BEGIN OPENSSH PRIVATE KEY-----");
+    image::RgbImage::new(300, 200)
+        .save(computer.home("wide.png"))
+        .unwrap();
+    let film = std::fs::File::create(computer.home("film.png")).unwrap();
+    film.set_len(1 << 40).unwrap();
+    for file in [
+        "~/.ssh/id_ed25519",
+        "~/wide.png",
+        "~/gone.png",
+        "~/film.png",
+    ] {
+        let wish = set("account.picture", json!(file));
+        computer.apply(&[wish]).await.unwrap_err();
+        assert_eq!(there(), None, "{file}");
+    }
+    assert_eq!(computer.doma_toml(), text);
+}
+
+#[tokio::test]
+async fn a_photo_can_be_only_on_one_computer() {
+    let mut computer = Computer::empty().await;
+    computer.write(".config/doma/doma.toml", PROFILE);
+    for name in ["desktop", "thinkpad"] {
+        let path = format!(".config/doma/hosts/{name}/doma.toml");
+        computer.write(&path, "[account]\nname = \"amber\"\n");
+    }
+    computer.write(".local/state/doma/local.toml", "computer = \"thinkpad\"\n");
+    computer.start().await;
+    let there = |place: &str| {
+        let path = format!(".config/doma/{place}assets/account-photo.png");
+        std::fs::read(computer.home(&path)).ok()
+    };
+    let own = async || computer.proxy().await.own().await.unwrap();
+    let here = || Computers::Only(vec!["thinkpad".into()]);
+    let pick = |value: serde_json::Value, computers: Computers| Change::Set {
+        key: "account.picture".into(),
+        value,
+        computers,
+    };
+    let cut = photo(&computer, 10);
+    let one = std::fs::read(&cut).unwrap();
+    computer.apply(&[pick(json!(cut), here())]).await.unwrap();
+    assert_eq!((there(""), there("hosts/thinkpad/")), (None, Some(one)));
+    assert!(own().await.contains(&"account.picture".to_owned()));
+
+    // From now on, a click is about that one, whatever it says.
+    let cut = photo(&computer, 20);
+    let two = std::fs::read(&cut).unwrap();
+    computer
+        .apply(&[pick(json!(cut), Computers::All)])
+        .await
+        .unwrap();
+    assert_eq!((there(""), there("hosts/thinkpad/")), (None, Some(two)));
+
+    // Taking it out is about that one, too.
+    let unset = Change::Unset {
+        key: "account.picture".into(),
+        computers: Computers::All,
+    };
+    computer.apply(&[unset]).await.unwrap();
+    assert_eq!((there(""), there("hosts/thinkpad/")), (None, None));
+    assert!(!own().await.contains(&"account.picture".to_owned()));
 }

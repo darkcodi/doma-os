@@ -1,0 +1,71 @@
+# docs/DESIGN.md, "Printers": without printing, nothing says anything about printers.
+schema = 1
+title = "Printing that is turned off while a document waits leaves no sign, and works when it is on again"
+fixture = "temporary-home"
+
+[[step]]
+do = "run"
+command = ["bash", "-c", "doma-fake cups quiet"]
+
+# The taskbar looks for a print service when it starts, and after an activation.
+[[step]]
+do = "run"
+command = [
+  "bash",
+  "-c",
+  "until doma-fake cups-wish print canon 3 Boarding pass; do :; done; doma-fake cups-wish empty canon; busctl --user call os.doma.Session /os/doma/Session os.doma.Session1 Restart s taskbar",
+]
+
+[[step]]
+do = "run"
+command = ["printers"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { window = "printers", id = "printers.printer.Canon_TS5300" }
+timeout-ms = 20000
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "tray.printer" }
+until = { value = "has no paper" }
+timeout-ms = 20000
+
+# systemd takes the socket away. The profile service speaks up after every activation, and here because of a setting.
+[[step]]
+do = "run"
+command = ["bash", "-c", "rm $XDG_RUNTIME_DIR/doma-cups.sock && doma profile set night-light.on true"]
+
+[[step]]
+do = "wait"
+target = { window = "printers", id = "printers.off" }
+until = { name = "Printing is off" }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Super"
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "tray.printer" }
+until = { gone = true }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Escape"
+
+[[step]]
+do = "run"
+command = ["bash", "-c", "doma-fake cups quiet"]
+
+[[step]]
+do = "run"
+command = ["bash", "-c", "until doma-fake cups-wish well canon; do :; done; doma profile set night-light.on false"]
+
+[[expect]]
+do = "wait"
+target = { window = "printers", id = "printers.printer.Canon_TS5300" }
+timeout-ms = 20000

@@ -26,10 +26,11 @@ fn begin(items: Vec<String>, cx: &mut Cx<Msg>) -> Orders {
         let receiver = session_bus
             .clone()
             .zip(home.filter(|home| home.is_absolute()));
+        let session = session_bus.clone();
         let system = async move {
             let system = match on_a_virtual_screen {
-                true => System::pretend().await,
-                false => System::real()
+                true => System::pretend(session.as_ref()).await,
+                false => System::real(session.as_ref())
                     .await
                     .inspect_err(|e| {
                         tracing::error!("there is no system bus, so the tray is empty: {e}")

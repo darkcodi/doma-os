@@ -3,7 +3,7 @@
 use crate::machine::{self, built_in};
 use crate::model::{About, Tab};
 use crate::view::{Beside, build_line, ids, newer_lines, profile_line, trouble_line, windows};
-use doma_share::words::plain;
+use crate::words::plain;
 use doma_toolkit::*;
 
 pub fn window() -> WindowSpec {
@@ -21,7 +21,8 @@ pub fn view(about: &About, beside: &Beside, cx: &ViewCx) -> View {
         Tab::Advanced => advanced(about),
     };
     // Without the service, most of it is empty. Every tab says why.
-    let page = column([page.grow()].into_iter().chain(trouble_line(about)));
+    let trouble = trouble_line(about).map(|line| line.margins(10.0, 0.0, 0.0, 0.0));
+    let page = column([page.grow()].into_iter().chain(trouble));
     sheet(
         ids::TABS,
         at.unwrap_or_default(),
@@ -32,7 +33,6 @@ pub fn view(about: &About, beside: &Beside, cx: &ViewCx) -> View {
     .min_height(cx.look().size.open.system[1])
     .id(ids::ABOUT_WINDOW)
     .name("System Properties")
-    .accepts(&[FILES])
 }
 
 /// `about.tab.hardware`
@@ -116,15 +116,32 @@ fn name(about: &About, beside: &Beside) -> View {
     let is_new = !mine.is_empty() && !host.is_empty() && mine != host;
     let mut parts = vec![
         about_the_tab(
-            "computers",
-            "Your other computers find this one by its name. Your profile and History call it that, too.",
+            "computer",
+            "Other computers on the network find this one by its name. History calls it that, too.",
         ),
         form([
-            line("In your profile:", label("about.computer", mine.as_str())),
+            line(
+                "Computer name:",
+                row([
+                    text_field(ids::NAME, about.typed_name())
+                        .invalid(about.name_problem().is_some())
+                        .enabled(!mine.is_empty())
+                        .grow(),
+                    button(ids::RENAME, "Rename").enabled(about.can_rename()),
+                ])
+                .gap(8.0)
+                .grow(),
+            ),
             line("On the network:", label("about.host", host)),
         ])
         .label_width(Track::Is(110.0.into())),
     ];
+    parts.extend(about.name_problem().map(|problem| {
+        label("about.name-problem", plain(problem))
+            .wrapped()
+            .ink(Paint::Warn)
+            .margins(10.0, 0.0, 0.0, 0.0)
+    }));
     if is_new {
         let words = "The network gets the new name once that change is active.";
         parts.push(
@@ -133,14 +150,6 @@ fn name(about: &About, beside: &Beside) -> View {
                 .margins(10.0, 0.0, 0.0, 0.0),
         );
     }
-    parts.push(
-        row([
-            paragraph("To give it another name, or to see all of your computers:").grow(),
-            button(ids::RENAME, "Change…"),
-        ])
-        .gap(16.0)
-        .margins(20.0, 0.0, 0.0, 0.0),
-    );
     column(parts)
 }
 
@@ -205,26 +214,41 @@ fn updates(about: &About, cx: &ViewCx) -> View {
 }
 
 fn advanced(about: &About) -> View {
+    let recovery = "For an earlier version, press Space while Starting Doma shows. The recovery key opens your \
+                    passwords if this computer is lost.";
+    let problems = "What the system, Doma and your apps have written down.";
     column([
-        group(
-            "about.system-profile",
-            "System profile",
+        leads_to(
+            ("about.profile-group", "Your profile", "history"),
             [
-                paragraph("Everything you have set up is in your profile. This version of it is running:"),
-                profile_line(about).margins(4.0, 0.0, 0.0, 0.0),
-                paragraph("You can look at the desktop of somebody else and try it in a window, before you decide anything.")
-                    .margins(12.0, 0.0, 0.0, 0.0),
-                buttons([button(ids::OPEN, "Open someone’s desktop…")]).margins(8.0, 0.0, 0.0, 0.0),
+                paragraph("This version of your profile is running:"),
+                profile_line(about),
             ],
+            button(ids::HISTORY, "History…"),
         ),
-        group(
-            "about.share-group",
-            "Share",
-            [
-                paragraph("Hand your setup to somebody else: as a repository, as a file or as an image that starts a computer."),
-                buttons([button(ids::SHARE, "Share…")]).margins(8.0, 0.0, 0.0, 0.0),
-            ],
+        leads_to(
+            ("about.recovery-group", "Startup and Recovery", "key"),
+            [paragraph(recovery)],
+            button(ids::RECOVERY_KEY, "Recovery key…"),
         )
-        .margins(18.0, 0.0, 0.0, 0.0),
+        .margins(15.0, 0.0, 0.0, 0.0),
+        leads_to(
+            ("about.problems-group", "Problems", "events"),
+            [paragraph(problems)],
+            button(ids::EVENTS, "Event Viewer…"),
+        )
+        .margins(15.0, 0.0, 0.0, 0.0),
     ])
+}
+
+/// A group with a picture, some words, and the button to the window that has the rest.
+fn leads_to<const N: usize>(
+    (id, title, picture): (&str, &str, &str),
+    words: [View; N],
+    more: View,
+) -> View {
+    let more = buttons([more]).margins(5.0, 0.0, 0.0, 0.0);
+    let words = column(words.into_iter().chain([more])).grow();
+    let picture = icon(picture, 32.0).align_self(Align::Start).rigid();
+    group(id, title, [row([picture, words]).gap(12.0)])
 }

@@ -82,6 +82,8 @@ struct Record {
 struct Work {
     requests: usize,
     preparing: usize,
+    /// Those that change this computer or get ready for it. They don't get on while it sleeps.
+    changing: usize,
     clearing: bool,
 }
 
@@ -104,14 +106,22 @@ pub struct Helper {
 struct Counted<'a> {
     work: &'a watch::Sender<Work>,
     preparing: bool,
+    changing: bool,
 }
 
 impl Counted<'_> {
     /// From here on, clearing away waits for this request. Only for callers who may ask: anyone else could keep the
     /// space from ever being freed.
     fn prepares(&mut self) {
+        self.changes();
         self.preparing = true;
         self.work.send_modify(|work| work.preparing += 1);
+    }
+
+    /// From here on, the computer stays awake for this request, see [`Helper::stay_awake`]. Only for callers who may ask, too.
+    fn changes(&mut self) {
+        self.changing = true;
+        self.work.send_modify(|work| work.changing += 1);
     }
 }
 
@@ -120,6 +130,7 @@ impl Drop for Counted<'_> {
         self.work.send_modify(|work| {
             work.requests -= 1;
             work.preparing -= usize::from(self.preparing);
+            work.changing -= usize::from(self.changing);
         });
     }
 }
@@ -153,6 +164,21 @@ impl Helper {
         Counted {
             work: &self.work,
             preparing: false,
+            changing: false,
+        }
+    }
+
+    /// Keeps the computer from falling asleep by itself in the middle of a change, which would break off a download. Whoever closes the
+    /// lid or chooses **Sleep** still gets it: that is what logind takes `idle` for, and the session goes by it. Never ends.
+    pub async fn stay_awake(&self, bus: &zbus::Connection) {
+        let mut work = self.work.subscribe();
+        while work.wait_for(|work| work.changing > 0).await.is_ok() {
+            // It counts for as long as this is open.
+            let held = hold_awake(bus).await;
+            if let Err(error) = &held {
+                tracing::warn!("The computer may fall asleep before this is done: {error}");
+            }
+            let _ = work.wait_for(|work| work.changing == 0).await;
         }
     }
 
@@ -613,6 +639,19 @@ fn remove_folder(folder: &Path) -> Result<()> {
         .map_err(|error| Error::io(folder, error))
 }
 
+async fn hold_awake(bus: &zbus::Connection) -> zbus::Result<zbus::OwnedFd> {
+    let answer = bus
+        .call_method(
+            Some("org.freedesktop.login1"),
+            "/org/freedesktop/login1",
+            Some("org.freedesktop.login1.Manager"),
+            "Inhibit",
+            &("idle", "Doma", "The system is being changed.", "block"),
+        )
+        .await?;
+    answer.body().deserialize()
+}
+
 /// What is served on the bus.
 pub struct Interface {
     pub helper: Arc<Helper>,
@@ -647,6 +686,30 @@ impl Interface {
             None => None,
         };
         Ok(self.helper.check(user)?)
+    }
+
+    /// Whether Doma's profile service asks. It has asked the owner, if a program from outside wanted this. Any other program of the
+    /// owner could go past that question here.
+    async fn speaks_for_the_owner(
+        &self,
+        header: &Header<'_>,
+        connection: &zbus::Connection,
+    ) -> std::result::Result<(), doma_bus::Error> {
+        let Some(sender) = header.sender() else {
+            return Err(Error::denied("The caller has no name.").into());
+        };
+        let known = zbus::fdo::DBusProxy::new(connection)
+            .await?
+            .get_connection_credentials(sender.to_owned().into())
+            .await
+            .ok();
+        let user = known.as_ref().and_then(|known| known.unix_user_id());
+        let process = known.as_ref().and_then(|known| known.process_id());
+        Ok(crate::services::may_ask(
+            &self.helper.places,
+            user,
+            process,
+        )?)
     }
 
     async fn prepare_from(
@@ -741,8 +804,9 @@ impl Interface {
         prepared: String,
         when: String,
     ) -> std::result::Result<(), doma_bus::Error> {
-        let _counted = self.helper.count();
+        let mut counted = self.helper.count();
         self.check(&header, connection).await?;
+        counted.changes();
         Ok(self.helper.switch(&prepared, &when).await?)
     }
 
@@ -763,8 +827,9 @@ impl Interface {
         generation: u64,
         when: String,
     ) -> std::result::Result<(), doma_bus::Error> {
-        let _counted = self.helper.count();
+        let mut counted = self.helper.count();
         self.check(&header, connection).await?;
+        counted.changes();
         Ok(self.helper.go_to(generation, &when).await?)
     }
 
@@ -800,6 +865,19 @@ impl Interface {
         let _counted = self.helper.count();
         self.check(&header, connection).await?;
         Ok(self.helper.tidy(days).await?)
+    }
+
+    async fn service(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] connection: &zbus::Connection,
+        name: String,
+        act: String,
+    ) -> std::result::Result<(), doma_bus::Error> {
+        let _counted = self.helper.count();
+        self.check(&header, connection).await?;
+        self.speaks_for_the_owner(&header, connection).await?;
+        Ok(crate::services::act(connection, &name, &act).await?)
     }
 
     #[zbus(signal)]

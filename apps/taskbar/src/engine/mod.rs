@@ -5,6 +5,7 @@
 
 mod clock;
 pub mod desktop;
+pub mod printing;
 pub mod received;
 mod services;
 mod system;
@@ -113,11 +114,18 @@ pub async fn run(setup: Setup, mut orders: mpsc::UnboundedReceiver<Sent>, tell: 
             }
         });
     }
+    let look_for_printers = Arc::new(tokio::sync::Notify::new());
+    tasks.spawn(printing::follow(
+        session_bus.clone(),
+        look_for_printers.clone(),
+        tell.clone(),
+    ));
     let hands = Arc::new(Hands {
         session_bus,
         system: known,
         places,
         to_items,
+        look_for_printers,
         catalog: tokio::sync::Mutex::default(),
         tell: tell.clone(),
     });
@@ -146,6 +154,8 @@ struct Hands {
     system: Arc<OnceCell<System>>,
     places: Arc<Places>,
     to_items: mpsc::UnboundedSender<sni::Request>,
+    /// Printing may have been turned on.
+    look_for_printers: Arc<tokio::sync::Notify>,
     /// What was told last, and what the disk said then. Held by whoever reads.
     catalog: tokio::sync::Mutex<(AsOf, Option<Catalog>)>,
     tell: Tell,
@@ -209,9 +219,14 @@ impl Hands {
         let done = |()| Reply::Done;
         match order {
             // See `desktop::line`: the window has the connection to the compositor.
-            Order::Window(..) | Order::WindowMenu(_) | Order::ToggleDesktop | Order::Copy(_) => {
-                Err(refusal("The compositor isn't there."))
-            }
+            Order::Window(..)
+            | Order::WindowMenu(_)
+            | Order::Layout(_)
+            | Order::ToggleDesktop
+            | Order::Project(..)
+            | Order::KeepDisplays
+            | Order::DropDisplays
+            | Order::Copy(_) => Err(refusal("The compositor isn't there.")),
             Order::Open { app, files } => services::open(self.bus()?, &app, &files).await.map(done),
             Order::Ssh(target) => {
                 let (app, words) = doma_platform::tailscale::ssh(&target);
@@ -221,6 +236,12 @@ impl Hands {
                     .map_err(|_| refusal("If there is none on this computer, Software has some."))
             }
             Order::Lock => services::lock(self.bus()?).await.map(done),
+            Order::Sleep => services::leave(self.bus()?, "sleep").await.map(done),
+            Order::Warn { title, text } => {
+                let id = services::warn(self.bus()?, &title, &text).await?;
+                Ok(Reply::Warned(id))
+            }
+            Order::TakeBack(id) => services::take_back(self.bus()?, id).await.map(done),
             Order::End(pid) => services::end(self.bus()?, pid).await.map(done),
             Order::AtRisk => services::at_risk(self.bus()?).await.map(Reply::AtRisk),
             Order::Keep(folders) => {
@@ -247,9 +268,11 @@ impl Hands {
             }
             Order::Apply(changes) => services::apply(self.bus()?, &changes).await.map(done),
             Order::KeepVersion => services::keep_version(self.bus()?).await.map(done),
+            Order::System(Wish::Print(act)) => printing::act(&act).await.map(done),
             Order::System(wish) => self.system()?.make(wish).await.map(done),
             Order::LookForNetworks => self.system()?.look().await.map(done),
             Order::ReadApps => {
+                self.look_for_printers.notify_one();
                 self.read_apps(Read::Anyway).await;
                 Ok(Reply::Done)
             }

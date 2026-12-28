@@ -1,15 +1,12 @@
-# The offline image of the desktop in `drive`, with one file that is in the profile, and an encrypted one that is added.
+# The offline image of the desktop in `drive`, with one file for the home folder in the profile.
 {
   inputs,
   pkgs,
   desktop,
-  # Opens the file that goes along.
-  passphrase,
 }:
 import ../../iso/from-source.nix {
   inherit inputs pkgs desktop;
   folder = ./drive;
-  place = "nix/tests/lib/drive";
   through = "nix/tests/lib/build-for-a-drive";
   modules = [
     (import ./watched.nix { inherit desktop; })
@@ -23,11 +20,4 @@ import ../../iso/from-source.nix {
       }
     )
   ];
-  home = ''
-    mkdir $HOME/Documents
-    echo "save often" > $HOME/Documents/tips.txt
-    echo "a letter only for me" > $HOME/Documents/private.txt
-    echo ${pkgs.lib.escapeShellArg passphrase} > passphrase
-  '';
-  words = "--extra $HOME/Documents/private.txt --passphrase $PWD/passphrase";
 }

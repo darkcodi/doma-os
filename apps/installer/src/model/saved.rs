@@ -10,6 +10,8 @@ use serde_json::Value;
 pub struct Saved {
     pub page: Page,
     pub source: Source,
+    /// The keyboard layout that was chosen, as a profile writes it.
+    pub layout: Option<String>,
     pub address: String,
     pub version: Option<String>,
     pub known: Option<String>,
@@ -19,7 +21,6 @@ pub struct Saved {
     pub full_name: String,
     pub login: Option<String>,
     pub unencrypted: bool,
-    pub files_left_out: bool,
     pub not_pushed: bool,
     /// The disk that isn't what it was any more.
     pub erased: Option<String>,
@@ -39,6 +40,7 @@ impl Saved {
         Saved {
             page: field(value, "page"),
             source: field(value, "source"),
+            layout: field(value, "layout"),
             address: field(value, "address"),
             version: field(value, "version"),
             known: field(value, "known"),
@@ -47,7 +49,6 @@ impl Saved {
             full_name: field(value, "full-name"),
             login: field(value, "login"),
             unencrypted: field(value, "unencrypted"),
-            files_left_out: field(value, "files-left-out"),
             not_pushed: field(value, "not-pushed"),
             erased: field(value, "erased"),
             working: field(value, "working"),
@@ -68,6 +69,7 @@ impl Model {
         Saved {
             page: self.came_from.unwrap_or(self.page),
             source: self.source,
+            layout: self.layout.as_ref().map(ToString::to_string),
             address: self.address.clone(),
             version: self.version.clone(),
             known: self.known.clone(),
@@ -76,7 +78,6 @@ impl Model {
             full_name: self.full_name.clone(),
             login: typed(&self.login),
             unencrypted: self.unencrypted,
-            files_left_out: self.files_left_out,
             not_pushed: self.not_pushed,
             erased: self.erased.clone(),
             working: self.work.as_ref().is_some_and(Work::is_running),
@@ -87,6 +88,8 @@ impl Model {
     /// needs none of it.
     pub(super) fn restore(&mut self, saved: Saved) {
         self.source = saved.source;
+        let layout = saved.layout.as_deref().map(doma_layouts::Layout::read_all);
+        self.layout = layout.and_then(|all| all.into_iter().next());
         self.address = saved.address;
         self.version = saved.version;
         self.known = saved.known;
@@ -105,7 +108,6 @@ impl Model {
             }
         }
         self.unencrypted = saved.unencrypted;
-        self.files_left_out = saved.files_left_out;
         self.not_pushed = saved.not_pushed;
         self.erased = saved.erased;
         // Passwords have to be typed again, and lists have to be read again.

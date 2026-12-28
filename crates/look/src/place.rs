@@ -18,6 +18,8 @@ mod embedded {
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct LookPlace {
     folder: Option<PathBuf>,
+    /// The folder belongs to the build of this program, so the drawings in it are the ones that are compiled in.
+    is_own: bool,
 }
 
 /// A font file, on the disk or in the program.
@@ -38,25 +40,28 @@ impl LookPlace {
         let named = env::var_os("DOMA_LOOK")
             .filter(|f| !f.is_empty())
             .map(PathBuf::from);
+        let is_there = |folder: &PathBuf| folder.join("look.toml").is_file();
+        let beside = beside.filter(is_there);
+        // While somebody works on the look, the files count.
+        let is_own = named.is_none() && beside.is_some() && !cfg!(debug_assertions);
         // A folder somebody named counts even if it is broken, so that the mistake shows.
-        let folder = named.or_else(|| {
-            [beside, source]
-                .into_iter()
-                .flatten()
-                .find(|f| f.join("look.toml").is_file())
-        });
-        LookPlace { folder }
+        let folder = named.or(beside).or_else(|| source.filter(is_there));
+        LookPlace { folder, is_own }
     }
 
     pub fn folder(folder: impl Into<PathBuf>) -> LookPlace {
         LookPlace {
             folder: Some(folder.into()),
+            is_own: false,
         }
     }
 
     /// Only what is compiled in, whatever is on the disk.
     pub const fn built_in() -> LookPlace {
-        LookPlace { folder: None }
+        LookPlace {
+            folder: None,
+            is_own: false,
+        }
     }
 
     pub fn path(&self) -> Option<&Path> {
@@ -118,16 +123,23 @@ impl LookPlace {
         crate::draw::fill(&self.svg(&format!("wallpapers/{name}"))?, width, height)
     }
 
-    /// The text of a drawing, such as `icons/home`.
+    /// The text of a drawing, such as `icons/home`. From the program itself if it is the same there: a click on Start needs dozens,
+    /// and a drive that has much to do takes its time for each.
     pub(crate) fn svg(&self, name: &str) -> Option<std::borrow::Cow<'static, str>> {
-        let from_folder =
-            || fs::read_to_string(self.folder.as_ref()?.join(format!("{name}.svg"))).ok();
-        from_folder().map(Into::into).or_else(|| {
+        let compiled_in = || {
             let place = embedded::DRAWINGS
                 .binary_search_by_key(&name, |(n, _)| n)
                 .ok()?;
             Some(embedded::DRAWINGS[place].1.into())
-        })
+        };
+        let from_folder = || {
+            let text = fs::read_to_string(self.folder.as_ref()?.join(format!("{name}.svg")));
+            Some(text.ok()?.into())
+        };
+        match self.is_own {
+            true => compiled_in().or_else(from_folder),
+            false => from_folder().or_else(compiled_in),
+        }
     }
 }
 
@@ -145,4 +157,26 @@ pub(crate) fn names_in(folder: &'static str) -> impl Iterator<Item = &'static st
 /// The names of all glyphs.
 pub fn glyph_names() -> impl Iterator<Item = &'static str> {
     names_in("glyphs")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_program_reads_no_drawings_from_its_own_build() {
+        let folder = tempfile::tempdir().unwrap();
+        fs::create_dir(folder.path().join("glyphs")).unwrap();
+        for name in ["glyphs/check", "glyphs/only-there"] {
+            fs::write(folder.path().join(format!("{name}.svg")), "from the folder").unwrap();
+        }
+        let of = |is_own, name| {
+            let folder = Some(folder.path().into());
+            LookPlace { folder, is_own }.svg(name).unwrap()
+        };
+        assert_eq!(of(false, "glyphs/check"), "from the folder");
+        assert_ne!(of(true, "glyphs/check"), "from the folder");
+        // One that only the folder has is still found.
+        assert_eq!(of(true, "glyphs/only-there"), "from the folder");
+    }
 }

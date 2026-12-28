@@ -1,5 +1,5 @@
-//! What the session needs from the profile: shortcuts, what to start at sign-in, the keyboard, displays, the night light
-//! and the clock.
+//! What the session needs from the profile: shortcuts, what to start at sign-in, the keyboard, displays, the night light,
+//! power and the clock.
 //!
 //! Only these are read, and anything else is ignored. So a session manager goes on working with the profile service of a
 //! version that knows more settings.
@@ -8,6 +8,7 @@ use crate::clock::Clock;
 use crate::names;
 use crate::night::NightLight;
 use anyhow::{Context, Result};
+use doma_profile::{Percent, Pointing, PowerAction, PowerMode};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -28,14 +29,16 @@ pub enum Action {
 /// Control Panel lists the same ones, except for the keys that have a picture on them of what they do, and has names for those
 /// (`pages/shortcuts/pictures.rs`). The compositor has a few more, see its `seat/shortcuts.rs`.
 ///
-/// What belongs to an app isn't here: back, reload, copy, zoom and so on go to the one that has the keyboard. The keys for
-/// sleep aren't either, because logind acts on them by itself. It would act on the power button as well, but the session holds
-/// that.
+/// What belongs to an app isn't here: back, reload, copy, zoom and so on go to the one that has the keyboard. logind acts on the
+/// power button and on the key with the moon by itself. The session holds the first one, and the second one if it should do something
+/// else than sleep.
 const BUILT_IN: &[(&str, &str)] = &[
     ("Super+Q", "close-window"),
     ("Super+L", "lock"),
     ("Print", "screenshot"),
+    ("Super+P", "project"),
     ("XF86PowerOff", "power-button"),
+    ("XF86Sleep", "moon-key"),
     // The compositor lets it through to nobody else, like the one for Task Manager below.
     ("Ctrl+Alt+Delete", "ctrl-alt-del"),
     ("XF86AudioRaiseVolume", "volume-up"),
@@ -68,7 +71,7 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("XF86SelectiveScreenshot", "screenshot"),
     ("XF86Close", "close-window"),
     ("XF86NotificationCenter", "notifications"),
-    ("XF86Display", "settings/displays"),
+    ("XF86Display", "project"),
     ("XF86DisplayToggle", "settings/displays"),
     ("XF86Keyboard", "settings/shortcuts"),
     ("XF86WWW", "browser"),
@@ -82,6 +85,7 @@ const BUILT_IN: &[(&str, &str)] = &[
 /// The apps of Doma that open with a key, if the owner has nothing else on it.
 const OPENS: &[(&str, &str)] = &[
     ("Super+E", "explorer"),
+    ("Super+T", "terminal"),
     // The properties of this computer.
     ("Super+Pause", "about"),
     // The compositor lets it through to nobody else, see its `seat/keyboard.rs`: it has to work when an app is stuck.
@@ -109,7 +113,7 @@ fn renamed(action: Action) -> Option<Action> {
     Some(new)
 }
 
-/// Whether this is about the computer itself. The taskbar does it, because it knows the sound and the screen. A lock screen
+/// Whether this is about the computer itself. The taskbar does it, because it knows the sound and the displays. A lock screen
 /// doesn't stand in the way: nobody types a password on a screen that is too dark to see.
 pub fn is_for_the_computer(action: &str) -> bool {
     matches!(
@@ -131,11 +135,122 @@ pub fn is_for_the_computer(action: &str) -> bool {
     )
 }
 
+/// Whether something is held while the keys of a shortcut are pressed, so that it can be let go again: `Super+P`, and not the key
+/// with the projector.
+pub fn is_held(keys: &str) -> bool {
+    ["Super+", "Ctrl+", "Alt+", "Shift+"]
+        .iter()
+        .any(|held| keys.contains(held))
+}
+
 /// Whether this also works behind the lock screen: it opens nothing and shows nothing private.
 pub fn is_harmless(action: &str) -> bool {
     is_for_the_computer(action)
         || action.starts_with("touchpad")
         || crate::media::order(action).is_some()
+}
+
+/// After how many seconds without a touch each thing happens. `None`: never.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct Away {
+    pub picture: Option<u32>,
+    pub password: Option<u32>,
+    pub displays_off: Option<u32>,
+    pub sleep: Option<u32>,
+    /// The owner has turned the password off: it says `never`. `false` if it says nothing at all, or nothing that can be read.
+    pub never_password: bool,
+}
+
+impl Away {
+    /// Reads a section such as `away`, which has minutes or `never`.
+    fn parse(section: &serde_json::Value) -> Away {
+        let seconds = |key: &str| {
+            let minutes: u32 = section.get(key)?.as_u64()?.try_into().ok()?;
+            minutes.checked_mul(60).filter(|seconds| *seconds > 0)
+        };
+        Away {
+            picture: seconds("picture"),
+            password: seconds("password"),
+            displays_off: seconds("displays-off"),
+            sleep: seconds("sleep"),
+            never_password: section.get("password").is_some_and(|when| when == "never"),
+        }
+    }
+}
+
+/// Reads the section `sounds`, key by key: a newer version may know more events, or something else than a file.
+fn sounds(section: &serde_json::Value) -> doma_profile::Sounds {
+    let mut sounds = serde_json::json!(doma_profile::Sounds::default());
+    for (key, value) in section.as_object().into_iter().flatten() {
+        let one = serde_json::json!({ key: value });
+        if serde_json::from_value::<doma_profile::Sounds>(one).is_ok() {
+            sounds[key] = value.clone();
+        }
+    }
+    serde_json::from_value(sounds).unwrap_or_default()
+}
+
+/// What the lid and the keys do, what an empty battery leads to, and how fast the computer is.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct Power {
+    pub lid: PowerAction,
+    pub lid_on_battery: PowerAction,
+    pub mode: PowerMode,
+    pub mode_on_battery: PowerMode,
+    pub power_button: PowerAction,
+    pub moon_key: PowerAction,
+    pub low_battery: Percent,
+    pub when_low: PowerAction,
+    pub nearly_empty: Percent,
+    pub when_nearly_empty: PowerAction,
+    pub stop_charging_at_80: bool,
+    /// A darker display on battery.
+    pub darker: bool,
+}
+
+impl Default for Power {
+    fn default() -> Power {
+        Power::parse(&serde_json::Value::Null, &serde_json::Value::Null)
+    }
+}
+
+impl Power {
+    /// Reads the sections `power` and `power-on-battery`. What is missing or can't be read is as in a new profile.
+    fn parse(power: &serde_json::Value, on_battery: &serde_json::Value) -> Power {
+        fn read<T: serde::de::DeserializeOwned>(
+            section: &serde_json::Value,
+            key: &str,
+            usual: T,
+        ) -> T {
+            let value = section.get(key).cloned();
+            value
+                .and_then(|value| serde_json::from_value(value).ok())
+                .unwrap_or(usual)
+        }
+        let usual = doma_profile::Power::default();
+        let usual_on_battery = doma_profile::PowerOnBattery::default();
+        // Nobody sees a question behind a closed lid.
+        let lid = |section, usual| match read(section, "lid", usual) {
+            PowerAction::Ask => usual,
+            action => action,
+        };
+        Power {
+            lid: lid(power, usual.lid),
+            lid_on_battery: lid(on_battery, usual_on_battery.lid),
+            mode: read(power, "mode", usual.mode),
+            mode_on_battery: read(on_battery, "mode", usual_on_battery.mode),
+            power_button: read(power, "power-button", usual.power_button),
+            moon_key: read(power, "moon-key", usual.moon_key),
+            low_battery: read(power, "low-battery", usual.low_battery),
+            when_low: read(power, "when-low", usual.when_low),
+            nearly_empty: read(power, "nearly-empty", usual.nearly_empty),
+            when_nearly_empty: read(power, "when-nearly-empty", usual.when_nearly_empty),
+            stop_charging_at_80: read(power, "stop-charging-at-80", usual.stop_charging_at_80),
+            darker: read(on_battery, "darker", usual_on_battery.darker),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -148,12 +263,22 @@ pub struct Setup {
     pub keyboard: Option<Keyboard>,
     /// `None` while it is off.
     pub night_light: Option<NightLight>,
+    /// Without a profile nothing happens by itself. Nobody has a password yet while Doma is being installed.
+    pub away: Away,
+    pub away_on_battery: Away,
+    /// `None` without a profile, for the same reason.
+    pub power: Option<Power>,
     pub clock: Clock,
+    /// Mice, touchpads and TrackPoints. `None` if nobody has said anything about them.
+    pub pointing: Option<Pointing>,
+    pub sounds: doma_profile::Sounds,
     /// Kinds of files and the ID of the app that opens them.
     pub open_with: BTreeMap<String, String>,
     /// The displays of this computer, as the profile service gives them. They aren't part of the setup itself, so `None` says
     /// that nobody has asked for them.
     pub displays: Option<Vec<serde_json::Value>>,
+    /// What shows on several of them, in the same way.
+    pub projection: Option<BTreeMap<String, serde_json::Value>>,
 }
 
 impl Default for Setup {
@@ -185,9 +310,15 @@ impl Setup {
             startup: startup.into_iter().filter_map(renamed).collect(),
             keyboard: None,
             night_light: None,
+            away: Away::default(),
+            away_on_battery: Away::default(),
+            power: None,
             clock: Clock::default(),
+            pointing: None,
+            sounds: doma_profile::Sounds::default(),
             open_with: BTreeMap::new(),
             displays: None,
+            projection: None,
         }
     }
 
@@ -237,12 +368,41 @@ impl Setup {
         };
         let keyboard = setup.get("system").and_then(|system| {
             let layouts = system.get("keyboard")?.as_str()?;
-            Keyboard::parse(layouts)
+            let keys = setup.get("keyboard").cloned();
+            Some(Keyboard {
+                keys,
+                ..Keyboard::parse(layouts)?
+            })
         });
+        // With no screen saver at all, nothing covers the displays before the password is needed.
+        let no_picture = setup
+            .get("screen-saver")
+            .and_then(|saver| saver.get("shows"))
+            .is_some_and(|shows| shows == "none");
+        let away = |key: &str| {
+            let away = setup.get(key).map(Away::parse).unwrap_or_default();
+            let picture = away.picture.filter(|_| !no_picture);
+            Away { picture, ..away }
+        };
         Ok(Setup {
             keyboard,
             night_light: setup.get("night-light").and_then(NightLight::parse),
+            away: away("away"),
+            away_on_battery: away("away-on-battery"),
+            power: setup.get("power").map(|power| {
+                let on_battery = setup.get("power-on-battery");
+                Power::parse(power, on_battery.unwrap_or(&serde_json::Value::Null))
+            }),
             clock: setup.get("system").map(Clock::parse).unwrap_or_default(),
+            pointing: setup.contains_key("mouse").then(|| {
+                let section = |name: &str| setup.get(name).unwrap_or(&serde_json::Value::Null);
+                Pointing::of(
+                    &known(section("mouse")),
+                    &known(section("touchpad")),
+                    &known(section("trackpoint")),
+                )
+            }),
+            sounds: setup.get("sounds").map(sounds).unwrap_or_default(),
             open_with: setup
                 .get("open-with")
                 .and_then(|value| serde_json::from_value(value.clone()).ok())
@@ -263,12 +423,32 @@ impl Setup {
     }
 }
 
+/// Reads a section of the setup key by key. What is missing, or what only a newer version knows, is as in a new profile.
+fn known<T: Default + Serialize + serde::de::DeserializeOwned>(section: &serde_json::Value) -> T {
+    let usual = serde_json::to_value(T::default()).unwrap_or_default();
+    let keys = usual.as_object().into_iter().flat_map(|usual| usual.keys());
+    let read = keys.fold(usual.clone(), |read, key| {
+        let mut with = read.clone();
+        if let Some(value) = section.get(key) {
+            with[key] = value.clone();
+        }
+        match serde_json::from_value::<T>(with.clone()) {
+            Ok(_) => with,
+            Err(_) => read,
+        }
+    });
+    serde_json::from_value(read).unwrap_or_default()
+}
+
 /// Keyboard layouts the way the compositor takes them: a list, and a list of variants of the same length.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
 pub struct Keyboard {
     pub layouts: String,
     pub variants: String,
+    /// How the keys behave, as the setup has it. Only the compositor has to understand it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub keys: Option<serde_json::Value>,
 }
 
 impl Default for Keyboard {
@@ -276,6 +456,7 @@ impl Default for Keyboard {
         Keyboard {
             layouts: "us".into(),
             variants: String::new(),
+            keys: None,
         }
     }
 }
@@ -283,24 +464,32 @@ impl Default for Keyboard {
 impl Keyboard {
     /// The one that the running system was built with.
     pub fn of_system(system: &Path) -> Keyboard {
-        Self::from_file(&system.join("doma/setup.json"), &["system", "keyboard"])
+        Self::from_file(
+            &system.join("doma/setup.json"),
+            "/system/keyboard",
+            "/keyboard",
+        )
+        .unwrap_or_default()
     }
 
-    /// The one for signing in. The profile service writes it down for the greeter, which can't read a profile.
-    pub fn of_greeter(persistent: &Path) -> Keyboard {
-        Self::from_file(&persistent.join("doma/greeter/greeter.json"), &["keyboard"])
+    /// The one for signing in. The profile service writes it down for the greeter, which can't read a profile. Before the first
+    /// sign-in nobody has done that, and the installer has asked for a password with the layout of the system.
+    pub fn of_greeter(persistent: &Path, system: &Path) -> Keyboard {
+        Self::from_file(
+            &persistent.join("doma/greeter/greeter.json"),
+            "/keyboard",
+            "/keys",
+        )
+        .unwrap_or_else(|| Self::of_system(system))
     }
 
-    fn from_file(path: &Path, keys: &[&str]) -> Keyboard {
-        let read = || -> Option<Keyboard> {
-            let text = std::fs::read_to_string(path).ok()?;
-            let mut value = &serde_json::from_str::<serde_json::Value>(&text).ok()?;
-            for key in keys {
-                value = value.get(key)?;
-            }
-            Keyboard::parse(value.as_str()?)
-        };
-        read().unwrap_or_default()
+    /// Where the layouts and the behavior of the keys are in a file.
+    fn from_file(path: &Path, layouts: &str, keys: &str) -> Option<Keyboard> {
+        let text = std::fs::read_to_string(path).ok()?;
+        let file = serde_json::from_str::<serde_json::Value>(&text).ok()?;
+        let keyboard = Keyboard::parse(file.pointer(layouts)?.as_str()?)?;
+        let keys = file.pointer(keys).cloned();
+        Some(Keyboard { keys, ..keyboard })
     }
 
     /// Reads `us(intl),de`, the way the profile writes it. Anything unusual could keep the keyboard from working at all, so
@@ -330,6 +519,7 @@ impl Keyboard {
         Some(Keyboard {
             layouts: layouts.join(","),
             variants,
+            keys: None,
         })
     }
 }
@@ -364,6 +554,51 @@ mod tests {
         );
         assert_eq!(Setup::parse("{}").unwrap(), Setup::default());
         assert!(Setup::parse("[]").is_err());
+    }
+
+    #[test]
+    fn a_password_is_only_off_if_the_profile_says_so() {
+        let away = |json: &str| Setup::parse(json).unwrap().away;
+        assert!(away(r#"{"away":{"picture":5,"password":"never"}}"#).never_password);
+        for other in [
+            "{}",
+            r#"{"away":{}}"#,
+            r#"{"away":{"password":0}}"#,
+            r#"{"away":{"password":[]}}"#,
+        ] {
+            assert!(!away(other).never_password, "{other}");
+        }
+        let nothing_shows =
+            away(r#"{"away":{"picture":5,"password":10},"screen-saver":{"shows":"none"}}"#);
+        assert_eq!(
+            (nothing_shows.picture, nothing_shows.password),
+            (None, Some(600))
+        );
+    }
+
+    #[test]
+    fn what_a_newer_profile_says_about_power_doesnt_spoil_the_rest() {
+        assert_eq!(Setup::parse("{}").unwrap().power, None);
+        let power = |json: &str| Setup::parse(json).unwrap().power.unwrap();
+        assert_eq!(power(r#"{"power":{}}"#), Power::default());
+        let read = power(
+            r#"{"power":{"lid":"nothing","moon-key":"dance","low-battery":"never","nearly-empty":7,"new":1},
+                "power-on-battery":{"lid":"ask","mode":"performance","darker":false}}"#,
+        );
+        assert_eq!(
+            (read.lid, read.lid_on_battery),
+            (PowerAction::Nothing, PowerAction::Sleep)
+        );
+        assert_eq!(read.moon_key, PowerAction::Sleep);
+        assert_eq!(
+            (read.low_battery, read.nearly_empty),
+            (Percent::Never, Percent::At(7))
+        );
+        assert_eq!(
+            (read.mode, read.mode_on_battery),
+            (PowerMode::Balanced, PowerMode::Performance)
+        );
+        assert!(!read.darker && !read.stop_charging_at_80);
     }
 
     #[test]
@@ -444,10 +679,18 @@ mod tests {
         let write = |name: &str, text: &str| {
             std::fs::write(folder.path().join("doma").join(name), text).unwrap();
         };
-        write("setup.json", r#"{"system":{"keyboard":"de(neo)"}}"#);
-        write("greeter/greeter.json", r#"{"keyboard":"fr"}"#);
+        write(
+            "setup.json",
+            r#"{"system":{"keyboard":"de(neo)"},"keyboard":{"num-lock":true}}"#,
+        );
         assert_eq!(Keyboard::of_system(folder.path()).variants, "neo");
-        assert_eq!(Keyboard::of_greeter(folder.path()).layouts, "fr");
+        let keys = Keyboard::of_system(folder.path()).keys.unwrap();
+        assert_eq!(keys["num-lock"], true);
+        // The first sign-in after the installation: nobody has written anything for the greeter yet.
+        let of_greeter = || Keyboard::of_greeter(folder.path(), folder.path());
+        assert_eq!(of_greeter().variants, "neo");
+        write("greeter/greeter.json", r#"{"keyboard":"fr"}"#);
+        assert_eq!(of_greeter().layouts, "fr");
 
         assert_eq!(Setup::displays_of_system(folder.path()), None);
         write(

@@ -25,6 +25,13 @@ impl Groups {
         let shared = Shared::new(self.common.keep.as_deref())?;
         a_person(&shared, &self.common.name)?;
         shared.write("setup", "#!/usr/bin/bash\n")?;
+        shared.write("last", include_str!("groups/last.sh"))?;
+        // As nix/modules/session.nix allows it to a session, and to nothing that systemd starts.
+        shared.write(
+            "etc/pam.d/doma-test",
+            "account required pam_permit.so\nsession required pam_limits.so conf=/etc/limits\nsession required pam_systemd.so class=user\n",
+        )?;
+        shared.write("etc/limits", "amber - rtprio 1\n")?;
         // Here, systemd's manager for the person has to run, and their bus.
         shared.write(
             "etc/pam.d/systemd-user",

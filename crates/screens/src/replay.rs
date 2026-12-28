@@ -192,16 +192,10 @@ fn pack(root: &Path, out: &Path) -> Result<()> {
             Err(error) => Err(bundle::Error::Io { path, error }),
         }
     };
-    bundle::write(
-        BufWriter::new(file),
-        &items,
-        &mut content,
-        None,
-        &mut |_| true,
-    )
-    .map_err(|e| e.to_string())
-    .and_then(|mut file| file.flush().map_err(|e| e.to_string()))
-    .map_err(|e| Error::refused(format!("Can't write {}: {e}", out.display())))
+    bundle::write(BufWriter::new(file), &items, &mut content, &mut |_| true)
+        .map_err(|e| e.to_string())
+        .and_then(|mut file| file.flush().map_err(|e| e.to_string()))
+        .map_err(|e| Error::refused(format!("Can't write {}: {e}", out.display())))
 }
 
 /// What is in a bundle, for a look before it is sent to someone. Nothing is unpacked.

@@ -81,9 +81,13 @@ pub struct Window {
     /// The name of an icon that this window has instead of the one of its app.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
+    /// The display that it belongs to, for a part of the desktop such as the wallpaper or the lock screen. There is one on each.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display: Option<String>,
 }
 
-/// Finds one control. Everything given has to match. An app's name as `window` means its active window.
+/// Finds one control. Everything given has to match. An app's name as `window` means its active window, and
+/// `desktop@DP-1` the one that it has on this display.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default)]
 pub struct Target {
@@ -204,7 +208,7 @@ pub enum Action {
         target: Target,
         until: Until,
     },
-    /// Waits until nothing has drawn for this long.
+    /// Waits until nothing has drawn for this long, and nothing was typed or clicked either.
     Settle {
         quiet_ms: u64,
         timeout_ms: u64,
@@ -225,6 +229,10 @@ pub enum Action {
     ReloadLook,
     SetDisplays {
         displays: Vec<Display>,
+    },
+    /// As if nobody had touched the computer for so long. Without this, that never happens on a virtual screen.
+    LeaveAlone {
+        minutes: u32,
     },
     /// Frames, wakeups, CPU and memory of every program on this screen for a while.
     Stats {

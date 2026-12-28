@@ -26,6 +26,7 @@
     ./clipboard.nix
     ./clock.nix
     ./firefox.nix
+    ./first.nix
     ./hardware.nix
     ./helpers.nix
     ./home.nix
@@ -33,8 +34,11 @@
     ./keys.nix
     ./nix.nix
     ./options.nix
+    ./power.nix
+    ./printing.nix
     ./radios.nix
     ./secrets.nix
+    ./services.nix
     ./session.nix
     ./setup.nix
     ./splash.nix
@@ -49,7 +53,7 @@
   doma.finished =
     let
       programs = listed.${pkgs.stdenv.hostPlatform.system} or null;
-      # Those of `finished` in `../package.nix` that are in this system. A preview has no dialog for a passphrase, for example.
+      # Those of `finished` in `../package.nix` that are in this system. An image has no dialog for a passphrase, for example.
       needs = [
         config.doma.package
       ]

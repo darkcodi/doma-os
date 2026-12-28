@@ -52,7 +52,7 @@ let
     };
 
   readFolder = import ./from-folder.nix { inherit lib; };
-  # What the profile service, the activation helper, the preview and the installer evaluate: the systems for a folder with
+  # What the profile service, the activation helper and the installer evaluate: the systems for a folder with
   # a checked profile as JSON.
   fromFolder = fromFolderWith [ ];
   # The same for a Doma build of one's own that brings modules, such as the one that tests go back and forth with.
@@ -102,7 +102,7 @@ let
                     // hardware;
                   }
                 ]
-                # What a shared setup never has, and the owner's own can bring: the password of a Wi-Fi network.
+                # What the profile on an image never has, and the owner's own can bring: the password of a Wi-Fi network.
                 ++ lib.optional private {
                   doma.setup = lib.mkForce (
                     read.settings.doma.setup
@@ -142,7 +142,6 @@ let
           ]
           ++ modules
         );
-        preview = other ./preview.nix;
       }
       // lib.mapAttrs (_: image) {
         installer = false;
@@ -158,6 +157,16 @@ let
       machine
       { nixpkgs.hostPlatform = system; }
     ];
+
+  # Try Doma for this image, a folder with `doma.iso`.
+  tryDoma =
+    system: image:
+    import ./try {
+      pkgs = pkgsFor.${system};
+      program = buildFor.${system}.try;
+      inherit (buildFor.${system}.common) version;
+      inherit image;
+    };
 
   # The tests in `nix/tests`, for the example or for another computer.
   vmTestsFor =
@@ -215,13 +224,17 @@ in
       vm = (exampleFor system ./vm.nix).config.system.build.vm;
       # A whole disk with a boot menu, for other virtual machines.
       vm-image = (exampleFor system ./image.nix).config.system.build.diskoImages;
-      # A drive to start from, with the desktop in nix/starter: doma.iso (docs/INSTALLER.md, "Making the first image").
+      # A drive to start from, with the desktop in nix/starter: doma.iso (docs/INSTALLER.md, "Making an image").
       image = import ./iso/from-source.nix {
         inherit inputs pkgs;
         desktop = build.doma;
         folder = ./starter;
-        place = "nix/starter";
       };
+    }
+    # The same Doma for whoever has another Linux: a small app that downloads this image and starts it (docs/INSTALLER.md,
+    # "Without a USB drive"). It knows the checksum of the image, so that is made first.
+    // lib.optionalAttrs (system == "x86_64-linux") {
+      try-doma = tryDoma system inputs.self.packages.${system}.image;
     }
   );
 
@@ -310,6 +323,7 @@ in
         inherit (buildFor.${system}) finished;
         listed = listed.${system} or null;
       };
+      printer-models = import ./checks/printer-models.nix { pkgs = pkgsFor.${system}; };
       firmware = import ./checks/firmware.nix {
         pkgs = pkgsFor.${system};
         inherit (pkgsFor.${system}.linuxPackages) kernel;
@@ -338,11 +352,12 @@ in
         inherit nixosSystem;
         package = buildFor.${system}.doma-quick;
       };
-      preview = import ./checks/preview.nix {
-        pkgs = pkgsFor.${system};
-        inherit nixosSystem;
-        package = buildFor.${system}.doma-system;
-      };
+    }
+    // lib.optionalAttrs (system == "x86_64-linux") {
+      # The packages of Try Doma, with a file that is no image.
+      try-doma = tryDoma system (
+        pkgsFor.${system}.runCommand "no-image" { } "mkdir $out && head -c 5000 /dev/zero > $out/doma.iso"
+      );
     }
   );
 

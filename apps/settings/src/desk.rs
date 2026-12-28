@@ -6,13 +6,12 @@ use crate::service::{Fault, FaultKind, News, Service};
 use crate::words::Clock;
 use doma_bus::types::{Applied, Status};
 use doma_profile::{Activation, Change, Computers, Setup};
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::sync::Arc;
 
 #[derive(Debug)]
 pub enum Msg {
-    /// The setup, and the settings that this computer has for itself. Without the second, the last ones still count.
-    Setup(u64, Result<(Box<Setup>, Option<Vec<String>>), Fault>),
+    Setup(u64, Result<Box<Setup>, Fault>),
     Status(u64, Result<Box<Status>, Fault>),
     Applied(u64, Result<Applied, Fault>),
     /// The visited version is the current one now, so the change that waited for it can go on.
@@ -53,15 +52,6 @@ pub struct KeepFirst {
     pub busy: bool,
 }
 
-/// Which computers the changes on a page count for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Reach {
-    /// For all my computers.
-    All,
-    /// Only on this computer.
-    Here,
-}
-
 pub struct Desk {
     service: Arc<dyn Service>,
     clock: Clock,
@@ -71,10 +61,6 @@ pub struct Desk {
     status: Status,
     /// The status has arrived, so that what it says is true.
     status_known: bool,
-    /// What this computer has for itself, by the profile service.
-    own_confirmed: Vec<String>,
-    /// The same with every click on top.
-    own: Vec<String>,
     clicks: Vec<Click>,
     /// Numbers for clicks.
     clicked: u64,
@@ -100,8 +86,6 @@ impl Desk {
             shown: None,
             status: Status::default(),
             status_known: false,
-            own_confirmed: Vec::new(),
-            own: Vec::new(),
             clicks: Vec::new(),
             clicked: 0,
             setups: Latest::default(),
@@ -115,20 +99,6 @@ impl Desk {
         }
     }
 
-    /// The computers from last time, until the profile service says how it is now. With several of them, pages have a line
-    /// more, and it shouldn't push something away that is about to be clicked.
-    pub fn expect(&mut self, computers: &Value) {
-        let names = computers["all"].as_array().into_iter().flatten();
-        let names = names.filter_map(|name| name.as_str().map(str::to_owned));
-        self.status.computers = names.collect();
-        self.status.computer = computers["here"].as_str().map(str::to_owned);
-    }
-
-    /// For [`Desk::expect`].
-    pub fn known_computers(&self) -> Value {
-        json!({ "here": self.status.computer, "all": self.status.computers })
-    }
-
     /// Asks for everything, and listens for changes from then on.
     pub fn start(&mut self, cx: &mut Cx<Msg>) {
         let service = self.service.clone();
@@ -136,27 +106,7 @@ impl Desk {
             Some(cx.watch(|sender| {
                 service.watch(Sender::new(move |news| sender.send(Msg::News(news))))
             }));
-        match self.status.computers.is_empty() {
-            true => self.read_together(cx),
-            false => self.read(cx),
-        }
-    }
-
-    /// The first reading of all. The settings come after the names of the computers: these add a line to some pages, and
-    /// that would move buttons that can be used already.
-    fn read_together(&mut self, cx: &mut Cx<Msg>) {
-        let asked = self.setups.next();
-        self.setups_asked = asked;
-        let (setup, own) = (self.service.setup(), self.service.own());
-        let (status_asked, status) = (self.statuses.next(), self.service.status());
-        let sender = cx.sender();
-        let status = async move {
-            sender.send(Msg::Status(status_asked, status.await.map(Box::new)));
-        };
-        cx.ask(async move {
-            let (setup, own, ()) = tokio::join!(setup, own, status);
-            Msg::Setup(asked, setup.map(|setup| (Box::new(setup), own.ok())))
-        });
+        self.read(cx);
     }
 
     fn read(&mut self, cx: &mut Cx<Msg>) {
@@ -167,11 +117,8 @@ impl Desk {
     fn read_setup(&mut self, cx: &mut Cx<Msg>) {
         let asked = self.setups.next();
         self.setups_asked = asked;
-        let (setup, own) = (self.service.setup(), self.service.own());
-        cx.ask(async move {
-            let (setup, own) = tokio::join!(setup, own);
-            Msg::Setup(asked, setup.map(|setup| (Box::new(setup), own.ok())))
-        });
+        let setup = self.service.setup();
+        cx.ask(async move { Msg::Setup(asked, setup.await.map(Box::new)) });
     }
 
     fn read_status(&mut self, cx: &mut Cx<Msg>) {
@@ -202,30 +149,10 @@ impl Desk {
         &self.status.computers
     }
 
-    /// With a single computer, nothing asks where a setting belongs.
-    pub fn several(&self) -> bool {
-        self.status.computers.len() > 1 && self.status.computer.is_some()
-    }
-
-    /// Whether this computer has a value of its own for a setting, or for anything below it: `services`, `shortcut`.
-    pub fn is_own(&self, key: &str) -> bool {
-        self.own_below(key).next().is_some()
-    }
-
-    /// The settings below a key for which this computer has a value of its own.
-    pub fn own_below<'a>(&'a self, key: &'a str) -> impl Iterator<Item = &'a str> {
-        self.own.iter().map(String::as_str).filter(move |own| {
-            own.strip_prefix(key)
-                .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
-        })
-    }
-
-    /// The scope for a change.
-    pub fn reach(&self, reach: Reach) -> Computers {
-        match (reach, self.here()) {
-            (Reach::Here, Some(here)) if self.several() => Computers::Only(vec![here.to_owned()]),
-            _ => Computers::All,
-        }
+    /// The scope for a change: one setup is for one computer. The profile service knows which file has the setting, also in a
+    /// profile that several computers still share.
+    pub fn this_computer(&self) -> Computers {
+        Computers::All
     }
 
     /// What Your changes shows. Never older than the last news.
@@ -348,11 +275,8 @@ impl Desk {
                     return false;
                 }
                 match answer {
-                    Ok((setup, own)) => {
+                    Ok(setup) => {
                         self.confirmed = Some(*setup);
-                        if let Some(own) = own {
-                            self.own_confirmed = own;
-                        }
                         self.clicks.retain(
                             |click| !matches!(click.step, Step::Written(first) if first <= asked),
                         );
@@ -452,14 +376,9 @@ impl Desk {
 
     fn show(&mut self) {
         self.shown = self.confirmed.clone();
-        self.own = self.own_confirmed.clone();
-        let here = self.reach(Reach::Here);
         for change in self.clicks.iter().flat_map(|click| &click.changes) {
             if let Some(setup) = &mut self.shown {
                 put(setup, change);
-            }
-            if here != Computers::All {
-                put_own(&mut self.own, change, &here);
             }
         }
     }
@@ -490,36 +409,6 @@ fn put(setup: &mut Setup, change: &Change) {
         }
         Change::RemoveApp { app, .. } => setup.software.apps.retain(|a| a != app),
         // What the other computers have isn't known here. The rest isn't in a setup.
-        _ => {}
-    }
-}
-
-/// Notes what this computer has for itself after a change.
-fn put_own(own: &mut Vec<String>, change: &Change, here: &Computers) {
-    match change {
-        Change::Set { key, computers, .. } if computers == here && !own.contains(key) => {
-            own.push(key.clone())
-        }
-        Change::SetShortcut {
-            shortcut,
-            computers,
-        } if computers == here => {
-            let key = format!("shortcut.{}", shortcut.keys);
-            if !own.contains(&key) {
-                own.push(key);
-            }
-        }
-        Change::Unset { key, computers } if computers == here => own.retain(|k| k != key),
-        Change::RemoveShortcut { keys, computers } if computers == here => {
-            let key = format!("shortcut.{keys}");
-            match own.iter().position(|known| *known == key) {
-                Some(at) => {
-                    own.remove(at);
-                }
-                // The others keep it, so this computer is different now.
-                None => own.push(key),
-            }
-        }
         _ => {}
     }
 }
@@ -592,40 +481,9 @@ mod tests {
         bench.settle();
         assert!(bench.frame.desk().setup().is_none());
         assert!(bench.frame.desk().trouble().is_none());
-        assert!(bench.frame.desk().several());
         bench.fake.release("setup");
         bench.settle();
         assert!(shown(&bench));
-    }
-
-    #[test]
-    fn nothing_can_be_used_before_the_computers_are_known() {
-        let fake = Fake::new();
-        fake.hold("status");
-        let mut bench = bench(fake);
-        bench.settle();
-        assert!(bench.frame.desk().setup().is_none());
-        bench.fake.release("status");
-        bench.settle();
-        assert!(bench.frame.desk().several() && shown(&bench));
-    }
-
-    #[test]
-    fn the_computers_of_last_time_count_until_there_is_an_answer() {
-        let saved = ready().frame.save();
-        let fake = Fake::with(PROFILE, &["desktop"]);
-        fake.hold("status");
-        let pages = || -> Vec<Box<dyn crate::page::AnyPage>> { vec![Box::new(Blank { seen: 0 })] };
-        let mut bench = Bench::start(fake, pages(), Some(&saved), &[]);
-        bench.settle();
-        assert!(bench.frame.desk().several() && shown(&bench));
-        bench.fake.release("status");
-        bench.settle();
-        assert!(!bench.frame.desk().several());
-        // Something odd in the file is no reason to fail.
-        let odd = json!({"computers": [1, {"all": 7}]});
-        let bench = Bench::start(Fake::new(), pages(), Some(&odd), &[]);
-        assert!(!bench.frame.desk().several());
     }
 
     #[test]
@@ -866,45 +724,6 @@ mod tests {
             bench.frame.desk().trouble().unwrap().text,
             "The visit has ended."
         );
-    }
-
-    #[test]
-    fn a_value_of_its_own_is_known_by_its_section() {
-        let mut bench = ready();
-        assert!(!bench.frame.desk().is_own("services"));
-        let here = bench.frame.desk().reach(Reach::Here);
-        assert_eq!(here, Computers::Only(vec!["desktop".into()]));
-        apply(
-            &mut bench,
-            vec![Change::Set {
-                key: "services.tailscale".into(),
-                value: true.into(),
-                computers: here,
-            }],
-        );
-        bench.settle();
-        let desk = bench.frame.desk();
-        assert!(desk.is_own("services") && desk.is_own("services.tailscale"));
-        assert!(!desk.is_own("serv") && !desk.is_own("services.printing"));
-        assert!(
-            bench
-                .fake
-                .file("hosts/desktop/doma.toml")
-                .contains("tailscale = true")
-        );
-        assert!(!bench.fake.file("doma.toml").contains("tailscale"));
-    }
-
-    #[test]
-    fn with_one_computer_everything_is_for_all() {
-        let mut bench = Bench::new(
-            Fake::with(PROFILE, &["desktop"]),
-            vec![Box::new(Blank { seen: 0 })],
-        );
-        bench.settle();
-        let desk = bench.frame.desk();
-        assert!(!desk.several());
-        assert_eq!(desk.reach(Reach::Here), Computers::All);
     }
 
     #[test]

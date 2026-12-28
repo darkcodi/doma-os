@@ -350,8 +350,6 @@ pub enum Kind {
     Folder,
     File,
     Command,
-    /// An app that isn't installed.
-    Offer,
 }
 
 impl Kind {
@@ -363,7 +361,6 @@ impl Kind {
             Kind::Setting => 700,
             Kind::Folder | Kind::File => 600,
             Kind::Command => 500,
-            Kind::Offer => 300,
         }
     }
 
@@ -376,7 +373,6 @@ impl Kind {
             Kind::Setting => "Control Panel",
             Kind::Folder | Kind::File => "Folders and files",
             Kind::Command => "Commands",
-            Kind::Offer => "In Software",
         }
     }
 }

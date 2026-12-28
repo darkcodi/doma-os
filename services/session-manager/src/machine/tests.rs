@@ -219,7 +219,15 @@ impl World {
                     });
                 }
             }
-            Effect::KeepState { .. } => queue.push_back(Event::StateKept),
+            Effect::KeepState { .. } => {
+                // This is when the session manager of the next build is asked, once.
+                let parts = self.machine.parts();
+                assert!(
+                    self.machine.between().is_some(),
+                    "nobody could take over: {parts:?}"
+                );
+                queue.push_back(Event::StateKept);
+            }
             Effect::Answer { ticket, answer } => {
                 let first = self.answers.insert(*ticket, answer.clone());
                 assert!(first.is_none(), "{ticket} was answered twice");
@@ -788,6 +796,58 @@ fn a_new_compositor_that_doesnt_start_brings_the_previous_one_back() {
 }
 
 #[test]
+fn a_build_that_fails_while_its_proxy_starts_leaves_nothing_behind() {
+    let new = || {
+        let mut plan = desktop("b");
+        let proxy = plan.parts.iter_mut().find(|p| p.role == Role::Proxy);
+        Arc::make_mut(proxy.unwrap()).file = "/bin/another-proxy".into();
+        plan
+    };
+    let does = |proxy| {
+        [
+            ("b", "compositor", Does::Crashes),
+            ("b", "app-proxy", proxy),
+        ]
+    };
+    let (hangs, crashes) = (does(Does::Hangs), does(Does::Crashes));
+
+    // It takes a moment longer than the compositor takes to fail. By then it may have apps, so nobody ends it.
+    let mut world = World::with(desktop("a"), &hangs);
+    let retires = |world: &mut World| {
+        let instance = world.instance("app-proxy");
+        world.send(Event::CanRetire { instance });
+        instance
+    };
+    retires(&mut world);
+    let ticket = world.replace(new());
+    assert!(!world.runs("compositor") && !world.answers.contains_key(&ticket));
+    // The proxy of the first build has closed its last app.
+    world.ends("retired", Exit::Code(0));
+    let instance = retires(&mut world);
+    world.send(Event::Ready {
+        instance,
+        x11: None,
+    });
+    assert!(world.refusal(ticket).text.contains("doesn't start"));
+    assert_eq!(world.build_of("compositor"), "a");
+    assert_eq!(world.build_of("app-proxy"), "a");
+    assert_eq!(world.instance("retired"), instance);
+
+    // It never gets ready, or it can't run either.
+    for does in [hangs, crashes] {
+        let mut world = World::with(desktop("a"), &does);
+        retires(&mut world);
+        let ticket = world.replace(new());
+        world.pass(Duration::from_secs(20));
+        assert!(world.refusal(ticket).text.contains("doesn't start"));
+        assert_eq!(world.build_of("compositor"), "a");
+        assert_eq!(world.build_of("app-proxy"), "a");
+        let tries = world.started.iter().filter(|s| *s == "b/app-proxy");
+        assert_eq!(tries.count(), 1, "{:?}", world.started);
+    }
+}
+
+#[test]
 fn a_new_compositor_that_stops_soon_after_brings_the_previous_one_back() {
     let mut world = World::new(desktop("a"));
     let ticket = world.replace(desktop("b"));
@@ -967,6 +1027,98 @@ fn locking_covers_first_and_starts_the_lock_screen() {
     world.says(LockState::Open);
     assert!(!world.machine.locked() && !world.runs("lock"));
     assert_eq!(world.count(&Effect::LockedChanged(false)), 1);
+}
+
+#[test]
+fn a_picture_runs_the_lock_screen_and_locks_nothing() {
+    let mut world = World::new(desktop("a"));
+    world.says(LockState::Picture);
+    assert!(world.runs("lock") && !world.machine.locked());
+    // Somebody comes back in time.
+    world.says(LockState::Open);
+    assert!(!world.runs("lock") && !world.machine.locked());
+    assert_eq!(world.count(&Effect::LockedChanged(true)), 0);
+    // And the next time too late.
+    world.says(LockState::Picture);
+    world.says(LockState::Locked);
+    assert!(world.runs("lock") && world.machine.locked());
+    assert_eq!(world.count(&Effect::LockedChanged(true)), 1);
+    assert_eq!(world.started.iter().filter(|s| *s == "a/lock").count(), 2);
+}
+
+#[test]
+fn behind_a_picture_the_session_can_be_locked_and_can_sleep() {
+    let mut world = World::new(desktop("a"));
+    world.says(LockState::Picture);
+    world.send(Event::SleepComing);
+    assert!(world.machine.locked());
+    assert_eq!(world.count(&Effect::SleepMayGo), 1);
+    // The picture was on its way when it was asked to lock.
+    let mut world = World::with(desktop("a"), &[("a", "compositor", Does::Deaf)]);
+    let lock = world.ask(Request::Lock);
+    world.says(LockState::Picture);
+    assert!(world.machine.locked() && !world.done(lock));
+    world.says(LockState::Covered);
+    assert!(world.done(lock));
+}
+
+/// Nobody knows how long nobody was there, so whatever goes wrong behind a picture ends locked.
+#[test]
+fn a_crash_behind_a_picture_never_opens_the_session() {
+    let mut world = World::new(desktop("a"));
+    world.says(LockState::Picture);
+    world.ends("lock", CRASH);
+    world.pass(SECOND);
+    assert!(world.runs("lock") && !world.machine.locked());
+    world.ends("compositor", CRASH);
+    world.pass(SECOND);
+    assert!(world.runs("lock") && world.machine.locked());
+    assert!(world.alive[&world.instance("compositor")].locked);
+
+    let mut world = World::new(desktop("a"));
+    world.says(LockState::Picture);
+    let ticket = world.replace(desktop("b"));
+    assert!(world.done(ticket) && world.machine.locked());
+    assert!(world.alive[&world.instance("compositor")].locked);
+}
+
+/// Whoever has turned the password off gets back in with a key, whatever happened behind the picture.
+#[test]
+fn without_a_password_a_crash_behind_a_picture_locks_nothing() {
+    let mut world = World::new(desktop("a"));
+    world.machine.lock_with_sleep(false);
+    world.says(LockState::Picture);
+    world.ends("compositor", CRASH);
+    world.pass(SECOND);
+    assert!(world.runs("compositor") && !world.machine.locked());
+    // A session that somebody has locked stays so.
+    world.ask(Request::Lock);
+    world.says(LockState::Locked);
+    world.ends("compositor", CRASH);
+    world.pass(SECOND);
+    assert!(world.runs("lock") && world.machine.locked());
+}
+
+/// The compositor has noticed. Nobody could get in, and it wouldn't hear anything else.
+#[test]
+fn a_lock_screen_that_hangs_is_replaced() {
+    let mut world = World::with(desktop("a"), &[("a", "lock", Does::Stubborn)]);
+    world.says(LockState::Covered);
+    let first = world.instance("lock");
+    let pid = |instance: Instance| 1000 + instance as u32;
+    world.send(Event::LockScreenStuck { pid: 1 });
+    world.send(Event::LockScreenStuck {
+        pid: pid(world.instance("taskbar")),
+    });
+    assert_eq!(world.instance("lock"), first, "that was somebody else");
+    world.send(Event::LockScreenStuck { pid: pid(first) });
+    assert_eq!(world.signals(Signal::Kill), 1);
+    world.pass(SECOND);
+    assert!(world.runs("lock") && world.instance("lock") != first);
+    assert!(world.machine.locked());
+    // The news about the one before came late.
+    world.send(Event::LockScreenStuck { pid: pid(first) });
+    assert!(world.runs("lock"));
 }
 
 #[test]
@@ -1157,6 +1309,33 @@ fn sleep_waits_until_the_session_is_covered() {
     assert_eq!(world.count(&Effect::SleepMayGo), 1);
 }
 
+/// The owner has turned the password off. Whoever asks for the lock still gets it, and it outlives sleeping.
+#[test]
+fn without_a_password_sleeping_locks_nothing() {
+    let mut world = World::with(desktop("a"), &[("a", "compositor", Does::Deaf)]);
+    world.machine.lock_with_sleep(false);
+    let how = How::Sleep;
+    let ticket = world.ask(Request::Leave { how, anyway: false });
+    let answer = Ok(());
+    world.send(Event::MayLeave {
+        ticket,
+        how,
+        answer,
+    });
+    assert_eq!(world.count(&Effect::Sleep { ticket }), 1);
+    world.send(Event::SleepComing);
+    assert_eq!(world.count(&Effect::SleepMayGo), 1);
+    assert!(!world.machine.locked());
+
+    // As fast as somebody closes the lid after `Super+L`.
+    world.ask(Request::Lock);
+    world.send(Event::SleepComing);
+    assert_eq!(world.count(&Effect::SleepMayGo), 1);
+    world.says(LockState::Covered);
+    assert_eq!(world.count(&Effect::SleepMayGo), 2);
+    assert!(world.machine.locked());
+}
+
 #[test]
 fn leaving_stops_everything_once_and_ends() {
     let mut world = World::with(desktop("a"), &[("a", "explorer", Does::Stubborn)]);
@@ -1175,7 +1354,7 @@ fn leaving_stops_everything_once_and_ends() {
     world.pass(Duration::from_secs(20));
     assert_eq!(world.finished(), Some((How::SignOut, None)));
     assert!(world.alive.is_empty());
-    assert_eq!(world.count(&Effect::Ending), 1);
+    assert_eq!(world.count(&Effect::Ending { asked: true }), 1);
     assert_eq!(world.machine.next_deadline(), None);
     let late = world.ask(Request::Lock);
     assert_eq!(world.refusal(late).code, Code::Busy);
@@ -1340,7 +1519,7 @@ fn whatever_happens_it_stays_in_order() {
             Does::Deaf,
         ];
         for build in ["a", "b", "c"] {
-            for part in ["compositor", "taskbar", "lock", "explorer"] {
+            for part in ["compositor", "taskbar", "lock", "explorer", "app-proxy"] {
                 if pick(4) == 0 {
                     let does = kinds[pick(5) as usize];
                     world.does.insert((build.into(), part.into()), does);

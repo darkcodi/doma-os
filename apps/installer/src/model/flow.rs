@@ -10,6 +10,8 @@ pub enum Page {
     /// From this drive, or from the owner's repository.
     #[default]
     Desktop,
+    /// Before the first password.
+    Keyboard,
     Network,
     Repository,
     /// A new one or one from the profile, its name and its apps.
@@ -102,7 +104,7 @@ impl Model {
     /// The pages of this installation, in order.
     pub fn pages(&self) -> Vec<Page> {
         use Page::*;
-        let mut pages = vec![Desktop];
+        let mut pages = vec![Desktop, Keyboard];
         pages.extend(self.needs_network().then_some(Network));
         pages.extend((self.source == Source::Repository).then_some(Repository));
         pages.extend([Computer, Account, Hardware, Drive, Disk, Confirm]);
@@ -217,18 +219,6 @@ impl Model {
         }
     }
 
-    /// Files that came along on the drive, open or not.
-    pub fn locked_files(&self) -> Option<LockedFiles> {
-        self.drive
-            .ready()
-            .filter(|_| self.source == Source::Drive)?
-            .files
-    }
-
-    pub(super) fn takes_files(&self) -> bool {
-        self.locked_files().is_some() && !self.files_left_out
-    }
-
     /// The owner's repository is the source, so this computer can be added to it.
     pub fn can_push(&self) -> bool {
         self.source == Source::Repository
@@ -303,9 +293,11 @@ impl Model {
                 without: self.without.iter().cloned().collect(),
             },
         };
-        self.computer_name_problem()
-            .is_none()
-            .then_some(Wanted { desktop, which })
+        self.computer_name_problem().is_none().then(|| Wanted {
+            desktop,
+            which,
+            keyboard: self.wanted_layouts(),
+        })
     }
 
     /// What keeps the owner on this page, as a sentence.
@@ -313,10 +305,11 @@ impl Model {
         let text = match page {
             Page::Desktop => match (&self.source, &self.drive) {
                 (Source::Repository, _) => return None,
-                (_, Load::Ready(_)) => return self.files_obstacle(),
+                (_, Load::Ready(_)) => return None,
                 (_, Load::Failed(trouble)) => trouble.message.clone(),
                 _ => "Reading the drive…".into(),
             },
+            Page::Keyboard => return None,
             Page::Network if self.is_online() => return None,
             Page::Network => "Connect to a network first.".into(),
             Page::Repository => match (&self.versions, &self.offer) {
@@ -357,18 +350,6 @@ impl Model {
             Page::Confirm => return self.passphrase_problem().map(Into::into),
         };
         Some(text)
-    }
-
-    /// The files are opened before the computer is chosen, because the owner's repository can be among them.
-    fn files_obstacle(&self) -> Option<String> {
-        if !self.takes_files() {
-            return None;
-        }
-        match &self.files {
-            Load::Ready(_) if self.reading_again.is_none() => None,
-            Load::Ready(_) | Load::Waiting(..) => Some("Opening your files…".into()),
-            _ => Some("Open the files that came along, or leave them out.".into()),
-        }
     }
 
     fn secrets_obstacle(&self) -> Option<String> {
@@ -472,7 +453,7 @@ impl Model {
         let mut lines: Vec<Outline> = Vec::with_capacity(10);
         for (key, number, title, page) in before {
             let here = match self.page {
-                Page::Network | Page::Repository => Page::Desktop,
+                Page::Keyboard | Page::Network | Page::Repository => Page::Desktop,
                 page => page,
             };
             lines.push(Outline {

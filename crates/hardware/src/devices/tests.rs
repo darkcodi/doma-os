@@ -307,3 +307,27 @@ fn a_computer_that_says_nothing_has_no_devices() {
     write(root.path(), "sys/class/power_supply/B/type", "Battery").unwrap();
     Devices::read(&Files::new(root.path()), &Beside::default());
 }
+
+#[test]
+fn what_moves_the_pointer_says_how() {
+    let laptop = Laptop::new();
+    let pointing = || {
+        let all = super::Devices::inputs(&laptop.files);
+        let named = all
+            .into_iter()
+            .filter_map(|one| Some((one.pointing?, one.name)));
+        named.collect::<Vec<_>>()
+    };
+    let built_in = [
+        (super::Pointing::Touchpad, "Synaptics touchpad".to_owned()),
+        (super::Pointing::Stick, "TrackPoint".to_owned()),
+    ];
+    assert_eq!(pointing(), built_in);
+    fake::mouse(laptop.at()).unwrap();
+    let mouse = (
+        super::Pointing::Mouse,
+        "Logitech USB Optical Mouse".to_owned(),
+    );
+    assert_eq!(pointing()[0], mouse);
+    assert_eq!(pointing().len(), 3);
+}

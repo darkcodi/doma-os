@@ -8,8 +8,7 @@ use crate::disk::read::Entry;
 use crate::disk::transfer::{Answer, Order, Progress, Question, Sum};
 use crate::disk::trash::Trashed;
 use crate::disk::watch::{Changes, Closeness};
-use crate::kinds::Kind;
-use crate::model::Openers;
+use crate::model::{Fullness, Openers};
 use doma_bus::types::{Cleared, FileVersion, Job, Status};
 use doma_profile::{Change, Setup};
 use std::ffi::OsString;
@@ -141,6 +140,10 @@ pub enum Ask {
         path: PathBuf,
         turn: u64,
     },
+    /// How full the disk is that is mounted here.
+    Full(PathBuf),
+    /// What the disk is that Doma is on.
+    LocalDisk,
     /// How much there is in it, and what opens it.
     Measure {
         path: PathBuf,
@@ -170,8 +173,8 @@ pub enum Ask {
     Terminal(PathBuf),
     /// Opens a web page in the browser.
     Browse(String),
-    /// Shows an app in Software, or all of them.
-    Software(Option<String>),
+    /// Opens Software, without naming an app: Doma suggests none.
+    Software,
     /// The page in Control Panel about how long files stay.
     Settings(String),
     /// Opens System Properties, which are the properties of this computer.
@@ -181,7 +184,7 @@ pub enum Ask {
 
     /// The profile of this computer.
     Setup,
-    /// The computers, and what isn't committed.
+    /// What isn't committed.
     Status,
     /// Which of these folders only stay until the next restart.
     Lapsing(Vec<String>),
@@ -261,7 +264,7 @@ impl std::fmt::Debug for Password {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NotOpened {
     /// No app on this computer opens files like this.
-    NoApp(Kind),
+    NoApp,
     /// It is a link, and what it leads to isn't there.
     Link(PathBuf),
     Because(Sentence),
@@ -455,6 +458,13 @@ pub enum News {
         all: u64,
         free: u64,
     },
+    /// `None` if the disk doesn't say it.
+    Full {
+        place: PathBuf,
+        full: Option<Fullness>,
+    },
+    /// `None` if Doma runs from a drive, and `/` is in memory.
+    LocalDisk(Option<Drive>),
     /// The profile service isn't on the bus any more, or is back.
     Service(bool),
 

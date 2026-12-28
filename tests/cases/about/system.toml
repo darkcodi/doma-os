@@ -2,7 +2,7 @@
 # for them, and what the kernel says is there.
 schema = 1
 title = "The properties of this computer say what it is and what runs on it"
-fixture = "friend"
+fixture = "studio"
 
 [[step]]
 do = "wait"
@@ -21,7 +21,7 @@ target = { window = "desktop", id = "explorer.properties" }
 [[step]]
 do = "wait"
 target = { id = "about.version" }
-until = { name = "0.1.0" }
+until = { name = "1.0" }
 timeout-ms = 20000
 
 [[step]]

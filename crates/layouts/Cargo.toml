@@ -1,0 +1,17 @@
+[package]
+name = "doma-layouts"
+description = "Keyboard layouts: their names, what their keys write, and a picture of that"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+doma-toolkit.workspace = true
+roxmltree = "0.21.3"
+tracing.workspace = true
+xkbcommon = { version = "0.8", default-features = false }

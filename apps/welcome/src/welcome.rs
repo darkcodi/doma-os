@@ -15,7 +15,7 @@ const NO_SERVICE: &str = "Doma's profile service doesn't answer. Try again in a 
 pub enum Do {
     /// Have the profile service create the first profile.
     Create { name: String, computer: String },
-    /// Open the window that takes the address of a profile, and shows what is in it before anything changes.
+    /// Open the window that takes the address of the repository, and shows what is in it before anything changes.
     OpenProfile,
     /// Open the home folder, so that the new desktop isn't an empty one.
     OpenFiles,
@@ -149,7 +149,7 @@ impl Welcome {
         }
     }
 
-    /// **Open a profile.**
+    /// **Get your setup back.**
     pub fn open_profile(&mut self) -> Vec<Do> {
         if self.is_busy() {
             return vec![];
@@ -208,7 +208,7 @@ impl Welcome {
         }
     }
 
-    /// There is a profile now, whoever made it: this window, **Use on This Machine** or the `doma` command.
+    /// There is a profile now, whoever made it: this window, **Restore** or the `doma` command.
     pub fn profile_is_there(&mut self) -> Vec<Do> {
         // While this window creates it, the answer to that is on its way and does the same.
         if self.closed || self.work == Some(Work::Creating) {

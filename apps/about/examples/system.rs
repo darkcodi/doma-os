@@ -5,11 +5,11 @@
 //! ```
 
 use doma_about::app::{APP, AboutApp, Msg};
+use doma_about::fake::{Fake, StandIn};
+use doma_about::link::Link;
 use doma_about::offers::{Offers, fake as offers};
 use doma_hardware::Machine;
 use doma_profile::Account;
-use doma_share::fake::{Fake, StandIn};
-use doma_share::link::Link;
 use std::process::ExitCode;
 
 fn laptop() -> Machine {
@@ -24,6 +24,7 @@ fn main() -> ExitCode {
     service.setup.account = Some(Account {
         name: "ana".into(),
         full_name: Some("Ana Moreau".into()),
+        picture: None,
     });
     service.status.computer = Some("thinkpad".into());
     let service = StandIn::new(service);

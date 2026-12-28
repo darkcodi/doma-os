@@ -4,9 +4,13 @@
 #
 # There is one version of nixpkgs after the one that this repository uses. In it, foot is newer, and the message of its commit
 # says that this closes a security hole.
+#
+# With `doma` it is the other way round: there is a newer Doma, and nothing newer in nixpkgs.
 {
   inputs,
   pkgs,
+  # A release of Doma after the one that the computer has: its `version`, and `source`, a folder with all of its files.
+  doma ? null,
 }:
 let
   inherit (inputs.nixpkgs) lib;
@@ -25,6 +29,8 @@ let
     time = 1798079334;
     inherit ((import ./newer-foot.nix) { }) version;
   };
+  # What the channel leads to.
+  newest = if doma == null then new else old // { revision = own.rev; };
   place = version: "nixos/26.11/nixos-26.11.${lib.substring 0 12 version.revision}";
 
   repositories =
@@ -52,10 +58,17 @@ let
         git update-ref refs/heads/nixos-26.11 $new
         git config uploadpack.allowFilter true
 
-        # Doma itself, without anything newer.
+        # Doma itself.
         git init --quiet --bare --template= $out/darkcodi/doma-os
         cd $out/darkcodi/doma-os
         git update-ref refs/tags/v1.0 $(commit ${toString old.time} Doma)
+        ${lib.optionalString (doma != null) ''
+          export GIT_INDEX_FILE=$PWD/files
+          git --work-tree=${doma.source} add --all --force
+          # Nothing asks for the commits before it.
+          git update-ref refs/tags/v${doma.version} $(git commit-tree $(git write-tree) -m Doma)
+          rm $GIT_INDEX_FILE
+        ''}
       '';
 
   archive = pkgs.runCommand "nixpkgs.tar.gz" { nativeBuildInputs = [ pkgs.pigz ]; } ''
@@ -69,12 +82,18 @@ let
       nixpkgs-${new.revision} | pigz -n -p $NIX_BUILD_CORES > $out
   '';
 
+  # GitHub names the folder in it after the commit, and Nix leaves that name out.
+  sourceOfDoma = pkgs.runCommand "doma-os.tar.gz" { } ''
+    tar --create --gzip --sort=name --mtime=@${toString new.time} --owner=0 --group=0 --numeric-owner --mode=u+w \
+      --transform=s,^\\.,doma-os,S --directory=${doma.source} --file=$out .
+  '';
+
   # What NixOS publishes about its versions.
   releases = pkgs.runCommand "releases" { nativeBuildInputs = [ pkgs.brotli ]; } ''
     old=$out/${place old} new=$out/${place new}
     mkdir -p $old $new
     echo -n ${old.revision} > $old/git-revision
-    echo -n ${new.revision} > $new/git-revision
+    echo -n ${newest.revision} > $new/git-revision
     ln -s ${pkgs.fetchurl { inherit (list) url hash; }} $old/packages.json.br
     brotli --decompress --stdout $old/packages.json.br > list
     sed --in-place --regexp-extended \
@@ -134,19 +153,29 @@ assert own.lastModified == old.time;
       enable = true;
       virtualHosts = {
         "github.com" = secure // {
-          locations."= /NixOS/nixpkgs/archive/${new.revision}.tar.gz".alias = archive;
-          locations."~ ^/.+/(info/refs|git-upload-pack)$".extraConfig = ''
-            include ${pkgs.nginx}/conf/fastcgi_params;
-            fastcgi_param SCRIPT_FILENAME ${pkgs.gitMinimal}/libexec/git-core/git-http-backend;
-            fastcgi_param GIT_PROJECT_ROOT ${repositories};
-            fastcgi_param GIT_HTTP_EXPORT_ALL 1;
-            fastcgi_param GIT_PROTOCOL $http_git_protocol;
-            fastcgi_param GIT_CONFIG_COUNT 1;
-            fastcgi_param GIT_CONFIG_KEY_0 safe.directory;
-            fastcgi_param GIT_CONFIG_VALUE_0 *;
-            fastcgi_param PATH_INFO $uri;
-            fastcgi_pass unix:/run/fcgiwrap-git.sock;
-          '';
+          locations = {
+            "~ ^/.+/(info/refs|git-upload-pack)$".extraConfig = ''
+              include ${pkgs.nginx}/conf/fastcgi_params;
+              fastcgi_param SCRIPT_FILENAME ${pkgs.gitMinimal}/libexec/git-core/git-http-backend;
+              fastcgi_param GIT_PROJECT_ROOT ${repositories};
+              fastcgi_param GIT_HTTP_EXPORT_ALL 1;
+              fastcgi_param GIT_PROTOCOL $http_git_protocol;
+              fastcgi_param GIT_CONFIG_COUNT 1;
+              fastcgi_param GIT_CONFIG_KEY_0 safe.directory;
+              fastcgi_param GIT_CONFIG_VALUE_0 *;
+              fastcgi_param PATH_INFO $uri;
+              fastcgi_pass unix:/run/fcgiwrap-git.sock;
+            '';
+          }
+          // (
+            if doma == null then
+              { "= /NixOS/nixpkgs/archive/${new.revision}.tar.gz".alias = archive; }
+            else
+              {
+                "~ ^/darkcodi/doma-os/archive/[0-9a-f]+\\.tar\\.gz$".alias = sourceOfDoma;
+                "~ ^/darkcodi/doma-os/raw/[0-9a-f]+/(.+)$".alias = "${doma.source}/$1";
+              }
+          );
         };
         "channels.nixos.org" = secure // {
           locations."/nixos-26.11/".return = "302 https://releases.nixos.org/${place new}/git-revision";
@@ -163,6 +192,8 @@ assert own.lastModified == old.time;
       };
     };
     # What the cache of NixOS would have.
-    system.extraDependencies = (pkgs.foot.overrideAttrs (import ./newer-foot.nix)).all;
+    system.extraDependencies =
+      lib.optionals (doma == null)
+        (pkgs.foot.overrideAttrs (import ./newer-foot.nix)).all;
   };
 }

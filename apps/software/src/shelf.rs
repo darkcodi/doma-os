@@ -54,7 +54,7 @@ pub trait Shelf: Send + Sync {
     fn app(&self, place: u32) -> App;
     /// Where the app with this name in nixpkgs is.
     fn place(&self, name: &str) -> Option<u32>;
-    /// The apps to show before anyone has typed anything.
+    /// The apps to show before anyone has typed anything, by title. None of them goes first: Doma suggests no app.
     fn well_known(&self) -> Vec<u32>;
     /// What fits these words, the best first and well-known apps before others that fit as well.
     fn search(&self, words: &str) -> Vec<u32>;
@@ -97,7 +97,9 @@ impl Shelf for doma_updates::Catalog {
     }
 
     fn well_known(&self) -> Vec<u32> {
-        doma_updates::Catalog::well_known(self).collect()
+        let mut places: Vec<u32> = doma_updates::Catalog::well_known(self).collect();
+        places.sort_by_cached_key(|place| Shelf::app(self, *place).title.to_lowercase());
+        places
     }
 
     fn search(&self, words: &str) -> Vec<u32> {

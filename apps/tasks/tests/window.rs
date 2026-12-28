@@ -319,9 +319,13 @@ fn processes_are_sorted_by_what_they_use_and_end_after_a_question() {
         ["tasks.process.6460", "tasks.process.4311"],
         "the busy ones are at the top"
     );
-    assert!(
-        !rows.contains(&"tasks.process.2350".to_owned()),
-        "those of the system are hidden"
+    let mut shown = rows.clone();
+    shown.sort();
+    let opened = [4123, 4311, 4350, 5532, 5540, 6402, 6460];
+    assert_eq!(
+        shown,
+        opened.map(|pid| format!("tasks.process.{pid}")),
+        "the system and the parts of the desktop are hidden"
     );
     app.click("tasks.system");
     app.click("tasks.process.4311");
@@ -637,8 +641,47 @@ fn what_starts_at_sign_in_is_in_the_profile() {
     app.wait();
     assert_eq!(now().len(), 3);
     app.click("tasks.startup.services");
-    assert_eq!(
-        laptop.done(),
-        [r#"open settings ["doma:settings/services"]"#]
-    );
+    assert_eq!(laptop.done(), [r#"open services []"#]);
+}
+
+#[test]
+fn the_desktop_shows_only_while_it_has_a_window_of_explorer() {
+    let (laptop, mut app) = started();
+    let part = |pid, name, program| Made {
+        pid,
+        parent: 2390,
+        name,
+        program,
+        ..Made::default()
+    };
+    let made = [
+        part(2980, "doma-explorer", "/nix/store/d/bin/doma-explorer"),
+        part(
+            2990,
+            "xwayland-satell",
+            "/nix/store/x/bin/xwayland-satellite",
+        ),
+    ];
+    for made in &made {
+        fake::process(laptop.at(), made).unwrap();
+    }
+    // An older app is behind a program of the desktop, and the question of the taskbar is no app.
+    for window in [
+        window(5, "org.mozilla.firefox", "An older app", 2990),
+        window(6, "taskbar", "Sign out now?", 2460),
+    ] {
+        app.from_desktop(&ToProgram::WindowChanged { window });
+    }
+    app.click("tasks.processes-tab");
+    pass(&mut app, 2);
+    assert!(app.has("tasks.process.2980"));
+    for part in [2990, 2460, 2411, 2390] {
+        assert!(!app.has(&format!("tasks.process.{part}")), "{part}");
+    }
+    app.from_desktop(&ToProgram::WindowClosed { id: 3 });
+    assert!(!app.has("tasks.process.2980"));
+    app.click("tasks.system");
+    for all in [2980, 2990, 2460, 2411, 2390, 2350, 1] {
+        assert!(app.has(&format!("tasks.process.{all}")), "{all}");
+    }
 }

@@ -2,14 +2,20 @@
 
 use std::sync::Arc;
 
+use doma_hardware::devices::Device;
 use doma_platform::bluetooth::Bluetooth;
+use doma_platform::keyboard_light::KeyboardLight;
 use doma_platform::network::Network;
+use doma_platform::power::{Power, PowerControl};
 use doma_platform::region::Region;
+use doma_platform::sound::Sound;
 use doma_platform::tailscale::Tailscale;
 use doma_profile::Display;
+use tokio::sync::watch;
 use zeroize::Zeroizing;
 
 use super::screens::Screens;
+use crate::pages::sound::Part;
 use crate::service::Answer;
 
 /// Finds the services behind the pages. Each one starts when its page is opened for the first time, so that Control Panel opens at
@@ -24,6 +30,27 @@ pub trait System: Send + Sync + 'static {
 
     /// The private network.
     fn tailscale(&self) -> Answer<Arc<dyn Tailscale>>;
+
+    /// The batteries, and whether the computer is plugged in.
+    fn power(&self) -> Answer<Arc<dyn Power>>;
+
+    /// What the session manager does with power.
+    fn power_control(&self) -> Answer<Arc<dyn PowerControl>>;
+
+    /// Loudspeakers, microphones, and what plays.
+    fn sound(&self) -> Answer<Arc<dyn Sound>>;
+
+    /// The sound devices of this computer, as Device Manager knows them.
+    fn sound_parts(&self) -> Answer<Vec<Part>>;
+
+    /// What is plugged in to type on and to point with, now and after every change.
+    fn inputs(&self) -> Answer<watch::Receiver<Vec<Device>>>;
+
+    /// The light of the keys, which not every keyboard has.
+    fn keyboard_light(&self) -> Answer<Arc<dyn KeyboardLight>>;
+
+    /// What there is to type on, by the names that Device Manager has.
+    fn keyboards(&self) -> Answer<Vec<Device>>;
 
     /// Shows a web page in the browser.
     fn open_page(&self, address: String) -> Answer<()>;

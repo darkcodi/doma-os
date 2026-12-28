@@ -6,10 +6,13 @@
 //! true again and says why.
 
 pub mod apps;
+pub mod battery;
 pub mod changes;
 pub mod clock;
+pub mod layouts;
 pub mod menu;
 pub mod programs;
+pub mod project;
 pub mod tray;
 pub mod windows;
 
@@ -18,17 +21,19 @@ mod tests;
 
 use apps::Catalog;
 use changes::{Changes, Known, Saying};
-use doma_bus::types::{Job, JobState, Missed, Shared, Status};
+use doma_bus::types::{BatteryLevel, Job, JobState, Missed, PowerNow, Shared, Status, StaysAwake};
 use doma_platform::network::hold_still;
-use doma_profile::Change;
+use doma_profile::{Change, Projection};
 use jiff::ZonedDateTime;
+use layouts::Keys;
 use menu::{Entry, Menu};
 use programs::{Named, Naming, Places};
+use project::{Asked, Choosing, Together};
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
 use tray::{
-    Battery, Bluetooth, DARKEST, Item, ItemStatus, Key, Light, Network, Night, Opens, Shows, Sign,
-    Sound, System, Tailscale, Use, Wireless, Wish, next_brightness,
+    Battery, Bluetooth, DARKEST, Item, ItemStatus, Key, Light, Network, Night, Opens, Printing,
+    Shows, Sign, Sound, System, Tailscale, Use, Wireless, Wish, next_brightness,
 };
 use windows::{Area, Window, WindowRow, Windows};
 
@@ -51,8 +56,8 @@ pub enum News {
     Called,
     /// A key with a picture was pressed, such as the ones for the volume.
     Key(Key),
-    /// All displays together.
-    Desktop(Area),
+    /// All displays that are parts of the desktop, and what shows on the ones that are plugged in.
+    Displays(Area, Together),
 
     Apps(Catalog),
     /// The files that were opened last, the latest first.
@@ -60,6 +65,10 @@ pub enum News {
     /// Which release of Doma this is.
     Version(String),
     Night(Night),
+    /// The keyboard layouts by name, and the one in use.
+    Layouts(Vec<String>, u32),
+    /// What the profile says about them.
+    LayoutKeys(Keys),
     /// Where the owner has put apps in the Start menu.
     Places(Places),
     Status(Box<Status>),
@@ -70,8 +79,13 @@ pub enum News {
     Network(Option<Network>),
     Bluetooth(Option<Bluetooth>),
     Tailscale(Option<Tailscale>),
+    Printing(Option<Printing>),
     Sound(Option<Sound>),
     Battery(Option<Battery>),
+    /// Whether this computer has a lid that can be closed.
+    HasLid(bool),
+    /// What the session manager does with power. Its seconds count from now on.
+    Power(PowerNow),
     Brightness(Option<u8>),
     /// Whether the microphone hears.
     Microphone(Option<bool>),
@@ -109,6 +123,8 @@ pub enum Reply {
     Done,
     /// Temporary folders with new files in them, starting with `~/`.
     AtRisk(Vec<String>),
+    /// The number of the balloon that says so.
+    Warned(u32),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -138,8 +154,16 @@ pub enum Order {
     End(u32),
     /// The menu of a window, at the pointer.
     WindowMenu(u64),
+    /// Types with this one of the keyboard layouts from now on.
+    Layout(u32),
     /// Minimizes all windows, or brings them back.
     ToggleDesktop,
+    /// Shows this on the displays that are plugged in. With seconds, it goes back after them without a yes.
+    Project(Projection, Option<u32>),
+    /// What is on trial on the displays stays.
+    KeepDisplays,
+    /// It goes back at once.
+    DropDisplays,
     Lock,
     /// Which folders would lose something by a restart.
     AtRisk,
@@ -178,6 +202,15 @@ pub enum Order {
         title: String,
         text: String,
     },
+    /// Goes to sleep now.
+    Sleep,
+    /// Says that the battery is low.
+    Warn {
+        title: String,
+        text: String,
+    },
+    /// Takes that back, by its number.
+    TakeBack(u32),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -227,6 +260,8 @@ pub enum Act {
     Open(String),
     /// A page of Control Panel.
     Settings(String),
+    /// What waits for a printer.
+    Queue(String),
     /// Opens Search with this text.
     Search(String),
     /// Opens a file with its app.
@@ -237,8 +272,10 @@ pub enum Act {
     Line(u64),
     WindowMenu(u64),
     ToggleDesktop,
+    Layout(u32),
     Wish(Wish),
     Lock,
+    Sleep,
     /// The box behind `Ctrl+Alt+Del`.
     OpenBox,
     AskToSignOut,
@@ -384,6 +421,12 @@ enum Asking {
 pub struct Taskbar {
     now: ZonedDateTime,
     windows: Windows,
+    /// The displays that are plugged in.
+    together: Together,
+    choosing: Option<Choosing>,
+    staying: Option<Asked>,
+    /// What shows on these displays, until the profile has it.
+    unwritten: Option<(Vec<String>, Projection)>,
     apps: Catalog,
     places: Places,
     known: Known,
@@ -405,6 +448,10 @@ pub struct Taskbar {
     /// The front window when that happened.
     front_before: Option<u64>,
     asking: Option<Asking>,
+    /// How long there still is to answer the message about the battery.
+    seconds: Option<u32>,
+    /// A balloon has said that the battery is low, and this is its number, or 0 if there is none any more.
+    warned: Option<u32>,
     still: Option<Still>,
     ticket: Ticket,
     waiting: BTreeMap<Ticket, Order>,
@@ -426,6 +473,10 @@ impl Taskbar {
         Taskbar {
             now,
             windows: Windows::default(),
+            together: Together::default(),
+            choosing: None,
+            staying: None,
+            unwritten: None,
             apps: Catalog::default(),
             places: Places::new(),
             known: Known::default(),
@@ -442,6 +493,8 @@ impl Taskbar {
             by_key: false,
             front_before: None,
             asking: None,
+            seconds: None,
+            warned: None,
             still: None,
             ticket: 0,
             waiting: BTreeMap::new(),
@@ -480,8 +533,13 @@ impl Taskbar {
     /// The signs from left to right: changes, the computer, notifications. That somebody is watching and the icons of other
     /// apps come before them.
     pub fn signs(&self) -> Vec<Sign> {
+        let system = self.system();
+        // What comes and goes is at the left, where it moves nothing else.
         let mut signs = Vec::from_iter(self.changes_sign());
-        signs.extend(tray::signs(&self.system()));
+        signs.extend(tray::printer_sign(&system));
+        signs.extend(system.layouts.sign());
+        signs.push(self.awake_sign());
+        signs.extend(tray::signs(&system));
         signs.extend(self.missed_sign());
         signs
     }
@@ -544,6 +602,37 @@ impl Taskbar {
                 Some(sign)
             }
         }
+    }
+
+    /// It is always there, so that nobody has to look for it, and nobody wonders tomorrow why the display is still on.
+    fn awake_sign(&self) -> Sign {
+        let awake = self.system().power.awake;
+        let mut value = match awake {
+            Some(awake) => self.awake_until(awake).unwrap_or_else(|| "On".into()),
+            None => "Off".into(),
+        };
+        let mut hint = match awake {
+            Some(StaysAwake { until: Some(_), .. }) => format!("Staying awake {value}"),
+            Some(_) => "Staying awake".into(),
+            None => "Stay awake".into(),
+        };
+        if awake.is_some_and(|awake| awake.closed_lid) {
+            for words in [&mut value, &mut hint] {
+                words.push_str(", even with the lid closed");
+            }
+        }
+        Sign {
+            on: awake.is_some(),
+            hint,
+            ..Sign::new("tray.awake", "tray-awake", "Stay awake", value)
+        }
+    }
+
+    /// `until 15:05`. `None` if it has no end.
+    fn awake_until(&self, awake: StaysAwake) -> Option<String> {
+        let until = jiff::Timestamp::from_second(awake.until?).ok()?;
+        let until = until.to_zoned_datetime(self.now.time_zone().clone());
+        Some(format!("until {}", clock::ahead(&until, &self.now)))
     }
 
     /// `None` while there is nothing on the list. A notification that is on the screen is there as well, because its balloon
@@ -778,15 +867,23 @@ impl Taskbar {
                 self.by_key = !self.by_key;
                 self.front_before = self.windows.front();
             }
-            News::Desktop(area) => self.windows.desktop = area,
+            News::Displays(area, together) => {
+                self.windows.desktop = area;
+                return self.displays_are(together);
+            }
             News::Apps(apps) => self.apps = apps,
             News::Recent(recent) => self.recent = recent,
             News::Version(version) => self.version = plain(&version, 10),
             News::Night(night) => self.system.night = Some(night),
+            News::Layouts(names, current) => {
+                (self.system.layouts.names, self.system.layouts.current) = (names, current);
+            }
+            News::LayoutKeys(keys) => self.system.layouts.keys = keys,
             News::Places(places) => self.places = places,
             News::Status(status) => {
                 self.known.status = Some(*status);
                 self.known.gone = false;
+                return self.write_projection().into_iter().collect();
             }
             News::Job(job) => {
                 // Another system is in place, or another set of apps. Such a job can fail for one app after it has changed
@@ -814,8 +911,18 @@ impl Taskbar {
             }
             News::Bluetooth(bluetooth) => self.system.bluetooth = bluetooth,
             News::Tailscale(tailscale) => self.system.tailscale = tailscale,
+            News::Printing(printing) => self.system.printing = printing,
             News::Sound(sound) => self.system.sound = sound,
-            News::Battery(battery) => self.system.battery = battery,
+            News::Battery(battery) => {
+                self.system.battery = battery;
+                return self.warn();
+            }
+            News::Power(power) => {
+                self.seconds = power.warning.and_then(|warning| warning.seconds);
+                self.system.power = power;
+                return self.warn();
+            }
+            News::HasLid(has_lid) => self.system.has_lid = has_lid,
             News::Brightness(brightness) => self.system.brightness = brightness,
             News::Microphone(on) => self.system.microphone = on,
             News::KeyboardLight(light) => self.system.keyboard_light = light,
@@ -866,8 +973,16 @@ impl Taskbar {
                     leaving.risk = match result {
                         Ok(Reply::AtRisk(folders)) if folders.is_empty() => Risk::Nothing,
                         Ok(Reply::AtRisk(folders)) => Risk::Folders(folders),
-                        Ok(Reply::Done) | Err(_) => Risk::Unknown,
+                        Ok(Reply::Done | Reply::Warned(_)) | Err(_) => Risk::Unknown,
                     };
+                }
+                Vec::new()
+            }
+            (Order::Warn { .. }, Ok(Reply::Warned(id))) => {
+                match &mut self.warned {
+                    Some(warned) => *warned = id,
+                    // It was plugged in meanwhile.
+                    None => return self.one(Order::TakeBack(id)),
                 }
                 Vec::new()
             }
@@ -936,6 +1051,17 @@ impl Taskbar {
         Some(match order {
             Order::Open { app, .. } => format!("{} didn't open", self.apps.name_of(app)),
             Order::Lock => "The screen isn't locked".into(),
+            Order::Sleep => "The computer didn't go to sleep".into(),
+            Order::System(Wish::Mode(_)) => "The power mode didn't change".into(),
+            Order::System(Wish::StayOn) => "The computer may not stay on".into(),
+            Order::System(Wish::ClosedLid(_)) => "Stay awake couldn't be changed".into(),
+            Order::System(Wish::StayAwake(awake)) => {
+                format!(
+                    "Stay awake couldn't be turned {}",
+                    on_or_off(awake.is_some())
+                )
+            }
+            Order::System(Wish::Print(_)) => "The printer didn't do that".into(),
             Order::End(_) => "The app is still there".into(),
             Order::Ssh(_) => "The terminal didn't open".into(),
             Order::System(Wish::Tailscale(true)) => "Tailscale didn't connect".into(),
@@ -947,6 +1073,7 @@ impl Taskbar {
                 {
                     "The Start menu didn't change".into()
                 }
+                Some(Change::SetProjection { .. }) => "What the screens show isn't saved".into(),
                 _ => "Night light didn't change".into(),
             },
             Order::KeepVersion => "This version wasn't kept".into(),
@@ -985,6 +1112,7 @@ impl Taskbar {
             }
             Order::System(Wish::Volume(_)) => "The volume didn't change".into(),
             Order::System(Wish::Output(_)) => "The sound still comes from the same place".into(),
+            Order::System(Wish::Input(_)) => "The microphone is still the same".into(),
             Order::System(Wish::Mute(_)) => "The sound didn't change".into(),
             Order::System(Wish::Microphone(_)) => "The microphone didn't change".into(),
             // A key that is held would say it ten times a second. The log has the reason.
@@ -993,7 +1121,11 @@ impl Taskbar {
             Order::StopSharing(_) => "The app may still see your screen".into(),
             Order::Window(..)
             | Order::WindowMenu(_)
+            | Order::Layout(_)
             | Order::ToggleDesktop
+            | Order::Project(..)
+            | Order::KeepDisplays
+            | Order::DropDisplays
             | Order::Copy(_)
             | Order::System(Wish::Night(_))
             | Order::AtRisk
@@ -1003,6 +1135,8 @@ impl Taskbar {
             | Order::Item(..)
             | Order::ForgetMissed(_)
             | Order::SeenMissed
+            | Order::Warn { .. }
+            | Order::TakeBack(_)
             | Order::Tell { .. } => return None,
         })
     }
@@ -1013,6 +1147,10 @@ impl Taskbar {
             Act::Open(app) => self.one(Order::Open {
                 app,
                 files: Vec::new(),
+            }),
+            Act::Queue(printer) => self.one(Order::Open {
+                app: "printers".into(),
+                files: vec![format!("doma:printers/queue/{printer}")],
             }),
             Act::Settings(page) => self.one(Order::Open {
                 app: "settings".into(),
@@ -1025,6 +1163,7 @@ impl Taskbar {
                     text => vec![format!("doma:search/{}", menu::in_address(text))],
                 },
             }),
+            Act::Layout(layout) => self.one(Order::Layout(layout)),
             Act::Changes => self.one(Order::Open {
                 app: "changes".into(),
                 files: Vec::new(),
@@ -1049,6 +1188,7 @@ impl Taskbar {
             }),
             Act::Wish(wish) => self.wish(wish),
             Act::Lock => self.one(Order::Lock),
+            Act::Sleep => self.one(Order::Sleep),
             Act::Copy(text) => self.one(Order::Copy(text)),
             Act::Ssh(target) => self.one(Order::Ssh(target)),
             Act::StopSharing(id) => self.one(Order::StopSharing(id)),
@@ -1167,6 +1307,72 @@ impl Taskbar {
         }
     }
 
+    /// Says that the battery is low, once, and takes that back when the computer is plugged in.
+    fn warn(&mut self) -> Vec<Sent> {
+        let Some(battery) = &self.system.battery else {
+            return Vec::new();
+        };
+        let power = &self.system.power;
+        // While nobody answers for the session, everything is empty, and that says nothing.
+        let over = power.warning.is_none() && *power != PowerNow::default();
+        if battery.plugged_in || over {
+            let id = self.warned.take().filter(|id| *id != 0);
+            return id.map_or_else(Vec::new, |id| self.one(Order::TakeBack(id)));
+        }
+        match (&power.warning, self.warned) {
+            (Some(warning), None) if battery::is_balloon(warning) && !warning.answered => {
+                let (title, text) = battery::balloon(battery, warning.percent);
+                self.warned = Some(0);
+                self.one(Order::Warn { title, text })
+            }
+            // The message says more than that.
+            (Some(warning), Some(id)) if warning.level > BatteryLevel::Low && id != 0 => {
+                self.warned = Some(0);
+                self.one(Order::TakeBack(id))
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// The balloon about the battery, for the next start.
+    pub fn warned(&self) -> Option<u32> {
+        self.warned
+    }
+
+    pub fn has_warned(&mut self, id: Option<u32>) {
+        self.warned = id;
+    }
+
+    /// What stands in front of everything while the battery is nearly empty and nobody has answered. Closing it is the last
+    /// button.
+    pub fn message(&self) -> Option<Question> {
+        let system = self.system();
+        let warning = system.power.warning.filter(|warning| !warning.answered)?;
+        if battery::is_balloon(&warning) || matches!(self.asking, Some(Asking::Going(_))) {
+            return None;
+        }
+        Some(battery::message(
+            &warning,
+            self.seconds,
+            system.battery.as_ref(),
+        ))
+    }
+
+    /// The computer is about to sleep, because somebody has asked for it.
+    pub fn falls_asleep(&self) -> bool {
+        self.waiting.values().any(|order| *order == Order::Sleep)
+    }
+
+    /// Whether the message counts seconds.
+    pub fn counts(&self) -> bool {
+        self.seconds.is_some_and(|seconds| seconds > 0) && self.message().is_some()
+    }
+
+    /// One second less.
+    pub fn count(&mut self) {
+        self.seconds = self.seconds.map(|seconds| seconds.saturating_sub(1));
+    }
+
     /// What shows for a moment after this key, if this computer has it.
     pub fn shows(&self, key: Key) -> Option<Shows> {
         let system = self.system();
@@ -1185,7 +1391,7 @@ impl Taskbar {
             Key::Wifi => (wifi, Shows::Wifi),
             Key::Bluetooth => (bluetooth, Shows::Bluetooth),
             Key::Radios => (wifi || bluetooth, Shows::Radios),
-            Key::Missed | Key::Power | Key::Box => return None,
+            Key::Missed | Key::Power | Key::Box | Key::Project(_) => return None,
         };
         there.then_some(shows)
     }
@@ -1253,6 +1459,10 @@ impl Taskbar {
                 _ => self.act(Act::OpenBox),
             };
         }
+        if let Key::Project(held) = key {
+            self.project_key(held);
+            return Vec::new();
+        }
         let system = self.system();
         let wish = match key {
             Key::Louder | Key::Quieter => system
@@ -1278,7 +1488,8 @@ impl Taskbar {
             | Key::Radios
             | Key::Missed
             | Key::Power
-            | Key::Box => None,
+            | Key::Box
+            | Key::Project(_) => None,
         };
         match wish {
             // There is no such thing here, or nothing to change.
@@ -1379,9 +1590,12 @@ impl Taskbar {
             "tray.wifi" => Menu::Wifi,
             "tray.bluetooth" => Menu::Bluetooth,
             "tray.tailscale" => Menu::Tailscale,
+            "tray.printer" => Menu::Printer,
             "tray.volume" => Menu::Volume,
             "tray.night-light" => Menu::Night,
+            "tray.layout" => Menu::Layout,
             "tray.battery" => Menu::Battery,
+            "tray.awake" => Menu::Awake,
             "tray.sharing" => Menu::Sharing,
             "taskbar.clock" => Menu::AboutClock,
             "taskbar" => Menu::Bar,

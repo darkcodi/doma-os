@@ -27,6 +27,8 @@ const INTERFACE: &str = "org.freedesktop.Notifications";
 const ADDRESS: &str = "x-doma-address";
 /// How long an app may take to open.
 const PATIENCE: Duration = Duration::from_secs(20);
+/// A sound that comes later than this belongs to nothing any more.
+const SOON: Duration = Duration::from_secs(2);
 
 /// Somebody wants something.
 #[derive(Debug)]
@@ -228,6 +230,10 @@ impl Standard {
             resident: hints.yes("resident"),
             picture,
             timeout: expire_timeout,
+            // Doma doesn't offer to play what an app names there, so the app does that by itself.
+            silent: hints.yes("suppress-sound")
+                || hints.text("sound-name").is_some()
+                || hints.text("sound-file").is_some(),
         };
         let (answer, number) = oneshot::channel();
         self.calls
@@ -424,6 +430,21 @@ impl Service {
                     tokio::spawn(async move {
                         if let Err(e) = open(&connection, &app, &files, &token).await {
                             tracing::warn!("{app} can't be opened: {e}");
+                        }
+                    });
+                    Ok(())
+                }
+                Effect::Sound => {
+                    let connection = self.connection.clone();
+                    tokio::spawn(async move {
+                        let tell = async {
+                            let session = SessionProxy::new(&connection).await?;
+                            session.sound("notification").await
+                        };
+                        match tokio::time::timeout(SOON, tell).await {
+                            Ok(Ok(())) => {}
+                            Ok(Err(e)) => tracing::debug!("no sound: {e}"),
+                            Err(_) => tracing::debug!("no sound: the session doesn't answer"),
                         }
                     });
                     Ok(())

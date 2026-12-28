@@ -3,6 +3,8 @@
 #   doma-boot-menu install PARTITION NOTES PROGRAM   Puts it there, and in front of systemd-boot on the list of the firmware
 #   doma-boot-menu names PARTITION NOTES             Only what the versions are called, if the menu is there
 #   doma-boot-menu remove PARTITION                  Takes away everything that `install` has brought, and nothing else
+#   doma-boot-menu versions PARTITION                Gives the versions on the list of systemd-boot a `version` that is one
+#   doma-boot-menu sentences PARTITION               Takes that back, before the builder of NixOS looks at its files
 #
 # Three things always hold, also if the power fails between any two steps (crates/fakes/tests/boot_menu.rs):
 #
@@ -29,11 +31,13 @@ trap 'rm -rf "${work:?}"' EXIT
 
 # Replaces a file. Each step says by itself whether it has worked, because whoever calls this may look at the result, and
 # then bash wouldn't stop at a failure.
+# With a third word, only one that is still there: systemd renames an entry once its version has started well.
 put() {
   # What a power cut may have left, also if the file itself is the right one by now.
   rm --force "$2.new"
   ! cmp --silent "$1" "$2" || return 0
-  if cp "$1" "$2.new" && sync "$2.new" && cmp --silent "$1" "$2.new" && mv --force "$2.new" "$2"; then
+  if cp "$1" "$2.new" && sync "$2.new" && cmp --silent "$1" "$2.new" && { [ -z "${3:-}" ] || [ -e "$2" ]; } &&
+    mv --force "$2.new" "$2"; then
     sync --file-system "$2"
   else
     rm --force "$2.new"
@@ -100,6 +104,51 @@ register() {
   [ "${wanted%,}" = "$order" ] || efibootmgr --quiet --bootorder "${wanted%,}"
 }
 
+# --- The versions on the list of systemd-boot
+
+# The builder of NixOS writes a sentence behind `version`, such as "Generation 19 Doma OS 26.11.20261227.6aa7bc2 (Linux
+# 6.18.71), built on 2026-12-27". systemd wants a version there, and complains about each of them whenever it reads them.
+#
+# But the builder also names each file after the SHA-256 of what is in it. It would take away a file that says anything else,
+# with what is known about its starts, and write all of them anew, and in between there is nothing to start. So the sentence
+# stays in the file as a comment, and `sentences` puts it back before a builder runs.
+#
+# "Generation19-26.11.20261227.6aa7bc2" begins like that because systemd-boot sorts by it, and an entry that still has its
+# sentence has to be in the right place among the others: between "Generation" and the number, a space counts as nothing.
+is_whole() { [ "$(sha256sum < "$1")" = "$2  -" ]; }
+put_back() { sed -e "/^version /d" -e "s/^# version /version /" "$1"; }
+shorten() {
+  local line sentence='^version Generation ([0-9]+) ([^(]* )?([A-Za-z0-9._-]+) \(Linux '
+  ! grep --quiet "^# version " "$1" || return 0
+  is_whole "$1" "$2" || return 1
+  line=$(grep "^version " "$1") || return 1
+  if [[ $line =~ $sentence ]]; then
+    line=Generation${BASH_REMATCH[1]}-${BASH_REMATCH[3]}
+  elif [[ $line =~ ^version\ Generation\ ([0-9]+)\  ]]; then
+    line=Generation${BASH_REMATCH[1]}
+  else
+    return 1
+  fi
+  sed "s/^version .*/version $line\n# &/" "$1" > "$work/entry"
+  put_back "$work/entry" > "$work/back"
+  is_whole "$work/back" "$2" && put "$work/entry" "$1" there
+}
+lengthen() {
+  grep --quiet "^# version " "$1" || return 0
+  put_back "$1" > "$work/entry"
+  is_whole "$work/entry" "$2" && put "$work/entry" "$1" there
+}
+# Does that with each entry that NixOS has made. One that is different stays as it is, and so do those of others.
+each_entry() {
+  local file failed=""
+  for file in "$partition"/loader/entries/nixos-*.conf.new; do [ ! -e "$file" ] || rm --force "$file"; done
+  for file in "$partition"/loader/entries/nixos-*.conf; do
+    [[ $file =~ /nixos-([0-9a-f]{64})(\+[0-9]+(-[0-9]+)?)?\.conf$ ]] || continue
+    "$1" "$file" "${BASH_REMATCH[1]}" || { failed=yes; say "$file isn't what NixOS has written, or can't be changed. It stays as it is."; }
+  done
+  [ -z "$failed" ]
+}
+
 case $what in
   install)
     if [ ! -e "$partition/EFI/systemd/systemd-bootx64.efi" ]; then
@@ -135,5 +184,7 @@ case $what in
     if [ -d "$folder" ]; then rmdir --ignore-fail-on-non-empty "$folder"; sync --file-system "$partition"; fi
     [ -z "$failed" ] || { say "it is gone, but the firmware may still have it on its list."; exit 1; }
     ;;
-  *) sed -n '3,5s/^# *//p' "$0" >&2; exit 2 ;;
+  versions) each_entry shorten ;;
+  sentences) each_entry lengthen ;;
+  *) sed -n '3,7s/^# *//p' "$0" >&2; exit 2 ;;
 esac

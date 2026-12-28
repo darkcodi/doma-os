@@ -7,12 +7,11 @@ use crate::git::{Git, Pin, Tree};
 use crate::limits::{Budget, sha256};
 use crate::store::{self, Staging, Store};
 use crate::web::{Answer, Download, Web};
-use crate::{Error, Limits, Options, Source, bundle, lock, settings};
+use crate::{Error, Options, Source, lock, settings};
 use doma_profile::{Problems, Profile};
-use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::fs::File;
-use std::io::{BufReader, Read, Seek};
+use std::io::{Read, Seek};
 use std::path::{Path, PathBuf};
 use url::Url;
 
@@ -107,11 +106,6 @@ pub(crate) fn check_out(
                 fetched: None,
             })
         }
-        Source::Bundle { path } => {
-            let file = File::open(path).map_err(Error::io(path))?;
-            // It may have any size, because its owner put it there.
-            unpack(file, &path.display().to_string(), store.staging()?, None)
-        }
         Source::Repository {
             url,
             revision,
@@ -155,56 +149,6 @@ fn entry_name(entry: Option<&str>) -> Result<String, Error> {
                 "The entry file \"{entry}\" isn't in the source. Name it relative to the source, such as {ENTRY}."
             ))
         })
-}
-
-/// Hashes what passes through.
-struct Hashing<R> {
-    inner: R,
-    hash: Sha256,
-}
-
-impl<R: Read> Read for Hashing<R> {
-    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
-        let count = self.inner.read(buffer)?;
-        self.hash.update(&buffer[..count]);
-        Ok(count)
-    }
-}
-
-/// Unpacks a bundle. With `limits`, it is refused before anything of it is written.
-fn unpack(
-    mut file: File,
-    name: &str,
-    staging: Staging,
-    limits: Option<&Limits>,
-) -> Result<Checkout, Error> {
-    let failed = |error: bundle::Error| refused(format!("{name} can't be opened. {error}"));
-    if let Some(limits) = limits {
-        // A download of a few megabytes can hold hundreds of thousands of files.
-        let list = bundle::read_manifest(BufReader::new(&file)).map_err(failed)?;
-        let mut budget = Budget::new(name, limits);
-        for item in &list.files {
-            budget.file()?;
-            budget.bytes(item.size())?;
-        }
-        file.rewind().map_err(Error::io(name))?;
-    }
-    let into = staging.path().join("source");
-    let mut reader = Hashing {
-        inner: BufReader::with_capacity(128 * 1024, file),
-        hash: Sha256::new(),
-    };
-    bundle::unpack(&mut reader, &into, &mut |_| true).map_err(failed)?;
-    // What comes after the end of the archive counts for the hash as well.
-    std::io::copy(&mut reader, &mut std::io::sink()).map_err(Error::io(name))?;
-    Ok(Checkout {
-        root: into,
-        entry: ENTRY.to_owned(),
-        revision: Some(format!("sha256-{}", hex::encode(reader.hash.finalize()))),
-        pinned: None,
-        submodules: Vec::new(),
-        fetched: Some(staging),
-    })
 }
 
 fn repository(
@@ -280,7 +224,7 @@ pub(crate) fn fetch_repository(
     Ok(Some((tree, path)))
 }
 
-/// `https://example.org/amber.doma#sha256-…` is a link that was pinned: without the hash, and the hash.
+/// `https://example.org/amber.toml#sha256-…` is a link that was pinned: without the hash, and the hash.
 pub(crate) fn unpinned(address: &str) -> (&str, Option<&str>) {
     match address.rsplit_once('#') {
         Some((address, hash)) if store::is_id(hash) => (address, Some(hash)),
@@ -288,7 +232,7 @@ pub(crate) fn unpinned(address: &str) -> (&str, Option<&str>) {
     }
 }
 
-/// A link to a bundle, a repository or an entry file. What it is shows when it is opened.
+/// A link to a repository or an entry file. What it is shows when it is opened.
 fn link(address: &str, store: &Store, options: &Options) -> Result<Checkout, Error> {
     let (address, pin) = unpinned(address);
     let mut checkout = open_link(address, pin.is_some(), store, options)?;
@@ -310,7 +254,7 @@ fn changed(address: &str) -> Error {
     ))
 }
 
-/// `is_file`: it was a bundle or an entry file before.
+/// `is_file`: it was an entry file before.
 fn open_link(
     address: &str,
     is_file: bool,
@@ -323,16 +267,8 @@ fn open_link(
     if let Answer::Found(download) = answer {
         // The name counts first: a broken profile should be reported as such.
         let toml = download.url.path().ends_with(".toml") || url.path().ends_with(".toml");
-        match download.kind {
-            Kind::Bundle => {
-                let staging = store.staging()?;
-                let file = save_bundle(*download, address, &staging, options)?;
-                return unpack(file, address, staging, Some(&options.limits));
-            }
-            Kind::Text if toml || !download.is_page() => {
-                return entry_file(&web, *download, &url, store, options);
-            }
-            _ => {}
+        if download.kind == Kind::Text && (toml || !download.is_page()) {
+            return entry_file(&web, *download, &url, store, options);
         }
     } else if url.path().ends_with(".toml") {
         return Err(refused(match answer {
@@ -355,29 +291,9 @@ fn open_link(
     )
     .map_err(|error| {
         refused(format!(
-            "{address} leads to neither a profile, a bundle nor a repository. ({error})"
+            "{address} leads to neither a profile nor a repository. ({error})"
         ))
     })
-}
-
-fn save_bundle(
-    download: Download,
-    address: &str,
-    staging: &Staging,
-    options: &Options,
-) -> Result<File, Error> {
-    let path = staging.path().join("download");
-    let mut file = File::options()
-        .read(true)
-        .write(true)
-        .create_new(true)
-        .open(&path)
-        .map_err(Error::io(&path))?;
-    download.save(&mut file, &mut Budget::new(address, &options.limits))?;
-    file.rewind().map_err(Error::io(&path))?;
-    // It is needed for as long as it is open, and not next to what comes out of it.
-    std::fs::remove_file(&path).map_err(Error::io(&path))?;
-    Ok(file)
 }
 
 /// Downloads an entry file and, one after the other, what it names: imports, assets and the lock file. They are looked
@@ -444,7 +360,7 @@ fn entry_file(
                     if !seen.contains(&part) {
                         if seen.len() > MOST_PARTS {
                             return Err(refused(format!(
-                                "{asked} names more than {MOST_PARTS} other files. Ask for a bundle instead."
+                                "{asked} names more than {MOST_PARTS} other files."
                             )));
                         }
                         seen.push(part.clone());

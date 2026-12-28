@@ -31,6 +31,30 @@ pub struct App {
     pub hidden: bool,
 }
 
+/// A tab of one of the windows of Doma's own apps that is found by itself. Those of Control Panel are in `doma_settings::places`.
+pub struct Tab {
+    pub app: &'static str,
+    pub address: &'static str,
+    pub name: &'static str,
+    pub words: &'static [&'static str],
+}
+
+pub const TABS: &[Tab] = &[Tab {
+    app: "about",
+    address: "doma:system/advanced",
+    name: "Startup and Recovery",
+    words: &[
+        "startup",
+        "boot",
+        "boot menu",
+        "recovery",
+        "restore",
+        "earlier version",
+        "previous version",
+        "advanced",
+    ],
+}];
+
 /// Doma's own apps: short name, name, picture and other words.
 const OWN: &[(&str, &str, &str, &[&str])] = &[
     (
@@ -68,12 +92,6 @@ const OWN: &[(&str, &str, &str, &[&str])] = &[
         "Your changes",
         "git",
         &["commit", "push", "changes", "diff"],
-    ),
-    (
-        "share",
-        "Share",
-        "share",
-        &["export", "publish", "usb drive"],
     ),
     (
         "about",
@@ -163,6 +181,42 @@ const OWN: &[(&str, &str, &str, &[&str])] = &[
         ],
     ),
     (
+        "printers",
+        "Printers",
+        "print",
+        &[
+            "printer",
+            "print",
+            "printing",
+            "printers and faxes",
+            "add printer",
+            "add a printer",
+            "queue",
+            "print queue",
+            "spooler",
+            "print spooler",
+            "test page",
+            "toner",
+            "cups",
+        ],
+    ),
+    (
+        "services",
+        "Services",
+        "services",
+        // The names of the services themselves come from `crates/units`.
+        &[
+            "service",
+            "daemon",
+            "systemd",
+            "systemctl",
+            "stop",
+            "autostart",
+            "index",
+            "services.msc",
+        ],
+    ),
+    (
         "tasks",
         "Task Manager",
         "tasks",
@@ -182,9 +236,17 @@ const OWN: &[(&str, &str, &str, &[&str])] = &[
 /// Windows of Doma that nobody opens by name.
 const PARTS: &[(&str, &str, &str)] = &[
     ("welcome", "Welcome to Doma", "doma"),
-    ("preview", "Preview", "window"),
     ("installer", "Install Doma", "installer"),
 ];
+
+/// Whoever looks for `docker` or `syncthing` finds the window that stops them. What the system needs has no business there, and
+/// Printing, Bluetooth and Tailscale have a place of their own.
+fn names_of_services() -> impl Iterator<Item = String> {
+    let wanted = doma_units::table::all()
+        .iter()
+        .filter(|known| known.needs == doma_units::table::Needs::Nobody && known.switch.is_none());
+    wanted.flat_map(|known| [known.unit.to_lowercase(), known.name.to_lowercase()])
+}
 
 /// Every app there is on this computer.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -199,7 +261,16 @@ impl Apps {
             id: (*id).into(),
             name: (*name).into(),
             picture: Picture::look(picture),
-            words: words.iter().map(|w| (*w).into()).collect(),
+            words: words
+                .iter()
+                .map(|w| (*w).to_owned())
+                .chain(
+                    (*id == "services")
+                        .then(names_of_services)
+                        .into_iter()
+                        .flatten(),
+                )
+                .collect(),
             class: None,
             hidden: false,
         });
@@ -245,17 +316,6 @@ impl Apps {
     }
 }
 
-/// An app that could be installed.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Offer {
-    /// Its name in the profile.
-    pub app: String,
-    pub name: String,
-    /// "Vector drawing"
-    pub summary: String,
-    pub picture: Picture,
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -299,5 +359,47 @@ mod tests {
         assert_eq!(apps.shown().filter(|a| a.id == "settings").count(), 1);
         assert!(apps.shown().all(|a| a.id != "welcome"));
         assert_eq!(apps.shown().last().unwrap().id, "zed");
+    }
+
+    #[test]
+    fn services_are_found_by_their_names() {
+        let apps = Apps::new(Vec::new());
+        let services = apps.find("services").unwrap();
+        for word in [
+            "daemon",
+            "systemd",
+            "stop",
+            "autostart",
+            "docker",
+            "fwupd",
+            "syncthing",
+            "printer search",
+        ] {
+            assert!(services.words.iter().any(|known| known == word), "{word}");
+        }
+        assert!(!services.words.iter().any(|known| known == "greetd"));
+    }
+
+    #[test]
+    fn printing_is_found_by_the_words_of_windows_and_scanning_leads_nowhere() {
+        let apps = Apps::new(Vec::new());
+        let knows = |word: &str| {
+            let of = |app: &&App| app.words.iter().any(|known| known.starts_with(word));
+            apps.shown()
+                .filter(of)
+                .map(|app| app.id.as_str())
+                .collect::<Vec<_>>()
+        };
+        for word in [
+            "printer",
+            "print",
+            "queue",
+            "spooler",
+            "printers and faxes",
+            "add printer",
+        ] {
+            assert!(knows(word).contains(&"printers"), "{word}");
+        }
+        assert!(knows("scan").is_empty());
     }
 }

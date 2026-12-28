@@ -33,6 +33,10 @@ impl Notepad {
                 .keys("Alt+Shift+S")
                 .enabled(ready && !doc.saving && !doc.is_no_text()),
             MenuItem::line(),
+            item("print", "Print…")
+                .keys("Alt+P")
+                .enabled(ready && !doc.is_no_text()),
+            MenuItem::line(),
             item("close", "Close").keys("Alt+W"),
         ];
         let edit = [

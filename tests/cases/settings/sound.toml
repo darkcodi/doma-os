@@ -1,0 +1,83 @@
+# docs/DESIGN.md, "Sounds and Multimedia": from the tray to the page and to Volume Control, with the keyboard and the pointer.
+schema = 1
+title = "The tray leads to Sounds and Multimedia, and that to Volume Control"
+fixture = "studio"
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "tray.volume" }
+until = { value = "62%" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "tray.volume" }
+
+[[step]]
+do = "wait"
+target = { id = "tray.volume.input.Built-in microphone" }
+until = { checked = true }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { id = "tray.volume.settings" }
+
+[[step]]
+do = "wait"
+target = { id = "settings.sound.level" }
+until = { value = "62%" }
+timeout-ms = 20000
+
+# A headset without a cable is only heard if somebody asks.
+[[step]]
+do = "click"
+target = { id = "settings.sound.input" }
+
+[[step]]
+do = "click"
+target = { id = "settings.sound.input.1" }
+
+[[step]]
+do = "click"
+target = { id = "settings.sound.try" }
+
+[[step]]
+do = "wait"
+target = { id = "settings.sound.level" }
+until = { value = "62%" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { id = "settings.sound.control" }
+
+[[step]]
+do = "wait"
+target = { id = "settings.volume.app.audacity" }
+until = { value = "80%" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "settings.volume.app.audacity" }
+
+[[step]]
+do = "press"
+keys = "End"
+
+[[expect]]
+do = "wait"
+target = { id = "settings.volume.app.audacity" }
+until = { value = "100%" }
+timeout-ms = 10000
+
+[[expect]]
+do = "press"
+keys = "Escape"
+
+[[expect]]
+do = "wait"
+target = { id = "settings.volume.app.audacity" }
+until = { gone = true }
+timeout-ms = 10000

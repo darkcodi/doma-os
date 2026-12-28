@@ -11,7 +11,7 @@ mod schema;
 
 pub use schema::*;
 
-use crate::{FileRule, Hardware, Problem, Problems, Scope, Setup};
+use crate::{FileRule, Hardware, Problem, Problems, Setup};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value as Json};
 use std::cmp::Ordering;
@@ -47,7 +47,6 @@ const OWN_APPS: &[&str] = &[
     "changes",
     "history",
     "search",
-    "share",
     "about",
     "calculator",
     "notepad",
@@ -56,6 +55,8 @@ const OWN_APPS: &[&str] = &[
     "devices",
     "minesweeper",
     "events",
+    "printers",
+    "services",
     "solitaire",
     "viewer",
     "tasks",
@@ -293,31 +294,6 @@ impl Profile {
         }
         entries.sort_by(|a, b| a.path.cmp(&b.path));
         Ok(entries)
-    }
-
-    /// The profile in a single TOML file: every import merged in, for one computer, nothing private.
-    ///
-    /// Left out are private settings, those that need a file, and folders to keep whose names could give something away
-    /// (docs/PROFILES.md, "Files in your repository"). Comments stay behind as well, because they are notes to oneself.
-    pub fn to_single_file(&self, computer: Option<&str>) -> Result<String, Problems> {
-        let schema = Schema::current();
-        let mut merged = self.written(computer, schema)?;
-        for entry in &schema.profile {
-            // Without these three, nobody could say what the file is.
-            if ["schema", "name", "build"].contains(&entry.key.as_str()) {
-                fill_in(entry, &mut merged);
-            }
-        }
-        if let Some(Json::Array(folders)) = merged.pointer_mut("/keep/folders") {
-            folders.retain(|f| f.as_str().is_some_and(is_a_usual_name));
-        }
-        leave_out_passwords(&mut merged);
-        // A file on its own can't carry others.
-        let goes_along = |e: &&Entry| e.scope == Scope::System && !needs_files(&e.value);
-        Ok(write_toml(
-            schema.profile.iter().filter(goes_along),
-            &merged,
-        ))
     }
 
     /// What somebody may want to know about a profile that is fine. Nothing here stops anything.
@@ -1626,6 +1602,9 @@ impl<'a> Checker<'a> {
         line: Option<usize>,
         layer: &mut Layer,
     ) {
+        if !source.hardware && gone(&path.join(".")) {
+            return;
+        }
         let Some((key, section)) = path.split_last() else {
             return;
         };
@@ -1844,7 +1823,7 @@ impl<'a> Checker<'a> {
         layer.meant.insert(key.into());
         let mut message = format!("\"{key}\" can only be in {entry}");
         if key == "build" {
-            message += ", because all your computers use the same versions";
+            message += ", because a setup has only one set of versions";
         }
         self.refuse("wrong-place", source, line, message);
     }
@@ -1936,6 +1915,32 @@ impl<'a> Checker<'a> {
                 if *step > 1 && (i128::from(n) - i128::from(*min)) % i128::from(*step) != 0 {
                     return out_of_range(format!(
                         "{} has to be a multiple of {step} between {min} and {max}, not {n}",
+                        name.long()
+                    ));
+                }
+                return Some(n.into());
+            }
+            (Kind::Minutes { .. }, Node::Value(Value::String(text))) if text.value() == "never" => {
+                return Some("never".into());
+            }
+            (Kind::Minutes { max }, Node::Value(Value::Integer(n))) => {
+                let n = *n.value();
+                if !(1..=*max).contains(&n) {
+                    return out_of_range(format!(
+                        "{} has to be between 1 and {max} minutes, or \"never\", not {n}",
+                        name.long()
+                    ));
+                }
+                return Some(n.into());
+            }
+            (Kind::Percent { .. }, Node::Value(Value::String(text))) if text.value() == "never" => {
+                return Some("never".into());
+            }
+            (Kind::Percent { max }, Node::Value(Value::Integer(n))) => {
+                let n = *n.value();
+                if !(1..=*max).contains(&n) {
+                    return out_of_range(format!(
+                        "{} has to be between 1 and {max} percent, or \"never\", not {n}",
                         name.long()
                     ));
                 }
@@ -2241,7 +2246,7 @@ fn dotted(path: &[String]) -> String {
 
 // Step 3: putting the layers together.
 
-/// Lists add up, and everything else is replaced (docs/PROFILES.md, "Several computers"). An item that is the same
+/// Lists add up, and everything else is replaced (docs/PROFILES.md, "One setup for one computer"). An item that is the same
 /// setting as a shared one, such as a shortcut on the same keys, takes its place.
 fn merge(entries: &[Entry], shared: &Layer, own: &Layer) -> Json {
     let mut out = Json::Object(Map::new());
@@ -2382,17 +2387,6 @@ fn at_mut<'j>(json: &'j mut Json, key: &str) -> Option<&'j mut Json> {
 
 // What leaves with the profile, and what doesn't.
 
-fn needs_files(kind: &Kind) -> bool {
-    match kind {
-        Kind::Text { format } => matches!(format, Format::Asset | Format::Picture),
-        Kind::List { of, .. } => needs_files(of),
-        // `[files]` says which files come along, and here none can.
-        Kind::Map { keys, of } => *keys == Format::HomePath || needs_files(of),
-        Kind::Table { fields, .. } => fields.iter().any(|f| needs_files(&f.value)),
-        _ => false,
-    }
-}
-
 fn collect_assets(kind: &Kind, value: &Json, assets: &mut BTreeSet<String>) {
     match (kind, value) {
         (Kind::Text { format }, Json::String(path)) if format.names_file(path) => {
@@ -2416,157 +2410,5 @@ fn collect_assets(kind: &Kind, value: &Json, assets: &mut BTreeSet<String>) {
             }
         }
         _ => {}
-    }
-}
-
-/// Whether the name of a folder to keep gives nothing away: every Doma starts with it, or it is a hidden one where apps
-/// store their data. Folders that are included would be fine too, if their files came along.
-fn is_a_usual_name(folder: &str) -> bool {
-    folder.starts_with("~/.") || crate::default_folders().iter().any(|usual| usual == folder)
-}
-
-/// Takes everything that opens a door out of the addresses in a setup, in the form that [`Profile::merged`] returns.
-/// Whoever hands a setup to somebody else has to call this first. [`Profile::to_single_file`] does.
-///
-/// A proxy or a package cache with a password is of no use to anyone else, so it stays behind as a whole. The address of
-/// the Doma build goes along without the password, because it says what the setup was made with.
-pub fn leave_out_passwords(setup: &mut Json) {
-    let has_sign_in = |address: Option<&Json>| {
-        let address = address.and_then(Json::as_str).unwrap_or_default();
-        sign_in(address).is_some()
-    };
-    if let Some(Json::String(build)) = setup.get_mut("build")
-        && let Some((scheme, who, rest)) = sign_in(build)
-    {
-        // With SSH, the name says how to reach the host: `git@`. With HTTPS, it is a person or even the token itself.
-        let name = who.split(':').next().unwrap_or_default();
-        *build = match scheme {
-            "ssh://" if !name.is_empty() => format!("{scheme}{name}@{rest}"),
-            _ => format!("{scheme}{rest}"),
-        };
-    }
-    // The address of a proxy ends with its port, so an `@` anywhere in it belongs to a password.
-    let proxy = at(setup, "network.proxy").and_then(Json::as_str);
-    if proxy.is_some_and(|address| address.contains('@')) {
-        take_out(setup, "network.proxy");
-    }
-    if let Some(Json::Array(caches)) = setup.pointer_mut("/nix/caches") {
-        caches.retain(|cache| !has_sign_in(cache.get("url")));
-    }
-}
-
-/// Splits `https://amber:secret@example.org/doma` into `https://`, `amber:secret` and `example.org/doma`. `None` if
-/// nobody signs in.
-fn sign_in(address: &str) -> Option<(&str, &str, &str)> {
-    let (scheme, rest) = address.split_at(address.find("://")? + "://".len());
-    let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
-    let end = match host.rfind('@') {
-        Some(end) => end,
-        // In `amber:pa/ss@example.org`, the password goes on behind the slash. What stands for the port gives it away.
-        None => {
-            let (_, port) = host.rsplit_once(':')?;
-            if host.ends_with(']') || port.bytes().all(|b| b.is_ascii_digit()) {
-                return None;
-            }
-            rest.rfind('@')?
-        }
-    };
-    Some((scheme, &rest[..end], &rest[end + 1..]))
-}
-
-/// Writes a setup the way that people write it: settings at the top, then sections, then tables that can repeat, and
-/// lists with one entry per line. Leaves out what is as it would be anyway.
-fn write_toml<'e>(entries: impl Iterator<Item = &'e Entry>, setup: &Json) -> String {
-    let mut top = String::new();
-    let mut sections: Vec<(&str, String)> = Vec::new();
-    let mut repeated = String::new();
-    for entry in entries {
-        let Some(value) = at(setup, &entry.key) else {
-            continue;
-        };
-        let (section, key) = match entry.key.rsplit_once('.') {
-            Some((section, key)) => (Some(section), key),
-            None => (None, entry.key.as_str()),
-        };
-        // At the top is what the file is about, even if it is nothing special.
-        if section.is_some() && entry.default.as_ref() == Some(value) {
-            continue;
-        }
-        let line = match (section, value) {
-            (_, Json::Array(items)) if items.is_empty() => continue,
-            (None, Json::Array(items)) if items.iter().all(Json::is_object) => {
-                for item in items {
-                    repeated += &format!("\n[[{key}]]\n");
-                    for (key, value) in item.as_object().into_iter().flatten() {
-                        repeated += &format!("{} = {}\n", toml_key(key), toml_value(value));
-                    }
-                }
-                continue;
-            }
-            (_, Json::Array(items)) => {
-                let items: String = items
-                    .iter()
-                    .map(|item| format!("  {},\n", toml_value(item)))
-                    .collect();
-                format!("{key} = [\n{items}]\n")
-            }
-            _ => format!("{key} = {}\n", toml_value(value)),
-        };
-        match section {
-            None => top += &line,
-            Some(section) => match sections.iter_mut().find(|(name, _)| *name == section) {
-                Some((_, lines)) => *lines += &line,
-                None => sections.push((section, line)),
-            },
-        }
-    }
-    let mut out = top;
-    for (name, lines) in sections {
-        out += &format!("\n[{name}]\n{lines}");
-    }
-    out + &repeated
-}
-
-fn toml_key(key: &str) -> String {
-    let bare = |b: u8| b.is_ascii_alphanumeric() || b == b'-' || b == b'_';
-    if !key.is_empty() && key.bytes().all(bare) {
-        key.into()
-    } else {
-        toml_text(key)
-    }
-}
-
-/// Always between plain quotes, as in the rest of a profile. The TOML library would pick another kind for each text.
-fn toml_text(text: &str) -> String {
-    let mut out = String::from("\"");
-    for c in text.chars() {
-        match c {
-            '"' => out += "\\\"",
-            '\\' => out += "\\\\",
-            '\n' => out += "\\n",
-            '\t' => out += "\\t",
-            c if c.is_control() => out += &format!("\\u{:04x}", u32::from(c)),
-            c => out.push(c),
-        }
-    }
-    out + "\""
-}
-
-fn toml_value(value: &Json) -> String {
-    match value {
-        Json::String(text) => toml_text(text),
-        Json::Array(items) => {
-            let items: Vec<String> = items.iter().map(toml_value).collect();
-            format!("[{}]", items.join(", "))
-        }
-        Json::Object(map) => {
-            let fields: Vec<String> = map
-                .iter()
-                .map(|(key, value)| format!("{} = {}", toml_key(key), toml_value(value)))
-                .collect();
-            format!("{{ {} }}", fields.join(", "))
-        }
-        // Numbers and switches look the same in both. There is no null, because an unset key isn't there.
-        other => other.to_string(),
     }
 }

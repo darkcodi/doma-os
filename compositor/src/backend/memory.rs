@@ -8,7 +8,7 @@ use rustix::{
     io::Errno,
     mm::{MapFlags, ProtFlags},
 };
-use smithay::reexports::pixman;
+use smithay::{backend::renderer::pixman::PixmanTexture, reexports::pixman};
 
 /// A mapping that ends with this.
 pub(super) struct Memory {
@@ -29,10 +29,28 @@ impl Drop for Memory {
 pub(super) struct SharedPicture {
     // Before the memory it is in.
     pub image: pixman::Image<'static, 'static>,
-    _memory: Memory,
+    memory: Memory,
 }
 
 impl SharedPicture {
+    /// The same pixels once more, to draw them somewhere else.
+    pub fn texture(&self) -> Option<PixmanTexture> {
+        let (width, height) = (self.image.width(), self.image.height());
+        // SAFETY: as in [`SharedPicture::new`]. Nobody keeps a texture longer than it takes to draw a display, and the picture
+        // belongs to that display.
+        let image = unsafe {
+            pixman::Image::from_raw_mut(
+                pixman::FormatCode::X8R8G8B8,
+                width,
+                height,
+                self.memory.start.cast(),
+                width * 4,
+                false,
+            )
+        };
+        image.ok().map(PixmanTexture::from)
+    }
+
     /// A black one. The file is its memory, for another program. It can't get smaller.
     pub fn new(name: &str, (width, height): (i32, i32)) -> Result<(Self, OwnedFd), Errno> {
         let stride = width as usize * 4;
@@ -65,10 +83,7 @@ impl SharedPicture {
             )
         }
         .map_err(|_| Errno::INVAL)?;
-        let picture = SharedPicture {
-            image,
-            _memory: memory,
-        };
+        let picture = SharedPicture { image, memory };
         Ok((picture, file))
     }
 }

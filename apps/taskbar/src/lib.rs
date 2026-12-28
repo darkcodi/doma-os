@@ -5,6 +5,7 @@
 
 pub mod app;
 pub mod controls;
+mod drawn;
 pub mod engine;
 pub mod installed;
 pub mod model;

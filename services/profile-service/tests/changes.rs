@@ -898,3 +898,32 @@ async fn stored_passwords_go_along_with_a_build() {
     let key = sent[0]["identity"].as_str().unwrap();
     assert!(key.starts_with("/persistent/") && key.ends_with("/.local/state/doma/key"));
 }
+
+#[tokio::test]
+async fn a_program_from_outside_stops_a_service_only_if_the_owner_agrees() {
+    let computer = committed(PROFILE).await;
+    let helper = Activation::default();
+    let _bus = helper.on(&computer).await;
+    let (prompt, _prompt_bus) = Prompt::on(&computer, "no").await;
+    let profile = computer.proxy().await;
+    // Nobody is asked about something that isn't a service.
+    for (name, act) in [
+        ("../x", "stop"),
+        ("a.service b.service", "stop"),
+        ("-.mount", "stop"),
+        ("docker", "mask"),
+    ] {
+        assert_eq!(
+            error(profile.service(name, act).await).0,
+            "Refused",
+            "{name} {act}"
+        );
+    }
+    assert!(prompt.asked().is_empty());
+    assert_eq!(error(profile.service("docker", "stop").await).0, "Denied");
+    assert_eq!(prompt.asked()[0].wants, "stop the service docker");
+    assert!(helper.calls().is_empty());
+    *prompt.answer.lock().unwrap() = "yes";
+    profile.service("docker", "restart").await.unwrap();
+    assert_eq!(helper.calls(), ["service docker restart"]);
+}

@@ -1,0 +1,51 @@
+# With None there is no picture that comes back and brings an empty field. The field is empty after the same time.
+schema = 1
+title = "Without a screen saver, a password that somebody has typed and left is forgotten too"
+fixture = "ana"
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "tray.volume" }
+timeout-ms = 20000
+
+[[step]]
+do = "run"
+command = ["doma", "profile", "set", "screen-saver.shows", "none"]
+
+[[step]]
+do = "settle"
+quiet-ms = 1500
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Super+L"
+
+[[step]]
+do = "wait"
+target = { window = "lock", id = "lock.password" }
+until = { focused = true }
+timeout-ms = 20000
+
+[[step]]
+do = "type"
+text = "amber"
+
+[[step]]
+do = "leave-alone"
+minutes = 9
+
+# Somebody else comes and presses Return.
+[[step]]
+do = "press"
+keys = "Return"
+
+[[step]]
+do = "settle"
+quiet-ms = 1500
+timeout-ms = 20000
+
+[[expect]]
+do = "check"
+target = { window = "lock", id = "lock.password" }
+until = {}

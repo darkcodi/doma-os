@@ -1,6 +1,6 @@
 //! What can be asked of a profile. The GUI, the `doma` command and tests all send these.
 
-use crate::model::{Display, Shortcut};
+use crate::model::{Display, Projection, Shortcut};
 use serde::{Deserialize, Serialize};
 
 /// Which computers a change is for.
@@ -94,6 +94,12 @@ pub enum Change {
     SetDisplays {
         computer: String,
         displays: Vec<Display>,
+    },
+    /// The same file: what shows from now on whenever exactly these displays are plugged in.
+    SetProjection {
+        computer: String,
+        displays: Vec<String>,
+        show: Projection,
     },
     RenameComputer {
         from: String,

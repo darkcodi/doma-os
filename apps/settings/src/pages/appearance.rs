@@ -1,14 +1,13 @@
 //! Appearance: the wallpaper.
 
-use super::scope::Scope;
 use crate::chooser::{Chooser, Listed, Wanted, is_picture};
-use crate::desk::{Desk, Reach};
+use crate::desk::Desk;
 use crate::folders::Folders;
 use crate::page::{Cx, Latest, Page};
 use crate::view;
 use doma_profile::{Change, Computers, Fit, Wallpaper, from_doma, picture_name};
 use doma_toolkit::{Event, View, ViewCx, WindowSpec};
-use serde_json::{Value, json};
+use serde_json::json;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -93,7 +92,6 @@ enum Small {
 }
 
 pub struct Appearance {
-    pub scope: Scope,
     folders: Folders,
     gallery: Arc<dyn Gallery>,
     /// `None` while the folders are being read for the first time.
@@ -115,7 +113,6 @@ pub struct Appearance {
 impl Appearance {
     pub fn new(folders: Folders, gallery: Arc<dyn Gallery>) -> Appearance {
         Appearance {
-            scope: Scope::of_one(KEY),
             folders,
             gallery,
             pictures: None,
@@ -222,9 +219,8 @@ impl Appearance {
         match source {
             Source::File { file, .. } => self.set(file, self.fit(desk), desk, cx),
             Source::Doma(name) => {
-                let computers = self.scope.computers(desk);
-                // Whoever has chosen nothing sees this one. On one computer alone it has to be said, because the others may
-                // have another.
+                let computers = desk.this_computer();
+                // Whoever has chosen nothing sees this one.
                 let change = match computers {
                     Computers::All if name == DEFAULT => Change::Unset {
                         key: KEY.into(),
@@ -267,27 +263,7 @@ impl Appearance {
     }
 
     fn set(&self, file: String, fit: Fit, desk: &Desk, cx: &mut Cx<Msg>) {
-        cx.apply(vec![set(file, fit, self.scope.computers(desk))]);
-    }
-
-    /// **Changes here count**. A wallpaper is one value, so it belongs to this computer from the moment that is chosen.
-    pub fn count(&mut self, reach: Reach, desk: &Desk, cx: &mut Cx<Msg>) {
-        if reach == self.scope.reach(desk) {
-            return;
-        }
-        let now = wallpaper(desk).cloned();
-        match reach {
-            Reach::Here => {
-                self.scope.only_here();
-                if let Some(now) = now {
-                    self.set(now.file, now.fit, desk, cx);
-                }
-            }
-            Reach::All => self.scope.for_all(desk, cx, |_| {
-                let now = now.clone()?;
-                Some(set(now.file, now.fit, desk.reach(Reach::All)))
-            }),
-        }
+        cx.apply(vec![set(file, fit, desk.this_computer())]);
     }
 
     /// **Choose a picture…**
@@ -444,6 +420,8 @@ fn pictures_in(folder: &Path) -> Vec<String> {
         .filter(|entry| entry.path().is_file())
         .filter_map(|entry| entry.file_name().into_string().ok())
         .filter(|name| is_picture(name) && !name.starts_with('.'))
+        // The photo of the owner is nobody's wallpaper.
+        .filter(|name| Path::new(doma_profile::PHOTO).file_name() != Some(name.as_ref()))
         .collect()
 }
 
@@ -495,14 +473,6 @@ impl Page for Appearance {
 
     fn go_to(&mut self, place: &str, _: &Desk, _: &mut Cx<Msg>) -> Option<String> {
         (place == "wallpaper").then(|| LIST.to_owned())
-    }
-
-    fn save(&self) -> Value {
-        json!({ "only-here": self.scope.save() })
-    }
-
-    fn restore(&mut self, saved: &Value) {
-        self.scope.restore(saved["only-here"] == true);
     }
 
     fn view(&self, desk: &Desk, cx: &ViewCx) -> View {
@@ -613,11 +583,6 @@ mod tests {
         fn act(&mut self, run: impl FnOnce(&mut Appearance, &Desk, &mut Cx<Msg>)) {
             self.bench.on::<Appearance>(run);
         }
-
-        fn reach(&self) -> Reach {
-            let page = self.bench.page::<Appearance>();
-            page.scope.reach(self.bench.frame.desk())
-        }
     }
 
     #[test]
@@ -706,55 +671,6 @@ mod tests {
         room.bench.settle();
         assert_eq!(room.chosen(), ["Plain blue"]);
         assert!(room.bench.frame.desk().trouble().is_some());
-    }
-
-    #[test]
-    fn only_on_this_computer_says_so_and_goes_back() {
-        let mut room = room();
-        assert_eq!(room.reach(), Reach::All);
-        room.act(|page, desk, cx| page.count(Reach::Here, desk, cx));
-        room.bench.settle();
-        assert_eq!(room.reach(), Reach::Here);
-        assert!(
-            room.bench
-                .fake
-                .file("hosts/desktop/doma.toml")
-                .contains("doma:plain")
-        );
-        room.act(|page, desk, cx| page.choose("harbor", desk, cx));
-        room.bench.settle();
-        assert_eq!(room.chosen(), ["Harbor"]);
-        assert!(room.bench.fake.file("doma.toml").contains("doma:plain"));
-        room.act(|page, desk, cx| page.scope.same_as_others(desk, cx));
-        room.bench.settle();
-        assert_eq!(room.reach(), Reach::All);
-        assert_eq!(room.chosen(), ["Plain blue"]);
-        assert!(
-            !room
-                .bench
-                .fake
-                .file("hosts/desktop/doma.toml")
-                .contains("wallpaper")
-        );
-    }
-
-    #[test]
-    fn what_was_only_here_can_be_for_all() {
-        let mut room = room();
-        room.act(|page, desk, cx| page.count(Reach::Here, desk, cx));
-        room.act(|page, desk, cx| page.choose("harbor", desk, cx));
-        room.bench.settle();
-        room.act(|page, desk, cx| page.count(Reach::All, desk, cx));
-        assert_eq!(
-            (room.reach(), room.chosen()),
-            (Reach::All, vec!["Harbor".into()])
-        );
-        room.bench.settle();
-        assert_eq!(
-            (room.reach(), room.chosen()),
-            (Reach::All, vec!["Harbor".into()])
-        );
-        assert!(room.bench.fake.file("doma.toml").contains("doma:harbor"));
     }
 
     #[test]

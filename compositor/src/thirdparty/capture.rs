@@ -181,7 +181,7 @@ fn copy(picture: &Picture, frame: &Frame) -> Result<(), CaptureFailureReason> {
 /// The list of windows.
 impl State {
     /// Whether the owner is asked something in it. Such a window can't be picked, and freezes what is shared.
-    fn is_question(&self, item: &Item) -> bool {
+    pub(crate) fn is_question(&self, item: &Item) -> bool {
         match item {
             Item::Layer { layer, .. } => layer.namespace() == QUESTION,
             Item::Window(shown) => self.is_question_window(shown.id),
@@ -349,6 +349,11 @@ impl State {
             true
         });
         self.keep_shares(shares);
+    }
+
+    /// Whether somebody sees a window or a display at the moment.
+    pub(crate) fn is_shared(&self) -> bool {
+        !self.thirdparty.capture.shares.is_empty()
     }
 
     /// Puts them back, together with those that began meanwhile.

@@ -13,8 +13,7 @@ use crate::{
     layout::{children, hit_of},
 };
 
-/// Two presses within this time and distance are a double-click.
-const DOUBLE_CLICK_MS: u32 = 400;
+/// Two presses within this distance are a double-click, if they are also [quick enough](doma_desktop::Clicks::double_click).
 const DOUBLE_CLICK_PX: f32 = 4.0;
 /// How long an arrow of a scroll bar is held before it goes on by itself, and how fast it then goes.
 const REPEAT_AFTER: Duration = Duration::from_millis(300);
@@ -84,6 +83,16 @@ impl Host {
         }
         if matches!(self.wins[at].content, Content::App) {
             self.tell(at, "", "", What::Active(active));
+        }
+    }
+
+    /// The keys that are held along with others are these now, and this window has the keyboard.
+    pub fn holds(&mut self, id: WinId, mods: Mods) {
+        self.mods = mods;
+        if let Some(at) = self.at(id)
+            && self.wins[at].spec.tells_held
+        {
+            self.tell(at, "", "", What::Held(mods));
         }
     }
 
@@ -242,7 +251,8 @@ impl Host {
         let count = match self.wins[win].last_press {
             Some(last)
                 if last.button == button
-                    && time.wrapping_sub(last.time) <= DOUBLE_CLICK_MS
+                    && time.wrapping_sub(last.time)
+                        <= self.clicks.double_click.clamp(100, 2000)
                     && (last.at.x - at.x).abs() <= near
                     && (last.at.y - at.y).abs() <= near =>
             {
@@ -693,6 +703,7 @@ impl Host {
                 .drag
                 .as_ref()
                 .is_some_and(|drag| drag.from == Some((window.id, own.key))),
+            clicks: self.clicks,
             asks: Vec::new(),
         };
         let result = work(&mut cx);
@@ -808,17 +819,22 @@ impl Host {
     fn reveal_in_others(&mut self, win: usize, element: usize, part: Rect) {
         let own = &self.wins[win].elements[element];
         let on_canvas = part.translate(own.rect.x, own.rect.y);
-        let mut around = own.parent;
+        let (mut around, mut stays) = (own.parent, own.view.sticky);
         while let Some(at) = around {
             if let Some(scrolled) = self.wins[win].elements[at].scroll {
-                let part = on_canvas.translate(
+                let mut part = on_canvas.translate(
                     scrolled.at.x - scrolled.port.x,
                     scrolled.at.y - scrolled.port.y,
                 );
+                if stays {
+                    // The names of the columns are always at the top, and the rows below them stay where they are.
+                    (part.y, part.height) = (scrolled.at.y, 0);
+                }
                 self.scroll_until(win, at, part);
                 return;
             }
-            around = self.wins[win].elements[at].parent;
+            let element = &self.wins[win].elements[at];
+            (around, stays) = (element.parent, element.view.sticky);
         }
     }
 

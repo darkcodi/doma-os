@@ -28,10 +28,10 @@ use crate::{
     clients,
     decor::{Decor, Dress, Fill},
     notice::Notice,
-    scene::Shown,
+    scene::{Item, Shown},
     state::State,
     thirdparty::icon::Icon,
-    wm::{self, Ask, Hints, Info, NewWindow, Part, WindowId, Wm},
+    wm::{self, Ask, Half, Hints, Info, NewWindow, Part, Side, WindowId, Wm},
 };
 
 /// What an app asked for before its window had a picture.
@@ -342,6 +342,11 @@ impl State {
             for (told, on) in [
                 (Told::Activated, ask.active),
                 (Told::Maximized, ask.maximized),
+                // The frame is on all four sides, and beyond it is an edge of the screen or the other half.
+                (Told::TiledLeft, ask.tiled),
+                (Told::TiledRight, ask.tiled),
+                (Told::TiledTop, ask.tiled),
+                (Told::TiledBottom, ask.tiled),
                 (Told::Fullscreen, ask.fullscreen),
                 (Told::Resizing, ask.resizing),
                 (Told::Suspended, ask.hidden),
@@ -431,6 +436,11 @@ impl State {
         else {
             return;
         };
+        // On another display, the scale comes before the size. What shows X11 apps would count the size at the old one.
+        let content = self.windows.wm.info(id).map(|info| from_rect(info.content));
+        if let Some(output) = content.and_then(|content| self.displays.showing(content)) {
+            crate::displays::set_scale(toplevel.wl_surface(), output);
+        }
         self.apply(&toplevel, ask);
         let serial = toplevel.send_pending_configure();
         if let Some(entry) = self
@@ -472,9 +482,11 @@ impl State {
             size: info.content.size(),
             front: info.active && !self.is_search_in_front(),
             maximized: info.maximized,
+            half: info.half.is_some(),
             dialog: !info.can_minimize || info.modal,
             can_maximize: info.can_maximize,
             can_resize: info.can_resize,
+            can_go: self.windows.wm.other_display(id).is_some(),
             preview: self.windows.previews.contains(&id),
             label: label.cloned().unwrap_or_default(),
         })
@@ -583,12 +595,18 @@ impl State {
 
     /// The display a window will most likely open on. It draws for that scale from the start.
     pub(crate) fn expected_display(&self, root: &WlSurface) -> Option<Output> {
-        let placed = self
-            .items()
+        let items = self.items();
+        let placed = items
             .iter()
             .find(|item| item.root().is_some_and(|(surface, _)| surface == *root))
             .and_then(|item| self.main_display(item));
+        let popup = || {
+            let mut popups = items.iter().flat_map(Item::popups);
+            let (_, at) = popups.find(|(popup, _)| popup.wl_surface() == root)?;
+            self.display_of_popup(root, at)
+        };
         placed
+            .or_else(popup)
             .or_else(|| {
                 let active = self.windows.wm.active()?;
                 let display = self.windows.wm.display_of(active)?;
@@ -684,7 +702,17 @@ impl State {
         self.activate_window(id);
     }
 
-    /// Brings a minimized window back as it was, and takes a maximized one to its place.
+    /// Puts it onto this half of its display. Again, and it goes on to the next display on that side. The other half takes it back
+    /// to its place.
+    pub fn halve_window(&mut self, id: WindowId, half: Half) {
+        // Whoever holds it with the pointer decides where it is.
+        if self.windows.wm.dragging().is_none() {
+            self.windows.wm.to_half(id, half);
+            self.windows_changed();
+        }
+    }
+
+    /// Brings a minimized window back as it was, and takes one that is maximized or on a half to its place.
     pub fn restore_window(&mut self, id: WindowId) {
         self.windows.wm.restore_window(id);
         self.windows_changed();
@@ -694,6 +722,33 @@ impl State {
     pub fn toggle_desktop(&mut self) {
         self.windows.wm.toggle_desktop();
         self.windows_changed();
+    }
+
+    /// Moves it to the display on this side, if there is one.
+    pub fn send_window(&mut self, id: WindowId, side: Side) {
+        let to = self.windows.wm.display_beside(id, side);
+        let to = to.map(|display| display.name.clone());
+        self.send_window_to(id, to);
+    }
+
+    /// Moves it to the next display, if there is more than one.
+    pub fn send_window_on(&mut self, id: WindowId) {
+        let to = self.windows.wm.other_display(id);
+        let to = to.map(|display| display.name.clone());
+        self.send_window_to(id, to);
+    }
+
+    fn send_window_to(&mut self, id: WindowId, display: Option<String>) {
+        // Whoever holds it with the pointer decides where it is.
+        if self.windows.wm.dragging().is_some() {
+            return;
+        }
+        if let Some(display) = display {
+            if let Err(error) = self.windows.wm.send_to_display(id, &display) {
+                tracing::debug!("A window stays on its display: {error}");
+            }
+            self.windows_changed();
+        }
     }
 
     pub fn minimize_window(&mut self, id: WindowId) {

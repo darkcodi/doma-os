@@ -77,14 +77,11 @@ pub fn test() {
     let one_partition =
         format!("parted -s {target} mklabel gpt mkpart old 1MiB 9GiB && udevadm settle");
 
-    subtest("An image goes to the drive byte for byte");
     machine().succeed("mkdir /tmp/image /iso; head -c 20M /dev/urandom > /tmp/image/system");
     machine().succeed("xorriso -as mkisofs -quiet -V DOMA -o /tmp/doma.iso /tmp/image");
-    run("write-image /tmp/doma.iso");
+    machine().succeed(format!("dd if=/tmp/doma.iso of={usb} bs=1M conv=fsync"));
     machine().succeed(&image_is_there);
-    // A drive that somebody uses is left alone.
     machine().succeed(format!("mount -o ro {usb} /iso"));
-    refuses("write-image /tmp/doma.iso");
 
     subtest("Downloads go behind the image, and are still there later");
     let room = run("make-room 500000000");

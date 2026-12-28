@@ -971,6 +971,7 @@ const PICTURES: &[(u32, &str, u8)] = &[
     (247, "XF86RFKill", SAFE),
     (140, "XF86Calculator", 0),
     (150, "XF86WWW", 0),
+    (142, "XF86Sleep", SAFE),
     (152, "XF86ScreenSaver", 0),
     (155, "XF86Mail", 0),
     (157, "XF86MyComputer", 0),
@@ -1311,4 +1312,181 @@ fn a_window_that_opens_is_in_front_of_an_app_that_fills_the_screen() {
     let green = |x, y| picture.pixel(x, y) == Some(GREEN);
     let shown = (0..800).any(|x| (0..600).any(|y| green(x, y)));
     assert!(shown, "it lies below the film");
+}
+
+mod layouts {
+    use super::*;
+    use doma_compositor::options::NextLayout;
+
+    /// Three layouts, and what changes over.
+    fn start(next: NextLayout) -> (Session, App) {
+        let session = Session::with(&["800x600"], |options| {
+            options.keyboard = Keyboard {
+                layout: "us,de,gr".into(),
+                next_layout: next,
+                ..Keyboard::default()
+            };
+        });
+        let mut app = session.app();
+        app.window("One", (100, 100), RED);
+        (session, app)
+    }
+
+    /// The layout that the app types with.
+    fn group(app: &mut App) -> u32 {
+        app.roundtrip();
+        let group = app.last(|seen| match seen {
+            Seen::Modifiers { group, .. } => Some(*group),
+            _ => None,
+        });
+        group.unwrap_or(0)
+    }
+
+    fn chord(session: &Session, keys: &[u32]) {
+        session.inputs(keys.iter().map(|key| key_down(*key)));
+        session.inputs(keys.iter().rev().map(|key| key_up(*key)));
+    }
+
+    fn layout_names(session: &Session) -> Vec<String> {
+        session.call(|state| {
+            let keyboard = state.seat.keyboard().clone();
+            keyboard.with_xkb_state(state, |context| {
+                let xkb = context.xkb().lock().unwrap();
+                let names = xkb
+                    .layouts()
+                    .map(|layout| xkb.layout_name(layout).to_owned());
+                names.collect()
+            })
+        })
+    }
+
+    /// The codes of the keys that went to the app.
+    fn typed(app: &App) -> Vec<u32> {
+        let pressed = keys_seen(app).into_iter();
+        pressed
+            .filter(|(_, down)| *down)
+            .map(|(key, _)| key)
+            .collect()
+    }
+
+    #[test]
+    fn super_and_space_go_through_all_of_them_in_every_app() {
+        let (session, mut app) = start(NextLayout::SuperSpace);
+        for expected in [1, 2, 0] {
+            chord(&session, &[keys::SUPER, keys::SPACE]);
+            assert_eq!(group(&mut app), expected);
+        }
+        // The app hears nothing of the space, and the main menu stays closed.
+        assert!(!typed(&app).contains(&keys::SPACE));
+        assert_eq!(commands(&session.notices), []);
+        // The other keys are for apps then.
+        chord(&session, &[keys::CTRL, keys::SHIFT]);
+        assert_eq!(group(&mut app), 0);
+    }
+
+    #[test]
+    fn a_shortcut_of_ones_own_comes_first() {
+        let (session, mut app) = start(NextLayout::SuperSpace);
+        session.call(|state| {
+            let own = [("mine".to_owned(), "Super+Space".to_owned())];
+            assert!(state.seat.shortcuts.set(own).is_empty());
+        });
+        chord(&session, &[keys::SUPER, keys::SPACE]);
+        assert_eq!(
+            commands(&session.notices),
+            [Notice::Shortcut("mine".into())]
+        );
+        assert_eq!(group(&mut app), 0);
+    }
+
+    /// A slip in a profile that was written by hand, and one without the letters of most passwords. Nobody may be locked out by that.
+    #[test]
+    fn a_password_can_be_typed_with_whatever_a_profile_says() {
+        let starts_with = |layouts: &str| {
+            let session = Session::with(&["800x600"], |options| {
+                options.keyboard = Keyboard::of(layouts.into(), String::new(), None);
+            });
+            layout_names(&session)
+        };
+        assert_eq!(starts_with("klingon,de,fr"), ["German", "French"]);
+        assert_eq!(starts_with("gr"), ["Greek", "English (US)"]);
+        assert_eq!(starts_with("klingon,ru"), ["Russian", "English (US)"]);
+        assert_eq!(starts_with("gr,ru,ua,il,de").len(), 4);
+        let (session, _app) = start(NextLayout::SuperSpace);
+        let greek = Keyboard::of("gr".into(), String::new(), None);
+        session
+            .call(move |state| state.set_keyboard(&greek))
+            .unwrap();
+        assert_eq!(layout_names(&session), ["Greek", "English (US)"]);
+    }
+
+    #[test]
+    fn a_single_layout_leaves_the_keys_to_apps() {
+        let session = Session::start("800x600");
+        let mut app = session.app();
+        app.window("One", (100, 100), RED);
+        chord(&session, &[keys::SUPER, keys::SPACE]);
+        app.roundtrip();
+        assert!(typed(&app).contains(&keys::SPACE));
+    }
+
+    #[test]
+    fn two_keys_change_over_when_they_are_let_go_alone() {
+        for (next, held) in [
+            (NextLayout::LeftAltShift, keys::ALT),
+            (NextLayout::CtrlShift, keys::CTRL),
+        ] {
+            let (session, mut app) = start(next);
+            chord(&session, &[held, keys::SHIFT]);
+            assert_eq!(group(&mut app), 1, "{next:?}");
+            chord(&session, &[keys::SHIFT, held]);
+            assert_eq!(group(&mut app), 2, "{next:?}");
+            // A shortcut of an app, and windows.
+            chord(&session, &[held, keys::SHIFT, keys::A]);
+            chord(&session, &[held, keys::SHIFT, keys::TAB]);
+            assert_eq!(group(&mut app), 2, "{next:?}");
+            chord(&session, &[keys::SUPER, keys::SPACE]);
+            assert_eq!(group(&mut app), 2, "{next:?}");
+        }
+    }
+
+    #[test]
+    fn what_caps_lock_does_counts_at_once_and_the_layout_stays() {
+        let (session, mut app) = start(NextLayout::SuperSpace);
+        chord(&session, &[keys::SUPER, keys::SPACE]);
+        assert_eq!(group(&mut app), 1);
+        let set = |change: fn(&mut doma_profile::Keyboard)| {
+            let mut keys = doma_profile::Keyboard::default();
+            change(&mut keys);
+            let settings = Keyboard::of("us,gr,de".into(), String::new(), Some(keys));
+            session
+                .call(move |state| state.set_keyboard(&settings))
+                .unwrap();
+        };
+        let state = || session.call(|state| state.seat.keyboard().modifier_state());
+        // German is in another place now, and still in use.
+        set(|keys| keys.num_lock = true);
+        assert_eq!(group(&mut app), 2);
+        assert!(state().num_lock);
+        session.tap(keys::CAPS_LOCK);
+        assert!(state().caps_lock);
+        // Otherwise nobody could turn it off again.
+        set(|keys| keys.caps_lock = doma_profile::CapsLock::Ctrl);
+        assert!(!state().caps_lock && !state().num_lock);
+        session.input(key_down(keys::CAPS_LOCK));
+        assert!(state().ctrl);
+        session.input(key_up(keys::CAPS_LOCK));
+        set(|keys| keys.next_layout = NextLayout::CapsLock);
+        assert_eq!(group(&mut app), 2);
+        session.tap(keys::CAPS_LOCK);
+        assert_eq!(group(&mut app), 0);
+        assert!(!state().caps_lock);
+        // Another first one is typed with at once.
+        let german = Keyboard::of("de,us".into(), String::new(), None);
+        session
+            .call(move |state| state.set_keyboard(&german))
+            .unwrap();
+        assert_eq!(group(&mut app), 0);
+        assert_eq!(layout_names(&session)[0], "German");
+    }
 }

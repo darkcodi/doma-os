@@ -9,8 +9,12 @@
 //! | --- | --- |
 //! | `layers.rs` | A place on the desktop for each part |
 //! | `lock.rs` | Who may cover the session, and who may open it again |
+//! | `lid.rs` | What a closed lid does to the displays |
+//! | `nobody.rs` | The picture, the password, displays that go off, and sleep, when nobody is there |
+//! | `alive.rs` | A lock screen that hangs |
 //! | `lines.rs` | `desktop.sock`: windows, `Super`, shortcuts, menus, tokens |
 //! | `early.rs` | Letters that are typed before Search is there |
+//! | `sights.rs` | What somebody sees of each window |
 //! | `displays.rs` | Layouts in the words of the profile. Trying one is in [`crate::backend`] |
 //! | `saved.rs` | Windows and places that outlive the compositor |
 //!
@@ -19,18 +23,24 @@
 //! **Nothing here draws or decides what is visible.** Layers are in Smithay's map, where [`crate::scene`] finds them, and the
 //! lock screen's surfaces are the cover of [`crate::cover`].
 
+mod alive;
 mod displays;
 mod early;
+mod keys;
 mod layers;
+mod lid;
 mod lines;
 mod lock;
+mod nobody;
 mod saved;
+mod sights;
 
 use std::path::Path;
 
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 
 pub(crate) use layers::is_taskbar;
+pub(crate) use nobody::Touch;
 
 use crate::{
     notice::Notice,
@@ -45,9 +55,14 @@ use crate::{
 pub struct Desktop {
     layers: layers::Layers,
     lock: lock::Lock,
+    alive: alive::Alive,
+    nobody: nobody::Nobody,
+    lid: lid::Lid,
+    layouts: keys::Layouts,
     lines: lines::Lines,
     saved: saved::Saved,
     early: early::Early,
+    sights: sights::Sights,
 }
 
 impl Desktop {
@@ -55,6 +70,11 @@ impl Desktop {
     /// compositor on a thread of their own process.
     pub fn trust(&mut self, pid: u32) {
         self.lines.set_session(pid);
+    }
+
+    /// How many milliseconds may lie between the two clicks of a double-click.
+    pub fn double_click(&self) -> u32 {
+        self.lines.double_click()
     }
 
     /// Where `desktop.sock` is, for programs that are started from here.
@@ -67,10 +87,17 @@ pub(crate) fn start(state: &mut State, options: &Options) -> Result<(), StartErr
     state.desktop = Desktop {
         layers: layers::announce(&state.display_handle),
         lock: lock::announce(&state.display_handle, options.locked),
+        alive: alive::Alive::default(),
+        nobody: nobody::Nobody::new(std::env::var_os("DOMA_SCREEN").is_some()),
+        lid: lid::Lid::default(),
+        layouts: keys::Layouts::default(),
         lines: lines::Lines::new(),
         saved: saved::Saved::default(),
         early: early::Early::default(),
+        sights: sights::Sights::default(),
     };
+    state.tell_layouts();
+    state.start_counting();
     saved::start(state, options.state.clone());
     Ok(())
 }
@@ -121,7 +148,9 @@ pub(crate) fn settled(state: &mut State) {
     // A program sends its controls before the picture that shows them, but on this other socket. Looking here once more makes
     // sure that nobody who sees the picture finds older controls.
     state.read_lines();
+    state.settle_nobody();
     state.tell_news();
+    state.tell_sights();
     state.settle_saved();
 }
 

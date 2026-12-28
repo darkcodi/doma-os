@@ -20,6 +20,8 @@ use crate::{
 
 /// Letters that follow each other this fast are one name.
 const TYPING: Duration = Duration::from_millis(900);
+/// How long the pointer rests on an item until that is selected, where one click opens it.
+pub const RESTING: Duration = Duration::from_millis(300);
 /// While something is pulled beyond the edge, the list scrolls on this often.
 const SCROLLING: Duration = Duration::from_millis(40);
 
@@ -37,6 +39,8 @@ pub struct Items {
     pub(super) carries: bool,
     /// Tells the app when the pointer comes and goes, and when the keyboard goes.
     pub(super) tells_use: bool,
+    /// One click opens an item, if the owner wants that for files.
+    pub(super) files: bool,
     pub(super) drops: Drops,
     /// Items can be put anywhere in their group. Its corner is this far above its first item.
     pub(super) free: Option<i32>,
@@ -111,9 +115,15 @@ struct Hold {
     now: Point,
     /// The item to select alone when the button is let go, because the press was on one of several.
     later: Option<usize>,
+    /// The item to open when the button is let go.
+    opens: Option<usize>,
     /// What was selected before the frame.
     before: Selection,
 }
+
+/// The item that the pointer rests on, to select it after a moment.
+#[derive(Default)]
+struct Rests(Option<usize>);
 
 /// What was typed lately.
 #[derive(Default)]
@@ -228,6 +238,7 @@ impl Items {
     fn press(&self, at: Point, button: MouseButton, count: u32, cx: &mut InputCx) -> bool {
         let mods = cx.mods();
         *cx.state::<Hold>() = Hold::default();
+        cx.state::<Rests>().0 = None;
         // Whatever is typed after a click is another name.
         cx.state::<Typing>().0.clear();
         let place = Items::inside(at, cx);
@@ -260,6 +271,15 @@ impl Items {
             return true;
         };
         let plain = mods.is_none();
+        let one_click = self.files && cx.one_click() && plain && button == MouseButton::Left;
+        if one_click && count > 1 {
+            // Somebody is used to two of them. The first one has opened it, and here may be something else by now.
+            *cx.state::<Hold>() = Hold::default();
+            return true;
+        }
+        if one_click {
+            cx.state::<Hold>().opens = Some(item);
+        }
         match button {
             MouseButton::Left if count == 2 && plain => {
                 *cx.state::<Hold>() = Hold::default();
@@ -286,12 +306,18 @@ impl Items {
         let now = self.around(at, cx);
         let (many, carries) = (self.many, self.carries);
         let hold = cx.state::<Hold>();
-        let Some(from) = hold.from else { return false };
+        let Some(from) = hold.from else {
+            if self.files && cx.one_click() {
+                self.rest_at(at, cx);
+            }
+            return false;
+        };
         if hold.pull == Pull::Nothing {
             if (at.x - hold.at.x).abs() + (at.y - hold.at.y).abs() < far {
                 return true;
             }
             let out = hold.on_item && carries;
+            hold.opens = None;
             hold.later = None;
             if out {
                 hold.pull = Pull::Out;
@@ -318,6 +344,15 @@ impl Items {
         }
         self.scroll_at_edge(at, 0, cx);
         true
+    }
+
+    /// Where one click opens an item, pointing at it selects it. Only after a moment, so that the way to another one doesn't
+    /// select all in between, and only in the window that is used, because what is selected elsewhere may still be needed.
+    fn rest_at(&self, at: Point, cx: &mut InputCx) {
+        let item = Items::inside(at, cx).and_then(|place| self.at(place, cx));
+        if std::mem::replace(&mut cx.state::<Rests>().0, item) != item && item.is_some() {
+            cx.wake_after(RESTING);
+        }
     }
 
     /// Goes on by itself while the pointer is beyond what shows, or nearer to its edge than `near`.
@@ -630,10 +665,17 @@ impl Control for Items {
         match input {
             Input::Press { button, at, count } => self.press(*at, *button, *count, cx),
             Input::Move { at } => self.moved(*at, cx),
-            Input::Release { .. } => {
+            Input::Leave => {
+                cx.state::<Rests>().0 = None;
+                false
+            }
+            Input::Release { inside, .. } => {
                 let hold = std::mem::take(cx.state::<Hold>());
                 if let Some(item) = hold.later {
                     self.select(item, Mods::NONE, cx);
+                }
+                if let Some(item) = hold.opens.filter(|_| *inside) {
+                    cx.tell(What::Open(item));
                 }
                 true
             }
@@ -645,6 +687,14 @@ impl Control for Items {
             Input::Key(press) if cx.is_focused() => self.key(press, cx),
             Input::Wake => {
                 cx.state::<Typing>().0.clear();
+                // Whoever holds Ctrl or Shift is picking several, and rests on the next one before the click.
+                let rests = cx
+                    .state::<Rests>()
+                    .0
+                    .filter(|_| cx.window_is_active() && cx.mods().is_none());
+                if let Some(item) = rests.filter(|item| !self.selection.contains(*item)) {
+                    self.select(item, Mods::NONE, cx);
+                }
                 let hold = cx.state::<Hold>();
                 let (at, pull) = (hold.at, hold.pull);
                 if pull == Pull::Frame {

@@ -1,7 +1,7 @@
 //! What the three pages look like, and which control does what. Every word and every state comes from the models.
 
 pub(super) mod bluetooth;
-pub(super) mod displays;
+pub mod displays;
 pub(super) mod wifi;
 
 use doma_toolkit::{Kit, Part, View, ViewCx, button, buttons, column, paragraph, row};

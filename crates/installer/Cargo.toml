@@ -11,17 +11,15 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-age.workspace = true
 # The folder that Nix evaluates. The installer has to write the same bytes as everybody else who builds a system.
 doma-activation-helper = { path = "../../services/activation-helper" }
+doma-download.workspace = true
 doma-history.workspace = true
 doma-profile.workspace = true
 doma-secrets.workspace = true
 doma-snapshot.workspace = true
 hex.workspace = true
 rustix = { workspace = true, features = ["rand"] }
-# Only to choose the cryptography behind ureq, as in doma-snapshot.
-rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

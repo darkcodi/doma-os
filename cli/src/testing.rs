@@ -232,8 +232,8 @@ fn cases(args: &Test) -> Result<Vec<Case>> {
     Ok(chosen.into_values().collect())
 }
 
-/// A case may count on what the profile of its fixture says, such as a folder that is kept already. With somebody else's
-/// profile, it would fail without a defect anywhere.
+/// A case may count on what the profile of its fixture says, such as a folder that is kept already. With the
+/// profile of a snapshot instead, it would fail without a defect anywhere.
 fn leave_out_those_with_a_profile(
     chosen: &mut BTreeMap<String, Case>,
     fixtures: &Path,

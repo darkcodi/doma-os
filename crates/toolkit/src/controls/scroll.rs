@@ -27,6 +27,18 @@ pub fn scroll(id: impl Into<String>, content: View) -> View {
     view
 }
 
+/// Scrolls its content sideways. The bar is there while something doesn't fit.
+#[track_caller]
+pub fn scroll_across(id: impl Into<String>, content: View) -> View {
+    let mut view = scroll(id, content);
+    view.scroll = Some(Scroll {
+        across: true,
+        when_needed: true,
+        ..Scroll::default()
+    });
+    view
+}
+
 /// Scrolls its content in both directions.
 #[track_caller]
 pub fn scroll_both(id: impl Into<String>, content: View) -> View {

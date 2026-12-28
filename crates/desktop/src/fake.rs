@@ -23,11 +23,11 @@
 //! ```
 
 use crate::{
-    Command, Commands, LockState, Refusal, Screen, Server, ServerEvent, ToCompositor, ToProgram,
-    Token, Topic, VERSION, WindowAction, code,
+    Clicks, Command, Commands, LockState, Refusal, Screen, Seen, Server, ServerEvent, ToCompositor,
+    ToProgram, Token, Topic, VERSION, WindowAction, code,
 };
 use crate::{Mode, ProgramId};
-use doma_profile::Display;
+use doma_profile::{Display, Projection};
 use doma_screens::protocol::{Node, Window};
 use rustix::event::{EventfdFlags, PollFd, PollFlags, eventfd, poll};
 use serde_json::{Value, json};
@@ -213,6 +213,17 @@ impl Fake {
         self.inner.lock().set_lock(state);
     }
 
+    /// Other keyboard layouts, by name, and the one in use.
+    pub fn set_layouts(&self, names: &[&str], current: u32) {
+        let mut state = self.inner.lock();
+        state.layouts = (
+            names.iter().map(|name| (*name).to_owned()).collect(),
+            current,
+        );
+        let line = state.described_layouts();
+        state.tell(Topic::Keyboard, &line);
+    }
+
     pub fn windows(&self) -> Vec<Window> {
         self.inner.lock().windows.clone()
     }
@@ -220,6 +231,13 @@ impl Fake {
     /// Opens a window, or changes the one with the same `id`.
     pub fn set_window(&self, window: Window) {
         self.inner.lock().set_window(window);
+    }
+
+    /// Says how much somebody sees of each window. It has nothing to do with [`Fake::windows`], and nobody sees any at first.
+    pub fn set_seen(&self, seen: Vec<Seen>) {
+        let mut state = self.inner.lock();
+        state.seen = seen.clone();
+        state.tell(Topic::Seen, &ToProgram::Seen { list: seen });
     }
 
     pub fn close_window(&self, id: u64) {
@@ -317,6 +335,8 @@ fn serve(inner: &Inner, listener: &UnixListener, readable: &OwnedFd, stop: &Owne
 /// A layout on trial.
 struct Trial {
     before: Vec<Display>,
+    /// What showed on them, if that is what changed.
+    was: Option<Projection>,
     seconds: u32,
 }
 
@@ -325,8 +345,12 @@ struct State {
     programs: BTreeMap<ProgramId, Program>,
     watchers: BTreeMap<ProgramId, BTreeSet<Topic>>,
     windows: Vec<Window>,
+    seen: Vec<Seen>,
     lock: LockState,
+    /// The keyboard layouts, and the one in use.
+    layouts: (Vec<String>, u32),
     displays: Vec<Display>,
+    projection: Option<Projection>,
     trial: Option<Trial>,
     tokens: u32,
 }
@@ -346,6 +370,7 @@ impl State {
         };
         State {
             server,
+            seen: Vec::new(),
             programs: BTreeMap::new(),
             watchers: BTreeMap::new(),
             windows: vec![
@@ -354,6 +379,7 @@ impl State {
                 window(3, "org.blender.Blender", "Untitled", true),
             ],
             lock: LockState::Open,
+            layouts: (vec!["English (US)".into()], 0),
             displays: vec![Display {
                 name: "FAKE-1".into(),
                 on: true,
@@ -365,6 +391,7 @@ impl State {
                 scale: 1.0,
                 rotation: 0,
             }],
+            projection: None,
             trial: None,
             tokens: 0,
         }
@@ -416,7 +443,7 @@ impl State {
             ToCompositor::Watch { what } => self.watch(id, what),
             ToCompositor::Window { id, action } => self.act(id, action),
             // Its three windows belong to nobody who could send this.
-            ToCompositor::OwnWindow { .. } => {}
+            ToCompositor::OwnWindow { .. } | ToCompositor::Runs { .. } => {}
             ToCompositor::ToggleDesktop => self.toggle_desktop(),
             ToCompositor::Commands {
                 request,
@@ -433,7 +460,11 @@ impl State {
                 let old = std::mem::replace(&mut self.displays, displays);
                 // A second trial goes back to where the first one began.
                 let before = self.trial.take().map_or(old, |trial| trial.before);
-                self.trial = Some(Trial { before, seconds });
+                self.trial = Some(Trial {
+                    before,
+                    was: None,
+                    seconds,
+                });
                 self.tell_displays();
                 self.server.answer(id, request, Ok(()));
             }
@@ -445,7 +476,18 @@ impl State {
                 let answer = self.end_trial(false);
                 self.server.answer(id, request, answer);
             }
-            ToCompositor::SetDisplays { request, displays } => {
+            ToCompositor::Project { show, seconds } => {
+                let was = self.projection.replace(show);
+                self.trial = seconds.map(|seconds| Trial {
+                    before: self.displays.clone(),
+                    was,
+                    seconds,
+                });
+                self.tell_displays();
+            }
+            ToCompositor::SetDisplays {
+                request, displays, ..
+            } => {
                 self.trial = None;
                 self.displays = displays;
                 self.tell_displays();
@@ -465,12 +507,23 @@ impl State {
                 // The answer is a line of its own, also for those who don't watch and if nothing changed.
                 self.server.send(id, &ToProgram::Lock { state: self.lock });
             }
+            ToCompositor::Preview { request } => {
+                if self.lock == LockState::Open {
+                    self.set_lock(LockState::Picture);
+                }
+                self.server.answer(id, request, Ok(()));
+            }
+            ToCompositor::SetLayout { layout } => {
+                if (layout as usize) < self.layouts.0.len() {
+                    self.layouts.1 = layout;
+                    self.tell(Topic::Keyboard, &self.described_layouts());
+                }
+            }
             // Written down, and there is nothing to see here.
             ToCompositor::Hello { .. }
             | ToCompositor::Done(_)
             | ToCompositor::AskForAnswer { .. }
             | ToCompositor::WindowMenu { .. }
-            | ToCompositor::SetLayout { .. }
             | ToCompositor::RunCommand { .. }
             | ToCompositor::Frame { .. }
             | ToCompositor::SetShortcuts { .. }
@@ -478,6 +531,10 @@ impl State {
             | ToCompositor::NightLight { .. }
             | ToCompositor::SetKeyboard { .. }
             | ToCompositor::Touchpad { .. }
+            | ToCompositor::SetPointing(_)
+            | ToCompositor::Away { .. }
+            | ToCompositor::KeepAwake { .. }
+            | ToCompositor::LockPicture { .. }
             | ToCompositor::Stay
             | ToCompositor::Unknown => {}
         }
@@ -505,7 +562,22 @@ impl State {
                     list: self.windows.clone(),
                 },
                 Topic::Lock => ToProgram::Lock { state: self.lock },
+                Topic::Away => ToProgram::Away {
+                    picture: false,
+                    displays_off: false,
+                    unused: false,
+                },
                 Topic::Displays => self.described(),
+                Topic::Keyboard => self.described_layouts(),
+                Topic::Lid => ToProgram::Lid {
+                    closed: false,
+                    alone: false,
+                },
+                Topic::Clicks => ToProgram::Clicks(Clicks::default()),
+                Topic::FullScreen => ToProgram::FullScreen { on: false },
+                Topic::Seen => ToProgram::Seen {
+                    list: self.seen.clone(),
+                },
                 Topic::Super | Topic::Shortcuts | Topic::Unknown => continue,
             };
             self.server.send(id, &line);
@@ -519,6 +591,13 @@ impl State {
             if topics.contains(&topic) {
                 self.server.send(*id, line);
             }
+        }
+    }
+
+    fn described_layouts(&self) -> ToProgram {
+        ToProgram::Keyboard {
+            layouts: self.layouts.0.clone(),
+            current: self.layouts.1,
         }
     }
 
@@ -538,12 +617,16 @@ impl State {
                     refresh: 60_000,
                 },
             ],
+            ..Screen::default()
         });
         ToProgram::Displays {
             list: self.displays.clone(),
             unconfirmed: self.trial.is_some(),
             seconds: self.trial.as_ref().map(|trial| trial.seconds),
             screens: screens.collect(),
+            projection: self.projection,
+            copies: Vec::new(),
+            was: self.trial.as_ref().and_then(|trial| trial.was),
         }
     }
 
@@ -561,6 +644,7 @@ impl State {
         };
         if !keep {
             self.displays = trial.before;
+            self.projection = trial.was.or(self.projection);
         }
         self.tell_displays();
         Ok(())
@@ -613,7 +697,8 @@ impl State {
                 return self.act(id, WindowAction::Activate);
             }
             WindowAction::Restore => window.maximized = false,
-            WindowAction::Unknown => return,
+            // It has one display.
+            WindowAction::OtherDisplay | WindowAction::Unknown => return,
         }
         self.set_window(window);
     }

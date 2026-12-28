@@ -2,11 +2,13 @@
 
 use crate::journal;
 use crate::machine::{Exit, Signal};
+use crate::plan::Role;
 use rustix::event::{PollFd, PollFlags, Timespec};
+use rustix::fs::{Mode, OFlags};
 use rustix::io::{FdFlags, fcntl_setfd};
-use rustix::process::{Pid, PidfdFlags, WaitOptions, pidfd_open};
+use rustix::process::{Pid, PidfdFlags, Resource, Rlimit, WaitOptions, pidfd_open, setrlimit};
 use std::collections::BTreeMap;
-use std::ffi::OsString;
+use std::ffi::{CStr, OsString};
 use std::io;
 use std::mem::MaybeUninit;
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd, RawFd};
@@ -30,6 +32,47 @@ pub struct Program<'a> {
     pub descriptors: &'a [BorrowedFd<'a>],
     /// It makes no sense without the session manager, and gets `SIGTERM` if that dies.
     pub belongs_to_us: bool,
+    pub rank: Rank,
+}
+
+/// Whom the kernel ends first when memory runs out: whatever holds much, and these before others. What a program starts has the same
+/// rank, and can only give itself a worse one. Behind them come tabs of Terminal (`apps/terminal/src/shell.rs`) and what Nix builds
+/// (`nix/modules/nix.nix`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Rank {
+    /// A part of the desktop, and the only program that may put itself before all others on the processors
+    /// (`compositor/src/on_time.rs`).
+    Compositor,
+    /// A part of the desktop, which ends last.
+    #[default]
+    Part,
+    /// One of Doma's own apps.
+    Own,
+    /// An app that somebody has installed.
+    App,
+}
+
+impl Rank {
+    pub fn of(role: Role) -> Rank {
+        match role {
+            Role::App => Rank::Own,
+            Role::Compositor => Rank::Compositor,
+            Role::Part | Role::Proxy | Role::Lock | Role::Greeter => Rank::Part,
+        }
+    }
+
+    /// For `oom_score_adj`: so many thousandths of all memory count on top of what a program really holds.
+    ///
+    /// Task Manager tells apps from the parts of the desktop by this, so an app never has `ours`. That is 0, except on a virtual
+    /// screen.
+    fn mark(self, ours: i32) -> Option<String> {
+        let mark = match self {
+            Rank::Compositor | Rank::Part => return None,
+            Rank::Own => 200,
+            Rank::App => 300,
+        };
+        Some(if mark == ours { mark + 1 } else { mark }.to_string())
+    }
 }
 
 /// A program that was started.
@@ -65,6 +108,9 @@ pub fn start(program: &Program) -> io::Result<Started> {
         .map(|fd| fd.as_raw_fd())
         .collect();
     let belongs_to_us = program.belongs_to_us;
+    let ours = std::fs::read_to_string("/proc/self/oom_score_adj").unwrap_or_default();
+    let mark = program.rank.mark(ours.trim().parse().unwrap_or(0));
+    let may_be_on_time = program.rank == Rank::Compositor;
     let us = rustix::process::getpid();
     let prepare = move || {
         for &fd in &descriptors {
@@ -72,6 +118,17 @@ pub fn start(program: &Program) -> io::Result<Started> {
             // a copy of ours from that moment.
             let fd = unsafe { BorrowedFd::borrow_raw(fd) };
             fcntl_setfd(fd, FdFlags::empty())?;
+        }
+        if !may_be_on_time {
+            // Sound asks `rtkit` for it. With this right, it would take the little that the compositor may have.
+            let none = Rlimit {
+                current: Some(0),
+                maximum: Some(0),
+            };
+            let _ = setrlimit(Resource::Rtprio, none);
+        }
+        if let Some(mark) = &mark {
+            put(c"/proc/self/oom_score_adj", mark.as_bytes());
         }
         if belongs_to_us {
             rustix::process::set_parent_process_death_signal(Some(rustix::process::Signal::TERM))?;
@@ -97,6 +154,12 @@ pub fn start(program: &Program) -> io::Result<Started> {
             Err(e.into())
         }
     }
+}
+
+/// Writes into a file of the kernel's, if that is possible. Makes nothing but system calls.
+fn put(file: &CStr, text: &[u8]) {
+    let file = rustix::fs::open(file, OFlags::WRONLY | OFlags::CLOEXEC, Mode::empty());
+    let _ = file.and_then(|file| rustix::io::write(&file, text));
 }
 
 /// Takes over a descriptor that whoever started this program has left open. Each number once, and before this program opens
@@ -216,18 +279,17 @@ fn to_signal(signal: Signal) -> rustix::process::Signal {
     }
 }
 
-/// A program and what it has started, as far as they are in the same group of the kernel's as this process. What has gone into a
-/// group of its own, as browsers do, isn't among them.
-pub fn started_by(pid: u32) -> Vec<u32> {
+/// A program and what it has started, as far as they are in one of these groups of the kernel's. What has gone into a group of its
+/// own, as browsers do, isn't among them.
+pub fn started_by(pid: u32, groups: &[String]) -> Vec<u32> {
     let mut reader = doma_processes::Reader::default();
     let look = reader.look();
     let group = |pid| doma_processes::group(reader.proc(), pid);
-    let ours = group(std::process::id() as i32);
     let all = look
         .below(pid as i32)
         .into_iter()
         .map(|process| process.pid);
-    all.filter(|pid| group(*pid) == ours)
+    all.filter(|pid| group(*pid).is_some_and(|group| groups.contains(&group)))
         .map(|pid| pid as u32)
         .collect()
 }
@@ -246,6 +308,7 @@ mod tests {
             folder: Path::new("/"),
             descriptors: &[],
             belongs_to_us: false,
+            rank: Rank::Part,
         })
         .unwrap()
     }
@@ -278,6 +341,7 @@ mod tests {
             folder: Path::new("/"),
             descriptors: &[fd],
             belongs_to_us: false,
+            rank: Rank::Part,
         })
         .unwrap();
         drop(write);
@@ -301,6 +365,7 @@ mod tests {
             folder: Path::new("/"),
             descriptors: &[],
             belongs_to_us: true,
+            rank: Rank::Part,
         })
         .unwrap_err();
         assert_eq!(e.kind(), io::ErrorKind::NotFound);
@@ -310,6 +375,46 @@ mod tests {
     fn never_everybody() {
         for not_one_process in [0, 1, u32::MAX, i32::MAX as u32 + 1] {
             assert_eq!(to_pid(not_one_process), None);
+        }
+    }
+
+    /// Task Manager hides what the session manager starts by itself. A new part in `session.toml` has to be hidden, too.
+    #[test]
+    fn a_part_never_looks_like_something_that_somebody_has_opened() {
+        #[derive(serde::Deserialize)]
+        struct Session {
+            part: Vec<Entry>,
+            app: Vec<Entry>,
+        }
+        #[derive(serde::Deserialize)]
+        struct Entry {
+            name: String,
+            role: Option<Role>,
+        }
+        let session: Session = toml::from_str(include_str!("../session.toml")).unwrap();
+        assert!(session.part.len() > 5 && session.app.len() > 10);
+        let mut reader = doma_processes::Reader::default();
+        let us = reader.process(std::process::id() as i32).unwrap();
+        let desktop = doma_processes::Desktop::of(&us);
+        let parts = session.part.into_iter().map(|part| (part, Role::Part));
+        let apps = session.app.into_iter().map(|app| (app, Role::App));
+        for (entry, usual) in parts.chain(apps) {
+            let role = entry.role.unwrap_or(usual);
+            let started = start(&Program {
+                path: Path::new("/bin/sh"),
+                arguments: &["-c".into(), "sleep 1000".into()],
+                environment: &Environment::from([("PATH".into(), "/usr/bin:/bin".into())]),
+                folder: Path::new("/"),
+                descriptors: &[],
+                belongs_to_us: true,
+                rank: Rank::of(role),
+            })
+            .unwrap();
+            let process = reader.process(started.pid as i32);
+            signal(started.pid, Signal::Kill);
+            collect(started.pid);
+            let is_opened = desktop.has_opened(&process.unwrap());
+            assert_eq!(is_opened, usual == Role::App, "{}", entry.name);
         }
     }
 }

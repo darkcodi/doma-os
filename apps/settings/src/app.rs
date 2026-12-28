@@ -2,6 +2,7 @@
 
 use crate::frame::{Frame, Msg};
 use crate::page::{self, AnyPage, Wish};
+use crate::pages::display;
 use crate::panel::{self, ITEMS, Opens, State, Typed, Where};
 use crate::places;
 use crate::service::Service;
@@ -38,12 +39,17 @@ impl ControlPanel {
         start: Start,
         cx: &mut Cx<Msg>,
     ) -> ControlPanel {
-        let saved = start.saved.as_ref();
+        let saved = start.saved.as_ref().map(display::brought_along);
+        let saved = saved.as_ref();
         let mut app = ControlPanel {
             frame: Frame::new(service, clock, pages),
             state: State::restored(saved).unwrap_or_default(),
         };
         app.act(cx, |frame, cx| frame.start(saved, cx));
+        let shown: Vec<_> = app.frame.shown().collect();
+        for page in shown {
+            app.turned(page, cx);
+        }
         // It was stopped with its windows open, and goes on with them.
         let again = app.state.open || app.frame.shown().next().is_some();
         if !again || !start.args.is_empty() {
@@ -77,6 +83,31 @@ impl ControlPanel {
         }
     }
 
+    /// The names of the tabs that each open page has now.
+    fn tabs(&self) -> Vec<(&'static str, &'static [&'static str])> {
+        let desk = self.frame.desk();
+        let pages = self
+            .frame
+            .shown()
+            .filter_map(|key| self.frame.page_named(key));
+        pages.map(|page| (page.key(), page.tabs(desk))).collect()
+    }
+
+    /// Something was plugged in or out, and a page has more tabs or fewer. The one in front stays there if there still is one.
+    fn keep_tabs(&mut self, before: Vec<(&'static str, &'static [&'static str])>) {
+        for (key, before) in before {
+            let page = self.frame.page_named(key);
+            let Some(now) = page.map(|page| page.tabs(self.frame.desk())) else {
+                continue;
+            };
+            if now != before {
+                let front = before.get(self.state.tab(key).min(before.len() - 1));
+                let at = now.iter().position(|name| Some(name) == front);
+                self.state.tabs.insert(key.to_owned(), at.unwrap_or(0));
+            }
+        }
+    }
+
     /// Forgets the tabs of windows that have closed, and ends with the last one.
     fn after(&mut self, cx: &mut Cx<Msg>) {
         let frame = &self.frame;
@@ -100,6 +131,12 @@ impl ControlPanel {
         }
     }
 
+    /// Tells a page which of its tabs shows.
+    fn turned(&mut self, page: &str, cx: &mut Cx<Msg>) {
+        let tab = self.state.tab(page);
+        self.act(cx, |frame, cx| frame.turned(page, tab, cx));
+    }
+
     fn open_page(&mut self, page: &str, place: Option<&str>, cx: &mut Cx<Msg>) {
         let Some(shown) = self.frame.page_named(page) else {
             return;
@@ -116,6 +153,7 @@ impl ControlPanel {
                 frame.go_to(page, place, cx);
             }
         });
+        self.turned(page, cx);
         cx.raise(page);
     }
 
@@ -124,6 +162,9 @@ impl ControlPanel {
             Opens::Page(page) => self.open_page(page, None, cx),
             Opens::Place(page, place) => self.open_page(page, Some(place), cx),
             Opens::App(app) => self.act(cx, |frame, cx| frame.open_app(app, Vec::new(), cx)),
+            Opens::Tab(app, address) => self.act(cx, |frame, cx| {
+                frame.open_app(app, vec![address.into()], cx)
+            }),
         }
     }
 
@@ -317,6 +358,7 @@ impl ControlPanel {
             }
             (SHEET, What::Change(Value::Choice(tab))) => {
                 self.state.tabs.insert(event.window.clone(), *tab);
+                self.turned(&event.window, cx);
             }
             _ => return false,
         }
@@ -369,8 +411,10 @@ impl ControlPanel {
     fn sheet(&self, page: &'static str) -> WindowSpec {
         let (width, _) = shown::sheet_size(page, Look::built_in());
         let item = panel::item_of(page);
-        let name = item.map_or(page, |item| item.name);
-        WindowSpec::dialog(page, name, "", width).icon(item.map_or("settings", |item| item.icon))
+        let name = item.map(|item| item.name).or(places::page_name(page));
+        // Volume Control has no icon in Control Panel.
+        let icon = item.map_or("speaker", |item| item.icon);
+        WindowSpec::dialog(page, name.unwrap_or(page), "", width).icon(icon)
     }
 }
 
@@ -434,7 +478,9 @@ impl App for ControlPanel {
     }
 
     fn message(&mut self, message: Msg, cx: &mut Cx<Msg>) {
+        let tabs = self.tabs();
         self.act(cx, |frame, cx| frame.message(message, cx));
+        self.keep_tabs(tabs);
         self.after(cx);
     }
 

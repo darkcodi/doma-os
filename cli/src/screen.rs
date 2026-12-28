@@ -243,6 +243,8 @@ enum Command {
         #[arg(long, value_name = "TIME", default_value = "10s", value_parser = time)]
         timeout: Duration,
     },
+    /// Let minutes pass in which nobody touches the computer. They pass at once
+    LeaveAlone { screen: String, minutes: u32 },
     /// Take a picture of the screen, or of one window
     Capture {
         screen: String,
@@ -680,6 +682,7 @@ pub fn run(args: Args) -> Result<Said> {
                 timeout_ms: milliseconds(timeout),
             },
         ),
+        Command::LeaveAlone { screen, minutes } => act(&screen, Action::LeaveAlone { minutes }),
         Command::Capture {
             screen,
             window,

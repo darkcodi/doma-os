@@ -45,7 +45,7 @@ pub enum Changes {
     Here {
         /// Changes that aren't committed.
         count: usize,
-        /// Versions that other computers have pushed, and what to say about them: `New from thinkpad`.
+        /// Versions that are new in the repository, and what to say about them: `New in your repository`.
         new: Option<(u32, String)>,
         line: Option<Line>,
     },
@@ -186,6 +186,8 @@ impl Known {
             .incoming
             .iter()
             .fold(0, |sum, from| sum.saturating_add(from.versions));
+        // Whoever still has several computers in one profile wants to know which one it was.
+        let several = status.computers.len() > 1;
         let from: Vec<&str> = status
             .incoming
             .iter()
@@ -194,7 +196,13 @@ impl Known {
             .collect();
         Changes::Here {
             count: status.uncommitted.len(),
-            new: (new > 0).then(|| (new, format!("New from {}", super::list(&from)))),
+            new: (new > 0).then(|| {
+                let words = match several {
+                    true => format!("New from {}", super::list(&from)),
+                    false => "New in your repository".into(),
+                };
+                (new, words)
+            }),
             line,
         }
     }
@@ -325,7 +333,7 @@ mod tests {
             text: text.into(),
             activation: Activation::Rebuild,
             sensitive: false,
-            computers: vec![],
+            computers: vec!["desktop".into(), "thinkpad".into()],
         }
     }
 
@@ -389,19 +397,23 @@ mod tests {
             computer: computer.into(),
             versions,
         };
-        let known = known(Status {
+        let mut known = known(Status {
             uncommitted: vec![uncommitted("a"), uncommitted("b"), uncommitted("c")],
             incoming: vec![from("thinkpad", 2), from("studio", 1), from("old", 0)],
             ..Status::default()
         });
-        assert_eq!(
-            known.say(&Catalog::default()),
-            Changes::Here {
+        let says = |known: &Known, words: &str| {
+            let here = Changes::Here {
                 count: 3,
-                new: Some((3, "New from thinkpad and studio".into())),
-                line: None
-            }
-        );
+                new: Some((3, words.into())),
+                line: None,
+            };
+            assert_eq!(known.say(&Catalog::default()), here);
+        };
+        says(&known, "New in your repository");
+        // A profile that still holds several computers says which one it was.
+        known.status.as_mut().unwrap().computers = vec!["desktop".into(), "thinkpad".into()];
+        says(&known, "New from thinkpad and studio");
     }
 
     #[test]

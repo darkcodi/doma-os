@@ -1,10 +1,7 @@
-# The desktop that the test `install` puts on a drive. setup.json is the same after Doma has read it, without the account.
+# The desktop that the test `install` puts on a drive. setup.json is the same after Doma has read it.
 schema = 1
 name = "A small desktop"
 build = "1.0"
-
-[account]
-name = "amber"
 
 [appearance]
 wallpaper = { file = "assets/two-colors.png", fit = "fill" }

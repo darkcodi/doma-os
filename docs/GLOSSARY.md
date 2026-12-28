@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | **Profile** | The TOML and assets that describe a desktop | You don't. It changes as you change settings |
 | **Revision** | A Git commit, of a profile or of Doma itself | When you commit |
-| **Snapshot** | A frozen copy of everything that decides the result, with an ID | When Doma previews, tests, activates or exports |
+| **Snapshot** | A frozen copy of everything that decides the result, with an ID | When Doma tests, activates or installs |
 | **Generation** | A built system the computer can boot. It records the snapshot it came from | When you activate a change that needs a build |
 
 On screen, Doma calls a commit a **version**, together with the system and the apps that belong to it. Versions are what [History](DESIGN.md#history) lists.
@@ -37,7 +37,7 @@ On screen, Doma calls a commit a **version**, together with the system and the a
 
 **Build ID.** Identifies the programs built from one snapshot for one target.
 
-**Bundle.** Everything you share, in a single file. A **replay bundle** is different: it holds a failed test run.
+**Bundle.** A folder in a single file. A **replay bundle** holds a failed test run, and the image has the profile it installs in one.
 
 **Case.** A named test scenario: a fixture, steps and what has to be true at the end. Chosen with `--case`.
 
@@ -49,25 +49,23 @@ On screen, Doma calls a commit a **version**, together with the system and the a
 
 **Device Manager.** The tree of everything that is built into the computer or plugged into it, with drivers and problems. Its program is `doma-devices`.
 
-**Event Viewer.** What the system, Doma and apps have written, line by line, from the journal of systemd. Its program is `doma-events`.
-
 **Doma build.** A version of Doma itself: a release or a branch, from the official repository or a fork, or a local source folder.
 
 **Doma Explorer.** Doma's app for files and folders. In a sentence, Explorer is enough. Its command, its name in a profile and on the bus are `explorer`.
 
 **Draft.** A text in Notepad that isn't saved yet, kept in Doma's own state. It is there again after a crash or a restart.
 
-**Export.** What leaves your computer when you share: your setup and the files you included.
-
 **Entry point.** The TOML file Doma reads first. `doma.toml`, unless you name another.
+
+**Event Viewer.** What the system, Doma and apps have written, line by line, from the journal of systemd. Its program is `doma-events`.
 
 **Fixture.** The prepared state a test starts from, such as a temporary home with a folder named Sample.
 
 **Frame.** The edge and the title bar around every window. The compositor draws it, also for third-party apps.
 
-**Hardware settings.** The disks, displays and drivers of one computer. Never shared.
+**Hardware settings.** The disks, displays and drivers of one computer. Another computer has its own.
 
-**Host.** One of your computers, as your profile sees it. Its folder under `hosts/` has the computer's name, such as `thinkpad`.
+**Host.** The computer, as its setup sees it. A folder under `hosts/` with its name, such as `thinkpad`, has its hardware. Some profiles still [hold several](PROFILES.md#one-setup-for-one-computer).
 
 **Included file.** A file from your home folder that is in your repository, encrypted or not.
 
@@ -77,37 +75,37 @@ On screen, Doma calls a commit a **version**, together with the system and the a
 
 **Kept, or persistent.** Survives a restart. Doma says "kept" on screen, and tests check for `persistent`.
 
-**Link.** An address that opens one published revision and no other. **The link to your apps** is something else: it says which app set counts.
-
-**Local prerequisite.** Something a shared profile needs and can't bring along, such as a sign-in.
+**Link to your apps.** It says which app set counts.
 
 **Lock file.** `flake.lock`, which records the exact version of every input.
 
 **Maker.** The file in a system that makes the app sets for it.
 
-**Mock.** A picture of a design that clicks. It contains none of Doma's code. The approved one is in `design/`.
+**Mock.** A picture of a design that clicks. It contains none of Doma's code. The approved design is in `design/`, as pictures of Doma itself.
 
 **Note.** What the profile service writes down about a version: its number, and the system and the app set that it had here. The menu before the start has a line for each.
 
 **Notepad.** Doma's app for plain text. Its program is `doma-notepad`, and profiles, shortcuts and cases call it `notepad`.
 
-**Preview.** The other desktop that runs while you try it, in a window of its own.
+**Print window.** The window that Notepad, Paint and Picture Viewer open with **Print…**. Its program is `doma-print`.
+
+**Printers.** The folder with the printers and what waits for them. Its program is `doma-printers`. The print service behind it is CUPS.
 
 **Profile repository.** The Git repository that holds your profile. It is meant for you alone.
 
-**Publish.** Put your setup and your included files into your second, public repository, where other people can open them.
-
-**Recovery key.** Opens your secrets when none of your other computers can let a new one in. You store it away from your devices.
+**Recovery key.** Opens your secrets after a new installation. You store it away from your computer.
 
 **Resolver.** The code that turns a source into a snapshot.
 
 **Run ID.** Identifies one test run.
 
-**Source.** Where a profile or a Doma build comes from: a file, folder, bundle, repository or link.
+**Secret.** An encrypted file or password in your repository. Nobody else can read it.
 
-**Secret.** An encrypted file or password in your repository. Only your own computers can read it.
+**Services.** What runs in the background, with a plain name for each. systemd runs them. Its program is `doma-services`.
 
-**Setup.** The part of a profile that you can share: apps, services, shortcuts and settings.
+**Setup.** What a profile says about the desktop: apps, services, shortcuts and settings. Your files and secrets are the rest of it.
+
+**Source.** Where a profile or a Doma build comes from: a folder or a repository.
 
 **Start menu.** The menu behind the Start button. `Super` opens it, too. The code also calls it the Start menu.
 
@@ -123,12 +121,14 @@ On screen, Doma calls a commit a **version**, together with the system and the a
 
 **Tray.** The right end of the taskbar, with small signs and the time.
 
-**Try.** Use without keeping: an app in a temporary session, or a whole desktop in a preview.
+**Try.** Use without keeping: an app in a temporary session.
+
+**Try Doma.** The app that starts Doma out of another Linux. It isn't in Doma itself. Its program is `doma-try`.
 
 **Virtual screen.** A complete Doma session without a monitor, for tests and agents.
 
 **Visit.** Looking at another version from History. Nothing is deleted, and you can return.
 
-**Watcher.** The part of Doma that notices apps that are stuck. Its program is `doma-watcher`.
+**Watcher.** The part of Doma that notices apps that are stuck, and lets those that you see go before the others. Its program is `doma-watcher`.
 
 **Your changes.** The window behind the first sign in the tray. It shows what is new, not active, not committed and not pushed. Its program is `doma-changes`.

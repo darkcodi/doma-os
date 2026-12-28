@@ -26,6 +26,8 @@ pub enum Opens {
     Place(&'static str, &'static str),
     /// An app of its own.
     App(&'static str),
+    /// A tab of another app, by its address: `doma:system/name`.
+    Tab(&'static str, &'static str),
 }
 
 impl Item {
@@ -57,28 +59,16 @@ const fn item(
 /// Everything in Control Panel, by name.
 pub const ITEMS: &[Item] = &[
     item(
-        ("appearance", "Appearance", "appearance"),
-        Opens::Page("appearance"),
-        "The wallpaper of the desktop.",
-        &["display", "themes", "desktop background"],
-    ),
-    item(
         ("bluetooth", "Bluetooth", "bluetooth"),
         Opens::Page("bluetooth"),
         "Headphones, mice and other devices without a cable.",
-        &["add hardware", "mouse", "sound"],
-    ),
-    item(
-        ("computers", "Computers", "computers"),
-        Opens::Page("computers"),
-        "The names of your computers, what is different on each, and the recovery key.",
-        &["system", "computer name"],
+        &["add hardware", "mouse", "wireless headphones"],
     ),
     item(
         ("time", "Date and time", "time"),
         Opens::Page("time"),
         "The date, the time and the time zone.",
-        &["clock", "regional options"],
+        &["clock"],
     ),
     item(
         ("devices", "Device Manager", "devices"),
@@ -87,10 +77,21 @@ pub const ITEMS: &[Item] = &[
         &["drivers", "hardware", "add hardware"],
     ),
     item(
-        ("displays", "Displays", "displays"),
-        Opens::Page("displays"),
-        "Where your screens stand, their resolution and scale, and the night light.",
-        &["display", "monitor", "screen"],
+        ("display", "Display Properties", "displays"),
+        Opens::Page("display"),
+        "The wallpaper, the screen saver, the night light, and your screens.",
+        &[
+            "appearance",
+            "displays",
+            "themes",
+            "desktop background",
+            "monitor",
+            "lock screen",
+            "auto lock",
+            "screensaver",
+            "slide show",
+            "slideshow",
+        ],
     ),
     item(
         ("updates", "Doma Update", "updates"),
@@ -107,8 +108,8 @@ pub const ITEMS: &[Item] = &[
     item(
         ("git", "Git", "git"),
         Opens::Page("git"),
-        "The repositories of your profile, and the key that opens them.",
-        &["repository"],
+        "The private repository with everything about this computer, and the key that opens it.",
+        &["repository", "backup", "restore"],
     ),
     item(
         ("history", "History", "history"),
@@ -117,22 +118,95 @@ pub const ITEMS: &[Item] = &[
         &["system restore", "backup"],
     ),
     item(
+        ("keyboard", "Keyboard Properties", "keyboard"),
+        Opens::Page("keyboard"),
+        "Layouts, the keys that change over, and how held keys repeat.",
+        &[
+            "layout",
+            "input locale",
+            "caps lock",
+            "num lock",
+            "repeat",
+            "text services",
+        ],
+    ),
+    item(
+        ("mouse", "Mouse Properties", "mouse"),
+        Opens::Page("mouse"),
+        "The buttons, how fast the pointer is, and what the touchpad and the TrackPoint do.",
+        &[
+            "touchpad",
+            "trackpad",
+            "trackpoint",
+            "pointer options",
+            "left-handed",
+            "double-click",
+            "scroll",
+        ],
+    ),
+    item(
+        ("power", "Power Options", "power"),
+        Opens::Page("power"),
+        "When the displays switch off and this computer sleeps, and what its buttons do.",
+        &[
+            "battery",
+            "battery saver",
+            "low battery",
+            "lid",
+            "close the lid",
+            "sleep",
+            "standby",
+            "hibernate",
+            "power management",
+            "power mode",
+            "performance",
+            "balanced",
+            "power saver",
+            "save power",
+            "power plan",
+            "power scheme",
+            "charging",
+            "charge limit",
+            "stop charging",
+            "screen off",
+            "screen timeout",
+            "turn off the screen",
+            "brightness",
+            "dim the display",
+        ],
+    ),
+    item(
         ("printers", "Printers", "print"),
-        Opens::Place("services", "printing"),
-        "Switches printing on. Doma then finds the printers on your network.",
-        &["printers and faxes", "print"],
+        Opens::App("printers"),
+        "Your printers and what waits for them. New ones are added here, too.",
+        &["printers and faxes", "print", "add printer", "print queue"],
+    ),
+    item(
+        ("region", "Regional Options", "internet"),
+        Opens::Page("region"),
+        "The language of your apps, and how numbers, times and dates look.",
+        &[
+            "language",
+            "locale",
+            "regional and language options",
+            "country",
+            "formats",
+        ],
     ),
     item(
         ("services", "Services", "services"),
-        Opens::Page("services"),
-        "What runs in the background.",
-        &["administrative tools"],
-    ),
-    item(
-        ("share", "Share", "share"),
-        Opens::App("share"),
-        "Hands your setup to somebody else.",
-        &["export", "publish"],
+        Opens::App("services"),
+        "What runs in the background, and how to stop it.",
+        &[
+            "administrative tools",
+            "background",
+            "daemon",
+            "systemd",
+            "autostart",
+            "docker",
+            "cups",
+            "stop a service",
+        ],
     ),
     item(
         ("shortcuts", "Shortcuts", "shortcuts"),
@@ -145,6 +219,20 @@ pub const ITEMS: &[Item] = &[
         Opens::App("software"),
         "Installs apps, and removes them.",
         &["add or remove programs", "apps", "install"],
+    ),
+    item(
+        ("sound", "Sounds and Multimedia", "speaker"),
+        Opens::Page("sound"),
+        "What Doma plays when something happens, and the loudspeakers and microphones.",
+        &[
+            "sounds",
+            "sounds and audio devices",
+            "volume",
+            "microphone",
+            "headset",
+            "headphones",
+            "speakers",
+        ],
     ),
     item(
         ("storage", "Storage", "storage"),
@@ -161,8 +249,14 @@ pub const ITEMS: &[Item] = &[
     item(
         ("tailscale", "Tailscale", "tailscale"),
         Opens::Page("tailscale"),
-        "A private network of your computers and phones.",
+        "A private network of your devices.",
         &["network connections", "vpn"],
+    ),
+    item(
+        ("users", "Users and Passwords", "person"),
+        Opens::Page("users"),
+        "Your name, your picture and your password.",
+        &["user accounts", "account", "password", "sign in", "passwd"],
     ),
     item(
         ("wifi", "Wi-Fi", "wifi"),
@@ -194,7 +288,7 @@ pub struct Category {
     pub tasks: &'static [(&'static str, Opens)],
 }
 
-use Opens::{App, Page, Place as At};
+use Opens::{App, Page, Place as At, Tab};
 
 /// In rows of two.
 pub const CATEGORIES: &[Category] = &[
@@ -203,25 +297,39 @@ pub const CATEGORIES: &[Category] = &[
         name: "Appearance and Displays",
         icon: "appearance",
         about: "The wallpaper and your screens",
-        items: &["appearance", "displays"],
+        items: &["display"],
         tasks: &[
-            ("Change the wallpaper", At("appearance", "wallpaper")),
-            ("Change the resolution or the scale", Page("displays")),
-            ("Arrange several displays", Page("displays")),
-            ("Switch the night light on", At("displays", "night-light")),
+            ("Change the wallpaper", At("display", "wallpaper")),
+            ("Choose a screen saver", At("display", "screen-saver")),
+            (
+                "Change the resolution or the scale",
+                At("display", "settings"),
+            ),
+            ("Arrange several displays", At("display", "settings")),
+            ("Switch the night light on", At("display", "night-light")),
         ],
     },
     Category {
         key: "devices",
         name: "Printers and Other Devices",
         icon: "print",
-        about: "Bluetooth, printing and shortcuts",
-        items: &["bluetooth", "devices", "printers", "shortcuts"],
+        about: "Keyboard, mouse and sound",
+        items: &[
+            "bluetooth",
+            "devices",
+            "keyboard",
+            "mouse",
+            "printers",
+            "shortcuts",
+            "sound",
+        ],
         tasks: &[
+            ("Make the pointer faster or slower", At("mouse", "speed")),
             ("Connect a Bluetooth device", Page("bluetooth")),
-            ("Switch printing on", At("services", "printing")),
+            ("Change the volume of an app", Page("volume")),
+            ("Add a printer", App("printers")),
+            ("Add a keyboard layout", At("keyboard", "add")),
             ("See which keys do what", Page("shortcuts")),
-            ("Make a shortcut of your own", At("shortcuts", "add")),
         ],
     },
     Category {
@@ -237,28 +345,18 @@ pub const CATEGORIES: &[Category] = &[
                 "Go to the internet through another device",
                 At("tailscale", "exit-node"),
             ),
-            (
-                "Let other computers sign in to this one",
-                At("services", "ssh"),
-            ),
         ],
     },
     Category {
-        key: "computers",
-        name: "Computers and Git",
-        icon: "computers",
-        about: "Names, keys and repositories",
-        items: &["computers", "git"],
+        key: "users",
+        name: "Users and Git",
+        icon: "users",
+        about: "Your name, passwords and repository",
+        items: &["git", "users"],
         tasks: &[
-            ("Give this computer another name", At("computers", "name")),
-            (
-                "Write down the recovery key",
-                At("computers", "recovery-key"),
-            ),
-            (
-                "Get changes from other computers by itself",
-                At("computers", "auto-get"),
-            ),
+            ("Change your password", At("users", "password")),
+            ("Choose a picture for yourself", At("users", "picture")),
+            ("Write down the recovery key", At("users", "recovery-key")),
             ("Choose where your profile is kept", At("git", "private")),
         ],
     },
@@ -277,22 +375,33 @@ pub const CATEGORIES: &[Category] = &[
         key: "time",
         name: "Date and Time",
         icon: "time",
-        about: "The clock and the time zone",
-        items: &["time"],
+        about: "Time zone, language and formats",
+        items: &["time", "region"],
         tasks: &[
             ("Change the date and the time", Page("time")),
             ("Choose another time zone", At("time", "zone")),
             ("Set the time from the internet", At("time", "automatic")),
+            ("Choose the language of your apps", At("region", "language")),
+            ("Choose how numbers and dates look", At("region", "formats")),
         ],
     },
     Category {
         key: "maintenance",
         name: "Performance and Maintenance",
         icon: "maintenance",
-        about: "Disk space and services",
-        items: &["events", "services", "storage", "system"],
+        about: "Power, disk space and services",
+        items: &["events", "power", "services", "storage", "system"],
         tasks: &[
             ("See what this computer is", App("about")),
+            (
+                "Give this computer another name",
+                Tab("about", "doma:system/name"),
+            ),
+            ("Choose when this computer sleeps", At("power", "sleep")),
+            (
+                "Choose what the power button does",
+                At("power", "power-button"),
+            ),
             ("See what takes up the disk", Page("storage")),
             (
                 "Choose how long temporary files stay",
@@ -302,7 +411,7 @@ pub const CATEGORIES: &[Category] = &[
                 "Bring back what was cleared away",
                 At("storage", "show-cleared"),
             ),
-            ("Switch a service on or off", Page("services")),
+            ("See what runs in the background", App("services")),
             ("Find out what went wrong", App("events")),
         ],
     },
@@ -310,12 +419,11 @@ pub const CATEGORIES: &[Category] = &[
         key: "changes",
         name: "Changes and History",
         icon: "history",
-        about: "Commit, go back and share",
-        items: &["history", "share", "changes"],
+        about: "Commit, push and go back",
+        items: &["history", "changes"],
         tasks: &[
             ("Commit and push your changes", App("changes")),
             ("Go back to an earlier version", App("history")),
-            ("Hand your setup to somebody else", App("share")),
         ],
     },
 ];
@@ -489,32 +597,44 @@ impl State {
         }
         let fits = |name: &str, words: &[&str]| {
             let name = name.to_lowercase();
-            wanted
-                .iter()
-                .all(|w| name.contains(w) || words.iter().any(|word| word.contains(w.as_str())))
+            // Another word for it only counts from its beginning, or a slide show would have a lid.
+            let others = words.iter().flat_map(|words| words.split(' '));
+            wanted.iter().all(|wanted| {
+                name.contains(wanted) || others.clone().any(|word| word.starts_with(wanted))
+            })
         };
-        let items = ITEMS.iter().filter(|item| fits(item.name, item.words));
-        let items = items.map(|item| Hit {
+        let mut items: Vec<&Item> = ITEMS.iter().collect();
+        items.retain(|item| fits(item.name, item.words));
+        // What is called like that comes before what only has to do with it.
+        items.sort_by_key(|item| !fits(item.name, &[]));
+        let items = items.into_iter().map(|item| Hit {
             name: item.name,
             icon: item.icon,
             on: "",
             opens: item.opens,
         });
+        // Volume Control is a window without an icon of its own.
+        let opens = |place: &places::Place| match place.place {
+            "" => Opens::Page(place.page),
+            inside => Opens::Place(place.page, inside),
+        };
         let places = PLACES
             .iter()
-            .filter(|place| !place.place.is_empty() && fits(place.title, place.words))
+            .filter(|place| fits(place.title, place.words))
             // Printing has an icon already.
             .filter(|place| {
-                let opens = Opens::Place(place.page, place.place);
+                let opens = opens(place);
                 ITEMS.iter().all(|item| item.opens != opens)
             });
-        let places = places.filter_map(|place| {
-            Some(Hit {
-                name: place.title,
-                icon: item_of(place.page)?.icon,
-                on: place.page_name(),
-                opens: Opens::Place(place.page, place.place),
-            })
+        let places = places.map(|place| Hit {
+            name: place.title,
+            icon: item_of(place.page).map_or("speaker", |item| item.icon),
+            on: if place.place.is_empty() {
+                ""
+            } else {
+                place.page_name()
+            },
+            opens: opens(place),
         });
         items.chain(places).collect()
     }
@@ -566,10 +686,15 @@ mod tests {
     #[test]
     fn every_page_has_an_icon_and_every_link_leads_somewhere() {
         for (page, _) in places::PAGES {
-            assert!(ITEMS.iter().any(|item| item.opens == Page(page)), "{page}");
+            // Volume Control belongs to Sounds and Multimedia, as it always did.
+            let item_page = if *page == "volume" { "sound" } else { page };
+            assert!(
+                ITEMS.iter().any(|item| item.opens == Page(item_page)),
+                "{page}"
+            );
         }
         let there = |opens: &Opens| match *opens {
-            App(app) => ITEMS.iter().any(|item| item.opens == App(app)),
+            App(app) | Tab(app, _) => ITEMS.iter().any(|item| item.opens == App(app)),
             Page(page) => places::page_name(page).is_some(),
             At(page, place) => PLACES.iter().any(|p| (p.page, p.place) == (page, place)),
         };
@@ -606,6 +731,49 @@ mod tests {
         assert_eq!(first("add or remove programs"), Some("Software"));
         assert_eq!(first("Printers"), Some("Printers"));
         assert_eq!(first("wallpaper"), Some("Wallpaper"));
+        for word in ["appearance", "displays", "lock screen", "themes"] {
+            assert_eq!(first(word), Some("Display Properties"), "{word}");
+        }
+        // Doma can't hibernate, and whoever looks for it wants to say when the computer sleeps.
+        for words in ["battery", "lid", "sleep", "hibernate", "power options"] {
+            assert_eq!(first(words), Some("Power Options"), "{words}");
+        }
+        for words in [
+            "sound",
+            "volume",
+            "microphone",
+            "headset",
+            "sounds and audio devices",
+        ] {
+            assert_eq!(first(words), Some("Sounds and Multimedia"), "{words}");
+        }
+        assert_eq!(first("mixer"), Some("Volume Control"));
+        assert_eq!(first("volume control"), Some("Volume Control"));
+        for words in [
+            "mouse",
+            "touchpad",
+            "trackpad",
+            "trackpoint",
+            "scroll",
+            "left-handed",
+            "double-click",
+            "mouse properties",
+            "pointer options",
+        ] {
+            assert_eq!(first(words), Some("Mouse Properties"), "{words}");
+        }
+        for words in ["pointer size", "large cursor"] {
+            assert_eq!(first(words), Some("Size of the pointer"), "{words}");
+        }
+        for words in ["find pointer", "where is my mouse"] {
+            assert_eq!(first(words), Some("Show where the pointer is"), "{words}");
+        }
+        for words in ["keyboard", "layout", "input locale", "caps lock", "repeat"] {
+            assert_eq!(first(words), Some("Keyboard Properties"), "{words}");
+        }
+        for words in ["language", "region", "regional and language options"] {
+            assert_eq!(first(words), Some("Regional Options"), "{words}");
+        }
         assert_eq!(first("nothing like this"), None);
         assert_eq!(first(" "), None);
     }
@@ -615,9 +783,13 @@ mod tests {
         assert_eq!(typed(" control panel "), Typed::To(Where::Home));
         assert_eq!(typed("panel"), Typed::Words("panel".into()));
         assert_eq!(
-            typed("Control Panel/displays"),
-            Typed::Opens(Page("displays"))
+            typed("Control Panel/display properties"),
+            Typed::Opens(Page("display"))
         );
+        for (old, tab) in [("Displays", "settings"), ("appearance", "background")] {
+            let expected = Typed::Address("display".into(), Some(tab.into()));
+            assert_eq!(typed(old), expected);
+        }
         assert_eq!(
             typed("Programs"),
             Typed::To(Where::Category("programs".into()))

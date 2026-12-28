@@ -281,10 +281,14 @@ let
       inherit package;
       inherit (bin) name;
     }) (lib.filter isWritten bins);
-  # greetd does the job of the login service.
-  programs = lib.filter (program: program.name != "doma-login-service") (
-    lib.concatMap programsOf crates
-  );
+  # greetd does the job of the login service, and Try Doma is for other systems (nix/try).
+  programs = lib.filter (
+    program:
+    !lib.elem program.name [
+      "doma-login-service"
+      "doma-try"
+    ]
+  ) (lib.concatMap programsOf crates);
   # Bus names that a program answers to. The session's own bus starts these programs when somebody asks for them:
   # through systemd in a session, and directly on a virtual screen.
   onDemand = {
@@ -419,7 +423,8 @@ let
       vendored = craneLib.vendorCargoDeps { cargoLockParsed = cargoLock; };
     };
 
-  # A program that draws what Nix puts beside the others, such as the pictures for the start of a computer.
+  # A program that draws what Nix puts beside the others, such as the pictures for the start of a computer. Also one that writes
+  # the sounds.
   drawing =
     pname:
     let
@@ -602,6 +607,7 @@ let
           # Fonts and pictures, which hardly ever change.
           rm -r $out/share/doma/look
           ln -s ${share}/share/doma/look $out/share/doma/look
+          ln -s ${sounds} $out/share/doma/sounds
         ''
         + lib.optionalString extras ''
           ln -s ${catalog} $out/share/doma/catalog.bin
@@ -621,6 +627,11 @@ let
         )
       );
 
+  # What Doma plays, as files. They are always the same, whatever else changes.
+  sounds = pkgs.runCommand "doma-sounds" { } ''
+    ${lib.getExe (drawing "doma-tunes")} write $out
+  '';
+
   # All apps there are, for Software and Search.
   catalog = import ./catalog { inherit pkgs; };
 
@@ -635,24 +646,22 @@ let
     }
   ) (lib.groupBy (program: program.package) programs);
 
-  # Stands in for the owner while an image is made (`iso/from-source.nix`). It is beside Doma and never in it.
-  fakeWith =
+  # What `nix/try` packs for other Linux systems.
+  tryWith =
     deps: profile:
     build {
-      pname = "doma-fake";
+      pname = "doma-try";
       wanted = [
         {
-          package = "doma-fakes";
-          name = "doma-fake";
+          package = "doma-try";
+          name = "doma-try";
         }
       ];
       inherit deps profile;
     };
 
   # Doma as it is installed.
-  doma = whole { extras = true; } (lib.attrValues released) // {
-    fake = fakeWith releaseToolkit "release";
-  };
+  doma = whole { extras = true; } (lib.attrValues released);
 
   # What shows while the computer starts.
   splash = pkgs.callPackage ./splash { draw = drawing "doma-splash"; };
@@ -679,6 +688,8 @@ in
     dress
     onDemand
     ;
+
+  try = tryWith releaseToolkit "release";
 
   # The same, but for the part that reads photos of phones.
   without-heic =
@@ -709,7 +720,7 @@ in
       })
     ]
     // {
-      fake = fakeWith devDeps "dev";
+      try = tryWith devDeps "dev";
     };
   # Only what the system itself needs: enough for tests about starting, signing in and kept folders.
   doma-system = forTests { extras = false; } [

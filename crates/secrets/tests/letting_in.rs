@@ -57,8 +57,7 @@ fn test_30_files_that_follow_you() {
     let error = open(&nas).unwrap_err();
     assert_eq!(
         error.to_string(),
-        "This computer can't open ~/.aws/credentials yet. Allow it from another of your computers, or use your \
-         recovery key."
+        "This computer can't open ~/.aws/credentials yet. Type in your recovery key."
     );
     assert!(!nas.home().join(".aws").exists());
     let mine = nas.secrets.ask("nas").unwrap();

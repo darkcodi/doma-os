@@ -102,7 +102,7 @@ fn it_opens_before_anything_is_known() {
 fn with_nothing_to_do_it_says_so() {
     let (bench, changes) = open(World::new());
     let shown = shown(&bench, &changes);
-    assert_eq!(shown.new.title, "New from your other computers");
+    assert_eq!(shown.new.title, "New from your repository");
     assert_eq!(shown.new.text, "Checked just now");
     assert_eq!(shown.active, "Everything is active.");
     assert_eq!(
@@ -189,7 +189,13 @@ fn what_is_ticked_is_what_gets_committed() {
         &mut changes,
         Action::Message("  Blender\nand its keys ".into()),
     );
-    act(&mut bench, &mut changes, Action::Commit);
+    let asks = changes.act(Action::Commit, &bench.world.now);
+    assert_eq!(
+        changes.saved().message,
+        "",
+        "the window can close before the answer comes"
+    );
+    bench.run(asks, &mut changes);
     let Some(Call::Commit {
         message,
         changes: ids,
@@ -757,7 +763,10 @@ fn the_others_come_first() {
     bench.world.news();
     act(&mut bench, &mut changes, Action::Push);
     let alert = changes.alert().expect("a question").clone();
-    assert_eq!(alert.text, "Another computer pushed first.");
+    assert_eq!(
+        alert.text,
+        "Your repository has versions that this computer doesn't have."
+    );
     act(&mut bench, &mut changes, Action::Choose(Choice::Nothing));
     act(&mut bench, &mut changes, Action::Push);
     let alert = changes.alert().expect("a question");
@@ -818,7 +827,7 @@ fn without_a_repository_settings_is_one_click_away() {
     );
 }
 
-// New from other computers.
+// New from the repository. The profile here holds two computers, so it says which one it was.
 
 #[test]
 fn getting_changes_asks_and_takes_the_answers() {
@@ -835,7 +844,7 @@ fn getting_changes_asks_and_takes_the_answers() {
     );
     assert_eq!(
         merge.questions[0].title,
-        "Both computers changed night light"
+        "Changed here and in your repository: night light"
     );
     let sides: Vec<_> = merge.questions[0]
         .sides
@@ -976,8 +985,14 @@ fn files_can_both_stay_and_settings_cant() {
         .map(|question| question.sides.len())
         .collect();
     assert_eq!(sides, [2, 3, 2]);
-    assert_eq!(questions[0].title, "Both computers changed the wallpaper");
-    assert_eq!(questions[1].title, "Both computers changed ~/notes.txt");
+    assert_eq!(
+        questions[0].title,
+        "Changed here and in your repository: the wallpaper"
+    );
+    assert_eq!(
+        questions[1].title,
+        "Changed here and in your repository: ~/notes.txt"
+    );
     let said: Vec<(&str, &str)> = questions[2]
         .sides
         .iter()

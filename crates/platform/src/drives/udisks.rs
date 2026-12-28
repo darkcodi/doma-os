@@ -1,6 +1,6 @@
 //! Drives through UDisks.
 
-use super::{Access, Drive, Drives, DrivesState, Sort, Volume, words};
+use super::{Access, BuiltIn, Drive, Drives, DrivesState, Sort, Volume, words};
 use crate::Result;
 use crate::client::{Client, Fault, PATIENCE, shows};
 use crate::follow::{Following, Listener, Plan, Source};
@@ -94,6 +94,84 @@ fn blocks<'a>(mirror: &'a Mirror, drive: &'a str) -> impl Iterator<Item = Object
     })
 }
 
+/// What Windows makes beside the partition that it is on: one that it reserves, and one to repair itself.
+const OF_WINDOWS: [&str; 3] = [
+    "e3c9e316-0b5c-4db8-817d-f92df00215ae",
+    "de94bba4-06d1-4d40-a16a-bfd50179d6ac",
+    "0x27",
+];
+/// Partitions with nothing in them for people: those to start from, and for memory.
+const FOR_THE_COMPUTER: [&str; 6] = [
+    "c12a7328-f81f-11d2-ba4b-00a0c93ec93b",
+    "bc13c2ff-59e6-4262-a352-b275fd6f7172",
+    "21686148-6449-6e6f-744e-656564454649",
+    "0657fd6d-a4ab-43c4-84e5-0933c84b4f4f",
+    "0xef",
+    "0x82",
+];
+
+/// The parts of the disks that belong to the computer.
+fn blocks_inside<'a>(mirror: &'a Mirror, drive: &'a str) -> impl Iterator<Item = Object<'a>> {
+    mirror.with(BLOCK).filter(move |block| {
+        block.link(BLOCK, "Drive") == Some(drive) && block.flag(BLOCK, "HintSystem")
+    })
+}
+
+/// Whether a partition is of one of these types.
+fn is_one_of(block: Object<'_>, types: &[&str]) -> bool {
+    let own = block.text(PARTITION, "Type").unwrap_or_default();
+    types.iter().any(|one| one.eq_ignore_ascii_case(own))
+}
+
+/// Doma's own file system, which has many folders in it, and what it starts from.
+fn is_of_doma(mirror: &Mirror, block: Object<'_>) -> bool {
+    let Some(content) = content(mirror, block) else {
+        return false;
+    };
+    let folders = content.byte_list(FILESYSTEM, "MountPoints").into_iter();
+    folders.map(file).any(|folder| {
+        let own = ["/", "/nix", "/persistent", "/boot"];
+        own.iter().any(|own| folder == std::path::Path::new(own))
+    })
+}
+
+fn built_in(mirror: &Mirror) -> Vec<BuiltIn> {
+    let disks = mirror.with(DRIVE).filter_map(|drive| {
+        let whole = blocks_inside(mirror, drive.path).find(|block| !block.has(PARTITION))?;
+        let mut parts: Vec<(Volume, bool)> = blocks_inside(mirror, drive.path)
+            .filter(|block| !block.flag(BLOCK, "HintIgnore"))
+            .filter(|block| !is_one_of(*block, &OF_WINDOWS))
+            .filter(|block| !is_one_of(*block, &FOR_THE_COMPUTER))
+            .filter(|block| !is_of_doma(mirror, *block))
+            .filter_map(|block| {
+                let format = block.text(BLOCK, "IdType").unwrap_or_default();
+                Some((
+                    volume(mirror, block)?,
+                    ["ntfs", "BitLocker"].contains(&format),
+                ))
+            })
+            .collect();
+        parts.sort_by_cached_key(|(volume, _)| (volume.id.len(), volume.id.clone()));
+        let has_windows = blocks_inside(mirror, drive.path).any(|b| is_one_of(b, &OF_WINDOWS));
+        // It puts itself right after what it reserves, and everything else comes later.
+        let windows = parts.iter().find(|(_, fits)| has_windows && *fits);
+        let windows = windows.map(|(volume, _)| volume.id.clone());
+        let [maker, model] =
+            ["Vendor", "Model"].map(|name| drive.text(DRIVE, name).unwrap_or_default().trim());
+        let volumes: Vec<Volume> = parts.into_iter().map(|(volume, _)| volume).collect();
+        (!volumes.is_empty()).then(|| BuiltIn {
+            id: id(drive.path).to_owned(),
+            name: shown(name(maker, model).as_bytes()),
+            device: device(whole),
+            volumes,
+            windows,
+        })
+    });
+    let mut disks: Vec<BuiltIn> = disks.collect();
+    disks.sort_by(|a, b| a.device.cmp(&b.device));
+    disks
+}
+
 fn read(mirror: &Mirror) -> DrivesState {
     let mut drives: Vec<Drive> = mirror
         .with(DRIVE)
@@ -125,6 +203,7 @@ fn read(mirror: &Mirror) -> DrivesState {
     DrivesState {
         available: true,
         drives,
+        built_in: built_in(mirror),
     }
 }
 
@@ -219,16 +298,19 @@ fn options() -> Options {
 
 impl UDisks {
     fn find(&self, id: &str) -> Result<Place> {
-        if !self.state.borrow().available {
-            return Err(words::missing());
+        {
+            let state = self.state.borrow();
+            if !state.available {
+                return Err(words::missing());
+            }
+            // Never what belongs to Doma itself, whoever asks for it.
+            if state.volume(id).is_none() {
+                return Err(words::gone());
+            }
         }
         let mirror = self.following.mirror();
         let place = mirror
-            .with(DRIVE)
-            .flat_map(|drive| {
-                let blocks = blocks(&mirror, drive.path);
-                blocks.collect::<Vec<_>>()
-            })
+            .with(BLOCK)
             .find(|block| device(*block).file_name() == Some(id.as_ref()))
             .and_then(|block| place(&mirror, block));
         place.ok_or_else(words::gone)

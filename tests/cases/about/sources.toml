@@ -1,7 +1,7 @@
-# docs/SHARING.md, "Two choices": which build and which profile run, and a way to change each.
+# docs/INSTALLER.md, "Where Doma comes from": which build and which version of the profile run.
 schema = 1
 title = "System Properties say which build and which version of the profile are running"
-fixture = "friend"
+fixture = "studio"
 
 [[step]]
 do = "run"
@@ -11,7 +11,7 @@ wait-ready = true
 [[step]]
 do = "wait"
 target = { id = "about.version" }
-until = { name = "0.1.0" }
+until = { name = "1.0" }
 timeout-ms = 20000
 
 [[step]]

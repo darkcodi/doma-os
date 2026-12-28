@@ -6,8 +6,10 @@ use doma_greeter::app::{GreeterScreen, INFO, Msg, Start};
 use doma_greeter::greetd::Greetd;
 use doma_greeter::greeter::STARTING;
 use doma_lock::card::{CHECKING, WRONG};
+use doma_lock::known::Known;
 use doma_lock::person::Person;
 use doma_lock::sleep::Sleep;
+use doma_profile::Portrait;
 use doma_toolkit::{Harness, Key, KeyPress, Kind, Mods, Sender};
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -25,6 +27,15 @@ struct Screen {
 
 impl Screen {
     fn with(people: &'static [&'static str], keyboard: &[&str]) -> Screen {
+        let people = people.iter().map(|name| {
+            // Who has chosen one is up to the test.
+            let picture = (*name == "Ana Sommer").then_some(Portrait::SailingBoat.into());
+            Person::new(&name.to_lowercase(), Some(name)).with_picture(picture)
+        });
+        Screen::of(people.collect(), keyboard)
+    }
+
+    fn of(people: Vec<Person>, keyboard: &[&str]) -> Screen {
         let folder = tempfile::tempdir().unwrap();
         let socket = folder.path().join("greetd.sock");
         let ready = folder.path().join("ready");
@@ -34,10 +45,7 @@ impl Screen {
         let app = Harness::new(INFO, move |_, cx| {
             *give.borrow_mut() = Some(cx.sender());
             let start = Start {
-                people: people
-                    .iter()
-                    .map(|name| Person::new(&name.to_lowercase(), Some(name)))
-                    .collect(),
+                people: people.clone(),
                 computer: Some("desktop".into()),
                 version: "Version 1.0".into(),
                 service: Greetd::new(Some(socket.clone())),
@@ -263,6 +271,44 @@ fn sleep_empties_the_field() {
     screen
         .app
         .wait_until("the greeter ends", |app| app.has_quit());
+}
+
+#[test]
+fn a_picture_stands_beside_who_has_chosen_one() {
+    let mut screen = Screen::with(&["Ana Sommer", "Bo"], TWO);
+    assert_eq!(screen.app.node("greeter.picture-of").name, "Sailing boat");
+    if let Some(folder) = std::env::var_os("DOMA_PICTURES").map(PathBuf::from) {
+        let path = folder.join("greeter-with-a-picture.png");
+        screen.app.save_picture(path).unwrap();
+    }
+    screen.app.click("greeter.who");
+    screen.app.press("Down");
+    screen.app.press("Return");
+    assert!(!screen.app.has("greeter.picture-of"));
+}
+
+/// The greeter runs as another user and reads what the profile service has made of the photo: pixels, and no file of a camera.
+#[test]
+fn a_photo_from_the_folder_of_the_greeter_shows() {
+    let folder = tempfile::tempdir().unwrap();
+    let write = |name: &str, bytes: &[u8]| std::fs::write(folder.path().join(name), bytes).unwrap();
+    let text = r#"{"version":1,"users":[{"name":"ana","full-name":"Ana Sommer","picture":"cat","photo":"1f"}],
+        "keyboard":"us","language":"en_US.UTF-8"}"#;
+    write("greeter.json", text.as_bytes());
+    let who = |folder: &std::path::Path| Known::read(folder).everybody();
+    write("photo", b"\x89PNG and then something hostile");
+    assert_eq!(who(folder.path())[0].picture, Some(Portrait::Cat.into()));
+    write("photo", &[200, 60, 40, 255].repeat(256 * 256));
+    let mut screen = Screen::of(who(folder.path()), ONE);
+    assert_eq!(screen.app.node("greeter.picture-of").name, "Photo");
+    for scale in [2.0, 1.5, 1.0] {
+        screen.app.set_scale(scale);
+        let place = screen.app.node("greeter.picture-of").bounds;
+        let at = |from: f64, long: f64| ((from + long / 2.0) * f64::from(scale)) as u32;
+        let (x, y) = (at(place.x, place.width), at(place.y, place.height));
+        let pixel = screen.app.picture().pixels[(y * screen.app.picture().width + x) as usize];
+        assert_eq!(pixel, [200, 60, 40, 255], "{scale}");
+    }
 }
 
 /// Pictures to look at: `DOMA_PICTURES=folder cargo test -p doma-greeter --test screen pictures`.

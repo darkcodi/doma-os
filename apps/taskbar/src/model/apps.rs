@@ -47,7 +47,6 @@ const OWN: [(&str, &str, &str); 22] = [
     ("search", "Search", "search"),
     ("history", "History", "history"),
     ("updates", "Doma Update", "updates"),
-    ("share", "Share", "share"),
     ("calculator", "Calculator", "calculator"),
     ("notepad", "Notepad", "editor"),
     ("paint", "Paint", "paint"),
@@ -57,15 +56,16 @@ const OWN: [(&str, &str, &str); 22] = [
     ("changes", "Your changes", "changes"),
     ("devices", "Device Manager", "devices"),
     ("events", "Event Viewer", "events"),
+    ("printers", "Printers", "print"),
+    ("services", "Services", "services"),
     ("minesweeper", "Minesweeper", "minesweeper"),
     ("solitaire", "Solitaire", "solitaire"),
     ("tasks", "Task Manager", "tasks"),
     ("welcome", "Welcome to Doma", "doma"),
-    ("preview", "Preview", "window"),
     ("installer", "Install Doma", "installer"),
 ];
 /// Those that nobody opens from a menu: they come by themselves, or when there is something to do for them.
-const BY_THEMSELVES: [&str; 3] = ["welcome", "preview", "installer"];
+const BY_THEMSELVES: [&str; 2] = ["welcome", "installer"];
 
 /// Those that aren't a part of the system. People look for them where all other games are.
 const GAMES: [&str; 2] = ["minesweeper", "solitaire"];

@@ -1,0 +1,43 @@
+# docs/DESIGN.md, "Signing in, the lock screen and the first start": everything comes back from your private repository.
+schema = 1
+title = "Get your setup back asks where it is, says so if nothing is there, and changes nothing yet"
+fixture = "no-profile"
+
+[[step]]
+do = "wait"
+target = { window = "welcome", id = "welcome.open-profile" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "welcome", id = "welcome.open-profile" }
+
+[[step]]
+do = "wait"
+target = { window = "about", id = "source.address" }
+timeout-ms = 20000
+
+[[step]]
+do = "type"
+target = { window = "about", id = "source.address" }
+text = "~/Documents"
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[step]]
+do = "wait"
+target = { window = "about", id = "source.trouble" }
+timeout-ms = 20000
+
+# The owner can still choose the other way.
+[[expect]]
+do = "check"
+target = { window = "welcome", id = "welcome.start-fresh" }
+until = { disabled = false }
+
+[[expect]]
+do = "file"
+path = "~/.config/doma/doma.toml"
+exists = false

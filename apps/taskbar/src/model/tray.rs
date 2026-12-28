@@ -1,8 +1,11 @@
 //! What the tray shows: network, Bluetooth, sound, night light, battery, and the icons of third-party apps.
 
 use super::apps::Icon;
+pub use super::battery::Battery;
+use doma_bus::types::{PowerNow, StaysAwake};
 pub use doma_platform::backlight::{DARKEST, next_brightness};
 pub use doma_platform::keyboard_light::Light;
+use doma_profile::PowerMode;
 use std::sync::Arc;
 
 /// The state of the computer, as far as it is known. `None` is something this computer doesn't have, or a service that isn't
@@ -13,14 +16,36 @@ pub struct System {
     pub bluetooth: Option<Bluetooth>,
     /// The private network. `None` while it is off.
     pub tailscale: Option<Tailscale>,
+    /// While something is printed or waits for a printer.
+    pub printing: Option<Printing>,
     pub sound: Option<Sound>,
     pub battery: Option<Battery>,
+    pub has_lid: bool,
+    /// What the session manager does with power. Empty while it hasn't said anything.
+    pub power: PowerNow,
     pub night: Option<Night>,
     /// Of the built-in screen, in percent. `None`: it can't be changed from here.
     pub brightness: Option<u8>,
     /// Whether the microphone hears. `None`: there is none. The tray has no sign for it.
     pub microphone: Option<bool>,
     pub keyboard_light: Option<Light>,
+    pub layouts: super::layouts::Layouts,
+}
+
+/// What a printer does, for the sign and its menu.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Printing {
+    /// The printer, as the print service calls it, and as people do.
+    pub id: String,
+    pub name: String,
+    /// The number of the document.
+    pub document: i32,
+    /// `“Shot list.pdf”, page 2 of 5`
+    pub line: String,
+    /// `Printing page 2 of 5`, or what is wrong.
+    pub does: String,
+    pub needs_somebody: bool,
+    pub paused: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -170,6 +195,8 @@ pub struct Sound {
     pub volume: u8,
     pub muted: bool,
     pub outputs: Vec<Output>,
+    /// Microphones.
+    pub inputs: Vec<Output>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -177,38 +204,6 @@ pub struct Output {
     pub id: String,
     pub name: String,
     pub chosen: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct Battery {
-    pub percent: u8,
-    pub charging: bool,
-    /// Until it is empty, or full while it charges.
-    pub minutes: Option<u32>,
-}
-
-impl Battery {
-    /// `82%`, and how long that lasts.
-    pub fn words(&self) -> (String, Option<String>) {
-        let time = |minutes: u32| match (minutes / 60, minutes % 60) {
-            (0, 1) => "1 minute".to_owned(),
-            (0, minutes) => format!("{minutes} minutes"),
-            (1, 0) => "1 hour".into(),
-            (hours, 0) => format!("{hours} hours"),
-            (hours, minutes) => format!("{hours}:{minutes:02} hours"),
-        };
-        let more = match (
-            self.charging,
-            self.minutes.filter(|m| (1..6000).contains(m)),
-        ) {
-            (true, _) if self.percent >= 100 => Some("Full".into()),
-            (true, Some(minutes)) => Some(format!("Full in {}", time(minutes))),
-            (true, None) => Some("Charging".into()),
-            (false, Some(minutes)) => Some(format!("{} left", time(minutes))),
-            (false, None) => None,
-        };
-        (format!("{}%", self.percent.min(100)), more)
-    }
 }
 
 /// How warm the screen is in the evening. The profile has a temperature, and three of them have a name.
@@ -340,6 +335,9 @@ pub enum Key {
     Missed,
     /// Asks what the computer should do.
     Power,
+    /// A list opens with what the displays can show: [`super::project`]. Whether something is held that takes the choice when it is
+    /// let go.
+    Project(bool),
     /// `Ctrl+Alt+Del`: a box with what helps when nothing else works.
     Box,
 }
@@ -380,10 +378,21 @@ impl Key {
             "notifications" => Key::Missed,
             "power-button" => Key::Power,
             "ctrl-alt-del" => Key::Box,
+            "project" => Key::Project(true),
+            "project-stays" => Key::Project(false),
             _ => return None,
         })
     }
 }
+
+/// For how many minutes the cup keeps the computer awake. `0` has no end.
+pub const AWAKE: [(u32, &str); 5] = [
+    (0, "Until I turn it off"),
+    (15, "15 minutes"),
+    (60, "1 hour"),
+    (4 * 60, "4 hours"),
+    (24 * 60, "1 day"),
+];
 
 /// Something the owner chose, shown at once and until the computer has answered.
 #[derive(Debug, Clone, PartialEq)]
@@ -403,11 +412,23 @@ pub enum Wish {
     /// The light of the keyboard, in its own steps.
     Light(u32),
     Output(String),
+    /// Listens to this microphone.
+    Input(String),
     Night(Night),
     /// Connects to the private network, or disconnects.
     Tailscale(bool),
     /// Sends everything to the internet through this device, or through none.
     Exit(Option<String>),
+    /// Something about a printer or a document.
+    Print(doma_printing::Act),
+    /// This power mode for now.
+    Mode(PowerMode),
+    /// **Stay on**, although the battery is nearly empty.
+    StayOn,
+    /// **Stay awake**, until then or until somebody ends it. `None`: not any longer.
+    StayAwake(Option<StaysAwake>),
+    /// **Even with the lid closed**, or not.
+    ClosedLid(bool),
 }
 
 impl Wish {
@@ -489,6 +510,11 @@ impl Wish {
                     output.chosen = output.id == *id;
                 }
             }
+            Wish::Input(id) => {
+                for input in system.sound.iter_mut().flat_map(|s| &mut s.inputs) {
+                    input.chosen = input.id == *id;
+                }
+            }
             Wish::Night(night) => system.night = Some(*night),
             Wish::Tailscale(on) => {
                 if let Some(tailscale) = &mut system.tailscale {
@@ -499,6 +525,18 @@ impl Wish {
                     };
                 }
             }
+            Wish::Mode(mode) => system.power.mode = Some(*mode),
+            Wish::StayAwake(awake) => system.power.awake = *awake,
+            Wish::ClosedLid(on) => {
+                system.power.awake = StaysAwake::with_closed_lid(system.power.awake, *on);
+            }
+            Wish::StayOn => {
+                if let Some(warning) = &mut system.power.warning {
+                    warning.answered = true;
+                }
+            }
+            // The print service says so at once.
+            Wish::Print(_) => {}
             Wish::Exit(id) => {
                 if let Some(tailscale) = &mut system.tailscale {
                     let chosen = tailscale
@@ -573,6 +611,16 @@ fn in_thirds(percent: u8, icons: [&'static str; 3]) -> &'static str {
         34..=66 => icons[1],
         _ => icons[2],
     }
+}
+
+/// `None` while nothing waits for a printer.
+pub fn printer_sign(system: &System) -> Option<Sign> {
+    let printing = system.printing.as_ref()?;
+    let does = super::uncapital(&printing.does);
+    Some(Sign {
+        badge: printing.needs_somebody.then_some("badge-warning"),
+        ..Sign::new("tray.printer", "print", &printing.name, does)
+    })
 }
 
 /// The signs in the order of the mock. The battery isn't in it, and comes last.
@@ -696,15 +744,10 @@ pub fn signs(system: &System) -> Vec<Sign> {
             Some(more) => format!("{percent}, {}", super::uncapital(&more)),
             None => percent,
         };
-        let icon = match battery.percent {
-            _ if battery.charging => "tray-battery-charging",
-            0..=10 => "tray-battery-empty",
-            11..=25 => "tray-battery-low",
-            26..=60 => "tray-battery-half",
-            61..=90 => "tray-battery-high",
-            _ => "tray-battery",
-        };
-        signs.push(sign("tray.battery", icon, "Battery", value));
+        signs.push(Sign {
+            opens: Opens::Panel,
+            ..sign("tray.battery", battery.icon(), "Battery", value)
+        });
     }
     signs
 }
@@ -712,29 +755,6 @@ pub fn signs(system: &System) -> Vec<Sign> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn battery(percent: u8, charging: bool, minutes: Option<u32>) -> String {
-        let battery = Battery {
-            percent,
-            charging,
-            minutes,
-        };
-        let (percent, more) = battery.words();
-        more.map_or(percent.clone(), |more| format!("{percent} {more}"))
-    }
-
-    #[test]
-    fn says_how_long_the_battery_lasts() {
-        assert_eq!(battery(82, false, Some(192)), "82% 3:12 hours left");
-        assert_eq!(battery(82, false, Some(120)), "82% 2 hours left");
-        assert_eq!(battery(9, false, Some(1)), "9% 1 minute left");
-        assert_eq!(battery(70, true, Some(40)), "70% Full in 40 minutes");
-        assert_eq!(battery(70, true, None), "70% Charging");
-        assert_eq!(battery(100, true, Some(3)), "100% Full");
-        // Right after it was plugged out, nobody knows.
-        assert_eq!(battery(100, false, Some(0)), "100%");
-        assert_eq!(battery(50, false, Some(u32::MAX)), "50%");
-    }
 
     #[test]
     fn a_computer_without_parts_has_no_signs_for_them() {
@@ -779,14 +799,17 @@ mod tests {
             }),
             night: Some(Night::Warm),
             tailscale: None,
+            printing: None,
             brightness: None,
             microphone: None,
             keyboard_light: None,
+            has_lid: false,
             battery: Some(Battery {
                 percent: 8,
-                charging: false,
-                minutes: None,
+                ..Battery::default()
             }),
+            power: PowerNow::default(),
+            layouts: Default::default(),
         };
         let all: Vec<_> = signs(&system)
             .into_iter()

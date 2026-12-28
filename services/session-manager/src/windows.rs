@@ -13,7 +13,7 @@ use tokio::net::UnixStream;
 #[derive(Debug, Serialize)]
 #[serde(tag = "type", rename_all = "kebab-case")]
 pub enum Line<'a> {
-    /// `activate`, `close`, `minimize`, `maximize` or `restore`.
+    /// `activate`, `close`, `minimize`, `maximize`, `restore` or `other-display`.
     Window {
         id: u64,
         #[serde(rename = "do")]

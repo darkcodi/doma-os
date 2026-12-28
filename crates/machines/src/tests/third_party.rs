@@ -51,22 +51,6 @@ fn forget(file: &str) {
     machine().succeed(format!("truncate -s 0 {file}"));
 }
 
-/// Comes to the front by its line in the taskbar, unless it is there.
-fn bring(apps: &[&str]) {
-    let of_app = |window: &Value| apps.contains(&text(&window["app"]));
-    let window = windows().into_iter().find(of_app);
-    let window = window.unwrap_or_else(|| panic!("there is no window of {apps:?}"));
-    if window["active"] != true {
-        click("taskbar", named(text(&window["title"])));
-    }
-    // A key that is faster than the taskbar would go to the window that was in front, and `Super+Q` close that one.
-    wait_until(SOON, &format!("{apps:?} doesn't come to the front"), || {
-        windows()
-            .iter()
-            .any(|window| window["active"] == true && of_app(window))
-    });
-}
-
 /// Clicks the control with this background, with Firefox in front.
 fn press_on_page(color: [u8; 3]) {
     bring(FIREFOX);

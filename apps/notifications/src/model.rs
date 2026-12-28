@@ -47,6 +47,8 @@ pub struct Asked {
     pub picture: Option<Picture>,
     /// Milliseconds. 0: until someone closes it. Less than that: up to Doma.
     pub timeout: i32,
+    /// The app plays something itself, or wants silence.
+    pub silent: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -185,6 +187,8 @@ pub enum Effect {
     Open { app: String, files: Vec<String> },
     /// The list of missed ones is different.
     Missed,
+    /// A new one has come that somebody should hear.
+    Sound,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -248,6 +252,12 @@ impl Notices {
             0 => self.next(),
             id => id,
         };
+        // Not when an app changes what its notification says, such as how much of a file is there. And what isn't urgent, such
+        // as the next song, says itself that it doesn't matter.
+        let is_new = asked.replaces == 0;
+        if is_new && !asked.silent && asked.urgency != Urgency::Low && !self.locked {
+            effects.push(Effect::Sound);
+        }
         let notice = check(asked, id, time);
         if self.take_missed(id).is_some() {
             effects.push(Effect::Missed);
@@ -730,6 +740,27 @@ struct SavedNotice {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_new_one_is_heard_unless_the_app_wants_something_else() {
+        let heard = |change: &dyn Fn(&mut Asked)| {
+            let mut notices = Notices::default();
+            let mut asked = asked("Mail");
+            change(&mut asked);
+            let (_, effects) = notices.notify(asked, Instant::now(), String::new());
+            effects.contains(&Effect::Sound)
+        };
+        assert!(heard(&|_| ()));
+        assert!(heard(&|asked| asked.urgency = Urgency::Critical));
+        assert!(!heard(&|asked| asked.silent = true));
+        assert!(!heard(&|asked| asked.urgency = Urgency::Low));
+        // Only the words are different.
+        assert!(!heard(&|asked| asked.replaces = 3));
+        let mut locked = Notices::default();
+        locked.lock(true);
+        let (_, effects) = locked.notify(asked("Mail"), Instant::now(), String::new());
+        assert!(!effects.contains(&Effect::Sound));
+    }
 
     const TIME: &str = "2026-12-24T14:05:00+01:00";
 

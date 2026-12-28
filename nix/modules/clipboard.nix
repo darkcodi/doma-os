@@ -1,4 +1,4 @@
-# In a virtual machine, such as a preview: one clipboard with the desktop around it. QEMU offers a port for that, and on any
+# In a virtual machine: one clipboard with the desktop around it. QEMU offers a port for that, and on any
 # other computer none of this does anything.
 { config, ... }:
 let

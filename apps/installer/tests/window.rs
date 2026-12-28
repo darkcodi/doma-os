@@ -6,11 +6,12 @@ use doma_installer_app::engine::*;
 use doma_installer_app::fake::{self, FakeComputer, Script};
 use doma_installer_app::ids;
 use doma_installer_app::networks::Networks;
+use doma_installer_app::typing::Typing;
 use doma_installer_app::view::{APP, Installer};
 use doma_platform::network::Network;
 use doma_toolkit::{Harness, WindowSpec};
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 type App = Harness<Installer>;
@@ -33,7 +34,8 @@ fn open_with(script: Script, network: Networks) -> (App, Arc<FakeComputer>) {
     let computer = Arc::new(FakeComputer::new(script));
     let engine = computer.clone();
     let app = Harness::new(APP, move |start, cx| {
-        Installer::new(engine.clone(), network.clone(), start, cx)
+        let typing = Typing::new(|_| async { Ok(()) });
+        Installer::new(engine.clone(), network.clone(), typing, start, cx)
     });
     (app, computer)
 }
@@ -62,6 +64,14 @@ fn fill(app: &mut App, id: &str, text: &str) {
     app.type_text(text);
 }
 
+/// Goes on, and past the page with the keyboard, which has a test of its own.
+fn next(app: &mut App) {
+    app.click(ids::NEXT);
+    if app.has(ids::KEYBOARD_LIST) {
+        app.click(ids::NEXT);
+    }
+}
+
 fn passwords(app: &mut App) {
     fill(app, ids::ACCOUNT_PASSWORD, "ship ahoy");
     fill(app, ids::ACCOUNT_REPEAT, "ship ahoy");
@@ -69,15 +79,15 @@ fn passwords(app: &mut App) {
 
 fn to_the_disks(app: &mut App) {
     app.wait();
-    app.click(ids::NEXT);
-    app.click(ids::NEXT);
+    next(app);
+    next(app);
     if app.has(ids::ACCOUNT_FULL_NAME) {
         fill(app, ids::ACCOUNT_FULL_NAME, "Ana Lindqvist");
     }
     passwords(app);
-    app.click(ids::NEXT);
+    next(app);
     app.wait();
-    app.click(ids::NEXT);
+    next(app);
 }
 
 #[test]
@@ -86,22 +96,22 @@ fn a_whole_installation_by_mouse() {
     app.wait();
     assert_eq!(app.node(ids::STATUS).name, "No disk has been changed.");
     look(&mut app, "01-desktop");
-    app.click(ids::NEXT);
+    next(&mut app);
     look(&mut app, "02-computer");
     app.click(&ids::app("blender"));
-    app.click(ids::NEXT);
+    next(&mut app);
     look(&mut app, "03-account");
     assert!(app.node(ids::NEXT).disabled);
     fill(&mut app, ids::ACCOUNT_FULL_NAME, "Ana Lindqvist");
     assert_eq!(app.node(ids::ACCOUNT_LOGIN).value.as_deref(), Some("ana"));
     passwords(&mut app);
     look(&mut app, "04-account-typed");
-    app.click(ids::NEXT);
+    next(&mut app);
     app.wait();
     look(&mut app, "05-hardware");
-    app.click(ids::NEXT);
+    next(&mut app);
     look(&mut app, "06-drive");
-    app.click(ids::NEXT);
+    next(&mut app);
     look(&mut app, "07-disk");
     assert!(app.node(ids::NEXT).disabled);
     app.click(&ids::disk(0));
@@ -112,7 +122,7 @@ fn a_whole_installation_by_mouse() {
     assert!(now.contains("Windows") && now.contains("Free"), "{now}");
     let afterwards = app.node(ids::DISK_PLAN).name;
     assert!(afterwards.contains("Doma") && !afterwards.contains("Windows"));
-    app.click(ids::NEXT);
+    next(&mut app);
     look(&mut app, "09-confirm");
     assert!(app.node(ids::CONFIRM_INSTALL).disabled);
     fill(&mut app, ids::CONFIRM_PASSPHRASE, "hunter2");
@@ -158,6 +168,9 @@ fn a_whole_installation_by_keyboard() {
     let (mut app, computer) = open(quick("offline"));
     app.wait();
     app.press("Return");
+    // The search for a layout has the keyboard.
+    app.type_text("german");
+    app.press("Return");
     app.press("Return"); // the name is filled in already
     app.type_text("Ana");
     app.press("Tab");
@@ -189,39 +202,104 @@ fn a_whole_installation_by_keyboard() {
 }
 
 #[test]
-fn moving_to_a_new_laptop() {
-    let (mut app, _) = open(quick("moving"));
+fn the_keyboard_is_chosen_before_the_first_password() {
+    let typed: Arc<Mutex<Vec<String>>> = Arc::default();
+    let computer = Arc::new(FakeComputer::new(quick("offline")));
+    let mut app = Harness::new(APP, {
+        let (typed, computer) = (typed.clone(), computer.clone());
+        move |start, cx| {
+            let typed = typed.clone();
+            let typing = Typing::new(move |layouts| {
+                typed.lock().unwrap().push(layouts);
+                async { Ok(()) }
+            });
+            let network = Networks::new(|| async { None });
+            Installer::new(computer.clone(), network, typing, start, cx)
+        }
+    });
     app.wait();
-    look(&mut app, "20-files");
-    assert!(app.node(ids::NEXT).disabled);
-    fill(&mut app, ids::FILES_PASSPHRASE, "wrong");
-    app.press("Return");
-    app.wait();
-    assert!(app.node(ids::FILES_PASSPHRASE).focused);
-    app.click(ids::FILES_OPEN);
-    app.wait();
-    look(&mut app, "21-wrong-passphrase");
+    app.click(ids::NEXT);
+    assert!(app.node(ids::KEYBOARD_WORDS).focused);
+    assert!(app.node("installer.keyboard.list.us").selected);
+    let note = |app: &App| app.node(ids::KEYBOARD_NOTE).name;
     assert!(
-        app.node(ids::FILES_STATE)
-            .name
-            .contains("isn't the passphrase")
+        note(&app).starts_with("Every key writes the same"),
+        "{}",
+        note(&app)
     );
-    // The keyboard is where it was, although the button had it in the meantime.
-    app.press("Ctrl+A");
-    app.type_text(fake::FILES_PASSPHRASE);
-    app.press("Return");
+    app.type_text("germany");
     app.wait();
-    look(&mut app, "22-files-open");
+    assert!(note(&app).starts_with("Yellow keys are different from English (US)."));
+    fill(&mut app, ids::KEYBOARD_TRY, "Größe 27 z y");
+    for scale in [1.0, 2.0, 1.5] {
+        app.set_scale(scale);
+        look(&mut app, &format!("05-keyboard-{scale}"));
+    }
+    fill(&mut app, ids::KEYBOARD_WORDS, "greek");
+    app.wait();
+    assert!(note(&app).starts_with("Greek has no Latin letters, so English (US) comes first"));
+    look(&mut app, "06-keyboard-greek");
+    fill(&mut app, ids::KEYBOARD_WORDS, "austria");
+    app.press("Return");
+    assert!(app.has(ids::COMPUTER_NAME));
+    app.wait();
+    // Greek was only looked for, and what is typed there is typed as before.
+    assert_eq!(*typed.lock().unwrap(), ["de", "at"]);
+    let mut app = app;
     app.click(ids::NEXT);
-    look(&mut app, "23-which-computer");
-    app.click(&ids::computer("desktop"));
-    look(&mut app, "24-known-computer");
-    app.click(ids::NEXT);
-    look(&mut app, "25-known-account");
+    fill(&mut app, ids::ACCOUNT_FULL_NAME, "Ana Lindqvist");
     passwords(&mut app);
     app.click(ids::NEXT);
     app.wait();
     app.click(ids::NEXT);
+    app.click(ids::NEXT);
+    app.press("Down");
+    app.wait();
+    app.click(ids::NEXT);
+    let all = format!("{:?}", app.tree());
+    assert!(
+        all.contains("with the keyboard layout German (Austria)."),
+        "{all}"
+    );
+}
+
+fn to_the_versions(app: &mut App) {
+    app.wait();
+    app.click(ids::SOURCE_REPOSITORY);
+    app.wait();
+    next(app);
+    app.wait_until("the networks", |app| app.has(ids::NETWORK_LIST));
+    let list = app.node(ids::NETWORK_LIST);
+    let atelier = list.children.iter().find(|row| row.name == "Atelier");
+    let atelier = atelier.expect("Atelier").id.clone();
+    app.click(&atelier);
+    fill(app, ids::NETWORK_PASSWORD, fake::WIFI_PASSWORD);
+    app.click(ids::NETWORK_JOIN);
+    app.wait_until("a connection", |app| {
+        app.node(ids::NETWORK_STATE).value.as_deref() == Some("online")
+    });
+    next(app);
+    app.wait();
+    let address = "git@codeberg.org:studio/doma-profile.git";
+    fill(app, ids::REPOSITORY_ADDRESS, address);
+    app.press("Return");
+    app.wait();
+}
+
+#[test]
+fn moving_to_a_new_laptop() {
+    let (mut app, _) = open(quick("repository"));
+    to_the_versions(&mut app);
+    next(&mut app);
+    look(&mut app, "23-which-computer");
+    app.click(&ids::computer("desktop"));
+    look(&mut app, "24-known-computer");
+    next(&mut app);
+    look(&mut app, "25-known-account");
+    passwords(&mut app);
+    next(&mut app);
+    app.wait();
+    next(&mut app);
     look(&mut app, "26-secrets");
     fill(&mut app, ids::SECRETS_KEY, "harbor lamp");
     app.press("Return");
@@ -232,19 +310,18 @@ fn moving_to_a_new_laptop() {
     app.press("Ctrl+A");
     app.press("Delete");
     assert!(app.node(ids::SECRETS_KEY).focused);
-    app.click(ids::NEXT);
+    next(&mut app);
     app.click(&ids::disk(0));
     app.wait();
-    app.click(ids::NEXT);
+    next(&mut app);
     app.click(ids::CONFIRM_ENCRYPT);
     app.wait();
     look(&mut app, "27-unencrypted");
     app.click(ids::CONFIRM_INSTALL);
     app.click(ids::QUESTION_YES);
     app.wait();
-    look(&mut app, "28-done-with-code");
-    assert_eq!(app.node(ids::CODE).value.as_deref(), Some("4821 0937 5566"));
-    assert!(app.has(ids::NOTES));
+    look(&mut app, "28-done-and-locked");
+    assert!(app.has(ids::LOCKED));
 }
 
 #[test]
@@ -261,7 +338,7 @@ fn from_the_owners_repository() {
     app.click(ids::SOURCE_REPOSITORY);
     app.wait();
     look(&mut app, "30-own-desktop");
-    app.click(ids::NEXT);
+    next(&mut app);
     app.wait_until("the networks", |app| app.has(ids::NETWORK_LIST));
     let atelier = |app: &App| {
         let list = app.node(ids::NETWORK_LIST);
@@ -284,7 +361,7 @@ fn from_the_owners_repository() {
         app.node(ids::NETWORK_STATE).value.as_deref() == Some("online")
     });
     look(&mut app, "33-connected");
-    app.click(ids::NEXT);
+    next(&mut app);
     app.wait();
     look(&mut app, "34-repository");
     app.click(ids::REPOSITORY_COPY_KEY);
@@ -305,23 +382,23 @@ fn from_the_owners_repository() {
     app.click(ids::REPOSITORY_CONNECT);
     app.wait();
     look(&mut app, "36-versions");
-    app.click(ids::NEXT);
+    next(&mut app);
     look(&mut app, "37-computer");
-    app.click(ids::NEXT);
+    next(&mut app);
     passwords(&mut app);
-    app.click(ids::NEXT);
+    next(&mut app);
     app.wait();
-    app.click(ids::NEXT);
+    next(&mut app);
     look(&mut app, "38-push");
-    app.click(ids::NEXT);
+    next(&mut app);
     app.click(&ids::disk(0));
     app.wait();
-    app.click(ids::NEXT);
+    next(&mut app);
     look(&mut app, "39-confirm-push");
     assert!(
         app.node(ids::CONFIRM_PUSH)
             .name
-            .contains("Add thinkpad-t460s")
+            .contains("Install Doma on desktop again")
     );
 }
 
@@ -334,11 +411,11 @@ fn what_stands_in_the_way() {
     look(&mut app, "40-shown");
     assert!(app.has(&ids::hardware("secure-boot")));
     app.click(ids::BACK);
-    app.click(ids::NEXT);
-    app.click(ids::NEXT);
+    next(&mut app);
+    next(&mut app);
     fill(&mut app, ids::ACCOUNT_FULL_NAME, "Ana");
     passwords(&mut app);
-    app.click(ids::NEXT);
+    next(&mut app);
     app.wait();
     look(&mut app, "41-secure-boot");
     assert_eq!(
@@ -349,7 +426,7 @@ fn what_stands_in_the_way() {
 
     let (mut app, _) = open(quick("no-disk"));
     to_the_disks(&mut app);
-    app.click(ids::NEXT);
+    next(&mut app);
     look(&mut app, "42-no-disk");
     app.click(&ids::disk(0));
     assert!(app.node(ids::NEXT).disabled);
@@ -364,10 +441,10 @@ fn what_stands_in_the_way() {
 
 fn to_the_end(app: &mut App) {
     to_the_disks(app);
-    app.click(ids::NEXT);
+    next(app);
     app.click(&ids::disk(0));
     app.wait();
-    app.click(ids::NEXT);
+    next(app);
     app.click(ids::CONFIRM_ENCRYPT);
     app.wait();
     app.click(ids::CONFIRM_INSTALL);
@@ -398,10 +475,10 @@ fn a_failure_says_what_happened_to_the_disk() {
 fn while_it_works_there_is_something_to_see() {
     let (mut app, computer) = open(quick("offline"));
     to_the_disks(&mut app);
-    app.click(ids::NEXT);
+    next(&mut app);
     app.click(&ids::disk(0));
     app.wait();
-    app.click(ids::NEXT);
+    next(&mut app);
     app.click(ids::CONFIRM_ENCRYPT);
     app.wait();
     computer.script.lock().unwrap().pace = Duration::from_millis(60);
@@ -430,20 +507,20 @@ fn long_names_fit() {
     let (mut app, _) = open(quick("long"));
     app.wait();
     look(&mut app, "70-long-desktop");
-    app.click(ids::NEXT);
+    next(&mut app);
     look(&mut app, "71-long-apps");
-    app.click(ids::NEXT);
+    next(&mut app);
     fill(&mut app, ids::ACCOUNT_FULL_NAME, &"Anastasia ".repeat(12));
     look(&mut app, "72-long-name");
     passwords(&mut app);
-    app.click(ids::NEXT);
+    next(&mut app);
     app.wait();
-    app.click(ids::NEXT);
-    app.click(ids::NEXT);
+    next(&mut app);
+    next(&mut app);
     app.click(&ids::disk(0));
     app.wait();
     look(&mut app, "73-long-disks");
-    app.click(ids::NEXT);
+    next(&mut app);
     look(&mut app, "74-long-confirm");
 }
 
@@ -451,8 +528,8 @@ fn long_names_fit() {
 fn passwords_are_nowhere_in_the_tree_or_the_saved_state() {
     let (mut app, _) = open(quick("offline"));
     app.wait();
-    app.click(ids::NEXT);
-    app.click(ids::NEXT);
+    next(&mut app);
+    next(&mut app);
     passwords(&mut app);
     let tree = format!("{:?}", app.tree());
     assert!(!tree.contains("ship ahoy"));
@@ -468,9 +545,9 @@ fn passwords_are_nowhere_in_the_tree_or_the_saved_state() {
 fn a_restarted_window_goes_on() {
     let (mut app, _) = open(quick("offline"));
     app.wait();
-    app.click(ids::NEXT);
+    next(&mut app);
     fill(&mut app, ids::COMPUTER_NAME, "studio");
-    app.click(ids::NEXT);
+    next(&mut app);
     fill(&mut app, ids::ACCOUNT_FULL_NAME, "Ana");
     app.restart();
     app.wait();
@@ -493,14 +570,14 @@ fn a_push_is_never_hidden() {
     let (mut app, _) = open(script);
     app.wait();
     app.click(ids::SOURCE_REPOSITORY);
-    app.click(ids::NEXT);
+    next(&mut app);
     app.wait_until("the networks", |app| app.has(ids::NETWORK_LIST));
     let list = app.node(ids::NETWORK_LIST);
     let open_one = list.children.iter().find(|row| row.name == "Harbor Cafe");
     app.click(&open_one.expect("a network without a password").id.clone());
     app.click(ids::NETWORK_JOIN);
     app.wait_until("a connection", |app| !app.node(ids::NEXT).disabled);
-    app.click(ids::NEXT);
+    next(&mut app);
     app.wait();
     fill(
         &mut app,
@@ -509,18 +586,18 @@ fn a_push_is_never_hidden() {
     );
     app.press("Return");
     app.wait();
-    app.click(ids::NEXT);
-    app.click(ids::NEXT);
+    next(&mut app);
+    next(&mut app);
     passwords(&mut app);
-    app.click(ids::NEXT);
+    next(&mut app);
     app.wait();
-    app.click(ids::NEXT);
+    next(&mut app);
     assert_eq!(app.node(ids::REPOSITORY_PUSH).checked, Some(true));
     app.click(ids::REPOSITORY_PUSH);
-    app.click(ids::NEXT);
+    next(&mut app);
     app.click(&ids::disk(0));
     app.wait();
-    app.click(ids::NEXT);
+    next(&mut app);
     assert!(app.has(ids::CONFIRM_SUMMARY) && !app.has(ids::CONFIRM_PUSH));
 }
 
@@ -551,7 +628,7 @@ fn the_window_waits_neither_for_the_network_nor_for_the_drive() {
     app.wait();
     assert!(!app.has(ids::SOURCE_PROBLEM) && !app.node(ids::NEXT).disabled);
     app.click(ids::SOURCE_REPOSITORY);
-    app.click(ids::NEXT);
+    next(&mut app);
     look(&mut app, "81-no-network-service");
     let state = app.node(ids::NETWORK_STATE).name;
     assert!(state.contains("isn't running"), "{state}");
@@ -561,7 +638,7 @@ fn the_window_waits_neither_for_the_network_nor_for_the_drive() {
 fn apps_are_unticked_with_the_keyboard() {
     let (mut app, _) = open(quick("long"));
     app.wait();
-    app.click(ids::NEXT);
+    next(&mut app);
     // One step for all of them, and one to the buttons below.
     app.press("Tab");
     assert!(app.node(ids::COMPUTER_APPS).focused);
@@ -605,17 +682,17 @@ fn a_window_that_was_closed_with_the_keyboard_opens_again() {
     app.wait();
     app.press("Return");
     assert!(!app.has_quit(), "Cancel had the keyboard again");
-    assert!(app.has(ids::COMPUTER_NAME));
+    assert!(app.has(ids::KEYBOARD_LIST));
 }
 
 #[test]
 fn stopping_says_what_becomes_of_the_disk() {
     let (mut app, computer) = open(quick("offline"));
     to_the_disks(&mut app);
-    app.click(ids::NEXT);
+    next(&mut app);
     app.click(&ids::disk(0));
     app.wait();
-    app.click(ids::NEXT);
+    next(&mut app);
     app.click(ids::CONFIRM_ENCRYPT);
     app.wait();
     computer.script.lock().unwrap().pace = Duration::from_millis(400);
@@ -644,7 +721,7 @@ fn the_networks_hold_still_under_the_pointer() {
     let (mut app, _) = open_with(quick("repository"), networks);
     app.wait();
     app.click(ids::SOURCE_REPOSITORY);
-    app.click(ids::NEXT);
+    next(&mut app);
     app.wait_until("the networks", |app| app.has(ids::NETWORK_LIST));
     let names = |app: &App| -> Vec<String> {
         let rows = app.node(ids::NETWORK_LIST).children.into_iter();

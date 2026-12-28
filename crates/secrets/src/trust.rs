@@ -54,8 +54,8 @@ impl Memory {
         // Not repaired in silence: without it, this computer doesn't know whom to believe.
         toml::from_str(&text).map(Some).map_err(|_| {
             Error::Other(format!(
-                "{} is damaged. It says which computers this one trusts. Move it away, and then let this computer in \
-                 again: with your recovery key, or from another of your computers.",
+                "{} is damaged. It says which computers this one trusts. Move it away, and then type in your \
+                 recovery key.",
                 folder.path_of(name).display()
             ))
         })
@@ -114,7 +114,7 @@ impl Reason {
                  you have installed that one again, or if this one takes its place."
             ),
             Reason::KeyChanged => format!(
-                "The key of {computer} was exchanged, and none of your computers has agreed to it. Somebody else may \
+                "The key of {computer} was exchanged, and nobody has agreed to it. Somebody else may \
                  have changed your repository. Allow it only if {computer} shows this code."
             ),
             Reason::RemovedBefore => format!(

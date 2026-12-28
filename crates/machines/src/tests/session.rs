@@ -3,24 +3,6 @@
 
 use doma_machines::*;
 
-fn as_owner(command: &str) -> String {
-    let environment =
-        "XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus";
-    let command = quote(command);
-    format!("runuser -u amber -- env {environment} bash -c {command}")
-}
-
-/// The result of the program behind the lock screen, and the last thing that it said.
-fn check_password(password: &str) -> (i32, String) {
-    let answer = quote(&json!({"answer": password}).to_string());
-    let command = as_owner(&format!("echo {answer} | doma-check-password"));
-    let (status, said) = machine().execute(&command);
-    log(&said);
-    let lines: Vec<Value> = said.lines().map(json).collect();
-    let last = lines.last().expect("it said nothing");
-    (status, text(&last["say"]).to_owned())
-}
-
 pub fn test() {
     machine().start();
     machine().wait_for_unit("multi-user.target");

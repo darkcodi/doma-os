@@ -15,6 +15,7 @@ workspace = true
 chardetng = "1"
 doma-beside.workspace = true
 doma-platform.workspace = true
+doma-printing.workspace = true
 doma-toolkit.workspace = true
 encoding_rs = "0.8"
 jiff.workspace = true

@@ -1,0 +1,77 @@
+# docs/DESIGN.md, "Signing in, the lock screen and the first start". Whoever locks is leaving, so nobody sees whose computer it is.
+schema = 1
+title = "A locked session shows the picture until somebody presses a key"
+fixture = "ana"
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "tray.volume" }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Super+L"
+
+[[step]]
+do = "wait"
+target = { window = "lock", id = "lock.picture" }
+until = { name = "14:05" }
+timeout-ms = 20000
+
+# The space bar brings the dialog and types nothing.
+[[step]]
+do = "press"
+keys = "space"
+
+[[step]]
+do = "wait"
+target = { window = "lock", id = "lock.picture" }
+until = { gone = true }
+timeout-ms = 10000
+
+[[step]]
+do = "type"
+text = "amb"
+
+[[step]]
+do = "press"
+keys = "Escape"
+
+[[step]]
+do = "wait"
+target = { window = "lock", id = "lock.picture" }
+timeout-ms = 10000
+
+# A letter counts. After a pause it is forgotten.
+[[step]]
+do = "type"
+text = "amb"
+
+[[step]]
+do = "wait"
+target = { window = "lock", id = "lock.picture" }
+until = { gone = true }
+timeout-ms = 10000
+
+[[step]]
+do = "leave-alone"
+minutes = 1
+
+[[step]]
+do = "wait"
+target = { window = "lock", id = "lock.picture" }
+timeout-ms = 10000
+
+[[step]]
+do = "type"
+text = "amber"
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[expect]]
+do = "wait"
+target = { window = "lock", id = "lock.password" }
+until = { gone = true }
+timeout-ms = 10000

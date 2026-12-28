@@ -25,23 +25,46 @@ pub const NORMAL: u32 = 0x10000;
 pub mod command {
     pub const ERROR: u32 = 0;
     pub const REPLY: u32 = 2;
+    pub const CREATE_PLAYBACK_STREAM: u32 = 3;
+    pub const CREATE_RECORD_STREAM: u32 = 5;
     pub const AUTH: u32 = 8;
     pub const SET_CLIENT_NAME: u32 = 9;
+    pub const DRAIN_PLAYBACK_STREAM: u32 = 12;
     pub const GET_SERVER_INFO: u32 = 20;
     pub const GET_SINKS: u32 = 22;
     pub const GET_SOURCES: u32 = 24;
+    pub const GET_SINK_INPUTS: u32 = 30;
     pub const SUBSCRIBE: u32 = 35;
     pub const SET_SINK_VOLUME: u32 = 36;
+    pub const SET_SINK_INPUT_VOLUME: u32 = 37;
     pub const SET_SOURCE_VOLUME: u32 = 38;
     pub const SET_SINK_MUTE: u32 = 39;
     pub const SET_SOURCE_MUTE: u32 = 40;
     pub const SET_DEFAULT_SINK: u32 = 44;
     pub const SET_DEFAULT_SOURCE: u32 = 45;
+    pub const PLAYBACK_STREAM_KILLED: u32 = 64;
+    pub const RECORD_STREAM_KILLED: u32 = 65;
     pub const EVENT: u32 = 66;
+    pub const SET_SINK_INPUT_MUTE: u32 = 69;
 }
 
 /// Changes to sinks, sources and the server, which knows the defaults.
 pub const EVENTS: u32 = 0x1 | 0x2 | 0x80;
+/// Of the apps that play.
+pub const PLAYING: u32 = 0x4;
+
+/// How the samples of a stream are written.
+#[derive(Debug, Clone, Copy)]
+pub enum Samples {
+    /// Whole numbers of 16 bits.
+    Whole = 3,
+    /// Numbers from -1 to 1, with 32 bits.
+    Float = 5,
+}
+
+/// Where the channels of a stream belong.
+pub const ONE: &[u8] = &[0];
+pub const LEFT_AND_RIGHT: &[u8] = &[1, 2];
 
 /// Writes the values of a message.
 #[derive(Debug, Default, Clone)]
@@ -62,6 +85,12 @@ impl Writer {
         self
     }
 
+    /// No text at all, which isn't the same as an empty one.
+    pub fn no_text(mut self) -> Self {
+        self.0.push(b'N');
+        self
+    }
+
     pub fn flag(mut self, flag: bool) -> Self {
         self.0.push(if flag { b'1' } else { b'0' });
         self
@@ -71,6 +100,22 @@ impl Writer {
         self.0.push(b'x');
         self.0.extend((bytes.len() as u32).to_be_bytes());
         self.0.extend(bytes);
+        self
+    }
+
+    /// A number below 256.
+    pub fn small(mut self, number: u8) -> Self {
+        self.0.extend([b'B', number]);
+        self
+    }
+
+    /// What the samples of a stream are, and where its channels belong.
+    pub fn samples(mut self, samples: Samples, rate: u32, channels: &[u8]) -> Self {
+        let count = channels.len() as u8;
+        self.0.extend([b'a', samples as u8, count]);
+        self.0.extend(rate.to_be_bytes());
+        self.0.extend([b'm', count]);
+        self.0.extend(channels);
         self
     }
 
@@ -109,6 +154,17 @@ impl Writer {
     }
 }
 
+/// A piece of sound for a stream, which the other side knows by the number of its channel.
+pub fn sound(channel: u32, samples: &[u8]) -> Vec<u8> {
+    let mut message = Vec::with_capacity(HEAD + samples.len());
+    message.extend((samples.len() as u32).to_be_bytes());
+    message.extend(channel.to_be_bytes());
+    // Right after the last piece
+    message.extend([0; 12]);
+    message.extend(samples);
+    message
+}
+
 /// Reads the values of a message. Everything gives `None` where the message ends or has something else.
 #[derive(Debug, Clone, Copy)]
 pub struct Reader<'a>(&'a [u8]);
@@ -120,6 +176,11 @@ impl<'a> Reader<'a> {
 
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
+    }
+
+    /// What hasn't been read yet.
+    pub fn rest(&self) -> &'a [u8] {
+        self.0
     }
 
     fn take(&mut self, count: usize) -> Option<&'a [u8]> {

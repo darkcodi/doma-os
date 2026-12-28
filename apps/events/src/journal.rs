@@ -18,6 +18,8 @@ pub struct Query {
     /// Errors, warnings, information.
     pub kinds: [bool; 3],
     pub source: Option<String>,
+    /// Only what one service has written, and what systemd has written about it.
+    pub unit: Option<Unit>,
     /// In the text or the name of the program. Large and small letters are the same.
     pub words: String,
     /// In microseconds since 1970.
@@ -28,12 +30,21 @@ pub struct Query {
     pub oldest_first: bool,
 }
 
+/// A service of systemd: that of the whole computer, or that of whoever is signed in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unit {
+    /// Without `.service`.
+    pub name: String,
+    pub session: bool,
+}
+
 impl Default for Query {
     fn default() -> Query {
         Query {
             log: None,
             kinds: [true; 3],
             source: None,
+            unit: None,
             words: String::new(),
             since: None,
             until: None,
@@ -49,6 +60,7 @@ impl Query {
         let all = Query::default();
         self.kinds != all.kinds
             || self.source.is_some()
+            || self.unit.is_some()
             || !self.words.is_empty()
             || self.since.is_some()
             || self.until.is_some()
@@ -109,7 +121,14 @@ impl Query {
             ours.map(|one| field(name, one)).collect()
         };
         // Within a group, everything has to be so, and one of the groups is enough. Several values of one field are choices.
-        let groups: Vec<Vec<String>> = if let Some(source) = &self.source {
+        let groups: Vec<Vec<String>> = if let Some(unit) = &self.unit {
+            let name = format!("{}.service", unit.name);
+            let [writes, about] = match unit.session {
+                true => ["_SYSTEMD_USER_UNIT", "USER_UNIT"],
+                false => ["_SYSTEMD_UNIT", "UNIT"],
+            };
+            vec![vec![field(writes, &name)], vec![field(about, &name)]]
+        } else if let Some(source) = &self.source {
             vec![
                 vec![field("SYSLOG_IDENTIFIER", source)],
                 vec![field("_COMM", source)],
@@ -235,7 +254,8 @@ impl Journal {
         let mut lines: Box<dyn BufRead> = match self {
             Journal::Pretended => Box::new(io::Cursor::new(pretend::journal(query, after))),
             Journal::Here => {
-                let is_doma = query.log == Some(Log::Doma) && query.source.is_none();
+                let is_doma =
+                    query.log == Some(Log::Doma) && query.source.is_none() && query.unit.is_none();
                 let names = if is_doma {
                     self.names()?
                 } else {

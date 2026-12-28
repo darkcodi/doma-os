@@ -770,21 +770,6 @@ fn leaving_the_page_wipes_the_password() {
 }
 
 #[test]
-fn a_network_of_this_computer_alone_is_changed_only_here() {
-    let mut system = System::new();
-    let here = Computers::Only(vec!["desktop".into()]);
-    system.listed = vec![Listed {
-        name: "Atelier".into(),
-        password: Some("studio".into()),
-        computers: here,
-    }];
-    let mut page = page(&mut system);
-    let asks = page.include(false);
-    system.hear(&mut page, asks);
-    assert!(system.listed.is_empty());
-}
-
-#[test]
 fn an_open_network_that_borrows_a_name_is_another_one() {
     let mut system = System::new();
     system.seen.networks.push(network("Atelier", 3, Lock::Open));
@@ -989,7 +974,7 @@ fn where_there_is_nothing_to_include_the_page_says_why() {
         ("Campus", false, "A sign-in with a user name can't"),
         ("Train", false, "It has no password"),
         ("Attic", true, "It hides its name"),
-        ("Atelier", true, "Your other computers then connect"),
+        ("Atelier", true, "Doma then connects by itself after"),
     ] {
         pick(&mut page, name);
         let details = details(&page);

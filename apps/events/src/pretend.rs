@@ -1,7 +1,7 @@
 //! A made-up journal of a made-up ThinkPad, for tests and for virtual screens, in the form in which `journalctl` writes one.
 //! Every name and address in it is invented.
 
-use crate::journal::Query;
+use crate::journal::{Query, Unit};
 use jiff::{ToSpan, ZonedDateTime};
 use serde_json::{Value, json};
 
@@ -364,6 +364,15 @@ const NOISE: &[(u8, &str, &str, u8)] = &[
     (6, "thunderbird", "[GFX1-]: glxtest: libpci missing", 3),
 ];
 
+/// What the made-up Docker of Services has written, today. The other lists don't have it, because nobody has Docker there.
+const DOCKER: &[(&str, &str)] = &[
+    ("09:12:04", "Loading containers: start."),
+    ("09:12:06", "Loading containers: done."),
+    ("09:12:06", "Docker daemon 28.5.2"),
+    ("09:12:06", "API listen on /run/docker.sock"),
+    ("13:41:50", "Container postgres started"),
+];
+
 /// When it was on: the day, from when, until when.
 const AWAKE: &[(i64, &str, &str)] = &[
     (0, "08:06:00", "14:04:00"),
@@ -419,9 +428,23 @@ fn all() -> Vec<(i64, u8, &'static str, &'static str)> {
     all
 }
 
+fn docker() -> Vec<(i64, u8, &'static str, &'static str)> {
+    let now = now();
+    let lines = DOCKER.iter().rev().filter_map(|(time, text)| {
+        let at = now.date().to_datetime(time.parse().ok()?);
+        let at = at.to_zoned_datetime(now.time_zone().clone()).ok()?;
+        Some((at.timestamp().as_microsecond(), 6, "dockerd", *text))
+    });
+    lines.collect()
+}
+
 /// Everything after a place in the journal, as `journalctl` would write it. What doesn't fit is in it, too.
 pub(crate) fn journal(query: &Query, after: Option<&str>) -> String {
-    let mut all = all();
+    let is_docker = query
+        .unit
+        .as_ref()
+        .is_some_and(|unit| unit.name == "docker" && !unit.session);
+    let mut all = if is_docker { docker() } else { all() };
     if query.oldest_first {
         all.reverse();
     }
@@ -430,6 +453,13 @@ pub(crate) fn journal(query: &Query, after: Option<&str>) -> String {
         .map_or(0, |place| place + 1);
     let lines = all.iter().enumerate().skip(from);
     lines
+        // The rest is left out for one source by whoever reads this, but nobody else knows the service.
+        .filter(|(_, line)| {
+            query
+                .unit
+                .as_ref()
+                .is_none_or(|unit| belongs(line.2, line.3, unit))
+        })
         .map(|(place, (at, priority, program, text))| {
             let mut line = writer(program);
             line["__CURSOR"] = place.to_string().into();
@@ -442,6 +472,17 @@ pub(crate) fn journal(query: &Query, after: Option<&str>) -> String {
             format!("{line}\n")
         })
         .collect()
+}
+
+fn belongs(program: &str, text: &str, unit: &Unit) -> bool {
+    let service = |name: &str| match name {
+        "bluetoothd" => "bluetooth".to_owned(),
+        "upowerd" => "upower".to_owned(),
+        "dockerd" => "docker".to_owned(),
+        name => name.to_owned(),
+    };
+    service(program) == unit.name
+        || (program == "systemd" && text.starts_with(&format!("{}.service", unit.name)))
 }
 
 pub(crate) fn sources() -> Vec<String> {

@@ -147,8 +147,7 @@ fn a_double_click_asks_the_first_time_only() {
         s.open_in(PLACE, name);
         let path = s.path(PLACE).join(name);
         assert_eq!(s.sent.pop(), Some(Ask::Open(path.clone())));
-        let kind = doma_explorer::kinds::Kind::Archive;
-        let result = Err(NotOpened::NoApp(kind));
+        let result = Err(NotOpened::NoApp);
         s.hears(News::Opened { path, result });
     };
     open(&mut s, "loose.zip");

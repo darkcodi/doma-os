@@ -28,7 +28,7 @@ use smithay::{
     backend::input::{InputTime, Keycode},
     input::{
         Seat as Handle, SeatState,
-        keyboard::{KeyboardHandle, Keysym, LedState, XkbConfig},
+        keyboard::{KeyboardHandle, Keysym, LedState, XkbConfig, xkb},
         pointer::{AxisFrame, PointerHandle},
         touch::TouchHandle,
     },
@@ -37,8 +37,11 @@ use smithay::{
     utils::{Logical, Point},
 };
 
+use doma_profile::NextLayout;
+
 use crate::{
     decor::Spot,
+    desktop::Touch,
     frame::{menu::Menu, switch::SwitchBox},
     options::Keyboard,
     state::State,
@@ -46,7 +49,7 @@ use crate::{
 };
 
 pub use pointer::{Owner, Under};
-use shortcuts::{Shortcuts, Tap};
+use shortcuts::{Pair, Shortcuts, Tap, Twice};
 
 /// The left button, as in `linux/input-event-codes.h`.
 pub const LEFT: u32 = 0x110;
@@ -154,6 +157,16 @@ pub enum Gesture {
 )]
 pub struct NoSuchLayout(pub String);
 
+/// What a key may do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum May {
+    Anything,
+    /// Apps don't get it. See `desktop/nobody.rs`.
+    BeAShortcut,
+    /// It has brought the session back, and that was all.
+    Nothing,
+}
+
 /// Pointer, keyboard and fingers. There is one of each, whatever is plugged in.
 #[derive(Debug)]
 pub struct Seat {
@@ -166,6 +179,17 @@ pub struct Seat {
     tap: Tap,
     /// A tap was just completed.
     tapped: bool,
+    twice: Twice,
+    /// `Ctrl` was just pressed twice.
+    tapped_twice: bool,
+    /// Two keys that go on to the next layout.
+    pair: Pair,
+    /// They were let go just now.
+    goes_on: bool,
+    /// What was set last.
+    settings: Keyboard,
+    /// What the key that comes next may do.
+    pub(crate) may: May,
     /// A letter went to an app just now.
     typed: bool,
     /// Keys whose press didn't go to an app. Their release doesn't either.
@@ -199,22 +223,31 @@ impl Seat {
     pub(crate) fn new(display: &DisplayHandle, keyboard: &Keyboard) -> Result<Self, NoSuchLayout> {
         let mut state = SeatState::new();
         let mut handle = state.new_wl_seat(display, "seat0");
-        let keys = handle
-            .add_keyboard(xkb(keyboard), keyboard.delay, keyboard.rate)
-            .or_else(|error| {
-                tracing::error!("{}: {error}", NoSuchLayout(keyboard.layout.clone()));
-                handle.add_keyboard(xkb(&Keyboard::default()), keyboard.delay, keyboard.rate)
-            })
-            .map_err(|_| NoSuchLayout(Keyboard::default().layout))?;
+        let mut settings = with_latin(keyboard);
+        let mut keys = handle.add_keyboard(config(&settings), keyboard.delay, keyboard.rate);
+        if let Err(error) = &keys {
+            tracing::error!("{}: {error}", NoSuchLayout(keyboard.layout.clone()));
+            settings = with_latin(&that_exist(keyboard));
+            keys = handle.add_keyboard(config(&settings), keyboard.delay, keyboard.rate);
+        }
+        let keys = keys.map_err(|_| NoSuchLayout(settings.layout.clone()))?;
+        let mut shortcuts = Shortcuts::default();
+        shortcuts.set_next_layout(settings.next_layout == NextLayout::SuperSpace);
         Ok(Seat {
             pointer: handle.add_pointer(),
             touch: handle.add_touch(),
             keyboard: keys,
             state,
             handle,
-            shortcuts: Shortcuts::default(),
+            shortcuts,
             tap: Tap::default(),
             tapped: false,
+            twice: Twice::default(),
+            tapped_twice: false,
+            pair: Pair::default(),
+            goes_on: false,
+            settings,
+            may: May::Anything,
             typed: false,
             swallowed: HashSet::new(),
             going_on: None,
@@ -269,12 +302,79 @@ impl Seat {
         self.finger
     }
 
+    /// Something else happened while keys were held that mean something alone.
+    fn nothing_was_tapped(&mut self) {
+        self.tap.spoil();
+        self.twice.spoil();
+        self.pair.spoil();
+    }
+
     pub(crate) fn state_mut(&mut self) -> &mut SeatState<State> {
         &mut self.state
     }
 }
 
-fn xkb(keyboard: &Keyboard) -> XkbConfig<'_> {
+/// It is always there, and has the letters of most passwords.
+const AMERICAN: (&str, &str) = ("us", "");
+
+/// The layouts without those that nobody knows. A slip in a profile that was written by hand costs only that one layout: at the
+/// sign-in, a password would have to be typed with a keyboard that its owner never had.
+fn that_exist(settings: &Keyboard) -> Keyboard {
+    let mut layouts = settings.layouts();
+    layouts.retain(|layout| keymap(&settings.with_layouts(&[*layout])).is_some());
+    if layouts.is_empty() {
+        layouts.push(AMERICAN);
+    }
+    settings.with_layouts(&layouts)
+}
+
+/// Adds the American layout behind the others if none of them has Latin letters. Otherwise nobody could type most passwords, also
+/// on the lock screen, and shortcuts such as `Ctrl+C` would have no key.
+fn with_latin(settings: &Keyboard) -> Keyboard {
+    // xkb has no room for more than four.
+    let mut layouts = settings.layouts();
+    layouts.truncate(4);
+    if layouts.contains(&AMERICAN) || keymap(settings).is_none_or(|keymap| has_latin(&keymap)) {
+        return settings.clone();
+    }
+    layouts.truncate(3);
+    layouts.push(AMERICAN);
+    settings.with_layouts(&layouts)
+}
+
+fn has_latin(keymap: &xkb::Keymap) -> bool {
+    let writes_a = |key, layout| keymap.key_get_syms_by_level(key, layout, 0) == [Keysym::a];
+    (keymap.min_keycode().raw()..=keymap.max_keycode().raw()).any(|key| {
+        let key = Keycode::new(key);
+        (0..keymap.num_layouts_for_key(key)).any(|layout| writes_a(key, layout))
+    })
+}
+
+/// `None` if one of the layouts doesn't exist.
+fn keymap(settings: &Keyboard) -> Option<xkb::Keymap> {
+    let mut context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
+    // Whoever uses the layouts says what is wrong.
+    context.set_log_level(xkb::LogLevel::Critical);
+    let options = settings.options.clone();
+    let Keyboard {
+        rules,
+        model,
+        layout,
+        variant,
+        ..
+    } = settings;
+    xkb::Keymap::new_from_names(
+        &context,
+        rules,
+        model,
+        layout,
+        variant,
+        options,
+        xkb::KEYMAP_COMPILE_NO_FLAGS,
+    )
+}
+
+fn config(keyboard: &Keyboard) -> XkbConfig<'_> {
     XkbConfig {
         rules: &keyboard.rules,
         model: &keyboard.model,
@@ -289,6 +389,21 @@ impl State {
     /// except for what apps answer. The picture follows at the end of the turn.
     pub fn input(&mut self, input: Input) {
         crate::thirdparty::before_input(self, &input);
+        let may = match self.touched(&input) {
+            Touch::Counts => May::Anything,
+            Touch::Wakes => May::Nothing,
+            Touch::Blind => May::BeAShortcut,
+        };
+        if may != May::Anything {
+            // The keyboard has to know which keys are down, so a key goes on until there.
+            let Input::Key { key, pressed, time } = input else {
+                return;
+            };
+            self.seat.may = may;
+            self.key(key, pressed, time);
+            self.seat.may = May::Anything;
+            return;
+        }
         let Some(input) = self.beside_apps(input) else {
             return;
         };
@@ -319,7 +434,7 @@ impl State {
     /// Ends whatever a person is in the middle of: a menu, a drag, a tap on `Super`. Used before the session is covered and
     /// when the devices go away.
     pub fn cancel_input(&mut self) {
-        self.seat.tap.spoil();
+        self.seat.nothing_was_tapped();
         self.dismiss_popups();
         self.close_window_menu();
         self.cancel_window_switch();

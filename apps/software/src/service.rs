@@ -8,7 +8,6 @@ use doma_bus::{ProfileProxy, SessionProxy, handler};
 use doma_profile::{Change, Setup};
 use futures_util::StreamExt;
 use serde::de::DeserializeOwned;
-use std::collections::BTreeMap;
 use std::future::Future;
 use std::time::Duration;
 use zbus::proxy::CacheProperties;
@@ -18,7 +17,7 @@ const PATIENCE: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Ask {
-    /// How things are: setup, status and which computers have which app.
+    /// How things are: setup and status.
     State,
     Apply(Vec<Change>),
     /// Builds what isn't active yet.
@@ -68,8 +67,6 @@ pub enum Reply {
 pub struct State {
     pub setup: Setup,
     pub status: Status,
-    /// The computers of every app in the profile.
-    pub apps: BTreeMap<String, Vec<String>>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -321,28 +318,10 @@ impl Services {
     }
 
     async fn state(&self) -> Result<State, Trouble> {
-        let (setup, status, apps) = tokio::join!(
-            self.profile.setup(),
-            self.profile.status(),
-            self.profile.apps()
-        );
+        let (setup, status) = tokio::join!(self.profile.setup(), self.profile.status());
         let setup: Setup = read(&setup?)?;
         let status: Status = read(&status?)?;
-        let apps = match apps.map_err(Trouble::from) {
-            Ok(apps) => read(&apps)?,
-            // An older service knows only about this computer.
-            Err(trouble) if trouble.kind == Kind::Unsupported => {
-                let here: Vec<String> = status.computer.iter().cloned().collect();
-                let apps = setup.software.apps.iter();
-                apps.map(|app| (app.clone(), here.clone())).collect()
-            }
-            Err(trouble) => return Err(trouble),
-        };
-        Ok(State {
-            setup,
-            status,
-            apps,
-        })
+        Ok(State { setup, status })
     }
 
     /// Starts work, then looks at it once: a job that ended at once has sent its last signal already.

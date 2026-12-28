@@ -9,7 +9,17 @@
 //!      └─────────────────────────────── a sign-in on the lock screen
 //! ```
 //!
-//! **Only one thing opens a session: the lock screen that holds the lock unlocks it.** Not its end, not a crash, not a second
+//! While nobody is there, a session can also show only a picture, and that is `picture`:
+//!
+//! ```text
+//!           nobody is there               time for the password, or somebody locks
+//!    open ─────────────────► picture ─────────────────────────────────────────────► covered, or locked if a lock screen is there
+//!      ▲                        │
+//!      └────────────────────────┘
+//!           somebody is there
+//! ```
+//!
+//! **Only one thing opens a locked session: the lock screen that holds the lock unlocks it.** Not its end, not a crash, not a second
 //! program, not the session manager and not a new compositor, which starts `abandoned` if the old one wasn't open.
 //!
 //! What the state means is in [`LockState`]. Covering is done in [`crate::cover`], and nothing of the session gets into a
@@ -43,12 +53,15 @@ pub(super) struct Lock {
     protocol: Option<SessionLockManagerState>,
     pub state: LockState,
     /// The one process that may lock and unlock. Before the session manager has said which, any part of the desktop may.
-    screen: Option<u32>,
+    pub screen: Option<u32>,
     /// It may lock, and hears so once nothing of the session is visible any more.
     asking: Option<Asking>,
     /// Others that asked. The session manager may be about to say that one of them is the lock screen: that comes on another
     /// socket, so either can arrive first.
     waiting: Vec<SessionLocker>,
+    /// The session showed only a picture and is open again, and nobody has locked it since. The lock screen that was started for
+    /// the picture may just now have got as far as asking.
+    picture_is_over: bool,
     /// Who can unlock.
     holder: Option<ExtSessionLockV1>,
     surfaces: Vec<(Output, LockSurface)>,
@@ -86,6 +99,7 @@ impl Default for Lock {
             screen: None,
             asking: None,
             waiting: Vec::new(),
+            picture_is_over: false,
             holder: None,
             surfaces: Vec::new(),
         }
@@ -111,14 +125,31 @@ impl State {
     fn set_lock_state(&mut self, state: LockState) {
         if self.desktop.lock.state != state {
             tracing::info!("The session is {state:?} now");
+            self.desktop.lock.picture_is_over =
+                (self.desktop.lock.state, state) == (LockState::Picture, LockState::Open);
             self.desktop.lock.state = state;
             self.tell_lock_state();
+            match state {
+                LockState::Covered | LockState::Abandoned => self.expect_lock_screen(),
+                LockState::Open => {
+                    self.forget_lock_screen();
+                    self.stop_waiting_for_lock_screen(true);
+                    self.needs_no_lock_screen();
+                }
+                LockState::Picture | LockState::Locked | LockState::Unknown => {}
+            }
         }
     }
 
-    /// Covers every display, without waiting for a lock screen. For the session manager.
+    /// Covers every display, without waiting for a lock screen. The picture is in front, because whoever locks the session is about to
+    /// go. If it is locked already, nothing changes. For the session manager.
     pub(super) fn lock_session(&mut self) {
+        if self.desktop.lock.state == LockState::Picture {
+            self.somebody_leaves();
+            return self.lock_behind_picture();
+        }
         if self.desktop.lock.state == LockState::Open {
+            self.somebody_leaves();
             // Said before it is seen.
             self.set_lock_state(LockState::Covered);
             self.cover();
@@ -129,8 +160,60 @@ impl State {
         }
     }
 
+    /// A shortcut was pressed. If it locks, that happens before the next key is looked at. The session manager is told as
+    /// always, and finds it done.
+    pub(crate) fn lock_if_it_does(&mut self, shortcut: &str) {
+        if self.desktop.lines.locks(shortcut) {
+            self.lock_session();
+        }
+    }
+
+    /// Nobody is there, and it is time for the picture.
+    pub(super) fn show_picture(&mut self) {
+        if self.desktop.lock.state == LockState::Open {
+            // Said before it is seen, as with the lock.
+            self.set_lock_state(LockState::Picture);
+            self.cover();
+        }
+    }
+
+    /// From here on, the picture is that of a locked session. Nothing changes on the displays.
+    fn lock_behind_picture(&mut self) {
+        let lock = &mut self.desktop.lock;
+        if let Some(asking) = &mut lock.asking {
+            asking.before = LockState::Covered;
+        }
+        let state = match lock.holder {
+            Some(_) => LockState::Locked,
+            None => LockState::Covered,
+        };
+        self.set_lock_state(state);
+    }
+
+    /// Somebody is there again. Does nothing to a session that is locked.
+    pub(super) fn end_picture(&mut self) {
+        if self.desktop.lock.state != LockState::Picture {
+            return;
+        }
+        let lock = &mut self.desktop.lock;
+        lock.surfaces.clear();
+        lock.waiting.clear();
+        let (holder, asking) = (lock.holder.take(), lock.asking.take());
+        // Before the lock screen hears anything, for the same reason as in `unlock`.
+        self.set_lock_state(LockState::Open);
+        if let Some(holder) = holder {
+            holder.finished();
+        }
+        if let Some(asking) = asking {
+            // Dropping the rest of it says that it is over.
+            self.disarm(asking.late);
+        }
+        self.uncover();
+    }
+
     /// From now on, only this process is the lock screen.
     pub(super) fn name_lock_screen(&mut self, pid: u32) {
+        self.lock_screen_lives();
         let lock = &mut self.desktop.lock;
         lock.screen = Some(pid);
         let mut others = false;
@@ -153,14 +236,25 @@ impl State {
         for locker in waiting {
             if process(locker.ext_session_lock()) == Some(pid)
                 && locker.ext_session_lock().is_alive()
+                && !self.desktop.lock.picture_is_over
             {
                 self.let_lock(locker);
             }
+        }
+        self.expect_the_lock_screen_to_lock();
+    }
+
+    /// One that only just runs, or whose connection is gone, has to ask for the lock.
+    fn expect_the_lock_screen_to_lock(&mut self) {
+        let lock = &self.desktop.lock;
+        if lock.holder.is_none() && lock.asking.is_none() {
+            self.expect_sign_of_life();
         }
     }
 
     /// This one is the lock screen. The session is covered at once, and it hears so once that is on every display.
     fn let_lock(&mut self, locker: SessionLocker) {
+        self.lock_screen_lives();
         let before = self.desktop.lock.state;
         let timer = Timer::from_duration(PATIENCE);
         let late = self.loop_handle.insert_source(timer, |_, _, state| {
@@ -176,7 +270,9 @@ impl State {
             late: late.ok(),
         });
         self.desktop.lock.waiting.clear();
-        self.set_lock_state(LockState::Covered);
+        if before != LockState::Picture {
+            self.set_lock_state(LockState::Covered);
+        }
         self.cover();
         self.show_lock_surfaces();
     }
@@ -192,6 +288,7 @@ impl State {
         if self.desktop.lock.asking.is_some() && self.is_cover_shown() {
             self.finish_locking();
         }
+        self.look_for_lock_screen();
     }
 
     fn finish_locking(&mut self) {
@@ -200,12 +297,19 @@ impl State {
         };
         self.disarm(asking.late);
         let lock = asking.locker.ext_session_lock().clone();
+        // A picture that nobody needs a password for stays that, whoever draws it.
+        let is_picture = self.desktop.lock.state == LockState::Picture;
         if !lock.is_alive() {
-            return self.set_lock_state(LockState::Abandoned);
+            if !is_picture {
+                self.set_lock_state(LockState::Abandoned);
+            }
+            return;
         }
         asking.locker.lock();
         self.desktop.lock.holder = Some(lock);
-        self.set_lock_state(LockState::Locked);
+        if !is_picture {
+            self.set_lock_state(LockState::Locked);
+        }
     }
 
     /// Lays the pictures of the lock screen over the displays they were made for, and takes those of others away.
@@ -256,7 +360,13 @@ impl State {
             .lock
             .surfaces
             .retain(|(_, surface)| surface.alive());
-        self.set_lock_state(LockState::Abandoned);
+        // Without the program there is no picture, but the first touch still ends it.
+        if self.desktop.lock.state != LockState::Picture {
+            self.set_lock_state(LockState::Abandoned);
+        }
+        // The session manager starts another one if it has ended. It may also just have stopped reading.
+        self.lock_screen_lives();
+        self.expect_the_lock_screen_to_lock();
     }
 }
 
@@ -283,6 +393,9 @@ impl SessionLockHandler for State {
         if lock.holder.is_some() || lock.asking.is_some() {
             // Dropping it says no.
             tracing::warn!("The session is locked already.");
+        } else if lock.picture_is_over && (lock.screen.is_none() || lock.screen == pid) {
+            // It was started to draw a picture that is gone. Nobody wants to be asked for a password because of that.
+            tracing::info!("The lock screen came too late for the picture.");
         } else if lock.screen.is_none() || lock.screen == pid {
             self.let_lock(locker);
         } else {

@@ -34,7 +34,9 @@ target = { window = "viewer", id = "viewer.picture" }
 until = { value = "320x200 100% 1/3 turned right" }
 timeout-ms = 10000
 
-# Then nothing happens any more, once the thread that has read the picture has ended after ten seconds.
+# Another process still finds out that this picture doesn't move, which draws nothing, and two seconds after the last thing that
+# happened, an app notes where it was. Then nothing happens any more, once the thread that has read the picture has ended after
+# ten seconds.
 [[step]]
 do = "settle"
 quiet-ms = 12000

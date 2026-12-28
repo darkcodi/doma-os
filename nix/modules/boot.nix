@@ -7,8 +7,14 @@
 }:
 let
   bless = "${config.systemd.package}/lib/systemd/systemd-bless-boot";
+  inherit (config.system.nixos) release;
 in
 {
+  imports = [
+    # Each NixOS has a code name, which isn't one of Doma. NixOS lets nobody set it, but what comes out can be changed.
+    { options.system.nixos.codeName = lib.mkOption { apply = _: "Doma"; }; }
+  ];
+
   boot.loader = {
     systemd-boot = {
       enable = lib.mkDefault true;
@@ -27,7 +33,18 @@ in
   boot.plymouth.enable = lib.mkDefault true;
 
   # The name in the boot menu, as in "Doma OS (Generation 12)". The ID stays, because NixOS' own programs look for it.
-  system.nixos.distroName = "Doma OS";
+  system.nixos = {
+    distroName = "Doma OS";
+    # Otherwise that name is in there, too.
+    extraOSReleaseArgs = {
+      VERSION = release;
+      PRETTY_NAME = "Doma OS ${release}";
+    };
+    extraLSBReleaseArgs = {
+      LSB_VERSION = release;
+      DISTRIB_DESCRIPTION = "Doma OS ${release}";
+    };
+  };
 
   # systemd calls a start good before any desktop is up. So `boot-complete.target`, which decides that, also waits for the
   # greeter. It is only started for a version that hasn't proved itself yet: one that was good before is never checked

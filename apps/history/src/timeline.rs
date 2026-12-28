@@ -948,7 +948,7 @@ impl Timeline {
             plain(&version.computer)
         );
         if version.local {
-            shown.when += ", only on this computer";
+            shown.when += ", not in your repository";
         } else if !self.pushed.get(at).copied().unwrap_or(true) {
             shown.when += ", not pushed";
         }

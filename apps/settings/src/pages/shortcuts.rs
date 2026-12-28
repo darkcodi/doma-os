@@ -2,11 +2,12 @@
 
 pub mod pictures;
 
-use super::scope::Scope;
-use crate::desk::{Desk, Reach};
+use crate::desk::Desk;
 use crate::page::{Cx, Page};
 use crate::view;
-use doma_profile::{Change, Setup, Shortcut, app_title, canonical_keys};
+use doma_profile::{
+    Change, NextLayout, Setup, Shortcut, app_title, canonical_keys, next_layout_is_taken,
+};
 use doma_toolkit::{Event, View, ViewCx};
 use serde_json::{Value, json};
 
@@ -17,6 +18,7 @@ use serde_json::{Value, json};
 const BUILT_IN: &[(&str, &[&str], &str)] = &[
     ("Super", &["Super"], "Open the Start menu"),
     ("Super+E", &["Super+E"], "Opens Explorer"),
+    ("Super+T", &["Super+T"], "Opens Terminal"),
     ("Super+Pause", &["Super+Pause"], "Opens System Properties"),
     (
         "Ctrl+Alt+Del",
@@ -36,10 +38,45 @@ const BUILT_IN: &[(&str, &[&str], &str)] = &[
         &["Super+Down"],
         "Restore or minimize the window",
     ),
+    (
+        "Super+Left",
+        &["Super+Left"],
+        "Put the window onto the left half",
+    ),
+    (
+        "Super+Right",
+        &["Super+Right"],
+        "Put the window onto the right half",
+    ),
+    (
+        "Super+Shift+Left",
+        &["Shift+Super+Left"],
+        "Move the window to the display on the left",
+    ),
+    (
+        "Super+Shift+Right",
+        &["Shift+Super+Right"],
+        "Move the window to the display on the right",
+    ),
+    (
+        "Super+Shift+Up",
+        &["Shift+Super+Up"],
+        "Move the window to the display above",
+    ),
+    (
+        "Super+Shift+Down",
+        &["Shift+Super+Down"],
+        "Move the window to the display below",
+    ),
     ("Alt+F4", &["Alt+F4"], "Close the window"),
     ("Super+Q", &["Super+Q"], "Close the window"),
     ("Alt+Tab", &["Alt+Tab"], "Go to the next window"),
     ("Alt+Shift+Tab", &["Alt+Shift+Tab"], "Go back one window"),
+    (
+        "Super+P",
+        &["Super+P"],
+        "Change what a second display shows",
+    ),
     ("Print", &["Print"], "Take a picture of the screen"),
 ];
 
@@ -51,7 +88,6 @@ const OWN_APPS: &[(&str, &str)] = &[
     ("updates", "Doma Update"),
     ("history", "History"),
     ("search", "Search"),
-    ("share", "Share"),
     ("about", "System Properties"),
     ("calculator", "Calculator"),
     ("notepad", "Notepad"),
@@ -60,6 +96,8 @@ const OWN_APPS: &[(&str, &str)] = &[
     ("devices", "Device Manager"),
     ("minesweeper", "Minesweeper"),
     ("events", "Event Viewer"),
+    ("printers", "Printers"),
+    ("services", "Services"),
     ("solitaire", "Solitaire"),
     ("viewer", "Picture Viewer"),
     ("tasks", "Task Manager"),
@@ -69,10 +107,12 @@ const OWN_APPS: &[(&str, &str)] = &[
 const ACTIONS: &[(&str, &str)] = &[
     ("lock", "Lock the screen"),
     ("screenshot", "Take a picture of the screen"),
+    ("project", "Change what a second display shows"),
     ("close-window", "Close the window"),
     ("next-window", "Go to the next window"),
     ("minimize-window", "Minimize the window"),
     ("maximize-window", "Maximize the window"),
+    ("other-display", "Move the window to the other display"),
     ("nothing", "Do nothing"),
 ];
 
@@ -86,8 +126,6 @@ pub struct Row {
     pub text: String,
     /// **Part of Doma**: can be replaced but not removed.
     pub built_in: bool,
-    /// This computer has it for itself.
-    pub only_here: bool,
 }
 
 /// What a shortcut does.
@@ -134,7 +172,6 @@ pub struct Form {
 }
 
 pub struct Shortcuts {
-    pub scope: Scope,
     /// The keys of the line that is selected.
     selected: Option<String>,
     form: Option<Form>,
@@ -144,7 +181,6 @@ impl Shortcuts {
     #[allow(clippy::new_without_default)]
     pub fn new() -> Shortcuts {
         Shortcuts {
-            scope: Scope::of_many("shortcut"),
             selected: None,
             form: None,
         }
@@ -165,7 +201,6 @@ impl Shortcuts {
                 app,
                 text,
                 built_in: false,
-                only_here: desk.several() && desk.is_own(&format!("shortcut.{}", shortcut.keys)),
             }
         });
         let built_in = BUILT_IN
@@ -180,9 +215,16 @@ impl Shortcuts {
                 app: None,
                 text: (*text).into(),
                 built_in: true,
-                only_here: false,
             });
-        own.chain(built_in).collect()
+        // Only somebody with several layouts has a use for it, and which keys do it is in Keyboard Properties.
+        let taken = next_layout_is_taken(NextLayout::SuperSpace, &setup.shortcuts);
+        let next_layout = (goes_to_next_layout(setup) && !taken).then(|| Row {
+            keys: NextLayout::SuperSpace.title().into(),
+            app: None,
+            text: "Go to the next keyboard layout".into(),
+            built_in: true,
+        });
+        own.chain(built_in).chain(next_layout).collect()
     }
 
     pub fn selected(&self) -> Option<&str> {
@@ -218,7 +260,7 @@ impl Shortcuts {
             .map(|row| row.keys.clone());
         cx.apply(vec![Change::RemoveShortcut {
             keys,
-            computers: self.scope.computers(desk),
+            computers: desk.this_computer(),
         }]);
     }
 
@@ -322,16 +364,8 @@ impl Shortcuts {
         self.selected = Some(keys);
         cx.apply(vec![Change::SetShortcut {
             shortcut,
-            computers: self.scope.computers(desk),
+            computers: desk.this_computer(),
         }]);
-    }
-
-    /// Which computers the next changes count for.
-    pub fn choose(&mut self, reach: Reach) {
-        match reach {
-            Reach::All => self.scope.next_for_all(),
-            Reach::Here => self.scope.only_here(),
-        }
     }
 }
 
@@ -368,6 +402,11 @@ fn says(shortcut: &Shortcut) -> (Option<String>, String) {
     }
 }
 
+/// `Super+Space` changes over between several keyboard layouts.
+fn goes_to_next_layout(setup: &Setup) -> bool {
+    setup.keyboard.next_layout == NextLayout::SuperSpace && setup.system.keyboard.contains(',')
+}
+
 /// What these keys do so far, for the middle of a sentence.
 fn in_use(setup: &Setup, keys: &str) -> Option<String> {
     if let Some(there) = setup.shortcuts.iter().find(|s| s.keys == keys) {
@@ -380,6 +419,7 @@ fn in_use(setup: &Setup, keys: &str) -> Option<String> {
     }
     let does = match keys {
         "Super+E" => "opens Explorer",
+        "Super+T" => "opens Terminal",
         "Super+Pause" => "opens System Properties",
         "Ctrl+Alt+Delete" => "opens a box with Lock, Sign out and Task Manager",
         "Ctrl+Shift+Escape" => "opens Task Manager",
@@ -387,10 +427,18 @@ fn in_use(setup: &Setup, keys: &str) -> Option<String> {
         "Super+D" => "shows the desktop",
         "Super+Up" => "maximizes the window",
         "Super+Down" => "restores or minimizes the window",
+        "Super+Left" => "puts the window onto the left half",
+        "Super+Right" => "puts the window onto the right half",
+        "Shift+Super+Left" => "moves the window to the display on the left",
+        "Shift+Super+Right" => "moves the window to the display on the right",
+        "Shift+Super+Up" => "moves the window to the display above",
+        "Shift+Super+Down" => "moves the window to the display below",
         "Alt+F4" | "Super+Q" => "closes the window",
         "Alt+Tab" => "goes to the next window",
         "Alt+Shift+Tab" => "goes back one window",
+        "Super+P" => "changes what a second display shows",
         "Print" => "takes a picture of the screen",
+        "Super+space" if goes_to_next_layout(setup) => "goes to the next keyboard layout",
         keys => pictures::does(keys)?,
     };
     Some(does.into())
@@ -400,10 +448,12 @@ fn does_words(action: &str) -> String {
     match action {
         "lock" => "locks the screen".into(),
         "screenshot" => "takes a picture of the screen".into(),
+        "project" => "changes what a second display shows".into(),
         "close-window" => "closes the window".into(),
         "next-window" => "goes to the next window".into(),
         "minimize-window" => "minimizes the window".into(),
         "maximize-window" => "maximizes the window".into(),
+        "other-display" => "moves the window to the other display".into(),
         "nothing" => "does nothing".into(),
         other => format!("does something else: {}", other.replace('-', " ")),
     }
@@ -464,20 +514,15 @@ impl Page for Shortcuts {
         })
     }
 
-    fn hide(&mut self) {
-        self.scope.close();
-    }
-
     fn save(&self) -> Value {
         let form = self
             .form
             .as_ref()
             .map(|form| json!({"keys": form.keys, "does": form.does.as_ref().map(Does::id)}));
-        json!({ "only-here": self.scope.save(), "selected": self.selected, "new": form })
+        json!({ "selected": self.selected, "new": form })
     }
 
     fn restore(&mut self, saved: &Value) {
-        self.scope.restore(saved["only-here"] == true);
         self.selected = saved["selected"].as_str().map(str::to_owned);
         self.form = saved["new"].as_object().map(|new| Form {
             keys: new
@@ -564,6 +609,7 @@ mod tests {
                 ("Super+E", "Opens Explorer"),
                 ("Super+Return", "Opens Software"),
                 ("Super", "Open the Start menu"),
+                ("Super+T", "Opens Terminal"),
                 ("Super+Pause", "Opens System Properties"),
                 (
                     "Ctrl+Alt+Del",
@@ -574,14 +620,49 @@ mod tests {
                 ("Super+D", "Show the desktop"),
                 ("Super+Up", "Maximize the window"),
                 ("Super+Down", "Restore or minimize the window"),
+                ("Super+Left", "Put the window onto the left half"),
+                ("Super+Right", "Put the window onto the right half"),
+                (
+                    "Super+Shift+Left",
+                    "Move the window to the display on the left"
+                ),
+                (
+                    "Super+Shift+Right",
+                    "Move the window to the display on the right"
+                ),
+                ("Super+Shift+Up", "Move the window to the display above"),
+                ("Super+Shift+Down", "Move the window to the display below"),
                 ("Alt+F4", "Close the window"),
                 ("Super+Q", "Close the window"),
                 ("Alt+Tab", "Go to the next window"),
                 ("Alt+Shift+Tab", "Go back one window"),
+                ("Super+P", "Change what a second display shows"),
                 ("Print", "Take a picture of the screen"),
             ]
             .map(|(k, t)| (k.to_string(), t.to_string()))
         );
+    }
+
+    #[test]
+    fn super_and_space_are_listed_with_several_keyboard_layouts() {
+        let mut bench = bench();
+        let next = (
+            "Super+Space".to_owned(),
+            "Go to the next keyboard layout".to_owned(),
+        );
+        assert!(!rows(&bench).contains(&next));
+        bench.act(|frame, cx| {
+            frame.with_desk(cx, |desk, cx| {
+                let change = Change::Set {
+                    key: "system.keyboard".into(),
+                    value: "us,de".into(),
+                    computers: desk.this_computer(),
+                };
+                desk.apply(vec![change], None, cx);
+            });
+        });
+        bench.settle();
+        assert_eq!(rows(&bench).last(), Some(&next));
     }
 
     #[test]
@@ -635,6 +716,14 @@ mod tests {
             (
                 "Super+Down",
                 Some("Now restores or minimizes the window. Saving replaces that."),
+            ),
+            (
+                "Super+Left",
+                Some("Now puts the window onto the left half. Saving replaces that."),
+            ),
+            (
+                "Super+Shift+Right",
+                Some("Now moves the window to the display on the right. Saving replaces that."),
             ),
             ("Super+7", None),
             ("Super+B", None),
@@ -703,97 +792,6 @@ mod tests {
         bench.settle();
         assert!(!bench.fake.file("doma.toml").contains("Super+Return"));
         assert_eq!(bench.fake.sent("apply").len(), 1);
-    }
-
-    /// The keys of the lines that say that they are only here.
-    fn only_here(bench: &Bench) -> Vec<String> {
-        let rows = bench.page::<Shortcuts>().rows(bench.frame.desk());
-        let own = rows.into_iter().filter(|row| row.only_here);
-        own.map(|row| row.keys).collect()
-    }
-
-    fn is_different(bench: &Bench) -> bool {
-        let page = bench.page::<Shortcuts>();
-        page.scope.is_different(bench.frame.desk())
-    }
-
-    #[test]
-    fn one_shortcut_only_here_and_the_next_one_for_all() {
-        let mut bench = bench();
-        assert!(!is_different(&bench));
-        act(&mut bench, |page, _, _| page.choose(Reach::Here));
-        save(&mut bench, "Super+B", open("blender"));
-        let here = "hosts/desktop/doma.toml";
-        assert!(bench.fake.file(here).contains("Super+B"));
-        assert!(!bench.fake.file("doma.toml").contains("Super+B"));
-        assert_eq!(only_here(&bench), ["Super+B"]);
-
-        // The person closes Control Panel and opens it again.
-        bench.act(|frame, _| frame.end());
-        let saved = bench.frame.save();
-        let mut again = Bench::start(
-            bench.fake.clone(),
-            vec![Box::new(Shortcuts::new())],
-            Some(&saved),
-            &[],
-        );
-        again.settle();
-        save(&mut again, "Super+F", open("firefox"));
-        assert!(again.fake.file("doma.toml").contains("Super+F"));
-        assert!(!again.fake.file(here).contains("Super+F"));
-        assert_eq!(only_here(&again), ["Super+B"]);
-        assert!(is_different(&again));
-    }
-
-    #[test]
-    fn same_as_the_others_brings_back_theirs() {
-        let mut bench = bench();
-        act(&mut bench, |page, _, _| page.choose(Reach::Here));
-        save(&mut bench, "Super+E", open("firefox"));
-        act(&mut bench, |page, desk, cx| {
-            page.scope.same_as_others(desk, cx)
-        });
-        bench.settle();
-        assert!(rows(&bench).contains(&("Super+E".into(), "Opens Explorer".into())));
-        assert!(!is_different(&bench));
-        assert_eq!(
-            bench.page::<Shortcuts>().scope.reach(bench.frame.desk()),
-            Reach::All
-        );
-    }
-
-    #[test]
-    fn same_as_the_others_brings_back_what_was_removed_only_here() {
-        let mut bench = bench();
-        act(&mut bench, |page, desk, cx| {
-            page.choose(Reach::Here);
-            page.select("Super+E");
-            page.remove(desk, cx);
-        });
-        assert!(is_different(&bench));
-        bench.settle();
-        let left = bench.page::<Shortcuts>().rows(bench.frame.desk());
-        assert!(
-            !left
-                .iter()
-                .any(|row| row.keys == "Super+E" && !row.built_in)
-        );
-        // It still says so later, whatever was chosen last.
-        act(&mut bench, |page, _, _| page.choose(Reach::All));
-        assert!(is_different(&bench));
-        act(&mut bench, |page, desk, cx| {
-            page.scope.same_as_others(desk, cx)
-        });
-        bench.settle();
-        assert!(rows(&bench).contains(&("Super+E".into(), "Opens Explorer".into())));
-        assert!(bench.fake.file("doma.toml").contains("Super+E"));
-        assert!(
-            !bench
-                .fake
-                .file("hosts/thinkpad/doma.toml")
-                .contains("Super+E")
-        );
-        assert!(!is_different(&bench));
     }
 
     #[test]

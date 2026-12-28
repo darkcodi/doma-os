@@ -1,0 +1,113 @@
+# docs/DESIGN.md, "The tray" and "When nobody is there". Minutes only pass on a virtual screen if a step says so.
+schema = 1
+title = "The cup keeps the computer awake: no picture, no lock and no sleep until somebody allows it again"
+fixture = "studio"
+
+# It is there on every computer, also while it is off.
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "tray.awake" }
+until = { value = "Off" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "tray.awake" }
+
+# This computer has no lid.
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "tray.awake.off" }
+until = { disabled = true }
+timeout-ms = 10000
+
+[[step]]
+do = "check"
+target = { window = "taskbar", id = "tray.awake.closed-lid" }
+until = { gone = true }
+
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "tray.awake.0" }
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "tray.awake" }
+until = { value = "On" }
+timeout-ms = 10000
+
+[[step]]
+do = "leave-alone"
+minutes = 90
+
+[[step]]
+do = "check"
+target = { window = "lock", id = "lock.picture" }
+until = { gone = true }
+
+# Power Options says that its times don't count, and Search leads there.
+[[step]]
+do = "run"
+command = ["settings", "doma:settings/power/awake"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { id = "settings.power.awake.note" }
+until = { name = "The times above don't count until you turn it off." }
+timeout-ms = 20000
+
+# Whoever locks the session wants it locked.
+[[step]]
+do = "press"
+keys = "Super+L"
+
+[[step]]
+do = "wait"
+target = { window = "lock", id = "lock.password" }
+until = { focused = true }
+timeout-ms = 20000
+
+[[step]]
+do = "type"
+text = "amber"
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "tray.awake" }
+until = { value = "On" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "tray.awake" }
+button = "right"
+
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "tray.awake.off" }
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "tray.awake" }
+until = { value = "Off" }
+timeout-ms = 10000
+
+[[step]]
+do = "wait"
+target = { id = "settings.power.awake" }
+until = { checked = false }
+timeout-ms = 10000
+
+[[step]]
+do = "leave-alone"
+minutes = 6
+
+[[expect]]
+do = "wait"
+target = { window = "lock", id = "lock.picture" }
+timeout-ms = 20000

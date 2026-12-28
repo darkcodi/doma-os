@@ -120,6 +120,9 @@ impl Turn<'_> {
             },
             None => Tree::new(),
         };
+        if self.is_replaced(store, &base, disk, &theirs)? {
+            return Err(Error::Replaced);
+        }
         let from = |name: &Name| self.last_to_touch(name, there, head, &commits);
         let left = self.left()?;
         let home = HomeFiles {
@@ -256,7 +259,7 @@ impl Turn<'_> {
             && base.keys().any(|n| n.is_in(&format!("hosts/{name}")))
         {
             plan.notes.push(format!(
-                "{} took {name} out of your computers. It is still here, and stays in the profile once you commit that.",
+                "{} took {name} out of your setup. It is still here, and stays in the setup once you commit that.",
                 and(&from_all)
             ));
         }
@@ -264,6 +267,32 @@ impl Turn<'_> {
         plan.questions = questions;
         plan.decided = decided;
         Ok(plan)
+    }
+
+    /// Whether another computer has the name of this one in the repository: Doma was installed there in its place. With the
+    /// disks of that one, this computer couldn't start any more.
+    fn is_replaced(&self, store: &Store, base: &Tree, here: &Tree, there: &Tree) -> Result<bool> {
+        let name = self
+            .computer()
+            .map(|name| format!("hosts/{name}/hardware.toml"));
+        let Some(name) = name.and_then(Name::new) else {
+            return Ok(false);
+        };
+        let disks = |tree: &Tree| -> Result<BTreeSet<String>> {
+            let Some(entry) = tree.get(&name) else {
+                return Ok(BTreeSet::new());
+            };
+            let text = store.text(&name, entry)?.parse::<toml_edit::DocumentMut>();
+            let text = text.unwrap_or_default();
+            let disks = text.get("disk").and_then(|disk| disk.as_array_of_tables());
+            let disks = disks.into_iter().flatten();
+            let devices = disks.filter_map(|disk| disk.get("device")?.as_str());
+            Ok(devices.map(str::to_owned).collect())
+        };
+        let (base, here, there) = (disks(base)?, disks(here)?, disks(there)?);
+        // If the disks there are the ones that both sides had, it is this computer that is new, and hasn't pushed yet.
+        let other = |one: &BTreeSet<String>| !one.is_empty() && one.is_disjoint(&there);
+        Ok(!there.is_empty() && other(&base) && other(&here))
     }
 
     /// Says which files the next restart takes away, because only the repository kept them.
@@ -449,7 +478,7 @@ fn some(names: &[String]) -> String {
 /// `desktop, laptop and thinkpad`
 fn and(names: &[String]) -> String {
     match names {
-        [] => "another computer".into(),
+        [] => "your repository".into(),
         [one] => one.clone(),
         [more @ .., last] => format!("{} and {last}", more.join(", ")),
     }

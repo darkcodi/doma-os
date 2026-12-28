@@ -11,9 +11,11 @@ use doma_platform::keyboard_light::{FakeKeyboardLight, KeyboardLight, SystemKeyb
 use doma_platform::network::{
     FakeNetwork, Link, Network, NetworkManager, NetworkState, Online, Security,
 };
-use doma_platform::power::{Charge, FakePower, Power, PowerState, UPower};
+use doma_platform::power::{
+    Charge, FakePower, Power, PowerControl, PowerState, SessionPower, UPower,
+};
 use doma_platform::region::{FakeRegion, Region, SystemRegion};
-use doma_platform::sound::{self, FakeSound, PipeWire, Sound, SoundDevice, SoundState};
+use doma_platform::sound::{FakeSound, PipeWire, Sound, SoundDevice, SoundState};
 use doma_platform::tailscale::{self, FakeTailscale, Tailscale, TailscaleState, Tailscaled};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -27,6 +29,8 @@ pub struct System {
     pub bluetooth: Arc<dyn Bluetooth>,
     pub sound: Arc<dyn Sound>,
     pub power: Arc<dyn Power>,
+    /// The session manager. `None` without a session bus.
+    pub power_control: Option<Arc<dyn PowerControl>>,
     pub region: Arc<dyn Region>,
     pub light: Arc<dyn Backlight>,
     pub keyboard_light: Arc<dyn KeyboardLight>,
@@ -35,7 +39,7 @@ pub struct System {
 
 impl System {
     /// The computer itself. Takes a few seconds if a service is slow, and fails only without a system bus.
-    pub async fn real() -> zbus::Result<System> {
+    pub async fn real(session_bus: Option<&zbus::Connection>) -> zbus::Result<System> {
         let bus = zbus::Connection::system().await?;
         // One that is slow doesn't make the others wait.
         let region = SystemRegion::start(&bus);
@@ -54,6 +58,7 @@ impl System {
             bluetooth: Arc::new(bluetooth),
             sound: Arc::new(sound),
             power: Arc::new(power),
+            power_control: power_control(session_bus).await,
             region: Arc::new(region),
             light: Arc::new(light),
             keyboard_light: Arc::new(keyboard_light),
@@ -62,7 +67,7 @@ impl System {
     }
 
     /// The computer in the approved design, for virtual screens. Nothing of the real one is touched.
-    pub async fn pretend() -> System {
+    pub async fn pretend(session_bus: Option<&zbus::Connection>) -> System {
         let network = FakeNetwork::new();
         network.router("Atelier", Security::Password, Some("teapot-robot"), 3);
         network.router("Atelier Guests", Security::Password, Some("lighthouse"), 2);
@@ -97,29 +102,13 @@ impl System {
         let _ = bluetooth.disconnect("AC:DE:48:00:11:03").await;
         let _ = bluetooth.rest().await;
 
-        let speakers = FakeSound::new();
-        let before: Vec<String> = ids(&speakers.state().borrow());
-        for (id, name, percent) in [
-            ("studio", "Studio speaker", 62),
-            ("built-in", "Built-in sound", 40),
-        ] {
-            speakers.plug(SoundDevice {
-                id: id.into(),
-                name: name.into(),
-                port: None,
-                sort: sound::Sort::Speaker,
-                percent,
-                muted: false,
-                chosen: false,
-            });
-        }
-        let _ = speakers.choose("studio").await;
-        before.iter().for_each(|id| speakers.pull(id));
         System {
             network: Arc::new(network),
             bluetooth: Arc::new(bluetooth),
-            sound: Arc::new(speakers),
-            power: Arc::new(FakePower::new()),
+            sound: Arc::new(FakeSound::pretend()),
+            power: Arc::new(FakePower::pretend()),
+            // The screen has a session manager of its own.
+            power_control: power_control(session_bus).await,
             region: Arc::new(FakeRegion::new()),
             // The design has the menu for one in its scene `laptop`.
             light: Arc::new(FakeBacklight::without_screens()),
@@ -146,6 +135,14 @@ impl System {
         tasks.spawn(watch(self.power.state(), tell.clone(), |state| {
             News::Battery(battery(state))
         }));
+        tasks.spawn(watch(self.power.state(), tell.clone(), |state| {
+            News::HasLid(state.has_lid)
+        }));
+        if let Some(control) = &self.power_control {
+            tasks.spawn(watch(control.state(), tell.clone(), |now| {
+                News::Power(now.clone())
+            }));
+        }
         tasks.spawn(watch(self.light.state(), tell.clone(), |state| {
             News::Brightness(brightness(state))
         }));
@@ -199,13 +196,30 @@ impl System {
                 result
             }
             Wish::Light(level) => self.keyboard_light.set(level).await,
-            Wish::Output(id) => self.sound.choose(&id).await,
+            Wish::Output(id) | Wish::Input(id) => self.sound.choose(&id).await,
             Wish::Tailscale(on) => self.tailscale.set_connected(on).await,
             Wish::Exit(id) => self.tailscale.set_exit(id.as_deref()).await,
+            Wish::Mode(mode) => self.power_control()?.choose_mode(mode).await,
+            Wish::StayOn => self.power_control()?.stay_on().await,
+            Wish::ClosedLid(on) => {
+                let control = self.power_control()?;
+                control.stay_awake_with_closed_lid(on).await
+            }
+            Wish::StayAwake(awake) => {
+                let minutes = awake.map_or(0, |awake| awake.minutes);
+                let control = self.power_control()?;
+                control.stay_awake(awake.is_some(), minutes).await
+            }
+            Wish::Print(_) => return Err(refusal("The print service does that.")),
             // The profile service does this one.
             Wish::Night(_) => return Err(refusal("Night light belongs to the profile.")),
         };
         result.map_err(|e| refusal(e.to_string()))
+    }
+
+    fn power_control(&self) -> Result<&dyn PowerControl, Refusal> {
+        let control = self.power_control.as_deref();
+        control.ok_or_else(|| refusal("There is no session bus, so nobody can be asked."))
     }
 
     /// Looks for networks. What it finds arrives as news.
@@ -215,6 +229,12 @@ impl System {
             .await
             .map_err(|e| refusal(e.to_string()))
     }
+}
+
+async fn power_control(session_bus: Option<&zbus::Connection>) -> Option<Arc<dyn PowerControl>> {
+    let started = SessionPower::start(session_bus?).await;
+    let odd = |e: &zbus::Error| tracing::warn!("nobody says what happens with power: {e}");
+    Some(Arc::new(started.inspect_err(odd).ok()?))
 }
 
 /// The network that all programs of a virtual screen share. It is off without its folder.
@@ -340,28 +360,18 @@ fn tailscale(state: &TailscaleState) -> Option<tray::Tailscale> {
     })
 }
 
-fn ids(state: &SoundState) -> Vec<String> {
-    state
-        .outputs
-        .iter()
-        .map(|output| output.id.clone())
-        .collect()
-}
-
 fn speakers(state: &SoundState) -> Option<tray::Sound> {
     let output = state.output().filter(|_| state.available)?;
+    let device = |device: &SoundDevice| tray::Output {
+        id: device.id.clone(),
+        name: device.title(),
+        chosen: device.chosen,
+    };
     Some(tray::Sound {
         volume: output.percent,
         muted: output.muted,
-        outputs: state
-            .outputs
-            .iter()
-            .map(|device| tray::Output {
-                id: device.id.clone(),
-                name: device.name.clone(),
-                chosen: device.chosen,
-            })
-            .collect(),
+        outputs: state.outputs.iter().map(device).collect(),
+        inputs: state.inputs.iter().map(device).collect(),
     })
 }
 
@@ -372,21 +382,29 @@ fn brightness(state: &BacklightState) -> Option<u8> {
 
 fn battery(state: &PowerState) -> Option<tray::Battery> {
     let battery = state.battery.filter(|_| state.available)?;
+    let charging = battery.charge == Charge::Charging;
     Some(tray::Battery {
         percent: battery.percent,
-        charging: match battery.charge {
-            Charge::Charging | Charge::Full => true,
-            Charge::Discharging => false,
-            Charge::Holding => state.plugged_in,
-        },
-        minutes: battery.minutes,
+        plugged_in: state.plugged_in,
+        charging: state.plugged_in && charging,
+        // For a moment, the plug and the battery say different things.
+        minutes: battery.minutes.filter(|_| state.plugged_in == charging),
+        each: state
+            .batteries
+            .iter()
+            .map(|one| (one.percent, one.turn))
+            .collect(),
+        stops_at: state
+            .charge_limit
+            .filter(|limit| limit.on)
+            .map(|limit| limit.stops_at),
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use doma_platform::power::{Battery, Level};
+    use doma_platform::power::Turn;
 
     #[test]
     fn a_service_that_is_missing_has_no_sign() {
@@ -396,14 +414,14 @@ mod tests {
         let desktop = PowerState {
             available: true,
             plugged_in: true,
-            battery: None,
+            ..PowerState::default()
         };
         assert_eq!(battery(&desktop), None);
     }
 
     #[tokio::test]
     async fn a_virtual_screen_has_the_computer_of_the_design() {
-        let system = System::pretend().await;
+        let system = System::pretend(None).await;
         let network = network(&system.network.state().borrow()).unwrap();
         let networks = network.wifi.unwrap().networks;
         let names: Vec<_> = networks
@@ -424,19 +442,28 @@ mod tests {
         assert_eq!(devices.iter().filter(|d| d.used == Use::Yes).count(), 2);
         assert_eq!(devices.len(), 3);
         let sound = speakers(&system.sound.state().borrow()).unwrap();
-        assert_eq!((sound.volume, sound.outputs.len()), (62, 2));
+        assert_eq!((sound.volume, sound.outputs.len()), (62, 3));
 
         system.make(Wish::Volume(20)).await.unwrap();
         assert_eq!(speakers(&system.sound.state().borrow()).unwrap().volume, 20);
         system.make(Wish::Mute(true)).await.unwrap();
         assert!(speakers(&system.sound.state().borrow()).unwrap().muted);
-        system.make(Wish::Output("built-in".into())).await.unwrap();
+        system
+            .make(Wish::Output("bluez-studio".into()))
+            .await
+            .unwrap();
         assert_eq!(speakers(&system.sound.state().borrow()).unwrap().volume, 40);
+        let headset = Wish::Input("bluez-headset".into());
+        system.make(headset).await.unwrap();
+        let sound = speakers(&system.sound.state().borrow()).unwrap();
+        let chosen: Vec<_> = sound.inputs.iter().filter(|input| input.chosen).collect();
+        assert_eq!((sound.inputs.len(), chosen.len()), (2, 1));
+        assert_eq!(chosen[0].name, "Headset");
     }
 
     #[tokio::test]
     async fn the_brightness_is_that_of_the_built_in_screen() {
-        let mut system = System::pretend().await;
+        let mut system = System::pretend(None).await;
         assert_eq!(brightness(&system.light.state().borrow()), None);
         system.make(Wish::Brightness(40)).await.unwrap();
 
@@ -464,17 +491,26 @@ mod tests {
     }
 
     #[test]
-    fn a_battery_that_is_spared_counts_as_charging() {
-        let state = PowerState {
-            available: true,
-            plugged_in: true,
-            battery: Some(Battery {
-                percent: 80,
-                charge: Charge::Holding,
-                minutes: None,
-                level: Level::Fine,
-            }),
+    fn a_battery_is_what_it_says_with_the_plug_and_without() {
+        let power = FakePower::laptop();
+        let seen = |plugged_in, charge| {
+            power.change(|state| {
+                state.plugged_in = plugged_in;
+                state.battery.as_mut().unwrap().charge = charge;
+                state.charge_limit.as_mut().unwrap().on = true;
+            });
+            let battery = battery(&power.state().borrow()).unwrap();
+            (battery.plugged_in, battery.charging, battery.minutes)
         };
-        assert!(battery(&state).unwrap().charging);
+        assert_eq!(seen(false, Charge::Discharging), (false, false, Some(190)));
+        assert_eq!(seen(true, Charge::Charging), (true, true, Some(190)));
+        // It stops at 80%, or is full.
+        assert_eq!(seen(true, Charge::Holding), (true, false, None));
+        assert_eq!(seen(true, Charge::Full), (true, false, None));
+        // The plug is out, and the battery hasn't noticed yet.
+        assert_eq!(seen(false, Charge::Charging), (false, false, None));
+        let battery = battery(&power.state().borrow()).unwrap();
+        assert_eq!(battery.stops_at, Some(80));
+        assert_eq!(battery.each, [(80, Turn::Waiting), (46, Turn::InUse)]);
     }
 }

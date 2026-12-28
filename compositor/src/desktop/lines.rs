@@ -29,6 +29,7 @@ use smithay::{
 };
 
 use crate::{
+    away::{Held, Times},
     options::{Keyboard, Listen},
     run::StartError,
     sockets::{Socket, SocketError},
@@ -53,10 +54,20 @@ pub(super) struct Lines {
     /// When `Super` was tapped before anybody listened.
     tapped: Option<Instant>,
     frames: Vec<FrameWish>,
+    /// The lock screen has just answered, see `alive.rs`.
+    lock_screen_lives: bool,
+    /// The shortcuts that lock the session, by their ID.
+    locks: BTreeSet<String>,
+    /// Those that also count behind the lock screen, by their keys.
+    always: BTreeSet<String>,
     /// What those who watch windows know.
     windows: BTreeMap<u64, Window>,
     /// Something may be different from that.
     news: bool,
+    /// What a click does, as the session manager says it.
+    clicks: doma_desktop::Clicks,
+    /// What the session manager knows.
+    full_screen: bool,
 }
 
 struct Program {
@@ -76,8 +87,13 @@ struct Asked {
 
 #[derive(Clone)]
 enum What {
-    Commands { by: ProgramId, request: u64 },
+    Commands {
+        by: ProgramId,
+        request: u64,
+    },
     Run(String),
+    /// Whether the lock screen still answers. What it says doesn't matter.
+    LockScreen,
 }
 
 /// Windows that should have another frame, whether they are open yet or not.
@@ -119,6 +135,16 @@ impl Lines {
         self.session = pid;
     }
 
+    /// How many milliseconds may lie between the two clicks of a double-click.
+    pub fn double_click(&self) -> u32 {
+        self.clicks.double_click.clamp(100, 2000)
+    }
+
+    /// Whether this shortcut locks the session.
+    pub fn locks(&self, shortcut: &str) -> bool {
+        self.locks.contains(shortcut)
+    }
+
     pub fn server(&mut self) -> Option<&mut Server> {
         self.server.as_mut()
     }
@@ -148,7 +174,7 @@ impl Lines {
     }
 
     /// Sends a line to everybody who watches this.
-    fn tell(&mut self, topic: Topic, line: &ToProgram) {
+    pub(super) fn tell(&mut self, topic: Topic, line: &ToProgram) {
         let Some(server) = &mut self.server else {
             return;
         };
@@ -197,6 +223,7 @@ impl Lines {
                 action: "click".into(),
                 value: None,
             },
+            What::LockScreen => ToProgram::Counts { request },
         });
         self.asked.insert(
             (first, request),
@@ -209,12 +236,22 @@ impl Lines {
         true
     }
 
+    /// Asks the lock screen, which is this process, for a sign of life. Returns whether it can answer at all.
+    pub fn ask_lock_screen(&mut self, pid: u32) -> bool {
+        let is_it = |program: &Program| program.pid == pid && program.app == "lock";
+        let found = self.programs.iter().find(|(_, program)| is_it(program));
+        let found = found.map(|(id, _)| *id);
+        self.ask(Vec::from_iter(found), String::new(), What::LockScreen)
+    }
+
     /// Nobody could answer.
     fn give_up(&mut self, what: What) {
         match what {
             // An app that describes nothing has no commands, and that is an answer.
             What::Commands { by, request } => self.answer(by, request, Ok(Commands::default())),
             What::Run(command) => tracing::warn!("Nobody knows the command \"{command}\"."),
+            // It is gone, and that is noticed elsewhere.
+            What::LockScreen => {}
         }
     }
 
@@ -223,6 +260,10 @@ impl Lines {
         let Some(Asked { what, window, rest }) = self.asked.remove(&(by, done.request)) else {
             return Some(done);
         };
+        if matches!(what, What::LockScreen) {
+            self.lock_screen_lives = true;
+            return None;
+        }
         match (done.into_result(), what) {
             (Ok(list), What::Commands { by, request }) => self.answer(by, request, Ok(list)),
             (Ok(_), What::Run(_)) => {}
@@ -239,6 +280,7 @@ impl Lines {
             (Err(refusal), What::Run(command)) => {
                 tracing::warn!("The command \"{command}\" wasn't run: {refusal}");
             }
+            (_, What::LockScreen) => {}
         }
         None
     }
@@ -337,6 +379,9 @@ impl State {
                 if let Some(done) = lines.answered(id, done) {
                     crate::screen::done(self, id, done);
                 }
+                if std::mem::take(&mut self.desktop.lines.lock_screen_lives) {
+                    self.lock_screen_lives();
+                }
             }
             ToCompositor::Watch { what } => self.watch(id, what),
             ToCompositor::Window { id, action } => self.act_on(WindowId(id), action),
@@ -349,6 +394,10 @@ impl State {
                 if let Some(own) = own {
                     self.act_on(own.id, action);
                 }
+            }
+            ToCompositor::Runs { window, pid } => {
+                let own = lines.programs[&id].pid;
+                self.runs(own, window, pid);
             }
             ToCompositor::AskForAnswer { id } => self.ask_for_answer(WindowId(id)),
             ToCompositor::WindowMenu { id } => {
@@ -403,9 +452,22 @@ impl State {
                 let done = self.drop_displays();
                 self.answer_displays(id, request, done);
             }
-            ToCompositor::SetDisplays { request, displays } => {
+            ToCompositor::Project { show, seconds } => {
+                let done = match seconds {
+                    Some(seconds) => self.try_projection(show, Duration::from_secs(seconds.into())),
+                    None => self.project(show),
+                };
+                if let Err(error) = done {
+                    tracing::warn!("The displays stay as they are: {error}");
+                }
+            }
+            ToCompositor::SetDisplays {
+                request,
+                displays,
+                projection,
+            } => {
                 let (on, off) = super::displays::split(displays);
-                let done = self.prefer_displays(on, off);
+                let done = self.prefer_displays(on, off, projection);
                 self.answer_displays(id, request, done);
             }
             ToCompositor::NightLight { warmth } => {
@@ -413,13 +475,12 @@ impl State {
                     tracing::debug!("Not every display can show the night light.");
                 }
             }
-            ToCompositor::SetKeyboard { layouts, variants } => {
-                // The rest as at the start, where the session manager also says no more than these two.
-                let keyboard = Keyboard {
-                    layout: layouts,
-                    variant: variants,
-                    ..Keyboard::default()
-                };
+            ToCompositor::SetKeyboard {
+                layouts,
+                variants,
+                keys,
+            } => {
+                let keyboard = Keyboard::of(layouts, variants, keys);
                 if let Err(error) = self.set_keyboard(&keyboard) {
                     tracing::warn!("{error}");
                 }
@@ -443,7 +504,21 @@ impl State {
                         .tell(Topic::Shortcuts, &ToProgram::Touchpad { on });
                 }
             }
+            ToCompositor::SetPointing(pointing) => {
+                self.set_devices(&pointing);
+                self.cursor.set_size(pointing.pointer_size.clamp(8, 256));
+                self.rings.on = pointing.ctrl_shows_pointer;
+                let lines = &mut self.desktop.lines;
+                if lines.clicks != pointing.clicks {
+                    lines.clicks = pointing.clicks;
+                    lines.tell(Topic::Clicks, &ToProgram::Clicks(pointing.clicks));
+                }
+            }
             ToCompositor::SetShortcuts { list } => {
+                let locks = list.iter().filter(|shortcut| shortcut.locks);
+                lines.locks = locks.map(|shortcut| shortcut.id.clone()).collect();
+                let always = list.iter().filter(|shortcut| shortcut.always);
+                lines.always = always.map(|shortcut| shortcut.keys.clone()).collect();
                 let list = list
                     .into_iter()
                     .map(|shortcut| (shortcut.id, shortcut.keys));
@@ -466,7 +541,40 @@ impl State {
                 self.desktop.lines.send(id, &ToProgram::Lock { state });
                 self.desktop.lines.answer(id, request, Ok(()));
             }
+            ToCompositor::Preview { request } => {
+                self.preview_picture();
+                self.desktop.lines.answer(id, request, Ok(()));
+            }
             ToCompositor::LockScreen { pid } => self.name_lock_screen(pid),
+            ToCompositor::Away {
+                picture,
+                password,
+                displays_off,
+                sleep,
+                after_sleep,
+            } => {
+                self.lock_after_sleep(after_sleep);
+                let time = |seconds: Option<u32>| Some(Duration::from_secs(seconds?.into()));
+                self.set_away_times(Times {
+                    picture: time(picture),
+                    password: time(password),
+                    displays_off: time(displays_off),
+                    sleep: time(sleep),
+                });
+            }
+            ToCompositor::KeepAwake { displays, sleep } => self.keep_awake(Held {
+                everything: displays,
+                sleep,
+            }),
+            ToCompositor::LockPicture { shows } => {
+                let pid = self
+                    .desktop
+                    .lines
+                    .server
+                    .as_ref()
+                    .and_then(|server| server.pid(id));
+                self.lock_screen_shows(pid, shows);
+            }
             ToCompositor::Stay => self.keep_pictures(),
         }
     }
@@ -513,8 +621,21 @@ impl State {
                 Topic::Lock => Some(ToProgram::Lock {
                     state: self.desktop.lock.state,
                 }),
+                Topic::Away => Some(self.describe_nobody()),
                 Topic::Displays => Some(self.describe_displays()),
-                Topic::Shortcuts if !self.desktop.lines.is_session(id) => continue,
+                Topic::Seen => Some(self.first_sights()),
+                Topic::Shortcuts | Topic::Lid | Topic::FullScreen
+                    if !self.desktop.lines.is_session(id) =>
+                {
+                    continue;
+                }
+                Topic::FullScreen => {
+                    let on = self.is_full_screen();
+                    self.desktop.lines.full_screen = on;
+                    Some(ToProgram::FullScreen { on })
+                }
+                Topic::Lid => Some(self.describe_lid()),
+                Topic::Keyboard => Some(self.describe_layouts()),
                 Topic::Super => {
                     // Right after sign-in, a tap is quicker than the taskbar.
                     let tapped = self.desktop.lines.tapped.take();
@@ -523,6 +644,7 @@ impl State {
                         .map(|_| ToProgram::Super)
                 }
                 Topic::Shortcuts => None,
+                Topic::Clicks => Some(ToProgram::Clicks(self.desktop.lines.clicks)),
                 Topic::Unknown => continue,
             };
             let lines = &mut self.desktop.lines;
@@ -547,6 +669,11 @@ impl State {
         if !std::mem::take(&mut self.desktop.lines.news) {
             return;
         }
+        let on = self.is_full_screen();
+        if std::mem::replace(&mut self.desktop.lines.full_screen, on) != on {
+            let line = ToProgram::FullScreen { on };
+            self.desktop.lines.tell(Topic::FullScreen, &line);
+        }
         if self.desktop.lines.is_watched(Topic::Windows) {
             let now = self.describe_windows();
             let lines = &mut self.desktop.lines;
@@ -566,6 +693,7 @@ impl State {
 
     pub(super) fn news(&mut self) {
         self.desktop.lines.news = true;
+        self.sights_may_differ();
     }
 
     /// Somebody wants to close a window whose app doesn't answer. The taskbar asks whether to end it.
@@ -626,6 +754,11 @@ impl State {
             .is_some_and(|(menu, taskbar)| menu.id().same_client_as(&taskbar.id()))
     }
 
+    /// Whether these keys are for the session even if a lock screen is there, which would ask what to do.
+    pub(crate) fn counts_always(&self, keys: &str) -> bool {
+        self.desktop.lines.always.contains(keys)
+    }
+
     /// Only the session manager can watch these.
     pub(super) fn shortcut_pressed(&mut self, id: &str) {
         let line = ToProgram::Shortcut { id: id.into() };
@@ -650,6 +783,12 @@ impl State {
 
 /// Windows, for the taskbar and Search.
 impl State {
+    /// Whether somebody looks at a film, or at anything else that covers a whole display.
+    fn is_full_screen(&self) -> bool {
+        let mut windows = self.windows.wm.windows();
+        windows.any(|info| info.visible && info.fullscreen)
+    }
+
     fn describe_windows(&self) -> Vec<Window> {
         self.windows
             .wm
@@ -686,6 +825,7 @@ impl State {
             attention: info.attention,
             silent: info.silent,
             icon: self.windows.icon_name(info.id),
+            display: None,
         }
     }
 
@@ -704,6 +844,7 @@ impl State {
             WindowAction::Minimize => self.minimize_window(id),
             WindowAction::Maximize => self.maximize_window(id),
             WindowAction::Restore => self.restore_window(id),
+            WindowAction::OtherDisplay => self.send_window_on(id),
             WindowAction::Unknown => {}
         }
     }
@@ -782,7 +923,7 @@ impl State {
 /// Keyboard and displays.
 impl State {
     /// The one with this number among the layouts that are set. Also for the lock screen, so it works while covered.
-    fn set_layout(&mut self, layout: u32) {
+    pub(super) fn set_layout(&mut self, layout: u32) {
         let keyboard = self.seat.keyboard().clone();
         keyboard.with_xkb_state(self, |mut context| {
             let known = context
@@ -793,6 +934,7 @@ impl State {
                 context.set_layout(Layout(layout));
             }
         });
+        self.tell_layouts();
     }
 
     fn answer_displays(

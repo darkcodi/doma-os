@@ -11,7 +11,7 @@ use smithay::{
     backend::renderer::element::RenderElementStates,
     desktop::{
         layer_map_for_output,
-        utils::{OutputPresentationFeedback, with_surfaces_surface_tree},
+        utils::{OutputPresentationFeedback, bbox_from_surface_tree, with_surfaces_surface_tree},
     },
     output::{Mode, Output, Scale},
     reexports::{
@@ -30,6 +30,7 @@ use smithay::{
 };
 
 use crate::{
+    backend::drm::layout::Plugged,
     notice::Notice,
     pace::{Drawn, Pace},
     scene::Item,
@@ -40,7 +41,10 @@ use crate::{
 #[derive(Debug)]
 struct Entry {
     output: Output,
-    global: GlobalId,
+    /// It shows the same as this one. No program knows of it, and it has no place of its own on the desktop.
+    same_as: Option<Output>,
+    /// `None` for one that no program knows of.
+    global: Option<GlobalId>,
     pace: Pace,
     /// Counts what this display has shown.
     sequence: u64,
@@ -55,17 +59,96 @@ struct Entry {
     shows_cover: bool,
 }
 
-/// All displays, in the order they came.
+impl Entry {
+    fn new(output: Output, same_as: Option<Output>) -> Self {
+        let refresh = output.current_mode().map_or(60_000, |mode| mode.refresh);
+        Entry {
+            output,
+            same_as,
+            global: None,
+            pace: Pace::new(refresh.max(0) as u32),
+            sequence: 0,
+            timer: None,
+            animation: None,
+            feedback: None,
+            drew_cover: false,
+            shows_cover: false,
+        }
+    }
+
+    /// The display whose part of the desktop it shows.
+    fn shows(&self) -> &Output {
+        self.same_as.as_ref().unwrap_or(&self.output)
+    }
+}
+
+/// The far edge of a display already belongs to the next one, and this is just inside.
+const INSIDE: f64 = 1.0 / 256.0;
+
+/// All displays. The first one is the main one, with the taskbar and the icons.
 #[derive(Debug, Default)]
 pub struct Displays {
+    /// In the order of `seen`, so that a display that comes back is what it was: closing the lid makes no other one the first.
     entries: Vec<Entry>,
+    /// The names of all that were ever there, in the order they came.
+    seen: Vec<String>,
     /// The night light in kelvin, see [`State::set_warmth`]. Pictures don't show it, as a photo of a display would.
     pub warmth: Option<u32>,
+    /// All of them are switched off, because nobody is there. Nothing is drawn meanwhile, and no app is told to go on.
+    off: bool,
 }
 
 impl Displays {
+    /// All that are parts of the desktop.
     pub fn outputs(&self) -> impl Iterator<Item = &Output> {
-        self.entries.iter().map(|entry| &entry.output)
+        let parts = self.entries.iter().filter(|entry| entry.same_as.is_none());
+        parts.map(|entry| &entry.output)
+    }
+
+    /// Those that show the same as another one.
+    pub fn copies(&self) -> impl Iterator<Item = &Output> {
+        let copies = self.entries.iter().filter(|entry| entry.same_as.is_some());
+        copies.map(|entry| &entry.output)
+    }
+
+    /// The display whose part of the desktop this one shows: itself, unless it shows the same as another one.
+    pub fn shown_on(&self, output: &Output) -> Output {
+        self.entry(output)
+            .map_or(output, |entry| entry.shows())
+            .clone()
+    }
+
+    /// Hears of every display that is plugged in, whether it is on or not, and puts them in the order that they have in this
+    /// session: as they came, and the panel of a laptop first.
+    pub(crate) fn in_order(&mut self, plugged: &mut [Plugged]) {
+        for display in plugged.iter() {
+            if !self.seen.contains(&display.name) {
+                let at = if display.built_in { 0 } else { self.seen.len() };
+                self.seen.insert(at, display.name.clone());
+            }
+        }
+        plugged.sort_by_key(|display| self.turn(&display.name));
+    }
+
+    /// The place of a display in the order of this session. One that nobody has seen yet comes last.
+    pub(crate) fn turn(&self, name: &str) -> usize {
+        let at = self.seen.iter().position(|seen| seen == name);
+        at.unwrap_or(self.seen.len())
+    }
+
+    fn insert(&mut self, entry: Entry) {
+        let name = entry.output.name();
+        if !self.seen.contains(&name) {
+            self.seen.push(name);
+        }
+        let turn = |entry: &Entry| {
+            let name = entry.output.name();
+            self.seen.iter().position(|seen| *seen == name)
+        };
+        let at = self
+            .entries
+            .partition_point(|other| turn(other) < turn(&entry));
+        self.entries.insert(at, entry);
     }
 
     pub fn is_empty(&self) -> bool {
@@ -122,13 +205,61 @@ impl Displays {
             return at;
         };
         let area = geometry(output).to_f64();
-        // Just inside: the far edge already belongs to the next display.
-        const INSIDE: f64 = 1.0 / 256.0;
         (
             at.x.clamp(area.loc.x, area.loc.x + area.size.w - INSIDE),
             at.y.clamp(area.loc.y, area.loc.y + area.size.h - INSIDE),
         )
             .into()
+    }
+
+    /// Where the pointer gets to. It goes on to another display where one begins, and slides along the edge everywhere else.
+    /// Without that, a quick movement beside a corner would end somewhere on the next display.
+    pub fn slide(&self, from: Point<f64, Logical>, to: Point<f64, Logical>) -> Point<f64, Logical> {
+        let (mut from, mut to) = (self.confine(from), to);
+        if !(to.x.is_finite() && to.y.is_finite()) || self.at(to).is_some() {
+            return to;
+        }
+        // Each display on the way is left once, and each direction ends at most at one edge.
+        for _ in 0..self.entries.len() + 2 {
+            let Some(output) = self.at(from) else { break };
+            let area = geometry(output).to_f64();
+            if area.contains(to) {
+                return to;
+            }
+            let way = to - from;
+            let part = |way: f64, at: f64, start: f64, end: f64| match way {
+                way if way > 0.0 => (end - at) / way,
+                way if way < 0.0 => (start - at) / way,
+                _ => f64::INFINITY,
+            };
+            let (right, bottom) = (area.loc.x + area.size.w, area.loc.y + area.size.h);
+            let across = part(way.x, from.x, area.loc.x, right);
+            let along = part(way.y, from.y, area.loc.y, bottom);
+            let sideways = across <= along;
+            let edge = from + way.upscale(across.min(along).clamp(0.0, 1.0));
+            // Rounded sizes can leave a gap of a pixel.
+            let next = [INSIDE, 1.5].into_iter().find_map(|by| {
+                let beyond = match sideways {
+                    true => Point::from((edge.x + by.copysign(way.x), edge.y)),
+                    false => Point::from((edge.x, edge.y + by.copysign(way.y))),
+                };
+                self.at(beyond).map(|_| beyond)
+            });
+            if let Some(beyond) = next {
+                from = beyond;
+                continue;
+            }
+            from = (
+                edge.x.clamp(area.loc.x, right - INSIDE),
+                edge.y.clamp(area.loc.y, bottom - INSIDE),
+            )
+                .into();
+            match sideways {
+                true => to.x = from.x,
+                false => to.y = from.y,
+            }
+        }
+        self.confine(to)
     }
 
     /// What a new client would hear about each display, in the words of `doma screen` and the profile.
@@ -170,8 +301,13 @@ impl Displays {
         }
     }
 
+    pub fn are_off(&self) -> bool {
+        self.off
+    }
+
     pub(crate) fn all_show_the_cover(&self) -> bool {
-        self.entries.iter().all(|entry| entry.shows_cover)
+        // What is switched off shows nothing at all, and begins with the cover.
+        self.off || self.entries.iter().all(|entry| entry.shows_cover)
     }
 
     fn entry(&self, output: &Output) -> Option<&Entry> {
@@ -271,21 +407,74 @@ impl State {
         if self.displays.entry(&output).is_some() {
             return self.display_changed(&output);
         }
-        let global = output.create_global::<State>(&self.display_handle);
-        let refresh = output.current_mode().map_or(60_000, |mode| mode.refresh);
-        self.displays.entries.push(Entry {
-            output: output.clone(),
-            global,
-            pace: Pace::new(refresh.max(0) as u32),
-            sequence: 0,
-            timer: None,
-            animation: None,
-            feedback: None,
-            drew_cover: false,
-            shows_cover: false,
-        });
+        let entry = Entry {
+            global: Some(output.create_global::<State>(&self.display_handle)),
+            ..Entry::new(output.clone(), None)
+        };
+        self.displays.insert(entry);
         self.displays_changed();
         self.redraw(&output);
+    }
+
+    /// All displays that are on from now on, with the one that each shows a copy of, and whether anything about it has changed.
+    pub(crate) fn displays_are(&mut self, now: Vec<(Output, Option<Output>, bool)>) {
+        let copies = |state: &State| -> Vec<(Output, Output)> {
+            let entries = state.displays.entries.iter();
+            entries
+                .filter_map(|entry| Some((entry.output.clone(), entry.same_as.clone()?)))
+                .collect()
+        };
+        let before = copies(self);
+        let is_new = |output: &Output, same_as: &Option<Output>| match same_as {
+            Some(first) => !before.contains(&(output.clone(), first.clone())),
+            None => before.iter().any(|(copy, _)| copy == output),
+        };
+        for (output, _) in &before {
+            let stays = |(one, same_as, _): &(Output, Option<Output>, bool)| {
+                one == output && !is_new(one, same_as)
+            };
+            if !now.iter().any(stays) {
+                self.remove_display(output);
+            }
+        }
+        for (output, _, changed) in now.iter().filter(|(_, same_as, _)| same_as.is_none()) {
+            match self.displays.entry(output) {
+                None => self.add_display(output.clone()),
+                Some(_) if *changed => self.display_changed(output),
+                Some(_) => {}
+            }
+        }
+        // Last, so that windows find the new displays when an old one goes.
+        let parts: Vec<Output> = self.displays.outputs().cloned().collect();
+        for output in parts {
+            let is_part = |(one, same_as, _): &(Output, Option<Output>, bool)| {
+                *one == output && same_as.is_none()
+            };
+            if !now.iter().any(is_part) {
+                self.remove_display(&output);
+            }
+        }
+        for (output, same_as, changed) in now {
+            let Some(first) = same_as else { continue };
+            match self.displays.entry_mut(&output) {
+                None => {
+                    // No matter where: whoever wants a part of the desktop asks for [`Displays::outputs`].
+                    let entry = Entry::new(output.clone(), Some(first));
+                    self.displays.insert(entry);
+                }
+                Some(entry) if changed => {
+                    let refresh = output.current_mode().map_or(0, |mode| mode.refresh);
+                    entry.pace.set_refresh(refresh.max(0) as u32);
+                }
+                Some(_) => continue,
+            }
+            if let Some(entry) = self.displays.entry_mut(&output) {
+                entry.pace.ask();
+            }
+        }
+        if copies(self) != before {
+            self.tell(Notice::DisplaysChanged);
+        }
     }
 
     /// Something about a display is different: its size, scale, rotation or place.
@@ -319,20 +508,18 @@ impl State {
         if let Some(mut feedback) = entry.feedback.take() {
             feedback.discarded();
         }
+        let Some(global) = entry.global.take() else {
+            // Nobody knew of it.
+            return;
+        };
         if let Some(cover) = &mut self.cover {
             cover.surfaces.retain(|(other, _)| other != output);
         }
-        // The parts of the desktop that were on it are told to close, and make new ones where they are needed.
-        let layers: Vec<_> = layer_map_for_output(output).layers().cloned().collect();
-        for layer in layers {
-            layer.layer_surface().send_close();
-            layer_map_for_output(output).unmap_layer(&layer);
-        }
+        self.close_layers(output, |_| true);
         output.leave_all();
 
         let handle = self.display_handle.clone();
-        handle.disable_global::<State>(entry.global.clone());
-        let global = entry.global;
+        handle.disable_global::<State>(global.clone());
         let timer = Timer::from_duration(GRACE);
         let armed = self.loop_handle.insert_source(timer, move |_, _, state| {
             state.display_handle.remove_global::<State>(global.clone());
@@ -349,6 +536,7 @@ impl State {
         for output in self.displays.outputs() {
             layer_map_for_output(output).arrange();
         }
+        self.bring_the_taskbar();
         self.arrange_windows();
         let at = self.displays.confine(self.seat.pointer_location());
         self.seat.pointer().set_location(at);
@@ -356,10 +544,27 @@ impl State {
         self.tell(Notice::DisplaysChanged);
     }
 
+    /// Switches all displays off or on again. The layout stays as it is, and windows don't notice.
+    pub(crate) fn switch_displays(&mut self, on: bool) {
+        if self.displays.off != on {
+            return;
+        }
+        self.displays.off = !on;
+        if let Some(mut backend) = self.backend.take() {
+            backend.switch(self, on);
+            self.put_back(backend);
+        }
+        if on {
+            self.redraw_all();
+        }
+    }
+
     /// Something on this display looks different. It draws at the end of this turn, or after the tick it waits for.
     pub fn redraw(&mut self, output: &Output) {
-        if let Some(entry) = self.displays.entry_mut(output) {
-            entry.pace.ask();
+        for entry in &mut self.displays.entries {
+            if entry.output == *output || entry.same_as.as_ref() == Some(output) {
+                entry.pace.ask();
+            }
         }
     }
 
@@ -372,7 +577,7 @@ impl State {
     /// Asks every display that shows any of this area.
     pub fn redraw_area(&mut self, area: Rectangle<i32, Logical>) {
         for entry in &mut self.displays.entries {
-            if geometry(&entry.output).overlaps(area) {
+            if geometry(entry.shows()).overlaps(area) {
                 entry.pace.ask();
             }
         }
@@ -393,6 +598,13 @@ impl State {
     }
 
     fn draw(&mut self, output: &Output) {
+        if self.displays.off {
+            // It is asked again when it is on.
+            if let Some(entry) = self.displays.entry_mut(output) {
+                entry.pace.reset();
+            }
+            return;
+        }
         let Some(mut backend) = self.backend.take() else {
             // Nobody can draw it. It must not stay in line, or the loop would never sleep.
             if let Some(entry) = self.displays.entry_mut(output) {
@@ -412,7 +624,12 @@ impl State {
                     // Without a new picture, the old one already looks like the cover.
                     entry.shows_cover = covered && drawing.damaged.is_none();
                 }
-                self.finish(output, &drawing.states, drawing.damaged)
+                match self.displays.entry(output) {
+                    Some(entry) if entry.same_as.is_some() => {
+                        self.finish_copy(output, drawing.damaged)
+                    }
+                    _ => self.finish(output, &drawing.states, drawing.damaged),
+                }
             }
             Err(error) => {
                 tracing::error!("Nothing could be drawn on {}: {error}", output.name());
@@ -429,7 +646,22 @@ impl State {
         {
             self.arm(output, due);
         }
-        self.animate_cursor(output);
+        if self.displays.outputs().any(|part| part == output) {
+            self.animate_cursor(output);
+        }
+    }
+
+    /// Programs go by the display that they know, and so do those who share it.
+    fn finish_copy(&mut self, output: &Output, damaged: Option<u64>) -> Drawn {
+        let Some(pixels) = damaged else {
+            return Drawn::Nothing;
+        };
+        self.stats.frames += 1;
+        self.stats.damaged_pixels += pixels;
+        if let Some(entry) = self.displays.entry_mut(output) {
+            entry.sequence += 1;
+        }
+        Drawn::Picture
     }
 
     fn finish(
@@ -546,13 +778,14 @@ impl State {
         let outputs: Vec<Output> = self.displays.outputs().cloned().collect();
         let mut seen = std::collections::HashSet::new();
         for item in self.items() {
-            let surfaces = item
-                .popups()
-                .into_iter()
-                .map(|(popup, at)| (popup.wl_surface().clone(), at))
-                .chain(item.root());
+            // A menu near the edge can be on another display than most of its window.
+            let popups = item.popups().into_iter().map(|(popup, at)| {
+                let display = self.display_of_popup(popup.wl_surface(), at);
+                (popup.wl_surface().clone(), at, display)
+            });
             let main = self.main_display(&item);
-            for (surface, at) in surfaces {
+            let root = item.root().map(|(surface, at)| (surface, at, main));
+            for (surface, at, main) in popups.chain(root) {
                 seen.insert(surface.clone());
                 for output in &outputs {
                     let area = geometry(output);
@@ -586,6 +819,15 @@ impl State {
             }
             set_scale(surface, output);
         }
+    }
+
+    pub(crate) fn display_of_popup(
+        &self,
+        surface: &WlSurface,
+        at: Point<i32, Logical>,
+    ) -> Option<Output> {
+        let area = bbox_from_surface_tree(surface, at);
+        self.displays.showing(area).cloned()
     }
 
     pub(crate) fn main_display(&self, item: &Item) -> Option<Output> {

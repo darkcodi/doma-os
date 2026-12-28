@@ -291,6 +291,12 @@ impl Machine {
         self.execute_within(command, Some(LONG))
     }
 
+    /// What it prints, unless the machine is off or has never answered.
+    pub fn say_if_there(&self, command: &str) -> Option<String> {
+        let there = self.is_on() && self.0.connected.get();
+        there.then(|| self.execute_within(command, Some(ANSWER)).1)
+    }
+
     fn execute_within(&self, command: &str, patience: Option<Duration>) -> (i32, String) {
         self.connect();
         let limit = patience.map(|patience| format!("timeout {} ", patience.as_secs_f32()));

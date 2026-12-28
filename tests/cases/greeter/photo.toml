@@ -1,0 +1,22 @@
+# docs/SECURITY.md, "Pictures from strangers": the greeter reads pixels that the profile service has written, and no file of a
+# camera.
+schema = 1
+title = "A photo of your own stands beside the name at the sign-in"
+fixture = "ana"
+
+[[step]]
+do = "run"
+command = ["sh", "-c", '''
+mkdir -p "$DOMA_PERSISTENT/doma/greeter"
+cd "$DOMA_PERSISTENT/doma/greeter"
+head -c 262144 /dev/zero >photo
+echo '{"version":1,"users":[{"name":"amber","full-name":"Ana","picture":"cat","photo":"1f"}],"keyboard":"us,de"}' >greeter.json
+export GREETD_SOCK="$XDG_RUNTIME_DIR/greetd.sock" WAYLAND_DISPLAY="$XDG_RUNTIME_DIR/doma/wayland-shell"
+doma-fake login -- doma-greeter && echo signed in >"$HOME/signed-in"
+''']
+
+[[expect]]
+do = "wait"
+target = { window = "greeter", id = "greeter.picture-of" }
+until = { name = "Photo" }
+timeout-ms = 20000

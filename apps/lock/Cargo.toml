@@ -13,23 +13,28 @@ workspace = true
 [dependencies]
 doma-bus.workspace = true
 doma-desktop.workspace = true
+doma-layouts.workspace = true
+doma-look.workspace = true
+doma-pictures.workspace = true
 doma-platform.workspace = true
 doma-profile.workspace = true
 doma-toolkit.workspace = true
+image.workspace = true
 jiff.workspace = true
 libc.workspace = true
 rustix.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+tokio.workspace = true
 toml.workspace = true
 tracing.workspace = true
 zbus.workspace = true
 zeroize = "1.9"
 
 [dev-dependencies]
+doma-picture-reader.workspace = true
 futures-util = { version = "0.3", default-features = false, features = ["async-await-macro", "std"] }
 tempfile.workspace = true
-tokio.workspace = true
 
 [[bin]]
 name = "doma-lock"
@@ -43,3 +48,7 @@ path = "src/bin/doma-check-password/main.rs"
 # Accepts the password `amber`. For tests and virtual screens, never part of a build.
 [[example]]
 name = "fake-checker"
+
+# Changes that password, as `passwd` would. For tests, never part of a build.
+[[example]]
+name = "fake-passwd"

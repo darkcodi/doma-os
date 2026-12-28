@@ -51,7 +51,7 @@ impl Snapshot {
             .collect()
     }
 
-    /// The profile as its author wrote it, with every comment, for **Save Profile As…**. For a download, this is the
+    /// The profile as its author wrote it, with every comment. For a download, this is the
     /// copy that belongs to this snapshot, whatever has happened to the original since. For a file or folder of this
     /// computer it is the folder itself. `None` if it isn't there any more.
     pub fn profile_folder(&self) -> Option<PathBuf> {

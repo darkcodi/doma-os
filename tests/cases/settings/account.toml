@@ -1,0 +1,80 @@
+# docs/DESIGN.md, "Control Panel": Users and Passwords.
+schema = 1
+title = "A name and a picture show on the lock screen at once"
+fixture = "ana"
+
+[[step]]
+do = "run"
+command = ["settings", "doma:settings/users/name"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { id = "settings.users.name" }
+until = { focused = true }
+timeout-ms = 20000
+
+[[step]]
+do = "type"
+text = "Ana Sommer"
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[step]]
+do = "click"
+target = { id = "settings.users.picture" }
+
+[[step]]
+do = "wait"
+target = { id = "settings.users.picture.guitar" }
+until = {}
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { id = "settings.users.picture.guitar" }
+
+[[step]]
+do = "wait"
+target = { id = "settings.users.picture.guitar" }
+until = { checked = true }
+timeout-ms = 10000
+
+[[step]]
+do = "press"
+keys = "Escape"
+
+[[step]]
+do = "wait"
+target = { id = "settings.users.face" }
+until = { name = "Guitar" }
+timeout-ms = 10000
+
+# The profile service writes them down for the lock screen a moment after the window has them.
+[[step]]
+do = "run"
+command = ["sh", "-c", "tail -n +1 -F $DOMA_PERSISTENT/doma/greeter/greeter.json | grep -m 1 guitar > ~/written"]
+
+[[step]]
+do = "file"
+path = "~/written"
+contains = "guitar"
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Super+L"
+
+[[expect]]
+do = "wait"
+target = { window = "lock", id = "lock.who" }
+until = { value = "Ana Sommer" }
+timeout-ms = 20000
+
+[[expect]]
+do = "wait"
+target = { window = "lock", id = "lock.picture-of" }
+until = { name = "Guitar" }
+timeout-ms = 10000

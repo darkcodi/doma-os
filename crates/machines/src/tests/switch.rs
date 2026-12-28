@@ -7,15 +7,9 @@
 //! cache. What is put together from them, the set of apps and the system, is made during the test.
 //!
 //! It also says how long an app takes, from the click to its window: as the first one, and beside 19 others.
-//!
-//! At the end, somebody else's profile whose lock file names another source of Doma: first on the owner's build, and then on
-//! the one of its author.
 
-use base64::Engine;
-use base64::prelude::BASE64_STANDARD;
 use doma_machines::*;
 
-const NIX: &str = "nix --extra-experimental-features nix-command";
 const PROFILE: &str = ".config/doma/doma.toml";
 
 /// Installs foot in Software and opens it from the Start menu. Says how long each part took. Nothing else may change: not the
@@ -41,34 +35,6 @@ fn install_foot(picture: &str) {
         (system, versions, menu)
     );
     assert_eq!(pending(), [""; 0]);
-}
-
-/// Use on This Machine, for the profile in `~/theirs`. Returns the lock file that the running system was made with.
-fn use_theirs(build: &str) -> Value {
-    let bus = "HOME=/home/amber XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus";
-    let doma = format!("cd /home/amber && runuser -u amber -- env {bus} doma --json profile");
-    let opened = json(
-        &machine().succeed_within(format!("{doma} open /home/amber/theirs {build}"), PATIENCE),
-    );
-    machine().log(&format!("the differences: {:#}", opened["differences"]));
-    let before = running();
-    let use_it = format!("{doma} use {}", text(&opened["snapshot"]));
-    machine().succeed(format!(
-        "rm -f /tmp/code; (code=0; {use_it} > /tmp/said 2>&1 || code=$?; echo $code > /tmp/code) >&2 &"
-    ));
-    click("confirm", id("confirm.allow"));
-    machine().wait_until_succeeds_within("test -s /tmp/code", BUILD);
-    let code = machine().succeed("cat /tmp/code");
-    assert_eq!(code.trim(), "0", "{}", machine().succeed("cat /tmp/said"));
-    assert_ne!(running(), before);
-    let setup = json(&machine().succeed("cat /run/current-system/doma/setup.json"));
-    assert_eq!(setup["name"], "Theirs");
-    json(&machine().succeed("cat /run/current-system/doma/flake.lock"))
-}
-
-/// The source of Doma in a lock file, by its hash.
-fn source_in(lock: &Value) -> &str {
-    text(&lock["nodes"]["doma"]["locked"]["narHash"])
 }
 
 pub fn test() {
@@ -204,70 +170,6 @@ pub fn test() {
     close("software", id("software.search"));
 
     subtest(
-        "Somebody's profile comes with a Doma of its author's, which is on this computer as well",
-    );
-    amber("cp -r .config/doma theirs && rm -rf theirs/.git theirs/hosts");
-    let mine = json(&amber("cat .config/doma/flake.lock"));
-    // It leaves a mark in every system that is made with it. Nix finds it by its hash and needs no network.
-    machine().succeed(format!(
-        "cp -r --no-preserve=ownership {} /tmp/source && chmod -R u+w /tmp/source",
-        fact("source")
-    ));
-    let module = "/tmp/source/nix/tests/lib/in-a-test.nix";
-    machine().succeed(format!(
-        r#"sed -i '$ s|^}}|  environment.etc.made-with.text = "the author";\n}}|' {module}"#
-    ));
-    machine().succeed(format!("grep made-with {module}"));
-    machine().succeed(format!("{NIX} store add --name source /tmp/source"));
-    let their_source = machine().succeed(format!("{NIX} hash path /tmp/source"));
-    let their_source = their_source.trim();
-    let my_source = source_in(&mine);
-    assert_ne!(their_source, my_source);
-    let mut theirs = mine.clone();
-    for node in ["doma", "doma_itself"] {
-        let locked = &mut theirs["nodes"][node]["locked"];
-        assert!(locked.is_object(), "{node} isn't in the lock file: {mine}");
-        locked["narHash"] = their_source.into();
-        locked["rev"] = "2".repeat(40).into();
-    }
-    let profile = amber("cat theirs/doma.toml");
-    let name = Regex::new("(?m)^name = .*$").expect("a mistake");
-    let changed = name.replace(&profile, r#"name = "Theirs""#);
-    let list = Regex::new(r"(?s)apps = \[.*?\]").expect("a mistake");
-    let changed = list.replace(&changed, r#"apps = ["tree"]"#);
-    // With another service, so that there is a system to build.
-    let ssh = "remote-sign-in = true";
-    let changed = changed
-        .replace("bluetooth = false\n", "")
-        .replace(ssh, &format!("{ssh}\nbluetooth = true"));
-    assert!(
-        changed.contains(r#""Theirs""#)
-            && changed.contains("bluetooth")
-            && !changed.contains("foot"),
-        "{changed}"
-    );
-    for (name, content) in [("flake.lock", theirs.to_string()), ("doma.toml", changed)] {
-        let content = BASE64_STANDARD.encode(content);
-        amber(format!("echo {content} | base64 -d > theirs/{name}"));
-    }
-
-    subtest("On the owner's build, the system is made from the owner's source");
-    let setup = json(&machine().succeed(format!("cat {second}/doma/setup.json")));
-    let made_from = use_theirs(&format!("--build {}", text(&setup["build"])));
-    assert_eq!(source_in(&made_from), my_source);
-    // The apps have come with it.
-    assert_eq!(apps_there(), ["tree"]);
-    assert!(!made_from.to_string().contains(their_source), "{made_from}");
-    assert_eq!(pending(), [""; 0]);
-    machine().fail("test -e /run/current-system/etc/made-with");
-
-    subtest("On the author's build it is the other one, so the test can tell them apart");
-    let made_from = use_theirs("");
-    assert_eq!(source_in(&made_from), their_source);
-    machine().succeed("grep -Fx 'the author' /run/current-system/etc/made-with");
-    assert_eq!(pending(), [""; 0]);
-
-    subtest(
         "Your changes says so if the computer was started with something else than what it would start with now",
     );
     // Putting another initrd together takes tools that this computer doesn't have. So it gets another past instead.
@@ -275,7 +177,7 @@ pub fn test() {
         "cp -a $(readlink -f /run/booted-system) /run/before && chmod u+w /run/before && rm /run/before/initrd",
     );
     machine().succeed(
-        "cd /tmp && (cat /run/booted-system/initrd; echo source/flake.nix | cpio -o -H newc) > /run/before/initrd",
+        "cd /tmp && touch more && (cat /run/booted-system/initrd; echo more | cpio -o -H newc) > /run/before/initrd",
     );
     machine().succeed("ln -sfn /run/before /run/booted-system");
     click("taskbar", id("taskbar.changes"));

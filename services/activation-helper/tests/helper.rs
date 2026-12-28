@@ -9,6 +9,7 @@ use doma_activation_helper::nix::Nix;
 use doma_activation_helper::places::{Places, Units};
 use futures_util::StreamExt;
 use std::fs::{self, File};
+use std::io::Read;
 use std::os::unix::fs::symlink;
 
 #[tokio::test]
@@ -218,6 +219,26 @@ async fn a_restart_is_the_way_when_nixos_cant_tell() {
     computer.write("dry-ends", "1");
     let prepared = computer.prepare(&computer.snapshot()).await.unwrap();
     assert!(prepared.needs_restart);
+}
+
+#[tokio::test]
+async fn the_running_system_makes_the_entries_ready_for_the_builder_of_the_next_one() {
+    use std::os::unix::fs::PermissionsExt;
+    let computer = Computer::started().await;
+    let program = "run/current-system/doma/before-switch";
+    let here = computer.path("").display().to_string();
+    fs::create_dir_all(computer.path("run/current-system/doma")).unwrap();
+    computer.write(
+        program,
+        &format!("#!/bin/sh\necho before >> {here}/calls\nexit 1\n"),
+    );
+    let whole = fs::Permissions::from_mode(0o755);
+    fs::set_permissions(computer.path(program), whole).unwrap();
+    let prepared = computer.prepare(&computer.snapshot()).await.unwrap();
+    let proxy = computer.proxy().await;
+    // Also if it can't.
+    proxy.switch(&prepared.id, "now").await.unwrap();
+    assert_eq!(computer.calls()[3..], ["before", "next switch"]);
 }
 
 #[tokio::test]
@@ -809,6 +830,49 @@ async fn work_ends_when_the_caller_is_gone() {
     in_time(hold.left()).await;
 }
 
+/// Stands in for logind. What it is asked for, and the other end of what it gives for that.
+struct Logind(tokio::sync::mpsc::UnboundedSender<([String; 4], std::io::PipeReader)>);
+
+#[zbus::interface(name = "org.freedesktop.login1.Manager")]
+impl Logind {
+    fn inhibit(&self, what: String, who: String, why: String, mode: String) -> zbus::OwnedFd {
+        let (reader, writer) = std::io::pipe().unwrap();
+        self.0.send(([what, who, why, mode], reader)).unwrap();
+        std::os::fd::OwnedFd::from(writer).into()
+    }
+}
+
+/// On battery it falls asleep after 20 minutes, and a download would break off.
+#[tokio::test]
+async fn the_computer_stays_awake_until_a_change_is_done() {
+    let mut computer = Computer::new().await;
+    let hold = computer.gate("hold");
+    let (asked, mut asks) = tokio::sync::mpsc::unbounded_channel();
+    let bus = &computer.connection;
+    let server = bus.object_server();
+    let place = "/org/freedesktop/login1";
+    server.at(place, Logind(asked)).await.unwrap();
+    bus.request_name("org.freedesktop.login1").await.unwrap();
+    computer.start(600).await;
+    let snapshot = computer.snapshot();
+    let other = computer.other_caller().await;
+    let calling = tokio::spawn(async move { prepare(&other, &snapshot).await });
+    // The stand-in for Nix is at work.
+    in_time(hold.reached()).await;
+    let ([what, who, _, mode], mut awake) = in_time(asks.recv()).await.unwrap();
+    // `sleep` would also be in the way of somebody who presses the key with the moon.
+    assert_eq!([what, who, mode], ["idle", "Doma", "block"]);
+    rustix::io::ioctl_fionbio(&awake, true).unwrap();
+    let nothing = awake.read(&mut [0]).unwrap_err();
+    assert_eq!(nothing.kind(), std::io::ErrorKind::WouldBlock, "it is held");
+    rustix::io::ioctl_fionbio(&awake, false).unwrap();
+    // The caller goes away, and that is the end of the work.
+    calling.abort();
+    assert!(calling.await.unwrap_err().is_cancelled());
+    let ended = tokio::task::spawn_blocking(move || awake.read_to_end(&mut Vec::new()).unwrap());
+    in_time(ended).await.unwrap();
+}
+
 #[tokio::test]
 async fn a_helper_without_work_ends_by_itself() {
     let mut computer = Computer::new().await;
@@ -1054,4 +1118,81 @@ async fn whoever_chooses_in_the_menu_hasnt_broken_anything() {
         offered(&computer, "state/versions"),
         ["here 58", "commit 58 5 Next", "commit 57 2 First"]
     );
+}
+
+#[tokio::test]
+async fn a_service_stops_only_for_domas_profile_service() {
+    use doma_units::fake::{FakeSystemd, runs};
+    let computer = Computer::started().await;
+    let bus = computer.other_caller().await;
+    let systemd = FakeSystemd::serve(
+        &bus,
+        [("docker", runs("Docker")), ("greetd", runs("Sign-in"))],
+    )
+    .await
+    .unwrap();
+    let proxy = computer.proxy().await;
+    // This test runs as the owner, and so does every program of theirs. That isn't enough.
+    let (name, text) = error(proxy.service("docker", "stop").await);
+    assert_eq!(name, "Denied");
+    assert!(text.contains("asks you first"), "{text}");
+    // Another program with that name, somewhere else.
+    let liar = computer.path("bin/doma-profile-service");
+    symlink(std::env::current_exe().unwrap(), &liar).unwrap();
+    assert_eq!(error(proxy.service("docker", "stop").await).0, "Denied");
+    assert_eq!(systemd.asked(), Vec::<String>::new());
+
+    // From here on, this test is the profile service of the running system.
+    let programs = computer
+        .path("run/current-system")
+        .canonicalize()
+        .unwrap()
+        .join("sw/bin");
+    fs::create_dir_all(&programs).unwrap();
+    symlink(
+        std::env::current_exe().unwrap(),
+        programs.join("doma-profile-service"),
+    )
+    .unwrap();
+    for name in [
+        "../x",
+        "docker.service greetd.service",
+        "-.mount",
+        "docker.service",
+        "",
+        "--all",
+        "graphical.target",
+        "dock*",
+    ] {
+        assert_eq!(
+            error(proxy.service(name, "stop").await).0,
+            "NotFound",
+            "{name}"
+        );
+    }
+    for act in ["", "mask", "stop --force", "Stop", "kill"] {
+        assert_eq!(
+            error(proxy.service("docker", act).await).0,
+            "Refused",
+            "{act}"
+        );
+    }
+    // These would give away a shell of root, a kernel module, or the computer.
+    for name in [
+        "debug-shell",
+        "modprobe@x",
+        "user@0",
+        "systemd-poweroff",
+        "rescue",
+    ] {
+        for act in ["start", "restart"] {
+            assert_eq!(error(proxy.service(name, act).await).0, "Refused", "{name}");
+        }
+    }
+    assert_eq!(error(proxy.service("nobody", "start").await).0, "NotFound");
+    assert_eq!(systemd.asked(), Vec::<String>::new());
+    proxy.service("docker", "stop").await.unwrap();
+    proxy.service("greetd", "restart").await.unwrap();
+    assert_eq!(systemd.asked(), ["stop docker", "restart greetd"]);
+    assert!(!systemd.unit("docker").unwrap().active);
 }

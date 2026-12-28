@@ -3,12 +3,12 @@
 use std::{os::fd::OwnedFd, time::Duration};
 
 use rustix::time::{
-    ClockId, Itimerspec, TimerfdClockId, TimerfdFlags, TimerfdTimerFlags, Timespec, clock_gettime,
-    timerfd_create, timerfd_settime,
+    Itimerspec, TimerfdClockId, TimerfdFlags, TimerfdTimerFlags, Timespec, timerfd_create,
+    timerfd_settime,
 };
 use smithay::reexports::calloop::{Interest, Mode, PostAction, generic::Generic};
 
-use crate::state::State;
+use crate::{away::slept, state::State};
 
 /// Remembers when the last picture came.
 ///
@@ -31,15 +31,6 @@ impl Rhythm {
     pub fn shown(&mut self, time: Duration) {
         self.last = Some(time);
     }
-}
-
-fn clock(id: ClockId) -> Duration {
-    Duration::try_from(clock_gettime(id)).unwrap_or_default()
-}
-
-/// How long the computer has slept since it was started.
-fn slept() -> Duration {
-    clock(ClockId::Boottime).saturating_sub(clock(ClockId::Monotonic))
 }
 
 /// Calls `woken` after the computer slept. The kernel tells, so nothing has to look at a clock: it cancels a timer that is never

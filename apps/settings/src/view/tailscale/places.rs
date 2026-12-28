@@ -7,7 +7,6 @@ use crate::desk::Desk;
 use crate::pages::tailscale::{
     COPY_ADDRESS, COPY_NAME, DEVICES, NO_EXIT, Row, SIGN_OUT, SSH, Scene, Tailscale, USE_EXIT,
 };
-use crate::view::parts;
 use doma_toolkit::{
     Align, Icon, Icons, Part, View, ViewCx, column, gap, icon, icon_as, label, link, paragraph,
     picture_cell, row, side_pane, stack,
@@ -41,7 +40,7 @@ pub fn view(page: &Tailscale, scene: &Scene, desk: &Desk, cx: &ViewCx) -> View {
 
 /// What this is in the pane, and what to do next where the devices will be.
 pub fn before(before: Before) -> View {
-    let about = paragraph("A private network of your computers and phones, wherever they are.");
+    let about = paragraph("A private network of your devices, wherever they are.");
     let icon = "tailscale";
     let pane = side_pane("settings.tailscale.pane", icon, "Tailscale", [about], []);
     let words = before.words.into_iter();
@@ -195,11 +194,9 @@ fn pane(page: &Tailscale, desk: &Desk) -> View {
 /// What this computer is for the others.
 pub fn this_computer(page: &Tailscale, desk: &Desk) -> View {
     let choices = [offer(page), incoming(page, desk), incoming_more()];
-    let scope = parts::scope("tailscale", &page.scope, desk);
     column(
         [column(choices).gap(8.0)]
             .into_iter()
-            .chain(problems(page, desk))
-            .chain(scope),
+            .chain(problems(page, desk)),
     )
 }

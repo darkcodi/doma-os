@@ -4,9 +4,10 @@
 //! comes out of one is made visible first: a name or command can't hide a part of itself or pretend to be another line.
 
 use crate::{
-    Activation, ActsByItself, Difference, FileRule, Fit, FolderState, Format, Kernel, Problems,
-    Profile, Schema, Setup, Shortcut, Wallpaper, activation_of, acts_by_itself, check_folder,
-    file_rule, folder_state, from_doma, setting_for,
+    Activation, ActsByItself, Difference, FileRule, Fit, FolderState, Format, Kernel, Minutes,
+    Percent, PowerAction, Problems, Profile, Schema, Setup, Shortcut, SoundChoice, SoundEvent,
+    Wallpaper, activation_of, acts_by_itself, check_folder, file_rule, folder_state, from_doma,
+    gone, setting_for,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -91,10 +92,13 @@ pub fn differences_everywhere(old: &Setups, new: &Setups, titles: Titles) -> Vec
         computer(now, what);
     } else if several {
         for name in &added {
-            computer(name, format!("New computer: {}", plain(name)));
+            computer(name, format!("{} is new in your setup", plain(name)));
         }
         for name in &removed {
-            computer(name, format!("{} removed from your computers", plain(name)));
+            computer(
+                name,
+                format!("{} isn't in your setup any more", plain(name)),
+            );
         }
     }
 
@@ -281,6 +285,8 @@ const OWN: &[(&str, &str)] = &[
     ("changes", "Your changes"),
     ("devices", "Device Manager"),
     ("events", "Event Viewer"),
+    ("printers", "Printers"),
+    ("services", "Services"),
     ("tasks", "Task Manager"),
     ("explorer", "Explorer"),
     ("history", "History"),
@@ -288,7 +294,6 @@ const OWN: &[(&str, &str)] = &[
     ("notepad", "Notepad"),
     ("search", "Search"),
     ("settings", "Control Panel"),
-    ("share", "Share"),
     ("software", "Software"),
     ("solitaire", "Solitaire"),
     ("terminal", "Terminal"),
@@ -318,6 +323,8 @@ mod rank {
     pub const COMMAND: u8 = 3;
     pub const NETWORK: u8 = 4;
     pub const USER: u8 = 5;
+    pub const LOCK: u8 = 6;
+    pub const LID: u8 = 7;
     /// From here on, nothing is sensitive.
     pub const APP: u8 = 10;
     pub const SERVICE: u8 = 11;
@@ -393,6 +400,8 @@ fn compare(old: &Setup, new: &Setup, titles: Titles) -> Vec<Said> {
     build(old, new, out);
     apps(old, new, titles, out);
     services(old, new, out);
+    service_start(old, new, out);
+    printer_drivers(old, new, out);
     shortcuts(old, new, titles, out);
     startup(old, new, titles, out);
     looks(old, new, out);
@@ -449,7 +458,9 @@ fn services(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
             .and_then(|entry| entry.default.as_ref()?.as_bool());
         let switch = |setup: &Setup| setup.services.get(name).copied().or(default);
         let now = switch(new);
-        if switch(old) == now {
+        // An older system still names a switch that is gone, and that is nothing to activate.
+        let settled = gone(&key) && now != Some(true);
+        if switch(old) == now || settled {
             continue;
         }
         // Nobody here can say what a switch from another build does. It could let someone in.
@@ -461,7 +472,6 @@ fn services(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
             rank::SERVICE
         };
         let title = match name.as_str() {
-            "remote-sign-in" => "Remote sign-in".into(),
             "tailscale-incoming" => "Incoming connections over Tailscale".into(),
             _ => capital(&name.replace('-', " ")),
         };
@@ -469,6 +479,24 @@ fn services(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
             Some(on) => Said::new(key, rank, title).then(" ", on_or_off(on)),
             None => Said::new(key, rank, title).then(": ", "back to the default"),
         });
+    }
+}
+
+fn printer_drivers(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
+    let (added, removed) = changed(&old.printing.drivers, &new.printing.drivers);
+    for (list, what) in [(added, "installed"), (removed, "removed")] {
+        for driver in list {
+            // As its makers write it.
+            let name = match driver.as_str() {
+                "epson-escpr" => "Epson ESC/P-R".to_owned(),
+                "epson-escpr2" => "Epson ESC/P-R 2".to_owned(),
+                "splix" => "SpliX".to_owned(),
+                other => plain(other),
+            };
+            let key = format!("printing.drivers.{driver}");
+            let what = format!("Printer driver {name} {what}");
+            out.push(Said::new(key, rank::SERVICE, what));
+        }
     }
 }
 
@@ -579,6 +607,29 @@ fn open_with(old: &Setup, new: &Setup, titles: Titles, out: &mut Vec<Said>) {
     }
 }
 
+fn service_start(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
+    let (old, new) = (&old.service_start, &new.service_start);
+    let names: BTreeSet<&String> = old.keys().chain(new.keys()).collect();
+    for name in names
+        .into_iter()
+        .filter(|name| old.get(*name) != new.get(*name))
+    {
+        let what = match new.get(name).map(String::as_str) {
+            Some("never") => "never starts",
+            Some("when-needed") => "starts when something needs it",
+            Some("by-itself") => "starts by itself",
+            Some(_) => "starts in another way",
+            None => "starts as usual again",
+        };
+        let what = format!("{} {what}", plain(name));
+        out.push(Said::new(
+            format!("service-start.{name}"),
+            rank::SERVICE,
+            what,
+        ));
+    }
+}
+
 fn startup(old: &Setup, new: &Setup, titles: Titles, out: &mut Vec<Said>) {
     // One entry could name both, so each half counts for itself.
     let runs = |setup: &Setup| -> Vec<String> {
@@ -642,6 +693,453 @@ fn looks(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
     if before.to != now.to {
         night("to", " until ", plain(&now.to));
     }
+
+    let (before, now) = (&old.away, &new.away);
+    // Whoever needs a password later, or never, leaves the computer open for longer. Earlier is no harm.
+    let rank = |what: &str, before: Minutes, now: Minutes| match (before, now) {
+        (Minutes::After(before), Minutes::After(now)) if now <= before => rank::LOOK,
+        (Minutes::Never, _) => rank::LOOK,
+        _ if what == PASSWORD => rank::LOCK,
+        _ => rank::LOOK,
+    };
+    let mut away = |key: &str, what: &str, (before, now): (Minutes, Minutes), when: &str| {
+        if before != now {
+            let value = format!("{}{when}", after(now));
+            out.push(Said::new(key, rank(what, before, now), what).then(" ", value));
+        }
+    };
+    away("away.picture", PICTURE, (before.picture, now.picture), "");
+    // Whoever is asked for this has to know that it isn't all.
+    let when = match now.password == new.away_on_battery.password {
+        true => "",
+        false => " while plugged in",
+    };
+    let password = (before.password, now.password);
+    away("away.password", PASSWORD, password, when);
+    let displays_off = (before.displays_off, now.displays_off);
+    away("away.displays-off", DISPLAYS_OFF, displays_off, "");
+    away("away.sleep", SLEEP, (before.sleep, now.sleep), "");
+    let (before, now) = (&old.away_on_battery, &new.away_on_battery);
+    for (name, what, times) in [
+        ("picture", PICTURE, (before.picture, now.picture)),
+        ("password", PASSWORD, (before.password, now.password)),
+        (
+            "displays-off",
+            DISPLAYS_OFF,
+            (before.displays_off, now.displays_off),
+        ),
+        ("sleep", SLEEP, (before.sleep, now.sleep)),
+    ] {
+        away(
+            &format!("away-on-battery.{name}"),
+            what,
+            times,
+            " on battery",
+        );
+    }
+    screen_saver(old, new, out);
+    sounds(old, new, out);
+    power(old, new, out);
+    pointing(old, new, out);
+    keyboard(old, new, out);
+}
+
+/// Mice, touchpads and TrackPoints.
+fn pointing(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
+    let mut said = |differs: bool, key: &str, what: &str, value: &str| {
+        if differs {
+            out.push(Said::new(key, rank::SYSTEM, what).then(": ", value.to_owned()));
+        }
+    };
+    let speed = |speed: i32| {
+        if speed == 0 {
+            "0".into()
+        } else {
+            format!("{speed:+}")
+        }
+    };
+
+    let (was, is) = (&old.mouse, &new.mouse);
+    let value = if is.left_handed {
+        "left-handed"
+    } else {
+        "right-handed"
+    };
+    said(
+        was.left_handed != is.left_handed,
+        "mouse.left-handed",
+        "Buttons of the mouse",
+        value,
+    );
+    let value = if is.one_click {
+        "one click"
+    } else {
+        "a double-click"
+    };
+    said(
+        was.one_click != is.one_click,
+        "mouse.one-click",
+        "What opens files and folders",
+        value,
+    );
+    let value = format!("within {} milliseconds", is.double_click);
+    said(
+        was.double_click != is.double_click,
+        "mouse.double-click",
+        "Double-click",
+        &value,
+    );
+    said(
+        was.speed != is.speed,
+        "mouse.speed",
+        "Speed of the mouse",
+        &speed(is.speed),
+    );
+    let value = on_or_off(is.acceleration);
+    said(
+        was.acceleration != is.acceleration,
+        "mouse.acceleration",
+        "Acceleration of the mouse",
+        value,
+    );
+    let value = if is.reverse_wheel {
+        "turned around"
+    } else {
+        "as usual"
+    };
+    said(
+        was.reverse_wheel != is.reverse_wheel,
+        "mouse.reverse-wheel",
+        "Direction of the wheel",
+        value,
+    );
+    said(
+        was.pointer_size != is.pointer_size,
+        "mouse.pointer-size",
+        "Size of the pointer",
+        &is.pointer_size.title().to_lowercase(),
+    );
+    let value = on_or_off(is.ctrl_shows_pointer);
+    said(
+        was.ctrl_shows_pointer != is.ctrl_shows_pointer,
+        "mouse.ctrl-shows-pointer",
+        "Ctrl twice shows the pointer",
+        value,
+    );
+
+    let (was, is) = (&old.touchpad, &new.touchpad);
+    said(was.on != is.on, "touchpad.on", "Touchpad", on_or_off(is.on));
+    let value = on_or_off(!is.off_with_mouse);
+    said(
+        was.off_with_mouse != is.off_with_mouse,
+        "touchpad.off-with-mouse",
+        "Touchpad while a mouse is plugged in",
+        value,
+    );
+    let value = on_or_off(!is.ignore_while_typing);
+    said(
+        was.ignore_while_typing != is.ignore_while_typing,
+        "touchpad.ignore-while-typing",
+        "Touchpad while somebody types",
+        value,
+    );
+    said(
+        was.speed != is.speed,
+        "touchpad.speed",
+        "Speed of the touchpad",
+        &speed(is.speed),
+    );
+    let value = if is.tap { "a click" } else { "nothing" };
+    said(
+        was.tap != is.tap,
+        "touchpad.tap",
+        "A tap on the touchpad",
+        value,
+    );
+    said(
+        was.right_button != is.right_button,
+        "touchpad.right-button",
+        "Right button of the touchpad",
+        is.right_button.title(),
+    );
+    let value = if is.page_follows_fingers {
+        "the page follows"
+    } else {
+        "the scroll bar follows"
+    };
+    said(
+        was.page_follows_fingers != is.page_follows_fingers,
+        "touchpad.page-follows-fingers",
+        "Two fingers on the touchpad",
+        value,
+    );
+
+    let (was, is) = (&old.trackpoint, &new.trackpoint);
+    said(
+        was.on != is.on,
+        "trackpoint.on",
+        "TrackPoint",
+        on_or_off(is.on),
+    );
+    said(
+        was.speed != is.speed,
+        "trackpoint.speed",
+        "Speed of the TrackPoint",
+        &speed(is.speed),
+    );
+    let value = match is.middle_button {
+        crate::MiddleButton::Scroll => "scrolls",
+        crate::MiddleButton::Button => "only a button",
+    };
+    said(
+        was.middle_button != is.middle_button,
+        "trackpoint.middle-button",
+        "Middle button of the TrackPoint",
+        value,
+    );
+}
+
+fn screen_saver(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
+    let (before, now) = (&old.screen_saver, &new.screen_saver);
+    let mut said = |differs: bool, key: &str, what: &str, link: &'static str, value: String| {
+        if differs {
+            let key = format!("screen-saver.{key}");
+            out.push(Said::new(key, rank::LOOK, what).then(link, value));
+        }
+    };
+    let shows = match now.shows {
+        crate::Scene::None => "none".into(),
+        scene => scene.title().into(),
+    };
+    said(
+        before.shows != now.shows,
+        "shows",
+        "Screen saver",
+        ": ",
+        shows,
+    );
+    let photos = now.photos.as_deref().map_or("none".into(), plain);
+    let what = "Photos of the screen saver";
+    said(before.photos != now.photos, "photos", what, ": ", photos);
+    let differs = before.next_photo != now.next_photo;
+    let seconds = format!("{} seconds", now.next_photo);
+    said(differs, "next-photo", "Next photo after", " ", seconds);
+    let differs = before.folders_below != now.folders_below;
+    let value = on_or_off(now.folders_below).into();
+    said(
+        differs,
+        "folders-below",
+        "Photos in the folders below",
+        ": ",
+        value,
+    );
+    let value = on_or_off(now.random).into();
+    said(
+        before.random != now.random,
+        "random",
+        "Photos in random order",
+        ": ",
+        value,
+    );
+}
+
+fn sounds(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
+    let (before, now) = (&old.sounds, &new.sounds);
+    if before.on != now.on {
+        let said = Said::new("sounds.on", rank::LOOK, "Sounds of Doma");
+        out.push(said.then(": ", on_or_off(now.on)));
+    }
+    if before.volume != now.volume {
+        let said = Said::new("sounds.volume", rank::LOOK, "Volume of Doma's sounds");
+        out.push(said.then(": ", format!("{}%", now.volume)));
+    }
+    for event in SoundEvent::ALL {
+        if before.of(event) != now.of(event) {
+            let value = match now.of(event) {
+                SoundChoice::Doma => "the one of Doma".to_owned(),
+                SoundChoice::None => "none".into(),
+                SoundChoice::File(file) => plain(file),
+            };
+            let key = format!("sounds.{}", event.name());
+            let what = format!("Sound for “{}”", event.title());
+            out.push(Said::new(key, rank::LOOK, what).then(": ", value));
+        }
+    }
+}
+
+fn power(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
+    let does = |action: PowerAction| match action {
+        PowerAction::Ask => "asks what to do".to_owned(),
+        PowerAction::Nothing => "nothing happens".into(),
+        action => action.title().to_lowercase(),
+    };
+    let plugged_in = (old.power.lid, new.power.lid);
+    let on_battery = (old.power_on_battery.lid, new.power_on_battery.lid);
+    // Whoever is asked for this has to know that it isn't all.
+    let when = match plugged_in.1 == on_battery.1 {
+        true => "",
+        false => " while plugged in",
+    };
+    for (key, what, (before, now), when) in [
+        ("power.lid", "Lid closed", plugged_in, when),
+        (
+            "power-on-battery.lid",
+            "Lid closed on battery",
+            on_battery,
+            " on battery",
+        ),
+    ] {
+        if before == now {
+            continue;
+        }
+        // A laptop that stays on in a bag gets hot. Every other choice is safe there.
+        out.push(if now == PowerAction::Nothing {
+            let no_longer = match before {
+                PowerAction::Sleep => "puts the computer to sleep",
+                PowerAction::Lock => "locks the computer",
+                PowerAction::ShutDown => "shuts the computer down",
+                PowerAction::Ask | PowerAction::Nothing => "does anything",
+            };
+            let what = format!("Closing the lid no longer {no_longer}{when}");
+            Said::new(key, rank::LID, what)
+        } else {
+            Said::new(key, rank::SYSTEM, what).then(": ", does(now))
+        });
+    }
+
+    let mut said = |differs: bool, key: &str, what: &str, value: String| {
+        if differs {
+            out.push(Said::new(key, rank::SYSTEM, what).then(": ", value));
+        }
+    };
+    let at = |percent: Percent| match percent {
+        Percent::At(percent) => format!("at {percent}%"),
+        Percent::Never => "never".into(),
+    };
+
+    let (before, now) = (&old.power, &new.power);
+    said(
+        before.mode != now.mode,
+        "power.mode",
+        "Power mode",
+        now.mode.title().into(),
+    );
+    let differs = before.power_button != now.power_button;
+    said(
+        differs,
+        "power.power-button",
+        "Power button",
+        does(now.power_button),
+    );
+    let differs = before.moon_key != now.moon_key;
+    said(
+        differs,
+        "power.moon-key",
+        "Key with the moon",
+        does(now.moon_key),
+    );
+    let differs = before.low_battery != now.low_battery;
+    said(
+        differs,
+        "power.low-battery",
+        "Warning about a low battery",
+        at(now.low_battery),
+    );
+    let differs = before.when_low != now.when_low;
+    said(differs, "power.when-low", "Battery low", does(now.when_low));
+    let differs = before.nearly_empty != now.nearly_empty;
+    let what = "Warning about a battery that is nearly empty";
+    said(differs, "power.nearly-empty", what, at(now.nearly_empty));
+    let differs = before.when_nearly_empty != now.when_nearly_empty;
+    let key = "power.when-nearly-empty";
+    said(
+        differs,
+        key,
+        "Battery nearly empty",
+        does(now.when_nearly_empty),
+    );
+    let differs = before.stop_charging_at_80 != now.stop_charging_at_80;
+    let value = on_or_off(now.stop_charging_at_80).into();
+    said(
+        differs,
+        "power.stop-charging-at-80",
+        "Stop charging at 80%",
+        value,
+    );
+
+    let (before, now) = (&old.power_on_battery, &new.power_on_battery);
+    let differs = before.mode != now.mode;
+    said(
+        differs,
+        "power-on-battery.mode",
+        "Power mode on battery",
+        now.mode.title().into(),
+    );
+    let differs = before.darker != now.darker;
+    let value = on_or_off(now.darker).into();
+    said(
+        differs,
+        "power-on-battery.darker",
+        "Darker display on battery",
+        value,
+    );
+}
+
+fn keyboard(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
+    let (before, now) = (&old.keyboard, &new.keyboard);
+    let mut add = |key: &str, what: &str, value: String| {
+        out.push(Said::new(key, rank::SYSTEM, what).then(": ", value));
+    };
+    if before.repeat_after != now.repeat_after {
+        let value = format!("{} milliseconds", now.repeat_after);
+        add("keyboard.repeat-after", "Until a held key repeats", value);
+    }
+    if before.repeats_per_second != now.repeats_per_second {
+        let value = format!("{} times a second", now.repeats_per_second);
+        add("keyboard.repeats-per-second", "A held key repeats", value);
+    }
+    if before.num_lock != now.num_lock {
+        let value = on_or_off(now.num_lock).into();
+        add("keyboard.num-lock", "Num Lock after the start", value);
+    }
+    if before.caps_lock != now.caps_lock {
+        let value = now.caps_lock.title();
+        add("keyboard.caps-lock", "Caps Lock", in_a_sentence(value));
+    }
+    if before.next_layout != now.next_layout {
+        let value = now.next_layout.title().into();
+        add("keyboard.next-layout", "Next keyboard layout", value);
+    }
+    if before.show_layout != now.show_layout {
+        let value = on_or_off(now.show_layout).into();
+        add(
+            "keyboard.show-layout",
+            "Keyboard layout in the taskbar",
+            value,
+        );
+    }
+}
+
+fn in_a_sentence(title: &str) -> String {
+    let mut letters = title.chars();
+    letters.next().map_or_else(String::new, |first| {
+        first.to_lowercase().chain(letters).collect()
+    })
+}
+
+/// The four things that happen when nobody is there.
+const PICTURE: &str = "Picture";
+const PASSWORD: &str = "Password needed";
+const DISPLAYS_OFF: &str = "Displays off";
+const SLEEP: &str = "Sleep";
+
+/// `after 1 minute`, `never`.
+fn after(minutes: Minutes) -> String {
+    match minutes {
+        Minutes::After(1) => "after 1 minute".into(),
+        Minutes::After(minutes) => format!("after {minutes} minutes"),
+        Minutes::Never => "never".into(),
+    }
 }
 
 /// What people read for one of Doma's own pictures: `Harbor`, and `plain blue` for `plain`.
@@ -697,6 +1195,13 @@ fn system(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
     }
     if before.language != now.language {
         add("system.language", "Language", language(&now.language));
+    }
+    if before.formats != now.formats {
+        let value = now
+            .formats
+            .as_deref()
+            .map_or_else(|| "as the language".into(), language);
+        add("system.formats", "Numbers, times and dates", value);
     }
     if before.keyboard != now.keyboard {
         add("system.keyboard", "Keyboard layout", plain(&now.keyboard));
@@ -1002,10 +1507,11 @@ fn wifi(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
 /// What never leaves the owner's computers, and what only they care about.
 fn owner(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
     let account = |setup: &Setup| match setup.account.clone() {
-        Some(account) => (Some(account.name), account.full_name),
-        None => (None, None),
+        Some(account) => (Some(account.name), account.full_name, account.picture),
+        None => (None, None, None),
     };
-    let ((before_name, before_full), (name, full)) = (account(old), account(new));
+    let (before_name, before_full, before_picture) = account(old);
+    let (name, full, picture) = account(new);
     if before_name != name {
         let value = name
             .as_deref()
@@ -1015,6 +1521,10 @@ fn owner(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
     if before_full != full {
         let value = full.as_deref().map_or("none".into(), plain);
         out.push(Said::new("account.full-name", rank::OWNER, "Your name").then(": ", value));
+    }
+    if before_picture != picture {
+        let value = picture.map_or("none".into(), |picture| picture.title());
+        out.push(Said::new("account.picture", rank::OWNER, "Your picture").then(": ", value));
     }
 
     if old.schema != new.schema {
@@ -1034,24 +1544,10 @@ fn owner(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
         let what = format!("Cleared files stay for {}", days(now.cleared_days));
         out.push(Said::new("storage.cleared-days", rank::OWNER, what));
     }
-    for (key, what, before, now) in [
-        (
-            "git.private",
-            "Private repository",
-            &old.git.private,
-            &new.git.private,
-        ),
-        (
-            "git.public",
-            "Public repository",
-            &old.git.public,
-            &new.git.public,
-        ),
-    ] {
-        if before != now {
-            let value = now.as_deref().map_or("none".into(), address);
-            out.push(Said::new(key, rank::OWNER, what).then(": ", value));
-        }
+    if old.git.private != new.git.private {
+        let value = new.git.private.as_deref().map_or("none".into(), address);
+        let said = Said::new("git.private", rank::OWNER, "Private repository");
+        out.push(said.then(": ", value));
     }
     if old.changes.automatic != new.changes.automatic {
         let said = Said::new(

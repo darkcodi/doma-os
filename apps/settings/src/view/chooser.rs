@@ -2,8 +2,8 @@ use super::parts;
 use crate::chooser::{Chooser, Wanted};
 use crate::folders::Folders;
 use doma_toolkit::{
-    Event, Extent, Kind, List, Part, Role, Selection, View, ViewCx, What, WindowSpec, button,
-    column, icon, label, named, row, spacer, text, tool,
+    Align, Event, Extent, Kind, List, Part, Role, Selection, View, ViewCx, What, WindowSpec,
+    button, column, icon, label, named, row, spacer, text, tool,
 };
 use std::path::PathBuf;
 
@@ -31,9 +31,21 @@ pub fn window(key: &str, title: &str, parent: &str) -> WindowSpec {
 
 /// `other` are more buttons, at the left of the usual ones.
 pub fn view(chooser: &Chooser, folders: &Folders, other: Vec<View>, cx: &ViewCx) -> View {
+    view_beside(chooser, folders, other, None, cx)
+}
+
+/// The same with something at the right of the list, such as what the selected file looks like.
+pub fn view_beside(
+    chooser: &Chooser,
+    folders: &Folders,
+    other: Vec<View>,
+    beside: Option<View>,
+    cx: &ViewCx,
+) -> View {
     let look = cx.look();
     let file = match chooser.wanted {
         Wanted::Picture => "image",
+        Wanted::Sound => "music",
         Wanted::Key => "key",
     };
     let at = chooser
@@ -65,6 +77,10 @@ pub fn view(chooser: &Chooser, folders: &Folders, other: Vec<View>, cx: &ViewCx)
                 .grow()
         }
         _ => list,
+    };
+    let list = match beside {
+        Some(beside) => row([list, beside]).gap(10.0).align(Align::Stretch).grow(),
+        None => list,
     };
     let more = chooser
         .note()

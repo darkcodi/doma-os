@@ -3,7 +3,12 @@
 //!
 //! `DOMA_PICTURES=folder cargo test -p doma-viewer --test window` writes pictures of it.
 
-use std::{fs, path::PathBuf, time::Duration};
+use std::{
+    fs,
+    path::PathBuf,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 
 use doma_toolkit::*;
 use doma_viewer::{APP, Viewer, places};
@@ -409,4 +414,42 @@ fn a_photo_is_as_sharp_as_the_window_is_large() {
     assert!(spread(&mut s) < 10);
     s.app.resize("viewer", 3840.0, 2160.0);
     assert!(spread(&mut s) > 60);
+}
+
+#[test]
+fn the_file_goes_to_the_print_window_turned_as_it_shows() {
+    use doma_printing::window::{Ask, Content};
+    let home = home();
+    let (heard, place) = (
+        Arc::new(Mutex::new(Vec::<Ask>::new())),
+        home.path().to_owned(),
+    );
+    let file = place.join("Pictures/2 lighthouse.jpg");
+    let (asks, first) = (heard.clone(), file.display().to_string());
+    let mut app = Harness::new(APP, move |mut start, cx| {
+        let asks = asks.clone();
+        let mut places = places(&place);
+        places.print = Arc::new(move |ask| {
+            asks.lock().unwrap().push(ask);
+            Ok(())
+        });
+        start.args = vec![first.clone()];
+        Viewer::with(places, start, cx)
+    });
+    app.wait();
+    app.click("viewer.print");
+    app.wait();
+    app.click("viewer.turn-left");
+    app.press("Ctrl+P");
+    app.wait();
+    app.right_click("viewer.picture");
+    let menu = app.open_menu();
+    assert!(
+        menu.iter()
+            .any(|item| item.id == "viewer.print" && !item.disabled)
+    );
+    let heard = heard.lock().unwrap();
+    let what: Vec<&Content> = heard.iter().map(|ask| &ask.what).collect();
+    assert_eq!(what, [&Content::file(&file, 0), &Content::file(&file, 3)]);
+    assert_eq!(heard[0].title, "2 lighthouse.jpg");
 }

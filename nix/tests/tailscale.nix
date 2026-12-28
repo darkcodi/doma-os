@@ -16,13 +16,12 @@ let
   # By its place in the alphabet, which the driver of NixOS counts by.
   mac = number: "52:54:00:12:01:0${toString number}";
 
-  # A profile with Tailscale and remote sign-in. `services` has other switches, or changes one of these.
+  # A profile with Tailscale. `services` has other switches, or changes one of these.
   setup =
     services: network:
     lib.recursiveUpdate (lib.importJSON ../checks/setup.json) {
       services = {
         tailscale = true;
-        remote-sign-in = true;
       }
       // services;
       inherit network;
@@ -57,6 +56,8 @@ let
       systemd.services.tailscaled = lib.mkIf config.services.tailscale.enable {
         environment.TS_DEBUG_USE_DERP_HTTP = "1";
       };
+      # Doma has no SSH server. This is one from the owner's own Nix code.
+      services.openssh.enable = true;
       # Somebody else with an account on this computer.
       users.users.bruno.isNormalUser = true;
       environment.systemPackages = [ pkgs.netcat ];

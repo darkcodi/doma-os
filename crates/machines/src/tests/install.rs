@@ -89,7 +89,7 @@ pub fn test() {
     machine().crash();
 
     start_live("Install Doma");
-    install_doma(&fact("passphrase"), OF_THE_DISK);
+    install_doma(OF_THE_DISK);
 
     subtest("Without the drive, the computer asks for the passphrase and starts from its disk");
     qemu_options(None);
@@ -97,7 +97,7 @@ pub fn test() {
     asked_for_passphrase();
     machine().screenshot("08-passphrase");
     open_the_disk(OF_THE_DISK);
-    sign_in();
+    first_sign_in();
     wallpaper_is_there();
     photo("09-signed-in");
 
@@ -109,10 +109,7 @@ pub fn test() {
     let said = amber(format!("{APPS}/bin/hello"));
     assert!(said.contains("Hello, world!"), "{said}");
     machine().succeed("systemctl is-active cups.socket");
-    assert_eq!(
-        amber("cat Documents/tips.txt Documents/private.txt"),
-        "save often\na letter only for me\n"
-    );
+    assert_eq!(amber("cat Documents/tips.txt"), "save often\n");
     let sum = amber("sha256sum .config/doma/assets/two-colors.png");
     assert_eq!(sum.split(' ').next(), Some(&*fact("colors")));
     assert_eq!(

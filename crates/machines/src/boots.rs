@@ -2,7 +2,7 @@
 //! amber, and after each start it looks into the previous roots: nothing that an earlier boot had may be missing.
 
 use crate::machine::quote;
-use crate::run::{kernel_parameters, machine, qemu_options};
+use crate::run::{kernel_parameters, log, machine, qemu_options};
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
 use doma_inside::{Entry, Look};
@@ -112,6 +112,25 @@ pub fn amber(command: impl AsRef<str>) -> String {
     machine().succeed(format!(
         "cd /home/amber && runuser -u amber -- bash -euc {command}"
     ))
+}
+
+/// The same as a shell of its owner, with the message bus of the session.
+pub fn as_owner(command: &str) -> String {
+    let environment =
+        "XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus";
+    let command = quote(command);
+    format!("runuser -u amber -- env {environment} bash -c {command}")
+}
+
+/// The result of the program behind the lock screen, and the last thing that it said.
+pub fn check_password(password: &str) -> (i32, String) {
+    let answer = quote(&serde_json::json!({"answer": password}).to_string());
+    let command = as_owner(&format!("echo {answer} | doma-check-password"));
+    let (status, said) = machine().execute(&command);
+    log(&said);
+    let lines: Vec<Value> = said.lines().map(json).collect();
+    let last = lines.last().expect("it said nothing");
+    (status, text(&last["say"]).to_owned())
 }
 
 /// Makes a folder with one of everything. The same label makes the same files.

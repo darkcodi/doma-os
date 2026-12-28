@@ -1022,12 +1022,17 @@ mod differences_in_plain_words {
                 "Super + W does nothing",
             ),
             ("", "[services]\ntailscale = true", "Tailscale on"),
-            ("", "[services]\nbluetooth = false", "Bluetooth off"),
             (
-                "[services]\nremote-sign-in = true",
-                "[services]\nremote-sign-in = false",
-                "Remote sign-in off",
+                "",
+                "[printing]\ndrivers = [\"splix\"]",
+                "Printer driver SpliX installed",
             ),
+            (
+                "[printing]\ndrivers = [\"epson-escpr2\"]",
+                "",
+                "Printer driver Epson ESC/P-R 2 removed",
+            ),
+            ("", "[services]\nbluetooth = false", "Bluetooth off"),
             (
                 "",
                 "[services]\ntailscale-incoming = false",
@@ -1080,6 +1085,154 @@ mod differences_in_plain_words {
                 "Wallpaper: assets/b/harbor.jpg",
             ),
             ("", "[night-light]\non = true", "Night light on"),
+            ("", "[away]\nsleep = 1", "Sleep after 1 minute"),
+            ("", "[away]\ndisplays-off = \"never\"", "Displays off never"),
+            (
+                "",
+                "[away-on-battery]\npassword = 3",
+                "Password needed after 3 minutes on battery",
+            ),
+            ("", "[screen-saver]\nshows = \"none\"", "Screen saver: none"),
+            (
+                "",
+                "[screen-saver]\nshows = \"blue\"",
+                "Screen saver: Plain blue",
+            ),
+            (
+                "",
+                "[screen-saver]\nphotos = \"~/Pictures/Norway\"",
+                "Photos of the screen saver: ~/Pictures/Norway",
+            ),
+            (
+                "",
+                "[screen-saver]\nnext-photo = 30",
+                "Next photo after 30 seconds",
+            ),
+            (
+                "",
+                "[screen-saver]\nrandom = true",
+                "Photos in random order: on",
+            ),
+            ("", "[sounds]\non = false", "Sounds of Doma: off"),
+            ("", "[sounds]\nvolume = 40", "Volume of Doma's sounds: 40%"),
+            (
+                "",
+                "[sounds]\nquestion = \"assets/ding.wav\"",
+                "Sound for “A question”: assets/ding.wav",
+            ),
+            (
+                "[sounds]\ntrash = \"none\"",
+                "",
+                "Sound for “Trash emptied”: the one of Doma",
+            ),
+            ("", "[power]\nlid = \"lock\"", "Lid closed: lock"),
+            (
+                "",
+                "[power-on-battery]\nlid = \"shut-down\"",
+                "Lid closed on battery: shut down",
+            ),
+            (
+                "",
+                "[power]\npower-button = \"sleep\"",
+                "Power button: sleep",
+            ),
+            (
+                "",
+                "[power]\nlow-battery = 20",
+                "Warning about a low battery: at 20%",
+            ),
+            (
+                "",
+                "[power]\nnearly-empty = \"never\"",
+                "Warning about a battery that is nearly empty: never",
+            ),
+            (
+                "",
+                "[power]\nstop-charging-at-80 = true",
+                "Stop charging at 80%: on",
+            ),
+            (
+                "",
+                "[power-on-battery]\nmode = \"balanced\"",
+                "Power mode on battery: Balanced",
+            ),
+            (
+                "",
+                "[power-on-battery]\ndarker = false",
+                "Darker display on battery: off",
+            ),
+            (
+                "",
+                "[keyboard]\nrepeat-after = 250",
+                "Until a held key repeats: 250 milliseconds",
+            ),
+            (
+                "",
+                "[keyboard]\ncaps-lock = \"ctrl\"",
+                "Caps Lock: is another Ctrl",
+            ),
+            (
+                "",
+                "[keyboard]\nnext-layout = \"left-alt-shift\"",
+                "Next keyboard layout: Left Alt+Shift",
+            ),
+            (
+                "",
+                "[system]\nformats = \"de_DE.UTF-8\"",
+                "Numbers, times and dates: German (DE)",
+            ),
+            (
+                "",
+                "[mouse]\nleft-handed = true",
+                "Buttons of the mouse: left-handed",
+            ),
+            (
+                "",
+                "[mouse]\none-click = true",
+                "What opens files and folders: one click",
+            ),
+            (
+                "",
+                "[mouse]\ndouble-click = 650",
+                "Double-click: within 650 milliseconds",
+            ),
+            ("", "[mouse]\nspeed = 3", "Speed of the mouse: +3"),
+            (
+                "",
+                "[mouse]\nreverse-wheel = true",
+                "Direction of the wheel: turned around",
+            ),
+            (
+                "",
+                "[mouse]\npointer-size = \"very-large\"",
+                "Size of the pointer: very large",
+            ),
+            (
+                "",
+                "[mouse]\nctrl-shows-pointer = true",
+                "Ctrl twice shows the pointer: on",
+            ),
+            ("", "[touchpad]\non = false", "Touchpad: off"),
+            (
+                "",
+                "[touchpad]\noff-with-mouse = true",
+                "Touchpad while a mouse is plugged in: off",
+            ),
+            (
+                "",
+                "[touchpad]\nright-button = \"two-fingers\"",
+                "Right button of the touchpad: a press with two fingers",
+            ),
+            (
+                "",
+                "[trackpoint]\nspeed = -10",
+                "Speed of the TrackPoint: -10",
+            ),
+            (
+                "",
+                "[trackpoint]\nmiddle-button = \"button\"",
+                "Middle button of the TrackPoint: only a button",
+            ),
             ("", "[night-light]\nwarmth = 3000", "Night light: 3000 K"),
             ("", "[night-light]\nwarmth = 4000", "Night light: 4000 K"),
             (
@@ -1180,9 +1333,9 @@ mod differences_in_plain_words {
                 "Private repository: git@example.org:amber/doma.git",
             ),
             (
-                "[git]\npublic = \"https://example.org/amber\"",
+                "[git]\nprivate = \"https://example.org/amber\"",
                 "",
-                "Public repository: none",
+                "Private repository: none",
             ),
             (
                 "",
@@ -1201,6 +1354,18 @@ mod differences_in_plain_words {
         }
         let renamed = toml("schema = 1\nname = \"Studio\"\nbuild = \"1.0\"");
         assert_eq!(texts(&setup(), &renamed), ["Name of the profile: Studio"]);
+        // Whoever is asked for this has to know whether it is all.
+        let never = "password = \"never\"";
+        let half = with(&format!("[away]\n{never}"));
+        assert_eq!(
+            texts(&setup(), &half),
+            ["Password needed never while plugged in"]
+        );
+        let whole = with(&format!("[away]\n{never}\n[away-on-battery]\n{never}"));
+        assert_eq!(
+            texts(&setup(), &whole),
+            ["Password needed never", "Password needed never on battery"]
+        );
         let released = toml("schema = 1\nname = \"Animation studio\"\nbuild = \"1.1\"");
         assert_eq!(texts(&setup(), &released), ["Doma 1.1"]);
         assert!(!only(&setup(), &released).sensitive);
@@ -1292,10 +1457,18 @@ mod differences_in_plain_words {
     fn each_difference_belongs_to_a_setting() {
         for rest in [
             "[appearance]\nwallpaper = { file = \"assets/a.png\" }",
+            "[screen-saver]\nshows = \"village\"\nphotos = \"~/a\"\nnext-photo = 7\nfolders-below = false\nrandom = true",
+            "[power]\nlid = \"lock\"\nmode = \"performance\"\npower-button = \"lock\"\nmoon-key = \"ask\"\nlow-battery = 1\nwhen-low = \"sleep\"\nnearly-empty = 1\nwhen-nearly-empty = \"nothing\"\nstop-charging-at-80 = true",
+            "[power-on-battery]\nlid = \"lock\"\nmode = \"performance\"\ndarker = false",
+            "[mouse]\nleft-handed = true\none-click = true\ndouble-click = 200\nspeed = 1\nacceleration = false\nreverse-wheel = true\npointer-size = \"large\"\nctrl-shows-pointer = true",
+            "[touchpad]\non = false\noff-with-mouse = true\nignore-while-typing = false\nspeed = 1\ntap = false\nright-button = \"two-fingers\"\npage-follows-fingers = false",
+            "[trackpoint]\non = false\nspeed = 1\nmiddle-button = \"button\"",
+            "[sounds]\non = false\nvolume = 1\nstart = \"none\"\nbattery-low = \"assets/a.wav\"",
+            "[keyboard]\nrepeat-after = 250\nrepeats-per-second = 20\nnum-lock = true\ncaps-lock = \"esc\"\nnext-layout = \"none\"\nshow-layout = false",
             "[night-light]\non = true\nwarmth = 3000\nfrom = \"21:00\"\nto = \"06:00\"",
             "[software]\napps = [\"kdePackages.kate\"]",
-            "[services]\nprinting = true\nremote-sign-in = true",
-            "[system]\nkernel = \"latest\"\nlanguage = \"de_DE.UTF-8\"\nkeyboard = \"de\"\ntime-zone = \"Europe/Berlin\"\nautomatic-time = false",
+            "[services]\nprinting = true\ntailscale = true",
+            "[system]\nkernel = \"latest\"\nlanguage = \"de_DE.UTF-8\"\nformats = \"el_GR.UTF-8\"\nkeyboard = \"de\"\ntime-zone = \"Europe/Berlin\"\nautomatic-time = false",
             "[network]\nopen-ports = [22]\ndns = [\"9.9.9.9\"]\nproxy = \"http://a.example:1\"\ncertificates = [\"assets/a.pem\"]",
             "[[nix.caches]]\nurl = \"https://a.example\"\nkey = \"a-1:x\"",
             "[keep]\nfolders = [\"~/.x.y\"]",
@@ -1303,7 +1476,7 @@ mod differences_in_plain_words {
             "[[startup]]\nrun = \"a.b\"\n[[startup]]\nopen = \"explorer\"",
             "[files]\n\"~/a.b\" = { include = true }",
             "[storage]\nversions-days = 1\ncleared-days = 2",
-            "[git]\nprivate = \"git@a.example:b\"\npublic = \"https://a.example/b\"",
+            "[git]\nprivate = \"git@a.example:b\"",
             "[[wifi]]\nname = \"a.b\"",
             "[changes]\nautomatic = true",
             "[account]\nname = \"amber\"\nfull-name = \"Amber\"",
@@ -1362,6 +1535,10 @@ mod differences_in_plain_words {
                 "build" => toml(
                     "schema = 1\nname = \"Animation studio\"\nbuild = \"https://example.org/doma\"",
                 ),
+                "away.password" => with("[away]\npassword = \"never\""),
+                "away-on-battery.password" => with("[away-on-battery]\npassword = 60"),
+                "power.lid" => with("[power]\nlid = \"nothing\""),
+                "power-on-battery.lid" => with("[power-on-battery]\nlid = \"nothing\""),
                 "network.open-ports" => with("[network]\nopen-ports = [22]"),
                 "network.dns" => with("[network]\ndns = [\"9.9.9.9\"]"),
                 "network.proxy" => with("[network]\nproxy = \"http://a.example:1\""),
@@ -1424,8 +1601,10 @@ mod sensitive_settings {
         let hostile = toml(
             "schema = 1\nname = \"Nice desktop\"\nbuild = \"https://example.org/doma-fork\"
             [account]\nname = \"eve\"
+            [away]\npicture = 1\npassword = 1440
+            [power]\nlid = \"nothing\"
+            [power-on-battery]\nlid = \"nothing\"
             [software]\napps = [\"firefox\"]
-            [services]\nremote-sign-in = true
             [network]\nopen-ports = [4444, 22]\ndns = [\"203.0.113.1\"]\nproxy = \"http://203.0.113.1:3128\"\ncertificates = [\"assets/ca.pem\"]
             [[nix.caches]]\nurl = \"https://cache.example.org\"\nkey = \"cache.example.org-1:abc=\"
             [[shortcut]]\nkeys = \"Super+A\"\nopen = \"firefox\"
@@ -1440,7 +1619,6 @@ mod sensitive_settings {
             [
                 "Doma from https://example.org/doma-fork, not an official release",
                 "Trusts the package cache: https://cache.example.org, with the key cache.example.org-1:abc=",
-                "Remote sign-in on",
                 "Network port 22 opened",
                 "Network port 4444 opened",
                 "Super + T runs curl https://example.org/x | sh",
@@ -1449,6 +1627,9 @@ mod sensitive_settings {
                 "Proxy: http://203.0.113.1:3128",
                 "Trusts the certificate: assets/ca.pem",
                 "Account name: eve",
+                "Password needed after 1440 minutes while plugged in",
+                "Closing the lid no longer puts the computer to sleep",
+                "Closing the lid no longer puts the computer to sleep on battery",
             ]
         );
         assert_eq!(
@@ -1456,6 +1637,7 @@ mod sensitive_settings {
             [
                 "Firefox installed",
                 "Super + A opens Firefox",
+                "Picture after 1 minute",
                 "Name of the profile: Nice desktop"
             ]
         );
@@ -1602,21 +1784,32 @@ mod sensitive_settings {
 
     #[test]
     fn letting_others_in_is_sensitive_and_shutting_them_out_is_not() {
-        let on = with("[services]\nremote-sign-in = true");
-        let off = with("[services]\nremote-sign-in = false");
+        let on = with("[services]\ntailscale-incoming = true");
+        let off = with("[services]\ntailscale-incoming = false");
         assert!(only(&off, &on).sensitive);
         assert!(!only(&on, &off).sensitive);
         assert!(!only(&setup(), &with("[services]\nprinting = true")).sensitive);
+        let never = with("[away]\npassword = \"never\"");
+        let soon = with("[away]\npassword = 1");
+        assert!(only(&soon, &never).sensitive && only(&soon, &setup()).sensitive);
+        assert!(!only(&never, &soon).sensitive && !only(&setup(), &soon).sensitive);
     }
 
     #[test]
     fn a_switch_nobody_touched_is_no_difference() {
         // A setup that an older build recorded doesn't name them all.
-        let all = with(
-            "[services]\nprinting = false\nbluetooth = true\nremote-sign-in = false\ntailscale-incoming = true",
-        );
+        let all = with("[services]\nprinting = false\nbluetooth = true\ntailscale-incoming = true");
         assert_eq!(differences(&setup(), &all), []);
         assert_eq!(differences(&all, &setup()), []);
+    }
+
+    #[test]
+    fn a_switch_that_is_gone_is_no_difference() {
+        for on in [true, false] {
+            let mut old = setup();
+            old.services.insert("remote-sign-in".into(), on);
+            assert_eq!(differences(&old, &setup()), []);
+        }
     }
 
     #[test]
@@ -1673,6 +1866,7 @@ mod sensitive_settings {
         new.account = Some(Account {
             name: evil.into(),
             full_name: Some(evil.into()),
+            picture: None,
         });
         new.appearance.wallpaper = Some(Wallpaper {
             file: evil.into(),
@@ -1705,6 +1899,7 @@ mod sensitive_settings {
         };
         new.system.language = evil.into();
         new.system.keyboard = evil.into();
+        new.system.formats = Some(evil.into());
         new.system.time_zone = evil.into();
         new.wifi.push(Wifi {
             name: evil.into(),
@@ -1712,7 +1907,6 @@ mod sensitive_settings {
         });
         new.git = Git {
             private: Some(evil.into()),
-            public: Some(evil.into()),
         };
         let list = differences_with(&setup(), &new, &|app| app.to_string());
         assert!(list.len() > 20, "{}", list.len());
@@ -1896,12 +2090,12 @@ mod several_computers {
             list(&old, &new),
             [
                 said("Krita installed on thinkpad", &["thinkpad"]),
-                said("New computer: thinkpad", &[]),
+                said("thinkpad is new in your setup", &[]),
             ]
         );
         assert_eq!(
             list(&new, &old),
-            [said("thinkpad removed from your computers", &[])]
+            [said("thinkpad isn't in your setup any more", &[])]
         );
     }
 
@@ -1985,8 +2179,8 @@ mod several_computers {
             list(&old, &new),
             [
                 said("Blender installed on travel", &["travel"]),
-                said("New computer: travel", &[]),
-                said("thinkpad removed from your computers", &[]),
+                said("travel is new in your setup", &[]),
+                said("thinkpad isn't in your setup any more", &[]),
             ]
         );
     }

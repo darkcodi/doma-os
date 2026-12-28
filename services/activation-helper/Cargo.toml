@@ -25,6 +25,7 @@ clap.workspace = true
 doma-bus.workspace = true
 doma-profile.workspace = true
 doma-snapshot.workspace = true
+doma-units.workspace = true
 futures-util = { version = "0.3", default-features = false }
 hex.workspace = true
 jiff.workspace = true
@@ -40,5 +41,6 @@ doma-log.workspace = true
 zbus.workspace = true
 
 [dev-dependencies]
+doma-units = { workspace = true, features = ["fake"] }
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }

@@ -3,11 +3,12 @@
 use super::apps::{App, Icon};
 use super::menu::Kind;
 use super::programs::Group;
+use super::project::Together;
 use super::tray::{
     Device, Exit, Internet, ItemEntry, Link, Output, Peer, Picture, Use, Wifi, Wireless,
 };
 use super::*;
-use doma_bus::types::{MissedButton, Reach, Version};
+use doma_bus::types::{MissedButton, Reach, StaysAwake, Version};
 
 fn now() -> ZonedDateTime {
     "2026-12-24T14:05:00+01:00[Europe/Berlin]".parse().unwrap()
@@ -88,6 +89,18 @@ fn bar() -> Taskbar {
                     chosen: false,
                 },
             ],
+            inputs: vec![
+                Output {
+                    id: "3".into(),
+                    name: "Built-in microphone".into(),
+                    chosen: true,
+                },
+                Output {
+                    id: "4".into(),
+                    name: "Headset".into(),
+                    chosen: false,
+                },
+            ],
         })),
     ] {
         assert!(bar.hear(news).is_empty());
@@ -124,7 +137,9 @@ fn lines(entries: &[Entry]) -> Vec<String> {
         .iter()
         .map(|entry| match &entry.kind {
             Kind::Separator => "-".into(),
-            Kind::Check(true) | Kind::Radio(true) => format!("[x] {}", entry.text),
+            Kind::Check(true) | Kind::Radio(true) | Kind::Layout(true) => {
+                format!("[x] {}", entry.text)
+            }
             Kind::Slider(value, _) => format!("{} {value}", entry.text),
             Kind::Note | Kind::Heading => format!("({})", entry.text),
             _ if entry.enabled => entry.text.clone(),
@@ -175,8 +190,9 @@ fn the_menu_is_that_of_the_mock() {
             "Notepad",
             "Paint",
             "Picture Viewer",
+            "Printers",
             "Search",
-            "Share",
+            "Services",
             "Software",
             "System Properties",
             "Task Manager",
@@ -191,7 +207,6 @@ fn the_menu_is_that_of_the_mock() {
     for id in [
         "menu.software",
         "menu.firefox",
-        "menu.system.share",
         "menu.system.explorer",
         "menu.about",
         "menu.lock",
@@ -302,7 +317,7 @@ fn a_button_has_the_menu_of_its_window() {
 #[test]
 fn wifi_is_off_at_once_and_comes_back_if_it_is_refused() {
     let mut bar = bar();
-    let on = |bar: &Taskbar| bar.signs()[0].on;
+    let on = |bar: &Taskbar| sign(bar, "tray.wifi").unwrap().on;
     let (ticket, order) = one(bar.choose(&Menu::Wifi, "tray.wifi.on"));
     assert_eq!(order, Order::System(Wish::Wifi(false)));
     assert!(!on(&bar), "before anyone has answered");
@@ -329,7 +344,10 @@ fn a_change_stays_when_its_answer_comes_before_the_news() {
     let mut bar = bar();
     let (ticket, _) = one(bar.act(Act::Wish(Wish::Wifi(false))));
     bar.hear(News::Answer(ticket, Ok(Reply::Done)));
-    assert!(!bar.signs()[0].on, "nothing flickers back");
+    assert!(
+        !sign(&bar, "tray.wifi").unwrap().on,
+        "nothing flickers back"
+    );
 }
 
 #[test]
@@ -363,10 +381,11 @@ fn a_network_is_joined_or_asks_for_its_password_in_settings() {
     );
     let (ticket, order) = one(bar.choose(&Menu::Wifi, "tray.wifi.network.Harbor Cafe"));
     assert_eq!(order, Order::System(Wish::Join("net/Harbor Cafe".into())));
-    assert_eq!(bar.signs()[0].value, "Connecting to Harbor Cafe");
+    let wifi = |bar: &Taskbar| sign(bar, "tray.wifi").unwrap().value;
+    assert_eq!(wifi(&bar), "Connecting to Harbor Cafe");
     assert_eq!(lines(&bar.menu(&Menu::Wifi))[2], "Harbor Cafe (connecting)");
     let (_, order) = one(bar.hear(News::Answer(ticket, no("Wrong password."))));
-    assert_eq!(bar.signs()[0].value, "Atelier");
+    assert_eq!(wifi(&bar), "Atelier");
     assert_eq!(
         order,
         Order::Tell {
@@ -518,7 +537,8 @@ fn menus_of_things_that_are_gone_say_so() {
         bar.hear(news);
     }
     let signs: Vec<&str> = bar.signs().iter().map(|sign| sign.id).collect();
-    assert_eq!(signs, ["taskbar.changes"], "it says that nothing is known");
+    // The cup is always there, and the page says that nothing is known.
+    assert_eq!(signs, ["taskbar.changes", "tray.awake"]);
     assert_eq!(bar.changes(), Changes::Unavailable);
     assert_eq!(lines(&bar.menu(&Menu::Volume)), ["(Sound isn't running.)"]);
     assert_eq!(
@@ -676,16 +696,47 @@ fn the_sound_menu_is_that_of_the_mock() {
             "Mute",
             "-",
             "[x] Studio speaker",
-            "Built-in sound"
+            "Built-in sound",
+            "-",
+            "(Microphone)",
+            "[x] Built-in microphone",
+            "Headset",
+            "-",
+            "Volume Control…",
+            "Sounds and Multimedia…",
         ]
     );
     let (_, order) = one(bar.choose(&Menu::Volume, "tray.volume.output.Built-in sound"));
     assert_eq!(order, Order::System(Wish::Output("2".into())));
     assert_eq!(
-        lines(&bar.menu(&Menu::Volume))[3..],
+        lines(&bar.menu(&Menu::Volume))[3..5],
         ["[x] Built-in sound", "Studio speaker"],
         "the one in use comes first"
     );
+    let (_, order) = one(bar.choose(&Menu::Volume, "tray.volume.input.Headset"));
+    assert_eq!(order, Order::System(Wish::Input("4".into())));
+    assert_eq!(
+        lines(&bar.menu(&Menu::Volume))[7..9],
+        ["[x] Headset", "Built-in microphone"]
+    );
+    // Two of the same kind have the same name.
+    let mut sound = bar.system.sound.clone().unwrap();
+    let twin = Output {
+        id: "5".into(),
+        ..sound.inputs[1].clone()
+    };
+    sound.inputs.push(Output {
+        chosen: false,
+        ..twin
+    });
+    bar.hear(News::Sound(Some(sound.clone())));
+    let (_, order) = one(bar.choose(&Menu::Volume, "tray.volume.input.Headset.2"));
+    assert_eq!(order, Order::System(Wish::Input("5".into())));
+    // Without a microphone, there is nothing about one.
+    sound.inputs.clear();
+    bar.hear(News::Sound(Some(sound)));
+    let menu = lines(&bar.menu(&Menu::Volume)).join("\n");
+    assert!(!menu.contains("icrophone"), "{menu}");
 }
 
 #[test]
@@ -730,6 +781,12 @@ fn night_light_is_a_change_of_the_profile() {
     assert_eq!(
         lines(&bar.menu(&Menu::Night)),
         ["Off", "[x] Warm", "Warmer", "-", "Display settings…"]
+    );
+    // Its hours are on that tab of Display Properties.
+    let (_, order) = one(bar.choose(&Menu::Night, "tray.night-light.settings"));
+    assert!(
+        format!("{order:?}").contains("doma:settings/display/night-light"),
+        "{order:?}"
     );
     let (ticket, order) = one(bar.choose(&Menu::Night, "tray.night-light.off"));
     let Order::Apply(changes) = order else {
@@ -1342,9 +1399,10 @@ fn more_apps_than_fit_are_in_menus_of_their_own() {
     let count = |bar: &Taskbar| programs(&bar.menu(&Menu::Start)).len();
     // Above them are the two folders with Doma's own.
     bar.hear(News::Apps(Catalog::new((0..30).map(app).collect())));
-    bar.hear(News::Desktop(Area::new(0.0, 0.0, 1440.0, 900.0)));
+    let shows = |height| News::Displays(Area::new(0.0, 0.0, 1440.0, height), Together::default());
+    bar.hear(shows(900.0));
     assert_eq!(count(&bar), 2 + 30);
-    bar.hear(News::Desktop(Area::new(0.0, 0.0, 1280.0, 600.0)));
+    bar.hear(shows(600.0));
     assert_eq!(count(&bar), 2 + 2);
     let parts = |folder: &Entry| -> Vec<(String, usize)> {
         let parts = folder.children.iter();
@@ -1619,4 +1677,388 @@ fn the_empty_taskbar_has_a_menu() {
         ids,
         ["menu.tasks", "menu.show-desktop", "taskbar.clock.adjust"]
     );
+}
+
+#[test]
+fn the_cup_keeps_the_computer_awake_for_a_time_or_until_somebody_turns_it_off() {
+    let mut bar = bar();
+    let hint = |bar: &Taskbar| sign(bar, "tray.awake").unwrap().hint;
+    let menu = bar.menu_of("tray.awake").unwrap();
+    let marked = |bar: &Taskbar| {
+        let lines = lines(&bar.menu(&menu)).into_iter();
+        Vec::from_iter(lines.filter(|line| line.starts_with("[x]")))
+    };
+    assert!(!sign(&bar, "tray.awake").unwrap().on);
+    assert_eq!(hint(&bar), "Stay awake");
+    assert_eq!(
+        lines(&bar.menu(&menu)),
+        [
+            "(Stay awake)",
+            "Until I turn it off",
+            "15 minutes",
+            "1 hour",
+            "4 hours",
+            "1 day",
+            "-",
+            "Allow sleep (off)",
+            "-",
+            "Power Options…"
+        ]
+    );
+    // From one to the next, each from now on.
+    let mut last = None;
+    for (minutes, name, end) in [
+        (15, "15 minutes", Some("until 14:20")),
+        (60, "1 hour", Some("until 15:05")),
+        (4 * 60, "4 hours", Some("until 18:05")),
+        (24 * 60, "1 day", Some("until tomorrow, 14:05")),
+        (0, "Until I turn it off", None),
+    ] {
+        let (ticket, order) = one(bar.choose(&menu, &format!("tray.awake.{minutes}")));
+        let awake = StaysAwake::since(now().timestamp().as_second(), minutes);
+        assert_eq!(order, Order::System(Wish::StayAwake(Some(awake))));
+        assert_eq!(marked(&bar), [format!("[x] {name}")]);
+        let (says, sleep) = match end {
+            Some(end) => (
+                format!("Staying awake {end}"),
+                format!("Allow sleep (awake {end})"),
+            ),
+            None => ("Staying awake".into(), "Allow sleep".into()),
+        };
+        assert_eq!(hint(&bar), says);
+        assert!(lines(&bar.menu(&menu)).contains(&sleep), "{sleep}");
+        last = Some((ticket, awake));
+    }
+    // This one has no lid.
+    assert!(Entry::find(&bar.menu(&menu), "tray.awake.closed-lid").is_none());
+    // It was refused, so what the session manager says counts again.
+    let (ticket, awake) = last.unwrap();
+    bar.hear(News::Answer(ticket, no("Nobody answers.")));
+    assert_ne!(hint(&bar), "Staying awake");
+    bar.hear(News::Power(PowerNow {
+        awake: Some(awake),
+        ..PowerNow::default()
+    }));
+    assert_eq!(hint(&bar), "Staying awake");
+    let (_, order) = one(bar.choose(&menu, "tray.awake.off"));
+    assert_eq!(order, Order::System(Wish::StayAwake(None)));
+    assert_eq!(hint(&bar), "Stay awake");
+}
+
+#[test]
+fn a_time_awake_that_was_chosen_again_begins_anew_and_midnight_changes_its_words() {
+    let mut bar = bar();
+    let at = |text: &str| text.parse::<ZonedDateTime>().unwrap();
+    let hint = |bar: &Taskbar| sign(bar, "tray.awake").unwrap().hint;
+    bar.hear(News::Time(at("2026-12-24T23:30:00+01:00[Europe/Berlin]")));
+    bar.choose(&Menu::Awake, "tray.awake.60");
+    assert_eq!(hint(&bar), "Staying awake until tomorrow, 00:30");
+    bar.hear(News::Time(at("2026-12-25T00:00:00+01:00[Europe/Berlin]")));
+    assert_eq!(hint(&bar), "Staying awake until 00:30");
+    bar.choose(&Menu::Awake, "tray.awake.60");
+    assert_eq!(hint(&bar), "Staying awake until 01:00");
+}
+
+#[test]
+fn a_laptop_stays_awake_even_with_the_lid_closed_if_somebody_wants_that() {
+    let mut bar = bar();
+    bar.hear(News::HasLid(true));
+    let hint = |bar: &Taskbar| sign(bar, "tray.awake").unwrap().hint;
+    let after = |bar: &Taskbar| lines(&bar.menu(&Menu::Awake))[6..9].to_vec();
+    assert_eq!(after(&bar), ["-", "Even with the lid closed", "-"]);
+
+    // Alone, it is the way in, and the time comes after it.
+    let tick = |bar: &mut Taskbar| one(bar.choose(&Menu::Awake, "tray.awake.closed-lid"));
+    let (ticket, order) = tick(&mut bar);
+    assert_eq!(order, Order::System(Wish::ClosedLid(true)));
+    assert_eq!(hint(&bar), "Staying awake, even with the lid closed");
+    assert_eq!(after(&bar), ["-", "[x] Even with the lid closed", "-"]);
+    let (_, order) = one(bar.hear(News::Answer(ticket, no("Nobody answers."))));
+    let Order::Tell { title, .. } = order else {
+        panic!("{order:?}");
+    };
+    assert_eq!(title, "Stay awake couldn't be changed");
+    assert_eq!(hint(&bar), "Stay awake");
+
+    tick(&mut bar);
+    bar.choose(&Menu::Awake, "tray.awake.60");
+    let says = "Staying awake until 15:05, even with the lid closed";
+    assert_eq!(hint(&bar), says);
+    let menu = lines(&bar.menu(&Menu::Awake));
+    assert!(menu.contains(&"[x] 1 hour".into()), "{menu:?}");
+    assert!(menu.contains(&"Allow sleep (awake until 15:05)".into()));
+    let (_, order) = tick(&mut bar);
+    assert_eq!(order, Order::System(Wish::ClosedLid(false)));
+    assert_eq!(hint(&bar), "Staying awake until 15:05");
+
+    // The end takes it away.
+    tick(&mut bar);
+    bar.choose(&Menu::Awake, "tray.awake.off");
+    bar.choose(&Menu::Awake, "tray.awake.0");
+    assert_eq!(hint(&bar), "Staying awake");
+}
+
+#[test]
+fn a_printer_has_a_sign_only_while_something_waits_for_it() {
+    use doma_printing::Act as Do;
+    let mut bar = bar();
+    assert_eq!(sign(&bar, "tray.printer"), None);
+    let printing = Printing {
+        id: "hp".into(),
+        name: "HP LaserJet Pro M404".into(),
+        document: 7,
+        line: "“Shot list.pdf”, page 2 of 5".into(),
+        does: "Printing page 2 of 5".into(),
+        needs_somebody: false,
+        paused: false,
+    };
+    bar.hear(News::Printing(Some(printing.clone())));
+    let shown = sign(&bar, "tray.printer").unwrap();
+    assert_eq!(shown.hint, "HP LaserJet Pro M404: printing page 2 of 5");
+    assert_eq!(shown.badge, None);
+    assert_eq!(
+        lines(&bar.menu(&Menu::Printer)),
+        [
+            "HP LaserJet Pro M404",
+            "“Shot list.pdf”, page 2 of 5",
+            "-",
+            "Cancel this document",
+            "Pause printing",
+            "-",
+            "Open Printers",
+        ]
+    );
+    let choose = |bar: &mut Taskbar, id: &str| one(bar.choose(&Menu::Printer, id)).1;
+    assert_eq!(
+        choose(&mut bar, "tray.printer.cancel"),
+        Order::System(Wish::Print(Do::Cancel(7)))
+    );
+    assert_eq!(
+        choose(&mut bar, "tray.printer.queue"),
+        Order::Open {
+            app: "printers".into(),
+            files: vec!["doma:printers/queue/hp".into()],
+        }
+    );
+    bar.hear(News::Printing(Some(Printing {
+        does: "Has no paper".into(),
+        needs_somebody: true,
+        ..printing
+    })));
+    let shown = sign(&bar, "tray.printer").unwrap();
+    assert_eq!(shown.badge, Some("badge-warning"));
+    assert_eq!(shown.value, "has no paper");
+    bar.hear(News::Printing(None));
+    assert_eq!(sign(&bar, "tray.printer"), None);
+}
+
+#[test]
+fn the_keyboard_layout_shows_if_there_is_more_than_one() {
+    let mut bar = bar();
+    let sign = |bar: &Taskbar| {
+        let signs = bar.signs();
+        let sign = signs.iter().find(|sign| sign.id == "tray.layout");
+        sign.map(|sign| sign.hint.clone())
+    };
+    let names = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect();
+    bar.hear(News::Layouts(names(&["English (US)"]), 0));
+    assert_eq!(sign(&bar), None);
+    let all = ["English (US)", "German", "Greek"];
+    bar.hear(News::Layouts(names(&all), 1));
+    assert_eq!(sign(&bar).as_deref(), Some("Keyboard layout: German"));
+    assert_eq!(
+        bar.signs()[0].id,
+        "tray.layout",
+        "the first one, where nothing moves it"
+    );
+    let mut now = vec!["English (US)", "[x] German", "Greek", "-"];
+    let more = ["(Super+Space changes over)", "-", "Keyboard…"];
+    assert_eq!(
+        lines(&bar.menu(&Menu::Layout)),
+        [now.as_slice(), &more].concat()
+    );
+    let (_, order) = one(bar.choose(&Menu::Layout, "tray.layout.3"));
+    assert_eq!(order, Order::Layout(2));
+    // Without keys for it, nothing is said about them.
+    let mut keys = doma_profile::Keyboard::default();
+    let own: doma_profile::Shortcut =
+        serde_json::from_value(json!({"keys": "Super+space", "open": "blender"})).unwrap();
+    bar.hear(News::LayoutKeys(Keys::of(&keys, &[own])));
+    now.push("Keyboard…");
+    assert_eq!(lines(&bar.menu(&Menu::Layout)), now);
+    keys.next_layout = doma_profile::NextLayout::CapsLock;
+    keys.show_layout = false;
+    let keys = Keys::of(&keys, &[]);
+    assert_eq!(keys.next, Some("Caps Lock"));
+    bar.hear(News::LayoutKeys(keys));
+    assert_eq!(sign(&bar), None);
+}
+
+/// These displays are plugged in, and a computer without a panel has numbers in place of the laptop.
+fn plugged(bar: &mut Taskbar, names: &[&str], show: Projection, trial: Option<u32>) -> Vec<Order> {
+    let screens: Vec<doma_desktop::Screen> = names
+        .iter()
+        .map(|name| doma_desktop::Screen {
+            name: (*name).into(),
+            built_in: name.starts_with("eDP"),
+            ..Default::default()
+        })
+        .collect();
+    let together = Together {
+        several: doma_desktop::several::Several::of(&screens, Some(show)),
+        trial,
+        ..Together::default()
+    };
+    orders(bar.hear(News::Displays(Area::new(0.0, 0.0, 1280.0, 720.0), together)))
+}
+
+fn orders(sent: Vec<Sent>) -> Vec<Order> {
+    sent.into_iter().map(|sent| sent.order).collect()
+}
+
+/// What the profile gets.
+fn written(displays: &[&str], show: Projection) -> Order {
+    Order::Apply(vec![Change::SetProjection {
+        computer: "desktop".into(),
+        displays: displays.iter().map(|name| (*name).into()).collect(),
+        show,
+    }])
+}
+
+fn projecting() -> Taskbar {
+    let mut bar = bar();
+    bar.hear(News::Status(Box::new(Status {
+        computer: Some("desktop".into()),
+        ..Status::default()
+    })));
+    bar
+}
+
+const PRESS: News = News::Key(Key::Project(true));
+
+#[test]
+fn letting_go_takes_what_the_key_has_come_to() {
+    let mut bar = projecting();
+    let both = ["eDP-1", "Beam"];
+    plugged(&mut bar, &both, Projection::Extend, None);
+    let chosen = |bar: &Taskbar| bar.choosing().map(|choosing| choosing.chosen);
+    // Let go at once: nothing changes, and the list stays.
+    assert!(bar.hear(PRESS).is_empty());
+    assert!(bar.project_held(false).is_empty());
+    assert_eq!(chosen(&bar), Some(Projection::Extend));
+    // The key of a laptop that sends the same goes on with each press, and takes nothing.
+    for next in [Projection::OnlySecond, Projection::OnlyFirst] {
+        bar.project_held(true);
+        bar.hear(PRESS);
+        assert!(bar.project_held(false).is_empty());
+        assert_eq!(chosen(&bar), Some(next));
+    }
+    // While `Super` stays down, more presses go around to Duplicate, which nobody has to confirm.
+    bar.project_held(true);
+    for _ in 0..5 {
+        assert!(bar.hear(PRESS).is_empty());
+    }
+    let sent = orders(bar.project_held(false));
+    let wanted = [
+        Order::Project(Projection::Duplicate, None),
+        written(&both, Projection::Duplicate),
+    ];
+    assert_eq!((sent, chosen(&bar)), (wanted.into(), None));
+    // The key with the projector can't be held, so nothing is taken by itself, also if it comes before the list has heard that
+    // `Super` was let go.
+    let projector = || News::Key(Key::named("project-stays").unwrap());
+    for first in [PRESS, projector()] {
+        bar.hear(first);
+        bar.hear(projector());
+        assert!(bar.project_held(false).is_empty() && bar.choosing().is_some());
+        bar.project_nothing();
+        assert_eq!(bar.choosing(), None);
+    }
+}
+
+#[test]
+fn what_shows_is_written_as_soon_as_the_computer_has_a_name() {
+    let mut bar = bar();
+    let both = ["eDP-1", "Beam"];
+    plugged(&mut bar, &both, Projection::Extend, None);
+    let sent = orders(bar.project(Projection::Duplicate));
+    assert_eq!(sent, [Order::Project(Projection::Duplicate, None)]);
+    let status = || {
+        News::Status(Box::new(Status {
+            computer: Some("desktop".into()),
+            ..Status::default()
+        }))
+    };
+    let wanted = [written(&both, Projection::Duplicate)];
+    assert_eq!(orders(bar.hear(status())), wanted);
+    assert!(bar.hear(status()).is_empty(), "once");
+}
+
+#[test]
+fn a_display_that_goes_away_changes_what_can_be_chosen() {
+    let mut bar = projecting();
+    let (three, two) = (["One", "Two", "Three"], ["One", "Two"]);
+    plugged(&mut bar, &three, Projection::Extend, None);
+    bar.hear(PRESS);
+    bar.hear(PRESS);
+    assert_eq!(bar.choosing().unwrap().chosen, Projection::OnlySecond);
+    // It was meant for three.
+    plugged(&mut bar, &two, Projection::Duplicate, None);
+    assert_eq!(bar.choosing().unwrap().chosen, Projection::Duplicate);
+    bar.hear(PRESS);
+    plugged(&mut bar, &two[..1], Projection::Extend, None);
+    bar.hear(PRESS);
+    assert_eq!(bar.choosing().unwrap().chosen, Projection::OnlyFirst);
+    assert!(bar.project(Projection::Extend).is_empty());
+    assert!(bar.project_held(false).is_empty());
+}
+
+#[test]
+fn a_display_that_comes_or_goes_ends_the_question() {
+    let mut bar = projecting();
+    let (three, two) = (["One", "Two", "Three"], ["One", "Two"]);
+    let dark = Projection::OnlySecond;
+    for answered in [false, true] {
+        plugged(&mut bar, &three, Projection::Extend, None);
+        bar.project(dark);
+        plugged(&mut bar, &three, dark, Some(15));
+        if answered {
+            bar.stays(true);
+        }
+        let sent = plugged(&mut bar, &two, dark, Some(9));
+        assert_eq!(sent, [Order::DropDisplays]);
+        assert_eq!(bar.staying(), None);
+        assert!(plugged(&mut bar, &two, Projection::Extend, None).is_empty());
+    }
+}
+
+#[test]
+fn what_makes_a_display_dark_is_written_after_a_yes_in_time() {
+    let mut bar = projecting();
+    let both = ["One", "Two"];
+    let dark = Projection::OnlySecond;
+    let go = |bar: &mut Taskbar| {
+        plugged(bar, &both, Projection::Extend, None);
+        assert_eq!(orders(bar.project(dark)), [Order::Project(dark, Some(15))]);
+        assert!(plugged(bar, &both, dark, Some(15)).is_empty());
+        let staying = bar.staying().unwrap();
+        assert_eq!(staying.text, "The previous one returns in 15 seconds.");
+    };
+    go(&mut bar);
+    assert_eq!(orders(bar.stays(true)), [Order::KeepDisplays]);
+    assert!(bar.staying().unwrap().busy && bar.stays(true).is_empty());
+    assert_eq!(plugged(&mut bar, &both, dark, None), [written(&both, dark)]);
+    assert_eq!(bar.staying(), None);
+    // The yes came too late, or nobody said anything.
+    go(&mut bar);
+    bar.stays(true);
+    assert!(plugged(&mut bar, &both, Projection::Extend, None).is_empty());
+    go(&mut bar);
+    assert!((1..15).all(|_| bar.staying_counts()) && !bar.staying_counts());
+    assert_eq!(bar.staying().unwrap().text, "The previous one returns now.");
+    assert!(plugged(&mut bar, &both, Projection::Extend, None).is_empty());
+    assert_eq!(bar.staying(), None);
+    // No.
+    go(&mut bar);
+    assert_eq!(orders(bar.stays(false)), [Order::DropDisplays]);
 }

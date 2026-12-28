@@ -67,6 +67,10 @@ pub enum Event {
         instance: Instance,
         state: LockState,
     },
+    /// The compositor says that the lock screen with this process doesn't answer.
+    LockScreenStuck {
+        pid: u32,
+    },
     Ask {
         ticket: Ticket,
         request: Request,
@@ -260,7 +264,10 @@ pub enum Effect {
         text: String,
     },
     /// The parts are stopping. Third-party apps should, too.
-    Ending,
+    Ending {
+        /// Somebody wants to go, and it isn't only a program or a mistake that ends the session.
+        asked: bool,
+    },
     /// Nothing runs any more. Do this and exit.
     Finished {
         how: How,
@@ -496,7 +503,7 @@ impl State {
 enum Phase {
     /// All parts should run, one way or another.
     Running,
-    /// On the way to another build: everything stops, except what survives.
+    /// On the way to another build: everything stops, except the app proxy, and that has to be ready.
     Down(Move),
     /// Everything has stopped, and the saved state is being copied.
     Keeping {
@@ -531,6 +538,10 @@ struct Lock {
     asked: Option<Instant>,
     /// This compositor was started locked and hasn't said a state yet.
     unproven: bool,
+    /// Nobody is there, and the picture covers the session. The first touch opens it again: it isn't locked.
+    picture: bool,
+    /// The owner has turned the password off, so sleeping is no reason to lock.
+    sleeps_open: bool,
     waiting: Vec<Waiter>,
 }
 
@@ -806,6 +817,16 @@ impl Machine {
             }
             Event::Exited { instance, exit } => self.exited(instance, exit, now),
             Event::LockState { instance, state } => self.lock_state(instance, state, now),
+            Event::LockScreenStuck { pid } => {
+                let is_it = |slot: &Slot| {
+                    let run = slot.state.run();
+                    slot.part.role == Role::Lock && run.is_some_and(|run| run.pid == Some(pid))
+                };
+                if let Some(i) = self.slots.iter().position(is_it) {
+                    // It wouldn't hear anything else.
+                    self.kill(i, Some("It didn't answer.".into()), now);
+                }
+            }
             Event::Ask { ticket, request } => self.ask(ticket, request, now),
             Event::MayLeave {
                 ticket,
@@ -813,14 +834,14 @@ impl Machine {
                 answer,
             } => match answer {
                 Ok(()) if how == How::Sleep => {
-                    if self.can_lock() {
+                    if self.locks_before_sleep() {
                         self.cover(Some(Waiter::Sleep { ticket }), now);
                     } else {
                         self.effects.push(Effect::Sleep { ticket });
                     }
                 }
                 Ok(()) => {
-                    self.leave(how, None);
+                    self.leave(how, true, None);
                     self.answer(ticket, Ok(Answer::Done));
                 }
                 Err(refusal) => self.answer(ticket, Err(refusal)),
@@ -831,7 +852,7 @@ impl Machine {
                 }
             }
             Event::SleepComing => {
-                if self.can_lock() {
+                if self.locks_before_sleep() {
                     self.cover(Some(Waiter::Inhibitor), now);
                 } else {
                     self.effects.push(Effect::SleepMayGo);
@@ -842,7 +863,7 @@ impl Machine {
                     *until = now;
                 }
             }
-            Event::EndNow => self.leave(How::SignOut, None),
+            Event::EndNow => self.leave(How::SignOut, false, None),
         }
     }
 
@@ -889,7 +910,7 @@ impl Machine {
             Request::Leave { how, anyway } => match how {
                 How::SignOut => {
                     self.answer(ticket, Ok(Answer::Done));
-                    self.leave(how, None);
+                    self.leave(how, true, None);
                 }
                 // Asked first, because a refusal should change nothing.
                 How::Restart | How::ShutDown | How::Sleep => {
@@ -935,7 +956,7 @@ impl Machine {
                     format!("\"{name}\" isn't open."),
                 ));
             }
-            Role::Lock if !self.lock.locked => {
+            Role::Lock if !self.lock.locked && !self.lock.picture => {
                 return Err(Refusal::new(
                     Code::Refused,
                     "The lock screen only runs while the screen is locked.",
@@ -964,7 +985,7 @@ impl Machine {
         if self.careful && !(self.plan.has(Role::Proxy) && to.has(Role::Proxy)) {
             return Err(would_close_windows());
         }
-        if self.lock.locked && !to.has(Role::Lock) {
+        if (self.lock.locked || self.lock.picture) && !to.has(Role::Lock) {
             return Err(Refusal::new(
                 Code::Refused,
                 "That version has no lock screen. Unlock the screen first.",
@@ -1027,7 +1048,8 @@ impl Machine {
         slot.opening.push(ticket);
     }
 
-    fn leave(&mut self, how: How, error: Option<String>) {
+    /// `asked`: somebody wants to go, and not only a program.
+    fn leave(&mut self, how: How, asked: bool, error: Option<String>) {
         match std::mem::replace(&mut self.phase, Phase::Over) {
             Phase::Leaving {
                 how: before,
@@ -1074,12 +1096,12 @@ impl Machine {
                 signal: Signal::Terminate,
             });
         }
-        self.effects.push(Effect::Ending);
+        self.effects.push(Effect::Ending { asked });
     }
 
     // ---- The lock ----
 
-    fn can_lock(&self) -> bool {
+    pub fn can_lock(&self) -> bool {
         // On the way to another build, that one has to be able to open the session again.
         let target = match &self.phase {
             Phase::Down(change) | Phase::Keeping { change, .. } | Phase::Up(change) => &change.to,
@@ -1087,6 +1109,16 @@ impl Machine {
             Phase::Running => &self.plan,
         };
         target.has(Role::Lock) && self.plan.has(Role::Lock)
+    }
+
+    /// Whether sleeping needs the password afterwards. `false` if the owner has turned it off. Whoever asks for the lock still gets
+    /// it, and a session that is locked already stays locked.
+    pub fn lock_with_sleep(&mut self, locks: bool) {
+        self.lock.sleeps_open = !locks;
+    }
+
+    fn locks_before_sleep(&self) -> bool {
+        self.can_lock() && (self.lock.locked || !self.lock.sleeps_open)
     }
 
     fn may_lock(&self) -> Result<(), Refusal> {
@@ -1140,7 +1172,13 @@ impl Machine {
         if self.slots[i].part.role != Role::Compositor {
             return;
         }
-        if state.is_covered() {
+        if state == LockState::Picture && !self.lock.unproven {
+            // If it was asked to lock meanwhile, that is still to come.
+            self.lock.picture = true;
+            return;
+        }
+        self.lock.picture = false;
+        if state.is_covered() && state != LockState::Picture {
             self.lock.locked = true;
             self.lock.covered = true;
             self.lock.unproven = false;
@@ -1235,7 +1273,11 @@ impl Machine {
         let last_words = self.slots[i].last_words.take();
 
         if role == Role::Compositor {
-            // Whatever it showed is gone with it.
+            // Whatever it showed is gone with it. The next one doesn't know since when nobody has been there, so behind a picture
+            // it starts locked. That asks for a password too early, and never too late. If the owner has turned it off, nobody
+            // needs one.
+            let was_picture = std::mem::take(&mut self.lock.picture);
+            self.lock.locked |= was_picture && !self.lock.sleeps_open;
             self.lock.covered = false;
             self.lock.unproven = false;
             self.lock.asked = None;
@@ -1268,7 +1310,7 @@ impl Machine {
                     return;
                 }
                 if role == Role::Greeter && exit.on_purpose() {
-                    self.leave(How::SignOut, None);
+                    self.leave(How::SignOut, false, None);
                     return;
                 }
                 last_words.unwrap_or_else(|| exit.to_string())
@@ -1424,7 +1466,7 @@ impl Machine {
     }
 
     fn give_up(&mut self, why: String) {
-        self.leave(How::SignOut, Some(why));
+        self.leave(How::SignOut, false, Some(why));
     }
 
     // ---- Towards what should be ----
@@ -1434,13 +1476,16 @@ impl Machine {
         let slot = &self.slots[i];
         let in_general = match slot.part.role {
             Role::App => slot.open,
-            Role::Lock => self.lock.locked,
+            Role::Lock => self.lock.locked || self.lock.picture,
             Role::Part | Role::Compositor | Role::Proxy | Role::Greeter => true,
         };
         let now = match &self.phase {
             Phase::Running | Phase::Up(_) => true,
+            // The app proxy goes along, because apps are connected to it. If it has stopped, the next build starts its own.
             Phase::Down(change) | Phase::Keeping { change, .. } => {
-                slot.part.role == Role::Proxy && change.to.has(Role::Proxy)
+                slot.part.role == Role::Proxy
+                    && change.to.has(Role::Proxy)
+                    && matches!(slot.state, State::Starting { .. } | State::Up { .. })
             }
             Phase::Leaving { .. } | Phase::Over => false,
         };
@@ -1652,8 +1697,12 @@ impl Machine {
             }
             Phase::Down(change) => {
                 let going_back = change.back.is_some();
-                let still = (0..self.slots.len())
-                    .any(|i| self.slots[i].state.run().is_some() && !self.wanted(i));
+                // An app proxy that is only starting can have apps before anybody has read that it is ready. Another session
+                // manager couldn't go on from there: see `between`.
+                let still = (0..self.slots.len()).any(|i| match &self.slots[i].state {
+                    State::Starting { .. } => true,
+                    state => state.run().is_some() && !self.wanted(i),
+                });
                 if still {
                     return false;
                 }

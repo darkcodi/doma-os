@@ -5,7 +5,7 @@ use super::*;
 use serde::{Deserialize, Serialize};
 use std::sync::LazyLock;
 
-/// The place with Home, the drives and the Trash in it.
+/// The place with the disks and drives in it.
 pub const COMPUTER: &str = "My Computer";
 
 /// Steps back that a window remembers.
@@ -14,7 +14,7 @@ const MOST_STEPS: usize = 50;
 /// Where a window can be.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Place {
-    /// The computer itself, with Home, the drives and the Trash in it.
+    /// The computer itself, with the disks and drives in it.
     Computer,
     Folder(PathBuf),
     Trash,
@@ -93,6 +93,12 @@ pub struct Habits {
     /// A double-click on an archive extracts it, and doesn't ask any more.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub extracts: bool,
+    /// My Computer has columns.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub disks_as_details: bool,
+    /// The widths of those columns.
+    #[serde(skip_serializing_if = "serde_json::Value::is_null")]
+    pub disk_columns: serde_json::Value,
 }
 
 impl Explorer {
@@ -110,9 +116,13 @@ impl Explorer {
         &self.habits
     }
 
-    /// Somebody has pulled at the columns.
-    pub fn set_columns(&mut self, columns: serde_json::Value) {
-        self.habits.columns = columns;
+    /// Somebody has pulled at the columns of a window.
+    pub fn set_columns(&mut self, key: &str, columns: serde_json::Value) {
+        match self.window(key).map(|window| &window.what) {
+            Some(Show::Folder(_)) => self.habits.columns = columns,
+            Some(Show::Computer(_)) => self.habits.disk_columns = columns,
+            _ => {}
+        }
     }
 
     /// The name that is being typed in a window, or on the desktop.
@@ -131,10 +141,12 @@ impl Explorer {
             Place::Computer => COMPUTER.into(),
             Place::Trash => "Trash".into(),
             Place::Cleared => "Cleared away".into(),
-            Place::Folder(folder) => {
-                let drive = self.drive_mounted_at(folder);
-                drive.map_or_else(|| self.home.title(folder), Drive::title)
-            }
+            Place::Folder(folder) => match self.disk_mounted_at(folder) {
+                Some(drive) => drive.title(),
+                // In a Doma that runs from a drive, this one is in memory.
+                None if folder.parent().is_none() => "System".into(),
+                None => self.home.title(folder),
+            },
         }
     }
 
@@ -144,7 +156,7 @@ impl Explorer {
             Place::Trash if self.has_trash() => "trash-full",
             Place::Trash => "trash",
             Place::Cleared => "recent",
-            Place::Folder(folder) => match self.drive_mounted_at(folder) {
+            Place::Folder(folder) => match self.disk_mounted_at(folder) {
                 Some(drive) => drive.icon,
                 None => self.home.icon(folder),
             },
@@ -159,11 +171,6 @@ impl Explorer {
         }
     }
 
-    fn drive_mounted_at(&self, folder: &Path) -> Option<&Drive> {
-        let here = |drive: &&Drive| drive.mounted.as_deref() == Some(folder);
-        self.drives.iter().find(here)
-    }
-
     pub fn name_of_node(&self, node: &Node) -> String {
         match node {
             Node::Place(place) => self.name_of_place(place),
@@ -174,10 +181,7 @@ impl Explorer {
     pub fn icon_of_node(&self, node: &Node) -> &'static str {
         match node {
             Node::Place(place) => self.icon_of_place(place),
-            Node::Drive(id) => {
-                let drive = self.drives.iter().find(|drive| drive.id == *id);
-                drive.map_or("storage", |drive| drive.icon)
-            }
+            Node::Drive(id) => self.disk(id).map_or("storage", |drive| drive.icon),
         }
     }
 
@@ -325,7 +329,7 @@ impl Explorer {
             Place::Computer => None,
             Place::Trash | Place::Cleared => Some(Place::Computer),
             Place::Folder(folder) if self.home.is_home(folder) => Some(Place::Computer),
-            Place::Folder(folder) if self.drive_mounted_at(folder).is_some() => {
+            Place::Folder(folder) if self.disk_mounted_at(folder).is_some() => {
                 Some(Place::Computer)
             }
             Place::Folder(folder) => Some(match folder.parent() {
@@ -440,7 +444,8 @@ impl Explorer {
         match place {
             Place::Trash => self.ask(Ask::Trash),
             Place::Cleared => self.ask(Ask::Cleared),
-            Place::Folder(_) | Place::Computer => {}
+            Place::Computer => self.look_at_disks(),
+            Place::Folder(_) => {}
         }
     }
 
@@ -485,9 +490,8 @@ impl Explorer {
         if !typed.starts_with("file://") && self.is_strange("Address", typed) {
             return;
         }
-        let known = [Place::Computer, Place::Trash, Place::Cleared]
-            .into_iter()
-            .chain([Place::Folder(self.home.path().to_owned())])
+        let known = self
+            .places_with_names()
             .find(|place| self.name_of_place(place).eq_ignore_ascii_case(typed))
             // What it was called at first.
             .or_else(|| {
@@ -550,52 +554,36 @@ impl Explorer {
         }
         way.reverse();
         ways.extend(way);
-        ways.extend(
-            self.drives
-                .iter()
-                .filter_map(|drive| drive.mounted.clone())
-                .map(Place::Folder),
-        );
+        ways.extend(self.open_disks().into_iter().map(Place::Folder));
         ways.push(Place::Trash);
         let mut seen = BTreeSet::new();
         ways.retain(|place| seen.insert(place.clone()));
         ways
     }
 
-    // The tree of folders.
-
-    /// What is in the computer.
-    pub fn in_computer(&self) -> Vec<Node> {
-        let mut all = vec![Node::Place(Place::Folder(self.home.path().to_owned()))];
-        all.extend(self.drives.iter().map(|drive| match &drive.mounted {
-            Some(folder) => Node::Place(Place::Folder(folder.clone())),
-            None => Node::Drive(drive.id.clone()),
-        }));
-        all.push(Node::Place(Place::Trash));
-        all
+    /// The places that go by a name instead of a path.
+    pub(super) fn places_with_names(&self) -> impl Iterator<Item = Place> {
+        let home = Place::Folder(self.home.path().to_owned());
+        let always = [Place::Computer, home, Place::Trash, Place::Cleared];
+        let disks = self.open_disks().into_iter().map(Place::Folder);
+        always.into_iter().chain(disks)
     }
 
-    /// What is in something in the tree, or `None` if there is nothing to open. `at` is a place that has to be in it.
-    pub fn in_node(&self, node: &Node, at: Option<&Place>) -> Option<Vec<Node>> {
+    // The tree of folders.
+
+    /// The tops of the tree, as in Windows 2000.
+    pub fn tree_tops(&self) -> [Node; 3] {
+        let home = Place::Folder(self.home.path().to_owned());
+        [home, Place::Computer, Place::Trash].map(Node::Place)
+    }
+
+    /// What is in something in the tree, or `None` if there is nothing to open.
+    pub fn in_node(&self, node: &Node) -> Option<Vec<Node>> {
         let Node::Place(place) = node else {
             return None;
         };
         let folder = match place {
-            Place::Computer => {
-                let mut all = self.in_computer();
-                // The rest of the disk is only there while a window is in it.
-                let elsewhere = match at {
-                    Some(Place::Folder(folder)) => {
-                        let holds = |node: &Node| matches!(node, Node::Place(Place::Folder(there)) if is_in(folder, there));
-                        !all.iter().any(holds)
-                    }
-                    _ => false,
-                };
-                if elsewhere {
-                    all.insert(1, Node::Place(Place::Folder("/".into())));
-                }
-                return Some(all);
-            }
+            Place::Computer => return Some(self.in_computer()),
             Place::Folder(folder) => folder,
             Place::Trash | Place::Cleared => return None,
         };
@@ -649,6 +637,9 @@ impl Explorer {
 
     /// Asks what is in the open folders of the tree, if nobody knows yet.
     pub(super) fn look_into_branches(&mut self, key: &str) {
+        if self.frame(key).tree {
+            self.look_for_local_disk();
+        }
         let new: Vec<PathBuf> = self
             .shown_branches(key)
             .filter(|folder| !self.branches.contains_key(*folder))

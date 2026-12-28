@@ -145,10 +145,7 @@ fn changed_keys(old: Option<&Vec<u8>>, new: Option<&Vec<u8>>, list: &mut Vec<Cha
         }
     };
     let (Ok(old), Ok(new)) = (parse(old), parse(new)) else {
-        say(
-            "The list of computers that can read your secrets was changed, and can't be read"
-                .into(),
-        );
+        say("The list of who can read your secrets was changed, and can't be read".into());
         return;
     };
     let before = list_length(&old);
@@ -196,7 +193,7 @@ fn changed_keys(old: Option<&Vec<u8>>, new: Option<&Vec<u8>>, list: &mut Vec<Cha
         say(text.into());
     }
     if !said && (before != list_length(&new) || old != new) {
-        say("The list of computers that can read your secrets has other details".into());
+        say("The list of who can read your secrets has other details".into());
     }
 }
 

@@ -1,4 +1,4 @@
-//! The promises of docs/PROFILES.md about edits: "An example", "Several computers", "Folders to keep", "Files in your
+//! The promises of docs/PROFILES.md about edits: "An example", "One setup for one computer", "Folders to keep", "Files in your
 //! repository" and "How Doma edits a profile".
 
 use doma_profile::*;
@@ -1816,6 +1816,27 @@ mod computers {
     }
 
     #[test]
+    fn what_several_displays_show_belongs_to_those_that_are_plugged_in() {
+        let file = "hosts/desktop/hardware.toml";
+        let mut two = Fixture::new(&[
+            ("doma.toml", ""),
+            (file, "[projection]\n\"b + a\" = \"extend\" # at home\n"),
+        ]);
+        let show = |displays: [&str; 2], show| Change::SetProjection {
+            computer: "desktop".into(),
+            displays: displays.map(Into::into).into(),
+            show,
+        };
+        let edited = two.click(show(["a", "b"], Projection::Duplicate));
+        assert_eq!(edited.activation, Activation::Live);
+        two.click(show(["z", "a"], Projection::OnlySecond));
+        assert_eq!(
+            two.read(file),
+            "[projection]\n\"b + a\" = \"duplicate\" # at home\n\"a + z\" = \"only-second\"\n"
+        );
+    }
+
+    #[test]
     fn a_new_name() {
         let mut two = Fixture::new(&[
             (
@@ -2748,5 +2769,85 @@ mod opening_files {
         ] {
             fixture.refused(opens(kind, "kate"));
         }
+    }
+}
+
+mod what_people_try_out {
+    use super::*;
+
+    fn here() -> Computers {
+        Computers::Only(vec!["thinkpad".into()])
+    }
+
+    fn mode(fixture: &Fixture, computer: &str) -> PowerMode {
+        fixture.profile.setup(Some(computer)).unwrap().power.mode
+    }
+
+    #[test]
+    fn a_power_mode_is_for_one_computer() {
+        let mut fixture = Fixture::two("", "", "");
+        fixture.click(set("power.mode", json!("performance"), here()));
+        assert_eq!(mode(&fixture, "thinkpad"), PowerMode::Performance);
+        assert_eq!(mode(&fixture, "desktop"), PowerMode::Balanced);
+        assert!(!fixture.read("doma.toml").contains("performance"));
+        // What is somebody else's computer to do with that?
+        let problem = fixture.refused(set("power.lid", json!("nothing"), All));
+        assert_eq!(problem.code, "choose-computer");
+    }
+
+    /// The profile of somebody with a single computer.
+    fn alone(shared: &str) -> Fixture {
+        Fixture::new(&[("doma.toml", shared)])
+    }
+
+    /// Whoever has only tried something has nothing to commit.
+    #[test]
+    fn going_back_to_the_first_values_leaves_nothing_behind() {
+        for here in [here(), Computers::All] {
+            let mut fixture = match here {
+                Computers::All => alone("[night-light]\non = true\n"),
+                _ => Fixture::two("", "", "[night-light]\non = true\n"),
+            };
+            let before = fixture.all();
+            for (mode, sleep) in [("performance", json!(5)), ("power-saver", json!("never"))] {
+                fixture.click(set("power-on-battery.mode", json!(mode), here.clone()));
+                fixture.click(set("away-on-battery.sleep", sleep, here.clone()));
+                assert_ne!(fixture.all(), before);
+            }
+            fixture.click(set("away-on-battery.sleep", json!(20), here.clone()));
+            assert_eq!(fixture.all(), before);
+        }
+    }
+
+    #[test]
+    fn what_somebody_has_written_by_hand_stays() {
+        let hand = "[away]\nsleep = \"never\"\ndisplays-off = 15 # For the plants\npicture = 5\n";
+        let mut fixture = alone(hand);
+        for (key, there, back) in [
+            ("away.displays-off", json!(20), json!(15)),
+            ("away.sleep", json!("never"), json!("never")),
+        ] {
+            fixture.click(set(key, there, All));
+            fixture.click(set(key, back, All));
+        }
+        assert!(fixture.read("doma.toml").contains(hand));
+        let hand = "[screen-saver] # For the evening\n\n[power]\n# Nothing yet\n";
+        let mut fixture = alone(hand);
+        for on in [false, true] {
+            fixture.click(set("screen-saver.folders-below", json!(on), All));
+            fixture.click(set("power.stop-charging-at-80", json!(!on), All));
+        }
+        assert!(
+            fixture.read("doma.toml").contains(hand),
+            "{}",
+            fixture.shared()
+        );
+        // Only here, it stays also when the others change.
+        let mut fixture = Fixture::two("", "", "");
+        fixture.click(set("away.picture", json!(5), here()));
+        fixture.click(set("away.picture", json!(8), All));
+        let picture = |computer| fixture.profile.setup(Some(computer)).unwrap().away.picture;
+        assert_eq!(picture("thinkpad"), Minutes::After(5));
+        assert_eq!(picture("desktop"), Minutes::After(8));
     }
 }

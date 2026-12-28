@@ -4,16 +4,20 @@
 //! by itself**, whether the program that asked is still there or not. Only [`State::keep_displays`] ends the countdown. This is
 //! the same with every backend, so a virtual screen can test it.
 
-use std::time::Duration;
+use std::{collections::BTreeMap, time::Duration};
 
 use doma_desktop::Screen;
+use doma_profile::Projection;
 use doma_screens::protocol::Display;
-use smithay::reexports::calloop::{
-    RegistrationToken,
-    timer::{TimeoutAction, Timer},
+use smithay::{
+    output::Output,
+    reexports::calloop::{
+        RegistrationToken,
+        timer::{TimeoutAction, Timer},
+    },
 };
 
-use super::BackendError;
+use super::{Backend, BackendError, drm::layout::Wish};
 use crate::{notice::Notice, state::State};
 
 /// A trial that ends before anybody can look is as bad as one that never ends.
@@ -34,6 +38,10 @@ struct Trial {
     before: Vec<Display>,
     /// What was plugged in and off then.
     off: Vec<String>,
+    /// What somebody had wished for, also for displays that aren't there.
+    wish: Wish,
+    /// What showed on several displays, if that is what is tried. The taskbar asks about it, and nobody else.
+    was: Option<Projection>,
     until: Duration,
     timer: RegistrationToken,
 }
@@ -47,17 +55,49 @@ impl State {
         displays: Vec<Display>,
         time: Duration,
     ) -> Result<(), BackendError> {
-        let (before, off) = match &self.trials.running {
-            Some(trial) => (trial.before.clone(), trial.off.clone()),
+        self.on_trial(time, None, |backend, state| {
+            super::check(&displays)?;
+            backend.set_displays(state, displays)
+        })
+    }
+
+    /// Shows something else on several displays, and goes back like [`State::try_displays`]. For whatever makes a display dark: it
+    /// can be the only one that somebody sees.
+    pub fn try_projection(&mut self, show: Projection, time: Duration) -> Result<(), BackendError> {
+        let was = match &self.trials.running {
+            // A layout that was moved can't be confirmed any more.
+            Some(Trial { was: None, .. }) => {
+                self.end_trial();
+                self.projection()
+            }
+            Some(trial) => trial.was,
+            None => self.projection(),
+        };
+        self.on_trial(time, was, |backend, state| backend.project(state, show))
+    }
+
+    fn on_trial(
+        &mut self,
+        time: Duration,
+        was: Option<Projection>,
+        change: impl FnOnce(&mut dyn Backend, &mut State) -> Result<(), BackendError>,
+    ) -> Result<(), BackendError> {
+        let (before, off, wish) = match &self.trials.running {
+            Some(trial) => (trial.before.clone(), trial.off.clone(), trial.wish.clone()),
             None => {
                 let before = self.displays.described();
                 let mut off: Vec<String> = self
                     .screens()
                     .into_iter()
+                    // Behind a closed lid it isn't off. It comes back with the lid.
+                    .filter(|screen| !screen.closed)
                     .map(|screen| screen.name)
                     .collect();
                 off.retain(|name| before.iter().all(|display| display.name != *name));
-                (before, off)
+                let copies: Vec<String> = self.displays.copies().map(Output::name).collect();
+                off.retain(|name| !copies.contains(name));
+                let wish = self.backend.as_ref().map(|backend| backend.wish());
+                (before, off, wish.unwrap_or_default())
             }
         };
         let time = time.clamp(SHORTEST, LONGEST);
@@ -74,10 +114,7 @@ impl State {
                     "The new display layout isn't shown, because nothing would bring the old one back: {error}"
                 ))
             })?;
-        if let Err(error) = self.with_backend(|backend, state| {
-            super::check(&displays)?;
-            backend.set_displays(state, displays)
-        }) {
+        if let Err(error) = self.with_backend(change) {
             // An earlier trial goes on as if nobody had asked.
             self.loop_handle.remove(timer);
             return Err(error);
@@ -85,6 +122,8 @@ impl State {
         let trial = Trial {
             before,
             off,
+            wish,
+            was,
             until: Duration::from(self.clock.now()) + time,
             timer,
         };
@@ -129,24 +168,40 @@ impl State {
         Some(trial.until.saturating_sub(self.clock.now().into()))
     }
 
+    /// What showed on several displays before the trial, if that is what is tried.
+    pub fn projection_before_trial(&self) -> Option<Projection> {
+        self.trials.running.as_ref()?.was
+    }
+
     /// What is plugged in, whether it is on or not, and what it can show.
     pub fn screens(&self) -> Vec<Screen> {
-        self.backend
-            .as_ref()
-            .map(|backend| backend.screens(self))
-            .unwrap_or_default()
+        let screens = self.backend.as_ref().map(|backend| backend.screens(self));
+        let mut screens = screens.unwrap_or_default();
+        // As people count them: the first one has the taskbar.
+        screens.sort_by_key(|screen| self.displays.turn(&screen.name));
+        screens
     }
 
     /// The layout from the profile. In contrast to [`State::set_displays`], it may name displays that aren't plugged in. Their
-    /// places are remembered. A display that nobody has mentioned is on.
+    /// places are remembered. A display that nobody has mentioned is on. `together` is what shows on several displays, by
+    /// [`Projection::of`] them. Without it, that stays as it is.
     pub fn prefer_displays(
         &mut self,
         displays: Vec<Display>,
         off: Vec<String>,
+        together: Option<BTreeMap<String, Projection>>,
     ) -> Result<(), BackendError> {
+        if let Some(trial) = &self.trials.running {
+            let mut wish = trial.wish.clone();
+            wish.change(displays.clone(), off.clone(), together.clone());
+            // The profile has got what somebody said yes to a moment ago, and they are trying the next one already.
+            if wish == trial.wish {
+                return Ok(());
+            }
+        }
         self.with_backend(|backend, state| {
             super::check(&displays)?;
-            backend.prefer_displays(state, displays, off)
+            backend.prefer_displays(state, displays, off, together)
         })?;
         self.confirmed();
         Ok(())
@@ -178,15 +233,22 @@ impl State {
         trial.is_some()
     }
 
+    /// Goes back at once, if there is a trial.
+    pub(super) fn end_trial(&mut self) {
+        self.go_back(false);
+    }
+
     fn go_back(&mut self, ran_out: bool) {
         let Some(trial) = self.trials.running.take() else {
             return;
         };
         self.loop_handle.remove(trial.timer);
         self.trials.ran_out = ran_out;
-        let Trial { before, off, .. } = trial;
+        let Trial {
+            before, off, wish, ..
+        } = trial;
         if let Err(error) =
-            self.with_backend(|backend, state| backend.restore_displays(state, before, off))
+            self.with_backend(|backend, state| backend.restore_displays(state, before, off, &wish))
         {
             tracing::error!("The previous display layout can't come back: {error}");
         }

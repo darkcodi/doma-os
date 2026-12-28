@@ -18,13 +18,14 @@ let
   switches = [
     "bluetooth"
     "printing"
-    "remote-sign-in"
     "tailscale"
     "tailscale-incoming"
   ];
   # And those that the session reads itself, so that they need no build.
   forTheSession = [ "search-index" ];
-  unknown = lib.subtractLists (switches ++ forTheSession) (lib.attrNames setup.services);
+  # Those that earlier versions of Doma had. Such a version names them while it puts this one together. They do nothing.
+  gone = [ "remote-sign-in" ];
+  unknown = lib.subtractLists (switches ++ forTheSession ++ gone) (lib.attrNames setup.services);
   service =
     name:
     if unknown != [ ] then
@@ -94,13 +95,8 @@ in
   programs.steam.enable = lib.elem "steam" setup.software.apps;
 
   # Services.
+  # The rest is in `./printing.nix`.
   services.printing.enable = service "printing";
-  # Finds printers in the network.
-  services.avahi = lib.mkIf (service "printing") {
-    enable = true;
-    nssmdns4 = true;
-    openFirewall = true;
-  };
   hardware.bluetooth.enable = service "bluetooth";
   services.tailscale = {
     enable = service "tailscale";
@@ -126,17 +122,14 @@ in
     partOf = [ "tailscaled.service" ];
     serviceConfig.RemainAfterExit = true;
   };
-  services.openssh = lib.mkIf (service "remote-sign-in") {
-    enable = true;
-    settings.PermitRootLogin = "no";
-    # Straight from persistent storage. A key of another age would look like another computer.
-    hostKeys = [
-      {
-        path = "/persistent/system/etc/ssh/ssh_host_ed25519_key";
-        type = "ed25519";
-      }
-    ];
-  };
+  # Doma has no SSH server. An owner who turns one on with Nix code of their own gets a key that outlives a restart: one of
+  # another age would look like another computer.
+  services.openssh.hostKeys = lib.mkDefault [
+    {
+      path = "/persistent/system/etc/ssh/ssh_host_ed25519_key";
+      type = "ed25519";
+    }
+  ];
 
   # The system.
   boot.kernelPackages =
@@ -145,7 +138,22 @@ in
       latest = pkgs.linuxPackages_latest;
     }
     .${setup.system.kernel};
-  i18n.defaultLocale = setup.system.language;
+  i18n = {
+    defaultLocale = setup.system.language;
+    # How numbers, times and dates look, and what a page is as large as. A setup from an older build doesn't name it. NixOS makes
+    # the data for every locale that is named here.
+    extraLocaleSettings = lib.optionalAttrs (setup.system.formats or null != null) (
+      lib.genAttrs [
+        "LC_ADDRESS"
+        "LC_MEASUREMENT"
+        "LC_MONETARY"
+        "LC_NUMERIC"
+        "LC_PAPER"
+        "LC_TELEPHONE"
+        "LC_TIME"
+      ] (_: setup.system.formats)
+    );
+  };
   services.xserver.xkb = {
     layout = lib.concatMapStringsSep "," (layout: layout.name) layouts;
     variant = lib.concatMapStringsSep "," (layout: layout.variant) layouts;

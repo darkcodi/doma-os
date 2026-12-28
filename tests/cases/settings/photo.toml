@@ -1,0 +1,103 @@
+# docs/DESIGN.md, "Users and Passwords": a photo of your own.
+schema = 1
+title = "A photo is chosen and shows on the lock screen"
+fixture = "photo"
+
+[[step]]
+do = "run"
+command = ["settings", "doma:settings/users/picture"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { id = "settings.users.picture" }
+until = { focused = true }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[step]]
+do = "wait"
+target = { id = "settings.users.photo.browse" }
+until = {}
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { id = "settings.users.photo.browse" }
+
+[[step]]
+do = "wait"
+target = { id = "settings.chooser.item.broken.png" }
+until = {}
+timeout-ms = 10000
+
+# What is wrong with a file is said where it was chosen.
+[[step]]
+do = "click"
+target = { id = "settings.chooser.item.broken.png" }
+
+[[step]]
+do = "wait"
+target = { id = "settings.chooser.note" }
+until = { name = "Doma can't show this kind of picture yet." }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "settings.chooser.item.ana-at-the-sea.svg" }
+
+[[step]]
+do = "wait"
+target = { id = "settings.users.photo.preview" }
+until = { value = "shows" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "settings.chooser.choose" }
+
+[[step]]
+do = "wait"
+target = { id = "settings.users.photo" }
+until = { value = "chosen" }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Escape"
+
+[[step]]
+do = "wait"
+target = { id = "settings.users.face" }
+until = { name = "Photo" }
+timeout-ms = 10000
+
+# The profile service has the pixels made for the lock screen a moment after the profile has the photo.
+[[step]]
+do = "run"
+command = ["sh", "-c", "tail -n +1 -F $DOMA_PERSISTENT/doma/greeter/greeter.json | grep -m 1 photo > ~/written"]
+
+[[step]]
+do = "file"
+path = "~/written"
+contains = "photo"
+timeout-ms = 20000
+
+[[step]]
+do = "file"
+path = "~/.config/doma/assets/account-photo.png"
+exists = true
+timeout-ms = 10000
+
+[[step]]
+do = "press"
+keys = "Super+L"
+
+[[expect]]
+do = "wait"
+target = { window = "lock", id = "lock.picture-of" }
+until = { name = "Photo" }
+timeout-ms = 20000

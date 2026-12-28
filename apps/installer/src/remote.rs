@@ -47,7 +47,6 @@ enum Call {
     Versions { address: String },
     ReadVersion { address: String, version: String },
     Verify(Wanted),
-    OpenFiles(Option<Hidden>),
     TryRecoveryKey { wanted: Wanted, key: Hidden },
     Disks,
     Plan { disk: Disk, encrypted: bool },
@@ -84,7 +83,6 @@ struct SentOrder {
     password: Hidden,
     disk: Disk,
     passphrase: Option<Hidden>,
-    take_files: bool,
     recovery_key: Option<Hidden>,
     push: bool,
 }
@@ -98,7 +96,6 @@ impl SentOrder {
             password: Hidden::of(&order.account.password),
             disk: order.disk.clone(),
             passphrase: order.passphrase.as_ref().map(Hidden::of),
-            take_files: order.take_files,
             recovery_key: order.recovery_key.as_ref().map(Hidden::of),
             push: order.push,
         }
@@ -113,7 +110,6 @@ impl SentOrder {
             },
             disk: self.disk,
             passphrase: self.passphrase.map(Hidden::open),
-            take_files: self.take_files,
             recovery_key: self.recovery_key.map(Hidden::open),
             push: self.push,
             confirmed: Confirmed::in_the_window(),
@@ -355,9 +351,6 @@ impl Engine for Remote {
     fn verify(&self, wanted: &Wanted, job: &Job) -> Result<(), Trouble> {
         self.call(Call::Verify(wanted.clone()), job)
     }
-    fn open_files(&self, passphrase: Option<&Secret>, job: &Job) -> Result<OpenedFiles, Trouble> {
-        self.call(Call::OpenFiles(passphrase.map(Hidden::of)), job)
-    }
     fn try_recovery_key(&self, wanted: &Wanted, key: &Secret, job: &Job) -> Result<(), Trouble> {
         self.call(
             Call::TryRecoveryKey {
@@ -442,9 +435,6 @@ fn perform(engine: &dyn Engine, call: Call, job: &Job) -> Result<Value, Trouble>
             json(engine.read_version(&address, &version, job)?)
         }
         Call::Verify(wanted) => json(engine.verify(&wanted, job)?),
-        Call::OpenFiles(passphrase) => {
-            json(engine.open_files(passphrase.map(Hidden::open).as_ref(), job)?)
-        }
         Call::TryRecoveryKey { wanted, key } => {
             json(engine.try_recovery_key(&wanted, &key.open(), job)?)
         }

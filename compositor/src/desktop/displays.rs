@@ -53,6 +53,9 @@ impl State {
             // Rounded up: nobody should be shown a zero while there is time.
             seconds: left.map(|left| left.as_secs_f64().ceil() as u32),
             screens: self.screens(),
+            projection: self.projection(),
+            copies: self.displays.copies().map(|copy| copy.name()).collect(),
+            was: self.projection_before_trial(),
         }
     }
 }

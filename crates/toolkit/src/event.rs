@@ -71,6 +71,9 @@ pub enum What {
     Resized { width: f32, height: f32 },
     /// The window became the one with the keyboard, or stopped being it.
     Active(bool),
+    /// Ctrl, Alt, Shift or Super went down or was let go, and these are held now. Also what is held when the window gets the
+    /// keyboard. Only a window with [`WindowSpec::tells_held`](crate::WindowSpec::tells_held) says so.
+    Held(Mods),
     /// Somebody can see the window again, or nobody can any more: it was minimized, or the displays went dark. What only
     /// repeats to be looked at, such as a clock, waits until then, so that nothing wakes up for it.
     Shown(bool),
@@ -89,6 +92,24 @@ pub enum What {
     PasteAs { form: String, data: Arc<[u8]> },
     /// A key combination was recorded, text was dropped, or whatever else a control of its own kind reports.
     Custom(serde_json::Value),
+}
+
+impl What {
+    /// For the log: what happened, and nothing that somebody typed. It could be a password.
+    pub(crate) fn without_words(&self) -> impl fmt::Debug + '_ {
+        fmt::from_fn(move |f| match self {
+            What::Change(Value::Text(_)) => f.write_str("Change(Text)"),
+            What::Complete(_) => f.write_str("Complete"),
+            What::Key(_) => f.write_str("Key"),
+            What::Typed(_) => f.write_str("Typed"),
+            What::Drop(_) => f.write_str("Drop"),
+            What::PasteAs { .. } => f.write_str("PasteAs"),
+            What::Paste(_) => f.write_str("Paste"),
+            What::PasteFiles { .. } => f.write_str("PasteFiles"),
+            What::Custom(_) => f.write_str("Custom"),
+            other => fmt::Debug::fmt(other, f),
+        })
+    }
 }
 
 /// A value a control was given.
@@ -488,6 +509,30 @@ impl MouseButton {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nothing_that_was_typed_gets_into_a_log() {
+        let letter = KeyPress {
+            key: Key::Char('q'),
+            mods: Mods::NONE,
+            text: Some("q".into()),
+            latin: None,
+            repeat: false,
+            code: None,
+            real: None,
+        };
+        for (what, says) in [
+            (What::Change(Value::Text("amber".into())), "Change(Text)"),
+            (What::Complete("amber".into()), "Complete"),
+            (What::Paste("amber".into()), "Paste"),
+            (What::Key(letter), "Key"),
+            (What::Custom("amber".into()), "Custom"),
+            // The rest is there for whoever looks for a mistake.
+            (What::Change(Value::Bool(true)), "Change(Bool(true))"),
+        ] {
+            assert_eq!(format!("{:?}", what.without_words()), says);
+        }
+    }
 
     #[test]
     fn shortcuts_read_and_write_the_same() {

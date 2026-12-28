@@ -6,9 +6,8 @@
 //! | [`partition`] | The disk that the owner chose. Erases it | Step 5 |
 //! | [`fresh_root`] | The file system that `partition` made | The end of step 7 |
 //! | [`make_room`] | The free space behind the image on the drive that Doma was started from | Step 2, only if something has to be downloaded |
-//! | [`write_image`] | The USB drive that the owner chose. Erases it | **Write to USB** |
 //!
-//! The two that erase need a [`Claim`]. There is one way to get it: say with a [`Consent`] exactly which disk the owner has
+//! `partition` needs a [`Claim`]. There is one way to get it: say with a [`Consent`] exactly which disk the owner has
 //! agreed to erase. Its name, number, size, model and serial number, and the number that the kernel gives to every disk
 //! that appears, are then compared with the disk that is there right now. And nobody else may be using it.
 //!
@@ -18,36 +17,24 @@
 
 use crate::disks::{self, Disk, Identity, Refusal};
 use crate::error::{Error, Kind, Result, at};
-use crate::job::{Job, Meter, Report};
+use crate::job::{Job, Report};
 use crate::places::{Devices, Places};
 use crate::plan::{MAPPER, Plan};
 use crate::programs::{Call, SecretFile};
 use crate::secret::Secret;
 use crate::words::size;
-use rustix::fs::{Advice, FileType, Mode, OFlags};
-use sha2::{Digest, Sha256};
+use rustix::fs::{FileType, Mode, OFlags};
 use std::fs::File;
 use std::os::unix::fs::{FileExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 const MIB: u64 = 1 << 20;
-const CHUNK: usize = 4 << 20;
-/// How much may wait in memory while an image is written. Otherwise the progress would be at 100 for minutes.
-const UNWRITTEN: u64 = 64 << 20;
-
 /// The owner's word that this one disk may be erased.
 ///
 /// Make one only from the answer to a question that named the model and the size of the disk.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Consent {
     disk: Identity,
-    purpose: Purpose,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Purpose {
-    Install,
-    WriteImage,
 }
 
 impl Consent {
@@ -55,15 +42,6 @@ impl Consent {
     pub fn to_install(disk: &Disk) -> Consent {
         Consent {
             disk: disk.identity.clone(),
-            purpose: Purpose::Install,
-        }
-    }
-
-    /// The owner wants an image on this drive.
-    pub fn to_write_image(disk: &Disk) -> Consent {
-        Consent {
-            disk: disk.identity.clone(),
-            purpose: Purpose::WriteImage,
         }
     }
 }
@@ -71,17 +49,15 @@ impl Consent {
 /// A disk that is certainly the right one, opened for writing. Nobody else can use it meanwhile.
 #[derive(Debug)]
 pub struct Claim {
-    file: File,
+    /// Nobody reads it. As long as it is open, nobody else gets the disk.
+    _file: File,
     disk: Disk,
-    purpose: Purpose,
 }
 
 /// The disk that the owner has agreed to erase, if it is still that one and nobody uses it.
 fn agreed(places: &Places, consent: &Consent) -> Result<Disk> {
     let disk = disks::again(places, &consent.disk)?;
-    // Too small for Doma isn't too small for an image.
-    let fine = consent.purpose == Purpose::WriteImage && disk.refused == Some(Refusal::TooSmall);
-    if let Some(why) = disk.refused.filter(|_| !fine) {
+    if let Some(why) = disk.refused {
         return Err(match why {
             Refusal::InUse => in_use(&disk),
             why => Error::refused(
@@ -109,11 +85,7 @@ impl Claim {
             Err(error) => return Err(at(&path)(error)),
         };
         check(places, &file, &path, wanted)?;
-        Ok(Claim {
-            file,
-            disk,
-            purpose: consent.purpose,
-        })
+        Ok(Claim { _file: file, disk })
     }
 }
 
@@ -175,7 +147,7 @@ pub fn partition(
     passphrase: Option<&Secret>,
     job: &Job,
 ) -> Result<()> {
-    if plan.disk.identity != consent.disk || consent.purpose != Purpose::Install {
+    if plan.disk.identity != consent.disk {
         return Err(Error::refused(
             "This plan is for another disk than the one you confirmed.",
             "Go back to the plan.",
@@ -528,163 +500,10 @@ fn image_end(device: &File) -> std::io::Result<Option<u64>> {
     Ok(Some(end))
 }
 
-// Write to USB
-
-/// Erases the drive, writes the image to it, reads all of it back and compares.
-///
-/// `checksum` is the SHA-256 that was made with the image. The beginning of the image is written last, so a drive that was
-/// pulled out too early doesn't start instead of starting with half a system.
-pub fn write_image(
-    claim: Claim,
-    image: &Path,
-    checksum: Option<[u8; 32]>,
-    job: &Job,
-) -> Result<()> {
-    if claim.purpose != Purpose::WriteImage {
-        return Err(Error::refused(
-            "This disk wasn't confirmed for an image.",
-            "Choose the drive again.",
-        ));
-    }
-    let source = File::open(image).map_err(at(image))?;
-    let about = source.metadata().map_err(at(image))?;
-    let bytes = about.len();
-    let model = &claim.disk.model;
-    if !about.is_file() || image_end(&source).ok().flatten().is_none() {
-        return Err(Error::refused(
-            format!(
-                "{} isn't an image that a computer can start from.",
-                image.display()
-            ),
-            "",
-        ));
-    }
-    if bytes > claim.disk.bytes {
-        let (needed, has) = (size(bytes), size(claim.disk.bytes));
-        return Err(Error::refused(
-            format!("The image has {needed}, and {model} holds {has}."),
-            "Choose a larger drive.",
-        ));
-    }
-    let failed = |error: std::io::Error| {
-        use rustix::io::Errno;
-        let gone = Errno::from_io_error(&error)
-            .is_some_and(|error| [Errno::NODEV, Errno::NXIO].contains(&error));
-        let (kind, fix) = match gone {
-            true => (Kind::Gone, "Connect it again, and start over."),
-            false => (Kind::Other, "Try another drive."),
-        };
-        Error::new(kind, format!("{model} can't be written to: {error}."), fix)
-    };
-    let device = &claim.file;
-    let mut meter = Meter::new(job, bytes.saturating_mul(2));
-    job.check()?;
-    job.report(Report::DiskChanged);
-    meter.text("Writing");
-
-    let head = MIB.min(bytes);
-    let zeros = vec![0; MIB as usize];
-    device
-        .write_all_at(&zeros[..head as usize], 0)
-        .map_err(failed)?;
-    if claim.disk.bytes >= bytes + 2 * MIB {
-        // An old partition table can have a copy at the very end.
-        device
-            .write_all_at(&zeros, claim.disk.bytes - MIB)
-            .map_err(failed)?;
-    }
-    device.sync_data().map_err(failed)?;
-
-    let mut buffer = vec![0; CHUNK];
-    let mut hash = Sha256::new();
-    let mut first = vec![0; head as usize];
-    source.read_exact_at(&mut first, 0).map_err(at(image))?;
-    hash.update(&first);
-    let (mut place, mut unwritten) = (head, 0);
-    while place < bytes {
-        let part = &mut buffer[..CHUNK.min((bytes - place) as usize)];
-        source.read_exact_at(part, place).map_err(at(image))?;
-        hash.update(&*part);
-        device.write_all_at(part, place).map_err(failed)?;
-        place += part.len() as u64;
-        unwritten += part.len() as u64;
-        if unwritten >= UNWRITTEN {
-            device.sync_data().map_err(failed)?;
-            unwritten = 0;
-        }
-        if !meter.add(part.len() as u64) {
-            return Err(Error::cancelled());
-        }
-    }
-    let hash: [u8; 32] = hash.finalize().into();
-    if checksum.is_some_and(|expected| expected != hash) {
-        return Err(Error::other(format!(
-            "{} is damaged. Nothing useful is on {model} now.",
-            image.display()
-        )));
-    }
-    device.write_all_at(&first, 0).map_err(failed)?;
-    device.sync_all().map_err(failed)?;
-    meter.add(head);
-
-    meter.text("Checking what was written");
-    if read_back(device, bytes, &mut meter)
-        .map_err(failed)?
-        .ok_or_else(Error::cancelled)?
-        != hash
-    {
-        return Err(Error::new(
-            Kind::Other,
-            format!("{model} doesn't give back what was written to it."),
-            "Don't use it any more. Try another drive.",
-        ));
-    }
-    Ok(())
-}
-
-/// The hash of what is really on the device, and not of what the kernel still has in memory. `None` if it was stopped.
-fn read_back(device: &File, bytes: u64, meter: &mut Meter) -> std::io::Result<Option<[u8; 32]>> {
-    const ALIGNMENT: usize = 4096;
-    rustix::fs::fadvise(device, 0, None, Advice::DontNeed)?;
-    let flags = rustix::fs::fcntl_getfl(device)?;
-    // Past the kernel's memory. Not every file can do that, and then the line above has to be enough.
-    let direct = rustix::fs::fcntl_setfl(device, flags | OFlags::DIRECT).is_ok();
-    let mut buffer = vec![0u8; CHUNK + ALIGNMENT];
-    let start = buffer.as_ptr().align_offset(ALIGNMENT);
-    let buffer = &mut buffer[start..start + CHUNK];
-    let mut hash = Sha256::new();
-    let mut place = 0;
-    let mut read_all = || {
-        while place < bytes {
-            // Whole blocks, also at the end of the image.
-            let wanted = (bytes - place)
-                .next_multiple_of(ALIGNMENT as u64)
-                .min(CHUNK as u64) as usize;
-            let count = match device.read_at(&mut buffer[..wanted], place) {
-                Ok(0) => return Err(std::io::ErrorKind::UnexpectedEof.into()),
-                Ok(count) => count.min((bytes - place) as usize),
-                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
-                Err(error) => return Err(error),
-            };
-            hash.update(&buffer[..count]);
-            place += count as u64;
-            if !meter.add(count as u64) {
-                return Ok(false);
-            }
-        }
-        Ok(true)
-    };
-    let complete = read_all();
-    if direct {
-        rustix::fs::fcntl_setfl(device, flags)?;
-    }
-    Ok(complete?.then(|| hash.finalize().into()))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{Computer, stop_when};
+    use crate::testing::Computer;
 
     fn image(size: usize) -> Vec<u8> {
         let mut image: Vec<u8> = (0..size).map(|n| (n * 7 % 251) as u8).collect();
@@ -694,83 +513,6 @@ mod tests {
             .copy_from_slice(&((size / 2048) as u32).to_le_bytes());
         image[16 * 2048 + 128..16 * 2048 + 130].copy_from_slice(&2048u16.to_le_bytes());
         image
-    }
-
-    fn usb(computer: &Computer) -> Disk {
-        computer.disk("sdb", "SanDisk Extreme", 24 << 20)
-    }
-
-    #[test]
-    fn an_image_is_written_and_read_back() {
-        let computer = Computer::new();
-        let disk = usb(&computer);
-        let image = image((9 << 20) + 4096 + 2048);
-        let path = computer.path("doma.iso");
-        std::fs::write(&path, &image).unwrap();
-        let claim = Claim::new(&computer.places, &Consent::to_write_image(&disk)).unwrap();
-        let checksum = Sha256::digest(&image).into();
-        write_image(claim, &path, Some(checksum), &Job::quiet()).unwrap();
-        let written = std::fs::read(computer.device("sdb")).unwrap();
-        assert!(
-            written[..image.len()] == image[..],
-            "the image isn't on the drive"
-        );
-        // Old partition tables are gone, and what is between them doesn't matter.
-        assert!(
-            written[written.len() - MIB as usize..]
-                .iter()
-                .all(|byte| *byte == 0)
-        );
-    }
-
-    #[test]
-    fn a_drive_that_wasnt_finished_doesnt_start() {
-        let computer = Computer::new();
-        let disk = usb(&computer);
-        let path = computer.path("doma.iso");
-        std::fs::write(&path, image(9 << 20)).unwrap();
-        let job = stop_when(
-            |report| matches!(report, Report::Progress(progress) if progress.percent >= Some(20)),
-        );
-        let error = write_image(
-            Claim::new(&computer.places, &Consent::to_write_image(&disk)).unwrap(),
-            &path,
-            None,
-            &job,
-        )
-        .unwrap_err();
-        assert!(error.is_cancelled(), "{error}");
-        let written = std::fs::read(computer.device("sdb")).unwrap();
-        assert!(written[..MIB as usize].iter().all(|byte| *byte == 0));
-
-        // A damaged image leaves it like that, too.
-        let claim = Claim::new(&computer.places, &Consent::to_write_image(&disk)).unwrap();
-        let error = write_image(claim, &path, Some([1; 32]), &Job::quiet()).unwrap_err();
-        assert!(error.message.contains("is damaged"), "{error}");
-        assert!(
-            std::fs::read(computer.device("sdb")).unwrap()[..MIB as usize]
-                .iter()
-                .all(|byte| *byte == 0)
-        );
-    }
-
-    #[test]
-    fn what_isnt_an_image_or_doesnt_fit_is_refused_before_writing() {
-        let computer = Computer::new();
-        let disk = usb(&computer);
-        let before = std::fs::read(computer.device("sdb")).unwrap();
-        let path = computer.path("x");
-        for (content, part) in [
-            (vec![1; 1 << 20], "isn't an image"),
-            (Vec::new(), "isn't an image"),
-            (image(32 << 20), "Choose a larger drive"),
-        ] {
-            std::fs::write(&path, content).unwrap();
-            let claim = Claim::new(&computer.places, &Consent::to_write_image(&disk)).unwrap();
-            let error = write_image(claim, &path, None, &Job::quiet()).unwrap_err();
-            assert!(error.to_string().contains(part), "{error}");
-        }
-        assert!(before == std::fs::read(computer.device("sdb")).unwrap());
     }
 
     #[test]
@@ -812,7 +554,6 @@ mod tests {
                 &computer.places,
                 &Consent {
                     disk: other.clone(),
-                    purpose: Purpose::Install,
                 },
             )
             .unwrap_err();

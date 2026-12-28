@@ -1,4 +1,4 @@
-//! Notices apps that are stuck, lets everything else go first, and says so.
+//! Notices apps that are stuck, lets everything else go first, and says so. And lets the apps that somebody sees go before the others.
 //!
 //! **At rest it sleeps.** The kernel counts how long each app has had a processor, and wakes this program once an app has had one
 //! for a whole minute. It also says when a program starts, and when memory runs short. So nobody has to look again and again.
@@ -19,10 +19,12 @@
 //! | [`judge`] | What counts as stuck. Only numbers, tested with made-up ones |
 //! | [`timers`] | The kernel's timers on processor time, and its news about programs that start and memory that runs short |
 //! | [`groups`] | Which processes belong to an app, and its priority |
+//! | [`first`] | Which app goes before which other one, by what somebody sees of it. Nothing to do with being stuck |
 //! | [`state`] | What is remembered: what was noticed, and whom to leave alone |
 //! | [`words`] | The balloons |
 //! | [`watch`] | Puts all of it together |
 
+pub mod first;
 pub mod groups;
 pub mod judge;
 pub mod state;

@@ -38,7 +38,7 @@
       "sensitive": true,
       "required": false,
       "place": "entry",
-      "default": "0.2.1",
+      "default": "0.2.3",
       "value": {
         "is": "text",
         "format": "build"
@@ -139,6 +139,524 @@
       }
     },
     {
+      "key": "away.picture",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": 5,
+      "value": {
+        "is": "minutes",
+        "max": 1440
+      }
+    },
+    {
+      "key": "away.password",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": true,
+      "required": false,
+      "place": "anywhere",
+      "default": 10,
+      "value": {
+        "is": "minutes",
+        "max": 1440
+      }
+    },
+    {
+      "key": "away.displays-off",
+      "scope": "host",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": 15,
+      "value": {
+        "is": "minutes",
+        "max": 1440
+      }
+    },
+    {
+      "key": "away.sleep",
+      "scope": "host",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": "never",
+      "value": {
+        "is": "minutes",
+        "max": 1440
+      }
+    },
+    {
+      "key": "away-on-battery.picture",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": 5,
+      "value": {
+        "is": "minutes",
+        "max": 1440
+      }
+    },
+    {
+      "key": "away-on-battery.password",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": true,
+      "required": false,
+      "place": "anywhere",
+      "default": 10,
+      "value": {
+        "is": "minutes",
+        "max": 1440
+      }
+    },
+    {
+      "key": "away-on-battery.displays-off",
+      "scope": "host",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": 10,
+      "value": {
+        "is": "minutes",
+        "max": 1440
+      }
+    },
+    {
+      "key": "away-on-battery.sleep",
+      "scope": "host",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": 20,
+      "value": {
+        "is": "minutes",
+        "max": 1440
+      }
+    },
+    {
+      "key": "screen-saver.shows",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": "doma-street",
+      "value": {
+        "is": "choice",
+        "of": [
+          "none",
+          "doma-street",
+          "village",
+          "lighthouse",
+          "photos",
+          "blue"
+        ]
+      }
+    },
+    {
+      "key": "screen-saver.photos",
+      "scope": "private",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "value": {
+        "is": "text",
+        "format": "home-path"
+      }
+    },
+    {
+      "key": "screen-saver.next-photo",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": 60,
+      "value": {
+        "is": "integer",
+        "min": 5,
+        "max": 86400,
+        "step": 1
+      }
+    },
+    {
+      "key": "screen-saver.folders-below",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": true,
+      "value": {
+        "is": "switch"
+      }
+    },
+    {
+      "key": "screen-saver.random",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": false,
+      "value": {
+        "is": "switch"
+      }
+    },
+    {
+      "key": "sounds.on",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": true,
+      "value": {
+        "is": "switch"
+      }
+    },
+    {
+      "key": "sounds.volume",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": 100,
+      "value": {
+        "is": "integer",
+        "min": 1,
+        "max": 100,
+        "step": 1
+      }
+    },
+    {
+      "key": "power.lid",
+      "scope": "host",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": true,
+      "required": false,
+      "place": "anywhere",
+      "default": "sleep",
+      "value": {
+        "is": "choice",
+        "of": [
+          "sleep",
+          "lock",
+          "shut-down",
+          "nothing"
+        ]
+      }
+    },
+    {
+      "key": "power.mode",
+      "scope": "host",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": "balanced",
+      "value": {
+        "is": "choice",
+        "of": [
+          "power-saver",
+          "balanced",
+          "performance"
+        ]
+      }
+    },
+    {
+      "key": "power.power-button",
+      "scope": "host",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": "ask",
+      "value": {
+        "is": "choice",
+        "of": [
+          "ask",
+          "sleep",
+          "lock",
+          "shut-down",
+          "nothing"
+        ]
+      }
+    },
+    {
+      "key": "power.moon-key",
+      "scope": "host",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": "sleep",
+      "value": {
+        "is": "choice",
+        "of": [
+          "ask",
+          "sleep",
+          "lock",
+          "shut-down",
+          "nothing"
+        ]
+      }
+    },
+    {
+      "key": "power.low-battery",
+      "scope": "host",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": 10,
+      "value": {
+        "is": "percent",
+        "max": 50
+      }
+    },
+    {
+      "key": "power.when-low",
+      "scope": "host",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": "nothing",
+      "value": {
+        "is": "choice",
+        "of": [
+          "nothing",
+          "sleep",
+          "shut-down"
+        ]
+      }
+    },
+    {
+      "key": "power.nearly-empty",
+      "scope": "host",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": 5,
+      "value": {
+        "is": "percent",
+        "max": 20
+      }
+    },
+    {
+      "key": "power.when-nearly-empty",
+      "scope": "host",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": "sleep",
+      "value": {
+        "is": "choice",
+        "of": [
+          "nothing",
+          "sleep",
+          "shut-down"
+        ]
+      }
+    },
+    {
+      "key": "power.stop-charging-at-80",
+      "scope": "host",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": false,
+      "value": {
+        "is": "switch"
+      }
+    },
+    {
+      "key": "power-on-battery.lid",
+      "scope": "host",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": true,
+      "required": false,
+      "place": "anywhere",
+      "default": "sleep",
+      "value": {
+        "is": "choice",
+        "of": [
+          "sleep",
+          "lock",
+          "shut-down",
+          "nothing"
+        ]
+      }
+    },
+    {
+      "key": "power-on-battery.mode",
+      "scope": "host",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": "power-saver",
+      "value": {
+        "is": "choice",
+        "of": [
+          "power-saver",
+          "balanced",
+          "performance"
+        ]
+      }
+    },
+    {
+      "key": "power-on-battery.darker",
+      "scope": "host",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": true,
+      "value": {
+        "is": "switch"
+      }
+    },
+    {
+      "key": "keyboard.repeat-after",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": 400,
+      "value": {
+        "is": "integer",
+        "min": 100,
+        "max": 2000,
+        "step": 1
+      }
+    },
+    {
+      "key": "keyboard.repeats-per-second",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": 30,
+      "value": {
+        "is": "integer",
+        "min": 1,
+        "max": 60,
+        "step": 1
+      }
+    },
+    {
+      "key": "keyboard.num-lock",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": false,
+      "value": {
+        "is": "switch"
+      }
+    },
+    {
+      "key": "keyboard.caps-lock",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": "capitals",
+      "value": {
+        "is": "choice",
+        "of": [
+          "capitals",
+          "ctrl",
+          "esc",
+          "nothing"
+        ]
+      }
+    },
+    {
+      "key": "keyboard.next-layout",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": "super-space",
+      "value": {
+        "is": "choice",
+        "of": [
+          "super-space",
+          "left-alt-shift",
+          "ctrl-shift",
+          "caps-lock",
+          "none"
+        ]
+      }
+    },
+    {
+      "key": "keyboard.show-layout",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": true,
+      "value": {
+        "is": "switch"
+      }
+    },
+    {
       "key": "software.apps",
       "scope": "system",
       "storage": "profile",
@@ -187,6 +705,433 @@
           "is": "text",
           "format": "opener"
         }
+      }
+    },
+    {
+      "key": "mouse.left-handed",
+      "scope": "private",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": false,
+      "value": {
+        "is": "switch"
+      }
+    },
+    {
+      "key": "mouse.one-click",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": false,
+      "value": {
+        "is": "switch"
+      }
+    },
+    {
+      "key": "mouse.double-click",
+      "scope": "private",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": 400,
+      "value": {
+        "is": "integer",
+        "min": 200,
+        "max": 900,
+        "step": 1
+      }
+    },
+    {
+      "key": "mouse.speed",
+      "scope": "host",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": 0,
+      "value": {
+        "is": "integer",
+        "min": -10,
+        "max": 10,
+        "step": 1
+      }
+    },
+    {
+      "key": "mouse.acceleration",
+      "scope": "private",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": true,
+      "value": {
+        "is": "switch"
+      }
+    },
+    {
+      "key": "mouse.reverse-wheel",
+      "scope": "private",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": false,
+      "value": {
+        "is": "switch"
+      }
+    },
+    {
+      "key": "mouse.pointer-size",
+      "scope": "private",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": "normal",
+      "value": {
+        "is": "choice",
+        "of": [
+          "normal",
+          "large",
+          "very-large"
+        ]
+      }
+    },
+    {
+      "key": "mouse.ctrl-shows-pointer",
+      "scope": "private",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": false,
+      "value": {
+        "is": "switch"
+      }
+    },
+    {
+      "key": "touchpad.on",
+      "scope": "host",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": true,
+      "value": {
+        "is": "switch"
+      }
+    },
+    {
+      "key": "touchpad.off-with-mouse",
+      "scope": "host",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": false,
+      "value": {
+        "is": "switch"
+      }
+    },
+    {
+      "key": "touchpad.ignore-while-typing",
+      "scope": "host",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": true,
+      "value": {
+        "is": "switch"
+      }
+    },
+    {
+      "key": "touchpad.speed",
+      "scope": "host",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": 0,
+      "value": {
+        "is": "integer",
+        "min": -10,
+        "max": 10,
+        "step": 1
+      }
+    },
+    {
+      "key": "touchpad.tap",
+      "scope": "host",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": true,
+      "value": {
+        "is": "switch"
+      }
+    },
+    {
+      "key": "touchpad.right-button",
+      "scope": "host",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": "corner",
+      "value": {
+        "is": "choice",
+        "of": [
+          "corner",
+          "two-fingers"
+        ]
+      }
+    },
+    {
+      "key": "touchpad.page-follows-fingers",
+      "scope": "host",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": true,
+      "value": {
+        "is": "switch"
+      }
+    },
+    {
+      "key": "trackpoint.on",
+      "scope": "host",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": true,
+      "value": {
+        "is": "switch"
+      }
+    },
+    {
+      "key": "trackpoint.speed",
+      "scope": "host",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": 0,
+      "value": {
+        "is": "integer",
+        "min": -10,
+        "max": 10,
+        "step": 1
+      }
+    },
+    {
+      "key": "trackpoint.middle-button",
+      "scope": "host",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": "scroll",
+      "value": {
+        "is": "choice",
+        "of": [
+          "scroll",
+          "button"
+        ]
+      }
+    },
+    {
+      "key": "sounds.question",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": "doma",
+      "value": {
+        "is": "text",
+        "format": "sound"
+      }
+    },
+    {
+      "key": "sounds.warning",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": "doma",
+      "value": {
+        "is": "text",
+        "format": "sound"
+      }
+    },
+    {
+      "key": "sounds.battery-low",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": "doma",
+      "value": {
+        "is": "text",
+        "format": "sound"
+      }
+    },
+    {
+      "key": "sounds.plugged",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": "doma",
+      "value": {
+        "is": "text",
+        "format": "sound"
+      }
+    },
+    {
+      "key": "sounds.unplugged",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": "doma",
+      "value": {
+        "is": "text",
+        "format": "sound"
+      }
+    },
+    {
+      "key": "sounds.notification",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": "doma",
+      "value": {
+        "is": "text",
+        "format": "sound"
+      }
+    },
+    {
+      "key": "sounds.locked",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": "doma",
+      "value": {
+        "is": "text",
+        "format": "sound"
+      }
+    },
+    {
+      "key": "sounds.unlocked",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": "doma",
+      "value": {
+        "is": "text",
+        "format": "sound"
+      }
+    },
+    {
+      "key": "sounds.start",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": "doma",
+      "value": {
+        "is": "text",
+        "format": "sound"
+      }
+    },
+    {
+      "key": "sounds.leave",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": "doma",
+      "value": {
+        "is": "text",
+        "format": "sound"
+      }
+    },
+    {
+      "key": "sounds.wrong",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": "doma",
+      "value": {
+        "is": "text",
+        "format": "sound"
+      }
+    },
+    {
+      "key": "sounds.trash",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": "doma",
+      "value": {
+        "is": "text",
+        "format": "sound"
       }
     },
     {
@@ -242,16 +1187,46 @@
       }
     },
     {
-      "key": "services.remote-sign-in",
+      "key": "printing.drivers",
       "scope": "system",
       "storage": "profile",
       "activation": "rebuild",
-      "sensitive": true,
+      "sensitive": false,
       "required": false,
       "place": "anywhere",
-      "default": false,
       "value": {
-        "is": "switch"
+        "is": "list",
+        "of": {
+          "is": "choice",
+          "of": [
+            "brlaser",
+            "epson-escpr",
+            "epson-escpr2",
+            "splix"
+          ]
+        },
+        "ordered": false
+      }
+    },
+    {
+      "key": "service-start",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "rebuild",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "value": {
+        "is": "map",
+        "keys": "service-name",
+        "of": {
+          "is": "choice",
+          "of": [
+            "never",
+            "when-needed",
+            "by-itself"
+          ]
+        }
       }
     },
     {
@@ -280,6 +1255,19 @@
       "required": false,
       "place": "anywhere",
       "default": "en_US.UTF-8",
+      "value": {
+        "is": "text",
+        "format": "locale"
+      }
+    },
+    {
+      "key": "system.formats",
+      "scope": "private",
+      "storage": "profile",
+      "activation": "rebuild",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
       "value": {
         "is": "text",
         "format": "locale"
@@ -474,8 +1462,10 @@
                   "next-window",
                   "minimize-window",
                   "maximize-window",
+                  "other-display",
                   "lock",
                   "screenshot",
+                  "project",
                   "nothing"
                 ]
               }
@@ -656,7 +1646,7 @@
       }
     },
     {
-      "key": "git.private",
+      "key": "account.picture",
       "scope": "private",
       "storage": "profile",
       "activation": "live",
@@ -664,12 +1654,25 @@
       "required": false,
       "place": "anywhere",
       "value": {
-        "is": "text",
-        "format": "git-address"
+        "is": "choice",
+        "of": [
+          "sailing-boat",
+          "cat",
+          "mountain",
+          "duck",
+          "tree",
+          "mug",
+          "flower",
+          "rocket",
+          "fish",
+          "guitar",
+          "lighthouse",
+          "balloon"
+        ]
       }
     },
     {
-      "key": "git.public",
+      "key": "git.private",
       "scope": "private",
       "storage": "profile",
       "activation": "live",
@@ -973,6 +1976,28 @@
         },
         "identity": "name",
         "ordered": false
+      }
+    },
+    {
+      "key": "projection",
+      "scope": "host",
+      "storage": "host",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "value": {
+        "is": "map",
+        "keys": "line",
+        "of": {
+          "is": "choice",
+          "of": [
+            "only-first",
+            "duplicate",
+            "extend",
+            "only-second"
+          ]
+        }
       }
     }
   ]

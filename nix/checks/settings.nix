@@ -64,12 +64,13 @@ let
         printing = true;
         bluetooth = true;
         tailscale = true;
-        remote-sign-in = true;
       };
+      printing.drivers = [ "splix" ];
       system = {
         kernel = "latest";
         keyboard = "us(intl),de";
         language = "pt_PT.UTF-8";
+        formats = "de_CH.UTF-8";
         time-zone = "Europe/Lisbon";
       };
       network = {
@@ -466,12 +467,10 @@ let
           config.services.printing.enable
           config.hardware.bluetooth.enable
           config.services.tailscale.enable
-          config.services.openssh.enable
         ]
       );
       expected = {
         plain = [
-          false
           false
           false
           false
@@ -480,17 +479,220 @@ let
           true
           true
           true
-          true
         ];
       };
+    };
+    # Also not for a setup that an earlier version of Doma has made. Only the owner's own Nix code turns one on.
+    no-ssh-server = {
+      expr =
+        map
+          (config: [
+            config.services.openssh.enable
+            (config.systemd.services ? sshd)
+            (lib.elem 22 config.networking.firewall.allowedTCPPorts)
+          ])
+          [
+            plain
+            full
+            (configWith { setup.services.remote-sign-in = true; })
+            (configWith { more.services.openssh.enable = true; })
+          ];
+      expected = [
+        [
+          false
+          false
+          false
+        ]
+        [
+          false
+          false
+          false
+        ]
+        [
+          false
+          false
+          false
+        ]
+        [
+          true
+          true
+          true
+        ]
+      ];
     };
     a-switch-that-isnt-there = {
       expr = refused (configWith { setup.services.telnet = true; }).services.printing.enable;
       expected = true;
     };
+    # A service that never starts is masked, together with what would start it. One that is gone from the list is as before.
+    how-services-start = {
+      expr =
+        let
+          of =
+            start:
+            (configWith {
+              setup.services.tailscale = true;
+              setup.service-start = start;
+            }).systemd;
+          none = of { };
+          some = of {
+            fwupd = "never";
+            tailscaled = "when-needed";
+            colord = "never";
+          };
+        in
+        {
+          never = [
+            some.services.fwupd.enable
+            (baseNameOf some.units."fwupd.service".unit.name)
+            some.sockets.fwupd.enable
+            some.timers.colord.enable
+          ];
+          when-needed = some.services.tailscaled.wantedBy;
+          before = [
+            (none.services.fwupd.enable or true)
+            (none.sockets ? fwupd)
+            (none.services.tailscaled.wantedBy == some.services.tailscaled.wantedBy)
+          ];
+        };
+      expected = {
+        never = [
+          false
+          "unit-fwupd.service-disabled"
+          false
+          false
+        ];
+        when-needed = [ ];
+        before = [
+          true
+          false
+          false
+        ];
+      };
+    };
+    what-the-computer-cant-do-without-always-starts = {
+      expr =
+        map
+          (
+            name:
+            refused (configWith { setup.service-start.${name} = "never"; }).systemd.services.${name}.enable
+          )
+          [
+            "systemd-logind"
+            "dbus-broker"
+            "greetd"
+            "polkit"
+            "nix-daemon"
+            "doma-activation-helper"
+            "getty@"
+            "../x"
+            "docker"
+          ];
+      expected = [
+        true
+        true
+        true
+        true
+        true
+        true
+        true
+        true
+        false
+      ];
+    };
+    # What is in neither list of crates/units/services.toml was added by the owner, and Services says so. If this names services
+    # after an update of NixOS, they belong in there.
+    every-service-is-known = {
+      expr =
+        let
+          table = builtins.fromTOML (builtins.readFile ../../crates/units/services.toml);
+          names = map (service: service.unit) table.service ++ table.rest.base ++ table.rest.system;
+          fits =
+            name: pattern:
+            if lib.hasSuffix "*" pattern then
+              lib.hasPrefix (lib.removeSuffix "*" pattern) name
+            else
+              name == pattern;
+        in
+        lib.filter (name: !lib.any (fits (lib.removeSuffix "@" name)) names && !lib.any (fits name) names) (
+          lib.attrNames full.systemd.services
+        );
+      expected = [ ];
+    };
     a-switch-that-the-session-reads-itself = {
       expr = (configWith { setup.services.search-index = true; }).services.printing.enable;
       expected = false;
+    };
+    # Printers on USB, without scanning and without anything that looks for printers all the time.
+    printing = {
+      expr =
+        map
+          (config: [
+            config.services.ipp-usb.enable
+            config.services.avahi.enable
+            config.services.printing.browsed.enable
+            config.services.colord.enable
+            config.hardware.sane.enable
+            config.services.printing.startWhenNeeded
+            config.services.printing.webInterface
+          ])
+          [
+            plain
+            full
+          ];
+      expected = [
+        [
+          false
+          false
+          false
+          false
+          false
+          true
+          true
+        ]
+        [
+          true
+          true
+          false
+          false
+          false
+          true
+          false
+        ]
+      ];
+    };
+    drivers-for-printers = {
+      expr = {
+        full = map lib.getName full.services.printing.drivers;
+        plain = map lib.getName plain.services.printing.drivers;
+        unknown =
+          refused
+            (configWith {
+              setup.services.printing = true;
+              setup.printing.drivers = [ "hplip" ];
+            }).services.printing.drivers;
+        # Without printing, they aren't in the system.
+        off = (configWith { setup.printing.drivers = [ "splix" ]; }).services.printing.drivers == [ ];
+      };
+      expected = {
+        full = [ "splix-svn" ];
+        plain = [ ];
+        unknown = true;
+        off = true;
+      };
+    };
+    a-queue-is-kept-and-what-is-printed-is-not = {
+      expr = map (line: lib.hasInfix line full.services.printing.extraConf) [
+        "MaxJobTime 0"
+        "PreserveJobFiles No"
+        # As long as a title is kept, CUPS runs.
+        "PreserveJobHistory 60\n"
+      ];
+      expected = [
+        true
+        true
+        true
+      ];
     };
     who-may-use-tailscale-and-connect-over-it = {
       expr =
@@ -552,11 +754,36 @@ let
         ]
       ];
     };
+    # What counts while no session decides something else, and at 2% whatever it decides.
+    power = {
+      expr = {
+        inherit (plain.services.logind.settings.Login)
+          HandleLidSwitch
+          HandleLidSwitchDocked
+          HandlePowerKey
+          HandleSuspendKey
+          ;
+        inherit (plain.services.upower) criticalPowerAction percentageAction;
+        speeds = plain.services.power-profiles-daemon.enable;
+        kept = lib.elem "/var/lib/upower" (kept plain);
+      };
+      expected = {
+        HandleLidSwitch = "suspend";
+        HandleLidSwitchDocked = "ignore";
+        HandlePowerKey = "poweroff";
+        HandleSuspendKey = "suspend";
+        criticalPowerAction = "PowerOff";
+        percentageAction = 2;
+        speeds = true;
+        kept = true;
+      };
+    };
     sign-ins-of-services-are-kept = {
       expr = lib.subtractLists (kept plain) (kept full);
       expected = [
         "/var/lib/bluetooth"
         "/var/lib/cups"
+        "/var/spool/cups"
         "/var/lib/tailscale"
       ];
     };
@@ -574,6 +801,23 @@ let
     language = {
       expr = full.i18n.defaultLocale;
       expected = "pt_PT.UTF-8";
+    };
+    # The words stay in the language, and the data for both is there.
+    formats = {
+      expr = {
+        inherit (full.i18n.extraLocaleSettings) LC_TIME LC_NUMERIC LC_PAPER;
+        has-words = full.i18n.extraLocaleSettings ? LC_MESSAGES;
+        made = lib.elem "de_CH.UTF-8/UTF-8" full.i18n.supportedLocales;
+        without = plain.i18n.extraLocaleSettings;
+      };
+      expected = {
+        LC_TIME = "de_CH.UTF-8";
+        LC_NUMERIC = "de_CH.UTF-8";
+        LC_PAPER = "de_CH.UTF-8";
+        has-words = false;
+        made = true;
+        without = { };
+      };
     };
     # The clock counts without a build, so that nothing may be fixed.
     clock = {
@@ -751,6 +995,29 @@ let
         true
       ];
     };
+    a-new-password-goes-through-passwd = {
+      expr =
+        let
+          rules = plain.security.pam.services.passwd.rules.password;
+          keep = plain.systemd.services.doma-keep-password;
+        in
+        [
+          rules.unix.control
+          rules.unix.settings.minlen
+          rules.oo7.enable
+          plain.security.wrappers.passwd.setuid
+          keep.environment.DOMA_OWNER
+          keep.environment.DOMA_FILE
+        ];
+      expected = [
+        "requisite"
+        1
+        true
+        true
+        "amber"
+        "/persistent/doma/accounts/amber.hash"
+      ];
+    };
     a-profile-without-an-account = {
       expr =
         refused
@@ -764,6 +1031,31 @@ let
             }
           ]).config.doma.owner;
       expected = true;
+    };
+    who-goes-first = {
+      expr = [
+        plain.systemd.user.slices.session.sliceConfig.CPUWeight
+        plain.systemd.user.services.pipewire.serviceConfig.MemorySwapMax
+        plain.systemd.user.services.pipewire.serviceConfig.OOMScoreAdjust
+        plain.systemd.user.services.doma-portal.serviceConfig.OOMScoreAdjust
+        # What the system really reads. `limits` of a service can be there and do nothing.
+        (map (service: lib.hasInfix "doma-on-time.conf" plain.security.pam.services.${service}.text) [
+          "greetd"
+          "login"
+          "systemd-user"
+        ])
+      ];
+      expected = [
+        1000
+        0
+        100
+        100
+        [
+          true
+          false
+          false
+        ]
+      ];
     };
     no-password-after-sign-in = {
       expr = [
@@ -968,12 +1260,19 @@ let
           inherit (plain.systemd) user;
         in
         {
-          inherit (policies) DisplayMenuBar;
+          inherit (policies)
+            DisplayMenuBar
+            FirefoxHome
+            FirefoxSuggest
+            UserMessaging
+            ;
           preferences = map (name: policies.Preferences.${name}) [
             "browser.tabs.inTitlebar"
-            "ui.-moz-dialog"
+            "ui.themedScrollbar"
             "toolkit.legacyUserProfileCustomizations.stylesheets"
           ];
+          # A color in here counts with every theme of Firefox, not only with Doma's look. So there are only those that pages show.
+          with-every-theme = lib.filter (lib.hasPrefix "ui.") (lib.attrNames policies.Preferences);
           sheets = map (name: lib.hasInfix "--doma-face: " etc."firefox/doma/${name}.css".text) [
             "userChrome"
             "userContent"
@@ -987,6 +1286,22 @@ let
         };
       expected = {
         DisplayMenuBar = "default-on";
+        # Nothing sponsored, and nothing that Mozilla recommends. Not locked.
+        FirefoxHome = {
+          SponsoredTopSites = false;
+          SponsoredStories = false;
+          Stories = false;
+        };
+        FirefoxSuggest = {
+          WebSuggestions = false;
+          SponsoredSuggestions = false;
+        };
+        UserMessaging = {
+          ExtensionRecommendations = false;
+          FeatureRecommendations = false;
+          MoreFromMozilla = false;
+          SkipOnboarding = true;
+        };
         preferences = [
           {
             Status = "default";
@@ -1003,6 +1318,17 @@ let
             Type = "boolean";
             Value = true;
           }
+        ];
+        with-every-theme = [
+          "ui.accentcolor"
+          "ui.accentcolortext"
+          "ui.highlight"
+          "ui.highlighttext"
+          "ui.scrollArrowStyle"
+          "ui.themedScrollbar"
+          "ui.themedScrollbarThumb"
+          "ui.themedScrollbarThumbActive"
+          "ui.themedScrollbarThumbHover"
         ];
         sheets = [
           true
@@ -1026,7 +1352,7 @@ let
               policies = {
                 DisplayMenuBar = "never";
                 Homepage.StartPage = "none";
-                Preferences."ui.panelAnimations".Value = 1;
+                Preferences."ui.scrollArrowStyle".Value = 1;
               };
             };
           };
@@ -1036,8 +1362,8 @@ let
           inherit (policies) DisableAppUpdate DisplayMenuBar Homepage;
           preferences = map (name: policies.Preferences.${name}.Value) [
             "browser.uidensity"
-            "ui.panelAnimations"
-            "ui.tooltipRadius"
+            "ui.scrollArrowStyle"
+            "browser.tabs.inTitlebar"
           ];
           is-from-nixos = own.environment.etc."firefox/policies/policies.json".text == null;
         };
@@ -1242,7 +1568,6 @@ let
           "hardware.json"
           "make-apps.nix"
           "needs-system.txt"
-          "qemu"
           "setup.json"
           "snapshot.json"
         ]

@@ -1,7 +1,10 @@
 //! Sound through PipeWire, by way of the protocol that it shares with PulseAudio.
 
+use super::apps::{self, Apps, Stream};
 use super::wire::{self, Reader, Writer, command};
-use super::{LOUDEST, Sort, Sound, SoundDevice, SoundState, sort, words};
+use super::{
+    Follow, LOUDEST, Sort, Sound, SoundApp, SoundDevice, SoundState, chime, level, sort, words,
+};
 use crate::client::{PATIENCE, shows};
 use crate::files::{ARRIVALS, Files, NAMES};
 use crate::follow::Task;
@@ -9,9 +12,11 @@ use crate::text::shown;
 use crate::{Error, Result};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
+use tokio::runtime::Handle;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::Instant;
 
@@ -22,6 +27,12 @@ pub struct PipeWire {
     raw: watch::Receiver<Raw>,
     requests: mpsc::Sender<Request>,
     patience: Duration,
+    socket: PathBuf,
+    apps: Arc<Apps>,
+    /// Whoever keeps the list of apps up to date, while somebody needs it.
+    follows: Mutex<Weak<Task>>,
+    /// Windows ask from a thread of their own, where nothing can be started.
+    runtime: Handle,
     _task: Task,
 }
 
@@ -42,7 +53,7 @@ struct Request {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Refusal {
+pub(super) enum Refusal {
     /// The connection broke off.
     Lost,
     /// One of PulseAudio's error numbers.
@@ -50,7 +61,7 @@ enum Refusal {
 }
 
 /// Where PipeWire's socket is. `None` outside of a session.
-fn socket() -> Option<PathBuf> {
+pub(super) fn socket() -> Option<PathBuf> {
     let from = |name: &str| std::env::var_os(name).map(PathBuf::from);
     if let Ok(server) = std::env::var("PULSE_SERVER")
         && let Some(path) = server.strip_prefix("unix:")
@@ -90,6 +101,10 @@ impl PipeWire {
             raw,
             requests,
             patience,
+            socket: socket.to_owned(),
+            apps: Arc::default(),
+            follows: Mutex::default(),
+            runtime: Handle::current(),
             _task: task,
         }
     }
@@ -333,7 +348,7 @@ async fn talk(
 }
 
 /// Takes the first whole message out of what has arrived.
-fn message(buffer: &mut Vec<u8>) -> Option<std::result::Result<Vec<u8>, ()>> {
+pub(super) fn message(buffer: &mut Vec<u8>) -> Option<std::result::Result<Vec<u8>, ()>> {
     let length = u32::from_be_bytes(buffer.get(..4)?.try_into().ok()?) as usize;
     if length > wire::LONGEST {
         return Some(Err(()));
@@ -393,7 +408,7 @@ fn device(values: &mut Reader<'_>, kind: Kind) -> Option<Option<Found>> {
     // A sink says which source has what it plays. A source says which sink it listens to, if it is one of those.
     let other = values.number()?;
     values.skip(4)?;
-    let [form] = values.properties(["device.form_factor"])?;
+    let [form, bus] = values.properties(["device.form_factor", "device.bus"])?;
     // Latency, usual volume, state, steps and card
     values.skip(5)?;
     let mut ports = HashMap::new();
@@ -419,7 +434,8 @@ fn device(values: &mut Reader<'_>, kind: Kind) -> Option<Option<Found>> {
     if monitor || unplugged || id == "auto_null" || volumes.is_empty() {
         return Some(None);
     }
-    let sort = match (kind, form, port.as_ref().map(|(_, _, sort)| *sort)) {
+    let port_sort = port.as_ref().map(|(_, _, sort)| *sort);
+    let sort = match (kind, form, port_sort) {
         (Kind::Input, ..) => Sort::Microphone,
         (_, Some(b"headphone" | b"headset" | b"hands-free"), _) => Sort::Headphones,
         (_, Some(b"tv"), _) => Sort::Screen,
@@ -430,21 +446,41 @@ fn device(values: &mut Reader<'_>, kind: Kind) -> Option<Option<Found>> {
         _ => Sort::Speaker,
     };
     let loudest = volumes.iter().copied().max().unwrap_or(0);
+    let port = port.and_then(|(title, ..)| title);
+    let bluetooth = bus == Some(b"bluetooth") || id.starts_with("bluez_");
+    let on_board = matches!(bus, Some(b"pci" | b"platform"))
+        || [".pci-", ".platform-"].iter().any(|bus| id.contains(bus));
+    let built_in = on_board
+        && match kind {
+            // Not what is plugged into a line out
+            Kind::Output => port_sort.is_none_or(|sort| sort != 4) || sort == Sort::Headphones,
+            Kind::Input => !port.as_deref().is_some_and(is_socket),
+        };
     Some(Some(Found {
         device: SoundDevice {
             id,
             name,
-            port: port.and_then(|(title, ..)| title).filter(|_| count > 1),
+            port: port.filter(|_| count > 1),
             sort,
             percent: percent(loudest),
             muted,
             chosen: false,
+            built_in,
+            bluetooth,
         },
         volumes,
     }))
 }
 
-fn percent(volume: u32) -> u8 {
+/// Whether this name of an input is that of a socket for a cable. It belongs to the same card, and what is plugged in there isn't
+/// built in.
+fn is_socket(title: &str) -> bool {
+    let title = title.to_lowercase();
+    let sockets = ["head", "front", "rear", "dock", "line", "external"];
+    title == "microphone" || sockets.iter().any(|socket| title.contains(socket))
+}
+
+pub(super) fn percent(volume: u32) -> u8 {
     let percent = (u64::from(volume) * 100 + u64::from(wire::NORMAL) / 2) / u64::from(wire::NORMAL);
     percent.min(u8::MAX.into()) as u8
 }
@@ -511,20 +547,24 @@ impl PipeWire {
                 .map_err(|_| Refusal::Lost)?;
             answer.await.unwrap_or(Err(Refusal::Lost))
         };
-        match tokio::time::timeout(self.patience, asked).await {
-            Ok(Ok(())) => Ok(()),
-            Ok(Err(Refusal::Lost)) => Err(words::missing()),
-            Ok(Err(Refusal::Code(1))) => Err(Error::Denied(format!(
-                "Your account isn't allowed to {doing}."
-            ))),
-            Ok(Err(Refusal::Code(5))) => Err(words::gone()),
-            Ok(Err(Refusal::Code(code))) => Err(Error::Failed(format!(
-                "Doma can't {doing}. PipeWire gives error {code}."
-            ))),
-            Err(_) => Err(Error::Timeout(format!(
-                "PipeWire gave no answer when asked to {doing}. Try again."
-            ))),
+        understood(tokio::time::timeout(self.patience, asked).await, doing)
+    }
+
+    fn streams(&self, id: &str) -> Result<Vec<Stream>> {
+        if !self.state.borrow().available {
+            return Err(words::missing());
         }
+        self.apps.of(id).ok_or_else(words::silent)
+    }
+
+    /// Waits until the list shows what a request has done.
+    async fn app_shows(&self, id: &str, what: impl Fn(&SoundApp) -> bool) {
+        let limit = self.patience.min(Duration::from_secs(1));
+        shows(&self.apps.list.subscribe(), limit, |apps| {
+            let app = apps.iter().find(|app| app.id == id);
+            app.is_none_or(&what)
+        })
+        .await;
     }
 }
 
@@ -573,6 +613,110 @@ impl Sound for PipeWire {
         .await;
         Ok(())
     }
+
+    fn apps(&self) -> Follow<Vec<SoundApp>> {
+        let mut follows = self.follows.lock().unwrap_or_else(|e| e.into_inner());
+        let task = follows.upgrade().unwrap_or_else(|| {
+            let work = apps::follow(
+                self.socket.clone(),
+                self.state.clone(),
+                Arc::clone(&self.apps),
+            );
+            // What somebody saw earlier may be over.
+            self.apps.tell(Vec::new());
+            Arc::new(Task::spawn_on(&self.runtime, work))
+        });
+        *follows = Arc::downgrade(&task);
+        Follow {
+            state: self.apps.list.subscribe(),
+            _task: Some(task),
+        }
+    }
+
+    async fn set_app_volume(&self, id: &str, percent: u8) -> Result<()> {
+        let streams = self.streams(id)?;
+        // All sounds of the app in proportion, as the channels of a device.
+        let all = streams.iter().flat_map(|stream| &stream.volumes);
+        let all: Vec<u32> = all.copied().collect();
+        let percent = percent.min(LOUDEST);
+        let mut scaled = scale(&all, percent).into_iter();
+        for stream in &streams {
+            let volumes: Vec<u32> = scaled.by_ref().take(stream.volumes.len()).collect();
+            let values = Writer::default().number(stream.number).volumes(&volumes);
+            let asked = self.ask(
+                command::SET_SINK_INPUT_VOLUME,
+                values,
+                "change the volume of this app",
+            );
+            of_an_app(asked.await)?;
+        }
+        self.app_shows(id, |app| app.percent == percent).await;
+        Ok(())
+    }
+
+    async fn set_app_muted(&self, id: &str, muted: bool) -> Result<()> {
+        for stream in self.streams(id)? {
+            let values = Writer::default().number(stream.number).flag(muted);
+            let asked = self.ask(command::SET_SINK_INPUT_MUTE, values, "mute this app");
+            of_an_app(asked.await)?;
+        }
+        self.app_shows(id, |app| app.muted == muted).await;
+        Ok(())
+    }
+
+    fn level(&self, id: &str) -> Follow<Option<u8>> {
+        let (tell, state) = watch::channel(None);
+        let (socket, id) = (self.socket.clone(), id.to_owned());
+        let task = Task::spawn_on(&self.runtime, async move {
+            if let Err(why) = level::listen(&socket, &id, &tell).await {
+                tracing::debug!("nothing comes from the microphone {id}: {why:?}");
+            }
+            tell.send_replace(None);
+        });
+        Follow {
+            state,
+            _task: Some(Arc::new(task)),
+        }
+    }
+
+    async fn test(&self, id: &str) -> Result<()> {
+        self.find(id)?;
+        let played = chime::play(&self.socket, id);
+        let limit = self.patience + chime::LENGTH;
+        understood(
+            tokio::time::timeout(limit, played).await,
+            "play a sound on this device",
+        )
+    }
+}
+
+/// An answer in words for people.
+pub(super) fn understood(
+    answer: std::result::Result<std::result::Result<(), Refusal>, tokio::time::error::Elapsed>,
+    doing: &str,
+) -> Result<()> {
+    match answer {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(Refusal::Lost)) => Err(words::missing()),
+        Ok(Err(Refusal::Code(1))) => Err(Error::Denied(format!(
+            "Your account isn't allowed to {doing}."
+        ))),
+        Ok(Err(Refusal::Code(5))) => Err(words::gone()),
+        Ok(Err(Refusal::Code(code))) => Err(Error::Failed(format!(
+            "Doma can't {doing}. PipeWire gives error {code}."
+        ))),
+        Err(_) => Err(Error::Timeout(format!(
+            "PipeWire gave no answer when asked to {doing}. Try again."
+        ))),
+    }
+}
+
+/// What isn't there any more is an app, and no device.
+fn of_an_app(answer: Result<()>) -> Result<()> {
+    match answer {
+        Err(Error::NotFound(_)) => Err(words::silent()),
+        answer => answer,
+    }
 }
 
 #[cfg(test)]
@@ -593,6 +737,20 @@ mod tests {
         for wanted in 0..=LOUDEST {
             let volumes = scale(&[1234, 1234], wanted);
             assert_eq!(percent(volumes[0]), wanted);
+        }
+    }
+
+    #[test]
+    fn a_microphone_at_a_socket_isnt_built_in() {
+        for (title, socket) in [
+            ("Internal Microphone", false),
+            ("Digital Microphone", false),
+            ("Microphone", true),
+            ("Headset Microphone", true),
+            ("Headphones Stereo Microphone", true),
+            ("Line In", true),
+        ] {
+            assert_eq!(is_socket(title), socket, "{title}");
         }
     }
 

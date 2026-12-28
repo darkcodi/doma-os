@@ -108,9 +108,13 @@ async fn both_sides_come_together_and_ask_where_they_differ() {
     two.there("Nothing in Documents", "  \"~/Documents\",\n", "");
     two.computer.start().await;
     let mut listener = two.computer.listen().await;
-    let warmer = set("night-light.warmth", json!(5000));
+    // By hand, because a click counts for this computer alone, and then both sides could have their own.
+    let warmer = two
+        .computer
+        .doma_toml()
+        .replace("warmth = 3400", "warmth = 5000");
     let printing = set("services.printing", json!(true));
-    two.computer.apply(&[warmer]).await.unwrap();
+    two.computer.write(".config/doma/doma.toml", &warmer);
     in_time(two.computer.proxy().await.commit("Colder", &[]))
         .await
         .unwrap();
@@ -406,7 +410,7 @@ async fn a_file_that_cant_be_written_yet_is_named_and_never_overwritten() {
     let notice = status.notice.unwrap();
     assert_eq!(told, json!([notice]));
     assert!(
-        notice.starts_with("~/notes/a.txt from your other computer isn't here yet."),
+        notice.starts_with("~/notes/a.txt from your repository isn't here yet."),
         "{notice}"
     );
     assert!(notice.contains("isn't allowed to write"), "{notice}");
@@ -437,7 +441,7 @@ async fn a_file_that_cant_be_written_yet_is_named_and_never_overwritten() {
         .status_until(|status| status.notice.is_none())
         .await;
     assert_eq!(status.uncommitted.len(), 2, "{:?}", status.uncommitted);
-    let beside = "a (from your other computer).txt";
+    let beside = "a (from your repository).txt";
     assert_eq!(two.computer.read("notes/a.txt"), "first, and more");
     assert_eq!(
         two.computer.read(&format!("notes/{beside}")),

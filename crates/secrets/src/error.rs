@@ -4,9 +4,7 @@ use std::path::{Path, PathBuf};
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum Error {
-    #[error(
-        "This computer can't open {0} yet. Allow it from another of your computers, or use your recovery key."
-    )]
+    #[error("This computer can't open {0} yet. Type in your recovery key.")]
     NotAllowed(String),
     #[error("That isn't the recovery key of this profile.")]
     WrongRecoveryKey,

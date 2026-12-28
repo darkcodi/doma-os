@@ -1,0 +1,28 @@
+# docs/PERFORMANCE.md: at rest, nothing wakes up. Mouse Properties hears from udev when something is plugged in, and nothing else.
+schema = 1
+title = "Mouse Properties at rest draws nothing"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["settings", "doma:settings/mouse/trackpoint"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { id = "settings.mouse.trackpoint" }
+until = { checked = true }
+timeout-ms = 20000
+
+# Where the window is and what it shows is written down a few seconds after it opened. That is not rest yet.
+[[step]]
+do = "settle"
+quiet-ms = 10000
+timeout-ms = 30000
+
+[[expect]]
+do = "stats"
+for-ms = 30000
+program = "settings"
+frames = 0
+wakeups = 0

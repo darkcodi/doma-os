@@ -1,0 +1,37 @@
+# docs/PERFORMANCE.md: at rest, nothing wakes up. Neither the tab Sounds, nor the session that would play something.
+schema = 1
+title = "The tab Sounds at rest draws nothing, and nobody listens to the microphone"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["settings", "doma:settings/sound"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { id = "settings.sound.play" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "settings.sound.play" }
+
+# Where the window is and what it shows is written down a few seconds after it opened. That is not rest yet.
+[[step]]
+do = "settle"
+quiet-ms = 10000
+timeout-ms = 30000
+
+[[expect]]
+do = "stats"
+for-ms = 30000
+program = "settings"
+frames = 0
+wakeups = 0
+
+[[expect]]
+do = "stats"
+for-ms = 30000
+wakeups = 0

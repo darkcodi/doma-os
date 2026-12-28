@@ -181,7 +181,9 @@ impl Shelf for FakeShelf {
     }
 
     fn well_known(&self) -> Vec<u32> {
-        (0..self.well_known).collect()
+        let mut places: Vec<u32> = (0..self.well_known).collect();
+        places.sort_by_cached_key(|place| self.app(*place).title.to_lowercase());
+        places
     }
 
     fn search(&self, words: &str) -> Vec<u32> {
@@ -209,7 +211,6 @@ pub struct FakeDoma {
     set: BTreeSet<String>,
     /// It is from before there was a set of apps: each of them is built and activated.
     pub knows_no_set: bool,
-    pub apps: BTreeMap<String, Vec<String>>,
     pub status: Status,
     pub updates: Updates,
     /// Temporary folders with new files in them.
@@ -233,9 +234,9 @@ pub struct FakeDoma {
 }
 
 impl FakeDoma {
-    /// Two computers, `desktop` and `thinkpad`, with Firefox on both. The app runs on `desktop`.
+    /// A computer with Firefox.
     pub fn new() -> FakeDoma {
-        FakeDoma::with(&["desktop", "thinkpad"])
+        FakeDoma::with(&["desktop"])
     }
 
     /// The first computer is this one.
@@ -248,7 +249,6 @@ impl FakeDoma {
             setup: serde_json::from_value(setup).expect("a setup"),
             set: BTreeSet::from(["firefox".into()]),
             knows_no_set: false,
-            apps: BTreeMap::from([("firefox".into(), computers.clone())]),
             status: Status {
                 computer: computers.first().cloned(),
                 computers,
@@ -319,7 +319,6 @@ impl FakeDoma {
         State {
             setup: self.setup.clone(),
             status: self.status.clone(),
-            apps: self.apps.clone(),
         }
     }
 
@@ -374,10 +373,8 @@ impl FakeDoma {
                         .retain(|pending| pending.difference.key != key);
                     if let Some(app) = key.strip_prefix("software.apps.") {
                         self.setup.software.apps.retain(|name| name != app);
-                        self.apps.remove(app);
                         if text.ends_with(" removed") {
                             self.setup.software.apps.push(app.into());
-                            self.apps.insert(app.into(), self.status.computers.clone());
                         }
                         self.follow(app);
                     }
@@ -524,14 +521,6 @@ impl FakeDoma {
             Computers::All => self.status.computers.clone(),
             Computers::Only(names) => names.clone(),
         };
-        let has = self.apps.entry(app.clone()).or_default();
-        has.retain(|name| !computers.contains(name));
-        if add {
-            has.extend(computers.iter().cloned());
-        }
-        if has.is_empty() {
-            self.apps.remove(app);
-        }
         let difference = Difference {
             key: key.clone(),
             text: format!(
@@ -541,7 +530,7 @@ impl FakeDoma {
             ),
             activation,
             sensitive: false,
-            computers: computers.clone(),
+            computers: Vec::new(),
         };
         self.status.uncommitted.push(Uncommitted {
             id: format!("change-{}", self.asked.len()),

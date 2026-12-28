@@ -1,11 +1,12 @@
 //! The menus of the taskbar as plain data. What a line does is part of it, so tests can choose one without a window.
 
 use super::apps::{App, Catalog, Icon};
+use super::battery;
 use super::clock::{self, Month};
 use super::programs::{Folder, Named};
-use super::tray::{ItemEntry, Link, Night, Tailscale, Use, Wireless, Wish};
+use super::tray::{AWAKE, ItemEntry, Link, Night, Output, System, Tailscale, Use, Wireless, Wish};
 use super::{Act, ItemUse, Recent, Taskbar};
-use doma_bus::types::{Missed, Shared};
+use doma_bus::types::{Missed, PowerNow, Shared, StaysAwake};
 use doma_platform::network::signal_words;
 
 /// Which menu.
@@ -19,9 +20,14 @@ pub enum Menu {
     Bluetooth,
     /// The private network.
     Tailscale,
+    Printer,
     Volume,
     Night,
+    /// The keyboard layouts.
+    Layout,
     Battery,
+    /// How long the computer stays awake.
+    Awake,
     /// Who sees displays or windows.
     Sharing,
     /// The month, which a click on the clock opens.
@@ -41,12 +47,20 @@ pub enum Kind {
     Check(bool),
     Radio(bool),
     Separator,
+    /// The command that opens something, in bold.
+    Strong,
     /// Small and soft, above the lines it is about.
     Heading,
     /// Words that can't be chosen.
     Note,
     /// The volume or the brightness, from 0 to 100, and whether it is silent for now.
     Slider(u8, bool),
+    /// How much is left in the battery. Its picture, and what the computer runs on.
+    Battery(&'static str, String),
+    /// How full one of several batteries is, and what it does.
+    Gauge(u8, &'static str),
+    /// A keyboard layout, with its two letters. Whether it is the one in use.
+    Layout(bool),
     Month(Month),
     /// A missed notification: title, text, and when. Its children are its buttons, the close box last. The buttons and the
     /// whole text show while it is open.
@@ -76,7 +90,7 @@ pub struct Entry {
 }
 
 impl Entry {
-    fn new(id: impl Into<String>, text: impl Into<String>, act: Act) -> Entry {
+    pub(super) fn new(id: impl Into<String>, text: impl Into<String>, act: Act) -> Entry {
         Entry {
             id: id.into(),
             text: text.into(),
@@ -96,7 +110,7 @@ impl Entry {
         self
     }
 
-    fn kind(mut self, kind: Kind) -> Entry {
+    pub(super) fn kind(mut self, kind: Kind) -> Entry {
         self.kind = kind;
         self
     }
@@ -106,7 +120,7 @@ impl Entry {
         self
     }
 
-    fn only(kind: Kind, text: impl Into<String>) -> Entry {
+    pub(super) fn only(kind: Kind, text: impl Into<String>) -> Entry {
         Entry {
             id: String::new(),
             text: text.into(),
@@ -175,6 +189,24 @@ pub(super) fn sees(shared: &Shared) -> String {
     format!("{app} sees {what}")
 }
 
+/// Loudspeakers or microphones to choose from. The one in use comes first, as in the list of networks.
+fn devices(sort: &str, all: &[Output], wish: fn(String) -> Wish) -> Vec<Entry> {
+    let mut all: Vec<_> = all.iter().collect();
+    all.sort_by_key(|device| !device.chosen);
+    let line = |(at, device): (usize, &&Output)| {
+        let mut id = format!("tray.volume.{sort}.{}", device.name);
+        // Two of the same kind have the same name, and each needs its own line.
+        let same = all[..at].iter().filter(|other| other.name == device.name);
+        match same.count() {
+            0 => {}
+            more => id.push_str(&format!(".{}", more + 1)),
+        }
+        let wish = Act::Wish(wish(device.id.clone()));
+        Entry::new(id, device.name.clone(), wish).kind(Kind::Radio(device.chosen))
+    };
+    all.iter().take(MOST_LINES).enumerate().map(line).collect()
+}
+
 fn adjust_clock() -> Entry {
     Entry::new(
         "taskbar.clock.adjust",
@@ -190,10 +222,13 @@ impl Taskbar {
             Menu::Start => self.start(),
             Menu::Wifi => self.wifi(&self.shown_networks()),
             Menu::Tailscale => self.tailscale(),
+            Menu::Printer => self.printer(),
             Menu::Bluetooth => self.bluetooth(),
             Menu::Volume => self.volume(),
             Menu::Night => self.night(),
+            Menu::Layout => self.system().layouts.menu(),
             Menu::Battery => self.battery(),
+            Menu::Awake => self.awake(),
             Menu::Sharing => self.sharing_menu(),
             Menu::Clock => vec![
                 Entry::only(Kind::Month(clock::month(self.now())), ""),
@@ -458,6 +493,53 @@ impl Taskbar {
         entries
     }
 
+    /// What a click on the sign of the printer opens.
+    fn printer(&self) -> Vec<Entry> {
+        use doma_printing::Act as Do;
+        let open = Entry::new(
+            "tray.printer.open",
+            "Open Printers",
+            Act::Open("printers".into()),
+        );
+        let Some(printing) = self.system().printing else {
+            return vec![Entry::note("Nothing is printed."), open.kind(Kind::Strong)];
+        };
+        let id = printing.id.clone();
+        let wish = |act: Do| Act::Wish(Wish::Print(act));
+        let mut entries = vec![
+            Entry::new(
+                "tray.printer.queue",
+                printing.name.as_str(),
+                Act::Queue(id.clone()),
+            )
+            .icon(Icon::look("print"))
+            .kind(Kind::Strong),
+            Entry::new(
+                "tray.printer.document",
+                printing.line.as_str(),
+                Act::Queue(id.clone()),
+            ),
+        ];
+        if printing.needs_somebody || printing.paused {
+            entries.push(Entry::note(printing.does.as_str()));
+        }
+        entries.extend([
+            Entry::separator(),
+            Entry::new(
+                "tray.printer.cancel",
+                "Cancel this document",
+                wish(Do::Cancel(printing.document)),
+            ),
+            match printing.paused {
+                false => Entry::new("tray.printer.pause", "Pause printing", wish(Do::Pause(id))),
+                true => Entry::new("tray.printer.go-on", "Go on printing", wish(Do::GoOn(id))),
+            },
+            Entry::separator(),
+            open.kind(Kind::Strong),
+        ]);
+        entries
+    }
+
     fn volume(&self) -> Vec<Entry> {
         let Some(sound) = self.system().sound else {
             return vec![Entry::note("Sound isn't running.")];
@@ -476,18 +558,19 @@ impl Taskbar {
         if !sound.outputs.is_empty() {
             entries.push(Entry::separator());
         }
-        // The one in use comes first, as in the list of networks.
-        let mut outputs: Vec<_> = sound.outputs.iter().collect();
-        outputs.sort_by_key(|output| !output.chosen);
-        for output in outputs.into_iter().take(MOST_LINES) {
-            entries.push(
-                Entry::new(
-                    format!("tray.volume.output.{}", output.name),
-                    output.name.clone(),
-                    Act::Wish(Wish::Output(output.id.clone())),
-                )
-                .kind(Kind::Radio(output.chosen)),
-            );
+        entries.extend(devices("output", &sound.outputs, Wish::Output));
+        if !sound.inputs.is_empty() {
+            entries.extend([Entry::separator(), Entry::only(Kind::Heading, "Microphone")]);
+        }
+        entries.extend(devices("input", &sound.inputs, Wish::Input));
+        entries.push(Entry::separator());
+        for (id, words, page) in [
+            ("control", "Volume Control…", "volume"),
+            // To the tab with the devices, because that is what this menu is about.
+            ("settings", "Sounds and Multimedia…", "sound/output"),
+        ] {
+            let id = format!("tray.volume.{id}");
+            entries.push(Entry::new(id, words, Act::Settings(page.into())));
         }
         entries
     }
@@ -517,7 +600,7 @@ impl Taskbar {
         entries.push(Entry::new(
             "tray.night-light.settings",
             "Display settings…",
-            Act::Settings("displays".into()),
+            Act::Settings("display/night-light".into()),
         ));
         entries
     }
@@ -539,14 +622,89 @@ impl Taskbar {
     }
 
     fn battery(&self) -> Vec<Entry> {
-        let Some(battery) = self.system().battery else {
+        let system = self.system();
+        let Some(battery) = &system.battery else {
             return vec![Entry::note("This computer has no battery.")];
         };
-        let (percent, more) = battery.words();
-        std::iter::once(format!("Battery: {percent}"))
-            .chain(more)
-            .map(Entry::note)
-            .collect()
+        let warned = system.power.warning.is_some();
+        let runs = Kind::Battery(battery.picture(), battery.runs(warned));
+        let mut entries = vec![Entry {
+            id: "tray.battery.left".into(),
+            ..Entry::only(runs, battery.title())
+        }];
+        entries.push(Entry::separator());
+        // The only one has said everything already.
+        if battery.each.len() > 1 {
+            let each = (1..)
+                .zip(&battery.each)
+                .map(|(number, (percent, turn))| Entry {
+                    id: format!("tray.battery.{number}"),
+                    ..Entry::only(
+                        Kind::Gauge(*percent, battery::does(*turn)),
+                        format!("Battery {number}"),
+                    )
+                });
+            entries.extend(each);
+            entries.push(Entry::separator());
+        }
+        entries.extend(modes(&system.power));
+        // How long is at the cup.
+        let awake = system.power.awake.is_some();
+        let wish = Wish::StayAwake((!awake).then(StaysAwake::default));
+        entries.push(
+            Entry::new("tray.battery.awake", "Stay awake", Act::Wish(wish))
+                .kind(Kind::Check(awake)),
+        );
+        entries.push(Entry::new(
+            "tray.battery.settings",
+            "Power Options…",
+            Act::Settings("power".into()),
+        ));
+        entries
+    }
+
+    fn awake(&self) -> Vec<Entry> {
+        let System { power, has_lid, .. } = self.system();
+        let awake = power.awake;
+        let closed_lid = awake.is_some_and(|awake| awake.closed_lid);
+        let now = self.now().timestamp().as_second();
+        let mut entries = vec![Entry::only(Kind::Heading, "Stay awake")];
+        // The one in force is there to be chosen again, and then its time begins anew.
+        entries.extend(AWAKE.map(|(minutes, text)| {
+            let wish = StaysAwake {
+                closed_lid,
+                ..StaysAwake::since(now, minutes)
+            };
+            let on = awake.is_some_and(|awake| {
+                (awake.minutes, awake.until.is_some()) == (minutes, wish.until.is_some())
+            });
+            let act = Act::Wish(Wish::StayAwake(Some(wish)));
+            Entry::new(format!("tray.awake.{minutes}"), text, act).kind(Kind::Radio(on))
+        }));
+        if has_lid {
+            let wish = Act::Wish(Wish::ClosedLid(!closed_lid));
+            let words = "Even with the lid closed";
+            entries.extend([
+                Entry::separator(),
+                Entry::new("tray.awake.closed-lid", words, wish).kind(Kind::Check(closed_lid)),
+            ]);
+        }
+        let sleep = match awake.and_then(|awake| self.awake_until(awake)) {
+            Some(until) => format!("Allow sleep (awake {until})"),
+            None => "Allow sleep".into(),
+        };
+        entries.extend([
+            Entry::separator(),
+            Entry::new("tray.awake.off", sleep, Act::Wish(Wish::StayAwake(None)))
+                .enabled(awake.is_some()),
+            Entry::separator(),
+            Entry::new(
+                "tray.awake.settings",
+                "Power Options…",
+                Act::Settings("power".into()),
+            ),
+        ]);
+        entries
     }
 
     fn missed_menu(&self) -> Vec<Entry> {
@@ -811,6 +969,10 @@ fn by_letter(apps: Vec<Entry>, folder: &str) -> Vec<Entry> {
 /// The icon for an app that isn't installed, such as Doma itself, if the look has one of this name.
 fn look_icon(app: &str) -> Icon {
     let name = app.to_lowercase();
+    // Doma only speaks up about a battery when it is low.
+    if name == "battery" {
+        return Icon::look("battery-empty");
+    }
     if doma_look::icon_names().any(|icon| icon == name) {
         Icon::look(&name)
     } else {
@@ -882,4 +1044,19 @@ fn item_entries(key: &str, entries: &[ItemEntry]) -> Vec<Entry> {
             line
         })
         .collect()
+}
+
+/// The power modes that this computer has, with a mark at the one in force. Nothing if there is no choice.
+fn modes(power: &PowerNow) -> Vec<Entry> {
+    if power.modes.len() < 2 {
+        return Vec::new();
+    }
+    let mut entries = vec![Entry::only(Kind::Heading, "Power mode for now")];
+    entries.extend(power.modes.iter().map(|mode| {
+        let id = format!("tray.battery.mode.{}", mode.name());
+        Entry::new(id, mode.title(), Act::Wish(Wish::Mode(*mode)))
+            .kind(Kind::Radio(power.mode == Some(*mode)))
+    }));
+    entries.push(Entry::separator());
+    entries
 }

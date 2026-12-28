@@ -60,6 +60,8 @@ pub struct Stage {
     orders: Orders,
     pub manager: Option<Child>,
     pub world: World,
+    /// How many seconds there are to answer when the battery is nearly empty. `None`: a minute.
+    pub answer_within: Option<u32>,
     _daemon: Child,
     _folder: tempfile::TempDir,
     /// The session managers of the builds. Links to one file, because it is a large one.
@@ -78,6 +80,16 @@ pub struct World {
     pub delays: Arc<Mutex<HashMap<String, OwnedFd>>>,
     /// The computer is about to sleep, and logind has said so.
     pub sleeps: Arc<Mutex<bool>>,
+    /// What logind lets nobody do at the moment, see [`Stage::block`].
+    pub blocked: Arc<Mutex<String>>,
+    /// See [`Stage::plug`].
+    pub on_battery: Arc<Mutex<bool>>,
+    /// It has no battery at all. Only before the sign-in.
+    pub no_battery: Arc<Mutex<bool>>,
+    /// See [`Stage::battery`].
+    pub percent: Arc<Mutex<f64>>,
+    /// How fast the computer is, in the words of power-profiles-daemon.
+    pub mode: Arc<Mutex<String>>,
 }
 
 pub const PARTS: &[&str] = &[
@@ -139,6 +151,8 @@ impl Stage {
             .unwrap();
 
         let world = World::default();
+        *world.percent.lock().unwrap() = 80.0;
+        *world.mode.lock().unwrap() = "balanced".into();
         let bus = zbus::connection::Builder::address(address.as_str())
             .serve_at(
                 "/org/freedesktop/systemd1",
@@ -162,7 +176,28 @@ impl Stage {
                 "/org/freedesktop/timedate1",
                 Timedate { tell: tell.clone() },
             )
+            .serve_at("/org/freedesktop/UPower", Upower(world.clone()))
+            .serve_at(
+                "/org/freedesktop/UPower/devices/DisplayDevice",
+                Batteries(world.clone()),
+            )
+            .serve_at(
+                "/org/freedesktop/UPower/devices/battery_BAT0",
+                Battery {
+                    tell: tell.clone(),
+                    limited: false,
+                },
+            )
+            .serve_at(
+                "/org/freedesktop/UPower/PowerProfiles",
+                Profiles {
+                    tell: tell.clone(),
+                    world: world.clone(),
+                },
+            )
+            .name("org.freedesktop.UPower.PowerProfiles")
             .serve_at("/org/freedesktop/Notifications", Notifications { tell })
+            .name("org.freedesktop.UPower")
             .name("org.freedesktop.systemd1")
             .name("org.freedesktop.login1")
             .name("org.freedesktop.timedate1")
@@ -178,6 +213,7 @@ impl Stage {
             orders,
             manager: None,
             world,
+            answer_within: None,
             _daemon: daemon,
             _folder: folder,
             managers: tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap(),
@@ -304,7 +340,10 @@ impl Stage {
 
     /// What the profile service answers.
     pub fn setup(&self, setup: Value) {
-        std::fs::write(self.path("setup.json"), setup.to_string()).unwrap();
+        // As a whole: the service may be reading it right now, and an empty one says that the night light is off.
+        let new = self.path("setup.new");
+        std::fs::write(&new, setup.to_string()).unwrap();
+        std::fs::rename(new, self.path("setup.json")).unwrap();
     }
 
     fn command(&self, build: &str) -> Command {
@@ -336,6 +375,10 @@ impl Stage {
             .env("DBUS_SESSION_BUS_ADDRESS", &address)
             .env("DBUS_SYSTEM_BUS_ADDRESS", &address)
             .env("NOTIFY_SOCKET", "/nobody/should/get/this")
+            .envs(
+                self.answer_within
+                    .map(|seconds| ("DOMA_LOW_BATTERY_SECONDS", seconds.to_string())),
+            )
             .arg("--build")
             .arg(self.path("store").join(build))
             .arg("--system")
@@ -463,14 +506,63 @@ impl Stage {
         orders[&part.pid].send(order).unwrap();
     }
 
+    /// Another program holds something up in logind, or nobody does any more.
+    pub async fn block(&self, what: &str) {
+        *self.world.blocked.lock().unwrap() = what.into();
+        let server = self.bus.object_server();
+        let login = server.interface::<_, Login>("/org/freedesktop/login1");
+        let login = login.await.unwrap();
+        let changed = login.get().await;
+        changed
+            .block_inhibited_changed(login.signal_emitter())
+            .await
+            .unwrap();
+    }
+
+    /// A computer that has to be plugged in all the time. Only before the sign-in.
+    pub fn has_no_battery(&self) {
+        *self.world.no_battery.lock().unwrap() = true;
+    }
+
+    /// Puts the plug in, or takes it out.
+    pub async fn plug(&self, plugged_in: bool) {
+        *self.world.on_battery.lock().unwrap() = !plugged_in;
+        let server = self.bus.object_server();
+        let upower = server.interface::<_, Upower>("/org/freedesktop/UPower");
+        let upower = upower.await.unwrap();
+        let changed = upower.get().await;
+        changed
+            .on_battery_changed(upower.signal_emitter())
+            .await
+            .unwrap();
+    }
+
+    /// How full the battery is.
+    pub async fn battery(&self, percent: f64) {
+        *self.world.percent.lock().unwrap() = percent;
+        let server = self.bus.object_server();
+        let all = server.interface::<_, Batteries>("/org/freedesktop/UPower/devices/DisplayDevice");
+        let all = all.await.unwrap();
+        let changed = all.get().await;
+        changed
+            .percentage_changed(all.signal_emitter())
+            .await
+            .unwrap();
+    }
+
     /// The compositor says something to the session manager.
     pub fn say(&self, compositor: &Heard, line: Value) {
         self.order(compositor, json!({"say": line}));
     }
 
     pub async fn session(&self) -> doma_bus::SessionProxy<'static> {
+        self.named(doma_bus::SESSION.bus).await;
+        doma_bus::SessionProxy::new(&self.bus).await.unwrap()
+    }
+
+    /// Waits until somebody has this name on the bus.
+    pub async fn named(&self, name: &str) {
         let bus = zbus::fdo::DBusProxy::new(&self.bus).await.unwrap();
-        let name = doma_bus::SESSION.bus;
         let mut changes = bus
             .receive_name_owner_changed_with_args(&[(0, name)])
             .await
@@ -481,10 +573,9 @@ impl Stage {
                 .await
                 .is_err()
             {
-                self.fail("the session manager isn't on the bus");
+                self.fail(&format!("nobody is {name} on the bus"));
             }
         }
-        doma_bus::SessionProxy::new(&self.bus).await.unwrap()
     }
 
     pub async fn parts(&self) -> HashMap<String, doma_bus::types::Part> {
@@ -529,6 +620,7 @@ impl Stage {
     }
 
     /// Waits until the session has let go of what delays this.
+    /// Waits until the session doesn't hold this any more.
     pub async fn let_go(&self, what: &str) {
         let fd = self
             .world
@@ -710,6 +802,140 @@ impl Systemd {
     ) -> zbus::Result<()>;
 }
 
+struct Upower(World);
+
+#[zbus::interface(name = "org.freedesktop.UPower")]
+impl Upower {
+    #[zbus(property)]
+    fn on_battery(&self) -> bool {
+        *self.0.on_battery.lock().unwrap()
+    }
+
+    #[zbus(property)]
+    fn lid_is_present(&self) -> bool {
+        true
+    }
+
+    fn enumerate_devices(&self) -> Vec<OwnedObjectPath> {
+        let there = !*self.0.no_battery.lock().unwrap();
+        let path = "/org/freedesktop/UPower/devices/battery_BAT0";
+        let path = there.then(|| OwnedObjectPath::try_from(path).unwrap());
+        path.into_iter().collect()
+    }
+}
+
+struct Batteries(World);
+
+#[zbus::interface(name = "org.freedesktop.UPower.Device")]
+impl Batteries {
+    #[zbus(property)]
+    fn is_present(&self) -> bool {
+        !*self.0.no_battery.lock().unwrap()
+    }
+
+    #[zbus(property, name = "Type")]
+    fn kind(&self) -> u32 {
+        2
+    }
+
+    #[zbus(property)]
+    fn percentage(&self) -> f64 {
+        *self.0.percent.lock().unwrap()
+    }
+}
+
+/// The only one. It can stop charging at 80%.
+struct Battery {
+    tell: mpsc::UnboundedSender<Heard>,
+    limited: bool,
+}
+
+#[zbus::interface(name = "org.freedesktop.UPower.Device")]
+impl Battery {
+    #[zbus(property)]
+    fn native_path(&self) -> &str {
+        "BAT0"
+    }
+
+    #[zbus(property)]
+    fn is_present(&self) -> bool {
+        true
+    }
+
+    #[zbus(property)]
+    fn power_supply(&self) -> bool {
+        true
+    }
+
+    #[zbus(property, name = "Type")]
+    fn kind(&self) -> u32 {
+        2
+    }
+
+    #[zbus(property)]
+    fn percentage(&self) -> f64 {
+        50.0
+    }
+
+    #[zbus(property)]
+    fn charge_threshold_supported(&self) -> bool {
+        true
+    }
+
+    #[zbus(property)]
+    fn charge_threshold_enabled(&self) -> bool {
+        self.limited
+    }
+
+    #[zbus(property)]
+    fn charge_end_threshold(&self) -> u32 {
+        80
+    }
+
+    async fn enable_charge_threshold(
+        &mut self,
+        on: bool,
+        #[zbus(signal_emitter)] emitter: zbus::object_server::SignalEmitter<'_>,
+    ) {
+        report(&self.tell, "upower", "limit", json!(on));
+        self.limited = on;
+        self.charge_threshold_enabled_changed(&emitter)
+            .await
+            .unwrap();
+    }
+}
+
+struct Profiles {
+    tell: mpsc::UnboundedSender<Heard>,
+    world: World,
+}
+
+#[zbus::interface(name = "org.freedesktop.UPower.PowerProfiles")]
+impl Profiles {
+    #[zbus(property)]
+    fn active_profile(&self) -> String {
+        self.world.mode.lock().unwrap().clone()
+    }
+
+    #[zbus(property)]
+    fn set_active_profile(&self, name: String) {
+        report(&self.tell, "modes", "runs", json!(name));
+        *self.world.mode.lock().unwrap() = name;
+    }
+
+    #[zbus(property)]
+    fn profiles(&self) -> Vec<HashMap<String, zbus::OwnedVariant>> {
+        let one = |name: &str| {
+            let text = |text: &str| zbus::Variant::from(text.to_owned()).try_into().unwrap();
+            HashMap::from([
+                ("Profile".into(), text(name)),
+                ("CpuDriver".into(), text("intel_pstate")),
+            ])
+        };
+        ["power-saver", "balanced"].map(one).into()
+    }
+}
+
 struct Login {
     tell: mpsc::UnboundedSender<Heard>,
     world: World,
@@ -717,6 +943,11 @@ struct Login {
 
 #[zbus::interface(name = "org.freedesktop.login1.Manager")]
 impl Login {
+    #[zbus(property)]
+    fn block_inhibited(&self) -> String {
+        self.world.blocked.lock().unwrap().clone()
+    }
+
     #[zbus(property)]
     fn preparing_for_sleep(&self) -> bool {
         *self.world.sleeps.lock().unwrap()
@@ -778,6 +1009,10 @@ impl Login {
 
     fn suspend(&self, _interactive: bool) {
         report(&self.tell, "logind", "suspend", Value::Null);
+    }
+
+    fn suspend_with_flags(&self, flags: u64) {
+        report(&self.tell, "logind", "suspend", json!(flags));
     }
 }
 

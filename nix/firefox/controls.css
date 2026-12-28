@@ -1,5 +1,6 @@
 /* Buttons and fields as Doma draws them, also inside of the controls that Firefox builds itself. */
-@media -moz-pref("extensions.activeThemeID", "default-theme@mozilla.org") or (not -moz-pref("extensions.activeThemeID")) {
+@media (-moz-pref("extensions.activeThemeID", "default-theme@mozilla.org") or (not -moz-pref("extensions.activeThemeID"))) and
+    -moz-pref("browser.theme.native-theme") and -moz-pref("browser.theme.toolbar-theme", 2) {
   :is(.footer-button, .popup-notification-primary-button, .popup-notification-secondary-button, dialog button),
   .button-background:is([type="default"], [type="primary"], [type="destructive"], [type="icon"]) {
     border-color: transparent !important;
@@ -20,6 +21,41 @@
     opacity: 1 !important;
     color: var(--doma-ink-off) !important;
     text-shadow: var(--doma-line) var(--doma-line) var(--doma-light) !important;
+  }
+  /* The switches in the settings: a sunk groove with a raised button in it. The groove is grey for off, and in the color of a
+   * selection for on, so that both the place and the color tell them apart. Firefox would take the ground of a button and that
+   * of the page, which are the same grey here. */
+  .toggle-button {
+    --toggle-dot-margin: calc(2 * var(--doma-line) - 1px) !important;
+    border-color: transparent !important;
+    border-radius: 0 !important;
+    background: var(--doma-face) !important;
+    background-clip: padding-box !important;
+    box-shadow: var(--doma-sunk) !important;
+    &::before {
+      border-radius: 0 !important;
+      background: var(--doma-face) !important;
+      box-shadow: var(--doma-button) !important;
+    }
+    &[aria-pressed="true"] {
+      background-color: var(--doma-select) !important;
+    }
+    &:enabled:hover:active::before {
+      box-shadow: var(--doma-pressed) !important;
+    }
+    &:focus-visible {
+      outline: var(--doma-line) dotted var(--doma-ink) !important;
+      outline-offset: var(--doma-line) !important;
+    }
+    &:disabled {
+      opacity: 1 !important;
+      &::before {
+        box-shadow: var(--doma-flat) !important;
+      }
+      &[aria-pressed="true"] {
+        background-color: var(--doma-shadow) !important;
+      }
+    }
   }
   input:is([type="text"], [type="search"], [type="password"], [type="url"], [type="number"], [type="email"]):not(
       .urlbar-input,

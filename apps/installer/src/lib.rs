@@ -18,7 +18,6 @@
 //! [`model`] can make one. The model makes it in one place: when the owner has answered **Erase and install** for a disk
 //! that was named in the question.
 
-pub mod drive;
 pub mod engine;
 pub mod fake;
 pub mod ids;
@@ -27,5 +26,6 @@ pub mod networks;
 pub mod real;
 pub mod remote;
 pub mod run;
+pub mod typing;
 pub mod view;
 pub mod words;

@@ -4,7 +4,7 @@
 //! [`Effect`]. An answer may come late, more than once or never: apps, windows and settings are here already and show at
 //! once, and files join them when they come.
 
-use crate::apps::{App, Apps, Offer, Picture};
+use crate::apps::{App, Apps, Picture, TABS};
 use crate::files::{Found, Hit};
 use crate::learn::Learned;
 use crate::rank::{Fit, Kind, Query, file_points};
@@ -69,7 +69,6 @@ pub enum Input {
     ShowPlace(usize),
 
     Apps(Vec<App>),
-    Offers(Vec<Offer>),
     /// All windows. The active one stays the one in front while Search is open.
     Windows(Vec<Window>),
     WindowChanged(Window),
@@ -190,7 +189,6 @@ pub struct Model {
     apps: Apps,
     /// The names of the apps in the profile, in its order.
     own_choice: Vec<String>,
-    offers: Vec<Offer>,
     /// The folders that are kept. `None` until the profile was read.
     keep: Option<Vec<String>>,
     index: bool,
@@ -230,7 +228,6 @@ impl Model {
             notation,
             apps: Apps::new(Vec::new()),
             own_choice: Vec::new(),
-            offers: Vec::new(),
             keep: None,
             index: true,
             windows: Vec::new(),
@@ -362,10 +359,6 @@ impl Model {
 
             Input::Apps(apps) => {
                 self.apps = Apps::new(apps);
-                self.rebuild();
-            }
-            Input::Offers(offers) => {
-                self.offers = offers;
                 self.rebuild();
             }
             Input::Windows(windows) => {
@@ -575,14 +568,15 @@ impl Model {
         self.close(effects);
         effects.push(match row.act {
             Act::Open { app, files } => Effect::Open {
-                app,
-                files,
                 // What would be missing is the app that shows it.
                 name: match row.kind {
-                    Kind::Setting => CONTROL_PANEL.into(),
-                    Kind::Offer => "Software".into(),
+                    Kind::Setting if app == "settings" => CONTROL_PANEL.into(),
+                    // A tab of another window, and its name is beside it.
+                    Kind::Setting => row.detail,
                     _ => row.name,
                 },
+                app,
+                files,
             },
             Act::Show(window) => Effect::ShowWindow(window),
             Act::Run(window, command) => Effect::RunCommand { window, command },
@@ -641,6 +635,7 @@ impl Model {
         self.find_apps(&mut rows);
         self.find_windows(&mut rows);
         self.find_settings(&mut rows);
+        self.find_tabs(&mut rows);
         self.find_commands(&mut rows);
         let points = self.learned.points(&self.query, self.now);
         for row in &mut rows {
@@ -675,50 +670,6 @@ impl Model {
                 rows.push(app_row(app, points, self.query.marks(&app.name)));
             }
         }
-        for offer in &self.offers {
-            // Whoever types two letters is looking for something here, not for something new.
-            if self.typed.trim().chars().count() < 2 || self.is_there(offer) {
-                continue;
-            }
-            if let Some(fit) = self.fit(&offer.name, "", &[&offer.summary, &offer.app], false) {
-                rows.push(Row {
-                    kind: Kind::Offer,
-                    picture: offer.picture.clone(),
-                    name: offer.name.clone(),
-                    marks: self.query.marks(&offer.name),
-                    // It may be waiting for its build, or on the way. Software knows, and says so.
-                    detail: if self.is_chosen(offer) {
-                        String::new()
-                    } else {
-                        "Not installed".into()
-                    },
-                    temporary: false,
-                    act: Act::Open {
-                        app: "software".into(),
-                        files: vec![format!("doma:software/{}", offer.app)],
-                    },
-                    key: Some(format!("offer:{}", offer.app)),
-                    points: Kind::Offer.points() + fit.points(),
-                });
-            }
-        }
-    }
-
-    /// Whether it is in the profile. That doesn't put it on this computer yet.
-    fn is_chosen(&self, offer: &Offer) -> bool {
-        self.own_choice.contains(&offer.app)
-    }
-
-    /// Whether the app can be opened, and so is found as such.
-    fn is_there(&self, offer: &Offer) -> bool {
-        // Many apps call themselves something else than nixpkgs does, and then only the name for people is the same.
-        // That counts for a chosen app. Any other one may just be a namesake, as there is more than one app of that name.
-        let same_name = |app: &App| {
-            let mut names = std::iter::once(&app.name).chain(&app.words);
-            names.any(|name| name.to_lowercase() == offer.name.to_lowercase())
-        };
-        self.apps.find(&offer.app).is_some()
-            || (self.is_chosen(offer) && self.apps.shown().any(same_name))
     }
 
     fn find_windows(&self, rows: &mut Vec<Row>) {
@@ -784,6 +735,32 @@ impl Model {
                     files: vec![place.address()],
                 },
                 key: Some(format!("setting:{}/{}", place.page, place.place)),
+                points: Kind::Setting.points() + fit.points(),
+            });
+        }
+    }
+
+    /// Tabs of other windows than Control Panel.
+    fn find_tabs(&self, rows: &mut Vec<Row>) {
+        for tab in TABS {
+            let Some(app) = self.apps.find(tab.app) else {
+                continue;
+            };
+            let Some(fit) = self.fit(tab.name, &app.name, tab.words, true) else {
+                continue;
+            };
+            rows.push(Row {
+                kind: Kind::Setting,
+                picture: app.picture.clone(),
+                name: tab.name.into(),
+                marks: self.query.marks(tab.name),
+                detail: app.name.clone(),
+                temporary: false,
+                act: Act::Open {
+                    app: tab.app.into(),
+                    files: vec![tab.address.into()],
+                },
+                key: Some(format!("setting:{}", tab.address)),
                 points: Kind::Setting.points() + fit.points(),
             });
         }

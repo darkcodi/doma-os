@@ -216,96 +216,6 @@ fn the_drive_is_checked_while_the_owner_fills_in_the_rest() {
     assert_eq!(bench.open, open);
 }
 
-fn with_files(encrypted: bool) -> Drive {
-    Drive {
-        files: Some(LockedFiles {
-            encrypted,
-            bytes: 9_000,
-        }),
-        ..fake::drive(fake::someone_elses())
-    }
-}
-
-#[test]
-fn encrypted_files_are_opened_before_any_disk_is_erased() {
-    let mut bench = Bench::new();
-    bench
-        .say(Answer::Drive(Ok(with_files(true))))
-        .settle()
-        .act(Act::Next);
-    assert_eq!(
-        bench.model.page(),
-        Page::Desktop,
-        "the files are still closed"
-    );
-    bench.act(Act::OpenFiles);
-    assert!(bench.open.is_empty(), "there is no passphrase yet");
-    bench
-        .act(Act::FilesPassphrase(Secret::new("wrong")))
-        .act(Act::OpenFiles);
-    bench
-        .say(Answer::FilesOpened(Err(wrong_passphrase())))
-        .act(Act::Next);
-    assert_eq!(bench.model.page(), Page::Desktop);
-    assert_eq!(
-        bench.model.files.trouble().unwrap().message,
-        "That isn't the passphrase."
-    );
-
-    // Typing again puts the message away.
-    bench.act(Act::FilesPassphrase(Secret::new(fake::FILES_PASSPHRASE)));
-    assert_eq!(bench.model.files, Load::Idle);
-    bench.act(Act::OpenFiles).say(good(&Ask::OpenFiles(None)));
-
-    // The owner's repository was among them, so now this can be one of the computers in it.
-    bench.act(Act::Next);
-    assert_eq!(
-        bench.model.page(),
-        Page::Desktop,
-        "the drive is read again first"
-    );
-    bench
-        .say(Answer::Drive(Ok(Drive {
-            offer: fake::own(),
-            ..with_files(true)
-        })))
-        .act(Act::Next);
-    assert_eq!(bench.model.page(), Page::Computer);
-    assert_eq!(bench.model.offer().unwrap().computers.len(), 2);
-}
-
-#[test]
-fn files_can_stay_on_the_drive() {
-    let mut bench = Bench::new();
-    bench
-        .say(Answer::Drive(Ok(with_files(true))))
-        .settle()
-        .act(Act::LeaveFilesOut(true))
-        .act(Act::Next);
-    assert_eq!(bench.model.page(), Page::Computer);
-    for take in [false, true] {
-        let mut bench = Bench::new();
-        bench.say(Answer::Drive(Ok(with_files(false))));
-        // Without a passphrase there is nothing to ask, so they open by themselves.
-        assert!(
-            bench
-                .open
-                .iter()
-                .any(|(_, ask)| *ask == Ask::OpenFiles(None))
-        );
-        bench
-            .say(good(&Ask::OpenFiles(None)))
-            .say(Answer::Drive(Ok(with_files(false))));
-        bench
-            .act(Act::LeaveFilesOut(!take))
-            .up_to_confirm()
-            .type_passphrase()
-            .act(Act::Install)
-            .act(Act::Yes);
-        assert_eq!(bench.orders[0].take_files, take);
-    }
-}
-
 #[test]
 fn an_interrupted_download_goes_on_when_the_network_is_back() {
     let mut bench = Bench::new();
@@ -400,13 +310,16 @@ fn at_the_computer(bench: &mut Bench) -> &mut Bench {
 #[test]
 fn a_new_computer_gets_a_name_and_may_leave_out_apps() {
     let mut bench = Bench::new();
-    at_the_computer(&mut bench);
+    // Nobody has been in this setup before.
+    let mut offer = fake::own();
+    offer.computers.clear();
+    bench
+        .say(Answer::Drive(Ok(fake::drive(offer))))
+        .settle()
+        .act(Act::Next);
+    assert_eq!(bench.model.known, None);
     assert_eq!(bench.model.computer_name(), "thinkpad-t460s");
-    for (name, part) in [
-        ("thinkpad", "in your profile already"),
-        ("", "Give"),
-        ("My PC", "Small letters"),
-    ] {
+    for (name, part) in [("", "Give"), ("My PC", "Small letters")] {
         bench.act(Act::ComputerName(name.into())).act(Act::Next);
         assert_eq!(bench.model.page(), Page::Computer);
         let problem = bench.model.computer_name_problem().unwrap();
@@ -435,11 +348,15 @@ fn a_new_computer_gets_a_name_and_may_leave_out_apps() {
 }
 
 #[test]
-fn a_computer_from_the_profile_gets_its_own_setup_back() {
+fn this_computer_takes_the_place_of_one_in_the_profile() {
     let mut bench = Bench::new();
-    at_the_computer(&mut bench).act(Act::PickComputer(Some("no-such-computer".into())));
-    assert_eq!(bench.model.known, None);
-    bench.act(Act::PickComputer(Some("desktop".into())));
+    at_the_computer(&mut bench);
+    assert_eq!(bench.model.known.as_deref(), Some("desktop"));
+    bench.act(Act::PickComputer("thinkpad".into()));
+    assert_eq!(bench.model.computer_name(), "thinkpad");
+    bench.act(Act::PickComputer("no-such-computer".into()));
+    assert_eq!(bench.model.computer_name(), "thinkpad", "nobody new");
+    bench.act(Act::PickComputer("desktop".into()));
     assert!(
         bench
             .model
@@ -451,6 +368,7 @@ fn a_computer_from_the_profile_gets_its_own_setup_back() {
     assert_eq!(
         bench.open.last().unwrap().1,
         Ask::Verify(Wanted {
+            keyboard: None,
             desktop: Desktop::Drive,
             which: Which::Known {
                 name: "desktop".into()
@@ -465,7 +383,7 @@ fn a_computer_from_the_profile_gets_its_own_setup_back() {
 }
 
 #[test]
-fn secrets_open_with_the_recovery_key_or_later_with_a_code() {
+fn secrets_open_with_the_recovery_key_now_or_later() {
     let mut bench = Bench::new();
     at_the_computer(&mut bench)
         .act(Act::Next)
@@ -498,13 +416,10 @@ fn secrets_open_with_the_recovery_key_or_later_with_a_code() {
     bench.type_passphrase().act(Act::Install).act(Act::Yes);
     assert_eq!(bench.orders[0].recovery_key, None);
     bench.say(Answer::Installed(Ok(Installed {
-        code: Some("4821 0937 5566".into()),
+        locked: true,
         ..Installed::default()
     })));
-    assert_eq!(
-        bench.model.installed.as_ref().unwrap().code.as_deref(),
-        Some("4821 0937 5566")
-    );
+    assert!(bench.model.installed.as_ref().unwrap().locked);
 }
 
 #[test]
@@ -895,15 +810,18 @@ fn what_goes_to_the_repository_is_named_before_it_goes() {
     let mut bench = Bench::new();
     up_to_confirm_from_the_repository(&mut bench);
     let pushed = |bench: &Bench| bench.model.pushed_version();
-    assert_eq!(pushed(&bench).as_deref(), Some("Add thinkpad-t460s"));
+    assert_eq!(
+        pushed(&bench).as_deref(),
+        Some("Install Doma on desktop again")
+    );
     bench.act(Act::Push(false));
     assert_eq!(pushed(&bench), None);
     bench
         .act(Act::Push(true))
-        .act(Act::PickComputer(Some("desktop".into())));
+        .act(Act::PickComputer("thinkpad".into()));
     assert_eq!(
         pushed(&bench).as_deref(),
-        Some("Install Doma on desktop again")
+        Some("Install Doma on thinkpad again")
     );
     bench.act(Act::Source(Source::Drive));
     assert_eq!(pushed(&bench), None);
@@ -990,4 +908,135 @@ fn the_live_desktop_can_go_on_after_the_installation() {
     assert_eq!(bench.model.page(), Page::Desktop);
     assert_eq!(bench.model.full_name(), "");
     assert_eq!(bench.model.status(), "Samsung SSD 980 has been erased.");
+}
+
+mod keyboard {
+    use super::*;
+    use doma_layouts::Layout;
+
+    fn layout(code: &str) -> Layout {
+        Layout::new(code, "")
+    }
+
+    fn at_the_keyboard() -> Bench {
+        let mut bench = Bench::new();
+        bench.sees_keyboard = true;
+        bench.settle().act(Act::Next);
+        assert_eq!(bench.model.page(), Page::Keyboard);
+        bench
+    }
+
+    #[test]
+    fn it_comes_before_the_first_password_and_counts_at_once() {
+        let mut bench = at_the_keyboard();
+        // As the desktop on the drive has it, which runs here.
+        assert_eq!(bench.model.layout(), layout("us"));
+        assert!(bench.typed_with.is_empty());
+        bench.act(Act::Layout(layout("fr")));
+        bench.act(Act::Layout(layout("de")));
+        assert_eq!(bench.typed_with, ["fr", "de"]);
+        assert_eq!(bench.model.notice(), None);
+        bench.act(Act::Next);
+        assert_eq!(bench.model.page(), Page::Computer);
+        bench.act(Act::Next).type_password();
+        // What is checked is the system with these keys.
+        let verified = bench.open.iter().find_map(|(_, ask)| match ask {
+            Ask::Verify(wanted) => wanted.keyboard.clone(),
+            _ => None,
+        });
+        assert_eq!(verified.as_deref(), Some("de"));
+        // A window that starts again has it, too.
+        let saved = serde_json::to_value(bench.model.save()).unwrap();
+        let mut again = Bench::saved(Some(&saved));
+        again.settle();
+        assert_eq!(again.model.layout(), layout("de"));
+        assert_eq!(again.typed_with, ["de"]);
+    }
+
+    #[test]
+    fn the_layout_of_the_desktop_needs_no_word() {
+        let mut bench = at_the_keyboard();
+        bench.act(Act::Layout(layout("de")));
+        bench.act(Act::Layout(layout("us")));
+        assert_eq!(bench.typed_with, ["de", "us"]);
+        bench.act(Act::Next).act(Act::Next);
+        let asked = bench.open.iter().find_map(|(_, ask)| match ask {
+            Ask::Verify(wanted) => Some(wanted.keyboard.clone()),
+            _ => None,
+        });
+        assert_eq!(asked, Some(None));
+    }
+
+    #[test]
+    fn a_layout_without_latin_letters_comes_second() {
+        let mut bench = at_the_keyboard();
+        bench.act(Act::Layout(layout("gr")));
+        assert_eq!(bench.typed_with, ["us,gr"]);
+        assert_eq!(bench.model.layout(), layout("gr"));
+        assert_eq!(bench.model.first_layout(), layout("us"));
+    }
+
+    #[test]
+    fn with_one_computer_in_it_the_layout_is_from_the_repository() {
+        let mut bench = Bench::new();
+        bench.sees_keyboard = true;
+        let mut own = fake::own();
+        own.computers.truncate(1);
+        own.layouts = "de,us".into();
+        own.computers[0].layouts = "de,us".into();
+        bench.settle().act(Act::Source(Source::Repository));
+        bench.act(Act::Next).hear(network(true));
+        bench.act(Act::Next);
+        bench.act(Act::Address("git@host:me/profile".into()));
+        bench.act(Act::Connect);
+        bench.say(Answer::Versions(Ok(fake::versions())));
+        bench.say(Answer::Offer(Ok(own)));
+        assert_eq!(bench.model.known.as_deref(), Some("desktop"));
+        let notice = bench.model.notice().unwrap().text;
+        assert!(notice.ends_with("as in your repository."), "{notice}");
+    }
+
+    #[test]
+    fn the_repository_brings_its_own_and_says_so() {
+        let mut bench = Bench::new();
+        bench.sees_keyboard = true;
+        bench.settle().act(Act::Source(Source::Repository));
+        bench.act(Act::Next).hear(network(true));
+        // To type the address with.
+        bench.act(Act::Layout(layout("fr"))).act(Act::Next);
+        assert!(!bench.model.layout_is_from_the_repository());
+        bench.act(Act::Address("git@host:me/profile".into()));
+        bench.act(Act::Connect);
+        bench.say(Answer::Versions(Ok(fake::versions())));
+        let mut own = fake::own();
+        own.layouts = "de,us".into();
+        own.computers[0].layouts = "de,us".into();
+        own.computers[1].layouts = "gb".into();
+        bench.say(Answer::Offer(Ok(own)));
+        assert_eq!(bench.typed_with, ["fr", "de,us"]);
+        let notice = bench.model.notice().unwrap();
+        assert_eq!(
+            notice.text,
+            "The keyboard layout is German from now on, as in desktop."
+        );
+        // The page shows it, and the way on leads back here.
+        bench.act(Act::Go(notice.about.unwrap()));
+        assert_eq!(bench.model.page(), Page::Keyboard);
+        assert_eq!(bench.model.layout(), layout("de"));
+        assert!(bench.model.layout_is_from_the_repository());
+        bench.act(Act::Next);
+        assert_eq!(bench.model.page(), Page::Repository);
+        // One of the computers has another one.
+        bench
+            .act(Act::Next)
+            .act(Act::PickComputer("thinkpad".into()));
+        assert_eq!(bench.typed_with.last().unwrap(), "gb");
+        let notice = bench.model.notice().unwrap().text;
+        assert!(notice.ends_with("as in thinkpad."), "{notice}");
+        // The owner has the last word, and the other layouts of the profile stay.
+        bench.act(Act::PickComputer("desktop".into()));
+        bench.act(Act::Go(Page::Keyboard));
+        bench.act(Act::Layout(layout("fr")));
+        assert_eq!(bench.typed_with.last().unwrap(), "fr,us");
+    }
 }

@@ -168,49 +168,18 @@ fn several_computers() {
             .out
     };
     assert_eq!(get(&["system.time-zone"]), "Europe/Berlin\n");
-    assert_eq!(
-        get(&["system.time-zone", "--computer", "thinkpad"]),
-        "Europe/Lisbon\n"
-    );
     // A value of its own stays its own.
     computer
         .doma(&["profile", "set", "system.time-zone", "Europe/Paris"])
         .ok();
-    assert_eq!(
-        get(&["system.time-zone", "--computer", "thinkpad"]),
-        "Europe/Lisbon\n"
-    );
     assert_eq!(computer.profile(), STUDIO);
     computer
-        .doma(&["profile", "add", "software.apps", "blender", "--here"])
+        .doma(&["profile", "add", "software.apps", "blender"])
         .ok();
     let own = computer.read("home/.config/doma/hosts/desktop/doma.toml");
     assert!(own.contains("\"blender\""), "{own}");
-    computer
-        .doma(&[
-            "profile",
-            "add",
-            "software.apps",
-            "krita",
-            "--only",
-            "desktop,thinkpad",
-        ])
-        .ok();
-    assert!(computer.profile().contains("\"krita\""));
-    let unknown = computer.doma(&[
-        "profile",
-        "add",
-        "software.apps",
-        "gimp",
-        "--only",
-        "thinkpat",
-        "--json",
-    ]);
-    assert_eq!(
-        (unknown.exit, unknown.error().as_str()),
-        (7, "unknown-computer")
-    );
-    assert!(unknown.out.contains("Did you mean"), "{}", unknown.out);
+    // The other one keeps what it has.
+    assert_eq!(computer.profile(), STUDIO);
 }
 
 #[test]
@@ -292,7 +261,7 @@ fn mistakes_have_exit_codes() {
         ("profile push", 4, "no-repository"),
         ("profile activate 12", 4, "not-found"),
         ("profile build", 9, "unavailable"),
-        ("profile open .", 7, "invalid-profile"),
+        ("profile open .", 3, "refused"),
         ("include nowhere.txt", 4, "not-found"),
     ] {
         let answer = computer.shell(&format!("doma {line} --json"));

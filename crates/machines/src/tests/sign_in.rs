@@ -10,7 +10,10 @@ const DESK: [u8; 3] = [0x3a, 0x6e, 0xa5];
 
 /// Waits until all of them are. The profile says so first, and then the folders move.
 fn are_kept(folders: &[&str]) {
-    let begin = Instant::now();
+    // They move one after the other, and each waits for the disk about twenty times. When this computer has a lot to do, all of
+    // them together take longer than a minute, but none of them does.
+    let mut begin = Instant::now();
+    let mut before = Vec::new();
     loop {
         let kept = kept();
         if folders
@@ -18,6 +21,10 @@ fn are_kept(folders: &[&str]) {
             .all(|folder| kept.iter().any(|one| one == folder))
         {
             return;
+        }
+        if kept != before {
+            begin = Instant::now();
+            before.clone_from(&kept);
         }
         assert!(
             begin.elapsed() < SOON,

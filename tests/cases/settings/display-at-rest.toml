@@ -1,0 +1,30 @@
+# docs/PERFORMANCE.md: at rest, nothing wakes up. Display Properties follows the screens, the batteries and the clock on the small
+# monitor, and all of them only say something when it is different.
+schema = 1
+title = "Display Properties at rest draws nothing"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["settings", "doma:settings/display/screen-saver"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { id = "settings.screen-saver.shows" }
+until = { value = "Doma at night" }
+timeout-ms = 20000
+
+# Where the window is and what it shows is written down a few seconds after it opened. That is not rest yet.
+[[step]]
+do = "settle"
+quiet-ms = 10000
+timeout-ms = 30000
+
+# A program goes by the name of its last connection to the compositor, and that is the one for the screens.
+[[expect]]
+do = "stats"
+for-ms = 30000
+program = "settings-displays"
+frames = 0
+wakeups = 0

@@ -8,7 +8,10 @@ use crate::ids;
 use crate::model::{Act, Answer, Load, Model, News, Page, Question, Saved, Source};
 use crate::networks::Networks;
 use crate::run::{ForWindow, Runner};
+use crate::typing::Typing;
 use crate::words;
+use doma_layouts::{Chooser, Layout, List as Layouts};
+use doma_platform::awake;
 use doma_toolkit::*;
 use parts::Tables;
 use std::sync::Arc;
@@ -29,6 +32,13 @@ pub struct Installer {
     model: Model,
     runner: Runner,
     network: Networks,
+    typing: Typing,
+    /// The page with the keyboard layouts, once somebody has been there.
+    keyboard: Option<Chooser>,
+    /// The layout that was looked for shows, and doesn't count yet. What is typed after its first letters would be typed with it.
+    looks_for: bool,
+    /// What was typed there to try the keys.
+    tried: String,
     /// Where the keyboard is in the list of apps.
     app: Selection,
     /// The pointer is over the list of networks.
@@ -41,6 +51,7 @@ impl Installer {
     pub fn new(
         engine: Arc<dyn Engine>,
         network: Networks,
+        typing: Typing,
         start: Start,
         cx: &mut Cx<News>,
     ) -> Installer {
@@ -61,11 +72,17 @@ impl Installer {
         });
         let sender = cx.sender();
         let runner = Runner::new(engine, move |news| sender.send(news));
+        let (going_on, why) = (runner.going_on(), "Doma is being installed.");
+        cx.listen(move |_| awake::while_going_on(going_on, "Doma Installer", why));
         let (model, work) = Model::start(start.saved.as_ref());
         let mut installer = Installer {
             model,
             runner,
             network,
+            typing,
+            keyboard: None,
+            looks_for: false,
+            tried: String::new(),
             app: Selection::none(),
             over_networks: false,
             tables: Tables::default(),
@@ -73,6 +90,7 @@ impl Installer {
         };
         // Not where it was the last time. That may have been Cancel, and `Return` would close the window again.
         cx.focus(MAIN, pages::first_field(&installer.model));
+        installer.follow_the_page();
         installer.hand_out(work, cx);
         installer
     }
@@ -82,11 +100,16 @@ impl Installer {
     }
 
     fn act(&mut self, act: Act, cx: &mut Cx<News>) {
+        self.type_with_it(cx);
         let page = self.model.page();
         let asked = self.model.question().is_some();
         let work = self.model.act(act);
         self.hand_out(work, cx);
+        let row = self.follow_the_page();
         if self.model.page() != page {
+            if let Some(row) = row {
+                cx.reveal(MAIN, ids::KEYBOARD_LIST, row);
+            }
             cx.focus(MAIN, pages::first_field(&self.model));
         } else if self.model.question().is_some() && !asked {
             // The careful answer has the keyboard first.
@@ -122,6 +145,15 @@ impl Installer {
                             None => Err(no_service()),
                         };
                         News::Answer(ticket, Box::new(Answer::Looked(looked.map_err(trouble))))
+                    });
+                }
+                ForWindow::Type(layouts) => {
+                    let (typing, sender) = (self.typing.clone(), cx.sender());
+                    cx.listen(move |_| async move {
+                        if let Err(error) = typing.change(layouts).await {
+                            eprintln!("doma-installer: the keyboard layout stays: {error}");
+                            sender.send(News::NotTyped);
+                        }
                     });
                 }
                 ForWindow::Copy(text) => cx.copy(text),
@@ -162,7 +194,13 @@ impl App for Installer {
                 .question()
                 .map_or_else(View::new, |question| pages::question(&self.model, question));
         }
-        pages::wizard_page(&self.model, &self.app, &self.tables, cx)
+        pages::wizard_page(
+            &self.model,
+            &self.app,
+            &self.tables,
+            (self.keyboard.as_ref(), &self.tried),
+            cx,
+        )
     }
 
     fn event(&mut self, event: Event, cx: &mut Cx<News>) {
@@ -171,6 +209,9 @@ impl App for Installer {
             return;
         }
         if self.in_the_apps(&event, cx) {
+            return;
+        }
+        if self.on_the_keyboard(&event, cx) {
             return;
         }
         if event.id == ids::NETWORK_LIST {
@@ -195,6 +236,7 @@ impl App for Installer {
         let before = pages::refused(&self.model);
         let work = self.model.hear(news);
         self.hand_out(work, cx);
+        self.follow_the_page();
         // To type it again, wherever the button that tried it was.
         if let (None, Some(field)) = (before, pages::refused(&self.model)) {
             cx.focus(MAIN, field);
@@ -219,6 +261,7 @@ impl App for Installer {
                 .wifi_networks()
                 .iter()
                 .position(|network| network.name == name || network.id == name),
+            ids::KEYBOARD_LIST => self.keyboard.as_ref()?.row_named(name),
             ids::DISK_LIST => self
                 .model
                 .disks
@@ -235,6 +278,59 @@ impl App for Installer {
 }
 
 impl Installer {
+    /// The list of keyboard layouts shows the one that the model has. Returns its row.
+    fn follow_the_page(&mut self) -> Option<usize> {
+        if self.model.page() != Page::Keyboard || self.model.work.is_some() {
+            return None;
+        }
+        let live = Layout::read_all(self.model.live_layouts());
+        let model = &self.model;
+        let chooser = self.keyboard.get_or_insert_with(|| {
+            let from = live.first().cloned().unwrap_or_default();
+            Chooser::new(ids::KEYBOARD, Layouts::here().clone(), &from)
+        });
+        if !self.looks_for {
+            chooser.choose(model.layout());
+        }
+        chooser.row()
+    }
+
+    /// The layout that was looked for counts: the search is over.
+    fn type_with_it(&mut self, cx: &mut Cx<News>) {
+        if !std::mem::take(&mut self.looks_for) {
+            return;
+        }
+        let layout = self.keyboard.as_ref().and_then(|all| all.chosen().cloned());
+        if let Some(layout) = layout.filter(|layout| *layout != self.model.layout()) {
+            let work = self.model.act(Act::Layout(layout));
+            self.hand_out(work, cx);
+        }
+    }
+
+    /// Something on the page with the keyboard layouts. Returns whether it was that.
+    fn on_the_keyboard(&mut self, event: &Event, cx: &mut Cx<News>) -> bool {
+        let Some(chooser) = &mut self.keyboard else {
+            return false;
+        };
+        match (event.id.as_str(), &event.what) {
+            (ids::KEYBOARD_TRY, What::Change(Value::Text(typed))) => self.tried.clone_from(typed),
+            (ids::KEYBOARD_LIST, What::Open(_)) => self.act(Act::Next, cx),
+            (ids::KEYBOARD_WORDS | ids::KEYBOARD_LIST, _) => {
+                let is_new = chooser.event(event);
+                if let Some(row) = chooser.row() {
+                    cx.reveal(MAIN, ids::KEYBOARD_LIST, row);
+                }
+                let is_typed = matches!(event.what, What::Change(_));
+                self.looks_for |= is_new;
+                if !is_typed {
+                    self.type_with_it(cx);
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+
     /// The list of apps to untick. It has one place for the keyboard, the arrow keys go through it, and `Space` ticks.
     fn in_the_apps(&mut self, event: &Event, cx: &mut Cx<News>) -> bool {
         if self.model.page() != Page::Computer || self.model.known.is_some() {
@@ -302,7 +398,6 @@ fn act_of(model: &Model, event: &Event) -> Option<Act> {
                 ids::ACCOUNT_LOGIN => Act::Login(typed.clone()),
                 ids::ACCOUNT_PASSWORD => Act::Password(secret()),
                 ids::ACCOUNT_REPEAT => Act::PasswordAgain(secret()),
-                ids::FILES_PASSPHRASE => Act::FilesPassphrase(secret()),
                 ids::SECRETS_KEY => Act::RecoveryKey(secret()),
                 ids::CONFIRM_PASSPHRASE => Act::Passphrase(secret()),
                 ids::CONFIRM_REPEAT => Act::PassphraseAgain(secret()),
@@ -338,11 +433,8 @@ fn act_of(model: &Model, event: &Event) -> Option<Act> {
             ids::NETWORK_LOOK => Act::LookForNetworks,
             ids::REPOSITORY_COPY_KEY => Act::CopyKey,
             ids::REPOSITORY_CONNECT => Act::Connect,
-            ids::COMPUTER_NEW => Act::PickComputer(None),
             ids::HARDWARE_AGAIN => Act::CheckHardware,
             ids::DRIVE_AGAIN => Act::Verify,
-            ids::FILES_OPEN => Act::OpenFiles,
-            ids::FILES_LEAVE_OUT => Act::LeaveFilesOut(!model.files_left_out),
             ids::SECRETS_OPEN => Act::OpenSecrets,
             ids::REPOSITORY_PUSH => Act::Push(!model.pushes()),
             ids::DISK_AGAIN => Act::LookForDisks,
@@ -355,7 +447,7 @@ fn act_of(model: &Model, event: &Event) -> Option<Act> {
             ids::RESTART => Act::Restart,
             _ => {
                 if let Some(name) = id.strip_prefix(&ids::computer("")) {
-                    Act::PickComputer(Some(name.into()))
+                    Act::PickComputer(name.into())
                 } else {
                     let name = id.strip_prefix(&ids::app(""))?;
                     Act::App {

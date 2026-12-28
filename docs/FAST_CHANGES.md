@@ -42,7 +42,7 @@ The first three are worth doing whatever comes out of the fourth. Each moves som
 | Another program has to ask first | [The prompt](SECURITY.md#who-may-install-an-app) comes before the download |
 | A version has its apps, too | [Going back and forth](ARCHITECTURE.md#going-back-and-forth) |
 | Each commit is an entry in the boot menu, with its system, its apps and its settings | [From the menu before the start](ARCHITECTURE.md#from-the-menu-before-the-start) |
-| Previews, images and the installer | [They have their apps in the system](ARCHITECTURE.md#systems-with-their-apps-inside) |
+| Images and the installer | [They have their apps in the system](ARCHITECTURE.md#systems-with-their-apps-inside) |
 | Apps that need a part of the system still go through a build | [About 300](ARCHITECTURE.md#apps-that-need-a-part-of-the-system), and Software says so before |
 
 **Later:** working out one more app still takes [about a second](PERFORMANCE.md#what-an-app-costs). A catalog that knows the place of every app in advance would save that. The package list that nixpkgs publishes doesn't have these places, so Doma would have to make the catalog for each version of nixpkgs. Several versions of one app side by side need a list of old versions as well, and a test whether old apps run with newer graphics drivers.
@@ -51,9 +51,9 @@ The first three are worth doing whatever comes out of the fourth. Each moves som
 
 ### 2. Services become plain switches
 
-A profile has five switches that go through a build: `bluetooth`, `printing`, `remote-sign-in`, `tailscale` and `tailscale-incoming`. In this step, every system has all of these services, and a switch only turns them on or off.
+A profile has four switches that go through a build: `bluetooth`, `printing`, `tailscale` and `tailscale-incoming`. In this step, every system has all of these services, and a switch only turns them on or off.
 
-- **Off means off.** A service that is off doesn't run, doesn't wake up and opens no port. That has to hold from the first moment of a start, also for remote sign-in.
+- **Off means off.** A service that is off doesn't run, doesn't wake up and opens no port. That has to hold from the first moment of a start.
 - **The profile still decides.** The computer reads the switches at every start.
 - **The price is space on the disk.** Nobody has measured how much.
 
@@ -96,7 +96,7 @@ If none of these is true by then, NixOS stays, because nobody would see a differ
 | Services | NixOS, for most of them. Of the 201 units in the measured system, 34 are Doma's |
 | Drivers, firmware, graphics | NixOS |
 | Switching a system while it runs | NixOS switches, and the activation helper drives it |
-| Bootable images, previews, machines for tests | NixOS |
+| Bootable images, machines for tests | NixOS |
 | A catalog of nixpkgs | Nobody. A server would still need Nix to make one |
 
 | For | Against |

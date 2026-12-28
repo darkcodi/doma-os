@@ -8,6 +8,7 @@ use crate::engine::{
 use crate::ids;
 use crate::model::{Load, Mark, Model, Outline, Page, Question, Source, Work};
 use crate::words::{self, contents, count, size, some_of};
+use doma_layouts::{Chooser, List as Layouts};
 use doma_platform::network::{Link, Online, Security, signal_words};
 use doma_toolkit::*;
 
@@ -16,6 +17,7 @@ pub fn first_field(model: &Model) -> &'static str {
     match model.page() {
         Page::Desktop if model.source == Source::Drive => ids::SOURCE_DRIVE,
         Page::Desktop => ids::SOURCE_REPOSITORY,
+        Page::Keyboard => ids::KEYBOARD_WORDS,
         Page::Repository => ids::REPOSITORY_ADDRESS,
         Page::Computer if model.known.is_none() => ids::COMPUTER_NAME,
         Page::Account if model.account_is_known() => ids::ACCOUNT_PASSWORD,
@@ -35,7 +37,6 @@ pub fn first_field(model: &Model) -> &'static str {
 pub fn refused(model: &Model) -> Option<&'static str> {
     let wrong = |why: Option<&Trouble>| why.is_some_and(|w| w.kind == TroubleKind::WrongSecret);
     match model.page() {
-        Page::Desktop if wrong(model.files.trouble()) => Some(ids::FILES_PASSPHRASE),
         Page::Network if wrong(model.joining.trouble()) => Some(ids::NETWORK_PASSWORD),
         Page::Drive if wrong(model.secrets.trouble()) => Some(ids::SECRETS_KEY),
         _ => None,
@@ -43,7 +44,13 @@ pub fn refused(model: &Model) -> Option<&'static str> {
 }
 
 /// The whole window. `app` is where the keyboard is in the list of apps.
-pub fn wizard_page(model: &Model, app: &Selection, tables: &Tables, cx: &ViewCx) -> View {
+pub fn wizard_page(
+    model: &Model,
+    app: &Selection,
+    tables: &Tables,
+    layouts: (Option<&Chooser>, &str),
+    cx: &ViewCx,
+) -> View {
     let foot = foot(model);
     if model.installed.is_some() {
         return wizard_cover(done(model), foot);
@@ -63,6 +70,7 @@ pub fn wizard_page(model: &Model, app: &Selection, tables: &Tables, cx: &ViewCx)
                 .chain(desktop(model));
             return wizard_cover(page(parts), foot);
         }
+        Page::Keyboard => keyboard(model, layouts, cx),
         Page::Network => network(model, tables, cx),
         Page::Repository => repository(model, tables, cx),
         Page::Computer => computer(model, app, cx),
@@ -142,14 +150,8 @@ fn buttons(model: &Model) -> Vec<View> {
 
 /// The button inside of a page that comes before **Next**, once something is typed for it. `Return` uses it then.
 fn own_button(model: &Model) -> Option<&'static str> {
-    let files = model.locked_files().is_some_and(|files| files.encrypted) && !model.files_left_out;
     let secrets = model.offer().is_some_and(|offer| offer.locked_secrets);
     match model.page() {
-        Page::Desktop
-            if files && model.files.ready().is_none() && !model.files_passphrase.is_empty() =>
-        {
-            Some(ids::FILES_OPEN)
-        }
         Page::Network if model.can_join() => Some(ids::NETWORK_JOIN),
         Page::Repository
             if model.versions.ready().is_none() && !model.address.trim().is_empty() =>
@@ -291,7 +293,6 @@ fn desktop(model: &Model) -> Vec<View> {
             size(missing)
         )));
     }
-    parts.extend(files(model));
     parts.push(spacer());
     parts.push(
         paragraph("You can cancel until the last question, and this computer stays as it was.")
@@ -300,64 +301,40 @@ fn desktop(model: &Model) -> Vec<View> {
     parts
 }
 
-/// The files that came along on the drive. They come first, because the owner's profile can be among them.
-fn files(model: &Model) -> Option<View> {
-    let files = model.locked_files()?;
-    let waiting = model.files.is_waiting();
-    let mut inside = Vec::new();
-    if let Some(opened) = model.files.ready() {
-        let words = format!(
-            "{}, {}. They go into your home folder.",
-            count(opened.count as usize, "file", "files"),
-            size(opened.bytes)
-        );
-        inside.push(row([tick(), label(ids::FILES_STATE, words).value("ready").grow()]).gap(8.0));
-    } else {
-        let closed = model.files_left_out || waiting;
-        let about = if files.encrypted {
-            "They are encrypted."
-        } else {
-            "They go into your home folder."
-        };
-        inside.push(paragraph(format!(
-            "{} came along on this drive. {about}",
-            size(files.bytes)
-        )));
-        if files.encrypted {
-            inside.push(
-                row([
-                    password_field(ids::FILES_PASSPHRASE, model.files_passphrase.expose())
-                        .name("Passphrase")
-                        .hint("Passphrase")
-                        .disabled(model.files_left_out)
-                        // Turned off, it would lose the keyboard, and a wrong passphrase couldn't be typed again.
-                        .when(waiting, View::read_only)
-                        .grow(),
-                    inner(
-                        model,
-                        ids::FILES_OPEN,
-                        if waiting { "Opening…" } else { "Open" },
-                    )
-                    .disabled(closed || model.files_passphrase.is_empty()),
-                ])
-                .gap(9.0),
-            );
-        } else if waiting {
-            let words = model
-                .files
-                .progress()
-                .map(|progress| progress.text.clone())
-                .unwrap_or_default();
-            inside.push(label(ids::FILES_STATE, words).value("waiting").soft());
-        }
-        inside.extend(trouble(ids::FILES_STATE, &model.files));
-        inside.push(check_box(
-            ids::FILES_LEAVE_OUT,
-            "Install without them",
-            model.files_left_out,
-        ));
+/// Before the first password: what the keys write, here and on the new computer.
+fn keyboard(model: &Model, (chooser, tried): (Option<&Chooser>, &str), cx: &ViewCx) -> Parts {
+    let above = banner(
+        "keyboard",
+        "Choose your keyboard",
+        "Passwords are typed with it, and later the passphrase of the disk.",
+    );
+    let Some(chooser) = chooser else {
+        return (above, Vec::new());
+    };
+    // With a notice above it, there is less room.
+    let high = if model.notice().is_some() { 40.0 } else { 76.0 };
+    let mut parts = vec![chooser.search(), chooser.rows(high, cx)];
+    if let Some(picture) = chooser.picture(390.0) {
+        parts.push(row([spacer(), picture, spacer()]));
     }
-    Some(section("installer.files", "Your files", inside))
+    let field = text_field(ids::KEYBOARD_TRY, tried).name("Type here to try it");
+    parts.push(row([text("Type here to try it:").rigid(), field.grow()]).gap(8.0));
+    let name = chooser.name().unwrap_or_default();
+    let shown = model.layout();
+    let shown = chooser.chosen().unwrap_or(&shown);
+    let first = model.first_layout_with(shown);
+    let words = if first != *shown {
+        let first = Layouts::here().name(&first);
+        format!(
+            "{name} has no Latin letters, so {first} comes first: for your login name and the passphrase. Super+Space changes over."
+        )
+    } else if model.layout_is_from_the_repository() && *shown == model.layout() {
+        format!("{name} is from your repository. {}", chooser.yellow())
+    } else {
+        format!("{} You can add more layouts later.", chooser.yellow())
+    };
+    parts.push(paragraph(words).id(ids::KEYBOARD_NOTE).soft());
+    (above, parts)
 }
 
 fn network(model: &Model, tables: &Tables, cx: &ViewCx) -> Parts {
@@ -582,20 +559,27 @@ fn repository(model: &Model, tables: &Tables, cx: &ViewCx) -> Parts {
 }
 
 fn computer(model: &Model, app: &Selection, cx: &ViewCx) -> Parts {
-    const WHICH: &str = "Which computer is this?";
     let Some(offer) = model.offer() else {
-        let above = banner("computer", WHICH, "");
+        let above = banner("computer", "Which computer is this?", "");
         return (above, vec![text("Reading the profile…").soft()]);
     };
-    let known = offer.own && !offer.computers.is_empty();
-    let above = if known {
-        banner("computer", WHICH, "Your profile knows these computers.")
-    } else {
-        banner(
+    let known = &offer.computers[..];
+    let above = match known {
+        [] => banner(
             "computer",
             "What is this computer called?",
             "Other computers in your network see this name.",
-        )
+        ),
+        [one] => banner(
+            "computer",
+            format!("This computer takes the place of {}", one.name),
+            "It gets the name, the apps and the settings from your repository.",
+        ),
+        _ => banner(
+            "computer",
+            "Whose place does this computer take?",
+            "It gets the name, the apps and the settings of that one.",
+        ),
     };
     let mut parts = Vec::new();
     let name = row([
@@ -603,36 +587,21 @@ fn computer(model: &Model, app: &Selection, cx: &ViewCx) -> Parts {
         text_field(ids::COMPUTER_NAME, model.computer_name())
             .name("Name")
             .grow()
-            .disabled(model.known.is_some())
             .width(170.0),
         problem(ids::COMPUTER_NAME_PROBLEM, model.computer_name_problem()).grow(),
     ])
     .gap(10.0);
-    if known {
+    if known.len() > 1 {
         let beside = |name: &str, about: String| {
             column([text(name).strong(), text(about).soft()])
                 .paddings(0.0, 0.0, 6.0, 0.0)
                 .grow()
         };
-        let mut choices = vec![radio_with(
-            ids::COMPUTER_NEW,
-            "A new one",
-            beside(
-                "A new one",
-                "Gets what all your computers have in common.".into(),
-            ),
-            model.known.is_none(),
-        )];
-        for known in &offer.computers {
+        let choices = known.iter().map(|known| {
             let on = model.known.as_ref() == Some(&known.name);
-            let about = format!("Gets its own setup back. {}", known.detail);
-            choices.push(radio_with(
-                ids::computer(&known.name),
-                &known.name,
-                beside(&known.name, about),
-                on,
-            ));
-        }
+            let beside = beside(&known.name, known.detail.clone());
+            radio_with(ids::computer(&known.name), &known.name, beside, on)
+        });
         // As high as its lines. A few fit, and with more, only this part scrolls.
         let list =
             radios("installer.computer.which", "Computer", choices).paddings(6.0, 8.0, 0.0, 8.0);
@@ -645,7 +614,12 @@ fn computer(model: &Model, app: &Selection, cx: &ViewCx) -> Parts {
                 .rigid(),
         );
     }
-    if model.known.is_none() {
+    if let Some(name) = &model.known {
+        let words = format!(
+            "A setup is for one computer. If you go on using the {name} that you had, give it a repository of its own."
+        );
+        parts.push(paragraph(words).id(ids::COMPUTER_PLACE));
+    } else {
         parts.push(name);
     }
     let apps = model.offered_apps();
@@ -894,7 +868,7 @@ fn drive(model: &Model) -> Parts {
         } else {
             inside.push(paragraph(
                 "Passwords and encrypted files in your repository are still locked. The recovery key opens them. \
-                 Without it, leave this empty: another of your computers can let this one in later.",
+                 You can also type it in later, in Control Panel.",
             ));
             inside.push(
                 row([
@@ -919,7 +893,7 @@ fn drive(model: &Model) -> Parts {
     if model.can_push() {
         let push = check_box(
             ids::REPOSITORY_PUSH,
-            "Add this computer to it, so that your other computers know it",
+            "Put this installation into it, with its hardware and its key",
             model.pushes(),
         );
         parts.push(group("installer.push", "Your repository", [push]));
@@ -1086,8 +1060,8 @@ fn confirm(model: &Model) -> Parts {
         Source::Repository => "from your repository".into(),
     };
     let computer = match &model.known {
-        Some(name) => format!("{name}, with its own setup"),
-        None => format!("{}, a new one", model.computer_name()),
+        Some(name) => format!("{name}, in the place of the one before"),
+        None => model.computer_name().to_string(),
     };
     let disk = model.disk();
     let gone = disk.map(contents).unwrap_or_default();
@@ -1113,9 +1087,7 @@ fn confirm(model: &Model) -> Parts {
             label(ids::CONFIRM_PUSH, words).value("pushes").grow(),
         ));
     }
-    let keyboard = offer
-        .map(|offer| offer.keyboard.as_str())
-        .unwrap_or_default();
+    let keyboard = Layouts::here().name(&model.first_layout());
     let mut inside = vec![check_box(
         ids::CONFIRM_ENCRYPT,
         "Encrypt the disk, so that nobody can read it without the passphrase",
@@ -1143,13 +1115,9 @@ fn confirm(model: &Model) -> Parts {
             ),
             ("", problem(ids::CONFIRM_PROBLEM, hint)),
         ]));
-        let typed = if keyboard.is_empty() {
-            "You type it whenever the computer starts. Nobody can recover it.".to_string()
-        } else {
-            format!(
-                "You type it whenever the computer starts, with the keyboard layout {keyboard}. Nobody can recover it."
-            )
-        };
+        let typed = format!(
+            "You type it whenever the computer starts, with the keyboard layout {keyboard}. Nobody can recover it."
+        );
         inside.push(note(typed));
     } else {
         inside.push(
@@ -1302,17 +1270,15 @@ fn done(model: &Model) -> View {
             "It starts with a question for the passphrase of the disk, and then for your password.",
         ));
     }
-    if let Some(code) = model
+    if model
         .installed
         .as_ref()
-        .and_then(|installed| installed.code.as_deref())
+        .is_some_and(|installed| installed.locked)
     {
-        parts.push(section("installer.locked", "Your secrets are still locked", [
+        parts.push(section(ids::LOCKED, "Your passwords and encrypted files are still locked", [
             paragraph(
-                "To open them, go to one of your other computers and choose Allow. Both screens have to show this code:",
+                "Your recovery key opens them: in Control Panel, under Users and Passwords. Until then, Doma works without them.",
             ),
-            label(ids::CODE, code).text(Type::Heading).value(code),
-            paragraph("You can do that later, too. Until then, Doma works without them.").soft(),
         ]));
     }
     if let Some(notes) = model
@@ -1342,22 +1308,9 @@ fn notes(installed: &Installed) -> Vec<String> {
     let named =
         |paths: &[String]| some_of(&paths.iter().map(String::as_str).collect::<Vec<_>>(), 2);
     let mut notes = Vec::new();
-    if !installed.temporary.is_empty() {
-        let (what, them) = if installed.temporary.len() == 1 {
-            ("a folder that isn't", "it")
-        } else {
-            ("folders that aren't", "them")
-        };
-        notes.push(format!(
-            "{} went into {what} kept: {}. The next restart clears {them} away, and Explorer still has {them} under Cleared \
-             away for a few days.",
-            count(installed.temporary.len(), "file", "files"),
-            named(&installed.temporary)
-        ));
-    }
     if !installed.skipped.is_empty() {
         notes.push(format!(
-            "{} stayed on the drive, because another file has the same name: {}.",
+            "{} stayed in the repository, because another file has the same name: {}.",
             count(installed.skipped.len(), "file", "files"),
             named(&installed.skipped)
         ));

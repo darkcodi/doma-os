@@ -10,6 +10,7 @@
 //! | `old` | An app proxy that can't make room for another one |
 //! | `no-x11` | A compositor without a display for older apps |
 //! | `die-covering` | A compositor that dies right after it wrote that it covers |
+//! | `know-no-preview` | A compositor from before the preview of the screen saver, which doesn't answer |
 //! | `give-up`, `panic` | A session manager that says it can take over, and then can't |
 //! | `break-socket` | A compositor that shuts down and removes the socket it was lent |
 
@@ -195,6 +196,11 @@ async fn play(open: Vec<RawFd>) -> i32 {
                                 if kind == "lock" && does == "die-covering" {
                                     std::process::abort();
                                 }
+                                // One from before the preview says nothing at all.
+                                if kind == "preview" && does != "know-no-preview" {
+                                    let done = json!({"type": "done", "request": line["request"], "ok": true});
+                                    let _ = write.write_all(format!("{done}\n").as_bytes()).await;
+                                }
                                 if kind == "token" {
                                     let token = json!({"type": "done", "request": line["request"], "ok": true,
                                                        "result": {"token": "token-from-compositor"}});
@@ -240,7 +246,13 @@ async fn play(open: Vec<RawFd>) -> i32 {
     let mut services = Vec::new();
     if name == "profile-service" && does != "hang" {
         let service = zbus::connection::Builder::session()
-            .serve_at("/os/doma/Profile", Profile { root: root.clone() })
+            .serve_at(
+                "/os/doma/Profile",
+                Profile {
+                    root: root.clone(),
+                    report: report.clone(),
+                },
+            )
             .name("os.doma.Profile")
             .build()
             .await;
@@ -357,6 +369,7 @@ fn take_listener(number: String) -> UnixListener {
 /// `broken`, the profile has a problem, and the setup is the copy of the running system.
 struct Profile {
     root: PathBuf,
+    report: mpsc::UnboundedSender<Value>,
 }
 
 #[zbus::interface(name = "os.doma.Profile1")]
@@ -375,6 +388,24 @@ impl Profile {
 
     fn displays(&self) -> String {
         std::fs::read_to_string(self.root.join("displays.json")).unwrap_or("[]".into())
+    }
+
+    fn projection(&self) -> String {
+        std::fs::read_to_string(self.root.join("projection.json")).unwrap_or("{}".into())
+    }
+
+    fn status(&self) -> String {
+        json!({"incoming": [], "newest": null, "looked": null, "pending": [], "restart": null, "uncommitted": [],
+               "unpushed": [], "visiting": null, "computer": "thinkpad", "computers": ["thinkpad", "desk"], "notice": null})
+        .to_string()
+    }
+
+    fn apply(&self, changes: &str) -> &'static str {
+        let changes: Value = serde_json::from_str(changes).unwrap_or_default();
+        let _ = self
+            .report
+            .send(json!({"what": "apply", "changes": changes}));
+        "{}"
     }
 
     #[zbus(signal)]

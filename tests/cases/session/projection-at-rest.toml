@@ -1,0 +1,37 @@
+# docs/PERFORMANCE.md: at rest, nothing wakes up. That counts for a list that somebody has left open, too.
+schema = 1
+title = "The list with what the displays show waits without doing anything"
+fixture = "temporary-home"
+
+[[step]]
+do = "set-displays"
+displays = [
+  { name = "Studio 27", width = 2560, height = 1440, scale = 1.0, rotation = 0, refresh = 60000, x = 0, y = 0 },
+  { name = "Side 24", width = 1920, height = 1200, scale = 1.0, rotation = 0, refresh = 60000, x = 2560, y = 0 },
+]
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "taskbar.start" }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "XF86Display"
+
+[[step]]
+do = "wait"
+target = { window = "taskbar.projection", id = "projection.2" }
+timeout-ms = 20000
+
+[[step]]
+do = "settle"
+quiet-ms = 3000
+timeout-ms = 30000
+
+[[expect]]
+do = "stats"
+program = "taskbar"
+for-ms = 20000
+frames = 0
+wakeups = 0

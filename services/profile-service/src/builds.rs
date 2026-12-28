@@ -69,7 +69,7 @@ struct Latest {
 struct GoingOn {
     keys: Keys,
     job: String,
-    /// The job does nothing else. Others go on afterwards, such as **Use on This Machine**.
+    /// The job does nothing else. Others go on afterwards, such as **Use this Doma**.
     alone: bool,
 }
 
@@ -243,6 +243,7 @@ pub fn machine(places: &Places, loaded: &Loaded) -> Machine {
         hardware: Hardware {
             platform,
             displays: Vec::new(),
+            projection: BTreeMap::new(),
             ..hardware
         },
     }
@@ -440,6 +441,7 @@ impl Running {
         let mut hardware = running_hardware(places);
         if let Some(hardware) = &mut hardware {
             hardware.displays.clear();
+            hardware.projection.clear();
         }
         Some(Running {
             setup,

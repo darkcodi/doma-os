@@ -1,0 +1,466 @@
+# The services that a Doma computer usually has: what they are called, what they do, and which of them the system needs.
+# Services shows this (docs/DESIGN.md, "Services"), Search finds them by it, and nix/modules/services.nix reads which ones can't be
+# turned off for good.
+#
+# unit      the name systemd has for it, without ".service"
+# name      a plain name, and `about` what it does, in a few words and without a full stop
+# icon      from crates/look. The puzzle piece if there is none. The system's have the lock
+# needs     "system": the system needs it, so Doma asks before it stops it. "base": and without it, the computer can't start or be
+#           repaired, so it can't be turned off for good either. Without this line, somebody may want it or not
+# without   what happens without it. Follows "Without NetworkManager, "
+# ends      the session ends with it, and what isn't saved is lost
+# switch    the switch of the profile that brings it. It is in the list also while that is off
+# starts    "when-needed", if it does while it is on. Only for those with a switch
+# session   it belongs to whoever is signed in, and not to the whole computer
+
+# --- Those that somebody may want or not ----------------------------------------------------------------------------------
+
+[[service]]
+unit = "cups"
+name = "Printing"
+about = "Prints, and keeps what is waiting"
+icon = "print"
+switch = "services.printing"
+starts = "when-needed"
+
+[[service]]
+unit = "tailscaled"
+name = "Tailscale"
+about = "A private network of your devices"
+icon = "tailscale"
+switch = "services.tailscale"
+
+[[service]]
+unit = "bluetooth"
+name = "Bluetooth"
+about = "Connects headphones, mice and keyboards"
+icon = "bluetooth"
+switch = "services.bluetooth"
+
+# No unit of systemd: the part of the session that knows your files by name.
+[[service]]
+unit = "search-index"
+name = "Index files for Search"
+about = "Finds your files and folders by name"
+icon = "search"
+switch = "services.search-index"
+made-by-session = true
+
+[[service]]
+unit = "avahi-daemon"
+name = "Printer search"
+about = "Finds printers in the network"
+icon = "search"
+
+[[service]]
+unit = "ipp-usb"
+name = "USB printers"
+about = "Prints over a cable without a driver"
+icon = "usb"
+
+[[service]]
+unit = "fwupd"
+name = "Firmware updates"
+about = "Finds newer firmware for this computer"
+icon = "updates"
+
+[[service]]
+unit = "docker"
+name = "Docker"
+about = "Runs programs in containers"
+icon = "services"
+
+[[service]]
+unit = "podman"
+name = "Podman"
+about = "Runs programs in containers"
+icon = "services"
+
+[[service]]
+unit = "containerd"
+name = "Containers"
+about = "Starts the containers of Docker"
+icon = "services"
+
+[[service]]
+unit = "libvirtd"
+name = "Virtual machines"
+about = "Runs other systems in a window"
+icon = "computers"
+
+[[service]]
+unit = "syncthing"
+name = "Syncthing"
+about = "Keeps folders the same on your devices"
+icon = "folders"
+
+[[service]]
+unit = "samba-smbd"
+name = "Shared folders"
+about = "Lets others in the network open folders of this computer"
+icon = "folders"
+
+[[service]]
+unit = "colord"
+name = "Colors"
+about = "Knows the color profiles of screens and printers"
+
+[[service]]
+unit = "geoclue"
+name = "Location"
+about = "Tells apps where this computer is"
+icon = "internet"
+
+[[service]]
+unit = "ModemManager"
+name = "Mobile internet"
+about = "Connects with a SIM card"
+icon = "phone"
+
+[[service]]
+unit = "ollama"
+name = "Ollama"
+about = "Runs language models on this computer"
+
+[[service]]
+unit = "postgresql"
+name = "PostgreSQL"
+about = "A database"
+
+[[service]]
+unit = "mysql"
+name = "MySQL"
+about = "A database"
+
+[[service]]
+unit = "nginx"
+name = "nginx"
+about = "Shows websites from this computer"
+icon = "internet"
+
+[[service]]
+unit = "jellyfin"
+name = "Jellyfin"
+about = "Plays your films and music on other devices"
+
+[[service]]
+unit = "smartd"
+name = "Disk check"
+about = "Warns when a disk is about to fail"
+
+[[service]]
+unit = "thermald"
+name = "Cooling"
+about = "Keeps the processor from getting too hot"
+
+# --- What the system needs ------------------------------------------------------------------------------------------------
+
+[[service]]
+unit = "NetworkManager"
+name = "Network"
+about = "Connects to Wi-Fi and cable"
+needs = "system"
+without = "this computer has no network"
+
+[[service]]
+unit = "NetworkManager-dispatcher"
+name = "Network changes"
+about = "Tells programs when the network changes"
+needs = "system"
+without = "some programs don't notice another network"
+
+[[service]]
+unit = "wpa_supplicant"
+name = "Wi-Fi"
+about = "Signs in to Wi-Fi networks"
+needs = "system"
+without = "this computer has no Wi-Fi"
+
+[[service]]
+unit = "systemd-resolved"
+name = "Internet names"
+about = "Finds the address of a website"
+needs = "base"
+without = "no website and no server is found by its name"
+
+[[service]]
+unit = "nscd"
+name = "Names"
+about = "Finds accounts and computers by name"
+needs = "base"
+without = "programs may not find accounts and computers by name"
+
+[[service]]
+unit = "firewall"
+name = "Firewall"
+about = "Lets in only what you have allowed"
+needs = "system"
+without = "every program on this computer can be reached from the network"
+
+[[service]]
+unit = "systemd-timesyncd"
+name = "Clock"
+about = "Sets the clock from the internet"
+needs = "base"
+without = "the clock goes wrong little by little"
+
+[[service]]
+unit = "systemd-journald"
+name = "Journal"
+about = "Writes down what programs report"
+needs = "base"
+without = "nobody can see later what went wrong"
+
+[[service]]
+unit = "systemd-udevd"
+name = "Devices"
+about = "Notices what is plugged in"
+needs = "base"
+without = "nothing that you plug in is noticed"
+
+[[service]]
+unit = "systemd-logind"
+name = "Sessions"
+about = "Knows who is signed in"
+needs = "base"
+ends = true
+
+[[service]]
+unit = "systemd-oomd"
+name = "Memory watch"
+about = "Ends a program before the memory is full"
+needs = "base"
+without = "this computer can freeze when the memory is full"
+
+[[service]]
+unit = "systemd-machined"
+name = "Machines"
+about = "Keeps a list of virtual machines"
+needs = "base"
+
+[[service]]
+unit = "systemd-userdbd"
+name = "Accounts"
+about = "Knows the accounts of this computer"
+needs = "base"
+
+[[service]]
+unit = "systemd-hostnamed"
+name = "Computer name"
+about = "Knows what this computer is called"
+needs = "base"
+
+[[service]]
+unit = "systemd-localed"
+name = "Language and keyboard"
+about = "Knows the language and the layout of the keys"
+needs = "base"
+
+[[service]]
+unit = "systemd-timedated"
+name = "Time zone"
+about = "Sets the time and the time zone"
+needs = "base"
+
+[[service]]
+unit = "systemd-rfkill"
+name = "Radio switches"
+about = "Remembers which radios are off"
+needs = "base"
+
+[[service]]
+unit = "dbus-broker"
+name = "Messages"
+about = "Lets programs talk to each other"
+needs = "base"
+ends = true
+
+[[service]]
+unit = "dbus"
+name = "Messages"
+about = "Lets programs talk to each other"
+needs = "base"
+ends = true
+
+[[service]]
+unit = "greetd"
+name = "Sign-in"
+about = "Shows the screen for the password"
+needs = "base"
+ends = true
+
+[[service]]
+unit = "polkit"
+name = "App permissions"
+about = "Asks before an app changes the system"
+needs = "base"
+without = "programs can't get the rights that they ask for"
+
+[[service]]
+unit = "nix-daemon"
+name = "System builds"
+about = "Builds and downloads apps"
+needs = "base"
+without = "nothing can be installed, updated or activated"
+
+[[service]]
+unit = "upower"
+name = "Battery"
+about = "Knows how full the battery is"
+needs = "system"
+without = "Doma doesn't know how full the battery is, and can't warn you"
+
+[[service]]
+unit = "power-profiles-daemon"
+name = "Power mode"
+about = "Saves power or gives all of it"
+needs = "system"
+without = "the power mode can't be changed"
+
+[[service]]
+unit = "udisks2"
+name = "Drives"
+about = "Opens USB sticks and other disks"
+needs = "system"
+without = "USB sticks don't show up"
+
+[[service]]
+unit = "rtkit-daemon"
+name = "Sound without gaps"
+about = "Lets sound go first"
+needs = "system"
+without = "sound can have gaps while the computer is busy"
+
+[[service]]
+unit = "accounts-daemon"
+name = "People"
+about = "Knows the names and pictures of accounts"
+needs = "system"
+without = "some apps don't know who you are"
+
+[[service]]
+unit = "logrotate"
+name = "Old logs"
+about = "Clears away logs that are old"
+needs = "system"
+without = "logs grow without an end"
+
+[[service]]
+unit = "fstrim"
+name = "Disk care"
+about = "Tells the disk once a week what is free"
+needs = "system"
+without = "the disk can get slower over time"
+
+[[service]]
+unit = "nix-gc"
+name = "Old versions"
+about = "Frees the space of versions that are gone"
+needs = "system"
+
+[[service]]
+unit = "doma-activation-helper"
+name = "System changes"
+about = "Activates what you have changed"
+needs = "base"
+without = "a change of the system that goes on right now is broken off"
+
+[[service]]
+unit = "doma-folder-helper"
+name = "Kept folders"
+about = "Keeps folders after a restart"
+needs = "base"
+without = "a folder that is being moved right now stays where it was"
+
+[[service]]
+unit = "doma-radio-keeper"
+name = "Radios"
+about = "Remembers which radios are off"
+needs = "base"
+without = "Wi-Fi and Bluetooth are on again after a restart"
+
+[[service]]
+unit = "doma-tidy"
+name = "Cleared files"
+about = "Erases what was cleared away long enough ago"
+needs = "base"
+
+[[service]]
+unit = "doma-keep-password"
+name = "Password"
+about = "Keeps your password after a restart"
+needs = "base"
+without = "a new password is forgotten at the next restart"
+
+# --- Those of the session -------------------------------------------------------------------------------------------------
+
+[[service]]
+unit = "pipewire"
+name = "Sound"
+about = "Plays and records"
+needs = "system"
+without = "there is no sound, and no app can use the camera or show your screen to others"
+session = true
+
+[[service]]
+unit = "pipewire-pulse"
+name = "Sound of older apps"
+about = "Plays what apps for PulseAudio send"
+needs = "system"
+without = "many apps have no sound"
+session = true
+
+[[service]]
+unit = "wireplumber"
+name = "Sound devices"
+about = "Chooses the loudspeaker and the microphone"
+needs = "system"
+without = "there is no sound"
+session = true
+
+[[service]]
+unit = "oo7-daemon"
+name = "Saved passwords"
+about = "Keeps the passwords that apps have saved"
+needs = "system"
+without = "apps can't reach the passwords that they have saved"
+session = true
+
+[[service]]
+unit = "doma-clipboard"
+name = "Clipboard"
+about = "Remembers what you have copied"
+needs = "system"
+session = true
+
+# --- The rest -------------------------------------------------------------------------------------------------------------
+
+# Everything else that comes with NixOS and Doma, by its name. A `*` at the end stands for anything. What isn't in this file at all
+# was added by the owner, and nix/checks/settings.nix finds what a new version of NixOS brings along.
+[rest]
+# The session ends with these, too.
+ends = ["user@*", "user-runtime-dir@*", "systemd-user-sessions"]
+# Nobody starts these by hand: they open a shell of root, turn the computer off, erase something, or belong to one moment of the start.
+closed = [
+  "debug-shell", "rescue", "emergency", "systemd-poweroff", "systemd-reboot", "systemd-halt", "systemd-kexec", "systemd-soft-reboot",
+  "systemd-exit", "systemd-suspend*", "systemd-hibernate*", "systemd-hybrid-sleep", "systemd-factory-reset*", "factory-reset*",
+  "systemd-tpm2-clear", "systemd-sysupdate*", "systemd-firstboot", "systemd-repart", "systemd-volatile-root", "initrd-*", "sysroot-*",
+  "prepare-kexec", "system-update-cleanup", "doma-boot-*", "doma-folders-boot", "doma-root-reset",
+]
+# The computer can't start or be repaired without these.
+base = [
+  "systemd-*", "doma-*", "initrd-*", "dbus-*", "user@*", "user-runtime-dir@*", "getty@*", "autovt@*", "serial-getty@*",
+  "container-getty@*", "console-getty", "emergency", "rescue", "plymouth-*", "modprobe@*", "kmod-static-nodes", "mount-pstore",
+  "quotaon*", "ldconfig", "system-update-cleanup", "debug-shell", "prepare-kexec", "run-agenix*", "agenix*", "home-manager-*",
+  "suid-sgid-wrappers", "generate-shutdown-ramfs", "resolvconf", "nixos-*", "nix-*", "polkit-*", "reload-systemd-vconsole-setup", "register-nix-paths",
+  "sysroot-*", "ensure-*", "persist-*", "userborn", "sops-*", "zfs-*", "zpool-*", "zed", "lvm2-*", "dm-event", "mdadm*", "mdmonitor*",
+  "bcachefs-*", "unlock-*", "multipathd", "iscsi*",
+]
+system = [
+  "NetworkManager-*", "ModemManager-*", "wpa_supplicant*", "network-*", "logrotate-*", "lastlog2-import", "post-boot", "post-resume", "pre-sleep",
+  "sleep-actions", "linger-users", "save-hwclock", "audit*", "acpid", "alsa-store", "tailscaled-*", "cups-*", "fwupd-*", "docker-*",
+  "podman-*", "libvirt-*", "libvirtd-*", "virt*", "syncthing-*", "bluetooth-*", "bolt", "btrfs-scrub-*", "colord-*", "run-*",
+  "xdg-*", "at-spi-dbus-bus", "dconf", "gvfs-*", "app-*", "pipewire-*", "filter-chain", "session-*", "drkonqi-*", "psi*", "capsule@*",
+  "background-*", "factory-reset*", "breakpoint-*", "blk-availability", "saned@*", "gpg-agent*", "dirmngr", "ssh-agent",
+  "keyboxd", "flatpak-*", "speech-dispatcher*", "obex", "mpris-proxy", "nvidia-*", "configure-printer@*", "steam-*",
+]

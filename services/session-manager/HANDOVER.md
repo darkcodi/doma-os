@@ -64,14 +64,18 @@ Right after starting the compositor, the session manager connects to `doma/deskt
 | From the session manager | What to do |
 | --- | --- |
 | `{"type":"hello","version":1,"app":"session","build":"…"}` | |
-| `{"type":"watch","what":["lock","shortcuts"]}` | Send the present `lock` state at once, then every change |
-| `{"type":"set-shortcuts","list":[{"id":"Super+B","keys":"Super+B"}]}` * | Replaces the list |
-| `{"type":"set-displays","request":2,"displays":[{"name":"…"}]}` * | Puts the displays where the profile has them. A list of `doma_profile::Display`, also of some that aren't plugged in, which the compositor remembers. Sent after every start, unless the profile has none |
+| `{"type":"watch","what":["lock","shortcuts","lid","full-screen"]}` | Send the present `lock` state, the `lid` and `full-screen` at once, then every change. Leave out what you don't know |
+| `{"type":"set-shortcuts","list":[{"id":"Super+B","keys":"Super+B"}]}` * | Replaces the list. With `"locks":true`, the compositor also covers the session at once when it is pressed, so that nothing typed after it gets anywhere else. With `"always":true`, it also counts behind the lock screen. That is for the power button, which the lock screen gets otherwise, to ask what the computer should do |
+| `{"type":"set-displays","request":2,"displays":[{"name":"…"}]}` * | Puts the displays where the profile has them. A list of `doma_profile::Display`, also of some that aren't plugged in, which the compositor remembers. Sent after every start, unless the profile has none. `projection` has [what several of them show](../../docs/ARCHITECTURE.md#displays-that-come-and-go), by the names of those that are plugged in together: `{"Example Beam 3 + eDP-1":"duplicate"}`. Without it, the compositor keeps what it knows |
 | `{"type":"night-light","warmth":3400}` * | Colors all displays as warm as this, in kelvin. Without `warmth`, they are as usual. The session manager knows the times and sends this when one has come |
-| `{"type":"set-keyboard","layouts":"us,de","variants":"intl,"}` * | The owner has changed the layouts. Written as in `--keyboard` and `--keyboard-variant`. If one doesn't exist, everything stays as it was |
+| `{"type":"set-keyboard","layouts":"us,de","variants":"intl,","keys":{"repeat-after":250}}` * | After the start, and when the owner has changed the layouts or how the keys behave. The layouts are written as in `--keyboard` and `--keyboard-variant`, and `keys` is `[keyboard]` of the profile. The one in use stays in use if it is still there, unless another one is the first now. If one doesn't exist, everything stays as it was |
 | `{"type":"touchpad","on":false}` * | Turns the touchpad off or on, or the other way round without `on` |
+| `{"type":"set-pointing","left-handed":false,"double-click":400,"mouse-speed":0,"pointer-size":24}` * | How mice, touchpads and TrackPoints behave, how large the pointer is, whether `Ctrl` twice shows it, and what a click does in Doma's windows: `doma_profile::Pointing`. Not all of it is here, and what is missing is as in a new profile. After every start, if the profile says something about it, and whenever that changes |
 | `{"type":"lock","request":3}` * | Cover every display at once, without waiting for a lock screen. Answer with a `lock` line, also if the session was covered already. `done` is welcome and not needed |
 | `{"type":"lock-screen","pid":4711}` * | This process is the lock screen. Let no other one lock or unlock |
+| `{"type":"away","picture":300,"password":600,"displays-off":900,"sleep":1800}` * | What happens when nobody has touched the computer for so many seconds. A missing number means never. What is due by now happens at once. With `"after-sleep":true`, the compositor also locks whenever the computer has slept, unless that has happened before. It is missing if the owner has turned the password off |
+| `{"type":"preview","request":4}` * | Shows the picture at once, without locking. The first touch takes it away. Answer with `done` |
+| `{"type":"keep-awake","displays":true,"sleep":true}` * | What keeps the computer awake besides windows. `displays`: nothing of the line above happens, until the session is covered. `sleep`: all of it but sleeping |
 | `{"type":"token","request":5,"app":"blender"}` * | `done` with `{"token":"…"}` |
 | `{"type":"stay"}` * | The session ends. Every display keeps the picture that it has now, whatever its programs do, unless the session is covered. It also stays when the compositor has ended, until the next program has a picture of its own |
 
@@ -79,9 +83,13 @@ For a shortcut that does something to a window, the session manager opens a seco
 
 | To the session manager | When |
 | --- | --- |
-| `{"type":"lock","state":"covered"}` | On `watch`, on every change, and as the answer to `lock`. States: `open`, `covered`, `locked`, and `abandoned`, which is covered without a lock screen |
+| `{"type":"lock","state":"covered"}` | On `watch`, on every change, and as the answer to `lock`. States: `open`, `covered`, `locked`, `abandoned`, which is covered without a lock screen, and `picture`, which the first touch opens again without a password |
+| `{"type":"sleep"}` | Nobody has touched the computer for so long that it may sleep. The session manager asks logind |
+| `{"type":"lock-screen-stuck","pid":4711}` | The lock screen hasn't locked within 10 seconds of its start, or hasn't answered for as long after a key was pressed. The session manager ends it and starts another one. The compositor waits twice as long each time |
 | `{"type":"shortcut","id":"Super+B"}` | It was pressed. While the session is covered, only keys that are about the computer itself, such as the volume |
-| `{"type":"touchpad","on":true}` | The answer to `touchpad`: how it is now. There is none without a touchpad |
+| `{"type":"touchpad","on":true}` | The answer to `touchpad`: how it is now. There is none without a touchpad. The session manager writes it to the profile |
+| `{"type":"lid","closed":true,"alone":true}` | On `watch`, also on a computer without a lid, and on every change. `alone`: it is closed, and no other display is plugged in, so nobody sees anything. The compositor switches the displays off then. What else happens is up to the session manager, which holds logind back only if that isn't sleep. **It never does that with a compositor that doesn't send this line** |
+| `{"type":"full-screen","on":true}` | On `watch`, and on every change: a window that somebody can see covers a whole display, such as a film. Small [sounds](../../docs/DESIGN.md#sounds) stay out of it |
 | `{"type":"leave","how":"sign-out"}` | The session should end, for example because the outer window was closed. Same values as `Leave` on the bus |
 | `{"type":"done","request":5,"ok":true,"result":{"token":"…"}}` | |
 
@@ -101,8 +109,11 @@ The session manager remembers whether the session is locked, because it outlives
 | --- | --- |
 | `Lock` on the bus, sleep, or `loginctl lock-session` | `lock` goes to the compositor, it covers, and the lock screen is started |
 | The compositor covers by itself, after a program locked | It says so, and the lock screen is started if it isn't running |
+| Nobody is there, and it is time for the picture | It says `picture` and covers. The lock screen is started and draws the picture. **The session isn't locked:** the first touch ends it, the compositor says `open`, and the lock screen is ended |
+| Nobody is there, and it is time for the password | The compositor says `covered`, or `locked` if the lock screen shows its picture already. From then on it is like any other lock |
 | The lock screen crashes | The compositor stays covered (`abandoned`). The session manager starts the lock screen again, as often as it takes |
-| The compositor crashes | The next one starts with `--locked` |
+| The lock screen hangs | The same, once the compositor has noticed. What was typed for it is lost |
+| The compositor crashes | The next one starts with `--locked`, also if only the picture was there |
 
 A build without a lock screen is never locked by the session manager, because nothing could open it again.
 
@@ -117,7 +128,7 @@ The next compositor starts only after the last one has exited. Until then it cou
 `Replace` on the bus names a new build. The session manager then takes these steps:
 
 1. It checks that the build has a desktop that this session manager can start.
-2. Doma's own apps and parts get `SIGTERM`, save, and exit. Then the compositor does. The app proxy stays.
+2. Doma's own apps and parts get `SIGTERM`, save, and exit. Then the compositor does. The app proxy stays. If it is only just starting, the session manager waits until it is ready, and if it has stopped, the next build starts its own.
 3. The saved state is copied to `before/`, as this version left it. If the build has another session manager, that one [takes over](#8-another-session-manager) now.
 4. The new compositor starts, with the same sockets, and with `--locked` if the session is locked.
 5. Once it is ready, the parts and apps of the new build start and find their saved state.

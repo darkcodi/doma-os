@@ -397,7 +397,7 @@ pub fn test() {
 
     subtest("A version whose kernel is broken gives way, too");
     machine().succeed(
-        "head --bytes=1M /dev/urandom > /boot/EFI/nixos/broken.efi && cd /boot/loader/entries && sed -e 's/Generation 6/Generation 8/' -e 's#^linux .*#linux /EFI/nixos/broken.efi#' \
+        "head --bytes=1M /dev/urandom > /boot/EFI/nixos/broken.efi && cd /boot/loader/entries && sed -e 's/Generation6/Generation8/' -e 's/Generation 6/Generation 8/' -e 's#^linux .*#linux /EFI/nixos/broken.efi#' \
          \"$(grep -l 'Generation 6 ' *.conf)\" > nixos-broken+1.conf",
     );
     restart_into_the_firmware();

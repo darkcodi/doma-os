@@ -12,21 +12,45 @@
   computer ? "vm",
   # Those that are installed in the version it starts with.
   installedApps ? [ ],
+  # What else is different in the profile, such as a service.
+  settings ? { },
   # The commit that the profile says its nixpkgs is from. The content stays the one of this repository.
   revision ? null,
   # Only for the version it starts with.
   more ? { },
-  # For all versions: a folder like `build`, and the modules that it adds.
-  build ? "nix/tests/lib/build",
+  # For all versions: modules that a test adds.
   modules ? [ ],
+  # The Doma that it starts with: its flake, what a test adds to its modules, the lock file of a system that is made with it,
+  # and what it is called in the profile. Without one, it is this source.
+  build ? null,
+  # Another Doma that the test leads to. What its versions are put together from is on the disk, too.
+  next ? null,
+  # The name of another computer whose place this one takes: with a setup from a repository, it gets that name, too. Its start
+  # and whatever else has the name in it are on the disk already, because they take more tools than any other change.
+  takesThePlaceOf ? null,
 }:
 let
   inherit (inputs.nixpkgs) lib;
 
-  setup = lib.recursiveUpdate (lib.importJSON ../../checks/setup.json) {
+  own =
+    if build != null then
+      build
+    else
+      {
+        flake = inputs.self;
+        modules = [ (import ./in-a-test.nix { inherit desktop; }) ];
+        lock = import ../../lock.nix {
+          inherit lib;
+          inherit (inputs) self;
+          through = "nix/tests/lib/build";
+        };
+        name = "1.0";
+      };
+
+  setup = lib.recursiveUpdate (lib.recursiveUpdate (lib.importJSON ../../checks/setup.json) {
     name = "Installed";
     software.apps = installedApps;
-  };
+  }) settings;
   hardware = {
     platform = pkgs.stdenv.hostPlatform.system;
     firmware = false;
@@ -46,25 +70,20 @@ let
     display = [ ];
   };
 
-  lock = builtins.fromJSON (
-    import ../../lock.nix {
-      inherit lib;
-      inherit (inputs) self;
-      through = build;
-    }
-  );
-
   systemWith =
-    changes: more:
+    build: changes: more:
     let
-      whole = lib.recursiveUpdate setup changes;
+      lock = builtins.fromJSON build.lock;
+      whole = lib.recursiveUpdate (setup // { build = build.name; }) changes;
       json = name: value: builtins.toFile name (builtins.toJSON value);
     in
-    (lib.nixosSystem {
+    (build.flake.inputs.nixpkgs.lib.nixosSystem {
       system = null;
       modules = [
-        inputs.self.nixosModules.default
-        (import ./in-a-test.nix { inherit desktop; })
+        build.flake.nixosModules.default
+      ]
+      ++ build.modules
+      ++ [
         {
           doma = {
             setup = whole;
@@ -92,11 +111,14 @@ let
 
   # Putting a version together takes tools that no running system has. They are taken from the plan of another version, with
   # another app and another service, so nothing that the test builds is there already.
-  other = systemWith {
-    software.apps = [ "hello" ];
-    services.bluetooth = true;
-  } { };
-  tools =
+  other =
+    build:
+    systemWith build {
+      software.apps = [ "hello" ];
+      services.bluetooth = true;
+    } { };
+  toolsOf =
+    other:
     map (thing: thing.inputDerivation) (
       [
         other.system.build.toplevel
@@ -110,11 +132,37 @@ let
     # Its plan hides what the packages are put together from. That includes their manuals, although no system shows them.
     ++ lib.concatMap (
       package: map (output: package.${output}) (package.meta.outputsToInstall or [ "out" ])
-    ) other.environment.systemPackages;
+    ) (other.environment.systemPackages ++ aroundCups other);
 
-  installed = systemWith { } {
+  # The same for the folder that CUPS has its programs in. Every driver for a printer leads to a new one.
+  aroundCups =
+    other:
+    lib.optionals other.services.printing.enable (
+      with pkgs;
+      [
+        libcupsfilters
+        cups-filters
+        ghostscript
+      ]
+    );
+
+  inItsPlace = systemWith own { } { doma.computer = lib.mkForce takesThePlaceOf; };
+
+  installed = systemWith own { } {
     imports = [ more ];
-    system.extraDependencies = tools ++ lib.concatMap (name: pkgs.${name}.all) apps;
+    system.extraDependencies =
+      toolsOf (other own)
+      ++ lib.optionals (next != null) (
+        toolsOf (other next)
+        ++ [
+          # Most of it is the same in the version that the test makes.
+          (systemWith next { } { }).system.build.toplevel
+        ]
+      )
+      ++ lib.optionals (takesThePlaceOf != null) (
+        toolsOf inItsPlace ++ [ inItsPlace.system.build.toplevel ]
+      )
+      ++ lib.concatMap (name: pkgs.${name}.all) apps;
     doma.virtual.size = "24G";
   };
 in

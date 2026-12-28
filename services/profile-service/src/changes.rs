@@ -251,7 +251,7 @@ fn compute(service: &Arc<Service>) -> Result<(Status, bool)> {
             status.computers = loaded.profile.computers();
             if !status.computers.is_empty() && loaded.known().is_none() {
                 notices.push(format!(
-                    "This profile has no computer named {}, so only what all computers have in common counts here. It has {}.",
+                    "This setup isn't for {}, so only a part of it counts here. It is for {}.",
                     loaded.computer,
                     status.computers.join(", ")
                 ));
@@ -345,7 +345,7 @@ pub fn commit(service: &Service, message: &str, changes: &[String]) -> Result<St
 
 // The owner's repository on another computer.
 
-/// `looks.json`: when Doma last looked for versions of other computers.
+/// `looks.json`: when Doma last looked for new versions in the repository.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
 struct Looks {
@@ -418,7 +418,7 @@ pub fn push(service: &Arc<Service>) -> Result<String> {
                 }
                 Pushed::NeedsChanges => Err(Failure::new(
                     "needs-changes",
-                    "Your repository has newer versions. Get changes first.",
+                    "Your repository has versions that this computer doesn't have. Get the changes first.",
                 )),
             }
         })
@@ -448,11 +448,11 @@ fn tidy_later(service: &Arc<Service>) {
     });
 }
 
-/// Looks for versions of other computers. Returns the job.
+/// Looks for new versions in the repository. Returns the job.
 pub fn look_there(service: &Arc<Service>) -> Result<String> {
     service.loaded()?;
     let service = Arc::clone(service);
-    let order = Order::new("look", "Looking for changes from your other computers").about("look");
+    let order = Order::new("look", "Looking for changes in your repository").about("look");
     Ok(Arc::clone(&service.jobs).start(order, |job| async move {
         look_now(&service, &job)
             .await

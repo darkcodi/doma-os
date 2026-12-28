@@ -239,15 +239,15 @@ pub fn test() {
     subtest("Open the repository, and read what it would change");
     click("welcome", id("welcome.open-profile"));
     write_into("about", id("source.address"), &repository);
-    click("about", id("source.try"));
-    shows("about", id("review.use").is("disabled", false));
     photo("14-a-new-laptop");
-    click("about", id("review.use"));
-    click("about", id("alert.review"));
-    shows("about", id("use.confirm").is("disabled", false));
+    click("about", id("source.go"));
+    shows(
+        "about",
+        id("use.confirm").is("disabled", false).patience(SOON),
+    );
     photo("15-the-review");
 
-    subtest("Use it here: the laptop gets the app, and its system does for this commit");
+    subtest("Restore it: the laptop gets the app, and its system does for this commit");
     let before = running();
     click("about", id("use.confirm"));
     shows("about", id("use.show-changes").patience(BUILD));
@@ -261,10 +261,7 @@ pub fn test() {
         id("changes.waiting").is("name", "Everything is active."),
     );
     close("changes", id("changes.message"));
-    place("about", id("use.cancel"));
-    press("meta_l-q");
-    shows("about", id("use.cancel").is("gone", true));
-    close("about", id("review.name"));
+    close("about", id("use.cancel"));
 
     subtest("New laptop, same desktop");
     wallpaper_is(WALLPAPER);
@@ -280,13 +277,16 @@ pub fn test() {
         .map(|(part, there)| format!("{part}: {} here, {there} there", here[part]))
         .collect();
     assert!(different.is_empty(), "{}", different.join("\n"));
-    // It goes on with the same versions, and only has something to add: itself.
+    // It goes on with the same versions. What it may add is what it is built of, in the place of the one before.
     assert_eq!(amber("git -C .config/doma rev-parse HEAD").trim(), version);
     let uncommitted: Vec<Value> = list(&status()["uncommitted"])
         .iter()
         .map(|change| change["difference"]["key"].clone())
         .collect();
-    assert_eq!(uncommitted, ["computers.laptop"]);
+    let its_own = |key: &Value| {
+        text(key).starts_with("computers.desktop") || text(key).starts_with("hardware")
+    };
+    assert!(uncommitted.iter().all(its_own), "{uncommitted:?}");
     machine().fail("test -e /home/amber/Documents/letter.txt");
 
     subtest("And it stays that way after a restart");

@@ -1,8 +1,7 @@
 /* Firefox's own pages, such as its settings, in Doma's colors. Only variables of Firefox, so nothing can be missing from a page.
  *
  * Pages with a warning about a certificate or a dangerous site aren't here: they have to look the way people know them. Of the
- * other pages about errors, only those with a harmless reason are, one by one. The process that shows them doesn't know which
- * theme is chosen, so they look like this with every theme.
+ * other pages about errors, only those with a harmless reason are, one by one.
  */
 @-moz-document url-prefix("about:preferences"), url-prefix("about:settings"), url-prefix("about:addons"), url-prefix("about:logins"),
   url-prefix("about:config"), url-prefix("about:downloads"), url-prefix("about:profiles"), url-prefix("about:support"),
@@ -14,7 +13,8 @@
   url-prefix("about:neterror?e=fileNotFound"), url-prefix("about:neterror?e=malformedURI"),
   url-prefix("about:neterror?e=unknownProtocolFound") {
   :root {
-    @media -moz-pref("extensions.activeThemeID", "default-theme@mozilla.org") or (not -moz-pref("extensions.activeThemeID")) {
+    @media (-moz-pref("extensions.activeThemeID", "default-theme@mozilla.org") or (not -moz-pref("extensions.activeThemeID"))) and
+    -moz-pref("browser.theme.native-theme") and -moz-pref("browser.theme.toolbar-theme", 2) {
       color-scheme: light !important;
 
       --border-radius-xsmall: 0px !important;
@@ -95,7 +95,8 @@
   }
   /* The page of the settings that is open, in the list at the left. */
   :is(moz-page-nav, moz-page-nav-button) {
-    @media -moz-pref("extensions.activeThemeID", "default-theme@mozilla.org") or (not -moz-pref("extensions.activeThemeID")) {
+    @media (-moz-pref("extensions.activeThemeID", "default-theme@mozilla.org") or (not -moz-pref("extensions.activeThemeID"))) and
+    -moz-pref("browser.theme.native-theme") and -moz-pref("browser.theme.toolbar-theme", 2) {
       --page-nav-button-background-color-selected: var(--doma-select) !important;
       --page-nav-button-text-color-selected: var(--doma-select-ink) !important;
     }
@@ -104,7 +105,8 @@
   /* controls.css */
 
   /* Doma's pictures, by the address of the one that Firefox has there. Others stay as they are. */
-  @media -moz-pref("extensions.activeThemeID", "default-theme@mozilla.org") or (not -moz-pref("extensions.activeThemeID")) {
+  @media (-moz-pref("extensions.activeThemeID", "default-theme@mozilla.org") or (not -moz-pref("extensions.activeThemeID"))) and
+    -moz-pref("browser.theme.native-theme") and -moz-pref("browser.theme.toolbar-theme", 2) {
     img[src="chrome://browser/skin/fxa/avatar-empty.svg"],
     img[src="chrome://browser/skin/fxa/avatar.svg"] {
       content: var(--doma-icon-person) !important;
@@ -236,7 +238,8 @@
 
 /* The first page of a private window: in the purple of its strip, and with the words that say what isn't kept. */
 @-moz-document url-prefix("about:privatebrowsing") {
-  @media -moz-pref("extensions.activeThemeID", "default-theme@mozilla.org") or (not -moz-pref("extensions.activeThemeID")) {
+  @media (-moz-pref("extensions.activeThemeID", "default-theme@mozilla.org") or (not -moz-pref("extensions.activeThemeID"))) and
+    -moz-pref("browser.theme.native-theme") and -moz-pref("browser.theme.toolbar-theme", 2) {
     :root {
       background: linear-gradient(to right, var(--doma-private-from), var(--doma-private-to)) top / 100% 4px no-repeat var(--doma-face) !important;
     }

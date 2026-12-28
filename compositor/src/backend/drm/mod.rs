@@ -9,7 +9,8 @@
 //! | Another console, or another person signs in | [`Drm::pause`]. Nothing is drawn, no app is told to go on, no timer runs |
 //! | Back again, and after sleeping | [`Drm::resume`], [`Drm::woken`]: look what is plugged in, set everything up again, draw |
 //! | A picture is on the screen | [`vblank`], which is the tick of that display. Each one has its own refresh rate |
-//! | The lid closes | The laptop's panel goes off if there is another display |
+//! | The lid closes | The laptop's panel goes off. Without another display, all of them do, see `desktop/lid.rs` |
+//! | Nobody is there | [`Drm::switch`]: every display loses its signal, and keeps its place in the layout. The first picture after that brings it back |
 //!
 //! The rest is in the files of this folder: [`layout`] decides which displays are on and in which mode, [`card`] talks to one
 //! graphics card, [`way`] has the two ways to draw, [`names`] knows what a display is called, [`light`] makes it warmer,
@@ -28,11 +29,13 @@ mod way;
 
 use std::{
     any::Any,
+    collections::BTreeMap,
     path::Path,
     time::{Duration, Instant},
 };
 
 use doma_desktop::Screen;
+use doma_profile::Projection;
 use doma_screens::protocol::Display;
 use smithay::{
     backend::{
@@ -56,7 +59,13 @@ use smithay::{
             timer::{TimeoutAction, Timer},
         },
         drm::control::crtc,
-        input::{Device, DeviceCapability, Libinput},
+        input::{
+            Device, DeviceCapability, Libinput,
+            event::{
+                EventTrait,
+                keyboard::{KeyboardEventTrait, KeyboardKeyEvent},
+            },
+        },
         rustix::fs::OFlags,
         wayland_protocols::wp::presentation_time::server::wp_presentation_feedback::Kind,
     },
@@ -68,7 +77,7 @@ use self::{
     layout::{Placed, Plugged, Wish},
     way::{Cards, Cpu, Gpu, Opened, Way},
 };
-use super::{Backend, BackendError, Drawing};
+use super::{Backend, BackendError, Drawing, same};
 use crate::{
     displays::geometry,
     input::{
@@ -102,6 +111,8 @@ struct Drm<W: Way> {
     lid_closed: bool,
     /// Another session has the displays.
     paused: bool,
+    /// All displays are off, because nobody is there. One that is plugged in meanwhile stays off as well.
+    off: bool,
     warmth: Option<u32>,
 }
 
@@ -358,6 +369,7 @@ impl<W: Way> Drm<W> {
             dark: false,
             lid_closed: false,
             paused: false,
+            off: false,
             warmth: None,
         };
         let mut last_error = None;
@@ -396,6 +408,8 @@ impl<W: Way> Drm<W> {
             })
             .map_err(|error| failed(&error))?;
         rhythm::on_waking(state, |state| {
+            // Before anything is drawn, and also while another session is in front.
+            state.notice_sleep();
             with::<W, _>(state, Drm::woken);
         })
         .map_err(|error| failed(&error))?;
@@ -466,10 +480,12 @@ impl<W: Way> Drm<W> {
         })
     }
 
-    fn plugged(&self) -> Vec<Plugged> {
-        self.heads()
-            .map(|(_, _, head)| head.plugged.clone())
-            .collect()
+    /// In the order that they have in this session.
+    fn plugged(&self, state: &mut State) -> Vec<Plugged> {
+        let heads = self.heads();
+        let mut plugged: Vec<Plugged> = heads.map(|(_, _, head)| head.plugged.clone()).collect();
+        state.displays.in_order(&mut plugged);
+        plugged
     }
 
     /// Makes the displays what [`Drm::wish`] says, as far as it goes with what is plugged in.
@@ -478,20 +494,39 @@ impl<W: Way> Drm<W> {
             // The wish is remembered, and granted on the way back.
             return Ok(());
         }
-        let plugged = self.plugged();
+        let plugged = self.plugged(state);
         let wanted = self.wish.resolve(&plugged, self.lid_closed, self.dark);
-        let result = self.targets(&wanted, how).and_then(|targets| {
-            for (index, card) in self.cards.iter_mut().enumerate() {
-                let mut pipes = vec![None; card.heads.len()];
-                for target in targets.iter().filter(|target| target.card == index) {
-                    pipes[target.head] = target.wanted.as_ref().map(|(_, pipe)| *pipe);
-                }
-                card.go_on(&pipes);
-            }
-            self.apply(targets, how)
-        });
+        let closed = self.lid_closed;
+        let others = plugged.iter().filter(|one| !one.built_in);
+        let sees_another = others
+            .flat_map(|other| wanted.iter().filter(|one| one.display.name == other.name))
+            .next()
+            .is_some();
+        // Not at once, because the backend is busy.
+        state.after_turn.push(Box::new(move |state: &mut State| {
+            state.lid_is(closed, closed && !sees_another);
+        }));
+        let mut result = self.show(&wanted, how);
+        let all_dark = |drm: &Self| drm.heads().all(|(_, _, head)| head.lit.is_none());
+        if how == How::Somehow && !wanted.is_empty() && all_dark(self) {
+            // The only one that should be on doesn't work. Nobody has to sit in the dark for that.
+            let any = Wish::default().resolve(&plugged, self.lid_closed, false);
+            result = self.show(&any, how);
+        }
         self.tell(state);
         result
+    }
+
+    fn show(&mut self, wanted: &[Placed], how: How) -> Result<(), BackendError> {
+        let targets = self.targets(wanted, how)?;
+        for (index, card) in self.cards.iter_mut().enumerate() {
+            let mut pipes = vec![None; card.heads.len()];
+            for target in targets.iter().filter(|target| target.card == index) {
+                pipes[target.head] = target.wanted.as_ref().map(|(_, pipe)| *pipe);
+            }
+            card.go_on(&pipes);
+        }
+        self.apply(targets, how)
     }
 
     /// Finds a pipe for each display that should be on.
@@ -609,6 +644,7 @@ impl<W: Way> Drm<W> {
                     ..placed.display.clone()
                 },
                 mode: index,
+                same_as: placed.same_as.clone(),
             };
             // From nothing, because the last try may have left something behind.
             let _ = self.light(card, head, None);
@@ -627,38 +663,40 @@ impl<W: Way> Drm<W> {
         head: usize,
         wanted: Option<(Placed, crtc::Handle)>,
     ) -> Result<(), BackendError> {
-        self.cards[card].light(&mut self.engine, head, wanted, self.warmth)
+        self.cards[card].light(&mut self.engine, head, wanted, self.warmth, self.off)
     }
 
     /// Tells the rest of the compositor what came of it.
     fn tell(&mut self, state: &mut State) {
-        let mut gone = Vec::new();
-        for card in &mut self.cards {
-            for head in &mut card.heads {
-                let Some(output) = &head.output else {
-                    continue;
-                };
-                let now = head.lit.as_ref().map(|lit| lit.placed.display.clone());
-                match (&head.told, &now) {
-                    (_, None) => {
-                        gone.extend(head.output.take());
-                    }
-                    (None, Some(_)) => state.add_display(output.clone()),
-                    (Some(old), Some(new)) => {
-                        // What was on its way may never arrive.
-                        state.tick(output, state.clock.now(), Kind::empty());
-                        if old != new {
-                            state.display_changed(output);
-                        }
-                    }
-                }
-                head.told = now;
+        let mut now = Vec::new();
+        let mut named = Vec::new();
+        for head in self.cards.iter_mut().flat_map(|card| &mut card.heads) {
+            let Some(output) = &head.output else {
+                continue;
+            };
+            let Some(lit) = &head.lit else {
+                head.output = None;
+                head.told = None;
+                continue;
+            };
+            let display = lit.placed.display.clone();
+            if head.told.is_some() {
+                // What was on its way may never arrive.
+                state.tick(output, state.clock.now(), Kind::empty());
             }
+            named.push((display.name.clone(), output.clone()));
+            let changed = head.told.as_ref() != Some(&display);
+            now.push((output.clone(), lit.placed.same_as.clone(), changed));
+            head.told = Some(display);
         }
-        // Last, so that windows find the new displays when an old one goes.
-        for output in gone {
-            state.remove_display(&output);
-        }
+        let named = |name: String| {
+            let mut named = named.iter();
+            let (_, output) = named.find(|(other, _)| *other == name)?;
+            Some(output.clone())
+        };
+        let now = now.into_iter();
+        let now = now.map(|(output, same_as, changed)| (output, same_as.and_then(named), changed));
+        state.displays_are(now.collect());
     }
 
     /// Something was plugged in or out.
@@ -718,6 +756,7 @@ impl<W: Way> Drm<W> {
     fn pause(&mut self, state: &mut State) {
         tracing::info!("Another session has the displays now");
         self.paused = true;
+        state.is_in_front(false);
         self.libinput.suspend();
         for card in &mut self.cards {
             card.manager.pause();
@@ -744,6 +783,8 @@ impl<W: Way> Drm<W> {
     /// This session is in front again.
     fn resume(&mut self, state: &mut State) {
         tracing::info!("This session has the displays again");
+        // If it is closed, libinput says so once more. If somebody has opened it meanwhile, nobody says anything.
+        self.lid_closed = false;
         if self.libinput.resume().is_err() {
             tracing::error!("Mouse and keyboard don't come back");
         }
@@ -753,7 +794,9 @@ impl<W: Way> Drm<W> {
             }
         }
         self.paused = false;
+        state.is_in_front(true);
         self.look_again(state);
+        somebody_came(state);
     }
 
     /// The computer slept. Displays may have been swapped, and pictures were lost.
@@ -764,6 +807,7 @@ impl<W: Way> Drm<W> {
         }
         self.forget_ticks(state);
         self.look_again(state);
+        somebody_came(state);
     }
 
     fn look_again(&mut self, state: &mut State) {
@@ -776,7 +820,7 @@ impl<W: Way> Drm<W> {
     }
 
     /// Where on the desktop a touchscreen or a pen is.
-    fn area(&self, device: &Device) -> Option<Area> {
+    fn area(&self, state: &State, device: &Device) -> Option<Area> {
         let named = device.output_name();
         let lit = || {
             self.heads()
@@ -790,14 +834,37 @@ impl<W: Way> Drm<W> {
             .or_else(|| lit().next())?;
         let output = head.output.as_ref()?;
         Some(Area {
-            place: geometry(output),
+            place: same::reach(&state.displays.shown_on(output), output),
             turned: output.current_transform(),
         })
     }
 }
 
+/// Somebody came back to this session, woke the computer or opened its lid, and wants to see something. Not at once, because
+/// the backend is busy.
+fn somebody_came(state: &mut State) {
+    state.after_turn.push(Box::new(State::somebody_is_there));
+}
+
+/// `KEY_WAKEUP` from the power button. The kernel presses it whenever the devices wake up, also if the computer couldn't sleep
+/// because one of them refused. That is no reason to switch the displays on: nobody is there, and it would go on like that until
+/// the battery is empty. After a real sleep, [`rhythm::on_waking`] says so. On a keyboard it is a key like any other, such as `Fn`.
+fn is_said_by_the_kernel(event: &KeyboardKeyEvent) -> bool {
+    const WAKEUP: u32 = 143;
+    const SPACE: u32 = 57;
+    event.key() == WAKEUP && event.device().keyboard_has_key(SPACE) == Ok(false)
+}
+
 /// Something came from a mouse, a keyboard or another device.
 fn happened<W: Way>(state: &mut State, event: InputEvent<LibinputInputBackend>) {
+    let used = match &event {
+        InputEvent::PointerMotion { event } => Some(event.device()),
+        InputEvent::PointerButton { event } => Some(event.device()),
+        _ => None,
+    };
+    if let Some(device) = used {
+        with::<W, _>(state, |drm, _| drm.devices.used(&device));
+    }
     match event {
         InputEvent::DeviceAdded { device } => {
             if device.has_capability(DeviceCapability::TabletTool) {
@@ -831,11 +898,17 @@ fn happened<W: Way>(state: &mut State, event: InputEvent<LibinputInputBackend>) 
         {
             with::<W, _>(state, |drm, state| {
                 drm.lid_closed = SwitchToggleEvent::state(&event) == SwitchState::On;
+                if !drm.lid_closed {
+                    somebody_came(state);
+                }
                 drm.arrange_somehow(state);
             });
         }
+        InputEvent::Keyboard { event } if is_said_by_the_kernel(&event) => {}
         event => {
-            let inputs = with::<W, _>(state, |drm, _| translate(event, |device| drm.area(device)));
+            let inputs = with::<W, _>(state, |drm, state| {
+                translate(event, |device| drm.area(state, device))
+            });
             for input in inputs.into_iter().flatten() {
                 state.input(input);
             }
@@ -926,6 +999,12 @@ impl<W: Way> Backend for Drm<W> {
         if self.paused {
             return Ok(card::nothing());
         }
+        // The main one comes first.
+        let memory = self
+            .cards
+            .first()
+            .map(|card| card.manager.allocator().clone());
+        let memory = memory.ok_or_else(|| BackendError::Gone(output.name()))?;
         let card = self
             .cards
             .iter_mut()
@@ -935,7 +1014,7 @@ impl<W: Way> Backend for Drm<W> {
                     .any(|head| head.output.as_ref() == Some(output))
             })
             .ok_or_else(|| BackendError::Gone(output.name()))?;
-        card.draw(&mut self.engine, state, output)
+        card.draw(&mut self.engine, &memory, state, output)
     }
 
     fn ticks(&self) -> bool {
@@ -958,7 +1037,7 @@ impl<W: Way> Backend for Drm<W> {
         state: &mut State,
         displays: Vec<Display>,
     ) -> Result<(), BackendError> {
-        let plugged = self.plugged();
+        let plugged = self.plugged(state);
         for display in &displays {
             let why = match plugged.iter().find(|other| other.name == display.name) {
                 Some(plugged) => layout::check(plugged, display).err(),
@@ -971,7 +1050,7 @@ impl<W: Way> Backend for Drm<W> {
         }
         let before = (self.wish.clone(), self.dark);
         self.dark = displays.is_empty();
-        self.wish.set(&plugged, displays);
+        self.wish.set(&plugged, self.lid_closed, displays);
         let result = self.arrange(state, How::Exactly);
         if result.is_err() {
             (self.wish, self.dark) = before;
@@ -984,8 +1063,9 @@ impl<W: Way> Backend for Drm<W> {
         state: &mut State,
         displays: Vec<Display>,
         off: Vec<String>,
+        together: Option<BTreeMap<String, Projection>>,
     ) -> Result<(), BackendError> {
-        self.wish.replace(displays, off);
+        self.wish.replace(displays, off, together);
         self.dark = false;
         self.arrange(state, How::Somehow)
     }
@@ -995,13 +1075,48 @@ impl<W: Way> Backend for Drm<W> {
         state: &mut State,
         displays: Vec<Display>,
         off: Vec<String>,
+        before: &Wish,
     ) -> Result<(), BackendError> {
-        self.wish.restore(&self.plugged(), displays, off);
+        let plugged = self.plugged(state);
+        self.wish.restore(&plugged, displays, off, before);
         self.dark = false;
         self.arrange(state, How::Somehow)
     }
 
+    fn wish(&self) -> Wish {
+        self.wish.clone()
+    }
+
+    fn projection(&self, state: &mut State) -> Option<Projection> {
+        self.wish.projection(&self.plugged(state), self.lid_closed)
+    }
+
+    fn project(&mut self, state: &mut State, show: Projection) -> Result<(), BackendError> {
+        let before = self.wish.clone();
+        if !self
+            .wish
+            .project(&self.plugged(state), self.lid_closed, show)
+        {
+            return Err(BackendError::Alone);
+        }
+        self.dark = false;
+        // Whoever asks for the others alone would see nothing if one of them doesn't work.
+        let how = match show {
+            Projection::OnlySecond => How::Exactly,
+            _ => How::Somehow,
+        };
+        let result = self.arrange(state, how);
+        if result.is_err() {
+            self.wish = before;
+        }
+        result
+    }
+
     fn screens(&self, _: &State) -> Vec<Screen> {
+        let plugged: Vec<Plugged> = self
+            .heads()
+            .map(|(_, _, head)| head.plugged.clone())
+            .collect();
         self.heads()
             .map(|(_, _, head)| {
                 let mut modes: Vec<doma_desktop::Mode> = Vec::new();
@@ -1019,6 +1134,8 @@ impl<W: Way> Backend for Drm<W> {
                     name: head.plugged.name.clone(),
                     title: head.identity.title.clone(),
                     modes,
+                    built_in: head.plugged.built_in,
+                    closed: layout::is_behind_the_lid(&head.plugged, &plugged, self.lid_closed),
                 }
             })
             .collect()
@@ -1034,6 +1151,21 @@ impl<W: Way> Backend for Drm<W> {
             all &= card.show_warmth(kelvin);
         }
         all
+    }
+
+    fn switch(&mut self, state: &mut State, on: bool) {
+        self.off = !on;
+        if on {
+            for card in &self.cards {
+                card.show_warmth(self.warmth);
+            }
+            return;
+        }
+        // A picture that is on its way won't be confirmed.
+        self.forget_ticks(state);
+        for card in &mut self.cards {
+            card.put_out();
+        }
     }
 
     fn set_devices(&mut self, settings: &Settings) {

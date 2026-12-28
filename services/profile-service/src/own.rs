@@ -5,13 +5,15 @@ use crate::caller::Caller;
 use crate::error::{Failure, Result};
 use crate::layers::{self, Layered};
 use crate::others;
+use crate::photo::{self, Photos};
 use crate::places::{Places, set_local};
 use crate::service::{Loaded, News, Service};
 use doma_bus::types::{Applied, Computer};
 use doma_history::Repository;
 use doma_profile::{
-    Activation, Change, Computers, Difference, Format, Hardware, Kind, Problem, Profile, Schema,
-    Scope, Setup, app_title, canonical_keys, check_computer_name, check_folder, differences,
+    Activation, Change, Computers, Difference, Format, Hardware, Kind, PICTURE_KEY, Place, Problem,
+    Profile, Schema, Scope, Setup, app_title, canonical_keys, check_computer_name, check_folder,
+    differences,
 };
 use serde::Deserialize;
 use serde_json::Value as Json;
@@ -192,10 +194,17 @@ pub fn change(service: &Service, changes: &[Change], agreed: &Agreed) -> Result<
         files: Vec::new(),
     };
     let mut copies = Copies::default();
+    let mut photos = Photos::default();
     // From the disk, because somebody may have edited a file a moment ago.
     let mut own = own_in(&layers::files(&places.profile), &before.computer);
+    if photo::is_own(places, &before.computer) {
+        own.insert(PICTURE_KEY.into());
+    }
     for change in changes {
         let mut change = for_this_computer(&before, &mut own, change);
+        if photos.take(places, &profile, &change)? {
+            continue;
+        }
         copies.bring_in(places, &mut change)?;
         let edited = match profile.apply(&change) {
             Ok(edited) => edited,
@@ -215,6 +224,12 @@ pub fn change(service: &Service, changes: &[Change], agreed: &Agreed) -> Result<
                 }
             }
         }
+    }
+    let moved = photos.differ(places);
+    if !moved.is_empty() {
+        applied.changed = true;
+        applied.activation = applied.activation.max(Activation::Live);
+        applied.files.extend(moved);
     }
     // Whoever names a build wants that one, and not the folder that was chosen before.
     let from_folder = others::local_build(places).is_some()
@@ -249,6 +264,7 @@ pub fn change(service: &Service, changes: &[Change], agreed: &Agreed) -> Result<
     let named = named_files(&before.profile, changes);
     profile.save()?;
     copies.stay();
+    photos.carry_out(places)?;
     let named_now = named_files(&profile, changes);
     remove_copies(places, named.difference(&named_now));
     if from_folder {
@@ -316,17 +332,36 @@ fn sensitive(
     Ok(found)
 }
 
-/// A click changes the file that already holds the setting. So if this computer has a value of its own, a change for
-/// all computers is about that value, and the others keep theirs (docs/PROFILES.md, "Imports and assets").
+/// One setup is for one computer, so every change that doesn't name any counts for this one. That is the only place where
+/// it is decided: no program asks.
+///
+/// A profile can still hold several computers (docs/PROFILES.md, "One setup for one computer"). A click changes the file that
+/// already holds this computer's setting, or gives it one, and the others keep theirs. What they share goes on being shared
+/// if there is nothing else to say: a setting that is the same everywhere, going back to a default, and a file in the
+/// repository.
 ///
 /// `own` is what this computer has of its own at this point in a list of changes.
 fn for_this_computer(before: &Loaded, own: &mut BTreeSet<String>, change: &Change) -> Change {
     let mut change = change.clone();
-    let key = match &change {
+    let all = before.profile.computers();
+    let several = all.len() > 1 && before.known().is_some();
+    let only_here = Computers::Only(vec![before.computer.clone()]);
+    let key = match &mut change {
         Change::Set { key, .. } | Change::Unset { key, .. } => key.clone(),
         Change::SetShortcut { shortcut, .. } => shortcut_key(&shortcut.keys),
         Change::RemoveShortcut { keys, .. } => shortcut_key(keys),
         Change::SetFile { path, .. } => format!("files.{path}"),
+        Change::AddApp { computers, .. }
+        | Change::RemoveApp { computers, .. }
+        | Change::Keep { computers, .. }
+        | Change::StopKeeping { computers, .. }
+        | Change::LetGo { computers, .. }
+        | Change::AskAgain { computers, .. } => {
+            if several && *computers == Computers::All {
+                *computers = only_here;
+            }
+            return change;
+        }
         _ => return change,
     };
     let inside = |a: &str, b: &str| {
@@ -334,6 +369,15 @@ fn for_this_computer(before: &Loaded, own: &mut BTreeSet<String>, change: &Chang
             .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
     };
     let has = own.iter().any(|own| inside(&key, own));
+    let is_shared = match &change {
+        Change::Set { .. } => Schema::current()
+            .profile
+            .iter()
+            .any(|entry| inside(&key, &entry.key) && entry.place != Place::Anywhere),
+        Change::Unset { .. } => true,
+        Change::SetFile { path, .. } => before.setup.files.contains_key(path),
+        _ => false,
+    };
     let removes = matches!(
         change,
         Change::Unset { .. }
@@ -350,17 +394,13 @@ fn for_this_computer(before: &Loaded, own: &mut BTreeSet<String>, change: &Chang
     | Change::RemoveShortcut { computers, .. }
     | Change::SetFile { computers, .. } = &mut change
     {
-        if has && *computers == Computers::All {
-            *computers = Computers::Only(vec![before.computer.clone()]);
+        if *computers == Computers::All && (has || several && !is_shared) {
+            *computers = only_here;
         }
         if let Computers::Only(names) = computers
             && names.contains(&before.computer)
         {
-            let everybody = before
-                .profile
-                .computers()
-                .iter()
-                .all(|name| names.contains(name));
+            let everybody = all.iter().all(|name| names.contains(name));
             if removes || everybody {
                 own.retain(|own| !inside(own, &key));
             } else {
@@ -522,7 +562,8 @@ const COPY: &str = "user.doma.copy";
 fn named_files(profile: &Profile, changes: &[Change]) -> BTreeSet<String> {
     let about_files = |change: &Change| match change {
         Change::Set { key, .. } | Change::Unset { key, .. } => {
-            key.starts_with("appearance.wallpaper") || key.starts_with("network.certificates")
+            let about = ["appearance.wallpaper", "network.certificates", "sounds."];
+            about.iter().any(|about| key.starts_with(about))
         }
         _ => false,
     };
@@ -552,7 +593,7 @@ fn remove_copies<'a>(places: &Places, paths: impl Iterator<Item = &'a String>) {
 }
 
 /// Reads an ordinary file that the owner chose, through a link if it is one.
-fn read_file(path: &Path, named: &str) -> Result<Vec<u8>> {
+pub(crate) fn read_file(path: &Path, named: &str) -> Result<Vec<u8>> {
     use std::os::unix::fs::OpenOptionsExt;
     let shown = named.escape_debug();
     let open = std::fs::File::options()
@@ -584,6 +625,7 @@ pub fn own(loaded: &Loaded) -> Vec<String> {
         return Vec::new();
     }
     let mut own = own_in(&loaded.files, &loaded.computer);
+    own.extend(loaded.own_photo.then(|| PICTURE_KEY.to_owned()));
     let left_out = loaded.profile.left_out(&loaded.computer);
     own.extend(left_out.iter().map(|keys| shortcut_key(keys)));
     own.into_iter().collect()

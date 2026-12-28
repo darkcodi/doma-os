@@ -35,9 +35,9 @@ Every test of an app also looks at the layout of each window it shows, without a
 ```
 The layout of the window "main" has mistakes. docs/TESTING.md says what to do about them.
 
-settings.service.ssh, “Lets you in with your key, from the terminal”, and “Only on this computer” lie on each other, 44 × 4 px
+settings.keyboard.num-lock, “Num Lock is on after the start”, and “Not active yet” lie on each other, 44 × 4 px
     at 560 × 397: 100% 125% 150% 200%
-    Flaw::Covered, made at apps/settings/src/view/services.rs:27
+    Flaw::Covered, made at apps/settings/src/view/keyboard.rs:147
 ```
 
 The harness lays the window out on trial at all scales that Control Panel offers, as large as it is, as small as it gets, and high enough for all of a page that scrolls. Then it compares the places of all controls, and the pixels that their letters touch. That is arithmetic and needs no reference picture. It says what is broken and never what is ugly.
@@ -62,7 +62,7 @@ It sees what the tests show, with every window at rest and every list at its beg
 
 ## Boot the exact change
 
-`doma test` takes any [source](SHARING.md#two-choices), turns it into a [snapshot](PROFILES.md#snapshots) and runs a case against it. Local edits and new files you select are included without staging, committing or pushing them.
+`doma test` takes any folder or repository with a profile, turns it into a [snapshot](PROFILES.md#snapshots) and runs a case against it. Local edits and new files you select are included without staging, committing or pushing them.
 
 ```sh
 doma test ./profiles/amber/doma.toml --source . --watch --screen --case explorer
@@ -73,7 +73,7 @@ doma test https://example.org/amber/doma.toml --vm --case desktop
 - `--source .` takes the Doma build from this folder, including edits you haven't committed. Without it, the build named in the profile is used.
 - `--screen` uses a warm virtual screen, for edits to your own interface code.
 - `--vm` uses a clean VM, for anything about booting or persistence.
-- `--host thinkpad` tests the setup of one of the [computers](PROFILES.md#several-computers) in the profile. Without it, only what they have in common counts.
+- `--host thinkpad` tests the setup of one computer in a profile that [holds several](PROFILES.md#one-setup-for-one-computer). Without it, only what they have in common counts.
 - `--watch` takes a new snapshot after each change, reuses builds and reruns the affected cases.
 
 Each run returns a run ID, a snapshot ID and a screen you can inspect. Two revisions can run side by side with identical fixtures. Doma then reports what differs in the picture, in the controls and in the profile.
@@ -97,13 +97,18 @@ doma screen diff explorer-test --profile
 doma screen destroy explorer-test
 ```
 
-The name of an app means its active window, and `explorer.persistence` belongs to the folder selected there. Anything else would be ambiguous once a second folder is open.
+The name of an app means its active window, `desktop@DP-1` the wallpaper on this display, and `explorer.persistence` belongs to the folder selected there. Anything else would be ambiguous once a second folder is open.
 
 The command is a client of a versioned local API and prints JSON. An optional MCP adapter offers the same API to agents as a tool.
 
 - **Reading.** Every control has a stable ID, role, name, bounds, focus, state and list of actions. Third-party apps that offer none of this are handled by pixels and virtual input.
 - **Acting.** A control can be used by name, or by real pointer and keyboard input that has to hit the right spot, including typing, scrolling and dragging.
 - **Waiting.** Every wait is for a control or a frame and has a deadline. A target that is ambiguous or out of date is refused.
+- **Leaving it alone.** `doma screen leave-alone NAME 5` lets five minutes pass at once in which [nobody is there](ARCHITECTURE.md#when-nobody-is-there). On a virtual screen that never happens by itself.
+- **A laptop.** A virtual screen has no battery, unless there is a file `~/.local/state/doma/laptop`. An empty one is a ThinkPad with two batteries at 62%, and JSON in it changes that: `{"percent": 5, "minutes": 14}` lets the message come that it is nearly empty, and `{"plugged-in": true}` takes it away. All programs of the screen follow it, see `crates/platform/src/power/pretended.rs`. How fast the computer would be is in the file `speed` beside it. `DOMA_LOW_BATTERY_SECONDS=5` in the environment of a session makes the minute to answer shorter. It can't sleep, and it has no lid: `services/session-manager/tests/power` tries both with a made-up logind.
+- **Sounds.** A virtual screen has none. What would be heard is in `~/.local/state/doma/sounds`, one line for each: `question 100%`.
+- **Something to point with.** To Mouse Properties, a virtual screen is a ThinkPad with a touchpad and a TrackPoint. JSON in the file `~/.local/state/doma/pointing` changes that: `{"touchpad": false, "trackpoint": false, "mouse": true}` pulls both out and plugs a mouse in. The real devices of `compositor/tests/vm/touchpad.rs` are for what the compositor does with them.
+- **Docking.** The step `set-displays` plugs displays in and out. After it, a case can ask with `places` whether somebody can get at every window, whether the taskbar is on a display, and whether nothing but the lock screen shows while it is locked. `keep = "docked"` remembers where the windows are, and `same-as = "docked"` wants them there again. The case `session.docking` goes through all of it, and `a_closed_lid_leaves_the_other_displays_as_they_are` in `compositor/tests/drm.rs` closes a lid in the small virtual machine.
 - **Checking.** An action returns the controls and the frame that changed. Pictures of a window, region or screen are made on request. A good test checks both what is on screen and what is in the profile.
 - **Running several steps.** One request can hold a sequence of actions, waits and checks. It stops at the first failure, returns that step with its controls and a cropped picture, and leaves the session open.
 
@@ -142,9 +147,9 @@ Each test belongs to a [milestone](ROADMAP.md) and stays in the suite once it pa
 2. **Kept and temporary.** Keep one folder with files in it and leave a second one temporary. Restart the test VM. The first folder is complete and the second is gone.
 3. **Rebuild from Git.** Change the wallpaper, install an app and push from **Your changes**. Boot a clean VM from that commit without copying the home folder. Both changes are there. Personal files need a backup and accounts may need a sign-in.
 4. **One shared window.** Share one window, then revoke access. Other windows stay private, and both pictures and control updates stop.
-5. **One profile, three sources.** Open the same multi-file profile from a folder, a bundle and a pinned URL. Apps, shortcuts and wallpaper match. Change the preview and choose **Save Profile As…**. The copy has the edits, and nothing was pushed or activated. Commit the copy to a new repository and boot it in a VM. The original and the host are unchanged.
+5. **One profile, two sources.** Read the same multi-file profile from a folder and from a repository. Apps, shortcuts and wallpaper match, and so does the snapshot ID.
 6. **Someone else's failure.** Send a failing test to a second agent as a bundle, after the original workspace has changed. Include a new file Git doesn't track. The snapshot ID and the failure are the same, and the original Git index is unchanged.
-7. **A branch that moved.** Advance a shared branch after previewing it. Activation uses the reviewed snapshot. A missing asset, or an import outside the profile root, stops the import before anything on the host changes.
+7. **A branch that moved.** Advance a branch after reviewing it. Activation uses the reviewed snapshot. A missing asset, or an import outside the profile root, stops the import before anything on the host changes.
 8. **Install offline.** Boot the offline image in a clean VM with no network adapter and no shared Nix store. Try Doma and confirm the disk is untouched. Install, eject the image and restart. The pinned app versions, services and wallpaper are right. `nix build .#checks.x86_64-linux.vm-install` does this with a small desktop, an encrypted disk and drives that are only files. Once the programs are compiled, it takes about ten minutes. It leaves about 5 GB of images in the Nix store, and is a part of `nix run .#check`
 9. **Install lightweight.** Repeat with the lightweight image. Interrupt a download and confirm the destination disk is untouched. Resume, install and compare with the offline installation of the same snapshot.
 10. **Late results.** Save two edits quickly and make the older build finish last. Its frame and results never replace the newer ones. Break compilation: the previous frame can't pass.
@@ -160,18 +165,18 @@ These cover promises that tests 1 to 13 leave unproven.
 15. **Back past a kept folder.** Keep a folder, then boot the version from before. The folder and its files are still there.
 16. **Power cut.** Cut the power to the test VM at every step of **Keep after restart**. Every file is complete afterwards, in the kept folder or in the previous root.
 17. **A display you can't see.** Apply a layout that leaves no visible display and touch nothing. The previous layout returns.
-18. **Nothing personal in a share.** Include a folder that is a Git repository itself. Plant an encrypted file, a signed-in session, a file that isn't included, a kept folder with a telling name and a file that was deleted but is still in Git history. Share in every form and search the results. Wherever files can go along, the included folder is complete, without its history. None of the others appears, not even encrypted or by name. Then add a `.env` file and a file of 11 MB to the folder and share to a Git host. Doma warns about both, and doesn't stop you.
-19. **Hostile profile.** Open a profile that adds a package cache, allows remote sign-in and binds a shortcut to a shell command. Nothing runs. Choose **Use on This Machine**: the review lists all three first, and nothing is activated until you confirm.
-20. **Secrets on a new computer.** Install on a clean VM from a profile repository, with the recovery key. Secrets decrypt, and the host key is new. Install again without the key: Doma still works and asks for a sign-in.
+18. This one was about sharing, which Doma no longer has. The number stays free, so that the others keep theirs.
+19. **Hostile repository.** Somebody has changed the repository: the profile adds a package cache, opens a network port and binds a shortcut to a shell command. Look at it from a new computer. Nothing runs. The review lists all three first, and nothing is activated until you choose **Restore**.
+20. **Secrets on a new computer.** Install on a clean VM from a profile repository, with the recovery key. Secrets decrypt. Install again without the key: Doma still works and asks for a sign-in.
 21. **Locked stays locked.** Stop the lock screen program while the session is locked. The session stays covered until someone signs in.
 22. **There and back.** Commit a wallpaper, an app and a service as three versions, then change one more setting without committing it. In History, go to the first version and return, without a restart. The desktop matches the version at every stop. At the end the uncommitted change is back, and a folder kept in the last version was there the whole time.
-23. **A new desktop under open windows.** Open Explorer, and a third-party app with unsaved text in it. Update Doma's desktop, then go back to the version before. Both windows stay open in their place, and the text is still there. Repeat with the screen locked: the session stays covered throughout.
+23. **A new desktop under open windows.** Open Explorer, and a third-party app with unsaved text in it. Update Doma's desktop, then go back to the version before. Both windows stay open in their place, and the text is still there. Repeat with the screen locked: the session stays covered throughout. The version before is [the last release](DEVELOPMENT.md#release-pages) with its finished programs, because two copies of the same version understand each other in any case.
 24. **Nothing at rest.** Open a few windows and touch nothing for a minute. No frame is drawn except for the clock, no part of Doma wakes up by itself, and CPU and memory stay within their [budgets](PERFORMANCE.md#budgets).
 25. **Smooth while building.** Turn on a service and install an app. While one is built and the other downloaded, type, scroll and move windows. Every frame stays within its budget.
 26. **No creep.** Open, use and close every app a thousand times. Memory, threads and open files end where they began.
-27. **A preview sees only what you included.** Include a folder in Explorer, exclude one file in it with `doma exclude`, and include another file encrypted. Rename the excluded file in Explorer, and visit an older version in History. Then try a desktop and search the preview from the inside for the excluded file, the encrypted one, a file without an entry, an SSH key, a Wi-Fi password and a project of yours that you once built with Nix. None of them is there, and the included files are. Change one of those and close the preview. The original is as it was.
-28. **Everything comes along.** Start with a computer that has photos, an SSH key, a signed-in app, a stored Wi-Fi password and an included folder. Build an image and add all other files in the review. Without the passphrase, none of the added files can be read from it, and none has been left in the Nix store. Install a clean VM from it with the recovery key. Everything is there, and all entries are what they were.
-29. **One profile, two computers.** Run two VMs, `desktop` and `thinkpad`, on one repository. On the desktop, install one app for this computer only and one for both, and add a shortcut. On the thinkpad, set another wallpaper only there. Push and get changes on both. Each app is where it should be, the shortcut is on both, and each has its own wallpaper. Change one setting differently on both: Doma asks which one to keep. Stop keeping a folder on the desktop: the thinkpad still has it, with its files. Share from the thinkpad: the export has that computer's setup, and no computer names.
-30. **Files that follow you.** Run two VMs, `desktop` and `thinkpad`, on one repository. On the desktop, include a text file and an encrypted credentials file for both computers, and a folder only for the desktop. Commit, push and get changes on the thinkpad. The two files are there and the folder isn't. The repository holds the text as it is, and nobody can read the credentials in it. Change the text on both: Doma asks which one to keep. Add a third VM. It can't read the credentials until one of the others allows it.
-31. **An app at once, or not at all.** Install an app whose files are on the disk already. It can be opened within its [budget](PERFORMANCE.md#budgets), and the same system runs as before. Do it again and cut the power, at another moment each time. After the start, all apps from before are there and complete, with or without the new one, and it comes after the sign-in. A second computer gets the very same set of apps from the commit.
+27. This one was about previews, which Doma no longer has. The number stays free.
+28. **Everything comes back.** Start with a computer that has an included folder, an SSH key and a Wi-Fi password that are included and encrypted, and a file that isn't included. Commit and push. Install a clean VM from the repository with the recovery key. Apps, settings, the folder and both secrets are there, and the last file isn't. The whole history is there, too.
+29. **One setup, one computer.** Install a computer from a repository that another one uses. It has the name, the apps and the settings of that one, its own hardware, and nobody stands beside it. The recovery key opens the secrets, and the key of the one before opens nothing any more. The one before can't push, and gets nothing that isn't meant for it.
+30. **Files that follow you.** Include a text file and an encrypted credentials file, commit and push. Install a computer from the repository. Both files are there. The repository holds the text as it is, and nobody can read the credentials in it.
+31. **An app at once, or not at all.** Install an app whose files are on the disk already. It can be opened within its [budget](PERFORMANCE.md#budgets), and the same system runs as before. Do it again and cut the power, at another moment each time. After the start, all apps from before are there and complete, with or without the new one, and it comes after the sign-in. A computer that is installed from the commit gets the very same set of apps.
 32. **Each commit starts.** Commit an app, a wallpaper and a service as three versions, so that two of them share a system. Choose each one in the [menu before the start](DESIGN.md#before-the-start). After signing in, the system, the app, the wallpaper and the service are those of that version, and it is a visit. Start without a choice: it leads to where the computer was left. Then remove the app without committing it, start another version and come back. The change is still there.

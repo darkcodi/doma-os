@@ -4,8 +4,8 @@ use std::collections::HashSet;
 
 use calloop::{Interest, LoopHandle, Mode, PostAction, RegistrationToken, generic::Generic};
 use doma_desktop::{
-    Client, ClientEvent, Commands, Counts, Refusal, Repaint, ToCompositor, ToProgram, WindowAction,
-    code,
+    Client, ClientEvent, Commands, Counts, Refusal, Repaint, ToCompositor, ToProgram, Topic,
+    WindowAction, code,
 };
 use doma_screens::protocol::Node;
 
@@ -64,6 +64,10 @@ impl Desktop {
                 },
             )
             .map_err(|error| error.to_string())?;
+        let mut client = client;
+        client.send(&ToCompositor::Watch {
+            what: vec![Topic::Clicks],
+        });
         let desktop = Desktop {
             client,
             waiting: Vec::new(),
@@ -98,6 +102,7 @@ impl Shell {
         self.by_person |= line == ToProgram::Super;
         match line {
             ToProgram::Welcome { .. } => {}
+            ToProgram::Clicks(clicks) => self.host.clicks = clicks,
             ToProgram::Describe { on } => {
                 self.host.describing = on;
                 for win in &mut self.host.wins {
@@ -198,6 +203,16 @@ impl Shell {
             WindowAction::Restore => window.unset_maximized(),
             WindowAction::Minimize => window.set_minimized(),
             _ => tracing::debug!("only Doma's desktop does this to a window: {action:?}"),
+        }
+    }
+
+    /// The person holds the title of a window that draws its own frame.
+    pub(super) fn move_window(&mut self, id: WinId) {
+        let window = self.shown(id).map(|at| &self.shown[at].role);
+        if let (Some(Role::Window(window)), Some(seat), Some(serial)) =
+            (window, &self.seat, self.serial)
+        {
+            window.move_(&seat.seat, serial);
         }
     }
 

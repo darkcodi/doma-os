@@ -2,10 +2,14 @@
 
 use crate::machine::{Answer, Code, How, Refusal, Request};
 use crate::plan::{Kind, Plan};
+use crate::power::{Ask, seconds_until, today};
+use doma_bus::types::StaysAwake;
 use doma_bus::{Error, types};
+use doma_profile::{PowerMode, SoundChoice, SoundEvent};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use tokio::sync::{mpsc, oneshot};
 use zbus::message::Header;
 use zbus::object_server::SignalEmitter;
@@ -17,13 +21,26 @@ pub struct View {
     pub parts: Vec<types::Part>,
     pub locked: bool,
     pub build: PathBuf,
+    /// What `Power` answers. Whoever changes it says so with `Session::power_changed`.
+    pub power: types::PowerNow,
+    /// When what its warning says happens.
+    pub due: Option<Instant>,
 }
 
 /// A request and where its answer goes.
 pub struct Asked {
-    pub request: Request,
+    pub request: Wish,
     pub caller: Caller,
     pub answer: oneshot::Sender<Result<Answer, Refusal>>,
+}
+
+pub enum Wish {
+    Session(Request),
+    Power(Ask),
+    /// Something has happened that has a sound.
+    Sound(SoundEvent),
+    /// Somebody wants to hear this one.
+    Hear(SoundEvent, SoundChoice),
 }
 
 /// Who asked, for a session manager that takes over in the meantime and answers in place of this one.
@@ -88,12 +105,20 @@ fn pid(answer: Answer) -> u32 {
 pub struct Session {
     pub view: Arc<Mutex<View>>,
     pub requests: mpsc::UnboundedSender<Asked>,
+    /// Somebody wants to see the screen saver, and waits here for what the compositor says to that.
+    pub previews: mpsc::UnboundedSender<oneshot::Sender<Result<(), String>>>,
     /// Where builds may be. `None`: anywhere.
     pub store: Option<PathBuf>,
+    /// Who gives tabs of Terminal a group of their own.
+    pub tabs: mpsc::UnboundedSender<u32>,
 }
 
 impl Session {
     async fn ask(&self, request: Request, header: &Header<'_>) -> Result<Answer, Error> {
+        self.wish(Wish::Session(request), header).await
+    }
+
+    async fn wish(&self, request: Wish, header: &Header<'_>) -> Result<Answer, Error> {
         let (tell, answer) = oneshot::channel();
         let gone = || Error::Unavailable("The session has ended.".into());
         let asked = Asked {
@@ -139,6 +164,14 @@ pub fn parse_how(how: &str) -> Option<(How, bool)> {
     Some((how, anyway))
 }
 
+/// How long the picture of the screen saver may take to cover the displays.
+const PREVIEW_WITHIN: Duration = Duration::from_secs(2);
+
+/// What this version has a name for and can't do yet.
+fn not_here(what: &str) -> Error {
+    Error::Unavailable(format!("{what} isn't supported here."))
+}
+
 #[zbus::interface(name = "os.doma.Session1")]
 impl Session {
     fn parts(&self) -> Result<String, Error> {
@@ -163,6 +196,11 @@ impl Session {
 
     async fn end(&self, pid: u32, #[zbus(header)] header: Header<'_>) -> Result<(), Error> {
         self.ask(Request::End { pid }, &header).await.map(drop)
+    }
+
+    fn separate_tab(&self, pid: u32) {
+        // On a virtual screen nobody listens, because there are no groups.
+        let _ = self.tabs.send(pid);
     }
 
     async fn replace(
@@ -205,9 +243,104 @@ impl Session {
         self.view().build.to_string_lossy().into_owned()
     }
 
+    async fn preview_screen_saver(&self) -> Result<(), Error> {
+        let (tell, answer) = oneshot::channel();
+        // A compositor from before the preview doesn't answer at all.
+        let answer = match self.previews.send(tell) {
+            Ok(()) => tokio::time::timeout(PREVIEW_WITHIN, answer).await,
+            Err(_) => return Err(Error::Unavailable("The session has ended.".into())),
+        };
+        match answer {
+            Ok(Ok(answer)) => answer.map_err(Error::Unavailable),
+            _ => Err(not_here("The preview")),
+        }
+    }
+
+    /// The JSON of a `types::PowerNow`.
+    fn power(&self) -> Result<String, Error> {
+        let view = self.view();
+        let mut now = view.power.clone();
+        if let Some(warning) = &mut now.warning {
+            warning.seconds = seconds_until(view.due, Instant::now());
+        }
+        serde_json::to_string(&now).map_err(|e| Error::Failed(e.to_string()))
+    }
+
+    async fn choose_power_mode(
+        &self,
+        mode: String,
+        #[zbus(header)] header: Header<'_>,
+    ) -> Result<(), Error> {
+        let known = PowerMode::ALL.into_iter().find(|one| one.name() == mode);
+        let Some(mode) = known else {
+            return Err(Error::Refused(format!(
+                "\"{mode}\" isn't a power mode. Use power-saver, balanced or performance."
+            )));
+        };
+        let wish = Wish::Power(Ask::Mode(mode));
+        self.wish(wish, &header).await.map(drop)
+    }
+
+    async fn charge_fully(
+        &self,
+        on: bool,
+        #[zbus(header)] header: Header<'_>,
+    ) -> Result<(), Error> {
+        let wish = Wish::Power(Ask::ChargeFully(on));
+        self.wish(wish, &header).await.map(drop)
+    }
+
+    async fn stay_on(&self, #[zbus(header)] header: Header<'_>) -> Result<(), Error> {
+        self.wish(Wish::Power(Ask::StayOn), &header).await.map(drop)
+    }
+
+    async fn stay_awake(
+        &self,
+        on: bool,
+        minutes: u32,
+        #[zbus(header)] header: Header<'_>,
+    ) -> Result<(), Error> {
+        let awake = on.then(|| StaysAwake::since(today(), minutes));
+        self.wish(Wish::Power(Ask::StayAwake(awake)), &header)
+            .await
+            .map(drop)
+    }
+
+    async fn stay_awake_with_closed_lid(
+        &self,
+        on: bool,
+        #[zbus(header)] header: Header<'_>,
+    ) -> Result<(), Error> {
+        let wish = Wish::Power(Ask::ClosedLid(on));
+        self.wish(wish, &header).await.map(drop)
+    }
+
+    async fn sound(&self, event: String, #[zbus(header)] header: Header<'_>) -> Result<(), Error> {
+        let wish = Wish::Sound(event_called(&event)?);
+        self.wish(wish, &header).await.map(drop)
+    }
+
+    async fn hear(
+        &self,
+        event: String,
+        sound: String,
+        #[zbus(header)] header: Header<'_>,
+    ) -> Result<(), Error> {
+        let wish = Wish::Hear(event_called(&event)?, sound.into());
+        self.wish(wish, &header).await.map(drop)
+    }
+
+    #[zbus(signal)]
+    pub async fn power_changed(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;
+
     /// `part` is the JSON of a `types::Part`.
     #[zbus(signal)]
     pub async fn part_changed(emitter: &SignalEmitter<'_>, part: String) -> zbus::Result<()>;
+}
+
+fn event_called(name: &str) -> Result<SoundEvent, Error> {
+    let unknown = || Error::NotFound(format!("Doma has no sound for \"{name}\"."));
+    SoundEvent::named(name).ok_or_else(unknown)
 }
 
 /// Reads the desktop of a build that somebody named.

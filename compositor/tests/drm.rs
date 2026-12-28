@@ -5,6 +5,8 @@
 //! display shows, seen from outside.
 
 mod common;
+#[path = "vm/lid.rs"]
+mod lid;
 #[path = "vm/touchpad.rs"]
 mod touchpad;
 
@@ -22,10 +24,12 @@ use common::{app::Seen, *};
 use doma_compositor::{
     input::devices::Settings,
     options::{Mode, Options, Renderer},
-    seat::LEFT,
+    seat::{LEFT, RIGHT},
+    state::State,
 };
 use doma_screens::protocol::Display;
-use touchpad::Touchpad;
+use lid::Lid;
+use touchpad::{MIDDLE, Mouse, Touchpad};
 
 /// Only a machine that exists for this has this folder.
 const OUT: &str = "/out";
@@ -236,6 +240,18 @@ fn wait(session: &Session, what: &str, mut done: impl FnMut(&Session) -> bool) {
     }
 }
 
+/// Devices come in one after another.
+fn settle(session: &Session) {
+    let mut before = 0;
+    wait(session, "all is settled", |session| {
+        session.quiet(Duration::from_millis(500));
+        let now = session.sleeps();
+        let settled = now <= before + 1;
+        before = now;
+        settled
+    });
+}
+
 fn displays(session: &Session) -> Vec<Display> {
     session.call(|state| state.displays.described())
 }
@@ -302,15 +318,7 @@ fn at_rest_the_displays_do_nothing_and_apps_draw_at_the_rate_of_the_display() {
     app.window("One", (300, 200), RED);
     session.rest();
     app.roundtrip();
-    // Devices come in one after another.
-    let mut before = 0;
-    wait(&session, "all is settled", |session| {
-        session.quiet(Duration::from_millis(500));
-        let now = session.sleeps();
-        let settled = now <= before + 1;
-        before = now;
-        settled
-    });
+    settle(&session);
     let stats = session.stats();
     // It goes back to sleep after it has answered.
     session.quiet(Duration::from_millis(100));
@@ -431,7 +439,7 @@ fn a_touchpad_scrolls_like_paper_and_takes_taps_unless_somebody_wants_it_otherwi
 
     let settings = Settings {
         tap: false,
-        touchpad_natural: false,
+        page_follows_fingers: false,
         ..Settings::default()
     };
     session.call(move |state| state.set_devices(&settings));
@@ -441,6 +449,172 @@ fn a_touchpad_scrolls_like_paper_and_takes_taps_unless_somebody_wants_it_otherwi
     touchpad.push_up();
     app.until("the view moves up", |app| scrolled(app) < -20.0);
     assert!(!app.saw(&Seen::Button(LEFT, true)), "a tap still clicks");
+}
+
+#[test]
+#[ignore = "takes over the displays"]
+fn a_trackpoint_has_its_own_speed_and_a_middle_button_that_scrolls() {
+    let Some(session) = session(|_| {}) else {
+        return;
+    };
+    let mut app = session.app();
+    app.window("One", (300, 200), RED);
+    let stick = Mouse::stick();
+    wait(&session, "the TrackPoint is there", |_| {
+        written(&format!("{} is there", Mouse::STICK)) > 0
+    });
+    let (x, y, ..) = session.place("One");
+    let middle = (f64::from(x + 100), f64::from(y + 100));
+    session.call(move |state| state.input(motion(middle.0, middle.1)));
+    session.rest();
+    app.take();
+
+    // Held, the middle button scrolls. Pressed for a moment, it is a button.
+    stick.press(MIDDLE, true);
+    stick.push(0, 200);
+    app.until("holding and pushing scrolls", |app| scrolled(app) > 20.0);
+    stick.press(MIDDLE, false);
+    assert!(!app.saw(&Seen::Button(MIDDLE.into(), true)));
+    stick.press(MIDDLE, true);
+    stick.press(MIDDLE, false);
+    app.until("a short press is a click", |app| {
+        app.saw(&Seen::Button(MIDDLE.into(), true))
+    });
+
+    let only_a_button = Settings {
+        trackpoint_scrolls: false,
+        ..Settings::default()
+    };
+    session.call(move |state| state.set_devices(&only_a_button));
+    app.take();
+    stick.press(MIDDLE, true);
+    app.until("it is a button at once", |app| {
+        app.saw(&Seen::Button(MIDDLE.into(), true))
+    });
+    stick.press(MIDDLE, false);
+
+    // The same push goes further, and the speed of the mouse has nothing to do with it.
+    let mut pushed = |settings: Settings| {
+        session.call(move |state| {
+            state.set_devices(&settings);
+            state.input(motion(middle.0, middle.1));
+        });
+        session.rest();
+        app.take();
+        stick.push(40, 0);
+        app.roundtrip();
+        let mut far = middle.0;
+        app.take().into_iter().for_each(|seen| {
+            if let Seen::PointerMove(x, _) = seen {
+                far = x;
+            }
+        });
+        far
+    };
+    let speed = |trackpoint_speed, mouse_speed| Settings {
+        trackpoint_speed,
+        mouse_speed,
+        ..Settings::default()
+    };
+    let (slow, fast) = (pushed(speed(-10, 10)), pushed(speed(10, -10)));
+    assert!(fast > slow + 10.0, "slow {slow}, fast {fast}");
+    let off = Settings {
+        trackpoint: false,
+        ..Settings::default()
+    };
+    session.call(move |state| state.set_devices(&off));
+    app.take();
+    stick.press(touchpad::LEFT, true);
+    stick.press(touchpad::LEFT, false);
+    let quiet = app.hears_nothing_for(Duration::from_millis(300));
+    assert!(quiet, "it still clicks");
+}
+
+#[test]
+#[ignore = "takes over the displays"]
+fn a_touchpad_rests_beside_a_mouse_and_not_beside_a_trackpoint() {
+    let Some(session) = session(|_| {}) else {
+        return;
+    };
+    let mut app = session.app();
+    app.window("One", (300, 200), RED);
+    let mut touchpad = Touchpad::plug_in();
+    let _stick = Mouse::stick();
+    let there = |name: &str| written(&format!("{name} is there"));
+    wait(&session, "both are there", |_| {
+        there(touchpad::NAME) > 0 && there(Mouse::STICK) > 0
+    });
+    let (x, y, ..) = session.place("One");
+    session.call(move |state| state.input(motion(f64::from(x + 100), f64::from(y + 100))));
+    let settings = Settings {
+        touchpad_off_with_mouse: true,
+        two_finger_press: true,
+        left_handed: true,
+        ..Settings::default()
+    };
+    session.call(move |state| state.set_devices(&settings));
+    session.rest();
+    app.take();
+    touchpad.tap();
+    app.until("a TrackPoint is no mouse", |app| {
+        app.saw(&Seen::Button(LEFT, true))
+    });
+    // It has no buttons that could change places, so that is the same for somebody who is left-handed.
+    app.take();
+    touchpad.click(&[(40, 25), (60, 25)]);
+    app.until("two fingers press it", |app| {
+        app.saw(&Seen::Button(RIGHT, true)) && app.saw(&Seen::Button(RIGHT, false))
+    });
+    touchpad.click(&[(80, 55)]);
+    app.until("one finger presses the corner", |app| {
+        app.saw(&Seen::Button(LEFT, true))
+    });
+
+    let mouse = Mouse::plug_in();
+    wait(&session, "the mouse is there", |_| there(Mouse::NAME) > 0);
+    session.rest();
+    app.take();
+    // A keyboard that says it is a mouse, too, never does that.
+    touchpad.tap();
+    app.until("nobody has used the mouse yet", |app| {
+        app.saw(&Seen::Button(LEFT, true))
+    });
+    mouse.press(touchpad::LEFT, true);
+    mouse.press(touchpad::LEFT, false);
+    app.until("the mouse is left-handed", |app| {
+        app.saw(&Seen::Button(RIGHT, true))
+    });
+    session.rest();
+    app.take();
+    touchpad.tap();
+    mouse.turn_wheel(-1);
+    app.until("the wheel turns", |app| scrolled(app) > 0.0);
+    assert!(!app.saw(&Seen::Button(LEFT, true)), "the touchpad taps");
+
+    drop(mouse);
+    wait(&session, "the mouse is gone", |_| {
+        written(&format!("{} is gone", Mouse::NAME)) > 0
+    });
+    session.rest();
+    app.take();
+    touchpad.tap();
+    app.until("it is needed again", |app| {
+        app.saw(&Seen::Button(LEFT, true))
+    });
+
+    // Both are turned off, and nothing else moves the pointer.
+    let nothing = Settings {
+        touchpad: false,
+        trackpoint: false,
+        ..Settings::default()
+    };
+    session.call(move |state| state.set_devices(&nothing));
+    session.rest();
+    app.take();
+    touchpad.tap();
+    app.until("the last one stays on", |app| {
+        app.saw(&Seen::Button(LEFT, true))
+    });
 }
 
 #[test]
@@ -565,9 +739,19 @@ fn another_console_and_back() {
 
 /// The machine goes to sleep as deeply as it can without being switched off, and the kernel wakes it after a second.
 fn sleep() {
+    sleep_until("core");
+}
+
+/// As when a driver refuses: all devices go to sleep and come back, but the machine itself never slept.
+fn sleep_in_vain() {
+    sleep_until("devices");
+}
+
+/// The kernel goes that far and then back.
+fn sleep_until(step: &str) {
     let write = |path: &str, words: &str| std::fs::write(path, words).expect(path);
     write("/sys/module/suspend/parameters/pm_test_delay", "1");
-    write("/sys/power/pm_test", "core");
+    write("/sys/power/pm_test", step);
     write("/sys/power/mem_sleep", "deep");
     // Returns when the machine is awake again.
     write("/sys/power/state", "mem");
@@ -607,6 +791,193 @@ fn after_sleeping_everything_is_there_and_nothing_stays_busy() {
     let sleeps = session.sleeps();
     session.quiet(Duration::from_secs(1));
     assert_eq!(session.sleeps(), sleeps, "something keeps it awake");
+
+    // Nobody has locked it before. So it is the first thing that happens after waking up.
+    session.call(|state| state.lock_after_sleep(true));
+    assert!(!session.call(|state| state.is_covered()));
+    sleep();
+    wait(&session, "it is locked", |session| {
+        session.call(|state| state.is_covered())
+    });
+    Photo::until(0, "nothing of it shows", |photo| {
+        photo.pixel(100, 100) == DESK
+    });
+}
+
+/// The power button says `KEY_WAKEUP` then, although nobody has touched it.
+#[test]
+#[ignore = "takes over the displays"]
+fn after_a_sleep_that_failed_it_stays_locked_and_the_displays_stay_off() {
+    let Some(session) = session(|_| {}) else {
+        return;
+    };
+    wait(&session, "there is a power button", |_| {
+        written("Power Button is there") == 1
+    });
+    let minutes = |minutes: u64| Duration::from_secs(60 * minutes);
+    session.call(move |state| {
+        state.set_away_times(doma_compositor::away::Times {
+            password: Some(minutes(10)),
+            displays_off: Some(minutes(15)),
+            ..Default::default()
+        });
+        state.pass_time(minutes(15));
+    });
+    wait(&session, "no display has a signal", |_| lit() == 0);
+    for _ in 0..2 {
+        sleep_in_vain();
+        session.rest();
+        session.quiet(Duration::from_millis(500));
+        assert_eq!(written("The computer is awake again"), 0, "it has slept");
+        assert!(session.call(|state| state.displays_are_off()));
+        assert_eq!(lit(), 0);
+        assert!(session.call(|state| state.is_covered()));
+    }
+    // A real key still does it.
+    send(&[key("b", true), key("b", false)].join(","));
+    wait(&session, "every display has a signal again", |_| lit() == 1);
+    assert!(session.call(|state| state.is_covered()));
+}
+
+/// How many displays get a signal, as the kernel says.
+fn lit() -> usize {
+    let all = std::fs::read_dir("/sys/class/drm").expect("the kernel's own view");
+    let is_lit = |connector: &std::fs::DirEntry| {
+        let enabled = std::fs::read_to_string(connector.path().join("enabled"));
+        enabled.is_ok_and(|enabled| enabled.trim() == "enabled")
+    };
+    all.flatten().filter(is_lit).count()
+}
+
+/// Off means that the kernel sends nothing any more, on every card. Everything is back with the first key, which does nothing
+/// else, also if somebody has plugged in a display or the computer has slept in between.
+#[test]
+#[ignore = "takes over the displays"]
+fn displays_go_off_when_nobody_is_there_and_come_back_with_a_key() {
+    let Some(session) = session(|_| {}) else {
+        return;
+    };
+    let second = Pretended::card("beside", 1);
+    wait(&session, "there are two displays", |session| {
+        displays(session).len() == 2
+    });
+    let mut app = session.app();
+    app.window("One", (300, 200), RED);
+    session.put("One", 10, 10);
+    session.click(60.0, 60.0);
+    Photo::until(0, "the window shows", |photo| photo.pixel(100, 100) == RED);
+    wait(&session, "both have a signal", |_| lit() == 2);
+    let before = displays(&session);
+    let place = session.place("One");
+    let leave_alone = |minutes: u64| {
+        session.call(move |state| {
+            state.set_away_times(doma_compositor::away::Times {
+                displays_off: Some(Duration::from_secs(15 * 60)),
+                ..Default::default()
+            });
+            state.pass_time(Duration::from_secs(60 * minutes));
+        });
+    };
+    let comes_back = |session: &Session, app: &mut app::App, displays: usize| {
+        app.take();
+        let begun = Instant::now();
+        send(&[key("b", true), key("b", false)].join(","));
+        wait(session, "every display has a signal again", |_| {
+            lit() == displays
+        });
+        eprintln!("They came back after {:?}", begun.elapsed());
+        app.roundtrip();
+        assert!(!app.saw(&Seen::Key(keys::B, true)), "an app got the key");
+    };
+
+    leave_alone(14);
+    assert_eq!(lit(), 2);
+    leave_alone(1);
+    wait(&session, "no display has a signal", |_| lit() == 0);
+    assert_eq!(displays(&session), before, "the layout stays");
+    // An app that goes on drawing wakes nothing, and the thread sleeps.
+    app.paint("One", GREEN);
+    session.rest();
+    session.quiet(Duration::from_millis(500));
+    let sleeps = session.sleeps();
+    session.quiet(Duration::from_secs(1));
+    assert_eq!(session.sleeps(), sleeps, "something keeps it awake");
+    assert_eq!(lit(), 0);
+    comes_back(&session, &mut app, 2);
+    Photo::until(0, "what was drawn meanwhile shows", |photo| {
+        photo.pixel(100, 100) == GREEN
+    });
+    app.roundtrip();
+    assert_eq!(session.place("One"), place);
+
+    // A display is pulled out and plugged in while they are off, as some do by themselves when they get no signal.
+    leave_alone(15);
+    wait(&session, "no display has a signal", |_| lit() == 0);
+    second.plug(0, false);
+    wait(&session, "it is gone", |session| {
+        displays(session).len() == 1
+    });
+    second.plug(0, true);
+    wait(&session, "it is back", |session| {
+        displays(session).len() == 2
+    });
+    session.rest();
+    assert_eq!(lit(), 0, "nobody has touched anything");
+    comes_back(&session, &mut app, 2);
+    assert_eq!(displays(&session), before);
+
+    // The computer sleeps meanwhile. Whoever wakes it wants to see something.
+    leave_alone(15);
+    wait(&session, "no display has a signal", |_| lit() == 0);
+    sleep();
+    wait(&session, "they are on after sleeping", |_| lit() == 2);
+    app.paint("One", BLUE);
+    Photo::until(0, "windows go on", |photo| photo.pixel(100, 100) == BLUE);
+}
+
+/// In its dock, a laptop goes on with a closed lid, whatever is plugged in and out then.
+#[test]
+#[ignore = "takes over the displays"]
+fn a_closed_lid_leaves_the_other_displays_as_they_are() {
+    let Some(session) = session(|_| {}) else {
+        return;
+    };
+    let mut lid = Lid::plug_in();
+    wait(&session, "the lid is there", |_| {
+        written(&format!("{} is there", lid::NAME)) > 0
+    });
+    let first = displays(&session);
+    let card = Pretended::card("dock", 1);
+    let count = |session: &Session| displays(session).len();
+    wait(&session, "the dock is there", |it| count(it) > first.len());
+    let docked = displays(&session);
+    let mut app = session.app();
+    app.window("One", (300, 200), RED);
+    let x = docked.last().unwrap().x + 40;
+    session.put("One", x, 40);
+
+    lid.close(true);
+    wait(&session, "somebody hears of the lid", |_| {
+        written("The lid is closed") > 0
+    });
+    session.rest();
+    assert_eq!(displays(&session), docked);
+    assert!(!session.call(|state| state.displays_are_off()));
+    card.plug(0, false);
+    wait(&session, "the dock is gone", |it| count(it) == first.len());
+    card.plug(0, true);
+    wait(&session, "the dock is back", |it| *displays(it) == docked);
+    assert_eq!(session.place("One"), (x, 40, 300, 200));
+
+    lid.close(false);
+    wait(&session, "it is open again", |_| {
+        written("The lid is open") > 0
+    });
+    assert_eq!(displays(&session), docked);
+    drop(card);
+    wait(&session, "the dock is gone for good", |it| {
+        displays(it) == first
+    });
 }
 
 #[test]
@@ -782,4 +1153,129 @@ fn two_cards_show_one_desktop() {
             photo.pixel(right, 200) == GREEN
         });
     }
+}
+
+/// Needs `--cards 2`, and does nothing with one.
+#[test]
+#[ignore = "takes over the displays"]
+fn two_cards_show_the_same_picture() {
+    use doma_profile::Projection::*;
+
+    for renderer in [Renderer::Pixman, Renderer::Gles] {
+        let Some(session) = session(|options| options.renderer = renderer) else {
+            return;
+        };
+        let before = displays(&session);
+        if before.len() < 2 {
+            eprintln!("There is only one display.");
+            return;
+        }
+        let mut app = session.app();
+        app.window("One", (300, 200), RED);
+        session.put("One", 100, 100);
+        session.call(|state| state.project(Duplicate)).unwrap();
+        assert_eq!(displays(&session), before[..1]);
+        for card in [0, 1] {
+            Photo::until(card, "both show the window", |photo| {
+                photo.pixel(110, 200) == RED && photo.pixel(90, 200) == DESK
+            });
+        }
+        app.paint("One", GREEN);
+        for card in [0, 1] {
+            Photo::until(card, "both show what is new", |photo| {
+                photo.pixel(110, 200) == GREEN
+            });
+        }
+        session.rest();
+        settle(&session);
+        let frames = session.stats().frames;
+        // It goes back to sleep after it has answered.
+        session.quiet(Duration::from_millis(100));
+        let sleeps = session.sleeps();
+        session.quiet(Duration::from_secs(1));
+        assert_eq!(session.sleeps(), sleeps, "something woke it up");
+        assert_eq!(session.stats().frames, frames);
+
+        // The second one stands upright, so the picture has to fit: 800 of 1280 pixels, with black above and below.
+        let upright: Vec<Display> = before.clone();
+        session
+            .call(move |state| {
+                let displays = upright.into_iter().enumerate();
+                let displays = displays.map(|(index, display)| Display {
+                    rotation: if index == 1 { 90 } else { 0 },
+                    ..display
+                });
+                state.prefer_displays(displays.collect(), vec![], None)
+            })
+            .unwrap();
+        // Turned right, what is left on the desktop is above on the panel.
+        let photo = Photo::until(1, "it shows upright", |photo| {
+            photo.pixel(100, 400) == [0, 0, 0, 255] && photo.pixel(1180, 400) == [0, 0, 0, 255]
+        });
+        let green = |photo: &Photo| {
+            let all = photo.pixels.as_chunks::<3>().0.iter();
+            all.filter(|pixel| **pixel == GREEN[..3]).count()
+        };
+        let (shown, whole) = (green(&photo), 300 * 200 * 25 / 64);
+        assert!(shown.abs_diff(whole) < whole / 10, "{shown} of {whole}");
+
+        session.call(|state| state.project(OnlySecond)).unwrap();
+        assert_eq!(displays(&session).len(), 1);
+        assert_eq!(displays(&session)[0].name, before[1].name);
+        session.call(|state| state.project(Extend)).unwrap();
+        assert_eq!(displays(&session).len(), 2);
+        assert_eq!(displays(&session)[0].name, before[0].name);
+    }
+}
+
+#[test]
+#[ignore = "takes over the displays"]
+fn whoever_unplugs_the_only_display_that_is_on_goes_on_with_the_other_one() {
+    use doma_profile::Projection::*;
+
+    let Some(session) = session(|_| {}) else {
+        return;
+    };
+    let first = displays(&session);
+    let card = Pretended::card("beam", 1);
+    wait(&session, "the projector is there", |it| {
+        displays(it).len() == first.len() + 1
+    });
+    let mut app = session.app();
+    app.window("One", (300, 200), RED);
+    for show in [OnlySecond, Duplicate] {
+        session.call(move |state| state.project(show)).unwrap();
+        let now = displays(&session);
+        session.rest();
+        card.plug(0, false);
+        wait(&session, "the first one goes on alone", |it| {
+            displays(it) == first && it.call(|state| state.displays.copies().count()) == 0
+        });
+        Photo::until(0, "it shows the window", |photo| {
+            photo
+                .pixels
+                .as_chunks::<3>()
+                .0
+                .contains(&[RED[0], RED[1], RED[2]])
+        });
+        card.plug(0, true);
+        wait(&session, "all is as before", |it| {
+            it.call(State::projection) == Some(show) && displays(it) == now
+        });
+    }
+    // The same while somebody is asked whether it stays, on the display that they pull out.
+    let minute = Duration::from_secs(60);
+    session
+        .call(move |state| state.try_projection(OnlySecond, minute))
+        .unwrap();
+    card.plug(0, false);
+    wait(&session, "the first one is on again", |it| {
+        displays(it) == first
+    });
+    session.call(State::drop_displays).unwrap();
+    assert_eq!(displays(&session), first);
+    card.plug(0, true);
+    wait(&session, "what was tried is forgotten", |it| {
+        it.call(State::projection) == Some(Duplicate) && displays(it) == first
+    });
 }

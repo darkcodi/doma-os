@@ -270,6 +270,53 @@ fn read<T: TryFrom<OwnedVariant>>(reply: &Reply, key: &str) -> T {
         .unwrap_or_else(|_| panic!("{key} is of another kind: {value:?}"))
 }
 
+/// A profile whose pointers have another size each time somebody asks.
+struct Profile(Mutex<Vec<&'static str>>);
+
+#[zbus::interface(name = "os.doma.Profile1")]
+impl Profile {
+    fn setup(&self) -> String {
+        let size = self.0.lock().unwrap().pop().unwrap_or("normal");
+        format!(r#"{{"mouse": {{"pointer-size": "{size}"}}}}"#)
+    }
+}
+
+#[tokio::test]
+async fn apps_hear_how_large_the_pointers_are_now() {
+    let desk = Desk::new(&["300x200"]).await;
+    let settings = "org.freedesktop.impl.portal.Settings";
+    let read = async || {
+        let asks = ("org.gnome.desktop.interface", "cursor-size");
+        let read = desk
+            .frontend
+            .call_method(Some(NAME), PATH, Some(settings), "Read", &asks);
+        let size: OwnedVariant = in_time(read).await.unwrap().body().deserialize().unwrap();
+        i32::try_from(size).unwrap()
+    };
+    assert_eq!(read().await, 24, "without a profile");
+
+    let profile = connect(&desk.address).await;
+    let sizes = Profile(Mutex::new(vec!["very-large", "large"]));
+    let server = profile.object_server();
+    server.at(doma_bus::PROFILE.path, sizes).await.unwrap();
+    profile.request_name(doma_bus::PROFILE.bus).await.unwrap();
+    assert_eq!(read().await, 48);
+
+    let proxy = zbus::Proxy::new(&desk.frontend, NAME, PATH, settings)
+        .await
+        .unwrap();
+    let mut changes = proxy.receive_signal("SettingChanged").await.unwrap();
+    let pointers = doma_bus::PointersProxy::new(&profile).await.unwrap();
+    in_time(pointers.look_again()).await.unwrap();
+    let change = in_time(changes.next()).await.unwrap();
+    let (space, key, size): (String, String, OwnedVariant) = change.body().deserialize().unwrap();
+    assert_eq!(
+        (&*space, &*key),
+        ("org.gnome.desktop.interface", "cursor-size")
+    );
+    assert_eq!(i32::try_from(size).unwrap(), 72);
+}
+
 #[tokio::test]
 async fn the_desktop_is_light_and_has_a_font() {
     let desk = Desk::new(&["300x200"]).await;
@@ -430,6 +477,107 @@ async fn an_app_can_take_its_question_back() {
         )
         .await;
     assert!(again.is_err());
+}
+
+/// Plays the session manager, and counts what is held up: `true` for everything, `false` for sleep alone.
+#[derive(Clone)]
+struct Held(
+    Arc<Mutex<Vec<bool>>>,
+    tokio::sync::mpsc::UnboundedSender<Vec<bool>>,
+);
+
+impl Held {
+    fn change(&self, change: impl FnOnce(&mut Vec<bool>)) {
+        let mut held = self.0.lock().unwrap();
+        change(&mut held);
+        self.1.send(held.clone()).unwrap();
+    }
+}
+
+struct ScreenSaver(Held);
+
+#[zbus::interface(name = "org.freedesktop.ScreenSaver")]
+impl ScreenSaver {
+    fn inhibit(&self, _app: &str, why: &str) -> u32 {
+        assert_eq!(why, "A film");
+        self.0.change(|held| held.push(true));
+        1
+    }
+    fn un_inhibit(&self, cookie: u32) {
+        assert_eq!(cookie, 1);
+        self.0.change(|held| held.retain(|everything| !everything));
+    }
+}
+
+struct PowerManagement(Held);
+
+#[zbus::interface(name = "org.freedesktop.PowerManagement.Inhibit")]
+impl PowerManagement {
+    fn inhibit(&self, _app: &str, _why: &str) -> u32 {
+        self.0.change(|held| held.push(false));
+        2
+    }
+    fn un_inhibit(&self, cookie: u32) {
+        assert_eq!(cookie, 2);
+        self.0.change(|held| held.retain(|everything| *everything));
+    }
+}
+
+#[tokio::test]
+async fn an_app_in_a_sandbox_keeps_the_computer_awake_until_it_ends() {
+    let desk = Desk::new(&["800x600"]).await;
+    let session = connect(&desk.address).await;
+    let (tell, mut told) = tokio::sync::mpsc::unbounded_channel();
+    let held = Held(Arc::default(), tell);
+    let server = session.object_server();
+    let place = "/org/freedesktop/ScreenSaver";
+    server.at(place, ScreenSaver(held.clone())).await.unwrap();
+    let place = "/org/freedesktop/PowerManagement/Inhibit";
+    server.at(place, PowerManagement(held)).await.unwrap();
+    for name in [
+        "org.freedesktop.ScreenSaver",
+        "org.freedesktop.PowerManagement",
+    ] {
+        session.request_name(name).await.unwrap();
+    }
+
+    let inhibit = async |name: &str, flags: u32| {
+        let options = HashMap::from([("reason", Variant::from("A film"))]);
+        let body = (path(name), "org.example.Film", "", flags, options);
+        let interface = Some("org.freedesktop.impl.portal.Inhibit");
+        desk.frontend
+            .call_method(Some(NAME), PATH, interface, "Inhibit", &body)
+            .await
+            .unwrap();
+    };
+    // Signing out isn't about staying awake.
+    inhibit("out", 1).await;
+    inhibit("film", 8 | 4).await;
+    assert_eq!(in_time(told.recv()).await, Some(vec![true]));
+    inhibit("music", 4).await;
+    assert_eq!(in_time(told.recv()).await, Some(vec![true, false]));
+    let resting = tokio::time::timeout(
+        Duration::from_millis(100),
+        desk.portal.rest(Duration::from_millis(1)),
+    );
+    assert!(
+        resting.await.is_err(),
+        "it ends although an app counts on it"
+    );
+    desk.frontend
+        .call_method(
+            Some(NAME),
+            path("film"),
+            Some("org.freedesktop.impl.portal.Request"),
+            "Close",
+            &(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(in_time(told.recv()).await, Some(vec![false]));
+    // xdg-desktop-portal ends, and nobody can take anything back any more.
+    desk.frontend.clone().close().await.unwrap();
+    assert_eq!(in_time(told.recv()).await, Some(vec![]));
 }
 
 #[test]

@@ -12,95 +12,23 @@ let
     in
     if lib.hasPrefix "@" value then color (lib.removePrefix "@" value) else value;
 
-  # The colors that Firefox asks a system for. These are its own names for them (`widget/nsXPLookAndFeel.cpp`).
+  # What pages from the internet show too, so that no style sheet of ours may say it: their scroll bars, and the color of what is
+  # selected or ticked. These are Firefox's own names for the colors of a system (`widget/nsXPLookAndFeel.cpp`).
   system = {
-    face = [
-      "activeborder"
-      "inactiveborder"
-      "buttonface"
-      "threedface"
-      "threedlightshadow"
-      "scrollbar"
-      "themedScrollbar"
-      "menu"
-      "-moz-dialog"
-      "-moz-disabledfield"
-      "-moz-headerbar"
-      "-moz-headerbarinactive"
-      "-moz-sidebar"
-      "-moz-buttonhoverface"
-      "-moz-buttonactiveface"
-      "-moz-buttondisabledface"
-      "-moz-colheader"
-      "-moz-colheaderhover"
-      "-moz-colheaderactive"
-      "-moz_menuhoverdisabled"
-    ];
-    light = [
-      "buttonhighlight"
-      "threedhighlight"
-    ];
+    face = [ "themedScrollbar" ];
     shadow = [
-      "buttonshadow"
-      "buttonborder"
-      "threedshadow"
-      "appworkspace"
       "themedScrollbarThumb"
       "themedScrollbarThumbHover"
-      "-moz-sidebarborder"
-      "-moz-buttonhoverborder"
-      "-moz-buttonactiveborder"
-      "-moz-buttondisabledborder"
     ];
-    dark = [
-      "threeddarkshadow"
-      "themedScrollbarThumbActive"
-    ];
-    doc = [
-      "window"
-      "-moz-field"
-      "-moz-combobox"
-      "-moz_oddtreerow"
-    ];
-    ink = [
-      "buttontext"
-      "menutext"
-      "windowtext"
-      "windowframe"
-      "infotext"
-      "-moz-fieldtext"
-      "-moz-comboboxtext"
-      "-moz-dialogtext"
-      "-moz-headerbartext"
-      "-moz-headerbarinactivetext"
-      "-moz-sidebartext"
-      "-moz_buttonhovertext"
-      "-moz-buttonactivetext"
-      "-moz-colheadertext"
-      "-moz-colheaderhovertext"
-      "-moz-colheaderactivetext"
-    ];
-    ink-off = [ "graytext" ];
+    dark = [ "themedScrollbarThumbActive" ];
     select = [
       "highlight"
-      "selecteditem"
       "accentcolor"
-      "-moz-cellhighlight"
-      "-moz_menuhover"
     ];
     select-ink = [
       "highlighttext"
-      "selecteditemtext"
       "accentcolortext"
-      "-moz_cellhighlighttext"
-      "-moz_menuhovertext"
     ];
-    tip = [ "infobackground" ];
-    title-from = [ "activecaption" ];
-    title-ink = [ "captiontext" ];
-    title-idle-from = [ "inactivecaption" ];
-    title-idle-ink = [ "inactivecaptiontext" ];
-    link = [ "-moz-hyperlinktext" ];
   };
   colors = lib.concatMapAttrs (
     ours: theirs: lib.listToAttrs (map (name: lib.nameValuePair "ui.${name}" (color ours)) theirs)
@@ -155,24 +83,58 @@ let
   pageIcons = named "icon" (builtins.readFile ./pages.css);
 in
 {
+  # Doma suggests no app and no service, and so Firefox doesn't do it on its behalf either: no sponsored shortcuts and stories, and
+  # nothing that Mozilla recommends. These are Mozilla's own policies. None of them is locked, so they are only the first values, and
+  # whatever somebody turns on in the settings of Firefox stays on.
+  policies = {
+    FirefoxHome = {
+      SponsoredTopSites = false;
+      SponsoredStories = false;
+      Stories = false;
+    };
+    # What the address field offers beside the person's own pages, bookmarks and searches.
+    FirefoxSuggest = {
+      WebSuggestions = false;
+      SponsoredSuggestions = false;
+    };
+    UserMessaging = {
+      ExtensionRecommendations = false;
+      FeatureRecommendations = false;
+      MoreFromMozilla = false;
+    };
+  };
+
   # The preferences for the policy `Preferences`. What the person has set goes first.
+  # A preference counts with every theme of Firefox. So whatever a style sheet can say is there and not here: another theme has
+  # to look as its makers made it.
   preferences = lib.mapAttrs (_: default) (
     colors
     // {
       # The compositor draws the title bar. Firefox would draw a second button to close it, and round corners in the frame.
       "browser.tabs.inTitlebar" = 0;
-      # Compact, with its place in "Customize Toolbar", where the other sizes are, too.
+      # Firefox's own compact size, with its place in "Customize Toolbar", where the other sizes are, too.
       "browser.uidensity" = 1;
       "browser.compactmode.show" = true;
-      # Menus are square and have no shadow, and nothing slides.
-      "ui.GtkCSDTransparencyAvailable" = 0;
-      "ui.panelAnimations" = 0;
-      "ui.tooltipRadius" = 0;
       # Scroll bars that are always there, square and with arrows (`eScrollArrowStyle_Single`). Firefox draws them in flat colors.
       "widget.gtk.overlay-scrollbars.enabled" = false;
       "widget.non-native-theme.scrollbar.style" = 4;
       "widget.non-native-theme.gtk.scrollbar.allow-buttons" = true;
       "ui.scrollArrowStyle" = 4097;
+      # What has no policy of its own. "Support Firefox" in the settings of the home page is the switch for everything sponsored.
+      "browser.newtabpage.activity-stream.showSponsoredCheckboxes" = false;
+      # A new profile begins without shortcuts to shops and networks. They fill up with the pages that somebody opens.
+      "browser.topsites.useRemoteSetting" = false;
+      "browser.newtabpage.activity-stream.default.sites" = "";
+      # Extensions that Mozilla recommends, in the page with the extensions. Its search finds all of them.
+      "browser.discovery.enabled" = false;
+      "extensions.getAddons.showPane" = false;
+      "extensions.htmlaboutaddons.recommendations.enabled" = false;
+      # Other products of Mozilla: in a private window, beside a field for an address, and in the report about trackers.
+      "browser.promo.pin.enabled" = false;
+      "browser.promo.relay.enabled" = false;
+      "browser.vpn_promo.enabled" = false;
+      "browser.contentblocking.report.hide_vpn_banner" = true;
+      "browser.contentblocking.report.show_mobile_app" = false;
     }
   );
 

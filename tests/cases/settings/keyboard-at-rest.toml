@@ -1,0 +1,40 @@
+# docs/PERFORMANCE.md: at rest, nothing wakes up. Keyboard Properties follows the light of the keys, which only says something
+# when it is different. The tray has the sign for the layout, because this profile has two.
+schema = 1
+title = "Keyboard Properties at rest draws nothing"
+fixture = "ana"
+
+[[step]]
+do = "run"
+command = ["settings", "doma:settings/keyboard/layouts"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { id = "settings.keyboard.layout.de" }
+until = { name = "German" }
+timeout-ms = 20000
+
+[[step]]
+do = "check"
+target = { window = "taskbar", id = "tray.layout" }
+until = { value = "English (US)" }
+
+# Where the window is and what it shows is written down a few seconds after it opened. That is not rest yet.
+[[step]]
+do = "settle"
+quiet-ms = 10000
+timeout-ms = 30000
+
+[[expect]]
+do = "stats"
+for-ms = 30000
+program = "settings"
+frames = 0
+wakeups = 0
+
+[[expect]]
+do = "stats"
+for-ms = 1000
+program = "taskbar"
+frames = 0

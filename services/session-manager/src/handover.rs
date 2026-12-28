@@ -45,6 +45,9 @@ pub enum ToCompositor {
     SetDisplays {
         request: u64,
         displays: Vec<serde_json::Value>,
+        /// `projection` of the hardware settings, as it is. Without it, the compositor keeps what it knows.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        projection: Option<std::collections::BTreeMap<String, serde_json::Value>>,
     },
     /// Colors all displays as warm as this, in kelvin. Without `warmth`, they are as usual.
     NightLight {
@@ -52,16 +55,45 @@ pub enum ToCompositor {
         warmth: Option<u32>,
     },
     /// Other keyboard layouts, written as in `--keyboard` and `--keyboard-variant`.
-    SetKeyboard { layouts: String, variants: String },
+    SetKeyboard {
+        layouts: String,
+        variants: String,
+        /// `keyboard` of the setup, as it is. The compositor takes what it knows of it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        keys: Option<serde_json::Value>,
+    },
     /// Turns the touchpad on or off, or the other way round without `on`.
     Touchpad {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         on: Option<bool>,
     },
+    /// How mice, touchpads and TrackPoints behave: `doma_profile::Pointing`.
+    SetPointing {
+        #[serde(flatten)]
+        pointing: serde_json::Map<String, serde_json::Value>,
+    },
+    /// What happens when nobody has touched the computer for so many seconds. Without a number: never.
+    Away {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        picture: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        password: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        displays_off: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sleep: Option<u32>,
+        /// The compositor locks after every sleep, in case that nobody got to it before.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        after_sleep: bool,
+    },
+    /// What keeps the computer awake besides windows. `displays`: nothing of the above happens. `sleep`: all but that.
+    KeepAwake { displays: bool, sleep: bool },
     /// The session ends: every display keeps the picture that it has.
     Stay,
     /// Cover every display now, without waiting for a lock screen.
     Lock { request: u64 },
+    /// Show the picture of the lock screen now, without locking.
+    Preview { request: u64 },
     /// The process that may lock and unlock.
     LockScreen { pid: u32 },
     /// Asks for an activation token for an app that is about to start.
@@ -86,6 +118,12 @@ pub enum ToCompositor {
 pub struct Keys {
     pub id: String,
     pub keys: String,
+    /// The compositor locks at once when they are pressed, and tells afterwards.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub locks: bool,
+    /// They also count behind the lock screen, which gets the power button otherwise and asks what to do.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub always: bool,
 }
 
 /// Lines from the compositor on `desktop.sock`, as far as the session manager reads them.
@@ -102,8 +140,24 @@ pub enum FromCompositor {
     Shortcut {
         id: String,
     },
+    /// Nobody has touched the computer for so long that it may sleep.
+    Sleep,
+    /// The lock screen with this process hangs, and nobody can get in.
+    LockScreenStuck {
+        pid: u32,
+    },
     /// How the touchpad is now.
     Touchpad {
+        on: bool,
+    },
+    /// The lid of a laptop. Also says that this compositor watches it at all.
+    Lid {
+        closed: bool,
+        /// It is closed, and no other display is plugged in.
+        alone: bool,
+    },
+    /// Whether a window covers a whole display, such as a film.
+    FullScreen {
         on: bool,
     },
     /// The session should end. Same values as `Leave` on the bus.
@@ -131,6 +185,8 @@ pub enum FromCompositor {
 pub enum LockState {
     /// Windows.
     Open,
+    /// The picture that comes when nobody is there. The first touch opens the session again, without a password.
+    Picture,
     /// A plain color, while the lock screen is on its way.
     Covered,
     /// The lock screen.
@@ -168,7 +224,9 @@ mod tests {
             line(ToCompositor::SetShortcuts {
                 list: vec![Keys {
                     id: "Super+B".into(),
-                    keys: "Super+B".into()
+                    keys: "Super+B".into(),
+                    locks: false,
+                    always: false,
                 }]
             }),
             r#"{"type":"set-shortcuts","list":[{"id":"Super+B","keys":"Super+B"}]}"#

@@ -1,4 +1,4 @@
-//! Picks one file: a wallpaper, or an SSH key. Shows the folders on the way and the files that fit, and nothing else.
+//! Picks one file: a wallpaper, a sound, or an SSH key. Shows the folders on the way and the files that fit, and nothing else.
 
 use crate::page::{Cx, Latest};
 use std::fs::{self, File};
@@ -11,6 +11,7 @@ const MOST: usize = 5000;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Wanted {
     Picture,
+    Sound,
     /// The private half of an SSH key.
     Key,
 }
@@ -41,6 +42,8 @@ pub struct Chooser {
     selected: Option<PathBuf>,
     reading: bool,
     problem: Option<String>,
+    /// What is wrong with the file that was chosen last.
+    refused: Option<String>,
     latest: Latest,
 }
 
@@ -62,6 +65,7 @@ impl Chooser {
             selected: None,
             reading: false,
             problem: None,
+            refused: None,
             latest: Latest::default(),
         };
         chooser.read(folder, cx, wrap);
@@ -78,6 +82,7 @@ impl Chooser {
         self.folder = folder.clone();
         self.selected = None;
         self.problem = None;
+        self.refused = None;
         self.reading = true;
         cx.block(move || wrap(Listed(asked, list(&folder, wanted))));
     }
@@ -107,7 +112,7 @@ impl Chooser {
 
     /// The line below the list, if there is something to say.
     pub fn note(&self) -> Option<String> {
-        if let Some(problem) = &self.problem {
+        if let Some(problem) = self.problem.as_ref().or(self.refused.as_ref()) {
             return Some(problem.clone());
         }
         if self.listing.cut {
@@ -119,6 +124,7 @@ impl Chooser {
         Some(
             match self.wanted {
                 Wanted::Picture => "No pictures in here",
+                Wanted::Sound => "No WAV files in here",
                 Wanted::Key => "No keys in here",
             }
             .into(),
@@ -130,7 +136,15 @@ impl Chooser {
     }
 
     pub fn select(&mut self, path: &Path) {
+        if self.selected() != Some(path) {
+            self.refused = None;
+        }
         self.selected = Some(path.to_owned());
+    }
+
+    /// The file can't be used, for a reason that shows below the list until somebody selects another one.
+    pub fn refuse(&mut self, why: String) {
+        self.refused = Some(why);
     }
 
     /// A double click, `Return` or **Choose**. Opens a folder. Returns a file, which ends the choosing.
@@ -189,6 +203,7 @@ fn list(folder: &Path, wanted: Wanted) -> Result<Listing, String> {
             meta.is_file()
                 && match wanted {
                     Wanted::Picture => !name.starts_with('.') && is_picture(&name),
+                    Wanted::Sound => is_sound(&name),
                     Wanted::Key => is_key(&path),
                 }
         };
@@ -212,6 +227,11 @@ fn list(folder: &Path, wanted: Wanted) -> Result<Listing, String> {
 /// By its name. Whether it really is one shows when it is decoded.
 pub fn is_picture(name: &str) -> bool {
     doma_pictures::can_show(Path::new(name))
+}
+
+/// The same for a sound.
+pub fn is_sound(name: &str) -> bool {
+    !name.starts_with('.') && name.to_ascii_lowercase().ends_with(".wav")
 }
 
 /// By its first line. Nothing else of the file is read.

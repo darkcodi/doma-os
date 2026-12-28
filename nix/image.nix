@@ -44,6 +44,9 @@ in
       enableConfig = false;
       memSize = 2048;
       imageBuilder.imageFormat = "qcow2";
+      # Its small machine mounts the new disk right after mkfs. On a busy computer that comes before the kernel has loaded the
+      # driver by itself, and mount then takes the disk for something else ("fuseblk: Unknown parameter 'subvol'").
+      imageBuilder.extraRootModules = [ "btrfs" ];
       devices =
         lib.recursiveUpdate
           ((import ./disk.nix { inherit lib; }).layout {

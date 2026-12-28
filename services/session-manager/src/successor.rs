@@ -15,9 +15,12 @@
 //!
 //! [`Phase::Keeping`]: crate::machine::Machine::between
 
+use crate::awake;
 use crate::bus::Caller;
+use crate::darker::Darkened;
 use crate::machine::{Between, Machine, Signal, Ticket};
-use crate::process::{self, Environment, Program, Started};
+use crate::power;
+use crate::process::{self, Environment, Program, Rank, Started};
 use crate::setup::{Keyboard, Setup};
 use crate::sockets;
 use crate::surroundings::PATIENCE;
@@ -68,6 +71,9 @@ pub struct Notes {
     pub shutdown: Option<RawFd>,
     /// What keeps logind from acting on the power button.
     pub button: Option<RawFd>,
+    /// The same for the lid and the key with the moon. An older session manager keeps both held, which is what the owner wanted.
+    pub lid: Option<RawFd>,
+    pub moon_key: Option<RawFd>,
 
     pub bus: Option<RawFd>,
     pub bus_guid: String,
@@ -84,8 +90,12 @@ pub struct Notes {
     pub next_ticket: Ticket,
 
     pub setup: Setup,
+    /// Programs that keep the computer awake, by what they have asked for on the bus.
+    pub awake: Vec<awake::Asked>,
     pub keyboard: Keyboard,
     pub player: Option<String>,
+    pub power: power::Notes,
+    pub darkened: Darkened,
 
     /// The program that wrote this. It can go on again if the next one can't.
     pub program: Option<PathBuf>,
@@ -229,6 +239,7 @@ pub fn ask(program: PathBuf, notes: &Notes, environment: &Environment) -> Result
         folder: Path::new("/"),
         descriptors: &[notes.as_fd(), writes.as_fd()],
         belongs_to_us: true,
+        rank: Rank::Part,
     })?;
     Ok(Asked {
         program,

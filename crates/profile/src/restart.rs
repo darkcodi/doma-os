@@ -59,10 +59,12 @@ const COMES_ALONG: &[&str] = &[
     "~/.pki",
 ];
 
+const TRASH: &str = "~/.local/share/Trash";
+
 /// What programs make again when it isn't there.
 const MADE_AGAIN: &[&str] = &[
     "~/.cache",
-    "~/.local/share/Trash",
+    TRASH,
     "~/.npm",
     "~/.nv",
     "~/.Xauthority",
@@ -94,6 +96,15 @@ impl Keep {
             |path: &&&str| folder_state(&all, path) == FolderState::Temporary && !self.may_go(path);
         let paths = COMES_ALONG.iter().filter(is_loose);
         paths.map(|path| (*path).into()).collect()
+    }
+
+    /// What programs make again, and what is only kept because the whole home folder is. It isn't worth taking to another
+    /// computer. Nobody makes the files in the trash again.
+    pub fn made_again(&self) -> Vec<String> {
+        let all = self.all();
+        let with_home = |path: &&&str| matches!(folder_state(&all, path), FolderState::Inherited { from } if from == "~/");
+        let paths = MADE_AGAIN.iter().filter(|path| **path != TRASH);
+        paths.filter(with_home).map(|path| (*path).into()).collect()
     }
 
     /// Whether the owner said that this may go without a question.
@@ -357,5 +368,14 @@ mod tests {
         };
         assert_eq!(all.all(), ["~/"]);
         assert!(all.comes_along().is_empty());
+        // The cache is only in there by the way, unless somebody named it.
+        assert!(all.made_again().contains(&"~/.cache".into()));
+        assert!(!all.made_again().contains(&TRASH.into()));
+        assert!(keep.made_again().is_empty());
+        let named = Keep {
+            folders: vec!["~/".into(), "~/.cache".into()],
+            temporary: Vec::new(),
+        };
+        assert!(!named.made_again().contains(&"~/.cache".into()));
     }
 }

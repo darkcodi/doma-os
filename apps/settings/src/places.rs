@@ -8,14 +8,26 @@ pub const PAGES: &[(&str, &str)] = &[
     ("wifi", "Wi-Fi"),
     ("bluetooth", "Bluetooth"),
     ("tailscale", "Tailscale"),
-    ("displays", "Displays"),
+    ("display", "Display Properties"),
+    ("keyboard", "Keyboard Properties"),
+    ("mouse", "Mouse Properties"),
+    ("power", "Power Options"),
+    ("sound", "Sounds and Multimedia"),
+    ("volume", "Volume Control"),
     ("time", "Date and time"),
-    ("appearance", "Appearance"),
     ("shortcuts", "Shortcuts"),
-    ("services", "Services"),
     ("storage", "Storage"),
-    ("computers", "Computers"),
+    ("users", "Users and Passwords"),
     ("git", "Git"),
+    ("region", "Regional Options"),
+];
+
+/// Pages that are tabs of another window now, with that window and the place of the tab. Their addresses go on working, because
+/// keys, menus and other programs have them.
+const MOVED: &[(&str, &str, &str)] = &[
+    ("appearance", "display", "background"),
+    ("displays", "display", "settings"),
+    ("computers", "users", "recovery-key"),
 ];
 
 /// Something that a person may look for.
@@ -100,16 +112,438 @@ pub const PLACES: &[Place] = &[
         &["tailscale", "firewall", "private network", "incoming"],
     ),
     place(
-        "displays",
+        "display",
         "",
+        "Display Properties",
+        &["desktop", "themes", "properties"],
+    ),
+    place(
+        "display",
+        "background",
+        "Appearance",
+        &["look", "desktop", "themes"],
+    ),
+    place(
+        "display",
+        "wallpaper",
+        "Wallpaper",
+        &["background", "picture", "desktop"],
+    ),
+    place(
+        "display",
+        "screen-saver",
+        "Screen saver",
+        &[
+            "lock screen",
+            "screensaver",
+            "slide show",
+            "slideshow",
+            "photos",
+            "idle",
+        ],
+    ),
+    place(
+        "display",
+        "password",
+        "Lock screen",
+        &[
+            "password",
+            "lock",
+            "auto lock",
+            "automatic lock",
+            "lock timeout",
+            "screen saver",
+            "idle",
+        ],
+    ),
+    place(
+        "display",
+        "settings",
         "Displays",
         &["screen", "monitor", "resolution", "scale", "layout"],
     ),
     place(
-        "displays",
+        "display",
         "night-light",
         "Night light",
         &["warm", "blue light", "evening"],
+    ),
+    place(
+        "mouse",
+        "",
+        "Mouse Properties",
+        &[
+            "mouse",
+            "pointer",
+            "pointing device",
+            "buttons",
+            "trackball",
+            "mouse settings",
+        ],
+    ),
+    place(
+        "mouse",
+        "hand",
+        "Left-handed or right-handed",
+        &[
+            "mouse",
+            "buttons",
+            "swap",
+            "switch primary and secondary buttons",
+        ],
+    ),
+    place(
+        "mouse",
+        "opens",
+        "What opens files and folders",
+        &[
+            "single-click",
+            "one click",
+            "double-click",
+            "folder options",
+        ],
+    ),
+    place(
+        "mouse",
+        "double-click",
+        "Speed of a double-click",
+        &["double-click speed", "doubleclick", "mouse"],
+    ),
+    place(
+        "mouse",
+        "pointers",
+        "Size of the pointer",
+        &[
+            "pointer size",
+            "pointers",
+            "large cursor",
+            "cursor size",
+            "larger",
+            "big",
+            "mouse",
+        ],
+    ),
+    place(
+        "mouse",
+        "ctrl",
+        "Show where the pointer is",
+        &[
+            "find pointer",
+            "find my mouse",
+            "where is my mouse",
+            "show location of pointer",
+            "lost cursor",
+            "ctrl",
+        ],
+    ),
+    place(
+        "mouse",
+        "speed",
+        "Speed of the mouse",
+        &[
+            "pointer speed",
+            "pointer options",
+            "motion",
+            "slow",
+            "fast",
+            "sensitivity",
+        ],
+    ),
+    place(
+        "mouse",
+        "acceleration",
+        "Acceleration of the mouse",
+        &["enhance pointer precision", "pointer options"],
+    ),
+    place(
+        "mouse",
+        "wheel",
+        "Direction of the wheel",
+        &[
+            "scroll",
+            "scrolling",
+            "natural scrolling",
+            "reverse",
+            "mouse",
+        ],
+    ),
+    place(
+        "mouse",
+        "touchpad",
+        "Touchpad",
+        &["trackpad", "precision touchpad", "turn off", "mouse"],
+    ),
+    place(
+        "mouse",
+        "tap",
+        "Tapping on the touchpad",
+        &["tap to click", "trackpad", "taps", "right button"],
+    ),
+    place(
+        "mouse",
+        "scrolling",
+        "Scrolling with two fingers",
+        &[
+            "scroll",
+            "natural scrolling",
+            "touchpad",
+            "trackpad",
+            "gestures",
+        ],
+    ),
+    place(
+        "mouse",
+        "trackpoint",
+        "TrackPoint",
+        &["pointing stick", "ultranav", "nub", "mouse"],
+    ),
+    place(
+        "mouse",
+        "middle-button",
+        "Middle button of the TrackPoint",
+        &["scroll", "scrolling", "pointing stick"],
+    ),
+    place(
+        "power",
+        "",
+        "Power Options",
+        // Search doesn't know whether this computer has a battery and a lid, so these are no places of their own.
+        &[
+            "battery",
+            "batteries",
+            "battery saver",
+            "battery health",
+            "low battery",
+            "lid",
+            "closing the lid",
+            "close the lid",
+            "sleep",
+            "standby",
+            "hibernate",
+            "hibernation",
+            "suspend",
+            "charging",
+            "charge limit",
+            "stop charging",
+            "power mode",
+            "performance",
+            "balanced",
+            "power plan",
+            "power scheme",
+            "power saver",
+            "save power",
+            "saving power",
+            "energy",
+            "brightness",
+            "dim the display",
+            "darker display",
+        ],
+    ),
+    place(
+        "power",
+        "awake",
+        "Stay awake",
+        &[
+            "presentation",
+            "caffeine",
+            "don't sleep",
+            "dont sleep",
+            "keep awake",
+            "screen",
+            "display",
+            "film",
+        ],
+    ),
+    place(
+        "power",
+        "displays-off",
+        "When the displays switch off",
+        &[
+            "screen",
+            "screen timeout",
+            "screen off",
+            "turn off the screen",
+            "monitor",
+            "dark",
+            "turn off",
+            "power",
+        ],
+    ),
+    place(
+        "power",
+        "sleep",
+        "When this computer sleeps",
+        &["standby", "suspend", "power"],
+    ),
+    place(
+        "power",
+        "power-button",
+        "What the power button does",
+        &["shut down", "turn off", "key", "moon"],
+    ),
+    place(
+        "sound",
+        "",
+        "Sounds and Multimedia",
+        &[
+            "sound",
+            "audio",
+            "volume",
+            "loudspeakers",
+            "speakers",
+            "headphones",
+            "headset",
+            "microphone",
+            "mixer",
+            "sounds and audio devices",
+        ],
+    ),
+    place(
+        "sound",
+        "sounds",
+        "Sounds for what happens",
+        &[
+            "sounds",
+            "system sounds",
+            "startup sound",
+            "beep",
+            "ding",
+            "chime",
+            "bells",
+            "notification sound",
+        ],
+    ),
+    place(
+        "sound",
+        "on",
+        "Play Doma's sounds",
+        &["mute sounds", "turn off sounds", "silence", "quiet", "beep"],
+    ),
+    place(
+        "sound",
+        "output",
+        "Loudspeakers",
+        &["speakers", "headphones", "headset", "playback", "volume"],
+    ),
+    place(
+        "sound",
+        "input",
+        "Microphone",
+        &["headset", "recording", "level", "calls"],
+    ),
+    place(
+        "sound",
+        "test",
+        "Test the loudspeakers",
+        &["speakers", "headphones", "no sound"],
+    ),
+    place(
+        "sound",
+        "devices",
+        "Sound devices",
+        &["sound card", "headset", "audio", "hardware"],
+    ),
+    place(
+        "volume",
+        "",
+        "Volume Control",
+        &["mixer", "volume", "loud", "mute", "sound of an app"],
+    ),
+    place(
+        "keyboard",
+        "",
+        "Keyboard Properties",
+        &[
+            "layout",
+            "layouts",
+            "input locale",
+            "input language",
+            "input method",
+            "caps lock",
+            "num lock",
+            "repeat",
+            "repeat rate",
+            "language bar",
+            "text services",
+        ],
+    ),
+    place(
+        "keyboard",
+        "repeat-after",
+        "How held keys repeat",
+        &["repeat delay", "repeat rate", "keyboard", "speed"],
+    ),
+    place(
+        "keyboard",
+        "num-lock",
+        "Num Lock after the start",
+        &["number pad", "numbers", "keyboard"],
+    ),
+    place(
+        "keyboard",
+        "layouts",
+        "Keyboard layouts",
+        &[
+            "layout",
+            "keyboard",
+            "language",
+            "input locales",
+            "qwerty",
+            "qwertz",
+            "azerty",
+        ],
+    ),
+    place(
+        "keyboard",
+        "add",
+        "Add a keyboard layout",
+        &["layout", "language", "input locale"],
+    ),
+    place(
+        "keyboard",
+        "next-layout",
+        "Keys that change the layout",
+        &["keyboard", "switch layout", "super+space", "input locale"],
+    ),
+    place(
+        "keyboard",
+        "caps-lock",
+        "What Caps Lock does",
+        &["capitals", "shift lock", "ctrl", "esc", "keyboard"],
+    ),
+    place(
+        "region",
+        "",
+        "Regional Options",
+        &[
+            "region",
+            "language",
+            "locale",
+            "regional and language options",
+            "regional settings",
+            "country",
+            "formats",
+        ],
+    ),
+    place(
+        "region",
+        "language",
+        "Language of your apps",
+        &["locale", "translation", "region"],
+    ),
+    place(
+        "region",
+        "formats",
+        "Numbers, times and dates",
+        &[
+            "formats",
+            "region",
+            "locale",
+            "currency",
+            "paper",
+            "first day of the week",
+            "24 hours",
+        ],
     ),
     place(
         "time",
@@ -129,38 +563,26 @@ pub const PLACES: &[Place] = &[
         "Set the time from the internet",
         &["clock", "automatic", "ntp", "wrong time"],
     ),
-    place("appearance", "", "Appearance", &["look", "desktop"]),
-    place(
-        "appearance",
-        "wallpaper",
-        "Wallpaper",
-        &["background", "picture", "desktop"],
-    ),
     place(
         "shortcuts",
         "",
         "Shortcuts",
-        &["keys", "keyboard", "hotkey", "key combination"],
+        &[
+            "keys",
+            "keyboard",
+            "hotkey",
+            "key combination",
+            "move window to other display",
+            "half of the screen",
+            "windows side by side",
+            "snap",
+        ],
     ),
     place(
         "shortcuts",
         "add",
         "New shortcut",
         &["keys", "keyboard", "hotkey"],
-    ),
-    place("services", "", "Services", &["background"]),
-    place("services", "printing", "Printing", &["printer", "cups"]),
-    place(
-        "services",
-        "ssh",
-        "Sign-in from other computers",
-        &["ssh", "remote", "terminal"],
-    ),
-    place(
-        "services",
-        "tailscale",
-        "Switch for Tailscale",
-        &["vpn", "tailscale", "switch"],
     ),
     place("storage", "", "Storage", &["disk", "space", "free", "full"]),
     place(
@@ -182,41 +604,53 @@ pub const PLACES: &[Place] = &[
         &["temporary", "restore", "lost"],
     ),
     place(
-        "computers",
-        "",
-        "Computers",
-        &["laptop", "thinkpad", "desktop", "devices"],
-    ),
-    place(
-        "computers",
-        "name",
-        "Name of this computer",
-        &["hostname", "rename"],
-    ),
-    place(
-        "computers",
-        "auto-get",
-        "Get changes by itself",
-        &["sync", "automatic"],
-    ),
-    place(
-        "computers",
+        "users",
         "recovery-key",
         "Recovery key",
-        &["password", "secrets", "lost"],
+        &["password", "secrets", "lost", "24 words"],
+    ),
+    place(
+        "users",
+        "",
+        "Users and Passwords",
+        &[
+            "user",
+            "users",
+            "user accounts",
+            "account",
+            "accounts",
+            "password",
+            "passwords",
+            "sign in",
+            "sign-in",
+            "log in",
+            "login",
+        ],
+    ),
+    place(
+        "users",
+        "password",
+        "Change your password",
+        &["password", "passwd", "new password", "sign in"],
+    ),
+    place(
+        "users",
+        "name",
+        "Your name",
+        &["name", "full name", "user name", "account", "rename"],
+    ),
+    place(
+        "users",
+        "picture",
+        "Your picture",
+        &["picture", "account picture", "avatar", "photo", "user"],
     ),
     place("git", "", "Git", &["repository", "push", "commit"]),
     place(
         "git",
         "private",
-        "Address of your profile",
-        &["repository", "remote"],
-    ),
-    place(
-        "git",
-        "public",
-        "Address for sharing",
-        &["repository", "remote", "public"],
+        "Address of your repository",
+        &["repository", "remote", "backup", "restore"],
     ),
     place("git", "choose-key", "SSH key", &["key", "ssh"]),
 ];
@@ -234,9 +668,21 @@ pub fn read(address: &str) -> Option<(String, Option<String>)> {
     let rest = rest.split(['?', '#']).next().unwrap_or_default();
     let mut parts = rest.trim_matches('/').splitn(2, '/');
     let page = parts.next().unwrap_or_default();
+    at(page, parts.next().unwrap_or_default())
+}
+
+/// A page and a place on it, by the names that they have now. Without a place, a page that is a tab now leads to that.
+fn at(page: &str, place: &str) -> Option<(String, Option<String>)> {
+    // Somebody may type its name as it was written on the window.
+    let page = page.to_lowercase();
+    let (page, place) = match MOVED.iter().find(|(old, ..)| *old == page) {
+        Some((_, now, tab)) if place.is_empty() => (*now, *tab),
+        Some((_, now, _)) => (*now, place),
+        None => (page.as_str(), place),
+    };
     page_name(page)?;
-    let place = parts.next().filter(|place| !place.is_empty());
-    Some((page.to_owned(), place.map(str::to_owned)))
+    let place = (!place.is_empty()).then(|| place.to_owned());
+    Some((page.to_owned(), place))
 }
 
 /// The part of a control's ID behind `settings.`. Some controls are named after a single thing and not after their page:
@@ -246,15 +692,12 @@ fn from_id(id: &str) -> Option<(String, Option<String>)> {
     let (page, place) = match first {
         "page" => (rest, ""),
         "shortcut" => ("shortcuts", rest),
-        "service" => ("services", rest),
-        "computer" => ("computers", rest),
-        "wallpaper" => ("appearance", "wallpaper"),
-        "night-light" => ("displays", "night-light"),
+        "wallpaper" | "wallpapers" => ("display", "wallpaper"),
+        "night-light" => ("display", "night-light"),
+        "screen-saver" => ("display", "screen-saver"),
         page => (page, rest),
     };
-    page_name(page)?;
-    let place = (!place.is_empty()).then(|| place.to_owned());
-    Some((page.to_owned(), place))
+    at(page, place)
 }
 
 #[cfg(test)]
@@ -285,6 +728,30 @@ mod tests {
         assert!(PLACES.iter().all(|p| page_name(p.page).is_some()));
     }
 
+    /// Search shows each place with the icon that has the name of its page.
+    #[test]
+    fn every_page_has_an_icon_for_search() {
+        for (page, _) in PAGES {
+            assert!(doma_look::icon_names().any(|icon| icon == *page), "{page}");
+        }
+    }
+
+    #[test]
+    fn users_and_passwords_is_found_by_what_people_call_it() {
+        for word in [
+            "password",
+            "user",
+            "account",
+            "name",
+            "picture",
+            "passwd",
+            "user accounts",
+        ] {
+            let mut found = PLACES.iter().filter(|place| place.words.contains(&word));
+            assert!(found.any(|place| place.page == "users"), "{word}");
+        }
+    }
+
     #[test]
     fn tailscale_is_found_by_what_people_call_it() {
         for word in ["tailscale", "vpn", "exit node", "private network"] {
@@ -305,12 +772,17 @@ mod tests {
             profile: home.path().into(),
         };
         let gallery = std::sync::Arc::new(crate::gallery::Look(doma_look::LookPlace::built_in()));
-        let pages = crate::pages::of_the_profile(&folders, gallery);
+        let system = std::sync::Arc::new(crate::pages::devices::tests::system::Computer::default());
+        let display = crate::pages::display::Display::new(folders.clone(), gallery, system);
+        let mut pages = crate::pages::of_the_profile(&folders);
+        pages.push(Box::new(display));
         let mut bench = Bench::new(Fake::new(), pages);
         bench.settle();
         let ours: Vec<&str> = bench.frame.keys().collect();
         for place in PLACES {
-            if place.place.is_empty() || !ours.contains(&place.page) {
+            // A whole tab leaves the keyboard where it is.
+            let is_tab = MOVED.iter().any(|(_, _, tab)| *tab == place.place);
+            if place.place.is_empty() || is_tab || !ours.contains(&place.page) {
                 continue;
             }
             bench.focused = None;
@@ -337,13 +809,34 @@ mod tests {
         assert_eq!(read("settings.shortcut.add"), at("shortcuts", "add"));
         assert_eq!(
             read("settings.wallpaper.harbor"),
-            at("appearance", "wallpaper")
+            at("display", "wallpaper")
         );
         assert_eq!(
             read("settings.night-light.warm"),
-            at("displays", "night-light")
+            at("display", "night-light")
         );
         assert_eq!(read("settings.storage.versions"), at("storage", "versions"));
+    }
+
+    /// Keys, the tray, the desktop and what people have pinned still have these.
+    #[test]
+    fn the_addresses_of_pages_that_are_tabs_now_lead_to_the_tabs() {
+        for (old, place) in [
+            ("doma:settings/displays", "settings"),
+            ("doma:settings/displays/scale", "scale"),
+            ("doma:settings/displays/night-light", "night-light"),
+            ("doma:settings/appearance", "background"),
+            ("doma:settings/appearance/wallpaper", "wallpaper"),
+            ("settings.page.displays", "settings"),
+            ("settings.displays.resolution", "resolution"),
+            ("settings.wallpapers", "wallpaper"),
+            ("settings.screen-saver.wait", "screen-saver"),
+            ("Appearance", "background"),
+            ("Displays", "settings"),
+        ] {
+            let expected = Some(("display".to_owned(), Some(place.to_owned())));
+            assert_eq!(read(old), expected, "{old}");
+        }
     }
 
     #[test]

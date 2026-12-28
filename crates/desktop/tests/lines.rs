@@ -22,6 +22,8 @@ fn to_compositor() -> Vec<String> {
         r#"{"type":"window","id":7,"do":"maximize"}"#,
         r#"{"type":"window","id":7,"do":"restore"}"#,
         r#"{"type":"own-window","window":"~","do":"minimize"}"#,
+        r#"{"type":"runs","window":"main","pid":4711}"#,
+        r#"{"type":"runs","window":"main"}"#,
         r#"{"type":"toggle-desktop"}"#,
         r#"{"type":"set-layout","layout":1}"#,
         r#"{"type":"commands","request":5,"id":7}"#,
@@ -33,11 +35,17 @@ fn to_compositor() -> Vec<String> {
         r#"{"type":"frame","pid":4711,"style":"preview","label":"Preview"}"#,
         r#"{"type":"token","request":5,"app":"blender"}"#,
         r#"{"type":"lock","request":3}"#,
+        r#"{"type":"preview","request":3}"#,
         r#"{"type":"lock-screen","pid":4711}"#,
         r#"{"type":"night-light","warmth":3400}"#,
         r#"{"type":"night-light"}"#,
         r#"{"type":"set-keyboard","layouts":"us,de","variants":"intl,"}"#,
         r#"{"type":"touchpad"}"#,
+        r#"{"type":"away","picture":300,"password":600,"displays-off":900,"sleep":1800}"#,
+        r#"{"type":"away","password":600,"after-sleep":true}"#,
+        r#"{"type":"away"}"#,
+        r#"{"type":"keep-awake","displays":false,"sleep":true}"#,
+        r#"{"type":"set-pointing","left-handed":true,"double-click":650,"one-click":true,"mouse-speed":-3,"mouse-acceleration":false,"reverse-wheel":true,"touchpad":false,"touchpad-off-with-mouse":true,"quiet-while-typing":false,"touchpad-speed":4,"tap":false,"two-finger-press":true,"page-follows-fingers":false,"trackpoint":false,"trackpoint-speed":10,"trackpoint-scrolls":false}"#,
         r#"{"type":"touchpad","on":true}"#,
     ]
     .map(str::to_owned)
@@ -64,6 +72,7 @@ fn to_program() -> Vec<String> {
         r#"{"type":"commands","request":5,"window":"~"}"#,
         r#"{"type":"done","request":5,"ok":true,"result":{"list":[{"id":"explorer.new-folder","name":"New folder","menu":"File","keys":"Alt+N"}]}}"#,
         r#"{"type":"repaint","request":7,"window":"~"}"#,
+        r#"{"type":"seen","list":[{"app":"terminal","pid":7,"sight":"front","runs":9},{"app":"steam","sight":"part"},{"app":"mpv","pid":8,"sight":"hidden"}]}"#,
         r#"{"type":"counts","request":8}"#,
         r#"{"type":"save","request":10}"#,
         r#"{"type":"reload-look","request":11}"#,
@@ -72,10 +81,16 @@ fn to_program() -> Vec<String> {
         r#"{"type":"super"}"#,
         r#"{"type":"shortcut","id":"Super+B"}"#,
         r#"{"type":"touchpad","on":false}"#,
+        r#"{"type":"clicks","double-click":400,"one-click":false}"#,
         r#"{"type":"lock","state":"open"}"#,
         r#"{"type":"lock","state":"covered"}"#,
         r#"{"type":"lock","state":"locked"}"#,
         r#"{"type":"lock","state":"abandoned"}"#,
+        r#"{"type":"lock","state":"picture"}"#,
+        r#"{"type":"away","picture":true,"displays-off":false}"#,
+        r#"{"type":"away","picture":false,"displays-off":true,"unused":true}"#,
+        r#"{"type":"sleep"}"#,
+        r#"{"type":"lock-screen-stuck","pid":4711}"#,
         r#"{"type":"leave","how":"sign-out"}"#,
     ]
     .map(str::to_owned)
@@ -196,7 +211,8 @@ fn a_display_may_say_more_than_this_build_knows() {
         )),
         ToCompositor::SetDisplays {
             request: 2,
-            displays: vec![known.clone()]
+            displays: vec![known.clone()],
+            projection: None
         }
     );
     assert_eq!(
@@ -222,7 +238,8 @@ fn a_display_may_say_more_than_this_build_knows() {
         )),
         ToCompositor::SetDisplays {
             request: 2,
-            displays: vec![serde_json::from_str(short).unwrap()]
+            displays: vec![serde_json::from_str(short).unwrap()],
+            projection: None
         }
     );
 }
@@ -312,6 +329,11 @@ fn the_session_manager_speaks_the_same() {
                 handover::FromCompositor::Touchpad { on: there },
                 ToProgram::Touchpad { on: here },
             ) => assert_eq!(there, here),
+            (handover::FromCompositor::Sleep, ToProgram::Sleep) => {}
+            (
+                handover::FromCompositor::LockScreenStuck { pid: there },
+                ToProgram::LockScreenStuck { pid: here },
+            ) => assert_eq!(there, here),
             (handover::FromCompositor::Leave { how: there }, ToProgram::Leave { how: here }) => {
                 assert_eq!(there, here);
             }
@@ -346,12 +368,27 @@ fn some_lines_are_only_for_the_session_manager() {
             "set-shortcuts",
             "set-displays",
             "lock",
+            "preview",
             "lock-screen",
             "token",
             "night-light",
             "set-keyboard",
             "touchpad",
+            "set-pointing",
+            "away",
+            "keep-awake",
         ];
         assert_eq!(read.is_for_session(), starred.contains(&&*kind), "{line}");
     }
+}
+
+/// What a newer build shows on several displays doesn't cost what this one knows.
+#[test]
+fn a_way_to_use_several_displays_that_nobody_knows_is_left_out() {
+    let line = r#"{"type":"set-displays","request":1,"displays":[],"projection":{"a + b":"duplicate","a + c":"in-a-circle"}}"#;
+    let ToCompositor::SetDisplays { projection, .. } = serde_json::from_str(line).unwrap() else {
+        panic!("not about displays");
+    };
+    let known = [("a + b".to_owned(), doma_profile::Projection::Duplicate)];
+    assert_eq!(projection, Some(known.into()));
 }

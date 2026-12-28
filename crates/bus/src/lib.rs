@@ -72,6 +72,12 @@ pub const SHARING: Name = Name {
     path: "/os/doma/Sharing",
     interface: "os.doma.Sharing1",
 };
+/// How large the pointers are, for apps that draw them themselves. The portal has it on the session bus, under its own name.
+pub const POINTERS: Name = Name {
+    bus: "org.freedesktop.impl.portal.desktop.doma",
+    path: "/os/doma/Pointers",
+    interface: "os.doma.Pointers1",
+};
 /// The watcher, on the session bus. Notices apps that are stuck.
 pub const WATCHER: Name = Name {
     bus: "os.doma.Watcher",
@@ -84,6 +90,17 @@ pub const CONFIRM: Name = Name {
     path: "/os/doma/Confirm",
     interface: "os.doma.Confirm1",
 };
+
+/// The portal's part of [`POINTERS`].
+#[zbus::proxy(
+    interface = "os.doma.Pointers1",
+    default_service = "org.freedesktop.impl.portal.desktop.doma",
+    default_path = "/os/doma/Pointers"
+)]
+pub trait Pointers {
+    /// The profile has another size now. The portal reads it and tells the apps.
+    fn look_again(&self) -> zbus::Result<()>;
+}
 
 /// Generated proxies: `ProfileProxy::new(&connection)`.
 #[zbus::proxy(
@@ -100,6 +117,9 @@ pub trait Profile {
     fn problems(&self) -> zbus::Result<String>;
     /// Returns a list of `doma_profile::Display` for this computer.
     fn displays(&self) -> zbus::Result<String>;
+    /// What shows on displays that are plugged in together. Returns a map from `doma_profile::Projection::of` them to a
+    /// `doma_profile::Projection`.
+    fn projection(&self) -> zbus::Result<String>;
     /// Returns [`types::Status`]: what Your changes shows.
     fn status(&self) -> zbus::Result<String>;
     /// Takes a list of `doma_profile::Change`, applied together or not at all. Returns [`types::Applied`].
@@ -127,6 +147,9 @@ pub trait Profile {
     fn diff(&self, changes: &[&str]) -> zbus::Result<String>;
     /// Commits the changes with these IDs, or all of them. Returns the version's ID.
     fn commit(&self, message: &str, changes: &[&str]) -> zbus::Result<String>;
+    /// Starts, stops or restarts a service of the system: `docker` and `start`, `stop` or `restart`. Returns once that is done. It
+    /// lasts until the next restart, and nothing of it is in the profile.
+    fn service(&self, name: &str, act: &str) -> zbus::Result<()>;
     /// Starts a push. Returns a job ID. The job ends with `needs-changes` if the repository has newer versions.
     fn push(&self) -> zbus::Result<String>;
     /// Looks for versions from other computers. Returns a job ID.
@@ -185,7 +208,7 @@ pub trait Profile {
     fn check_repository(&self, address: &str) -> zbus::Result<String>;
     /// The public half of the SSH key for the Git host, made on first use.
     fn git_key(&self) -> zbus::Result<String>;
-    /// What Control Panel shows about both repositories and the key that opens them. Returns [`types::GitState`]. Asks nobody
+    /// What Control Panel shows about the repository and the key that opens it. Returns [`types::GitState`]. Asks nobody
     /// on the network.
     fn git_state(&self) -> zbus::Result<String>;
     /// Uses this SSH key for the Git host from now on: the path of a private key, absolute or starting with `~/`. An
@@ -220,11 +243,10 @@ pub trait Profile {
     /// Stores a password. It travels as a descriptor, so that nothing listening on the bus sees it.
     fn set_secret(&self, name: &str, value: zbus::Fd<'_>) -> zbus::Result<()>;
 
-    /// Reads a profile from a file, folder, bundle, repository or link. Runs nothing. Returns [`types::Opened`].
+    /// Reads the profile in the owner's repository, for a computer that has none yet. Runs nothing. Returns [`types::Opened`].
     fn open(&self, source: &str, computer: &str) -> zbus::Result<String>;
-    /// Like `open`, but put together with another Doma build than the one it was made with: a release, an address or a
-    /// folder with its source. `source` can also be the name of a snapshot that `open` returned, for exactly the same
-    /// profile again, or empty for the owner's own.
+    /// The same for the profile of this computer, if `source` is empty, and put together with another Doma build than the one it
+    /// names: a release, an address or a folder with its source.
     fn open_on(&self, source: &str, computer: &str, build: &str) -> zbus::Result<String>;
     /// Asks the network whether the Doma build of an opened profile really is the release that it is called, and returns
     /// [`types::Opened`] again with the answer. Can take a minute. Nothing else has to wait for it.
@@ -235,31 +257,9 @@ pub trait Profile {
     fn builds_at(&self, repository: &str, branch: &str) -> zbus::Result<String>;
     /// Which Doma build and which version of the profile are running. Returns [`types::Sources`].
     fn sources(&self) -> zbus::Result<String>;
-    /// Boots an opened profile in a virtual machine. Returns a job ID. While the desktop runs, the job's result is a
-    /// [`types::PreviewRunning`].
-    fn try_desktop(&self, snapshot: &str) -> zbus::Result<String>;
-    /// The files made or changed inside a preview so far, by the ID of its job. Returns a list of
-    /// [`types::SharedFile`]. After a crash they stay until `end_preview`.
-    fn preview_files(&self, job: &str) -> zbus::Result<String>;
-    /// Copies files out of a preview. Never replaces one of the owner's. Returns the paths they got, in the same order.
-    fn take_files(&self, job: &str, paths: &[&str]) -> zbus::Result<Vec<String>>;
-    /// Freezes the profile of a preview with everything that was changed inside it, for `save_as`. Returns the name of
-    /// the snapshot.
-    fn preview_setup(&self, job: &str) -> zbus::Result<String>;
-    /// Ends a preview and throws away what wasn't taken.
-    fn end_preview(&self, job: &str) -> zbus::Result<()>;
-    fn save_as(&self, snapshot: &str, folder: &str) -> zbus::Result<()>;
-    /// Makes an opened profile this machine's own, for the named computers, or this one if none is named. The caller has
-    /// shown the review. Returns a job ID.
+    /// Uses what `open` or `open_on` has read: on a computer without a profile, everything from the owner's repository, and else
+    /// another Doma build. The caller has shown the review. `computers` counts for nothing any more. Returns a job ID.
     fn use_here(&self, snapshot: &str, computers: &[&str]) -> zbus::Result<String>;
-    /// Takes [`types::ShareRequest`], and the passphrase for extra files as a descriptor (none or one).
-    /// Returns [`types::ShareReview`]. Nothing leaves the computer.
-    fn review_share(&self, request: &str, passphrase: Vec<zbus::Fd<'_>>) -> zbus::Result<String>;
-    /// Shares exactly what the review with this ID listed. Returns a job ID.
-    fn share(&self, review: &str) -> zbus::Result<String>;
-    /// USB drives that an image can be written to. Returns a list of [`types::Drive`].
-    fn drives(&self) -> zbus::Result<String>;
-
     /// Returns [`types::Job`].
     fn job(&self, id: &str) -> zbus::Result<String>;
     fn cancel(&self, id: &str) -> zbus::Result<()>;
@@ -290,6 +290,9 @@ pub trait Session {
     /// Ends the app that this process belongs to, at once and without asking it. One of Doma's own isn't started again. For an app
     /// that doesn't answer.
     fn end(&self, pid: u32) -> zbus::Result<()>;
+    /// Gives a program that Terminal has started in a tab a group of its own, with all that it starts. So the desktop and the other
+    /// apps go before a build in there. Doesn't wait for it.
+    fn separate_tab(&self, pid: u32) -> zbus::Result<()>;
     /// Replaces the whole desktop with the build at this store path, windows staying open.
     fn replace(&self, build: &str) -> zbus::Result<()>;
     fn lock(&self) -> zbus::Result<()>;
@@ -301,6 +304,32 @@ pub trait Session {
     /// `restart`, `shut-down`, `sleep` or `sign-out`. If a program asks to wait, the error names it, and the same word with
     /// `-anyway`, such as `restart-anyway`, doesn't ask.
     fn leave(&self, how: &str) -> zbus::Result<()>;
+    /// Shows the screen saver of the profile on all displays now, until somebody touches the computer. Asks for no password.
+    fn preview_screen_saver(&self) -> zbus::Result<()>;
+    /// What counts for power now. Returns [`types::PowerNow`].
+    fn power(&self) -> zbus::Result<String>;
+    /// Runs in this mode for now: `power-saver`, `balanced` or `performance`. Changes nothing in the profile, and choosing the one
+    /// that the profile has at this moment ends it.
+    fn choose_power_mode(&self, mode: &str) -> zbus::Result<()>;
+    /// Charges the batteries fully this once, although `power.stop-charging-at-80` is on, or stops at 80% again.
+    fn charge_fully(&self, on: bool) -> zbus::Result<()>;
+    /// The computer stays on although its battery is nearly empty. For the other button there is `leave`.
+    fn stay_on(&self) -> zbus::Result<()>;
+    /// **Stay awake**, or not any longer: no picture, no lock, no dark display and no sleep by themselves. After so many `minutes` it
+    /// ends by itself, and with `0` only when somebody ends it or signs out.
+    fn stay_awake(&self, on: bool, minutes: u32) -> zbus::Result<()>;
+    /// As long as it stays awake, a closed lid does nothing, or does again what the profile says. If it doesn't stay awake, `true`
+    /// also begins that, until somebody ends it. Another time changes nothing about the lid, and the end of it ends this.
+    fn stay_awake_with_closed_lid(&self, on: bool) -> zbus::Result<()>;
+    /// Something has happened that has a sound: the name of a `doma_profile::SoundEvent`, such as `question`. The session decides
+    /// whether anybody hears it, and doesn't say so.
+    fn sound(&self, event: &str) -> zbus::Result<()>;
+    /// Plays a sound for somebody who wants to hear it, whatever else is going on: `doma`, or a file as in the profile. Returns
+    /// when it is over.
+    fn hear(&self, event: &str, sound: &str) -> zbus::Result<()>;
+    /// [`Session::power`] has something new.
+    #[zbus(signal)]
+    fn power_changed(&self) -> zbus::Result<()>;
     /// `part` is a [`types::Part`].
     #[zbus(signal)]
     fn part_changed(&self, part: String) -> zbus::Result<()>;
@@ -365,6 +394,11 @@ pub trait Activation {
     /// commit hasn't been active here yet. If `here` is 0 as well, the default generation counts for it, whatever system is named
     /// with it. On a visit, `here` is never 0, and 0 is where **Return** leads, with the system that is named.
     fn offer_versions(&self, here: u32, versions: &[(u32, i64, &str, &str)]) -> zbus::Result<()>;
+
+    /// Starts, stops or restarts a service of the system, by the name that systemd has for it, without `.service`: `docker` and
+    /// `stop`. Returns once systemd is done with it. Only Doma's profile service may ask, because it asks the owner when a program from
+    /// outside wants this. An older helper doesn't know this.
+    fn service(&self, name: &str, act: &str) -> zbus::Result<()>;
     /// Removes generations older than this, never the current one or the one before.
     fn tidy(&self, days: u32) -> zbus::Result<u32>;
     #[zbus(signal)]

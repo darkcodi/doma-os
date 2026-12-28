@@ -196,13 +196,14 @@ impl Changes {
     }
 
     pub fn saved(&self) -> Saved {
-        // The message of a commit that is on its way belongs to that version, also if the window doesn't hear of its end.
-        let is_taken = self.service.busy(
-            |call| matches!(call, Call::Commit { message, .. } if message == self.message.trim()),
-        );
-        let message = if is_taken { "" } else { &self.message };
+        // Whoever closes the window right after a click on Commit doesn't wait for the answer, and needs these words no more.
+        let is_sent = |call: &Call| matches!(call, Call::Commit { message, .. } if message == self.message.trim());
+        let message = match self.service.busy(is_sent) {
+            true => String::new(),
+            false => self.message.clone(),
+        };
         Saved {
-            message: message.into(),
+            message,
             left_out: self.left_out.clone(),
             diff: self.diff.is_some(),
             merge: self.merge.as_ref().map(|merge| merge.picks.clone()),
@@ -392,12 +393,18 @@ impl Changes {
         found.map(|from| from.versions as usize).sum()
     }
 
-    /// The computers that new versions come from: `thinkpad`.
+    /// A profile can still hold several computers, and then their names say more than the repository.
+    pub fn several(&self) -> bool {
+        let status = self.status.as_ref();
+        status.is_some_and(|status| status.computers.len() > 1)
+    }
+
+    /// Where new versions come from: `your repository`, or `thinkpad` if the profile holds several computers.
     fn others(&self) -> String {
         let found = self.status.iter().flat_map(|status| &status.incoming);
         let names: Vec<String> = found.map(|from| plain(&from.computer)).collect();
-        if names.len() > 3 || names.is_empty() {
-            return "your other computers".into();
+        if !self.several() || names.len() > 3 || names.is_empty() {
+            return "your repository".into();
         }
         and(&names)
     }
@@ -618,13 +625,14 @@ impl Changes {
 
     fn others_first(&self) -> Alert {
         let versions = self.incoming();
+        let others = self.others();
         let text = match versions {
-            0 => "Another computer pushed first.".into(),
-            _ => format!(
-                "{} pushed {} first.",
-                self.others(),
+            0 => "Your repository has versions that this computer doesn't have.".into(),
+            _ if others == "your repository" => format!(
+                "{others} has {} that this computer doesn't have.",
                 count(versions, "version")
             ),
+            _ => format!("{others} pushed {} first.", count(versions, "version")),
         };
         let mut letters = text.chars();
         // A computer is called what it is called, but a sentence begins with a capital.

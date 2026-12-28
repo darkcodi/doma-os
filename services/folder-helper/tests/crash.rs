@@ -248,6 +248,50 @@ fn a_power_cut_at_every_step_without_btrfs() {
     });
 }
 
+/// Runs only as a process of its own, started by the test below.
+#[test]
+fn child_lists() {
+    let Ok(at) = std::env::var("DOMA_TEST_AT") else {
+        return;
+    };
+    world("child_lists", |w| {
+        let steps = Counting::new(w, at.parse().unwrap(), End::Kill, None);
+        let list = ["~/Music", "~/Later"].map(path);
+        let cancel = Arc::new(Cancel::new().unwrap());
+        w.helper_with(Arc::new(steps))
+            .set_list(&w.person, &list, &Quiet, &cancel)
+            .unwrap();
+    });
+}
+
+#[test]
+fn a_power_cut_at_every_step_of_a_list() {
+    world("a_power_cut_at_every_step_of_a_list", |w| {
+        let mut was_kept = false;
+        for at in 1.. {
+            w.renew(true);
+            w.put("~/Music/song", "song");
+            let killed = child_ends(w, "child_lists", at, "");
+            let what = format!("step {at}, {:?}", steps(w).last());
+            w.reboot();
+            // The notes about all of them are there at the same time, also about the one that nobody has made yet.
+            let kept = !w.list().is_empty();
+            assert!(kept || !was_kept, "{what}");
+            if kept {
+                assert_eq!(w.list().len(), 2, "{what}");
+                assert_eq!(w.read("~/Music/song"), "song", "{what}");
+                assert!(w.exists("~/Later"), "{what}");
+            }
+            w.assert_tidy();
+            was_kept = kept;
+            if !killed {
+                break;
+            }
+        }
+        assert!(was_kept);
+    });
+}
+
 #[test]
 fn a_file_saved_at_the_last_moment_survives_every_cut() {
     world("a_file_saved_at_the_last_moment_survives_every_cut", |w| {

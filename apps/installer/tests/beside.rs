@@ -57,6 +57,7 @@ impl Window {
     fn ask_the_question(&mut self) -> &mut Window {
         self.until("the drive", |m| m.drive.ready().is_some())
             .act(Act::Next)
+            .act(Act::Next)
             .act(Act::Next);
         let password = || Secret::new("ship ahoy");
         self.act(Act::FullName("Ana".into()))
@@ -82,9 +83,13 @@ fn from_the_first_page_to_an_installed_system() {
     let mut window = Window::open(Script::default());
     window.ask_the_question();
     assert!(window.computer.written.lock().unwrap().is_empty());
-    window
-        .act(Act::Yes)
-        .until("the end", |m| m.installed.is_some());
+    let going_on = window.runner.going_on();
+    assert_eq!(*going_on.borrow(), 0);
+    // The computer doesn't fall asleep in the middle of it.
+    window.act(Act::Yes);
+    assert_eq!(*going_on.borrow(), 1);
+    window.until("the end", |m| m.installed.is_some());
+    assert_eq!(*going_on.borrow(), 0);
     assert_eq!(
         *window.computer.written.lock().unwrap(),
         [fake::disks()[0].id.clone()]
@@ -117,6 +122,7 @@ fn a_refusal_can_be_tried_again() {
         .until("the hardware", |m| m.hardware.ready().is_some())
         .until("the drive", |m| m.drive.ready().is_some())
         .act(Act::Next)
+        .act(Act::Next)
         .act(Act::Next);
     window.until("a trouble", |m| m.verified.trouble().is_some());
     window
@@ -129,7 +135,11 @@ fn canceling_stops_a_check_that_takes_long() {
     let mut window = Window::open(Script::default());
     window.until("the drive", |m| m.drive.ready().is_some());
     window.computer.script.lock().unwrap().pace = Duration::from_millis(20);
-    window.act(Act::Next).act(Act::Next).act(Act::Cancel);
+    window
+        .act(Act::Next)
+        .act(Act::Next)
+        .act(Act::Next)
+        .act(Act::Cancel);
     assert!(window.runner.is_idle());
     // The thread itself ends too: its answer is the last thing that comes.
     let deadline = Instant::now() + Duration::from_secs(20);

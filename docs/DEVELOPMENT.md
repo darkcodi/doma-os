@@ -126,6 +126,17 @@ git config core.hooksPath tests/hooks
 - **A computer can be late by an hour.** Nix remembers for that long that a program wasn't there.
 - **A fork** changes the address in `nix/repository.nix` and packs its own programs. If it offers none, it deletes `nix/programs.json`.
 
+## The list of printers
+
+`crates/printing/data/models.tsv` says which printer needs which driver. It has only names of printers and files, from the drivers themselves and from the free lists of OpenPrinting and HP, and its first lines name them with their licenses. When `flake.lock` moves and `nix build .#checks.x86_64-linux.printer-models` says that a file is gone, or when a driver is added, make it again:
+
+```sh
+packages=$(nix build --no-link --print-out-paths --inputs-from . nixpkgs#brlaser nixpkgs#splix nixpkgs#epson-escpr nixpkgs#epson-escpr2 nixpkgs#foomatic-db nixpkgs#hplip)
+cargo run -p doma-printing --example models -- $packages > models.tsv && mv models.tsv crates/printing/data/
+```
+
+HP's package is only needed for one file in it, and no computer with Doma gets it.
+
 ## Release pages
 
 The page of a release on GitHub is for people who want to see what is new, and not for engineers. Its text is in `docs/releases/v0.2.0.md`, and its pictures are in `docs/images/releases/v0.2.0`. From the top:
@@ -135,7 +146,7 @@ The page of a release on GitHub is for people who want to see what is new, and n
 3. **What's new:** a table with two columns. It has only the biggest changes, 8 to 10 of them, and the most visible ones first. Each is a picture, a bold name, and one or two short sentences about what you can do now, not about how it is made. Below the table stands *...and many more!* A folded list of small things can follow, with at most ten lines.
 4. **Update** and **Try it:** the shortest way for somebody who has Doma, and for somebody who has never heard of it, with the warning about files.
 5. **Good to know:** what doesn't work yet and what nobody has tried, from [Status](STATUS.md).
-6. **Files, checksum, licenses and source code,** folded away in `<details>`. The licenses of other programs [ask for their part of it](INSTALLER.md#what-goes-along), so nothing of that may get lost.
+6. **Files, checksum, licenses and source code,** folded away in `<details>`. The licenses of other programs [ask for their part of it](INSTALLER.md#making-an-image), so nothing of that may get lost.
 
 **Pictures** are real ones of that version, from a [virtual screen](TESTING.md#virtual-screens) of 1920 × 1080 at 150%, with made-up people. System Properties and the free space in Explorer show the computer that the screen runs on, so look at them twice. In the table, a picture is only about 400 pixels wide. So cut out the window or the menu that it is about, three units wide and two high. They are saved as WebP without loss, or as PNG, below 300 KB each.
 
@@ -143,8 +154,17 @@ The page of a release on GitHub is for people who want to see what is new, and n
 
 ```sh
 git push
-gh release create v0.2.0 doma.iso doma.iso.sha256 try-doma.sh --title "Doma OS 0.2.0" --notes-file docs/releases/v0.2.0.md
+gh release create v0.2.0 doma.iso doma.iso.sha256 try-doma.sh try-doma_0.2.0_amd64.deb Try-Doma-0.2.0-x86_64.AppImage --title "Doma OS 0.2.0" --notes-file docs/releases/v0.2.0.md
 gh release edit v0.2.0 --notes-file docs/releases/v0.2.0.md        # When the text has changed
+```
+
+**The two files of [Try Doma](INSTALLER.md#try-doma-the-app) belong to exactly this `doma.iso`.** `nix build .#try-doma` takes the image of `nix build .#image` from the same commit. So compare before you upload: `sha256` in the `image.toml` of the package (`dpkg-deb --fsys-tarfile FILE.deb | tar -xO ./usr/lib/doma-try/image.toml`) is what `doma.iso.sha256` says. The app looks for the image at `releases/download/vVERSION/doma.iso`, so that name has to stay.
+
+**Then name the release in `nix/released.nix`,** and commit that. It is one line, and the test of a [real update](TESTING.md#acceptance-tests) starts with this version from then on. This prints the line, once the tag is on GitHub and the programs are in `programs-releases`:
+
+```sh
+tests/nix.sh flake prefetch --json github:darkcodi/doma-os/v0.2.2 |
+  jq --raw-output '"\"github:darkcodi/doma-os/\(.locked.rev)?narHash=\(.hash | @uri)\""'
 ```
 
 `cargo test -p doma-fakes --test release_pages` looks whether all pictures are there and small enough, and whether **In short** has its form.

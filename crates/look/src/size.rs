@@ -42,16 +42,18 @@ sizes! {
     Sizes {
         unit: f32, control: f32, row: f32, icon_small: f32, icon: f32,
         window: WindowSize, menu: MenuSize, tool: ToolSize, button: ButtonSize,
-        field: FieldSize, check: CheckSize, slider: SliderSize, progress: ProgressSize, group: GroupSize,
+        field: FieldSize, check: CheckSize, slider: SliderSize, meter: MeterSize, full: FullSize, progress: ProgressSize, group: GroupSize,
         sheet: SheetSize, scroll: ScrollSize, list: ListSize, cells: CellsSize, pane: PaneSize, balloon: BalloonSize,
-        switcher: SwitcherSize,
+        switcher: SwitcherSize, projection: ProjectionSize,
         wizard: WizardSize, message: MessageSize, taskbar: TaskbarSize, desk: DeskSize, search: SearchSize,
         software: SoftwareSize, changes: ChangesSize, history: HistorySize, diff: DiffSize, terminal: TerminalSize, settings: SettingsSize,
         solitaire: SolitaireSize,
         panel: PanelSize, sheets: SheetsSize, sign_in: SignInSize, calculator: CalculatorSize, events: EventsSize, open: OpenSize,
-        system: SystemSize, devices: DevicesSize, graph: GraphSize, tasks: TasksSize,
-        minesweeper: MinesweeperSize, paint: PaintSize, viewer: ViewerSize,
+        system: SystemSize, devices: DevicesSize, printers: PrintersSize, services: ServicesSize, graph: GraphSize, tasks: TasksSize,
+        minesweeper: MinesweeperSize, paint: PaintSize, viewer: ViewerSize, print: PrintSize,
     }
+    /// The list behind `Super+P`.
+    ProjectionSize { width: f32, row: f32, drawing: [f32; 2], gap: f32, side: f32, padding: f32, above: f32, mark: [f32; 2], corner: f32 }
     /// Solitaire.
     SolitaireSize {
         card: [f32; 2], corner: f32, above: f32, beside: f32, between: f32, closed: [f32; 2], open: [f32; 2], fan: f32,
@@ -94,7 +96,12 @@ sizes! {
     /// Sliders.
     SliderSize {
         height: f32, track: f32, knob: [f32; 2], track_top: f32, knob_top: f32,
+        upright: [f32; 2], marks: f32, mark: [f32; 2], mark_beside: f32,
     }
+    /// How loud it is right now.
+    MeterSize { thick: [f32; 2], light: f32, gap: f32, loud: f32, too_loud: f32 }
+    /// How full a disk is.
+    FullSize { height: f32, least: f32, low: f32 }
     /// Progress bars.
     ProgressSize {
         height: f32, block: f32, block_gap: f32, height_small: f32,
@@ -120,7 +127,7 @@ sizes! {
     /// Large and small icons.
     CellsSize {
         cell: [f32; 2], top: f32, icon_gap: f32, padding: [f32; 2], small: f32, small_padding: [f32; 2], label: f32,
-        thumbnail: f32, mount: f32, mounted: [f32; 2], mounted_icon: f32,
+        thumbnail: f32, mount: f32, mounted: [f32; 2], mounted_icon: f32, tile: [f32; 2], tile_padding: [f32; 4], tile_gap: f32,
     }
     /// What is beside a list.
     PaneSize {
@@ -186,7 +193,7 @@ sizes! {
     /// Control Panel.
     SettingsSize {
         padding: [f32; 2], gap: f32, label: f32, label_gap: [f32; 2],
-        preview: [f32; 2], desk_plan: f32, pie: [f32; 2], pie_height: f32, dial: f32, day: f32,
+        preview: [f32; 2], saver: [f32; 2], desk_plan: f32, pie: [f32; 2], pie_height: f32, dial: f32, day: f32,
     }
     /// Control Panel.
     PanelSize {
@@ -195,13 +202,14 @@ sizes! {
     }
     /// The pages of Control Panel in windows of their own.
     SheetsSize {
-        wifi: [f32; 2], bluetooth: [f32; 2], tailscale: [f32; 2], displays: [f32; 2], time: [f32; 2],
-        appearance: [f32; 2], shortcuts: [f32; 2], services: [f32; 2], storage: [f32; 2], computers: [f32; 2],
-        git: [f32; 2],
+        wifi: [f32; 2], bluetooth: [f32; 2], tailscale: [f32; 2], display: [f32; 2], time: [f32; 2],
+        shortcuts: [f32; 2], services: [f32; 2], storage: [f32; 2], power: [f32; 2], users: [f32; 2],
+        git: [f32; 2], sound: [f32; 2], volume: [f32; 2], mouse: [f32; 2], keyboard: [f32; 2], region: [f32; 2],
     }
     /// Signing in and the lock screen.
     SignInSize {
         window: [f32; 2], banner: f32, padding: [f32; 4], label: f32, line_gap: f32, language: [f32; 2], button: f32,
+        picture: f32, picture_gap: f32, label_beside: f32,
     }
     /// Paint.
     PaintSize {
@@ -226,6 +234,17 @@ sizes! {
     DevicesSize {
         sum: f32, label: f32, fact: f32,
     }
+    /// Printers.
+    PrintersSize {
+        found: f32, makers: f32, models: f32, name: f32,
+        place: f32, needs: f32, document: f32, state: f32, pages: f32, kilobytes: f32, since: f32, label: f32, fact: f32, state_line: f32,
+    }
+    /// The print window.
+    PrintSize { window: [f32; 2], words: f32, left: f32, page: [f32; 2], shadow: f32, copies: f32, which: f32, turn: f32 }
+    /// Services.
+    ServicesSize {
+        name: f32, about: f32, state: f32, starts: f32, memory: f32, running: f32, total: f32, label: f32, time: f32, line: f32,
+    }
     /// Minesweeper.
     MinesweeperSize {
         field: f32, around: f32, above: [f32; 2], digit: [f32; 2], line: f32, face: f32,
@@ -239,13 +258,12 @@ sizes! {
     /// The size of a new window, without its frame.
     OpenSize {
         explorer: [f32; 2], properties: [f32; 2], software: [f32; 2], solitaire: [f32; 2], control_panel: [f32; 2], history: [f32; 2],
-        changes: [f32; 2], diff: [f32; 2], updates: [f32; 2], share: [f32; 2], system: [f32; 2],
+        changes: [f32; 2], diff: [f32; 2], updates: [f32; 2], system: [f32; 2],
         origin: [f32; 2],
-        preview: [f32; 2],
         welcome: [f32; 2], install: [f32; 2], get_changes: [f32; 2],
         source: [f32; 2], include: [f32; 2],
         rename: [f32; 2],
         notepad: [f32; 2],
-        devices: [f32; 2], events: [f32; 2], device: [f32; 2], tasks: [f32; 2], process: [f32; 2],
+        devices: [f32; 2], printers: [f32; 2], services: [f32; 2], service: [f32; 2], queue: [f32; 2], printer: [f32; 2], add_printer: [f32; 2], events: [f32; 2], device: [f32; 2], tasks: [f32; 2], process: [f32; 2],
     }
 }

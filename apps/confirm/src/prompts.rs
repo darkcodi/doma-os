@@ -160,7 +160,7 @@ mod tests {
             wants: "activate a new version".into(),
             differences: vec![
                 difference("Printing on", false),
-                difference("Remote sign-in on", true),
+                difference("Network port 22 opened", true),
             ],
         }
     }
@@ -182,7 +182,7 @@ mod tests {
             .collect();
         assert_eq!(
             texts,
-            ["Remote sign-in on", "Printing on"],
+            ["Network port 22 opened", "Printing on"],
             "what could let someone in comes first"
         );
     }

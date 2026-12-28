@@ -140,7 +140,7 @@ impl Work {
         match &self.service {
             Service::Starting | Service::Here => None,
             Service::NoProfile => Some(
-                "There is no profile yet. Choose Start fresh or Open a profile in the welcome window first.",
+                "There is no profile yet. Choose Start fresh or Get your setup back in the welcome window first.",
             ),
             Service::Trouble(text) => Some(text),
         }
@@ -165,24 +165,6 @@ impl Work {
 
     pub fn forget_trouble(&mut self) {
         self.trouble = None;
-    }
-
-    /// All computers of the profile, this one first.
-    pub fn computers(&self) -> Vec<String> {
-        let Some(State { status, .. }) = &self.state else {
-            return Vec::new();
-        };
-        let others = status.computers.iter();
-        let others = others.filter(|name| Some(*name) != status.computer.as_ref());
-        status.computer.iter().chain(others).cloned().collect()
-    }
-
-    pub fn is_this_one(&self, computer: &str) -> bool {
-        let here = self
-            .state
-            .as_ref()
-            .and_then(|state| state.status.computer.as_ref());
-        here.is_none_or(|here| here == computer)
     }
 
     pub fn pending(&self, key: &str) -> Option<&Pending> {

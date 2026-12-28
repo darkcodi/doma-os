@@ -75,10 +75,10 @@ fn every_kind_of_thing_opens_in_its_own_way() {
         ),
         (
             "night",
-            "Night light | Control Panel, Displays | Control Panel",
+            "Night light | Control Panel, Display Properties | Control Panel",
             opened(
                 "settings",
-                &["doma:settings/displays/night-light"],
+                &["doma:settings/display/night-light"],
                 "Control Panel",
             ),
         ),
@@ -92,11 +92,6 @@ fn every_kind_of_thing_opens_in_its_own_way() {
             "budget.ods | Projects | Folders and files",
             opened("explorer", &["~/Projects/budget.ods"], "budget.ods"),
         ),
-        (
-            "inksc",
-            "Inkscape | Not installed | In Software",
-            opened("software", &["doma:software/inkscape"], "Software"),
-        ),
         ("hist", "History | Apps", opened("history", &[], "History")),
     ] {
         desktop.search_for(typed);
@@ -107,41 +102,73 @@ fn every_kind_of_thing_opens_in_its_own_way() {
 }
 
 #[test]
-fn an_app_that_was_chosen_is_found_before_it_is_there() {
+fn a_tab_of_system_properties_is_found_by_what_it_is_for() {
     let mut desktop = Desktop::new();
-    let profile = |apps: &[&str]| Input::Profile {
-        keep: Vec::new(),
-        apps: apps.iter().map(|app| (*app).into()).collect(),
-        index: true,
-    };
-    // Just picked in Software. It is still being built, and Software says how far that is.
-    desktop.model.handle(profile(&["gimp"]), NOW);
-    desktop.search_for("gimp");
-    assert_eq!(desktop.rows(), ["GIMP | In Software"]);
+    let row = "Startup and Recovery | System Properties | Control Panel";
+    for typed in [
+        "startup",
+        "recovery",
+        "boot",
+        "earlier version",
+        "startup and recovery",
+    ] {
+        desktop.search_for(typed);
+        assert!(
+            desktop.rows().contains(&row.to_string()),
+            "{typed}: {:?}",
+            desktop.rows()
+        );
+    }
+    desktop.search_for("startup and");
     desktop.press("Return");
-    let software = opened("software", &["doma:software/gimp"], "Software");
-    assert_eq!(desktop.done.pop(), Some(software));
+    let effect = opened("about", &["doma:system/advanced"], "System Properties");
+    assert_eq!(desktop.done, [effect]);
+}
 
-    // It is there, and calls itself something else than nixpkgs does.
-    let app = |id: &str, name: &str, words: &[&str]| App {
-        id: id.into(),
-        name: name.into(),
-        picture: Picture::look("app"),
-        words: words.iter().map(|word| (*word).into()).collect(),
-        class: None,
-        hidden: false,
-    };
-    let there = [
-        app("gnu-image-manipulation-program", "GIMP", &[]),
-        app("startcenter", "Büro", &["LibreOffice"]),
-    ];
-    desktop.model.handle(Input::Apps(there.to_vec()), NOW);
-    let chosen = profile(&["gimp", "libreoffice"]);
-    desktop.model.handle(chosen, NOW);
+#[test]
+fn an_app_that_isnt_installed_is_never_mentioned() {
+    let mut desktop = Desktop::new();
+    for typed in ["inkscape", "inksc", "vlc", "libreoffice", "vector drawing"] {
+        desktop.search_for(typed);
+        assert_eq!(desktop.rows(), [] as [&str; 0], "{typed}");
+    }
+    // Also not while one that was chosen in Software is still being built.
+    desktop.tell(Input::Profile {
+        keep: Vec::new(),
+        apps: vec!["gimp".into()],
+        index: true,
+    });
     desktop.search_for("gimp");
-    assert_eq!(desktop.rows(), ["GIMP | Apps"]);
-    desktop.search_for("libreoffice");
-    assert_eq!(desktop.rows(), ["Büro | Apps"]);
+    assert_eq!(desktop.rows(), [] as [&str; 0]);
+    // Software is an app, and whoever wants a new one finds it.
+    for typed in ["software", "install", "programs", "store"] {
+        desktop.search_for(typed);
+        let rows = desktop.rows();
+        assert!(
+            rows.iter().any(|row| row == "Software | Apps"),
+            "{typed}: {rows:?}"
+        );
+    }
+}
+
+#[test]
+fn the_keyboard_and_the_language_are_found_by_what_people_call_them() {
+    let mut desktop = Desktop::new();
+    for (words, page) in [
+        ("keyboard", "Keyboard Properties"),
+        ("input locale", "Keyboard Properties"),
+        ("caps lock", "Keyboard Properties"),
+        ("repeat", "Keyboard Properties"),
+        ("layout", "Keyboard Properties"),
+        ("language", "Regional Options"),
+        ("region", "Regional Options"),
+        ("regional and language options", "Regional Options"),
+    ] {
+        desktop.search_for(words);
+        let rows = desktop.rows();
+        let found = rows.iter().take(3).any(|row| row.contains(page));
+        assert!(found, "{words}: {rows:?}");
+    }
 }
 
 #[test]
@@ -165,9 +192,15 @@ fn the_menus_of_the_app_in_front_are_searched() {
     desktop.search_for("prop");
     let rows = [
         "System Properties | Apps",
+        "Display Properties | Control Panel | Control Panel",
+        "Mouse Properties | Control Panel | Control Panel",
+        "Keyboard Properties | Control Panel | Control Panel",
         "Properties | Doma Explorer, File | Commands",
     ];
     assert_eq!(desktop.rows(), rows);
+    desktop.press("Down");
+    desktop.press("Down");
+    desktop.press("Down");
     desktop.press("Down");
     desktop.press("Return");
     let run = Effect::RunCommand {
@@ -211,13 +244,61 @@ fn other_words_and_slips_lead_there_too() {
     for typed in ["explorer", "exp", "doma ex"] {
         assert_eq!(first(typed), "Doma Explorer | Apps", "{typed}");
     }
-    assert_eq!(first("monitor"), "Displays | Control Panel | Control Panel");
-    assert_eq!(
-        first("background"),
-        "Wallpaper | Control Panel, Appearance | Control Panel"
-    );
+    // Each tab of Display Properties, under the names that people know it by.
+    for (typed, name) in [
+        ("monitor", "Displays"),
+        ("displays", "Displays"),
+        ("background", "Wallpaper"),
+        ("appearance", "Appearance"),
+        ("screen saver", "Screen saver"),
+        ("lock screen", "Lock screen"),
+        ("night light", "Night light"),
+    ] {
+        let expected = format!("{name} | Control Panel, Display Properties | Control Panel");
+        assert_eq!(first(typed), expected, "{typed}");
+    }
+    for typed in ["stay awake", "presentation", "caffeine", "don't sleep"] {
+        let expected = "Stay awake | Control Panel, Power Options | Control Panel";
+        assert_eq!(first(typed), expected, "{typed}");
+    }
     assert_eq!(first("blendr"), "Blender | Apps");
     assert_eq!(first("commit"), "Your changes | Apps");
+    // What people type who don't know what the window is called.
+    let mut leads_to = |typed: &str, window: &str| {
+        desktop.search_for(typed);
+        let rows = desktop.rows();
+        assert!(rows.iter().any(|row| row.contains(window)), "{typed}");
+    };
+    for typed in ["screensaver", "slideshow", "auto lock"] {
+        leads_to(typed, "Display Properties");
+    }
+    for typed in [
+        "close lid",
+        "screen off",
+        "turn off screen",
+        "screen timeout",
+        "battery saver",
+        "power saver",
+        "save power",
+        "power plan",
+        "power scheme",
+        "power mode",
+        "performance",
+        "balanced",
+        "charge",
+        "charging",
+        "charge limit",
+        "stop charging",
+        "low battery",
+        "brightness",
+        "dim",
+    ] {
+        leads_to(typed, "Power Options");
+    }
+    let mut first = |typed: &str| {
+        desktop.search_for(typed);
+        desktop.rows().first().cloned().unwrap_or_default()
+    };
     assert_eq!(
         first("projects blue"),
         "blueprints | Projects | Folders and files"

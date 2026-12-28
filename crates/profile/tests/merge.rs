@@ -1,4 +1,4 @@
-//! docs/ARCHITECTURE.md, "Getting changes from your other computers": both sides are put together setting by setting and
+//! docs/ARCHITECTURE.md, "Getting changes from your repository": both sides are put together setting by setting and
 //! not line by line, and where both changed the same setting, somebody has to ask.
 
 use doma_profile::*;
@@ -424,7 +424,10 @@ mod what_cannot_be_merged {
         let broken = with(&[("[keep]", "[keep")]);
         let problem = merge_toml("doma.toml", BASE, BASE, &broken).unwrap_err();
         assert_eq!(problem.code, "syntax");
-        assert!(problem.message.contains("other computer"), "{problem}");
+        assert!(
+            problem.message.contains("the version in the repository"),
+            "{problem}"
+        );
         assert_eq!(problem.line, Some(14));
     }
 }

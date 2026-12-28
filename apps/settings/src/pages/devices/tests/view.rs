@@ -6,21 +6,25 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use doma_desktop::several::Several;
+use doma_look::LookPlace;
 use doma_platform::network::Network as _;
-use doma_profile::Display;
+use doma_profile::{Display, Projection};
 use doma_toolkit::{Harness, MouseButton};
 use tokio::sync::watch;
 
 use super::system::Computer;
 use crate::app::{APP, ControlPanel};
+use crate::folders::Folders;
+use crate::gallery;
 use crate::page::AnyPage;
 use crate::pages::devices::Known;
 use crate::pages::devices::bluetooth_page::BluetoothPage;
 use crate::pages::devices::displays::{Mode, SECONDS, Screen, Seen};
-use crate::pages::devices::displays_page::DisplaysPage;
 use crate::pages::devices::screens::Screens;
 use crate::pages::devices::view::displays::LAYOUT;
 use crate::pages::devices::wifi_page::WifiPage;
+use crate::pages::display::Display as Properties;
 use crate::service::{Answer, Fault};
 use crate::testing::{Fake, NOW};
 use crate::words::Clock;
@@ -29,6 +33,7 @@ use crate::words::Clock;
 struct Desk {
     state: watch::Sender<Known<Seen>>,
     before: Mutex<Option<Vec<Screen>>>,
+    projected: Mutex<Vec<(Projection, Option<u32>)>>,
 }
 
 impl Desk {
@@ -46,6 +51,7 @@ impl Desk {
                 rotation: 0,
             },
             title: name.into(),
+            copy: false,
             modes: modes
                 .iter()
                 .map(|&(width, height, refresh)| Mode {
@@ -76,9 +82,34 @@ impl Desk {
             state: watch::Sender::new(Known::Seen(Seen {
                 screens,
                 trial: None,
+                several: Several::default(),
             })),
             before: Mutex::default(),
+            projected: Mutex::default(),
         })
+    }
+
+    /// What the compositor says after a choice, on a laptop or on another computer.
+    fn show(&self, show: Projection, laptop: bool) {
+        let mut screens = self.screens();
+        let first = &mut screens[0];
+        first.display.on = show != Projection::OnlySecond;
+        first.title = if laptop { "Laptop" } else { "Studio 27" }.into();
+        let second = &mut screens[1];
+        second.display.on = matches!(show, Projection::Extend | Projection::OnlySecond);
+        second.copy = show == Projection::Duplicate;
+        let plugged = screens.iter().map(|screen| doma_desktop::Screen {
+            name: screen.display.name.clone(),
+            title: screen.title.clone(),
+            built_in: screen.title == "Laptop",
+            ..Default::default()
+        });
+        let several = Several::of(&plugged.collect::<Vec<_>>(), Some(show));
+        self.state.send_replace(Known::Seen(Seen {
+            screens,
+            trial: None,
+            several,
+        }));
     }
 
     fn screens(&self) -> Vec<Screen> {
@@ -91,6 +122,7 @@ impl Desk {
             self.state.send_replace(Known::Seen(Seen {
                 screens,
                 trial: None,
+                several: Several::default(),
             }));
         }
     }
@@ -114,6 +146,7 @@ impl Screens for Shared {
         self.0.state.send_replace(Known::Seen(Seen {
             screens,
             trial: Some(SECONDS),
+            several: Several::default(),
         }));
         Box::pin(async { Ok(()) })
     }
@@ -124,6 +157,7 @@ impl Screens for Shared {
         self.0.state.send_replace(Known::Seen(Seen {
             screens,
             trial: None,
+            several: Several::default(),
         }));
         Box::pin(async move { kept.then_some(()).ok_or_else(|| Fault::new("Too late.")) })
     }
@@ -131,6 +165,13 @@ impl Screens for Shared {
     fn go_back(&self) -> Answer<()> {
         self.0.go_back_now();
         Box::pin(async { Ok(()) })
+    }
+
+    fn project(&self, show: Projection, seconds: Option<u32>) {
+        let mut projected = self.0.projected.lock().expect("no panic");
+        projected.push((show, seconds));
+        drop(projected);
+        self.0.show(show, true);
     }
 }
 
@@ -161,10 +202,15 @@ impl Sheet {
         let service = Fake::new();
         let (system, services) = (Arc::new(computer.clone()), service.clone());
         let app = Harness::new(APP, move |mut start, cx| {
+            let folders = Folders {
+                home: "/nowhere".into(),
+                profile: "/nowhere".into(),
+            };
+            let gallery = Arc::new(gallery::Look(LookPlace::built_in()));
             let pages: Vec<Box<dyn AnyPage>> = vec![
                 Box::new(WifiPage::new(system.clone())),
                 Box::new(BluetoothPage::new(system.clone())),
-                Box::new(DisplaysPage::new(system.clone())),
+                Box::new(Properties::new(folders, gallery, system.clone())),
             ];
             start.args = vec![format!("doma:settings/{page}")];
             ControlPanel::new(
@@ -541,7 +587,7 @@ fn drags_a_screen_and_keeps_the_layout() {
             .file("hosts/desktop/hardware.toml")
             .contains("Studio 27")
     });
-    settings.app.activate_window("displays");
+    settings.app.activate_window("display");
     settings.picture("displays-4-kept");
 }
 
@@ -569,7 +615,7 @@ fn changes_a_screen_by_keyboard_and_goes_back() {
     assert_eq!(settings.desk.screens()[0].display.scale, 1.0);
 
     // With the arrow keys, the screen goes to the other side.
-    settings.app.activate_window("displays");
+    settings.app.activate_window("display");
     settings.app.click("settings.displays.screen.2");
     settings.app.press("Left");
     let desk = settings.desk.clone();
@@ -592,26 +638,6 @@ fn night_light_is_chosen() {
 }
 
 #[test]
-fn night_light_can_be_different_here() {
-    let mut settings = Sheet::open("displays/night-light");
-    let warmer = "settings.night-light.warmer";
-    settings.until("the choices", warmer, |node| !node.disabled);
-    settings.app.click("settings.scope.night-light");
-    settings.app.click("settings.scope.here");
-    settings.app.click(warmer);
-    let service = settings.service.clone();
-    let here = "hosts/desktop/doma.toml";
-    settings.app.wait_until("this computer's own file", |_| {
-        service.file(here).contains("warmth = 2700")
-    });
-    assert!(!service.file("doma.toml").contains("warmth = 2700"));
-    settings.app.click("settings.same-as-others");
-    settings.app.wait_until("the others' value again", |app| {
-        !service.file(here).contains("warmth") && app.node(warmer).checked == Some(false)
-    });
-}
-
-#[test]
 fn the_screens_stand_in_the_middle_at_every_scale() {
     let mut settings = Sheet::open("displays");
     settings.until("the screens", "settings.displays.screen.2", |_| true);
@@ -628,5 +654,53 @@ fn the_screens_stand_in_the_middle_at_every_scale() {
         let right = plane.x + plane.width - (second.x + second.width);
         assert!((left - right).abs() <= 3.0, "{left} and {right} at {scale}");
         settings.picture(&format!("displays-6-{scale}"));
+    }
+}
+
+#[test]
+fn what_several_screens_show_is_a_list_below_them() {
+    for scale in [1.0, 1.5, 2.0] {
+        let mut settings = Sheet::open("displays");
+        settings.app.set_scale(scale);
+        let list = "settings.displays.projection";
+        let value = |settings: &mut Sheet, wanted: &str| {
+            settings.until("the list", list, |node| {
+                node.value.as_deref() == Some(wanted)
+            });
+        };
+        settings.until("the screens", "settings.displays.screen.1", |_| true);
+        assert!(!settings.app.has(list), "nothing to choose");
+        settings.desk.show(Projection::Extend, true);
+        value(&mut settings, "Extend: one large desktop");
+        settings.picture(&format!("projection-{scale}-1-extend"));
+        settings.app.click(list);
+        settings.picture(&format!("projection-{scale}-2-list"));
+        settings.app.click("settings.displays.projection.1");
+        value(&mut settings, "Duplicate: the same picture");
+        let screen = settings.app.node("settings.displays.screen.1");
+        assert_eq!(screen.name, "1 | 2: The same picture");
+        settings.picture(&format!("projection-{scale}-3-duplicate"));
+        let service = settings.service.clone();
+        settings.app.wait_until("the hardware settings", |_| {
+            let hardware = service.file("hosts/desktop/hardware.toml");
+            hardware.contains("= \"duplicate\"")
+        });
+        // Super+P has changed it, on a computer without a panel.
+        settings.desk.show(Projection::OnlySecond, false);
+        value(&mut settings, "Screen 2 only");
+        settings.picture(&format!("projection-{scale}-4-only"));
+        // The taskbar asks about this one, and writes it down.
+        settings.app.click(list);
+        settings.app.click("settings.displays.projection.0");
+        value(&mut settings, "Laptop only");
+        let projected = settings.desk.projected.lock().expect("no panic").clone();
+        let wanted = [
+            (Projection::Duplicate, None),
+            (Projection::OnlyFirst, Some(SECONDS)),
+        ];
+        assert_eq!(projected, wanted);
+        assert_eq!(settings.app.windows().len(), 1);
+        let hardware = service.file("hosts/desktop/hardware.toml");
+        assert!(!hardware.contains("only-first"), "{hardware}");
     }
 }

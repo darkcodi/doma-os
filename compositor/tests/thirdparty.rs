@@ -1280,6 +1280,100 @@ mod real {
         }
     }
 
+    /// An X11 app and one made with GTK, dragged to a display with another scale and back with the keys.
+    #[test]
+    fn other_apps_go_to_a_display_with_another_scale_and_back() {
+        use doma_compositor::wm::Side;
+        if !is_there("xwayland-satellite") || !is_there("glxgears") || !is_there("zenity") {
+            return;
+        }
+        let displays = ["1500x1200*1.5+0+0", "1600x1200+1000+100"];
+        for name in ["glxgears", "zenity"] {
+            let session = Session::with(&displays, |options: &mut Options| {
+                options.satellite = Some("/usr/bin/xwayland-satellite".into());
+            });
+            let x11 = session
+                .call(|state| doma_compositor::thirdparty::x11_display(state))
+                .expect("a display for X11");
+            let mut command = program(&session, name);
+            match name {
+                "glxgears" => command.env("DISPLAY", &x11),
+                _ => command
+                    .args(["--info", "--text=Hello", "--title=zenity"])
+                    .env("GDK_BACKEND", "wayland")
+                    .env("WAYLAND_DISPLAY", session.socket()),
+            };
+            let _app = Ends(command.spawn().unwrap());
+            let id = opened(&session);
+            let place = |session: &Session| {
+                let info = session.call(move |state| state.windows.info(id).unwrap());
+                let content = info.content;
+                (content.x, content.y, content.width, content.height)
+            };
+            session.quiet(Duration::from_millis(500));
+            let before = place(&session);
+            let (x, y) = (f64::from(before.0) + 50.0, f64::from(before.1) + 50.0);
+            // With Super it can be held anywhere.
+            session.inputs([key_down(keys::SUPER), motion(x, y), press(LEFT)]);
+            for step in 1..=60 {
+                session.input(motion(x + 20.0 * f64::from(step), y));
+                session.quiet(Duration::from_millis(10));
+                let now = place(&session);
+                assert_eq!((now.0, now.1), (before.0 + 20 * step, before.1), "{name}");
+            }
+            session.inputs([release(LEFT), key_up(keys::SUPER)]);
+            session.quiet(Duration::from_millis(500));
+            let there = place(&session);
+            // An X11 app counts in pixels. It keeps those or its size on the desktop, whichever it hears of first.
+            let size = (there.2, there.3);
+            let in_pixels = (before.2 * 3 / 2, before.3 * 3 / 2);
+            let keeps_pixels = name == "glxgears" && size == in_pixels;
+            assert!(
+                keeps_pixels || size == (before.2, before.3),
+                "{name}: {size:?}"
+            );
+            session.call(move |state| state.send_window(id, Side::Left));
+            session.quiet(Duration::from_millis(500));
+            assert!(place(&session).0 < 1000, "{name} is on the first one");
+            session.call(move |state| state.send_window(id, Side::Right));
+            session.quiet(Duration::from_millis(500));
+            assert_eq!(place(&session), there, "{name}");
+        }
+    }
+
+    #[test]
+    fn an_x11_app_takes_half_of_the_display_and_goes_back() {
+        if !is_there("xwayland-satellite") || !is_there("glxgears") {
+            return;
+        }
+        let (session, display) = with_x11("800x600");
+        let _gears = Ends(
+            program(&session, "glxgears")
+                .env("DISPLAY", &display)
+                .spawn()
+                .unwrap(),
+        );
+        let id = opened(&session);
+        let place = |session: &Session| {
+            let content = session.call(move |state| state.windows.info(id).unwrap().content);
+            (content.x, content.y, content.width, content.height)
+        };
+        let before = place(&session);
+        // It has drawn that when its window has the size.
+        let until = |wanted| {
+            let deadline = Instant::now() + PATIENCE;
+            while place(&session) != wanted {
+                assert!(Instant::now() < deadline, "it is at {:?}", place(&session));
+                session.quiet(Duration::from_millis(20));
+            }
+        };
+        let right = doma_compositor::wm::Half::Right;
+        session.call(move |state| state.halve_window(id, right));
+        until((400, 0, 400, 600));
+        session.call(move |state| state.restore_window(id));
+        until(before);
+    }
+
     /// Everything of a session that stays while the desktop is replaced: the sockets, and the app proxy.
     struct Stays {
         folder: tempfile::TempDir,

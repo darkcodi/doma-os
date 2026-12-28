@@ -3,7 +3,10 @@
 //! The schema is data. The same checks therefore work for the schema of this build and for the one that came with
 //! another build, whose code never runs.
 
-use crate::{Activation, Problem, SCHEMA, Scope, Storage};
+use crate::{
+    Activation, DOUBLE_CLICKS, MiddleButton, PointerSize, Portrait, PowerAction, PowerMode,
+    Problem, Projection, RightButton, SCHEMA, SPEEDS, Scene, Scope, SoundEvent, Storage,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
 use std::net::IpAddr;
@@ -77,6 +80,14 @@ pub enum Kind {
         #[serde(default = "one")]
         step: i64,
     },
+    /// A number of minutes from 1 to `max`, or `never`.
+    Minutes {
+        max: i64,
+    },
+    /// A whole number of percent from 1 to `max`, or `never`.
+    Percent {
+        max: i64,
+    },
     Number {
         min: f64,
         max: f64,
@@ -143,6 +154,8 @@ pub enum Format {
     Asset,
     /// The same, or the name of a picture that every Doma has: `doma:harbor`.
     Picture,
+    /// A sound file in the profile, or `doma` for the one that comes with Doma, or `none`.
+    Sound,
     /// A release or the address of a fork.
     Build,
     /// `20:00`.
@@ -169,6 +182,8 @@ pub enum Format {
     FileKind,
     /// An app by the ID of its desktop file, without `.desktop`, or one of Doma's own.
     Opener,
+    /// A service of systemd, without `.service`.
+    ServiceName,
     Device,
     /// The name of a driver or kernel module.
     Module,
@@ -190,8 +205,12 @@ const SERVICES: &[(&str, bool, bool)] = &[
     ("tailscale", false, false),
     // Whether other devices of that network may connect to this computer. Tailscale itself allows it, too.
     ("tailscale-incoming", true, true),
-    ("remote-sign-in", false, true),
 ];
+
+/// The drivers for printers under `printing.drivers`: those that are small and free, and bring no other language along.
+///
+/// `nix/modules/printing.nix` has their packages, and `crates/printing/data/models.tsv` says which printer needs which.
+pub const PRINTER_DRIVERS: [&str; 4] = ["brlaser", "epson-escpr", "epson-escpr2", "splix"];
 
 /// What Doma itself can do when a shortcut is pressed.
 const ACTIONS: &[&str] = &[
@@ -199,8 +218,11 @@ const ACTIONS: &[&str] = &[
     "next-window",
     "minimize-window",
     "maximize-window",
+    "other-display",
     "lock",
     "screenshot",
+    // Goes on to the next of `Projection`.
+    "project",
     // Turns off a shortcut that Doma has from the start.
     "nothing",
 ];
@@ -211,6 +233,7 @@ pub(crate) fn renamed(key: &str, name: &str) -> Option<&'static str> {
     Some(match (key, name) {
         ("open", "files") => "explorer",
         ("open", "tray") => "changes",
+        ("open", "share") => "changes",
         ("do", "hide-window") => "minimize-window",
         ("do", "zoom-window") => "maximize-window",
         ("do", _) if matches!(name.strip_prefix("workspace-")?.as_bytes(), [b'1'..=b'9']) => {
@@ -220,8 +243,15 @@ pub(crate) fn renamed(key: &str, name: &str) -> Option<&'static str> {
     })
 }
 
-/// Settings that are never in a TOML file of the profile. They are known here so that a share can prove that it leaves
-/// them out.
+/// Settings that earlier versions of Doma had and this one hasn't. Old profiles have them, and so have the setups of old
+/// systems. So they are read forever, do nothing and are never written.
+const GONE: &[&str] = &["git.public", "services.remote-sign-in"];
+
+pub(crate) fn gone(key: &str) -> bool {
+    GONE.contains(&key)
+}
+
+/// Settings that are never in a TOML file of the profile. They are known here, because the docs say about each one where it is.
 const ELSEWHERE: &[(&str, Scope, Storage, Activation)] = {
     use Activation::{Immediate, Live, Rebuild};
     use Scope::{Host, Private};
@@ -371,6 +401,22 @@ fn choice(of: &[&str]) -> Kind {
 fn integer(min: i64, max: i64) -> Kind {
     Kind::Integer { min, max, step: 1 }
 }
+/// Up to a day.
+fn minutes() -> Kind {
+    Kind::Minutes { max: 1440 }
+}
+/// A choice that is an enum in the model, by the names that it has in a file.
+fn one_of_all<T: Serialize>(of: &[T]) -> Kind {
+    Kind::Choice {
+        of: of.iter().filter_map(name_of).collect(),
+    }
+}
+fn name_of<T: Serialize>(value: &T) -> Option<String> {
+    serde_json::to_value(value)
+        .ok()?
+        .as_str()
+        .map(str::to_owned)
+}
 fn list(of: Kind) -> Kind {
     Kind::List {
         of: Box::new(of),
@@ -421,6 +467,85 @@ fn needs(key: &str, value: Kind) -> Field {
     }
 }
 
+/// Mice, touchpads and TrackPoints. What depends on the device belongs to one computer, and what the owner is used to is the same on
+/// all of them.
+fn pointing() -> Vec<Entry> {
+    let entry = |key: &str, scope, value, default: Json| {
+        entry(key, scope, Storage::Profile, Activation::Live, value).starts_as(default)
+    };
+    let mine = |key: &str, value, default: Json| entry(key, Scope::Private, value, default);
+    let each = |key: &str, value, default: Json| entry(key, Scope::Host, value, default);
+    let speed = || integer((*SPEEDS.start()).into(), (*SPEEDS.end()).into());
+    let pause = integer(
+        (*DOUBLE_CLICKS.start()).into(),
+        (*DOUBLE_CLICKS.end()).into(),
+    );
+    let mouse = crate::Mouse::default();
+    let touchpad = crate::Touchpad::default();
+    let trackpoint = crate::TrackPoint::default();
+    vec![
+        mine("mouse.left-handed", Kind::Switch, mouse.left_handed.into()),
+        entry(
+            "mouse.one-click",
+            Scope::System,
+            Kind::Switch,
+            mouse.one_click.into(),
+        ),
+        mine("mouse.double-click", pause, mouse.double_click.into()),
+        each("mouse.speed", speed(), mouse.speed.into()),
+        mine(
+            "mouse.acceleration",
+            Kind::Switch,
+            mouse.acceleration.into(),
+        ),
+        mine(
+            "mouse.reverse-wheel",
+            Kind::Switch,
+            mouse.reverse_wheel.into(),
+        ),
+        mine(
+            "mouse.pointer-size",
+            one_of_all(&PointerSize::ALL),
+            name_of(&mouse.pointer_size).into(),
+        ),
+        mine(
+            "mouse.ctrl-shows-pointer",
+            Kind::Switch,
+            mouse.ctrl_shows_pointer.into(),
+        ),
+        each("touchpad.on", Kind::Switch, touchpad.on.into()),
+        each(
+            "touchpad.off-with-mouse",
+            Kind::Switch,
+            touchpad.off_with_mouse.into(),
+        ),
+        each(
+            "touchpad.ignore-while-typing",
+            Kind::Switch,
+            touchpad.ignore_while_typing.into(),
+        ),
+        each("touchpad.speed", speed(), touchpad.speed.into()),
+        each("touchpad.tap", Kind::Switch, touchpad.tap.into()),
+        each(
+            "touchpad.right-button",
+            one_of_all(&RightButton::ALL),
+            name_of(&touchpad.right_button).into(),
+        ),
+        each(
+            "touchpad.page-follows-fingers",
+            Kind::Switch,
+            touchpad.page_follows_fingers.into(),
+        ),
+        each("trackpoint.on", Kind::Switch, trackpoint.on.into()),
+        each("trackpoint.speed", speed(), trackpoint.speed.into()),
+        each(
+            "trackpoint.middle-button",
+            one_of_all(&MiddleButton::ALL),
+            name_of(&trackpoint.middle_button).into(),
+        ),
+    ]
+}
+
 /// The keys have to be those of [`Setup`](crate::Setup) and [`Hardware`](crate::Hardware). A test compares them.
 fn current() -> Schema {
     use Activation::{Live, Reboot, Rebuild};
@@ -437,6 +562,18 @@ fn current() -> Schema {
     let defaults = crate::NightLight::default();
     let system_defaults = crate::System::default();
     let days = crate::Retention::default();
+    let (away, away_on_battery) = (crate::Away::default(), crate::AwayOnBattery::default());
+    let (saver, power) = (crate::ScreenSaver::default(), crate::Power::default());
+    let power_on_battery = crate::PowerOnBattery::default();
+    let sounds = crate::Sounds::default();
+    let keys = crate::Keyboard::default();
+    // Each computer decides for itself. With a single one, even this is in doma.toml.
+    let each = |key: &str, value, default: Json| {
+        entry(key, Scope::Host, Storage::Profile, Live, value).starts_as(default)
+    };
+    let action = |action: PowerAction| Json::from(name_of(&action));
+    let modes = || one_of_all(&PowerMode::ALL);
+    let mode = |mode: PowerMode| Json::from(name_of(&mode));
     let mut profile = vec![
         system("schema", Live, integer(1, u32::MAX.into()))
             .required()
@@ -462,6 +599,111 @@ fn current() -> Schema {
         system("night-light.warmth", Live, integer(1000, 6500)).starts_as(defaults.warmth),
         system("night-light.from", Live, text(Format::Clock)).starts_as(defaults.from),
         system("night-light.to", Live, text(Format::Clock)).starts_as(defaults.to),
+        system("away.picture", Live, minutes()).starts_as(away.picture),
+        system("away.password", Live, minutes())
+            .sensitive()
+            .starts_as(away.password),
+        each("away.displays-off", minutes(), away.displays_off.into()),
+        each("away.sleep", minutes(), away.sleep.into()),
+        system("away-on-battery.picture", Live, minutes()).starts_as(away_on_battery.picture),
+        system("away-on-battery.password", Live, minutes())
+            .sensitive()
+            .starts_as(away_on_battery.password),
+        each(
+            "away-on-battery.displays-off",
+            minutes(),
+            away_on_battery.displays_off.into(),
+        ),
+        each(
+            "away-on-battery.sleep",
+            minutes(),
+            away_on_battery.sleep.into(),
+        ),
+        system("screen-saver.shows", Live, one_of_all(&Scene::ALL))
+            .starts_as(name_of(&saver.shows)),
+        // Where somebody has their photos is nobody else's business, and nobody else's profile may show them.
+        private("screen-saver.photos", Live, text(Format::HomePath)),
+        system("screen-saver.next-photo", Live, integer(5, 86400)).starts_as(saver.next_photo),
+        system("screen-saver.folders-below", Live, Kind::Switch).starts_as(saver.folders_below),
+        system("screen-saver.random", Live, Kind::Switch).starts_as(saver.random),
+        system("sounds.on", Live, Kind::Switch).starts_as(sounds.on),
+        system("sounds.volume", Live, integer(1, 100)).starts_as(sounds.volume),
+        each(
+            "power.lid",
+            one_of_all(&PowerAction::OF_LID),
+            action(power.lid),
+        )
+        .sensitive(),
+        each("power.mode", modes(), mode(power.mode)),
+        each(
+            "power.power-button",
+            one_of_all(&PowerAction::OF_BUTTONS),
+            action(power.power_button),
+        ),
+        each(
+            "power.moon-key",
+            one_of_all(&PowerAction::OF_BUTTONS),
+            action(power.moon_key),
+        ),
+        each(
+            "power.low-battery",
+            Kind::Percent { max: 50 },
+            power.low_battery.into(),
+        ),
+        each(
+            "power.when-low",
+            one_of_all(&PowerAction::OF_BATTERY),
+            action(power.when_low),
+        ),
+        each(
+            "power.nearly-empty",
+            Kind::Percent { max: 20 },
+            power.nearly_empty.into(),
+        ),
+        each(
+            "power.when-nearly-empty",
+            one_of_all(&PowerAction::OF_BATTERY),
+            action(power.when_nearly_empty),
+        ),
+        each(
+            "power.stop-charging-at-80",
+            Kind::Switch,
+            power.stop_charging_at_80.into(),
+        ),
+        each(
+            "power-on-battery.lid",
+            one_of_all(&PowerAction::OF_LID),
+            action(power_on_battery.lid),
+        )
+        .sensitive(),
+        each(
+            "power-on-battery.mode",
+            modes(),
+            mode(power_on_battery.mode),
+        ),
+        each(
+            "power-on-battery.darker",
+            Kind::Switch,
+            power_on_battery.darker.into(),
+        ),
+        // Which layouts there are is in `system.keyboard`.
+        system("keyboard.repeat-after", Live, integer(100, 2000)).starts_as(keys.repeat_after),
+        system("keyboard.repeats-per-second", Live, integer(1, 60))
+            .starts_as(keys.repeats_per_second),
+        system("keyboard.num-lock", Live, Kind::Switch).starts_as(keys.num_lock),
+        system(
+            "keyboard.caps-lock",
+            Live,
+            one_of_all(&crate::CapsLock::ALL),
+        )
+        .starts_as(name_of(&keys.caps_lock)),
+        system(
+            "keyboard.next-layout",
+            Live,
+            one_of_all(&crate::NextLayout::ALL),
+        )
+        .starts_as(name_of(&keys.next_layout)),
+        system("keyboard.show-layout", Live, Kind::Switch).starts_as(keys.show_layout),
         // Links in the set of apps. Some apps need a build all the same: `activation_of` knows which.
         system("software.apps", Live, list(text(Format::App))),
         // An app by the ID of its desktop file, which is any name that a file can have.
@@ -482,14 +724,34 @@ fn current() -> Schema {
             },
         ),
     ];
+    profile.extend(pointing());
+    for event in SoundEvent::ALL {
+        let key = format!("sounds.{}", event.name());
+        profile.push(system(&key, Live, text(Format::Sound)).starts_as("doma"));
+    }
     profile.extend(SERVICES.iter().map(|&(name, on, sensitive)| Entry {
         sensitive,
         ..system(&format!("services.{name}"), Rebuild, Kind::Switch).starts_as(on)
     }));
+    profile.push(system(
+        "printing.drivers",
+        Rebuild,
+        list(choice(&PRINTER_DRIVERS)),
+    ));
     profile.extend([
+        // Which ones the computer can't do without is in `crates/units/services.toml`, and `nix/modules/services.nix` refuses them.
+        system(
+            "service-start",
+            Rebuild,
+            Kind::Map {
+                keys: Format::ServiceName,
+                of: Box::new(choice(&["never", "when-needed", "by-itself"])),
+            },
+        ),
         system("system.kernel", Reboot, choice(&["default", "latest"])).starts_as("default"),
         private("system.language", Rebuild, text(Format::Locale))
             .starts_as(system_defaults.language),
+        private("system.formats", Rebuild, text(Format::Locale)),
         private("system.keyboard", Rebuild, text(Format::Keyboard))
             .starts_as(system_defaults.keyboard),
         // The session manager follows both.
@@ -570,8 +832,8 @@ fn current() -> Schema {
             .required()
             .sensitive(),
         private("account.full-name", Rebuild, text(Format::PersonName)),
+        private("account.picture", Live, one_of_all(&Portrait::ALL)),
         private("git.private", Live, text(Format::GitAddress)),
-        private("git.public", Live, text(Format::GitAddress)),
         private(
             "wifi",
             Rebuild,
@@ -583,15 +845,7 @@ fn current() -> Schema {
                 ]),
             ),
         ),
-        // Each computer decides for itself. With a single one, even this is in doma.toml.
-        entry(
-            "changes.automatic",
-            Scope::Host,
-            Storage::Profile,
-            Live,
-            Kind::Switch,
-        )
-        .starts_as(false),
+        each("changes.automatic", Kind::Switch, false.into()),
     ]);
 
     let hardware = vec![
@@ -650,6 +904,15 @@ fn current() -> Schema {
                 ]),
             ),
         ),
+        // The names of the displays that are plugged in together.
+        host(
+            "projection",
+            Live,
+            Kind::Map {
+                keys: Format::Line,
+                of: Box::new(choice(&Projection::ALL.map(Projection::name))),
+            },
+        ),
     ];
     Schema {
         version: SCHEMA,
@@ -693,6 +956,8 @@ impl Kind {
             Kind::Choice { .. } => "text in quotes".into(),
             Kind::Switch => "true or false".into(),
             Kind::Integer { .. } => "a whole number".into(),
+            Kind::Minutes { .. } => "a number of minutes, or \"never\"".into(),
+            Kind::Percent { .. } => "a number of percent, or \"never\"".into(),
             Kind::Number { .. } => "a number".into(),
             Kind::List { of, .. } => match &**of {
                 Kind::Text { .. } | Kind::Choice { .. } => "a list of text".into(),
@@ -755,6 +1020,7 @@ impl Format {
         match self {
             Format::Asset => true,
             Format::Picture => from_doma(text).is_none(),
+            Format::Sound => !matches!(text, "doma" | "none"),
             _ => false,
         }
     }
@@ -771,6 +1037,9 @@ impl Format {
             Format::Asset => "a file in the profile such as \"assets/harbor.jpg\"",
             Format::Picture => {
                 "a file in the profile such as \"assets/beach.jpg\", or one of Doma's pictures such as \"doma:harbor\""
+            }
+            Format::Sound => {
+                "a sound file in the profile such as \"assets/ding.wav\", or \"doma\", or \"none\""
             }
             Format::Build => {
                 "a release such as \"1.0\" or an address such as \"https://example.org/doma#main\""
@@ -799,6 +1068,7 @@ impl Format {
             }
             Format::FileKind => "a kind of file such as \"text/plain\" or \"image/png\"",
             Format::Opener => "the name of an app such as \"gimp\" or \"org.inkscape.Inkscape\"",
+            Format::ServiceName => "the name of a service such as \"docker\"",
         }
     }
 
@@ -878,6 +1148,17 @@ impl Format {
                 };
                 text.len() <= 255 && is_part(group) && is_part(name)
             }),
+            // The same as `doma_units::is_name`. It becomes a name in a NixOS module.
+            Format::ServiceName => {
+                let kinds = [
+                    ".service", ".socket", ".target", ".mount", ".timer", ".slice", ".scope",
+                ];
+                text.len() <= 200
+                    && !text.starts_with(['-', '.', '@'])
+                    && !text.ends_with('@')
+                    && !kinds.iter().any(|kind| text.ends_with(kind))
+                    && only(text, ":-_.\\@")
+            }
             // It goes into a list of other programs, where these have a meaning, and names a file.
             Format::Opener => {
                 text.len() <= 247
@@ -886,6 +1167,7 @@ impl Format {
                     && !text.contains(['/', ';', '=', '[', '\\'])
             }
             Format::Picture => !text.starts_with(FROM_DOMA) || from_doma(text).is_some(),
+            Format::Sound => !self.names_file(text) || text.to_ascii_lowercase().ends_with(".wav"),
             // These have checks of their own.
             Format::Command | Format::Folder | Format::HomePath | Format::Keys => true,
             Format::ProfileName => text.chars().count() <= 80,
@@ -1739,10 +2021,13 @@ mod tests {
         ] {
             assert_eq!(says(key), (Scope::System, Storage::Profile, Live), "{key}");
         }
-        assert_eq!(
-            says("services.printing"),
-            (Scope::System, Storage::Profile, Rebuild)
-        );
+        for key in ["services.printing", "printing.drivers"] {
+            assert_eq!(
+                says(key),
+                (Scope::System, Storage::Profile, Rebuild),
+                "{key}"
+            );
+        }
         assert_eq!(
             says("system.kernel"),
             (Scope::System, Storage::Profile, Reboot)
@@ -1797,8 +2082,11 @@ mod tests {
             first,
             [
                 "build",
+                "away.password",
+                "away-on-battery.password",
+                "power.lid",
+                "power-on-battery.lid",
                 "services.tailscale-incoming",
-                "services.remote-sign-in",
                 "network.open-ports",
                 "network.dns",
                 "network.proxy",

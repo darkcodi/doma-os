@@ -151,19 +151,16 @@ mod the_docs {
         assert_eq!(after.shortcuts[0].open.as_deref(), Some("blender"));
     }
 
+    /// Doma makes no such profiles any more, but whoever has one goes on with it.
     #[test]
-    fn the_example_with_two_computers() {
-        let page = docs_page();
+    fn a_profile_that_holds_two_computers() {
+        const DESKTOP: &str = "[software]\napps = [\n  \"blender\",\n]\n";
+        const THINKPAD: &str =
+            "[appearance]\nwallpaper = { file = \"assets/harbor-small.jpg\", fit = \"fill\" }\n";
         let folder = studio(true);
         folder
-            .write(
-                "hosts/desktop/doma.toml",
-                block(&page, "toml", "# hosts/desktop"),
-            )
-            .write(
-                "hosts/thinkpad/doma.toml",
-                block(&page, "toml", "# hosts/thinkpad"),
-            )
+            .write("hosts/desktop/doma.toml", DESKTOP)
+            .write("hosts/thinkpad/doma.toml", THINKPAD)
             .write("hosts/thinkpad/assets/harbor-small.jpg", "");
         // There, Blender isn't shared.
         let shared = example(true).replace("  \"blender\",\n", "");
@@ -265,6 +262,30 @@ fn amber_is_fine() {
 mod a_single_file {
     use super::*;
 
+    /// Version 0.2 also had a public repository, for sharing.
+    #[test]
+    fn what_only_sharing_needed_is_passed_over() {
+        let old = format!(
+            "{TOP}[git]\nprivate = \"git@example.org:amber/doma.git\"\npublic = \"https://example.org/amber\"\n"
+        );
+        let folder = Folder::new(&[("doma.toml", &old)]);
+        let mut profile = folder.load();
+        assert_eq!(profile.notices(None), []);
+        let private = profile.setup(None).unwrap().git.private;
+        assert_eq!(private.as_deref(), Some("git@example.org:amber/doma.git"));
+        let change = Change::Set {
+            key: "night-light.on".into(),
+            value: true.into(),
+            computers: Computers::All,
+        };
+        profile.apply(&change).unwrap();
+        profile.save().unwrap();
+        assert_eq!(folder.problems(), "");
+        let recorded = r#"{"private": "a", "public": "b"}"#;
+        let git: Git = serde_json::from_str(recorded).unwrap();
+        assert_eq!(git.private.as_deref(), Some("a"));
+    }
+
     #[test]
     fn a_schema_is_all_it_takes() {
         let setup = Folder::new(&[("doma.toml", "schema = 1\n")]).setup(None);
@@ -285,11 +306,32 @@ mod a_single_file {
             [
                 ("bluetooth", true),
                 ("printing", false),
-                ("remote-sign-in", false),
                 ("tailscale", false),
                 ("tailscale-incoming", true),
             ]
         );
+    }
+
+    /// Doma 0.1.0 to 0.2.2 had a switch for an SSH server.
+    #[test]
+    fn a_setting_that_is_gone_does_nothing() {
+        let rest = format!("{TOP}[services]\nprinting = true\n");
+        let without = Folder::new(&[("doma.toml", &rest)]).setup(None);
+        for on in [true, false] {
+            let line = format!("remote-sign-in = {on}\n");
+            let folder = Folder::new(&[
+                ("doma.toml", &format!("{rest}{line}")),
+                ("hosts/desktop/doma.toml", &format!("[services]\n{line}")),
+            ]);
+            assert_eq!(folder.problems(), "");
+            assert_eq!(folder.setup(Some("desktop")).services, without.services);
+        }
+        // Only there. Anywhere else it is a typo.
+        let folder = Folder::new(&[(
+            "doma.toml",
+            &format!("{TOP}[system]\nremote-sign-in = true\n"),
+        )]);
+        assert_eq!(folder.codes(), ["unknown-key"]);
     }
 
     #[test]
@@ -429,6 +471,8 @@ mod a_single_file {
         assert_eq!(hardware.displays[1].x, -5120);
         assert_eq!(hardware.displays[1].rotation, 90);
         assert_eq!(hardware.displays[1].scale, 1.25);
+        let together = Projection::of(["Example EX40 4567", "Example EX27 0123"]);
+        assert_eq!(hardware.projection[&together], Projection::Duplicate);
 
         let json = serde_json::to_value(&hardware).expect("hardware is JSON");
         let mut from_model: Vec<&String> = json.as_object().expect("a table").keys().collect();
@@ -573,6 +617,26 @@ mod mistakes {
             (
                 "[night-light]\nfrom = \"25:00\"\n",
                 "doma.toml:5: \"from\" in [night-light] has to be a time such as \"20:00\", not \"25:00\"",
+            ),
+            (
+                "[away]\npicture = 0\n",
+                "doma.toml:5: \"picture\" in [away] has to be between 1 and 1440 minutes, or \"never\", not 0",
+            ),
+            (
+                "[mouse]\nspeed = 11\n",
+                "doma.toml:5: \"speed\" in [mouse] has to be between -10 and 10, not 11",
+            ),
+            (
+                "[power]\nlow-battery = 51\n",
+                "doma.toml:5: \"low-battery\" in [power] has to be between 1 and 50 percent, or \"never\", not 51",
+            ),
+            (
+                "[power]\nnearly-empty = \"soon\"\n",
+                "doma.toml:5: \"nearly-empty\" in [power] has to be a number of percent, or \"never\", not \"soon\"",
+            ),
+            (
+                "[away-on-battery]\nsleep = \"soon\"\n",
+                "doma.toml:5: \"sleep\" in [away-on-battery] has to be a number of minutes, or \"never\", not \"soon\"",
             ),
             (
                 "[night-light]\nwarmth = 3400.5\n",
@@ -1028,7 +1092,7 @@ mod imports {
         assert_eq!(
             folder.problems(),
             "a.toml:2: \"name\" can only be in doma.toml\n\
-             a.toml:3: \"build\" can only be in doma.toml, because all your computers use the same versions"
+             a.toml:3: \"build\" can only be in doma.toml, because a setup has only one set of versions"
         );
         folder.write("a.toml", "schema = 2\n");
         assert_eq!(
@@ -1502,6 +1566,7 @@ mod several_computers {
         let does = [
             ("open = \"files\"", Some("explorer"), None),
             ("open = \"tray\"", Some("changes"), None),
+            ("open = \"share\"", Some("changes"), None),
             ("do = \"hide-window\"", None, Some("minimize-window")),
             ("do = \"zoom-window\"", None, Some("maximize-window")),
             ("do = \"workspace-1\"", None, Some("nothing")),
@@ -1571,7 +1636,6 @@ mod several_computers {
         assert_eq!(common.software.apps, ["foot"]);
         let profile = folder.load();
         assert!(profile.file_entries(None).is_ok());
-        assert!(profile.to_single_file(None).is_ok());
         let merged = profile.merged(None, Schema::current());
         let merged = merged.unwrap_or_else(|p| panic!("{p}"));
         assert_eq!(merged["account"]["full-name"], "Amber");
@@ -1883,227 +1947,6 @@ mod several_computers {
     }
 }
 
-mod sharing {
-    use super::*;
-
-    fn personal() -> Folder {
-        Folder::new(&[
-            (
-                "doma.toml",
-                "# Until the job at Contoso ends\nimports = [\"more.toml\"]\nschema = 1\nname = \"Amber's \\\"studio\\\"\"\nbuild = \"1.0\"\n\
-                 [appearance]\nwallpaper = { file = \"family.jpg\" }\n\
-                 [account]\nname = \"amber\"\n[git]\nprivate = \"git@example.org:amber/doma.git\"\n\
-                 [system]\ntime-zone = \"Europe/Berlin\"\nkernel = \"latest\"\n\
-                 [keep]\nfolders = [\"~/Documents\", \"~/secret-client\", \"~/.mozilla\", \"~/Projects/.config\", \"~/open\"]\n\
-                 [files]\n\"~/diary.txt\" = { include = true }\n\"~/open\" = { include = true }\n\
-                 [storage]\nversions-days = 30\n[[wifi]]\nname = \"Amber's home\"\npassword = \"home\"\n\
-                 [network]\ncertificates = [\"company.pem\"]\nopen-ports = [22]\n[changes]\nautomatic = true\n",
-            ),
-            (
-                "more.toml",
-                "[software]\napps = [\"firefox\"]\n[services]\nprinting = false\ntailscale = true\n[[shortcut]]\nkeys = \"super+b\"\nrun = \"notify-send \\\"hi\\\"\"\n",
-            ),
-            (
-                "hosts/thinkpad/doma.toml",
-                "# hosts/thinkpad\n[software]\napps = [\"foot\"]\n[nix]\ncaches = [{ url = \"https://cache.example.org\", key = \"cache.example.org-1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\" }]\n[[startup]]\nopen = \"foot\"\n",
-            ),
-            (
-                "hosts/desktop/doma.toml",
-                "[software]\napps = [\"blender\"]\n",
-            ),
-            ("family.jpg", ""),
-            ("company.pem", ""),
-        ])
-    }
-
-    #[test]
-    fn a_single_file_is_what_somebody_would_write() {
-        let folder = personal();
-        let profile = folder.load();
-        let file = profile
-            .to_single_file(Some("thinkpad"))
-            .unwrap_or_else(|p| panic!("{p}"));
-        assert_eq!(file, include_str!("data/single-file.toml"));
-    }
-
-    #[test]
-    fn nothing_personal_is_in_it() {
-        let folder = personal();
-        let profile = folder.load();
-        for computer in [None, Some("thinkpad"), Some("desktop")] {
-            let file = profile
-                .to_single_file(computer)
-                .unwrap_or_else(|p| panic!("{p}"));
-            for personal in [
-                "Contoso",
-                "amber\"",
-                "example.org:amber",
-                "Berlin",
-                "secret-client",
-                "Projects",
-                "diary",
-                "open\"",
-                "versions",
-                "wifi",
-                "home",
-                "company",
-                "family",
-                "automatic",
-                "thinkpad",
-                "desktop",
-                "#",
-                "imports",
-            ] {
-                assert!(!file.contains(personal), "{personal} is in\n{file}");
-            }
-        }
-    }
-
-    #[test]
-    fn it_is_a_profile_with_the_same_setup() {
-        let folder = personal();
-        let profile = folder.load();
-        for computer in [None, Some("thinkpad"), Some("desktop")] {
-            let file = profile
-                .to_single_file(computer)
-                .unwrap_or_else(|p| panic!("{p}"));
-            let copy = Folder::new(&[("doma.toml", &file)]).setup(None);
-            let mut original = folder.setup(computer);
-            original.appearance.wallpaper = None;
-            original.network.certificates.clear();
-            original.files.clear();
-            original.wifi.clear();
-            original.keep.folders = vec!["~/.mozilla".into(), "~/Documents".into()];
-            original.account = None;
-            original.git = Git::default();
-            original.storage = Retention::default();
-            original.changes = Changes::default();
-            original.system = System {
-                kernel: Kernel::Latest,
-                ..System::default()
-            };
-            assert_eq!(copy, original);
-        }
-    }
-
-    #[test]
-    fn a_password_in_an_address_stays_behind() {
-        let key = "cache.example.org-1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
-        let folder = Folder::new(&[(
-            "doma.toml",
-            &format!(
-                "{TOP}[network]\nproxy = \"http://amber:hunter2@proxy.example.org\"\n[[nix.caches]]\nurl = \"https://amber:hunter2@a.example\"\nkey = \"{key}\"\n[[nix.caches]]\nurl = \"https://b.example/@x\"\nkey = \"{key}\"\n"
-            ),
-        )]);
-        let file = folder
-            .load()
-            .to_single_file(None)
-            .unwrap_or_else(|p| panic!("{p}"));
-        assert!(!file.contains("hunter2"), "{file}");
-        assert!(file.contains("https://b.example/@x"), "{file}");
-    }
-
-    /// What a profile with this at the top looks like in a single file.
-    fn single_file(toml: &str) -> String {
-        Folder::new(&[("doma.toml", toml)])
-            .load()
-            .to_single_file(None)
-            .unwrap_or_else(|p| panic!("{p}"))
-    }
-
-    #[test]
-    fn a_token_in_the_address_of_the_build_stays_behind() {
-        for (build, shared) in [
-            (
-                "https://amber:ghp_token@github.com/amber/doma#main",
-                "https://github.com/amber/doma#main",
-            ),
-            // The token alone is a usual way to write it, too.
-            (
-                "https://ghp_token@github.com/amber/doma",
-                "https://github.com/amber/doma",
-            ),
-            (
-                "https://amber:ghp/token@github.com/amber/doma",
-                "https://github.com/amber/doma",
-            ),
-            (
-                "ssh://git:ghp_token@example.org/amber/doma",
-                "ssh://git@example.org/amber/doma",
-            ),
-            // Nothing in these opens a door.
-            (
-                "ssh://git@example.org/amber/doma#main",
-                "ssh://git@example.org/amber/doma#main",
-            ),
-            (
-                "https://example.org:8443/@amber/doma#a@b",
-                "https://example.org:8443/@amber/doma#a@b",
-            ),
-            (
-                "https://[2001:db8::1]/@amber/doma",
-                "https://[2001:db8::1]/@amber/doma",
-            ),
-            ("1.0", "1.0"),
-        ] {
-            let file = single_file(&format!("schema = 1\nbuild = \"{build}\"\n"));
-            assert!(!file.contains("token"), "{file}");
-            assert!(
-                file.contains(&format!("build = \"{shared}\"\n")),
-                "{shared} isn't in\n{file}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_password_with_a_slash_stays_behind_too() {
-        let key = "cache.example.org-1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
-        for password in ["pa/ss", "pa?ss", "pa#ss", "12/ss"] {
-            let file = single_file(&format!(
-                "{TOP}[network]\nproxy = \"http://amber:{password}@proxy.example:8080\"\n"
-            ));
-            assert!(!file.contains("proxy"), "{file}");
-        }
-        let file = single_file(&format!(
-            "{TOP}[[nix.caches]]\nurl = \"https://amber:pa/ss@a.example\"\nkey = \"{key}\"\n"
-        ));
-        assert!(!file.contains("amber"), "{file}");
-    }
-
-    /// Whoever hands over a setup in another form starts from the same data.
-    #[test]
-    fn passwords_can_be_left_out_of_any_setup() {
-        let key = "cache.example.org-1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
-        let folder = Folder::new(&[(
-            "doma.toml",
-            &format!(
-                "schema = 1\nbuild = \"https://amber:hunter2@example.org/doma\"\n[network]\nproxy = \"http://amber:hunter2@proxy.example\"\n\
-                 [[nix.caches]]\nurl = \"https://amber:hunter2@a.example\"\nkey = \"{key}\"\n[[nix.caches]]\nurl = \"https://b.example\"\nkey = \"{key}\"\n"
-            ),
-        )]);
-        let merged = folder.load().merged(None, Schema::current());
-        let mut merged = merged.unwrap_or_else(|p| panic!("{p}"));
-        leave_out_passwords(&mut merged);
-        assert!(!merged.to_string().contains("hunter2"), "{merged}");
-        assert_eq!(merged["build"], "https://example.org/doma");
-        assert_eq!(merged["nix"]["caches"][0]["url"], "https://b.example");
-        let setup: Setup = serde_json::from_value(merged).expect("still a setup");
-        assert_eq!(setup.network.proxy, None);
-    }
-
-    #[test]
-    fn odd_texts_survive() {
-        let toml = "schema = 1\nname = 'a \"b\" \\ c'\n[[shortcut]]\nkeys = \"F5\"\nrun = \"\"\"\necho 'a' \"b\" \\\\\n\techo c\"\"\"\n";
-        let folder = Folder::new(&[("doma.toml", toml)]);
-        let file = folder
-            .load()
-            .to_single_file(None)
-            .unwrap_or_else(|p| panic!("{p}"));
-        let copy = Folder::new(&[("doma.toml", &file)]).setup(None);
-        assert_eq!(copy, folder.setup(None));
-    }
-}
-
 mod another_build {
     use super::*;
 
@@ -2365,7 +2208,7 @@ mod anything_at_all {
         ]);
         let mut dice = Dice(0x5eed);
         let mut accepted = 0;
-        for _ in 0..1500 {
+        for _ in 0..3000 {
             let mut text = good.to_owned();
             for _ in 0..=dice.roll(3) {
                 let mut from = dice.roll(text.len() + 1);
@@ -2384,11 +2227,6 @@ mod anything_at_all {
                     accepted += 1;
                     let setup = profile.setup(None);
                     assert!(setup.is_ok(), "{setup:?} for\n{text}");
-                    let file = profile
-                        .to_single_file(None)
-                        .unwrap_or_else(|p| panic!("{p}"));
-                    let copy = Folder::new(&[("doma.toml", &file)]);
-                    assert_eq!(copy.problems(), "", "for\n{file}");
                     profile.assets(None);
                     profile.notices(None);
                 }

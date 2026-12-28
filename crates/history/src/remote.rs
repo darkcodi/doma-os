@@ -335,6 +335,18 @@ impl Repository {
         }
     }
 
+    /// The same for an address that is about to become the one to push to. Doesn't wait long for a host that says nothing,
+    /// and `false` if nobody knows.
+    pub fn is_open_to_strangers(&self, address: &str) -> bool {
+        let cancel = Cancel::new();
+        let stops = cancel.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(PATIENCE);
+            stops.cancel();
+        });
+        matches!(self.strangers_can_read(address, &cancel), Ok(Some(true)))
+    }
+
     /// Files over this many bytes in versions that haven't been pushed yet. Every Git host has its own limits.
     pub fn large_files(&self, over: u64) -> Result<Vec<SharedFile>> {
         const DOING: &str = "look for large files";
@@ -378,6 +390,9 @@ impl Repository {
             .collect())
     }
 }
+
+/// How long somebody waits for a host that may have no web address at all.
+const PATIENCE: std::time::Duration = std::time::Duration::from_secs(15);
 
 /// Where a browser would find the same repository.
 fn web_address(address: &str, parsed: &Address) -> Option<String> {

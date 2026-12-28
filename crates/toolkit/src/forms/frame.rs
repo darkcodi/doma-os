@@ -57,7 +57,7 @@ impl View {
 }
 
 #[derive(Debug, PartialEq)]
-struct Title;
+pub(super) struct Title;
 
 impl Control for Title {
     fn lay(&self, _: &View, look: &Look) -> Lay {

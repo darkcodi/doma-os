@@ -112,7 +112,7 @@ fn the_profile_changes_what_it_names_and_leaves_the_rest() {
         ..Display::default()
     });
     session
-        .call(move |state| state.prefer_displays(displays, vec![]))
+        .call(move |state| state.prefer_displays(displays, vec![], None))
         .unwrap();
     assert_eq!(names(&session), ["HEADLESS-1", "HEADLESS-2"]);
     assert_eq!(
@@ -120,14 +120,14 @@ fn the_profile_changes_what_it_names_and_leaves_the_rest() {
         wide()[0]
     );
     session
-        .call(|state| state.prefer_displays(vec![], vec!["HEADLESS-1".into()]))
+        .call(|state| state.prefer_displays(vec![], vec!["HEADLESS-1".into()], None))
         .unwrap();
     assert_eq!(names(&session), ["HEADLESS-2"]);
-    // A profile can't take the last display away.
+    // A profile can't take the last display away. Then all of them are on, as if nobody had said anything.
     session
-        .call(|state| state.prefer_displays(vec![], vec!["HEADLESS-2".into()]))
+        .call(|state| state.prefer_displays(vec![], vec!["HEADLESS-2".into()], None))
         .unwrap();
-    assert_eq!(names(&session), ["HEADLESS-2"]);
+    assert_eq!(names(&session), ["HEADLESS-1", "HEADLESS-2"]);
 }
 
 #[test]

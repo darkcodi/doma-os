@@ -43,6 +43,10 @@ pub struct Harness<A: App> {
     marked: Option<String>,
     /// How often a window wanted to be seen.
     pub rings: u32,
+    /// How often somebody took hold of a window by the title that it draws itself.
+    pub moves: u32,
+    /// What the session was told for its sounds.
+    pub sounds: Vec<&'static str>,
     /// Files on it, in all their forms.
     files: Option<Carried>,
     /// The same, whatever it is.
@@ -174,6 +178,8 @@ impl<A: App> Harness<A> {
             clipboard: String::new(),
             marked: None,
             rings: 0,
+            moves: 0,
+            sounds: Vec::new(),
             files: None,
             copied: None,
             told_desktop: Vec::new(),
@@ -366,6 +372,8 @@ impl<A: App> Harness<A> {
             }
             Request::OfferMarked(text) => self.marked = Some(text),
             Request::Ring(_) => self.rings += 1,
+            Request::MoveWindow(_) => self.moves += 1,
+            Request::Sound(event) => self.sounds.push(event),
             Request::PasteMarked => {
                 let text = self.marked.clone();
                 self.host.pasted_marked(text.as_deref());
@@ -702,6 +710,10 @@ impl<A: App> Harness<A> {
     /// Holds these keys from now on, whatever else is done.
     pub fn hold(&mut self, mods: Mods) {
         self.host.mods = mods;
+        if let Some(id) = self.active {
+            self.host.holds(id, mods);
+            self.settle();
+        }
     }
 
     /// Presses a button where the pointer is.
@@ -733,6 +745,11 @@ impl<A: App> Harness<A> {
     #[track_caller]
     pub fn click(&mut self, id: &str) {
         self.click_with(id, MouseButton::Left, Mods::NONE);
+    }
+
+    /// The owner has chosen other clicks in Mouse Properties.
+    pub fn set_clicks(&mut self, clicks: doma_desktop::Clicks) {
+        self.host.clicks = clicks;
     }
 
     #[track_caller]

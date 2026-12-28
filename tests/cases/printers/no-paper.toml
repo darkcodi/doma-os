@@ -1,0 +1,84 @@
+# docs/DESIGN.md, "Printers": the sign is there only while something prints or fails, and a balloon says what is wrong.
+schema = 1
+title = "A printer without paper says so, and goes on by itself"
+fixture = "studio"
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "tray.volume" }
+timeout-ms = 20000
+
+[[step]]
+do = "run"
+command = ["bash", "-c", "doma-fake cups quiet"]
+
+# The taskbar looks for a print service when it starts, and after an activation.
+[[step]]
+do = "run"
+command = [
+  "bash",
+  "-c",
+  "until doma-fake cups-wish well canon; do :; done; busctl --user call os.doma.Session /os/doma/Session os.doma.Session1 Restart s taskbar",
+]
+
+[[step]]
+do = "run"
+command = ["printers"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { window = "printers", id = "printers.printer.HP_LaserJet_Pro_M404" }
+timeout-ms = 20000
+
+[[step]]
+do = "check"
+target = { window = "taskbar", id = "tray.printer" }
+until = { gone = true }
+
+[[step]]
+do = "run"
+command = ["bash", "-c", "doma-fake cups-wish print canon 3 Boarding pass && doma-fake cups-wish empty canon"]
+
+[[step]]
+do = "wait"
+target = { window = "printers", id = "printers.state" }
+until = { name = "1 needs you" }
+timeout-ms = 20000
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "tray.printer" }
+until = { value = "has no paper" }
+timeout-ms = 20000
+
+[[step]]
+do = "wait"
+target = { window = "notifications.1", id = "notifications.item.1" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "notifications.1", id = "notifications.item.1" }
+
+[[step]]
+do = "wait"
+target = { id = "queue.state" }
+until = { name = "Has no paper" }
+timeout-ms = 20000
+
+[[step]]
+do = "run"
+command = ["bash", "-c", "doma-fake cups-wish well canon && doma-fake cups-wish done canon"]
+
+[[step]]
+do = "wait"
+target = { id = "queue.count" }
+until = { name = "Nothing waits" }
+timeout-ms = 20000
+
+[[expect]]
+do = "wait"
+target = { window = "taskbar", id = "tray.printer" }
+until = { gone = true }
+timeout-ms = 20000

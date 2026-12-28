@@ -11,7 +11,7 @@ use crate::tree::{Entry, Kind, Name, Store, Tree, differing};
 use doma_bus::types::Uncommitted;
 use doma_profile::Setup;
 use doma_profile::{
-    Activation, Difference, Setups, activation_of, app_title, differences_everywhere,
+    Activation, Difference, PICTURE_KEY, Setups, activation_of, app_title, differences_everywhere,
 };
 use serde_json::Value as Json;
 use sha2::{Digest, Sha256};
@@ -148,7 +148,13 @@ impl<'t> Changes<'t> {
         let said = setups.map(|(old, new)| differences_everywhere(old, new, &app_title));
         let said = said.unwrap_or_default();
         for ((pieces, id), files) in settings.drain(..).zip(with) {
-            let difference = self.words(&pieces, &said, setups);
+            let mut difference = self.words(&pieces, &said, setups);
+            // A photo stands in front of a drawing that was chosen before, or since.
+            if let Some(photo) = files.iter().find(|file| layers::is_photo(file))
+                && self.new.contains_key(photo)
+            {
+                difference.text = self.photo(photo, setups);
+            }
             let mut all: BTreeSet<Piece> = files.into_iter().map(Piece::File).collect();
             all.extend(pieces.into_iter().map(|(l, a)| Piece::Setting(l, a)));
             found.push(Change {
@@ -212,9 +218,9 @@ impl<'t> Changes<'t> {
                 let own: Vec<&Name> = files.iter().filter(|f| f.is_in(&folder)).copied().collect();
                 files.retain(|file| !file.is_in(&folder));
                 let what = if after.contains(name) {
-                    "added to your computers"
+                    "is new in your setup"
                 } else {
-                    "removed from your computers"
+                    "isn't in your setup any more"
                 };
                 Change {
                     id: id(&["computer", name]),
@@ -303,6 +309,10 @@ impl<'t> Changes<'t> {
                 let password = value.get("password").and_then(Json::as_str);
                 password.is_some_and(|p| file.as_str() == Some(&format!("{folder}secrets/{p}.age")))
             }),
+            // A photo is a picture that no setting names.
+            (PICTURE_KEY, _) if layers::is_photo(file) => {
+                file.as_str() == Some(&doma_profile::photo_place(layer.computer()))
+            }
             _ => places
                 .iter()
                 .flatten()
@@ -424,6 +434,8 @@ impl<'t> Changes<'t> {
                 );
                 let key = format!("secrets.{name}");
                 difference(key, format!("{what} {how}{on}"), Activation::Rebuild)
+            } else if layers::is_photo(file) {
+                difference(PICTURE_KEY, self.photo(file, setups), Activation::Live)
             } else {
                 difference(
                     format!("file.{shown}"),
@@ -442,14 +454,23 @@ impl<'t> Changes<'t> {
             found.push(Change {
                 id: id(&["keys"]),
                 pieces: keys,
-                difference: difference(
-                    "secrets",
-                    "Which computers can read your secrets",
-                    Activation::Rebuild,
-                ),
+                difference: difference("secrets", "Who can read your secrets", Activation::Rebuild),
             });
         }
         found
+    }
+
+    /// What happened to a photo, in the words of the setting beside it.
+    fn photo(&self, file: &Name, setups: Option<(&Setups, &Setups)>) -> String {
+        let several = setups.is_some_and(|(_, new)| new.computers.len() > 1);
+        let on = layers::computer_of(file).filter(|_| several);
+        let on = on.map(|name| format!(" on {name}")).unwrap_or_default();
+        let what = match (self.old.contains_key(file), self.new.contains_key(file)) {
+            (true, true) => "another photo of your own",
+            (true, false) => "no photo of your own any more",
+            _ => "a photo of your own",
+        };
+        format!("Your picture{on}: {what}")
     }
 
     /// The network whose password is in this file.

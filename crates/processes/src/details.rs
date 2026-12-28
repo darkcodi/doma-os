@@ -76,7 +76,9 @@ pub fn files(proc: &Path, pid: i32) -> Option<Vec<String>> {
 /// The group of processes that it is in, as a path below `/sys/fs/cgroup`.
 pub fn group(proc: &Path, pid: i32) -> Option<String> {
     let text = fs::read_to_string(proc.join(format!("{pid}/cgroup"))).ok()?;
-    text.lines()
-        .find_map(|line| line.strip_prefix("0::"))
-        .map(str::to_owned)
+    group_in(&text).map(str::to_owned)
+}
+
+pub(crate) fn group_in(text: &str) -> Option<&str> {
+    text.lines().find_map(|line| line.strip_prefix("0::"))
 }

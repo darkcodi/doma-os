@@ -5,8 +5,7 @@ use crate::page::{AnyPage, Cx, Page, Sender, Wish, Work};
 use crate::service::{Answer, Fault, News, Service};
 use crate::words::Clock;
 use doma_bus::types::{
-    Access, Applied, Asking, Cleared, Computer, GitKey, GitState, Pushed, Repository, Secrets,
-    Status, Version,
+    Access, Applied, Cleared, GitKey, GitState, Pushed, Repository, Secrets, Status, Version,
 };
 use doma_profile::{Activation, Change, Computers, Profile, Setup};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -52,7 +51,6 @@ folders = [
 
 [git]
 private = "git@codeberg.org:studio/doma-profile.git"
-public = "git@codeberg.org:studio/my-desktop.git"
 
 [[shortcut]]
 keys = "Super+E"
@@ -68,8 +66,6 @@ pub struct World {
     pub profile: Profile,
     pub here: String,
     pub status: Status,
-    pub computers: Vec<Computer>,
-    pub asking: Vec<Asking>,
     pub access: Access,
     pub secrets: Secrets,
     pub git: GitState,
@@ -99,7 +95,7 @@ impl Default for Fake {
 impl Fake {
     /// Two computers. This one is the desktop.
     pub fn new() -> Fake {
-        Fake::with(PROFILE, &["desktop", "thinkpad"])
+        Fake::with(PROFILE, &["desktop"])
     }
 
     pub fn with(profile: &str, computers: &[&str]) -> Fake {
@@ -124,31 +120,7 @@ impl Fake {
                 computers: computers.iter().map(|c| c.to_string()).collect(),
                 ..Status::default()
             },
-            computers: computers
-                .iter()
-                .map(|name| Computer {
-                    name: name.to_string(),
-                    this: **name == *here,
-                    laptop: *name == "thinkpad",
-                    about: if *name == "thinkpad" {
-                        "Laptop"
-                    } else {
-                        "Studio tower"
-                    }
-                    .into(),
-                    seen: Some("2026-12-23T22:31:00+01:00".into()),
-                    different: vec![
-                        if *name == "thinkpad" {
-                            "One display, at 125%"
-                        } else {
-                            "Two displays, 1 left of 2"
-                        }
-                        .into(),
-                    ],
-                })
-                .collect(),
             here,
-            asking: Vec::new(),
             access: Access::Allowed,
             secrets: Secrets::default(),
             git: GitState {
@@ -156,7 +128,6 @@ impl Fake {
                     time: "2026-12-24T09:14:00+01:00".into(),
                     message: "Warmer evenings".into(),
                 }),
-                shared: Some("2026-12-02T18:00:00+01:00".into()),
                 key: Some(GitKey {
                     public: PUBLIC_KEY.into(),
                     path: "~/.ssh/doma_ed25519".into(),
@@ -309,10 +280,6 @@ impl Service for Fake {
         self.call("status", "", |world| Ok(world.status.clone()))
     }
 
-    fn own(&self) -> Answer<Vec<String>> {
-        self.call("own", "", |world| Ok(own(world)))
-    }
-
     fn apply(&self, changes: Vec<Change>) -> Answer<Applied> {
         let with = serde_json::to_string(&changes).unwrap_or_default();
         let fake = self.clone();
@@ -323,22 +290,18 @@ impl Service for Fake {
                 activation: Activation::Immediate,
                 files: Vec::new(),
             };
-            let mut own = in_own_file(world);
-            for change in &changes {
-                let change = for_this_computer(change, &mut own, &world.here);
-                let change = copied(&change, next.root());
+            // Read before anything moves.
+            let photos: Vec<_> = changes.iter().map(photo_of).collect();
+            for (change, bytes) in changes.iter().zip(photos) {
+                if photo(change, bytes, next.root()) {
+                    applied.changed = true;
+                    continue;
+                }
+                let change = copied(change, next.root());
                 let edited = next.apply(&change).map_err(said)?;
                 applied.changed |= edited.changed;
                 applied.activation = applied.activation.max(edited.activation);
                 applied.files.extend(edited.files);
-                match &change {
-                    Change::RenameComputer { from, to } => rename(world, from, to),
-                    Change::RemoveComputer { computer } => {
-                        world.computers.retain(|c| c.name != *computer);
-                        world.status.computers.retain(|c| c != computer);
-                    }
-                    _ => {}
-                }
             }
             next.save().map_err(said)?;
             world.profile = next;
@@ -362,41 +325,12 @@ impl Service for Fake {
         })
     }
 
-    fn computers(&self) -> Answer<Vec<Computer>> {
-        self.call("computers", "", |world| Ok(world.computers.clone()))
-    }
-
-    fn asking(&self) -> Answer<Vec<Asking>> {
-        self.call("asking", "", |world| Ok(world.asking.clone()))
-    }
-
-    fn allow(&self, computer: String, code: String) -> Answer<()> {
-        self.call("allow", format!("{computer} {code}"), move |world| {
-            world.asking.retain(|a| a.computer != computer);
-            Ok(())
-        })
-    }
-
-    fn decline(&self, computer: String, code: String) -> Answer<()> {
-        self.call("decline", format!("{computer} {code}"), move |world| {
-            world.asking.retain(|a| a.computer != computer);
-            Ok(())
-        })
-    }
-
     fn access(&self) -> Answer<Access> {
         self.call("access", "", |world| Ok(world.access.clone()))
     }
 
     fn secrets(&self) -> Answer<Secrets> {
         self.call("secrets", "", |world| Ok(world.secrets.clone()))
-    }
-
-    fn secrets_replaced(&self, computer: String) -> Answer<()> {
-        self.call("secrets_replaced", computer.clone(), move |world| {
-            world.secrets.exposed.retain(|one| one.computer != computer);
-            Ok(())
-        })
     }
 
     fn set_recovery_key(&self, words: Zeroizing<String>) -> Answer<()> {
@@ -462,95 +396,77 @@ impl Service for Fake {
         self.call("open", format!("{app} {}", files.join(" ")), |_| Ok(()))
     }
 
+    fn hear(&self, event: String, sound: String) -> Answer<()> {
+        self.call("hear", format!("{event} {sound}"), |_| Ok(()))
+    }
+
+    fn preview_screen_saver(&self) -> Answer<()> {
+        self.call("preview_screen_saver", "", |_| Ok(()))
+    }
+
+    fn lock(&self) -> Answer<()> {
+        self.call("lock", "", |_| Ok(()))
+    }
+
     fn watch(&self, tell: Sender<News>) -> Pin<Box<dyn Future<Output = ()> + Send>> {
         self.world().tell.push(tell);
         Box::pin(std::future::pending())
     }
 }
 
-/// The settings in which this computer differs, as the profile service names them.
-fn own(world: &World) -> Vec<String> {
-    let mut own = in_own_file(world);
-    let left_out = world.profile.left_out(&world.here);
-    own.extend(left_out.iter().map(|keys| format!("shortcut.{keys}")));
-    own
+fn photo_of(change: &Change) -> Option<Vec<u8>> {
+    let Change::Set { key, value, .. } = change else {
+        return None;
+    };
+    let file = value.as_str().filter(|file| file.starts_with('/'))?;
+    let bytes = || std::fs::read(file).expect("a photo");
+    (key == doma_profile::PICTURE_KEY).then(bytes)
 }
 
-fn in_own_file(world: &World) -> Vec<String> {
-    let file = world
-        .profile
-        .root()
-        .join(format!("hosts/{}/doma.toml", world.here));
-    let text = std::fs::read_to_string(file).unwrap_or_default();
-    let table: toml::Table = text.parse().unwrap_or_default();
-    let mut own = Vec::new();
-    for (section, value) in table {
-        match value {
-            toml::Value::Table(settings) => {
-                own.extend(settings.keys().map(|key| format!("{section}.{key}")))
+/// A photo of the owner is a file, and any other change of the picture takes it away. Returns whether that was all.
+fn photo(change: &Change, photo: Option<Vec<u8>>, root: &std::path::Path) -> bool {
+    let computers = match change {
+        Change::Set { key, computers, .. } | Change::Unset { key, computers }
+            if key == doma_profile::PICTURE_KEY =>
+        {
+            computers
+        }
+        _ => return false,
+    };
+    let place = |name| root.join(doma_profile::photo_place(name));
+    let places = match computers {
+        Computers::All => vec![place(None)],
+        Computers::Only(names) => names.iter().map(|name| place(Some(name))).collect(),
+    };
+    for place in places {
+        match &photo {
+            Some(bytes) => {
+                assert_eq!(doma_profile::check_photo(bytes), Ok(()));
+                std::fs::create_dir_all(place.parent().unwrap()).unwrap();
+                std::fs::write(place, bytes).unwrap();
             }
-            toml::Value::Array(items) => own.extend(items.iter().filter_map(|item| {
-                let keys = item.get("keys")?.as_str()?;
-                Some(format!("{section}.{keys}"))
-            })),
-            _ => {}
+            None => drop(std::fs::remove_file(place)),
         }
     }
-    own
+    photo.is_some()
 }
 
-/// The rule of the profile service: what this computer has for itself is changed there, also by a change for all.
-fn for_this_computer(change: &Change, own: &mut Vec<String>, here: &str) -> Change {
-    let mut change = change.clone();
-    let (key, computers, removes) = match &mut change {
-        Change::Set { key, computers, .. } => (key.clone(), computers, false),
-        Change::Unset { key, computers } => (key.clone(), computers, true),
-        Change::SetShortcut {
-            shortcut,
-            computers,
-        } => (format!("shortcut.{}", shortcut.keys), computers, false),
-        Change::RemoveShortcut { keys, computers } => (format!("shortcut.{keys}"), computers, true),
-        _ => return change,
-    };
-    if own.contains(&key) && *computers == Computers::All {
-        *computers = Computers::Only(vec![here.to_owned()]);
-    }
-    if removes {
-        own.retain(|own| *own != key);
-    }
-    change
-}
-
-/// A picture from elsewhere is copied into the profile first.
+/// A picture or a sound from elsewhere is copied into the profile first.
 fn copied(change: &Change, root: &std::path::Path) -> Change {
     let mut change = change.clone();
     if let Change::Set { key, value, .. } = &mut change
-        && key == "appearance.wallpaper"
-        && let Some(file) = value.get("file").and_then(|f| f.as_str())
-        && file.starts_with('/')
+        && (key == "appearance.wallpaper" || key.starts_with("sounds."))
     {
-        let name = file.rsplit('/').next().unwrap_or_default().to_owned();
-        let _ = std::fs::copy(file, root.join("assets").join(&name));
-        value["file"] = format!("assets/{name}").into();
+        let place = if value.is_string() { "" } else { "/file" };
+        if let Some(value) = value.pointer_mut(place)
+            && let Some(file) = value.as_str().filter(|file| file.starts_with('/'))
+        {
+            let name = file.rsplit('/').next().unwrap_or_default().to_owned();
+            let _ = std::fs::copy(file, root.join("assets").join(&name));
+            *value = format!("assets/{name}").into();
+        }
     }
     change
-}
-
-fn rename(world: &mut World, from: &str, to: &str) {
-    for computer in &mut world.computers {
-        if computer.name == from {
-            computer.name = to.into();
-        }
-    }
-    for name in &mut world.status.computers {
-        if name == from {
-            *name = to.into();
-        }
-    }
-    if world.here == from {
-        world.here = to.into();
-        world.status.computer = Some(to.into());
-    }
 }
 
 struct Flag(AtomicBool);

@@ -10,9 +10,10 @@ use std::{
     process::{Command, Stdio},
 };
 
+use doma_printing::window;
 use serde_json::{Value, json};
 
-use crate::files::Form;
+use crate::{files::Form, image::Flat};
 
 /// Where a picture comes from or goes to.
 #[derive(Debug, Clone, PartialEq)]
@@ -36,6 +37,27 @@ pub trait Outside: Send + Sync + 'static {
     ) -> Result<Chosen, String>;
     /// Has the desktop ask before the computer shuts down, for this reason, as long as what comes back is kept.
     fn hold(&self, why: String) -> Holding;
+    /// Where pictures are kept that nobody has saved yet.
+    fn drafts(&self) -> PathBuf;
+    /// Shows the print window with this picture, and waits until it is gone. `handle` is the window that asks.
+    fn print(&self, title: String, picture: Flat, handle: String) -> Result<(), String> {
+        let what = window::Content::Pixels {
+            width: picture.width as u32,
+            height: picture.height as u32,
+        };
+        let ask = window::Ask {
+            app: "paint".into(),
+            window: handle,
+            title,
+            what,
+        };
+        let pixels = picture.pixels.iter().map(|pixel| {
+            let by = |part: u8| ((u32::from(part) * u32::from(pixel[3]) + 127) / 255) as u8;
+            [by(pixel[0]), by(pixel[1]), by(pixel[2]), pixel[3]]
+        });
+        let pixels: Vec<[u8; 4]> = pixels.collect();
+        window::show(&ask, [pixels.as_flattened()])
+    }
 }
 
 /// Keeps the computer from shutting down without a question.
@@ -87,6 +109,14 @@ impl Outside for Desk {
             };
             asked.await.map_err(|error: zbus::Error| error.to_string())
         })
+    }
+
+    fn drafts(&self) -> PathBuf {
+        let state = std::env::var_os("DOMA_STATE").filter(|folder| !folder.is_empty());
+        let own = state
+            .map(PathBuf::from)
+            .or_else(|| Some(std::env::home_dir()?.join(".local/state/doma")));
+        own.unwrap_or_else(std::env::temp_dir).join("paint")
     }
 }
 

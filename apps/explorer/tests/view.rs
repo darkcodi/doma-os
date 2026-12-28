@@ -8,7 +8,7 @@ use common::Service;
 use doma_explorer::disk::drives::Drive;
 use doma_explorer::disk::transfer::Progress;
 use doma_explorer::home::Home;
-use doma_explorer::model::{Ask, Device, Moving, News, Sent};
+use doma_explorer::model::{Ask, Device, Fullness, Moving, News, Sent};
 use doma_explorer::outside::{Hands, Work};
 use doma_explorer::view::{APP, ExplorerApp, Msg, World};
 use doma_toolkit::*;
@@ -825,12 +825,18 @@ fn search_finds_what_only_the_menu_of_a_folder_has() {
 }
 
 #[test]
+fn before_keys_go_into_the_repository_there_is_a_question() {
+    let mut s = screen("keys", &[("id_ed25519", 411, "24 10:00")], &["~"], |_| {});
+    s.menu("explorer.item.id_ed25519", "explorer.include-in-repo");
+    s.look("include");
+    s.click("include.confirm");
+    assert_eq!(s.service().rule("~/id_ed25519"), Some((true, true)));
+}
+
+#[test]
 fn questions_look_like_the_mock() {
     let mut s = home("questions");
     s.menu("explorer.item.shopping.txt", "explorer.include-in-repo");
-    s.look("include");
-    s.click("include.computer.thinkpad");
-    s.click("include.confirm");
     assert_eq!(s.service().rule("~/shopping.txt"), Some((true, false)));
     s.menu("explorer.item.shopping.txt", "explorer.move-to-trash");
     s.menu("explorer.item.Builds", "explorer.move-to-trash");
@@ -838,10 +844,14 @@ fn questions_look_like_the_mock() {
     s.look("trash");
     s.click("trash.empty");
     s.look("empty-trash");
+    assert_eq!(s.app.sounds, ["question"]);
     s.press("Escape");
     s.click("trash.item.0");
     s.click("trash.put-back");
     assert!(s.home.join("Builds").exists());
+    s.click("trash.empty");
+    s.click("alert.erase");
+    assert_eq!(s.app.sounds, ["question", "question", "trash"]);
 }
 
 #[test]
@@ -911,6 +921,7 @@ fn drives_and_the_trash_have_a_sheet_too() {
         mounted: Some(s.home.join("Pictures")),
         locked: false,
         icon: "usb",
+        ..Drive::default()
     }]));
     s.app.click("explorer.up");
     s.menu("explorer.item.Photos", "explorer.properties");
@@ -918,9 +929,158 @@ fn drives_and_the_trash_have_a_sheet_too() {
         .wait_until("somebody has looked", |app| app.has("properties.full"));
     s.look("drive");
     s.click("properties.cancel");
-    s.menu("explorer.item.Trash", "explorer.properties");
+    // Home and the Trash aren't among the disks, but beside My Computer in the tree.
+    assert!(!s.app.has("explorer.item.Trash") && !s.app.has("explorer.item.Home"));
+    s.click("explorer.folders");
+    s.menu("explorer.tree.:trash", "explorer.properties");
     assert!(s.app.node("properties.empty").disabled);
     s.look("trash");
+}
+
+/// A computer with one disk, a stick that is open, and one that is locked. The numbers are made up.
+fn computer(name: &'static str) -> Screen {
+    let mut s = home(name);
+    let stick = |id: &str, label: &str, mounted: Option<PathBuf>| Drive {
+        id: id.into(),
+        label: label.into(),
+        size: 32_000_000_000,
+        locked: mounted.is_none(),
+        mounted,
+        icon: "usb",
+        maker: "SanDisk Ultra".into(),
+        ..Drive::default()
+    };
+    s.hears(News::Drives(vec![
+        stick("sdb1", "TRAVEL", Some(s.home.join("Pictures"))),
+        stick("sdc1", "", None),
+    ]));
+    s.click("explorer.up");
+    let local = Drive::local("Samsung MZNLN512".into(), "sda".into());
+    s.hears(News::LocalDisk(Some(local)));
+    numbers(&mut s);
+    s
+}
+
+/// Windows beside Doma, and other disks that are built in.
+#[test]
+fn other_disks_of_the_computer_are_there_too() {
+    let mut s = home("disks");
+    let part = |id: &str, whole: &str, label: &str, size: u64, mounted: Option<&str>| Drive {
+        id: id.into(),
+        label: label.into(),
+        size: size * 1_000_000_000,
+        mounted: mounted.map(|name| s.home.join(name)),
+        icon: "storage",
+        maker: "Crucial CT1000P3".into(),
+        whole: whole.into(),
+        ..Drive::default()
+    };
+    let drives = vec![
+        Drive {
+            windows: true,
+            ..part("sda3", "sda", "", 300, None)
+        },
+        part("sda4", "sda", "Games", 699, Some("Music")),
+        part("sdb1", "sdb", "Archive", 3000, Some("Videos")),
+        Drive {
+            locked: true,
+            ..part("sdc1", "sdc", "", 1000, None)
+        },
+        Drive {
+            icon: "sd-card",
+            maker: String::new(),
+            ..part("sdd1", "sdd", "EOS_DIGITAL", 64, Some("Pictures"))
+        },
+    ];
+    let numbers = [
+        ("Music", 699, 265),
+        ("Videos", 3000, 152),
+        ("Pictures", 64, 21),
+    ];
+    let numbers = numbers.map(|(name, all, free)| (s.home.join(name), all, free));
+    s.hears(News::Drives(drives));
+    s.click("explorer.up");
+    let local = Drive::local("Samsung SSD 990 PRO 1TB".into(), "nvme0n1".into());
+    s.hears(News::LocalDisk(Some(local)));
+    for (place, all, free) in [(PathBuf::from("/"), 999, 612)].into_iter().chain(numbers) {
+        let (all, free) = (all * 1_000_000_000, free * 1_000_000_000);
+        let full = Some(Fullness { all, free });
+        s.hears(News::Full { place, full });
+    }
+    s.click("explorer.item.Windows");
+    for scale in [1.0, 1.5, 2.0] {
+        s.app.set_scale(scale);
+        s.app.wait();
+        s.look(&format!("tiles-{scale}"));
+    }
+    // It can be opened, and not be taken out.
+    s.app.right_click("explorer.item.Games");
+    let menu = s.app.open_menu().into_iter().map(|item| item.text);
+    let menu: Vec<String> = menu.collect();
+    assert_eq!(menu, ["Open", "Open in new window", "", "Properties"]);
+    s.press("Escape");
+    s.app.right_click("explorer.item.EOS_DIGITAL");
+    let menu = s.app.open_menu().into_iter().map(|item| item.text);
+    assert!(menu.collect::<Vec<_>>().contains(&"Eject".to_owned()));
+    s.press("Escape");
+    s.click("explorer.item.Windows");
+    s.click("explorer.views");
+    s.click("explorer.view.details");
+    s.look("details");
+    s.click("explorer.pane.properties");
+    assert_eq!(s.app.node("properties.holds").name, "Windows");
+    assert_eq!(s.app.node("properties.shares").name, "Games");
+    s.look("properties");
+}
+
+fn numbers(s: &mut Screen) {
+    let stick = s.home.join("Pictures");
+    for (place, all, free) in [(PathBuf::from("/"), 511, 392), (stick, 31, 2)] {
+        let (all, free) = (all * 1_000_000_000, free * 1_000_000_000);
+        let full = Some(Fullness { all, free });
+        s.hears(News::Full { place, full });
+    }
+}
+
+#[test]
+fn my_computer_shows_how_full_each_disk_is() {
+    let mut s = computer("computer");
+    for scale in [1.0, 1.5, 2.0] {
+        s.app.set_scale(scale);
+        s.app.wait();
+        s.look(&format!("tiles-{scale}"));
+    }
+    s.app.set_scale(1.0);
+    assert_eq!(s.app.node("explorer.status").name, "3 items");
+    // The whole tile can be clicked, also on its bar, and the arrow keys go to the one beside it.
+    s.app.point_at("explorer.item.Local Disk", 0.6, 0.45);
+    s.app.click("explorer.item.Local Disk");
+    s.app.wait();
+    assert!(s.app.node("explorer.item.Local Disk").selected);
+    assert_eq!(s.app.node("explorer.free").name, "392 GB free");
+    s.look("chosen");
+    s.press("Right");
+    assert!(s.app.node("explorer.item.TRAVEL").selected);
+    assert_eq!(s.app.node("explorer.free").name, "2.0 GB free");
+    s.press("Down");
+    s.press("Home");
+    assert!(s.app.node("explorer.item.Local Disk").selected);
+    s.click("explorer.views");
+    s.click("explorer.view.details");
+    numbers(&mut s);
+    for scale in [1.0, 1.5, 2.0] {
+        s.app.set_scale(scale);
+        s.app.wait();
+        s.look(&format!("details-{scale}"));
+    }
+    s.app.set_scale(1.0);
+    s.click("explorer.pane.properties");
+    s.look("properties");
+    s.click("properties.cancel");
+    s.press("Return");
+    assert_eq!(s.app.windows()[0].title, "Local Disk");
+    assert!(s.app.has("explorer.to.~"), "the pane leads to Home");
+    s.look("opened");
 }
 
 #[test]
@@ -1118,6 +1278,7 @@ fn an_encrypted_drive_asks_for_its_password() {
         mounted: None,
         locked: true,
         icon: "usb",
+        ..Drive::default()
     }]));
     s.click("explorer.up");
     s.app.double_click("explorer.item.Backup");
@@ -1279,6 +1440,25 @@ fn the_desktop_looks_like_the_mock() {
 }
 
 #[test]
+fn one_click_opens_icons_and_folders_if_the_owner_wants_that() {
+    let mut s = desk("desk-one-click", &[("Notes/plan.txt", 20, "24 10:00")]);
+    s.app.set_clicks(doma_toolkit::Clicks {
+        one_click: true,
+        ..Default::default()
+    });
+    s.app.hover("desktop.item.Trash");
+    s.app.pass(std::time::Duration::from_secs(1));
+    assert!(s.app.node("desktop.item.Trash").selected);
+    s.app.click("desktop.item.Home");
+    s.app.wait();
+    let keys: Vec<String> = s.app.windows().iter().map(|w| w.key.clone()).collect();
+    assert_eq!(keys, ["desktop", "~"]);
+    s.app.click("explorer.item.Notes");
+    s.app.wait();
+    assert_eq!(s.app.windows()[1].title, "Notes");
+}
+
+#[test]
 fn the_desktop_is_a_folder_too() {
     let mut s = desk("desk-files", &[("Desktop/thought.txt", 20, "24 10:00")]);
     assert!(!s.app.has("desktop.item.Projects"));
@@ -1334,6 +1514,9 @@ fn the_desktop_is_a_folder_too() {
         unconfirmed: false,
         seconds: None,
         screens: Vec::new(),
+        projection: None,
+        copies: Vec::new(),
+        was: None,
     });
     let keys: Vec<String> = s.app.windows().iter().map(|w| w.key.clone()).collect();
     assert_eq!(keys, ["desktop@A", "desktop@B"]);

@@ -7,11 +7,12 @@ use crate::error::{Failure, Result};
 use crate::jobs::Jobs;
 use crate::layers::{self, Layered};
 use crate::others::{self, Others};
+use crate::photo::Photo;
 use crate::places::Places;
 use doma_bus::types::{Job, Version};
 use doma_history::Repository;
-use doma_profile::{Display, Problems, Profile, Setup, differences};
-use std::collections::BTreeSet;
+use doma_profile::{Display, Problems, Profile, Projection, Setup, differences};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
@@ -51,10 +52,15 @@ pub struct Loaded {
     pub profile: Profile,
     pub setup: Setup,
     pub displays: Vec<Display>,
+    pub projection: BTreeMap<String, Projection>,
     /// Every TOML file as it was on the disk.
     pub files: Vec<Layered>,
     /// This computer's name.
     pub computer: String,
+    /// The photo of whoever sits here. Not in the setup, because an older Doma would refuse that.
+    pub photo: Option<Photo>,
+    /// Some photo is only for this computer.
+    pub own_photo: bool,
 }
 
 /// The profile, as far as anybody could read it.
@@ -157,9 +163,13 @@ impl Loaded {
         let setup = profile.setup(known)?;
         // No hardware settings are fine. The compositor then has a layout of its own.
         let hardware = known.and_then(|name| profile.hardware(name).ok());
+        let hardware = hardware.unwrap_or_default();
         Ok(Loaded {
-            displays: hardware.map(|h| h.displays).unwrap_or_default(),
+            displays: hardware.displays,
+            projection: hardware.projection,
             files: layers::files(&places.profile),
+            photo: Photo::of(places, &profile, known),
+            own_photo: crate::photo::is_own(places, &computer),
             setup,
             computer,
             profile,
@@ -211,6 +221,12 @@ pub fn keys_between(old: &Loaded, new: &Loaded) -> Vec<String> {
         .collect();
     if old.displays != new.displays {
         keys.push("display".into());
+    }
+    if old.photo != new.photo {
+        keys.push(doma_profile::PICTURE_KEY.into());
+    }
+    if old.projection != new.projection {
+        keys.push("projection".into());
     }
     if keys.is_empty() && old.setup != new.setup {
         // Something that has no words of its own, such as the order of what starts at sign-in.

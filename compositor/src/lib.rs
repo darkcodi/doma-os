@@ -95,6 +95,7 @@
 #![allow(rustdoc::private_intra_doc_links)]
 
 pub mod answers;
+pub mod away;
 pub mod backend;
 pub mod clients;
 pub mod cover;
@@ -105,10 +106,12 @@ pub mod displays;
 pub mod frame;
 pub mod input;
 pub mod notice;
+pub mod on_time;
 pub mod options;
 pub mod pace;
 pub mod picture;
 pub mod protocols;
+pub mod rings;
 pub mod run;
 pub mod scene;
 pub mod screen;

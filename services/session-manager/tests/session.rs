@@ -2,6 +2,7 @@
 
 #![cfg(feature = "manager")]
 
+mod power;
 mod stage;
 
 use futures_util::StreamExt;
@@ -100,7 +101,10 @@ async fn signing_in_starts_everything_in_order() {
     assert_eq!(hello.data["line"]["app"], "session");
     assert_eq!(hello.data["line"]["version"], 1);
     let watch = stage.wait("compositor", "watch").await;
-    assert_eq!(watch.data["line"]["what"], json!(["lock", "shortcuts"]));
+    assert_eq!(
+        watch.data["line"]["what"],
+        json!(["lock", "shortcuts", "lid", "full-screen"])
+    );
 
     let parts = stage.parts().await;
     assert_eq!(parts["taskbar"].state, "running");
@@ -367,6 +371,8 @@ async fn nothing_is_locked_without_a_lock_screen() {
     let session = stage.session().await;
     let e = session.lock().await.unwrap_err().to_string();
     assert!(e.contains("no lock screen"), "{e}");
+    let e = session.preview_screen_saver().await.unwrap_err();
+    assert!(e.to_string().contains("Nothing here can show"), "{e}");
     assert!(!session.locked().await.unwrap());
 }
 
@@ -667,6 +673,30 @@ async fn back_and_forth_the_session_manager_is_always_that_of_the_build() {
     );
     assert!(session.build().await.unwrap().ends_with("store/b"));
     assert_eq!(app.talk().await, "a/app-proxy");
+}
+
+#[tokio::test]
+async fn a_build_that_fails_while_its_app_proxy_starts_gives_everything_back() {
+    let mut stage = Stage::new().await;
+    stage.build("a", LATE);
+    stage.setup(json!({}));
+    stage.sign_in("a").await;
+    stage.started("taskbar").await;
+    let mut app = stage.app().await;
+    let session = stage.session().await;
+    // The compositor gives up before the proxy is ready, whatever the computer is busy with.
+    for proxy in ["hang", "crash"] {
+        let bad = stage.build(proxy, &["compositor=fail", &format!("app-proxy={proxy}")]);
+        let soon = ("role = \"proxy\"", "role = \"proxy\"\nready-within = 0.5");
+        stage.describe(proxy, &[soon]);
+        let e = session.replace(bad.to_str().unwrap()).await.unwrap_err();
+        assert!(e.to_string().contains("No display is connected."), "{e}");
+        let says = format!("{proxy}/bin/doma-session-manager takes over");
+        assert!(stage.log().contains(&says), "{}", stage.log());
+        assert_eq!(stage.manager_from(), "a", "{}", stage.log());
+        assert_eq!(app.talk().await, "a/app-proxy", "the same connection");
+        assert_eq!(stage.app().await.talk().await, "a/app-proxy");
+    }
 }
 
 #[tokio::test]
@@ -990,8 +1020,9 @@ async fn the_computer_sleeps_only_once_the_session_is_covered() {
 
     // Now logind says that it is about to happen, as it also does when the lid closes.
     assert!(stage.delays("sleep"));
+    let bus = stage.bus.clone();
     let sleeping = |start: bool| {
-        let bus = stage.bus.clone();
+        let bus = bus.clone();
         async move {
             bus.emit_signal(
                 Option::<&str>::None,
@@ -1004,15 +1035,24 @@ async fn the_computer_sleeps_only_once_the_session_is_covered() {
             .unwrap();
         }
     };
-    sleeping(true).await;
-    stage.let_go("sleep").await;
-    sleeping(false).await;
-    stage
-        .find("the next delay", |h| {
-            h.who == "logind" && h.what == "inhibit" && h.data[0] == "sleep"
-        })
-        .await;
-    assert!(stage.delays("sleep") && stage.delays("shutdown"));
+    let compositor = order.iter().find(|h| h.who == "compositor").unwrap();
+    // The first time it sleeps, and the second time a driver refuses. logind says the same about both, and it stays locked.
+    for _ in 0..2 {
+        sleeping(true).await;
+        stage.let_go("sleep").await;
+        sleeping(false).await;
+        stage
+            .find("the next delay", |h| {
+                h.who == "logind" && h.what == "inhibit" && h.data[0] == "sleep"
+            })
+            .await;
+        assert!(stage.delays("sleep") && stage.delays("shutdown"));
+        assert!(session.locked().await.unwrap());
+        // Nobody has come, and the compositor says that it is time again.
+        stage.say(compositor, json!({"type": "sleep"}));
+        stage.wait("logind", "suspend").await;
+    }
+    assert!(!stage.has_heard(|h| h.what == "locked-hint" && h.data == false));
 }
 
 #[tokio::test]
@@ -1120,12 +1160,14 @@ async fn startup_entries_and_shortcuts_come_from_the_profile() {
         .await;
     let list = list.data["line"]["list"].as_array().unwrap();
     assert_eq!(list[1], json!({"id": "Super+T", "keys": "Super+T"}));
+    let same = list.iter().filter(|line| line["keys"] == "Super+T");
+    assert_eq!(same.count(), 1, "the one that opens Terminal gives way");
     // Below them the ones that Doma has from the start.
     assert_eq!(list[2]["keys"], "Super+Q");
     let on_the_keyboard = list
         .iter()
         .filter(|line| line["keys"].as_str().unwrap().starts_with("XF86"));
-    assert_eq!((list.len(), on_the_keyboard.count()), (55, 46));
+    assert_eq!((list.len(), on_the_keyboard.count()), (57, 47));
     stage.say(&compositor, json!({"type": "shortcut", "id": "Super+B"}));
     let blender = stage.started("blender").await;
     assert_eq!(blender.env("XDG_ACTIVATION_TOKEN"), "token-from-compositor");
@@ -1194,11 +1236,17 @@ async fn what_doma_does_itself_is_a_shortcut_away() {
         stage.wait("taskbar", "action").await.data["name"],
         "volume-up"
     );
+    // The list with what several displays show. The key with a projector can't be held, so the list stays open.
+    for (keys, name) in [("Super+P", "project"), ("XF86Display", "project-stays")] {
+        stage.say(&compositor, json!({"type": "shortcut", "id": keys}));
+        assert_eq!(stage.wait("taskbar", "action").await.data["name"], name);
+    }
     stage.say(&compositor, json!({"type": "shortcut", "id": "Super+L"}));
     stage.started("lock").await;
     assert!(stage.session().await.locked().await.unwrap());
     // Behind the lock screen, only the keys for the computer itself do something.
     stage.say(&compositor, json!({"type": "shortcut", "id": "Print"}));
+    stage.say(&compositor, json!({"type": "shortcut", "id": "Super+P"}));
     let brighter = json!({"type": "shortcut", "id": "XF86MonBrightnessUp"});
     stage.say(&compositor, brighter);
     assert_eq!(
@@ -1255,7 +1303,7 @@ async fn keys_with_a_picture_do_what_it_shows() {
         ("XF86Tools", "doma-settings", json!([])),
         ("XF86Search", "doma-search", json!([])),
         (
-            "XF86Display",
+            "XF86DisplayToggle",
             "doma-settings",
             json!(["doma:settings/displays"]),
         ),
@@ -1312,6 +1360,8 @@ async fn the_power_button_asks() {
     let compositor = stage.started("compositor").await;
     stage.started("taskbar").await;
     stage.running("taskbar").await;
+    // It runs a moment before anybody can ask it something.
+    stage.named("os.doma.App.taskbar").await;
     // logind would turn it off without a word.
     let held = stage
         .find("that logind leaves the button alone", |h| {
@@ -1585,6 +1635,8 @@ async fn displays_night_light_and_keyboard_follow_the_profile() {
     let displays =
         json!([{"name": "Dell U2723QE 7H3K", "x": 0, "y": 0, "width": 3840, "height": 2160}]);
     std::fs::write(stage.path("displays.json"), displays.to_string()).unwrap();
+    let together = json!({"Dell U2723QE 7H3K + eDP-1": "duplicate"});
+    std::fs::write(stage.path("projection.json"), together.to_string()).unwrap();
     // The same time twice is always night, whenever this runs.
     let setup = |on: bool, keyboard: &str| {
         json!({"system": {"keyboard": keyboard},
@@ -1595,6 +1647,7 @@ async fn displays_night_light_and_keyboard_follow_the_profile() {
     let service = stage.started("profile-service").await;
     let sent = stage.wait("compositor", "set-displays").await;
     assert_eq!(sent.data["line"]["displays"], displays);
+    assert_eq!(sent.data["line"]["projection"], together);
     let sent = stage.wait("compositor", "night-light").await;
     assert_eq!(sent.data["line"]["warmth"], 2700);
 
@@ -1607,6 +1660,14 @@ async fn displays_night_light_and_keyboard_follow_the_profile() {
         json!({"type": "set-keyboard", "layouts": "us,de", "variants": ",neo"})
     );
 
+    // The same line has how the keys behave.
+    let mut held = setup(true, "us,de(neo)");
+    held["keyboard"] = json!({"repeat-after": 250});
+    stage.setup(held);
+    stage.order(&service, json!({"changed": ["keyboard.repeat-after"]}));
+    let sent = stage.wait("compositor", "set-keyboard").await;
+    assert_eq!(sent.data["line"]["keys"]["repeat-after"], 250);
+
     // Another compositor knows nothing of all that.
     let session = stage.session().await;
     session.replace(b.to_str().unwrap()).await.unwrap();
@@ -1616,6 +1677,9 @@ async fn displays_night_light_and_keyboard_follow_the_profile() {
         })
         .await;
     assert_eq!(compositor.option("--keyboard"), Some("us,de"));
+    let sent = stage.wait("compositor", "set-keyboard").await;
+    assert_eq!(sent.build, "b");
+    assert_eq!(sent.data["line"]["keys"]["repeat-after"], 250);
     let sent = stage.wait("compositor", "set-displays").await;
     assert_eq!(sent.build, "b");
     let sent = stage.wait("compositor", "night-light").await;
@@ -1630,6 +1694,449 @@ async fn displays_night_light_and_keyboard_follow_the_profile() {
     stage.order(&service, json!({"changed": ["night-light.on"]}));
     let sent = stage.wait("compositor", "night-light").await;
     assert_eq!(sent.data["line"], json!({"type": "night-light"}));
+}
+
+/// Waits until the compositor has been told exactly this.
+async fn told(stage: &mut Stage, line: serde_json::Value) -> Heard {
+    let what = line.to_string();
+    stage
+        .find(&what, |h| h.who == "compositor" && h.data["line"] == line)
+        .await
+}
+
+fn awake(displays: bool, sleep: bool) -> serde_json::Value {
+    json!({"type": "keep-awake", "displays": displays, "sleep": sleep})
+}
+
+#[tokio::test]
+async fn what_happens_when_nobody_is_there_follows_the_profile_and_the_plug() {
+    let mut stage = Stage::new().await;
+    stage.build("a", LATE);
+    let b = stage.build("b", LATE);
+    let setup = |displays_off: serde_json::Value| {
+        json!({
+            "away": {"picture": 5, "password": 10, "displays-off": displays_off, "sleep": "never"},
+            "away-on-battery": {"picture": "never", "password": 2, "displays-off": 3, "sleep": 30}
+        })
+    };
+    stage.setup(setup(json!(15)));
+    stage.sign_in("a").await;
+    let service = stage.started("profile-service").await;
+    let line = |off: u32| json!({"type": "away", "picture": 300, "password": 600, "displays-off": off, "after-sleep": true});
+    told(&mut stage, line(900)).await;
+    stage.plug(false).await;
+    let battery = json!({"type": "away", "password": 120, "displays-off": 180, "sleep": 1800, "after-sleep": true});
+    told(&mut stage, battery.clone()).await;
+    stage.plug(true).await;
+    told(&mut stage, line(900)).await;
+    stage.setup(setup(json!(20)));
+    stage.order(&service, json!({"changed": ["away.displays-off"]}));
+    told(&mut stage, line(1200)).await;
+
+    // Another compositor knows nothing of that.
+    stage.plug(false).await;
+    told(&mut stage, battery.clone()).await;
+    let session = stage.session().await;
+    session.replace(b.to_str().unwrap()).await.unwrap();
+    assert_eq!(told(&mut stage, battery).await.build, "b");
+}
+
+/// The owner has turned the password off, for everything that this computer can run from.
+#[tokio::test]
+async fn without_a_password_sleeping_locks_nothing() {
+    let mut stage = Stage::new().await;
+    stage.build("a", LATE);
+    let setup = |on_battery: serde_json::Value| json!({"away": {"password": "never"}, "away-on-battery": {"password": on_battery}});
+    stage.setup(setup(json!(10)));
+    stage.sign_in("a").await;
+    let service = stage.started("profile-service").await;
+    // Somebody may open it on a train.
+    told(&mut stage, json!({"type": "away", "after-sleep": true})).await;
+    stage.setup(setup(json!("never")));
+    stage.order(&service, json!({"changed": ["away-on-battery.password"]}));
+    told(&mut stage, json!({"type": "away"})).await;
+    let session = stage.session().await;
+    session.leave("sleep").await.unwrap();
+    stage.wait("logind", "suspend").await;
+    assert!(!session.locked().await.unwrap());
+    session.lock().await.unwrap();
+    assert!(session.locked().await.unwrap());
+
+    let mut stage = Stage::new().await;
+    stage.has_no_battery();
+    stage.build("a", LATE);
+    stage.setup(setup(json!(10)));
+    stage.sign_in("a").await;
+    told(&mut stage, json!({"type": "away"})).await;
+}
+
+/// **Preview** in Display Properties. It locks nothing.
+#[tokio::test]
+async fn the_screen_saver_can_be_looked_at() {
+    let mut stage = Stage::new().await;
+    stage.build("a", LATE);
+    stage.sign_in("a").await;
+    stage.started("taskbar").await;
+    let session = stage.session().await;
+    session.preview_screen_saver().await.unwrap();
+    stage.wait("compositor", "preview").await;
+    assert!(!session.locked().await.unwrap());
+
+    let mut stage = Stage::new().await;
+    let older = LATE.iter().map(|part| match *part {
+        "compositor" => "compositor=know-no-preview",
+        other => other,
+    });
+    stage.build("a", &older.collect::<Vec<_>>());
+    stage.sign_in("a").await;
+    stage.started("taskbar").await;
+    let session = stage.session().await;
+    let e = session.preview_screen_saver().await.unwrap_err();
+    assert!(e.to_string().contains("isn't supported here"), "{e}");
+}
+
+/// Nobody has a password yet, for example while Doma is being installed.
+#[tokio::test]
+async fn without_a_profile_nothing_happens_by_itself() {
+    let mut stage = Stage::new().await;
+    stage.build("a", LATE);
+    stage.sign_in("a").await;
+    let nothing = json!({"type": "away", "after-sleep": true});
+    told(&mut stage, nothing.clone()).await;
+    let other = |h: &Heard| h.data["line"]["type"] == "away" && h.data["line"] != nothing;
+    stage.started("taskbar").await;
+    assert!(!stage.has_heard(other));
+}
+
+#[tokio::test]
+async fn other_programs_keep_the_computer_awake_until_they_end() {
+    let mut stage = Stage::new().await;
+    stage.build("a", LATE);
+    let b = stage.build("b", LATE);
+    // Another session manager goes on with it.
+    stage.setup(json!({}));
+    stage.sign_in("a").await;
+    told(&mut stage, awake(false, false)).await;
+    let session = stage.session().await;
+    let address = format!("unix:path={}", stage.path("bus").display());
+    let app = || async {
+        let builder = zbus::connection::Builder::address(address.as_str());
+        builder.build().await.unwrap()
+    };
+    let screen_saver = Some("org.freedesktop.ScreenSaver");
+    let power = Some("org.freedesktop.PowerManagement");
+    let (video, music) = (app().await, app().await);
+    let playing = &("Browser", "Playing a video");
+    let answer = video
+        .call_method(
+            screen_saver,
+            "/ScreenSaver",
+            screen_saver,
+            "Inhibit",
+            playing,
+        )
+        .await
+        .unwrap();
+    let cookie: u32 = answer.body().deserialize().unwrap();
+    told(&mut stage, awake(true, false)).await;
+    // Nobody else can take that back.
+    let place = "/org/freedesktop/ScreenSaver";
+    music
+        .call_method(screen_saver, place, screen_saver, "UnInhibit", &(cookie,))
+        .await
+        .unwrap();
+    let place = "/org/freedesktop/PowerManagement/Inhibit";
+    let inhibit = Some("org.freedesktop.PowerManagement.Inhibit");
+    music
+        .call_method(
+            power,
+            place,
+            inhibit,
+            "Inhibit",
+            &("Browser", "Playing music"),
+        )
+        .await
+        .unwrap();
+    told(&mut stage, awake(true, true)).await;
+
+    session.replace(b.to_str().unwrap()).await.unwrap();
+    assert_eq!(told(&mut stage, awake(true, true)).await.build, "b");
+    video
+        .call_method(
+            screen_saver,
+            "/ScreenSaver",
+            screen_saver,
+            "UnInhibit",
+            &(cookie,),
+        )
+        .await
+        .unwrap();
+    told(&mut stage, awake(false, true)).await;
+    // It crashes, and says nothing.
+    drop(music);
+    told(&mut stage, awake(false, false)).await;
+
+    stage.block("shutdown:handle-power-key").await;
+    stage.block("shutdown:sleep").await;
+    told(&mut stage, awake(false, true)).await;
+    stage.block("").await;
+    told(&mut stage, awake(false, false)).await;
+}
+
+#[tokio::test]
+async fn nobody_there_puts_the_computer_to_sleep_and_a_refusal_bothers_nobody() {
+    let mut stage = Stage::new().await;
+    stage.build("a", LATE);
+    stage.setup(json!({}));
+    stage.sign_in("a").await;
+    let compositor = stage.started("compositor").await;
+    stage.started("taskbar").await;
+    let refuses = (
+        "sleep".to_owned(),
+        "Backup".to_owned(),
+        "It isn't done".to_owned(),
+        "block".to_owned(),
+        1000,
+        1,
+    );
+    *stage.world.inhibitors.lock().unwrap() = vec![refuses];
+    stage.say(&compositor, json!({"type": "sleep"}));
+    let session = stage.session().await;
+    // A question that is asked later is answered later.
+    assert!(session.leave("sleep").await.is_err());
+    stage.world.inhibitors.lock().unwrap().clear();
+    stage.say(&compositor, json!({"type": "sleep"}));
+    stage.wait("logind", "suspend").await;
+    assert!(session.locked().await.unwrap());
+    let notified = |h: &Heard| h.who == "notifications";
+    assert!(!stage.has_heard(notified));
+}
+
+/// PipeWire in the session of the stage, with a loudspeaker. Says how many bytes each sound has and how loud it is. Whoever plays
+/// the one for leaving never hears that it is over.
+async fn loudspeaker(stage: &Stage) -> tokio::sync::mpsc::UnboundedReceiver<(usize, u32)> {
+    use pulseaudio::protocol::{self as pulse, Command};
+    use std::io::Cursor;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    std::fs::create_dir_all(stage.path("run/pulse")).unwrap();
+    let listener = tokio::net::UnixListener::bind(stage.path("run/pulse/native")).unwrap();
+    let (tell, heard) = tokio::sync::mpsc::unbounded_channel();
+    let leaves = bytes_of(stage, "leave");
+    let talk = async move |mut client: tokio::net::UnixStream| {
+        let version = pulse::MAX_VERSION;
+        let (mut bytes, mut volume) = (0, 0);
+        let mut head = [0; pulse::DESCRIPTOR_SIZE];
+        while client.read_exact(&mut head).await.is_ok() {
+            let about = pulse::read_descriptor(&mut Cursor::new(&head)).unwrap();
+            let mut message = head.to_vec();
+            message.resize(head.len() + about.length as usize, 0);
+            client.read_exact(&mut message[head.len()..]).await.unwrap();
+            if about.channel != u32::MAX {
+                bytes += about.length as usize;
+                continue;
+            }
+            let read = pulse::read_command_message(&mut Cursor::new(&message), version);
+            let (tag, command) = read.unwrap();
+            let mut reply = Vec::new();
+            let into = &mut reply;
+            match command {
+                Command::Auth(_) => {
+                    let auth = pulse::AuthReply {
+                        version,
+                        use_memfd: false,
+                        use_shm: false,
+                    };
+                    pulse::write_reply_message(into, tag, &auth, version).unwrap();
+                }
+                Command::SetClientName(_) => {
+                    let name = pulse::SetClientNameReply { client_id: 7 };
+                    pulse::write_reply_message(into, tag, &name, version).unwrap();
+                }
+                Command::GetServerInfo => {
+                    let server = pulse::ServerInfo {
+                        default_sink_name: Some(c"built-in".into()),
+                        ..Default::default()
+                    };
+                    pulse::write_reply_message(into, tag, &server, version).unwrap();
+                }
+                Command::GetSinkInfoList => {
+                    let mut sink = pulse::SinkInfo::new_dummy(1);
+                    sink.name = c"built-in".into();
+                    sink.cvolume = pulse::ChannelVolume::norm(2);
+                    pulse::write_reply_message(into, tag, &vec![sink], version).unwrap();
+                }
+                Command::GetSourceInfoList => {
+                    let none: Vec<pulse::SourceInfo> = Vec::new();
+                    pulse::write_reply_message(into, tag, &none, version).unwrap();
+                }
+                Command::CreatePlaybackStream(params) => {
+                    // To the one that everything goes to.
+                    assert!(params.sink_name.is_none() && !params.flags.no_move);
+                    volume = params.cvolume.unwrap().channels()[0].as_u32();
+                    let stream = pulse::CreatePlaybackStreamReply {
+                        channel: 3,
+                        sample_spec: params.sample_spec,
+                        channel_map: params.channel_map,
+                        ..Default::default()
+                    };
+                    pulse::write_reply_message(into, tag, &stream, version).unwrap();
+                }
+                Command::DrainPlaybackStream(_) => {
+                    tell.send((bytes, volume)).unwrap();
+                    if bytes != leaves {
+                        pulse::write_ack_message(into, tag).unwrap();
+                    }
+                }
+                _ => pulse::write_ack_message(into, tag).unwrap(),
+            }
+            client.write_all(&reply).await.unwrap();
+        }
+    };
+    tokio::spawn(async move {
+        loop {
+            let (client, _) = listener.accept().await.unwrap();
+            let talk = talk.clone();
+            tokio::spawn(async move { talk(client).await });
+        }
+    });
+    heard
+}
+
+/// Each sound of Doma has another length, so this tells them apart.
+fn bytes_of(stage: &Stage, event: &str) -> usize {
+    let file = stage.path(&format!("store/a/share/doma/sounds/{event}.wav"));
+    std::fs::metadata(file).unwrap().len() as usize - 44
+}
+
+#[tokio::test]
+async fn what_happens_is_heard_and_nothing_waits_for_a_sound_without_an_end() {
+    let mut stage = Stage::new().await;
+    for build in ["a", "b"] {
+        let build = stage.build(build, LATE);
+        doma_tunes::write(&build.join("share/doma/sounds")).unwrap();
+    }
+    stage.setup(json!({"sounds": {"volume": 50, "warning": "none", "from-tomorrow": "doma"}}));
+    let mut heard = loudspeaker(&stage).await;
+    stage.sign_in("a").await;
+    let half = 0x8000;
+    let mut next = async || {
+        let next = tokio::time::timeout(Duration::from_secs(20), heard.recv());
+        next.await.expect("no sound").unwrap()
+    };
+    assert_eq!(next().await, (bytes_of(&stage, "start"), half));
+
+    // Another desktop is no other sign-in.
+    let build = stage.path("store/b");
+    let session = stage.session().await;
+    session.replace(build.to_str().unwrap()).await.unwrap();
+
+    let session = stage.session().await;
+    session.sound("warning").await.unwrap();
+    // It matters more than what is still to be heard, and the same twice is once.
+    session.sound("wrong").await.unwrap();
+    session.sound("wrong").await.unwrap();
+    assert_eq!(next().await, (bytes_of(&stage, "wrong"), half));
+    let unknown = session.sound("applause").await.unwrap_err().to_string();
+    assert!(unknown.contains("no sound for"), "{unknown}");
+    // The button Play
+    session.hear("trash", "none").await.unwrap();
+    session.hear("trash", "assets/gone.wav").await.unwrap();
+    assert_eq!(next().await, (bytes_of(&stage, "trash"), half));
+
+    session.leave("sign-out").await.unwrap();
+    assert_eq!(next().await, (bytes_of(&stage, "leave"), half));
+    assert!(stage.ended().await);
+}
+
+/// PipeWire in the session of the stage, with one app that plays until `quiet` is told.
+async fn play(stage: &Stage) -> tokio::sync::oneshot::Sender<()> {
+    use pulseaudio::protocol::{self as pulse, Command};
+    use std::io::Cursor;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    std::fs::create_dir_all(stage.path("run/pulse")).unwrap();
+    let listener = tokio::net::UnixListener::bind(stage.path("run/pulse/native")).unwrap();
+    let (quiet, mut told) = tokio::sync::oneshot::channel();
+    tokio::spawn(async move {
+        let version = pulse::MAX_VERSION;
+        let mut plays = true;
+        loop {
+            let (mut client, _) = listener.accept().await.unwrap();
+            loop {
+                let mut head = [0; pulse::DESCRIPTOR_SIZE];
+                let mut reply = Vec::new();
+                tokio::select! {
+                    read = client.read_exact(&mut head) => if read.is_err() { break },
+                    _ = &mut told, if plays => {
+                        plays = false;
+                        let event = pulse::SubscriptionEvent {
+                            event_facility: pulse::SubscriptionEventFacility::SinkInput,
+                            event_type: pulse::SubscriptionEventType::Removed,
+                            index: Some(1),
+                        };
+                        let event = Command::SubscribeEvent(event);
+                        pulse::write_command_message(&mut reply, u32::MAX, &event, version).unwrap();
+                        client.write_all(&reply).await.unwrap();
+                        continue;
+                    }
+                }
+                let length = pulse::read_descriptor(&mut Cursor::new(&head));
+                let mut message = head.to_vec();
+                message.resize(head.len() + length.unwrap().length as usize, 0);
+                client.read_exact(&mut message[head.len()..]).await.unwrap();
+                let read = pulse::read_command_message(&mut Cursor::new(&message), version);
+                let (tag, command) = read.unwrap();
+                let into = &mut reply;
+                match command {
+                    Command::Auth(_) => {
+                        let auth = pulse::AuthReply {
+                            version,
+                            use_memfd: false,
+                            use_shm: false,
+                        };
+                        pulse::write_reply_message(into, tag, &auth, version).unwrap();
+                    }
+                    Command::SetClientName(_) => {
+                        let name = pulse::SetClientNameReply { client_id: 7 };
+                        pulse::write_reply_message(into, tag, &name, version).unwrap();
+                    }
+                    Command::GetSinkInputInfoList => {
+                        let song = pulse::SinkInputInfo {
+                            name: c"Song".into(),
+                            cvolume: pulse::ChannelVolume::norm(2),
+                            ..Default::default()
+                        };
+                        let list = Vec::from_iter(plays.then_some(song));
+                        pulse::write_reply_message(into, tag, &list, version).unwrap();
+                    }
+                    _ => pulse::write_ack_message(into, tag).unwrap(),
+                }
+                client.write_all(&reply).await.unwrap();
+            }
+        }
+    });
+    quiet
+}
+
+#[tokio::test]
+async fn music_keeps_the_computer_from_sleeping_until_it_ends() {
+    let mut stage = Stage::new().await;
+    stage.build("a", LATE);
+    stage.setup(json!({}));
+    let quiet = play(&stage).await;
+    stage.sign_in("a").await;
+    let compositor = stage.started("compositor").await;
+    told(&mut stage, awake(false, false)).await;
+    stage.say(&compositor, json!({"type": "sleep"}));
+    told(&mut stage, awake(false, true)).await;
+    quiet.send(()).unwrap();
+    told(&mut stage, awake(false, false)).await;
+    let suspends = |h: &Heard| h.what == "suspend";
+    assert!(!stage.has_heard(suspends), "the minutes count again first");
+    // The compositor has counted them, and nothing plays any more.
+    stage.say(&compositor, json!({"type": "sleep"}));
+    stage.wait("logind", "suspend").await;
 }
 
 #[tokio::test]
@@ -1980,4 +2487,83 @@ async fn the_key_for_play_is_for_whatever_plays() {
     // Without it, the other one is left.
     players.pop().unwrap().close().await.unwrap();
     assert_eq!(press("XF86AudioPlay").await, ("browser", "play or pause"));
+}
+
+#[tokio::test]
+async fn mice_and_touchpads_follow_the_profile_and_the_key_of_the_touchpad_writes_it() {
+    let mut stage = Stage::new().await;
+    stage.build("a", LATE);
+    let setup = |on: bool| {
+        json!({"mouse": {"left-handed": true, "speed": -3, "something-new": 7},
+               "touchpad": {"on": on, "right-button": "somewhere-new", "tap": false}})
+    };
+    stage.setup(setup(true));
+    stage.sign_in("a").await;
+    let compositor = stage.started("compositor").await;
+    let service = stage.started("profile-service").await;
+    // It hears about the key.
+    stage.named("os.doma.App.taskbar").await;
+    // What only a newer version knows doesn't matter, and what is missing is as in a new profile.
+    let sent = stage.wait("compositor", "set-pointing").await.data["line"].clone();
+    let says = |key: &str| sent[key].clone();
+    assert_eq!(says("left-handed"), true);
+    assert_eq!(
+        (says("mouse-speed"), says("double-click")),
+        (json!(-3), json!(400))
+    );
+    assert_eq!(
+        (says("tap"), says("two-finger-press")),
+        (json!(false), json!(false))
+    );
+    assert_eq!(
+        (says("touchpad"), says("trackpoint")),
+        (json!(true), json!(true))
+    );
+
+    // The key is quick, and the profile hears of it afterwards. Only this computer has that touchpad.
+    stage.say(
+        &compositor,
+        json!({"type": "shortcut", "id": "XF86TouchpadToggle"}),
+    );
+    stage.wait("compositor", "touchpad").await;
+    stage.say(&compositor, json!({"type": "touchpad", "on": false}));
+    let shown = stage.wait("taskbar", "action").await;
+    assert_eq!(shown.data["name"], "touchpad-off");
+    let wrote = stage.wait("profile-service", "apply").await;
+    assert_eq!(
+        wrote.data["changes"],
+        json!([{"do": "set", "key": "touchpad.on", "value": false, "computers": {"only": ["thinkpad"]}}])
+    );
+
+    // Then the switch in the window turns it on again.
+    stage.setup(setup(true));
+    stage.order(&service, json!({"changed": ["touchpad.on"]}));
+    let sent = stage.wait("compositor", "set-pointing").await;
+    assert_eq!(sent.data["line"]["touchpad"], true);
+}
+
+#[tokio::test]
+async fn apps_hear_how_large_the_pointer_is() {
+    let mut stage = Stage::new().await;
+    stage.build("a", LATE);
+    let setup = |size: &str| json!({"mouse": {"pointer-size": size}});
+    stage.setup(setup("normal"));
+    stage.sign_in("a").await;
+    stage.started("compositor").await;
+    let service = stage.started("profile-service").await;
+    let first = stage.wait("systemd", "environment").await.data.to_string();
+    assert!(!first.contains("XCURSOR_SIZE"), "{first}");
+    let sent = stage.wait("compositor", "set-pointing").await;
+    assert_eq!(sent.data["line"]["pointer-size"], 24);
+
+    stage.setup(setup("very-large"));
+    stage.order(&service, json!({"changed": ["mouse.pointer-size"]}));
+    let sent = stage.wait("compositor", "set-pointing").await;
+    assert_eq!(sent.data["line"]["pointer-size"], 72);
+    loop {
+        let heard = stage.wait("systemd", "environment").await.data.to_string();
+        if heard.contains("XCURSOR_SIZE=72") {
+            break;
+        }
+    }
 }

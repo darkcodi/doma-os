@@ -4,8 +4,11 @@
 //! sends its result as `News`.
 
 use crate::apps::{self, Launch, Places};
-use crate::bus::{self, Asked, Caller, View};
+use crate::awake::{self, Askers, What};
+use crate::bus::{self, Asked, Caller, View, Wish};
 use crate::clock::{self, Clock};
+use crate::darker::Darker;
+use crate::groups;
 use crate::handover::{self, FromCompositor, Keys, Ready, ToCompositor};
 use crate::journal;
 use crate::line;
@@ -17,14 +20,25 @@ use crate::machine::{
 use crate::media;
 use crate::night::{self, NightLight};
 use crate::plan::{Kind, Plan, ReadyWhen, Role, Socket};
-use crate::process::{self, Environment, Program, Started};
+use crate::pointers;
+use crate::power::{Ask, Lid, Order, Power, today};
+use crate::process::{self, Environment, Program, Rank, Started};
 use crate::saved::Saved;
-use crate::setup::{self, Action, Keyboard, Setup};
+use crate::setup::{self, Action, Away, Keyboard, Setup};
 use crate::sockets::{self, DISPLAY, Sockets, Which};
+use crate::sounds::{Around, Loudspeaker, Notes as SoundNotes, Player, Sounds};
 use crate::successor::{self, Luggage, Notes, PrivateBus, Waits};
-use crate::surroundings::{self, LoginNews, Logind, PATIENCE, Shared, within};
+use crate::surroundings::{self, Held, LoginNews, Logind, PATIENCE, Shared, within};
 use crate::windows;
 use anyhow::{Context, Result, bail};
+use doma_bus::types::BatteryLevel;
+use doma_platform::backlight::{Backlight, SystemBacklight};
+use doma_platform::plugs::{Plug, Plugs};
+use doma_platform::power::{
+    FakeModes, FakePower, ModeState, Modes, Power as Batteries, PowerProfiles, PowerState, UPower,
+};
+use doma_platform::sound::Playing;
+use doma_profile::{PowerAction, SoundEvent};
 use futures_util::{FutureExt, StreamExt};
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::ffi::{OsStr, OsString};
@@ -47,6 +61,8 @@ const NEXT_WITHIN: Duration = Duration::from_secs(10);
 
 /// A press of the power button that has woken the computer isn't a question. It can arrive this much later.
 const WAKES: Duration = Duration::from_secs(2);
+/// Devices that come back this soon after the computer woke up were there before.
+const COME_BACK: Duration = Duration::from_secs(8);
 /// How long third-party apps have to end at sign-out.
 const APPS_END_WITHIN: Duration = Duration::from_secs(3);
 /// How long the computer has to go down after it said that it will.
@@ -108,8 +124,24 @@ enum News {
     },
     /// The displays should be this warm from now on.
     Warmth(Option<u32>),
+    /// Another program keeps the computer awake, or doesn't any more.
+    Askers,
+    /// Somebody has plugged a device in or out.
+    Plug(Plug),
+    /// logind lets nobody put the computer to sleep, or does again.
+    SleepBlocked(bool),
+    /// Something plays although it is time to sleep, or has stopped.
+    Plays(bool),
+    /// What can be asked for something about power. What they say comes after it.
+    Batteries(Arc<dyn Batteries>),
+    Modes(Arc<dyn Modes>),
+    Backlight(Arc<dyn Backlight>),
+    PowerIs(PowerState),
+    ModesAre(ModeState),
+    /// The computer has refused what somebody asked for.
+    Refused(Ask),
     Setup {
-        loaded: Loaded,
+        loaded: Box<Loaded>,
         first: bool,
     },
     /// The saved state is copied away. If there is a program, the session goes on in that one.
@@ -129,6 +161,8 @@ enum News {
     },
     /// The power button is held, or isn't.
     Button(Option<OwnedFd>),
+    /// The same for the lid and the key with the moon.
+    Holds(Held, Option<OwnedFd>),
     /// The compositor has ended a while ago.
     StillNoCompositor,
     /// Nobody could ask what the computer should do.
@@ -153,6 +187,7 @@ enum Say {
     Part(String),
     Locked,
     Build,
+    Power,
 }
 
 /// What is told to the bus daemon and to systemd, in order.
@@ -188,9 +223,31 @@ enum Waiting {
     Caller(Caller, oneshot::Sender<Result<Answer, Refusal>>),
     /// Asked the session manager before this one.
     Carried(Caller),
-    /// Nobody is waiting, so a refusal becomes a notification.
+    /// Nobody is waiting, so a refusal becomes a notification with this title. Without a title, nobody has asked for it either,
+    /// and it is only in the log.
     Nobody(String),
 }
+
+/// Something that logind acts on by itself, and only sometimes leaves to the session.
+#[derive(Default)]
+enum Hold {
+    #[default]
+    Free,
+    /// logind has been asked, or has refused.
+    Asked,
+    Held(OwnedFd),
+}
+
+impl Hold {
+    fn descriptor(&self) -> Option<&OwnedFd> {
+        match self {
+            Hold::Held(held) => Some(held),
+            Hold::Free | Hold::Asked => None,
+        }
+    }
+}
+
+type Answers = oneshot::Sender<Result<Answer, Refusal>>;
 
 struct Session {
     mode: Mode,
@@ -219,11 +276,33 @@ struct Session {
     waiting: HashMap<Ticket, Waiting>,
     next_ticket: Ticket,
     tokens: HashMap<u64, oneshot::Sender<String>>,
+    /// Who waits for the picture of the screen saver.
+    previews: HashMap<u64, oneshot::Sender<Result<(), String>>>,
     next_request: u64,
     setup: Setup,
     /// What [`night::follow`] goes by, and what it said last.
     night_light: watch::Sender<Option<NightLight>>,
+    /// Whether the touchpad is on, for the profile, after somebody has pressed its key.
+    touchpad: watch::Sender<Option<bool>>,
     warmth: Option<u32>,
+    askers: Askers,
+    sleep_blocked: bool,
+    plays: bool,
+    sounds: Sounds,
+    /// A window covers a whole display.
+    full_screen: bool,
+    /// Somebody has asked for the lock screen. It also comes by itself, when nobody is there to hear anything.
+    locks_by_hand: bool,
+    /// The last warning about the battery that had a sound.
+    warned: Option<BatteryLevel>,
+    power: Power,
+    batteries: Option<Arc<dyn Batteries>>,
+    modes: Option<Arc<dyn Modes>>,
+    darker: Option<Darker>,
+    /// What another session manager has done to the display.
+    darkened: crate::darker::Darkened,
+    lid: Hold,
+    moon_key: Hold,
     /// What [`clock::follow`] goes by.
     clock: watch::Sender<Clock>,
     no_profile: bool,
@@ -242,6 +321,8 @@ struct Session {
     /// Keeps logind from acting on the power button, for as long as the compositor can say that it was pressed.
     button: Option<OwnedFd>,
     power_button_ends: bool,
+    /// `DOMA_AWAY=never`: nothing happens by itself, however long nobody is there. For tests of whole systems.
+    never_away: bool,
     /// When the computer woke up for the last time.
     woke: Option<Instant>,
     view: Arc<Mutex<View>>,
@@ -366,7 +447,7 @@ async fn session(
     let keyboard = if goes_on {
         before.keyboard
     } else if greeter {
-        Keyboard::of_greeter(&options.persistent)
+        Keyboard::of_greeter(&options.persistent, &system)
     } else {
         Keyboard::of_system(&system)
     };
@@ -375,20 +456,27 @@ async fn session(
     } else {
         Sockets::open(Path::new(&runtime), which)?
     };
+    let noted = state.join("sounds");
     let saved = Saved::open(state)?;
     saved.follow_names(machine.next_build().unwrap_or(machine.plan()).names());
 
     let (requests, mut asked) = mpsc::unbounded_channel::<Asked>();
+    let (previews, mut previewed) = mpsc::unbounded_channel();
     let (news, mut heard) = mpsc::unbounded_channel::<News>();
     let view = Arc::new(Mutex::new(View {
         build: machine.plan().build.clone(),
         parts: machine.parts(),
         locked: machine.locked(),
+        power: doma_bus::types::PowerNow::default(),
+        due: None,
     }));
+    let (tabs, new_tabs) = mpsc::unbounded_channel();
     let service = bus::Session {
         view: view.clone(),
         requests,
+        previews,
         store: options.store.clone(),
+        tabs,
     };
     let address = private_bus.as_ref().map(|bus| bus.address.as_str());
     let take = |number: Option<RawFd>| number.and_then(|number| process::take(number).ok());
@@ -414,6 +502,8 @@ async fn session(
     };
     let (mut inhibitor, mut shutdown) = (take(before.sleep), take(before.shutdown));
     let button = take(before.button);
+    let hold = |held: Option<OwnedFd>| held.map_or(Hold::Free, Hold::Held);
+    let (lid, moon_key) = (hold(take(before.lid)), hold(take(before.moon_key)));
     if let Some(logind) = &logind {
         if inhibitor.is_none() {
             inhibitor = logind.delay("sleep", "The screen has to be locked").await;
@@ -453,14 +543,19 @@ async fn session(
         if !goes_on {
             shared.set(&variables).await;
         }
+        if real {
+            tokio::spawn(groups::separate_tabs(shared.clone(), new_tabs));
+        }
         let (sender, tasks) = mpsc::unbounded_channel();
         tokio::spawn(tell_surroundings(shared, tasks));
         tell = Some(sender);
     }
     let (say, words) = mpsc::unbounded_channel();
+    let (touchpad, touchpad_now) = watch::channel(None);
     if let Some(bus) = &bus {
         tokio::spawn(speak(bus.clone(), words));
         tokio::spawn(watch_profile(bus.clone(), news.clone()));
+        tokio::spawn(remember_touchpad(bus.clone(), touchpad_now));
     }
 
     let mut setup = before.setup.carried();
@@ -480,6 +575,70 @@ async fn session(
         tokio::spawn(clock::follow(wanted, move || {
             clock::region(persistent.clone())
         }));
+    }
+
+    let never_away = get("DOMA_AWAY").is_some_and(|when| when == "never");
+    let askers = Askers::new(before.awake, {
+        let news = news.clone();
+        move || drop(news.send(News::Askers))
+    });
+    // The bus of another desktop has somebody else for this.
+    if let Some(bus) = bus.as_ref().filter(|_| real || is_virtual)
+        && let Err(e) = within(PATIENCE, awake::serve(bus, &askers)).await
+    {
+        tracing::warn!("other programs can't keep the computer awake: {e}");
+    }
+    if let Some(logind) = logind.clone().filter(|_| real) {
+        let sleep = news.clone();
+        tokio::spawn(logind.follow_what_blocks_sleep(move |blocked| {
+            let _ = sleep.send(News::SleepBlocked(blocked));
+        }));
+    }
+    if real {
+        let id = get("XDG_SESSION_ID").and_then(|id| id.into_string().ok());
+        tokio::spawn(find_power(id, news.clone()));
+    } else if is_virtual {
+        // What a virtual screen pretends to be. Its brightness is nobody's business.
+        follow_batteries(Arc::new(FakePower::pretend()), &news);
+        follow_modes(Arc::new(FakeModes::pretend()), &news);
+    }
+    let mut power = Power::go_on(before.power, Instant::now(), today());
+    power.set_wishes(setup.power.clone(), Instant::now());
+    power.needs_password(
+        !setup.away.never_password,
+        !setup.away_on_battery.never_password,
+    );
+    if let Some(seconds) = get("DOMA_LOW_BATTERY_SECONDS")
+        && let Some(seconds) = seconds.to_str().and_then(|seconds| seconds.parse().ok())
+    {
+        power.answer_within(Duration::from_secs(seconds));
+    }
+
+    let profile = get("DOMA_PROFILE").map(PathBuf::from);
+    let player: Option<Arc<dyn Player>> = match options.mode {
+        // Somebody looks at another desktop in there.
+        _ if options.power_button_ends => None,
+        Mode::Real => Some(Arc::new(Loudspeaker)),
+        Mode::Virtual(_) => Some(Arc::new(SoundNotes(noted))),
+        Mode::Window | Mode::Greeter => None,
+    };
+    if real && player.is_some() {
+        tokio::spawn(follow_plugs(news.clone()));
+    }
+    let mut sounds = Sounds::new(player, profile.unwrap_or_else(|| home.join(".config/doma")));
+    sounds.wishes = setup.sounds.clone();
+    let warned = power.answer().0.warning.map(|warning| warning.level);
+
+    if real {
+        tokio::spawn(async {
+            let first =
+                async { groups::desktop_goes_first(&surroundings::system_bus().await?).await };
+            if let Err(e) = first.await {
+                tracing::warn!(
+                    "the desktop has to share the processors with everybody else: {e:#}"
+                );
+            }
+        });
     }
 
     let mut endings = Endings::new()?;
@@ -510,10 +669,26 @@ async fn session(
         waiting: HashMap::new(),
         next_ticket: before.next_ticket.max(1),
         tokens: HashMap::new(),
+        previews: HashMap::new(),
         next_request: 1,
         setup,
         night_light,
+        touchpad,
         warmth: None,
+        askers,
+        sleep_blocked: false,
+        plays: false,
+        sounds,
+        full_screen: false,
+        locks_by_hand: false,
+        warned,
+        power,
+        batteries: None,
+        modes: None,
+        darker: None,
+        darkened: before.darkened,
+        lid,
+        moon_key,
         clock,
         no_profile: false,
         bus,
@@ -527,6 +702,7 @@ async fn session(
         // Otherwise it is held once the compositor is there.
         button,
         power_button_ends: options.power_button_ends,
+        never_away,
         woke: None,
         view,
         say,
@@ -537,6 +713,7 @@ async fn session(
     session.take_in(before.launched, before.waiting);
 
     loop {
+        session.settle_power(None);
         session.work_off();
         if let Some((how, error)) = session.finished.take() {
             return session.end(how, error, &mut heard, &mut endings).await;
@@ -545,7 +722,8 @@ async fn session(
             session.become_next(&heard, &asked, &mut endings).await;
             continue;
         }
-        let deadline = session.machine.next_deadline();
+        let deadlines = [session.machine.next_deadline(), session.power.deadline()];
+        let deadline = deadlines.into_iter().flatten().min();
         let alarm = async move {
             match deadline {
                 Some(deadline) => tokio::time::sleep_until(deadline.into()).await,
@@ -554,9 +732,23 @@ async fn session(
         };
         tokio::select! {
             Some(news) = heard.recv() => session.hear(news),
-            Some(Asked { request, caller, answer }) = asked.recv() => {
-                session.ask(request, Waiting::Caller(caller, answer));
-            }
+            Some(Asked { request, caller, answer }) = asked.recv() => match request {
+                Wish::Session(request) => session.ask(request, Waiting::Caller(caller, answer)),
+                Wish::Power(ask) => session.ask_about_power(ask, answer),
+                Wish::Sound(event) => {
+                    session.happened(event);
+                    let _ = answer.send(Ok(Answer::Done));
+                }
+                Wish::Hear(event, choice) => {
+                    let build = session.view().build.clone();
+                    let heard = session.sounds.play(event, &choice, &build);
+                    tokio::spawn(async move {
+                        let heard = heard.await.map(|()| Answer::Done);
+                        let _ = answer.send(heard.map_err(|why| Refusal::new(Code::Failed, why)));
+                    });
+                }
+            },
+            Some(tell) = previewed.recv() => session.preview(tell),
             () = endings.next() => session.queue.push_back(Event::EndNow),
             () = alarm => session.queue.push_back(Event::Tick),
         }
@@ -615,6 +807,62 @@ async fn connect_logind(
     }
 }
 
+/// Looks for what the computer has. Each one says something as soon as it is there, and none waits for another.
+async fn find_power(session: Option<String>, news: mpsc::UnboundedSender<News>) {
+    let bus = match surroundings::system_bus().await {
+        Ok(bus) => bus,
+        Err(e) => return tracing::info!("nobody says how much power there is: {e:#}"),
+    };
+    tokio::join!(
+        async { follow_batteries(Arc::new(UPower::start(&bus).await), &news) },
+        async { follow_modes(Arc::new(PowerProfiles::start(&bus).await), &news) },
+        async {
+            let light = SystemBacklight::start(&bus, session.as_deref()).await;
+            let _ = news.send(News::Backlight(Arc::new(light)));
+        },
+    );
+}
+
+async fn follow_plugs(news: mpsc::UnboundedSender<News>) {
+    let follow = async {
+        let mut plugs = Plugs::listen()?;
+        while news.send(News::Plug(plugs.next().await?)).is_ok() {}
+        std::io::Result::Ok(())
+    };
+    if let Err(e) = follow.await {
+        tracing::warn!("nobody says when a device is plugged in: {e}");
+    }
+}
+
+fn follow_batteries(batteries: Arc<dyn Batteries>, news: &mpsc::UnboundedSender<News>) {
+    let state = batteries.state();
+    let _ = news.send(News::Batteries(batteries));
+    follow(state, news, News::PowerIs);
+}
+
+fn follow_modes(modes: Arc<dyn Modes>, news: &mpsc::UnboundedSender<News>) {
+    let state = modes.state();
+    let _ = news.send(News::Modes(modes));
+    follow(state, news, News::ModesAre);
+}
+
+/// Reports what is there now, and every change.
+fn follow<S: Clone + Send + Sync + 'static>(
+    mut state: watch::Receiver<S>,
+    news: &mpsc::UnboundedSender<News>,
+    is: fn(S) -> News,
+) {
+    let news = news.clone();
+    tokio::spawn(async move {
+        loop {
+            let now = state.borrow_and_update().clone();
+            if news.send(is(now)).is_err() || state.changed().await.is_err() {
+                return;
+            }
+        }
+    });
+}
+
 async fn tell_surroundings(mut shared: Shared, mut tasks: mpsc::UnboundedReceiver<Tell>) {
     while let Some(task) = tasks.recv().await {
         match task {
@@ -648,6 +896,7 @@ async fn speak(bus: Connection, mut words: mpsc::UnboundedReceiver<Say>) {
             Say::Part(json) => bus::Session::part_changed(emitter, json).await,
             Say::Locked => service.get().await.locked_changed(emitter).await,
             Say::Build => service.get().await.build_changed(emitter).await,
+            Say::Power => bus::Session::power_changed(emitter).await,
         };
         if let Err(e) = said {
             tracing::debug!("nobody heard about a change: {e}");
@@ -673,11 +922,20 @@ async fn watch_profile(bus: Connection, news: mpsc::UnboundedSender<News>) {
                 "profile",
                 "shortcut",
                 "display",
+                "projection",
                 "night-light",
                 "open-with",
                 "system.keyboard",
+                "keyboard",
                 "system.time-zone",
                 "system.automatic-time",
+                "away",
+                "screen-saver",
+                "power",
+                "mouse",
+                "touchpad",
+                "trackpoint",
+                "sounds",
             ];
             ours.iter().any(|name| key.starts_with(name)) || key == "system"
         };
@@ -686,6 +944,34 @@ async fn watch_profile(bus: Connection, news: mpsc::UnboundedSender<News>) {
             .is_ok_and(|args| args.keys.iter().any(concerns));
         if news.send(News::ProfileChanged { ours }).is_err() {
             return;
+        }
+    }
+}
+
+/// Writes down for this computer what the key of the touchpad has done, each time it says something new.
+async fn remember_touchpad(bus: Connection, mut touchpad: watch::Receiver<Option<bool>>) {
+    while touchpad.changed().await.is_ok() {
+        let Some(on) = *touchpad.borrow_and_update() else {
+            continue;
+        };
+        let write = async {
+            let profile = doma_bus::ProfileProxy::new(&bus).await?;
+            let status: Option<doma_bus::types::Status> =
+                serde_json::from_str(&profile.status().await?).ok();
+            let here = status.and_then(|status| status.computer);
+            let change = doma_profile::Change::Set {
+                key: "touchpad.on".into(),
+                value: on.into(),
+                computers: match here {
+                    Some(here) => doma_profile::Computers::Only(vec![here]),
+                    None => doma_profile::Computers::All,
+                },
+            };
+            let changes = serde_json::to_string(&[change]).unwrap_or_default();
+            profile.apply(&changes).await
+        };
+        if let Err(error) = within(PATIENCE, write).await {
+            tracing::warn!("the touchpad is as before after the next sign-in: {error}");
         }
     }
 }
@@ -704,15 +990,17 @@ async fn load_setup(bus: Option<Connection>, system: PathBuf) -> Loaded {
         let displays = profile.displays().await;
         let displays =
             displays.inspect_err(|e| tracing::warn!("nobody knows where the displays stand: {e}"));
-        zbus::Result::Ok((setup, displays.ok(), is_whole))
+        let projection = profile.projection().await.ok();
+        zbus::Result::Ok((setup, displays.ok(), projection, is_whole))
     };
     let problem = match within(PATIENCE, asked).await {
-        Ok((json, displays, is_whole)) => match Setup::parse(&json) {
+        Ok((json, displays, projection, is_whole)) => match Setup::parse(&json) {
             Ok(mut setup) => {
                 if !is_whole {
                     setup.clock = Clock::default();
                 }
                 setup.displays = displays.and_then(|json| serde_json::from_str(&json).ok());
+                setup.projection = projection.and_then(|json| serde_json::from_str(&json).ok());
                 return Loaded::Profile(setup);
             }
             Err(e) => format!("{e:#}"),
@@ -848,7 +1136,21 @@ impl Session {
         self.view.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// Something has happened that has a sound.
+    fn happened(&mut self, event: SoundEvent) {
+        let view = self.view();
+        let (locked, build) = (view.locked, view.build.clone());
+        drop(view);
+        let around = Around {
+            locked,
+            full_screen: self.full_screen,
+            do_not_disturb: false,
+        };
+        self.sounds.happened(event, around, &build, Instant::now());
+    }
+
     fn ask(&mut self, request: Request, waiting: Waiting) {
+        self.locks_by_hand |= matches!(request, Request::Lock) && self.machine.can_lock();
         let ticket = self.next_ticket;
         self.next_ticket += 1;
         self.waiting.insert(ticket, waiting);
@@ -875,6 +1177,9 @@ impl Session {
                         }
                     });
                 }
+            }
+            (Some(Waiting::Nobody(title)), Err(refusal)) if title.is_empty() => {
+                tracing::info!("the computer stays awake: {}", refusal.text);
             }
             (Some(Waiting::Nobody(title)), Err(refusal)) => self.notify(title, refusal.text),
             (Some(Waiting::Nobody(_)) | None, _) => {}
@@ -1014,6 +1319,8 @@ impl Session {
             sleep: luggage.maybe(self.inhibitor.as_ref()),
             shutdown: luggage.maybe(self.shutdown.as_ref()),
             button: luggage.maybe(self.button.as_ref()),
+            lid: luggage.maybe(self.lid.descriptor()),
+            moon_key: luggage.maybe(self.moon_key.descriptor()),
             bus: luggage.maybe(self.bus_socket.as_ref()),
             bus_guid: match &self.bus {
                 Some(bus) => bus.server_guid().to_string(),
@@ -1027,8 +1334,14 @@ impl Session {
             waiting: self.waiting.iter().map(waits).collect(),
             next_ticket: self.next_ticket,
             setup: self.setup.clone(),
+            awake: self.askers.all(),
             keyboard: self.keyboard.clone(),
             player: self.player.lock().ok().and_then(|player| player.clone()),
+            power: self.power.notes(Instant::now()),
+            darkened: match &self.darker {
+                Some(darker) => darker.darkened(),
+                None => self.darkened.clone(),
+            },
             program: std::env::current_exe().ok(),
             luggage: luggage.numbers(),
         })
@@ -1249,6 +1562,11 @@ impl Session {
             Effect::LockedChanged(locked) => {
                 self.view().locked = locked;
                 let _ = self.say.send(Say::Locked);
+                match std::mem::take(&mut self.locks_by_hand) {
+                    _ if !locked => self.happened(SoundEvent::Unlocked),
+                    true => self.happened(SoundEvent::Locked),
+                    false => {}
+                }
                 if let Some(logind) = self.logind.clone() {
                     tokio::spawn(async move { logind.set_locked(locked).await });
                 }
@@ -1259,7 +1577,10 @@ impl Session {
                 let _ = self.say.send(Say::Build);
             }
             Effect::Notice { title, text } => self.notify(title, text),
-            Effect::Ending => {
+            Effect::Ending { asked } => {
+                if asked {
+                    self.happened(SoundEvent::Leave);
+                }
                 self.tell(Tell::Going);
                 // Before the first part goes, so that nobody sees the desktop fall apart.
                 if let Some((_, link)) = &self.link {
@@ -1486,6 +1807,7 @@ impl Session {
             folder: self.folder(),
             descriptors: &descriptors,
             belongs_to_us: true,
+            rank: Rank::of(role),
         })
         .with_context(|| format!("{} can't be started.", part.program.display()))?;
         let pid = started.pid;
@@ -1529,6 +1851,11 @@ impl Session {
             match Link::connect(self.sockets.desktop.path(), readable(&self.news)) {
                 Ok(link) => {
                     self.link = Some((instance, link));
+                    self.power.lid_is(None);
+                    self.full_screen = false;
+                    if self.lid.descriptor().is_some() {
+                        self.look_after_a_while();
+                    }
                     self.send(
                         instance,
                         &ToCompositor::Hello {
@@ -1540,15 +1867,24 @@ impl Session {
                     self.send(
                         instance,
                         &ToCompositor::Watch {
-                            what: vec!["lock".into(), "shortcuts".into()],
+                            what: ["lock", "shortcuts", "lid", "full-screen"]
+                                .map(Into::into)
+                                .into(),
                         },
                     );
+                    // The layouts are among its options. How the keys behave is not.
+                    if self.keyboard.keys.is_some() {
+                        self.send_keyboard();
+                    }
                     self.send_shortcuts();
                     self.send_displays();
+                    self.send_pointing();
                     self.hold_the_power_button();
                     if self.warmth.is_some() {
                         self.send_warmth();
                     }
+                    self.send_away();
+                    self.send_awake();
                 }
                 Err(e) => tracing::error!("the session can't talk to the compositor: {e}"),
             }
@@ -1601,15 +1937,22 @@ impl Session {
         if self.link.as_ref().is_some_and(|(of, _)| *of == instance) {
             self.link = None;
             // The next one is usually there in a moment.
-            if self.button.is_some() {
-                self.beside(async {
-                    tokio::time::sleep(NEXT_WITHIN).await;
-                    News::StillNoCompositor
-                });
+            let holds = [&self.lid, &self.moon_key].map(Hold::descriptor);
+            if self.button.is_some() || holds.iter().any(Option::is_some) {
+                self.look_after_a_while();
             }
             self.tokens.clear();
+            self.previews.clear();
         }
         self.queue.push_back(Event::Exited { instance, exit });
+    }
+
+    /// Gives back to logind what no compositor watches by then.
+    fn look_after_a_while(&self) {
+        self.beside(async {
+            tokio::time::sleep(NEXT_WITHIN).await;
+            News::StillNoCompositor
+        });
     }
 
     /// Reads what a part has written, and queues what it means.
@@ -1661,9 +2004,22 @@ impl Session {
                 self.queue.push_back(Event::LockState { instance, state });
             }
             Ok(FromCompositor::Shortcut { id }) => self.shortcut(&id),
-            Ok(FromCompositor::Touchpad { on }) => {
-                self.tell_taskbar(format!("touchpad-{}", if on { "on" } else { "off" }))
+            Ok(FromCompositor::Sleep) => self.sleep_if_it_is_silent(),
+            Ok(FromCompositor::LockScreenStuck { pid }) => {
+                self.queue.push_back(Event::LockScreenStuck { pid });
             }
+            Ok(FromCompositor::Touchpad { on }) => {
+                self.tell_taskbar(format!("touchpad-{}", if on { "on" } else { "off" }));
+                // The switch in Mouse Properties says the same from now on, also after the next sign-in.
+                if let Some(pointing) = &mut self.setup.pointing
+                    && pointing.touchpad != on
+                {
+                    pointing.touchpad = on;
+                    self.touchpad.send_replace(Some(on));
+                }
+            }
+            Ok(FromCompositor::Lid { alone, .. }) => self.power.lid_is(Some(Lid { alone })),
+            Ok(FromCompositor::FullScreen { on }) => self.full_screen = on,
             Ok(FromCompositor::Leave { how }) => match bus::parse_how(&how) {
                 Some((how, anyway)) => {
                     let nobody = Waiting::Nobody("The session goes on".into());
@@ -1678,6 +2034,10 @@ impl Session {
                 message,
                 ..
             }) => {
+                if let Some(waiting) = self.previews.remove(&request) {
+                    let why = message.clone().unwrap_or_default();
+                    let _ = waiting.send(if ok { Ok(()) } else { Err(why) });
+                }
                 if !ok {
                     let why = message.unwrap_or_default();
                     tracing::warn!("the compositor refused something: {why}");
@@ -1718,22 +2078,71 @@ impl Session {
                 .setup
                 .shortcuts
                 .iter()
-                .map(|(keys, _)| Keys {
+                .map(|(keys, action)| Keys {
                     id: keys.clone(),
                     keys: keys.clone(),
+                    locks: *action == Action::Do("lock".into()) && self.machine.can_lock(),
+                    // The lock screen asks what to do. It doesn't know what else the owner may want.
+                    always: *action == Action::Do("power-button".into())
+                        && self.power.power_button() != PowerAction::Ask,
                 })
                 .collect();
             link.send(&ToCompositor::SetShortcuts { list });
         }
     }
 
+    fn send_keyboard(&self) {
+        if let Some((_, link)) = &self.link {
+            link.send(&ToCompositor::SetKeyboard {
+                layouts: self.keyboard.layouts.clone(),
+                variants: self.keyboard.variants.clone(),
+                keys: self.keyboard.keys.clone(),
+            });
+        }
+    }
+
     fn send_displays(&mut self) {
         let displays = self.setup.displays.clone().unwrap_or_default();
-        if let Some((_, link)) = self.link.as_ref().filter(|_| !displays.is_empty()) {
+        let projection = self.setup.projection.clone();
+        let nothing =
+            displays.is_empty() && projection.as_ref().is_none_or(|known| known.is_empty());
+        if let Some((_, link)) = self.link.as_ref().filter(|_| !nothing) {
             let request = self.next_request;
             self.next_request += 1;
-            link.send(&ToCompositor::SetDisplays { request, displays });
+            link.send(&ToCompositor::SetDisplays {
+                request,
+                displays,
+                projection,
+            });
         }
+    }
+
+    fn send_pointing(&self) {
+        let Some((_, link)) = &self.link else { return };
+        let pointing = self.setup.pointing.map(serde_json::to_value);
+        if let Some(Ok(serde_json::Value::Object(pointing))) = pointing {
+            link.send(&ToCompositor::SetPointing { pointing });
+        }
+    }
+
+    /// For apps that draw the pointer themselves. The compositor and whoever asks it for a pointer know it already.
+    fn tell_pointer_size(&mut self, before: Option<u32>, first: bool) {
+        let Some(size) = self.setup.pointing.map(|now| now.pointer_size) else {
+            return;
+        };
+        // A session in a window is a guest, and the desktop around it has its own pointers.
+        if self.tell.is_none() || !first && before == Some(size) {
+            return;
+        }
+        // Without it, X11 apps choose one that fits the display, and that isn't worse than the usual one.
+        let is_usual = size == pointers::USUAL && !self.variables.contains_key(pointers::VARIABLE);
+        if !is_usual {
+            let said = size.to_string();
+            self.variables.insert(pointers::VARIABLE.into(), said);
+            self.tell(Tell::Set(self.variables.clone()));
+        }
+        let bus = self.bus.clone().filter(|_| !first);
+        tokio::spawn(pointers::tell(size, self.environment(), bus));
     }
 
     fn send_warmth(&self) {
@@ -1741,6 +2150,211 @@ impl Session {
             link.send(&ToCompositor::NightLight {
                 warmth: self.warmth,
             });
+        }
+    }
+
+    // ---- When nobody is there ----
+
+    /// Tells the compositor, which has the clock, after how long what happens.
+    fn send_away(&mut self) {
+        let locks_with_sleep = self.locks_with_sleep();
+        self.machine.lock_with_sleep(locks_with_sleep);
+        let Some((_, link)) = &self.link else {
+            return;
+        };
+        let mut away = match self.power.on_battery() {
+            true => self.setup.away_on_battery,
+            false => self.setup.away,
+        };
+        // The session in a window belongs to somebody who is busy with another desktop, a preview to somebody who doesn't know
+        // its password, and before the sign-in there is nothing to lock.
+        let is_guest = matches!(self.mode, Mode::Window | Mode::Greeter) || self.power_button_ends;
+        if is_guest || self.never_away {
+            away = Away::default();
+        }
+        if !self.machine.can_lock() {
+            // Nothing could draw the picture, and nothing could open the session again.
+            (away.picture, away.password) = (None, None);
+        }
+        link.send(&ToCompositor::Away {
+            picture: away.picture,
+            password: away.password,
+            displays_off: away.displays_off,
+            sleep: away.sleep,
+            // As before every sleep, see `Event::SleepComing`.
+            after_sleep: matches!(self.mode, Mode::Real)
+                && self.machine.can_lock()
+                && locks_with_sleep,
+        });
+    }
+
+    /// Whether the password is needed after sleeping. Not if the owner has turned it off, for everything that this computer can
+    /// run from: whoever wants it on battery doesn't want a laptop that was closed at the desk and opened by somebody else on a
+    /// train. A profile that nobody can read turns nothing off.
+    fn locks_with_sleep(&self) -> bool {
+        let off_on_battery = !self.power.has_battery() || self.setup.away_on_battery.never_password;
+        !(self.setup.away.never_password && off_on_battery)
+    }
+
+    /// Shows the picture of the lock screen at once. It takes away what is on the displays and nothing else: the first touch brings
+    /// that back, without a password.
+    fn preview(&mut self, tell: oneshot::Sender<Result<(), String>>) {
+        let Some((_, link)) = self.link.as_ref().filter(|_| self.machine.can_lock()) else {
+            let _ = tell.send(Err("Nothing here can show the screen saver.".into()));
+            return;
+        };
+        let request = self.next_request;
+        self.next_request += 1;
+        self.previews.insert(request, tell);
+        link.send(&ToCompositor::Preview { request });
+    }
+
+    fn send_awake(&self) {
+        if let Some((_, link)) = &self.link {
+            link.send(&ToCompositor::KeepAwake {
+                displays: self.askers.wants(What::Everything) || self.power.stays_awake(),
+                sleep: self.askers.wants(What::Sleep) || self.sleep_blocked || self.plays,
+            });
+        }
+    }
+
+    /// Nobody has been there for long enough. Whether something plays is only asked now: until here it didn't matter.
+    fn sleep_if_it_is_silent(&mut self) {
+        if self.logind.is_none() {
+            tracing::info!("nobody is there, and this session has no computer that could sleep");
+            return;
+        }
+        let news = self.news.clone();
+        tokio::spawn(async move {
+            let playing = Playing::look().await.filter(Playing::now);
+            let _ = news.send(News::Plays(playing.is_some()));
+            if let Some(playing) = playing {
+                playing.silence().await;
+                let _ = news.send(News::Plays(false));
+            }
+        });
+    }
+
+    // ---- Power ----
+
+    /// Does what follows from everything that is known about power now. `asker` hears how that went.
+    fn settle_power(&mut self, mut asker: Option<(Ask, Answers)>) {
+        for order in self.power.settle(Instant::now()) {
+            match order {
+                Order::Tell => {
+                    let (power, due) = self.power.answer();
+                    let level = power.warning.as_ref().map(|warning| warning.level);
+                    if std::mem::replace(&mut self.warned, level) != level && level.is_some() {
+                        self.happened(SoundEvent::BatteryLow);
+                    }
+                    let mut view = self.view();
+                    let same = view.power.awake == power.awake;
+                    (view.power, view.due) = (power, due);
+                    drop(view);
+                    if !same {
+                        self.send_awake();
+                    }
+                    let _ = self.say.send(Say::Power);
+                }
+                // Whoever is there had a minute to stay on, and a battery doesn't wait for a program that asks to wait.
+                Order::Leave(how) => {
+                    let request = Request::Leave { how, anyway: true };
+                    let nobody = Waiting::Nobody("The battery is nearly empty".into());
+                    self.ask(request, nobody);
+                }
+                Order::Lid(action) => self.do_it(action),
+                Order::LimitCharging(on) => {
+                    if let Some(batteries) = self.batteries.clone() {
+                        let ask = async move { batteries.limit_charging(on).await };
+                        self.order_from_computer(ask, asker.take());
+                    }
+                }
+                Order::Run(mode) => {
+                    if let Some(modes) = self.modes.clone() {
+                        let ask = async move { modes.choose(mode).await };
+                        self.order_from_computer(ask, asker.take());
+                    }
+                }
+            }
+        }
+        if let Some((_, answer)) = asker {
+            let _ = answer.send(Ok(Answer::Done));
+        }
+        if let (Some(darker), Some(wanted)) = (&self.darker, self.power.is_darker()) {
+            darker.set(wanted);
+        }
+        // A new compositor is about to say how the lid is. If it doesn't, see `News::StillNoCompositor`.
+        if let Some(wanted) = self.power.holds_the_lid() {
+            self.hold(Held::Lid, wanted);
+        }
+        self.hold(Held::MoonKey, self.power.holds_the_moon_key());
+    }
+
+    fn order_from_computer(
+        &self,
+        ask: impl Future<Output = doma_platform::Result<()>> + Send + 'static,
+        asker: Option<(Ask, Answers)>,
+    ) {
+        let news = self.news.clone();
+        tokio::spawn(async move {
+            let result = ask.await;
+            if let Err(e) = &result {
+                tracing::warn!("the computer refuses something about its power: {e}");
+            }
+            let Some((ask, answer)) = asker else {
+                return;
+            };
+            if result.is_err() {
+                let _ = news.send(News::Refused(ask));
+            }
+            let refusal = |e: doma_platform::Error| Refusal::new(Code::Failed, e.to_string());
+            let _ = answer.send(result.map(|()| Answer::Done).map_err(refusal));
+        });
+    }
+
+    fn ask_about_power(&mut self, ask: Ask, answer: Answers) {
+        match self.power.ask(ask, Instant::now(), today()) {
+            Ok(()) => self.settle_power(Some((ask, answer))),
+            Err(refusal) => drop(answer.send(Err(refusal))),
+        }
+    }
+
+    /// Has logind leave something to the session, or not any longer. It goes back at once.
+    fn hold(&mut self, key: Held, wanted: bool) {
+        let Some(logind) = self.logind.clone().filter(|_| self.mode == Mode::Real) else {
+            return;
+        };
+        let there = self.link.is_some();
+        let hold = self.held(key);
+        match hold {
+            Hold::Free if wanted && there => {
+                *hold = Hold::Asked;
+                self.beside(async move { News::Holds(key, logind.hold(key).await) });
+            }
+            Hold::Asked | Hold::Held(_) if !wanted => *hold = Hold::Free,
+            _ => {}
+        }
+    }
+
+    fn held(&mut self, key: Held) -> &mut Hold {
+        match key {
+            Held::Lid => &mut self.lid,
+            Held::MoonKey | Held::PowerButton => &mut self.moon_key,
+        }
+    }
+
+    /// What the owner has chosen for a button, the key with the moon or the lid.
+    fn do_it(&mut self, action: PowerAction) {
+        match action {
+            PowerAction::Ask => self.ask_what_to_do(),
+            PowerAction::Sleep => {
+                let how = How::Sleep;
+                let nobody = Waiting::Nobody("The computer stays awake".into());
+                self.ask(Request::Leave { how, anyway: false }, nobody);
+            }
+            PowerAction::Lock => self.act("lock"),
+            PowerAction::ShutDown => self.turn_off(),
+            PowerAction::Nothing => {}
         }
     }
 
@@ -1786,6 +2400,7 @@ impl Session {
             News::Login(LoginNews::ShuttingDown) => self.queue.push_back(Event::EndNow),
             News::Login(LoginNews::Woke) => {
                 self.woke = Some(Instant::now());
+                self.power.has_woken(Instant::now(), today());
                 if let Some(logind) = self.logind.clone() {
                     self.beside(async move {
                         News::Inhibitor(logind.delay("sleep", "The screen has to be locked").await)
@@ -1796,20 +2411,76 @@ impl Session {
             // The compositor may have gone since.
             News::Button(button) => self.button = button.filter(|_| self.link.is_some()),
             // A button that does nothing would be worse than one that doesn't ask.
-            News::StillNoCompositor if self.link.is_none() => self.button = None,
+            News::StillNoCompositor if self.link.is_none() => {
+                self.power.lid_is(None);
+                (self.lid, self.moon_key) = (Hold::Free, Hold::Free);
+                self.button = None;
+            }
+            // An older one doesn't say how the lid is.
+            News::StillNoCompositor if self.power.holds_the_lid().is_none() => {
+                self.lid = Hold::Free;
+            }
             News::StillNoCompositor => {}
+            News::Holds(key, held) => {
+                let hold = self.held(key);
+                // Something else can be wanted by now.
+                if let (Hold::Asked, Some(held)) = (&hold, held) {
+                    *hold = Hold::Held(held);
+                }
+            }
             News::NobodyAsks => self.turn_off(),
             News::Warmth(warmth) => {
                 self.warmth = warmth;
                 self.send_warmth();
             }
+            News::Askers => self.send_awake(),
+            News::Plug(plug) => {
+                if self.woke.is_none_or(|woke| woke.elapsed() >= COME_BACK) {
+                    self.happened(match plug {
+                        Plug::In => SoundEvent::Plugged,
+                        Plug::Out => SoundEvent::Unplugged,
+                    });
+                }
+            }
+            News::SleepBlocked(blocked) => {
+                self.sleep_blocked = blocked;
+                self.send_awake();
+            }
+            // It is silent, and has been since it was time to sleep.
+            News::Plays(false) if !self.plays => {
+                let request = Request::Leave {
+                    how: How::Sleep,
+                    anyway: false,
+                };
+                self.ask(request, Waiting::Nobody(String::new()));
+            }
+            // The compositor counts again from the moment when it stops.
+            News::Plays(plays) => {
+                self.plays = plays;
+                self.send_awake();
+            }
+            News::Batteries(batteries) => self.batteries = Some(batteries),
+            News::Modes(modes) => self.modes = Some(modes),
+            News::Backlight(light) => {
+                self.darker = Some(Darker::start(light, self.darkened.take()));
+            }
+            News::PowerIs(state) => {
+                let kind = |power: &Power| (power.on_battery(), power.has_battery());
+                let before = kind(&self.power);
+                self.power.computer_is(state);
+                if kind(&self.power) != before {
+                    self.send_away();
+                }
+            }
+            News::ModesAre(modes) => self.power.modes_are(modes),
+            News::Refused(ask) => self.power.take_back(ask),
             News::ProfileChanged { ours } => {
                 // A profile that has just been created is new as a whole.
                 if ours || self.no_profile {
                     self.load_setup(false);
                 }
             }
-            News::Setup { loaded, first } => self.set_up(loaded, first),
+            News::Setup { loaded, first } => self.set_up(*loaded, first),
             News::Kept(Some(program)) if self.machine.next_build().is_some() => {
                 self.next = Some(program);
             }
@@ -1848,7 +2519,7 @@ impl Session {
         let (bus, system) = (self.bus.clone(), self.system.clone());
         self.beside(async move {
             News::Setup {
-                loaded: load_setup(bus, system).await,
+                loaded: Box::new(load_setup(bus, system).await),
                 first,
             }
         });
@@ -1892,7 +2563,18 @@ impl Session {
                 Setup::default()
             }
         };
-        let before = std::mem::replace(&mut self.setup, setup);
+        let mut before = std::mem::replace(&mut self.setup, setup);
+        self.sounds.wishes = self.setup.sounds.clone();
+        if first {
+            self.happened(SoundEvent::Start);
+        }
+        let button = self.power.power_button();
+        self.power
+            .set_wishes(self.setup.power.clone(), Instant::now());
+        self.power.needs_password(
+            !self.setup.away.never_password,
+            !self.setup.away_on_battery.never_password,
+        );
         // Before anything starts that goes by it. Without a profile, whatever is there stays.
         if (first || self.setup.open_with != before.open_with)
             && has_said
@@ -1901,23 +2583,29 @@ impl Session {
         {
             tracing::warn!("other programs don't hear which apps open files: {error}");
         }
-        if self.setup.shortcuts != before.shortcuts {
+        if self.setup.shortcuts != before.shortcuts || self.power.power_button() != button {
             self.send_shortcuts();
         }
         if self.setup.displays.is_none() {
-            self.setup.displays = before.displays;
-        } else if self.setup.displays != before.displays {
+            self.setup.displays = before.displays.take();
+            self.setup.projection = before.projection.take();
+        } else if self.setup.displays != before.displays
+            || self.setup.projection != before.projection
+        {
             self.send_displays();
         }
         // The system still has the old layouts until its next version is there. This session needn't wait for that.
         if let Some(keyboard) = self.setup.keyboard.clone().filter(|k| *k != self.keyboard) {
-            if let Some((_, link)) = &self.link {
-                link.send(&ToCompositor::SetKeyboard {
-                    layouts: keyboard.layouts.clone(),
-                    variants: keyboard.variants.clone(),
-                });
-            }
             self.keyboard = keyboard;
+            self.send_keyboard();
+        }
+        if self.setup.pointing != before.pointing {
+            self.send_pointing();
+        }
+        self.tell_pointer_size(before.pointing.map(|before| before.pointer_size), first);
+        let away = |setup: &Setup| (setup.away, setup.away_on_battery);
+        if away(&self.setup) != away(&before) {
+            self.send_away();
         }
         let night_light = self.setup.night_light.clone();
         self.night_light.send_if_modified(|now| {
@@ -1947,13 +2635,28 @@ impl Session {
             .map(|(_, action)| action.clone());
         let harmless = matches!(&action, Some(Action::Do(what)) if setup::is_harmless(what));
         if self.machine.locked() && !harmless {
-            // The lock screen asks itself. The compositor only sends this if there is none.
-            if matches!(&action, Some(Action::Do(what)) if what == "power-button") {
-                self.turn_off();
+            match &action {
+                // The lock screen asks itself. If the owner wants the question and it comes here, there is no lock screen.
+                Some(Action::Do(what)) if what == "power-button" => {
+                    match self.power.power_button() {
+                        PowerAction::Ask => self.turn_off(),
+                        _ => self.power_button(),
+                    }
+                }
+                // Nobody could ask.
+                Some(Action::Do(what))
+                    if what == "moon-key" && self.power.moon_key() != PowerAction::Ask =>
+                {
+                    self.moon_key();
+                }
+                _ => {}
             }
             return;
         }
         match action {
+            Some(Action::Do(what)) if what == "project" && !setup::is_held(id) => {
+                self.act("project-stays")
+            }
             Some(Action::Do(what)) => self.act(&what),
             Some(Action::Run(command)) => self.run_command(&command),
             Some(Action::Open(app)) => self.open_with_token(app, Vec::new()),
@@ -1993,8 +2696,13 @@ impl Session {
                 self.power_button();
                 return;
             }
-            // The taskbar has the list of what was missed, and the box with what helps when nothing else works.
-            "notifications" | "ctrl-alt-del" => {
+            "moon-key" => {
+                self.moon_key();
+                return;
+            }
+            // The taskbar has the list of what was missed, the box with what helps when nothing else works, and the list with
+            // what several displays can show. It stays open if nothing is held that could be let go.
+            "notifications" | "ctrl-alt-del" | "project" | "project-stays" => {
                 self.tell_taskbar(what.to_owned());
                 return;
             }
@@ -2027,6 +2735,7 @@ impl Session {
             "minimize-window" => "minimize",
             "maximize-window" => "maximize",
             "next-window" => "activate",
+            "other-display" => "other-display",
             _ => {
                 self.notify(
                     "Nothing happened".into(),
@@ -2096,16 +2805,31 @@ impl Session {
             .clone()
             .filter(|_| !self.power_button_ends && self.button.is_none())
         {
-            self.beside(async move { News::Button(logind.hold_the_power_button().await) });
+            self.beside(async move { News::Button(logind.hold(Held::PowerButton).await) });
+        }
+    }
+
+    /// Whether a key that was pressed now has just woken the computer, and means nothing else.
+    fn has_just_woken(&self) -> bool {
+        self.woke.is_some_and(|woke| woke.elapsed() < WAKES)
+    }
+
+    fn power_button(&mut self) {
+        if !self.has_just_woken() {
+            self.do_it(self.power.power_button());
+        }
+    }
+
+    /// To sleep is what logind does with this key itself, as long as nobody holds it.
+    fn moon_key(&mut self) {
+        let action = self.power.moon_key();
+        if action != PowerAction::Sleep && !self.has_just_woken() {
+            self.do_it(action);
         }
     }
 
     /// The taskbar asks what the computer should do. If it doesn't answer, the computer turns off, as any computer does.
-    fn power_button(&mut self) {
-        // It has just woken the computer.
-        if self.woke.is_some_and(|woke| woke.elapsed() < WAKES) {
-            return;
-        }
+    fn ask_what_to_do(&mut self) {
         let Some(bus) = self.bus.clone() else {
             return self.turn_off();
         };
@@ -2197,6 +2921,7 @@ impl Session {
                 folder,
                 descriptors: &[],
                 belongs_to_us: false,
+                rank: Rank::App,
             })
             .map_err(|e| format!("\"{app}\" can't be started: {e}."))?;
             let pid = started.pid;
@@ -2258,6 +2983,9 @@ impl Session {
         heard: &mut mpsc::UnboundedReceiver<News>,
         endings: &mut Endings,
     ) -> Result<()> {
+        if let Some(darker) = self.darker.take() {
+            darker.end().await;
+        }
         // All of them have been asked. Whoever is still busy after this isn't saving any more.
         let patience = tokio::time::sleep(APPS_END_WITHIN);
         tokio::pin!(patience);
@@ -2277,11 +3005,21 @@ impl Session {
                 }
             }
         }
+        self.sounds.finish().await;
         if self.tell.is_some() {
             let (done, restored) = oneshot::channel();
             self.tell(Tell::Restore(done));
             // Each of the few calls has its own time limit. This one is for all of them.
             let _ = tokio::time::timeout(3 * PATIENCE, restored).await;
+        }
+        if matches!(self.mode, Mode::Real) && !matches!(how, How::Restart | How::ShutDown) {
+            let stays = match std::env::current_exe() {
+                Ok(program) => groups::stay_for_tabs(&program, &self.base).await,
+                Err(e) => Err(e.into()),
+            };
+            if let Err(e) = stays {
+                tracing::warn!("what still runs in Terminal ends with this session: {e:#}");
+            }
         }
         if let Some(error) = error {
             bail!(error);
@@ -2451,6 +3189,7 @@ async fn start_bus(
         folder: &home,
         descriptors: &[fd],
         belongs_to_us: true,
+        rank: Rank::Part,
     })
     .context("dbus-daemon can't be started.")?
     .pid;

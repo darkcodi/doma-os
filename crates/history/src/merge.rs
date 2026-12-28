@@ -8,7 +8,7 @@ use crate::repository::Turn;
 use crate::tree::{Entry, Kind, Name, Store, Tree, file_and_folder};
 use crate::visit::{Direction, compare_locks};
 use doma_bus::types::{Answer, Question};
-use doma_profile::{app_title, files_called, merge_toml, take_theirs};
+use doma_profile::{SoundEvent, app_title, files_called, merge_toml, take_theirs};
 use serde_json::Value as Json;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -446,6 +446,10 @@ pub(crate) fn question_id(parts: &[&str]) -> String {
         .collect()
 }
 
+fn sound_event(key: &str) -> Option<SoundEvent> {
+    SoundEvent::named(key.strip_prefix("sounds.")?)
+}
+
 /// A setting as Control Panel calls it.
 pub(crate) fn label(address: &Address) -> String {
     let key = address.key();
@@ -459,7 +463,14 @@ pub(crate) fn label(address: &Address) -> String {
         "night-light.to" => "End of the night light",
         "system.kernel" => "Kernel",
         "system.language" => "Language",
+        "system.formats" => "Numbers, times and dates",
         "system.keyboard" => "Keyboard layout",
+        "keyboard.repeat-after" => "Until a held key repeats",
+        "keyboard.repeats-per-second" => "How fast held keys repeat",
+        "keyboard.num-lock" => "Num Lock after the start",
+        "keyboard.caps-lock" => "What Caps Lock does",
+        "keyboard.next-layout" => "Keys for the next keyboard layout",
+        "keyboard.show-layout" => "Keyboard layout in the taskbar",
         "system.time-zone" => "Time zone",
         "system.automatic-time" => "Time from the internet",
         "network.dns" => "DNS servers",
@@ -469,8 +480,50 @@ pub(crate) fn label(address: &Address) -> String {
         "storage.versions-days" => "How long earlier versions stay",
         "storage.cleared-days" => "How long cleared files stay",
         "git.private" => "Private repository",
-        "git.public" => "Public repository",
         "changes.automatic" => "Get changes without a click",
+        "away.picture" => "When the screen saver comes",
+        "away-on-battery.picture" => "When the screen saver comes on battery",
+        "away.password" => "When the password is needed",
+        "away-on-battery.password" => "When the password is needed on battery",
+        "away.displays-off" => "When the displays switch off",
+        "away-on-battery.displays-off" => "When the displays switch off on battery",
+        "away.sleep" => "When the computer sleeps",
+        "away-on-battery.sleep" => "When the computer sleeps on battery",
+        "screen-saver.shows" => "Screen saver",
+        "screen-saver.photos" => "Photos of the screen saver",
+        "screen-saver.next-photo" => "Time for each photo",
+        "screen-saver.folders-below" => "Photos in the folders below",
+        "screen-saver.random" => "Photos in random order",
+        "sounds.on" => "Sounds of Doma",
+        "sounds.volume" => "Volume of Doma's sounds",
+        "power.lid" => "Lid closed",
+        "power-on-battery.lid" => "Lid closed on battery",
+        "power.mode" => "Power mode",
+        "power-on-battery.mode" => "Power mode on battery",
+        "power.low-battery" => "Warning about a low battery",
+        "power.when-low" => "Battery low",
+        "power.nearly-empty" => "Warning about a battery that is nearly empty",
+        "power.when-nearly-empty" => "Battery nearly empty",
+        "power.stop-charging-at-80" => "Stop charging at 80%",
+        "power-on-battery.darker" => "Darker display on battery",
+        "mouse.left-handed" => "Buttons of the mouse",
+        "mouse.one-click" => "What opens files and folders",
+        "mouse.double-click" => "Speed of a double-click",
+        "mouse.speed" => "Speed of the mouse",
+        "mouse.acceleration" => "Acceleration of the mouse",
+        "mouse.reverse-wheel" => "Direction of the wheel",
+        "mouse.pointer-size" => "Size of the pointer",
+        "mouse.ctrl-shows-pointer" => "Ctrl twice shows the pointer",
+        "touchpad.on" => "Touchpad",
+        "touchpad.off-with-mouse" => "Touchpad while a mouse is plugged in",
+        "touchpad.ignore-while-typing" => "Touchpad while somebody types",
+        "touchpad.speed" => "Speed of the touchpad",
+        "touchpad.tap" => "A tap on the touchpad",
+        "touchpad.right-button" => "Right button of the touchpad",
+        "touchpad.page-follows-fingers" => "Two fingers on the touchpad",
+        "trackpoint.on" => "TrackPoint",
+        "trackpoint.speed" => "Speed of the TrackPoint",
+        "trackpoint.middle-button" => "Middle button of the TrackPoint",
         _ => "",
     };
     let item = address.item.as_deref();
@@ -479,11 +532,16 @@ pub(crate) fn label(address: &Address) -> String {
         ("files" | "keep.folders", Some(path)) => path.into(),
         ("software.apps", Some(app)) => app_title(app),
         ("wifi", Some(name)) => format!("Wi-Fi {name}"),
+
         ("start-menu", Some(app)) => format!("{app} in the Start menu"),
         ("open-with", Some(kind)) => format!("{} open with", files_called(kind)),
+        ("service-start", Some(unit)) => format!("How {unit} starts"),
         ("display", Some(name)) => format!("Display {name}"),
         ("nix.caches", Some(url)) => format!("Package cache {url}"),
         (_, None) if !known.is_empty() => known.into(),
+        (key, None) if let Some(event) = sound_event(key) => {
+            format!("Sound for “{}”", event.title())
+        }
         _ => {
             let name = address
                 .path
@@ -514,6 +572,7 @@ fn words(address: &Address, value: &Json) -> String {
         Json::Bool(true) => "On".into(),
         Json::Bool(false) => "Off".into(),
         Json::String(app) if key == "open-with" => app_title(app),
+        Json::String(way) if key == "service-start" => way.replace('-', " "),
         Json::Number(kelvin) if key == "night-light.warmth" => format!("{kelvin} K"),
         Json::Number(days) if key.starts_with("storage.") => format!("{days} days"),
         Json::Array(values) => values.iter().map(text).collect::<Vec<_>>().join(", "),

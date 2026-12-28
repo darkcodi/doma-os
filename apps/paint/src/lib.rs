@@ -7,7 +7,7 @@
 //! sheet    one window: what a tool does with that ──▶ doc      the picture, what is selected, and all steps back
 //!    ▲                                                 │
 //!    │                                                 ▼
-//! app      menus, files, the clipboard               image    pixels in tiles that copies share
+//! app      menus, files, the clipboard, drafts       image    pixels in tiles that copies share
 //! ```
 //!
 //! [`stroke`], [`shapes`] and [`fill`] draw into an [`image`], with [`raster`] for everything that has smooth edges. None of them
@@ -17,6 +17,7 @@ mod app;
 pub mod canvas;
 pub mod dialogs;
 pub mod doc;
+pub mod drafts;
 pub mod files;
 pub mod fill;
 pub mod image;

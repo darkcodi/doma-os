@@ -1,0 +1,76 @@
+# docs/DESIGN.md, "When nobody is there": the tab Screen saver, its list, its times, and that turning the password off counts for
+# sleep too. "Lock now" and "Preview" have cases of their own with the lock screen.
+schema = 1
+title = "The screen saver waits longer, and the password is turned off"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["settings", "doma:settings/display/screen-saver"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { id = "settings.screen-saver.shows" }
+until = { value = "Doma at night" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "settings.screen-saver.shows" }
+
+[[step]]
+do = "click"
+target = { id = "settings.screen-saver.shows.lighthouse" }
+
+[[step]]
+do = "profile"
+key = "screen-saver.shows"
+is = "lighthouse"
+timeout-ms = 20000
+
+# The password comes along with a longer wait.
+[[step]]
+do = "click"
+target = { id = "settings.screen-saver.wait" }
+
+[[step]]
+do = "press"
+keys = "Ctrl+A"
+
+[[step]]
+do = "type"
+text = "12"
+
+[[step]]
+do = "wait"
+target = { id = "settings.screen-saver.password-after" }
+until = { value = "12" }
+timeout-ms = 20000
+
+[[step]]
+do = "profile"
+key = "away.picture"
+is = 12
+timeout-ms = 20000
+
+[[step]]
+do = "profile"
+key = "away.password"
+is = 12
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "settings.screen-saver.password" }
+
+[[expect]]
+do = "profile"
+key = "away.password"
+is = "never"
+timeout-ms = 20000
+
+[[expect]]
+do = "check"
+target = { id = "settings.screen-saver.password-after" }
+until = { disabled = true }

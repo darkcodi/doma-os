@@ -5,20 +5,10 @@ use crate::disk::inspect::Found;
 use crate::words;
 use doma_profile::{Change, Computers, looks_secret};
 
-/// One of the owner's computers in a question.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Computer {
-    pub name: String,
-    pub this: bool,
-    pub ticked: bool,
-}
-
 /// The question before something goes into the repository.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Include {
     pub paths: Vec<PathBuf>,
-    /// Empty with a single computer: then there is nothing to ask.
-    pub computers: Vec<Computer>,
     pub encrypted: bool,
     /// Whether the owner has touched the switch. After that, nobody else does.
     touched: bool,
@@ -85,11 +75,6 @@ impl Include {
             ));
         }
         hints
-    }
-
-    /// Whether the question can be answered with yes.
-    pub fn is_ready(&self) -> bool {
-        self.computers.is_empty() || self.computers.iter().any(|computer| computer.ticked)
     }
 }
 
@@ -163,11 +148,9 @@ impl Explorer {
             let short = self.home.short(path);
             short.is_some_and(|short| looks_secret(&short, &[]).is_some())
         });
-        let computers = self.computers_to_ask(&[]);
         let turn = self.turn();
         let include = Include {
-            silent: computers.is_empty() && !by_name,
-            computers,
+            silent: !by_name,
             encrypted: encrypted.unwrap_or(by_name),
             touched: encrypted.is_some(),
             encrypt_found: true,
@@ -184,46 +167,6 @@ impl Explorer {
             what: Show::Include(Box::new(include)),
         });
         self.ask(Ask::Inspect { paths, turn });
-    }
-
-    /// The computers a question is about, with the ticks they had before.
-    fn computers_to_ask(&self, before: &[Computer]) -> Vec<Computer> {
-        if self.computers.len() < 2 {
-            return Vec::new();
-        }
-        let this = self.this_computer.as_deref();
-        let mut computers: Vec<Computer> = self
-            .computers
-            .iter()
-            .map(|name| Computer {
-                name: name.clone(),
-                this: Some(name.as_str()) == this,
-                ticked: before
-                    .iter()
-                    .find(|c| c.name == *name)
-                    .is_none_or(|c| c.ticked),
-            })
-            .collect();
-        // This one first, because it is the one with the file.
-        computers.sort_by_key(|computer| !computer.this);
-        computers
-    }
-
-    /// The list of computers came or changed while the question is open.
-    pub(super) fn computers_known(&mut self) {
-        let Some(before) = self.windows.iter().find_map(|window| match &window.what {
-            Show::Include(include) => Some(include.computers.clone()),
-            _ => None,
-        }) else {
-            return;
-        };
-        let computers = self.computers_to_ask(&before);
-        for window in &mut self.windows {
-            if let Show::Include(include) = &mut window.what {
-                include.silent &= computers.is_empty();
-                include.computers.clone_from(&computers);
-            }
-        }
     }
 
     pub(super) fn inspected(&mut self, turn: u64, found: Found) {
@@ -243,11 +186,8 @@ impl Explorer {
         self.include_without_a_question();
     }
 
-    /// One computer and nothing to say: a click is enough. Until both are known, there is only a moment to wait.
+    /// Nothing to say: a click is enough. Until that is known, there is only a moment to wait.
     pub(super) fn include_without_a_question(&mut self) {
-        if !self.knows_computers {
-            return;
-        }
         let mut go_on = None;
         for window in &mut self.windows {
             let Show::Include(include) = &mut window.what else {
@@ -277,37 +217,22 @@ impl Explorer {
                 include.touched = true;
             }
             "include.encrypt-found" => include.encrypt_found = !include.encrypt_found,
-            "include.confirm" if include.is_ready() => {
+            "include.confirm" => {
                 let include = include.clone();
                 self.close(key);
                 self.include(&include);
             }
             "include.cancel" => self.close(key),
-            id => {
-                let name = id.strip_prefix("include.computer.");
-                for computer in include
-                    .computers
-                    .iter_mut()
-                    .filter(|c| Some(c.name.as_str()) == name)
-                {
-                    computer.ticked = !computer.ticked;
-                }
-            }
+            _ => {}
         }
     }
 
     fn include(&mut self, include: &Include) {
-        let computers = if include.computers.iter().all(|computer| computer.ticked) {
-            Computers::All
-        } else {
-            let ticked = include.computers.iter().filter(|computer| computer.ticked);
-            Computers::Only(ticked.map(|computer| computer.name.clone()).collect())
-        };
         let switch = |path: String, encrypted| Change::SetFile {
             path,
             include: Some(true),
             encrypted: Some(encrypted),
-            computers: computers.clone(),
+            computers: Computers::All,
         };
         let mut changes: Vec<Change> = include
             .paths
@@ -445,22 +370,22 @@ impl Explorer {
         Some(self.closing.remove(at).1)
     }
 
-    /// The profile couldn't be changed, so others can read a copy of something that they can't.
+    /// The profile couldn't be changed, so the repository has a copy in plain text of something that it hasn't like that.
     pub(super) fn copies_stayed_open(&mut self, copies: Vec<PathBuf>, why: &str) {
         let names: Vec<String> = copies.iter().map(|path| name_of(path)).collect();
-        let (goes, it) = if copies.len() == 1 {
-            ("goes", "it")
+        let (is, it) = if copies.len() == 1 {
+            ("is", "it")
         } else {
-            ("go", "them")
+            ("are", "them")
         };
         self.alert(
             None,
             Alert {
                 title: "In your repo".into(),
                 icon: "warn",
-                text: format!("{} {goes} along when you share.", words::names(&names)),
+                text: format!("{} {is} in your repo without encryption.", words::names(&names)),
                 more: format!(
-                    "Others can't read what you copied, but they can read the copy, like everything around it. {}",
+                    "What you copied is encrypted there or stays out of it, but the copy is like everything around it. {}",
                     sentence(why)
                 ),
                 buttons: vec![
@@ -475,7 +400,7 @@ impl Explorer {
         );
     }
 
-    /// A file that others couldn't read got into a folder that they can.
+    /// A file that the repository didn't have in plain text got into a folder that it has like that.
     fn warn_of_reading(&mut self, path: &Path, before: Repo) {
         let name = name_of(path);
         let was = if before == Repo::Encrypted {
@@ -492,9 +417,9 @@ impl Explorer {
             Alert {
                 title: "In your repo".into(),
                 icon: "warn",
-                text: format!("{name} goes along when you share."),
+                text: format!("{name} is in your repo without encryption."),
                 more: format!(
-                    "It {was} before. Everything in {folder} is in your repo, for others to read."
+                    "It {was} before. Everything in {folder} is in your repo, and whoever can read the repo can read it."
                 ),
                 buttons: vec![
                     AlertButton::plain("Leave it", Then::Nothing),

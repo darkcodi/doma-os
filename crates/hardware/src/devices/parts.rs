@@ -1,6 +1,6 @@
 //! What isn't found by the bus it is on: keyboards, disks, displays, batteries and the parts of the computer itself.
 
-use super::{Device, Driver, Fact, Finder, Group, Place, Problem, State, WORN, usb};
+use super::{Device, Driver, Fact, Finder, Group, Place, Pointing, Problem, State, WORN, usb};
 use crate::files::Files;
 use crate::names::{maker, plain, with_maker};
 use crate::{disks, displays};
@@ -71,6 +71,12 @@ pub(super) fn input(finder: &mut Finder) {
         let mut device = Device {
             id,
             group,
+            pointing: match sort {
+                "touchpad" => Some(Pointing::Touchpad),
+                "pointing stick" => Some(Pointing::Stick),
+                "mouse" => Some(Pointing::Mouse),
+                _ => None,
+            },
             ..Device::default()
         };
         match (switch, &on_usb) {

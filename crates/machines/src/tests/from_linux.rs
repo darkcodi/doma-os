@@ -3,19 +3,41 @@
 
 use doma_machines::installer::*;
 use doma_machines::*;
+use std::time::Duration;
 
 const OF_THE_DISK: &str = "open sesame";
 /// Mounts the image in the other Linux.
 const MOUNT: &str = "mkdir -p /drive && mount -o ro,loop";
 
-/// What the owner types into the other Linux. Everything after that is Doma's live desktop.
-fn go_to_doma(choice: &str) {
+/// What the owner types into the other Linux.
+fn with_the_script(choice: &str) {
     machine().succeed(format!("{MOUNT} {}/doma.iso /drive", fact("image")));
     machine().send_command(&format!(
         "echo | bash /drive/start-from-linux.sh {choice} >&2 &"
     ));
-    // It reads the whole image first, and that takes minutes. The start itself is quick.
-    machine().wait_for_console_text("Starting new kernel", BUILD);
+    doma_comes();
+}
+
+/// What Try Doma does after the password. Its window is gone, because its person was signed out.
+fn with_the_app() {
+    let app = fact("app");
+    let image = format!("{app}/doma-0.0.0.iso");
+    let order =
+        format!(r#"{{"start":{{"has_saved":true,"clicked_start":true,"image":"{image}"}}}}"#);
+    // A process that ends soon plays the session.
+    let go = r#"{"go":{"signed-out":{"leader":%s}}}"#;
+    machine().send_command(&format!(
+        "sleep 20 & printf '{order}\\n{go}\\n' $! | {app}/doma-try --start >&2 &"
+    ));
+    doma_comes();
+}
+
+/// Everything from here on is Doma's live desktop.
+fn doma_comes() {
+    // It reads the whole image first: four minutes on an idle computer, and more than ten while others build on it. The start
+    // itself is quick.
+    let reads = Duration::from_secs(25 * 60);
+    machine().wait_for_console_text("Starting new kernel", reads);
     machine().reconnect();
     desktop_is_up(VISITOR);
     wait_for_window_of(VISITOR, "taskbar");
@@ -53,8 +75,8 @@ pub fn test() {
     assert_eq!(files_of_the_other_linux(), ["letter.txt", "lost+found"]);
     machine().succeed("umount /drive");
 
-    subtest("Try Doma from memory, and the disk keeps everything");
-    go_to_doma("try");
+    subtest("Try Doma from memory with the app, and the disk keeps everything");
+    with_the_app();
     photo("01-try");
     disk_is_untouched();
     machine().crash();
@@ -64,22 +86,19 @@ pub fn test() {
     assert_eq!(files_of_the_other_linux(), ["letter.txt", "lost+found"]);
     assert_eq!(machine().succeed("cat /var/tmp/letter.txt"), "mine\n");
 
-    go_to_doma("install");
-    install_doma(&fact("passphrase"), OF_THE_DISK);
+    with_the_script("install");
+    install_doma(OF_THE_DISK);
 
     subtest("The computer starts Doma from its disk");
     at(&installed);
     machine().start();
     asked_for_passphrase();
     open_the_disk(OF_THE_DISK);
-    sign_in();
+    first_sign_in();
     photo("08-signed-in");
     let kinds = machine().succeed("lsblk --noheadings --output FSTYPE /dev/vda");
     assert!(kinds.contains("crypto_LUKS"), "{kinds}");
-    assert_eq!(
-        amber("cat Documents/tips.txt Documents/private.txt"),
-        "save often\na letter only for me\n"
-    );
+    assert_eq!(amber("cat Documents/tips.txt"), "save often\n");
     let failed = machine().succeed("systemctl list-units --failed --no-legend --plain");
     assert_eq!(failed.trim(), "");
 }

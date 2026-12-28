@@ -15,7 +15,7 @@ doma-bus.workspace = true
 doma-hardware.workspace = true
 doma-profile.workspace = true
 # The dialog that asks where to save a file.
-doma-share = { path = "../share" }
+doma-about = { path = "../about" }
 doma-toolkit.workspace = true
 jiff.workspace = true
 rustix.workspace = true

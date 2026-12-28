@@ -200,8 +200,8 @@ impl Secrets {
         }
         if belief.forgotten {
             notices.push(format!(
-                "{} is missing. It says which computers this one trusts, so Doma opens no secrets before you let this \
-                 computer in again: with your recovery key, or from another of your computers.",
+                "{} is missing. It says which computers this one trusts, so Doma opens no secrets before you type in \
+                 your recovery key.",
                 self.state.path_of(&self.memory_name).display()
             ));
         }
@@ -212,8 +212,7 @@ impl Secrets {
                 n => format!(" and {n} more"),
             };
             notices.push(format!(
-                "This computer can't open {}{more} yet. See whether another of your computers asks to allow it. Your \
-                 recovery key opens everything too.",
+                "This computer can't open {}{more} yet. Your recovery key opens everything.",
                 crate::describe(first)
             ));
         }
@@ -841,7 +840,7 @@ impl Secrets {
 fn check_new(recovery: &RecoveryKey, removed: &BTreeSet<String>) -> Result<()> {
     if removed.contains(&recovery.0.public.fingerprint()) {
         return Err(Error::Other(
-            "You have replaced this recovery key before, so your computers don't accept it any more. Make a new one."
+            "You have replaced this recovery key before, so nothing accepts it any more. Make a new one."
                 .into(),
         ));
     }

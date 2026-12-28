@@ -3,7 +3,6 @@
 //! All of it exists only in a real session. A session in a window or on a virtual screen never touches the computer it runs on.
 
 use crate::machine::{Code, How, Refusal};
-use crate::process;
 use anyhow::{Context, Result};
 use futures_util::StreamExt;
 use std::collections::{BTreeMap, HashMap};
@@ -41,6 +40,9 @@ trait Login {
     fn get_session(&self, id: &str) -> zbus::Result<OwnedObjectPath>;
     #[zbus(name = "GetSessionByPID")]
     fn get_session_by_pid(&self, pid: u32) -> zbus::Result<OwnedObjectPath>;
+    /// What is held up at the moment, such as `sleep:handle-lid-switch`.
+    #[zbus(property)]
+    fn block_inhibited(&self) -> zbus::Result<String>;
     #[zbus(property(emits_changed_signal = "false"))]
     fn preparing_for_sleep(&self) -> zbus::Result<bool>;
     #[zbus(property(emits_changed_signal = "false"))]
@@ -66,7 +68,7 @@ trait LoginSession {
     default_service = "org.freedesktop.systemd1",
     default_path = "/org/freedesktop/systemd1"
 )]
-trait UserManager {
+pub(crate) trait UserManager {
     #[zbus(property(emits_changed_signal = "false"))]
     fn environment(&self) -> zbus::Result<Vec<String>>;
     fn set_environment(&self, assignments: &[String]) -> zbus::Result<()>;
@@ -114,6 +116,15 @@ pub async fn within<T>(
             time.as_secs()
         ))),
     }
+}
+
+/// What logind acts on by itself, unless the session holds it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Held {
+    PowerButton,
+    Lid,
+    /// The key with the moon.
+    MoonKey,
 }
 
 /// What logind tells the session.
@@ -209,17 +220,18 @@ impl Logind {
             .collect()
     }
 
-    /// Keeps logind from turning the computer off when the power button is pressed, until the returned descriptor is closed. It
-    /// doesn't count while another console is in front.
-    pub async fn hold_the_power_button(&self) -> Option<OwnedFd> {
-        let why = "Doma asks what the computer should do";
-        let held = self
-            .manager
-            .inhibit("handle-power-key", "Doma", why, "block");
-        match within(PATIENCE, held).await {
+    /// Keeps logind from acting on this by itself, until the returned descriptor is closed. It doesn't count while another console
+    /// is in front.
+    pub async fn hold(&self, key: Held) -> Option<OwnedFd> {
+        let (what, why) = match key {
+            Held::PowerButton => ("handle-power-key", "Doma decides what the button does"),
+            Held::Lid => ("handle-lid-switch", "Doma decides what the lid does"),
+            Held::MoonKey => ("handle-suspend-key", "Doma decides what the key does"),
+        };
+        match within(PATIENCE, self.manager.inhibit(what, "Doma", why, "block")).await {
             Ok(fd) => Some(fd.into()),
             Err(e) => {
-                tracing::warn!("the power button turns the computer off without a question: {e}");
+                tracing::warn!("logind goes on acting on \"{what}\" by itself: {e}");
                 None
             }
         }
@@ -232,6 +244,25 @@ impl Logind {
             Err(e) => {
                 tracing::warn!("the computer won't wait for the session before \"{what}\": {e}");
                 None
+            }
+        }
+    }
+
+    /// Calls `tell` with whether a program holds up sleep, now and whenever that changes. `idle` counts, too, because
+    /// `systemd-inhibit` says that if nobody tells it what to hold up.
+    pub async fn follow_what_blocks_sleep(self, tell: impl Fn(bool)) {
+        let blocks = |what: &str| {
+            what.split(':')
+                .any(|what| what == "sleep" || what == "idle")
+        };
+        let mut changes = self.manager.receive_block_inhibited_changed().await;
+        match within(PATIENCE, self.manager.block_inhibited()).await {
+            Ok(what) => tell(blocks(&what)),
+            Err(e) => tracing::warn!("nobody knows what keeps the computer from sleeping: {e}"),
+        }
+        while let Some(change) = changes.next().await {
+            if let Ok(what) = change.get().await {
+                tell(blocks(&what));
             }
         }
     }
@@ -321,7 +352,7 @@ impl Logind {
 #[derive(Debug, Clone)]
 pub struct Shared {
     bus: Connection,
-    systemd: Option<UserManagerProxy<'static>>,
+    pub(crate) systemd: Option<UserManagerProxy<'static>>,
     /// What systemd had before, by name. For the end of the session.
     before: BTreeMap<String, Option<String>>,
 }
@@ -419,58 +450,6 @@ impl Shared {
             && let Err(e) = within(PATIENCE, systemd.stop_unit(TARGET, "replace")).await
         {
             tracing::warn!("{TARGET} doesn't stop: {e}");
-        }
-    }
-
-    /// Puts an app into a scope of its own, so that running out of memory ends that app and not the session, and so that Doma can
-    /// see and lower all of an app at once.
-    ///
-    /// The app runs already. What it has started before the scope was there stays where it was, so those are fetched afterwards.
-    pub async fn separate(&self, app: &str, pid: u32) {
-        let Some(systemd) = &self.systemd else { return };
-        let name: String = app
-            .chars()
-            .map(|c| match c {
-                'a'..='z' | 'A'..='Z' | '0'..='9' | '_' | '.' => c,
-                _ => '_',
-            })
-            .take(100)
-            .collect();
-        let properties = [
-            ("Description", Variant::from(app)),
-            ("PIDs", Variant::from(vec![pid])),
-            ("Slice", Variant::from("app.slice")),
-            ("CollectMode", Variant::from("inactive-or-failed")),
-            // Or systemd takes nobody in later.
-            ("Delegate", Variant::from(true)),
-        ];
-        let unit = format!("app-doma-{name}-{pid}.scope");
-        let started = async {
-            let mut done = systemd.receive_job_removed().await?;
-            let job = systemd
-                .start_transient_unit(&unit, "fail", &properties, &[])
-                .await?;
-            while let Some(removed) = done.next().await {
-                if removed.args()?.job == job {
-                    break;
-                }
-            }
-            Ok(())
-        };
-        if let Err(e) = within(PATIENCE, started).await {
-            return tracing::debug!("{unit} doesn't start: {e}");
-        }
-        // Those may have started others meanwhile. What starts from now on is in the scope by itself.
-        for _ in 0..3 {
-            let looking = tokio::task::spawn_blocking(move || process::started_by(pid));
-            let left = looking.await.unwrap_or_default();
-            if left.is_empty() {
-                break;
-            }
-            let attached = systemd.attach_processes_to_unit(&unit, "", &left);
-            if let Err(e) = within(PATIENCE, attached).await {
-                return tracing::debug!("{left:?} don't get into {unit}: {e}");
-            }
         }
     }
 }

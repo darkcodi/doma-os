@@ -374,6 +374,11 @@ impl Session {
         differs
     }
 
+    /// The number of its shell, or of what it was opened for.
+    pub fn shell(&self) -> u32 {
+        self.inside.first()
+    }
+
     pub fn busy_with(&self) -> Option<String> {
         self.inside.busy_with().filter(|_| !self.is_over())
     }

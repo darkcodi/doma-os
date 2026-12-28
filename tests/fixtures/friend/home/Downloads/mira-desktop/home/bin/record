@@ -1,2 +1,0 @@
-#!/bin/sh
-echo "This is never run by opening a profile" > ~/it-ran

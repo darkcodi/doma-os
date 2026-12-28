@@ -96,6 +96,7 @@ impl Machine {
     pub fn to_json(&self) -> Result<Vec<u8>> {
         let mut machine = self.clone();
         machine.hardware.displays.clear();
+        machine.hardware.projection.clear();
         serde_json::to_vec(&machine).map_err(|error| Error::failed(error.to_string()))
     }
 }
@@ -719,6 +720,8 @@ mod tests {
             scale: 1.25,
             rotation: 0,
         }];
+        other.hardware.projection =
+            [("one + two".into(), doma_profile::Projection::Duplicate)].into();
         assert_eq!(other.to_json().unwrap(), machine().to_json().unwrap());
     }
 

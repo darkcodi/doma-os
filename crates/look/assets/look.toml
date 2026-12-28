@@ -192,6 +192,7 @@ stripe = { size = 16.2, line = 22, weight = 700 }                   # reads upwa
 stripe-version = { size = 16.2, line = 22, weight = 400 }
 screen-number = { size = 28, line = 30, weight = 700 }              # on the displays in Control Panel
 screen-name = { size = 12, line = 14, weight = 400 }
+screen-mark = { size = 64, line = 68, weight = 700 }                # the number of a display on itself, while Super+P is open
 mono = { family = "mono", size = 13, line = 17, weight = 400 }
 diff = { family = "mono", size = 12, line = 16, weight = 400 }
 diff-strong = { family = "mono", size = 12, line = 16, weight = 600 }
@@ -263,6 +264,9 @@ like = "title"
 selected = { fill = { right = [["@preview-from", 0.0], ["@preview-to", 1.0]] } }
 [surface.title-button]
 like = "button"
+[surface.outline]                                      # where a window goes if it is let go now, as wide as size.window.frame
+fill = "@light"
+pattern = { checks = 1, color = "@ink" }
 
 # Menus
 [surface.menu-bar]
@@ -675,6 +679,20 @@ track = 4
 knob = [11, 21]
 track-top = 10
 knob-top = 1
+upright = [44, 104]       # one that stands: its width and its height
+marks = 7                 # the lines beside it
+mark = [5, 3]             # how long they are at the ends, and between
+mark-beside = 12          # from the middle
+[size.meter]              # how loud it is right now
+thick = [12, 10]          # from the left to the right, and upright
+light = 3                 # one of the small lights
+gap = 1
+loud = 0.72               # yellow from here on
+too-loud = 0.9            # and red
+[size.full]               # how full a disk is
+height = 12
+least = 2                 # of what is used, however little that is
+low = 0.1                 # red if less than this is free
 [size.progress]
 height = 16
 block = 8
@@ -740,6 +758,9 @@ thumbnail = 96            # the longer side of a picture in Thumbnails
 mount = 106               # the frame around it
 mounted = [124, 148]      # the frame with the name below
 mounted-icon = 64         # in the frame of what isn't a picture
+tile = [246, 68]          # an icon with its name and more beside it
+tile-padding = [6, 14, 6, 6] # top, right, bottom, left
+tile-gap = 10             # from the icon to the words
 [size.pane]
 width = 186
 sky = 120                 # how far down the pale blue goes
@@ -760,6 +781,16 @@ padding = 12              # around everything, with the edge
 gap = 8                   # from the icons to the words
 words = 22
 words-side = 4
+[size.projection]         # the list behind Super+P
+width = 376
+row = 54
+drawing = [81, 42]
+gap = 14                  # from a drawing to the words
+side = 10                 # left and right in a row
+padding = 10              # around everything, with the edge
+above = 9                 # from the list to the keys
+mark = [9, 22]            # around the number of a display: above and below, left and right
+corner = 24               # from there to the corner of the display
 [size.balloon]
 padding = [8, 9]          # above and below, left and right, inside its line
 gap = 8
@@ -928,6 +959,7 @@ gap = 15                  # between two boxes
 label = 76
 label-gap = [8, 7]        # across, down
 preview = [160, 100]      # the glass of the small screen that shows the wallpaper
+saver = [144, 81]         # the same with the screen saver
 desk-plan = 146
 pie = [160, 82]           # what takes up the disk, seen from above and in front
 pie-height = 12
@@ -952,14 +984,19 @@ address = 200             # the first column of what was found
 wifi = [452, 383]
 bluetooth = [452, 340]
 tailscale = [466, 340]
-displays = [440, 296]
+display = [440, 378]
 time = [452, 252]
-appearance = [440, 372]
 shortcuts = [466, 316]
 services = [452, 250]
 storage = [466, 340]
-computers = [452, 372]
 git = [452, 308]
+power = [440, 300]
+sound = [372, 330]
+volume = [388, 180]
+mouse = [390, 365]
+users = [378, 238]
+keyboard = [372, 330]
+region = [372, 290]
 
 [size.paint]
 tool = 25                 # a tool of the box at the left, as wide as high. There are two beside each other
@@ -1000,6 +1037,16 @@ row = 34                  # the buttons below the picture
 gap = 2                   # between two of them
 properties = 380
 
+[size.print]              # the print window
+window = [611, 432]
+words = 60                # the words at the left of a field
+left = 292                # everything but the page
+page = [262, 324]         # no page is wider or higher in the window
+shadow = 3                # of the page
+copies = 52
+which = 64                # the numbers of pages
+turn = 26                 # the line below the page
+
 [size.sign-in]            # signing in, and the lock screen
 window = [396, 252]       # without its frame
 banner = 96
@@ -1008,6 +1055,9 @@ label = 76
 line-gap = 8
 language = [20, 16]
 button = 80
+picture = 48              # the one that somebody has chosen, without its frame
+picture-gap = 14
+label-beside = 70         # the words, if there is a picture at their left
 
 
 # The size of a new window, without its frame, which adds 8 across and 27 down
@@ -1027,6 +1077,34 @@ description = 92
 help = 530
 text = 220                 # how high the text for help is
 
+[size.services]             # Services
+name = 180                  # its columns
+about = 250
+state = 62
+starts = 92
+memory = 62
+running = 110               # the parts of the status bar
+total = 130
+label = 76                  # "What it does:", before its value
+time = 54                   # before a line of the journal
+line = 16                   # how high such a line is
+
+[size.printers]             # Printers
+found = 112                # the list of what is switched on, in Add Printer
+makers = 116                # the list of makers for a printer that needs a driver, and how high both lists are
+models = 168
+name = 150                 # its columns
+place = 74
+needs = 100
+document = 170             # the columns of what waits
+state = 130
+pages = 54
+kilobytes = 60
+since = 60
+label = 44                 # "Place:", before its field
+fact = 82                  # "Both sides:", before its value
+state-line = 152           # the right end of the status bar
+
 [size.open]
 events = [784, 512]       # Event Viewer
 explorer = [744, 413]
@@ -1038,10 +1116,8 @@ history = [552, 403]
 changes = [440, 303]
 diff = [560, 420]
 updates = [500, 232]     # it is as high as what is in it, and this is the most for the list below Details
-share = [500, 424]
 system = [476, 384]        # System Properties
 origin = [470, 420]       # Doma build
-preview = [900, 590]
 welcome = [495, 236]
 install = [402, 150]
 get-changes = [452, 300]
@@ -1049,6 +1125,12 @@ source = [430, 222]
 include = [402, 200]
 rename = [364, 128]
 devices = [440, 420]      # Device Manager
+printers = [492, 345]      # Printers
+services = [914, 442]      # Services
+service = [402, 448]       # the properties of one
+queue = [632, 190]         # what waits for a printer
+printer = [320, 345]       # the properties of a printer
+add-printer = [388, 345]
 notepad = [560, 430]
 device = [404, 417]       # properties, as large as those of a file
 tasks = [490, 500]        # Task Manager

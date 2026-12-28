@@ -49,6 +49,12 @@ pub enum Error {
     )]
     NewerSchema { what: String },
 
+    /// Doma was installed on another computer, which took the place of this one.
+    #[error(
+        "Another computer has taken the place of this one in your repository, so what is new there isn't for this one. Nothing has changed here. Give this computer a repository of its own in Control Panel, under Git."
+    )]
+    Replaced,
+
     #[error("There is no version {0}.")]
     NoSuchVersion(String),
     #[error("The change \"{0}\" isn't there any more. Look at your changes again.")]

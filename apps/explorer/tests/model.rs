@@ -8,7 +8,6 @@ use doma_bus::types::JobState;
 use doma_explorer::model::{
     Ask, Device, Item, Moving, News, NotOpened, Place, Reading, Sent, Show, View,
 };
-use doma_profile::{Change, Computers};
 use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
 
@@ -198,11 +197,16 @@ fn one_window_goes_from_folder_to_folder_and_back() {
     assert_eq!(names(&s), ["Projects", "Home"]);
     s.click("~", "explorer.back.2");
     assert_eq!((s.title("~").as_str(), names(&s).len()), ("Home", 0));
-    // Above Home is the computer, with the Trash in it.
+    // Above Home is the computer, with the disk in it, and above the disk it is again.
     s.click("~", "explorer.up");
     assert_eq!(s.title("~"), "My Computer");
-    s.select("~", &["1"]);
+    s.select("~", &["0"]);
     s.click("~", "explorer.open");
+    assert_eq!(s.title("~"), "Local Disk");
+    assert_eq!(s.folder("~").path, std::path::Path::new("/"));
+    s.click("~", "explorer.up");
+    assert_eq!(s.title("~"), "My Computer");
+    s.click("~", "explorer.trash");
     assert_eq!(s.title("~"), "Trash");
     s.click("~", "explorer.back");
     // Somebody types where to go.
@@ -263,7 +267,7 @@ fn the_tree_opens_the_way_and_follows_changes() {
     s.click("~", "explorer.folders");
     let inside = |s: &Stage, folder: &str| -> Option<Vec<String>> {
         let node = doma_explorer::model::Node::Place(Place::Folder(s.path(folder)));
-        let nodes = s.files.in_node(&node, None)?;
+        let nodes = s.files.in_node(&node)?;
         Some(
             nodes
                 .iter()
@@ -900,7 +904,8 @@ fn for_a_file_there_are_two_other_ways() {
     s.choose("~", "list.txt", "explorer.keep-after-restart");
     let key = s.last().key.clone();
     s.click(&key, "alert.include-in-repository");
-    assert!(matches!(s.last().what, Show::Include(_)));
+    assert!(!s.is_open("include"));
+    assert_eq!(s.service.rule("~/list.txt"), Some((true, false)));
 }
 
 #[test]
@@ -940,60 +945,6 @@ fn with_one_computer_a_click_is_enough() {
     assert_eq!(s.service.rule("~/test.txt"), Some((true, false)));
     s.choose("~", "test.txt", "explorer.include-in-repo");
     assert_eq!(s.service.rule("~/test.txt"), None);
-}
-
-#[test]
-fn doma_waits_until_it_knows_the_computers() {
-    let mut s = home();
-    s.hold(|ask| matches!(ask, Ask::Status));
-    let mut s = s.restart_held();
-    s.open("~");
-    s.choose("~", "shopping.txt", "explorer.encrypted");
-    assert_eq!(s.service.rule("~/shopping.txt"), None, "nobody was asked");
-    s.release();
-    let Show::Include(include) = &s.last().what else {
-        panic!("{:?}", s.last())
-    };
-    assert!(!include.silent);
-    assert_eq!(include.computers.len(), 2);
-}
-
-#[test]
-fn with_several_computers_doma_asks_which() {
-    let mut s = home();
-    s.open("~");
-    s.choose("~", "shopping.txt", "explorer.include-in-repo");
-    assert_eq!(s.title("include"), "Include shopping.txt");
-    let Show::Include(include) = &s.last().what else {
-        panic!()
-    };
-    let names: Vec<_> = include
-        .computers
-        .iter()
-        .map(|c| (c.name.as_str(), c.this, c.ticked))
-        .collect();
-    assert_eq!(names, [("desktop", true, true), ("thinkpad", false, true)]);
-    assert!(!include.encrypted && include.hints().is_empty());
-    s.click("include", "include.computer.thinkpad");
-    s.click("include", "include.computer.desktop");
-    let before = s.service.applied.len();
-    s.click("include", "include.confirm");
-    assert_eq!(s.service.applied.len(), before, "nobody would have it");
-    s.click("include", "include.computer.desktop");
-    s.click("include", "include.confirm");
-    let Change::SetFile { computers, .. } = &s.service.applied.last().unwrap()[0] else {
-        panic!()
-    };
-    assert_eq!(*computers, Computers::Only(vec!["desktop".into()]));
-    s.choose("~", "Scratch", "explorer.encrypted");
-    s.click("include", "include.confirm");
-    let last = Change::SetFile {
-        path: "~/Scratch".into(),
-        include: Some(true),
-        encrypted: Some(true),
-        computers: Computers::All,
-    };
-    assert_eq!(s.service.applied.last().unwrap(), &[last]);
 }
 
 #[test]
@@ -1383,7 +1334,10 @@ fn an_encrypted_file_that_becomes_readable_is_pointed_out() {
     s.select("~/safe", &["pin.txt"]);
     s.click("~/safe", "explorer.cut");
     s.click("~/Projects", "explorer.paste");
-    assert_eq!(s.message().unwrap().0, "pin.txt goes along when you share.");
+    assert_eq!(
+        s.message().unwrap().0,
+        "pin.txt is in your repo without encryption."
+    );
     let key = s.last().key.clone();
     s.click(&key, "alert.encrypt-it");
     assert_eq!(s.service.rule("~/Projects/pin.txt"), Some((true, true)));
@@ -1473,7 +1427,10 @@ fn a_copy_that_couldnt_be_closed_to_others_is_pointed_out() {
     s.service.refuses = Some("the disk is full".into());
     s.click("~/Projects", "explorer.paste");
     let (text, more) = s.message().unwrap();
-    assert_eq!(text, "recovery-codes.txt goes along when you share.");
+    assert_eq!(
+        text,
+        "recovery-codes.txt is in your repo without encryption."
+    );
     assert!(more.ends_with("The disk is full."), "{more}");
     s.service.refuses = None;
     let key = s.last().key.clone();
@@ -1650,27 +1607,20 @@ fn open_with_has_the_apps_for_what_is_selected() {
 }
 
 #[test]
-fn no_app_for_a_file_leads_to_software() {
+fn no_app_for_a_file_is_said_without_naming_one() {
     let mut s = home();
     s.write("~/Projects/robot.blend", "BLENDER");
     s.open("~/Projects");
     s.open_in("~/Projects", "robot.blend");
     let path = s.path("~/Projects/robot.blend");
     assert_eq!(s.sent.pop(), Some(Ask::Open(path.clone())));
-    let result = Err(doma_explorer::model::NotOpened::NoApp(
-        doma_explorer::kinds::Kind::Model,
-    ));
+    let result = Err(doma_explorer::model::NotOpened::NoApp);
     s.hears(News::Opened { path, result });
-    assert_eq!(
-        s.message().unwrap(),
-        (
-            "No app opens robot.blend yet.".into(),
-            "Blender can. You find it in Software.".into()
-        )
-    );
+    let said = "No app on this computer opens robot.blend.";
+    assert_eq!(s.message().unwrap(), (said.into(), String::new()));
     let key = s.last().key.clone();
     s.click(&key, "alert.open-software");
-    assert_eq!(s.sent.pop(), Some(Ask::Software(Some("blender".into()))));
+    assert_eq!(s.sent.pop(), Some(Ask::Software));
 }
 
 // Earlier versions and Cleared away.
@@ -1763,6 +1713,7 @@ fn a_window_leaves_a_drive_that_is_taken_out() {
         mounted: None,
         locked: false,
         icon: "usb",
+        ..Drive::default()
     };
     s.hears(News::Drives(vec![drive.clone()]));
     s.open("~");
@@ -1791,6 +1742,123 @@ fn a_window_leaves_a_drive_that_is_taken_out() {
 }
 
 #[test]
+fn my_computer_has_the_disks_and_says_how_full_they_are() {
+    use doma_explorer::disk::drives::Drive;
+    use doma_explorer::model::{Fullness, Node};
+    let mut s = home();
+    let stick = |mounted: Option<&str>| Drive {
+        id: "sda1".into(),
+        label: "STICK".into(),
+        size: 32_000_000_000,
+        mounted: mounted.map(Into::into),
+        icon: "usb",
+        ..Drive::default()
+    };
+    // The tests need no numbers of this computer.
+    s.hold(|ask| matches!(ask, Ask::Full(_) | Ask::LocalDisk));
+    s.hears(News::Drives(vec![stick(None)]));
+    s.files.open_place(Place::Computer);
+    let asked = |s: &mut Stage| -> Vec<Ask> {
+        let mut asks = s.files.asks();
+        asks.retain(|ask| matches!(ask, Ask::Full(_) | Ask::LocalDisk));
+        asks
+    };
+    let root = || std::path::PathBuf::from("/");
+    // Neither Home nor the Trash is in it, and nobody opens a drive only to see how full it is.
+    let disk = Node::Place(Place::Folder(root()));
+    assert_eq!(
+        s.files.in_computer(),
+        [disk.clone(), Node::Drive("sda1".into())]
+    );
+    assert_eq!(asked(&mut s), [Ask::LocalDisk, Ask::Full(root())]);
+    // The disk hasn't answered. It isn't asked again, and the window doesn't wait.
+    s.files.is_back("doma");
+    assert_eq!(asked(&mut s), []);
+    s.files.select("doma", ["0".into()]);
+    assert_eq!(s.files.free_at("doma"), None);
+    let full = |free| News::Full {
+        place: "/".into(),
+        full: Some(Fullness { all: 500, free }),
+    };
+    s.files.news(full(400));
+    let local = Drive::local("Samsung MZNLN512".into(), "nvme0n1".into());
+    s.files.news(News::LocalDisk(Some(local)));
+    assert_eq!(s.files.free_at("doma"), Some(400));
+    let local = s.files.chosen_disk("doma").unwrap();
+    assert_eq!(
+        (local.title(), local.maker.as_str()),
+        ("Local Disk".into(), "Samsung MZNLN512")
+    );
+    // Somebody comes back to it.
+    s.files.is_back("doma");
+    assert_eq!(asked(&mut s), [Ask::Full(root())]);
+    s.files.news(full(300));
+    assert_eq!(s.files.free_at("doma"), Some(300));
+    // A drive that opens says it, too.
+    s.files
+        .news(News::Drives(vec![stick(Some("/run/media/ana/STICK"))]));
+    assert_eq!(
+        asked(&mut s),
+        [Ask::Full(root()), Ask::Full("/run/media/ana/STICK".into())]
+    );
+    // Home and the Trash are beside My Computer in the tree, and the disks are in it.
+    let tops = s.files.tree_tops().map(|node| s.files.name_of_node(&node));
+    assert_eq!(tops, ["Home", "My Computer", "Trash"]);
+    // A disk that is built in has no place on the desktop, and nobody ejects it.
+    let archive = Drive {
+        id: "sdb1".into(),
+        label: "Archive".into(),
+        icon: "storage",
+        ..stick(Some("/run/media/ana/Archive"))
+    };
+    s.files.news(News::Drives(vec![stick(None)]));
+    s.files.select("doma", ["1".into()]);
+    let drives = vec![archive, stick(Some("/run/media/ana/STICK"))];
+    s.files.news(News::Drives(drives.clone()));
+    let chosen = |s: &Stage| s.files.chosen_disk("doma").map(|disk| disk.title());
+    assert_eq!(
+        chosen(&s).as_deref(),
+        Some("STICK"),
+        "it is further down now"
+    );
+    // It doesn't answer, and somebody pulls it out and plugs it in again.
+    let at_stick = Ask::Full("/run/media/ana/STICK".into());
+    assert!(asked(&mut s).contains(&at_stick));
+    s.files.is_back("doma");
+    assert!(!asked(&mut s).contains(&at_stick));
+    s.files.news(News::Drives(drives[..1].to_vec()));
+    assert_eq!(chosen(&s), None);
+    s.files.news(News::Drives(drives.clone()));
+    assert!(asked(&mut s).contains(&at_stick));
+    let closed = vec![drives[0].clone(), stick(None)];
+    s.files.news(News::Drives(closed));
+    let fixed = s.files.fixed().into_iter().map(|fixed| fixed.name);
+    let fixed: Vec<String> = fixed.collect();
+    assert!(fixed.contains(&"STICK".into()) && !fixed.contains(&"Archive".into()));
+    let menus = format!("{:?}", s.files.menus("doma"));
+    assert!(!menus.contains("Eject"), "{menus}");
+    s.files
+        .news(News::Drives(vec![stick(Some("/run/media/ana/STICK"))]));
+    // In a Doma that runs from a drive, `/` is in memory and no disk.
+    s.files.news(News::LocalDisk(None));
+    assert_eq!(s.files.in_computer().len(), 1);
+    assert_eq!(s.files.name_of_place(&Place::Folder(root())), "System");
+}
+
+#[test]
+fn a_folder_of_the_system_says_that_files_dont_stay_there() {
+    let s = home();
+    let says = |path: &str| {
+        let words = s.files.about_system(std::path::Path::new(path));
+        words.map(|words| words.concat())
+    };
+    assert!(says("/").unwrap().contains("anew at each start"));
+    assert!(says("/tmp").unwrap().contains("erased at the next restart"));
+    assert!(!says("/nix/store").unwrap().contains("erased"));
+    assert_eq!(says(s.path("~/Documents").to_str().unwrap()), None);
+}
+
+#[test]
 fn late_answers_to_old_questions_are_thrown_away() {
     let mut s = home();
     s.open("~");
@@ -1798,12 +1866,12 @@ fn late_answers_to_old_questions_are_thrown_away() {
     s.choose("~", "shopping.txt", "explorer.include-in-repo");
     s.choose("~", "Scratch", "explorer.include-in-repo");
     s.release();
-    let Show::Include(include) = &s.files.window("include").unwrap().what else {
-        panic!()
-    };
     assert_eq!(
-        include.found.as_ref().unwrap().files,
-        2,
+        (
+            s.service.rule("~/shopping.txt"),
+            s.service.rule("~/Scratch")
+        ),
+        (None, Some((true, false))),
         "the answer is about Scratch"
     );
     // Answers for windows that are closed do nothing.
@@ -1834,6 +1902,7 @@ fn an_encrypted_drive_asks_for_its_password() {
         mounted: None,
         locked: true,
         icon: "usb",
+        ..Drive::default()
     }]));
     s.files.open_drive("sdb1");
     s.settle();

@@ -2,7 +2,7 @@
 #
 #   setup.json      the checked profile for one computer
 #   snapshot.json   what the version consists of
-#   hardware.json   the computer's name and hardware settings. Missing for previews and images
+#   hardware.json   the computer's name and hardware settings. Missing for images
 #   flake.lock      every version it uses. The system only passes it on, for the next one
 #   apps-apart      empty. Whoever builds the system makes the set of apps beside it (modules/apps.nix)
 #   assets/…        files that the setup names, and secrets/ with encrypted passwords

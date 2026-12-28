@@ -182,6 +182,11 @@ pub(crate) fn is_file_of_owner(name: &Name) -> bool {
     inside(name).starts_with(b"home/")
 }
 
+/// A photo of the owner's own, for all computers or for one. No setting names it: see `doma_profile::PHOTO`.
+pub(crate) fn is_photo(name: &Name) -> bool {
+    inside(name) == doma_profile::PHOTO.as_bytes()
+}
+
 /// Everything in a `secrets/`, encrypted files from the home folder included.
 pub(crate) fn is_secret(name: &Name) -> bool {
     inside(name).starts_with(b"secrets/")

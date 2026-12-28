@@ -189,6 +189,10 @@ impl State {
                 };
                 self.start_loose(window, Some(corner));
             }
+            Some(Choice::Go) => {
+                self.activate_window(window);
+                self.send_window_on(window);
+            }
             Some(Choice::Minimize) => self.minimize_window(window),
             Some(Choice::Maximize) => self.maximize_window(window),
             Some(Choice::Close) => self.close_window(window),

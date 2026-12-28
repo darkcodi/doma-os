@@ -1,0 +1,46 @@
+# Behind the picture, and with the displays off, nothing goes on. In between, the session has locked.
+schema = 1
+title = "While nobody is there, nothing wakes up"
+fixture = "ana"
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "tray.volume" }
+timeout-ms = 20000
+
+[[step]]
+do = "leave-alone"
+minutes = 5
+
+[[step]]
+do = "wait"
+target = { window = "lock", id = "lock.picture" }
+timeout-ms = 20000
+
+# A thread that has read something ends after ten seconds.
+[[step]]
+do = "settle"
+quiet-ms = 15000
+timeout-ms = 40000
+
+[[expect]]
+do = "stats"
+for-ms = 10000
+frames = 0
+wakeups = 0
+
+[[expect]]
+do = "leave-alone"
+minutes = 10
+
+# See explorer.at-rest: a minute after its start, each program is done with starting.
+[[expect]]
+do = "settle"
+quiet-ms = 65000
+timeout-ms = 90000
+
+[[expect]]
+do = "stats"
+for-ms = 10000
+frames = 0
+wakeups = 0

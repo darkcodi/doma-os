@@ -100,10 +100,6 @@ name = "changes"
 program = "doma-changes"
 
 [[app]]
-name = "share"
-program = "doma-share"
-
-[[app]]
 name = "about"
 program = "doma-about"
 
@@ -130,6 +126,14 @@ program = "doma-minesweeper"
 [[app]]
 name = "events"
 program = "doma-events"
+
+[[app]]
+name = "printers"
+program = "doma-printers"
+
+[[app]]
+name = "services"
+program = "doma-services"
 
 [[app]]
 name = "notepad"

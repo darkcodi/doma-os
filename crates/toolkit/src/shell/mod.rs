@@ -11,6 +11,7 @@ mod handlers;
 mod input;
 mod next;
 mod once;
+mod sound;
 mod surfaces;
 mod writing;
 
@@ -493,6 +494,8 @@ impl Shell {
                     bell.ring(Some(&self.shown[at].surface));
                 }
             }
+            Request::MoveWindow(id) => self.move_window(id),
+            Request::Sound(event) => sound::tell(event),
             Request::PasteMarked => self.paste_marked(),
             Request::PasteFiles => self.paste_files(),
             Request::Paste => self.paste(),

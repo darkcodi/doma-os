@@ -237,6 +237,7 @@ impl App for GreeterScreen {
             words: WORDS,
             version: &greeter.version,
             clock: None,
+            picture: greeter.person().and_then(|person| person.picture.as_ref()),
             who: self.who(),
             computer: greeter.computer.as_deref(),
             card: &greeter.card,
@@ -248,7 +249,7 @@ impl App for GreeterScreen {
                 leave("greeter.shut-down", "Shut down"),
             ],
         });
-        cover(WORDS, dialog, cx)
+        cover(WORDS, dialog, None, cx)
     }
 
     fn event(&mut self, event: Event, cx: &mut Cx<Msg>) {

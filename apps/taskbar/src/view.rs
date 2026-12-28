@@ -1,15 +1,18 @@
 //! How the taskbar looks. Every size and color comes from the look, and every word from the model.
 
 use crate::controls::{Cross, Drawing, Face, Knob, Mark, Marked, Place, Progress};
+use crate::drawn::{Screens, drawn};
 use crate::model::apps::Icon;
 use crate::model::changes::Saying;
 use crate::model::clock::{Month, WEEKDAYS};
 use crate::model::menu::{Entry, Kind as Sort, Menu as Which, folder_name};
 use crate::model::programs::{Named, Naming};
+use crate::model::project::{Choosing, Staying};
 use crate::model::tray::{Item, ItemStatus, Opens, Picture as ItemPicture, Shows, Sign};
 use crate::model::windows::WindowRow;
 use crate::model::{How, Leaving, Question, Risk, Taskbar};
 use crate::pictures::Pictures;
+use doma_profile::Projection;
 use doma_toolkit::*;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -264,7 +267,10 @@ impl Shown<'_> {
 
     fn sign(&self, sign: &Sign, cx: &ViewCx) -> View {
         let sizes = &cx.look().size.taskbar;
-        let drawing = icon(sign.icon.as_str(), cx.look().size.icon_small).disabled(!sign.on);
+        let drawing = match sign.id {
+            "tray.layout" => doma_layouts::badge(&sign.value),
+            _ => icon(sign.icon.as_str(), cx.look().size.icon_small).disabled(!sign.on),
+        };
         let badge = sign
             .badge
             .map(|badge| icon(badge, cx.look().size.icon_small));
@@ -299,10 +305,9 @@ impl Shown<'_> {
             .name(sign.name.as_str())
             .value(sign.value.as_str())
             .tooltip(sign.hint.as_str());
-        if is_menu {
-            view.with_menu()
-        } else {
-            view.expanded(self.open == Some(sign.id))
+        match sign.opens {
+            Opens::Menu => view.with_menu(),
+            _ => view.expanded(self.open == Some(sign.id)),
         }
     }
 
@@ -470,8 +475,43 @@ impl Shown<'_> {
                 marked(on.then_some(signs::DOT), words).checked(*on),
                 Kit::MenuItemRadio,
             ),
-            Sort::Command => usable(marked(None, words), Kit::MenuItem),
+            Sort::Layout(on) => {
+                let letters = doma_layouts::badge(&entry.text).margins(1.0, 0.0, 0.0, 0.0);
+                let words = row([letters, words]).gap(6.0);
+                usable(
+                    marked(on.then_some(signs::DOT), words).checked(*on),
+                    Kit::MenuItemRadio,
+                )
+            }
+            Sort::Command | Sort::Strong => usable(marked(None, words), Kit::MenuItem),
             Sort::Slider(value, silent) => level(entry, *value, *silent),
+            Sort::Battery(sign, runs) => row([
+                icon(*sign, 32.0),
+                column([
+                    label(entry.id.as_str(), entry.text.as_str()).strong(),
+                    text(runs.as_str()).id("tray.battery.runs").soft(),
+                ]),
+            ])
+            .gap(8.0)
+            .paddings(6.0, 12.0, 4.0, 8.0),
+            Sort::Gauge(percent, does) => row([
+                text(entry.text.as_str()).width(54.0).rigid(),
+                progress(
+                    entry.id.as_str(),
+                    entry.text.as_str(),
+                    f64::from(*percent) / 100.0,
+                )
+                .value(format!("{percent}%, {does}"))
+                .height(13.0)
+                .width(76.0),
+                text(format!("{percent}%"))
+                    .text(Type::Number)
+                    .width(32.0)
+                    .rigid(),
+                text(*does).soft(),
+            ])
+            .gap(7.0)
+            .paddings(2.0, 12.0, 2.0, 10.0),
             Sort::Month(month) => calendar(month),
             Sort::Message {
                 text,
@@ -565,8 +605,10 @@ impl Shown<'_> {
         let buttons = question.buttons.iter().map(|choice| {
             let view = button(choice.id, choice.text.as_str())
                 .when(choice.default, |view| view.on_return().first_focus());
+            let sleeps = choice.id.starts_with("battery.") && self.model.falls_asleep();
+            let view = view.disabled(sleeps);
             match choice.id {
-                "alert.cancel" | "alert.ok" => view.on_escape(),
+                "alert.cancel" | "alert.ok" | "battery.stay-on" | "battery.ok" => view.on_escape(),
                 _ => view,
             }
         });
@@ -607,6 +649,116 @@ impl Shown<'_> {
         ])
         .gap(10.0)
         .padding(12.0)
+    }
+
+    /// What `Super+P` opens: the four ways to use several displays, each with a drawing and what it means here.
+    pub fn projection(&self, choosing: &Choosing, cx: &ViewCx) -> View {
+        let sizes = &cx.look().size.projection;
+        let several = &self.model.together().several;
+        let rows = Projection::ALL.iter().enumerate().map(|(at, show)| {
+            let chosen = *show == choosing.chosen;
+            let off = several.is_alone() && at > 0;
+            let ink = match (chosen, off) {
+                (true, _) => Paint::SelectInk,
+                (_, true) => Paint::InkSoft,
+                _ => Paint::Ink,
+            };
+            let (name, says) = (several.name(*show), several.says(*show));
+            let words = column([
+                text(name).text(Type::ControlStrong).ink(ink),
+                text(says.as_str())
+                    .ink(ink)
+                    .id(format!("projection.{at}.says"))
+                    .role(Kit::Label),
+            ]);
+            let screens = Screens {
+                show: *show,
+                laptop: several.is_laptop(),
+                second: !several.is_alone(),
+            };
+            row([drawn(screens, sizes.drawing), words.gap(1.0).grow()])
+                .gap(sizes.gap)
+                .align(Align::Center)
+                .paddings(0.0, sizes.side, 0.0, sizes.side)
+                .surface(Part::MenuItem)
+                .selected(chosen)
+                .height(sizes.row)
+                .id(format!("projection.{at}"))
+                .role(Kit::MenuItemRadio)
+                .name(name)
+                .value(says)
+                .enabled(!off)
+                .clickable()
+        });
+        let key = |key: &str, does: &str| {
+            row([text(key).text(Type::ControlStrong), text(does)])
+                .gap(5.0)
+                .rigid()
+        };
+        let keys = match several.is_alone() {
+            true => vec![key("Esc", "Close")],
+            false => vec![
+                key("P", "Next"),
+                key("Return", "Take it"),
+                key("Esc", "Leave it as it is"),
+            ],
+        };
+        column([
+            column(rows)
+                .surface(Part::Sunk)
+                .id("projection")
+                .role(Kit::Menu)
+                .name("What the screens show"),
+            row(keys).gap(20.0).justify(Justify::Center),
+        ])
+        .gap(sizes.above)
+        .padding(sizes.padding)
+        .width(sizes.width)
+        .surface(Part::Window)
+    }
+
+    /// The number of a display, large in its corner while the list is open. Two that show the same have both.
+    pub fn number_of(&self, display: &str, cx: &ViewCx) -> View {
+        let together = self.model.together();
+        let shown = std::iter::once(display).chain(
+            together
+                .copies
+                .iter()
+                .map(String::as_str)
+                .filter(|_| together.parts.first().is_some_and(|first| first == display)),
+        );
+        let numbers: Vec<String> = shown
+            .filter_map(|name| together.several.number(name))
+            .map(|number| number.to_string())
+            .collect();
+        let sizes = &cx.look().size.projection;
+        let number = text(numbers.join(" | ")).text(Type::ScreenMark);
+        row([number.id("projection.number").role(Kit::Label)])
+            .justify(Justify::Center)
+            .align(Align::Center)
+            .paddings(sizes.mark[0], sizes.mark[1], sizes.mark[0], sizes.mark[1])
+            .surface(Part::Window)
+    }
+
+    /// Asks whether something stays that has made a display dark. Display Properties asks the same about a layout.
+    pub fn staying(&self, staying: &Staying) -> View {
+        let mut left = Countdown::new(staying.of);
+        left.set_left(staying.left);
+        countdown(
+            "projection.trial",
+            "display",
+            "Keep this layout?",
+            staying.text.as_str(),
+            left,
+            [
+                button("projection.keep", "Keep this layout")
+                    .on_return()
+                    .disabled(staying.busy),
+                button("projection.go-back", "Go back")
+                    .on_escape()
+                    .disabled(staying.busy),
+            ],
+        )
     }
 
     /// Asks what the computer should do, and says what that would erase.

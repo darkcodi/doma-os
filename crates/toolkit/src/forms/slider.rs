@@ -8,8 +8,8 @@ use crate::{
     control::{Control, Input, InputCx, MeasureCx, Refusal, Space},
     draw::DrawCx,
     event::{Key, MouseButton, Value, What},
-    geometry::{Rect, Size},
-    look::{Look, Part, State},
+    geometry::{Point, Rect, Size},
+    look::{Look, Paint, Part, State},
     style::{Lay, Len},
     view::View,
 };
@@ -22,6 +22,8 @@ pub struct Slider {
     pub to: f64,
     /// Only multiples of this, counted from the start. 0 allows everything.
     pub step: f64,
+    /// It stands on its lower end, with small lines beside it.
+    pub upright: bool,
 }
 
 /// A number between two others.
@@ -53,6 +55,7 @@ pub fn slider(
         from,
         to,
         step: 0.0,
+        upright: false,
     };
     View::of(id, Kit::Slider, control)
         .name(name)
@@ -61,16 +64,25 @@ pub fn slider(
 
 impl View {
     /// A slider only stops at multiples of this.
-    pub fn steps(mut self, step: f64) -> View {
+    pub fn steps(self, step: f64) -> View {
+        self.slides(|own| Slider { step, ..own })
+    }
+
+    /// A slider that stands: the least is at the bottom. It is as high as somebody says.
+    pub fn upright(self) -> View {
+        self.slides(|own| Slider {
+            upright: true,
+            ..own
+        })
+    }
+
+    fn slides(mut self, change: impl FnOnce(Slider) -> Slider) -> View {
         let own = self
             .control
             .as_ref()
             .and_then(|control| control.as_any().downcast_ref::<Slider>());
-        if let Some(own) = own {
-            self.control = Some(Rc::new(Slider {
-                step,
-                ..own.clone()
-            }));
+        if let Some(own) = own.cloned() {
+            self.control = Some(Rc::new(change(own)));
         }
         self
     }
@@ -78,7 +90,7 @@ impl View {
 
 /// Where the knob was taken, from its middle.
 #[derive(Default)]
-struct Pull(Option<i32>);
+struct Pull(Option<Point>);
 
 impl Slider {
     fn part(&self) -> f64 {
@@ -102,6 +114,13 @@ impl Slider {
     fn knob(&self, rect: Rect, look: &Look, px: impl Fn(f32) -> i32) -> Rect {
         let sizes = &look.size.slider;
         let size = Size::new(px(sizes.knob[0]), px(sizes.knob[1]));
+        if self.upright {
+            // It lies on its side, and stays between the ends.
+            let room = f64::from(rect.height - size.width);
+            let above = (room * (1.0 - self.part())).round() as i32;
+            let left = rect.x + (rect.width - size.height) / 2;
+            return Rect::new(left, rect.y + above, size.height, size.width);
+        }
         let middle = (f64::from(rect.width) * self.part()).round() as i32;
         Rect::new(
             rect.x + middle - size.width / 2,
@@ -121,9 +140,34 @@ impl Slider {
         other
     }
 
-    fn pull_to(&self, x: i32, cx: &mut InputCx) {
-        let width = f64::from(cx.rect().width.max(1));
-        self.set(self.from + (self.to - self.from) * f64::from(x) / width, cx);
+    /// Moves the middle of the knob here.
+    fn pull_to(&self, at: Point, cx: &mut InputCx) {
+        let part = match self.upright {
+            true => {
+                let knob = cx.px(cx.look().size.slider.knob[0]);
+                let room = (cx.rect().height - knob).max(1);
+                1.0 - f64::from(at.y - knob / 2) / f64::from(room)
+            }
+            false => f64::from(at.x) / f64::from(cx.rect().width.max(1)),
+        };
+        self.set(self.from + (self.to - self.from) * part, cx);
+    }
+
+    /// Lines beside the way of the middle of the knob. Those at its ends are longer.
+    fn marks(&self, cx: &mut DrawCx) {
+        let sizes = &cx.look.size.slider;
+        let rect = cx.rect();
+        let (knob, thick) = (cx.px(sizes.knob[0]), cx.px(1.0));
+        let (middle, beside) = (rect.x + rect.width / 2, cx.px(sizes.mark_beside));
+        let color = cx.color(Paint::Shadow);
+        let last = sizes.marks as i32 - 1;
+        for at in 0..=last {
+            let y = rect.y + knob / 2 + (rect.height - knob) * at / last.max(1);
+            let long = cx.px(sizes.mark[usize::from(at % last.max(1) != 0)]);
+            for x in [middle - beside - long, middle + beside] {
+                cx.fill(Rect::new(x, y, long, thick), color);
+            }
+        }
     }
 
     fn key_step(&self) -> f64 {
@@ -137,6 +181,15 @@ impl Slider {
 
 impl Control for Slider {
     fn lay(&self, _: &View, look: &Look) -> Lay {
+        if self.upright {
+            let [width, height] = look.size.slider.upright;
+            return Lay {
+                width: Some(Len::Px(width)),
+                height: Some(Len::Px(height)),
+                shrink: Some(0.0),
+                ..Lay::default()
+            };
+        }
         Lay {
             height: Some(Len::Px(look.size.slider.height)),
             min_width: Some(Len::Px(look.size.slider.knob[0] * 4.0)),
@@ -147,6 +200,10 @@ impl Control for Slider {
     fn measure(&self, _: &View, _: Space, cx: &mut MeasureCx) -> Size {
         // As wide as a button with a few words, if nobody says more.
         let look = cx.look;
+        if self.upright {
+            let [width, height] = look.size.slider.upright;
+            return Size::new(cx.px(width), cx.px(height));
+        }
         Size::new(
             cx.px(look.size.settings.label),
             cx.px(look.size.slider.height),
@@ -162,12 +219,20 @@ impl Control for Slider {
         } else {
             State::Rest
         };
-        let track = Rect::new(
-            rect.x,
-            rect.y + cx.px(sizes.track_top),
-            rect.width,
-            cx.px(sizes.track),
-        );
+        let thick = cx.px(sizes.track);
+        let track = match self.upright {
+            true => {
+                let left = rect.x + (rect.width - thick) / 2;
+                Rect::new(left, rect.y, thick, rect.height)
+            }
+            false => {
+                let above = rect.y + cx.px(sizes.track_top);
+                Rect::new(rect.x, above, rect.width, thick)
+            }
+        };
+        if self.upright {
+            self.marks(cx);
+        }
         cx.surface_as(Part::Slider, state, track);
         let knob = self.knob(rect, look, |px| cx.px(px));
         cx.surface_as(Part::SliderKnob, state, knob);
@@ -186,20 +251,21 @@ impl Control for Slider {
                 let place = Rect::from_size(cx.rect().size());
                 let knob = self.knob(place, cx.look(), |px| cx.px(px));
                 // Taking the knob beside its middle doesn't move it.
-                let off = if knob.contains(*at) {
-                    at.x - (knob.x + knob.width / 2)
-                } else {
-                    0
+                let middle = Point::new(knob.x + knob.width / 2, knob.y + knob.height / 2);
+                let off = match knob.contains(*at) {
+                    true => at.offset(-middle.x, -middle.y),
+                    false => Point::default(),
                 };
                 cx.state::<Pull>().0 = Some(off);
-                if off == 0 {
-                    self.pull_to(at.x, cx);
+                let moves = if self.upright { off.y } else { off.x } == 0;
+                if moves {
+                    self.pull_to(*at, cx);
                 }
                 true
             }
             Input::Move { at } => {
                 if let Some(off) = cx.state::<Pull>().0 {
-                    self.pull_to(at.x - off, cx);
+                    self.pull_to(at.offset(-off.x, -off.y), cx);
                 }
                 true
             }

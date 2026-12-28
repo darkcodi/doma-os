@@ -1,7 +1,7 @@
 //! What this computer is, in words. The facts come from [`doma_hardware`], which reads them once, when the window opens.
 
+use crate::words::{plain, size};
 use doma_hardware::{Battery, Disk, Display, Machine};
-use doma_share::words::{plain, size};
 
 /// One line of what is built in.
 #[derive(Debug, Clone, PartialEq, Eq)]

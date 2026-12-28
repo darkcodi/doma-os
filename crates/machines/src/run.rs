@@ -1,5 +1,6 @@
 //! Runs one test: makes its machines and networks, and shows what went wrong.
 
+use crate::boots::{json, text};
 use crate::lines::Lines;
 use crate::machine::Machine;
 use crate::network::Network;
@@ -193,6 +194,7 @@ pub fn run(tests: &[(&str, fn())]) -> ExitCode {
                 }
             }
         });
+        _ = panic::catch_unwind(|| all_machines().iter().for_each(failed_builds));
         show_the_end(&problem, pictures);
     }
     for machine in all_machines() {
@@ -206,6 +208,23 @@ pub fn run(tests: &[(&str, fn())]) -> ExitCode {
             ExitCode::SUCCESS
         }
         Err(_) => ExitCode::FAILURE,
+    }
+}
+
+/// Prints what Nix said about the versions that couldn't be built. The windows only say that it went wrong, and the profile
+/// service, which every version is asked of, is the only one that knows more.
+fn failed_builds(machine: &Machine) {
+    let ask =
+        "busctl --user --json=short call os.doma.Profile /os/doma/Profile os.doma.Profile1 Job s";
+    let answers = machine.say_if_there(&format!(
+        "runuser -u amber -- env XDG_RUNTIME_DIR=/run/user/1000 sh -c 'for job in $(seq 40); do {ask} job-$job; done' 2> /dev/null || true"
+    ));
+    for answer in answers.unwrap_or_default().lines() {
+        let job = json(text(&json(answer)["data"][0]));
+        if job["code"] == "build-failed" {
+            println!("\n--- {} couldn't build a version", machine.name());
+            println!("{}", text(&job["error"]));
+        }
     }
 }
 

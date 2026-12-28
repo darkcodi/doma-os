@@ -1,6 +1,7 @@
 //! The texts that are open, and what happens to them.
 
 use std::{
+    ops::Range,
     path::{Path, PathBuf},
     rc::Rc,
     sync::{
@@ -10,6 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use doma_printing::window;
 use doma_toolkit::*;
 use serde::{Deserialize, Serialize};
 
@@ -43,6 +45,9 @@ pub enum Msg {
     Show(u64),
     Saved(u64, Box<Written>, Result<Stamp, Refused>),
     Picked(u64, Ask, Result<Answer, String>),
+    /// The window has a name that the print window knows.
+    Prints(u64, String),
+    Printed(u64, Result<(), String>),
     /// Time to write a draft.
     Keep(u64),
     Kept(u64, u64, Duration),
@@ -121,7 +126,7 @@ pub(crate) struct Doc {
     /// The file belongs to somebody else, or nobody may write it.
     pub guarded: bool,
     pub saving: bool,
-    /// A dialog for files is open.
+    /// A dialog for files or the print window is open.
     picking: bool,
     /// Closes once it is saved.
     closes: bool,
@@ -131,6 +136,8 @@ pub(crate) struct Doc {
     drafted: Option<u64>,
     /// A draft is written soon, or right now.
     drafts: bool,
+    /// What was selected before the desktop was replaced, until the file is read.
+    returns_to: Option<Range<usize>>,
 }
 
 /// Later ones sort behind earlier ones, and none has the name of another.
@@ -163,6 +170,7 @@ impl Doc {
             draft: draft_name(),
             drafted: None,
             drafts: false,
+            returns_to: None,
         }
     }
 
@@ -222,6 +230,7 @@ impl Doc {
             file: self.file.clone(),
             format: self.format.clone(),
             stamp: self.stamp,
+            selected: Some(self.paper.selected()),
         }
     }
 
@@ -287,6 +296,8 @@ struct Saved {
     settings: Settings,
     /// The files that were open. They open again if the desktop was replaced meanwhile, and not at the next sign-in.
     files: Vec<PathBuf>,
+    /// What was selected in each of them, in the same order.
+    selected: Vec<Range<usize>>,
     session: Option<String>,
 }
 
@@ -322,15 +333,22 @@ impl Notepad {
             doc.draft = id;
             (doc.file, doc.format, doc.stamp) = (about.file, about.format, about.stamp);
             doc.paper.set(Prepared::new(&text));
+            // Whoever has typed goes on at the end.
+            doc.paper
+                .select(about.selected.unwrap_or(usize::MAX..usize::MAX));
             doc.drafted = Some(doc.paper.state());
             doc.saved = None;
             own.docs.push(doc);
         }
         if saved.session.is_some() && saved.session == session() {
-            saved
-                .files
-                .into_iter()
-                .for_each(|file| own.open(file, None, cx));
+            let mut selected = saved.selected.into_iter();
+            for file in saved.files {
+                own.open(file.clone(), None, cx);
+                let mut docs = own.docs.iter_mut();
+                if let Some(doc) = docs.rfind(|doc| doc.file.as_ref() == Some(&file)) {
+                    doc.returns_to = selected.next();
+                }
+            }
         }
         own.open_all(start.args, cx);
         if own.docs.is_empty() {
@@ -424,6 +442,9 @@ impl Notepad {
             }
         };
         doc.paper.set(opened.text);
+        if let Some(selected) = doc.returns_to.take() {
+            doc.paper.select(selected);
+        }
         doc.format = opened.format;
         doc.stamp = opened.stamp;
         doc.saved = Some((doc.paper.state(), doc.format.clone()));
@@ -591,6 +612,48 @@ impl Notepad {
                 // The dialog has asked before it gives a name that somebody has already.
                 self.write(number, file, answer.format.unwrap_or(format), None, cx);
             }
+        }
+    }
+
+    // --- Printing ----------------------------------------------------------------------------------------------------
+
+    /// Asks for a name of the window first, so that the print window can belong to it.
+    fn print(&mut self, number: u64, cx: &mut Context) {
+        let Some(doc) = self.at(number) else { return };
+        if doc.picking || doc.stage != Stage::Ready || doc.is_no_text() {
+            return;
+        }
+        doc.picking = true;
+        cx.window_handle(doc.key(), move |handle| Msg::Prints(number, handle));
+    }
+
+    fn prints(&mut self, number: u64, window: String, cx: &mut Context) {
+        let even = self.settings.even;
+        let Some(doc) = self.at(number) else { return };
+        let parts = doc.paper.parts();
+        let ask = window::Ask {
+            app: APP.id.into(),
+            window,
+            title: doc.name(),
+            what: window::Content::Text {
+                bytes: parts.iter().map(|part| part.len() as u64).sum(),
+                selected: Some(doc.paper.selected()).filter(|range| !range.is_empty()),
+                even,
+            },
+        };
+        let outside = self.outside.clone();
+        cx.work(move || Msg::Printed(number, outside.print(&ask, &parts)));
+    }
+
+    fn printed(&mut self, number: u64, done: Result<(), String>) {
+        let Some(doc) = self.at(number) else { return };
+        doc.picking = false;
+        if let Err(error) = done {
+            tracing::warn!("{error}");
+            doc.asking = Some(Asking::Trouble(
+                "The print window didn’t open.".into(),
+                "Your text is still here. Try it again.".into(),
+            ));
         }
     }
 
@@ -766,6 +829,7 @@ impl Notepad {
             }
             "save" => self.save(number, false, cx),
             "save-as" => self.pick_place(number, cx),
+            "print" => self.print(number, cx),
             "close" => self.close(number, cx),
             "undo" => doc.paper.undo(),
             "redo" => doc.paper.redo(),
@@ -882,6 +946,7 @@ impl Notepad {
             (Some('s'), true) => "save-as",
             (Some('f'), _) => "find",
             (Some('h'), _) => "replace",
+            (Some('p'), _) => "print",
             (Some('g'), _) => "go-to",
             (Some('w'), _) => "close",
             _ => return,
@@ -955,6 +1020,8 @@ impl Notepad {
             }
             Msg::Saved(number, written, done) => self.saved(number, *written, done, cx),
             Msg::Picked(number, ask, answer) => self.picked(number, ask, answer, cx),
+            Msg::Prints(number, window) => self.prints(number, window, cx),
+            Msg::Printed(number, done) => self.printed(number, done),
             Msg::Keep(number) => self.keep(number, cx),
             Msg::Kept(number, state, took) => self.kept(number, state, took, cx),
             Msg::Recent(files) => self.recent = files,
@@ -972,10 +1039,13 @@ impl Notepad {
     }
 
     pub(crate) fn saved_state(&self) -> serde_json::Value {
-        let files = self.docs.iter().filter(|doc| !doc.is_changed());
+        let docs = self.docs.iter().filter(|doc| !doc.is_changed());
+        let files = docs.filter_map(|doc| Some((doc.file.clone()?, doc.paper.selected())));
+        let (files, selected) = files.unzip();
         let saved = Saved {
             settings: self.settings,
-            files: files.filter_map(|doc| doc.file.clone()).collect(),
+            files,
+            selected,
             session: session(),
         };
         serde_json::to_value(saved).unwrap_or_default()
@@ -985,15 +1055,16 @@ impl Notepad {
 /// The session ends, or the desktop is replaced. What was typed in the last second isn't in a draft yet.
 impl Drop for Notepad {
     fn drop(&mut self) {
-        for doc in self
-            .docs
-            .iter()
-            .filter(|doc| doc.is_changed() && doc.drafted != Some(doc.paper.state()))
-        {
-            if let Err(error) = self
+        for doc in self.docs.iter().filter(|doc| doc.is_changed()) {
+            // Only the cursor may be somewhere else since.
+            if doc.drafted == Some(doc.paper.state()) {
+                let _ = self.drafts.note(&doc.draft, &doc.about());
+                continue;
+            }
+            let kept = self
                 .drafts
-                .keep(&doc.draft, &doc.about(), &doc.paper.parts())
-            {
+                .keep(&doc.draft, &doc.about(), &doc.paper.parts());
+            if let Err(error) = kept {
                 tracing::error!("What was typed last in {} is lost: {error}", doc.name());
             }
         }

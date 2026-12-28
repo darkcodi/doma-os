@@ -23,62 +23,6 @@ pub(crate) fn package(path: &str) -> Option<&str> {
     (hash.ends_with('-') && !name.is_empty()).then_some(name.strip_suffix(".drv").unwrap_or(name))
 }
 
-/// A keyboard layout in plain words, such as `German`. Rare ones stay as they are written in the profile.
-pub(crate) fn keyboard(layout: &str) -> String {
-    let words: Vec<String> = layout
-        .split(',')
-        .map(|part| {
-            let (code, variant) = match part.split_once('(') {
-                Some((code, variant)) => (code, variant.trim_end_matches(')')),
-                None => (part, ""),
-            };
-            let name = match code.trim() {
-                "us" => "English (US)",
-                "gb" => "English (UK)",
-                "de" => "German",
-                "at" => "German (Austria)",
-                "ch" => "Swiss",
-                "fr" => "French",
-                "be" => "Belgian",
-                "nl" => "Dutch",
-                "es" => "Spanish",
-                "latam" => "Spanish (Latin America)",
-                "pt" => "Portuguese",
-                "br" => "Portuguese (Brazil)",
-                "it" => "Italian",
-                "se" => "Swedish",
-                "no" => "Norwegian",
-                "dk" => "Danish",
-                "fi" => "Finnish",
-                "is" => "Icelandic",
-                "pl" => "Polish",
-                "cz" => "Czech",
-                "sk" => "Slovak",
-                "hu" => "Hungarian",
-                "ro" => "Romanian",
-                "hr" => "Croatian",
-                "si" => "Slovenian",
-                "rs" => "Serbian",
-                "bg" => "Bulgarian",
-                "gr" => "Greek",
-                "tr" => "Turkish",
-                "ua" => "Ukrainian",
-                "ru" => "Russian",
-                "il" => "Hebrew",
-                "jp" => "Japanese",
-                "kr" => "Korean",
-                other => other,
-            };
-            if variant.is_empty() {
-                name.to_owned()
-            } else {
-                format!("{name}, {variant}")
-            }
-        })
-        .collect();
-    words.join(" and ")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -97,12 +41,10 @@ mod tests {
     }
 
     #[test]
-    fn packages_and_keyboards_have_plain_names() {
+    fn packages_have_plain_names() {
         let path = format!("/nix/store/{}-blender-5.2.3", "a".repeat(32));
         assert_eq!(package(&path), Some("blender-5.2.3"));
         assert_eq!(package(&format!("{path}.drv")), Some("blender-5.2.3"));
         assert_eq!(package("/nix/store/short"), None);
-        assert_eq!(keyboard("us(intl),de"), "English (US), intl and German");
-        assert_eq!(keyboard("custom"), "custom");
     }
 }

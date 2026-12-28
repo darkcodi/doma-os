@@ -7,8 +7,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::Wm;
 use super::display::Display;
-use super::frame::Drawn;
-use super::geometry::Rect;
+use super::frame::{Drawn, pieces};
+use super::geometry::{Insets, Rect};
 use super::window::{Ask, Info, WindowId};
 
 /// With more windows than this on the screen, a new order draws all of them again. Comparing every pair would take longer.
@@ -49,6 +49,7 @@ pub(super) struct Seen {
     drawn: Vec<Drawn>,
     displays: Vec<Display>,
     active: Option<WindowId>,
+    outline: Option<Rect>,
 }
 
 impl Wm {
@@ -66,6 +67,7 @@ impl Wm {
             },
             drawn,
             active: self.active,
+            outline: self.outline(),
         };
         let before = std::mem::replace(&mut self.seen, now);
         let now = &self.seen;
@@ -101,7 +103,7 @@ impl Wm {
                 }
             }
         }
-        changes.damage = damage(&before, now);
+        changes.damage = damage(&before, now, self.frames.normal.border);
 
         let asks: Vec<(WindowId, Ask)> = self
             .windows
@@ -134,8 +136,15 @@ fn face(info: &Info) -> impl PartialEq {
     )
 }
 
-fn damage(before: &Seen, now: &Seen) -> Vec<Rect> {
+/// `line` is how wide the outline is on each side.
+fn damage(before: &Seen, now: &Seen, line: Insets) -> Vec<Rect> {
     let mut damage = Vec::new();
+    if before.outline != now.outline {
+        let both = [before.outline, now.outline].into_iter().flatten();
+        let wide = line.left.max(line.bottom);
+        let line = Insets::new(wide, wide, wide, wide);
+        damage.extend(both.flat_map(|outline| pieces(outline, outline.shrunk(line))));
+    }
     for display in &now.displays {
         if !before.displays.contains(display) {
             damage.push(display.area());

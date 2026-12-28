@@ -13,11 +13,18 @@
 //!
 //! cargo test -p doma-session-manager --test groups --no-run
 //! cargo run -p doma-small-vm -- groups target/debug/deps/groups-… [name of a test]
+//!
+//! cargo test -p doma-units --test real --no-run
+//! cargo run -p doma-small-vm -- groups target/debug/deps/real-…
+//!
+//! cargo test -p doma-lock --test real_password --no-run
+//! cargo run -p doma-small-vm -- passwords target/debug/deps/real_password-… target/debug/doma-check-password
 //! ```
 
 mod displays;
 mod groups;
 mod machine;
+mod passwords;
 mod services;
 
 use std::path::PathBuf;
@@ -43,8 +50,11 @@ enum Tests {
     Displays(displays::Displays),
     /// The adapters for Wi-Fi, drives, power and so on with the real services: crates/platform/tests/real.rs
     Services(services::Services),
-    /// The groups of apps with the real systemd: services/session-manager/tests/groups.rs
+    /// The groups of apps with the real systemd: services/session-manager/tests/groups.rs, services/watcher/tests/groups.rs and
+    /// compositor/tests/on_time.rs, and crates/units/tests/real.rs
     Groups(groups::Groups),
+    /// A new password with the real passwd and PAM: apps/lock/tests/real_password.rs
+    Passwords(passwords::Passwords),
 }
 
 #[derive(Debug, Args)]
@@ -65,6 +75,7 @@ fn main() -> ExitCode {
         Tests::Displays(displays) => displays.run(),
         Tests::Services(services) => services.run(),
         Tests::Groups(groups) => groups.run(),
+        Tests::Passwords(passwords) => passwords.run(),
     };
     match done {
         Ok(true) => ExitCode::SUCCESS,

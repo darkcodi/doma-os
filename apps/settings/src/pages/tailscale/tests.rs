@@ -265,18 +265,9 @@ async fn whether_others_may_connect_is_in_the_profile() {
     let on = |bench: &Bench| page(bench).incoming(bench.frame.desk());
     assert_eq!(on(&bench), Some(true));
     act(&mut bench, |page, desk, cx| {
-        page.count_for(Reach::Here, desk, cx)
-    });
-    act(&mut bench, |page, desk, cx| {
         page.set_incoming(false, desk, cx)
     });
     assert_eq!(on(&bench), Some(false));
-    let here = "hosts/desktop/doma.toml";
-    assert!(bench.fake.file(here).contains("tailscale-incoming = false"));
-    assert!(!bench.fake.file("doma.toml").contains("tailscale-incoming"));
-    act(&mut bench, |page, desk, cx| {
-        page.count_for(Reach::All, desk, cx)
-    });
     assert!(
         bench
             .fake

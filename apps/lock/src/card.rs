@@ -364,7 +364,7 @@ fn question(text: &str, hidden: bool) -> String {
 }
 
 /// One line without control characters, and not endless.
-fn readable(text: &str) -> String {
+pub(crate) fn readable(text: &str) -> String {
     let clean: String = text
         .chars()
         .map(|c| if c.is_control() { ' ' } else { c })

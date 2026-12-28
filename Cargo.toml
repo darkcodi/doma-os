@@ -3,7 +3,7 @@ resolver = "3"
 members = ["apps/*", "cli", "compositor", "crates/*", "services/*"]
 
 [workspace.package]
-version = "0.2.1"
+version = "0.2.3"
 edition = "2024"
 license = "MIT"
 rust-version = "1.96"
@@ -13,14 +13,17 @@ publish = false
 [workspace.dependencies]
 doma-archives = { path = "crates/archives" }
 doma-beside = { path = "crates/beside" }
+doma-tunes = { path = "crates/tunes" }
 doma-bus = { path = "crates/bus" }
 doma-desktop = { path = "crates/desktop" }
+doma-layouts = { path = "crates/layouts" }
 doma-log = { path = "crates/log" }
 doma-look = { path = "crates/look" }
 doma-switches = { path = "crates/switches" }
 doma-toolkit = { path = "crates/toolkit" }
 doma-updates = { path = "crates/updates" }
 doma-dev = { path = "crates/dev" }
+doma-download = { path = "crates/download" }
 doma-hardware = { path = "crates/hardware" }
 doma-processes = { path = "crates/processes" }
 doma-history = { path = "crates/history" }
@@ -29,9 +32,12 @@ doma-installer = { path = "crates/installer" }
 doma-platform = { path = "crates/platform" }
 doma-numbers = { path = "crates/numbers" }
 doma-picture-reader = { path = "services/picture-reader" }
+doma-pages = { path = "crates/pages" }
 doma-pictures = { path = "crates/pictures" }
 doma-pointers = { path = "crates/pointers" }
 doma-preview = { path = "crates/preview" }
+doma-printing = { path = "crates/printing" }
+doma-units = { path = "crates/units" }
 doma-profile = { path = "crates/profile" }
 doma-screens = { path = "crates/screens" }
 doma-secrets = { path = "crates/secrets" }
@@ -84,6 +90,14 @@ debug = false
 
 # It goes over millions of pixels, and its tests over many pictures.
 [profile.dev.package.doma-paint]
+opt-level = 1
+
+# The same for the picture of the lock screen, and nobody waits for a slow one.
+[profile.dev.package.doma-lock]
+opt-level = 1
+
+# Its tests work out all sounds, sample by sample.
+[profile.dev.package.doma-tunes]
 opt-level = 1
 
 [profile.release]

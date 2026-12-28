@@ -7,18 +7,24 @@ use std::time::Duration;
 
 use doma_bus::types::Access;
 use doma_bus::{ProfileProxy, SessionProxy, handler};
+use doma_hardware::devices::{Beside, Device, Devices, Group};
 use doma_platform::bluetooth::{BlueZ, Bluetooth};
+use doma_platform::keyboard_light::{FakeKeyboardLight, KeyboardLight, SystemKeyboardLight};
 use doma_platform::network::{Network, NetworkManager};
+use doma_platform::power::{FakePower, Power, PowerControl, SessionPower, UPower};
 use doma_platform::region::{Region, SystemRegion};
+use doma_platform::sound::{PipeWire, Sound};
 use doma_platform::tailscale::{Tailscale, Tailscaled};
 use doma_profile::Display;
-use tokio::sync::OnceCell;
+use tokio::sync::{OnceCell, watch};
 use zbus::Connection;
 use zeroize::Zeroizing;
 
+use super::plugged;
 use super::rehearsal::Rehearsal;
 use super::screens::{Compositor, Screens};
 use super::system::System;
+use crate::pages::sound::{Part, parts};
 use crate::service::{Answer, Fault, FaultKind};
 
 /// A profile service that says nothing for this long won't. Encrypting for many computers takes a moment.
@@ -104,6 +110,84 @@ impl System for Live {
         })
     }
 
+    fn power(&self) -> Answer<Arc<dyn Power>> {
+        let live = self.clone();
+        Box::pin(async move {
+            if live.rehearsal.is_some() {
+                return Ok(Arc::new(FakePower::pretend()) as Arc<dyn Power>);
+            }
+            let machine = live.machine().await?;
+            Ok(Arc::new(UPower::start(&machine).await) as Arc<dyn Power>)
+        })
+    }
+
+    /// A virtual screen has a session manager of its own, so nothing is pretended here.
+    fn power_control(&self) -> Answer<Arc<dyn PowerControl>> {
+        let live = self.clone();
+        patiently(async move {
+            let session = live.session.get_or_try_init(Connection::session).await;
+            let session = session.map_err(|_| Fault::gone())?;
+            let power = SessionPower::start(session).await.map_err(fault)?;
+            Ok(Arc::new(power) as Arc<dyn PowerControl>)
+        })
+    }
+
+    fn sound(&self) -> Answer<Arc<dyn Sound>> {
+        let live = self.clone();
+        Box::pin(async move {
+            match &live.rehearsal {
+                Some(rehearsal) => Ok(rehearsal.sound() as Arc<dyn Sound>),
+                None => Ok(Arc::new(PipeWire::start().await) as Arc<dyn Sound>),
+            }
+        })
+    }
+
+    fn sound_parts(&self) -> Answer<Vec<Part>> {
+        let live = self.clone();
+        Box::pin(async move {
+            if let Some(rehearsal) = &live.rehearsal {
+                return Ok(rehearsal.sound_parts());
+            }
+            // It reads many small files.
+            let parts = tokio::task::spawn_blocking(parts::here).await;
+            Ok(parts.unwrap_or_default())
+        })
+    }
+
+    fn inputs(&self) -> Answer<watch::Receiver<Vec<Device>>> {
+        let pretends = self.rehearsal.is_some();
+        Box::pin(async move {
+            match pretends {
+                true => plugged::pretended().await,
+                false => plugged::here().await,
+            }
+        })
+    }
+
+    fn keyboard_light(&self) -> Answer<Arc<dyn KeyboardLight>> {
+        let live = self.clone();
+        Box::pin(async move {
+            if live.rehearsal.is_some() {
+                return Ok(Arc::new(FakeKeyboardLight::new()) as Arc<dyn KeyboardLight>);
+            }
+            let machine = live.machine().await?;
+            let session = std::env::var("XDG_SESSION_ID").ok();
+            let light = SystemKeyboardLight::start(&machine, session.as_deref()).await;
+            Ok(Arc::new(light) as Arc<dyn KeyboardLight>)
+        })
+    }
+
+    fn keyboards(&self) -> Answer<Vec<Device>> {
+        let pretends = self.rehearsal.is_some();
+        Box::pin(async move {
+            let read = move || match pretends {
+                true => thinkpad().unwrap_or_default(),
+                false => typed_on(&doma_hardware::Files::here()),
+            };
+            Ok(tokio::task::spawn_blocking(read).await.unwrap_or_default())
+        })
+    }
+
     fn open_page(&self, address: String) -> Answer<()> {
         let live = self.clone();
         patiently(async move {
@@ -161,6 +245,22 @@ impl System for Live {
             })
         })
     }
+}
+
+fn typed_on(files: &doma_hardware::Files) -> Vec<Device> {
+    let mut all = Devices::read(files, &Beside::default()).all;
+    all.retain(|device| device.group == Group::Keyboards);
+    all
+}
+
+/// The keyboard of the laptop that a virtual screen pretends to be. Its files are only there while they are read.
+fn thinkpad() -> std::io::Result<Vec<Device>> {
+    let place = std::env::var_os("XDG_RUNTIME_DIR");
+    let place = place.map_or_else(std::env::temp_dir, std::path::PathBuf::from);
+    let folder = place.join(format!("doma-keyboards-{}", std::process::id()));
+    let devices = doma_hardware::fake::thinkpad(&folder).map(|files| typed_on(&files));
+    let _ = std::fs::remove_dir_all(&folder);
+    devices
 }
 
 async fn session(live: &Live) -> Result<SessionProxy<'static>, Fault> {

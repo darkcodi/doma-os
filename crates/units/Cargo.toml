@@ -1,0 +1,27 @@
+[package]
+name = "doma-units"
+description = "The services of systemd: what they are called in plain words, what they do right now, and how one is started and stopped"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[features]
+# A systemd that nobody has, for tests and virtual screens.
+fake = []
+
+[lints]
+workspace = true
+
+[dependencies]
+futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
+serde.workspace = true
+tokio.workspace = true
+toml.workspace = true
+tracing.workspace = true
+zbus.workspace = true
+
+[dev-dependencies]
+doma-units = { path = ".", features = ["fake"] }
+tempfile.workspace = true

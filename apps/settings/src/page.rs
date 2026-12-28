@@ -42,6 +42,9 @@ pub trait Page: 'static {
     /// refused, the window stays open. Otherwise [`Page::hide`] comes next.
     fn leave(&mut self, _desk: &Desk, _cx: &mut Cx<Self::Msg>) {}
 
+    /// This tab is the one that shows now. Comes after [`Page::show`], and again whenever somebody picks one.
+    fn turned(&mut self, _tab: usize, _desk: &Desk, _cx: &mut Cx<Self::Msg>) {}
+
     /// The window has closed. A page out of sight does nothing: stop watching here, by dropping what [`Cx::watch`]
     /// returned. When the window opens again, it is a new one.
     fn hide(&mut self) {}
@@ -54,7 +57,7 @@ pub trait Page: 'static {
     fn message(&mut self, message: Self::Msg, desk: &Desk, cx: &mut Cx<Self::Msg>);
 
     /// Search or another program asks for one place on this page, by the last part of a control's ID:
-    /// `night-light` in `doma:settings/displays/night-light`. Called after [`Page::show`]. Returns the ID of the
+    /// `night-light` in `doma:settings/display/night-light`. Called after [`Page::show`]. Returns the ID of the
     /// control that gets the focus, or `None` if there is no such place.
     fn go_to(&mut self, _place: &str, _desk: &Desk, _cx: &mut Cx<Self::Msg>) -> Option<String> {
         None
@@ -77,9 +80,15 @@ pub trait Page: 'static {
         false
     }
 
-    /// The names of its tabs. A page with one tab needs no name for it.
+    /// The names of its tabs. A page with one tab needs no name for it, and one without any stands on the window itself.
     fn tabs(&self, _desk: &Desk) -> &'static [&'static str] {
         &["General"]
+    }
+
+    /// Whether nothing in its window belongs to the profile. Such a window says nothing about commits, and one without tabs
+    /// uses all of its room.
+    fn stands_alone(&self) -> bool {
+        false
     }
 
     /// The tab with a place for [`Page::go_to`].
@@ -106,7 +115,7 @@ pub trait Page: 'static {
         Vec::new()
     }
 
-    /// Windows that it opens itself, such as a question. Their keys begin with the key of the page, `displays.layout`, and
+    /// Windows that it opens itself, such as a question. Their keys begin with the key of the page, `display.layout`, and
     /// [`WINDOW`] is their parent. They close with the window of the page.
     fn windows(&self, _desk: &Desk) -> Vec<WindowSpec> {
         Vec::new()
@@ -234,7 +243,7 @@ impl<M: Send + 'static> Cx<M> {
     }
 
     /// Changes the profile. The [`Desk`] shows the new values at once. If the profile service refuses them, it shows
-    /// the old ones again and says why. To use the scope of a page, see [`Desk::reach`].
+    /// the old ones again and says why. They count for [`Desk::this_computer`].
     pub fn apply(&mut self, changes: Vec<Change>) {
         if !changes.is_empty() {
             self.wishes.push(Wish::Apply(changes, None));
@@ -387,6 +396,7 @@ pub trait AnyPage: 'static {
     fn key(&self) -> &'static str;
     fn show(&mut self, desk: &Desk, cx: &mut Cx<AnyMessage>);
     fn leave(&mut self, desk: &Desk, cx: &mut Cx<AnyMessage>);
+    fn turned(&mut self, tab: usize, desk: &Desk, cx: &mut Cx<AnyMessage>);
     fn hide(&mut self);
     fn desk_changed(&mut self, desk: &Desk, cx: &mut Cx<AnyMessage>);
     fn message(&mut self, message: AnyMessage, desk: &Desk, cx: &mut Cx<AnyMessage>);
@@ -395,6 +405,7 @@ pub trait AnyPage: 'static {
     fn restore(&mut self, saved: &Value);
     fn takes_back(&self, id: &str, desk: &Desk) -> bool;
     fn tabs(&self, desk: &Desk) -> &'static [&'static str];
+    fn stands_alone(&self) -> bool;
     fn tab_of(&self, place: &str, desk: &Desk) -> usize;
     fn view_of(&self, tab: usize, desk: &Desk, cx: &ViewCx) -> View;
     fn event(&mut self, event: &Event, desk: &Desk, cx: &mut Cx<AnyMessage>);
@@ -422,6 +433,10 @@ impl<P: Page> AnyPage for P {
 
     fn leave(&mut self, desk: &Desk, cx: &mut Cx<AnyMessage>) {
         cx.within(boxed, |cx| Page::leave(self, desk, cx))
+    }
+
+    fn turned(&mut self, tab: usize, desk: &Desk, cx: &mut Cx<AnyMessage>) {
+        cx.within(boxed, |cx| Page::turned(self, tab, desk, cx))
     }
 
     fn hide(&mut self) {
@@ -456,6 +471,10 @@ impl<P: Page> AnyPage for P {
 
     fn tabs(&self, desk: &Desk) -> &'static [&'static str] {
         Page::tabs(self, desk)
+    }
+
+    fn stands_alone(&self) -> bool {
+        Page::stands_alone(self)
     }
 
     fn tab_of(&self, place: &str, desk: &Desk) -> usize {

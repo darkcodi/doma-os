@@ -174,6 +174,11 @@ impl Document {
         self.saved = id;
     }
 
+    /// It comes from a draft, so no file has it.
+    pub fn was_never_saved(&mut self) {
+        self.saved = u64::MAX;
+    }
+
     /// Selects a box, as far as it is on the picture.
     pub fn select(&mut self, x0: i32, y0: i32, x1: i32, y1: i32) {
         let image = &self.now.image;

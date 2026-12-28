@@ -66,26 +66,56 @@ pub(crate) fn all(files: &Files, space: &dyn Fn(&Path) -> Option<Space>) -> Vec<
     list
 }
 
+/// The disk below a folder.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Behind {
+    /// The kernel's name for it, such as `nvme0n1`.
+    pub id: String,
+    /// As its maker calls it. Empty for one that says nothing.
+    pub name: String,
+}
+
+/// Which disk a folder is on, through whatever encrypts it. `None` if there is no disk below it, as in memory.
+pub fn disk_behind(files: &Files, folder: &Path) -> Option<Behind> {
+    let above = mounted(files).into_iter().enumerate();
+    let above = above.filter(|(_, (place, _))| folder.starts_with(place));
+    // The last one hides those that were at the same place before.
+    let (_, (_, device)) = above.max_by_key(|(at, (place, _))| (place.len(), *at))?;
+    if !device.starts_with("/dev/") {
+        return None;
+    }
+    let mut disks = behind(files, &device).into_iter();
+    let id = disks.find(|disk| is_real(disk))?;
+    Some(Behind {
+        name: model(files, &id),
+        id,
+    })
+}
+
+/// Every mount: where it is, and what is there.
+fn mounted(files: &Files) -> Vec<(String, String)> {
+    let mounts = files.read("proc/self/mountinfo").unwrap_or_default();
+    let mounts = mounts.lines().filter_map(|line| {
+        // 48 1 0:39 /root / rw,relatime shared:1 - btrfs /dev/mapper/system rw,…
+        let (left, right) = line.split_once(" - ")?;
+        let folder = left.split(' ').nth(4)?.replace("\\040", " ");
+        Some((folder, right.split(' ').nth(1)?.to_owned()))
+    });
+    mounts.collect()
+}
+
 /// The largest file system in use on each disk.
 fn used(files: &Files, space: &dyn Fn(&Path) -> Option<Space>) -> BTreeMap<String, Space> {
     let mut used: BTreeMap<String, Space> = BTreeMap::new();
     let mut seen = BTreeSet::new();
-    let mounts = files.read("proc/self/mountinfo").unwrap_or_default();
-    for line in mounts.lines() {
-        // 48 1 0:39 /root / rw,relatime shared:1 - btrfs /dev/mapper/system rw,…
-        let Some((left, right)) = line.split_once(" - ") else {
-            continue;
-        };
-        let (Some(folder), Some(device)) = (left.split(' ').nth(4), right.split(' ').nth(1)) else {
-            continue;
-        };
-        if !device.starts_with("/dev/") || !seen.insert(device.to_string()) {
+    for (folder, device) in mounted(files) {
+        if !device.starts_with("/dev/") || !seen.insert(device.clone()) {
             continue;
         }
-        let Some(space) = space(Path::new(&folder.replace("\\040", " "))) else {
+        let Some(space) = space(Path::new(&folder)) else {
             continue;
         };
-        for disk in behind(files, device) {
+        for disk in behind(files, &device) {
             let best = used.entry(disk).or_default();
             *best = (*best).max(space);
         }

@@ -32,6 +32,7 @@ confirm = ["doma-confirm"]
 taskbar = [
   "doma-taskbar",
   "doma-explorer",
+  "doma-lock",
   "doma-notifications",
   "doma-changes",
   "doma-search",
@@ -41,8 +42,11 @@ minesweeper = ["doma-minesweeper", "doma-taskbar"]
 solitaire = ["doma-solitaire", "doma-taskbar"]
 devices = ["doma-devices", "doma-about", "doma-search", "doma-settings", "doma-taskbar"]
 events = ["doma-events", "doma-search", "doma-settings", "doma-taskbar"]
+printers = ["doma-printers", "doma-taskbar", "doma-search", "doma-settings"]
+print = ["doma-print", "doma-printers", "doma-notepad", "doma-viewer", "doma-portal", "doma-picture-reader"]
+services = ["doma-services", "doma-units"]
 tasks = ["doma-tasks", "doma-processes", "doma-search", "doma-settings", "doma-taskbar"]
-explorer = ["doma-taskbar", "doma-explorer", "doma-notifications", "doma-picture-reader"]
+explorer = ["doma-taskbar", "doma-explorer", "doma-about", "doma-notifications", "doma-picture-reader"]
 greeter = ["doma-greeter"]
 history = ["doma-history-app"]
 installer = ["doma-installer-app"]
@@ -50,8 +54,7 @@ lock = ["doma-explorer", "doma-lock"]
 notifications = ["doma-taskbar", "doma-notifications"]
 portal = ["doma-explorer", "doma-portal"]
 search = ["doma-explorer", "doma-search", "doma-settings", "doma-software", "doma-taskbar"]
-settings = ["doma-taskbar", "doma-settings"]
-share = ["doma-share"]
+settings = ["doma-taskbar", "doma-settings", "doma-lock", "doma-notifications", "doma-changes", "doma-explorer"]
 software = ["doma-software", "doma-taskbar", "doma-updates"]
 story = [
   "doma-taskbar",
@@ -72,6 +75,12 @@ compiled = false
 reload = true
 packages = ["doma-look"]
 cases = ["explorer"]
+
+[[map]]
+files = ["crates/printing/data/**"]
+why = "which printer needs which driver"
+packages = ["doma-printing", "doma-printers"]
+cases = ["printers"]
 
 [[map]]
 files = ["crates/profile/tests/data/schema.json"]

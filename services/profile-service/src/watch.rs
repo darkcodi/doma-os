@@ -46,6 +46,8 @@ fn folders(service: &Service) -> BTreeSet<PathBuf> {
         .flatten()
     {
         also(computer.path());
+        // A photo that is only for this computer.
+        also(computer.path().join("assets"));
     }
     for file in layers::files(root) {
         if let Some(folder) = root.join(&file.path).parent() {

@@ -1,0 +1,53 @@
+# docs/DESIGN.md, the shortcuts: Super+T is there from the start, as Super+E is for Explorer. That one of the owner's on the same
+# keys goes first is in services/session-manager/tests/session.rs.
+schema = 1
+title = "Super+T opens a window of Terminal each time"
+fixture = "temporary-home"
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "taskbar.start" }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Super+T"
+
+[[step]]
+do = "wait"
+target = { window = "terminal", id = "terminal.screen" }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Super+T"
+
+[[step]]
+do = "settle"
+quiet-ms = 1500
+timeout-ms = 20000
+
+# There are two: one closes, and the other one is there.
+[[step]]
+do = "press"
+keys = "Alt+F4"
+
+[[step]]
+do = "settle"
+quiet-ms = 1000
+timeout-ms = 20000
+
+[[expect]]
+do = "wait"
+target = { window = "terminal", id = "terminal.screen" }
+timeout-ms = 10000
+
+[[expect]]
+do = "press"
+keys = "Alt+F4"
+
+[[expect]]
+do = "wait"
+target = { window = "terminal", id = "terminal.screen" }
+until = { gone = true }
+timeout-ms = 10000

@@ -5,7 +5,8 @@
 
 use std::cell::Cell;
 
-use doma_profile::{Change, Computers, Display, NightLight};
+use doma_desktop::several::{Several, returns_in};
+use doma_profile::{Change, Computers, Display, NightLight, Projection};
 use serde::{Deserialize, Serialize};
 
 use super::arrange::{self, Fit, Rect, Towards};
@@ -17,6 +18,8 @@ pub const RESOLUTION: &str = "settings.displays.resolution";
 pub const RATE: &str = "settings.displays.rate";
 pub const SCALE: &str = "settings.displays.scale";
 pub const ROTATION: &str = "settings.displays.rotation";
+/// What shows on several screens.
+pub const PROJECTION: &str = "settings.displays.projection";
 pub const TURN_ON: &str = "settings.displays.turn-on";
 pub const TURN_OFF: &str = "settings.displays.turn-off";
 /// The question whether a new layout stays.
@@ -39,14 +42,17 @@ const HOURS_OFFERED: [(&str, &str); 4] = [
 ];
 
 /// How long a new layout stays without a yes.
-pub const SECONDS: u32 = 15;
+pub const SECONDS: u32 = doma_desktop::several::SECONDS;
 
 /// What the compositor says about the screens.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Seen {
     pub screens: Vec<Screen>,
-    /// The layout is on trial, and this many seconds are left.
+    /// The layout is on trial, and this many seconds are left. Not if it is what shows on several screens: the taskbar asks about
+    /// that.
     pub trial: Option<u32>,
+    /// The same screens with what shows on them, in words.
+    pub several: Several,
 }
 
 /// A screen that is plugged in.
@@ -57,6 +63,8 @@ pub struct Screen {
     pub title: String,
     /// Everything it can do. Empty if nobody knows.
     pub modes: Vec<Mode>,
+    /// It shows the same as another one, and is no part of the desktop of its own.
+    pub copy: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -84,6 +92,9 @@ pub enum Ask {
         ticket: Ticket,
         displays: Vec<Display>,
     },
+    /// Show this on the screens that are plugged in. With seconds, it is on trial, and the taskbar asks and writes it down.
+    /// Otherwise this page does.
+    Project(Projection, Option<u32>),
     /// Call [`Displays::tick`] with this number after a second.
     Tick(u64),
     /// Change the profile.
@@ -137,8 +148,11 @@ impl Night {
 pub struct Picture {
     /// `settings.displays.screen.1`
     pub id: String,
-    pub number: usize,
+    /// `1`, or `1 | 2` if both show the same.
+    pub number: String,
     pub title: String,
+    /// It shows the same as the one in front of it, and only its edge can be seen.
+    pub behind: bool,
     /// In pixels of the page, from the corner of the plane.
     pub left: i32,
     pub top: i32,
@@ -295,10 +309,11 @@ impl Displays {
     pub fn grab(&mut self, screen: usize) {
         self.select(screen);
         let now = self.now();
-        if !now.get(screen).is_some_and(|display| display.on) {
+        // Those that show the same have no places of their own.
+        if !now.get(screen).is_some_and(|display| display.on) || self.is_twice() {
             return;
         }
-        let rects = pictured(&now);
+        let rects = self.pictured(&now);
         let fit = Fit::new(&rects, self.plane.get().0, self.plane.get().1);
         let (left, top, ..) = fit.on_page(&rects[screen]);
         self.drag = Some(Drag {
@@ -363,6 +378,9 @@ impl Displays {
         if id == HOURS {
             return self.set_hours(at);
         }
+        if id == PROJECTION {
+            return self.project(at);
+        }
         let Some(selected) = self.selected() else {
             return Vec::new();
         };
@@ -403,6 +421,22 @@ impl Displays {
             _ => return Vec::new(),
         }
         self.arrange_and_propose(now, selected)
+    }
+
+    /// Something else should show on several screens. It counts at once, as with `Super+P`.
+    fn project(&mut self, at: usize) -> Vec<Ask> {
+        let several = self.known.seen().map(|seen| &seen.several);
+        let Some((several, show)) = several.zip(Projection::ALL.get(at)) else {
+            return Vec::new();
+        };
+        if several.is_alone() || several.show() == *show {
+            return Vec::new();
+        }
+        self.trouble = None;
+        vec![Ask::Project(
+            *show,
+            several.goes_dark(*show).then_some(SECONDS),
+        )]
     }
 
     /// Turns the selected screen on or off. One always stays on.
@@ -632,7 +666,7 @@ impl Displays {
 
     pub fn pictures(&self) -> Vec<Picture> {
         let now = self.now();
-        let rects = pictured(&now);
+        let rects = self.pictured(&now);
         let drag = self.drag.as_ref().filter(|drag| drag.moved);
         let fit = match drag {
             Some(drag) => drag.fit,
@@ -640,6 +674,7 @@ impl Displays {
         };
         let selected = self.selected();
         let mut pictures = Vec::with_capacity(now.len());
+        let same = self.same();
         for (i, display) in now.iter().enumerate() {
             let (mut left, mut top, width, height) = fit.on_page(&rects[i]);
             let dragged = drag.filter(|drag| drag.screen == i);
@@ -647,10 +682,31 @@ impl Displays {
                 let place = self.dragged(drag, &rects);
                 (left, top) = (place.0.round() as i32, place.1.round() as i32);
             }
+            let behind = same.contains(&i) && !display.on;
+            let (mut width, mut height) = (width, height);
+            if same.len() == now.len() {
+                // All in one, so there is nothing to compare its size with, and more room for the words.
+                let (wide, high) = self.plane.get();
+                let larger = (high * 0.72 / f64::from(height)).min(wide * 0.72 / f64::from(width));
+                width = (f64::from(width) * larger).round() as i32;
+                height = (f64::from(height) * larger).round() as i32;
+                left = ((wide - f64::from(width)) / 2.0).round() as i32;
+                top = ((high - f64::from(height)) / 2.0).round() as i32;
+            }
+            if behind {
+                const BESIDE: i32 = 12;
+                const ABOVE: i32 = 10;
+                (left, top) = (left + BESIDE, top - ABOVE);
+            }
+            let (number, title) = match same.contains(&i) {
+                true => (numbers(&same).join(" | "), "The same picture".into()),
+                false => ((i + 1).to_string(), self.title(i)),
+            };
             pictures.push(Picture {
                 id: format!("settings.displays.screen.{}", i + 1),
-                number: i + 1,
-                title: self.title(i),
+                number,
+                title,
+                behind,
                 left,
                 top,
                 width,
@@ -673,7 +729,12 @@ impl Displays {
         let scales = scales(display);
         let at = |found: Option<usize>| found.unwrap_or(0);
         Some(Details {
-            title: format!("{}: {}", selected + 1, self.title(selected)),
+            title: match &*numbers(&self.same()) {
+                [others @ .., last] if !others.is_empty() => {
+                    format!("{} and {last}: the same picture", others.join(", "))
+                }
+                _ => format!("{}: {}", selected + 1, self.title(selected)),
+            },
             on: display.on,
             resolution: Choice {
                 id: RESOLUTION,
@@ -720,15 +781,38 @@ impl Displays {
     pub fn countdown(&self) -> Option<Countdown> {
         let trial = self.trial.as_ref()?;
         Some(Countdown {
-            text: match trial.left {
-                0 => "The previous one returns now.".into(),
-                1 => "The previous one returns in 1 second.".into(),
-                left => format!("The previous one returns in {left} seconds."),
-            },
+            text: returns_in(trial.left),
             left: trial.left,
             of: trial.of,
             busy: trial.answer.is_some(),
         })
+    }
+
+    /// What several screens can show, and what they show now. `None` with a single one.
+    pub fn several(&self) -> Option<Choice> {
+        let several = &self.known.seen()?.several;
+        let count = several.names().len();
+        (!several.is_alone()).then(|| Choice {
+            id: PROJECTION,
+            name: if count > 2 {
+                "With several screens"
+            } else {
+                "With two screens"
+            },
+            options: Projection::ALL
+                .iter()
+                .map(|show| several.entry(*show))
+                .collect(),
+            at: Projection::ALL
+                .iter()
+                .position(|show| *show == several.show())
+                .unwrap_or(0),
+        })
+    }
+
+    /// Whether they show the same, and have no places of their own.
+    pub fn is_twice(&self) -> bool {
+        !self.same().is_empty()
     }
 
     pub fn trouble(&self) -> Option<Trouble> {
@@ -773,9 +857,54 @@ impl Displays {
     fn selected(&self) -> Option<usize> {
         let now = self.now();
         let picked = self.picked.as_ref();
-        now.iter()
+        let picked = now
+            .iter()
             .position(|display| Some(&display.name) == picked)
-            .or((!now.is_empty()).then_some(0))
+            .or((!now.is_empty()).then_some(0))?;
+        // Whatever is set for one of those that show the same is set for the first, and the others follow.
+        let same = self.same();
+        Some(match same.first() {
+            Some(first) if same.contains(&picked) => *first,
+            _ => picked,
+        })
+    }
+
+    /// The screens that show the same, the one that the others follow first. None if each has its own part of the desktop.
+    fn same(&self) -> Vec<usize> {
+        let screens = self.known.seen().map_or(&[][..], |seen| &seen.screens);
+        let copies = (0..screens.len()).filter(|i| screens[*i].copy);
+        let first = screens.iter().position(|screen| screen.display.on);
+        let copies: Vec<usize> = copies.collect();
+        match first {
+            Some(first) if !copies.is_empty() => [first].into_iter().chain(copies).collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Every screen, for the picture. One that is off has no place on the desktop, so it stands a little apart. One that shows the
+    /// same as another is in the same place.
+    fn pictured(&self, displays: &[Display]) -> Vec<Rect> {
+        let same = self.same();
+        let (on, _) = standing(displays);
+        let mut x = on.iter().map(|r| r.x + r.width).max().unwrap_or(0);
+        let y = on.iter().map(|r| r.y).min().unwrap_or(0);
+        let place = |(i, display): (usize, &Display)| {
+            if display.on {
+                return rect(display);
+            }
+            if let Some(first) = same.first().filter(|_| same.contains(&i)) {
+                return rect(&displays[*first]);
+            }
+            const APART: i32 = 240;
+            let place = Rect {
+                x: x + APART,
+                y,
+                ..rect(display)
+            };
+            x = place.x + place.width;
+            place
+        };
+        displays.iter().enumerate().map(place).collect()
     }
 
     fn title(&self, screen: usize) -> String {
@@ -856,7 +985,18 @@ impl Displays {
         }
     }
 
-    fn write(&mut self, displays: Vec<Display>) -> Vec<Ask> {
+    /// What shows on the screens that are plugged in, if there are several. A new layout can have changed it.
+    pub fn projection(&self) -> Option<(Vec<String>, Projection)> {
+        let several = &self.known.seen()?.several;
+        (!several.is_alone()).then(|| (several.names(), several.show()))
+    }
+
+    pub(super) fn write(&mut self, mut displays: Vec<Display>) -> Vec<Ask> {
+        // A display that shows the same as another one isn't off, and nobody has said anything new about it.
+        displays.retain(|display| {
+            let copy = |screen: &Screen| screen.copy && screen.display.name == display.name;
+            display.on || !matches!(self.known.seen(), Some(seen) if seen.screens.iter().any(copy))
+        });
         let ticket = self.tickets.next();
         self.trouble = None;
         self.unsaved = Some((Some(ticket), displays.clone()));
@@ -919,34 +1059,15 @@ fn standing(displays: &[Display]) -> (Vec<Rect>, Vec<usize>) {
     on.map(|(i, display)| (rect(display), i)).unzip()
 }
 
-/// Every screen, for the picture. One that is off has no place on the desktop, so it stands a little apart.
-fn pictured(displays: &[Display]) -> Vec<Rect> {
-    let (on, _) = standing(displays);
-    let mut x = on.iter().map(|r| r.x + r.width).max().unwrap_or(0);
-    let y = on.iter().map(|r| r.y).min().unwrap_or(0);
-    displays
-        .iter()
-        .map(|display| {
-            let rect = rect(display);
-            if display.on {
-                return rect;
-            }
-            const APART: i32 = 240;
-            let place = Rect {
-                x: x + APART,
-                y,
-                ..rect
-            };
-            x = place.x + place.width;
-            place
-        })
-        .collect()
-}
-
 fn put(displays: &mut [Display], which: &[usize], rects: &[Rect]) {
     for (&i, rect) in which.iter().zip(rects) {
         (displays[i].x, displays[i].y) = (rect.x, rect.y);
     }
+}
+
+/// As people count them.
+fn numbers(screens: &[usize]) -> Vec<String> {
+    screens.iter().map(|at| (at + 1).to_string()).collect()
 }
 
 /// The largest first.

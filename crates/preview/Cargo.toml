@@ -1,6 +1,6 @@
 [package]
 name = "doma-preview"
-description = "Boot another desktop in a virtual machine"
+description = "Talks to QEMU, for the tests in virtual machines"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,17 +11,5 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-doma-profile.workspace = true
-doma-snapshot.workspace = true
-jiff.workspace = true
 rustix.workspace = true
-serde.workspace = true
 serde_json.workspace = true
-tempfile.workspace = true
-thiserror.workspace = true
-toml.workspace = true
-tracing.workspace = true
-
-[dev-dependencies]
-tokio = { workspace = true, features = ["rt-multi-thread"] }
-zbus = { workspace = true, features = ["p2p"] }

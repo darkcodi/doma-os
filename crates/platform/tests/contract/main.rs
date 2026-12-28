@@ -3,6 +3,7 @@
 //! The real adapters talk to stand-ins for the services, on a message bus that each test starts for itself. No test
 //! touches a service of the computer it runs on.
 
+mod awake;
 mod backlight;
 mod bluetooth;
 mod bus;

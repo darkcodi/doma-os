@@ -71,6 +71,8 @@ let
         system.system.path
         system.system.modulesTree
         system.hardware.firmware
+        # Whoever installs it can choose another keyboard, and the console has its keys, too.
+        system.console.keyMap
       ]
       ++ map (file: file.source) (lib.attrValues system.environment.etc)
       ++ map (file: file.source) (
@@ -88,6 +90,8 @@ let
       pkgs.stdenvNoCC
       pkgs.makeWrapper
       pkgs.shellcheck-minimal
+      # Makes the keys of the console from a keyboard layout.
+      pkgs.ckbcomp
       # The boot menu is written with it, and so are its entries.
       pkgs.systemd
       # Whichever of the two a processor wants.

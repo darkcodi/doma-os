@@ -325,12 +325,13 @@ impl Shared {
         if same.is_none() {
             systems.generations.push(Generation {
                 number,
-                system,
+                system: system.clone(),
                 snapshot: Some(snapshot),
                 time: self.screen.now(),
             });
         }
         systems.go(number, when);
+        crate::cups::activated(&system);
         self.save(&systems)
     }
 
@@ -512,6 +513,23 @@ impl Activation {
         self.shared
             .calls
             .note("OfferVersions", json!([here, versions]), Ok(()))
+    }
+
+    /// Starts and stops the made-up ones of `doma-fake systemd`, if somebody has started that.
+    async fn service(
+        &self,
+        #[zbus(connection)] bus: &zbus::Connection,
+        name: String,
+        act: String,
+    ) -> Result<(), Error> {
+        let done = match doma_units::act::Act::parse(&act) {
+            Some(act) => doma_units::act::act(bus, &name, act).await,
+            None => Err(doma_units::act::Refusal::Refused(
+                "It isn't start, stop or restart.".into(),
+            )),
+        };
+        let done = done.map_err(|refusal| Error::Refused(refusal.text().into()));
+        self.shared.calls.note("Service", json!([name, act]), done)
     }
 
     async fn tidy(&self, days: u32) -> Result<u32, Error> {

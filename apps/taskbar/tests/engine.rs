@@ -3,16 +3,18 @@
 mod common;
 
 use common::{Bus, soon};
-use doma_bus::types::{Job, JobState, Missed, Status, Uncommitted};
+use doma_bus::types::{
+    BatteryLevel, BatteryWarning, Job, JobState, Missed, PowerNow, Status, Uncommitted,
+};
 use doma_platform::Error;
 use doma_platform::backlight::FakeBacklight;
 use doma_platform::bluetooth::FakeBluetooth;
 use doma_platform::network::{FakeNetwork, Security};
-use doma_platform::power::FakePower;
+use doma_platform::power::{FakePower, PowerControl, SessionPower};
 use doma_platform::region::FakeRegion;
 use doma_platform::sound::FakeSound;
 use doma_platform::tailscale::FakeTailscale;
-use doma_profile::{Activation, Difference};
+use doma_profile::{Activation, Difference, PowerAction, PowerMode};
 use doma_taskbar::engine::{self, System};
 use doma_taskbar::installed::Places;
 use doma_taskbar::model::changes::Changes;
@@ -44,6 +46,13 @@ impl Running {
 
     async fn start_in(bus: Option<&Bus>, patience: Duration, places: Places) -> Running {
         let network = Arc::new(FakeNetwork::new());
+        let power_control: Option<Arc<dyn PowerControl>> = match bus {
+            Some(bus) => {
+                let bus = bus.connect().await;
+                Some(Arc::new(SessionPower::start(&bus).await.unwrap()))
+            }
+            None => None,
+        };
         let (tell, news) = mpsc::unbounded_channel();
         let (orders, sent) = mpsc::unbounded_channel();
         let now: jiff::ZonedDateTime = "2026-12-24T14:05:00[UTC]".parse().unwrap();
@@ -56,7 +65,8 @@ impl Running {
                 network: network.clone(),
                 bluetooth: Arc::new(FakeBluetooth::new()),
                 sound: Arc::new(FakeSound::new()),
-                power: Arc::new(FakePower::new()),
+                power: Arc::new(FakePower::laptop()),
+                power_control,
                 region: Arc::new(FakeRegion::new()),
                 light: Arc::new(FakeBacklight::new()),
                 keyboard_light: Arc::new(doma_platform::keyboard_light::FakeKeyboardLight::new()),
@@ -223,17 +233,25 @@ impl Notices {
     #[allow(clippy::too_many_arguments)]
     fn notify(
         &self,
-        _app: String,
+        app: String,
         _replaces: u32,
-        _icon: String,
+        icon: String,
         title: String,
         text: String,
         _actions: Vec<String>,
         _hints: std::collections::HashMap<String, zbus::OwnedVariant>,
         _ms: i32,
     ) -> u32 {
-        self.told.lock().unwrap().push(format!("{title}: {text}"));
+        let mut told = self.told.lock().unwrap();
+        match app.as_str() {
+            "Doma" => told.push(format!("{title}: {text}")),
+            app => told.push(format!("{app} {icon} {title}: {text}")),
+        }
         1
+    }
+
+    fn close_notification(&self, id: u32) {
+        self.told.lock().unwrap().push(format!("closed {id}"));
     }
 }
 
@@ -306,7 +324,7 @@ fn change(id: &str) -> Uncommitted {
 #[tokio::test]
 async fn without_any_service_there_is_still_a_clock() {
     let mut running = Running::start(None).await;
-    running.until(|bar| !bar.signs().is_empty()).await;
+    running.until(|bar| bar.signs().len() > 1).await;
     assert_eq!(running.bar.changes(), Changes::Loading);
     running.act(Act::Open("explorer".into()));
     // Nobody is there to open it, or to be told. Both are answered all the same.
@@ -638,4 +656,98 @@ async fn networks_come_from_the_adapter_and_a_wrong_password_is_told() {
         running.orders.send(sent).unwrap();
     }
     running.until(|bar| wifi(bar) == "Harbor Cafe").await;
+}
+
+/// The session manager, as far as power goes.
+#[derive(Clone, Default)]
+struct Manager {
+    now: Arc<Mutex<PowerNow>>,
+    calls: Arc<Mutex<Vec<String>>>,
+}
+
+#[zbus::interface(name = "os.doma.Session1")]
+impl Manager {
+    fn power(&self) -> String {
+        serde_json::to_string(&*self.now.lock().unwrap()).unwrap()
+    }
+
+    async fn choose_power_mode(
+        &self,
+        mode: String,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+    ) {
+        let mode = PowerMode::ALL.into_iter().find(|one| one.name() == mode);
+        self.now.lock().unwrap().mode = mode;
+        Manager::power_changed(&emitter).await.unwrap();
+    }
+
+    async fn stay_on(&self, #[zbus(signal_emitter)] emitter: SignalEmitter<'_>) {
+        self.now.lock().unwrap().warning = None;
+        Manager::power_changed(&emitter).await.unwrap();
+    }
+
+    fn leave(&self, how: String) {
+        self.calls.lock().unwrap().push(how);
+    }
+
+    #[zbus(signal)]
+    async fn power_changed(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;
+}
+
+#[tokio::test]
+async fn what_the_session_manager_says_about_power_is_shown_and_answered() {
+    let bus = Bus::start();
+    let notices = Notices::default();
+    let _notices = notices.serve(&bus).await;
+    let manager = Manager::default();
+    let warning = |level, then| {
+        Some(BatteryWarning {
+            level,
+            then,
+            seconds: None,
+            answered: false,
+            percent: None,
+        })
+    };
+    *manager.now.lock().unwrap() = PowerNow {
+        modes: PowerMode::ALL.into(),
+        warning: warning(BatteryLevel::Low, PowerAction::Nothing),
+        ..PowerNow::default()
+    };
+    let connection = bus.connect().await;
+    let objects = connection.object_server();
+    objects
+        .at("/os/doma/Session", manager.clone())
+        .await
+        .unwrap();
+    connection.request_name("os.doma.Session").await.unwrap();
+
+    let mut running = Running::start(Some(&bus)).await;
+    let saves = Some(PowerMode::PowerSaver);
+    let saving = |bar: &Taskbar| bar.system().power.mode == saves;
+    running.until(|bar| bar.warned() == Some(1)).await;
+    assert_eq!(
+        notices.wait().await,
+        "Battery battery-empty The battery is low: 62%: About 3:10 hours are left. Plug this computer in soon."
+    );
+    running.act(Act::Wish(Wish::Mode(PowerMode::PowerSaver)));
+    assert!(saving(&running.bar), "at once");
+    let on = manager.now.clone();
+    running
+        .until(|bar| saving(bar) && on.lock().unwrap().mode == saves)
+        .await;
+
+    // Now it is urgent, so the balloon goes and the message comes.
+    manager.now.lock().unwrap().warning = warning(BatteryLevel::NearlyEmpty, PowerAction::Nothing);
+    let emitter = SignalEmitter::new(&connection, "/os/doma/Session").unwrap();
+    Manager::power_changed(&emitter).await.unwrap();
+    running.until(|bar| bar.message().is_some()).await;
+    assert_eq!(notices.wait().await, "closed 1");
+    running.act(Act::Sleep);
+    running.until(|bar| !bar.falls_asleep()).await;
+    assert_eq!(*manager.calls.lock().unwrap(), ["sleep"]);
+    running.act(Act::Wish(Wish::StayOn));
+    running
+        .until(|bar| bar.message().is_none() && bar.warned().is_none())
+        .await;
 }

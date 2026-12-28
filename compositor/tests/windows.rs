@@ -208,6 +208,41 @@ fn a_minimized_window_is_told_to_rest_and_comes_back() {
 }
 
 #[test]
+fn windows_behind_the_lock_screen_are_told_to_rest() {
+    let session = Session::start("800x600");
+    let mut app = session.app();
+    app.window("One", (300, 200), RED);
+    let told = |app: &app::App, name: &str| {
+        app.last(|seen| match seen {
+            Seen::Window { on, states, .. } if on == name => {
+                Some(states.contains(&State::Suspended))
+            }
+            _ => None,
+        })
+    };
+    let rests = |app: &app::App, name: &str| told(app, name) == Some(true);
+    session.call(|state| state.cover());
+    app.until("it is told", |app| rests(app, "One"));
+    // One that opens meanwhile still draws its first picture. Some apps never do if they have to rest before.
+    app.window("Two", (100, 100), GREEN);
+    let first = app.notes.seen.iter().find_map(|seen| match seen {
+        Seen::Window { on, states, .. } if on == "Two" => Some(states.contains(&State::Suspended)),
+        _ => None,
+    });
+    assert_eq!(first, Some(false));
+    app.until("the new one is told, too", |app| rests(app, "Two"));
+    session.call(|state| state.uncover());
+    app.until("both are back", |app| {
+        !rests(app, "One") && !rests(app, "Two")
+    });
+
+    let session = Session::with(&["800x600"], |options| options.locked = true);
+    let mut app = session.app();
+    app.window("One", (300, 200), RED);
+    app.until("it is told from the start", |app| rests(app, "One"));
+}
+
+#[test]
 fn the_compositor_always_draws_the_title_bar() {
     let session = Session::start("800x600");
     let mut app = session.app();

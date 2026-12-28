@@ -32,14 +32,18 @@ path = "~/.config/doma/doma.toml"
 contains = "git@nowhere.invalid:studio/two.git"
 timeout-ms = 20000
 
-# The other one is saved by closing the window.
+# And closing the window saves it as well.
 [[step]]
 do = "click"
-target = { id = "settings.git.public" }
+target = { id = "settings.git.private" }
+
+[[step]]
+do = "press"
+keys = "Ctrl+A"
 
 [[step]]
 do = "type"
-text = "git@nowhere.invalid:studio/my-desktop.git"
+text = "git@nowhere.invalid:studio/three.git"
 
 [[step]]
 do = "press"
@@ -47,6 +51,6 @@ keys = "Super+Q"
 
 [[expect]]
 do = "profile"
-key = "git.public"
-is = "git@nowhere.invalid:studio/my-desktop.git"
+key = "git.private"
+is = "git@nowhere.invalid:studio/three.git"
 timeout-ms = 20000

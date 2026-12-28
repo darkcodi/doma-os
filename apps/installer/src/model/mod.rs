@@ -3,6 +3,7 @@
 //! [`Model::act`] takes what the owner did, [`Model::hear`] what came back. Both return work to hand out.
 
 mod flow;
+mod keyboard;
 mod saved;
 
 pub use flow::{Mark, Outline, Page};
@@ -24,6 +25,8 @@ pub enum Do {
     Ask(Ticket, Ask),
     /// Nobody needs the answer any more. Stop the job.
     Stop(Ticket),
+    /// Type with these keyboard layouts from now on, written as in a profile.
+    Type(String),
     /// Put this on the clipboard.
     Copy(String),
     /// Close the window. Nothing is running any more.
@@ -44,7 +47,6 @@ pub enum Ask {
     },
     Verify(Wanted),
     /// Without a passphrase if they need none.
-    OpenFiles(Option<Secret>),
     RecoveryKey {
         wanted: Wanted,
         key: Secret,
@@ -68,6 +70,8 @@ pub enum Ask {
 /// What came back.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum News {
+    /// The live desktop didn't take other keyboard layouts.
+    NotTyped,
     Report(Ticket, Report),
     Answer(Ticket, Box<Answer>),
     /// Whoever worked on this is gone, without an answer.
@@ -84,7 +88,6 @@ pub enum Answer {
     Versions(Result<Vec<Version>, Trouble>),
     Offer(Result<Offer, Trouble>),
     Verified(Result<(), Trouble>),
-    FilesOpened(Result<OpenedFiles, Trouble>),
     RecoveryKey(Result<(), Trouble>),
     Disks(Result<Vec<Disk>, Trouble>),
     Plan(Result<Plan, Trouble>),
@@ -103,6 +106,8 @@ pub enum Act {
     Cancel,
 
     Source(Source),
+    /// For passwords here, and for the new computer.
+    Layout(doma_layouts::Layout),
     ShowNetworks,
     /// By its ID.
     PickNetwork(String),
@@ -115,8 +120,8 @@ pub enum Act {
     Connect,
     PickVersion(String),
 
-    /// `None` is a new computer.
-    PickComputer(Option<String>),
+    /// The computer in the setup whose place this one takes.
+    PickComputer(String),
     ComputerName(String),
     App {
         name: String,
@@ -132,9 +137,6 @@ pub enum Act {
     ReadDrive,
     CheckHardware,
     Verify,
-    FilesPassphrase(Secret),
-    OpenFiles,
-    LeaveFilesOut(bool),
     RecoveryKey(Secret),
     OpenSecrets,
     /// Add this computer to the owner's repository.
@@ -301,6 +303,11 @@ pub struct Model {
     pointer_in_networks: bool,
     keyboard_in_networks: bool,
 
+    /// The keyboard layout that the owner has chosen.
+    layout: Option<doma_layouts::Layout>,
+    /// What the live desktop was told last.
+    typed_with: Option<String>,
+
     pub source: Source,
     pub picked_network: Option<String>,
     pub network_password: Secret,
@@ -313,7 +320,7 @@ pub struct Model {
     pub version: Option<String>,
     offer: Load<Offer>,
 
-    /// A computer from the profile, or `None` for a new one.
+    /// The computer in the owner's profile whose place this one takes. `None` if there is none in it.
     pub known: Option<String>,
     computer_name: Typed,
     without: BTreeSet<String>,
@@ -326,11 +333,6 @@ pub struct Model {
     /// What `verified` is about.
     wanted: Option<Wanted>,
     pub verified: Load<()>,
-    pub files_passphrase: Secret,
-    pub files: Load<OpenedFiles>,
-    pub files_left_out: bool,
-    /// The drive is read again, because the files on it are open now.
-    reading_again: Option<Ticket>,
     pub recovery_key: Secret,
     pub secrets: Load<()>,
     not_pushed: bool,
@@ -448,6 +450,7 @@ impl Model {
                     self.fetch_key(out);
                 }
             }
+            Act::Layout(layout) => self.choose_layout(layout, out),
             Act::ShowNetworks if self.needs_network() => self.turn_to(Page::Network),
             Act::PickNetwork(id) if self.wifi_network(&id).is_some() => {
                 if self.picked_network.as_ref() != Some(&id) {
@@ -477,9 +480,10 @@ impl Model {
             Act::Connect => self.connect(out),
             Act::PickVersion(id) => self.pick_version(id, out),
 
-            Act::PickComputer(known) => {
-                let known = known.filter(|name| self.computer(name).is_some());
-                self.known = known;
+            Act::PickComputer(name) => {
+                if self.computer(&name).is_some() {
+                    self.known = Some(name);
+                }
             }
             Act::ComputerName(name) => self.computer_name.type_in(name),
             Act::App { name, wanted: true } => {
@@ -513,12 +517,6 @@ impl Model {
             }
             Act::CheckHardware if !self.hardware.is_waiting() => self.check_hardware(out),
             Act::Verify if self.verified.trouble().is_some() => self.verified = Load::Idle,
-            Act::FilesPassphrase(passphrase) => {
-                self.files_passphrase = passphrase;
-                self.drop_load(out, |m| &mut m.files);
-            }
-            Act::OpenFiles => self.open_files(out),
-            Act::LeaveFilesOut(out_of_it) => self.files_left_out = out_of_it,
             Act::Push(push) => self.not_pushed = !push,
             Act::RecoveryKey(key) => {
                 self.recovery_key = key;
@@ -620,7 +618,6 @@ impl Model {
             },
             disk,
             passphrase: self.encrypted().then(|| self.passphrase.clone()),
-            take_files: self.takes_files() && self.files.ready().is_some(),
             recovery_key: self.secrets.ready().map(|()| self.recovery_key.clone()),
             push: self.pushed_version().is_some(),
             confirmed,
@@ -651,6 +648,7 @@ impl Model {
             News::Answer(ticket, answer) => self.hear_answer(ticket, *answer, &mut out),
             News::Lost(ticket) => self.hear_lost(ticket),
             News::Network(network) => self.hear_network(*network),
+            News::NotTyped => self.typing_failed(),
         }
         if self.work.is_none() && self.installed.is_none() && !self.closed {
             self.keep_up(&mut out);
@@ -677,7 +675,6 @@ impl Model {
             self.versions.report(ticket, &progress);
             self.offer.report(ticket, &progress);
             self.verified.report(ticket, &progress);
-            self.files.report(ticket, &progress);
             self.disks.report(ticket, &progress);
         }
     }
@@ -690,14 +687,7 @@ impl Model {
                 }
             }
             Answer::Drive(answer) => {
-                if self.reading_again == Some(ticket) {
-                    self.reading_again = None;
-                    self.drive = match answer {
-                        Ok(drive) => Load::Ready(drive),
-                        Err(trouble) => Load::Failed(trouble),
-                    };
-                    self.offer_arrived();
-                } else if self.drive.take(ticket, answer) {
+                if self.drive.take(ticket, answer) {
                     self.offer_arrived();
                 }
             }
@@ -719,19 +709,13 @@ impl Model {
             }
             Answer::Offer(answer) => {
                 if self.offer.take(ticket, answer) {
+                    // The layout that was chosen before was for typing the address.
+                    self.layout = None;
                     self.offer_arrived();
                 }
             }
             Answer::Verified(answer) => {
                 self.verified.take(ticket, answer);
-            }
-            Answer::FilesOpened(answer) => {
-                if self.files.take(ticket, answer) && self.files.ready().is_some() {
-                    // The owner's repository may be among them. Then this can be one of its computers.
-                    self.reading_again = Some(self.ask(out, Ask::Drive));
-                    self.drop_load(out, |m| &mut m.verified);
-                    self.wanted = None;
-                }
             }
             Answer::RecoveryKey(answer) => {
                 self.secrets.take(ticket, answer);
@@ -809,17 +793,12 @@ impl Model {
             self.erased = Some(work.order.disk.model.clone());
             return;
         }
-        if self.reading_again == Some(ticket) {
-            self.reading_again = None;
-            self.drive = Load::Failed(lost());
-        }
         self.hardware.lose(ticket);
         self.drive.lose(ticket);
         self.key.lose(ticket);
         self.versions.lose(ticket);
         self.offer.lose(ticket);
         self.verified.lose(ticket);
-        self.files.lose(ticket);
         self.secrets.lose(ticket);
         self.disks.lose(ticket);
         self.plan.lose(ticket);
@@ -914,13 +893,11 @@ impl Model {
         stop(&mut self.versions, out);
         stop(&mut self.offer, out);
         stop(&mut self.verified, out);
-        stop(&mut self.files, out);
         stop(&mut self.secrets, out);
         stop(&mut self.disks, out);
         stop(&mut self.plan, out);
         stop(&mut self.joining, out);
         stop(&mut self.looking, out);
-        out.extend(self.reading_again.take().map(Do::Stop));
     }
 
     fn read_drive(&mut self, out: &mut Vec<Do>) {
@@ -989,20 +966,6 @@ impl Model {
         let ticket = self.ask(out, ask);
         self.offer = Load::Waiting(ticket, Progress::default());
         self.version = Some(id);
-    }
-
-    fn open_files(&mut self, out: &mut Vec<Do>) {
-        let Some(files) = self.locked_files() else {
-            return;
-        };
-        if files.encrypted && self.files_passphrase.is_empty()
-            || !matches!(self.files, Load::Idle | Load::Failed(_))
-        {
-            return;
-        }
-        let passphrase = files.encrypted.then(|| self.files_passphrase.clone());
-        let ticket = self.ask(out, Ask::OpenFiles(passphrase));
-        self.files = Load::Waiting(ticket, Progress::default());
     }
 
     fn open_secrets(&mut self, out: &mut Vec<Do>) {
@@ -1075,7 +1038,6 @@ impl Model {
     fn other_desktop(&mut self) {
         self.known = None;
         self.without.clear();
-        self.files_left_out = false;
         self.suggest_names();
     }
 
@@ -1085,7 +1047,9 @@ impl Model {
             .known
             .take()
             .filter(|name| self.computer(name).is_some());
-        self.known = known;
+        // One setup is for one computer, so this one takes the place of the one in it.
+        let first = || Some(self.offer()?.computers.first()?.name.clone());
+        self.known = known.or_else(first);
         self.suggest_names();
     }
 
@@ -1106,13 +1070,7 @@ impl Model {
 
     /// Starts and stops what follows from the state: the check of the drive runs while the owner fills in the rest.
     fn keep_up(&mut self, out: &mut Vec<Do>) {
-        // Files without a passphrase need no question.
-        if self.files == Load::Idle
-            && self.takes_files()
-            && self.locked_files().is_some_and(|files| !files.encrypted)
-        {
-            self.open_files(out);
-        }
+        self.follow_the_keyboard(out);
         if self.page > Page::Computer && self.came_from.is_none() {
             let wanted = self.wanted();
             if wanted != self.wanted {
@@ -1136,7 +1094,6 @@ impl Model {
             &mut self.password_again,
             &mut self.passphrase,
             &mut self.passphrase_again,
-            &mut self.files_passphrase,
             &mut self.recovery_key,
             &mut self.network_password,
         ] {

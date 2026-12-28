@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use doma_profile::{Change, Computers};
+use doma_profile::Change;
 use doma_toolkit::{Event, MenuItem, View, ViewCx, WindowSpec};
 use serde_json::Value;
 
@@ -11,9 +11,8 @@ use super::displays::{self, Ask, Displays, Seen, together};
 use super::screens::Screens;
 use super::system::System;
 use super::{Failure, Known, Ticket, view};
-use crate::desk::{Desk, Reach};
+use crate::desk::Desk;
 use crate::page::{Cx, Page, Watch};
-use crate::pages::scope::Scope;
 use crate::service::Fault;
 
 pub enum Msg {
@@ -27,7 +26,6 @@ pub enum Msg {
 pub struct DisplaysPage {
     pub model: Displays,
     /// For night light. The displays themselves always belong to this computer.
-    pub scope: Scope,
     system: Arc<dyn System>,
     screens: Option<Arc<dyn Screens>>,
     starting: bool,
@@ -39,7 +37,6 @@ impl DisplaysPage {
     pub fn new(system: Arc<dyn System>) -> DisplaysPage {
         DisplaysPage {
             model: Displays::new(displays::Saved::default()),
-            scope: Scope::of_one("night-light"),
             system,
             screens: None,
             starting: false,
@@ -83,8 +80,22 @@ impl DisplaysPage {
         match (ask, &self.screens) {
             (Ask::Tick(round), _) => cx.after(Duration::from_secs(1), Msg::Tick(round)),
             (Ask::Change(changes), _) => cx.apply(changes),
+            (Ask::Project(show, seconds), Some(screens)) => {
+                screens.project(show, seconds);
+                let computer = desk.here().map(str::to_owned);
+                if let (None, Some(computer), Some((displays, _))) =
+                    (seconds, computer, self.model.projection())
+                {
+                    cx.apply(vec![Change::SetProjection {
+                        computer,
+                        displays,
+                        show,
+                    }]);
+                }
+            }
             (Ask::Save { ticket, displays }, _) => {
                 let saved = self.system.saved_displays();
+                let projection = self.model.projection();
                 let service = desk.service().clone();
                 let here = desk.here().map(str::to_owned);
                 cx.ask(async move {
@@ -102,8 +113,15 @@ impl DisplaysPage {
                         Err(fault) => return answer(ticket, Err(fault)),
                     };
                     let displays = together(&saved, &displays);
-                    let change = Change::SetDisplays { computer, displays };
-                    answer(ticket, service.apply(vec![change]).await.map(|_| ()))
+                    let mut changes = Vec::new();
+                    // Otherwise what was chosen before would turn a display on again.
+                    changes.extend(projection.map(|(displays, show)| Change::SetProjection {
+                        computer: computer.clone(),
+                        displays,
+                        show,
+                    }));
+                    changes.push(Change::SetDisplays { computer, displays });
+                    answer(ticket, service.apply(changes).await.map(|_| ()))
                 });
             }
             (Ask::Try { ticket, displays }, Some(screens)) => {
@@ -119,7 +137,7 @@ impl DisplaysPage {
                 cx.ask(async move { answer(ticket, done.await) });
             }
             // Without a connection there is no picture to change.
-            (Ask::Try { .. } | Ask::Keep(_) | Ask::GoBack(_), None) => {}
+            (Ask::Try { .. } | Ask::Keep(_) | Ask::GoBack(_) | Ask::Project(..), None) => {}
         }
     }
 
@@ -160,35 +178,7 @@ impl DisplaysPage {
     fn read(&mut self, desk: &Desk) {
         let Some(setup) = desk.setup() else { return };
         self.model
-            .profile(setup.night_light.clone(), self.scope.computers(desk));
-    }
-
-    /// Which computers night light is set for.
-    pub fn choose_reach(&mut self, reach: Reach, desk: &Desk, cx: &mut Cx<Msg>) {
-        if reach != self.scope.reach(desk) {
-            match reach {
-                Reach::Here => self.scope.only_here(),
-                Reach::All => {
-                    let light = desk.setup().map(|setup| &setup.night_light);
-                    let light = serde_json::to_value(light).unwrap_or_default();
-                    self.scope.for_all(desk, cx, |key| {
-                        let value = light.get(key.strip_prefix("night-light.")?)?;
-                        Some(Change::Set {
-                            key: key.to_owned(),
-                            value: value.clone(),
-                            computers: Computers::All,
-                        })
-                    });
-                }
-            }
-        }
-        self.read(desk);
-    }
-
-    /// Night light is as on the other computers again.
-    pub fn same_as_others(&mut self, desk: &Desk, cx: &mut Cx<Msg>) {
-        self.scope.same_as_others(desk, cx);
-        self.read(desk);
+            .profile(setup.night_light.clone(), desk.this_computer());
     }
 }
 
@@ -242,7 +232,7 @@ impl Page for DisplaysPage {
             let night = self.model.night().unwrap_or(displays::Night::Off);
             return Some(night.id().into());
         }
-        ["resolution", "rate", "scale", "rotation"]
+        ["projection", "resolution", "rate", "scale", "rotation"]
             .contains(&place)
             .then(|| format!("settings.displays.{place}"))
     }
@@ -255,8 +245,8 @@ impl Page for DisplaysPage {
         usize::from(place.starts_with("night-light"))
     }
 
-    fn view_of(&self, tab: usize, desk: &Desk, cx: &ViewCx) -> View {
-        view::displays::view(self, tab, desk, cx)
+    fn view_of(&self, tab: usize, _: &Desk, cx: &ViewCx) -> View {
+        view::displays::view(self, tab, cx)
     }
 
     fn event(&mut self, event: &Event, desk: &Desk, cx: &mut Cx<Msg>) {
@@ -281,13 +271,10 @@ impl Page for DisplaysPage {
     }
 
     fn save(&self) -> Value {
-        let mut saved = serde_json::to_value(self.model.save()).unwrap_or_default();
-        saved["night-light-only-here"] = self.scope.save().into();
-        saved
+        serde_json::to_value(self.model.save()).unwrap_or_default()
     }
 
     fn restore(&mut self, saved: &Value) {
-        self.scope.restore(saved["night-light-only-here"] == true);
         if let Ok(saved) = serde_json::from_value(saved.clone()) {
             self.model = Displays::new(saved);
         }

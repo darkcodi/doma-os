@@ -3,7 +3,7 @@
 //! | File in `--state` | Holds | Read |
 //! | --- | --- | --- |
 //! | `places.json` | Where the windows of an app were last, by app and key | Always |
-//! | `windows.json` | All windows and how they are | By a compositor of the same session |
+//! | `windows.json` | All windows and how they are, and the keyboard layout in use | By a compositor of the same session |
 //!
 //! After a sign-in, nobody comes back for the windows of yesterday, so they are only taken over within one session. The process
 //! that started both compositors tells which one it is.
@@ -161,10 +161,13 @@ pub(super) fn start(state: &mut State, folder: Option<PathBuf>) {
     }
     let session = session();
     let places: SavedPlaces = read(&folder.join(PLACES)).unwrap_or_default();
-    let windows = read::<Value>(&folder.join(WINDOWS))
+    let saved = read::<Value>(&folder.join(WINDOWS))
         // A version that doesn't write the session wrote it for this one, as far as anybody knows.
-        .filter(|saved| saved.get("session").is_none_or(|of| *of == *session))
-        .and_then(|saved| serde_json::from_value::<SavedWindows>(saved).ok());
+        .filter(|saved| saved.get("session").is_none_or(|of| *of == *session));
+    let layout = saved
+        .as_ref()
+        .and_then(|saved| saved.get("layout")?.as_str().map(str::to_owned));
+    let windows = saved.and_then(|saved| serde_json::from_value::<SavedWindows>(saved).ok());
     let mut wm = windows.map_or_else(Wm::new, Wm::restore);
     wm.restore_places(places);
     wm.set_frames(state.decor.frames());
@@ -187,12 +190,24 @@ pub(super) fn start(state: &mut State, folder: Option<PathBuf>) {
         session,
         ..Saved::default()
     };
+    if let Some(layout) = layout {
+        state.go_on_with_layout(&layout);
+    }
 }
 
 /// Adds the windows that were there before and aren't any more, each between the same ones as then.
 fn put_back(now: &mut SavedWindows, before: SavedWindows) {
+    let is_there = |now: &SavedWindows, id: u64| now.windows.iter().any(|window| window.id == id);
+    if before.active.is_some_and(|active| !is_there(now, active)) {
+        // With the active one gone, others became active one after the other. Nobody has used those.
+        for window in &mut now.windows {
+            if let Some(old) = before.windows.iter().find(|old| old.id == window.id) {
+                window.used = old.used;
+            }
+        }
+    }
     for (at, old) in before.windows.into_iter().enumerate() {
-        if now.windows.iter().any(|window| window.id == old.id) {
+        if is_there(now, old.id) {
             continue;
         }
         if before.active == Some(old.id) {
@@ -250,6 +265,7 @@ impl State {
         };
         let mut windows = serde_json::to_value(windows).unwrap_or_default();
         windows["session"] = self.desktop.saved.session.clone().into();
+        windows["layout"] = self.layout_name().into();
         let places = self.windows.wm.save_places();
         [
             (WINDOWS, serde_json::to_vec_pretty(&windows)),
@@ -323,6 +339,21 @@ mod tests {
         }
         now.group();
         assert_eq!(now, all(3, &[1, 2, 3, 5, 6]));
+    }
+
+    #[test]
+    fn a_window_is_not_used_by_being_left_over() {
+        let mut before = all(3, &[1, 2, 3]);
+        for window in &mut before.windows {
+            window.used = window.id * 10;
+        }
+        // 3 closed and 1 became active, although 2 was used later.
+        let mut now = all(1, &[1, 2]);
+        (now.windows[0].used, now.windows[1].used) = (31, 20);
+        put_back(&mut now, before.clone());
+        now.group();
+        before.group();
+        assert_eq!(now, before);
     }
 
     #[test]

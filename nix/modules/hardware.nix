@@ -1,4 +1,4 @@
-# What the installer found out about a computer. A system for a preview or an image has no such settings.
+# What the installer found out about a computer. A system for an image has no such settings.
 { config, lib, ... }:
 let
   inherit (config.doma) hardware;

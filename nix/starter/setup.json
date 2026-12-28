@@ -1,13 +1,32 @@
 {
   "appearance": {},
-  "build": "0.2.1",
+  "away": {
+    "displays-off": 15,
+    "password": 10,
+    "picture": 5,
+    "sleep": "never"
+  },
+  "away-on-battery": {
+    "displays-off": 10,
+    "password": 10,
+    "picture": 5,
+    "sleep": 20
+  },
+  "build": "0.2.3",
   "changes": {
     "automatic": false
   },
   "files": {},
   "git": {
-    "private": null,
-    "public": null
+    "private": null
+  },
+  "keyboard": {
+    "caps-lock": "capitals",
+    "next-layout": "super-space",
+    "num-lock": false,
+    "repeat-after": 400,
+    "repeats-per-second": 30,
+    "show-layout": true
   },
   "keep": {
     "folders": [
@@ -24,6 +43,16 @@
       "~/Videos"
     ],
     "temporary": []
+  },
+  "mouse": {
+    "acceleration": true,
+    "ctrl-shows-pointer": false,
+    "double-click": 400,
+    "left-handed": false,
+    "one-click": false,
+    "pointer-size": "normal",
+    "reverse-wheel": false,
+    "speed": 0
   },
   "name": "Doma",
   "network": {
@@ -42,11 +71,36 @@
     "caches": []
   },
   "open-with": {},
+  "power": {
+    "lid": "sleep",
+    "low-battery": 10,
+    "mode": "balanced",
+    "moon-key": "sleep",
+    "nearly-empty": 5,
+    "power-button": "ask",
+    "stop-charging-at-80": false,
+    "when-low": "nothing",
+    "when-nearly-empty": "sleep"
+  },
+  "power-on-battery": {
+    "darker": true,
+    "lid": "sleep",
+    "mode": "power-saver"
+  },
   "schema": 1,
+  "printing": {
+    "drivers": []
+  },
+  "screen-saver": {
+    "folders-below": true,
+    "next-photo": 60,
+    "random": false,
+    "shows": "doma-street"
+  },
+  "service-start": {},
   "services": {
     "bluetooth": true,
     "printing": false,
-    "remote-sign-in": false,
     "tailscale": false,
     "tailscale-incoming": true
   },
@@ -55,6 +109,22 @@
     "apps": [
       "firefox"
     ]
+  },
+  "sounds": {
+    "battery-low": "doma",
+    "leave": "doma",
+    "locked": "doma",
+    "notification": "doma",
+    "on": true,
+    "plugged": "doma",
+    "question": "doma",
+    "start": "doma",
+    "trash": "doma",
+    "unlocked": "doma",
+    "unplugged": "doma",
+    "volume": 100,
+    "warning": "doma",
+    "wrong": "doma"
   },
   "start-menu": {},
   "startup": [],
@@ -68,6 +138,20 @@
     "keyboard": "us",
     "language": "en_US.UTF-8",
     "time-zone": "UTC"
+  },
+  "touchpad": {
+    "ignore-while-typing": true,
+    "off-with-mouse": false,
+    "on": true,
+    "page-follows-fingers": true,
+    "right-button": "corner",
+    "speed": 0,
+    "tap": true
+  },
+  "trackpoint": {
+    "middle-button": "scroll",
+    "on": true,
+    "speed": 0
   },
   "wifi": []
 }

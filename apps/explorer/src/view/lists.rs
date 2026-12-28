@@ -1,22 +1,22 @@
-//! What is in the computer, in the Trash, and in what was cleared away.
+//! What is in the Trash, and in what was cleared away.
 
-use super::folder::{LIST, icon_of, picture};
+use super::folder::{icon_of, picture};
 use crate::disk::trash::Trashed;
 use crate::home::shown;
 use crate::kinds::{Kind, kind_of};
-use crate::model::{COMPUTER, ClearedList, Explorer, Node, Place, TrashList};
+use crate::model::{ClearedList, Explorer, TrashList};
 use crate::words::{self, Now};
 use doma_toolkit::*;
 use std::collections::BTreeSet;
 
 /// What the pane says, what is there, and the left end of the status bar.
-type Parts = (Vec<View>, View, String);
+pub(super) type Parts = (Vec<View>, View, String);
 
-fn selection(rows: &BTreeSet<usize>) -> Selection {
+pub(super) fn selection(rows: &BTreeSet<usize>) -> Selection {
     rows.iter().copied().collect()
 }
 
-fn item(view: View, id: String, folder: bool, name: &str) -> View {
+pub(super) fn item(view: View, id: String, folder: bool, name: &str) -> View {
     view.id(id)
         .role(if folder { Role::Folder } else { Role::File })
         .name(name)
@@ -24,45 +24,11 @@ fn item(view: View, id: String, folder: bool, name: &str) -> View {
 }
 
 /// The list, or words where it would be.
-fn or_note(list: View, id: &str, words: Option<&str>) -> View {
+pub(super) fn or_note(list: View, id: &str, words: Option<&str>) -> View {
     let list = list.with_menu().first_focus().bar_when_needed();
     let Some(words) = words else { return list };
     let note = column([label(id, words).soft().wrapped()]).align(Align::Center);
     stack([list, note.pinned(24.0, 48.0, 24.0, Len::Auto)]).grow()
-}
-
-pub fn computer(files: &Explorer, rows: &BTreeSet<usize>, cx: &ViewCx) -> Parts {
-    let all = files.in_computer();
-    let list = Icons::new(LIST, all.len())
-        .name(COMPUTER)
-        .selection(&selection(rows))
-        .show(cx, |at| {
-            let node = &all[at];
-            let name = files.name_of_node(node);
-            let cell = icon_cell(files.icon_of_node(node), &name, false, cx);
-            item(cell, format!("explorer.item.{name}"), true, &name)
-        });
-    let chosen = rows.iter().find_map(|row| all.get(*row));
-    let about = match chosen {
-        None => vec![paragraph("Select an item to see more about it.")],
-        Some(node) => {
-            let name = paragraph(files.name_of_node(node))
-                .text(Type::Strong)
-                .role(Role::None);
-            let what = match node {
-                Node::Place(Place::Trash) => "What you have deleted. It can be put back.",
-                Node::Place(Place::Folder(folder)) if files.home().is_home(folder) => {
-                    "Your own files and folders."
-                }
-                Node::Drive(_) => "A drive. Open it to see what is on it.",
-                Node::Place(_) => "A drive. Eject it before you take it out.",
-            };
-            vec![name, paragraph(what)]
-        }
-    };
-    let status = words::selected(rows.iter().filter(|row| **row < all.len()).map(|_| None));
-    let status = status.unwrap_or_else(|| words::items(all.len() as u64));
-    (about, or_note(list, "", None), status)
 }
 
 pub fn trash(files: &Explorer, list: &TrashList, cx: &ViewCx) -> Parts {

@@ -27,6 +27,7 @@ manager = [
   "dep:doma-bus",
   "dep:doma-platform",
   "dep:doma-processes",
+  "dep:doma-profile",
   "dep:futures-util",
   "dep:jiff",
   "dep:libc",
@@ -45,6 +46,7 @@ doma-beside.workspace = true
 doma-bus = { workspace = true, optional = true }
 doma-platform = { workspace = true, optional = true }
 doma-processes = { workspace = true, optional = true }
+doma-profile = { workspace = true, optional = true }
 futures-util = { version = "0.3", default-features = false, optional = true }
 jiff = { workspace = true, optional = true }
 libc = { workspace = true, optional = true }
@@ -58,7 +60,10 @@ doma-log = { workspace = true, optional = true }
 zbus = { workspace = true, optional = true }
 
 [dev-dependencies]
+# For the stand-in of PipeWire, as in `doma-platform`
+pulseaudio = "0.3.2"
 async-trait = "0.1.92"
+doma-tunes.workspace = true
 tempfile.workspace = true
 rustix = { workspace = true, features = ["event", "net"] }
 tokio = { workspace = true, features = ["io-util", "macros", "net", "process", "rt", "signal", "sync", "time"] }

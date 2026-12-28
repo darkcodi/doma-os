@@ -1,4 +1,5 @@
-//! Stands in for `doma-check-password` in tests and on virtual screens. The password is `amber`.
+//! Stands in for `doma-check-password` in tests and on virtual screens. The password is `amber`, until `fake-passwd` has changed
+//! that of a virtual screen.
 //!
 //! It is also a part of the lock screen itself, but only in development builds.
 //!
@@ -57,7 +58,10 @@ pub fn main() {
         }
         _ => {}
     }
-    if password == "amber" {
+    let runtime = std::env::var_os("XDG_RUNTIME_DIR").unwrap_or_default();
+    let changed = std::path::Path::new(&runtime).join("doma-fake-password");
+    let counts = std::fs::read_to_string(changed).unwrap_or_else(|_| "amber".into());
+    if password == counts {
         grant();
     }
     say(&Say::Denied);

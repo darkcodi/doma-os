@@ -6,6 +6,7 @@ use std::{
     time::Duration,
 };
 
+use doma_desktop::ToCompositor;
 use doma_terminal::{APP, Ask, Order, Terminal, Wish};
 use doma_toolkit::{Cursor, Harness, Input, Mods, MouseButton};
 use tempfile::TempDir;
@@ -17,6 +18,8 @@ struct Desk {
     folder: TempDir,
     /// What it wanted from the desktop.
     asked: Arc<Mutex<Vec<Wish>>>,
+    /// The shells that it wanted a group for.
+    groups: Arc<Mutex<Vec<u32>>>,
 }
 
 /// A shell that is the same on every computer.
@@ -32,9 +35,13 @@ fn with(command: Vec<String>) -> Desk {
     std::fs::create_dir(&own).unwrap();
     let settings = folder.path().join("settings.json");
     let asked = Arc::<Mutex<Vec<Wish>>>::default();
-    let heard = asked.clone();
+    let groups = Arc::<Mutex<Vec<u32>>>::default();
+    let (heard, separated) = (asked.clone(), groups.clone());
     let ask: Ask = Arc::new(move |wish| {
-        heard.lock().unwrap().push(wish);
+        match wish {
+            Wish::Group(pid) => separated.lock().unwrap().push(pid),
+            wish => heard.lock().unwrap().push(wish),
+        }
         Box::pin(async { Ok(()) })
     });
     let app = Harness::new(APP, move |_, cx| {
@@ -44,7 +51,12 @@ fn with(command: Vec<String>) -> Desk {
         };
         Terminal::new(order, Some(settings.clone()), ask.clone(), cx)
     });
-    Desk { app, folder, asked }
+    Desk {
+        app,
+        folder,
+        asked,
+        groups,
+    }
 }
 
 fn script(text: &str) -> Desk {
@@ -433,6 +445,8 @@ fn a_link_opens_with_ctrl_and_nothing_else() {
         "for i in $(seq 400); do printf '{link}'; done; printf '\\033]0;done\\007'; read x"
     ));
     desk.app.wait_until("all of it", |app| {
+        // The title can be there before the last lines are drawn, and they move what is under the pointer.
+        app.pass(Duration::from_secs(1));
         app.windows()[0].title.starts_with("done")
     });
     desk.app.click(SCREEN);
@@ -705,4 +719,45 @@ fn a_tab_behind_another_one_keeps_its_name_up_to_date() {
         app.node("terminal.tab.1").name == "Projects"
     });
     assert!(desk.app.node("terminal.tab.2").selected);
+}
+
+#[test]
+fn each_tab_asks_for_a_group_of_its_own() {
+    let mut desk = desk();
+    desk.run("echo $$ is here", "is here\n$");
+    let text = desk.text();
+    desk.app.press("Ctrl+Shift+T");
+    let groups = desk.groups.lock().unwrap().clone();
+    let [first, second] = groups[..] else {
+        panic!("{groups:?}")
+    };
+    assert!(text.contains(&format!("{first} is here")), "{text}");
+    // Somebody else, who was started from here as well.
+    assert_ne!(first, second);
+    let stat = std::fs::read_to_string(format!("/proc/{second}/stat")).unwrap();
+    let parent = stat.rsplit_once(')').unwrap().1.split(' ').nth(2).unwrap();
+    assert_eq!(parent, std::process::id().to_string());
+}
+
+/// So that what runs in the tab that somebody sees goes before the others.
+#[test]
+fn the_desktop_hears_which_tab_shows() {
+    let mut desk = desk();
+    desk.app.press("Ctrl+Shift+T");
+    let shows = |desk: &mut Desk| {
+        let lines = std::mem::take(&mut desk.app.told_desktop).into_iter();
+        let shows = lines.filter_map(|line| match line {
+            ToCompositor::Runs { pid, .. } => pid,
+            _ => None,
+        });
+        shows.collect::<Vec<_>>().pop()
+    };
+    let groups = desk.groups.lock().unwrap().clone();
+    assert_eq!(shows(&mut desk), Some(groups[1]));
+    desk.app.press("Ctrl+Tab");
+    assert_eq!(shows(&mut desk), Some(groups[0]));
+    // Another desktop has replaced this one, and its window is there again.
+    desk.app.leave_window("main");
+    desk.app.activate_window("main");
+    assert_eq!(shows(&mut desk), Some(groups[0]));
 }

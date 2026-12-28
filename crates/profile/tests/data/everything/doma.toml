@@ -12,6 +12,70 @@ warmth = 2700
 from = "21:30"
 to = "06:15"
 
+[away]
+picture = 3
+password = 4
+displays-off = 20
+sleep = 120
+
+[away-on-battery]
+picture = "never"
+password = 2
+displays-off = 5
+sleep = 15
+
+[screen-saver]
+shows = "photos"
+photos = "~/Pictures/Norway"
+next-photo = 30
+folders-below = false
+random = true
+
+[sounds]
+on = false
+volume = 40
+trash = "none"
+
+[power]
+lid = "lock"
+mode = "performance"
+power-button = "sleep"
+moon-key = "nothing"
+low-battery = 20
+when-low = "sleep"
+nearly-empty = "never"
+when-nearly-empty = "shut-down"
+stop-charging-at-80 = true
+
+[power-on-battery]
+lid = "shut-down"
+mode = "balanced"
+darker = false
+
+[mouse]
+left-handed = true
+one-click = true
+double-click = 650
+speed = -4
+acceleration = false
+reverse-wheel = true
+pointer-size = "very-large"
+ctrl-shows-pointer = true
+
+[touchpad]
+on = false
+off-with-mouse = true
+ignore-while-typing = false
+speed = 3
+tap = false
+right-button = "two-fingers"
+page-follows-fingers = false
+
+[trackpoint]
+on = false
+speed = 10
+middle-button = "button"
+
 [software]
 apps = [
   "firefox",
@@ -23,11 +87,15 @@ apps = [
 printing = true
 bluetooth = false
 tailscale = true
-remote-sign-in = true
+
+[service-start]
+docker = "never"
+"paperless-web" = "when-needed"
 
 [system]
 kernel = "latest"
 language = "de_DE.UTF-8"
+formats = "el_GR.UTF-8"
 keyboard = "de(nodeadkeys)"
 time-zone = "Europe/Berlin"
 
@@ -76,6 +144,7 @@ cleared-days = 3
 [account]
 name = "amber"
 full-name = "Amber Ito"
+picture = "sailing-boat"
 
 [git]
 private = "git@example.org:amber/doma.git"

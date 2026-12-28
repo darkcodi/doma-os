@@ -3,7 +3,7 @@
 use crate::caller::Caller;
 use crate::error::{Failure, Result};
 use crate::service::{News, Service};
-use crate::{arrivals, builds, changes, folders, others, own, visits};
+use crate::{arrivals, builds, changes, folders, others, own, services, visits};
 use serde::Serialize;
 use std::sync::Arc;
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -62,6 +62,10 @@ impl Interface {
 
     async fn displays(&self) -> Result<String, Error> {
         json(&self.service.loaded()?.displays)
+    }
+
+    async fn projection(&self) -> Result<String, Error> {
+        json(&self.service.loaded()?.projection)
     }
 
     async fn status(&self) -> Result<String, Error> {
@@ -207,6 +211,17 @@ impl Interface {
     ) -> Result<String, Error> {
         let caller = Caller::new(bus, &header);
         Ok(builds::activate(&self.service, &caller, &snapshot).await?)
+    }
+
+    async fn service(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] bus: &zbus::Connection,
+        name: String,
+        act: String,
+    ) -> Result<(), Error> {
+        let caller = Caller::new(bus, &header);
+        Ok(services::act(&self.service, &caller, &name, &act).await?)
     }
 
     async fn undo(
@@ -356,30 +371,6 @@ impl Interface {
         json(others::sources(&self.service).await?)
     }
 
-    async fn try_desktop(&self, snapshot: String) -> Result<String, Error> {
-        Ok(others::try_desktop(&self.service, &snapshot).await?)
-    }
-
-    async fn preview_files(&self, job: String) -> Result<String, Error> {
-        json(others::preview_files(&self.service, &job).await?)
-    }
-
-    async fn take_files(&self, job: String, paths: Vec<String>) -> Result<Vec<String>, Error> {
-        Ok(others::take_files(&self.service, &job, paths).await?)
-    }
-
-    async fn preview_setup(&self, job: String) -> Result<String, Error> {
-        Ok(others::preview_setup(&self.service, &job).await?)
-    }
-
-    async fn end_preview(&self, job: String) -> Result<(), Error> {
-        Ok(others::end_preview(&self.service, &job).await?)
-    }
-
-    async fn save_as(&self, snapshot: String, folder: String) -> Result<(), Error> {
-        Ok(others::save_as(&self.service, &snapshot, &folder).await?)
-    }
-
     async fn use_here(
         &self,
         #[zbus(header)] header: Header<'_>,
@@ -389,30 +380,6 @@ impl Interface {
     ) -> Result<String, Error> {
         let caller = Caller::new(bus, &header);
         Ok(others::use_here(&self.service, &caller, &snapshot, computers).await?)
-    }
-
-    async fn review_share(
-        &self,
-        request: String,
-        passphrase: Vec<zbus::OwnedFd>,
-    ) -> Result<String, Error> {
-        let request = serde_json::from_str(&request).map_err(Failure::from)?;
-        let passphrase = passphrase.into_iter().next().map(Into::into);
-        json(others::review_share(&self.service, request, passphrase).await?)
-    }
-
-    async fn share(
-        &self,
-        #[zbus(header)] header: Header<'_>,
-        #[zbus(connection)] bus: &zbus::Connection,
-        review: String,
-    ) -> Result<String, Error> {
-        let caller = Caller::new(bus, &header);
-        Ok(others::share(&self.service, &caller, &review).await?)
-    }
-
-    async fn drives(&self) -> Result<String, Error> {
-        json(others::drives(&self.service).await?)
     }
 
     async fn job(&self, id: String) -> Result<String, Error> {

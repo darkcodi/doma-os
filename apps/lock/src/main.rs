@@ -7,6 +7,10 @@ use std::process::ExitCode;
 #[cfg(debug_assertions)]
 #[path = "../examples/fake-checker.rs"]
 mod fake_checker;
+/// Changes that one.
+#[cfg(debug_assertions)]
+#[path = "../examples/fake-passwd.rs"]
+mod fake_passwd;
 
 fn main() -> ExitCode {
     // `doma screen stats` looks into programs on a virtual screen. No password of anybody is typed there.
@@ -14,9 +18,25 @@ fn main() -> ExitCode {
         doma_lock::secret::keep_out();
     }
     #[cfg(debug_assertions)]
-    if std::env::args().nth(1).as_deref() == Some(doma_lock::checker::FAKE) {
-        fake_checker::main();
-        return ExitCode::FAILURE;
+    match std::env::args().nth(1).as_deref() {
+        Some(doma_lock::checker::FAKE) => {
+            fake_checker::main();
+            return ExitCode::FAILURE;
+        }
+        Some(doma_lock::change::FAKE_SWAP | doma_lock::change::FAKE_STORE) => {
+            fake_passwd::main();
+            return ExitCode::SUCCESS;
+        }
+        _ => {}
     }
-    doma_toolkit::run(INFO, |_, cx| LockScreen::start(Start::here(), cx))
+    let mut tries = None;
+    let ended = doma_toolkit::run(INFO, |_, cx| {
+        let start = Start::here();
+        tries = Some(start.tries.clone());
+        LockScreen::start(start, cx)
+    });
+    if let Some(tries) = tries {
+        tries.was_asked_to_end();
+    }
+    ended
 }

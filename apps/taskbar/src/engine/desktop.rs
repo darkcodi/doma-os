@@ -1,7 +1,9 @@
 //! Windows and displays, from the compositor.
 
+use crate::model::project::Together;
 use crate::model::windows::{Area, Window};
 use crate::model::{News, Order, WindowUse};
+use doma_desktop::several::Several;
 use doma_desktop::{ToCompositor, ToProgram, Topic, WindowAction};
 use doma_profile::Display;
 use doma_screens::protocol;
@@ -9,7 +11,12 @@ use doma_screens::protocol;
 /// What the taskbar wants to hear from the compositor.
 pub fn watch() -> ToCompositor {
     ToCompositor::Watch {
-        what: vec![Topic::Windows, Topic::Displays, Topic::Super],
+        what: vec![
+            Topic::Windows,
+            Topic::Displays,
+            Topic::Super,
+            Topic::Keyboard,
+        ],
     }
 }
 
@@ -18,6 +25,14 @@ pub fn line(order: &Order) -> Option<ToCompositor> {
     Some(match order {
         Order::WindowMenu(id) => ToCompositor::WindowMenu { id: *id },
         Order::ToggleDesktop => ToCompositor::ToggleDesktop,
+        Order::Project(show, seconds) => ToCompositor::Project {
+            show: *show,
+            seconds: *seconds,
+        },
+        // What comes of it is in the next line about the displays, so nobody waits for the answer.
+        Order::KeepDisplays => ToCompositor::KeepDisplays { request: 0 },
+        Order::DropDisplays => ToCompositor::DropDisplays { request: 0 },
+        Order::Layout(layout) => ToCompositor::SetLayout { layout: *layout },
         Order::Window(id, what) => ToCompositor::Window {
             id: *id,
             action: match *what {
@@ -36,7 +51,24 @@ pub fn news(line: &ToProgram) -> Option<News> {
         ToProgram::WindowChanged { window: changed } => News::Window(window(changed)),
         ToProgram::WindowClosed { id } => News::WindowClosed(*id),
         ToProgram::WantsEnd { id } => News::WantsEnd(*id),
-        ToProgram::Displays { list, .. } => News::Desktop(desktop(list)),
+        ToProgram::Keyboard { layouts, current } => News::Layouts(layouts.clone(), *current),
+        ToProgram::Displays {
+            list,
+            screens,
+            projection,
+            copies,
+            was,
+            seconds,
+            ..
+        } => News::Displays(
+            desktop(list),
+            Together {
+                several: Several::of(screens, *projection),
+                parts: list.iter().map(|display| display.name.clone()).collect(),
+                copies: copies.clone(),
+                trial: was.and(*seconds),
+            },
+        ),
         _ => return None,
     })
 }

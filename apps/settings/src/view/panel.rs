@@ -439,13 +439,17 @@ pub fn sheet_size(page: &str, look: &Look) -> (f32, f32) {
         "wifi" => all.wifi,
         "bluetooth" => all.bluetooth,
         "tailscale" => all.tailscale,
-        "displays" => all.displays,
+        "display" => all.display,
+        "power" => all.power,
+        "keyboard" => all.keyboard,
+        "region" => all.region,
+        "mouse" => all.mouse,
+        "sound" => all.sound,
+        "volume" => all.volume,
         "time" => all.time,
-        "appearance" => all.appearance,
         "shortcuts" => all.shortcuts,
-        "services" => all.services,
         "storage" => all.storage,
-        "computers" => all.computers,
+        "users" => all.users,
         _ => all.git,
     };
     let [across, down] = look.size.panel.sheet;
@@ -455,7 +459,7 @@ pub fn sheet_size(page: &str, look: &Look) -> (f32, f32) {
 /// The window of a page, like the properties of a file. What is changed counts at once, so there is only one button.
 pub fn sheet(tab: usize, page: &dyn AnyPage, desk: &Desk, cx: &ViewCx) -> View {
     let names = page.tabs(desk);
-    let tab = tab.min(names.len() - 1);
+    let tab = tab.min(names.len().saturating_sub(1));
     let mut content = page.view_of(tab, desk, cx);
     content.children.extend(parts::trouble(desk));
     for part in content.children.iter_mut().skip(1) {
@@ -467,17 +471,21 @@ pub fn sheet(tab: usize, page: &dyn AnyPage, desk: &Desk, cx: &ViewCx) -> View {
     }
     let content = content.gap(cx.look().size.settings.gap).grow();
     // That everything is committed is normal, and needs no words here.
-    let foot = row(parts::uncommitted(desk)
+    let uncommitted = parts::uncommitted(desk).filter(|_| !page.stands_alone());
+    let foot = row(uncommitted
         .into_iter()
         .chain([spacer(), button("settings.sheet.close", "Close")]))
     .align(Align::Center);
     let [above, beside] = cx.look().size.sheet.around;
-    column([
-        tabs(SHEET, tab, names.iter().copied(), content),
-        foot.margins(above, 0.0, 0.0, 0.0).rigid(),
-    ])
-    .paddings(above, beside, above, beside)
-    .min_height(sheet_size(page.key(), cx.look()).1)
+    let content = match names {
+        [] if page.stands_alone() => content,
+        // As much room as on a tab, without the edge of one.
+        [] => content.paddings(5.0, beside, 0.0, beside),
+        names => tabs(SHEET, tab, names.iter().copied(), content),
+    };
+    column([content, foot.margins(above, 0.0, 0.0, 0.0).rigid()])
+        .paddings(above, beside, above, beside)
+        .min_height(sheet_size(page.key(), cx.look()).1)
 }
 
 /// Where a link or an icon leads.

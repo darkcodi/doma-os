@@ -1,7 +1,6 @@
-# docs/DESIGN.md, "Software": find an app, choose the computers, and one click later it is there. The README's story begins like
-# this.
+# docs/DESIGN.md, "Software": find an app, and one click later it is there. The README's story begins like this.
 schema = 1
-title = "Blender is installed on desktop only, with one click, and opens"
+title = "Blender is installed with one click, and opens"
 fixture = "studio"
 
 [[step]]
@@ -36,32 +35,12 @@ timeout-ms = 20000
 do = "click"
 target = { id = "software.install" }
 
-# All computers are ticked at first.
-[[step]]
-do = "wait"
-target = { window = "software", id = "install.computer.thinkpad" }
-until = { checked = true }
-timeout-ms = 20000
-
-[[step]]
-do = "click"
-target = { window = "software", id = "install.computer.thinkpad" }
-
-[[step]]
-do = "click"
-target = { window = "software", id = "install.confirm" }
-
 # Nothing is built, and there is nothing to activate.
 [[step]]
 do = "wait"
 target = { id = "software.app.blender" }
 until = { value = "Installed" }
 timeout-ms = 30000
-
-[[expect]]
-do = "check"
-target = { id = "software.fact.on" }
-until = { name = "desktop" }
 
 [[expect]]
 do = "check"
@@ -87,13 +66,8 @@ timeout-ms = 20000
 do = "profile"
 changed = ["software.apps"]
 
-# Only this computer has it: the app is in its own file, and the shared one is as it was.
 [[expect]]
 do = "file"
-path = "~/.config/doma/hosts/desktop/doma.toml"
+path = "~/.config/doma/doma.toml"
 contains = "\"blender\""
 
-[[expect]]
-do = "file"
-path = "~/.config/doma/hosts/thinkpad/doma.toml"
-text = "# Everything on this computer is shared with the other one.\n"

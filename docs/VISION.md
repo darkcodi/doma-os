@@ -1,6 +1,6 @@
 # Vision
 
-Doma OS is a Linux desktop you set up by clicking. It writes down every choice, so you can rebuild your desktop, undo a change or hand a working setup to someone else.
+Doma OS is a Linux desktop you set up by clicking. It writes down every choice, so you can go back to any version, undo a change or get everything back on a new computer. It is for one person, and everything about their computer is in one private repository.
 
 ## The problem
 
@@ -10,25 +10,11 @@ Configuration files remember, but somebody has to write them, and most of them c
 
 Doma joins the two. You click, and the configuration writes itself.
 
-## Four moments
-
-### Someone needs what you have
-
-A friend wants to get into animation and asks what to install. You send one link. They choose **Try**, and a disposable virtual machine boots a copy of your desktop, ready to work, down to the keyboard shortcuts.
-
-They remap a shortcut, remove an app and choose **Save Profile As…** to keep their version. Applying it to their own machine is a separate step. Next week you change your setup, and the link still opens the version you sent.
-
-### You have two computers
-
-You travel tomorrow, and an app is missing on the laptop. You install it from your desktop PC: open Software, tick only the laptop, and push. The laptop gets it with its next **Get changes**.
-
-Your shortcuts are the same on both. Blender stays on the desktop, where the graphics card is. All your computers are described in one repository, and you never wrote a line of it.
+## Two moments
 
 ### Your laptop dies
 
-You open your private profile repository on a new one and choose a revision. Doma detects the new hardware and rebuilds your apps, services, shortcuts and settings. Your files come back from your backup, and your credentials with your recovery key. Press `Super + B`. There's Blender.
-
-If the old laptop still works, it is even easier: [take everything along](SHARING.md#moving-to-a-new-computer) on a USB drive, files and keys included.
+You open your private profile repository on a new one and choose a revision. Doma detects the new hardware and rebuilds your apps, services, shortcuts and settings. The files you included come back with it, and your credentials with your recovery key. Press `Super + B`. There's Blender.
 
 ### An update goes wrong
 
@@ -39,18 +25,17 @@ You open **History** and pick yesterday's version. The desktop changes while you
 - **People who want a finished desktop**, with the apps they need and nothing to assemble.
 - **People who like what NixOS promises** and don't want to learn Nix to get it.
 - **NixOS users** who would rather click for everyday changes and still want a diff they can read.
-- **People who help others get started**: a teacher, a colleague, or the one the whole family calls.
 
-Doma is made for one person and all their computers.
+Doma is made for one person and their computer. Whoever has two gives each a setup of its own.
 
 ## What we hold to
 
 1. **The desktop is the editor.** Whatever Doma offers, you can do without Nix or a text editor. The profile stays readable for anyone who wants to look.
-2. **You see it before it happens.** Diffs, previews, disk plans and exports are there to read before anything is activated, erased or published.
-3. **Nothing acts on its own.** Opening a link installs nothing. Changing a setting pushes nothing. Following someone else's updates is opt-in, and so is letting a computer get your own changes without a click.
+2. **You see it before it happens.** Diffs, reviews and disk plans are there to read before anything is activated or erased.
+3. **Nothing acts on its own.** Looking at a repository installs nothing. Changing a setting pushes nothing. Letting a computer get your changes without a click is opt-in.
 4. **You have the last word.** It is your computer. Doma starts with safe settings and says what a choice means. Then it does what you decide.
-5. **What you tried is what you get.** Previews, tests, activation and the installer all use the same pinned snapshot.
-6. **Share the setup, not the person.** Credentials, sessions, personal files and Git history stay behind, unless you decide otherwise.
+5. **What you reviewed is what you get.** Tests, activation and the installer all use the same pinned snapshot.
+6. **Everything is yours, and only yours.** One private repository has it all. Doma warns you if strangers can read it, and encrypts credentials in it in any case.
 7. **Losing someone's work is the worst bug.** A clean start must never cost a file that its owner meant to keep.
 8. **One system, made as a whole.** Doma has its own desktop, on NixOS. The compositor, taskbar, apps and system are built for each other, and the design comes finished. You choose your apps, shortcuts and settings.
 9. **Fast and quiet.** Doma answers at once, and when nothing changes, it does nothing. [Performance](PERFORMANCE.md) puts numbers on that.
@@ -60,7 +45,7 @@ Doma is made for one person and all their computers.
 | Project | What it does well | Where Doma goes from there |
 | --- | --- | --- |
 | [NixOS](https://nixos.org/) and [Home Manager](https://github.com/nix-community/home-manager) | Reproducible systems and home folders, written in Nix | Same foundation, with the GUI doing the writing |
-| [Ansible](https://github.com/ansible/ansible) | Sets up many computers from files in one repository | The same idea for one person's computers. The files get written by clicking, and every computer fetches its own changes |
+| [Ansible](https://github.com/ansible/ansible) | Sets up many computers from files in one repository | The same idea for one computer. The files get written by clicking |
 
 ## What Doma leaves out
 
@@ -69,14 +54,15 @@ Doma is made for one person and all their computers.
 - **Dual boot.** Doma takes a whole disk.
 - **Syncing files.** Small files can be in your repository and travel with commits. Doma moves nothing in the background.
 - **Nix code in a profile.** A profile is data. If it can't express what you need, that belongs in your own Doma build, which can be a fork or a local folder.
-- **Backups.** Doma restores your setup. Your files and app data need a backup of their own.
-- **Hosting.** Published profiles live in a repository or at an address you choose.
+- **Backups of large files.** Doma restores your setup and the files you included. Photos, films and the data of apps need a backup of their own.
+- **Sharing a setup.** Doma can't publish yours, and can't open or try somebody else's.
+- **Hosting.** Your repository is on the Git host of your choice.
 - **Agents controlling your live desktop.** Agents get screens of their own. You can [show one a single window](SECURITY.md#showing-an-agent-one-live-window), and it can only look.
 
 ## How we'll know it works
 
 - A desktop made only by clicking rebuilds from its commit on a clean machine. Only personal files and sign-ins are missing.
-- Someone opens a link, works in that desktop for an afternoon and closes it. Their own machine is as it was.
+- A computer is erased and installed again from its repository. Apps, settings, included files and secrets are what they were.
 - Someone who has never seen Nix installs an app, keeps a folder and recovers from a bad update without help.
 
 A machine can check the first two, and the [acceptance tests](TESTING.md#acceptance-tests) do. The third needs people.

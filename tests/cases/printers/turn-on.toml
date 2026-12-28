@@ -1,0 +1,74 @@
+# docs/DESIGN.md, "Printers": printing is a part of the system, so it goes the way of an app. Then a printer is two clicks away.
+schema = 1
+title = "Printing is turned on, activated, and a printer from the network is added"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["printers"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { id = "printers.off" }
+until = { name = "Printing is off" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "printers.on" }
+
+[[step]]
+do = "wait"
+target = { id = "changes.activate" }
+until = { disabled = false }
+timeout-ms = 30000
+
+[[step]]
+do = "click"
+target = { id = "changes.activate" }
+
+[[step]]
+do = "wait"
+target = { id = "printers.printer.add" }
+timeout-ms = 30000
+
+[[step]]
+do = "profile"
+key = "services.printing"
+is = true
+
+[[step]]
+do = "run"
+command = ["printers", "doma:printers/add"]
+
+[[step]]
+do = "wait"
+target = { id = "add.found.0" }
+until = { name = "Epson ET-2850" }
+timeout-ms = 30000
+
+[[step]]
+do = "click"
+target = { id = "add.next" }
+
+[[step]]
+do = "wait"
+target = { id = "add.name" }
+until = { value = "Epson ET-2850" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "add.next" }
+
+# The test page.
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "tray.printer" }
+timeout-ms = 20000
+
+[[expect]]
+do = "wait"
+target = { id = "printers.printer.Epson_ET-2850" }
+timeout-ms = 20000

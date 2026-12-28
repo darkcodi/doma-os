@@ -24,15 +24,6 @@ target = { id = "software.install" }
 
 [[step]]
 do = "wait"
-target = { window = "software", id = "install.confirm" }
-timeout-ms = 20000
-
-[[step]]
-do = "click"
-target = { window = "software", id = "install.confirm" }
-
-[[step]]
-do = "wait"
 target = { id = "software.state" }
 until = { name = "inkscape was asked to fail", value = "failed" }
 timeout-ms = 30000

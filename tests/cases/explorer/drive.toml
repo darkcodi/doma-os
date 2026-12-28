@@ -30,7 +30,7 @@ target = { window = "explorer", id = "explorer.menu.edit" }
 do = "click"
 target = { window = "explorer", id = "explorer.copy" }
 
-# Home is in the computer, and so is the drive.
+# The drive is in the computer, beside the disk with Doma on it.
 [[step]]
 do = "click"
 target = { window = "explorer", id = "explorer.up" }

@@ -1,9 +1,11 @@
 //! Every line on `desktop.sock`.
 
-use doma_profile::Display;
+use crate::{Clicks, Pointing};
+use doma_profile::{Display, Keyboard, Projection};
 use doma_screens::protocol::{Node, Window};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
+use std::collections::BTreeMap;
 
 /// Lines from a program to the compositor.
 ///
@@ -42,6 +44,13 @@ pub enum ToCompositor {
         #[serde(flatten)]
         action: WindowAction,
     },
+    /// What a window of the program that sends this shows is the work of another process: the shell in the tab that is in front in
+    /// Terminal. For [`Topic::Seen`]. Without `pid`, it is the program itself again.
+    Runs {
+        window: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pid: Option<u32>,
+    },
     /// Opens the menu of a window at the pointer: Restore, Move, Size, Minimize, Maximize and Close. For the taskbar, whose
     /// buttons have the same menu as the titles.
     WindowMenu { id: u64 },
@@ -67,6 +76,17 @@ pub enum ToCompositor {
     KeepDisplays { request: u64 },
     /// Goes back to the layout before the trial at once.
     DropDisplays { request: u64 },
+    /// What shows on the displays that are plugged in now, at once. It stays like that whenever exactly these are plugged in,
+    /// until somebody chooses something else. A layout on trial goes back first. Nothing answers. What comes of it arrives as
+    /// [`ToProgram::Displays`], and whoever asks writes it to the profile.
+    ///
+    /// With `seconds` it is on trial, as with [`ToCompositor::TryDisplays`]: for whatever makes a display dark. Then the taskbar
+    /// asks whether it stays, whoever has sent this, and writes it to the profile after a yes.
+    Project {
+        show: Projection,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        seconds: Option<u32>,
+    },
     /// The frame around a window. That of a preview has another color.
     Frame {
         /// A window of the program that sends this.
@@ -87,6 +107,14 @@ pub enum ToCompositor {
         request: u64,
         #[serde(deserialize_with = "displays")]
         displays: Vec<Display>,
+        /// What shows on several displays, by [`Projection::of`] them. `None` from a session manager that knows nothing of it, and
+        /// then what is known stays.
+        #[serde(
+            default,
+            deserialize_with = "projections",
+            skip_serializing_if = "Option::is_none"
+        )]
+        projection: Option<BTreeMap<String, Projection>>,
     },
     /// Asks for an `XDG_ACTIVATION_TOKEN` for an app that is about to start. Answered with [`Token`]. Only from the session
     /// manager.
@@ -103,14 +131,64 @@ pub enum ToCompositor {
         warmth: Option<u32>,
     },
     /// Other keyboard layouts from now on, written as in the options `--keyboard` and `--keyboard-variant`: `us,de` and
-    /// `intl,`. If one of them doesn't exist, all stays as it was. Only from the session manager.
-    SetKeyboard { layouts: String, variants: String },
+    /// `intl,`. If one of them doesn't exist, all stays as it was. The layout in use stays in use if it is still among them and
+    /// the first one is the same as before.
+    /// Only from the session manager.
+    SetKeyboard {
+        layouts: String,
+        variants: String,
+        /// How the keys behave. Num Lock is only touched if this says something else about it than before.
+        #[serde(
+            default,
+            deserialize_with = "keys",
+            skip_serializing_if = "Option::is_none"
+        )]
+        keys: Option<Keyboard>,
+    },
     /// Turns the touchpad on or off, or the other way round without `on`. The answer is a [`ToProgram::Touchpad`], if there is
     /// a touchpad. Only from the session manager.
     Touchpad {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         on: Option<bool>,
     },
+    /// How mice, touchpads and TrackPoints behave from now on, also those that are plugged in later. Only from the session manager,
+    /// which knows the profile.
+    SetPointing(Pointing),
+    /// What happens when nobody has touched the computer for so many seconds. Without a number: never. Each counts from the last
+    /// touch, and what is due by now happens at once. Only from the session manager, which knows the profile and whether the
+    /// computer is plugged in.
+    Away {
+        /// [`LockState::Picture`]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        picture: Option<u32>,
+        /// The session locks, as with [`ToCompositor::Lock`].
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        password: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        displays_off: Option<u32>,
+        /// [`ToProgram::Sleep`]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sleep: Option<u32>,
+        /// The session is locked whenever the computer has slept, even if nobody has locked it before.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        after_sleep: bool,
+    },
+    /// What keeps the computer awake besides the windows that the compositor knows of. `displays`: nothing happens at all, as
+    /// during a video. It doesn't count once the session is covered. `sleep`: all but sleeping happens, as with music. Only
+    /// from the session manager.
+    KeepAwake {
+        #[serde(default)]
+        displays: bool,
+        #[serde(default)]
+        sleep: bool,
+    },
+    /// Shows the picture of the lock screen at once, as if nobody had been there for long enough: [`LockState::Picture`]. The
+    /// first touch takes it away, and nobody needs a password for that. Only from the session manager.
+    Preview { request: u64 },
+    /// The lock screen wants its picture over the dialog again, because somebody has pressed Esc. Or it has none, and the dialog shows
+    /// although nobody is there. The answer is a [`ToProgram::Away`], if anything is different. Only from the lock screen that has
+    /// locked the session.
+    LockPicture { shows: bool },
     /// Every display keeps the picture that it has now, until whoever comes next has one of its own. The session is about to end,
     /// and nobody has to see how its parts go one by one. Only from the session manager.
     Stay,
@@ -130,16 +208,19 @@ impl ToCompositor {
             | ToCompositor::Commands { request, .. }
             | ToCompositor::SetDisplays { request, .. }
             | ToCompositor::Token { request, .. }
-            | ToCompositor::Lock { request } => Some(*request),
+            | ToCompositor::Lock { request }
+            | ToCompositor::Preview { request } => Some(*request),
             ToCompositor::Hello { .. }
             | ToCompositor::Tree { .. }
             | ToCompositor::Done(_)
             | ToCompositor::Watch { .. }
             | ToCompositor::Window { .. }
             | ToCompositor::OwnWindow { .. }
+            | ToCompositor::Runs { .. }
             | ToCompositor::AskForAnswer { .. }
             | ToCompositor::WindowMenu { .. }
             | ToCompositor::ToggleDesktop
+            | ToCompositor::Project { .. }
             | ToCompositor::SetLayout { .. }
             | ToCompositor::RunCommand { .. }
             | ToCompositor::Frame { .. }
@@ -148,6 +229,10 @@ impl ToCompositor {
             | ToCompositor::NightLight { .. }
             | ToCompositor::SetKeyboard { .. }
             | ToCompositor::Touchpad { .. }
+            | ToCompositor::SetPointing(_)
+            | ToCompositor::Away { .. }
+            | ToCompositor::KeepAwake { .. }
+            | ToCompositor::LockPicture { .. }
             | ToCompositor::Stay
             | ToCompositor::Unknown => None,
         }
@@ -162,10 +247,14 @@ impl ToCompositor {
                 | ToCompositor::SetDisplays { .. }
                 | ToCompositor::Token { .. }
                 | ToCompositor::Lock { .. }
+                | ToCompositor::Preview { .. }
                 | ToCompositor::LockScreen { .. }
                 | ToCompositor::NightLight { .. }
                 | ToCompositor::SetKeyboard { .. }
                 | ToCompositor::Touchpad { .. }
+                | ToCompositor::SetPointing(_)
+                | ToCompositor::Away { .. }
+                | ToCompositor::KeepAwake { .. }
                 | ToCompositor::Stay
         )
     }
@@ -246,6 +335,11 @@ pub enum ToProgram {
     WindowClosed {
         id: u64,
     },
+    /// To those who watch [`Topic::Seen`]: how much somebody sees of every window. On `watch`, and all of it on every change. While
+    /// a window is being dragged, nothing comes.
+    Seen {
+        list: Vec<Seen>,
+    },
     /// Somebody wants to close a window whose app doesn't answer. To those who watch [`Topic::Windows`], so that one of them can
     /// ask whether to end the app.
     WantsEnd {
@@ -261,9 +355,44 @@ pub enum ToProgram {
     Touchpad {
         on: bool,
     },
+    /// What a click does. On `watch`, and on every change.
+    Clicks(Clicks),
     /// What the compositor shows. On `watch`, on every change, and as the answer to `lock`.
     Lock {
         state: LockState,
+    },
+    /// What nobody has seen yet, because nobody is there. On `watch`, and on every change. A change of the state comes before
+    /// it, as [`ToProgram::Lock`].
+    Away {
+        /// The lock screen shows its picture, whether a password is needed yet or not.
+        picture: bool,
+        /// All displays are switched off.
+        displays_off: bool,
+        /// The picture would show by now, but the lock screen has none, see [`ToCompositor::LockPicture`]. Nobody has used its dialog
+        /// for a while, so whoever has typed half a password there is gone.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        unused: bool,
+    },
+    /// Nobody has touched the computer for as long as [`ToCompositor::Away`] says, so it may sleep. Only to the session manager.
+    Sleep,
+    /// The keyboard layouts by name, such as `German`, and the one in use, counted from 0. On `watch`, and on every change.
+    Keyboard {
+        layouts: Vec<String>,
+        current: u32,
+    },
+    /// The lid of a laptop. On `watch`, also if there is none, and on every change.
+    Lid {
+        closed: bool,
+        /// It is closed, and no other display is plugged in. So nobody sees anything.
+        alone: bool,
+    },
+    /// Whether a window that somebody can see covers a whole display, such as a film. On `watch`, and on every change.
+    FullScreen {
+        on: bool,
+    },
+    /// The lock screen with this process hangs, and nobody can get in. Only to the session manager, which starts another one.
+    LockScreenStuck {
+        pid: u32,
     },
     /// The displays, and again when a trial begins and when it ends. Whoever shows the seconds counts them itself.
     Displays {
@@ -278,6 +407,17 @@ pub enum ToProgram {
         /// What is plugged in, whether it is on or not.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         screens: Vec<Screen>,
+        /// What shows on the displays that are plugged in. `None` with fewer than two.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        projection: Option<Projection>,
+        /// Those that show the same as the first one of `list`, by name. They aren't in `list`, because they are no part of the
+        /// desktop of their own.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        copies: Vec<String>,
+        /// What showed before, if somebody has chosen something else with [`ToCompositor::Project`] and it is on trial. `None` for
+        /// a layout on trial: whoever asked for that asks the person, too.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        was: Option<Projection>,
     },
     /// The session should end, for example because the outer window was closed. Same values as `Leave` on the bus. Only to the
     /// session manager.
@@ -309,15 +449,42 @@ impl ToProgram {
             | ToProgram::WindowChanged { .. }
             | ToProgram::WindowClosed { .. }
             | ToProgram::WantsEnd { .. }
+            | ToProgram::Seen { .. }
             | ToProgram::Super
+            | ToProgram::FullScreen { .. }
             | ToProgram::Shortcut { .. }
             | ToProgram::Touchpad { .. }
+            | ToProgram::Clicks(_)
             | ToProgram::Lock { .. }
+            | ToProgram::Away { .. }
+            | ToProgram::Sleep
+            | ToProgram::Keyboard { .. }
+            | ToProgram::Lid { .. }
+            | ToProgram::LockScreenStuck { .. }
             | ToProgram::Displays { .. }
             | ToProgram::Leave { .. }
             | ToProgram::Unknown => None,
         }
     }
+}
+
+/// How the keys behave. If a newer build says something about them that this one doesn't know, the layouts still count.
+fn keys<'de, D: Deserializer<'de>>(from: D) -> Result<Option<Keyboard>, D::Error> {
+    let keys = Option::<Value>::deserialize(from)?;
+    Ok(keys.and_then(|keys| serde_json::from_value(keys).ok()))
+}
+
+/// One that only a newer build knows doesn't cost the places of the displays.
+fn projections<'de, D: Deserializer<'de>>(
+    from: D,
+) -> Result<Option<BTreeMap<String, Projection>>, D::Error> {
+    let list = Option::<BTreeMap<String, Value>>::deserialize(from)?;
+    Ok(list.map(|list| {
+        let known = |value| serde_json::from_value(value).ok();
+        list.into_iter()
+            .filter_map(|(displays, show)| Some((displays, known(show)?)))
+            .collect()
+    }))
 }
 
 /// Reads displays and leaves out what only a newer build knows about them. The profile's own way to read a [`Display`] refuses
@@ -465,9 +632,52 @@ pub enum Topic {
     /// Only for the session manager. There is no present state.
     Shortcuts,
     Lock,
+    /// Whether somebody is there. For the lock screen.
+    Away,
     Displays,
+    /// Only for the session manager.
+    Lid,
+    /// How a double-click is counted, and whether one click opens files. For whoever shows windows.
+    Clicks,
+    /// Only for the session manager.
+    FullScreen,
+    /// The layouts of the keyboard. For the taskbar.
+    Keyboard,
+    /// Who shows something, and who has the keyboard. For the watcher, which lets them go first.
+    Seen,
     #[serde(other, skip_serializing)]
     Unknown,
+}
+
+/// How much somebody sees of a window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Sight {
+    /// It is the one that somebody works in.
+    Front,
+    /// A part of it at least.
+    Part,
+    /// Nothing: it is minimized, others cover all of it, the screen is locked, or the displays are off.
+    ///
+    /// Also what a newer compositor says and nobody knows here.
+    #[default]
+    #[serde(other)]
+    Hidden,
+}
+
+/// A window in [`ToProgram::Seen`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct Seen {
+    /// As in [`Window::app`].
+    pub app: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pid: Option<u32>,
+    #[serde(default)]
+    pub sight: Sight,
+    /// See [`ToCompositor::Runs`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runs: Option<u32>,
 }
 
 /// What to do to a window.
@@ -484,6 +694,8 @@ pub enum WindowAction {
     Maximize,
     /// Show a minimized window as it was before, or take a maximized one back to its place.
     Restore,
+    /// Move it to the next display, if there is more than one.
+    OtherDisplay,
     #[serde(other, skip_serializing)]
     Unknown,
 }
@@ -494,6 +706,13 @@ pub enum WindowAction {
 pub struct Shortcut {
     pub id: String,
     pub keys: String,
+    /// The compositor locks the session itself when these are pressed, before it does anything else. So no letter that follows
+    /// at once gets anywhere else.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub locks: bool,
+    /// It also counts behind the lock screen, which gets the power button otherwise and asks what to do.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub always: bool,
 }
 
 /// What the compositor shows.
@@ -502,6 +721,9 @@ pub struct Shortcut {
 pub enum LockState {
     /// Windows.
     Open,
+    /// The picture that comes when nobody is there. The first touch brings the windows back, **without a password**. Any other
+    /// covered state asks for one.
+    Picture,
     /// A plain color, while the lock screen is on its way.
     Covered,
     /// The lock screen.
@@ -530,6 +752,12 @@ pub struct Screen {
     pub title: String,
     /// Empty if nobody knows.
     pub modes: Vec<Mode>,
+    /// It is the panel of a laptop.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub built_in: bool,
+    /// The lid is closed, and there is another display. So nobody means this one.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub closed: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]

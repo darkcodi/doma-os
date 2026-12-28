@@ -263,8 +263,6 @@ fn about(row: &Row) -> String {
         Kind::Folder => "Folder in",
         Kind::File => "File in",
         Kind::Command => "Command in",
-        Kind::Offer if row.detail.is_empty() => return "App in Software".into(),
-        Kind::Offer => return "App in Software, not installed".into(),
     };
     if row.detail.is_empty() {
         return "Open window".into();
@@ -459,7 +457,6 @@ fn value(kind: Kind) -> &'static str {
         Kind::Folder => "folder",
         Kind::File => "file",
         Kind::Command => "command",
-        Kind::Offer => "offer",
     }
 }
 

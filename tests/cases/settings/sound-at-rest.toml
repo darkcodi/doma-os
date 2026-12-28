@@ -1,0 +1,29 @@
+# docs/PERFORMANCE.md: at rest, nothing wakes up. Volume Control hears from the sound server what plays, and draws only when
+# that is different. The microphone of a virtual screen always hears the same.
+schema = 1
+title = "Volume Control at rest draws nothing"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["settings", "doma:settings/volume"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { id = "settings.volume.level" }
+until = { value = "62%" }
+timeout-ms = 20000
+
+# Where the window is and what it shows is written down a few seconds after it opened. That is not rest yet.
+[[step]]
+do = "settle"
+quiet-ms = 10000
+timeout-ms = 30000
+
+[[expect]]
+do = "stats"
+for-ms = 30000
+program = "settings"
+frames = 0
+wakeups = 0

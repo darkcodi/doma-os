@@ -5,18 +5,18 @@ fixture = "studio"
 
 [[step]]
 do = "run"
-command = ["settings", "doma:settings/services"]
+command = ["settings", "doma:settings/keyboard/num-lock"]
 wait-ready = true
 
 [[step]]
 do = "wait"
-target = { id = "settings.service.printing" }
-until = { checked = false, disabled = false }
+target = { id = "settings.keyboard.num-lock" }
+until = { disabled = false }
 timeout-ms = 20000
 
 [[step]]
 do = "click"
-target = { id = "settings.service.printing" }
+target = { id = "settings.keyboard.num-lock" }
 
 [[step]]
 do = "wait"

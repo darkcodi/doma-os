@@ -1,0 +1,40 @@
+# docs/DESIGN.md, "Windows": a menu is above all windows.
+schema = 1
+title = "The menu of an icon on the desktop opens above the window beside it"
+fixture = "studio"
+
+[[step]]
+do = "wait"
+target = { window = "desktop", id = "desktop.item.Doma" }
+timeout-ms = 20000
+
+[[step]]
+do = "run"
+command = ["explorer", "~/Documents"]
+wait-ready = true
+
+# Its left edge goes over the middle of the icons.
+[[step]]
+do = "drag"
+from = { id = "window.explorer.title" }
+to = { at = [410, 30] }
+
+[[step]]
+do = "click"
+target = { at = [20, 30] }
+button = "right"
+
+# The right half of its last line, which is over the window. By its ID, the few pixels beside the window would do.
+[[step]]
+do = "wait"
+target = { window = "desktop", id = "explorer.properties" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { at = [110, 71] }
+
+[[expect]]
+do = "wait"
+target = { id = "about.tab.hardware" }
+timeout-ms = 20000

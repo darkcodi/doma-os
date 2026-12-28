@@ -154,6 +154,7 @@ impl Drawing<'_> {
             .selection(self.selection)
             .many()
             .typing()
+            .files()
             .carries()
             .accepts(&[FILES]);
         let icons = if view == IconView::Large {
@@ -172,7 +173,7 @@ impl Drawing<'_> {
             let cell = match view {
                 IconView::Thumbnails => self.framed(entry, &row, cx),
                 IconView::Large => self.cell(entry, &row, cx),
-                IconView::Small | IconView::List => self.named(entry, &row, cx),
+                IconView::Small | IconView::List | IconView::Tiles => self.named(entry, &row, cx),
             };
             item(cell, &row)
         })
@@ -235,6 +236,7 @@ impl Drawing<'_> {
             .selection(self.selection)
             .many()
             .typing()
+            .files()
             .carries()
             .accepts(&[FILES])
             .show(cx, |at| {
@@ -344,7 +346,7 @@ pub fn about(files: &Explorer, folder: &Folder, small: &Thumbnails, cx: &ViewCx)
     let heading = |words: String| paragraph(words).text(Type::Strong).role(Role::None);
     match chosen.as_slice() {
         [] if matches!(folder.reading, Reading::Failed(_)) => return lines,
-        [] if folder.count() == 0 => {}
+        [] if folder.count() == 0 || files.about_system(&folder.path).is_some() => {}
         [] => {
             lines.push(paragraph("Select an item to see more about it."));
             lines.push(gap(16.0));
@@ -383,6 +385,13 @@ pub fn about(files: &Explorer, folder: &Folder, small: &Thumbnails, cx: &ViewCx)
         let picture = image(picture, Fit::Whole).size(width, height).rigid();
         lines.push(picture.id("explorer.preview").name("Preview"));
         lines.push(gap(16.0));
+    }
+    if chosen.is_empty()
+        && let Some(words) = files.about_system(&folder.path)
+    {
+        lines.extend(words.map(|words| paragraph(words).margins(0.0, 0.0, 8.0, 0.0)));
+        lines.push(link("explorer.to.~", "Go to Home"));
+        return lines;
     }
     let kept = files.persistence(folder);
     let words = paragraph(kept.words)

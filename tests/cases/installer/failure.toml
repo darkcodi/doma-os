@@ -18,6 +18,16 @@ timeout-ms = 20000
 do = "click"
 target = { id = "installer.next" }
 
+# The page with the keyboard. The layout of the drive is fine.
+[[step]]
+do = "wait"
+target = { id = "installer.keyboard.list" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "installer.next" }
+
 [[step]]
 do = "wait"
 target = { id = "installer.next" }

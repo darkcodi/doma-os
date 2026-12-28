@@ -63,6 +63,7 @@ pub struct State {
     pub decor: Box<dyn Decor>,
     pub seat: Seat,
     pub cursor: Cursor,
+    pub rings: crate::rings::Rings,
     pub protocols: Protocols,
     pub popups: PopupManager,
 
@@ -114,12 +115,15 @@ impl State {
         let clock = displays::clock();
         let [red, green, blue] = options.backdrop;
         let seat = Seat::new(&display_handle, &options.keyboard)?;
+        let mut windows = Windows::default();
+        windows.wm.set_covered(options.locked);
         Ok(State {
             thirdparty: thirdparty::ThirdParty::new(&display_handle, &loop_handle, seat.handle()),
             answers: Default::default(),
             seat,
             protocols: Protocols::new(&display_handle, &clock),
             cursor: Cursor::new(options.cursor.clone()),
+            rings: Default::default(),
             display_handle,
             loop_handle,
             loop_signal,
@@ -128,7 +132,7 @@ impl State {
             backend: None,
             displays: Displays::default(),
             trials: Trials::default(),
-            windows: Windows::default(),
+            windows,
             decor: Box::new(Bare),
             popups: PopupManager::default(),
             // From the very first frame.
@@ -269,6 +273,7 @@ impl State {
         if !std::mem::take(&mut self.layout_changed) {
             return;
         }
+        self.sights_may_differ();
         if self
             .focused_layer
             .as_ref()

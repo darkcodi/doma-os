@@ -21,7 +21,6 @@ mod git;
 mod limits;
 mod lock;
 mod settings;
-pub mod share;
 mod store;
 mod web;
 
@@ -52,9 +51,6 @@ pub enum Source {
         path: PathBuf,
         entry: Option<String>,
     },
-    Bundle {
-        path: PathBuf,
-    },
     /// A branch is pinned to a commit when it is resolved.
     Repository {
         /// HTTPS, SSH, or the path of a repository on this computer.
@@ -64,8 +60,8 @@ pub enum Source {
         /// The folder it is in counts as the profile, just as if that folder had been opened by itself.
         entry: Option<String>,
     },
-    /// HTTPS to a bundle, a repository or an entry file. Pinned to a hash of its content, which can be part of the
-    /// address: `https://example.org/amber.doma#sha256-…` is refused if it has become something else.
+    /// HTTPS to a repository or an entry file. Pinned to a hash of its content, which can be part of the
+    /// address: `https://example.org/amber.toml#sha256-…` is refused if it has become something else.
     Link {
         url: String,
     },
@@ -75,9 +71,7 @@ pub enum Source {
 impl std::fmt::Display for Source {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Source::File { path } | Source::Folder { path, .. } | Source::Bundle { path } => {
-                path.display().fmt(f)
-            }
+            Source::File { path } | Source::Folder { path, .. } => path.display().fmt(f),
             Source::Repository { url, .. } | Source::Link { url } => f.write_str(url),
         }
     }
@@ -461,8 +455,7 @@ impl Snapshot {
     /// A hash of everything the ID covers, except for the entry point and what belongs to a person and not to the
     /// desktop: the account, keyboard and time zone, and the lists of kept folders and included files.
     ///
-    /// **Use on This Machine** keeps those of the owner, so the ID changes. This doesn't: if it is the same for the
-    /// preview and for what gets activated, it is the same desktop.
+    /// If it is the same for what was reviewed and for what gets activated, it is the same desktop.
     pub fn desktop_key(&self) -> Result<String, Error> {
         let manifest = self.manifest()?;
         let mut files = manifest.files;
@@ -502,7 +495,7 @@ impl Snapshot {
 
     /// The source, pinned to what this snapshot was made from. Resolving it gives the same again, or an error if that
     /// isn't there any more. A repository is pinned to its commit, also if a link led to it. Any other link is pinned to
-    /// the hash of its content. Files, folders and bundles of this computer are what they are now.
+    /// the hash of its content. Files and folders of this computer are what they are now.
     pub fn pinned_source(&self) -> Source {
         self.pinned.clone().unwrap_or_else(|| self.source.clone())
     }

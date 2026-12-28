@@ -21,6 +21,27 @@ pub struct Setup {
     #[serde(default)]
     pub night_light: NightLight,
     #[serde(default)]
+    pub away: Away,
+    #[serde(default)]
+    pub away_on_battery: AwayOnBattery,
+    #[serde(default)]
+    pub screen_saver: ScreenSaver,
+    #[serde(default)]
+    pub sounds: crate::Sounds,
+    #[serde(default)]
+    pub power: Power,
+    #[serde(default)]
+    pub power_on_battery: PowerOnBattery,
+
+    #[serde(default)]
+    pub mouse: crate::Mouse,
+    #[serde(default)]
+    pub touchpad: crate::Touchpad,
+    #[serde(default)]
+    pub trackpoint: crate::TrackPoint,
+    #[serde(default)]
+    pub keyboard: crate::Keyboard,
+    #[serde(default)]
     pub software: Software,
     /// Where an app is in the Start menu, by the ID of its desktop file: `Work/Drawing`, or empty for no folder. Doma sorts
     /// the others.
@@ -32,6 +53,12 @@ pub struct Setup {
     /// Switches that the Doma build offers, such as `printing`.
     #[serde(default)]
     pub services: BTreeMap<String, bool>,
+    /// How a service of systemd starts, if it isn't as it comes: `docker` and `never`.
+    #[serde(default)]
+    pub service_start: BTreeMap<String, String>,
+    /// Not a switch, so it can't be among those.
+    #[serde(default)]
+    pub printing: Printing,
     #[serde(default)]
     pub system: System,
     #[serde(default)]
@@ -63,6 +90,75 @@ pub struct Account {
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub full_name: Option<String>,
+    /// Stands beside the name at the sign-in and on the lock screen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picture: Option<Portrait>,
+}
+
+/// The pictures that Doma has for somebody. Their drawings are in `crates/look/assets/glyphs`, as `person-<name>.svg`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Portrait {
+    SailingBoat,
+    Cat,
+    Mountain,
+    Duck,
+    Tree,
+    Mug,
+    Flower,
+    Rocket,
+    Fish,
+    Guitar,
+    Lighthouse,
+    Balloon,
+}
+
+impl Portrait {
+    /// In rows of four, as in the window where one is chosen.
+    pub const ALL: [Portrait; 12] = [
+        Portrait::SailingBoat,
+        Portrait::Cat,
+        Portrait::Mountain,
+        Portrait::Duck,
+        Portrait::Tree,
+        Portrait::Mug,
+        Portrait::Flower,
+        Portrait::Rocket,
+        Portrait::Fish,
+        Portrait::Guitar,
+        Portrait::Lighthouse,
+        Portrait::Balloon,
+    ];
+
+    /// As it is written in the profile.
+    pub fn name(self) -> &'static str {
+        match self {
+            Portrait::SailingBoat => "sailing-boat",
+            Portrait::Cat => "cat",
+            Portrait::Mountain => "mountain",
+            Portrait::Duck => "duck",
+            Portrait::Tree => "tree",
+            Portrait::Mug => "mug",
+            Portrait::Flower => "flower",
+            Portrait::Rocket => "rocket",
+            Portrait::Fish => "fish",
+            Portrait::Guitar => "guitar",
+            Portrait::Lighthouse => "lighthouse",
+            Portrait::Balloon => "balloon",
+        }
+    }
+
+    /// `None` for one that only a newer Doma has.
+    pub fn named(name: &str) -> Option<Portrait> {
+        Portrait::ALL.into_iter().find(|one| one.name() == name)
+    }
+
+    /// For people: `Sailing boat`.
+    pub fn title(self) -> String {
+        let words = self.name().replace('-', " ");
+        let (first, rest) = words.split_at(1);
+        first.to_uppercase() + rest
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -131,6 +227,317 @@ impl Default for NightLight {
     }
 }
 
+/// What happens when nobody has touched the computer for this long. Each time counts from the last touch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields, default)]
+pub struct Away {
+    /// A picture covers the displays. The first touch takes it away.
+    pub picture: Minutes,
+    /// From now on, nobody gets in without the password.
+    pub password: Minutes,
+    pub displays_off: Minutes,
+    pub sleep: Minutes,
+}
+
+impl Default for Away {
+    fn default() -> Self {
+        Away {
+            picture: Minutes::After(5),
+            password: Minutes::After(10),
+            displays_off: Minutes::After(15),
+            sleep: Minutes::Never,
+        }
+    }
+}
+
+/// The same as [`Away`], while the computer isn't plugged in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields, default)]
+pub struct AwayOnBattery {
+    pub picture: Minutes,
+    pub password: Minutes,
+    pub displays_off: Minutes,
+    pub sleep: Minutes,
+}
+
+impl Default for AwayOnBattery {
+    fn default() -> Self {
+        AwayOnBattery {
+            picture: Minutes::After(5),
+            password: Minutes::After(10),
+            displays_off: Minutes::After(10),
+            sleep: Minutes::After(20),
+        }
+    }
+}
+
+/// `15`, or `"never"`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(into = "serde_json::Value", try_from = "serde_json::Value")]
+pub enum Minutes {
+    After(u32),
+    Never,
+}
+
+impl From<Minutes> for serde_json::Value {
+    fn from(minutes: Minutes) -> Self {
+        match minutes {
+            Minutes::After(minutes) => minutes.into(),
+            Minutes::Never => "never".into(),
+        }
+    }
+}
+
+impl TryFrom<serde_json::Value> for Minutes {
+    type Error = String;
+
+    fn try_from(value: serde_json::Value) -> Result<Self, String> {
+        let number = value.as_u64().filter(|minutes| *minutes > 0);
+        match number.and_then(|minutes| minutes.try_into().ok()) {
+            Some(minutes) => Ok(Minutes::After(minutes)),
+            None if value == "never" => Ok(Minutes::Never),
+            None => Err(format!(
+                "{value} is neither a number of minutes nor \"never\""
+            )),
+        }
+    }
+}
+
+/// `10`, or `"never"`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(into = "serde_json::Value", try_from = "serde_json::Value")]
+pub enum Percent {
+    At(u8),
+    Never,
+}
+
+impl From<Percent> for serde_json::Value {
+    fn from(percent: Percent) -> Self {
+        match percent {
+            Percent::At(percent) => percent.into(),
+            Percent::Never => "never".into(),
+        }
+    }
+}
+
+impl TryFrom<serde_json::Value> for Percent {
+    type Error = String;
+
+    fn try_from(value: serde_json::Value) -> Result<Self, String> {
+        let number = value.as_u64().filter(|percent| (1..=100).contains(percent));
+        match number.and_then(|percent| percent.try_into().ok()) {
+            Some(percent) => Ok(Percent::At(percent)),
+            None if value == "never" => Ok(Percent::Never),
+            None => Err(format!("{value} is neither a percentage nor \"never\"")),
+        }
+    }
+}
+
+/// What covers the displays when nobody is there. When it comes is in [`Away`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields, default)]
+pub struct ScreenSaver {
+    pub shows: Scene,
+    /// A picture, or a folder with pictures, that starts with `~/`. Only for [`Scene::Photos`]. If it is missing, gone or has
+    /// no pictures in it, the displays are plain blue.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub photos: Option<String>,
+    /// After how many seconds another photo comes.
+    pub next_photo: u32,
+    /// Also the photos in the folders inside of that folder.
+    pub folders_below: bool,
+    pub random: bool,
+}
+
+impl Default for ScreenSaver {
+    fn default() -> Self {
+        ScreenSaver {
+            shows: Scene::default(),
+            photos: None,
+            // Together with the clock, so that nothing wakes up more often than it does anyway.
+            next_photo: 60,
+            folders_below: true,
+            random: false,
+        }
+    }
+}
+
+/// What the screen saver shows. [`Scene::title`] is its name for people.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Scene {
+    /// A street at night, with lights in the windows.
+    #[default]
+    DomaStreet,
+    Village,
+    Lighthouse,
+    /// The blue of the desktop, and what time it is.
+    Blue,
+    Photos,
+    /// Nothing comes when nobody is there. The dialog for the password then stands on plain blue.
+    None,
+}
+
+impl Scene {
+    /// In the order of the list in Display Properties.
+    pub const ALL: [Scene; 6] = [
+        Scene::None,
+        Scene::DomaStreet,
+        Scene::Village,
+        Scene::Lighthouse,
+        Scene::Photos,
+        Scene::Blue,
+    ];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Scene::DomaStreet => "Doma at night",
+            Scene::Village => "Village",
+            Scene::Lighthouse => "Lighthouse",
+            Scene::Blue => "Plain blue",
+            Scene::Photos => "My photos",
+            Scene::None => "None",
+        }
+    }
+}
+
+/// What the buttons do, what happens when the battery runs out, and how fast the computer is while it is plugged in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields, default)]
+pub struct Power {
+    /// Never [`PowerAction::Ask`]: nobody sees a question behind a closed lid.
+    pub lid: PowerAction,
+    pub mode: PowerMode,
+    pub power_button: PowerAction,
+    pub moon_key: PowerAction,
+    /// A balloon says that the battery is low.
+    pub low_battery: Percent,
+    /// [`PowerAction::Nothing`], [`PowerAction::Sleep`] or [`PowerAction::ShutDown`], as in `when_nearly_empty`.
+    pub when_low: PowerAction,
+    /// A question in front of everything, and a minute later `when_nearly_empty`.
+    pub nearly_empty: Percent,
+    pub when_nearly_empty: PowerAction,
+    pub stop_charging_at_80: bool,
+}
+
+impl Default for Power {
+    fn default() -> Self {
+        Power {
+            lid: PowerAction::Sleep,
+            mode: PowerMode::Balanced,
+            power_button: PowerAction::Ask,
+            moon_key: PowerAction::Sleep,
+            low_battery: Percent::At(10),
+            when_low: PowerAction::Nothing,
+            nearly_empty: Percent::At(5),
+            when_nearly_empty: PowerAction::Sleep,
+            // Whoever leaves the house with it would miss a fifth, and wouldn't know why.
+            stop_charging_at_80: false,
+        }
+    }
+}
+
+/// What is different from [`Power`] while the computer isn't plugged in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields, default)]
+pub struct PowerOnBattery {
+    pub lid: PowerAction,
+    pub mode: PowerMode,
+    /// The display is a little darker than somebody has set it.
+    pub darker: bool,
+}
+
+impl Default for PowerOnBattery {
+    fn default() -> Self {
+        PowerOnBattery {
+            lid: PowerAction::Sleep,
+            mode: PowerMode::PowerSaver,
+            darker: true,
+        }
+    }
+}
+
+/// What a button, the lid or an empty battery leads to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PowerAction {
+    /// A box with everything to choose from.
+    Ask,
+    Sleep,
+    /// Asks for the password from now on, also if it is turned off otherwise.
+    Lock,
+    ShutDown,
+    Nothing,
+}
+
+impl PowerAction {
+    /// For the power button and the key with the moon.
+    pub const OF_BUTTONS: [PowerAction; 5] = [
+        PowerAction::Ask,
+        PowerAction::Sleep,
+        PowerAction::Lock,
+        PowerAction::ShutDown,
+        PowerAction::Nothing,
+    ];
+    pub const OF_LID: [PowerAction; 4] = [
+        PowerAction::Sleep,
+        PowerAction::Lock,
+        PowerAction::ShutDown,
+        PowerAction::Nothing,
+    ];
+    pub const OF_BATTERY: [PowerAction; 3] = [
+        PowerAction::Nothing,
+        PowerAction::Sleep,
+        PowerAction::ShutDown,
+    ];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            PowerAction::Ask => "Ask me what to do",
+            PowerAction::Sleep => "Sleep",
+            PowerAction::Lock => "Lock",
+            PowerAction::ShutDown => "Shut down",
+            PowerAction::Nothing => "Do nothing",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PowerMode {
+    /// Big jobs take longer.
+    PowerSaver,
+    /// Fast when there is something to do.
+    Balanced,
+    /// Not every computer has it.
+    Performance,
+}
+
+impl PowerMode {
+    pub const ALL: [PowerMode; 3] = [
+        PowerMode::PowerSaver,
+        PowerMode::Balanced,
+        PowerMode::Performance,
+    ];
+
+    /// As in a profile, in the IDs of controls and on the bus.
+    pub fn name(self) -> &'static str {
+        match self {
+            PowerMode::PowerSaver => "power-saver",
+            PowerMode::Balanced => "balanced",
+            PowerMode::Performance => "performance",
+        }
+    }
+
+    pub fn title(self) -> &'static str {
+        match self {
+            PowerMode::PowerSaver => "Power saver",
+            PowerMode::Balanced => "Balanced",
+            PowerMode::Performance => "Performance",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", deny_unknown_fields)]
 pub struct Software {
@@ -144,6 +551,9 @@ pub struct Software {
 pub struct System {
     pub kernel: Kernel,
     pub language: String,
+    /// How numbers, times and dates look: another locale, or that of `language`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub formats: Option<String>,
     pub keyboard: String,
     pub time_zone: String,
     /// Whether the time comes from the internet.
@@ -155,6 +565,7 @@ impl Default for System {
         System {
             kernel: Kernel::Default,
             language: "en_US.UTF-8".into(),
+            formats: None,
             keyboard: "us".into(),
             time_zone: "UTC".into(),
             automatic_time: true,
@@ -168,6 +579,14 @@ pub enum Kernel {
     #[default]
     Default,
     Latest,
+}
+
+/// Printers themselves aren't in the profile: they belong to a place, and CUPS remembers them.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields, default)]
+pub struct Printing {
+    /// Drivers for printers that need one, by the names of their packages.
+    pub drivers: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -257,10 +676,10 @@ impl Default for Storage {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case", deny_unknown_fields, default)]
+// Not `deny_unknown_fields`: a system of version 0.2 has written down a public repository, too.
+#[serde(rename_all = "kebab-case", default)]
 pub struct Git {
     pub private: Option<String>,
-    pub public: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -294,6 +713,9 @@ pub struct Hardware {
     pub disks: Vec<Disk>,
     #[serde(rename = "display")]
     pub displays: Vec<Display>,
+    /// What shows on several displays that are plugged in together, by [`Projection::of`].
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub projection: BTreeMap<String, Projection>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -332,4 +754,57 @@ fn yes() -> bool {
 }
 fn one() -> f64 {
     1.0
+}
+
+/// What shows on several displays that are plugged in together, chosen with `Super+P`. The first display is a laptop's own, and
+/// otherwise the one with the taskbar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Projection {
+    /// All others are off.
+    OnlyFirst,
+    /// All show what the first one shows.
+    Duplicate,
+    /// Each one is another part of the desktop.
+    Extend,
+    /// All but the first. With two displays, that is the second one.
+    OnlySecond,
+}
+
+impl Projection {
+    /// In the order in which `Super+P` goes through them.
+    pub const ALL: [Projection; 4] = [
+        Projection::OnlyFirst,
+        Projection::Duplicate,
+        Projection::Extend,
+        Projection::OnlySecond,
+    ];
+
+    /// As in the profile.
+    pub fn name(self) -> &'static str {
+        match self {
+            Projection::OnlyFirst => "only-first",
+            Projection::Duplicate => "duplicate",
+            Projection::Extend => "extend",
+            Projection::OnlySecond => "only-second",
+        }
+    }
+
+    /// The one after this. After the last one comes the first.
+    pub fn next(self) -> Projection {
+        let at = Self::ALL.iter().position(|one| *one == self).unwrap_or(0);
+        Self::ALL[(at + 1) % Self::ALL.len()]
+    }
+
+    /// The name of displays that are plugged in together, whatever order they are in: `Example 27 1 + eDP-1`.
+    pub fn of<'a>(displays: impl IntoIterator<Item = &'a str>) -> String {
+        const BETWEEN: &str = " + ";
+        // Somebody may have written it in another order, or with a name that has the sign in it.
+        let mut names: Vec<&str> = displays
+            .into_iter()
+            .flat_map(|name| name.split(BETWEEN))
+            .collect();
+        names.sort_unstable();
+        names.join(BETWEEN)
+    }
 }

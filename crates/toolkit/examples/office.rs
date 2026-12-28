@@ -260,7 +260,7 @@ impl Office {
                     ask(
                         "include",
                         "Include in repository",
-                        "Your commits have it, your other computers get it, and it is always kept.",
+                        "Your commits have it, and it is always kept.",
                     ),
                     ask(
                         "encrypt",

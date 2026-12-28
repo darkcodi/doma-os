@@ -1,0 +1,34 @@
+# docs/DESIGN.md, "Services": printing is a switch of the profile, so its row is there while it is off. How it starts brings it, with a build.
+schema = 1
+title = "Printing is turned on in Services"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["services", "doma:services/properties/cups"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { id = "service.starts.when-needed" }
+until = { checked = false, disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "service.starts.when-needed" }
+
+[[step]]
+do = "click"
+target = { id = "service.apply" }
+
+[[step]]
+do = "wait"
+target = { id = "service.pending" }
+timeout-ms = 20000
+
+[[expect]]
+do = "profile"
+key = "services.printing"
+is = true
+timeout-ms = 10000

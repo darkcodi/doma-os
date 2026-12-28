@@ -69,14 +69,17 @@ In this sketch, `(t)` stands for the small clock on the icon of a temporary item
 
 ## Windows
 
-**Every window stands alone.** It has a title bar with its icon, its title and three buttons: minimize, maximize and close. Every edge and corner resizes it. A new window opens a little lower and further right than the last one. There are no groups of windows and no second desktop to lose one on. Tiling can come later.
+**Every window stands alone.** It has a title bar with its icon, its title and three buttons: minimize, maximize and close. Every edge and corner resizes it. A new window opens a little lower and further right than the last one. There are no groups of windows and no second desktop to lose one on. Two of them can share the screen, half and half.
 
 - **Double-click the title** to maximize the window, and again to restore it. A double-click on its icon closes it.
 - **Drag a maximized window by its title,** and it gets its size back below the pointer and comes along.
-- **Right-click the title,** or the button in the taskbar, for the window menu: **Restore**, **Move**, **Size**, **Minimize**, **Maximize** and **Close**.
+- **Drag a title to the left or right edge of the screen** until the pointer is at the edge, and a line shows half of the screen. Let go, and the window has that half. At the upper edge, the line goes around everything, and the window is maximized. The line looks like the one that a window was moved with in Windows 2000. Between two displays the pointer just goes across, and `Esc` puts the window back.
+- **A window on a half** is beside the taskbar and not under it, and keeps its frame. An app that needs more than that gets it, from the edge on. Drag an edge of the window, and it is a window like any other again. Drag its title, and it gets its size back below the pointer. **Restore** takes it back to where it was before, also after an update or when it opens the next time. If another window of the same app has that half already, a new one opens beside it.
+- **Right-click the title,** or the button in the taskbar, for the window menu: **Restore**, **Move**, **Size**, **Minimize**, **Maximize** and **Close**. With more than one display, it also has **Move to the other display**.
 - **A maximized window** fills everything above the taskbar and keeps its title bar. Only a full screen, such as a film, covers the taskbar too.
 - **A minimized window** is in the taskbar and nowhere else.
-- **A question or a property sheet** has only the button to close it, and stays in front of the window that it belongs to.
+- **A question or a property sheet** has only the button to close it, has no half of the screen, and stays in front of the window that it belongs to.
+- **A menu, a list or a tooltip** is above all windows and the taskbar, also if it belongs to the desktop or to a window further back. Only a question of Doma and an app that fills the screen stay above what opens behind them.
 
 | Keys | What they do |
 | --- | --- |
@@ -84,19 +87,32 @@ In this sketch, `(t)` stands for the small clock on the icon of a temporary item
 | `Alt+F4`, `Super+Q` | Close the window |
 | `Alt+Space` | Open the window menu |
 | `Alt` alone, `F10` | Open the first menu of the window, and go on with the arrow keys |
-| `Super+Up`, `Super+Down` | Maximize, and restore or minimize |
+| `Super+Up`, `Super+Down` | Maximize, and restore or minimize. In full screen, the first does nothing and the second minimizes |
+| `Super+Left`, `Super+Right` | Put the window onto the left or right half of the screen. The same key again takes it to the nearer half of the display on that side, and the other one back to where it was |
+| `Super+Shift` with an arrow | Move the window to [the display on that side](#windows-on-several-displays) |
 | `Super+D` | Show the desktop, and bring the windows back |
+| `Super+P` | Choose [what several displays show](#several-displays) |
 | `Super` | Open the Start menu |
 | `Super+E` | Open Explorer |
+| `Super+T` | Open a new window of Terminal |
 | `Super+Pause` | Open System Properties |
 | `Ctrl+Alt+Del` | Open [the box that helps](#ctrlaltdel) when nothing else does. Works also while an app has every other key |
 | `Ctrl+Shift+Esc` | Open [Task Manager](#task-manager). Works also while an app has every other key |
 | `Super+L` | Lock |
+| `Super+Space` | Go to the next [keyboard layout](#the-keyboard), if there is more than one. In every app, and on the lock screen |
 | `Print` | Take a picture of the screen, into Pictures. A click on the balloon that says so opens it in [Paint](#paint) |
 
 Your own shortcuts come first, and Control Panel can turn off any of these.
 
 Doma asks apps that draw their own title bar to hide it. An app that doesn't listen shows both.
+
+### Windows on several displays
+
+- **A window that is dragged stays with the pointer,** also between two displays with different scales and where their edges don't line up. The pointer goes over only where the other display begins. Let go behind the taskbar or in a corner where no display is, the title comes back into sight.
+- **It has the scale of the display that shows most of it.** On the other one, its content is a little blurred until it is all on one side. Its title and its menus are sharp on both.
+- **`Super+Shift` with an arrow** moves the window in front to the display on that side, to the same part of it and with the same part of its size. A maximized window and one in full screen fill the other display, one on a half gets the same half there, and a window that can't be resized keeps its size. Its dialogs come along. If nobody has touched it since, the way back leads exactly to where it was. Without a display on that side, nothing happens.
+- **A new window** opens where that app was last. Without such a place, it opens on the display with the active window, or on the one with the pointer if no window is active. A dialog opens over its window.
+- **What happens to windows when a display goes** is in [Architecture](ARCHITECTURE.md#displays-that-come-and-go).
 
 ### An app that doesn't answer
 
@@ -116,7 +132,7 @@ Keys do what their picture shows, on a laptop as on any other keyboard. They wor
 | --- | --- |
 | Loudspeaker, crossed-out microphone, sun | Volume, microphone, brightness |
 | Play, stop, back, forward | For the app that is playing, or the one that did last |
-| Projector | Opens the page Displays of Control Panel |
+| Projector | Opens the list with [what several displays show](#several-displays) |
 | Antenna or airplane | Turns the radios off and on. The kernel does that by itself, also before anybody has signed in, and Doma shows what has become of it |
 | Gear | Opens Control Panel |
 | Magnifier | Opens [Search](#search), or closes it |
@@ -126,7 +142,7 @@ Keys do what their picture shows, on a laptop as on any other keyboard. They wor
 | Globe, envelope, note, calendar, calculator | Opens the app for it. If there is none, nothing happens |
 | Padlock, camera or scissors | Locks, or takes a picture of the screen |
 | Lit keyboard | The light of the keyboard. Where it has only one key, that goes from off to bright and round again |
-| Touchpad | Turns the touchpad off and on, until you sign out |
+| Touchpad | Turns the touchpad off and on, the same as in [Mouse Properties](#mouse-properties), so it stays like that |
 | Moon | Sleep |
 | House, star, arrows, copy and the like | For the app that has the keyboard |
 
@@ -138,8 +154,9 @@ The list of shortcuts in Control Panel has only keys without a picture. Any of t
 
 **A press asks what the computer should do,** with the same question as **Shut down…** in the Start menu, in front of everything. It only counts once: a second press opens nothing more and answers nothing.
 
+- **Something else** can be chosen in [Power Options](#power-options): sleep, lock, shut down or nothing.
 - **At the sign-in and on the lock screen** there is a small question as well, with **Shut down**, **Restart** and **Cancel**. The lock screen doesn't say which files would be gone, or what is in the way if the computer has to stay on.
-- **Where nobody can ask,** the press turns the computer off in an orderly way: while the passphrase of the disk is asked for, on a text console, and if the taskbar is missing. A preview turns itself off, too, because its window presses the button when it closes.
+- **Where nobody can ask,** the press turns the computer off in an orderly way: while the passphrase of the disk is asked for, on a text console, and if the taskbar is missing.
 - **A press that wakes the computer** does nothing else.
 - **Holding the button** for some seconds cuts the power. The computer itself does that, and no program can save anything.
 
@@ -153,11 +170,11 @@ The list of shortcuts in Control Panel has only keys without a picture. Any of t
 - **Accessories, Development, Games, Graphics, Internet, Office** and **Sound and video** have the others, by what they say about themselves. If there is only one app for a folder, it stands below the folders instead. **Games** is always there, because Minesweeper and Solitaire are in it.
 - More than fit on the display are in parts by letter, such as **A – G**.
 
-**Folders of your own.** Right-click an app there and choose **Move to**, then a folder, **Programs** for none, or **New folder…**. A folder can be in another one. **Let Doma decide** puts the app back where it was. A right-click on a folder of yours has **Rename…** and **Remove folder**, which keeps the apps. All of that is part of your [profile](PROFILES.md#the-start-menu), so your other computers have the same menu.
+**Folders of your own.** Right-click an app there and choose **Move to**, then a folder, **Programs** for none, or **New folder…**. A folder can be in another one. **Let Doma decide** puts the app back where it was. A right-click on a folder of yours has **Rename…** and **Remove folder**, which keeps the apps. All of that is part of your [profile](PROFILES.md#the-start-menu).
 
 **The buttons in the middle** are the open windows, in the order in which they were opened. A click brings a window to the front. A click on the one in front minimizes it. **A right-click where the bar is empty** has **Task Manager**, **Show the desktop** and **Adjust date and time**.
 
-**The tray** is the lower right corner: small signs and the time. A sign is there only while it has something to say or to set.
+**The tray** is the lower right corner: small signs and the time. A sign is there only while it has something to say or to set. One for a [printer](#printers) comes and goes with what is printed.
 
 | Sign | A click opens |
 | --- | --- |
@@ -165,10 +182,12 @@ The list of shortcuts in Control Panel has only keys without a picture. Any of t
 | Network | A menu with the [networks](#networks), to change over to another one. For Wi-Fi it is a dot, and the better the signal, the more waves are above it: none to three. All of it is grey while Wi-Fi is off, and only the waves while it connects. A red cross says that there is no connection, and a red mark that the connection doesn't lead to the internet |
 | Bluetooth | A menu with the devices, to change over to another one |
 | Nine beads in three rows, four dark and five pale | [Tailscale](#tailscale), while it is on: whether this computer is connected, the devices that are online, and the exit node. A green arrow on it says that everything goes to the internet through another device, and a red mark that something is wrong |
-| Volume | A small panel with the slider. The speaker has one, two or three waves, one for each third, and a red cross while it is silent |
+| Volume | A small panel with the slider, the loudspeakers and the microphones to choose from, and the ways to **Volume Control…** and **Sounds and Multimedia…**. Nothing listens to the microphone there, and without one there is nothing about it. The speaker has one, two or three waves, one for each third, and a red cross while it is silent |
 | Sun or moon | A small panel with the brightness and the night light. It is a moon while the night light is on. The brighter the screen, the more and longer rays the sun has, and the fuller the moon is, in three steps |
-| Battery | How much is left |
+| Battery | A panel with what is left and for how long, each battery by itself, the three [power modes](#power-options) with a mark at the one in force, [**Stay awake**](#stay-awake) and **Power Options…**. The sign is green, yellow, and red from 10% on. A flash says that it charges, and a plug that it is plugged in and doesn't. Only on a computer with a battery |
+| Cup of coffee | A menu for [Stay awake](#stay-awake): for how long, and **Allow sleep**. It is there on every computer, grey while that is off, and says until when |
 | Bell | Notifications that you missed |
+| Two letters, white on navy blue | A menu with the [keyboard layouts](#the-keyboard), and a choice counts at once. It is the first sign, and only there with more than one layout |
 | Signs of third-party apps | Whatever the app has there |
 
 A right-click on the clock has **Adjust date and time**, which opens that page of [Control Panel](#control-panel).
@@ -188,6 +207,8 @@ Tap `Super` and type, or choose **Search** in the Start menu. Search finds:
 - files and folders
 - the result of a sum
 
+An app that isn't installed is never among them, also not if nothing else fits: [Doma suggests no app](DECISIONS.md#settled). Software is an app like any other, and *install* finds it.
+
 Search opens in the corner where the Start menu was. The best match is large and at the top, and the others follow in groups. `Return` opens it, or copies the result of a sum. `Esc` or a click elsewhere puts Search away.
 
 ## The apps
@@ -199,6 +220,14 @@ An app has the menus **File**, **Edit**, **View**, **Tools** and **Help**, as fa
 **Doma Explorer** is its whole name, in the Start menu, in Search and wherever programs are listed. In a sentence, Explorer is enough. It shows your folders in one window, and a double-click opens a folder in the same one. **Back**, **Forward** and **Up** lead through them, and the address says where you are. **Open in new window** is there for when you need two, and so is the middle button of the mouse on a folder, in the tree and on the desktop as well. The buttons at the side of a mouse go back and forward, here and in Control Panel. Not in History, where Back changes the whole desktop. The view is thumbnails, large icons, small icons, a list or details. At the left is text about what you selected, or the tree of all folders.
 
 **Pictures show themselves.** In thumbnails, each is up to 96 pixels wide or high in a thin frame, as in Windows XP, and folders and other files have their icon in the same frame. Large icons show small pictures, too. Select a picture, and the pane at the left shows it larger. The folder Pictures and the folders in it open as thumbnails until you choose another view there, and any other folder opens with large icons.
+
+**My Computer** has the disks of this computer and the drives that are plugged in. Below the name of each is a bar with how much of it is used, and "119 GB used, 392 GB free". The bar is red when less than a tenth is free. **View** changes between tiles and details, which have the same in columns. The pane at the left says what the selected one is, who made it and what is on it. Home and the Trash aren't in there: they are on the desktop, and beside My Computer in the tree.
+
+- **Local Disk** is the one with Doma on it, with the houses on its icon. It is there once, however many folders are mounted from it, and also if it is encrypted. A double-click opens `/`. The pane there says that these folders belong to the system and are made anew at each start, and leads to Home. A Doma that runs from a USB drive has no Local Disk, because its `/` is in memory.
+- **Other disks in the computer** are there, too: a second disk, or Windows beside Doma. Each part with files is an item of its own, and the pane says which ones share a disk. What a computer only needs to start or to repair itself doesn't show. Without a name, a disk goes by its size, and the part with Windows is called Windows. Nobody has to eject them, and they aren't on the desktop.
+- **A drive that nobody has opened** says how large it is. Doma opens nothing only to find out how full it is. One with a password has a padlock.
+- **Properties** has the pie, and for Local Disk **Make Room…**, which opens Storage in Control Panel.
+- The numbers are read when the window opens, when somebody comes back to it, and when a drive or the files change through Explorer. They count as the makers of disks do, so 512 GB are 512 GB.
 
 **Kept or temporary.** Everything that Doma erases at the next restart has a small clock on its icon. Everything else is kept and has no mark. All of it stands in one list, in one order. Text says the same: at the left about what you selected, in the status bar as a number, and in the details as **Kept** or **Erased**, below **After restart**.
 
@@ -221,10 +250,10 @@ A folder that is already kept with its parent doesn't get a second rule. Its tic
 
 **In your repository.** Nothing in your home folder is in your repository until you put it there. Right-click a file or folder for two more ticks:
 
-- **Include in repository** adds it. Your other computers get it, and it goes along when you [share](SHARING.md#5-share). A desktop you [try](SHARING.md#2-try) can read it, too.
-- **Encrypted** makes sure that only your own computers can read it. It then stays behind when you share. In the details, its name is green.
+- **Include in repository** adds it to your private repository. It is there again after a new installation.
+- **Encrypted** makes sure that nobody else can read it, not even the Git host. In the details, its name is green.
 
-If a file looks like it holds keys or passwords, Doma suggests encrypting it. If you have several computers, Doma asks which ones should have the file, as it does for an app. In the details, the column **Repository** says **Included** or **Encrypted** next to such files. [Profiles](PROFILES.md#files-in-your-repository) says more, and has the commands for a terminal.
+If a file looks like it holds keys or passwords, Doma suggests encrypting it. In the details, the column **Repository** says **Included** or **Encrypted** next to such files. [Profiles](PROFILES.md#files-in-your-repository) says more, and has the commands for a terminal.
 
 You have the last word, even about your SSH keys.
 
@@ -244,7 +273,7 @@ You have the last word, even about your SSH keys.
 
 **Open with.** A double-click opens a file with the usual app. The menu of a file has **Open with** for another one: the apps that say they can open it, with the usual one first and bold, and **Choose another app…** for all others. That opens a small window as in Windows 2000, with a list of the programs and the tick **Always use this program to open these files**. Properties say which app it is, with **Change…** beside it. All of it works for several files, too, and **Always** for files of one kind.
 
-A choice for always is part of your [profile](PROFILES.md#which-app-opens-a-file), so your other computers do the same, and so do other programs, such as Firefox. Without a choice, texts open with Notepad and pictures with the Picture Viewer, and everything else with the first app that says it can. If there is none, Explorer leads to Software.
+A choice for always is part of your [profile](PROFILES.md#which-app-opens-a-file), and other programs, such as Firefox, do the same. Without a choice, texts open with Notepad and pictures with the Picture Viewer, and everything else with the first app that says it can. If there is none, Explorer says so and names no app.
 
 **Archives.** **Extract here** makes a folder beside the archive, with its name. If there is just one folder or file in the archive, that is all you get, without a second folder around it. **Extract to…** asks for another place. **Compress** makes a ZIP of what is selected, and its name can be typed at once. All three show how far they are, can be stopped, and Undo takes them back. Explorer extracts ZIP, 7z, tar, and what gzip, xz, zstd and bzip2 have packed, and asks for a password where there is one. RAR is the format of one company. Explorer doesn't know it, says so and leads to Software.
 
@@ -294,7 +323,7 @@ Whoever has used Windows XP knows their way around: categories first, all icons 
 │                          │                                         │
 │ Switch to Classic View   │ (o) Appearance and   (o) Printers and   │
 │                          │     Displays             Other Devices  │
-│                          │ (o) Network and      (o) Computers      │
+│                          │ (o) Network and      (o) Users          │
 │                          │     Internet             and Git        │
 │ See also                 │ (o) Programs         (o) Date and Time  │
 │ Doma Update              │ (o) Performance and  (o) Changes and    │
@@ -308,25 +337,191 @@ Whoever has used Windows XP knows their way around: categories first, all icons 
 - **Classic View** shows all icons at once, by name. A double-click opens one. **Switch to Classic View** and the way back are at the left, and Control Panel opens the next time as you left it.
 - **Each page has a window of its own,** like the properties of a file: as large as it needs to be, and with tabs if there is much on it. Several can be open at once. The tray and Search open only the page, without Control Panel.
 - **A change takes effect at once.** So there is no **OK** and no **Apply**, only **Close**. `Esc` closes the window too, unless there is something typed that it can take back. At the lower left, the window says how many changes aren't committed, and leads to them.
-- **What is an app of its own** and still belongs here has an icon, too: Software, Doma Update, History, Your changes, Share, System Properties, Device Manager and Event Viewer.
+- **What is an app of its own** and still belongs here has an icon, too: Software, Doma Update, History, Your changes, System Properties, Device Manager, Event Viewer, Printers and Services.
 - **Search** in the tool bar finds pages and places on them, also by the names that they had in Windows XP. *Add or remove programs* finds Software.
-
-A change counts for all your [computers](PROFILES.md#several-computers), unless you choose **Only on this computer**. The setting then says so, and **Same as the others** takes it back. Displays always belong to one computer. With a single computer, none of this appears.
 
 | Page | What you set |
 | --- | --- |
 | Wi-Fi, Bluetooth | [Networks](#networks) and devices, and whether a password is included in your repository, where it is always encrypted. Whatever you turn off stays off until you turn it on again, also after a restart |
-| Tailscale | The [private network](#tailscale) of your computers and phones: signing in, its devices, and the way to the internet through one of them |
-| Displays | Layout, resolution and night light. After how long displays switch off and the session locks when nobody is there: 10 and 15 minutes at first, and each can be turned off |
+| Tailscale | The [private network](#tailscale) of your devices: signing in, its devices, and the way to the internet through one of them |
+| Display Properties | One window with the tabs **Background**, **Screen saver**, **Night light** and **Settings**, as in Windows 2000. Screen saver has what shows when nobody is there, when it comes and when the password is needed, and [a line of time](#when-nobody-is-there) says what happens when. Search finds each tab also as Appearance, Lock screen and Displays |
+| Power Options | [What the computer does](#power-options) by itself, with its lid and its buttons, and when the battery runs out |
+| Sounds and Multimedia | [What Doma plays when something happens](#sounds), and [which loudspeaker plays and which microphone listens](#sounds-and-multimedia), how loud each is, and the sound devices. Volume Control has a column for each app |
+| Mouse Properties | [What the buttons, the touchpad and the TrackPoint do](#mouse-properties), and how fast the pointer is |
 | Date and time | The time zone, by the name of a city, a country or an abbreviation such as PST. Whether the time comes from the internet, which is on at first. When it is off, you set the date and the time yourself |
-| Appearance | The wallpaper: one of Doma's pictures, or one of yours |
+| Keyboard Properties | [How the keys behave](#the-keyboard): how held ones repeat, the layouts and what goes to the next one, and what Caps Lock does |
+| Regional Options | The language of the apps, and how numbers, times and dates look: as in the language, or as in another country. Samples show what that means. Both need an activation, and the window says so |
 | Shortcuts | Which keys open or do what |
-| Services | Switches for what runs in the background, such as printing. The one for Tailscale leads to its page |
 | Storage | What fills the disk, and what is gone after the next restart although you may miss it: caches aren't in this list. **Keep after restart** and **Don't warn again** are below it. How long earlier versions stay, and how long temporary files of earlier starts stay. Both start at 7 days |
-| Computers | The names of your computers and what is different on each. Whether this one gets changes by itself, which is off at first. Here you also remove a computer you no longer have |
-| Git | The addresses of your private profile repository and of the public one for sharing, and the SSH key that opens them. Doma creates a key, and you can choose another. If strangers can read the private one, Doma warns you before the first push |
+| Git | The address of your repository, and the SSH key that opens it. The page says that the repository has to be private, because everything is in it. Doma creates a key, and you can choose another. If strangers can read the repository, Doma warns you before the first push |
+| Users and Passwords | [Your name, your picture and your password](#users-and-passwords), and the [recovery key](SECURITY.md#secrets) for your saved passwords and encrypted files |
 
 Moving a display applies the new layout at once and starts a countdown. Without a confirmation, the previous layout returns, so a layout you can't see is never a trap.
+
+#### Several displays
+
+`Super+P` opens a list in the middle of the display with the taskbar: the four ways to use the displays that are plugged in, each with a drawing and a line that says what happens to which one.
+
+```text
++-----------------------------------------------+
+| [o][ ]  Laptop only                           |
+|         Dell U2720Q goes dark                 |
+| [o][o]  Duplicate                             |
+|         The same picture on both screens      |
+| [o  o]  Extend                                |
+|         One large desktop across both screens |
+| [ ][o]  Second screen only                    |
+|         Only Dell U2720Q. The laptop goes dark|
+|    P Next   Return Take it   Esc Leave it ... |
++-----------------------------------------------+
+```
+
+- **It opens on what is set now.** While `Super` is held, each further `P` goes to the next one, and letting go takes it. After a single press, letting go changes nothing, and the list stays, as on Windows. The arrow keys, `Return` and a click work as well, and `Esc` or a click elsewhere leaves everything as it is.
+- **The key with a projector** opens it, too. Nobody can hold that one, so the list stays until one is chosen, and each further press goes to the next one. The key of many laptops sends `Super+P` and lets go at once, which comes to the same. A shortcut of your own with `do = "project"` works like `Super+P` if something is held with it, and like this key otherwise.
+- **Each display shows its number** large in its upper right corner while the list is open, because two monitors of the same kind can't be told apart otherwise. Two that show the same have `1 | 2`.
+- **With a single display,** the first one is chosen, the others are pale and say *Plug in a second screen first*.
+- **A display that goes dark needs a yes.** Doma then asks *Keep this layout?* on a display that shows something, and goes back by itself after 15 seconds, or at once if a display comes or goes or a lid closes meanwhile. The compositor counts, so that it goes back also if the taskbar is gone. After Duplicate and Extend it doesn't ask.
+- **Behind the lock screen, `Super+P` and the key do nothing.** What shows then is the lock screen, on every display that is on.
+
+**No word assumes a laptop.** Only with a screen that is built in, and only while its lid is open, there is a "laptop". Everywhere else the words have the numbers of Display Properties, where 1 is the display with the taskbar. `crates/desktop/src/several.rs` has all of them.
+
+| | On a laptop | On any other computer, and with the lid closed |
+| --- | --- | --- |
+| Two displays | **Laptop only**, **Duplicate**, **Extend**, **Second screen only** | **Screen 1 only**, **Duplicate**, **Extend**, **Screen 2 only** |
+| More | The last one is **All but the laptop** | The last one is **All but screen 1** |
+
+**Display Properties has the same four** on the tab Settings, in the list *With two screens* below the drawing of the displays. It counts at once, with the same question, and follows when `Super+P` changes it. With Duplicate, the drawing has both as one, `1 | 2`, and the resolution and the scale are those of both. With three or more it is called *With several screens*, and with a single display it isn't there. The screen that is built in is called *Laptop*, and isn't in the drawing while its lid is closed.
+
+What each of them does:
+
+| | With two displays | With more |
+| --- | --- | --- |
+| **Only the first** | The one with the taskbar. On a laptop, that is its own | The same |
+| **Duplicate** | Both show the same | All show the same |
+| **Extend** | Each one is a part of one large desktop. It is like this at first | The same |
+| **Only the second** | The other one | All but the first |
+
+- **It belongs to the displays that are plugged in together,** and comes back with them: the projector at work shows the same as the laptop, and the display at home is a second one.
+- **Nobody is left in the dark.** If the only display that is on is unplugged, the other one goes on by itself. If the second one doesn't work, the first one stays on.
+- **A display that somebody has turned off in Display Properties stays off,** as long as enough others are left.
+- **Duplicate has the size and the scale of the first display.** Another one that can show just as many pixels does, and is as sharp. Otherwise the picture is made larger or smaller, as a whole and with the pointer, and black is where the shape is different.
+- **What shows on two displays is there once.** There is one taskbar and one lock screen, and a picture of the screen or a call has it once.
+- **With the lid closed, the other displays go on,** also as the only one of two that showed the same. That counts for one that was off, too, such as with **Only the first**: nobody can see the panel, and nobody is left in the dark. Two or more displays beside a closed laptop have a choice of their own, which begins with what was chosen before.
+
+#### Users and Passwords
+
+The window has the name and the parts of the one in Windows 2000. That one had a list of all users. A Doma computer has one person, so your name and your picture stand in its place, and the account and what it may do. The name of the account can't change, because the home folder and much more hang on it.
+
+- **Your name** counts as soon as the keyboard leaves the field: at once at the sign-in and on the lock screen, and everywhere else after the next activation.
+- **Your picture** is one of twelve that are drawn for Doma. The profile has its name, such as `picture = "sailing-boat"`. It stands beside your name at the sign-in and on the lock screen. Who has chosen none sees none there.
+- **A photo of your own** can stand there instead. **Browse…** in **Choose a Picture** opens the window with the files. The one that is selected shows beside the list as it will be: Doma uses the middle of the photo. **Choose** is the last click. If a file can't be used, the window says why below the list and stays.
+- **Choosing one of the drawings,** also the one from before, takes the photo out of the profile. As long as there is a photo, a line below the drawings says that, and that earlier versions in your repository still have it. [Profiles](PROFILES.md#a-photo-of-your-own) says what is stored.
+- **Change Password…** opens a dialog with **OK** and **Cancel**, the only one in Control Panel: half a password can't count at once. It asks for the old one and twice for the new one, shows the keyboard layout and Caps Lock, and says how good the new one is. That is only a hint, and a weak one is allowed. What you type shows only while the tick is set at **Show what I type**. The old one and the new one can be pasted, and nothing can be copied. The new one has to be typed the second time, because nothing can be pasted at the sign-in.
+- **At every moment, one of the two passwords works,** and [Security](SECURITY.md#a-new-password) says how. The dialog says when both have to be remembered, and that the change is done only when the new one signs you in and is stored for the next start. If a step fails, it says which password counts now.
+
+The passphrase of the disk is another secret and stays as it is. Starting without a password isn't there yet. The box of `Ctrl+Alt+Del` has no **Change Password…**: it is for when something is stuck.
+
+#### When nobody is there
+
+The tab **Screen saver** is the one of Windows 2000, with a small monitor that shows the choice, **Settings...** for photos, **Preview** on the whole screen and **Lock now**. **A line of time** is new: a strip for *Plugged in* and one for *On battery* show what is on the display from now on, and a key marks from when on the password is needed. If the displays switch off before the screen saver comes, the screen saver is missing there, and you see why. Nothing is forbidden. A computer without a battery has one strip and no word about batteries.
+
+**The password never comes before the screen saver.** A longer **Wait** moves it along, and an earlier password moves **Wait** along. One field counts for plugged in and on battery. If the profile has turned the password off for one of the two, the key's line isn't on that strip, and a sentence below says it.
+
+At first the street at night shows, **Doma at night**. In the list are also a village, a lighthouse, your own photos, plain blue and none. The first movement takes the screen saver away. After 5 minutes it comes, after 10 the password is needed, and the displays switch off after 15, or after 10 on battery.
+
+- **The street at night:** everybody is at home except you. The clock on the town hall is right. Once a minute a window lights up or goes dark, and in the small hours hardly any is lit.
+- **When you come back, the lights go on** in the three houses of the logo: the lamp over the door with the first key, then two windows with each letter. After four letters all eight are lit and nothing more happens, so nobody across the room learns how long a password is. After a wrong password all of them are dark. The village and the lighthouse do the same.
+- **The village** has the light of the real hour. When the sun rises and sets comes from the time zone and the date. Where it is cold, snow lies from December to February, and in the south from June to August. The calendar says so and not the weather.
+- **The lighthouse** turns its beam once in an hour, by one step each minute.
+- **Photos** fill the display. The next one comes after the time you have chosen. One that is gone or broken is passed over, and if none is left, the display is plain blue.
+- **The time and the day** are in a quiet corner, large enough to read from a chair. They go away where the dialog is, because that has them.
+- **Nothing burns in.** The picture and the time move aside by one pixel each minute, for an hour, and then back.
+
+**Without a password, sleep doesn't lock either.** Whoever turns the password off isn't asked for it after opening the lid. `Super+L`, **Lock** in the Start menu and **Lock now** still lock, because somebody has asked for that.
+
+#### Mouse Properties
+
+The property sheet of Windows 2000, with a tab for the touchpad and one for the TrackPoint. Each of the two is only there while the computer has one, and comes and goes at once when something is plugged in or out. So a ThinkPad has **Buttons**, **Pointers**, **Motion**, **Touchpad**, **TrackPoint** and **Hardware**, and a PC with a mouse has four of them.
+
+- **Buttons.** Right- or left-handed, with a drawing whose blue button is the one that chooses. That counts for the buttons of the touchpad and the TrackPoint, too, and not for taps. One click or a double-click opens files and folders, in Explorer and on the desktop. With one click, pointing at an item for a moment selects it, `Ctrl` and `Shift` still select more, and a second click does nothing, for whoever is used to two. Last, the speed of a double-click: a double-click on the houses switches their lights on or off. **The last two count in Doma's own windows,** also for the titles of all windows. Other apps have their own, and the window says so.
+- **Pointers.** Normal, large or very large, and below that all pointers that Doma has, as they are then. The one that is chosen in the list is also in the box beside the sizes. A large one has each pixel of the drawing twice and a very large one three times, or as often as the scale of the display makes of that, but only whole times: the lines stay sharp, and on a second display with another scale the pointer is about as large. Last, **Show where the pointer is when I press Ctrl twice.** It is off at first.
+- **Motion.** The speed of the mouse, acceleration, and which way the wheel goes.
+- **Touchpad.** Use it at all, off while a mouse is plugged in, ignore it while somebody types, its speed, whether a tap is a click, where the right button is, and which way two fingers scroll. **A TrackPoint is no mouse,** so it never turns the touchpad off. Whoever presses the key of the touchpad while a mouse is plugged in gets it anyway, until that mouse is gone. With **Off while a mouse is plugged in**, the touchpad goes off when the mouse first moves or clicks, because many keyboards say that they are a mouse, too.
+- **The last one stays on.** If the touchpad and the TrackPoint are turned off and there is no mouse, the touchpad works all the same, and its tab says so. Otherwise somebody who comes back without the mouse would have a pointer that doesn't move. Only the key of the touchpad turns it off then, because it also turns it on again.
+- **TrackPoint.** Use it at all, a speed of its own, and what the middle button does: held down, it scrolls, or it is only a button. Below that is a text to try it.
+- **Hardware.** The devices by the names that Device Manager has for them, more about the one that is chosen, and the way there.
+
+A speed is written when the knob is let go, everything else at once. While the window is closed, nobody watches the devices.
+
+**A new size of the pointers counts at once** in Doma's own windows, in every app that lets the desktop draw its pointer, and in apps made with GTK, such as Firefox. X11 apps and others that draw their own pointer have it only after they are started again, and the window says so. On a display with a scale, the pointers of X11 apps are smaller than the others, because those apps count in pixels of the display.
+
+**`Ctrl` twice shows where the pointer is.** Three rings close in on it for half a second, white with a dark line on both sides as the pointers are, on top of everything, also of an app that fills the display. It counts if `Ctrl` goes down and up twice within 0.6 seconds and nothing else happens in between: no other key, no click and no scrolling. The app gets its `Ctrl` as always. While the session is locked, on the sign-in screen, and in a window that gets every key, nothing shows.
+
+#### Power Options
+
+The window of Windows 2000 with four tabs: **Power Mode**, **Alarms**, **Power Meter** and **Advanced**. There is no hibernation, and no word about it. A computer without a battery has no Alarms and no Power Meter, and one without a lid says nothing about lids.
+
+- **Power Mode** has two groups, each with a column for *Plugged in* and one for *On battery*. **Power mode** is **Power saver**, **Balanced** or **Performance**, with a few words about each. At first it is Balanced while the computer is plugged in, and Power saver on battery. **When nobody uses this computer** has the times for the displays and for sleeping. Sleep never comes while the computer is plugged in, and after 20 minutes on battery. A mode has no times of its own. One that this computer doesn't have can't be chosen, and a line says so.
+- **For now, the mode is also in the panel of the battery** in the tray. Whoever chooses one there gets it whether the computer is plugged in or not, until they sign out or choose the one that Power Options has for that moment. The profile stays as it is, and Power Options says in a line that another mode counts.
+- **Alarms:** at 10% a balloon says that the battery is low. It comes once, and again only after the computer was plugged in. At 5% a message stands in front of everything and counts the seconds, and a minute later the computer sleeps. **Sleep now** and **Stay on** are its answers, and closing it is **Stay on**. It goes away by itself when the computer is plugged in. **Alarm action…** says in sentences what an alarm shows and does, and there it can also shut the computer down or do nothing. An alarm that does something always asks first. Neither can be set below 3%.
+- **At 2% there is nothing to choose any more.** The system turns the computer off a few seconds later. The message then only says so, and to plug it in, also if somebody has chosen **Stay on** or turned the alarms off.
+- **On a locked screen, nothing of this shows.** The message waits behind it, and what is typed for the password doesn't reach it. The computer sleeps all the same.
+- **Power Meter** has what is left, each battery by itself and how much it still holds, and **Stop charging at 80%**. Beside that, **Charge fully once** makes an exception, for a journey. A computer that can't stop earlier says so in a line, and one that stops at another number shows that.
+- **Advanced** says what the lid, the power button and the key with the moon do, and whether the display is a little darker on battery. The lid has one choice for both. If somebody has set two with the command, the list shows both.
+- **Search** finds it also by *battery*, *lid*, *sleep*, *hibernate*, *power plan*, *performance*, *charge limit*, *screen timeout*, *brightness* and other words that people use for what is in there.
+
+#### Stay awake
+
+For a talk, a film or a long download: no screen saver, no password, no dark display and no sleep by themselves. A cup of coffee in the tray has it, on every computer: grey while it is off and in color while it is on, with **Staying awake until 15:05** beside the pointer, or **until tomorrow, 14:05**. A click opens its menu, with either button. It ends by itself after its time, with **Allow sleep**, and with the session, and nothing of it is in the profile.
+
+- **How long:** *Until I turn it off*, *15 minutes*, *1 hour*, *4 hours* or *1 day*, with a mark at the one that counts. Whoever chooses another one or the same again gets the whole time from now on. It is over when the clock says so, also if the computer has slept meanwhile.
+- **Allow sleep** ends it, and is grey while there is nothing to end. During a time it also says until when that goes.
+- **Even with the lid closed** is only there on a computer with a lid. As long as it has a tick, a closed lid **locks the session, and everything goes on running,** whatever is chosen in [Power Options](#power-options). The display is off, and Stay awake goes on. It doesn't lock while another display is plugged in, or if the password is turned off for being plugged in or on battery, whichever it is. **Do nothing** in Power Options still locks nothing: somebody has chosen that on purpose. Alone, it turns Stay awake on until somebody turns it off. Another time keeps the tick. The end takes it away, and it isn't remembered. **If the lid is closed when it ends, the lid does what the profile says at once,** so usually the computer goes to sleep and locks: it may be in a bag.
+- **The panel of the battery** has one line, **Stay awake** with a tick, which turns it on until somebody turns it off, and off again. How long is up to the cup.
+- **What somebody does counts as always:** `Super+L`, **Lock**, the lid without that tick, the key with the moon, and an empty battery. Behind a lock screen that somebody asked for, the displays go off after their time, and only the computer doesn't sleep.
+- **Power Mode** in Power Options has the same tick, and one line that the times above don't count now, and until when.
+- **Search** finds it by *stay awake*, *presentation*, *caffeine* and *don't sleep*.
+
+#### Sounds and Multimedia
+
+The window of Windows 2000 with the tabs **Sounds**, **Audio** and **Hardware**.
+
+- **Sounds** lists what can happen, with a small loudspeaker before each line that has a sound. Below the list are the sound for the chosen line, which is Doma's, a file of your own or none, and **Play**, which a double click does as well. **Browse…** takes a WAV file of at most 10 seconds, which is then in your repository. **Play these sounds** turns all of them off and on, and the slider says how loud they are. The sounds themselves are described [below](#sounds). There is no list of sound schemes, because Doma has only one.
+- **Audio** has the loudspeaker and the microphone in use, each with its slider and **Mute**. **Test** plays a short bell at the left and then a higher one at the right, which Doma makes itself. **Say something** shows how loud it is at the microphone. What is built in is called that, and not by the name of its chip.
+- **Volume Control** opens with **Volume…** and from the tray, and is a window of its own: a column for the loudspeaker, one for each app that plays, and one for the microphone. An app with several sounds is one column. It is gone as soon as the app stops, and a line says so if nothing plays. With more than two apps, the columns scroll sideways.
+- **The microphone is only on while somebody can see its level.** It goes off when the window closes, on the tabs Sounds and Hardware, while the window is minimized, behind the lock screen, and while the displays are off. The level comes twelve times a second, and nothing else of what the microphone hears.
+- **A Bluetooth headset isn't listened to by itself,** because many can't play well and listen at the same time. **Try the microphone** is in the place of the level.
+- **A slider that is held only changes the device it was taken for.** If that one is pulled out meanwhile, the next one keeps its own volume.
+- **Moving a slider is also the way out of silence,** as in the tray. Only a muted microphone stays muted until somebody turns it on.
+- **Hardware** lists the sound devices, also those without a cable, and leads to Device Manager.
+- **The sounds and how loud they are belong to the profile,** and nothing else of this does. PipeWire remembers the choice and the volume of each device, also after a restart. A headset that is plugged in takes over, and gives back when it goes.
+- **Search** finds it also by *sound*, *volume*, *microphone*, *headset* and *mixer*, and by its name in Windows XP. *Beep*, *startup sound* and *mute sounds* lead to the tab Sounds.
+
+#### Sounds
+
+Doma has a sound for twelve things: signing in, signing out or shutting down, a question, a warning, something that went wrong, a notification, a device that is plugged in or out, a low battery, the Trash being emptied, and the screen being locked and unlocked. They are warm bells over soft strings, and for the Trash a hand crumples a sheet of paper. **D and A,** the first and the last letter of Doma, are in the first sound and in the last one. A question goes up and stays open, a mistake goes down to notes that rub, and what happens often is softer.
+
+Doma stays silent more often than it could play:
+
+- **Never two at once.** While one is heard, and for a second after it began, another one is left out. Only what matters more ends it: a question or a warning comes before the small ones, a mistake and a low battery before those, and leaving before everything.
+- **The one for signing in comes once.** Not when the desktop is replaced, and not when the screen is unlocked. Before the sign-in there is no sound at all.
+- **Leaving never waits longer than for its sound,** and after 3 seconds not even for that. Most of the time, the apps take longer to close.
+- **A film or a game in full screen isn't disturbed** by the small ones: notifications, devices, the Trash and the lock.
+- **On a locked screen, only a low battery and mistakes are heard.** If the screen locks by itself, because nobody is there, it does so without a sound.
+- **Notifications that bring a sound of their own** don't get another one on top. An app that only changes what its notification says, or calls it unimportant, is silent.
+- **Devices that come back after sleeping** aren't new.
+- **A virtual screen and a session in a window are silent.**
+
+#### The keyboard
+
+Keyboard Properties and Regional Options are two windows, as in Windows 2000, because many people type German and use English apps. Each has a link to the other.
+
+- **Speed** has how soon and how fast held keys repeat, a field to try it, the light of the keys if they have one, and whether Num Lock is on after the start.
+- **Layouts** has up to four, and their two letters are those in the tray. **Add…** looks for a language, a country or a code, and a picture of the keyboard shows what each key writes before anybody has to type with it. Keys that differ from the first layout are yellow, and blue is what AltGr writes. The picture has the high or the flat Enter that is common in that country, because no keyboard says which one it has.
+- **The first layout is the one after the start,** and the one for the passphrase of the disk. Beside the list stands that this needs an activation and a restart. If the first one has no Latin letters, such as Greek, the window warns that a passphrase with some can't be typed any more. Nothing is forbidden. With no Latin letters in any layout, English (US) comes behind them, also on the lock screen and at the sign-in, because most passwords and shortcuts need them.
+- **The next layout** comes with `Super+Space`, or with Left Alt+Shift, Ctrl+Shift or Caps Lock. The two pairs count when they are let go and nothing else was pressed, so `Alt+Shift+Tab` stays what it is. A shortcut of your own with the same keys comes first, and the window says so. A window that asks for every key, such as a virtual machine, gets these, too.
+- **Whoever types keeps their layout** when another one is added or taken out. Another first one is in use at once.
+- **Hardware** has what is plugged in to type on, and the way to Device Manager.
 
 #### Networks
 
@@ -351,26 +546,13 @@ The page has one thing to do at a time: **Turn on**, **Your changes** until that
 
 ### Software
 
-Software offers everything in nixpkgs. Well-known apps come first, with a title and an icon. **Everything** and **Installed** are two tabs.
+Software offers everything in nixpkgs. It opens with a list of apps in the order of their names. None of them is recommended, goes first or is selected before somebody chooses one. Search finds all others. **Everything** and **Installed** are two tabs.
 
 1. Find Blender and choose **Try**. It runs in a temporary session: it can open your files, but its own settings are thrown away when you close it. Your profile doesn't change.
-2. Choose **Install** to keep it. If you have several computers, Doma asks which ones should have it. All of them are ticked at first.
+2. Choose **Install** to keep it.
 3. Doma adds Blender to the profile and downloads it. The list says **Downloading**, and beside the app is a bar. Then Blender is in the Start menu and in Search. There is nothing to activate, and [no other app changes](ARCHITECTURE.md#which-version-an-app-has).
 
-```text
-┌────────────────────────────────────┐
-│ Install Blender                  × │
-├────────────────────────────────────┤
-│ On which computers?                │
-│                                    │
-│   [x] desktop    This one          │
-│   [ ] thinkpad                     │
-│                                    │
-│           [ Install ]  [ Cancel ]  │
-└────────────────────────────────────┘
-```
-
-You can install an app on your laptop from your desktop. It arrives there once the laptop [gets the changes](#your-changes), so the laptop can be switched off in the meantime. **Remove** works the same way in reverse, and also ends a download that isn't over yet.
+**Remove** works the same way in reverse, after a question, and also ends a download that isn't over yet.
 
 **A few apps need a part of the system,** such as Steam ([why](ARCHITECTURE.md#apps-that-need-a-part-of-the-system)). Software says so before the click: *It becomes a part of the system. That takes some minutes, and you activate it at the end.* Such an app waits in **Your changes** until you do.
 
@@ -410,7 +592,7 @@ Doma Update finds security fixes and new versions of what you have. One look is 
 
 **Stop** is there until the new versions are in your profile. It ends the work and the download at once, and everything is as before the click. What has arrived completely is still there for the next time, and the window says how much that is.
 
-**What is new in Doma** stands below, and can be read during the download. For a release, these are the lines [In short](DEVELOPMENT.md#in-short) of its page. For a branch on GitHub, they are the titles of the newest commits, five at most, and how many more there are. **Read all** opens the page in the repository that your Doma comes from. Which Doma is offered depends on [where yours comes from](SHARING.md#where-doma-comes-from), and the link at the lower right leads to the choice.
+**What is new in Doma** stands below, and can be read during the download. For a release, these are the lines [In short](DEVELOPMENT.md#in-short) of its page. For a branch on GitHub, they are the titles of the newest commits, five at most, and how many more there are. **Read all** opens the page in the repository that your Doma comes from. Which Doma is offered depends on [where yours comes from](INSTALLER.md#where-doma-comes-from), and the link at the lower right leads to the choice.
 
 **Details** folds out the list of everything that is newer. New versions are tested together, so they go in together, and nobody can leave one out. The list names what people wrote about the new versions, so now and then one more line shows up after the click. After more than two weeks without a look, it only says since when there is something newer. If you don't like an update, the version before it is in [History](#history). Computers that share a profile use the same versions, so an update on one reaches the others with their next **Get changes**.
 
@@ -441,7 +623,7 @@ History shows how your desktop got here. Every commit is a version. It shows its
 │   Today    Set up my animation...    desktop   You are here    │
 │   Today    Warmer night light        desktop   Right away      │
 │ > Monday   Firefox and printing      desktop   Right away      │
-│   Monday   System update             thinkpad  Needs a restart │
+│   Monday   System update             desktop   Needs a restart │
 ├────────────────────────────────────────────────────────────────┤
 │ Firefox and printing                                           │
 │ Going there removes Blender and its shortcut.                  │
@@ -465,13 +647,12 @@ Some things stay as they are, whichever version you visit:
 - **Your choices about files.** A folder you keep today stays kept, and a file you left out or encrypted today stays that way.
 - **Files in your repository.** They don't change either. To get an older one back, use **Earlier versions** in Explorer.
 - **Your hardware and your secrets.** Last month's display layout and Wi-Fi password don't come back.
-- **Your other computers.** Going back changes only the computer you are at. If you keep the older version and push it, the others can get it too.
 
 ### Your changes
 
 The sign in the tray opens this window. It answers four questions, and keeps them apart because each has a different answer:
 
-- **What is new from my other computers?** Commits in your repository that this computer doesn't have yet. **Get changes** shows what they would change here, and puts them together with your own. If two computers changed the same setting or file, Doma asks which one to keep.
+- **What is new in my repository?** Commits that this computer doesn't have yet. **Get changes** shows what they would change here, and puts them together with your own. If you changed the same setting or file here and there, Doma asks which one to keep.
 - **What isn't active yet?** Changes that still need a build, a sign-in or a restart. An app that is being downloaded is here with a bar, and leaves the list by itself. After an update, a part such as the unlock screen can be left over that only shows at the next start. It waits here with **Restart…**, and nothing else has to wait for it.
 - **What isn't committed?** Edits to the profile, and to the files you included, since the last commit.
 - **What isn't pushed?** Commits your repository doesn't have yet.
@@ -485,10 +666,10 @@ From here you review the diff, commit the changes you pick and push. A right-cli
 │ Get changes   Push  |  Show diff                             │
 ├──────────────────────────────────────────────────────────────┤
 │ Not committed                                                │
-│     Change                          Where           When     │
-│ [x] Blender installed               desktop         13:31    │
-│ [x] Super + B opens Blender         every computer  13:33    │
-│ [x] Wallpaper: Harbor               every computer  13:34    │
+│     Change                                          When     │
+│ [x] Blender installed                               13:31    │
+│ [x] Super + B opens Blender                         13:33    │
+│ [x] Wallpaper: Harbor                               13:34    │
 │                                                              │
 │ Message  Set up my animation studio            [ Commit ]    │
 ├──────────────────────────────────────────────────────────────┤
@@ -503,12 +684,12 @@ System Properties says what this computer is and what runs on it. It is a sheet 
 | Tab | What is there |
 | --- | --- |
 | General | The version of Doma, its commit and the NixOS below it. Whose computer this is. Its model, processor, memory and graphics, and since when it has been running. If there is a newer Doma, it says so, and a click leads to **Updates** |
-| Computer name | The name in your profile and the one on the network. **Change…** opens that page of Control Panel |
+| Computer name | The name in your profile and the one on the network. A new one goes into the field, and **Rename** takes it |
 | Hardware | What is built in: disks and what is free on them, displays, network, sound, and how much a battery still holds of what it held when it was new. **Device Manager…** shows the rest |
-| Updates | [Where Doma comes from](SHARING.md#where-doma-comes-from), and what is newer |
-| Advanced | The version of your profile that runs, **Open someone's desktop…** and **Share…** |
+| Updates | [Where Doma comes from](INSTALLER.md#where-doma-comes-from), and what is newer |
+| Advanced | A group with a button each. **Your profile** has the version that runs, with its commit, and **History…**. **Startup and Recovery** says how to start an [earlier version](#before-the-start) and what the [recovery key](SECURITY.md#secrets) is for, and **Recovery key…** leads to where it is made or typed in. **Problems** has **Event Viewer…** |
 
-A line that nobody knows anything for isn't there. All of this is read once, when the window opens.
+A line that nobody knows anything for isn't there. All of this is read once, when the window opens. Search finds the tab Advanced as *Startup and Recovery*, and also by *boot*, *restore* and *earlier version*.
 
 ### Device Manager
 
@@ -530,6 +711,36 @@ A double-click opens the properties of a device. **General** says what it is, wh
 **Driver** has the name of the driver, its version, its file and its firmware. **Details** has the numbers. **Copy as text** puts all of it on the clipboard, for a question on the web. Serial numbers and addresses are left out, unless you tick them.
 
 A device that is plugged in shows by itself, and at rest the window does nothing. It reads what everybody may read: the files of the kernel, what udev, UDisks and NetworkManager know, and the kernel's messages in the journal. It changes nothing. Wi-Fi and Bluetooth are switched in Control Panel.
+
+### Printers
+
+The folder of Windows 2000: **Add Printer** first, then an icon for each printer. The default one comes next and has the black tick, and one that needs you has a yellow mark. The pane at the left says what the selected printer does, such as *Printing page 2 of 5*, with links for what one does most. It opens from the Start menu under **Programs**, **System apps**, from Control Panel, and from Search, which finds it as *queue*, *spooler* and *printers and faxes*, too. `Alt+Up` and **Back** lead to Control Panel.
+
+- **While printing is off,** the folder says so and has one button, **Turn On…**. It writes the setting into the profile and opens Your changes, where the owner activates it, as with an app. Afterwards the folder fills by itself.
+- **Add Printer** lists what is switched on, in the network and on USB, and looks again every few seconds while the list shows. **What it needs** says **Nothing** or **A driver**. It never asks for a port or a maker. For a printer that isn't in the list, there is **By its address…**. Doma asks a printer what it can do before it calls it ready, and on the last page it gets its name, prints a test page, and becomes the default one if you want. **Cancel** there takes it away again.
+- **For a printer that needs a driver, Doma finds it.** The printer says its maker and model over the cable or the network, and Doma looks that up in a list of its own, without the internet. **Add Printer** then shows the one driver that fits, and how much there is to download. **Install** writes it into the profile, downloads and activates it, and adds the printer, all in the same window. What else waits in Your changes is activated along with it, so the page names that first, and if something new comes up meanwhile, Doma asks again. The window can be closed: the work goes on, and a balloon says when the printer is ready. **Cancel** stops it and takes the driver out of the profile again.
+- **Choose…** has the list by maker and model, as in Windows 2000, for a printer that doesn't say clearly what it is, has one name with several others, or only an address. Models without a driver are grey, and the line below says why.
+- **Only free drivers, and they are small:** brlaser for Brother and others, SpliX for Samsung and Xerox, and the two of Epson. For a printer that needs another free one, such as most older ones of HP, the page says **There is no driver for it in Doma yet**. If only its maker has one, it says **There is no free driver**, and why. Somebody who knows Nix can add any driver with code of their own.
+- **With the last printer that needs it, a driver can go, too.** **Remove…** offers that with a box that is empty at first. Your changes has it afterwards.
+- **What waits** has a window for each printer that can stay open. **Pause**, **Go on**, **Start again** and **Cancel** are for the document that is selected, and without one the first two are for the printer. **Start again** begins with the first page.
+- **Properties** has the name, the place, what the printer can do, the tick for the default one, and a test page. A name or a place counts as soon as one leaves the field.
+
+**The sign in the tray** is there only while something is printed or waits, with a yellow mark if the printer needs somebody. Its menu cancels the document, pauses the printer and opens the folder. **A balloon says what is wrong in plain words,** once for each thing: *Canon TS5300 has no paper. “Boarding pass” waits for it, and goes on by itself.* It goes away when that is over, and a click on it shows what waits.
+
+Not every printer says which page it is on, how many a document has, or how much toner is left. Then those words are missing. Scanning isn't part of Doma.
+
+### The print window
+
+Notepad (`Alt+P`), Paint (`Ctrl+P`) and Picture Viewer (`Ctrl+P`, a button in the row and the right-click menu) open the same window with **Print…**. At the left are the printer, the pages, the paper and the margins, and at the right is the page as it comes out. Every change shows there at once, so there is no **Page Setup**.
+
+- **Only what fits shows.** **On both sides** is there if the printer can do it, and **Without colors** only for a printer with colors. A text has pages to choose from: all, what is selected, or only some, such as *2* or *1-3, 5*. A picture has a size: as large as the page allows, or its own at 96 pixels to an inch, if that fits. One that is wider than high turns the page by itself.
+- **PDF file is always in the list of printers,** also without a printer and with printing turned off. The button says **Save…** then and opens the dialog for files, which asks before it replaces one. Letters in the file are outlines of Doma's own font and can be searched and copied.
+- **Margins** are 2 cm, 1 cm, 3 cm or none, and never less than what the printer can reach. The name of the file at the top and the number of the page at the bottom can be left out.
+- **It remembers** paper, margins, both sides and the two lines, for each app. Pages, copies and the direction start fresh each time. The printer is always the default one, so that nothing comes out in the wrong room.
+- **After Print the window is gone,** and the sign in the tray shows the rest. If something goes wrong before that, a small window says what.
+- **A long text holds nothing up.** The window opens with the first page and counts beside that. Until it is done, it says **All** without a number.
+
+Picture Viewer prints a picture in its full size, up to 48 million pixels, and turned as it shows. Of one that moves, that is the first picture. Firefox and other third-party apps have print windows of their own.
 
 ### Event Viewer
 
@@ -554,6 +765,19 @@ Event Viewer shows what the system, Doma and apps have written into the journal,
 
 The owner of the computer may read all of the journal. Somebody who isn't in the group `wheel` sees only what their own programs have written, and a line above the list says that. Lines stay for three months, and take 1 GB at most.
 
+### Services
+
+Services shows what runs in the background, as in Windows 2000: a list with a plain name, what it does, whether it runs, how it starts and its memory. The name that systemd has for it stands beside in grey. At the left is what is known about the selected one, and below the list a tick. The owner chose this on 28 December 2026 over a page of Control Panel and a tab in Task Manager.
+
+- **At first, the list has only what somebody may want or not,** such as Bluetooth, Docker and Printing. **Show the system's services** adds what the system needs, in grey and with a lock. Which ones those are, what they are called and what they do is in one file, `crates/units/services.toml`. What isn't in there came neither with NixOS nor with Doma, so it says *Added by you, in your profile*.
+- **What says nothing stays out,** also with the tick: what did its part of the start and has ended, and templates.
+- **Start, Stop and Restart** count at once and until the next restart. They are in the toolbar, at the left, in the menu **Action**, in the menu of a row and in the properties. If the system needs a service, Doma asks before it stops it and says what happens: *Without NetworkManager, this computer has no network. Stop it?* If the session ends with it, the question says that everything open is lost. Then Doma does it. One that crashes again and again says *Restarting*, and can be stopped. **Start** and **Restart** are grey for what nobody starts by hand, such as the shell of root for repairs.
+- **Properties** have **Starts**: *By itself*, *When needed* or *Never*. That is a change of the profile, so it needs a build and an activation, and the window says how far that is. *When needed* is there only if a socket, a name on the bus or a timer can start it. What the computer can't start or be repaired without always starts as it comes: systemd's own services, the message bus, the sign-in, polkit, Nix and Doma's helpers. There the choice is grey, with a sentence why. If somebody has written it into the profile by hand, the build refuses it, and here it can be taken back. Below are the last lines of the journal, and **All in Event Viewer** shows the others.
+- **Switches of the profile are rows, too.** Printing, Tailscale and Bluetooth are there while they are off, with *Never*, and choosing another way turns them on. **Index files for Search** is one of them: the session reads it itself, so it needs no build.
+- **The list follows systemd,** which says when something is different. Only the memory has no such signal. It is read when somebody looks at the window, and every four seconds while the window is in front. Files that the kernel keeps only because there is room don't count.
+
+Services of the session, such as sound, are in the list with the tick. They start and end with the session, so how they start can't be changed here.
+
 ### Task Manager
 
 Task Manager shows what runs and what it uses, and ends what doesn't end by itself. It is the one of Windows 2000. `Ctrl+Shift+Esc` opens it in any case, also over an app in full screen that takes all keys, but not on a locked screen. It is in the Start menu under **Programs**, **System apps**, too, and Search finds it as *taskmgr*.
@@ -567,6 +791,8 @@ Task Manager shows what runs and what it uses, and ends what doesn't end by itse
 | Problems | What Doma has [noticed](#when-something-is-stuck) by itself, with every reason, what Doma did, and the way back |
 
 **End task** asks the app to close its window, as its close button does. If the window is still there after six seconds and the app hasn't asked anything itself, Task Manager asks whether to end it. An app that [doesn't answer](#an-app-that-doesnt-answer) stands at the top in red, is chosen already, and that question comes at once.
+
+**Processes has only what you have opened:** apps, what they have started, and what runs in Terminal. **Show the system's processes** adds what Doma and the system start by themselves. The numbers below always count everything.
 
 **End process** asks first and says what that means: what isn't saved is lost, there is no sound for a second, or you will be signed out. **Nothing is forbidden,** also not for Doma's own parts and those of the system. The program then has three seconds to end by itself. A right-click also offers to end everything that a program has started, to stop it for now, and its **Properties**: where it is, who started it, its threads and its open files.
 
@@ -594,12 +820,6 @@ When the memory runs short, a balloon says which app holds the most of it, with 
 ### Ctrl+Alt+Del
 
 `Ctrl+Alt+Del` opens a small box in front of everything, as in Windows 2000: **Lock**, **Sign out…**, **Shut down…**, **Task Manager** and **Cancel**. `Return` opens Task Manager, `Esc` closes the box. **Sign out…** asks first, because it closes all programs, and **Shut down…** has the question of the Start menu. On a locked screen it does nothing.
-
-### Share
-
-**Share** is a wizard that hands over your setup and the files you included, as a Git repository, a bundle or a bootable image. It asks how, shows everything that goes along, and ends with the link or the file. **Open someone's desktop…** in [System Properties](#system-properties) is the way in the other direction. [Sharing](SHARING.md) and [Installer](INSTALLER.md) describe both in full.
-
-A desktop you try runs in a window with a plum title that says **Preview**, so nobody mistakes it for their own. While that window has the focus, the preview gets every key, `Super` included. The window says how to get out.
 
 ### Calculator
 
@@ -636,17 +856,17 @@ The game of Windows 2000, in the Start menu under **Programs**, **Games**: a gre
 
 ### Notepad
 
-The Notepad of Windows 2000, for a shopping list, a letter that nobody has to print, or `doma.toml`. It is in the Start menu under **Programs**, **System apps**, Search finds it as *text editor*, too, and it opens every file with plain text unless you have chosen another app for them.
+The Notepad of Windows 2000, for a shopping list, a letter, or `doma.toml`. It is in the Start menu under **Programs**, **System apps**, Search finds it as *text editor*, too, and it opens every file with plain text unless you have chosen another app for them.
 
 - **One window for each file.** No tabs, no line numbers, no colors for code. Whoever writes programs installs an editor for that. Opening a file that is open already shows its window.
 - **A file stays as it is.** Its encoding, its line ends, its rights, its owner and the links to it stay. The status bar says which line you are in, how lines end and what the encoding is. Old encodings are guessed, and **View > Read again as** corrects a wrong guess. **Save as** has both to choose from.
 - **Nothing broken is ever saved.** A picture or a program says that it isn't a text, before anything shows. It can be looked at and not changed. If an encoding doesn't have one of your letters, Notepad names the letter and offers Unicode.
 - **No word gets lost.** The new text is written beside the old one and takes its place only when all of it is on the disk, so a full disk or a pulled USB stick leaves the old text. If another program has changed the file meanwhile, Notepad asks before it replaces that. Closing asks with **Save**, **Don't save** and **Cancel**.
-- **What isn't saved outlives a crash, a sign-out and a restart.** A second after you type, it is in a draft in Doma's own state, which no restart erases. The next time you open Notepad, it is there again. While something isn't saved, shutting down says so first.
+- **What isn't saved outlives an update, a crash, a sign-out and a restart.** A second after you type, it is in a draft in Doma's own state, which no restart erases. The next time you open Notepad, it is there again, with the cursor where it was. While something isn't saved, shutting down says so first.
 - **Large files work.** A letter takes no longer in 100 MB than in a note. Above 256 MB or 20 million lines, Notepad says that it can't open the file. A line with more than 8,000 letters goes on in the next row, as in Windows 2000, even if long lines aren't wrapped.
 - **Few things to choose,** and all of them are in the menu **View**: whether long lines are wrapped, letters of one width, their size, and the status bar.
 
-The keys are those of the menus, with `Alt`. The same letters work with `Ctrl`, because many hands know them from other systems. The cursor doesn't blink, so nothing wakes up at rest. Doma has no printing yet, so Notepad doesn't offer it.
+The keys are those of the menus, with `Alt`. The same letters work with `Ctrl`, because many hands know them from other systems. The cursor doesn't blink, so nothing wakes up at rest. **Print…** opens [the print window](#the-print-window).
 
 ### Paint
 
@@ -683,10 +903,11 @@ Paint of Windows 2000, in the Start menu under **Programs**, **System apps**. It
 - **Undo goes back through everything** as long as there is memory for it, 256 MB, and not only three steps.
 - **100% is one pixel of the picture for one of the display,** whatever its scale is, so that a picture of the screen looks like the screen. A larger one is opened so that all of it shows. `Ctrl` with the wheel comes closer to what is below the pointer.
 - **Files are never lost.** Paint opens and writes PNG, JPEG and BMP. The new file is written beside the old one and takes its place when it is complete. Closing asks whether to save, and the desktop asks before it shuts down while something isn't saved. What is transparent stays so in a PNG, and Paint says before that the others can't keep it. A picture with more than 80 million pixels isn't opened, and Paint says so.
+- **What isn't saved outlives an update, a crash, a sign-out and a restart,** as in [Notepad](#notepad). Two seconds after the last change, the picture is in a draft in Doma's own state. The next time you open Paint, it is there again, without the steps back.
 - **What was copied stays on the clipboard** after the window is closed, until something else is copied.
 - **It remembers** the tools with their sizes, and the colors. A double-click on one of the 28 changes it.
 
-Left out on purpose: layers, filters, slanting, printing, and setting a wallpaper, which Control Panel does. Text has the two weights of Doma's own font. Picture Viewer stays the app that a double-click on a picture opens. Paint is under **Open with**.
+**Print…** opens [the print window](#the-print-window). Left out on purpose: layers, filters, slanting, and setting a wallpaper, which Control Panel does. Text has the two weights of Doma's own font. Picture Viewer stays the app that a double-click on a picture opens. Paint is under **Open with**.
 
 ### Picture Viewer
 
@@ -697,9 +918,9 @@ A double-click on a picture in Explorer opens it here. It is the Picture and Fax
 - **Slide show** covers the display and goes on every five seconds, and the display stays on meanwhile. `F11` is the same without going on by itself. `Esc` leads back.
 - **A turn is for looking,** and it is remembered until the viewer closes. **Save turned** in the right-click menu writes it into the file, for JPEG photos. It only changes the note that says how the camera was held, so the photo loses nothing.
 - **Delete** moves the picture to the Trash and shows the next one.
-- **The right-click menu** also has **Copy**, **Open with**, **Set as wallpaper**, **Open its folder** and **Properties**.
+- **The right-click menu** also has **Print…**, which opens [the print window](#the-print-window) and is a button, too, **Copy**, **Open with**, **Set as wallpaper**, **Open its folder** and **Properties**.
 
-It shows JPEG, PNG, GIF and WebP, also those that move, BMP, TIFF, ICO, SVG, AVIF, HEIC and JPEG XL. Of the others, such as the raw files of cameras, it says that Doma can't show this kind of picture yet. Printing isn't there, because Doma itself has nothing that prints. PDFs and films open in other apps.
+It shows JPEG, PNG, GIF and WebP, also those that move, BMP, TIFF, ICO, SVG, AVIF, HEIC and JPEG XL. Of the others, such as the raw files of cameras, it says that Doma can't show this kind of picture yet. PDFs and films open in other apps.
 
 ### Terminal
 
@@ -736,31 +957,46 @@ There is no mouse yet, so there are no buttons, and `Return` is enough. The dial
 
 ### Signing in, the lock screen and the first start
 
-One dialog in the middle of the screen signs you in: your name, your password, the computer and the keyboard layout, with **Restart** and **Shut down** beside it. If there are several layouts, a click on it goes on to the next. A balloon at the field says when the password was wrong or Caps Lock is on, and typing goes on meanwhile. Around the dialog is nothing but the blue of the desktop, from the unlock screen on. There is only one desktop, so nothing asks which session to start.
+One dialog in the middle of the screen signs you in: your name, your password, the computer and the keyboard layout, with **Restart** and **Shut down** beside it. If you have chosen [a picture](#users-and-passwords), it stands beside your name. If there are several layouts, a click on it goes on to the next. A balloon at the field says when the password was wrong or Caps Lock is on, and typing goes on meanwhile. Around the dialog is nothing but the blue of the desktop, from the unlock screen on. There is only one desktop, so nothing asks which session to start.
 
 **No display goes dark from the unlock screen until the computer is off.** Each picture stays until the next one is complete: the dialog until the desktop is there with its wallpaper and its taskbar, and the desktop until the screen for going down is there. `Ctrl+Alt+F1` to `Ctrl+Alt+F6` lead to a sign-in in text, and `Ctrl+Alt+F7` leads back. Everything has the same size from the unlock screen on: the scale that the profile has for the built-in display, or for the only one. Without that, it suits the display.
 
-The lock screen is the same dialog. It says that this computer is locked, by whom, and what time it is. It covers the session until you sign in again, even if the lock screen itself crashes.
+The lock screen is the same dialog. It says that this computer is locked, by whom, and what time it is. It covers the session until you sign in again, even if the lock screen itself crashes. Around it is the picture of the [screen saver](#when-nobody-is-there), and that lies over everything when nobody has been there for some minutes. A key that takes it away takes everything along that is typed in one go after it, so a password that somebody types without looking reaches no app.
 
-If the computer has no profile yet, a small window, **Getting started**, offers two choices when you first sign in: **Start fresh**, or **Open a profile** from your repository, a file or a link. At its left it lists the steps, with a tick at those that are done. The [installer](INSTALLER.md) is a wizard, with **Back**, **Next** and **Cancel**.
+- **Whoever locks the computer is leaving.** So `Super+L`, **Lock** and **Lock now** show the picture and not the dialog. Nobody who walks past reads a name.
+- **Any key or the mouse brings the dialog at once,** and nothing fades. A letter is the first one of the password already. The space bar, `Return` and `Esc` only bring the dialog. After a click on **Lock** or **Preview**, the mouse has to move a little further than a hand that lets go of it.
+- **`Esc`, or 30 seconds without a key or the mouse,** bring the picture back. What was typed is forgotten, also if no picture is chosen, and the field for the password has the keyboard again.
+- **After sleep the dialog is there straight away,** because somebody has opened the lid.
+- **Several displays** all have the picture, and the one with the keyboard has the dialog. When displays come or go, the dialog moves to one that is there, with what is typed so far.
+
+If the computer has no profile yet, a small window, **Getting started**, offers two choices when you first sign in: **Start fresh**, or **Get your setup back** [from your private repository](INSTALLER.md#getting-everything-back). At its left it lists the steps, with a tick at those that are done. The [installer](INSTALLER.md) is a wizard, with **Back**, **Next** and **Cancel**.
+
+### Try Doma
+
+The small app for [other Linux systems](INSTALLER.md#without-a-usb-drive) is a wizard, like the installer. The owner chose that on 27 December 2026. Its pages:
+
+1. **Try Doma:** what happens, in three lines, and that the other Linux and all files stay as they are.
+2. **This computer can do it,** or **can't do it yet.** The list has everything that was looked at, also what is fine. What is in the way is bold with a red sign, and below it stands what helps against the first one, with a button: **Restart into These Settings…**, **How to Use a USB Drive** or **Look Again**. This comes before the download, and there is no **Next** as long as something is in the way.
+3. **Downloading Doma,** with how much is there and how long it takes. Whoever goes back to an earlier page doesn't stop it.
+4. **Save your work.** **Next** only works with the tick at **I have saved my work**.
+5. **Ready to start Doma,** with **Start Doma**. **That button isn't the one for `Return`,** and nothing has the keyboard when the page opens. Somebody has to click it, or go to it with `Tab`.
+6. **Starting Doma:** the password, a bar while Doma is prepared, and signing out. **Cancel** works until the programs close.
+
+**It draws its own frame,** with the title bar, **Minimize** and **Close** of Doma, because GNOME draws none. The window is moved by its title, as anywhere. On X11, no window opens, and a message of the other desktop says what to do.
 
 ## Before anything risky
 
 | Action | Doma shows first | If you do nothing |
 | --- | --- | --- |
 | Move a display | The new layout, with a countdown | The previous layout returns |
-| Install an app | On which computers, if you have several. That it needs a build, for [the few that do](#software) | Nothing is installed |
+| Install an app | That it needs a build, for [the few that do](#software) | Nothing is installed |
 | Remove an app | Which shortcuts go with it, and that your files stay | It stays |
 | Activate a new version of the system | What will change, and whether it needs a restart | It waits in Your changes |
 | Discard a change | Which one, and what it goes back to | It stays in Your changes |
 | Restart | What is new, temporary and will be erased, but [nothing that apps make again](PROFILES.md#what-is-kept-without-an-entry). **Keep after restart** and **Don't warn again** are right there | Nothing restarts |
-| Try someone's desktop | How it differs from yours, and a reminder that trying it means trusting its author | Nothing starts |
 | Go to another version | What would change, and whether it needs a restart | You stay where you are |
-| Get changes from another computer | What would change on this one | Nothing changes |
-| Let a new computer read your secrets | Its name, and a short code to compare on both screens | It can't read them |
-| Use a profile on this machine | A separate review, then a request to confirm it | Nothing changes |
-| Share | Everything that goes along, with a warning about large files and files that usually hold keys | Nothing leaves your computer |
-| Write to a USB drive | The drive's model and capacity, then a separate confirmation to erase it | Nothing is written |
+| Get changes from your repository | What would change here | Nothing changes |
+| Get your setup back | Where it comes from and what is in it, with what could do harm first | Nothing changes |
 | Install Doma | The destination disk and the partition plan | No disk is touched |
 
 ## Words on screen
@@ -771,16 +1007,15 @@ If the computer has no profile yet, a small window, **Getting started**, offers 
 | Keep after restart | Add a rule to the profile for this folder | Persist, bind mount |
 | Temporary, Erased | Won't survive the next restart | Ephemeral, impermanent |
 | Don't warn again | It may go at every restart, and Doma doesn't ask about it any more | Ignore, dismiss |
-| Include in repository | Put the file into your repository. Your other computers get it, and it goes along when you share | Track, stage |
-| Encrypted, Encrypt contents | Only your own computers can read it, and it stays behind when you share | Vault, sealed |
+| Include in repository | Put the file into your repository. It is there again after a new installation | Track, stage |
+| Encrypted, Encrypt contents | Nobody else can read it, not even the Git host | Vault, sealed |
 | Not active yet | In the profile but not in the running system | Dirty, pending switch |
 | Version | A commit, with its system, its apps and its settings | Revision, generation, derivation |
 | Downloading, Getting Blender ready | An app is on its way, and comes by itself | Realising, substituting, app set |
 | Go to this version | Put that version in place. Nothing is deleted | Roll back, check out |
 | Try | Use without keeping | Sandbox, dev shell |
 | Exit node | The device through which everything goes to the internet. It is the name that Tailscale and its other apps have for it, so it stays | Gateway, VPN server |
-| Only on this computer | Put the setting into this computer's own file | Host-specific, override |
-| Get changes | Fetch what your other computers pushed, and put it together with what is here | Pull, merge, rebase |
+| Get changes | Fetch what is new in your repository, and put it together with what is here | Pull, merge, rebase |
 | Commit, Push | What they mean in Git. They're in the slogan, so they stay | Sync, save to cloud |
 
 **These words came with the [app layer](ARCHITECTURE.md#the-app-layer), and the owner hasn't decided about them yet.** Most of them were in Doma before, at another place:

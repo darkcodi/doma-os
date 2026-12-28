@@ -1,7 +1,5 @@
-//! Finishes an image that Nix has built: adds the desktop that the owner reviewed, and the files that they added.
-//!
-//! This happens outside Nix, because every program can read what is in the Nix store (docs/INSTALLER.md, "Building the
-//! images"). What it adds is described in [`crate::drive`], and `nix/iso/default.nix` says what the folder from Nix holds.
+//! Finishes the image of a release that Nix has built: adds the profile that a new computer starts with (docs/INSTALLER.md,
+//! "Making an image"). What it adds is described in [`crate::drive`], and `nix/iso/default.nix` says what the folder from Nix holds.
 
 use crate::drive::{self, Manifest, Missing, Stored, hash};
 use crate::error::{Error, Kind, Result, at};
@@ -10,9 +8,13 @@ use crate::job::{Job, Meter};
 use crate::places::Places;
 use crate::programs::Call;
 use crate::{cache, words};
+use doma_snapshot::bundle::{self, Item, What};
+use doma_snapshot::{Computer, Options, Snapshot, Source, resolve_with};
 use serde::Deserialize;
+use std::ffi::OsStr;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
 /// The live system's store, as one file.
@@ -26,7 +28,7 @@ pub struct Contents<'a> {
     pub built: &'a Path,
     /// The ID of the snapshot, and its folder.
     pub snapshot: (&'a str, &'a Path),
-    /// The reviewed export, with the other files in it.
+    /// The profile, as a bundle.
     pub bundle: &'a Path,
 }
 
@@ -129,6 +131,109 @@ pub fn finish(contents: &Contents, to: &Path, work: &Path, job: &Job) -> Result<
     let mut digest = [0; 32];
     hex::decode_to_slice(sum, &mut digest).map_err(|error| odd(&error.to_string()))?;
     Ok(digest)
+}
+
+/// Makes an image from the profile in a folder and from what Nix has built for it, in `built`. Writes it to `to`, which must not
+/// exist yet, with its checksum beside it. `work` is an empty folder on the same disk.
+///
+/// If the folder has a `setup.json`, that is what `built` was made from, and it has to be the setup that the profile leads to.
+pub fn from_folder(profile: &Path, built: &Path, to: &Path, work: &Path, job: &Job) -> Result<()> {
+    let (snapshot, bundle) = freeze(profile, work, job)?;
+    let contents = Contents {
+        built,
+        snapshot: (&snapshot.id, &snapshot.folder),
+        bundle: &bundle,
+    };
+    let folder = work.join("image");
+    std::fs::create_dir(&folder).map_err(at(&folder))?;
+    let digest = hex::encode(finish(&contents, to, &folder, job)?);
+    // As `sha256sum --check` reads it.
+    let name = to.file_name().unwrap_or_default().to_string_lossy();
+    let mut beside = to.as_os_str().to_owned();
+    beside.push(".sha256");
+    let beside = PathBuf::from(beside);
+    std::fs::write(&beside, format!("{digest}  {name}\n")).map_err(at(&beside))
+}
+
+/// Deletes the folder that [`from_folder`] worked in. The snapshot in it can't be written to, and so can't be deleted just like that.
+pub fn clean(work: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    for entry in walkdir::WalkDir::new(work) {
+        let entry = entry?;
+        if entry.file_type().is_dir() {
+            std::fs::set_permissions(entry.path(), PermissionsExt::from_mode(0o700))?;
+        }
+    }
+    std::fs::remove_dir_all(work)
+}
+
+const SETUP: &str = "setup.json";
+
+/// The snapshot of a profile, and the profile itself as a bundle.
+fn freeze(profile: &Path, work: &Path, job: &Job) -> Result<(Snapshot, PathBuf)> {
+    let source = Source::Folder {
+        path: profile.to_owned(),
+        entry: None,
+    };
+    let options = Options {
+        computer: Computer::Common,
+        along: Some(false),
+        ..Options::default()
+    };
+    let snapshot = resolve_with(&source, &work.join("snapshots"), &options)?;
+    let beside = profile.join(SETUP);
+    if beside.exists() {
+        let read = |path: &Path| -> Result<serde_json::Value> {
+            let text = std::fs::read(path).map_err(at(path))?;
+            serde_json::from_slice(&text).map_err(|error| odd(&error.to_string()))
+        };
+        if read(&beside)? != read(&snapshot.folder.join(SETUP))? {
+            return Err(odd("setup.json isn't what doma.toml beside it leads to"));
+        }
+    }
+    let bundle = work.join("profile.doma");
+    pack(profile, &bundle, job)?;
+    Ok((snapshot, bundle))
+}
+
+/// Everything in the folder of a profile, except for its history.
+fn pack(profile: &Path, to: &Path, job: &Job) -> Result<()> {
+    let mut items = Vec::new();
+    let all = walkdir::WalkDir::new(profile).min_depth(1).into_iter();
+    for entry in all.filter_entry(|entry| entry.file_name() != ".git") {
+        let entry = entry.map_err(|error| Error::other(error.to_string()))?;
+        let path = entry.path().strip_prefix(profile).unwrap_or(entry.path());
+        if entry.file_type().is_dir() || path == Path::new(SETUP) {
+            continue;
+        }
+        if !entry.file_type().is_file() {
+            return Err(odd(&format!("{} isn't a file", path.display())));
+        }
+        let file = File::open(entry.path()).map_err(at(entry.path()))?;
+        let (size, sum) = hash(file, |_| !job.is_stopped())
+            .map_err(at(entry.path()))?
+            .ok_or_else(Error::cancelled)?;
+        let mut sha256 = [0; 32];
+        hex::decode_to_slice(sum, &mut sha256).map_err(|error| odd(&error.to_string()))?;
+        items.push(Item {
+            path: path.as_os_str().as_bytes().to_vec(),
+            what: What::File { size, sha256 },
+            mode: 0o644,
+            modified: None,
+        });
+    }
+    items.sort_by(|a, b| a.path.cmp(&b.path));
+    let mut open = |item: &Item| -> std::result::Result<Box<dyn Read>, bundle::Error> {
+        let path = profile.join(OsStr::from_bytes(&item.path));
+        match File::open(&path) {
+            Ok(file) => Ok(Box::new(file)),
+            Err(error) => Err(bundle::Error::Io { path, error }),
+        }
+    };
+    let file = File::create_new(to).map_err(at(to))?;
+    bundle::write(file, &items, &mut open, &mut |_| !job.is_stopped())?
+        .sync_all()
+        .map_err(at(to))
 }
 
 /// The live desktop runs as somebody else than whoever made the image.
@@ -272,6 +377,62 @@ fn write(places: &Places, iso: &Path, doma: &Path, to: &Path, job: &Job) -> Resu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The two profiles that images are made of, `nix/iso/from-source.nix` and its tests.
+    #[test]
+    fn the_profiles_for_images_can_be_frozen() {
+        for name in ["nix/starter", "nix/tests/lib/drive"] {
+            let from = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../..")
+                .join(name);
+            let place = tempfile::tempdir().unwrap();
+            let profile = place.path().join("profile");
+            let copy = std::process::Command::new("cp")
+                .arg("-r")
+                .args([&from, &profile])
+                .status();
+            assert!(copy.unwrap().success());
+            let lock = "{\"nodes\":{\"root\":{}},\"root\":\"root\",\"version\":7}";
+            std::fs::write(profile.join("flake.lock"), lock).unwrap();
+            let (snapshot, bundle) = freeze(&profile, place.path(), &Job::quiet()).unwrap();
+            assert!(
+                bundle.exists() && snapshot.folder.join(SETUP).exists(),
+                "{name}"
+            );
+            // Whoever changes only one of the two files gets no image.
+            std::fs::write(profile.join(SETUP), "{}").unwrap();
+            let again = place.path().join("again");
+            std::fs::create_dir(&again).unwrap();
+            assert!(freeze(&profile, &again, &Job::quiet()).is_err(), "{name}");
+            // Nothing of that stays beside the image.
+            clean(place.path()).unwrap();
+            assert!(!place.path().exists(), "{name}");
+        }
+    }
+
+    /// What is packed is what the installer reads.
+    #[test]
+    fn a_profile_becomes_a_bundle_without_its_history() {
+        let place = tempfile::tempdir().unwrap();
+        let profile = place.path().join("profile");
+        for (path, text) in [
+            ("doma.toml", "schema = 1\n"),
+            ("setup.json", "{}"),
+            ("home/Documents/tips.txt", "save often"),
+            (".git/HEAD", "x"),
+        ] {
+            let path = profile.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+        let to = place.path().join("a.doma");
+        pack(&profile, &to, &Job::quiet()).unwrap();
+        let into = place.path().join("into");
+        bundle::unpack(File::open(&to).unwrap(), &into, &mut |_| true).unwrap();
+        let there = |path: &str| into.join(path).exists();
+        assert!(there("doma.toml") && there("home/Documents/tips.txt"));
+        assert!(!there("setup.json") && !there(".git"));
+    }
 
     #[test]
     fn a_large_file_is_one_piece() {

@@ -1,6 +1,6 @@
 //! What travels over the bus as JSON.
 
-use doma_profile::{Activation, Difference, FolderState};
+use doma_profile::{Activation, Difference, FolderState, PowerAction, PowerMode};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy)]
@@ -221,7 +221,7 @@ pub struct Answer {
 pub struct Job {
     pub id: String,
     /// `keep`, `build`, `activate`, `push`, `look`, `get-changes`, `visit`, `try`, `try-app`, `look-for-updates`, `update`,
-    /// `share`, `use`, `apps`.
+    /// `use`, `build`, `apps`.
     ///
     /// `apps` gets apps for the set and takes others out of it. Nobody asks for such a job. It begins when the profile names
     /// other apps than there are.
@@ -333,18 +333,6 @@ pub struct Opened {
     pub computers: Vec<String>,
     /// How it differs from this machine. Sensitive settings come first.
     pub differences: Vec<Difference>,
-    /// Files that came along.
-    pub files: Vec<SharedFile>,
-    /// What the setup needs and can't bring.
-    pub missing: Vec<String>,
-    /// The frozen copy of its wallpaper on this disk. Somebody else made this file, so whoever shows it decodes it in a
-    /// process that can't reach anything (docs/SECURITY.md, "Sensitive settings").
-    #[serde(default)]
-    pub wallpaper: Option<String>,
-    /// The owner's own entries whose file is gone. Named before a try, because a preview can read what is included, and
-    /// something else may have the content now.
-    #[serde(default)]
-    pub gone: Vec<String>,
 }
 
 /// A Doma build that calls itself an official release. Only somebody who asks the network can tell whether it is one.
@@ -357,7 +345,7 @@ pub enum Unchecked {
     CouldNot,
 }
 
-/// What is running: a Doma build and a system profile (docs/SHARING.md, "Two choices").
+/// What is running: a Doma build and a system profile.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub struct Sources {
@@ -401,101 +389,6 @@ pub struct BuildAt {
     pub commit: String,
     /// RFC 3339. `None` if the host doesn't tell.
     pub time: Option<String>,
-}
-
-/// What a `try` job has as its `result` while the other desktop is running. When it ended, it is
-/// `{"new-files":[SharedFile]}`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub struct PreviewRunning {
-    /// A private socket with QEMU's D-Bus display on it. `None` if the preview has a window of its own.
-    #[serde(default)]
-    pub display: Option<String>,
-}
-
-/// A drive that an image can be written to. Never one that the system runs from.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub struct Drive {
-    /// For `ShareRequest::drive`. Another drive in the same port has another one.
-    pub id: String,
-    /// What is printed on it, such as `Kingston DataTraveler`.
-    pub model: String,
-    pub size: u64,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub struct ShareRequest {
-    /// `git`, `folder`, `bundle`, `single-file` or `image`.
-    pub form: String,
-    pub target: Option<String>,
-    /// Other files, just this once. Only for `bundle` and `image`.
-    #[serde(default)]
-    pub extra: Vec<String>,
-    /// The owner chose not to encrypt `extra`. Otherwise a passphrase has to come along.
-    #[serde(default)]
-    pub unencrypted: bool,
-    /// Paths as in `ShareReview::files` that stay behind this time. The profile doesn't change. Without its wallpaper, a
-    /// setup has Doma's own.
-    #[serde(default)]
-    pub leave_out: Vec<String>,
-    /// Only for `image`: `offline` or `lightweight`.
-    #[serde(default)]
-    pub mode: Option<String>,
-    /// Only for `image`: the [`Drive`] to erase and write to, after the owner has confirmed it. Instead of `target`.
-    #[serde(default)]
-    pub drive: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub struct ShareReview {
-    pub id: String,
-    pub snapshot: String,
-    pub setup: Vec<String>,
-    pub files: Vec<SharedFile>,
-    pub warnings: Vec<Warning>,
-    /// Entries whose file is gone.
-    pub gone: Vec<String>,
-    pub missing: Vec<String>,
-    /// The same as `setup`, with the key of each setting. Empty if the service doesn't know them.
-    #[serde(default)]
-    pub settings: Vec<Difference>,
-    /// What was added just this once.
-    #[serde(default)]
-    pub extra: Vec<SharedFile>,
-    /// Only for `image`.
-    #[serde(default)]
-    pub image: Option<ImageFacts>,
-}
-
-/// What Doma knows about an image before it is built (docs/INSTALLER.md, "Making an image").
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub struct ImageFacts {
-    /// An estimate, in bytes.
-    pub size: u64,
-    /// What has to be downloaded first, in bytes.
-    pub download: u64,
-    /// Which computers can start from it, such as `x86_64-linux`.
-    pub platform: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub struct SharedFile {
-    pub path: String,
-    pub size: u64,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub struct Warning {
-    /// `large`, `looks-secret`, `own-picture`, `name`, `unfree`.
-    pub kind: String,
-    pub path: Option<String>,
-    pub text: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -598,14 +491,12 @@ pub struct Computer {
     pub different: Vec<String>,
 }
 
-/// Both repositories, and the key that opens them.
+/// The repository, and the key that opens it.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default)]
 pub struct GitState {
-    /// The last push to the private one.
+    /// The last push to it.
     pub pushed: Option<Pushed>,
-    /// When something was last shared to the public one, RFC 3339.
-    pub shared: Option<String>,
     pub key: Option<GitKey>,
 }
 
@@ -629,6 +520,23 @@ pub struct GitKey {
     pub made_by_doma: bool,
     /// When the file was made, RFC 3339.
     pub made: Option<String>,
+}
+
+/// A file in the repository.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct SharedFile {
+    pub path: String,
+    pub size: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct Warning {
+    /// Such as `large` or `looks-secret`.
+    pub kind: String,
+    pub path: Option<String>,
+    pub text: String,
 }
 
 /// Whether this computer can read the secrets.
@@ -817,4 +725,89 @@ pub enum Deed {
     Gone,
     #[serde(other)]
     Unknown,
+}
+
+/// What counts for power at this moment. The session manager sees to it, and what the owner has chosen is in the profile. The
+/// batteries themselves aren't in here: whoever shows them asks UPower.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+pub struct PowerNow {
+    /// The modes that this computer can have. Empty if there is nothing to choose.
+    pub modes: Vec<PowerMode>,
+    /// The one in force.
+    pub mode: Option<PowerMode>,
+    /// Somebody has chosen this one for now, whatever the profile says. It ends with the session, or when somebody chooses the one
+    /// of the profile again.
+    pub for_now: Option<PowerMode>,
+    /// The batteries are charged fully this once, although charging stops at 80% otherwise.
+    pub charging_fully: bool,
+    /// The battery is low. It goes away when the computer is plugged in.
+    pub warning: Option<BatteryWarning>,
+    /// **Stay awake** is on. The times of the profile don't count meanwhile.
+    pub awake: Option<StaysAwake>,
+}
+
+/// Nothing happens because nobody is there. It ends with the session, or when somebody ends it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+pub struct StaysAwake {
+    /// Or at this time, in seconds since 1970.
+    pub until: Option<i64>,
+    /// How long that was when somebody chose it. `0`: there is no end.
+    pub minutes: u32,
+    /// Also while the lid is closed, whatever the profile says about the lid.
+    pub closed_lid: bool,
+}
+
+impl StaysAwake {
+    /// From `now` on, in seconds since 1970.
+    pub fn since(now: i64, minutes: u32) -> StaysAwake {
+        StaysAwake {
+            until: (minutes > 0).then(|| now + i64::from(minutes) * 60),
+            minutes,
+            closed_lid: false,
+        }
+    }
+
+    /// What `now` is once somebody has turned **Even with the lid closed** on or off. The time that is left stays. While nothing
+    /// stays awake, turning it on is the way in, without an end.
+    pub fn with_closed_lid(now: Option<StaysAwake>, on: bool) -> Option<StaysAwake> {
+        let now = now.or(on.then(StaysAwake::default))?;
+        Some(StaysAwake {
+            closed_lid: on,
+            ..now
+        })
+    }
+}
+
+/// It comes once for each level, until the computer has been plugged in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct BatteryWarning {
+    pub level: BatteryLevel,
+    /// What happens then: `nothing`, `sleep` or `shut-down`.
+    pub then: PowerAction,
+    /// How soon, from the moment of this answer. Whoever shows the seconds counts them itself, and the session manager acts
+    /// without being asked again. `None` if nothing happens, also after `StayOn`.
+    #[serde(default)]
+    pub seconds: Option<u32>,
+    /// Somebody has chosen **Stay on**, so there is nothing to ask any more.
+    #[serde(default)]
+    pub answered: bool,
+    /// How full the battery was when this came. Whoever shows it may not have heard of that yet: after a sleep, it can be much less
+    /// than before. `None` from an older session manager.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub percent: Option<u8>,
+}
+
+/// The later ones are worse.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum BatteryLevel {
+    /// `power.low-battery`: a balloon.
+    Low,
+    /// `power.nearly-empty`: a question in front of everything.
+    NearlyEmpty,
+    /// The system below Doma turns the computer off in a few seconds, whatever anybody has chosen. Only a plug stops that.
+    Empty,
 }

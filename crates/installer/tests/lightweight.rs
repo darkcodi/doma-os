@@ -165,7 +165,7 @@ impl Try {
         std::os::unix::fs::symlink(&set, people.join("amber")).unwrap();
         let from = tempfile::tempdir().unwrap();
         image::shared(from.path());
-        image::make(&computer, from.path(), None, |manifest| {
+        image::make(&computer, from.path(), |manifest| {
             manifest.missing = files()
                 .iter()
                 .map(|(path, content)| image::missing(path, content))
@@ -183,6 +183,7 @@ impl Try {
             computer,
             installer,
             wanted: Wanted {
+                keyboard: None,
                 desktop: Desktop::Drive,
                 which,
             },

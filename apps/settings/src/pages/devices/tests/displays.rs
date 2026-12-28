@@ -1,10 +1,11 @@
-use doma_profile::{Change, Computers, Display, NightLight};
+use doma_desktop::several::Several;
+use doma_profile::{Change, Computers, Display, NightLight, Projection};
 
 use super::Mood;
 use crate::pages::devices::arrange::Towards;
 use crate::pages::devices::displays::{
-    Ask, Displays, HOURS, Mode, Night, RATE, RESOLUTION, ROTATION, SCALE, SECONDS, Saved, Screen,
-    Seen, together,
+    Ask, Displays, HOURS, Mode, Night, PROJECTION, RATE, RESOLUTION, ROTATION, SCALE, SECONDS,
+    Saved, Screen, Seen, together,
 };
 use crate::pages::devices::{Failure, Ticket};
 
@@ -48,6 +49,7 @@ fn screen(name: &str, title: &str, x: i32, y: i32, width: u32, height: u32, rate
             rotation: 0,
         },
         title: title.into(),
+        copy: false,
         modes: modes
             .iter()
             .filter(|(w, h, _)| *w <= width && *h <= height)
@@ -94,6 +96,7 @@ impl System {
         Seen {
             screens: self.screens.clone(),
             trial: self.trial.as_ref().map(|(_, left)| *left),
+            several: Several::default(),
         }
     }
 
@@ -160,7 +163,7 @@ impl System {
                 }
             }
             Ask::Change(changes) => self.changes.extend(changes),
-            Ask::Tick(_) => {}
+            Ask::Tick(_) | Ask::Project(..) => {}
         }
         // The new layout is announced before the request is answered.
         self.show(page);
@@ -197,7 +200,7 @@ fn ticket(ask: &Ask) -> Option<Ticket> {
         | Ask::Keep(ticket)
         | Ask::GoBack(ticket)
         | Ask::Save { ticket, .. } => Some(*ticket),
-        Ask::Tick(_) | Ask::Change(_) => None,
+        Ask::Tick(_) | Ask::Change(_) | Ask::Project(..) => None,
     }
 }
 
@@ -610,4 +613,97 @@ fn night_light_is_one_of_three() {
         page.set_night(Night::Off),
         [Ask::Change(vec![set("night-light.on", false.into())])]
     );
+}
+
+/// `Super+P` has made the second screen show the same as the first one. That isn't off, and its place isn't forgotten.
+#[test]
+fn a_screen_that_shows_a_copy_keeps_its_place_in_the_profile() {
+    let mut system = System::new();
+    let copy = &mut system.screens[1];
+    (copy.copy, copy.display.on) = (true, false);
+    let mut page = page(&mut system);
+    let shown: Vec<Display> = system.screens.iter().map(|s| s.display.clone()).collect();
+    let asks = page.write(shown.clone());
+    assert!(
+        matches!(&asks[..], [Ask::Save { displays, .. }] if *displays == shown[..1]),
+        "{asks:?}"
+    );
+}
+
+/// A laptop with a projector.
+fn two(show: Projection) -> Seen {
+    let mut panel = screen("eDP-1", "Laptop", 0, 0, 1920, 1080, 60_000);
+    let mut beam = screen("Beam 1", "Beam", 1920, 0, 1280, 720, 60_000);
+    panel.display.on = show != Projection::OnlySecond;
+    beam.display.on = matches!(show, Projection::Extend | Projection::OnlySecond);
+    beam.copy = show == Projection::Duplicate;
+    let plugged = [&panel, &beam].map(|screen| doma_desktop::Screen {
+        name: screen.display.name.clone(),
+        title: screen.title.clone(),
+        built_in: screen.title == "Laptop",
+        ..Default::default()
+    });
+    Seen {
+        several: Several::of(&plugged, Some(show)),
+        screens: vec![panel, beam],
+        trial: None,
+    }
+}
+
+#[test]
+fn what_several_screens_show_is_chosen_from_a_list() {
+    let mut page = Displays::new(Saved::default());
+    page.seen(two(Projection::Extend));
+    let choice = page.several().unwrap();
+    assert_eq!((choice.name, choice.at), ("With two screens", 2));
+    assert_eq!(
+        choice.options,
+        [
+            "Laptop only",
+            "Duplicate: the same picture",
+            "Extend: one large desktop",
+            "Second screen only"
+        ]
+    );
+    // What is set already is no change. What makes a screen dark is on trial.
+    assert_eq!(page.choose(PROJECTION, 2), []);
+    let only = [Ask::Project(Projection::OnlyFirst, Some(SECONDS))];
+    assert_eq!(page.choose(PROJECTION, 0), only);
+    assert!(page.countdown().is_none(), "the taskbar asks");
+    let both = [Ask::Project(Projection::Duplicate, None)];
+    assert_eq!(page.choose(PROJECTION, 1), both);
+
+    // Whoever has changed it, the page follows.
+    page.select(1);
+    page.seen(two(Projection::Duplicate));
+    assert_eq!(page.several().unwrap().at, 1);
+    let pictures = page.pictures();
+    assert_eq!(
+        (&*pictures[0].number, &*pictures[0].title),
+        ("1 | 2", "The same picture")
+    );
+    assert!(pictures[0].selected && !pictures[0].behind && pictures[1].behind);
+    assert_eq!(pictures[0].width, pictures[1].width);
+    let details = page.details().unwrap();
+    assert_eq!(details.title, "1 and 2: the same picture");
+    assert_eq!(details.resolution.options[0], "1920 × 1080");
+    // The size of both is the one of the first.
+    let asks = page.choose(RESOLUTION, 1);
+    let [Ask::Try { displays, .. }] = &*asks else {
+        panic!("{asks:?}")
+    };
+    assert_eq!((displays[0].width, displays[0].on), (1280, true));
+
+    let mut page = Displays::new(Saved::default());
+    page.seen(two(Projection::OnlySecond));
+    assert_eq!(page.several().unwrap().at, 3);
+    let on: Vec<bool> = page.pictures().iter().map(|picture| picture.on).collect();
+    assert_eq!(on, [false, true]);
+
+    // With a single one, the page is as it always was.
+    let mut alone = two(Projection::Extend);
+    alone.screens.truncate(1);
+    alone.several = Several::default();
+    page.seen(alone);
+    assert_eq!(page.several(), None);
 }

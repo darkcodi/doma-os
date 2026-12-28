@@ -10,7 +10,8 @@ use std::time::{Duration, Instant};
 use doma_bus::WatcherProxy;
 use doma_bus::types::{Deed, Noticed, Sign, Watched};
 use doma_desktop::fake::Fake;
-use doma_desktop::{ToCompositor, Window};
+use doma_desktop::{Seen, Sight, ToCompositor, Window};
+use doma_watcher::first;
 use tokio::sync::mpsc;
 use zbus::Connection;
 
@@ -407,4 +408,158 @@ async fn when_memory_runs_short_it_says_who_holds_the_most() {
     let again = tokio::time::timeout(Duration::from_secs(10), balloons.recv());
     assert!(again.await.is_err());
     terminate(&mut watcher);
+}
+
+fn seen(app: &App, sight: Sight) -> Seen {
+    Seen {
+        app: "somebody".into(),
+        pid: Some(app.pid),
+        sight,
+        runs: None,
+    }
+}
+
+/// How often this program has slept and gone on.
+fn wakeups(child: &Child) -> u64 {
+    let status = fs::read_to_string(format!("/proc/{}/status", child.id())).unwrap();
+    let mut lines = status.lines();
+    let line = lines.find_map(|line| line.strip_prefix("voluntary_ctxt_switches:"));
+    line.unwrap().trim().parse().unwrap()
+}
+
+#[tokio::test]
+#[ignore = "needs the small virtual machine"]
+async fn whoever_is_seen_goes_first() {
+    let (bus, mut balloons, desktop) = stage().await;
+    let editor = App::start("editor", "sleep 1000").await;
+    let video = App::start("video", "sleep 1000").await;
+    // An older app, whose window belongs to the program that shows all of them.
+    let steam = App::start("steam", "sleep 1000").await;
+    // A call. Its sound has to be on time.
+    let call = App::start("call", "chrt -r 1 sleep 1000").await;
+    let own = App::start("own", "sleep 1000").await;
+    let set = Command::new("systemctl")
+        .args([
+            "--user",
+            "set-property",
+            "--runtime",
+            "app-doma-own-1.scope",
+        ])
+        .arg("CPUWeight=400")
+        .status();
+    assert!(set.unwrap().success());
+    // Terminal, and a tab of it with a build.
+    let terminal = App::start("terminal", "sleep 1000").await;
+    let tab = Command::new("systemd-run")
+        .args([
+            "--user",
+            "--scope",
+            "--slice=app.slice",
+            "--unit=doma-tab-77",
+        ])
+        .args(["sleep", "1000"])
+        .spawn();
+    let tab = App {
+        group: editor.group.with_file_name("doma-tab-77.scope"),
+        pid: tab.as_ref().unwrap().id(),
+        child: tab.unwrap(),
+    };
+    until("the tab has a group", || tab.group.exists()).await;
+
+    let older = |sight| Seen {
+        app: "steam_app_570".into(),
+        pid: Some(std::process::id()),
+        ..seen(&steam, sight)
+    };
+    let window = |sight| Seen {
+        runs: Some(tab.pid),
+        ..seen(&terminal, sight)
+    };
+    use Sight::{Front, Hidden, Part};
+    let show = |sights: [Sight; 6]| {
+        desktop.set_seen(vec![
+            seen(&editor, sights[0]),
+            seen(&video, sights[1]),
+            older(sights[2]),
+            seen(&call, sights[3]),
+            seen(&own, sights[4]),
+            window(sights[5]),
+        ]);
+    };
+    let all = [&editor, &video, &steam, &call, &own, &terminal, &tab];
+    let weights = || all.map(|app| app.weight().parse::<u64>().unwrap());
+    let (front, part, in_tab) = (first::FRONT, first::PART, first::TAB);
+
+    show([Front, Part, Hidden, Part, Hidden, Hidden]);
+    let mut watcher = watcher("60");
+    let proxy = WatcherProxy::new(&bus).await.unwrap();
+    state(&proxy).await;
+    let what = "who is seen goes first";
+    until(what, || {
+        weights() == [front, part, 100, part, 400, 100, 100]
+    })
+    .await;
+    // The call stays above the last step because of its sound, and nobody touches what somebody has set.
+    show([Hidden, Hidden, Front, Hidden, Front, Part]);
+    until(what, || {
+        weights() == [100, 100, front, part, 400, part, in_tab]
+    })
+    .await;
+
+    // Somebody goes through all windows with Alt+Tab.
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let before = wakeups(&watcher);
+    for at in (0..40).map(|at| at % 6) {
+        let mut sights = [Part; 6];
+        sights[at] = Front;
+        show(sights);
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    show([Front, Hidden, Hidden, Hidden, Hidden, Hidden]);
+    let last = [front, 100, 100, part, 400, 100, 100];
+    until(what, || weights() == last).await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let after = wakeups(&watcher);
+    println!("41 changes within 0.2 s: {} wakeups", after - before);
+    tokio::time::sleep(Duration::from_secs(10)).await;
+    assert_eq!(wakeups(&watcher), after, "at rest it sleeps");
+
+    // It is cut off, and meanwhile somebody works with something else. The next one finds what is wrong.
+    watcher.kill().unwrap();
+    watcher.wait().unwrap();
+    assert_eq!(weights(), last);
+    show([Hidden, Front, Hidden, Hidden, Hidden, Hidden]);
+    let mut next = self::watcher("3");
+    state(&proxy).await;
+    until(what, || weights() == [100, front, 100, part, 400, 100, 100]).await;
+
+    // An app that is stuck goes last, also in front, and has its place again once it answers.
+    let stuck = App::start("firefox", CIRCLES).await;
+    let silent = |silent| Window {
+        silent,
+        ..stuck.window(1, "Tram timetable")
+    };
+    desktop.set_window(silent(true));
+    desktop.set_seen(vec![seen(&stuck, Front), seen(&video, Part)]);
+    until("it is in front", || stuck.weight() == front.to_string()).await;
+    tokio::time::timeout(SURE, balloons.recv())
+        .await
+        .expect("a balloon");
+    until("its priority is low", || stuck.is_low()).await;
+    desktop.set_seen(vec![seen(&stuck, Part), seen(&video, Front)]);
+    until("the video is in front", || {
+        video.weight() == front.to_string()
+    })
+    .await;
+    assert!(stuck.is_low());
+    desktop.set_window(silent(false));
+    until("it has its place again", || {
+        !stuck.is_low() && stuck.weight() == part.to_string()
+    })
+    .await;
+
+    // The desktop ends, or is replaced.
+    terminate(&mut next);
+    assert_eq!(weights(), [100, 100, 100, 100, 400, 100, 100]);
+    assert_eq!(stuck.weight(), "100");
 }

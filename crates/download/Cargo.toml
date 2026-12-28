@@ -1,0 +1,21 @@
+[package]
+name = "doma-download"
+description = "One file whose size and checksum are known, in as many attempts as it takes"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+hex.workspace = true
+# Only to choose the cryptography behind ureq, as in doma-snapshot.
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+sha2.workspace = true
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "platform-verifier"] }
+
+[dev-dependencies]
+tempfile.workspace = true

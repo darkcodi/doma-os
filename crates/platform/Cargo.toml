@@ -12,9 +12,12 @@ workspace = true
 
 [dependencies]
 async-trait = "0.1.92"
+doma-bus.workspace = true
+doma-profile.workspace = true
 doma-switches.workspace = true
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 jiff.workspace = true
+libc.workspace = true
 rustix.workspace = true
 serde.workspace = true
 serde_json.workspace = true

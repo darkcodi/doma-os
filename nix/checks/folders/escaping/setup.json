@@ -10,8 +10,7 @@
   },
   "files": {},
   "git": {
-    "private": null,
-    "public": null
+    "private": null
   },
   "keep": {
     "folders": []
@@ -38,7 +37,6 @@
   "services": {
     "bluetooth": false,
     "printing": false,
-    "remote-sign-in": false,
     "tailscale": false
   },
   "shortcut": [],

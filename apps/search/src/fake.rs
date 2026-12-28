@@ -1,7 +1,7 @@
 //! The desktop of the approved mock, for tests and pictures. It answers at once, late or never, as it is told.
 
 use crate::app::{Around, Msg};
-use crate::apps::{App, Offer, Picture};
+use crate::apps::{App, Picture};
 use crate::files::{Found, Hit};
 use crate::model::{Command, Effect, Input, Model, Window};
 use crate::rank::{Query, file_points};
@@ -67,7 +67,6 @@ impl Desktop {
             index: true,
         });
         self.tell(Input::Apps(installed()));
-        self.tell(Input::Offers(offers()));
         self.tell(Input::Windows(windows()));
     }
 
@@ -265,7 +264,6 @@ impl Around for FakeAround {
             index: true,
         });
         self.tell(Input::Apps(installed()));
-        self.tell(Input::Offers(offers()));
     }
 
     fn files(&mut self, effect: Effect, _: &mut Cx<Msg>) {
@@ -336,27 +334,6 @@ pub fn installed() -> Vec<App> {
         app("editor", "Text Editor", &["notepad"]),
         app("viewer", "Viewer", &["pictures"]),
     ]
-}
-
-pub fn offers() -> Vec<Offer> {
-    [
-        ("gimp", "GIMP", "Photo and image editor"),
-        ("inkscape", "Inkscape", "Vector drawing"),
-        ("libreoffice", "LibreOffice", "Documents, tables and slides"),
-        ("vlc", "VLC", "Plays almost any film or sound file"),
-        (
-            "blender",
-            "Blender",
-            "3D modelling, animation and rendering",
-        ),
-    ]
-    .map(|(app, name, summary)| Offer {
-        app: app.into(),
-        name: name.into(),
-        summary: summary.into(),
-        picture: Picture::look(app),
-    })
-    .to_vec()
 }
 
 pub fn windows() -> Vec<Window> {

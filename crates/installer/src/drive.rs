@@ -12,8 +12,8 @@
 use crate::error::{Error, Result, at};
 use crate::job::{Job, Meter};
 use crate::places::Places;
+pub(crate) use doma_download::hash;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::fs::File;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
@@ -167,29 +167,6 @@ pub(crate) fn stays_inside(path: &str) -> bool {
 }
 
 /// The size and hash of everything in a file, or `None` if `go_on` said no.
-pub(crate) fn hash(
-    mut from: impl Read,
-    mut go_on: impl FnMut(u64) -> bool,
-) -> std::io::Result<Option<(u64, String)>> {
-    let mut hash = Sha256::new();
-    let mut buffer = vec![0; 1 << 20];
-    let mut size = 0;
-    loop {
-        match from.read(&mut buffer) {
-            Ok(0) => return Ok(Some((size, hex::encode(hash.finalize())))),
-            Ok(count) => {
-                hash.update(&buffer[..count]);
-                size += count as u64;
-                if !go_on(count as u64) {
-                    return Ok(None);
-                }
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
-            Err(error) => return Err(error),
-        }
-    }
-}
-
 fn capital(text: &str) -> String {
     let mut chars = text.chars();
     chars

@@ -19,7 +19,7 @@ flowchart TB
     helper["Activation helper"]
     system["System generations"]
     sets["App sets"]
-    vm["Preview VM"]
+
 
     apps --> service
     tray --> service
@@ -29,7 +29,6 @@ flowchart TB
     service -->|"approved snapshot"| helper
     helper --> system
     service -->|"apps"| sets
-    service -->|"Try"| vm
 ```
 
 | Piece | Runs as | Job |
@@ -42,14 +41,14 @@ flowchart TB
 | Taskbar, Search, notifications and core apps | You | The interface. They ask the profile service for changes and never run Nix themselves |
 | Profile service | You | The only code that writes a profile. It checks every change, whether it comes from the GUI or the `doma` command. It also gets [your apps](#the-app-layer) |
 | Confirmation prompt | You | Asks for your click when a program from outside Doma wants to change the system. There is [no password to type](SECURITY.md#no-passwords-after-sign-in) |
-| Watcher | You | Notices [apps that are stuck](DESIGN.md#when-something-is-stuck), and lets everything else go first. Sleeps until the kernel has something to say |
+| Watcher | You | Notices [apps that are stuck](DESIGN.md#when-something-is-stuck), and lets everything else go first. Lets apps that you can see [go before the others](#who-goes-first). Sleeps until the kernel or the compositor has something to say |
 | Activation helper | Root | Switches to a system you approved |
 | Folder helper | Root | Moves and mounts kept folders. Checks every path, because the list comes from a file you can edit |
 | Radio keeper | Root | Remembers which radios are off, whoever has turned them off, and turns them off again at the next start |
-| Login service | Root | Checks a sign-in from the greeter and starts your session |
-| Preview VM | You | Boots a desktop you [try](#trying-another-desktop), next to your own |
+| Start words | Root | Says while the computer starts what everything waits for, if that takes long |
+| Login service, which is [greetd](https://sr.ht/~kennylevinsen/greetd/) | Root | Checks a sign-in from the greeter and starts your session |
 
-Four pieces run as root. Each has one job and no interface of its own.
+Five pieces run as root. Each has one job and no window of its own.
 
 Doma has its own compositor, session manager, greeter, lock screen, taskbar, notifications and core apps, all written in Rust. The compositor is built on [Smithay](https://github.com/Smithay/smithay), and the interface is drawn with [a toolkit of Doma's own](#the-toolkit).
 
@@ -57,9 +56,31 @@ Underneath, Doma puts an interface on services NixOS already has: NetworkManager
 
 ### Groups of apps
 
-The session manager puts each third-party app into a group of its own, with everything that it starts: a scope of systemd's user manager, `app-doma-firefox-4123.scope`. So running out of memory ends that app and not the session, the portals know which app is asking, and the watcher can lower all of an app at once. The group is made right after the app has started, and takes in what the app has started until then. A program that makes a group for itself, as browsers do, keeps it.
+The session manager puts each app that isn't Doma's own into a group of its own, with everything that it starts: a scope of systemd's user manager, `app-doma-firefox-4123.scope`. So running out of memory ends that app and not the session, the portals know which app is asking, and the watcher can lower all of an app at once. The group is made right after the app has started, and takes in what the app has started until then. A program that makes a group for itself, as browsers do, keeps it.
 
-The group belongs to the user manager and not to the session manager. So an app stays when Doma is replaced while it runs. Doma's own apps, and everything that is started in Terminal, stay in the group of the session.
+**What runs in a tab of Terminal has a group of its own, too,** `doma-tab-4711.scope` with the number of its shell. Terminal asks the session manager for it. Nothing ends with that group: closing a tab ends what it always did, and `tmux` or a program with `nohup` goes on. It also goes on after you have signed out. systemd's user manager would end then, and every group of its own with it. So the session manager leaves a small program behind that stays in the session and sleeps until the last of them has ended.
+
+The groups belong to the user manager and not to the session manager. So an app stays when Doma is replaced while it runs. Doma's own apps, except Terminal, stay in the group of the session with the desktop. They have a worse rank than its parts when memory runs out. **Task Manager tells by the group and this rank what somebody has opened,** and not by names. What it can't tell belongs to the system.
+
+### Who goes first
+
+As long as there is enough for all, none of this does anything. When there isn't, for example during a build, the kernel follows this order:
+
+| What runs short | Who goes first | Who sets it |
+| --- | --- | --- |
+| Processors | The compositor's thread for input and pictures, before every ordinary program. Then the group of the desktop, with ten times the weight of all apps together. Nix comes last | The compositor, the session manager, `nix/modules/nix.nix` |
+| Processors, among apps | The app in front (weight 1001), then every other one that you can see (801), then the tab of Terminal that shows (301), then the rest (100) | The watcher |
+| Memory | 300 MB stay with the desktop, and with up to 4 GB of memory a 25th of it. As long as the desktop doesn't need them, others have them. The sound is never compressed | The session manager, `nix/modules/first.nix` |
+| Memory that has run out | What Nix builds ends first, then what runs in Terminal, then apps, then Doma's own apps. The parts of the desktop come last. Of an app, only the program that the kernel picks ends, such as one page of a browser | Whoever starts them |
+
+**What you can see** comes from the compositor. A window is hidden if it is minimized, if others cover all of it, behind the lock screen, and while the displays are off. An app that is hidden and has a program for sound that has to be on time counts as seen, so a call or music goes on. The compositor sends the list only if it is different, and the watcher waits 150 ms for more before it asks systemd, so going through windows with `Alt+Tab` is one change.
+
+- **Weights that somebody has set stay.** Doma's numbers are odd on purpose, because nobody else chooses them. So the watcher knows what is its own, also after one before it was cut off, and touches nothing else.
+- **What is stuck still goes last,** also in front. Once it answers, it has its place in the order again.
+- **Older apps** are behind one program that shows all their windows. The watcher finds them by their names, and one whose name doesn't fit stays with the rest.
+- **What runs in Terminal never goes before a window,** because it is usually the build that everything else has to be protected from.
+
+**The compositor's thread** has the lowest of the kernel's real-time priorities, below that of sound. Only a session from the greeter may have it, and the session manager keeps the right from every program but the compositor. What the compositor starts doesn't inherit it. If the thread runs for 0.2 seconds without a pause, it is an ordinary one at once, and the journal says so. When it has finished it gets its priority back, twice at most. It doesn't come from `rtkit`, because then the kernel would end the whole desktop after such a stretch. Without the right, everything works as before.
 
 ## The toolkit
 
@@ -91,22 +112,133 @@ Third-party apps run through Wayland and XWayland. Browsers, editors and chat ap
 
 | An app expects | Doma provides |
 | --- | --- |
-| File dialogs, screen sharing | A backend for [xdg-desktop-portal](https://flatpak.github.io/xdg-desktop-portal/). It also tells apps that the desktop is light, and which font and pointers it has. Older apps read the same from the settings of GTK and fontconfig. The insides of web pages keep their fonts |
+| File dialogs, screen sharing | A backend for [xdg-desktop-portal](https://flatpak.github.io/xdg-desktop-portal/). It also tells apps that the desktop is light, which font it has, and which pointers and how large they are. Older apps read the same from the settings of GTK and fontconfig. The insides of web pages keep their fonts |
 | An X server, for older apps | [xwayland-satellite](https://github.com/Supreeeme/xwayland-satellite), which needs only basic Wayland support from the compositor |
 | Notifications | Doma's balloons, through the [standard interface](https://specifications.freedesktop.org/notification-spec/latest/) |
+| A way to keep the computer awake | Four of them, see [When nobody is there](#when-nobody-is-there) |
 | A tray icon | A place in the tray, through [StatusNotifierItem](https://www.freedesktop.org/wiki/Specifications/StatusNotifierItem/) |
 | Somewhere to store passwords | A [Secret Service](https://specifications.freedesktop.org/secret-service/latest/). [oo7](https://github.com/linux-credentials/oo7) provides one without GNOME or KDE. Doma uses it [on trial](DECISIONS.md#to-evaluate) |
 | An input method, for languages such as Japanese | The Wayland protocols that existing input methods use |
 
 **Firefox looks like Doma,** with nothing but what Firefox has for that: a policy that sets preferences and shows the menu bar, and two style sheets, for its window and for its own pages. `nix/firefox` makes them. Whenever Firefox makes a profile, `doma-firefox-look` puts links to the sheets into the folder `chrome` in it. Firefox itself isn't changed, so any version of it works. A part that a newer version calls something else looks like Mozilla's again, and `vm-firefox` says which.
 
-What you set goes first: preferences in Firefox, `programs.firefox` in Nix code of your own, and a `userChrome.css` or `userContent.css` that you put into a profile. To have Firefox as Mozilla draws it, choose another theme under **Extensions and Themes**, such as Light. An empty `userChrome.css` in `chrome` takes away only the edges and pictures of the window. If you just delete a link, it comes back.
+What you set goes first: preferences in Firefox, `programs.firefox` in Nix code of your own, and a `userChrome.css` or `userContent.css` that you put into a profile. To have Firefox as Mozilla draws it, choose another theme under **Extensions and Themes**, such as Light, or **Dark** above them, or turn off **Use Linux system theme** below the theme Default. Doma's look is back at once with the theme **Default**, with **Device** above the themes and with **Use Linux system theme** on, and that is how Firefox starts. An empty `userChrome.css` in `chrome` takes the look away from the window, and Firefox's own pages keep it. If you just delete a link, it comes back.
+
+A style sheet can ask which theme there is, but a preference can't. So the colors, edges, icons and heights are all in the sheets, and with another theme none of them is left. These preferences stay: the scroll bars of Windows 2000, also in web pages, the color of what is selected or ticked, Firefox's own compact size, the menu bar, and that the title bar is Doma's.
+
+The policy also skips the pages that Firefox shows at its first start, which ask to make it the default, to choose a theme and to add extensions. They are in the settings, and so is taking over the data of another browser, under **Account and sync** and in the menu **File**. What Firefox has to say about privacy and the data it sends still appears.
+
+Nothing in Firefox is an advertisement at first: no sponsored shortcuts, stories or suggestions, no shortcuts to shops in a new profile, no news, no recommended extensions, and none of Mozilla's other products in its settings or in a private window. These are first values and not locked. **Settings**, **Home** and **Search** turn most of them on again, and they stay on.
 
 **The programs of your apps are in `/etc/profiles/per-user/<name>/bin`.** Up to version 0.2.1 they were in `/run/current-system/sw/bin`, where only those of the system are now, and those of [apps that need a part of it](#apps-that-need-a-part-of-the-system), such as Steam. Your session finds them by their names, and so does `sudo vim`. What has the whole path in it needs the new one, such as a shortcut or a unit of your own. A shell of root, as after `sudo -i`, only looks in the system and needs the whole path, too.
 
 Apps made for one particular desktop, such as GNOME's or KDE's own, get no special support. If they run, good.
 
 Other panels, launchers and lock screens can't plug in. Doma's own parts talk to the compositor through a private interface, which can change whenever both sides do.
+
+## When nobody is there
+
+The compositor has the clock, because every movement and every key goes through it. There is one timer, set for whatever comes next, and none if nothing does. The session manager tells it the times [from the profile](PROFILES.md#when-nobody-is-there), again whenever the plug goes in or out.
+
+| Moment | What happens | What the next movement or key does |
+| --- | --- | --- |
+| The picture | The compositor covers the session, and the lock screen's program draws the picture | Brings the session back, without a password. After a key, what is typed in one go goes nowhere: whoever does that may be typing a password without looking |
+| The password | The session locks, as with `Super+L`. The picture stays | Brings the dialog for the password. A letter is typed into it at once |
+| Nobody uses the dialog for the password for 30 seconds | The picture is in front of it again, and what was typed is forgotten. Also without a picture. It also is there when somebody has just locked the session, and it isn't after sleep | The same |
+| The displays go off | They get no signal any more, and nothing is drawn. One that is plugged in now stays off, too | Switches them on, and nothing else |
+| Sleep | The session manager asks logind | Wakes the computer, which is locked. Only if the owner has turned the password off, the session is there at once |
+
+**No app gets the key that takes the picture away.** If that was `Alt`, `Super` or another key to hold, whoever has the keyboard afterwards still hears when it is let go. Otherwise the next letters would be commands there.
+
+**There is one drawing.** `apps/lock/src/scene` makes the pictures for the lock screen and for the small monitor in Display Properties, and the photos of both come from `apps/lock/src/photos.rs`. **Preview** is the same picture on the real displays, without a lock: Control Panel asks the session manager, and that asks the compositor.
+
+**Nothing waits for the picture.** The lock screen's program makes it on a thread of its own, once a minute, and only the part with your houses again for each letter. Until it is there, or if it can't be made, the display is plain blue with the time, and the dialog works all the same. Should a picture end the program twice in a row, the next one goes without. Nothing is drawn while the displays are off. A whole picture takes about 50 ms at 1920 × 1080 and 300 ms at 5120 × 2160 on a fast PC, and that of the village up to twice as long. The part for a letter takes 7 to 40 ms.
+
+**Sleep can fail,** because a driver refuses or another program is in the way. Then the session stays locked and the displays stay off. It is tried again when nobody has been there for twice as long, up to four times: after 30, 60, 120 and 240 minutes, for example. After that the computer stays awake until somebody comes.
+
+**Locking comes first, and drawing second.** The compositor locks by itself, before anything is drawn and before another program hears of it. So the lock screen can be late or crash, and the session is covered all the same. Before it takes a movement for a reason to open the session, it looks at the clock, so nobody gets in because a timer was late. What is typed while the lock screen is on its way waits for it, and reaches nothing else.
+
+What keeps the computer awake:
+
+| Who | How it says so | What waits |
+| --- | --- | --- |
+| Firefox, Chromium and mpv with a video, Picture Viewer with a slide show | `zwp_idle_inhibit_manager_v1`, or `org.freedesktop.ScreenSaver` on the session bus | Everything |
+| VLC, games | `org.freedesktop.ScreenSaver` | Everything |
+| Somebody who shares a window or a display | The compositor knows | Everything |
+| [Stay awake](DESIGN.md#stay-awake), for a time or until somebody turns it off | `StayAwake` of the session manager, which ends it | Everything, and with `StayAwakeWithClosedLid` also the lid |
+| Chromium with music or a download | `org.freedesktop.PowerManagement` on the session bus | Sleep |
+| Explorer with a copy, a move or an archive that takes more than ten seconds, and the installer | The same, with `crates/platform/src/awake.rs`. A copy that waits for an answer keeps nobody awake | Sleep |
+| The activation helper, while it prepares another version or switches to it: an update, an app that is installed | logind, `idle` as a `block`. So whoever closes the lid or chooses **Sleep** still gets it | Sleep |
+| Apps in a sandbox | The portal `org.freedesktop.portal.Inhibit` | Everything or sleep, as they ask |
+| `systemd-inhibit`, and services of the system | logind, `sleep` or `idle` as a `block` | Sleep |
+| Another session that is in front, such as a console after `Ctrl+Alt+F3` | The compositor knows. Nobody here sees what is typed there | Sleep |
+| Any app that plays something that can be heard | PipeWire. It is asked when it is time to sleep, and not before | Sleep |
+
+A program that ends holds nothing up any more. And **once the session is covered, nothing can put off the password:** a video that begins behind the picture only keeps the computer from sleeping. A command in Terminal can't keep the session open either, because `systemd-inhibit` only counts for sleep.
+
+On a virtual screen the clock stands still, so an agent isn't locked out while it thinks. `doma screen leave-alone NAME 5` lets minutes pass. At the sign-in and in a window of another desktop, nothing happens by itself.
+
+### The lid, the battery and the speed
+
+The session manager decides, and every decision is in `services/session-manager/src/power.rs`. It hears from others when something is new, and never looks by itself. Its only timers are the minute in which somebody can answer, and the end of Stay awake.
+
+| What | Who knows it | Who does it |
+| --- | --- | --- |
+| How full the batteries are, and the plug | UPower | |
+| The lid, and whether there is another display | The compositor | Sleep: logind. Anything else: the session |
+| The power button and the key with the moon | The compositor, as keys | The same |
+| When charging stops | UPower | UPower, for all batteries. It remembers it in `/var/lib/upower`, which is kept |
+| How fast the computer is | power-profiles-daemon | power-profiles-daemon |
+| How bright the display is | The kernel | logind |
+
+**A closed lid always leads to something safe.** logind puts the computer to sleep by itself, as on any NixOS. The session only holds it back while the owner has chosen something else, in Power Options or with [Even with the lid closed](DESIGN.md#stay-awake), and only if the compositor says how the lid is. So at the sign-in, on a text console, with an older compositor, and if the session manager has crashed, the computer sleeps. The same when Stay awake is over while the lid is closed: logind looks at the lid again as soon as nobody holds it back. The key with the moon works the same way. The power button is always held, and [turns the computer off](DESIGN.md#the-power-button) where nobody can ask.
+
+**When the battery is nearly empty,** the session manager waits a minute and then doesn't ask other programs whether they mind. Whoever has chosen **Stay on** isn't asked again until the computer was plugged in. At 2%, UPower turns the computer off, whatever anybody has chosen. It waits 20 seconds with that, and as soon as it says that it has come so far, the session says so in place of any other message, also to somebody who has chosen **Stay on**.
+
+**A laptop remembers where charging stops,** also if Windows or another Linux has set that. UPower only knows of its own limit and says that there is none. So the session manager asks it once in each session to take away any limit, unless the owner wants one.
+
+**The display gets its brightness back** when the session ends, too. Otherwise the computer would remember the darker one for its next start.
+
+### Displays that come and go
+
+The compositor keeps every window's place on its display, also while that display isn't there. The window is moved into sight meanwhile, and goes back when the display does, whether the session is locked or not. The displays have an order, the one in which they came for the first time in the session, and the panel of a laptop is the first. So a panel that comes back when the lid opens is the first again. The taskbar and the icons are always on the first display. A part of the desktop whose display goes is told to close, and its program makes a new one. A display that comes while the session is locked is covered before the lock screen has drawn anything on it.
+
+**What shows on several displays** is decided by `compositor/src/backend/drm/layout.rs`, for real displays and for those of a virtual screen. `Super+P` goes from the compositor to the session manager and from there to the taskbar, like the keys for the volume. The taskbar opens the list and tells the compositor what was chosen with `project` on `desktop.sock`, which does it at once. Display Properties sends the same line. What makes a display dark is on trial like a layout that was moved: the compositor goes back by itself. `was` in `displays` says what that would be, and then the taskbar asks and writes it to the profile after a yes, whoever has sent the line. Otherwise the one who has sent it writes it. The compositor knows it for each set of displays, by their names. The session manager sends all of them with `set-displays` after every start and every change of the profile.
+
+**A display that shows the same as another one** is no part of the desktop. No program hears of it, so nothing is there twice: no taskbar, no lock screen, no window that is shared. It has a rhythm of its own and draws when the first one has something new, and not otherwise. With just as many pixels, it draws the same list of windows once more, with the pointer in a plane of its own if its card has one. With other pixels, the picture of the first display is made once more in memory, where only what is new is drawn, and then made to fit. The session counts as locked only when these displays show the lock, too.
+
+## Who plays a sound
+
+The session manager, and nobody else. It is there all the time anyway, knows most of what happens itself, and can tell when it is better to stay silent. [Design](DESIGN.md#sounds) has the rules, and `services/session-manager/src/sounds.rs` carries them out.
+
+| What happens | Who says so |
+| --- | --- |
+| Signing in, leaving, the lock, a low battery | The session manager itself |
+| A device is plugged in or out | udev, over a socket of the kernel. A filter in the kernel lets only USB and memory cards through, so that a battery that says every few seconds how full it is wakes nobody |
+| A question, a warning, a mistake | The toolkit, when a window with such a message opens |
+| A notification | Doma's notifications, unless the app has a sound of its own |
+| The Trash was emptied | Explorer |
+| Something covers a whole display | The compositor, for the session manager alone |
+
+- **Programs say what has happened, and not what to play:** `Sound("question")` of `os.doma.Session1`. They don't hear whether it was played. `Hear` is for the button **Play**: it plays at once, whatever the rules say, and returns when it is over.
+- **The sounds are files,** `share/doma/sounds/question.wav` and eleven more, 2.4 MB together. `crates/tunes` works them out while Doma is built. No program does that while somebody waits.
+- **A file of somebody's own** can come from a stranger, together with a profile. A small reader in `crates/platform/src/sound/clip.rs` believes nothing that its head says, and takes no more than 10 seconds of it. If it can't be read, Doma's own sound plays.
+- **At rest there is no connection to PipeWire.** Each sound opens one, sends everything at once, and closes it when it has been heard.
+
+## Printing
+
+CUPS prints. Doma's own programs talk to it in IPP over its socket, `/run/cups/cups.sock`, without its libraries (`crates/printing`). Three things make sure that a computer with a printer rests as well as one without:
+
+- **CUPS runs only while it is needed.** systemd starts it with the first question, and it ends about two minutes after the last document: one until its title is gone, and one more. Its own pages for the browser are off, because it would never end with them. Each question of Doma is a connection of its own, and none stays open.
+- **It says when something changes.** Doma asks it once to send a signal on the system bus for every change, and it remembers that across restarts. The taskbar and the folder listen there and look only then. The signal that CUPS starts or ends is ignored, or looking would start it again without an end. While it tries in vain to reach a printer, it says so every few seconds, and then Doma looks less and less often, at last every 20 seconds.
+- **Nothing looks for printers all the time.** `cups-browsed` is off. Only **Add Printer** looks, while its list shows, and so does an app while it asks where to print.
+
+A printer in the network that needs no driver is found over Avahi, which runs while printing is on. One on USB speaks the same language with `ipp-usb`, which udev starts when it is plugged in. CUPS leaves out what its own computer announces, so **Add Printer** asks Avahi for that one itself (`crates/printing/src/here.rs`). CUPS asks each new printer what it can do and makes what it needs from the answer.
+
+Notepad, Paint and Picture Viewer print with one program, `doma-print`. An app starts it, writes what it wants as one line of JSON to its standard input, and then the text or the pixels, so nothing of it is ever in a file. It makes a PDF (`crates/pages`) and hands that to CUPS in one request, with title, copies, sides, colors and paper. Each letter is in the PDF once, as an outline with the text that it stands for.
+**A printer that needs a driver** gets it through the profile, like an app. `crates/printing/src/drivers.rs` finds the model in a list that is compiled in, and Printers asks the profile service for one job after the other: write `printing.drivers`, build, activate. CUPS starts again with the driver in its folder, and only then the printer is added, with the name of its description from the list. As long as that goes on, the program of Printers stays, also without a window.
+
+With printing off, there is none of this in the system (`nix/modules/printing.nix`), and the taskbar only looks whether the socket is there.
 
 ## Where a setting can be
 
@@ -171,7 +303,7 @@ Compiling Doma takes a laptop a long time. A repository can therefore offer its 
 - **The source says what they have to be.** `nix/programs.json` has the hash of each program. After a download and before anything of it runs, Doma compares it with the file in the source that you chose. It refuses another program and deletes it, see [Security](SECURITY.md#finished-programs). Programs that were compiled on your computer aren't compared, because not every program is the same each time.
 - **It says how large they are.** `nix/programs.json` also has the size of each download. So a check knows how much a newer Doma is before anything of it is downloaded.
 - **Doma Update never compiles Doma by itself.** If the file doesn't name the programs of a newer version, or if neither entry has them, the update stops there, and Doma Update and System Properties say so. Another click compiles Doma, and the windows say that first.
-- **A source without the file** works as before: what nobody has is compiled, and nothing is compared. That is so for versions before 26 December 2026, and for a fork that deletes the file. The source in a [folder](SHARING.md#where-doma-comes-from) is compiled without a question.
+- **A source without the file** works as before: what nobody has is compiled, and nothing is compared. That is so for versions before 26 December 2026, and for a fork that deletes the file. The source in a [folder](INSTALLER.md#where-doma-comes-from) is compiled without a question.
 - **Each program is one download.** It is built from its own source and that of the crates it uses. So a change in Explorer compiles Explorer, and a computer downloads only that. A change in the toolkit reaches every program with a window.
 - **They fit every profile.** An update of nixpkgs changes your apps and the system. Doma's programs keep the libraries they were made with, which are those in the `flake.lock` of Doma's source. So nothing has to be packed again, and [fixes for those libraries](SECURITY.md#finished-programs) come with a new Doma. The price is space on the disk: up to about 900 MB, once an update has changed every library.
 - **A fork's programs are only used for a system you chose to run,** see [Security](SECURITY.md#finished-programs).
@@ -192,7 +324,7 @@ You may be on the internet through your phone, so a check only asks. Everything 
 - **nixpkgs:** which commit is the newest in the channel, and what people wrote about the changes since yours. nixpkgs describes each of them in one line, such as `curl: 8.17.0 -> 8.18.0`, and says there which security holes it closes. Git can send these messages without any files, about 50 KB for a day. The next check asks only for the ones after that. If more than 14 days lie in between, a check reads none of them.
 - **After the click** come the sources (7 MB for Doma, 55 MB for nixpkgs), the list of everything in the new nixpkgs (11 MB), and then whatever your system needs of it. Nix knows how much that is before it begins.
 
-**On a connection that costs,** Doma does nothing without a click: neither the daily check nor the look for [changes from your other computers](#getting-changes-from-your-other-computers), and it gets no app that has been missing since the start. NetworkManager knows such connections, and recognizes most phones by itself. Both are made up for once there is another network.
+**On a connection that costs,** Doma does nothing without a click: neither the daily check nor the look for [new versions in your repository](#getting-changes-from-your-repository), and it gets no app that has been missing since the start. NetworkManager knows such connections, and recognizes most phones by itself. Both are made up for once there is another network.
 
 **Install** is one request to the profile service, `InstallUpdates`, and closing the window doesn't end it:
 
@@ -282,7 +414,7 @@ Either way it is a visit. Newer versions stay, **Your changes** says which one y
 Going to a version takes four steps ([proposed](DECISIONS.md#filled-in-by-these-docs)). Before the first one, Doma makes the system and the apps of that version ready, and downloads or builds what isn't on the disk any more. Until then, nothing has changed.
 
 1. Save uncommitted changes as a version of their own. It stays on this computer.
-2. Put the profile of the chosen version on disk, as far as it concerns this computer. Commits, your own files, hardware settings, secrets, the lists of kept folders and included files, and everything about your other computers don't change.
+2. Put the profile of the chosen version on disk, as far as it concerns this computer. Commits, your own files, hardware settings, secrets, the lists of kept folders and included files don't change.
 3. Apply the settings that need no build.
 4. Move the link to the apps of that version. If the system differs, switch to the one that belongs to that version and this computer.
 
@@ -315,7 +447,7 @@ Nobody has to choose anything for the third one to matter. At every start, it se
 
 **Some versions have no line in the menu,** and only History leads to them:
 
-- those that were never active here, such as most commits from your other computers. Doma downloads nothing for a line in the menu, so a version with an app that isn't on this disk gets none
+- those that were never active here, such as most commits that came from your repository. Doma downloads nothing for a line in the menu, so a version with an app that isn't on this disk gets none
 - those whose system or apps aren't on the disk any more
 - those whose system is from before the app layer
 - all but the newest 100
@@ -329,37 +461,23 @@ Up to version 0.2.1, a system had all apps in it. Such a system has no maker, an
 - **History** goes there and back. The link stays where it is meanwhile, because such a system doesn't look at it.
 - **The menu before the start** has a line for each such system, below the commits. Starting it changes only the system, and your settings stay as they are, as it was in those versions.
 
-## Getting changes from your other computers
+## Getting changes from your repository
 
-[Several computers](PROFILES.md#several-computers) can use one profile, and you can edit it on each of them. Doma looks for new versions when you sign in, when the computer wakes up and when you open **Your changes**. No computer logs in to another one. Each fetches its own changes.
+You can change your repository without Doma, for example on GitHub, or bring back an older version there. Doma looks for new versions when you sign in, when the computer wakes up and when you open **Your changes**.
 
 When you choose **Get changes**, Doma takes these steps ([proposed](DECISIONS.md#filled-in-by-these-docs)):
 
 1. Fetch the new commits.
 2. Put both sides together, setting by setting and not line by line. Where both changed the same setting or file, ask. A file that was here before is never replaced without asking either. If both updated the locked versions, take the newer ones.
 3. Show what would change on this computer.
-4. If another computer has stopped keeping a folder, go on keeping it here, as an entry in this computer's own file. Otherwise its files would be cleared away.
+4. If a folder isn't kept there any more, go on keeping it here. Otherwise its files would be cleared away.
 5. Apply the settings that need no build, get the new apps, and build the rest. What was built then waits in **Your changes** like any other change.
 
-If you turn it on for a computer, it takes these steps without a click and activates the result. It then waits for you only when both changed the same setting or file, or when a restart is needed.
+With `automatic = true` under `[changes]` in the profile, it takes these steps without a click and activates the result. No window has that setting. It then waits for you only when both changed the same setting or file, or when a restart is needed.
 
-A push that finds newer versions in the repository offers to get them first.
+A push that finds newer versions in the repository offers to get them first. It never overwrites them.
 
-## Trying another desktop
-
-**Try** boots the other desktop in a virtual machine, because two systems can't run side by side without one. The VM keeps your own system as it is. It isn't a cage: [trying is trusting](SECURITY.md#rules).
-
-| The preview gets | How ([proposed](DECISIONS.md#filled-in-by-these-docs)) |
-| --- | --- |
-| The machine | QEMU. It takes a lot of space, so it comes over the network with your first preview. Your own system says which one, never the setup you try, because QEMU is what stands between the two |
-| Packages | The ones it needs, read-only, from your own Nix store. What is missing gets downloaded or built first, and **Use on This Machine** finds it all in place. The [NixOS module](https://github.com/NixOS/nixpkgs/blob/master/nixos/modules/virtualisation/qemu-vm.nix) for such VMs shares the whole store. That is too much, because it can hold sources of private projects |
-| Graphics | Your graphics card, through [virtio-gpu](https://www.qemu.org/docs/master/system/devices/virtio/virtio-gpu.html). Drawn in software where there is none |
-| Network and clipboard | Yours |
-| Sound, microphone, camera, USB devices | Yours. A USB device works in one desktop at a time, so you choose which |
-| A home folder | The author's setup, and the files they sent along |
-| Your files | A copy of those you [included without encryption](PROFILES.md#files-in-your-repository), in a folder of its own. Btrfs [shares the data](https://btrfs.readthedocs.io/en/latest/Reflink.html) with the originals, so the copy takes hardly any space |
-
-No other file is ever part of that copy, so nothing inside the VM can ask for it. When you close the preview, the VM and the copy are gone. Before that, Doma lists files you made or changed and offers to save them to your own home folder. It never replaces a file of yours. The incoming one gets a name of its own.
+If the new versions come from a computer that [has taken the place](PROFILES.md#one-setup-for-one-computer) of this one, nothing arrives here. Doma notices it by the disks in `hardware.toml`, with which this computer couldn't start.
 
 ## Replacing the desktop in place
 
@@ -399,6 +517,8 @@ If the running session manager is too old for this, or the new one can't go on, 
 
 **Every activation brings the menu up to date,** with `nix/boot-menu/install.sh`. It replaces a file whole or not at all, and writes the firmware's list last. If the partition is full or the power fails, the menu from before stays. systemd-boot, its entry on the list and `EFI/BOOT`, where every firmware looks, are never touched. A menu that couldn't be installed doesn't stop an update.
 
+**The version of an entry.** The builder of NixOS writes a sentence there, which systemd complains about each time it reads the entries, and which it sorts by. So `nix/boot-menu/install.sh versions` makes `Generation19-26.11.20261227.6aa7bc2` of it, one file after the other, and keeps the sentence as a comment. The builder names a file after what is in it, and would take away one that says something else, together with what is known about its starts. That is why the sentence is put back before a builder runs: by the activation helper, and by the program that the system starts its builder with. An entry that isn't as the builder has written it stays as it is.
+
 **Which versions there are and what they are called** comes from the profile service. It tells the activation helper whenever that changes, and once after each start. The helper compares the systems with those that can be started, and writes `/var/lib/doma/activation/versions`. A small service takes that to the partition, which [isn't encrypted](SECURITY.md#what-anybody-can-read). It does so once in every start, too, because the power can fail in between.
 
 ### If something is wrong with the menu
@@ -418,7 +538,7 @@ Doma starts every boot with a clean root filesystem.
 | --- | --- | --- |
 | `/` | No | Everything that isn't listed below |
 | `/nix` | Yes | Packages, system generations, sets of apps, and the link that says which one counts |
-| `/persistent` | Yes | Kept folders, the profile repository, and system state such as the machine ID, logs, the time zone, network connections and the sign-ins of services like Tailscale |
+| `/persistent` | Yes | Kept folders, the profile repository, and system state such as the machine ID, logs, the time zone, network connections, printers with what waits for them, and the sign-ins of services like Tailscale |
 | `/boot` | Yes | Kernels, boot entries and the menu. [Not encrypted](SECURITY.md#what-anybody-can-read) |
 
 [Impermanence](https://github.com/nix-community/impermanence) connects the system state in `/persistent` to its usual place, and the folder helper does the same for the folders in your profile. The profile repository is always kept. [Profiles](PROFILES.md#what-is-kept-without-an-entry) lists what else is kept, and which files right in Home the folder helper brings over.
@@ -440,16 +560,14 @@ A rule can also go away: you take the tick from **Keep after restart**, or remov
 
 ## One resolver, one snapshot
 
-Everything that needs a profile gets it the same way. A resolver turns the source into a [snapshot](PROFILES.md#snapshots) for one computer, and the snapshot is what gets previewed, tested, activated or written to an image.
+Everything that needs a profile gets it the same way. A resolver turns the source into a [snapshot](PROFILES.md#snapshots) for one computer, and the snapshot is what gets tested, activated or installed.
 
 ```mermaid
 flowchart LR
     file["File or folder"] --> resolver
-    bundle["Bundle"] --> resolver
-    link["Repository or link"] --> resolver
+    link["Repository"] --> resolver
     edits["Local edits"] --> resolver
     resolver["Resolver"] --> snapshot["Snapshot with an ID"]
-    snapshot --> preview["Preview"]
     snapshot --> tests["Tests"]
     snapshot --> activation["Activation"]
     snapshot --> image["Bootable image"]
@@ -491,33 +609,27 @@ The NixOS and Home Manager modules come with the Doma build and never from a pro
 | The version that was chosen before the start can't be reached, or it takes longer than 10 seconds | The computer gets to the greeter, with the system of that version. The profile stays where it was, and after the sign-in **Your changes** says why |
 | An update doesn't start, and the earlier system does | The apps go back with the system. The profile stays the newer one, because nobody has chosen anything |
 | A new compositor doesn't start | The previous one is started again, with the same windows |
-| A preview crashes | Files you made or changed in it are kept until you have seen the list |
 | A display layout is unusable | The previous layout returns without any input |
 | Power is lost while a folder is being kept | Every file is complete, in the kept folder or in the previous root |
 | The profile was edited by hand | Doma picks up the edit and never overwrites it |
 | The profile can't be read at sign-in | The session starts with the copy recorded in the running generation, and says so. The apps stay as they are |
-| The lock screen crashes | The session stays covered |
+| The lock screen crashes or hangs | The session stays covered, and another one is started. That it hangs is noticed 10 seconds after somebody pressed a key |
+| The program for the picture that comes when nobody is there crashes | The session stays covered. A movement opens it only if no password is needed yet |
 
 ## Where the code goes
 
 The three kinds of code stay in separate crates: profile logic, apps, and adapters to the system. Rules such as folder inheritance can then be tested without a compositor or a running service. ([Proposed](DECISIONS.md#filled-in-by-these-docs) layout)
 
 ```text
-apps/           one crate each: explorer, taskbar, changes, settings, software, updates, history, search, about, devices, events, calculator, minesweeper, solitaire, notepad, paint, terminal, viewer, greeter, lock, welcome
+apps/           one crate each, from Explorer to Try Doma
 cli/            the doma command
 compositor/     windows, input, displays, and the nested and headless modes
-crates/
-  profile/      read, check and edit profiles
-  snapshot/     turn a source into a snapshot
-  toolkit/      controls, layout and the look, shared by every app
-  platform/     adapters for networking, Bluetooth, sound, sessions, Tailscale and Nix
-  switches/     the kernel's switches for radios
-  screens/      virtual screens, control tree and replays
-design/         the approved design, as a picture that clicks
+crates/         libraries, such as profile, toolkit and platform
+design/         the approved design, with pictures of Doma
 docs/
 nix/            NixOS and Home Manager modules, the maker of app sets, images, VM tests
 profiles/       example profiles, such as amber
-services/       profile service, session manager, app proxy, login service, activation and folder helpers, radio keeper
+services/       what runs without a window, such as the profile service and the helpers
 tests/          cases and fixtures
-AGENTS.md       which commands and tests belong to which component
+AGENTS.md       every folder with what it does, and its commands and tests
 ```

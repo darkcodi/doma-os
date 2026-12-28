@@ -7,6 +7,8 @@
 //! | `confirm` | The owner, who answers when a program from outside Doma wants a change |
 //! | `login` | greetd, which needs PAM and a display |
 //! | `nix` | Nix, for the apps that the profile service gets. Every made-up system has it as `sw/bin/nix` |
+//! | `systemd` | The list of services that Services shows |
+//! | `cups` | The print service. `cups-wish` lets something happen in it, such as `empty canon` |
 //! | `app` | A third-party app that is installed in the version that runs |
 //! | `computer` | Nothing. It makes the system and the apps that a screen begins with |
 //! | `home` | Nothing. It fills a home folder for `tests/run-screen.sh`, and does the same as `computer` |
@@ -21,6 +23,7 @@ mod activation;
 mod app;
 mod calls;
 mod confirm;
+mod cups;
 mod folders;
 mod home;
 mod login;
@@ -28,6 +31,7 @@ mod moves;
 mod nix;
 mod screen;
 mod store;
+mod systemd;
 mod wishes;
 
 use clap::{Parser, Subcommand};
@@ -64,6 +68,19 @@ enum Part {
         /// A greeter to run. The login service ends with it
         #[arg(last = true)]
         greeter: Vec<OsString>,
+    },
+    /// The print service, with printers that nobody has
+    Cups {
+        /// `studio`: one prints and one has no paper. `quiet`: nothing waits. `none`: no printer
+        #[arg(default_value = "quiet")]
+        world: String,
+    },
+    /// systemd, with services that nobody has
+    Systemd,
+    /// Lets something happen in the made-up print service, such as: print hp 5 Shot list.pdf
+    CupsWish {
+        #[arg(required = true)]
+        words: Vec<String>,
     },
     /// An app that is installed on this screen: a window with its name
     App {
@@ -135,6 +152,9 @@ fn run(part: Part) -> Result<ExitCode, String> {
             Part::Confirm => {
                 serve(doma_bus::CONFIRM, on_session, confirm::Prompt::new(screen)).await?;
             }
+            Part::Systemd => systemd::serve().await?,
+            Part::Cups { world } => cups::serve(cups::world(&world)?).await?,
+            Part::CupsWish { words } => cups::wish(&words.join(" ")).await?,
             Part::Login { greeter } => return login::run(&screen, &greeter).await,
             // Done above, without a bus.
             Part::Home { .. } | Part::App { .. } | Part::Computer | Part::Nix { .. } => {}

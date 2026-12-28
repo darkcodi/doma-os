@@ -17,6 +17,13 @@ pub const SOURCE_REPOSITORY: &str = "installer.source.repository";
 pub const SOURCE_PROBLEM: &str = "installer.source.problem";
 pub const SOURCE_AGAIN: &str = "installer.source.again";
 
+/// `installer.keyboard.words` and `installer.keyboard.list` belong to `doma_layouts::Chooser`.
+pub const KEYBOARD: &str = "installer.keyboard";
+pub const KEYBOARD_WORDS: &str = "installer.keyboard.words";
+pub const KEYBOARD_LIST: &str = "installer.keyboard.list";
+pub const KEYBOARD_TRY: &str = "installer.keyboard.try";
+pub const KEYBOARD_NOTE: &str = "installer.keyboard.note";
+
 pub const NETWORK_LIST: &str = "installer.network.list";
 pub const NETWORK_STATE: &str = "installer.network.state";
 pub const NETWORK_PASSWORD: &str = "installer.network.password";
@@ -32,9 +39,9 @@ pub const REPOSITORY_STATE: &str = "installer.repository.state";
 pub const REPOSITORY_VERSIONS: &str = "installer.repository.versions";
 pub const REPOSITORY_PUSH: &str = "installer.repository.push";
 
-pub const COMPUTER_NEW: &str = "installer.computer.new";
 pub const COMPUTER_NAME: &str = "installer.computer.name";
 pub const COMPUTER_NAME_PROBLEM: &str = "installer.computer.name-problem";
+pub const COMPUTER_PLACE: &str = "installer.computer.place";
 pub const COMPUTER_APPS: &str = "installer.computer.apps";
 
 pub const ACCOUNT_FULL_NAME: &str = "installer.account.full-name";
@@ -50,10 +57,6 @@ pub const HARDWARE_AGAIN: &str = "installer.hardware.again";
 pub const DRIVE_STATE: &str = "installer.drive.state";
 pub const DRIVE_PROGRESS: &str = "installer.drive.progress";
 pub const DRIVE_AGAIN: &str = "installer.drive.again";
-pub const FILES_PASSPHRASE: &str = "installer.files.passphrase";
-pub const FILES_OPEN: &str = "installer.files.open";
-pub const FILES_STATE: &str = "installer.files.state";
-pub const FILES_LEAVE_OUT: &str = "installer.files.leave-out";
 pub const SECRETS_KEY: &str = "installer.secrets.recovery-key";
 pub const SECRETS_OPEN: &str = "installer.secrets.open";
 pub const SECRETS_STATE: &str = "installer.secrets.state";
@@ -80,7 +83,7 @@ pub const DETAILS_COPY: &str = "installer.details.copy";
 pub const RETRY: &str = "installer.retry";
 pub const OTHER_DISK: &str = "installer.other-disk";
 pub const RESTART: &str = "installer.restart";
-pub const CODE: &str = "installer.code";
+pub const LOCKED: &str = "installer.locked";
 pub const NOTES: &str = "installer.notes";
 
 pub const QUESTION: &str = "installer.question";

@@ -5,9 +5,9 @@ use crate::error::{Error, Result};
 use crate::output::Said;
 use crate::paths;
 use crate::profile::words::{applied, size, warnings};
-use crate::profile::{For, Place, Way};
+use crate::profile::{Place, Way};
 use doma_bus::types::Warning;
-use doma_profile::{Change, looks_secret};
+use doma_profile::{Change, Computers, looks_secret};
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::Path;
@@ -29,8 +29,6 @@ pub struct Include {
     /// Store them as they are, even if they were encrypted until now
     #[arg(long, conflicts_with = "encrypted")]
     no_encrypted: bool,
-    #[command(flatten)]
-    computers: For,
     #[arg(required = true, value_name = "PATH")]
     paths: Vec<String>,
 }
@@ -39,8 +37,6 @@ pub struct Include {
 pub struct Exclude {
     #[command(flatten)]
     place: Place,
-    #[command(flatten)]
-    computers: For,
     #[arg(required = true, value_name = "PATH")]
     paths: Vec<String>,
 }
@@ -58,16 +54,15 @@ pub fn include(args: Include) -> Result<Said> {
             return Err(Error::not_found(format!("{path} doesn't exist.")));
         }
     }
-    let change = |path: &String, computers| Change::SetFile {
+    let change = |path: &String| Change::SetFile {
         path: path.clone(),
         include: Some(true),
         encrypted,
-        computers,
+        computers: Computers::All,
     };
     crate::runtime()?.block_on(async {
         let way = Way::find(&args.place).await?;
-        let computers = args.computers.computers(&way).await?;
-        let changes: Vec<Change> = paths.iter().map(|p| change(p, computers.clone())).collect();
+        let changes: Vec<Change> = paths.iter().map(change).collect();
         let done = way.apply(&changes).await?;
         let mut found = Vec::new();
         for path in &paths {
@@ -83,12 +78,11 @@ pub fn exclude(args: Exclude) -> Result<Said> {
     let paths = in_home(&args.paths)?;
     crate::runtime()?.block_on(async {
         let way = Way::find(&args.place).await?;
-        let computers = args.computers.computers(&way).await?;
         let change = |path: &String| Change::SetFile {
             path: path.clone(),
             include: Some(false),
             encrypted: None,
-            computers: computers.clone(),
+            computers: Computers::All,
         };
         let changes: Vec<Change> = paths.iter().map(change).collect();
         let done = way.apply(&changes).await?;

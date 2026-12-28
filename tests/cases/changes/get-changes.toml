@@ -1,14 +1,14 @@
-# docs/DESIGN.md, "Your changes", and test 29 in docs/TESTING.md on one screen: what another computer pushed arrives here, and
+# docs/DESIGN.md, "Your changes": what was pushed elsewhere arrives here, and
 # where both changed the same setting, Doma asks which one to keep.
 schema = 1
-title = "Get changes brings what thinkpad pushed, and asks about night light"
+title = "Get changes brings what is new in the repository, and asks about night light"
 fixture = "changes"
 
 [[step]]
 do = "run"
 command = [
   "bash", "-c",
-  "doma profile set git.private \"$(git -C ~/.config/doma config --get remote.origin.url)\" && doma profile set night-light.warmth 4000 && bash ~/thinkpad.sh && touch ~/pushed",
+  "doma profile set git.private \"$(git -C ~/.config/doma config --get remote.origin.url)\" && doma profile set night-light.warmth 4000 && bash ~/elsewhere.sh && touch ~/pushed",
 ]
 
 [[step]]
@@ -47,7 +47,7 @@ timeout-ms = 20000
 [[step]]
 do = "check"
 target = { window = "changes", id = "merge.text" }
-until = { name = "2 versions from thinkpad would change this on desktop:" }
+until = { name = "2 versions from your repository would change this on desktop:" }
 
 [[step]]
 do = "click"

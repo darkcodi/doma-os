@@ -10,7 +10,7 @@ fn has(app: bool, service: bool, warm: bool) {
     has_program("foot", app, PATIENCE);
     let state = if service { "active" } else { "inactive" };
     machine().wait_until_succeeds_within(
-        format!("systemctl show -P ActiveState sshd.service | grep -x {state}"),
+        format!("systemctl show -P ActiveState tailscaled.service | grep -x {state}"),
         PATIENCE,
     );
     let light = if warm { "Warm" } else { "Off" };
@@ -65,10 +65,7 @@ pub fn test() {
     assert_eq!(running(), one);
 
     subtest("The third one: a service, and a folder that is kept");
-    open_page("Services");
-    click("settings", id("settings.service.ssh"));
-    shows("settings", id("settings.service.ssh").is("checked", true));
-    close_page();
+    turn_on("tailscaled");
     activate();
     fill("/home/amber/Sample", "Sample");
     right_click("explorer", role("folder").name("Sample"));
@@ -77,14 +74,14 @@ pub fn test() {
         "explorer",
         id("explorer.persistence").is("value", "persistent"),
     );
-    commit("Remote sign-in");
+    commit("Tailscale");
     let three = running();
     assert_ne!(three, one);
     has(true, true, false);
 
     subtest("One more setting, which isn't committed");
     open_page("Displays");
-    click("settings", id("settings.sheet.1"));
+    click("settings", role("tab").name("Night light"));
     click("settings", id("settings.night-light.warm"));
     shows(
         "settings",
@@ -102,10 +99,7 @@ pub fn test() {
 
     subtest("In History, the first version is one click away");
     open_app("history");
-    shows(
-        "history",
-        id("history.version.0").is("name", "Remote sign-in"),
-    );
+    shows("history", id("history.version.0").is("name", "Tailscale"));
     shows("history", id("history.version.2").is("name", "Harbor"));
     click("history", id("history.version.2"));
     photo("02-history");

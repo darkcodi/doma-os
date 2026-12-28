@@ -1,6 +1,7 @@
 //! Doma's own services on the session bus: the profile service, the session manager and the notifications.
 
 use super::{Tell, refusal};
+use crate::model::layouts::Keys;
 use crate::model::tray::{Key, Night};
 use crate::model::{News, Refusal};
 use doma_bus::types::{Job, Missed, Shared, Sources, Status};
@@ -67,6 +68,8 @@ pub async fn follow_profile(bus: Connection, tell: Tell, patience: Duration) {
                     match answer.map(|text| parse::<Setup>(&text)) {
                         Ok(Some(setup)) => {
                             tell(News::Night(Night::of(&setup.night_light)));
+                            let keys = Keys::of(&setup.keyboard, &setup.shortcuts);
+                            tell(News::LayoutKeys(keys));
                             tell(News::Places(setup.start_menu));
                         }
                         Ok(None) => {}
@@ -130,7 +133,15 @@ async fn answered(waiting: &mut Option<Answer<'_>>) -> zbus::Result<String> {
 /// A key names a setting, a whole section, or with `profile` everything, when there is one now or none any more.
 fn concerns_us(key: &str) -> bool {
     let section = key.split('.').next().unwrap_or_default();
-    ["", "profile", "night-light", "start-menu"].contains(&section)
+    [
+        "",
+        "profile",
+        "night-light",
+        "keyboard",
+        "shortcut",
+        "start-menu",
+    ]
+    .contains(&section)
 }
 
 /// Says once which release this is. The next one brings a taskbar of its own.
@@ -368,6 +379,57 @@ pub async fn notify(bus: &Connection, title: &str, text: &str) -> Result<(), Ref
         Some("org.freedesktop.Notifications"),
         "Notify",
         &body,
+    )
+    .await
+    .map(drop)
+    .map_err(why)
+}
+
+/// How long the balloon about the battery or a printer stays. Then it is in the list, until that is over.
+const WARNS: i32 = 20_000;
+
+/// Says that the battery is low. A click leads to Power Options. Returns the number of the notification.
+pub async fn warn(bus: &Connection, title: &str, text: &str) -> Result<u32, Refusal> {
+    let address = "doma:settings/power";
+    balloon(bus, "Battery", "battery-empty", title, text, address).await
+}
+
+/// Says that something needs the owner. A click leads to this address. Returns the number of the notification.
+pub async fn balloon(
+    bus: &Connection,
+    app: &str,
+    sign: &str,
+    title: &str,
+    text: &str,
+    address: &str,
+) -> Result<u32, Refusal> {
+    let nothing: &[&str] = &[];
+    // Titles of documents and names of printers come from strangers, and `<` in one isn't a tag.
+    let text = text.replace('&', "&amp;").replace('<', "&lt;");
+    let hints: HashMap<&str, Variant<'_>> =
+        HashMap::from([("x-doma-address", Variant::from(address))]);
+    let body = (app, 0u32, sign, title, text, nothing, hints, WARNS);
+    let answer = bus
+        .call_method(
+            Some("org.freedesktop.Notifications"),
+            "/org/freedesktop/Notifications",
+            Some("org.freedesktop.Notifications"),
+            "Notify",
+            &body,
+        )
+        .await
+        .map_err(why)?;
+    answer.body().deserialize().map_err(why)
+}
+
+/// It isn't so any more.
+pub async fn take_back(bus: &Connection, id: u32) -> Result<(), Refusal> {
+    bus.call_method(
+        Some("org.freedesktop.Notifications"),
+        "/org/freedesktop/Notifications",
+        Some("org.freedesktop.Notifications"),
+        "CloseNotification",
+        &(id,),
     )
     .await
     .map(drop)

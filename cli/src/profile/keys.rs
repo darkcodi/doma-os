@@ -141,11 +141,11 @@ fn kind_of(key: &str) -> Option<&'static Kind> {
     }
 }
 
-pub fn set(key: &str, text: &str, computers: Computers) -> Change {
+pub fn set(key: &str, text: &str) -> Change {
     Change::Set {
         key: key.to_owned(),
         value: parse(kind_of(key), text),
-        computers,
+        computers: Computers::All,
     }
 }
 
@@ -171,7 +171,7 @@ impl Does {
 }
 
 /// `add software.apps blender`, `add shortcut Super+B --open blender`, `add keep.folders ~/Projects`.
-pub fn add(key: &str, item: Option<&str>, does: &Does, computers: Computers) -> Result<Change> {
+pub fn add(key: &str, item: Option<&str>, does: &Does) -> Result<Change> {
     let (entry, kind) = list(key)?;
     let needs = |what: &str| Error::new("unsupported", format!("Say {what}."));
     if !does.is_empty() && !["shortcut", "startup"].contains(&key) {
@@ -194,28 +194,28 @@ pub fn add(key: &str, item: Option<&str>, does: &Does, computers: Computers) -> 
         return Ok(Change::Set {
             key: format!("startup.{value}"),
             value,
-            computers,
+            computers: Computers::All,
         });
     }
     let item = item.ok_or_else(|| needs(&format!("what to add to {key}")))?;
     Ok(match key {
         "software.apps" => Change::AddApp {
             app: item.into(),
-            computers,
+            computers: Computers::All,
         },
         "keep.folders" => Change::Keep {
             folder: paths::in_home(item)?,
-            computers,
+            computers: Computers::All,
         },
         "keep.temporary" => Change::LetGo {
             path: paths::in_home(item)?,
-            computers,
+            computers: Computers::All,
         },
         "files" => Change::SetFile {
             path: paths::in_home(item)?,
             include: Some(true),
             encrypted: None,
-            computers,
+            computers: Computers::All,
         },
         "shortcut" => {
             if does.is_empty() {
@@ -230,7 +230,7 @@ pub fn add(key: &str, item: Option<&str>, does: &Does, computers: Computers) -> 
                     action: does.action.clone(),
                     run: does.run.clone(),
                 },
-                computers,
+                computers: Computers::All,
             }
         }
         _ => {
@@ -249,41 +249,41 @@ pub fn add(key: &str, item: Option<&str>, does: &Does, computers: Computers) -> 
             Change::Set {
                 key: format!("{key}.{name}"),
                 value,
-                computers,
+                computers: Computers::All,
             }
         }
     })
 }
 
 /// Takes one item out of a list.
-pub fn remove(key: &str, item: &str, computers: Computers) -> Result<Change> {
+pub fn remove(key: &str, item: &str) -> Result<Change> {
     list(key)?;
     Ok(match key {
         "software.apps" => Change::RemoveApp {
             app: item.into(),
-            computers,
+            computers: Computers::All,
         },
         "keep.folders" => Change::StopKeeping {
             folder: paths::in_home(item)?,
-            computers,
+            computers: Computers::All,
         },
         "keep.temporary" => Change::AskAgain {
             path: paths::in_home(item)?,
-            computers,
+            computers: Computers::All,
         },
         "shortcut" => Change::RemoveShortcut {
             keys: item.into(),
-            computers,
+            computers: Computers::All,
         },
         "files" => Change::SetFile {
             path: paths::in_home(item)?,
             include: None,
             encrypted: None,
-            computers,
+            computers: Computers::All,
         },
         _ => Change::Unset {
             key: format!("{key}.{item}"),
-            computers,
+            computers: Computers::All,
         },
     })
 }
@@ -354,7 +354,7 @@ mod tests {
                 json!("true\nname = 1"),
             ),
         ] {
-            let Change::Set { value: parsed, .. } = set(key, text, Computers::All) else {
+            let Change::Set { value: parsed, .. } = set(key, text) else {
                 panic!()
             };
             assert_eq!(parsed, value, "{key} {text}");
@@ -362,26 +362,35 @@ mod tests {
     }
 
     #[test]
+    fn minutes_and_never_are_both_a_value() {
+        for (text, value) in [("20", json!(20)), ("never", json!("never"))] {
+            let Change::Set { value: parsed, .. } = set("away.sleep", text) else {
+                panic!()
+            };
+            assert_eq!(parsed, value);
+        }
+    }
+
+    #[test]
     fn lists_say_what_they_need() {
-        let all = || Computers::All;
         let none = Does::default();
         let blender = Does {
             open: Some("blender".into()),
             ..Does::default()
         };
         assert_eq!(
-            add("software.apps", Some("blender"), &none, all()).unwrap(),
+            add("software.apps", Some("blender"), &none).unwrap(),
             Change::AddApp {
                 app: "blender".into(),
-                computers: all()
+                computers: Computers::All
             }
         );
         assert!(matches!(
-            add("shortcut", Some("Super+B"), &blender, all()).unwrap(),
+            add("shortcut", Some("Super+B"), &blender).unwrap(),
             Change::SetShortcut { shortcut, .. } if shortcut.open.as_deref() == Some("blender")
         ));
         let Change::Set { key, value, .. } =
-            add("network.open-ports", Some("8080"), &none, all()).unwrap()
+            add("network.open-ports", Some("8080"), &none).unwrap()
         else {
             panic!()
         };
@@ -396,10 +405,10 @@ mod tests {
             ("startup", None, &none),
             ("system.kernel", Some("latest"), &none),
         ] {
-            let error = add(key, item, does, all()).unwrap_err();
+            let error = add(key, item, does).unwrap_err();
             assert_eq!(error.code, "unsupported", "{key}: {}", error.message);
         }
-        let error = add("software.app", Some("x"), &none, all()).unwrap_err();
+        let error = add("software.app", Some("x"), &none).unwrap_err();
         assert!(error.message.contains("Did you mean \"software.apps\"?"));
     }
 }

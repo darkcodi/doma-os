@@ -140,6 +140,7 @@ fn serve(line: Line) -> Result<()> {
         tokio::select! {
             () = helper.idle(Duration::from_secs(line.idle)) => {}
             () = connection.closed() => return Err(Error::failed("The system bus is gone.")),
+            () = helper.stay_awake(&connection) => {}
         }
         // Without the name, the next request starts a new helper. Those that are here already get their answer.
         connection.release_name(ACTIVATION.bus).await.map_err(odd)?;

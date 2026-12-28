@@ -1,15 +1,14 @@
 use super::{chooser, parts};
 use crate::desk::Desk;
 use crate::page::{Cx, WINDOW};
-use crate::pages::git::{Git, Msg, Tone, Which};
+use crate::pages::git::{Git, Msg};
 use doma_toolkit::{
     Event, Track, Value, View, ViewCx, What, WindowSpec, button, column, group, icon, label, row,
     text_field,
 };
 
 const CHOOSER: &str = "git.chooser";
-const PRIVATE: &str = "settings.git.private";
-const PUBLIC: &str = "settings.git.public";
+pub const ADDRESS: &str = "settings.git.private";
 /// The width of the words before a field. What belongs to the field stands below it.
 const LABEL: f32 = 60.0;
 
@@ -35,67 +34,47 @@ pub fn view(page: &Git, desk: &Desk, cx: &ViewCx) -> View {
         button("settings.git.choose-key", "Choose another…").enabled(key.is_some()),
     ])
     .gap(10.0);
-    let note = "If strangers can read the private one, Doma warns you before the first push.";
+    let about = "Everything you set up is a version that you can go back to. Push keeps all of them in a repository on a Git \
+                 host, with the files you included. From there, this computer or a new one gets everything back.";
+    let note = "The repository has to be private, because everything is in it. If strangers can read it, Doma warns you before \
+                the first push.";
     column([
-        address(page, Which::Private, desk, cx),
-        address(page, Which::Public, desk, cx),
-        group("settings.git.keys", "Key that opens them", [keys]),
-        parts::words("", note).soft(),
+        parts::words("settings.git.about", about),
+        address(page, desk, cx),
+        group("settings.git.keys", "Key that opens it", [keys]),
+        parts::words("settings.git.note", note).soft(),
     ])
 }
 
-fn address(page: &Git, which: Which, desk: &Desk, cx: &ViewCx) -> View {
-    let (id, title, hint, key) = match which {
-        Which::Private => (
-            PRIVATE,
-            "Your profile, private",
-            "git@codeberg.org:you/doma-profile.git",
-            "git.private",
-        ),
-        Which::Public => (
-            PUBLIC,
-            "For sharing, public",
-            "git@codeberg.org:you/my-desktop.git",
-            "git.public",
-        ),
-    };
+fn address(page: &Git, desk: &Desk, cx: &ViewCx) -> View {
+    let id = ADDRESS;
     let left = LABEL + cx.look().size.settings.label_gap[0];
-    let standing = page.standing(which, desk);
-    let field = text_field(id, page.address(which, desk))
-        .hint(hint)
-        .invalid(page.has_problem(which))
+    let standing = page.standing(desk);
+    let field = text_field(id, page.address(desk))
+        .hint("git@codeberg.org:you/doma-profile.git")
+        .invalid(page.has_problem())
         .enabled(desk.setup().is_some())
-        .profile_key(key)
+        .profile_key("git.private")
         .tells_leave()
         .grow();
     let last = page
-        .last(which, desk)
+        .last(desk)
         .map(|words| label(format!("{id}.last"), words).margins(8.0, 0.0, 0.0, left));
     let above = if last.is_some() { 3.0 } else { 8.0 };
     let standing = standing.map(|(tone, words)| {
         let line = parts::words(format!("{id}.standing"), words).margins(above, 0.0, 0.0, left);
-        let value = match (which, tone) {
-            (Which::Private, _) => page.readers(),
-            (_, Tone::Warning) => "problem",
-            _ => "",
+        let value = match page.has_problem() {
+            true => "problem",
+            false => page.readers(),
         };
         parts::tone(line, tone).value(value)
     });
     let field = parts::labeled(Track::Is(LABEL.into()), [("Address", field)]);
     group(
         format!("{id}.box"),
-        title,
+        "Your repository",
         [field].into_iter().chain(last).chain(standing),
     )
-}
-
-/// The address that a field is for.
-pub fn which(id: &str) -> Option<Which> {
-    match id {
-        PRIVATE => Some(Which::Private),
-        PUBLIC => Some(Which::Public),
-        _ => None,
-    }
 }
 
 pub fn event(page: &mut Git, event: &Event, desk: &Desk, cx: &mut Cx<Msg>) {
@@ -111,13 +90,13 @@ pub fn event(page: &mut Git, event: &Event, desk: &Desk, cx: &mut Cx<Msg>) {
         }
         return;
     }
-    match (which(&event.id), event.id.as_str(), &event.what) {
-        (Some(which), _, What::Change(Value::Text(text))) => page.edit(which, text.as_str(), desk),
-        (Some(which), _, What::Submit | What::Leave) => page.commit(which, desk, cx),
-        (Some(which), _, What::Cancel) => page.undo(which),
-        (_, "", What::Active(true)) => page.look_again(desk, cx),
-        (_, "settings.git.copy-key", What::Activate) => page.copy(desk, cx),
-        (_, "settings.git.choose-key", What::Activate) => page.open_chooser(cx),
+    match (event.id.as_str(), &event.what) {
+        (ADDRESS, What::Change(Value::Text(text))) => page.edit(text.as_str(), desk),
+        (ADDRESS, What::Submit | What::Leave) => page.commit(desk, cx),
+        (ADDRESS, What::Cancel) => page.undo(),
+        ("", What::Active(true)) => page.look_again(desk, cx),
+        ("settings.git.copy-key", What::Activate) => page.copy(desk, cx),
+        ("settings.git.choose-key", What::Activate) => page.open_chooser(cx),
         _ => {}
     }
 }

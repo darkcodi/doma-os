@@ -42,7 +42,5 @@ in
     {
       first = nodes.machine.system.build.installed;
       inherit others;
-      # Doma itself, for somebody else's profile that comes with another one.
-      source = inputs.self;
     };
 }

@@ -213,13 +213,12 @@ pub fn own_folder(at: impl AsFd, name: &str, mode: u32) -> io::Result<OwnedFd> {
     }
 }
 
-/// Writes a small file in one step: a crash leaves the old one or the new one, never half of it.
-pub fn write_whole(
+/// Writes a small file under a name of its own first. Returns that name, and the one that it is going to have.
+fn write_new(
     folder: impl AsFd,
     name: &str,
     content: &[u8],
-    steps: &dyn Steps,
-) -> io::Result<()> {
+) -> io::Result<(CString, CString, std::fs::File)> {
     let name = c_name(name.as_bytes())?;
     let new = c_name(&[b".", name.as_bytes(), b".new"].concat())?;
     match rustix::fs::unlinkat(&folder, &*new, AtFlags::empty()) {
@@ -233,15 +232,61 @@ pub fn write_whole(
         Mode::from_raw_mode(0o600),
     )?;
     let mut file = std::fs::File::from(file);
+    if let Err(e) = file.write_all(content) {
+        let _ = rustix::fs::unlinkat(&folder, &*new, AtFlags::empty());
+        return Err(errno(e));
+    }
+    Ok((new, name, file))
+}
+
+/// Writes a small file in one step: a crash leaves the old one or the new one, never half of it.
+pub fn write_whole(
+    folder: impl AsFd,
+    name: &str,
+    content: &[u8],
+    steps: &dyn Steps,
+) -> io::Result<()> {
+    let (new, name, file) = write_new(&folder, name, content)?;
     let written = file
-        .write_all(content)
-        .and_then(|()| file.sync_all())
+        .sync_all()
         .map_err(errno)
         .and_then(|()| steps.at(Step::Saving))
         .and_then(|()| rustix::fs::renameat(&folder, &*new, &folder, &*name));
     if let Err(e) = written {
         // The old file is untouched. Half of a new one is of no use to anybody.
         let _ = rustix::fs::unlinkat(&folder, &*new, AtFlags::empty());
+        return Err(e);
+    }
+    rustix::fs::fsync(&folder)?;
+    steps.at(Step::Saved)
+}
+
+/// The same for several files, which wait for the disk only once. A crash can leave some of them new and others old.
+pub fn write_together(
+    folder: impl AsFd,
+    files: &[(String, Vec<u8>)],
+    steps: &dyn Steps,
+) -> io::Result<()> {
+    if files.is_empty() {
+        return Ok(());
+    }
+    let mut named = Vec::new();
+    let mut write = || {
+        for (name, content) in files {
+            let (new, name, _) = write_new(&folder, name, content)?;
+            named.push((new, name));
+        }
+        rustix::fs::syncfs(&folder)?;
+        steps.at(Step::Saving)?;
+        named
+            .iter()
+            .try_for_each(|(new, name)| rustix::fs::renameat(&folder, &**new, &folder, &**name))
+    };
+    if let Err(e) = write() {
+        // Those that have their names already are whole, and aren't found by the others.
+        for (new, _) in &named {
+            let _ = rustix::fs::unlinkat(&folder, &**new, AtFlags::empty());
+        }
         return Err(e);
     }
     rustix::fs::fsync(&folder)?;

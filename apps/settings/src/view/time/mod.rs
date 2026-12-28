@@ -29,12 +29,7 @@ pub fn view(page: &DateAndTime, tab: usize, desk: &Desk, cx: &ViewCx) -> View {
         0 => properties::view(page, desk, cx),
         _ => zones(page, desk, cx),
     };
-    column(
-        [content]
-            .into_iter()
-            .chain(problem)
-            .chain(parts::scope("time", &page.scope, desk)),
-    )
+    column([content].into_iter().chain(problem))
 }
 
 /// Where the time comes from.
@@ -155,9 +150,6 @@ impl Control for Walk {
 
 pub fn event(page: &mut DateAndTime, event: &Event, desk: &Desk, cx: &mut Cx<Msg>) {
     let id = event.id.as_str();
-    if let Some(reach) = parts::scope_choice(id, &event.what) {
-        return page.count_for(reach, desk, cx);
-    }
     if let Some(day) = calendar::day_of(id) {
         return match &event.what {
             What::Activate => page.set_date(day, desk, cx),
@@ -192,7 +184,6 @@ pub fn event(page: &mut DateAndTime, event: &Event, desk: &Desk, cx: &mut Cx<Msg
         (YEAR, What::Change(Value::Number(year))) => {
             page.turn_to_month(*year as i16, month.month());
         }
-        ("settings.same-as-others", What::Activate) => page.same_as_others(desk, cx),
         _ => {}
     }
 }

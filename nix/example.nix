@@ -6,8 +6,6 @@
     computer = "vm";
     files = name: throw "The example has no file named ${name}.";
     recorded."setup.json" = ./checks/setup.json;
-    # A machine in a machine would show nothing new.
-    previews = lib.mkDefault false;
   };
   system.stateVersion = "26.11";
 }

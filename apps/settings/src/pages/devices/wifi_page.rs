@@ -11,7 +11,7 @@ use zeroize::Zeroizing;
 use super::system::System;
 use super::wifi::{self, Ask, Hand, Link, Listed, Lock, Network, Seen, Wifi};
 use super::{Failure, Radio, Ticket, view};
-use crate::desk::{Desk, Reach};
+use crate::desk::Desk;
 use crate::page::{Cx, Page, Watch};
 use crate::service::Fault;
 
@@ -83,7 +83,7 @@ impl WifiPage {
                     continue;
                 }
                 Ask::MakeRecoveryKey => {
-                    let place = "doma:settings/computers/recovery-key";
+                    let place = "doma:settings/users/recovery-key";
                     cx.open("settings", vec![place.into()]);
                     continue;
                 }
@@ -195,13 +195,10 @@ impl WifiPage {
 
     fn read(&mut self, desk: &Desk) {
         let Some(setup) = desk.setup() else { return };
-        let listed = setup.wifi.iter().map(|entry| {
-            let own = desk.is_own(&format!("wifi.{}", entry.name));
-            Listed {
-                name: entry.name.clone(),
-                password: entry.password.clone(),
-                computers: desk.reach(if own { Reach::Here } else { Reach::All }),
-            }
+        let listed = setup.wifi.iter().map(|entry| Listed {
+            name: entry.name.clone(),
+            password: entry.password.clone(),
+            computers: desk.this_computer(),
         });
         self.model.profile(listed.collect());
     }

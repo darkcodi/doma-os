@@ -515,6 +515,11 @@ impl Computer {
         in_time(done).await.unwrap();
     }
 
+    /// Where the bus is.
+    pub fn address(&self) -> &str {
+        &self.bus.address
+    }
+
     /// Another program of the same user.
     pub async fn other(&self) -> zbus::Connection {
         connect(&self.bus.address).await
@@ -1199,6 +1204,11 @@ impl Activation {
         Ok(())
     }
 
+    async fn service(&self, name: String, act: String) {
+        let call = format!("service {name} {act}");
+        self.calls.lock().unwrap().push(call);
+    }
+
     async fn go_to(&self, generation: u64, when: String) {
         self.starts_next(generation);
         if when == "now" {
@@ -1347,7 +1357,7 @@ pub async fn in_time<F: Future>(work: F) -> F::Output {
     tokio::time::timeout(DEADLINE, work).await.expect("in time")
 }
 
-async fn connect(address: &str) -> zbus::Connection {
+pub async fn connect(address: &str) -> zbus::Connection {
     let builder = zbus::connection::Builder::address(address);
     builder.build().await.unwrap()
 }

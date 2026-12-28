@@ -1,0 +1,17 @@
+[package]
+name = "doma-tunes"
+description = "Works out the sounds of Doma"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+# None: a few hundred sines need no help, and nothing from outside changes how Doma sounds.
+[dependencies]
+
+[dev-dependencies]
+tempfile.workspace = true

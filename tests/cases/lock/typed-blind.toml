@@ -1,0 +1,48 @@
+# Whoever comes back in the moment of locking may type the password at once, without looking.
+schema = 1
+title = "No letter of a password is lost before the lock screen is there"
+fixture = "ana"
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "tray.volume" }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Super+L"
+
+[[step]]
+do = "press"
+keys = "a"
+
+[[step]]
+do = "press"
+keys = "m"
+
+[[step]]
+do = "press"
+keys = "b"
+
+[[step]]
+do = "press"
+keys = "e"
+
+[[step]]
+do = "press"
+keys = "r"
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[expect]]
+do = "wait"
+target = { window = "lock", id = "lock.password" }
+until = { gone = true }
+timeout-ms = 20000
+
+[[expect]]
+do = "wait"
+target = { window = "taskbar", id = "tray.volume" }
+timeout-ms = 5000

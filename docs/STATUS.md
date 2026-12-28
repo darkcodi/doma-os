@@ -1,28 +1,8 @@
 # Status
 
-What works on 27 December 2026, what doesn't, and what only the owner can try. This page says only what somebody has seen running.
+What works in version 0.2.3, on 28 December 2026, what doesn't, and what only the owner can try. This page says only what somebody has seen running.
 
-**Doma runs in virtual machines, from the installer to the desktop, and since 26 December it is installed on the ThinkPad.** The installer was started out of another Linux, without a USB drive. The desktop comes up with a screen that is bright enough, and the keys for the volume and the brightness work. 0.1.0 asks for the passphrase of the disk on a plain console. The [screen of its own](DESIGN.md#unlocking-the-disk) came after that release, and so far only virtual machines have shown it (`vm-unlock`, `vm-install`). The first release is [0.1.0](https://github.com/darkcodi/doma-os/releases/tag/v0.1.0).
-
-**The look is new since 26 December 2026.** Every window was drawn again after [the approved design](../design/README.md), and the desktop handles in a new way. What the apps do is the same. The results on this page are from before that, unless they say otherwise, and the release 0.1.0 has the earlier look.
-
-## What is new, and what has to be checked again
-
-New are the taskbar with its Start menu and its tray, Explorer in one window with an address, a side pane and a tree, windows that each stand alone, property sheets, balloons, small pixel letters, all icons, and the screens for unlocking the disk, signing in and locking. The picture in the [README](../README.md) is from a virtual screen with these programs: Explorer, **Your changes** with three changes, and the taskbar.
-
-Profiles from before go on working. Old names in shortcuts, such as `open = "files"`, [mean the new apps](PROFILES.md#shortcuts).
-
-| Check again | Why |
-| --- | --- |
-| Everything in `nix run .#check`, and the 115 cases on virtual screens | Their last complete run was before the new look |
-| Tests 2, 3, 4, 7, 14, 21, 22 and 23 [below](#the-acceptance-tests) | They click in windows that are new, or replace the desktop while it runs |
-| Tests 24, 25 and 26, and the memory | Every window is drawn in another way, so the numbers can be different |
-| The ThinkPad: letters, icons and edges at its scale, the unlock screen, the keys with a picture | Letters are made of whole pixels only at a whole-numbered scale, and a virtual screen shows no real display |
-| System Properties and Device Manager on a real computer | Both windows were only opened on virtual screens, Device Manager with a made-up ThinkPad. Without its window, the list was read on one real PC, and came out right as far as one can tell. Nobody has seen what a real laptop says about its fingerprint reader, batteries and ports, whether a device that is plugged in shows by itself, or `Super+Pause` on a real keyboard |
-| Task Manager on a real computer, and an app that is really stuck | The windows were only opened on virtual screens. A small virtual machine with the real systemd lowered a made-up app that ran in circles, and gave it its priority back. Nobody has seen the balloon on a screen, how it goes with a real browser, whether something is taken for stuck that isn't, and what is said when the memory really runs short |
-| Event Viewer on a real computer | The window was seen on virtual screens with a made-up journal. Nobody has looked at what months of a real laptop look like in it, or tried how long a search takes there |
-| Paint on a real computer | It was only used on virtual screens, with made-up movements of the pointer. Nobody has drawn with a real mouse or touchpad, pressed a real `Print`, or pasted a picture from it into Firefox |
-| An update from 0.1.0 to this version while windows are open | The compositor and the bar have other names for some parts |
+**One real computer runs Doma: the owner's ThinkPad.** Everything else was seen in virtual machines and on virtual screens. Doma was installed on the ThinkPad on 26 December, out of another Linux and without a USB drive. There, the screen is bright enough, the keys for the volume and the brightness work, closing the lid puts it to sleep, opening it leads to the lock screen, and Wi-Fi works before and after.
 
 ## Apps without a build
 
@@ -52,26 +32,53 @@ Virtual screens have shown the windows, with a stand-in for Nix. Of the 156 case
 
 ## What works
 
-- **The README's example.** Install an app, give it a shortcut, change the wallpaper, commit and push. A second computer makes the same desktop from the commit. The app was a terminal, because Blender needs 4.8 GB.
+- **The README's example.** Install an app, give it a shortcut, change the wallpaper, commit and push. A clean virtual machine made the same desktop from the commit. The app was a terminal, because Blender needs 4.8 GB.
 - **A clean start at every boot,** with kept folders that survive restarts and power cuts.
-- **Telling an official release from a fork.** The programs of 0.1.0 asked GitHub about it and called it official. They didn't fall for a profile with the same number and another commit.
-- **Choosing where Doma comes from** in System Properties: official releases, the main branch, a fork or a folder. On 26 December the ThinkPad went from 0.1.0 to the main branch that way, with finished programs from GitHub.
 - **History,** there and back while the desktop runs. A version that doesn't start gives way to the one before.
-- **Opening, trying, saving, using and sharing a profile,** as a file, folder, bundle, Git repository or link. **Try** boots a real second system.
-- **Two computers with one profile,** encrypted files, letting in a third computer, and the recovery key.
-- **Installing** from an offline and from a lightweight image, with an encrypted disk, and a complete move to a new computer.
-- **Terminal,** Doma's own. It shows `vim`, `less`, `htop`, `git`, `tmux` and `cargo` as another terminal does, and stays open with a half-written line while the desktop is replaced. SSH was only tried within one computer, and an input method and a real laptop not at all.
+- **Getting everything back** from your private repository, in the installer or at the first sign-in: apps, settings, files, and secrets with the recovery key.
+- **Installing** from an image without a network, with an encrypted disk.
+- **Choosing where Doma comes from** in System Properties: official releases, the main branch, a fork or a folder. The ThinkPad went from 0.1.0 to the main branch that way, with finished programs from GitHub. Doma tells an official release from a fork with the same number.
+- **Several displays,** each with its own scale: `Super+P` with its list, windows and files that are dragged across, and windows on half of the screen.
+- **Printing** from Notepad, Paint and Picture Viewer, on paper or into a PDF file, also with a printer that needs a driver.
+- **Services, Device Manager, Event Viewer and Task Manager,** and My Computer with every disk and how full it is.
+- **A photo of your own** beside your name.
+- **Terminal,** Doma's own. It shows `vim`, `less`, `htop`, `git`, `tmux` and `cargo` as another terminal does, and stays open with a half-written line while the desktop is replaced.
 - **Third-party apps:** Firefox, GTK 4 apps and X11 apps, with file dialogs, notifications and sharing one window.
 
 To see it, run `nix run .#vm`, or [a session without a monitor](../AGENTS.md#see-it-run).
 
+## What nobody has tried on a real computer
+
+All of these work with made-up devices or services.
+
+| Part | Still open |
+| --- | --- |
+| [Several displays](DESIGN.md#several-displays) and [windows on them](DESIGN.md#windows-on-several-displays) | Real monitors, a projector, a television or a dock, and a real graphics card that draws the same picture twice. Whether it stays smooth while a window is on both. The keys of a real keyboard: on some laptops, the one with the projector sends `Super+P` and lets go at once, and then the list may only flash |
+| [Halves of the screen](DESIGN.md#windows) | A real mouse or touchpad against the edge of a real monitor |
+| [Printers](DESIGN.md#printers) and [the print window](DESIGN.md#the-print-window) | Paper. How Doma's font looks in print, whether margins, both sides, landscape and colors come out as the window shows them, and what a real printer says when it has no paper or is switched off |
+| A printer that needs a driver | A real Brother, Samsung or Epson: whether a page comes out right, what it says about itself over USB and in the network, and how long **Install** takes |
+| [Services](DESIGN.md#services) | Stopping a service of a real Doma computer, or turning one off for good. Some may show up as added by you although NixOS brought them: then they are missing in `crates/units/services.toml` |
+| My Computer | Its numbers on a Doma computer. They were right on a PC with an encrypted Btrfs. A real Windows partition, above all one of a Windows that was put to sleep instead of shut down, a real USB drive, and Doma that runs from one |
+| [A photo of your own](DESIGN.md#users-and-passwords) | A photo from a phone, and the sign-in of a real computer with it |
+| [A new password](DESIGN.md#users-and-passwords) | Changing it on a real computer. The real `passwd` and PAM did it in a small virtual machine |
+| [Try Doma](DESIGN.md#try-doma) | Everything on a real Ubuntu, Fedora or Arch: opening the `.deb` or the AppImage by a double-click, the window of pkexec for the password, signing out of GNOME and KDE, a download of 1.9 GB from GitHub, and what somebody sees until Doma starts. The wizard was used in GNOME 51 without a display. The switch itself is the one of the script, which has worked |
+| [The lid, the battery and the power mode](PROFILES.md#power) | An empty battery, stopping to charge at 80%, sleeping with a closed lid after its other display went, and how much *Power saver* saves |
+| [Stay awake](DESIGN.md#stay-awake) | A talk with it, and **Even with the lid closed**: whether logind leaves the lid alone meanwhile, and whether the computer goes to sleep in the bag when the time is over |
+| [When nobody is there](PROFILES.md#when-nobody-is-there) | How the pictures look on a real panel, how long the panel takes to come back, whether a monitor on a cable stays quiet, and sleep on battery. A real Firefox, VLC or mpv that keeps the computer awake. If the session manager itself hangs, a locked session stays covered, and only another console helps |
+| [Sounds](DESIGN.md#sounds), and [loudspeakers and microphones](DESIGN.md#sounds-and-multimedia) | Whether the first sound comes right after signing in and the last one is heard to its end. A Bluetooth headset, a real microphone, and what real devices are called there |
+| [Mouse Properties](DESIGN.md#mouse-properties) | How any of it feels: the speeds, the right button in the corner, and 300 milliseconds until pointing at a file selects it. The sign-in screen doesn't know these settings. The larger pointers in a real Firefox, an app made with Qt or an X11 app |
+| [The keyboard](DESIGN.md#the-keyboard) | Real keys, their light and Num Lock. A system with other [formats](PROFILES.md#the-keyboard-the-language-and-the-formats) was never built. Doma's own clock and lists don't follow them |
+| System Properties and Device Manager | What a real laptop says about its fingerprint reader, batteries and ports, and `Super+Pause` on a real keyboard |
+| Event Viewer | Months of a real laptop, and how long a search takes there |
+| Task Manager, and [an app that is stuck](DESIGN.md#when-something-is-stuck) | A real browser, whether something is taken for stuck that isn't, and what is said when the memory runs short. A small virtual machine with the real systemd slowed down a made-up app and gave it its priority back |
+| Paint | A real mouse or touchpad, a real `Print`, and pasting a picture into Firefox |
+| Terminal | SSH to another computer, and an input method |
+
 ## The checks
 
-`nix run .#check` runs them all: format, clippy, more than 4,000 tests, the NixOS modules and the tests in virtual machines. On a computer without Nix, it is `tests/nix.sh run .#check`. The 120 cases on virtual screens are extra, with `doma test`.
+`nix run .#check` runs them all: format, clippy, more than 5,000 tests, the NixOS modules and the tests in virtual machines. On a computer without Nix, it is `tests/nix.sh run .#check`. A complete run takes about an hour and a half on the owner's PC. The 195 cases on virtual screens are extra, with `doma test`.
 
-On 25 December, commit 94da51f passed all of it, in 87 minutes on the owner's PC. A fresh clone of e4e4efa had passed before. Of the cases, 110 passed on that day's build, and `lock.keyboard-layout` failed once and then passed 22 times. Most likely, a shortcut that is pressed in the moment when the keyboard layout loads gets lost.
-
-Two more tests failed now and then during the night, and nobody has found out why: `x11_apps_stay_open_when_the_desktop_is_replaced` and `firefox_opens_a_page_and_takes_text` in the compositor.
+Two tests of the compositor fail now and then, and nobody has found out why: `x11_apps_stay_open_when_the_desktop_is_replaced` and `firefox_opens_a_page_and_takes_text`.
 
 ## The acceptance tests
 
@@ -83,7 +90,7 @@ Two more tests failed now and then during the night, and nobody has found out wh
 | 2. Kept and temporary | Passes | | `vm-kept` |
 | 3. Rebuild from Git | Passes | With a terminal in place of Blender | `vm-story` |
 | 4. One shared window | Passes | With a small app for calls, made for the test. It also ends when the window closes or the screen locks. Firefox passed it on 25 December, and nothing repeats that any more, because it takes a page with JavaScript | `vm-third-party` |
-| 5. One profile, three sources | Passes | The link led to a local server | |
+| 5. One profile, two sources | Passes | The tests of `crates/snapshot` | |
 | 6. Someone else's failure | Passes | | |
 | 7. A branch that moved | Passes | On a virtual screen, where a stand-in switches the system | |
 | 8. Install offline | Passes | | `vm-install` |
@@ -96,20 +103,18 @@ Two more tests failed now and then during the night, and nobody has found out wh
 | 15. Back past a kept folder | Passes | | `vm-bad-update` |
 | 16. Power cut | Passes | | `vm-power-cut`, `vm-root-reset` |
 | 17. A display you can't see | In part | A layout that nobody confirmed went back. A layout that leaves no display visible wasn't tried | `vm-replace` |
-| 18. Nothing personal in a share | In part | Passes for a repository, folder, bundle and single file. Nobody searched an image for all of the planted files | |
-| 19. Hostile profile | Passes | On a virtual screen | `doma test --case about` |
-| 20. Secrets on a new computer | In part | With the key, secrets open and the host key is new. Without it, Doma works and they stay locked. Nobody looked at how it asks for a sign-in | |
+| 19. Hostile repository | Passes | In the tests of the profile service. Nobody has looked at it on a screen since sharing went | |
+| 20. Secrets on a new computer | In part | With the key, secrets open. Without it, Doma works and they stay locked. Nobody looked at how it asks for a sign-in | |
 | 21. Locked stays locked | Passes | | `vm-replace` |
 | 22. There and back | Passes | | `vm-going-back` |
-| 23. A new desktop under open windows | In part | The window with the folders and two terminals with unsent text, Doma's own and Foot, stayed, there and back, also while locked. History did it only with stand-ins for the systems | `vm-replace` |
+| 23. A new desktop under open windows | Passes | From the release 0.2.1, with the programs that people have, to the present source, back in History and forward again: Explorer, Notepad, Terminal with a running program, Paint, Foot and an X11 app stayed, one of them minimized, one maximized and one half over the edge. **What was in Paint and in no file is lost when somebody leaves 0.2.1,** and only then: that release keeps no draft of it. While locked, only between two copies of the same programs | `vm-real-update`, `vm-replace` |
 | 24. Nothing at rest | Passes | No frame and no wakeup in a minute with four windows, at 1440 × 900 and 5120 × 2160. The clock's change of minute wasn't seen | `doma test --case session.at-rest` |
 | 25. Smooth while building | In part | Software, beside a build with Cargo and not an app that Nix installs. The compositor stayed within the budget in every frame: at most 3.9 ms of 4.1. In the slowest 1% of the frames, it and the app together took about 4.6 ms | |
 | 26. No creep | In part | A thousand rounds for each of ten windows. Memory, threads and files of the apps ended where they began. The compositor grew by about 4 MiB in 5,000 rounds, probably from fragmented memory. Welcome, the greeter, the lock screen and the prompt weren't part of it | |
-| 27. A preview sees only what you included | Passes | No recovery key was set up, so an encrypted file was only a rule | |
-| 28. Everything comes along | In part | Files, SSH key and Wi-Fi password arrived. The signed-in app was a plain file, and no radio used the password | |
-| 29. One profile, two computers | Passes | | `vm-two-computers` |
-| 30. Files that follow you | Passes | | `vm-two-computers` |
-| 31. An app at once, or not at all | In part | It opens without a build, a second computer got the same set, and power cuts at any moment took nothing away. It takes longer than it should | `vm-switch`, `vm-story`, `vm-apps` |
+| 28. Everything comes back | In part | `crates/installer/tests/moving.rs` does it on files instead of disks. Nobody has repeated it on a whole system | |
+| 29. A new installation takes the place of the computer in the setup | In part | With the real programs, on files instead of disks | The tests `restoring` of `doma-profile-service` and `moving` of `doma-installer` |
+| 30. Files that follow you | In part | The same | The same |
+| 31. An app at once, or not at all | In part | It opens without a build, a new installation got the same set, and power cuts at any moment took nothing away. It takes longer than it should | `vm-switch`, `vm-story`, `vm-apps` |
 | 32. Each commit starts | Passes | In a virtual machine only | `vm-commits` |
 
 ## The milestones
@@ -122,12 +127,12 @@ Two more tests failed now and then during the night, and nobody has found out wh
 | M3: Two agents | Works. Test 1 needs a person at a real desktop |
 | M4: First boot | Done, in a VM |
 | M5: Clicks become a commit | Works in a VM. Tests 13, 25 and 26 are open in part |
-| M6: A desktop from a link | Works. Test 18 is done for everything but images |
-| M7: Real hardware | Only what a VM can show, and one installation on the ThinkPad, where closing the lid puts it to sleep, opening it leads to the lock screen, and Wi-Fi works before and after. No dock, Bluetooth or battery was tried |
-| M8: New laptop, same desktop | Works in a VM. Tests 18, 20 and 28 are open in part |
-| M9: One click to Doma | The first release is out, and the switch from another Linux works, with a script (`vm-from-linux`). The rest isn't started |
-| M10: Loose ends | Not started. It gathers what is missing below |
-| M11: Apps without a build | Built, and [only tried in virtual machines](#apps-without-a-build). Tests 31 and 32 are open in part |
+| M6: Sharing | Built, and taken out again on 28 December 2026 |
+| M7: Real hardware | One laptop uses Doma. Docks, Bluetooth and the battery are open, and so is the PC |
+| M8: New laptop, same desktop | Works in a VM. Tests 20 and 28 are open in part |
+| M9: One click to Doma | The first release is out, and [Try Doma](INSTALLER.md#try-doma-the-app) is written. The switch works with a script (`vm-from-linux`). Nobody has started Doma with the app on a real computer, and the demo isn't started |
+| M10: Loose ends | Begun. The hours of the night light are in Control Panel, and what happens when nobody is there works on virtual screens |
+| M11: Apps without a build | Built for version 0.3.0, and [only tried in virtual machines](#apps-without-a-build). Tests 31 and 32 are open in part |
 | M12: One system for everybody | Not started |
 | M13: Apps that ask | Not started |
 
@@ -135,19 +140,27 @@ The first measurements, with a release build on a virtual screen of 5120 × 2160
 
 ## What is missing
 
-- **The hashes of the finished programs.** The entry `programs-main` on GitHub has programs since 26 December 2026, and `programs-releases` isn't there yet. `nix/programs.json` is written with the next pack, and has the sizes of the downloads from then on. Until then, computers have nothing to compare a download with, and they compile a version of Doma that nobody has packed without a word.
-- **A real Git host.** Pushing and getting changes used local servers without a sign-in. The search for updates has asked the real GitHub and NixOS once and found nothing newer, so installing an update was only tried with a made-up internet.
-- **Final images.** The offline one, with Firefox and full compression, has 1.9 GB and is in the release. Nobody has installed it on a real computer yet.
-- **Other people's apps come at their versions.** Doma can't check whether that version of nixpkgs comes from NixOS, and the review says so.
+- **A real Git host.** Pushing and getting changes used local servers without a sign-in. Installing an update was only tried with a made-up internet, although with the real programs of 0.2.1 (`vm-real-update`).
 - **[The speed of an app right after a start](#apps-without-a-build),** and the rest of the tests for the app layer.
-- **Previews:** the clipboard, sound, USB and graphics card weren't tried, and no app can be installed in one.
 - **Showing an agent one of your live windows.** An agent in its sandbox can't ask for one, so the time limit that [Security](SECURITY.md#showing-an-agent-one-live-window) promises isn't there either.
 - **Reading the controls of third-party apps,** and screen readers for Doma's own.
-- **Locking by itself.** Displays never switch off, and the session never locks, when nobody is there.
-- **Dragging** between an X11 app and a Wayland app does nothing. Explorer takes only files, not text or pictures from other apps.
-- **Middle-click paste** doesn't work in Doma's own fields, and Control Panel can't change the hours of the night light.
+- **Some printers.** Doma has four drivers. A printer that needs another one says so in **Add Printer**.
+- **Page Setup, and Doma's print window for Firefox** and other third-party apps. They have their own.
+- **Starting without a password,** and *Do not disturb*.
+- **Checking other people's versions of apps.** Doma can't tell whether that version of nixpkgs comes from NixOS, and the review says so.
 - **After Doma's desktop was replaced,** the middle-click selection comes back only once its app has the keyboard again.
 - **Computers with ARM processors** were never built for. Images start only with UEFI.
+
+### Found while 0.2.3 was tested
+
+None of these stops anybody, and none loses data by itself. They come next:
+
+- **A new password and a power cut.** The passwords of apps change to the new one about a second before the disk has it. If the power fails in that second, the old one signs in, and the passwords of apps open with the new one. The disk has to come first.
+- **The black moment** between "Starting Doma" and "Unlock the disk". Nobody has measured yet where it comes from.
+- **Change Password** once opened without a field that has the keyboard, after the screen had been unlocked. A click into the field helps.
+- **A letter can repeat** if the computer is so busy that it notices late that the key is up. That was only seen in overloaded machines of the tests.
+- **Keep after restart** can take long while something large is copied, because it waits until the whole drive has written everything.
+- **The windows Open and Save** can be put onto half of the screen, like a window of their own.
 
 ## What only the owner can check
 
@@ -160,7 +173,7 @@ On the [PC and the ThinkPad](DECISIONS.md#the-first-computers). The installer er
 5. Install, restart without the drive, and use it for a day. In a VM, the boot menu took about 25 seconds to appear, and nobody knows why.
 6. Speed: frame times, input delay and power. A virtual screen can't show them.
 7. Test 1: work on the desktop while two agents run.
-8. Push to your own Git host, and get the changes on the other computer.
+8. Push to your own Git host, and install a computer from it.
 9. The [menu before the start](ARCHITECTURE.md#how-a-computer-starts) on real firmware. Only a virtual machine has shown it, with every kind of trouble (`vm-boot-menu`). Look whether the picture fills the panel, whether `Space` opens it, and whether **Linux Boot Manager** is still in the `F12` menu. Then commit an app and a wallpaper as two versions and choose the first one: after signing in, it is there with its own wallpaper, and **Return** leads back.
 10. Install a large app, such as Blender, and take the time until it opens. Then install Steam, which needs a build.
 

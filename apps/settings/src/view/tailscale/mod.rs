@@ -56,7 +56,7 @@ fn before(page: &Tailscale, scene: &Scene) -> Option<Before> {
         Scene::Loading => ("Waiting for Tailscale", String::new(), vec![]),
         Scene::TurnedOff => (
             "Tailscale is off",
-            "It connects your computers and phones to a private network, wherever they are. You reach them by name, and send files from one to another.\nTurning it on needs a short build.".into(),
+            "It connects your devices to a private network, wherever they are. You reach them by name, and send files from one to another.\nTurning it on needs a short build.".into(),
             vec![next(TURN_ON, "Turn on")],
         ),
         Scene::NotActive(state) => {
@@ -286,9 +286,6 @@ pub fn event(page: &mut Tailscale, event: &Event, desk: &Desk, cx: &mut Cx<Msg>)
         }
         return;
     }
-    if let Some(reach) = parts::scope_choice(id, &event.what) {
-        return page.count_for(reach, desk, cx);
-    }
     let address = match page.scene(desk) {
         Scene::SigningIn(address) => address,
         _ => String::new(),
@@ -323,7 +320,6 @@ pub fn event(page: &mut Tailscale, event: &Event, desk: &Desk, cx: &mut Cx<Msg>)
         (OFFER, What::Change(Value::Bool(on))) => page.set_offer(*on, cx),
         (ALLOW, What::Activate) => page.open_machines(cx),
         (INCOMING, What::Change(Value::Bool(on))) => page.set_incoming(*on, desk, cx),
-        ("settings.same-as-others", What::Activate) => page.scope.same_as_others(desk, cx),
         _ => {}
     }
 }

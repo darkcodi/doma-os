@@ -63,6 +63,8 @@ fn menus(app: &App, sheet: &Sheet) -> View {
                 item("paint.save", "Save").keys("Ctrl+S"),
                 item("paint.save-as", "Save as…").keys("Ctrl+Shift+S"),
                 MenuItem::line(),
+                item("paint.print", "Print…").keys("Ctrl+P").enabled(ready),
+                MenuItem::line(),
                 MenuItem::new("paint.close", "Close").does(WindowAction::Close),
             ],
         ),

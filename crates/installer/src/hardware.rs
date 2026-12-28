@@ -471,6 +471,7 @@ fn detect(places: &Places, processor: &Processor, devices: &[Pci]) -> Hardware {
         graphics,
         disks: Vec::new(),
         displays: Vec::new(),
+        projection: Default::default(),
     }
 }
 

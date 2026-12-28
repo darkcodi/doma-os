@@ -1,9 +1,12 @@
 //! For tests that build versions and go from one to another, on a computer from `installed.nix`.
 
 use crate::boots::{PATIENCE, activation, amber, json, list, text, texts};
-use crate::hands::{click, close, id, press, screen_settles, shows, sign_in, write_into};
+use crate::hands::{
+    SOON, bring_window, click, close, id, press, screen_settles, shows, sign_in, windows,
+    write_into,
+};
 use crate::machine::quote;
-use crate::run::machine;
+use crate::run::{machine, wait_until};
 use regex::Regex;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -65,8 +68,8 @@ pub fn has_apps(apps: &[&str], patience: Duration) {
 /// By generation: the ID of its entry, and what the name says about its starts. `+3` has three tries left, `+1-2` has one
 /// left and failed twice, and an entry without anything is good.
 pub fn boot_menu() -> BTreeMap<u32, (String, String)> {
-    let entry =
-        Regex::new(r"^([^+:]+?)(\+[0-9-]+)?\.conf:version .*?Generation (\d+)").expect("a mistake");
+    let entry = Regex::new(r"^([^+:]+?)(\+[0-9-]+)?\.conf:version .*?Generation ?(\d+)")
+        .expect("a mistake");
     let lines = machine().succeed("cd /boot/loader/entries && grep -H '^version ' *.conf");
     let read = |line: &str| {
         let found = entry
@@ -209,10 +212,12 @@ pub fn open_app(name: &str) {
         "updates",
         "about",
         "events",
+        "printers",
+        "services",
         "changes",
-        "share",
         "calculator",
         "notepad",
+        "paint",
         "terminal",
         "viewer",
     ];
@@ -260,10 +265,22 @@ pub fn write_apps(apps: &[&str]) {
 }
 
 /// A page of Control Panel, by its name there. The address leads to it from wherever that window is.
+///
+/// Control Panel remembers its windows until somebody closes them. After a power cut it opens with all of them, and then a page
+/// can be in front of the window with the address, also the one that is asked for.
 pub fn open_page(name: &str) {
     open_app("settings");
+    let has_address =
+        |window: &Value| window["app"] == "settings" && window["title"] == "Control Panel";
+    wait_until(SOON, "Control Panel doesn't open", || {
+        windows().iter().any(has_address)
+    });
+    // Its other windows come right after it.
+    screen_settles();
+    bring_window("Control Panel", has_address);
     write_into("settings", id("settings.address"), name);
     machine().send_chars("\n");
+    // This is looked for in the window in front, so a page that was open before has to come there again.
     shows("settings", id("settings.sheet.close"));
 }
 
@@ -273,6 +290,18 @@ pub fn close_page() {
     screen_settles();
     click("settings", id("settings.sheet.close"));
     close("settings", id("settings.address"));
+}
+
+/// Turns on a service that a switch of the profile brings, in the window Services. `unit` is systemd's name for it.
+pub fn turn_on(unit: &str) {
+    open_app("services");
+    click("services", id(format!("services.row.{unit}")));
+    press("ret");
+    click("services", id("service.starts.by-itself"));
+    click("services", id("service.ok"));
+    // Its properties have closed, and the list is in front again.
+    shows("services", id("services.pending"));
+    close("services", id("services.list"));
 }
 
 /// Your changes, with everything in it.
@@ -285,6 +314,7 @@ pub fn commit(message: &str) {
         .wait_until_succeeds_within(format!("{subject} | grep -Fx {}", quote(message)), PATIENCE);
     // Nothing is left to commit. The window keeps a message that it hasn't heard the end of, for the next time.
     shows("changes", id("changes.commit").is("disabled", true));
+    // In Doma 0.2.1, a window that closes before that has the same words the next time.
     shows("changes", id("changes.message").is("value", ""));
     close("changes", id("changes.message"));
 }

@@ -18,6 +18,7 @@ doma-archives.workspace = true
 doma-beside.workspace = true
 doma-bus.workspace = true
 doma-desktop.workspace = true
+doma-hardware.workspace = true
 doma-look.workspace = true
 doma-pictures.workspace = true
 doma-platform.workspace = true

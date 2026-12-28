@@ -3,6 +3,7 @@
 use super::Wm;
 use super::display::Spot;
 use super::geometry::{Edges, Point, Rect, Size};
+use super::half::{Goal, Half};
 use super::window::WindowId;
 
 /// Nobody can make a window smaller than this by hand, or there would be nothing left to grab.
@@ -22,14 +23,17 @@ pub(super) struct Drag {
     from: Point,
     content: Rect,
     /// How it was before.
-    before: Before,
+    pub(super) before: Before,
+    /// What it gets if it is let go here, at an edge of the screen.
+    pub(super) goal: Option<Goal>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
-struct Before {
+pub(super) struct Before {
     spot: Spot,
     centered: bool,
     maximized: bool,
+    half: Option<Half>,
     hold_right: bool,
     hold_bottom: bool,
 }
@@ -38,11 +42,16 @@ impl Drag {
     pub fn resizes(&self) -> bool {
         matches!(self.kind, Kind::Resize(_))
     }
+
+    /// The app has given its window this size by itself.
+    pub fn has_size(&mut self, size: Size) {
+        self.content = Rect::at(self.content.origin(), size);
+    }
 }
 
 impl Wm {
-    /// Starts to move a window. A maximized one gets its own size back, below the pointer. False if it can't be moved: it is
-    /// gone, not visible or fills the display.
+    /// Starts to move a window. One that is maximized or on a half gets its own size back, below the pointer. False if it can't
+    /// be moved: it is gone, not visible or fills the display.
     pub fn begin_move(&mut self, id: WindowId, pointer: Point) -> bool {
         self.begin(id, pointer, Kind::Move)
     }
@@ -69,10 +78,11 @@ impl Wm {
             spot: window.spot.clone(),
             centered: window.centered,
             maximized: window.maximized,
+            half: window.half,
             hold_right: window.hold_right,
             hold_bottom: window.hold_bottom,
         };
-        if kind == Kind::Move && window.maximized && window.fullscreen.is_none() {
+        if kind == Kind::Move && window.is_placed() && window.fullscreen.is_none() {
             self.pull_off(id, pointer.limited());
         }
         let Some(window) = self.here(id).filter(|window| !window.fills()) else {
@@ -92,18 +102,20 @@ impl Wm {
             from: pointer.limited(),
             content,
             before,
+            goal: None,
         });
         self.settle();
         true
     }
 
-    /// Gives a maximized window its own size back. The pointer stays as far along the title as it was, and as high on it, so
-    /// that it doesn't lose the window, however narrow that is.
+    /// Gives a window that is maximized or on a half its own size back. The pointer stays as far along the title as it was, and
+    /// as high on it, so that it doesn't lose the window, however narrow that is.
     fn pull_off(&mut self, id: WindowId, pointer: Point) {
         let Some(window) = self.here(id) else { return };
         let filled = self.target(window);
         if let Some(window) = self.windows.get_mut(&id) {
             window.maximized = false;
+            window.half = None;
             window.hold_right = false;
             window.hold_bottom = false;
         }
@@ -138,7 +150,23 @@ impl Wm {
             Kind::Move => {}
             Kind::Resize(edges) => self.resize_by(&drag, way, edges),
         }
+        let goal = match drag.kind {
+            Kind::Move => self.goal_at(drag.window, pointer),
+            Kind::Resize(_) => None,
+        };
+        if let Some(drag) = &mut self.drag {
+            drag.goal = goal;
+        }
         self.settle();
+    }
+
+    /// Whether somebody moves this window and there is more than one display. Then it stays with the pointer, which is always on
+    /// one. If its title had to be within reach on the way, it would jump over the taskbar or a corner between two displays.
+    /// It is brought within reach when it is let go.
+    pub(super) fn is_carried(&self, id: WindowId) -> bool {
+        let several = self.layout.all().len() > 1;
+        let held = self.drag.as_ref().filter(|drag| drag.window == id);
+        several && held.is_some_and(|drag| drag.kind == Kind::Move)
     }
 
     /// Whether a window is being moved or resized.
@@ -146,11 +174,15 @@ impl Wm {
         self.drag.as_ref().map(|drag| drag.window)
     }
 
-    /// The button is released.
+    /// The button is released. At an edge of the screen, the window gets what the outline shows.
     pub fn end_drag(&mut self) {
-        let Some(drag) = self.drag.take() else {
+        let Some(mut drag) = self.drag.take() else {
             return;
         };
+        let goal = drag.goal.take();
+        if let Some(goal) = goal.filter(|_| self.can_halve(drag.window)) {
+            return self.land(drag, goal);
+        }
         if drag.resizes() {
             let asked = self.ask(drag.window).and_then(|ask| ask.size);
             if self
@@ -170,16 +202,28 @@ impl Wm {
         let Some(Drag { window, before, .. }) = self.drag.take() else {
             return;
         };
+        self.put_back(window, before);
+        self.settle();
+    }
+
+    pub(super) fn put_back(&mut self, id: WindowId, before: Before) {
         // Its app may have made a dialog of it meanwhile, or given it a fixed size.
-        let maximized = before.maximized && self.can_maximize(window);
-        if let Some(window) = self.windows.get_mut(&window) {
+        let can = self.can_maximize(id);
+        if let Some(window) = self.windows.get_mut(&id) {
             window.spot = before.spot;
             window.centered = before.centered;
-            window.maximized = maximized;
+            window.maximized = before.maximized && can;
+            window.half = before.half.filter(|_| can);
             window.hold_right = before.hold_right;
             window.hold_bottom = before.hold_bottom;
         }
-        self.settle();
+    }
+
+    /// The displays are others now, so what was at an edge may be elsewhere. The next movement finds out.
+    pub(super) fn forget_goal(&mut self) {
+        if let Some(drag) = &mut self.drag {
+            drag.goal = None;
+        }
     }
 
     /// Ends a resize of this window, because something else sets its size now.
@@ -191,8 +235,10 @@ impl Wm {
     /// Forgets a drag whose window has gone out of sight.
     pub(super) fn settle_drag(&mut self) {
         let goes_on = self.drag.as_ref().is_some_and(|drag| {
-            self.here(drag.window)
-                .is_some_and(|window| self.is_shown(drag.window) && !window.fills())
+            self.here(drag.window).is_some_and(|window| {
+                let is_loose = window.half.is_none() || drag.resizes();
+                self.is_shown(drag.window) && !window.fills() && is_loose
+            })
         });
         if !goes_on {
             self.drag = None;
@@ -201,8 +247,9 @@ impl Wm {
 
     /// The pointer hasn't moved yet, so all stays as it is.
     fn untouched(&self, drag: &Drag) -> bool {
-        self.here(drag.window)
-            .is_some_and(|window| window.spot == drag.before.spot)
+        self.here(drag.window).is_some_and(|window| {
+            window.spot == drag.before.spot && window.half == drag.before.half
+        })
     }
 
     fn resize_by(&mut self, drag: &Drag, way: Point, edges: Edges) {
@@ -254,6 +301,8 @@ impl Wm {
         );
         self.put(drag.window, Rect::at(corner, size));
         if let Some(window) = self.windows.get_mut(&drag.window) {
+            // From here on, it is a window like any other.
+            window.half = None;
             // The app takes a moment to follow. Meanwhile the opposite edge must not move.
             window.hold_right = edges.left;
             window.hold_bottom = edges.top;

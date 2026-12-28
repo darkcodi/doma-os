@@ -14,7 +14,7 @@ pub const VERSIONS: &str = "properties.versions";
 const NAMES: f32 = 76.0;
 
 /// As large as in the design, and higher where a file has more to say.
-pub fn size(properties: &Properties) -> [f32; 2] {
+pub fn size(files: &Explorer, properties: &Properties) -> [f32; 2] {
     let [width, height] = Look::built_in().size.open.properties;
     // The app that opens it, with its button.
     let opens = if properties.all.iter().any(|one| one.folder) {
@@ -25,7 +25,16 @@ pub fn size(properties: &Properties) -> [f32; 2] {
     match &properties.of {
         Of::Files if properties.has_rights() => [width, height + opens + 48.0],
         Of::Files => [width, height + opens],
-        Of::Drive(_) => [width, 374.0],
+        Of::Drive(id) => {
+            let drive = files.disk(id);
+            let maker = drive.is_some_and(|drive| !drive.maker.is_empty());
+            let room = drive.is_some_and(|drive| drive.is_local());
+            let windows = drive.is_some_and(|drive| drive.windows);
+            let shares = drive.is_some_and(|drive| !files.sharing(drive).is_empty());
+            let lines = [maker, windows, shares].into_iter().filter(|line| *line);
+            let room = if room { 32.0 } else { 0.0 };
+            [width, 374.0 + 18.0 * lines.count() as f32 + room]
+        }
         Of::Trash => [width, 200.0],
     }
 }
@@ -40,7 +49,7 @@ pub fn sheet(
     let page = match (&properties.of, properties.tab, properties.one()) {
         (Of::Files, 1, Some(_)) => earlier(files, properties, cx),
         (Of::Files, ..) => general(files, key, properties, extra, cx),
-        (Of::Drive(id), ..) => drive(files, properties, id),
+        (Of::Drive(id), ..) => drive(files, properties, id, cx),
         (Of::Trash, ..) => trash(files),
     };
     let tabs = if properties.has_earlier() {
@@ -63,10 +72,7 @@ pub fn icon_of(files: &Explorer, properties: &Properties) -> &'static str {
     let all = properties.all.as_slice();
     match (&properties.of, all) {
         (Of::Trash, _) => "trash",
-        (Of::Drive(id), _) => {
-            let drive = files.drives().iter().find(|drive| drive.id == *id);
-            drive.map_or("storage", |drive| drive.icon)
-        }
+        (Of::Drive(id), _) => files.disk(id).map_or("storage", |drive| drive.icon),
         (Of::Files, [one]) if one.folder => files.home().icon(&one.path),
         (Of::Files, [one]) => match files.state(&one.path).1 {
             Repo::Encrypted => crate::kinds::Kind::Key.icon(),
@@ -392,23 +398,26 @@ fn earlier(files: &Explorer, properties: &Properties, cx: &ViewCx) -> View {
     .grow()
 }
 
-fn drive(files: &Explorer, properties: &Properties, id: &str) -> View {
-    let Some(drive) = files.drives().iter().find(|drive| drive.id == id) else {
+fn drive(files: &Explorer, properties: &Properties, id: &str, cx: &ViewCx) -> View {
+    let Some(drive) = files.disk(id) else {
         return paragraph("This drive isn't there any more.");
     };
-    let kind = match drive.icon {
-        "sd-card" => "Memory card",
-        "disc" => "Disc",
-        _ => "USB drive",
-    };
     let place = match &drive.mounted {
+        // Its files are what the next line speaks of.
+        _ if drive.is_local() => String::new(),
         Some(place) => crate::home::shown(place.as_os_str()),
         None if drive.locked => "Encrypted, and not open yet".into(),
         None => "Not open yet".into(),
     };
+    let holds = match (drive.is_local(), drive.windows) {
+        (true, _) => "Doma, your apps and your files",
+        (_, true) => "Windows",
+        _ => "",
+    };
+    let sharing = words::names(&files.sharing(drive));
     let mut parts = vec![
         row([
-            icon(drive.icon, 32.0).rigid(),
+            super::disks::picture(drive, false, cx),
             label("properties.name", drive.title()).grow(),
         ])
         .gap(14.0)
@@ -416,8 +425,11 @@ fn drive(files: &Explorer, properties: &Properties, id: &str) -> View {
         .rigid(),
         separator().rigid(),
         lines([
-            ("kind", "Type:", kind.into()),
+            ("kind", "Type:", drive.kind().into()),
+            ("maker", "Made by:", drive.maker.clone()),
             ("where", "Location:", place),
+            ("holds", "Holds:", holds.into()),
+            ("shares", "Same disk:", sharing),
         ]),
         separator().rigid(),
     ];
@@ -458,7 +470,13 @@ fn drive(files: &Explorer, properties: &Properties, id: &str) -> View {
             let pie = pie("properties.full", all, slices).name("How full it is");
             parts.push(row([pie]).justify(Justify::Center).rigid());
         }
+        None if drive.size == 0 => {}
         None => parts.push(lines([("size", "Size:", whole_size(drive.size))])),
+    }
+    if drive.is_local() {
+        let room = button("properties.room", "Make Room…");
+        parts.push(spacer());
+        parts.push(buttons([room]).rigid());
     }
     column(parts).grow()
 }

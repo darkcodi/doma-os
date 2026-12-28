@@ -21,17 +21,24 @@ mod apps;
 mod bad_update;
 mod boot_menu;
 mod commits;
+mod drivers;
 mod events;
 mod firefox;
+mod first;
 mod from_linux;
 mod going_back;
 mod install;
 mod installer_disks;
 mod kept;
+mod nobody_there;
+mod password;
 mod pictures;
+mod power;
 mod power_button;
 mod power_cut;
+mod printing;
 mod radios;
+mod real_update;
 mod replace;
 mod retry;
 mod root_reset;
@@ -44,7 +51,6 @@ mod switch;
 mod system;
 mod tailscale;
 mod third_party;
-mod two_computers;
 mod unlock;
 mod updates;
 
@@ -60,17 +66,24 @@ pub const ALL: &[(&str, fn())] = tests! {
     bad_update
     boot_menu
     commits
+    drivers
     events
     firefox
+    first
     from_linux
     going_back
     install
     installer_disks
     kept
+    nobody_there
+    password
     pictures
+    power
     power_button
     power_cut
+    printing
     radios
+    real_update
     replace
     retry
     root_reset
@@ -83,7 +96,6 @@ pub const ALL: &[(&str, fn())] = tests! {
     system
     tailscale
     third_party
-    two_computers
     unlock
     updates
 };

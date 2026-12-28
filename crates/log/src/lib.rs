@@ -25,12 +25,14 @@ const JOURNAL: &str = "/run/systemd/journal/stdout";
 /// What Doma's apps write: from the crates they are made with, only what is wrong.
 pub const APPS: &str = "warn,doma=info";
 
+const KEYS: &str = "smithay::input::keyboard";
+
 /// From now on, `tracing` writes to standard error, and so does a panic. `usual` counts if `DOMA_LOG` says nothing, or
 /// nothing that can be read. A second call changes nothing.
 pub fn start(usual: &str) {
     let asked = std::env::var("DOMA_LOG").ok();
     let asked = asked.and_then(|asked| asked.parse::<Targets>().ok());
-    let wanted = asked.unwrap_or_else(|| usual.parse().unwrap_or_default());
+    let wanted = without_keys(asked.unwrap_or_else(|| usual.parse().unwrap_or_default()));
     // If the log can't be written, on a full disk for example, the program goes on without it.
     let quietly = || layer().with_writer(stderr).log_internal_errors(false);
     let all = tracing_subscriber::registry();
@@ -49,6 +51,14 @@ pub fn start(usual: &str) {
     } else {
         let lines = quietly().with_ansi(stderr().is_terminal());
         let _ = all.with(lines.with_filter(wanted)).try_init();
+    }
+}
+
+/// The compositor's library writes each key down if it is asked for everything, and somebody types a password with them.
+fn without_keys(wanted: Targets) -> Targets {
+    match wanted.would_enable(KEYS, &Level::TRACE) {
+        true => wanted.with_target(KEYS, Level::DEBUG),
+        false => wanted,
     }
 }
 
@@ -142,6 +152,24 @@ mod tests {
             written,
             "<3>two\n<3>lines\n<4>zbus::connection: it ended why=\"gone\"\n<6>ready\n"
         );
+    }
+
+    #[test]
+    fn no_key_gets_into_a_log() {
+        let shows = |asked: &str, target: &str, level: Level| {
+            let wanted = without_keys(asked.parse().unwrap());
+            wanted.would_enable(target, &level)
+        };
+        for asked in [
+            "trace",
+            "warn,smithay=trace",
+            "smithay::input::keyboard=trace",
+        ] {
+            assert!(!shows(asked, KEYS, Level::TRACE), "{asked}");
+            assert!(shows(asked, KEYS, Level::DEBUG), "{asked}");
+        }
+        assert!(shows("trace", "smithay::input::pointer", Level::TRACE));
+        assert!(!shows(APPS, KEYS, Level::DEBUG));
     }
 
     #[test]

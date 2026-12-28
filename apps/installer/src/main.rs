@@ -1,14 +1,15 @@
 //! Puts Doma on a computer.
 //!
 //! `doma-installer` opens the window. `doma-installer --engine` is started by the window with all rights and does the work.
-//! Two more jobs have no window: `--live-home` when the live desktop starts, and `--write-image` for Share (`drive.rs`).
+//! Two more jobs have no window: `--live-home` when the live desktop starts, and `--make-image` while an image is made
+//! (`nix/iso/from-source.nix`).
 
-use doma_installer_app::drive;
 use doma_installer_app::engine::Engine;
 use doma_installer_app::fake::{self, FakeComputer};
 use doma_installer_app::networks::Networks;
 use doma_installer_app::real::Real;
 use doma_installer_app::remote::{self, ENGINE, Remote};
+use doma_installer_app::typing::Typing;
 use doma_installer_app::view::{APP, Installer};
 use doma_platform::network::{Network, NetworkManager};
 use std::path::Path;
@@ -19,6 +20,9 @@ fn main() -> ExitCode {
     let words: Vec<_> = std::env::args_os().skip(1).collect();
     match &words[..] {
         [word, ..] if word == ENGINE => return engine(),
+        [word, profile, built, to] if word == "--make-image" => {
+            return make_image(Path::new(profile), Path::new(built), Path::new(to));
+        }
         [word, home] if word == "--live-home" => {
             let places = doma_installer::Places::default();
             let job = doma_installer::Job::quiet();
@@ -26,9 +30,6 @@ fn main() -> ExitCode {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(error) => refuse(&error.message),
             };
-        }
-        [word, drive, image, checksum] if word == drive::WRITE => {
-            return drive::write(drive, Path::new(image), checksum);
         }
         _ => {}
     }
@@ -41,8 +42,27 @@ fn main() -> ExitCode {
         None => (Arc::new(Remote::default()), Networks::new(network)),
     };
     doma_toolkit::run(APP, move |start, cx| {
-        Installer::new(engine.clone(), network.clone(), start, cx)
+        let typing = Typing::of_the_session();
+        Installer::new(engine.clone(), network.clone(), typing, start, cx)
     })
+}
+
+/// Writes the image `to`, and `to.work` beside it on the way.
+fn make_image(profile: &Path, built: &Path, to: &Path) -> ExitCode {
+    let work = to.with_extension("work");
+    let job = doma_installer::Job::quiet();
+    if let Err(error) = std::fs::create_dir(&work) {
+        return refuse(&format!("{}: {error}", work.display()));
+    }
+    let done = doma_installer::image::from_folder(profile, built, to, &work, &job)
+        .map_err(|error| format!("{} {}", error, error.details));
+    // What is left would become a part of the image's folder in the Nix store.
+    let cleaned = doma_installer::image::clean(&work)
+        .map_err(|error| format!("{} can't be deleted: {error}", work.display()));
+    match done.and(cleaned) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(why) => refuse(&why),
+    }
 }
 
 fn refuse(why: &str) -> ExitCode {
@@ -74,7 +94,7 @@ async fn network() -> Option<Arc<dyn Network>> {
     }
 }
 
-/// Tests use a computer that isn't there: `doma-installer moving` is one of the [`fake::scenario`]s. Only on a virtual
+/// Tests use a computer that isn't there: `doma-installer repository` is one of the [`fake::scenario`]s. Only on a virtual
 /// screen, so that nobody ever believes to have installed Doma.
 fn pretended() -> Option<FakeComputer> {
     std::env::var_os("DOMA_SCREEN")?;

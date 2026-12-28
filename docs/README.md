@@ -21,7 +21,6 @@ Doma OS is being built. These docs describe it in the present tense, also the pa
 | --- | --- |
 | [Architecture](ARCHITECTURE.md) | The pieces, what happens when you change a setting, what must hold when something fails |
 | [Profiles](PROFILES.md) | The file format, what a profile holds, folders to keep, snapshots |
-| [Sharing](SHARING.md) | Opening, trying, saving, using and publishing a profile |
 | [Installer](INSTALLER.md) | Bootable images, the live desktop and installation |
 | [Security](SECURITY.md) | What each step can reach, what could go wrong and what prevents it |
 | [Performance](PERFORMANCE.md) | Budgets for CPU, memory and speed, and how they are kept |
@@ -34,7 +33,6 @@ Doma OS is being built. These docs describe it in the present tense, also the pa
 | [Testing](TESTING.md) | Virtual screens, choosing a test, replays and the acceptance tests |
 | [Token efficiency](TOKENS_EFFICIENCY.md) | How coding agents get a lot done with few tokens |
 | [Contributing](CONTRIBUTING.md) | What helps right now and how to change these docs |
-| [Browser preview](BROWSER_PREVIEW.md) | An experiment: opening a shared desktop in a browser tab |
 
 ## What is planned
 
@@ -42,6 +40,7 @@ Doma OS is being built. These docs describe it in the present tense, also the pa
 | --- | --- |
 | [Fast changes](FAST_CHANGES.md) | Four steps to apps, services and settings that need no build, and whether Doma still needs NixOS after that. The first one is built |
 | [App isolation](APP_ISOLATION.md) | Apps that ask before they read your files, and where apps come from |
+| [What apps did to your files](FILE_HISTORY.md) | A plan for later: which app made, changed or deleted a file, and how to undo it |
 
 ## How to read them
 

@@ -42,6 +42,47 @@ fn an_empty_desktop_rests() {
     assert_rest(&Session::with(&["800x600", "640x480*2"], |_| {}));
 }
 
+/// Two that show the same, with the same pixels and with others.
+#[test]
+fn displays_that_show_the_same_rest_and_draw_no_more_than_the_first() {
+    for second in ["800x600", "1024x768"] {
+        let session = Session::with(&["800x600", second], |_| {});
+        session
+            .call(|state| state.project(doma_profile::Projection::Duplicate))
+            .unwrap();
+        let mut app = session.app();
+        app.window("One", (300, 200), RED);
+        assert_rest(&session);
+        let before = session.stats().frames;
+        app.paint("One", GREEN);
+        session.rest();
+        assert_eq!(session.stats().frames - before, 2, "one for each display");
+        assert_rest(&session);
+    }
+}
+
+#[test]
+fn the_rings_around_the_pointer_leave_no_timer_behind() {
+    const CTRL: u32 = 29;
+    let session = Session::with(&["800x600", "640x480*2"], |_| {});
+    session.input(motion(400.0, 300.0));
+    // While they are only possible, too.
+    session.call(|state| state.rings.on = true);
+    assert_rest(&session);
+    let shown = session.call(|state| {
+        for _ in 0..2 {
+            state.input(key_down(CTRL));
+            state.input(key_up(CTRL));
+        }
+        state.rings.are_shown()
+    });
+    assert!(shown);
+    while session.call(|state| state.rings.are_shown()) {
+        session.quiet(Duration::from_millis(20));
+    }
+    assert_rest(&session);
+}
+
 #[test]
 fn windows_menus_and_the_pointer_rest() {
     let session = Session::start("1000x700");
@@ -57,6 +98,30 @@ fn windows_menus_and_the_pointer_rest() {
     app.popup("Menu", "Three", place, WHITE, None);
     session.input(motion(500.0, 300.0));
     app.roundtrip();
+    assert_rest(&session);
+}
+
+#[test]
+fn an_outline_and_a_half_rest() {
+    let session = Session::with(&["960x720*1.5"], |_| {});
+    session.call(|state| {
+        let look = doma_look::LookPlace::find();
+        let frames = doma_compositor::frame::Frames::new(&look).expect("the fonts are there");
+        state.set_decor(Box::new(frames));
+    });
+    let mut app = session.app();
+    app.window("One", (200, 120), RED);
+    session.put("One", 250, 200);
+    app.roundtrip();
+    let left = doma_compositor::seat::LEFT;
+    session.inputs([motion(300.0, 190.0), press(left), motion(0.0, 300.0)]);
+    app.roundtrip();
+    assert!(session.call(|state| state.windows.wm.outline().is_some()));
+    assert_rest(&session);
+    session.input(release(left));
+    app.roundtrip();
+    app.roundtrip();
+    assert!(session.place("One").3 > 400);
     assert_rest(&session);
 }
 

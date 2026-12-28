@@ -25,6 +25,8 @@ pub struct YourChanges {
     changes: Changes,
     link: Link,
     columns: Columns,
+    /// The same with a column for the computers, for a profile that holds several.
+    columns_with_places: Columns,
     /// The rows that are selected in the list, for `Space`.
     selection: Selection,
 }
@@ -40,17 +42,16 @@ impl YourChanges {
         let (changes, asks) = Changes::start(start.saved_as::<Saved>());
         desk::carry_out(asks, &link, cx);
         let sizes = &Look::built_in().size.changes;
-        let columns = Columns::new([
-            Column::new("change", "Change", sizes.change)
-                .gives(sizes.change_least)
-                .unsorted(),
-            Column::new("where", "Where", sizes.place).unsorted(),
-            Column::new("when", "When", sizes.time).unsorted(),
-        ]);
+        let change = || Column::new("change", "Change", sizes.change).gives(sizes.change_least);
+        let when = || Column::new("when", "When", sizes.time).unsorted();
+        let place = Column::new("where", "Where", sizes.place).unsorted();
+        let columns = Columns::new([change().unsorted(), when()]);
+        let columns_with_places = Columns::new([change().unsorted(), place, when()]);
         YourChanges {
             changes,
             link,
             columns,
+            columns_with_places,
             selection: Selection::none(),
         }
     }
@@ -111,7 +112,12 @@ impl YourChanges {
     fn list(&self, shown: &Shown, cx: &ViewCx) -> View {
         let sizes = &cx.look().size.changes;
         let count = shown.changes.len();
-        let columns = self.columns.fit(cx, "changes.changes");
+        let places = self.changes.several();
+        let columns = match places {
+            true => &self.columns_with_places,
+            false => &self.columns,
+        };
+        let columns = columns.fit(cx, "changes.changes");
         let list = List::new("changes.changes", count.max(1))
             .name("Not committed")
             .columns(&columns)
@@ -119,7 +125,7 @@ impl YourChanges {
             .many()
             .menu_on_rows();
         let list = list.show(cx, |at| match shown.changes.get(at) {
-            Some(change) => row_of(change, &columns, cx),
+            Some(change) => row_of(change, &columns, places, cx),
             None => row([label("changes.nothing", shown.changes_empty.as_str())]).paddings(
                 0.0,
                 0.0,
@@ -207,7 +213,7 @@ fn ink(tone: Tone, view: View) -> View {
 }
 
 /// One change that isn't committed.
-fn row_of(change: &Row, columns: &Columns, cx: &ViewCx) -> View {
+fn row_of(change: &Row, columns: &Columns, places: bool, cx: &ViewCx) -> View {
     let icon = icon_as(Icon {
         name: parts::change_icon(&change.key).into(),
         size: 16.0,
@@ -217,16 +223,13 @@ fn row_of(change: &Row, columns: &Columns, cx: &ViewCx) -> View {
     let tick = tick(change.control.as_str(), change.text.as_str(), change.ticked)
         .profile_key(change.key.as_str());
     let before = row([tick, icon]).gap(5.0).margins(0.0, 0.0, 0.0, 2.0);
-    columns
-        .row(
-            cx,
-            [
-                named_with(before, change.text.as_str()).cut_end(),
-                text(change.place.as_str()),
-                text(change.time.as_str()),
-            ],
-        )
-        .name(change.text.as_str())
+    let name = named_with(before, change.text.as_str()).cut_end();
+    let when = text(change.time.as_str());
+    let line = match places {
+        true => columns.row(cx, [name, text(change.place.as_str()), when]),
+        false => columns.row(cx, [name, when]),
+    };
+    line.name(change.text.as_str())
 }
 
 fn message(shown: &Shown, cx: &ViewCx) -> View {
@@ -565,7 +568,10 @@ impl App for YourChanges {
                 return;
             }
             (_, "changes.changes", What::Columns(columns)) => {
-                self.columns = columns;
+                match self.changes.several() {
+                    true => self.columns_with_places = columns,
+                    false => self.columns = columns,
+                }
                 return;
             }
             (_, "changes.changes", What::Open(_)) => Action::ShowDiff,

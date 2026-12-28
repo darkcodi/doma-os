@@ -4,30 +4,39 @@ mod change;
 mod edit;
 mod files;
 mod folders;
+mod keys;
 mod kinds;
 mod load;
 mod merge;
 mod model;
 mod needs_system;
 mod origin;
+mod photo;
+mod pointing;
 mod problem;
 mod restart;
+mod sounds;
 mod words;
 
 pub use change::*;
 pub use edit::*;
 pub use files::*;
 pub use folders::*;
+pub use keys::*;
 pub use kinds::*;
 pub use load::*;
 pub use merge::*;
 pub use model::{
-    Account, Appearance, Cache, Changes, Disk, Display, FileRule, Fit, Git, Hardware, Keep, Kernel,
-    Network, NightLight, Nix, SCHEMA, Setup, Shortcut, Software, Startup, Storage as Retention,
-    System, Wallpaper, Wifi,
+    Account, Appearance, Away, AwayOnBattery, Cache, Changes, Disk, Display, FileRule, Fit, Git,
+    Hardware, Keep, Kernel, Minutes, Network, NightLight, Nix, Percent, Portrait, Power,
+    PowerAction, PowerMode, PowerOnBattery, Projection, SCHEMA, Scene, ScreenSaver, Setup,
+    Shortcut, Software, Startup, Storage as Retention, System, Wallpaper, Wifi,
 };
 pub use needs_system::*;
 pub use origin::*;
+pub use photo::*;
+pub use pointing::*;
 pub use problem::*;
 pub use restart::*;
+pub use sounds::*;
 pub use words::*;

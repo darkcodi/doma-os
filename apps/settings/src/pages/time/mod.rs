@@ -8,8 +8,7 @@ pub mod typed;
 pub mod zones;
 
 use super::devices::system::System;
-use super::scope::Scope;
-use crate::desk::{Desk, Reach};
+use crate::desk::Desk;
 use crate::page::{Cx, Latest, Page, Watch};
 use crate::service::Fault;
 use crate::view;
@@ -65,7 +64,6 @@ struct Field {
 }
 
 pub struct DateAndTime {
-    pub scope: Scope,
     system: Arc<dyn System>,
     region: Option<Arc<dyn Region>>,
     starting: bool,
@@ -96,7 +94,6 @@ pub struct DateAndTime {
 impl DateAndTime {
     pub fn new(system: Arc<dyn System>) -> DateAndTime {
         DateAndTime {
-            scope: Scope::of_these(&[ZONE_KEY, AUTOMATIC_KEY]),
             system,
             region: None,
             starting: false,
@@ -380,42 +377,11 @@ impl DateAndTime {
         });
     }
 
-    /// For which computers the changes count.
-    pub fn count_for(&mut self, reach: Reach, desk: &Desk, cx: &mut Cx<Msg>) {
-        if reach == self.scope.reach(desk) {
-            return;
-        }
-        let Some(system) = desk.setup().map(|setup| setup.system.clone()) else {
-            return;
-        };
-        match reach {
-            Reach::Here => self.scope.only_here(),
-            Reach::All => self.scope.for_all(desk, cx, |key| {
-                let value = match key {
-                    ZONE_KEY => system.time_zone.clone().into(),
-                    AUTOMATIC_KEY => system.automatic_time.into(),
-                    _ => return None,
-                };
-                Some(Change::Set {
-                    key: key.into(),
-                    value,
-                    computers: desk.reach(Reach::All),
-                })
-            }),
-        }
-    }
-
-    pub fn same_as_others(&mut self, desk: &Desk, cx: &mut Cx<Msg>) {
-        self.month = None;
-        self.scope.same_as_others(desk, cx);
-        self.wait(cx);
-    }
-
     fn change(&mut self, key: &str, value: serde_json::Value, desk: &Desk, cx: &mut Cx<Msg>) {
         cx.apply(vec![Change::Set {
             key: key.into(),
             value,
-            computers: self.scope.computers(desk),
+            computers: desk.this_computer(),
         }]);
         self.wait(cx);
     }

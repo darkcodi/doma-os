@@ -244,7 +244,7 @@ impl Explorer {
             "open-with.always" if question.can_be_always() => question.always = !question.always,
             "open-with.software" => {
                 self.close(key);
-                self.ask(Ask::Software(None));
+                self.ask(Ask::Software);
             }
             "open-with.cancel" => self.close(key),
             "open-with.ok" => {

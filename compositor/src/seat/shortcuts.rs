@@ -1,6 +1,12 @@
-//! Which keys do what: a table that is set from outside, the few keys that are built in, and the tap on `Super`.
+//! Which keys do what: a table that is set from outside, the few keys that are built in, and the taps on `Super` and `Ctrl`.
 
-use smithay::input::keyboard::{Keysym, ModifiersState, keysyms, xkb};
+use doma_profile::NextLayout;
+use smithay::{
+    backend::input::InputTime,
+    input::keyboard::{Keysym, ModifiersState, keysyms, xkb},
+};
+
+use crate::wm::{Half, Side};
 
 /// What is held while the key goes down. Other modifiers, such as Caps Lock, don't matter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
@@ -114,14 +120,20 @@ pub enum BuiltIn {
     WindowMenu,
     /// Maximizes it.
     WindowUp,
-    /// Takes it back if it is maximized, and minimizes it otherwise.
+    /// Takes it back if it is maximized or on a half, and minimizes it otherwise.
     WindowDown,
+    /// Puts it onto this half of its display, or back if it has the other one.
+    WindowHalf(Half),
+    /// Moves it to the display on this side.
+    WindowTo(Side),
     /// Minimizes all windows, or brings them back.
     ShowDesktop,
     /// Shows all windows in the box of `Alt+Tab`, which stays until one is chosen. Again, and it closes.
     Windows,
     /// As a tap on `Super`.
     MainMenu,
+    /// Goes on to the next of several keyboard layouts.
+    NextLayout,
     /// Text consoles, on real displays.
     Console(i32),
     /// `Esc` while a window is moved or resized.
@@ -148,8 +160,8 @@ impl Default for Shortcuts {
         // Smithay has no name for this one.
         const APP_SELECT: u32 = 0x1008_1244;
         use keysyms::{
-            KEY_Down, KEY_F4, KEY_Tab, KEY_Up, KEY_XF86LaunchA, KEY_XF86LaunchB, KEY_XF86TaskPane,
-            KEY_d, KEY_space,
+            KEY_Down, KEY_F4, KEY_Left, KEY_Right, KEY_Tab, KEY_Up, KEY_XF86LaunchA,
+            KEY_XF86LaunchB, KEY_XF86TaskPane, KEY_d, KEY_space,
         };
         let combo = |ctrl, alt, shift, logo, key| Combo {
             held: Held {
@@ -161,6 +173,7 @@ impl Default for Shortcuts {
             key: Keysym::new(key),
         };
         let plain = |key| combo(false, false, false, false, key);
+        let super_shift = |key| combo(false, false, true, true, key);
         Shortcuts {
             set: Vec::new(),
             built_in: vec![
@@ -172,6 +185,18 @@ impl Default for Shortcuts {
                 (combo(false, true, false, false, KEY_space), WindowMenu),
                 (combo(false, false, false, true, KEY_Up), WindowUp),
                 (combo(false, false, false, true, KEY_Down), WindowDown),
+                (
+                    combo(false, false, false, true, KEY_Left),
+                    WindowHalf(Half::Left),
+                ),
+                (
+                    combo(false, false, false, true, KEY_Right),
+                    WindowHalf(Half::Right),
+                ),
+                (super_shift(KEY_Left), WindowTo(Side::Left)),
+                (super_shift(KEY_Right), WindowTo(Side::Right)),
+                (super_shift(KEY_Up), WindowTo(Side::Up)),
+                (super_shift(KEY_Down), WindowTo(Side::Down)),
                 (combo(false, false, false, true, KEY_d), ShowDesktop),
                 // Keys with a picture. The kernel calls them `KEY_SCALE`, `KEY_APPSELECT`, `KEY_CYCLEWINDOWS` and
                 // `KEY_ALL_APPLICATIONS`.
@@ -197,6 +222,22 @@ impl Shortcuts {
             }
         }
         problems
+    }
+
+    /// Whether `Super+Space` goes on to the next layout.
+    pub fn set_next_layout(&mut self, on: bool) {
+        let keys = Combo {
+            held: Held {
+                logo: true,
+                ..Held::default()
+            },
+            key: Keysym::space,
+        };
+        self.built_in
+            .retain(|(_, what)| *what != BuiltIn::NextLayout);
+        if on {
+            self.built_in.push((keys, BuiltIn::NextLayout));
+        }
     }
 
     /// The first of these ways to read a key press that means something. The owner's table comes before what is built in.
@@ -235,6 +276,100 @@ impl Tap {
     /// Something else happened: a click, scrolling, a touch.
     pub fn spoil(&mut self) {
         self.armed = false;
+    }
+}
+
+/// Notices when `Ctrl` is pressed and released twice and nothing else happens in between.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Twice {
+    /// When `Ctrl` went down for the tap before this one.
+    before: Option<InputTime>,
+    /// When it went down, while it is held.
+    down: Option<InputTime>,
+}
+
+impl Twice {
+    /// How many milliseconds may lie between the first press and the last release.
+    const WITHIN: u32 = 600;
+
+    pub fn pressed(&mut self, key: Keysym, alone: bool, time: InputTime) {
+        match alone && is_ctrl(key) {
+            true => self.down = Some(time),
+            false => self.spoil(),
+        }
+    }
+
+    /// Returns whether that was the second time.
+    pub fn released(&mut self, key: Keysym, time: InputTime) -> bool {
+        let Some(down) = self.down.take().filter(|_| is_ctrl(key)) else {
+            self.spoil();
+            return false;
+        };
+        let soon = |before: InputTime| time.millis().wrapping_sub(before.millis()) <= Self::WITHIN;
+        let twice = self.before.take().is_some_and(soon);
+        // The third time is the first one again.
+        self.before = (!twice).then_some(down);
+        twice
+    }
+
+    /// Something else happened: another key, a click, scrolling, a touch.
+    pub fn spoil(&mut self) {
+        *self = Twice::default();
+    }
+}
+
+fn is_ctrl(key: Keysym) -> bool {
+    matches!(key.raw(), keysyms::KEY_Control_L | keysyms::KEY_Control_R)
+}
+
+/// Notices when two keys such as Ctrl and Shift are pressed together and let go, and nothing else happens in between. So all that
+/// has them in it, such as `Alt+Shift+Tab` and `Ctrl+Shift+T`, stays what it is.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Pair {
+    /// The key that went down while no other was held, if it is one of the two.
+    first: Option<Keysym>,
+    /// The other one followed, and nothing else.
+    both: bool,
+}
+
+impl Pair {
+    /// A key goes down, by what it is without Shift. `held` says how many are, with this one.
+    pub fn pressed(&mut self, wanted: NextLayout, key: Keysym, held: usize) {
+        let ours = is_of_pair(wanted, key);
+        if held == 1 {
+            *self = Pair {
+                first: ours.then_some(key),
+                both: false,
+            };
+            return;
+        }
+        // Both keys with Shift on them aren't a pair.
+        let first = self.first.take().filter(|_| ours && held == 2);
+        self.both = first.is_some_and(|first| is_shift(first) != is_shift(key));
+    }
+
+    /// A key goes up. Returns whether that was all.
+    pub fn released(&mut self) -> bool {
+        std::mem::take(self).both
+    }
+
+    /// Something else happened: a click, scrolling, a touch.
+    pub fn spoil(&mut self) {
+        *self = Pair::default();
+    }
+}
+
+fn is_shift(key: Keysym) -> bool {
+    matches!(key.raw(), keysyms::KEY_Shift_L | keysyms::KEY_Shift_R)
+}
+
+fn is_of_pair(wanted: NextLayout, key: Keysym) -> bool {
+    let shift = is_shift(key);
+    match wanted {
+        // The right one writes letters on many keyboards.
+        NextLayout::LeftAltShift => shift || key.raw() == keysyms::KEY_Alt_L,
+        NextLayout::CtrlShift => shift || is_ctrl(key),
+        _ => false,
     }
 }
 
@@ -317,6 +452,49 @@ mod tests {
     }
 
     #[test]
+    fn two_keys_alone_change_the_layout_and_with_a_third_they_dont() {
+        let wanted = NextLayout::LeftAltShift;
+        let mut pair = Pair::default();
+        for (first, second) in [
+            (Keysym::Alt_L, Keysym::Shift_L),
+            (Keysym::Shift_R, Keysym::Alt_L),
+        ] {
+            pair.pressed(wanted, first, 1);
+            pair.pressed(wanted, second, 2);
+            assert!(pair.released());
+            // The other one comes up, too.
+            assert!(!pair.released());
+        }
+        // Alt+Shift+Tab, and Alt+Tab with Shift on the way back.
+        pair.pressed(wanted, Keysym::Alt_L, 1);
+        pair.pressed(wanted, Keysym::Shift_L, 2);
+        pair.pressed(wanted, Keysym::Tab, 3);
+        assert!(!pair.released() && !pair.released());
+        pair.pressed(wanted, Keysym::Alt_L, 1);
+        pair.pressed(wanted, Keysym::Tab, 2);
+        assert!(!pair.released());
+        pair.pressed(wanted, Keysym::Shift_L, 2);
+        assert!(!pair.released());
+        // Both Shift keys.
+        pair.pressed(wanted, Keysym::Shift_L, 1);
+        pair.pressed(wanted, Keysym::Shift_R, 2);
+        assert!(!pair.released());
+        // One of them alone, a click in between, and the key for a third letter.
+        pair.pressed(wanted, Keysym::Shift_L, 1);
+        assert!(!pair.released());
+        pair.pressed(wanted, Keysym::Alt_L, 1);
+        pair.pressed(wanted, Keysym::Shift_L, 2);
+        pair.spoil();
+        assert!(!pair.released());
+        pair.pressed(wanted, Keysym::Alt_R, 1);
+        pair.pressed(wanted, Keysym::Shift_L, 2);
+        assert!(!pair.released());
+        pair.pressed(NextLayout::CtrlShift, Keysym::Control_R, 1);
+        pair.pressed(NextLayout::CtrlShift, Keysym::Shift_L, 2);
+        assert!(pair.released());
+    }
+
+    #[test]
     fn the_owner_comes_before_what_is_built_in() {
         let mut shortcuts = Shortcuts::default();
         let tab = Combo {
@@ -358,5 +536,50 @@ mod tests {
 
         tap.pressed(Keysym::a, true);
         assert!(!tap.released(Keysym::a));
+    }
+
+    #[test]
+    fn only_ctrl_alone_two_times_in_a_row_counts() {
+        let (left, right) = (Keysym::Control_L, Keysym::Control_R);
+        let time = InputTime::from_millis;
+        let tap = |twice: &mut Twice, key, from: u32, to: u32| {
+            twice.pressed(key, true, time(from));
+            twice.released(key, time(to))
+        };
+        let mut twice = Twice::default();
+        assert!(!tap(&mut twice, left, 1000, 1080));
+        assert!(tap(&mut twice, right, 1250, 1350), "both keys are Ctrl");
+        assert!(!tap(&mut twice, left, 1450, 1500), "the third time");
+        assert!(tap(&mut twice, left, 1600, 1700), "the fourth time");
+
+        let mut twice = Twice::default();
+        assert!(!tap(&mut twice, left, 1000, 1080));
+        assert!(!tap(&mut twice, left, 1700, 1780), "too late");
+        assert!(tap(&mut twice, left, 1900, 1980), "but the first of two");
+
+        // Held for long, and at the end of the clock.
+        let mut twice = Twice::default();
+        assert!(!tap(&mut twice, left, 1000, 5000));
+        assert!(!tap(&mut twice, left, 5100, 5200));
+        let mut twice = Twice::default();
+        assert!(!tap(&mut twice, left, u32::MAX - 100, u32::MAX));
+        assert!(tap(&mut twice, left, 100, 200));
+
+        // Ctrl+C, a key between the two, another one that is held, and a click.
+        let mut twice = Twice::default();
+        assert!(!tap(&mut twice, left, 1000, 1050));
+        twice.pressed(left, true, time(1100));
+        twice.pressed(Keysym::c, false, time(1120));
+        twice.released(Keysym::c, time(1140));
+        assert!(!twice.released(left, time(1160)));
+        assert!(!tap(&mut twice, left, 1200, 1250), "begins again");
+        twice.pressed(Keysym::c, true, time(1260));
+        twice.released(Keysym::c, time(1270));
+        assert!(!tap(&mut twice, left, 1300, 1350));
+        twice.pressed(left, false, time(1360));
+        assert!(!twice.released(left, time(1370)));
+        assert!(!tap(&mut twice, left, 1400, 1450));
+        twice.spoil();
+        assert!(!tap(&mut twice, left, 1500, 1550));
     }
 }

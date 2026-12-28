@@ -102,8 +102,6 @@ impl World {
     fn install_here(&mut self, app: &str) {
         self.select(app);
         self.app.install();
-        self.app.tick("thinkpad", false);
-        self.app.confirm();
         self.settle();
     }
 }
@@ -134,16 +132,13 @@ const DEFAULT: Option<Button> = Some(Button {
 // Finding.
 
 #[test]
-fn well_known_apps_come_first_and_the_rest_is_a_search_away() {
+fn the_list_is_in_the_order_of_names_and_the_rest_is_a_search_away() {
     let world = World::new(FakeDoma::new());
     assert_eq!(world.app.count(), 11);
-    assert_eq!(world.titles()[..2], ["Firefox", "Blender"]);
-    assert_eq!(
-        world.app.hint(),
-        "Well-known apps first. Search finds 3 more."
-    );
+    assert_eq!(world.titles()[..3], ["Audacity", "Blender", "Firefox"]);
+    assert_eq!(world.app.hint(), "Search finds 3 more.");
     assert_eq!(world.app.nothing(), None);
-    assert_eq!(world.app.selected(), Some(0));
+    assert_eq!(world.app.selected(), None, "none looks recommended");
 }
 
 #[test]
@@ -154,8 +149,9 @@ fn the_window_says_something_before_anyone_has_answered() {
     assert_eq!(app.detail(), None);
     app.shelf(Ok(Arc::new(FakeShelf::new())));
     // Apps can be looked at while the profile service is still silent. Installing has to wait.
+    app.select(0);
     let detail = app.detail().expect("the first app");
-    assert_eq!(detail.app.title, "Firefox");
+    assert_eq!(detail.app.title, "Audacity");
     assert_eq!(
         detail.install,
         Some(Button {
@@ -253,21 +249,19 @@ fn the_selected_app_stays_selected_while_the_list_changes() {
 fn installed_apps_can_be_shown_alone() {
     let mut doma = FakeDoma::new();
     doma.setup.software.apps.push("my-own-tool".into());
-    doma.apps.insert("steam".into(), vec!["thinkpad".into()]);
     let mut world = World::new(doma);
     world.app.find("bl");
     world.settle();
     world.app.show_only_installed(true);
     assert_eq!(world.app.count(), 0);
     world.app.find("");
-    assert_eq!(world.titles(), ["Firefox", "My-own-tool", "Steam"]);
-    assert_eq!(world.app.hint(), "3 installed");
+    assert_eq!(world.titles(), ["Firefox", "My-own-tool"]);
+    assert_eq!(world.app.hint(), "2 installed");
     // Someone wrote it into the profile by hand, and the catalog has never heard of it.
     assert_eq!(
         world.app.row(1).expect("a row").summary,
         "Not in the list of apps"
     );
-    assert_eq!(world.label("steam"), "On thinkpad");
     world.app.find("bl");
     world.app.show_only_installed(false);
     world.settle();
@@ -305,12 +299,6 @@ fn unfree_software_is_named_as_such() {
             .iter()
             .any(|(name, value)| *name == "License" && value.starts_with("Unfree")),
         "{facts:?}"
-    );
-    world.app.install();
-    let dialog = world.app.dialog().expect("the question");
-    assert_eq!(
-        dialog.more[0],
-        "Steam is unfree software. Its license limits what you may do with it."
     );
 }
 
@@ -350,18 +338,12 @@ fn holes_that_nobody_has_fixed_are_named_before_installing() {
         facts.iter().any(|(name, _)| *name == "Caution"),
         "{facts:?}"
     );
-    world.app.install();
-    let more = world.app.dialog().expect("the question").more;
-    assert_eq!(
-        more,
-        ["GIMP has known security holes that nobody has fixed."]
-    );
 }
 
 // Installing.
 
 #[test]
-fn installing_asks_which_computers_and_the_rest_happens_by_itself() {
+fn installing_builds_and_activates() {
     let mut world = World::new(FakeDoma::new());
     world.select("blender");
     let detail = world.app.detail().expect("blender");
@@ -369,32 +351,8 @@ fn installing_asks_which_computers_and_the_rest_happens_by_itself() {
         (detail.install, detail.remove, detail.open),
         (DEFAULT, None, None)
     );
-    assert!(
-        !detail.facts.iter().any(|(name, _)| *name == "On"),
-        "{:?}",
-        detail.facts
-    );
 
     world.app.install();
-    let dialog = world.app.dialog().expect("the question");
-    assert_eq!(dialog.title, "Install Blender");
-    assert_eq!(dialog.heading, "On which computers?");
-    let computers: Vec<_> = dialog
-        .computers
-        .iter()
-        .map(|t| (t.computer.as_str(), t.on, t.note.as_str()))
-        .collect();
-    assert_eq!(
-        computers,
-        [
-            ("desktop", true, "This one"),
-            ("thinkpad", true, "Arrives when it gets the changes")
-        ]
-    );
-    assert!(world.applied().is_empty());
-
-    world.app.tick("thinkpad", false);
-    world.app.confirm();
     assert_eq!(world.app.dialog(), None);
     assert_eq!(world.going(), working("Adding it to your profile", None));
     world.settle();
@@ -402,7 +360,7 @@ fn installing_asks_which_computers_and_the_rest_happens_by_itself() {
         world.applied(),
         [[Change::AddApp {
             app: "blender".into(),
-            computers: Computers::Only(vec!["desktop".into()]),
+            computers: Computers::All,
         }]]
     );
     assert_eq!(world.label("blender"), "Downloading");
@@ -678,59 +636,7 @@ fn an_app_that_somebody_has_cancelled_waits_until_it_is_asked_for() {
 }
 
 #[test]
-fn an_app_for_another_computer_builds_nothing_here() {
-    let mut world = World::new(FakeDoma::new());
-    world.select("blender");
-    world.app.install();
-    world.app.tick("desktop", false);
-    world.app.confirm();
-    world.settle();
-    assert_eq!(world.times(|ask| *ask == Ask::Build), 0);
-    assert_eq!(world.label("blender"), "On thinkpad");
-    assert_eq!(
-        world.going(),
-        Some(Going::Note(
-            "Commit and push it in Your changes. thinkpad gets it with the next Get changes."
-                .into()
-        ))
-    );
-    // Later for this one too. The other has it already, so there is nothing to tick.
-    world.app.install();
-    let ticks = world.app.dialog().expect("the question").computers;
-    assert!(
-        ticks[1].fixed && ticks[1].note == "Has it already",
-        "{ticks:?}"
-    );
-    world.app.tick("thinkpad", false);
-    world.app.confirm();
-    world.settle();
-    let both = Computers::Only(vec!["desktop".into(), "thinkpad".into()]);
-    assert_eq!(
-        world.applied()[1],
-        [Change::AddApp {
-            app: "blender".into(),
-            computers: both
-        }]
-    );
-}
-
-#[test]
-fn no_computer_ticked_means_nothing_to_install() {
-    let mut world = World::new(FakeDoma::new());
-    world.select("blender");
-    world.app.install();
-    world.app.tick("desktop", false);
-    world.app.tick("thinkpad", false);
-    assert!(!world.app.dialog().expect("the question").can_confirm);
-    world.app.confirm();
-    assert!(world.app.dialog().is_some(), "the question stays open");
-    world.app.dismiss();
-    world.settle();
-    assert!(world.applied().is_empty());
-}
-
-#[test]
-fn with_a_single_computer_nobody_asks_where() {
+fn installing_asks_nothing_and_removing_asks_once() {
     let mut world = World::new(FakeDoma::with(&["desktop"]));
     world.select("blender");
     world.app.install();
@@ -749,10 +655,7 @@ fn with_a_single_computer_nobody_asks_where() {
     assert_eq!(detail.install, None);
     world.app.remove();
     let dialog = world.app.dialog().expect("the question");
-    assert_eq!(
-        (dialog.heading.as_str(), dialog.computers.len()),
-        ("Remove Firefox?", 0)
-    );
+    assert_eq!(dialog.heading, "Remove Firefox?");
 }
 
 #[test]
@@ -851,7 +754,7 @@ fn a_committed_change_is_taken_back_by_another_change() {
     world.settle();
     world.app.undo();
     world.settle();
-    let here = Computers::Only(vec!["desktop".into()]);
+    let here = Computers::All;
     assert_eq!(
         world.applied()[1],
         [Change::RemoveApp {
@@ -905,10 +808,11 @@ fn removing_works_the_same_way_in_reverse() {
         run: None,
     });
     let mut world = World::new(doma);
+    world.select("firefox");
     world.app.remove();
     let dialog = world.app.dialog().expect("the question");
     assert_eq!(dialog.title, "Remove Firefox");
-    assert_eq!(dialog.heading, "From which computers?");
+    assert_eq!(dialog.heading, "Remove Firefox?");
     assert_eq!(
         dialog.more,
         [
@@ -916,14 +820,9 @@ fn removing_works_the_same_way_in_reverse() {
             "Super + B goes with it."
         ]
     );
-    world.app.tick("desktop", false);
-    let without_this_one = world.app.dialog().expect("the question");
-    assert_eq!(without_this_one.more.len(), 1, "the shortcut here stays");
-    world.app.tick("desktop", true);
-    world.app.tick("thinkpad", false);
     world.app.confirm();
     world.settle();
-    let here = Computers::Only(vec!["desktop".into()]);
+    let here = Computers::All;
     assert_eq!(
         world.applied(),
         [[
@@ -941,7 +840,7 @@ fn removing_works_the_same_way_in_reverse() {
     assert_eq!(world.going(), working("Taking Firefox out", None));
     world.doma.arrived("firefox");
     world.settle();
-    assert_eq!(world.label("firefox"), "On thinkpad");
+    assert_eq!(world.label("firefox"), "");
     assert_eq!(world.times(|ask| *ask == Ask::Build), 0);
 }
 
@@ -1195,7 +1094,8 @@ fn without_a_profile_apps_can_be_tried_but_not_installed() {
         |ask| *ask == Ask::State,
         Trouble::new(Kind::NotFound, "There is no profile."),
     ));
-    let world = World::new(doma);
+    let mut world = World::new(doma);
+    world.select("firefox");
     let detail = world.app.detail().expect("firefox");
     assert!(
         world
@@ -1223,8 +1123,7 @@ fn changing_something_during_a_visit_asks_to_keep_that_version_first() {
     world.settle();
     world.select("blender");
     world.app.install();
-    world.app.confirm();
-    let dialog = world.app.dialog().expect("another question");
+    let dialog = world.app.dialog().expect("the question");
     assert_eq!(dialog.title, "Keep this version?");
     assert_eq!(
         dialog.heading,
@@ -1252,6 +1151,7 @@ fn a_visit_can_stay_a_visit() {
     let mut world = World::new(FakeDoma::new());
     world.doma.visit("Firefox and printing");
     world.settle();
+    world.select("firefox");
     world.app.remove();
     world.app.confirm();
     world.app.dismiss();
@@ -1270,8 +1170,7 @@ fn everything_is_where_it_was_after_a_restart() {
     world.select("blobby");
     world.app.try_app();
     world.settle();
-    world.app.install();
-    world.app.tick("thinkpad", false);
+    world.app.show_only_installed(false);
     let (saved, dialog) = (world.app.save(), world.app.dialog());
 
     let doma = world.doma.clone();
@@ -1286,6 +1185,7 @@ fn everything_is_where_it_was_after_a_restart() {
 #[test]
 fn a_trial_that_ended_meanwhile_is_forgotten() {
     let mut world = World::new(FakeDoma::new());
+    world.select("firefox");
     world.app.try_app();
     world.settle();
     let saved = world.app.save();

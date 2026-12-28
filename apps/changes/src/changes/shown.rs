@@ -66,7 +66,7 @@ pub struct Row {
     pub control: String,
     pub key: String,
     pub text: String,
-    /// `desktop`, or `every computer`
+    /// Only in a profile that holds several computers: `desktop`, or `every computer`
     pub place: String,
     /// `Today 13:31`
     pub time: String,
@@ -115,7 +115,7 @@ pub struct MergeShown {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Asked {
     pub id: String,
-    /// `Both computers changed night light`
+    /// `Changed here and in your repository: night light`
     pub title: String,
     pub sides: Vec<Side>,
 }
@@ -240,10 +240,10 @@ impl Changes {
                     .strip_suffix(&format!(" on {place}"))
                     .unwrap_or(text)
                     .into(),
-                place: if computers.is_empty() {
-                    "every computer".into()
-                } else {
-                    place
+                place: match (self.several(), computers.is_empty()) {
+                    (false, _) => String::new(),
+                    (true, true) => "every computer".into(),
+                    (true, false) => place,
                 },
                 time: change
                     .when
@@ -481,6 +481,7 @@ impl Changes {
             .and_then(|status| status.computer.as_deref());
         let here = here.map_or("this computer".into(), plain);
         let taking = self.taking();
+        let several = self.several();
         let mut shown = MergeShown {
             can_take: self.reachable() && !taking && merge.incoming.is_some(),
             ..MergeShown::default()
@@ -493,11 +494,12 @@ impl Changes {
                 .collect();
             from.sort();
             from.dedup();
-            let versions = format!(
-                "{} from {}",
-                count(incoming.versions.len(), "version"),
-                and(&from)
-            );
+            // With one computer, they are the owner's own, made on the page of the Git host or before a new installation.
+            let from = match several {
+                true => and(&from),
+                false => REPOSITORY.into(),
+            };
+            let versions = format!("{} from {from}", count(incoming.versions.len(), "version"));
             let one = incoming.versions.len() == 1;
             let change = if one { "changes" } else { "change" };
             shown.text = match (&incoming.differences[..], &incoming.questions[..]) {
@@ -513,7 +515,7 @@ impl Changes {
                 .collect();
             let questions = incoming.questions.iter().enumerate();
             shown.questions = questions
-                .map(|(at, question)| asked(merge, at, question, &here))
+                .map(|(at, question)| asked(merge, at, question, &here, several))
                 .collect();
             shown.note = your_own_stay(incoming);
         } else if merge.trouble.is_none() {
@@ -612,9 +614,15 @@ fn control_name(key: &str) -> String {
     named.unwrap_or_else(|| slug(key))
 }
 
-fn asked(merge: &Merge, at: usize, question: &Question, here: &str) -> Asked {
+/// Where new versions come from, as long as one setup is for one computer.
+const REPOSITORY: &str = "your repository";
+
+fn asked(merge: &Merge, at: usize, question: &Question, here: &str, several: bool) -> Asked {
     let picked = merge.picks.get(&question.id).map_or("here", String::as_str);
-    let there = plain(&question.from);
+    let there = match several {
+        true => plain(&question.from),
+        false => REPOSITORY.into(),
+    };
     let side = |name: &str, keep: &'static str, text: &str, from: &str| Side {
         control: match at {
             0 => format!("merge.{name}"),
@@ -651,7 +659,7 @@ fn asked(merge: &Merge, at: usize, question: &Question, here: &str) -> Asked {
     };
     Asked {
         id: question.id.clone(),
-        title: format!("Both computers changed {about}"),
+        title: format!("Changed here and in your repository: {about}"),
         sides,
     }
 }
@@ -672,7 +680,6 @@ fn named(setting: &str) -> String {
         "Package cache ",
         "Private repository",
         "Proxy",
-        "Public repository",
         "Time zone",
         "Wallpaper",
         "Warmth of ",

@@ -29,3 +29,6 @@ height = 2160
 refresh = 120000
 scale = 1.25
 rotation = 90
+
+[projection]
+"Example EX27 0123 + Example EX40 4567" = "duplicate"

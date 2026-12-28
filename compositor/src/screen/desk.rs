@@ -63,8 +63,8 @@ pub(super) struct Listed {
 
 enum What {
     Window(Info),
-    /// `true` if it can be seen.
-    Layer(LayerSurface, bool),
+    /// `true` if it can be seen, and the display that it is on.
+    Layer(LayerSurface, bool, String),
     Cover,
 }
 
@@ -175,7 +175,7 @@ fn layers(state: &State, next: &Cell<u64>) -> Vec<Listed> {
                 pid: pid_of(&surface),
                 key: Key::Window(layer.namespace().to_owned()),
                 place,
-                what: What::Layer(layer.clone(), shown.contains(&surface)),
+                what: What::Layer(layer.clone(), shown.contains(&surface), output.name()),
                 surface,
             });
         }
@@ -288,6 +288,7 @@ impl Desk<'_> {
             attention: false,
             silent: false,
             icon: None,
+            display: None,
         };
         match &listed.what {
             What::Window(info) => Window {
@@ -305,7 +306,8 @@ impl Desk<'_> {
                 icon: self.state.windows.icon_name(info.id),
                 ..window
             },
-            What::Layer(layer, shown) => Window {
+            What::Layer(layer, shown, display) => Window {
+                display: Some(display.clone()),
                 app: layer.namespace().to_owned(),
                 title: title(layer.namespace()),
                 visible: *shown,
@@ -314,9 +316,14 @@ impl Desk<'_> {
             What::Cover => {
                 let name = listed.pid.and_then(|pid| self.served.apps.name(pid));
                 let app = name.unwrap_or("lock").to_owned();
+                let display = match &listed.key {
+                    Key::Cover(display) => Some(display.clone()),
+                    Key::Window(_) => None,
+                };
                 Window {
                     title: title(&app),
                     app,
+                    display,
                     ..window
                 }
             }
@@ -343,7 +350,11 @@ impl Desk<'_> {
         let now = Instant::now();
         let sent = self.served.hand.sent;
         let to = sent.and_then(|sent| self.find(sent.to?));
-        let got_it = sent.and_then(|sent| Some((to.as_ref()?.pid?, sent.at)));
+        // A click on **Lock now** or **Preview** covers the window that got it. That gets no frames any more and can't show what is
+        // new, so nobody waits for it longer than for any other program.
+        let is_covered = self.state.is_covered();
+        let got_it = sent.filter(|sent| !is_covered || sent.to >= Some(NOT_WINDOWS));
+        let got_it = got_it.and_then(|sent| Some((to.as_ref()?.pid?, sent.at)));
         match self.served.apps.busy(got_it, now) {
             Busy::Yes => return false,
             Busy::Until(end) => {
@@ -640,6 +651,13 @@ impl doma_screens::Screen for Desk<'_> {
         self.state
             .set_displays(displays.to_vec())
             .map_err(|error| Refusal::refused(error.to_string()))?;
+        self.sent(None);
+        Ok(())
+    }
+
+    fn leave_alone(&mut self, minutes: u32) -> Result<(), Refusal> {
+        self.state
+            .pass_time(std::time::Duration::from_secs(60 * u64::from(minutes)));
         self.sent(None);
         Ok(())
     }

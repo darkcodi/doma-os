@@ -16,6 +16,8 @@
 //! | [`bus`], [`line`], [`surroundings`], [`apps`], [`setup`] | `os.doma.Session1`, logind and systemd, third-party apps, the profile |
 //! | [`journal`] | Where the session and its parts write what happens |
 //! | [`night`] | When the displays are warmer |
+//! | [`power`] | Every decision about the battery, the lid, the keys for power and the power mode. Tested with made-up time |
+//! | [`darker`] | A darker display on battery |
 //! | [`clock`] | The time zone, and where the time comes from |
 //! | [`openers`] | Which app opens what, for other programs |
 //! | [`windows`] | Shortcuts that close or hide a window |
@@ -26,9 +28,15 @@ pub mod names;
 #[cfg(feature = "manager")]
 pub mod apps;
 #[cfg(feature = "manager")]
+pub mod awake;
+#[cfg(feature = "manager")]
 pub mod bus;
 #[cfg(feature = "manager")]
 pub mod clock;
+#[cfg(feature = "manager")]
+pub mod darker;
+#[cfg(feature = "manager")]
+pub mod groups;
 #[cfg(feature = "manager")]
 pub mod journal;
 #[cfg(feature = "manager")]
@@ -46,6 +54,10 @@ pub mod openers;
 #[cfg(feature = "manager")]
 pub mod plan;
 #[cfg(feature = "manager")]
+pub mod pointers;
+#[cfg(feature = "manager")]
+pub mod power;
+#[cfg(feature = "manager")]
 pub mod process;
 #[cfg(feature = "manager")]
 pub mod saved;
@@ -55,6 +67,8 @@ pub mod session;
 pub mod setup;
 #[cfg(feature = "manager")]
 pub mod sockets;
+#[cfg(feature = "manager")]
+pub mod sounds;
 #[cfg(feature = "manager")]
 pub mod successor;
 #[cfg(feature = "manager")]

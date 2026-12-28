@@ -138,6 +138,11 @@ impl Shell {
                 ] {
                     libc::signal(signal, libc::SIG_DFL);
                 }
+                // When memory runs out, what runs in here ends before other apps, and those before the desktop. Whoever fills it is
+                // usually a build.
+                let mark = c"/proc/self/oom_score_adj";
+                let mark = rustix::fs::open(mark, OFlags::WRONLY | OFlags::CLOEXEC, Mode::empty());
+                let _ = mark.and_then(|mark| rustix::io::write(&mark, b"400"));
                 rustix::process::setsid()?;
                 rustix::process::ioctl_tiocsctty(rustix::stdio::stdin())?;
                 Ok(())
@@ -196,6 +201,11 @@ pub struct Inside {
 }
 
 impl Inside {
+    /// The program that was started here, usually a shell.
+    pub fn first(&self) -> u32 {
+        self.first.as_raw_nonzero().get() as u32
+    }
+
     /// The program that has the keyboard, if that isn't a shell that waits for a command.
     pub fn busy_with(&self) -> Option<String> {
         let front = self.front();
