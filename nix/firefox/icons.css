@@ -3,7 +3,7 @@
  * picture. If a newer Firefox calls one of them something else, that place has Firefox's picture again.
  *
  * What says that a camera, a microphone, the screen or a place is in use keeps Firefox's signs, and so does whatever warns. */
-@media -moz-pref("extensions.activeThemeID", "default-theme@mozilla.org") {
+@media -moz-pref("extensions.activeThemeID", "default-theme@mozilla.org") and -moz-pref("browser.theme.native-theme") and -moz-pref("browser.theme.toolbar-theme", 2) {
   :root:is(:not([lwtheme]), [privatebrowsingmode="temporary"]) {
     /* The tool bars */
     #back-button {
