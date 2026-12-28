@@ -862,11 +862,15 @@ impl Wm {
     /// Stops waiting for them: every app that is still running has connected again.
     pub fn forget_missing(&mut self) {
         let missing: Vec<WindowId> = self.missing().collect();
+        let stands_in = self.waking.take().and(self.active);
         for id in missing {
             self.remove(id);
         }
-        self.waking = None;
         self.settle();
+        // The one that was active stays away, so this one is used now.
+        if let Some(active) = self.active.filter(|active| Some(*active) == stands_in) {
+            self.focus(active);
+        }
     }
 
     /// The window from before the restart that this one is. The proxy's number says it for sure. Without one, the title decides

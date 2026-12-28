@@ -165,7 +165,7 @@ impl Wm {
         self.focus(id);
     }
 
-    fn focus(&mut self, id: WindowId) {
+    pub(super) fn focus(&mut self, id: WindowId) {
         self.clock += 1;
         self.desk = false;
         if let Some(window) = self.windows.get_mut(&id) {
@@ -251,8 +251,18 @@ impl Wm {
         }
         if next != self.active {
             self.active = None;
+            let used = next
+                .and_then(|next| self.windows.get(&next))
+                .map(|next| next.used);
             if let Some(next) = next {
                 self.focus(next);
+            }
+            // Until the one that was active is back, another one stands in for it. Nobody has used that one.
+            if self.waking.is_some()
+                && let Some(window) = next.and_then(|next| self.windows.get_mut(&next))
+                && let Some(used) = used
+            {
+                window.used = used;
             }
         }
     }

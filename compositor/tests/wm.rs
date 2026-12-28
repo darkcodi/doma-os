@@ -1230,6 +1230,29 @@ fn a_window_with_a_number_never_takes_the_place_of_another() {
     assert_eq!(wm.open(numbered(7, "terminal")), old);
 }
 
+/// After an update, the apps connect in any order. What `Alt+Tab` goes through is still what the owner used last.
+#[test]
+fn the_order_of_use_outlives_a_restart() {
+    let mut desk = Desk::new();
+    let [a, b, c, d] = ["a", "b", "c", "d"].map(|app| desk.open(app));
+    let saved = serde_json::to_string(&desk.wm.save()).unwrap();
+    let mut wm = Wm::restore(serde_json::from_str(&saved).unwrap());
+    wm.set_displays(vec![Display::new("main", 1600, 1000)]);
+    for app in ["b", "a", "d", "c"] {
+        wm.open(new(app));
+    }
+    assert_eq!(wm.active(), Some(d));
+    assert_eq!(wm.all_by_use(), [d, c, b, a]);
+    // If the active one stays away, the one that stands in for it is the one in use.
+    let mut wm = Wm::restore(serde_json::from_str(&saved).unwrap());
+    wm.set_displays(vec![Display::new("main", 1600, 1000)]);
+    for app in ["a", "c", "b"] {
+        wm.open(new(app));
+    }
+    wm.forget_missing();
+    assert_eq!(wm.active(), wm.all_by_use().first().copied());
+}
+
 #[test]
 fn windows_that_do_not_come_back_are_forgotten() {
     let mut desk = Desk::new();
