@@ -194,8 +194,9 @@ pub const ITEMS: &[Item] = &[
     item(
         ("sound", "Sounds and Multimedia", "speaker"),
         Opens::Page("sound"),
-        "Loudspeakers and microphones, and how loud they are.",
+        "What Doma plays when something happens, and the loudspeakers and microphones.",
         &[
+            "sounds",
             "sounds and audio devices",
             "volume",
             "microphone",
@@ -298,6 +299,7 @@ pub const CATEGORIES: &[Category] = &[
             ("Connect a Bluetooth device", Page("bluetooth")),
             ("Change the volume of an app", Page("volume")),
             ("Choose and try the microphone", At("sound", "input")),
+            ("Choose the sounds of Doma", At("sound", "sounds")),
             ("Switch printing on", At("services", "printing")),
             ("See which keys do what", Page("shortcuts")),
             ("Make a shortcut of your own", At("shortcuts", "add")),

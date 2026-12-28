@@ -1,0 +1,77 @@
+# docs/DESIGN.md, "Sounds": what happens on a screen is heard, as the profile says. A virtual screen writes it into a file.
+schema = 1
+title = "Choose what a question sounds like, and hear the Trash"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["settings", "doma:settings/sound"]
+wait-ready = true
+
+[[step]]
+do = "click"
+target = { id = "settings.sound.sounds.warning" }
+
+[[step]]
+do = "click"
+target = { id = "settings.sound.play" }
+
+[[step]]
+do = "click"
+target = { id = "settings.sound.sounds.question" }
+
+[[step]]
+do = "click"
+target = { id = "settings.sound.choice" }
+
+[[step]]
+do = "click"
+target = { id = "settings.sound.choice.0" }
+
+[[step]]
+do = "wait"
+target = { id = "settings.sound.choice" }
+until = { value = "None" }
+timeout-ms = 10000
+
+[[step]]
+do = "press"
+keys = "Escape"
+
+# Another program that brings its own sound, and one that doesn't. The second one has another sound than the one for signing in,
+# which nobody waits for: it is written down at once.
+[[step]]
+do = "run"
+command = [
+  "busctl", "--user", "call", "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+  "org.freedesktop.Notifications", "Notify", "susssasa{sv}i",
+  "Mail", "0", "", "It rings by itself", "", "0", "1", "suppress-sound", "b", "true", "5000",
+]
+
+[[step]]
+do = "wait"
+target = { id = "notifications.item.1" }
+timeout-ms = 20000
+
+[[step]]
+do = "run"
+command = [
+  "busctl", "--user", "call", "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+  "org.freedesktop.Notifications", "Notify", "susssasa{sv}i",
+  "Mail", "0", "", "It is silent", "", "0", "0", "5000",
+]
+
+[[expect]]
+do = "file"
+path = "~/.local/state/doma/sounds"
+contains = """
+start 100%
+warning 100%
+notification 100%
+"""
+timeout-ms = 20000
+
+[[expect]]
+do = "profile"
+key = "sounds.question"
+is = "none"

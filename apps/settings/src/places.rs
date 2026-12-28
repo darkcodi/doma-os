@@ -369,6 +369,27 @@ pub const PLACES: &[Place] = &[
     ),
     place(
         "sound",
+        "sounds",
+        "Sounds for what happens",
+        &[
+            "sounds",
+            "system sounds",
+            "startup sound",
+            "beep",
+            "ding",
+            "chime",
+            "bells",
+            "notification sound",
+        ],
+    ),
+    place(
+        "sound",
+        "on",
+        "Play Doma's sounds",
+        &["mute sounds", "turn off sounds", "silence", "quiet", "beep"],
+    ),
+    place(
+        "sound",
         "output",
         "Loudspeakers",
         &["speakers", "headphones", "headset", "playback", "volume"],

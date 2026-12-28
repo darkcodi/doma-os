@@ -372,6 +372,15 @@ impl Service for Bus {
         })
     }
 
+    fn hear(&self, event: String, sound: String) -> Answer<()> {
+        let bus = self.clone();
+        patient(async move {
+            let session = SessionProxy::new(bus.session().await?).await;
+            let answer = session.map_err(fault)?.hear(&event, &sound).await;
+            answer.map_err(fault)
+        })
+    }
+
     fn lock(&self) -> Answer<()> {
         self.ask_session(|session| async move { session.lock().await })
     }

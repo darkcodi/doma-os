@@ -117,8 +117,11 @@ impl Screen {
             )));
             pages.push(Box::new(Mouse::new(system.clone())));
             pages.push(Box::new(Power::new(system.clone())));
-            pages.push(Box::new(Sounds::new(system.clone())));
-            pages.push(Box::new(Sounds::volume_control(system.clone())));
+            pages.push(Box::new(Sounds::new(folders.clone(), system.clone())));
+            pages.push(Box::new(Sounds::volume_control(
+                folders.clone(),
+                system.clone(),
+            )));
             pages.push(Box::new(DateAndTime::new(system.clone())));
             let me = Person::new("ana", None);
             pages.push(Box::new(Users::new(me, ways.clone())));

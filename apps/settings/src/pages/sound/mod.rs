@@ -2,26 +2,33 @@
 //!
 //! Both windows show the same: the loudspeaker and the microphone in use. Sounds and Multimedia also has the lists to choose
 //! from and the devices, and Volume Control has a column for each app that plays. All of it comes from PipeWire, which also
-//! remembers it, so nothing here is in the profile. The microphone is only on while somebody can see its level: not on the other
+//! remembers it, so nothing here is in the profile. The microphone is only on while somebody can see its level: not on another
 //! tab, not in a minimized window, and not behind the lock screen.
+//!
+//! The first tab of Sounds and Multimedia is another matter: [`events`].
 
+pub mod events;
 pub mod parts;
 
 pub use parts::Part;
 
 use super::devices::system::System;
+use crate::chooser::Listed;
 use crate::desk::Desk;
+use crate::folders::Folders;
 use crate::page::{Cx, Page, Watch};
 use crate::service::Fault;
 use crate::view;
-use doma_platform::sound::{Follow, Sound, SoundApp, SoundDevice, SoundState};
-use doma_toolkit::{Event, View, ViewCx};
-use std::collections::BTreeMap;
+use doma_platform::sound::{Follow, Sound, SoundApp, SoundDevice, SoundState, Unreadable};
+use doma_toolkit::{Event, View, ViewCx, WindowSpec};
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 pub const SOUND: &str = "sound";
 pub const VOLUME: &str = "volume";
-pub const HARDWARE_TAB: usize = 1;
+pub const AUDIO_TAB: usize = 1;
+pub const HARDWARE_TAB: usize = 2;
 
 /// Something with a volume, by its ID.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -55,12 +62,23 @@ pub enum Msg {
     Done(doma_platform::Result<()>),
     Tested(doma_platform::Result<()>),
     Parts(Vec<Part>),
+    /// The sound files in the profile.
+    Files(BTreeSet<String>),
+    /// The slider of the tab Sounds has stood still since this round.
+    Loud(u64),
+    /// **Play** is over.
+    Heard(Result<(), Fault>),
+    Listed(Listed),
+    /// Whether a chosen file can be played.
+    Tried(PathBuf, Result<(), Unreadable>),
 }
 
 /// The page of one of the two windows.
 pub struct Sounds {
     key: &'static str,
+    folders: Folders,
     system: Arc<dyn System>,
+    events: events::Events,
     sound: Option<Arc<dyn Sound>>,
     starting: bool,
     visible: bool,
@@ -88,23 +106,26 @@ pub struct Sounds {
 
 impl Sounds {
     /// Sounds and Multimedia.
-    pub fn new(system: Arc<dyn System>) -> Sounds {
-        Sounds::of(SOUND, system)
+    pub fn new(folders: Folders, system: Arc<dyn System>) -> Sounds {
+        Sounds::of(SOUND, folders, system)
     }
 
-    pub fn volume_control(system: Arc<dyn System>) -> Sounds {
-        Sounds::of(VOLUME, system)
+    pub fn volume_control(folders: Folders, system: Arc<dyn System>) -> Sounds {
+        Sounds::of(VOLUME, folders, system)
     }
 
-    fn of(key: &'static str, system: Arc<dyn System>) -> Sounds {
+    fn of(key: &'static str, folders: Folders, system: Arc<dyn System>) -> Sounds {
         Sounds {
             key,
+            folders,
             system,
+            events: events::Events::default(),
             sound: None,
             starting: false,
             visible: false,
             resting: false,
-            has_level: true,
+            // Until the page hears which of its tabs shows.
+            has_level: key == VOLUME,
             follows: Vec::new(),
             state: None,
             plays: None,
@@ -121,6 +142,10 @@ impl Sounds {
     }
 
     // What there is to see.
+
+    pub fn folders(&self) -> &Folders {
+        &self.folders
+    }
 
     /// Whether PipeWire has answered, and whether it is there.
     pub fn is_known(&self) -> bool {
@@ -388,10 +413,19 @@ impl Page for Sounds {
     fn show(&mut self, _: &Desk, cx: &mut Cx<Msg>) {
         self.visible = true;
         self.follow(cx);
+        self.look_for_files(cx);
+    }
+
+    fn desk_changed(&mut self, _: &Desk, cx: &mut Cx<Msg>) {
+        self.look_for_files(cx);
+    }
+
+    fn leave(&mut self, desk: &Desk, cx: &mut Cx<Msg>) {
+        self.keep_loud(desk, cx);
     }
 
     fn turned(&mut self, tab: usize, _: &Desk, cx: &mut Cx<Msg>) {
-        self.has_level = self.key == VOLUME || tab != HARDWARE_TAB;
+        self.has_level = self.key == VOLUME || tab == AUDIO_TAB;
         self.listen(cx);
     }
 
@@ -399,11 +433,11 @@ impl Page for Sounds {
         // Out of sight, nobody listens, and nobody follows what plays.
         *self = Sounds {
             starting: self.starting,
-            ..Sounds::of(self.key, self.system.clone())
+            ..Sounds::of(self.key, self.folders.clone(), self.system.clone())
         };
     }
 
-    fn message(&mut self, message: Msg, _: &Desk, cx: &mut Cx<Msg>) {
+    fn message(&mut self, message: Msg, desk: &Desk, cx: &mut Cx<Msg>) {
         match message {
             Msg::Ready(ready) => {
                 self.starting = false;
@@ -442,12 +476,21 @@ impl Page for Sounds {
                 self.tell(done, cx);
             }
             Msg::Parts(parts) => self.parts = parts,
+            Msg::Files(files) => self.found_files(files),
+            Msg::Loud(round) => self.has_moved(round, desk, cx),
+            Msg::Heard(heard) => self.heard(heard, cx),
+            Msg::Listed(listed) => {
+                if let Some(chooser) = self.chooser_mut() {
+                    chooser.listed(listed);
+                }
+            }
+            Msg::Tried(file, reads) => self.tried(&file, reads, desk, cx),
         }
     }
 
     fn go_to(&mut self, place: &str, _: &Desk, _: &mut Cx<Msg>) -> Option<String> {
         let place = match place {
-            "output" | "input" | "test" | "devices" if self.key == SOUND => place,
+            "sounds" | "on" | "output" | "input" | "test" | "devices" if self.key == SOUND => place,
             _ => return None,
         };
         Some(format!("settings.{}.{place}", self.key))
@@ -457,7 +500,7 @@ impl Page for Sounds {
     fn tabs(&self, _: &Desk) -> &'static [&'static str] {
         match self.key {
             VOLUME => &[],
-            _ => &["Audio", "Hardware"],
+            _ => &["Sounds", "Audio", "Hardware"],
         }
     }
 
@@ -467,16 +510,27 @@ impl Page for Sounds {
 
     fn tab_of(&self, place: &str, _: &Desk) -> usize {
         match place {
+            "output" | "input" | "test" => AUDIO_TAB,
             "devices" | "device-manager" => HARDWARE_TAB,
             _ => 0,
         }
     }
 
-    fn view_of(&self, tab: usize, _: &Desk, cx: &ViewCx) -> View {
-        view::sound::view(self, tab, cx)
+    fn view_of(&self, tab: usize, desk: &Desk, cx: &ViewCx) -> View {
+        view::sound::view(self, tab, desk, cx)
     }
 
-    fn event(&mut self, event: &Event, _: &Desk, cx: &mut Cx<Msg>) {
-        view::sound::event(self, event, cx)
+    fn windows(&self, _: &Desk) -> Vec<WindowSpec> {
+        view::sound_events::windows(self)
+    }
+
+    fn window_view(&self, window: &str, _: &Desk, cx: &ViewCx) -> View {
+        view::sound_events::window_view(self, window, cx)
+    }
+
+    fn event(&mut self, event: &Event, desk: &Desk, cx: &mut Cx<Msg>) {
+        if !view::sound_events::event(self, event, desk, cx) {
+            view::sound::event(self, event, cx)
+        }
     }
 }

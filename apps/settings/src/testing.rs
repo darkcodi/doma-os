@@ -462,6 +462,10 @@ impl Service for Fake {
         self.call("open", format!("{app} {}", files.join(" ")), |_| Ok(()))
     }
 
+    fn hear(&self, event: String, sound: String) -> Answer<()> {
+        self.call("hear", format!("{event} {sound}"), |_| Ok(()))
+    }
+
     fn preview_screen_saver(&self) -> Answer<()> {
         self.call("preview_screen_saver", "", |_| Ok(()))
     }
@@ -529,17 +533,20 @@ fn for_this_computer(change: &Change, own: &mut Vec<String>, here: &str) -> Chan
     change
 }
 
-/// A picture from elsewhere is copied into the profile first.
+/// A picture or a sound from elsewhere is copied into the profile first.
 fn copied(change: &Change, root: &std::path::Path) -> Change {
     let mut change = change.clone();
     if let Change::Set { key, value, .. } = &mut change
-        && key == "appearance.wallpaper"
-        && let Some(file) = value.get("file").and_then(|f| f.as_str())
-        && file.starts_with('/')
+        && (key == "appearance.wallpaper" || key.starts_with("sounds."))
     {
-        let name = file.rsplit('/').next().unwrap_or_default().to_owned();
-        let _ = std::fs::copy(file, root.join("assets").join(&name));
-        value["file"] = format!("assets/{name}").into();
+        let place = if value.is_string() { "" } else { "/file" };
+        if let Some(value) = value.pointer_mut(place)
+            && let Some(file) = value.as_str().filter(|file| file.starts_with('/'))
+        {
+            let name = file.rsplit('/').next().unwrap_or_default().to_owned();
+            let _ = std::fs::copy(file, root.join("assets").join(&name));
+            *value = format!("assets/{name}").into();
+        }
     }
     change
 }

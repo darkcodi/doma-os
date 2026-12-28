@@ -17,6 +17,7 @@ pub mod saver;
 pub mod services;
 pub mod shortcuts;
 pub mod sound;
+pub mod sound_events;
 #[cfg(test)]
 mod sound_tests;
 pub mod storage;

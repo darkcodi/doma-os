@@ -8,7 +8,8 @@ use doma_platform::sound::{FakeSound, Sound as _, SoundApp};
 use doma_toolkit::MouseButton;
 use std::sync::Arc;
 
-const SOUND: &str = "doma:settings/sound";
+const SOUNDS: &str = "doma:settings/sound";
+const SOUND: &str = "doma:settings/sound/output";
 const VOLUME: &str = "doma:settings/volume";
 const SCALES: [f32; 3] = [1.0, 1.5, 2.0];
 
@@ -122,10 +123,19 @@ fn a_microphone_is_only_on_while_a_window_shows_it() {
     for page in ["sound", "volume"] {
         screen.app.call(&[&format!("doma:settings/{page}")]);
         screen.app.wait();
+        if page == "sound" {
+            // The first tab is about something else.
+            assert_eq!(sound.listeners(), 0);
+            screen.app.click("settings.sheet.2");
+            screen.app.wait();
+            assert_eq!(sound.listeners(), 0);
+            screen.app.click("settings.sheet.1");
+            screen.app.wait();
+        }
         assert_eq!(sound.listeners(), 1, "{page}");
         screen.app.close(page);
-        screen.app.wait();
-        assert_eq!(sound.listeners(), 0, "{page}");
+        let gone = format!("nobody listens after {page}");
+        screen.app.wait_until(&gone, |_| sound.listeners() == 0);
     }
     assert_eq!(screen.app.active_window(), MAIN);
 }
@@ -279,7 +289,7 @@ fn what_isnt_there_is_said_in_a_line() {
 
 #[test]
 fn the_tab_hardware_leads_to_device_manager() {
-    let (mut screen, _) = open(FakeSound::pretend(), &format!("{SOUND}/devices"));
+    let (mut screen, _) = open(FakeSound::pretend(), &format!("{SOUNDS}/devices"));
     let line = |at: usize| format!("settings.sound.devices.{at}");
     let names: Vec<_> = (0..3).map(|at| screen.name(&line(at))).collect();
     let chip = "Intel HD Audio, Realtek ALC293";
@@ -372,4 +382,87 @@ fn a_slider_is_faster_than_the_sound_server() {
     let calls = sound.script().calls();
     let last = ["set-volume built-in 67", "set-volume built-in 82"];
     assert_eq!(calls[calls.len() - 2..], last);
+}
+
+/// A WAV file with this many tenths of a second in it.
+fn wave(tenths: usize) -> Vec<u8> {
+    let mut file = b"RIFF\0\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0".to_vec();
+    file.extend(8000u32.to_le_bytes());
+    file.extend(8000u32.to_le_bytes());
+    file.extend([1, 0, 8, 0]);
+    file.extend(b"data");
+    file.extend((800 * tenths as u32).to_le_bytes());
+    file.resize(file.len() + 800 * tenths, 128);
+    file
+}
+
+#[test]
+fn the_tab_sounds_is_the_approved_one() {
+    let (mut screen, _) = open(FakeSound::pretend(), SOUNDS);
+    screen.click("settings.sound.sounds.battery-low");
+    assert_eq!(screen.sound("sounds.battery-low"), "Doma");
+    assert_eq!(screen.sound("choice"), "Doma");
+    screen.pictures("sound-sounds");
+    // The arrow keys go through the list, and the sound below follows.
+    screen.press("Down");
+    assert!(screen.app.node("settings.sound.sounds.plugged").selected);
+    screen.click("settings.sound.play");
+    assert_eq!(screen.fake.sent("hear"), ["plugged doma"]);
+
+    screen.choose("settings.sound.choice", "settings.sound.choice.0");
+    assert!(screen.fake.file("doma.toml").contains("plugged = \"none\""));
+    assert_eq!(screen.sound("sounds.plugged"), "None");
+    assert!(screen.app.node("settings.sound.play").disabled);
+    screen.choose("settings.sound.choice", "settings.sound.choice.1");
+    assert_eq!(screen.sound("choice"), "Doma");
+
+    screen.click("settings.sound.on");
+    assert!(screen.fake.file("doma.toml").contains("on = false"));
+    // Many steps of the slider are one change.
+    screen.focus("settings.sound.loud");
+    for _ in 0..3 {
+        screen.app.press("Left");
+    }
+    let shown = screen.sound("loud");
+    assert_ne!(shown, "100%");
+    assert!(!screen.fake.file("doma.toml").contains("volume"));
+    screen.app.pass(std::time::Duration::from_millis(500));
+    screen.app.wait();
+    let number = shown.trim_end_matches('%');
+    let file = screen.fake.file("doma.toml");
+    assert!(file.contains(&format!("volume = {number}")), "{file}");
+    assert_eq!(screen.sound("loud"), shown);
+}
+
+#[test]
+fn a_sound_of_ones_own_comes_into_the_profile_if_doma_can_play_it() {
+    let (mut screen, _) = open(FakeSound::pretend(), SOUNDS);
+    let music = screen.home().join("Music");
+    std::fs::create_dir_all(&music).unwrap();
+    std::fs::write(music.join("Ding.wav"), wave(3)).unwrap();
+    std::fs::write(music.join("Opera.wav"), wave(101)).unwrap();
+    std::fs::write(music.join("Text.wav"), "no sound").unwrap();
+    std::fs::write(music.join("cover.jpg"), "no sound").unwrap();
+    let chooses = |screen: &mut Screen, name: &str| {
+        screen.click("settings.sound.browse");
+        let file = format!("settings.chooser.item.{name}");
+        assert!(!screen.app.has("settings.chooser.item.cover.jpg"));
+        screen.click(&file);
+        screen.click("settings.chooser.choose");
+    };
+    screen.click("settings.sound.sounds.question");
+    for (name, why) in [
+        ("Opera.wav", "is longer than 10 seconds"),
+        ("Text.wav", "isn't a WAV file that Doma can play"),
+    ] {
+        chooses(&mut screen, name);
+        let said = format!("“{name}” {why}. Choose another one.");
+        assert_eq!(screen.name("settings.trouble"), said);
+    }
+    assert_eq!(screen.sound("choice"), "Doma");
+    chooses(&mut screen, "Ding.wav");
+    assert_eq!(screen.sound("choice"), "Ding.wav");
+    let file = screen.fake.file("doma.toml");
+    assert!(file.contains("question = "), "{file}");
+    screen.pictures("sound-own");
 }

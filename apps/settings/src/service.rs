@@ -111,6 +111,8 @@ pub trait Service: Send + Sync + 'static {
     fn open(&self, app: String, files: Vec<String>) -> Answer<()>;
     /// Shows the screen saver of the profile on all displays, until somebody touches the computer. Asks for no password.
     fn preview_screen_saver(&self) -> Answer<()>;
+    /// Plays the sound for an event. The answer comes when it is over.
+    fn hear(&self, event: String, sound: String) -> Answer<()>;
     /// Locks the session now. Whoever comes back needs the password, also if it is turned off otherwise.
     fn lock(&self) -> Answer<()>;
 

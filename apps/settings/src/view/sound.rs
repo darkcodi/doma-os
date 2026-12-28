@@ -1,7 +1,9 @@
 //! Sounds and Multimedia, and Volume Control, after the windows of Windows 2000.
 
+use super::sound_events;
+use crate::desk::Desk;
 use crate::page::{Cx, Page as _};
-use crate::pages::sound::{HARDWARE_TAB, Msg, Of, Part, Sounds, VOLUME};
+use crate::pages::sound::{AUDIO_TAB, HARDWARE_TAB, Msg, Of, Part, Sounds, VOLUME};
 use doma_platform::sound::{Sort, SoundApp, SoundDevice};
 use doma_toolkit::{
     Align, Choice, Column, Columns, Event, Justify, List, Part as Surface, Selection, Type, Value,
@@ -38,11 +40,12 @@ const SORT: f32 = 104.0;
 const ONE: f32 = 88.0;
 const NAME: f32 = 84.0;
 
-pub fn view(page: &Sounds, tab: usize, cx: &ViewCx) -> View {
+pub fn view(page: &Sounds, tab: usize, desk: &Desk, cx: &ViewCx) -> View {
     match (page.key(), tab) {
         (VOLUME, _) => control(page),
         (_, HARDWARE_TAB) => hardware(page, cx),
-        _ => audio(page),
+        (_, AUDIO_TAB) => audio(page),
+        _ => sound_events::view(page, desk, cx),
     }
 }
 

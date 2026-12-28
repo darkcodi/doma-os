@@ -508,7 +508,8 @@ impl Taskbar {
         entries.push(Entry::separator());
         for (id, words, page) in [
             ("control", "Volume Control…", "volume"),
-            ("settings", "Sounds and Multimedia…", "sound"),
+            // To the tab with the devices, because that is what this menu is about.
+            ("settings", "Sounds and Multimedia…", "sound/output"),
         ] {
             let id = format!("tray.volume.{id}");
             entries.push(Entry::new(id, words, Act::Settings(page.into())));

@@ -34,6 +34,7 @@ pub fn view(chooser: &Chooser, folders: &Folders, other: Vec<View>, cx: &ViewCx)
     let look = cx.look();
     let file = match chooser.wanted {
         Wanted::Picture => "image",
+        Wanted::Sound => "music",
         Wanted::Key => "key",
     };
     let at = chooser

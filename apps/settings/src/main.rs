@@ -30,8 +30,11 @@ fn main() -> ExitCode {
             )),
             Box::new(mouse::Mouse::new(system.clone())),
             Box::new(power::Power::new(system.clone())),
-            Box::new(sound::Sounds::new(system.clone())),
-            Box::new(sound::Sounds::volume_control(system.clone())),
+            Box::new(sound::Sounds::new(folders.clone(), system.clone())),
+            Box::new(sound::Sounds::volume_control(
+                folders.clone(),
+                system.clone(),
+            )),
             Box::new(time::DateAndTime::new(system)),
             Box::new(users::Users::new(Person::me(), users::programs())),
         ];

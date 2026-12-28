@@ -1,4 +1,4 @@
-//! Picks one file: a wallpaper, or an SSH key. Shows the folders on the way and the files that fit, and nothing else.
+//! Picks one file: a wallpaper, a sound, or an SSH key. Shows the folders on the way and the files that fit, and nothing else.
 
 use crate::page::{Cx, Latest};
 use std::fs::{self, File};
@@ -11,6 +11,7 @@ const MOST: usize = 5000;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Wanted {
     Picture,
+    Sound,
     /// The private half of an SSH key.
     Key,
 }
@@ -119,6 +120,7 @@ impl Chooser {
         Some(
             match self.wanted {
                 Wanted::Picture => "No pictures in here",
+                Wanted::Sound => "No WAV files in here",
                 Wanted::Key => "No keys in here",
             }
             .into(),
@@ -189,6 +191,7 @@ fn list(folder: &Path, wanted: Wanted) -> Result<Listing, String> {
             meta.is_file()
                 && match wanted {
                     Wanted::Picture => !name.starts_with('.') && is_picture(&name),
+                    Wanted::Sound => is_sound(&name),
                     Wanted::Key => is_key(&path),
                 }
         };
@@ -212,6 +215,11 @@ fn list(folder: &Path, wanted: Wanted) -> Result<Listing, String> {
 /// By its name. Whether it really is one shows when it is decoded.
 pub fn is_picture(name: &str) -> bool {
     doma_pictures::can_show(Path::new(name))
+}
+
+/// The same for a sound.
+pub fn is_sound(name: &str) -> bool {
+    !name.starts_with('.') && name.to_ascii_lowercase().ends_with(".wav")
 }
 
 /// By its first line. Nothing else of the file is read.
