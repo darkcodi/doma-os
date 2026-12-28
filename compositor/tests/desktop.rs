@@ -1831,6 +1831,38 @@ mod lock {
         }
     }
 
+    /// An app in the background learns nothing, and leaves nothing there that is pasted afterwards.
+    #[test]
+    fn the_clipboard_stays_as_it_is_while_the_session_is_covered() {
+        let session = start(&["400x300", "300x200"]);
+        let mut app = session.app();
+        app.window("Letter", (200, 200), RED);
+        session.tap(keys::A);
+        app.until("a key", |app| app.saw(&Seen::Key(keys::A, true)));
+        let serial = app.notes.key;
+        app.copy("mine", serial);
+        let mut spy = session.app();
+        let mut lock = Part::connect(&session.shell_socket());
+        lock.lock_and_cover(2, WHITE);
+        session.tap(keys::B);
+        lock.until("a key", |lock| lock.saw(&Seen::Key(keys::B, true)));
+        spy.window("Spy", (100, 100), GREEN);
+        for serial in [serial, lock.notes.key] {
+            spy.copy("nonsense", serial);
+            spy.select("nonsense", serial);
+        }
+        let hears = |seen: &Seen| matches!(seen, Seen::Clipboard(Some(_)) | Seen::Primary(Some(_)));
+        assert_eq!(spy.count(hears), 0);
+        lock.unlock();
+        let mut to = session.app();
+        to.window("To", (100, 100), BLUE);
+        to.until("the clipboard is offered", |app| {
+            app.saw(&Seen::Clipboard(Some(vec!["text/plain".into()])))
+        });
+        app.notes.seen.clear();
+        assert_eq!(to.paste(&mut app), "mine");
+    }
+
     /// Nobody else could let its owner in, so the session manager has to hear of it and start another one.
     #[test]
     fn a_lock_screen_that_hangs_is_noticed() {
