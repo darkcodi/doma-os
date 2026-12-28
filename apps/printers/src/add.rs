@@ -25,7 +25,7 @@ pub fn view(add: &Wizard, cx: &ViewCx) -> View {
                 "These are switched on, in your network or plugged in.",
             ),
             which(add, cx),
-            foot(false, "Next >", is_free && add.chosen.is_some()),
+            foot(false, "Next >", is_free && chosen(add).is_some()),
         ),
         Page::Address => wizard(
             banner(
@@ -52,6 +52,12 @@ pub fn view(add: &Wizard, cx: &ViewCx) -> View {
     }
 }
 
+/// The row that is selected. The printer may be switched off again.
+fn chosen(add: &Wizard) -> Option<usize> {
+    let mut found = add.found.iter();
+    found.position(|found| Some(&found.address) == add.chosen.as_ref())
+}
+
 /// What it does right now, or what went wrong.
 fn says(add: &Wizard, otherwise: &str) -> View {
     let line = label(
@@ -76,14 +82,10 @@ fn which(add: &Wizard, cx: &ViewCx) -> View {
         Column::new("needs", "What it needs", sizes.needs).unsorted(),
     ])
     .fit(cx, LIST);
-    let chosen = add
-        .found
-        .iter()
-        .position(|found| Some(&found.address) == add.chosen.as_ref());
     let list = List::new(LIST, add.found.len())
         .name("Printers")
         .columns(&columns)
-        .selection(&Selection::maybe(chosen))
+        .selection(&Selection::maybe(chosen(add)))
         .show(cx, |at| {
             let found = &add.found[at];
             let cells = [

@@ -22,6 +22,8 @@ struct Studio {
     service: Mutex<Option<FakeCups>>,
     known: Mutex<Option<Known>>,
     opened: Mutex<Vec<(String, Vec<String>)>>,
+    /// The profile service says that something is different.
+    changed: Arc<tokio::sync::Notify>,
 }
 
 #[derive(Clone)]
@@ -39,6 +41,22 @@ impl Studio {
         *self.service.lock().unwrap() = Some(service);
     }
 
+    /// Printing is turned on or off, and activated.
+    fn switch(&self, world: Option<World>) {
+        *self.known.lock().unwrap() = Some(Known {
+            on: world.is_some(),
+            uncommitted: 1,
+        });
+        match world {
+            Some(world) => self.start(world),
+            None => {
+                *self.service.lock().unwrap() = None;
+                std::fs::remove_file(self.cups().socket()).unwrap();
+            }
+        }
+        self.changed.notify_one();
+    }
+
     fn service(&self) -> FakeCups {
         self.service.lock().unwrap().clone().unwrap()
     }
@@ -50,15 +68,24 @@ impl Studio {
 
 impl Outside for Pretended {
     fn listen(&mut self, cx: &mut Cx<Msg>) {
-        let known = *self.0.known.lock().unwrap();
-        cx.spawn(async move { Msg::Known(known) });
+        let studio = self.0.clone();
+        cx.listen(|sender| async move {
+            loop {
+                let known = *studio.known.lock().unwrap();
+                sender.send(Msg::Known(known));
+                studio.changed.notified().await;
+            }
+        });
     }
 
     fn is_there(&self) -> bool {
         self.0.cups().is_there()
     }
 
-    fn follow(&mut self, cx: &mut Cx<Msg>) {
+    fn follow(&mut self, again: bool, cx: &mut Cx<Msg>) {
+        if !again {
+            return;
+        }
         let (cups, mut changes) = (self.0.cups(), self.0.service().changes());
         cx.listen(|sender| async move {
             loop {
@@ -114,6 +141,7 @@ fn studio(world: Option<World>) -> Arc<Studio> {
             uncommitted: 0,
         })),
         opened: Mutex::default(),
+        changed: Arc::default(),
     });
     if let Some(world) = world {
         studio.start(world);
@@ -404,4 +432,50 @@ fn a_service_that_does_not_work_is_said_once() {
     app.click("printers.link.test");
     app.wait();
     assert_eq!(app.node("ask").name, "The printer didn't do that");
+}
+
+#[test]
+fn printing_that_is_turned_off_leaves_nothing_about_printers() {
+    let studio = studio(Some(World::studio()));
+    let mut app = open(&studio);
+    app.double_click(PRINTER);
+    app.wait();
+    assert_eq!(windows(&app), ["Printers", "HP LaserJet Pro M404"]);
+    studio.switch(None);
+    app.wait_until("it says so", |app| windows(app) == ["Printers"]);
+    app.activate_window("printers");
+    app.settle();
+    assert_eq!(app.node("printers.off").name, "Printing is off");
+    studio.switch(Some(World::studio()));
+    app.wait_until("the printers are back", |app| app.has(PRINTER));
+    // Somebody clicks on an old balloon.
+    studio.switch(None);
+    let mut app = open_at(&studio, &["doma:printers/queue/Canon_TS5300"]);
+    app.settle();
+    assert_eq!(windows(&app), ["Printers"]);
+}
+
+#[test]
+fn the_list_follows_printers_that_go_and_a_service_that_stumbles() {
+    let studio = studio(Some(World::quiet()));
+    let mut app = open(&studio);
+    app.double_click("printers.printer.add");
+    app.wait_until("they have answered", |app| app.has("add.found.2"));
+    let later = Duration::from_secs(5);
+    studio.service().world().devices.remove(0);
+    app.pass(later);
+    app.wait_until("one is gone", |app| !app.has("add.found.2"));
+    assert!(app.node("add.next").disabled, "what was chosen is gone");
+    app.click("add.found.0");
+    assert!(!app.node("add.next").disabled);
+    studio.service().world().manners = Manners::Babbles;
+    app.pass(later);
+    app.wait_until("it says so", |app| {
+        app.node("add.says").name.contains("can't read")
+    });
+    studio.service().world().manners = Manners::Good;
+    app.pass(later);
+    app.wait_until("it goes on by itself", |app| {
+        app.node("add.says").name.starts_with("A printer appears")
+    });
 }

@@ -13,6 +13,7 @@ use futures_util::StreamExt;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
+use tokio::sync::Notify;
 use zbus::Connection;
 
 /// The setting that switches the print service on.
@@ -34,8 +35,8 @@ pub trait Outside: 'static {
     fn listen(&mut self, cx: &mut Cx<Msg>);
     /// Whether there is a print service on this computer.
     fn is_there(&self) -> bool;
-    /// Follows the print service, with [`Msg::Look`]. Calling it again does nothing while it goes on.
-    fn follow(&mut self, cx: &mut Cx<Msg>);
+    /// Follows the print service, with [`Msg::Look`]. If that goes on already, `again` makes it look once more.
+    fn follow(&mut self, again: bool, cx: &mut Cx<Msg>);
     /// Ends in [`Msg::Did`].
     fn act(&mut self, act: Act, cx: &mut Cx<Msg>);
     /// Looks once for printers that are switched on, with [`Msg::Found`].
@@ -52,6 +53,7 @@ pub trait Outside: 'static {
 pub struct Here {
     cups: Cups,
     follows: Arc<AtomicBool>,
+    again: Arc<Notify>,
 }
 
 impl Here {
@@ -63,6 +65,7 @@ impl Here {
         Here {
             cups,
             follows: Arc::default(),
+            again: Arc::default(),
         }
     }
 }
@@ -86,13 +89,17 @@ impl Outside for Here {
         self.cups.is_there()
     }
 
-    fn follow(&mut self, cx: &mut Cx<Msg>) {
+    fn follow(&mut self, again: bool, cx: &mut Cx<Msg>) {
         if self.follows.swap(true, Ordering::Relaxed) {
+            if again {
+                self.again.notify_one();
+            }
             return;
         }
         let (cups, follows) = (self.cups.clone(), self.follows.clone());
+        let again = self.again.clone();
         cx.listen(|sender| async move {
-            let trouble = look_at_changes(&cups, &sender).await;
+            let trouble = look_at_changes(&cups, &again, &sender).await;
             follows.store(false, Ordering::Relaxed);
             sender.send(Msg::Look(Err(trouble)));
         });
@@ -178,8 +185,8 @@ impl Outside for Here {
     }
 }
 
-/// Looks now, and whenever CUPS says that something is different. Returns why it can't any more.
-async fn look_at_changes(cups: &Cups, sender: &Sender<Msg>) -> Trouble {
+/// Looks now, whenever CUPS says that something is different, and when somebody wants it. Returns why it can't any more.
+async fn look_at_changes(cups: &Cups, again: &Notify, sender: &Sender<Msg>) -> Trouble {
     let mut changes = match Changes::of(cups).await {
         Ok(changes) => changes,
         Err(trouble) => return trouble,
@@ -192,8 +199,10 @@ async fn look_at_changes(cups: &Cups, sender: &Sender<Msg>) -> Trouble {
             sender.send(Msg::Look(look));
         }
         last = look;
-        if !changes.next(is_new).await {
-            return Trouble::Gone;
+        tokio::select! {
+            goes_on = changes.next(is_new) => if !goes_on { return Trouble::Gone },
+            // The window has nothing to show, so it wants to hear it even if it is the same.
+            () = again.notified() => last = None,
         }
     }
 }

@@ -88,6 +88,8 @@ pub struct Wizard {
     /// CUPS asks the printer with this name what it can do.
     pub asks: Option<String>,
     pub trouble: Option<Trouble>,
+    /// The trouble is about the last look for printers, and over with the next one that works.
+    pub lost: bool,
     /// The printer that was added, until the last page is done.
     pub added: Option<String>,
     pub name: String,
@@ -182,7 +184,12 @@ impl Printers {
     /// Follows the print service, once there is one.
     fn begin(&mut self, cx: &mut Cx<Msg>) {
         if self.outside.is_there() {
-            self.outside.follow(cx);
+            self.outside.follow(self.look.is_none(), cx);
+        } else if self.look.is_some() {
+            // Printing was turned off. What was known about printers counts no longer.
+            (self.look, self.trouble, self.wizard) = (None, None, None);
+            self.queues.clear();
+            self.sheets.clear();
         }
     }
 
@@ -193,7 +200,8 @@ impl Printers {
         match place.split_once('/').unwrap_or((place, "")) {
             ("queue", id) if !id.is_empty() => {
                 // A window for one printer needs no folder behind it.
-                self.closed |= self.look.is_none() && self.queues.is_empty();
+                let is_first = self.look.is_none() && self.queues.is_empty();
+                self.closed |= is_first && self.outside.is_there();
                 self.show_queue(id, cx);
             }
             ("properties", id) if !id.is_empty() => {
@@ -301,7 +309,7 @@ impl Printers {
         };
         self.turns += 1;
         wizard.turn = self.turns;
-        wizard.trouble = None;
+        (wizard.trouble, wizard.lost) = (None, false);
         wizard.asks = Some(name.clone());
         wizard.name = name.clone();
         self.outside.add(self.turns, address, name, place, cx);
@@ -761,8 +769,13 @@ impl App for Printers {
                     let old = old.filter(|old| !new.iter().any(|new| new.address == old.address));
                     let old: Vec<Found> = old.cloned().collect();
                     new.extend(old);
+                    // In the same order as at the end, or a row would move away under the pointer.
+                    new.sort_by_key(Found::order);
                 }
                 wizard.found = new;
+                if std::mem::take(&mut wizard.lost) {
+                    wizard.trouble = None;
+                }
                 if wizard.chosen.is_none() {
                     wizard.chosen = wizard.found.first().map(|found| found.address.clone());
                 }
@@ -773,7 +786,8 @@ impl App for Printers {
             }
             Msg::NotFound { turn, trouble } => {
                 if let Some(wizard) = self.wizard.as_mut().filter(|wizard| wizard.turn == turn) {
-                    (wizard.trouble, wizard.looked) = (Some(trouble), true);
+                    (wizard.trouble, wizard.lost, wizard.looked) = (Some(trouble), true, true);
+                    cx.after(PAUSE, Msg::LookAgain(turn));
                 }
             }
             Msg::LookAgain(turn) => {
