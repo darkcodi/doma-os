@@ -43,6 +43,28 @@ fn an_empty_desktop_rests() {
 }
 
 #[test]
+fn the_rings_around_the_pointer_leave_no_timer_behind() {
+    const CTRL: u32 = 29;
+    let session = Session::with(&["800x600", "640x480*2"], |_| {});
+    session.input(motion(400.0, 300.0));
+    // While they are only possible, too.
+    session.call(|state| state.rings.on = true);
+    assert_rest(&session);
+    let shown = session.call(|state| {
+        for _ in 0..2 {
+            state.input(key_down(CTRL));
+            state.input(key_up(CTRL));
+        }
+        state.rings.are_shown()
+    });
+    assert!(shown);
+    while session.call(|state| state.rings.are_shown()) {
+        session.quiet(Duration::from_millis(20));
+    }
+    assert_rest(&session);
+}
+
+#[test]
 fn windows_menus_and_the_pointer_rest() {
     let session = Session::start("1000x700");
     let mut app = session.app();

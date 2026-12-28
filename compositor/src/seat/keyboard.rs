@@ -91,6 +91,16 @@ struct Ours {
     power: bool,
 }
 
+/// A key that goes down or up.
+#[derive(Clone, Copy)]
+struct Stroke {
+    code: Keycode,
+    pressed: bool,
+    /// No other one is held.
+    alone: bool,
+    time: InputTime,
+}
+
 /// A key press that is a shortcut.
 struct Found {
     what: Match,
@@ -121,9 +131,15 @@ impl State {
             keys: !self.greeter && !self.is_covered() && !crate::thirdparty::wants_every_key(self),
             power: self.has_the_button(),
         };
+        let stroke = Stroke {
+            code,
+            pressed,
+            alone,
+            time,
+        };
         let serial = SERIAL_COUNTER.next_serial();
         let found = keyboard.input(self, code, state, serial, time, |state, modifiers, key| {
-            state.understand(code, pressed, alone, ours, time, modifiers, key)
+            state.understand(stroke, ours, modifiers, key)
         });
         if pressed && found.is_none() {
             let focus = keyboard.current_focus();
@@ -180,14 +196,17 @@ impl State {
     /// Decides about a key while Smithay holds the keyboard. `Intercept` keeps it from the app, with the shortcut it belongs to.
     fn understand(
         &mut self,
-        code: Keycode,
-        pressed: bool,
-        alone: bool,
+        stroke: Stroke,
         ours: Ours,
-        time: InputTime,
         modifiers: &ModifiersState,
         key: KeysymHandle<'_>,
     ) -> FilterResult<Option<Found>> {
+        let Stroke {
+            code,
+            pressed,
+            alone,
+            time,
+        } = stroke;
         let symbol = key.modified_sym();
         if !pressed {
             // The app saw Super go down, so it also sees it come up.
