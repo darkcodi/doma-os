@@ -1501,11 +1501,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "doma-layouts"
+version = "0.2.1"
+dependencies = [
+ "doma-toolkit",
+ "roxmltree",
+ "tracing",
+ "xkbcommon 0.8.0",
+]
+
+[[package]]
 name = "doma-lock"
 version = "0.2.1"
 dependencies = [
  "doma-bus",
  "doma-desktop",
+ "doma-layouts",
  "doma-look",
  "doma-picture-reader",
  "doma-pictures",

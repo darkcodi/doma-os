@@ -5,34 +5,6 @@
 
 use doma_toolkit::ViewCx;
 
-/// Languages that aren't shortened to their first two letters.
-const SHORT: &[(&str, &str)] = &[
-    ("Bosnian", "BS"),
-    ("Chinese", "ZH"),
-    ("Croatian", "HR"),
-    ("Czech", "CS"),
-    ("Dutch", "NL"),
-    ("Estonian", "ET"),
-    ("Georgian", "KA"),
-    ("German", "DE"),
-    ("Greek", "EL"),
-    ("Icelandic", "IS"),
-    ("Irish", "GA"),
-    ("Kazakh", "KK"),
-    ("Latvian", "LV"),
-    ("Lithuanian", "LT"),
-    ("Macedonian", "MK"),
-    ("Maltese", "MT"),
-    ("Polish", "PL"),
-    ("Portuguese", "PT"),
-    ("Serbian", "SR"),
-    ("Slovak", "SK"),
-    ("Slovenian", "SL"),
-    ("Spanish", "ES"),
-    ("Swedish", "SV"),
-    ("Turkish", "TR"),
-];
-
 /// The names come from the keyboard itself, so nothing is offered that it doesn't have.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Layouts {
@@ -62,13 +34,7 @@ impl Layouts {
 
     /// The language of the one in use in two letters, such as `EN`.
     pub fn short(&self) -> String {
-        let name = self.name().unwrap_or_default();
-        let language = name.split([' ', '(', ',']).next().unwrap_or_default();
-        let known = SHORT.iter().find(|(own, _)| *own == language);
-        known.map_or_else(
-            || language.chars().take(2).collect::<String>().to_uppercase(),
-            |(_, short)| (*short).to_owned(),
-        )
+        doma_layouts::short(self.name().unwrap_or_default())
     }
 
     /// Whether there is anything to choose.
@@ -97,19 +63,6 @@ mod tests {
         assert_eq!((one.name(), one.is_choice()), (Some("German"), false));
         // Before there is a keyboard.
         assert_eq!((layouts(&[], 0).name(), layouts(&[], 0).next()), (None, 0));
-    }
-
-    #[test]
-    fn the_sign_says_the_language() {
-        for (name, short) in [
-            ("English (US)", "EN"),
-            ("German", "DE"),
-            ("German (no dead keys)", "DE"),
-            ("Spanish (Latin American)", "ES"),
-            ("French", "FR"),
-        ] {
-            assert_eq!(layouts(&[name], 0).short(), short);
-        }
     }
 
     #[test]

@@ -87,6 +87,7 @@ cargo fmt -p doma-explorer
 | `crates/pictures` | `doma-pictures` | Asks for pictures from files, small or whole, still or moving, and checks what comes back. Never decode one in an app: `services/picture-reader` does that without rights | Answers that lie. `services/picture-reader` tests the rest |
 | `crates/beside` | `doma-beside` | Finds the build that a program belongs to. In a build, `bin` has links, and each program is in a folder of its own | Made-up builds |
 | `crates/numbers` | `doma-numbers` | Exact numbers for Search and Calculator: how people write them, rounding and roots | Its own |
+| `crates/layouts` | `doma-layouts` | Keyboard layouts: their names, what each key writes, the picture of that, and choosing one. All of it comes from xkeyboard-config | Its own, with the layouts of this computer |
 | `crates/log` | `doma-log` | What every program of Doma writes about itself: each calls `doma_log::start`, or the toolkit does. In the journal, each line has its level in front | Its own |
 | `crates/look` | `doma-look` | Colors, sizes, fonts, icons and wallpapers as data | Draws every icon |
 | `crates/pointers` | `doma-pointers` | The pointers, pixel by pixel. The compositor shows them, Mouse Properties lists them, and its program makes a theme of them for other apps. Also the rings that show where the pointer is | Reads the theme as an app does |
