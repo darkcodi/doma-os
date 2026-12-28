@@ -383,7 +383,10 @@ pub fn test() {
 
     subtest("After a restart, this version starts with its apps");
     let system = running();
-    restart();
+    // Paint and Notepad have work that nobody has saved, and would hold it up.
+    machine().send_command("sync; systemctl --no-block reboot -i");
+    machine().reconnect();
+    started();
     sign_in();
     assert_eq!(running(), system);
     assert_eq!(from_elsewhere(&build()), [""; 0]);
