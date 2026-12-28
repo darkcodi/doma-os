@@ -1288,7 +1288,7 @@ dependencies = [
 
 [[package]]
 name = "doma-download"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "hex",
  "rustls",
@@ -2327,7 +2327,7 @@ dependencies = [
 
 [[package]]
 name = "doma-try"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "doma-download",
  "doma-toolkit",
