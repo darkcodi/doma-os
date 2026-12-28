@@ -55,7 +55,7 @@ What has to come along:
 | Lists of file types and icons | NixOS makes them for the whole system. Without them, no file opens in the new app |
 | [History](DESIGN.md#history) and the [menu before the start](DESIGN.md#before-the-start) | A version has its app set, too, see [below](#a-commit-is-an-entry-in-the-boot-menu) |
 | The clean start and clearing away | The link has to survive a restart, and Nix must not delete apps that it points to |
-| [Previews](ARCHITECTURE.md#trying-another-desktop), images and the installer | They take the apps out of the system today |
+| Images and the installer | They take the apps out of the system today |
 | Apps that need a part of the system | Steam, and whatever brings a service, a driver rule or a question for the administrator. They still go through a build, and Software says so before |
 
 #### A commit is an entry in the boot menu
@@ -126,7 +126,7 @@ If none of these is true by then, NixOS stays, because nobody would see a differ
 | Services | NixOS, for most of them. Of the 201 units in the measured system, 34 are Doma's |
 | Drivers, firmware, graphics | NixOS |
 | Switching a system while it runs | NixOS switches, and the activation helper drives it |
-| Bootable images, previews, machines for tests | NixOS |
+| Bootable images, machines for tests | NixOS |
 | A catalog of nixpkgs | Nobody. A server would still need Nix to make one |
 
 | For | Against |

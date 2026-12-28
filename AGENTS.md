@@ -74,7 +74,7 @@ cargo fmt -p doma-explorer
 | Folder | Package | What it does | Its tests |
 | --- | --- | --- | --- |
 | `crates/profile` | `doma-profile` | Reads, checks, merges and edits profiles. Files and rules only | Every rule of [Profiles](docs/PROFILES.md), without a desktop. `schema.rs` is the list of settings |
-| `crates/snapshot` | `doma-snapshot` | Turns a source into a snapshot, and a profile into a share | Hostile sources and archives, with real Git repositories |
+| `crates/snapshot` | `doma-snapshot` | Turns a source into a snapshot, and reads and writes bundles | Hostile sources and archives, with real Git repositories |
 | `crates/hardware` | `doma-hardware` | What this computer is and what is built into it, read from `/proc`, `/sys` and the notes of udev. `devices` is the whole list, with drivers and problems. Facts only, no words | A made-up laptop in a folder. The feature `fake` has it for others, too. `cargo run -p doma-hardware --example devices` prints those of this computer |
 | `crates/archives` | `doma-archives` | Unpacks archives from strangers and packs ZIP files. Explorer runs it in a process of its own | Hostile archives of every kind, and every byte of small ones changed |
 | `crates/processes` | `doma-processes` | What runs and what it uses, read from `/proc`, and how a program is ended. Nothing in it waits or repeats | A made-up `/proc`. The feature `fake` lends it to others |
@@ -102,7 +102,7 @@ cargo fmt -p doma-explorer
 | `crates/switches` | `doma-switches` | The kernel's switches for radios, `/dev/rfkill`, and `fake::Kernel`, which stands in for them | None of its own. `doma-platform` and `doma-radio-keeper` test it |
 | `crates/platform` | `doma-platform` | Wi-Fi, Bluetooth, sound, power, drives, sign-out, Tailscale | One contract for the stand-in and for a mock of the real service |
 | `crates/updates` | `doma-updates` | The app catalog and newer versions | Recorded package lists of nixpkgs. Add `--features make` to test how the catalog is made, too |
-| `crates/preview` | `doma-preview` | Boots somebody's desktop in a virtual machine | With a stand-in for QEMU |
+| `crates/preview` | `doma-preview` | Talks to QEMU, for the tests in virtual machines | None of its own. `crates/machines` and `crates/small-vm` use it |
 | `crates/installer` | `doma-installer` | Checks, partitions and installs | On files instead of disks |
 | `crates/dev` | `doma-dev` | `doma dev`: from a failing case to a verified commit | Small real repositories, in sandboxes |
 | `crates/fakes` | `doma-fakes` | `doma-fake`, which stands in for the root helpers, the prompt and greetd on a virtual screen, and tests the scripts in `tests/`, `nix/programs.sh` and `nix/boot-menu/install.sh`. `tests/only_rust.rs` refuses files and calls of other languages, and `tests/release_pages.rs` reads the pages of releases | On a bus of its own |
@@ -145,8 +145,7 @@ What an app decides is in its library and is tested without a window. How it loo
 | `apps/software`, `apps/updates` | `doma-software`, `doma-updates-app` | Apps to install, and newer versions |
 | `apps/changes` | `doma-changes` | Your changes: activate, commit, push, get |
 | `apps/history` | `doma-history-app` | Going back and forth between versions |
-| `apps/share` | `doma-share` | Handing over a setup |
-| `apps/about` | `doma-about` | System Properties: what this computer is, which Doma build and profile run, and the way to somebody else's desktop. `src/sheet.rs` has the tabs. It was called About Doma, and `about` is still its name in profiles and on the bus |
+| `apps/about` | `doma-about` | System Properties: what this computer is, which Doma build and profile run, and the way to get everything back from your repository. `src/sheet.rs` has the tabs. It was called About Doma, and `about` is still its name in profiles and on the bus |
 | `apps/calculator` | `doma-calculator` | Calculator, as in Windows 2000. Its cases are in `src/model/tests.rs` |
 | `apps/minesweeper` | `doma-minesweeper` | Minesweeper, as in Windows 2000. Its rules are in `src/game.rs`, without a window. `--seed 1` always gives the same board |
 | `apps/solitaire` | `doma-solitaire` | Solitaire, as in Windows 2000. Its rules are in `src/game.rs`, without a window. `--seed 62` always gives the same cards, and `--play` does moves first. The courts and backs are drawings in `assets`, and `src/faces.rs` puts each card together |

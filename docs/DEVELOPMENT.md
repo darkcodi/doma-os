@@ -129,7 +129,7 @@ The page of a release on GitHub is for people who want to see what is new, and n
 3. **What's new:** a table with two columns. It has only the biggest changes, 8 to 10 of them, and the most visible ones first. Each is a picture, a bold name, and one or two short sentences about what you can do now, not about how it is made. Below the table stands *...and many more!* A folded list of small things can follow, with at most ten lines.
 4. **Update** and **Try it:** the shortest way for somebody who has Doma, and for somebody who has never heard of it, with the warning about files.
 5. **Good to know:** what doesn't work yet and what nobody has tried, from [Status](STATUS.md).
-6. **Files, checksum, licenses and source code,** folded away in `<details>`. The licenses of other programs [ask for their part of it](INSTALLER.md#what-goes-along), so nothing of that may get lost.
+6. **Files, checksum, licenses and source code,** folded away in `<details>`. The licenses of other programs [ask for their part of it](INSTALLER.md#making-an-image), so nothing of that may get lost.
 
 **Pictures** are real ones of that version, from a [virtual screen](TESTING.md#virtual-screens) of 1920 × 1080 at 150%, with made-up people. System Properties and the free space in Explorer show the computer that the screen runs on, so look at them twice. In the table, a picture is only about 400 pixels wide. So cut out the window or the menu that it is about, three units wide and two high. They are saved as WebP without loss, or as PNG, below 300 KB each.
 

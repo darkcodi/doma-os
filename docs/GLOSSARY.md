@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | **Profile** | The TOML and assets that describe a desktop | You don't. It changes as you change settings |
 | **Revision** | A Git commit, of a profile or of Doma itself | When you commit |
-| **Snapshot** | A frozen copy of everything that decides the result, with an ID | When Doma previews, tests, activates or exports |
+| **Snapshot** | A frozen copy of everything that decides the result, with an ID | When Doma tests, activates or installs |
 | **Generation** | A built system the computer can boot. It records the snapshot it came from | When you activate a change that needs a build |
 
 On screen, Doma calls a commit and the system built from it a **version**. Versions are what [History](DESIGN.md#history) lists.
@@ -35,7 +35,7 @@ On screen, Doma calls a commit and the system built from it a **version**. Versi
 
 **Build ID.** Identifies the programs built from one snapshot for one target.
 
-**Bundle.** Everything you share, in a single file. A **replay bundle** is different: it holds a failed test run.
+**Bundle.** A folder in a single file. A **replay bundle** holds a failed test run, and the image has the profile it installs in one.
 
 **Case.** A named test scenario: a fixture, steps and what has to be true at the end. Chosen with `--case`.
 
@@ -59,7 +59,6 @@ On screen, Doma calls a commit and the system built from it a **version**. Versi
 
 **Draft.** A text in Notepad that isn't saved yet, kept in Doma's own state. It is there again after a crash or a restart.
 
-**Export.** What leaves your computer when you share: your setup and the files you included.
 
 **Entry point.** The TOML file Doma reads first. `doma.toml`, unless you name another.
 
@@ -67,7 +66,7 @@ On screen, Doma calls a commit and the system built from it a **version**. Versi
 
 **Frame.** The edge and the title bar around every window. The compositor draws it, also for third-party apps.
 
-**Hardware settings.** The disks, displays and drivers of one computer. Never shared.
+**Hardware settings.** The disks, displays and drivers of one computer. Another computer has its own.
 
 **Host.** One of your computers, as your profile sees it. Its folder under `hosts/` has the computer's name, such as `thinkpad`.
 
@@ -79,9 +78,6 @@ On screen, Doma calls a commit and the system built from it a **version**. Versi
 
 **Kept, or persistent.** Survives a restart. Doma says "kept" on screen, and tests check for `persistent`.
 
-**Link.** An address that opens one published revision and no other.
-
-**Local prerequisite.** Something a shared profile needs and can't bring along, such as a sign-in.
 
 **Lock file.** `flake.lock`, which records the exact version of every input.
 
@@ -89,11 +85,9 @@ On screen, Doma calls a commit and the system built from it a **version**. Versi
 
 **Notepad.** Doma's app for plain text. Its program is `doma-notepad`, and profiles, shortcuts and cases call it `notepad`.
 
-**Preview.** The other desktop that runs while you try it, in a window of its own.
 
 **Profile repository.** The Git repository that holds your profile. It is meant for you alone.
 
-**Publish.** Put your setup and your included files into your second, public repository, where other people can open them.
 
 **Recovery key.** Opens your secrets when none of your other computers can let a new one in. You store it away from your devices.
 
@@ -101,11 +95,11 @@ On screen, Doma calls a commit and the system built from it a **version**. Versi
 
 **Run ID.** Identifies one test run.
 
-**Source.** Where a profile or a Doma build comes from: a file, folder, bundle, repository or link.
+**Source.** Where a profile or a Doma build comes from: a folder or a repository.
 
 **Secret.** An encrypted file or password in your repository. Only your own computers can read it.
 
-**Setup.** The part of a profile that you can share: apps, services, shortcuts and settings.
+**Setup.** What a profile says about the desktop: apps, services, shortcuts and settings. Your files and secrets are the rest of it.
 
 **Start menu.** The menu behind the Start button. `Super` opens it, too. The code also calls it the Start menu.
 
@@ -121,7 +115,7 @@ On screen, Doma calls a commit and the system built from it a **version**. Versi
 
 **Tray.** The right end of the taskbar, with small signs and the time.
 
-**Try.** Use without keeping: an app in a temporary session, or a whole desktop in a preview.
+**Try.** Use without keeping: an app in a temporary session.
 
 **Virtual screen.** A complete Doma session without a monitor, for tests and agents.
 

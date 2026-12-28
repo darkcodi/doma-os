@@ -114,6 +114,5 @@ These get a budget with their first measurement.
 | --- | --- |
 | From sign-in to a usable desktop | M4 |
 | From **Install** to **Activate** | M5 |
-| From **Try** to a running preview, and the memory it needs | M6 |
 | Battery life, at rest and while playing a video | M7 |
 | The size of a bootable image | M8 |

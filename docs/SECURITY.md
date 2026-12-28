@@ -1,14 +1,14 @@
 # Security
 
-Doma opens other people's desktops, puts your configuration in Git and gives coding agents a screen. This page says what could go wrong with each and what prevents it.
+Doma puts everything about your computer into Git, gets it back from there and gives coding agents a screen. This page says what could go wrong with each and what prevents it.
 
 ## Rules
 
 1. **You have the last word.** It is your computer. Doma starts with safe settings and says what a choice means. Then it does what you decide.
-2. **Opening a link runs nothing.** Doma reads the profile and shows it to you. That is all.
-3. **Trying is trusting.** A desktop you try can reach almost everything that you can, so only try something from someone you trust. Doma doesn't ask for any other sign of trust.
-4. **Your files stay yours.** Nothing from your home folder goes along when you share, unless you put it there. A desktop you try can read only files you included in your repository without encryption.
-5. **A shared profile is data.** Doma checks it against the schema and applies it through its own modules. Nix code can only come from a Doma build. A profile can name a command for a shortcut to run, and the review shows it.
+2. **Reading a repository runs nothing.** Doma reads the profile in it and shows it to you. That is all.
+3. **A profile comes from your own repository,** and from nowhere else. Doma has no way to open, try or take over the setup of somebody else.
+4. **Your files stay yours.** Nothing from your home folder goes into the repository, unless you put it there.
+5. **A profile is data.** Somebody else may have changed the repository, so Doma doesn't trust it. It checks the profile against the schema and applies it through its own modules. Nix code can only come from a Doma build. A profile can name a command for a shortcut to run, and the review shows it.
 6. **What you reviewed is what gets activated.** Activation takes a snapshot ID, never a branch name.
 7. **Agents have no access to your session** unless you grant it.
 
@@ -16,13 +16,10 @@ Doma opens other people's desktops, puts your configuration in Git and gives cod
 
 | Step | What runs | What it can reach |
 | --- | --- | --- |
-| **Open** | Nothing. A Doma build is downloaded, but not built | Nothing |
-| **Try** | The author's desktop, in a virtual machine | The internet, your network, the graphics card, sound, microphone, camera, USB devices, the clipboard, and a copy of the files you [included without encryption](PROFILES.md#files-in-your-repository) |
-| **Use on This Machine** | The author's setup, as your own system | Everything. From then on, it is your system |
+| **Look** at what is in your repository, or at another Doma build | Nothing. A Doma build is downloaded, but not built | Nothing |
+| **Restore**, **Use this Doma**, **Activate** | The setup, as your system | Everything |
 
-The virtual machine is there so that two systems can run at once, and so that yours stays as it is. It isn't there to hold back someone you don't trust.
-
-Every Doma build can go through all three steps: an official release, a friend's fork or a folder on your disk.
+That is the same for every Doma build: an official release, a fork or a folder on your disk.
 
 ## What could go wrong
 
@@ -30,12 +27,11 @@ The numbers refer to the [acceptance tests](TESTING.md#acceptance-tests).
 
 | Threat | What stops it | Test |
 | --- | --- | --- |
-| Opening a link runs its author's code | Rule 2 | 5, 19 |
-| A desktop you try reads something it shouldn't | It gets a copy of the files you included without encryption, and no others | 27 |
-| Something personal goes along by accident when you share | No file is included until you say so. The review shows all that goes along, and warns about files that usually hold keys | 18 |
-| A profile changes between trying and using it | Rule 6 | 7 |
+| Reading a repository runs code that somebody put there | Rule 2 | 5, 19 |
+| A file gets into the repository by accident | No file is included until you say so. **Your changes** lists it before the commit | |
+| A profile changes between the review and the click | Rule 6 | 7 |
 | An import reads files outside the profile, such as SSH keys | Paths that leave the source root are refused before anything changes | 7 |
-| A harmless-looking profile opens a back door | The review puts [sensitive settings](#sensitive-settings) first | 19 |
+| Somebody changes your repository, and the profile opens a back door | The review puts [sensitive settings](#sensitive-settings) first | 19 |
 | An agent reads or disturbs your session | Each agent has a separate compositor, home, clipboard and bus | 1 |
 | A shared window shows more than you meant | One window, read-only, never a sign-in prompt or the lock screen | 4 |
 | A file or another computer writes something into [Terminal](DESIGN.md#terminal) that should run a command, read the clipboard or lead to a false address | Nothing that a program writes is taken for something typed, but the answers that terminals give. The clipboard is only ever written to. A link opens with `Ctrl` and a click, and shows its true address before | |
@@ -48,7 +44,7 @@ The numbers refer to the [acceptance tests](TESTING.md#acceptance-tests).
 | Strangers can read your private repository | Doma checks before the first push, and warns you. Secrets in it are encrypted | 30 |
 | A stranger's computer asks for your secrets | You compare a short code on both screens before you choose **Allow** | 30 |
 
-Names can be private too. A list of apps or a folder called `~/Projects/secret-client` says something about you. The review shows every name that goes along, and a folder of your own is only named if you included it without encryption.
+Names can be private too. A list of apps or a folder called `~/Projects/secret-client` says something about you, and they are in the repository as they are. That is one more reason why it has to be private.
 
 ### What anybody can read
 
@@ -62,7 +58,7 @@ The names come from a repository that others may have written to. So they are cl
 
 ## Sensitive settings
 
-A profile without a line of code can still do harm. When you choose **Use on This Machine**, the review lists these first: ([Proposed](DECISIONS.md#filled-in-by-these-docs))
+A profile without a line of code can still do harm. When it comes back from your repository, the review lists these first: ([Proposed](DECISIONS.md#filled-in-by-these-docs))
 
 - A Doma build that isn't an official release, or that Doma couldn't check, because its code runs with full rights
 - Versions of apps that Doma couldn't check, because a commit of a fork can look like one of NixOS
@@ -74,11 +70,10 @@ A profile without a line of code can still do harm. When you choose **Use on Thi
 - Locking later when nobody is there, or never
 - Doing nothing when the lid is closed, plugged in or on battery, because a laptop that stays on in a bag gets hot. Every other choice for the lid is safe
 
-A build isn't official because it is called `1.0`: GitHub also hands out the commits of forks under the address of the original. Once you have opened a profile, Doma therefore asks GitHub and NixOS which versions they released. It doesn't say who asks. You can choose **Try** or **Use on This Machine** before the answer is there.
+A build isn't official because it is called `1.0`: GitHub also hands out the commits of forks under the address of the original. Once you have opened a profile, Doma therefore asks GitHub and NixOS which versions they released. It doesn't say who asks. You can go on before the answer is there.
 
 **System Properties and Doma Update ask the Git host** for its releases, branches and newest commits, without an account and without saying who asks.
 
-Opening isn't trusting yet. Images from a profile are therefore decoded in a process that can't reach your files. (Proposed, too)
 
 ### Pictures from strangers
 
@@ -90,7 +85,7 @@ So nothing in Doma looks into a picture on its own account. A program without ri
 - **It has limits** for memory and time. If it breaks them or crashes, the picture counts as damaged, and Explorer goes on.
 - **Its answer isn't trusted either.** The app checks that it holds as many pixels as it says.
 
-Thumbnails, the pane in Explorer, Picture Viewer, wallpapers, Control Panel and the photos on the lock screen all read pictures this way. If a photo breaks its reader, the next one shows, and the session stays locked. The picture of a shared desktop in System Properties has a cage of its own, with the same rules. The icons of apps are read by the desktop itself, because installing an app means trusting it. Paint reads its PNG, JPEG and BMP files itself, and only those that somebody opens in it.
+Thumbnails, the pane in Explorer, Picture Viewer, wallpapers, Control Panel and the photos on the lock screen all read pictures this way. If a photo breaks its reader, the next one shows, and the session stays locked. The icons of apps are read by the desktop itself, because installing an app means trusting it. Paint reads its PNG, JPEG and BMP files itself, and only those that somebody opens in it.
 
 **The photo beside your name** is read twice this way, and never at the sign-in. Control Panel gets its pixels, takes the middle and makes a new file of it. The profile service takes only a small square PNG without any notes in it, so nobody can bring another file into your repository that way. Whoever can push to your repository can put anything there, though. So the profile service has the photo read by the program without rights as well, and writes the plain pixels to `/persistent/doma/greeter/photo`. The greeter and the lock screen only count them: a file of any other length is no photo, and the drawing shows.
 
@@ -106,7 +101,7 @@ Doma's programs come from [two entries](ARCHITECTURE.md#finished-programs) on th
 About the entries themselves:
 
 - Every computer trusts those of the official repository, or of the fork that its running Doma was made in.
-- Those of another repository are used for one build only: the system you chose to run, and only if the review and `flake.lock` name that repository. Never for a preview, or for a desktop that you only look at.
+- Those of another repository are used for one build only: the system you chose to run, and only if the review and `flake.lock` name that repository. Never for one that you only look at.
 - GitHub sees which programs a computer looks for and cache.nixos.org doesn't have.
 
 **Security fixes for the libraries in Doma's programs come with a new Doma.** An update of nixpkgs brings the fixes for your apps and the rest of the system. Doma's own programs [keep the libraries they were made with](ARCHITECTURE.md#finished-programs). So a hole in one of those is a reason for a new release.
@@ -142,11 +137,10 @@ Some files and passwords are needed on all your computers and are nobody else's 
 
 When you remove a computer from your profile, Doma encrypts the secrets again without it. If it was lost or stolen, change those passwords as well, because it could already read them.
 
-**Shares never contain secrets,** not even encrypted ones. Whoever gets an encrypted file can keep it and go on trying for years. The other person sees what is missing instead, such as a sign-in to Tailscale.
 
 **Some things are better left out of the repository:**
 
-- **Sign-ins**, such as those of a browser. They change all the time and belong to one computer. They survive restarts there, and leave it only if you [take everything along](SHARING.md#moving-to-a-new-computer).
+- **Sign-ins**, such as those of a browser. They change all the time and belong to one computer. They survive restarts there, and never leave it. On a new computer you sign in again.
 - **SSH keys**, if you can use a separate one on each computer. When a laptop is stolen, you then block only that one. Doma does this for your Git host. You can still include one key, encrypted, and use it everywhere.
 - **Services you sign in to**, such as Tailscale. The profile installs and sets it up, and you sign in once on each computer. Tailscale has keys that could do this for you, but they [expire after 90 days at most](https://tailscale.com/kb/1085/auth-keys). One from your repository would usually be too old when you need it.
 
@@ -176,7 +170,7 @@ Tailscale is off until the owner turns it on. After that:
 - **Tailscale keeps its logs on this computer.** Elsewhere it sends them to its makers. Doma turns that off, and only a line of Nix code of your own turns it on again (`services.tailscale.disableUpstreamLogging`). A company can demand these logs for its network. Tailscale doesn't connect to such a network then.
 - **Names come from the network.** Other people choose the names of their devices and files, so Doma shows them without characters that could hide something, and never takes a path from them.
 
-The sign-in stays with Tailscale in `/var/lib/tailscale`, which only root can read. It isn't in the profile, and in no share.
+The sign-in stays with Tailscale in `/var/lib/tailscale`, which only root can read. It isn't in the profile.
 
 ## Printing
 
@@ -248,8 +242,8 @@ Letting an agent control the live desktop is deferred.
 
 ## What Doma can't protect you from
 
-- **Someone you shouldn't have trusted.** A desktop you try can read every file you included without encryption, and send it anywhere. After **Use on This Machine**, it has your rights.
-- **Your own choices.** Include your SSH keys without encryption, and they are in everything you share. Every desktop you try can read them, too.
+- **A fork you shouldn't have trusted.** Whoever makes the Doma build you choose decides what runs on your computer.
+- **Your own choices.** Include your SSH keys without encryption, and whoever gets into your repository has them.
 - **Bad packages upstream.** Pinned versions make a build repeatable. They don't make it trustworthy.
 
 ## Reporting a problem

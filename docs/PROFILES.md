@@ -54,9 +54,9 @@ flake.lock                      exact versions of every input, including the Dom
 *.toml                          optional parts, imported by doma.toml
 assets/                         the wallpaper and other files the profile needs
 home/                           files you included from your home folder
-secrets/                        encrypted files and passwords. Never shared
+secrets/                        encrypted files and passwords
 hosts/thinkpad/doma.toml        what is different on the computer named thinkpad
-hosts/thinkpad/hardware.toml    its disks, displays and drivers. Never shared
+hosts/thinkpad/hardware.toml    its disks, displays and drivers
 hosts/thinkpad/...              its own assets/, home/ and secrets/, if it has any
 ```
 
@@ -92,11 +92,11 @@ Here, Blender is only on the desktop, because the laptop is too slow for it. The
 
 Each computer builds its own system, so a change for the laptop rebuilds nothing on the desktop. ([Proposed](DECISIONS.md#filled-in-by-these-docs): the folders and these rules)
 
-**Sharing a profile is a choice.** You can also give each computer a profile and a repository of its own. That keeps them apart: neither can change the other's setup or read its secrets. A profile with a single computer has everything in `doma.toml`, and Doma never asks where a setting belongs.
+**One profile for all of them is a choice.** You can also give each computer a profile and a repository of its own. That keeps them apart: neither can change the other's setup or read its secrets. A profile with a single computer has everything in `doma.toml`, and Doma never asks where a setting belongs.
 
 ## What comes from where
 
-On a new computer, the profile brings back your setup. Other things have other sources, unless you [take everything along](SHARING.md#moving-to-a-new-computer).
+On a new computer, or on the same one after a new installation, [the profile brings back your setup](INSTALLER.md#getting-everything-back). Other things have other sources.
 
 | What you need | Where it comes from |
 | --- | --- |
@@ -109,15 +109,14 @@ On a new computer, the profile brings back your setup. Other things have other s
 
 ## Three questions about every setting
 
-Each setting declares three things. The rest of Doma relies on them: exports read the scope, the profile service reads the storage and activation.
+Each setting declares three things. The rest of Doma relies on them: History reads the scope, the profile service reads the storage and activation.
 
 | Question | Declared as | Values |
 | --- | --- | --- |
-| Who may receive it? | Scope | `system` goes along when you share. `private` is for all your computers and `host` for one of them, so neither is ever shared |
+| What is it about? | Scope | `system` is about the desktop, `private` about you, and `host` about one computer. Going to an earlier version in History changes the first one only |
 | Where is it written? | Storage | `profile` (a `doma.toml`), `host` (the other files of one computer), encrypted `secret`, or `local` state outside Git |
 | When does it take effect? | Activation | `immediate`, `live`, `rebuild` or `reboot` |
 
-A setting that declares no scope can't be exported.
 
 | Setting | Scope | Storage | Activation |
 | --- | --- | --- | --- |
@@ -225,7 +224,7 @@ A `[[shortcut]]` has `keys` and one thing to do:
 | `run` | Runs a shell command | `run = "notify-send Tea"` |
 | `do` | Does something with the desktop itself | `do = "maximize-window"` |
 
-Doma's own apps are `explorer`, `changes`, `settings`, `software`, `updates`, `history`, `search`, `share`, `about`, `devices`, `events`, `printers`, `services`, `tasks`, `calculator`, `minesweeper`, `solitaire`, `notepad`, `paint`, `terminal` and `viewer`. `about` is System Properties, `viewer` is Picture Viewer, `devices` is Device Manager, `events` is Event Viewer, `printers` is the folder Printers, and `tasks` is Task Manager. With `do`, a shortcut can `lock`, take a `screenshot`, `close-window`, `next-window`, `minimize-window`, `maximize-window` and move the window to the `other-display`. The value `nothing` turns off a shortcut that Doma has [from the start](DESIGN.md#windows).
+Doma's own apps are `explorer`, `changes`, `settings`, `software`, `updates`, `history`, `search`, `about`, `devices`, `events`, `printers`, `services`, `tasks`, `calculator`, `minesweeper`, `solitaire`, `notepad`, `paint`, `terminal` and `viewer`. `about` is System Properties, `viewer` is Picture Viewer, `devices` is Device Manager, `events` is Event Viewer, `printers` is the folder Printers, and `tasks` is Task Manager. With `do`, a shortcut can `lock`, take a `screenshot`, `close-window`, `next-window`, `minimize-window`, `maximize-window` and move the window to the `other-display`. The value `nothing` turns off a shortcut that Doma has [from the start](DESIGN.md#windows).
 
 **Older profiles go on working.** Doma reads some names from before 26 December 2026 and never writes them:
 
@@ -307,7 +306,7 @@ folders-below = true
 random = false
 ```
 
-- **Everything from `photos` on is only for `shows = "photos"`.** It is one picture, or a folder with pictures. Which one it is stays private: it is never shared, and a profile from somebody else can't show your photos.
+- **Everything from `photos` on is only for `shows = "photos"`.** It is one picture, or a folder with pictures.
 - **If no photo can be shown,** because all of them are gone or broken, the displays are plain blue with the time. If nobody can read this setting, it is the street at night. The lock never depends on it.
 - **With `"none"`,** nothing covers the displays before the password is needed, whatever `picture` says. The dialog for the password then stands on plain blue.
 - **A photo changes together with the clock** if you leave it at 60 seconds. A shorter time wakes the computer more often, but only while the displays are on.
@@ -325,7 +324,7 @@ trash = "none"
 ```
 
 - **There is a key for each event:** `question`, `warning`, `wrong` (something went wrong), `notification`, `plugged`, `unplugged`, `battery-low`, `trash` (it was emptied), `locked`, `unlocked`, `start` (you signed in) and `leave` (you sign out, restart or shut down).
-- **Each has `"doma"`, `"none"` or a sound file in the profile.** If you choose a file somewhere else in Sounds and Multimedia, Doma copies it into `assets/`, as with a wallpaper. So your other computers have it, too, and it comes along in a share.
+- **Each has `"doma"`, `"none"` or a sound file in the profile.** If you choose a file somewhere else in Sounds and Multimedia, Doma copies it into `assets/`, as with a wallpaper. So it is in your repository, and a new computer has it, too.
 - **A file is a WAV file of at most 10 seconds.** If it is gone or can't be read, Doma's own sound plays instead.
 - [Design](DESIGN.md#sounds) says when Doma stays silent although something happens.
 
@@ -353,7 +352,7 @@ mode = "power-saver"
 darker = true               # The display is a little darker than you have set it
 ```
 
-These are the values that count if the profile says nothing. **All of them belong to one computer,** because a desktop has no lid. With several computers, each has its own in `hosts/<name>/doma.toml`, `doma profile set` needs `--here` or `--only`, and they are never shared. What a computer doesn't have, such as a lid, a battery or the mode Performance, is ignored there. **As long as there is a single computer,** its settings are in `doma.toml` like everything else. So they are what a second computer begins with, until you change them there.
+These are the values that count if the profile says nothing. **All of them belong to one computer,** because a desktop has no lid. With several computers, each has its own in `hosts/<name>/doma.toml`, and `doma profile set` needs `--here` or `--only`. What a computer doesn't have, such as a lid, a battery or the mode Performance, is ignored there. **As long as there is a single computer,** its settings are in `doma.toml` like everything else. So they are what a second computer begins with, until you change them there.
 
 - **`lid = "nothing"` leaves the computer on in a bag,** where it gets hot. Its display is off then. With another display plugged in, a closed lid only switches the laptop's own one off. If that other display goes while the lid is closed, the lid does what you have chosen, and also if you unplug the computer and have chosen something else for its battery. If a program from outside Doma sets `"nothing"`, [Doma asks you first](SECURITY.md#sensitive-settings).
 - **The two warnings come once each,** and again only after the computer was plugged in. If it sleeps because of its battery and wakes up without being plugged in, it asks once more and sleeps a minute later.
@@ -403,7 +402,7 @@ speed = 0
 middle-button = "scroll"    # Scrolls while it is held. Or "button"
 ```
 
-These are the values that count if the profile says nothing. `mouse.speed`, `[touchpad]` and `[trackpoint]` belong to one computer, as in [Power](#power). The rest is the same on all of them, because the owner has the same hands everywhere. Of all this, only `one-click` is shared with somebody else.
+These are the values that count if the profile says nothing. `mouse.speed`, `[touchpad]` and `[trackpoint]` belong to one computer, as in [Power](#power). The rest is the same on all of them, because the owner has the same hands everywhere.
 
 - **A device that isn't there** is ignored, and one that is plugged in later is set up at once.
 - **`pointer-size` counts for other apps, too.** Some of them follow only when they are started again, see [Design](DESIGN.md#mouse-properties).
@@ -414,7 +413,7 @@ These are the values that count if the profile says nothing. `mouse.speed`, `[to
 
 ## The keyboard, the language and the formats
 
-The layouts, the language and the time zone belong to the person, so they never go along when somebody else gets the setup:
+The layouts, the language and the time zone belong to the person:
 
 ```toml
 [system]
@@ -453,13 +452,13 @@ A profile can hold files from your home folder, too. Every file or folder has tw
 "~/Projects/film/contract.pdf" = { include = false }
 ```
 
-| In the profile | In your repository | On your other computers | When you [share](SHARING.md#5-share) | When you [try](SHARING.md#2-try) a desktop |
-| --- | --- | --- | --- | --- |
-| Not listed | No | No | Stays behind | Can't be read |
-| `include = true` | As it is | Yes | Goes along | Can be read |
-| `include = true, encrypted = true` | Encrypted | Yes | Stays behind | Can't be read |
+| In the profile | In your repository | After a new installation |
+| --- | --- | --- |
+| Not listed | No | Gone, unless your backup has it |
+| `include = true` | As it is | Back |
+| `include = true, encrypted = true` | Encrypted | Back, once your recovery key has opened it |
 
-Nothing in your home folder is included until you say so. If others shouldn't see an included file, such as personal notes, encrypt it. Passwords you enter in Control Panel, such as those for Wi-Fi, are always encrypted.
+Nothing in your home folder is included until you say so. The repository is private, and still the Git host and everybody with your account there can read an included file. If that is too many, such as for personal notes, encrypt it. Passwords you enter in Control Panel, such as those for Wi-Fi, are always encrypted.
 
 In Explorer, the switches are called **Include in repository** and **Encrypted**. In a terminal:
 
@@ -480,11 +479,11 @@ doma exclude ~/Projects/film/contract.pdf
 **Rules for folders and names**
 
 - **The closest entry wins.** A folder's entry counts for everything in it, hidden files included, and for whatever you put into it later. A file inside can have an entry of its own.
-- **Explorer keeps the entries up to date** when you move or rename something. Other programs, such as `mv`, don't know about them. Before you share or try anything, Doma therefore names every entry whose file is gone.
+- **Explorer keeps the entries up to date** when you move or rename something. Other programs, such as `mv`, don't know about them.
 - **A symbolic link is only a link.** It never brings the file behind it along.
 - **A folder that is a Git repository itself** is stored as plain files, without its history. Git would otherwise store only a reference, and the folder would arrive empty.
-- **Entries don't travel in time.** Going to an older version in [History](DESIGN.md#history) never changes one. A Doma that can't read them shares no files.
-- **Names can give something away too.** A share lists only the files that go along. It names folders to keep only if every Doma starts with them, if they are hidden ones where apps store their data, or if they are included without encryption.
+- **Entries don't travel in time.** Going to an older version in [History](DESIGN.md#history) never changes one.
+- **What only sharing needed is passed over.** Versions 0.1 and 0.2 could also have a public repository, as `public` in `[git]`. Doma reads a profile with it, says nothing about it and leaves it as it is.
 
 ([Proposed](DECISIONS.md#filled-in-by-these-docs): these rules, the commands and where the files are)
 
@@ -511,9 +510,9 @@ A snapshot is a frozen copy of everything that decides the result. Its ID covers
 - the Doma source
 - the [locked Nix inputs](https://nix.dev/manual/nix/stable/command-ref/new-cli/nix3-flake.html)
 
-Branches are pinned to a commit and downloaded files to a hash of their content. If any part changes, the ID changes. What you activate is the desktop you previewed, with your own account, language, keyboard, time zone and lists of files in it. Doma compares the rest and refuses anything else.
+Branches are pinned to a commit and downloaded files to a hash of their content. If any part changes, the ID changes. What you activate is what you reviewed. Doma compares the two and refuses anything else.
 
-Included files aren't part of a snapshot. They travel next to it, because they don't change the system. So a profile you open has a name with two parts: the ID, and a hash that stands for where it came from and which files came along. **Try**, **Save Profile As…** and **Use on This Machine** take exactly the files you looked at, or tell you what has changed since. A snapshot is always for one computer: what all have in common and what is different on this one, already put together. The hardware settings stay outside. A system generation is a snapshot plus the hardware settings of the computer it runs on, and you approve both together.
+Included files aren't part of a snapshot, because they don't change the system. They come with the repository. A snapshot is always for one computer: what all have in common and what is different on this one, already put together. The hardware settings stay outside. A system generation is a snapshot plus the hardware settings of the computer it runs on, and you approve both together.
 
 ## How Doma edits a profile
 

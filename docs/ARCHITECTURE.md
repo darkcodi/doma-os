@@ -18,7 +18,7 @@ flowchart TB
     repo[("Profile repository")]
     helper["Activation helper"]
     system["System generations"]
-    vm["Preview VM"]
+
 
     apps --> service
     tray --> service
@@ -27,7 +27,6 @@ flowchart TB
     service -->|"settings that need no build"| comp
     service -->|"approved snapshot"| helper
     helper --> system
-    service -->|"Try"| vm
 ```
 
 | Piece | Runs as | Job |
@@ -45,7 +44,6 @@ flowchart TB
 | Folder helper | Root | Moves and mounts kept folders. Checks every path, because the list comes from a file you can edit |
 | Radio keeper | Root | Remembers which radios are off, whoever has turned them off, and turns them off again at the next start |
 | Login service | Root | Checks a sign-in from the greeter and starts your session |
-| Preview VM | You | Boots a desktop you [try](#trying-another-desktop), next to your own |
 
 Four pieces run as root. Each has one job and no interface of its own.
 
@@ -173,7 +171,7 @@ What keeps the computer awake:
 
 A program that ends holds nothing up any more. And **once the session is covered, nothing can put off the password:** a video that begins behind the picture only keeps the computer from sleeping. A command in Terminal can't keep the session open either, because `systemd-inhibit` only counts for sleep.
 
-On a virtual screen the clock stands still, so an agent isn't locked out while it thinks. `doma screen leave-alone NAME 5` lets minutes pass. In a preview, at the sign-in and in a window of another desktop, nothing happens by itself.
+On a virtual screen the clock stands still, so an agent isn't locked out while it thinks. `doma screen leave-alone NAME 5` lets minutes pass. At the sign-in and in a window of another desktop, nothing happens by itself.
 
 ### The lid, the battery and the speed
 
@@ -299,7 +297,7 @@ Compiling Doma takes a laptop a long time. A repository can therefore offer its 
 - **The source says what they have to be.** `nix/programs.json` has the hash of each program. After a download and before anything of it runs, Doma compares it with the file in the source that you chose. It refuses another program and deletes it, see [Security](SECURITY.md#finished-programs). Programs that were compiled on your computer aren't compared, because not every program is the same each time.
 - **It says how large they are.** `nix/programs.json` also has the size of each download. So a check knows how much a newer Doma is before anything of it is downloaded.
 - **Doma Update never compiles Doma by itself.** If the file doesn't name the programs of a newer version, or if neither entry has them, the update stops there, and Doma Update and System Properties say so. Another click compiles Doma, and the windows say that first.
-- **A source without the file** works as before: what nobody has is compiled, and nothing is compared. That is so for versions before 26 December 2026, and for a fork that deletes the file. The source in a [folder](SHARING.md#where-doma-comes-from) is compiled without a question.
+- **A source without the file** works as before: what nobody has is compiled, and nothing is compared. That is so for versions before 26 December 2026, and for a fork that deletes the file. The source in a [folder](INSTALLER.md#where-doma-comes-from) is compiled without a question.
 - **Each program is one download.** It is built from its own source and that of the crates it uses. So a change in Explorer compiles Explorer, and a computer downloads only that. A change in the toolkit reaches every program with a window.
 - **They fit every profile.** An update of nixpkgs changes your apps and the system. Doma's programs keep the libraries they were made with, which are those in the `flake.lock` of Doma's source. So nothing has to be packed again, and [fixes for those libraries](SECURITY.md#finished-programs) come with a new Doma. The price is space on the disk: up to about 900 MB, once an update has changed every library.
 - **A fork's programs are only used for a system you chose to run,** see [Security](SECURITY.md#finished-programs).
@@ -381,22 +379,6 @@ If you turn it on for a computer, it takes these steps without a click and activ
 
 A push that finds newer versions in the repository offers to get them first.
 
-## Trying another desktop
-
-**Try** boots the other desktop in a virtual machine, because two systems can't run side by side without one. The VM keeps your own system as it is. It isn't a cage: [trying is trusting](SECURITY.md#rules).
-
-| The preview gets | How ([proposed](DECISIONS.md#filled-in-by-these-docs)) |
-| --- | --- |
-| The machine | QEMU. It takes a lot of space, so it comes over the network with your first preview. Your own system says which one, never the setup you try, because QEMU is what stands between the two |
-| Packages | The ones it needs, read-only, from your own Nix store. What is missing gets downloaded or built first, and **Use on This Machine** finds it all in place. The [NixOS module](https://github.com/NixOS/nixpkgs/blob/master/nixos/modules/virtualisation/qemu-vm.nix) for such VMs shares the whole store. That is too much, because it can hold sources of private projects |
-| Graphics | Your graphics card, through [virtio-gpu](https://www.qemu.org/docs/master/system/devices/virtio/virtio-gpu.html). Drawn in software where there is none |
-| Network and clipboard | Yours |
-| Sound, microphone, camera, USB devices | Yours. A USB device works in one desktop at a time, so you choose which |
-| A home folder | The author's setup, and the files they sent along |
-| Your files | A copy of those you [included without encryption](PROFILES.md#files-in-your-repository), in a folder of its own. Btrfs [shares the data](https://btrfs.readthedocs.io/en/latest/Reflink.html) with the originals, so the copy takes hardly any space |
-
-No other file is ever part of that copy, so nothing inside the VM can ask for it. When you close the preview, the VM and the copy are gone. Before that, Doma lists files you made or changed and offers to save them to your own home folder. It never replaces a file of yours. The incoming one gets a name of its own.
-
 ## Replacing the desktop in place
 
 An update to Doma's desktop doesn't end your session. The compositor is replaced while it runs, and your windows stay open. Three things make it possible:
@@ -476,16 +458,14 @@ A rule can also go away: you take the tick from **Keep after restart**, or remov
 
 ## One resolver, one snapshot
 
-Everything that needs a profile gets it the same way. A resolver turns the source into a [snapshot](PROFILES.md#snapshots) for one computer, and the snapshot is what gets previewed, tested, activated or written to an image.
+Everything that needs a profile gets it the same way. A resolver turns the source into a [snapshot](PROFILES.md#snapshots) for one computer, and the snapshot is what gets tested, activated or installed.
 
 ```mermaid
 flowchart LR
     file["File or folder"] --> resolver
-    bundle["Bundle"] --> resolver
-    link["Repository or link"] --> resolver
+    link["Repository"] --> resolver
     edits["Local edits"] --> resolver
     resolver["Resolver"] --> snapshot["Snapshot with an ID"]
-    snapshot --> preview["Preview"]
     snapshot --> tests["Tests"]
     snapshot --> activation["Activation"]
     snapshot --> image["Bootable image"]
@@ -519,7 +499,6 @@ The NixOS and Home Manager modules come with the Doma build and never from a pro
 | Activation fails partway | The helper returns to the previous generation and says so |
 | A new generation doesn't boot, or never reaches the greeter | An earlier one is in the boot menu, and starts by itself after repeated failures. systemd-boot [counts them](https://systemd.io/AUTOMATIC_BOOT_ASSESSMENT/), in NixOS since 26.11. It calls a boot good before any desktop is up, so Doma adds a check that the greeter has started |
 | A new compositor doesn't start | The previous one is started again, with the same windows |
-| A preview crashes | Files you made or changed in it are kept until you have seen the list |
 | A display layout is unusable | The previous layout returns without any input |
 | Power is lost while a folder is being kept | Every file is complete, in the kept folder or in the previous root |
 | The profile was edited by hand | Doma picks up the edit and never overwrites it |

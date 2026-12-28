@@ -37,7 +37,7 @@ Profiles from before go on working. Old names in shortcuts, such as `open = "fil
 - **Telling an official release from a fork.** The programs of 0.1.0 asked GitHub about it and called it official. They didn't fall for a profile with the same number and another commit.
 - **Choosing where Doma comes from** in System Properties: official releases, the main branch, a fork or a folder. On 26 December the ThinkPad went from 0.1.0 to the main branch that way, with finished programs from GitHub.
 - **History,** there and back while the desktop runs. A version that doesn't start gives way to the one before.
-- **Opening, trying, saving, using and sharing a profile,** as a file, folder, bundle, Git repository or link. **Try** boots a real second system.
+- **Getting everything back** from your private repository, in the installer or at the first sign-in: apps, settings, files, and secrets with the recovery key. It isn't in a release yet.
 - **Two computers with one profile,** encrypted files, letting in a third computer, and the recovery key.
 - **Installing** from an offline and from a lightweight image, with an encrypted disk, and a complete move to a new computer.
 - **Terminal,** Doma's own. It shows `vim`, `less`, `htop`, `git`, `tmux` and `cargo` as another terminal does, and stays open with a half-written line while the desktop is replaced. SSH was only tried within one computer, and an input method and a real laptop not at all.
@@ -63,7 +63,7 @@ Two more tests failed now and then during the night, and nobody has found out wh
 | 2. Kept and temporary | Passes | | `vm-kept` |
 | 3. Rebuild from Git | Passes | With a terminal in place of Blender | `vm-story` |
 | 4. One shared window | Passes | With a small app for calls, made for the test. It also ends when the window closes or the screen locks. Firefox passed it on 25 December, and nothing repeats that any more, because it takes a page with JavaScript | `vm-third-party` |
-| 5. One profile, three sources | Passes | The link led to a local server | |
+| 5. One profile, two sources | Passes | The tests of `crates/snapshot` | |
 | 6. Someone else's failure | Passes | | |
 | 7. A branch that moved | Passes | On a virtual screen, where a stand-in switches the system | |
 | 8. Install offline | Passes | | `vm-install` |
@@ -76,8 +76,7 @@ Two more tests failed now and then during the night, and nobody has found out wh
 | 15. Back past a kept folder | Passes | | `vm-bad-update` |
 | 16. Power cut | Passes | | `vm-power-cut`, `vm-root-reset` |
 | 17. A display you can't see | In part | A layout that nobody confirmed went back. A layout that leaves no display visible wasn't tried | `vm-replace` |
-| 18. Nothing personal in a share | In part | Passes for a repository, folder, bundle and single file. Nobody searched an image for all of the planted files | |
-| 19. Hostile profile | Passes | On a virtual screen | `doma test --case about` |
+| 19. Hostile repository | Passes | In the tests of the profile service. Nobody has looked at it on a screen since sharing went | |
 | 20. Secrets on a new computer | In part | With the key, secrets open. Without it, Doma works and they stay locked. Nobody looked at how it asks for a sign-in | |
 | 21. Locked stays locked | Passes | | `vm-replace` |
 | 22. There and back | Passes | | `vm-going-back` |
@@ -85,8 +84,7 @@ Two more tests failed now and then during the night, and nobody has found out wh
 | 24. Nothing at rest | Passes | No frame and no wakeup in a minute with four windows, at 1440 × 900 and 5120 × 2160. The clock's change of minute wasn't seen | `doma test --case session.at-rest` |
 | 25. Smooth while building | In part | Software, beside a build with Cargo and not an app that Nix installs. The compositor stayed within the budget in every frame: at most 3.9 ms of 4.1. In the slowest 1% of the frames, it and the app together took about 4.6 ms | |
 | 26. No creep | In part | A thousand rounds for each of ten windows. Memory, threads and files of the apps ended where they began. The compositor grew by about 4 MiB in 5,000 rounds, probably from fragmented memory. Welcome, the greeter, the lock screen and the prompt weren't part of it | |
-| 27. A preview sees only what you included | Passes | No recovery key was set up, so an encrypted file was only a rule | |
-| 28. Everything comes along | In part | Files, SSH key and Wi-Fi password arrived. The signed-in app was a plain file, and no radio used the password | |
+| 28. Everything comes back | In part | `crates/installer/tests/moving.rs` does it on files instead of disks. Nobody has repeated it on a whole system | |
 | 29. One profile, two computers | Passes | | `vm-two-computers` |
 | 30. Files that follow you | Passes | | `vm-two-computers` |
 
@@ -100,9 +98,9 @@ Two more tests failed now and then during the night, and nobody has found out wh
 | M3: Two agents | Works. Test 1 needs a person at a real desktop |
 | M4: First boot | Done, in a VM |
 | M5: Clicks become a commit | Works in a VM. Tests 13, 25 and 26 are open in part |
-| M6: A desktop from a link | Works. Test 18 is done for everything but images |
+| M6: Sharing | Built, and taken out again on 28 December 2026 |
 | M7: Real hardware | Only what a VM can show, and one installation on the ThinkPad, where closing the lid puts it to sleep, opening it leads to the lock screen, and Wi-Fi works before and after. No dock, Bluetooth or battery was tried. Docking works on a virtual screen (`session.docking`) and with the made-up lid of a small virtual machine |
-| M8: New laptop, same desktop | Works in a VM. Tests 18, 20 and 28 are open in part |
+| M8: New laptop, same desktop | Works in a VM. Tests 20 and 28 are open in part |
 | M9: One click to Doma | The first release is out, and the switch from another Linux works, with a script (`vm-from-linux`). The app for it is [written](INSTALLER.md#try-doma-the-app), and nobody has started Doma with it on a real computer. The demo isn't started |
 | M10: Loose ends | Not started. It gathers what is missing below |
 | M11: Apps without a build | Not started. How long Nix needs today [was measured](FAST_CHANGES.md#what-is-slow) |
@@ -119,7 +117,6 @@ The first measurements, with a release build on a virtual screen of 5120 × 2160
 - **Final images.** The offline one, with Firefox and full compression, has 1.9 GB and is in the release. Nobody has installed it on a real computer yet.
 - **Other people's apps come at their versions.** Doma can't check whether that version of nixpkgs comes from NixOS, and the review says so.
 - **[An entry in the boot menu for each commit](FAST_CHANGES.md#a-commit-is-an-entry-in-the-boot-menu).** Today there is one for each system. A commit that only changes the wallpaper has none, and starting an earlier entry leaves the settings as they are.
-- **Previews:** the clipboard, sound, USB and graphics card weren't tried, and no app can be installed in one.
 - **Showing an agent one of your live windows.** An agent in its sandbox can't ask for one, so the time limit that [Security](SECURITY.md#showing-an-agent-one-live-window) promises isn't there either.
 - **Reading the controls of third-party apps,** and screen readers for Doma's own.
 - **[Power](PROFILES.md#power): the lid, the battery, charging and the power mode** were only tried with made-up services and a made-up display. No laptop has run its battery empty with it, stopped charging at 80%, lost a limit that another system had set, or slept with a closed lid after its other display went. That UPower gives a warning 20 seconds before it turns the computer off, and that it takes away such a limit, was read in its source and not tried. How much *Power saver* saves wasn't measured. If the key with the moon is set to ask, it does nothing while the screen is locked, because nobody could answer.

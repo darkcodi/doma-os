@@ -21,8 +21,7 @@ New questions go here, with a recommendation and the milestone that needs an ans
 | **The owner has the last word.** Doma starts with safe settings, and then does what its owner decides | [Vision](VISION.md#what-we-hold-to) |
 | **Doma never advertises or suggests an app.** Search finds only what is installed, Software recommends nothing, and a file that nothing opens gets a plain answer without the name of an app. The owner decided it on 27 December 2026 | [Search](DESIGN.md#search) |
 | Doma OS is one system with a desktop environment of its own, on NixOS. Other desktops, apps tied to them and other distributions aren't supported or tested, and Doma can't be added to an existing NixOS installation | [Vision](VISION.md#what-doma-leaves-out) |
-| Sharing is about a setup that works, not about looks. A shared profile is always the whole portable setup | [Sharing](SHARING.md) |
-| Opening a desktop from a link comes before daily use on real hardware | [Roadmap](ROADMAP.md#why-this-order) |
+| **Doma is for one person, with everything about their computer in one private repository,** to go back, to restore and to keep. It has no way to share a setup, to open somebody else's or to try one. The owner took all of that out on 28 December 2026: Doma is for personal use, so that you can push everything and restore it, as backup and versions, and not for sharing | [Vision](VISION.md), [Installer](INSTALLER.md#getting-everything-back) |
 | Doma has to be fast and light: next to no CPU at rest, every frame on time and little memory. Budgets are tested like everything else | [Performance](PERFORMANCE.md) |
 | One person per computer, for now | [Vision](VISION.md#who-it-is-for) |
 | **Only Rust, only compiled programs.** No JavaScript, TypeScript or Python in the repository, also not in tests, tools and mock-ups. The owner decided it on 26 December 2026 | [Rules](../AGENTS.md#rules-of-the-owner) |
@@ -166,21 +165,19 @@ New questions go here, with a recommendation and the milestone that needs an ans
 | **The picture beside your name can be a photo, and Doma takes the middle of it.** The owner chose it on 27 December 2026 out of two proposals. The other one had a second window, where a square is moved over the photo. The photo is a file in the profile and no setting, so that an older Doma still opens the profile | [Design](DESIGN.md#users-and-passwords), [Profiles](PROFILES.md#a-photo-of-your-own) |
 | Software offers every package in nixpkgs, by its name there, with well-known apps first | [Design](DESIGN.md#software) |
 
-### Sharing and trust
+### The repository and trust
 
 | Decision | More |
 | --- | --- |
-| **Trying is trusting.** Whoever chooses **Try** trusts the author. People are responsible for whom they trust, so there is no separate trust step, and any Doma build may run on any computer | [Security](SECURITY.md#rules) |
-| A desktop you try can reach everything, except files that aren't in the repository or are encrypted there | [Security](SECURITY.md#what-each-step-can-reach) |
-| Two switches decide about a file: `include` puts it into the repository, and `encrypted` makes it readable for the owner's own computers only. Nothing is included until the owner says so, and encrypted files stay behind in a share | [Profiles](PROFILES.md#files-in-your-repository) |
+| Any Doma build may run on any computer, a fork included. People are responsible for whom they trust, so there is no separate trust step | [Security](SECURITY.md#rules) |
+| Two switches decide about a file: `include` puts it into the repository, and `encrypted` makes it readable for the owner's own computers only. Nothing is included until the owner says so | [Profiles](PROFILES.md#files-in-your-repository) |
 | A new computer can read the secrets once another one allows it, or with the recovery key | [Security](SECURITY.md#secrets) |
 | Doma doesn't sync files in the background, for now | [Vision](VISION.md#what-doma-leaves-out) |
-| Doma warns about files over 10 MB on their way to a Git host, and blocks nothing. Every host has its own limits | [Sharing](SHARING.md#5-share) |
-| Everything can move to another computer, files and keys included | [Sharing](SHARING.md#moving-to-a-new-computer) |
-| Your profile repository is private. Shared versions go to a second, public repository | [Below](#where-published-profiles-live) |
-| Links are pinned. Following someone else's updates is opt-in | [Sharing](SHARING.md#links) |
-| Doma comes from one of five sources: official releases, the official main branch, the releases of a fork, a fork's main branch, or a folder | [Sharing](SHARING.md#where-doma-comes-from) |
-| One resolver makes the snapshot that is previewed, tested, activated and installed | [Architecture](ARCHITECTURE.md#one-resolver-one-snapshot) |
+| Doma warns about files over 10 MB on their way to a Git host, and blocks nothing. Every host has its own limits | [Profiles](PROFILES.md#files-in-your-repository) |
+| Everything comes back from the repository: apps, settings, the included files, and secrets with the recovery key | [Installer](INSTALLER.md#getting-everything-back) |
+| There is one repository, and it has to be private, because everything is in it. Doma says so, and warns if strangers can read it | [Below](#one-private-repository) |
+| Doma comes from one of five sources: official releases, the official main branch, the releases of a fork, a fork's main branch, or a folder | [Installer](INSTALLER.md#where-doma-comes-from) |
+| One resolver makes the snapshot that is tested, activated and installed | [Architecture](ARCHITECTURE.md#one-resolver-one-snapshot) |
 | Secrets are encrypted with age and agenix, with a recovery key stored away from the devices | [Security](SECURITY.md#secrets) |
 | Doma signs in to your Git host with an SSH key it creates on each computer. Control Panel can change the key | [Design](DESIGN.md#control-panel) |
 | Agents have no access to the live desktop by default. You can show one a single window. Letting them control the desktop is deferred | [Security](SECURITY.md#showing-an-agent-one-live-window) |
@@ -201,11 +198,10 @@ New questions go here, with a recommendation and the milestone that needs an ans
 | The lightweight image keeps its download in the free space of the USB drive | [Installer](INSTALLER.md#building-the-images) |
 | An offline image also starts from memory, out of another Linux and without a USB drive | [Installer](INSTALLER.md#without-a-usb-drive) |
 | The demo in the browser is a picture of the desktop that clicks, and says that it is one. Its **Install Doma** leads to the app, and what you set up there comes along | [Roadmap](ROADMAP.md#m9-one-click-to-doma) |
-| Doma's own image has Doma, Firefox and the drivers. Printing and QEMU come over the network when they are wanted, and Doma's programs stay separate ones | [Installer](INSTALLER.md#building-the-images) |
+| Doma's own image has Doma, Firefox and the drivers. Printing comes over the network when it is wanted, and Doma's programs stay separate ones | [Installer](INSTALLER.md#building-the-images) |
 | Whoever has another Linux gets Doma with a small app that they download and open: no USB drive, no terminal. First as `.deb` and as one file for all others (AppImage), because a double-click on an `.rpm` fails in Fedora 45, and later maybe for Windows | [Installer](INSTALLER.md#try-doma-the-app) |
 | Try Doma is a wizard, as in Windows 2000, and not one page with one button. The owner chose that on 27 December 2026 | [Design](DESIGN.md#try-doma) |
 | Try Doma knows one image by its checksum. There is no key that somebody could lose or steal, and each release has an app of its own. This and the two kinds of files were recommended and built in the night to 28 December 2026. The owner hasn't said anything about them yet | [Installer](INSTALLER.md#try-doma-the-app) |
-| A shared image may contain unfree software, after a warning that passing it on means redistributing it | [Installer](INSTALLER.md#making-an-image) |
 | Any Linux with Nix can be used to develop Doma. It is a workbench, not a supported platform | [Development](DEVELOPMENT.md#what-you-need) |
 | The first thing built is a window with folders on a virtual screen, together with its tests | [Roadmap](ROADMAP.md#m1-one-window) |
 | No CI on GitHub. `nix run .#check` on your own computer checks everything | [Roadmap](ROADMAP.md#the-milestones) |
@@ -257,17 +253,17 @@ The previous roots stay for a while, 7 days unless you change it, so a folder yo
 
 ### No code in a profile
 
-NixOS configurations are usually flakes, and a flake is a program. If a shared profile brought its own `flake.nix`, opening it would mean running its author's code.
+NixOS configurations are usually flakes, and a flake is a program. If a profile brought its own `flake.nix`, reading it would mean running the code of whoever wrote to the repository last.
 
 So a profile holds TOML, assets and a `flake.lock`. Doma generates the small flake that reads them, with Doma itself as one of its inputs. Nix can build a flake with a [lock file from elsewhere](https://nix.dev/manual/nix/stable/command-ref/new-cli/nix3-build.html) (`--reference-lock-file`), so the profile still pins every version, including Doma's.
 
 **The catch:** a profile can't add a NixOS module. Whoever needs one runs their own Doma build.
 
-### Where published profiles live
+### One private repository
 
-Your profile repository is private and gets every commit. It also holds all your computers, your encrypted secrets and the whole history, so nobody else should see it.
+Your profile repository gets every commit. It holds your setup, your included files, your encrypted secrets and the whole history, so nobody else should see it. Any Git host will do, and Doma doesn't have to run a service.
 
-When you share through Git, Doma puts your setup and the files you included without encryption into a second, public repository, with one commit per shared version. **Copy Link** points to that commit. Any Git host will do, and Doma doesn't have to run a service.
+Versions 0.1 and 0.2 could also have a second, public repository for what somebody wanted to share. A profile that still names one loads as before, and Doma passes over the line.
 
 ### The first computers
 
@@ -292,7 +288,7 @@ These details needed a first value before anyone could write code. Nobody has re
 | --- | --- |
 | Who Doma is for, what it holds to and what it leaves out | [Vision](VISION.md#who-it-is-for) |
 | The warning when strangers can read your private repository | [Design](DESIGN.md#control-panel) |
-| The words on screen, taking the tick from **Keep after restart**, what an app can see during **Try**, and how a visit in **History** works | [Design](DESIGN.md#words-on-screen) |
+| The words on screen, taking the tick from **Keep after restart**, and how a visit in **History** works | [Design](DESIGN.md#words-on-screen) |
 | **Cleared away**, where Explorer lists temporary files from earlier starts | [Design](DESIGN.md#explorer) |
 | The keys for windows, and what a click on each sign in the tray opens | [Design](DESIGN.md#windows) |
 | That the journal keeps three months and 1 GB at most, and that what is left of crashes takes another 1 GB at most. Each could take 4 GB otherwise | [Design](DESIGN.md#event-viewer) |
@@ -300,7 +296,7 @@ These details needed a first value before anyone could write code. Nobody has re
 | The key names in `doma.toml`, and the place and files of a profile repository | [Profiles](PROFILES.md#an-example) |
 | The values for scope, storage and activation, and what a shortcut can do | [Profiles](PROFILES.md#three-questions-about-every-setting), [shortcuts](PROFILES.md#shortcuts) |
 | Which folders can be kept, which ones a new profile keeps, and the rules for folders inside them | [Profiles](PROFILES.md#folders-to-keep) |
-| The rules for included files, where they are stored, and which names a share contains | [Profiles](PROFILES.md#files-in-your-repository) |
+| The rules for included files, and where they are stored | [Profiles](PROFILES.md#files-in-your-repository) |
 | **Earlier versions** in Explorer, and that History leaves files alone | [Design](DESIGN.md#explorer) |
 | The short code for letting in a computer, and that Doma decrypts files itself | [Security](SECURITY.md#secrets) |
 | Signing in once per computer to services such as Tailscale | [Security](SECURITY.md#secrets) |
@@ -310,7 +306,6 @@ These details needed a first value before anyone could write code. Nobody has re
 | A folder for every computer in the profile, and the rules for putting files together | [Profiles](PROFILES.md#several-computers) |
 | That all computers are ticked at first when you install an app, and **Only on this computer** in Control Panel | [Design](DESIGN.md#software) |
 | When Doma looks for changes from other computers, the steps for getting them, and doing so without a click | [Architecture](ARCHITECTURE.md#getting-changes-from-your-other-computers) |
-| That you share the setup of one computer, without the names of any | [Sharing](SHARING.md#5-share) |
 | Encrypting secrets again when a computer leaves the profile | [Security](SECURITY.md#secrets) |
 | That the folders in the Start menu are in the profile, with one entry for each app that isn't where Doma puts it | [Profiles](PROFILES.md#the-start-menu) |
 | The key `[open-with]`, one line for each MIME type, and a list of its own for other programs | [Profiles](PROFILES.md#which-app-opens-a-file) |
@@ -318,7 +313,6 @@ These details needed a first value before anyone could write code. Nobody has re
 | Which programs run as root, which NixOS services Doma builds on, how the pieces talk to each other, and Home Manager as a NixOS module | [Architecture](ARCHITECTURE.md#the-pieces) |
 | What the toolkit has to get right from the start | [Architecture](ARCHITECTURE.md#the-toolkit) |
 | What Doma provides for third-party apps, and that other panels and launchers can't plug in | [Architecture](ARCHITECTURE.md#third-party-apps) |
-| How a preview is built, that it gets a copy of your files, and that a file of yours is never replaced | [Architecture](ARCHITECTURE.md#trying-another-desktop) |
 | How History moves the profile and the system, and what stays as it is | [Architecture](ARCHITECTURE.md#going-back-and-forth) |
 | The app proxy, and the rules for replacing the desktop in place | [Architecture](ARCHITECTURE.md#replacing-the-desktop-in-place) |
 | How a folder moves into persistent storage without losing a file, and what happens when a rule goes away | [Architecture](ARCHITECTURE.md#what-survives-a-restart) |
@@ -326,11 +320,8 @@ These details needed a first value before anyone could write code. Nobody has re
 | What must hold when something fails | [Architecture](ARCHITECTURE.md#when-something-fails) |
 | The layout of the code | [Architecture](ARCHITECTURE.md#where-the-code-goes) |
 | That installing, updating and `sudo` need no password either | [Security](SECURITY.md#no-passwords-after-sign-in) |
-| Which settings a review lists first, and decoding other people's images separately | [Security](SECURITY.md#sensitive-settings) |
-| Warning about files that usually hold keys, and about a wallpaper from your own pictures | [Sharing](SHARING.md#5-share) |
-| Adding other files to a single bundle or image, and encrypting them. That a whole home folder goes along as it is when it is written | [Sharing](SHARING.md#5-share) |
-| That a profile is checked against the schema of the build it was made with | [Sharing](SHARING.md#1-open) |
-| What **Use on This Machine** does to your own repository and kept folders | [Sharing](SHARING.md#4-use-on-this-machine) |
+| Which settings a review lists first | [Security](SECURITY.md#sensitive-settings) |
+| That a profile is checked against the schema of the build it was made with | [Installer](INSTALLER.md#getting-everything-back) |
 | The `doma` commands and their options | [Development](DEVELOPMENT.md#the-commands) |
 | How third-party apps are tested, and how cases and fixtures are stored | [Testing](TESTING.md#what-gets-tested) |
 | The numbers in the performance budgets | [Performance](PERFORMANCE.md#budgets) |

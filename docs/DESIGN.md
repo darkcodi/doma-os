@@ -156,7 +156,7 @@ The list of shortcuts in Control Panel has only keys without a picture. Any of t
 
 - **Something else** can be chosen in [Power Options](#power-options): sleep, lock, shut down or nothing.
 - **At the sign-in and on the lock screen** there is a small question as well, with **Shut down**, **Restart** and **Cancel**. The lock screen doesn't say which files would be gone, or what is in the way if the computer has to stay on.
-- **Where nobody can ask,** the press turns the computer off in an orderly way: while the passphrase of the disk is asked for, on a text console, and if the taskbar is missing. A preview turns itself off, too, because its window presses the button when it closes.
+- **Where nobody can ask,** the press turns the computer off in an orderly way: while the passphrase of the disk is asked for, on a text console, and if the taskbar is missing.
 - **A press that wakes the computer** does nothing else.
 - **Holding the button** for some seconds cuts the power. The computer itself does that, and no program can save anything.
 
@@ -248,8 +248,8 @@ A folder that is already kept with its parent doesn't get a second rule. Its tic
 
 **In your repository.** Nothing in your home folder is in your repository until you put it there. Right-click a file or folder for two more ticks:
 
-- **Include in repository** adds it. Your other computers get it, and it goes along when you [share](SHARING.md#5-share). A desktop you [try](SHARING.md#2-try) can read it, too.
-- **Encrypted** makes sure that only your own computers can read it. It then stays behind when you share. In the details, its name is green.
+- **Include in repository** adds it to your private repository. It comes back from there after a new installation, and your other computers get it.
+- **Encrypted** makes sure that only your own computers can read it. The Git host can't. In the details, its name is green.
 
 If a file looks like it holds keys or passwords, Doma suggests encrypting it. If you have several computers, Doma asks which ones should have the file, as it does for an app. In the details, the column **Repository** says **Included** or **Encrypted** next to such files. [Profiles](PROFILES.md#files-in-your-repository) says more, and has the commands for a terminal.
 
@@ -335,7 +335,7 @@ Whoever has used Windows XP knows their way around: categories first, all icons 
 - **Classic View** shows all icons at once, by name. A double-click opens one. **Switch to Classic View** and the way back are at the left, and Control Panel opens the next time as you left it.
 - **Each page has a window of its own,** like the properties of a file: as large as it needs to be, and with tabs if there is much on it. Several can be open at once. The tray and Search open only the page, without Control Panel.
 - **A change takes effect at once.** So there is no **OK** and no **Apply**, only **Close**. `Esc` closes the window too, unless there is something typed that it can take back. At the lower left, the window says how many changes aren't committed, and leads to them.
-- **What is an app of its own** and still belongs here has an icon, too: Software, Doma Update, History, Your changes, Share, System Properties, Device Manager, Event Viewer, Printers and Services.
+- **What is an app of its own** and still belongs here has an icon, too: Software, Doma Update, History, Your changes, System Properties, Device Manager, Event Viewer, Printers and Services.
 - **Search** in the tool bar finds pages and places on them, also by the names that they had in Windows XP. *Add or remove programs* finds Software.
 
 A change counts for all your [computers](PROFILES.md#several-computers), unless you choose **Only on this computer**. The setting then says so, and **Same as the others** takes it back. Displays, what is in Power Options, and speeds and touchpads in Mouse Properties always belong to one computer. With a single computer, none of this appears.
@@ -354,7 +354,7 @@ A change counts for all your [computers](PROFILES.md#several-computers), unless 
 | Shortcuts | Which keys open or do what |
 | Storage | What fills the disk, and what is gone after the next restart although you may miss it: caches aren't in this list. **Keep after restart** and **Don't warn again** are below it. How long earlier versions stay, and how long temporary files of earlier starts stay. Both start at 7 days |
 | Computers | The names of your computers and what is different on each. Whether this one gets changes by itself, which is off at first. Here you also remove a computer you no longer have |
-| Git | The addresses of your private profile repository and of the public one for sharing, and the SSH key that opens them. Doma creates a key, and you can choose another. If strangers can read the private one, Doma warns you before the first push |
+| Git | The address of your repository, and the SSH key that opens it. The page says that the repository has to be private, because everything is in it. Doma creates a key, and you can choose another. If strangers can read the repository, Doma warns you before the first push |
 | Users and Passwords | [Your name, your picture and your password](#users-and-passwords) |
 
 Moving a display applies the new layout at once and starts a countdown. Without a confirmation, the previous layout returns, so a layout you can't see is never a trap.
@@ -456,7 +456,7 @@ A speed is written when the knob is let go, everything else at once. While the w
 
 **A new size of the pointers counts at once** in Doma's own windows, in every app that lets the desktop draw its pointer, and in apps made with GTK, such as Firefox. X11 apps and others that draw their own pointer have it only after they are started again, and the window says so. On a display with a scale, the pointers of X11 apps are smaller than the others, because those apps count in pixels of the display.
 
-**`Ctrl` twice shows where the pointer is.** Three rings close in on it for half a second, white with a dark line on both sides as the pointers are, on top of everything, also of an app that fills the display. It counts if `Ctrl` goes down and up twice within 0.6 seconds and nothing else happens in between: no other key, no click and no scrolling. The app gets its `Ctrl` as always. While the session is locked, on the sign-in screen, and in a window that gets every key, such as a preview, nothing shows.
+**`Ctrl` twice shows where the pointer is.** Three rings close in on it for half a second, white with a dark line on both sides as the pointers are, on top of everything, also of an app that fills the display. It counts if `Ctrl` goes down and up twice within 0.6 seconds and nothing else happens in between: no other key, no click and no scrolling. The app gets its `Ctrl` as always. While the session is locked, on the sign-in screen, and in a window that gets every key, nothing shows.
 
 #### Power Options
 
@@ -511,7 +511,7 @@ Doma stays silent more often than it could play:
 - **On a locked screen, only a low battery and mistakes are heard.** If the screen locks by itself, because nobody is there, it does so without a sound.
 - **Notifications that bring a sound of their own** don't get another one on top. An app that only changes what its notification says, or calls it unimportant, is silent.
 - **Devices that come back after sleeping** aren't new.
-- **A preview, a virtual screen and a session in a window are silent.**
+- **A virtual screen and a session in a window are silent.**
 
 #### The keyboard
 
@@ -602,7 +602,7 @@ Doma Update finds security fixes and new versions of what you have. One look is 
 
 **Stop** is there until the new versions are in your profile. It ends the work and the download at once, and everything is as before the click. What has arrived completely is still there for the next time, and the window says how much that is.
 
-**What is new in Doma** stands below, and can be read during the download. For a release, these are the lines [In short](DEVELOPMENT.md#in-short) of its page. For a branch on GitHub, they are the titles of the newest commits, five at most, and how many more there are. **Read all** opens the page in the repository that your Doma comes from. Which Doma is offered depends on [where yours comes from](SHARING.md#where-doma-comes-from), and the link at the lower right leads to the choice.
+**What is new in Doma** stands below, and can be read during the download. For a release, these are the lines [In short](DEVELOPMENT.md#in-short) of its page. For a branch on GitHub, they are the titles of the newest commits, five at most, and how many more there are. **Read all** opens the page in the repository that your Doma comes from. Which Doma is offered depends on [where yours comes from](INSTALLER.md#where-doma-comes-from), and the link at the lower right leads to the choice.
 
 **Details** folds out the list of everything that is newer. New versions are tested together, so they go in together, and nobody can leave one out. The list names what people wrote about the new versions, so now and then one more line shows up after the click. After more than two weeks without a look, it only says since when there is something newer. If you don't like an update, the version before it is in [History](#history). Computers that share a profile use the same versions, so an update on one reaches the others with their next **Get changes**.
 
@@ -697,8 +697,8 @@ System Properties says what this computer is and what runs on it. It is a sheet 
 | General | The version of Doma, its commit and the NixOS below it. Whose computer this is. Its model, processor, memory and graphics, and since when it has been running. If there is a newer Doma, it says so, and a click leads to **Updates** |
 | Computer name | The name in your profile and the one on the network. **Change…** opens that page of Control Panel |
 | Hardware | What is built in: disks and what is free on them, displays, network, sound, and how much a battery still holds of what it held when it was new. **Device Manager…** shows the rest |
-| Updates | [Where Doma comes from](SHARING.md#where-doma-comes-from), and what is newer |
-| Advanced | The version of your profile that runs, **Open someone's desktop…** and **Share…** |
+| Updates | [Where Doma comes from](INSTALLER.md#where-doma-comes-from), and what is newer |
+| Advanced | The version of your profile that runs |
 
 A line that nobody knows anything for isn't there. All of this is read once, when the window opens.
 
@@ -831,12 +831,6 @@ When the memory runs short, a balloon says which app holds the most of it, with 
 ### Ctrl+Alt+Del
 
 `Ctrl+Alt+Del` opens a small box in front of everything, as in Windows 2000: **Lock**, **Sign out…**, **Shut down…**, **Task Manager** and **Cancel**. `Return` opens Task Manager, `Esc` closes the box. **Sign out…** asks first, because it closes all programs, and **Shut down…** has the question of the Start menu. On a locked screen it does nothing.
-
-### Share
-
-**Share** is a wizard that hands over your setup and the files you included, as a Git repository, a bundle or a bootable image. It asks how, shows everything that goes along, and ends with the link or the file. **Open someone's desktop…** in [System Properties](#system-properties) is the way in the other direction. [Sharing](SHARING.md) and [Installer](INSTALLER.md) describe both in full.
-
-A desktop you try runs in a window with a plum title that says **Preview**, so nobody mistakes it for their own. While that window has the focus, the preview gets every key, `Super` included. The window says how to get out.
 
 ### Calculator
 
@@ -986,7 +980,7 @@ The lock screen is the same dialog. It says that this computer is locked, by who
 - **After sleep the dialog is there straight away,** because somebody has opened the lid.
 - **Several displays** all have the picture, and the one with the keyboard has the dialog. When displays come or go, the dialog moves to one that is there, with what is typed so far.
 
-If the computer has no profile yet, a small window, **Getting started**, offers two choices when you first sign in: **Start fresh**, or **Open a profile** from your repository, a file or a link. At its left it lists the steps, with a tick at those that are done. The [installer](INSTALLER.md) is a wizard, with **Back**, **Next** and **Cancel**.
+If the computer has no profile yet, a small window, **Getting started**, offers two choices when you first sign in: **Start fresh**, or **Get your setup back** [from your private repository](INSTALLER.md#getting-everything-back). At its left it lists the steps, with a tick at those that are done. The [installer](INSTALLER.md) is a wizard, with **Back**, **Next** and **Cancel**.
 
 ### Try Doma
 
@@ -1009,13 +1003,10 @@ The small app for [other Linux systems](INSTALLER.md#without-a-usb-drive) is a w
 | Install or remove an app | What will change, once it is built | It waits in Your changes |
 | Discard a change | Which one, and what it goes back to | It stays in Your changes |
 | Restart | What is new, temporary and will be erased, but [nothing that apps make again](PROFILES.md#what-is-kept-without-an-entry). **Keep after restart** and **Don't warn again** are right there | Nothing restarts |
-| Try someone's desktop | How it differs from yours, and a reminder that trying it means trusting its author | Nothing starts |
 | Go to another version | What would change, and whether it needs a restart | You stay where you are |
 | Get changes from another computer | What would change on this one | Nothing changes |
 | Let a new computer read your secrets | Its name, and a short code to compare on both screens | It can't read them |
-| Use a profile on this machine | A separate review, then a request to confirm it | Nothing changes |
-| Share | Everything that goes along, with a warning about large files and files that usually hold keys | Nothing leaves your computer |
-| Write to a USB drive | The drive's model and capacity, then a separate confirmation to erase it | Nothing is written |
+| Get your setup back | Where it comes from and what is in it, with what could do harm first | Nothing changes |
 | Install Doma | The destination disk and the partition plan | No disk is touched |
 
 ## Words on screen
@@ -1026,8 +1017,8 @@ The small app for [other Linux systems](INSTALLER.md#without-a-usb-drive) is a w
 | Keep after restart | Add a rule to the profile for this folder | Persist, bind mount |
 | Temporary, Erased | Won't survive the next restart | Ephemeral, impermanent |
 | Don't warn again | It may go at every restart, and Doma doesn't ask about it any more | Ignore, dismiss |
-| Include in repository | Put the file into your repository. Your other computers get it, and it goes along when you share | Track, stage |
-| Encrypted, Encrypt contents | Only your own computers can read it, and it stays behind when you share | Vault, sealed |
+| Include in repository | Put the file into your repository. Your other computers get it, and a new one, too | Track, stage |
+| Encrypted, Encrypt contents | Only your own computers can read it, not the Git host | Vault, sealed |
 | Not active yet | In the profile but not in the running system | Dirty, pending switch |
 | Version | A commit and the system built from it | Revision, generation, derivation |
 | Go to this version | Put that version in place. Nothing is deleted | Roll back, check out |
