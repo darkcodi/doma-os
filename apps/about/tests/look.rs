@@ -442,6 +442,18 @@ fn everything_comes_back() {
     }));
 }
 
+/// Such as the public repository that version 0.2 had.
+#[test]
+fn a_repository_that_strangers_can_read_is_not_the_one_to_push_to() {
+    let (mut app, service) = opened(Fake::default());
+    click(&mut app, "use.confirm");
+    service.finish(json!({ "needs-restart": false, "pushes": false }));
+    app.wait();
+    picture(&mut app, "use-done-strangers");
+    let words = format!("{:?}", app.tree());
+    assert!(words.contains("nothing gets pushed there"), "{words}");
+}
+
 #[test]
 fn use_that_fails_says_why() {
     let (mut app, service) = opened(Fake::default());
