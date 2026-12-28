@@ -315,7 +315,7 @@ Nobody has to choose anything for the third one to matter. At every start, it se
 
 **Some versions have no line in the menu,** and only History leads to them:
 
-- those that were never active here, such as most commits from your other computers
+- those that were never active here, such as most commits from your other computers. Doma downloads nothing for a line in the menu, so a version with an app that isn't on this disk gets none
 - those whose system or apps aren't on the disk any more
 - those whose system is from before the app layer
 - all but the newest 100

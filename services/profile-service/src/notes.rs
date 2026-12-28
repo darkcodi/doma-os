@@ -70,7 +70,7 @@ struct Sets {
     is_making: bool,
     /// Those that couldn't be made since the service started, by their keys.
     given_up: BTreeSet<String>,
-    /// There is one that has to be downloaded, and no network, or one that costs money.
+    /// There is one left, and the network is gone or costs money. Everything should be on the disk, but Nix can miss something.
     waits_for_network: bool,
 }
 
@@ -361,7 +361,8 @@ fn set_for(places: &Places, maker: &Path, apps: &[String]) -> Option<Set> {
     sets::known(places, maker, apps).or_else(|| sets::present(places).filter(is_it))
 }
 
-/// Looks for the systems and the sets of the versions that are waiting. Returns the sets that nobody has made yet.
+/// Looks for the systems and the sets of the versions that are waiting. Returns the sets that nobody has made yet, although all
+/// apps in them are on the disk. Nobody has asked for the others, so nothing is downloaded for a line in the menu.
 fn note_waiting(
     service: &Service,
     notes: &mut Notes,
@@ -371,6 +372,7 @@ fn note_waiting(
 ) -> Vec<Missing> {
     let places = &service.places;
     let systems = builds::systems(places);
+    let (lines, present) = (sets::lines(places), sets::present(places));
     let looked = {
         let ready = systems.iter().map(|(key, ready)| (key, &ready.system));
         let about = json!([
@@ -379,6 +381,8 @@ fn note_waiting(
             is_active,
             places.system.canonicalize().ok(),
             ready.collect::<Vec<_>>(),
+            lines.keys().collect::<Vec<_>>(),
+            present.as_ref().map(|set| &set.path),
             notes.waiting,
         ]);
         hex::encode(Sha256::digest(about.to_string()))
@@ -405,7 +409,18 @@ fn note_waiting(
             None => notes.put(version, &system, None),
             Some(maker) => match set_for(places, &maker, &leads.apps) {
                 Some(set) => notes.put(version, &system, Some(&set.path)),
-                None => missing.push((maker, leads.apps)),
+                None => {
+                    let (needs, mut there) = (sets::needs(&system), present.clone());
+                    there.take_if(|set| !set.is_of(places, &maker));
+                    let is_here = |app: &String| {
+                        needs.has(app)
+                            || there.as_ref().is_some_and(|set| set.apps.contains(app))
+                            || sets::is_here(&lines, &maker, app)
+                    };
+                    if leads.apps.iter().all(is_here) {
+                        missing.push((maker, leads.apps));
+                    }
+                }
             },
         }
     }

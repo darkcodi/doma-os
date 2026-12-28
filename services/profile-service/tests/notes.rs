@@ -321,11 +321,10 @@ async fn versions_from_elsewhere_get_their_notes_as_soon_as_everything_is_there(
             &["commit", "--quiet", "--all", "--message", message],
         );
     };
-    // Its apps aren't here, and nobody has asked for them.
-    commit(
-        &text.replace("\"krita\"", "\"krita\", \"inkscape\""),
-        "Inkscape",
-    );
+    // Their apps aren't here, and nobody has asked for them.
+    let with = |apps: &str| text.replace("\"krita\"", apps);
+    commit(&with("\"krita\", \"inkscape\""), "Inkscape");
+    commit(&with("\"inkscape\""), "Not Krita");
     // Its system isn't here either.
     commit(
         &text.replace("[software]", "[software]\nunfree = [\"x\"]"),
@@ -345,31 +344,81 @@ async fn versions_from_elsewhere_get_their_notes_as_soon_as_everything_is_there(
         .await;
     let asked = session.computer.asked_nix().join("\n");
     assert!(!asked.contains("inkscape"), "{asked}");
-    let waiting = json!([session.id("Never here"), session.id("Inkscape")]);
-    assert_eq!(session.state("versions.json")["waiting"], waiting);
+    let waiting = ["Never here", "Not Krita", "Inkscape"].map(|name| session.id(name));
+    assert_eq!(session.state("versions.json")["waiting"], json!(waiting));
 
-    // A download isn't there because of a click. So it waits for a network that costs nothing, and for everybody else.
-    session.network.costs(false);
-    session.network.connected().await;
-    let more = [(5, "Night light"), (6, "Inkscape")];
+    // Once Inkscape is here, all apps of both are, and only the second set still has to be put together. That doesn't happen
+    // where every byte costs money, in case that something is missing after all.
+    session.change(&[add("inkscape")]).await;
+    let more = [(0, ""), (5, "Night light"), (6, "Inkscape")];
     session
         .helper
-        .menu_is(5, &[&more[..], &ALL[..]].concat())
+        .menu_is(0, &[&more[..], &ALL[..]].concat())
         .await;
-    assert!(session.computer.asked_nix().join("\n").contains("inkscape"));
-    assert_eq!(session.computer.apps(), ["firefox", "krita"]);
+    session.network.costs(false);
+    session.network.connected().await;
+    let more = [
+        (0, ""),
+        (5, "Night light"),
+        (7, "Not Krita"),
+        (6, "Inkscape"),
+    ];
+    session
+        .helper
+        .menu_is(0, &[&more[..], &ALL[..]].concat())
+        .await;
+    assert_eq!(session.computer.apps(), ["firefox", "inkscape", "krita"]);
     let waiting = json!([session.id("Never here")]);
     assert_eq!(session.state("versions.json")["waiting"], waiting);
+    session.change(&[remove("inkscape")]).await;
 
     // Put together anew by hand. The one from before is gone, and so is its line.
     session
         .computer
         .git(&["commit", "--quiet", "--amend", "--message", "Night"]);
-    let more = [(7, "Night"), (6, "Inkscape")];
+    let more = [(8, "Night"), (7, "Not Krita"), (6, "Inkscape")];
     session
         .helper
-        .menu_is(7, &[&more[..], &ALL[..]].concat())
+        .menu_is(8, &[&more[..], &ALL[..]].concat())
         .await;
+}
+
+/// A new computer gets a history full of apps that the profile doesn't have any more. None of them comes for a line in the menu.
+#[tokio::test]
+async fn a_line_in_the_menu_is_no_reason_for_a_download() {
+    let session = Session::empty(|computer| {
+        for app in ["blender", "inkscape", "gimp"] {
+            let with = PROFILE.replace(
+                "[software]\napps = [",
+                &format!("[software]\napps = [\n  \"{app}\","),
+            );
+            for (text, message) in [(&*with, app), (PROFILE, "Without it")] {
+                computer.write(".config/doma/doma.toml", text);
+                computer.git(&["commit", "--quiet", "--all", "--message", message]);
+            }
+        }
+    })
+    .await;
+    let without = [(1, "Without it"), (2, "Without it"), (3, "Without it")];
+    let start = [(4, "Start")];
+    session
+        .helper
+        .menu_is(1, &[&without[..], &start[..]].concat())
+        .await;
+    // One that the owner installs is on the disk, and then its versions can be chosen.
+    session.change(&[add("gimp")]).await;
+    let gimp = [
+        (0, ""),
+        (1, "Without it"),
+        (5, "gimp"),
+        (2, "Without it"),
+        (3, "Without it"),
+        (4, "Start"),
+    ];
+    session.helper.menu_is(0, &gimp).await;
+    let asked = session.computer.asked_nix();
+    let others = |call: &&String| call.contains("blender") || call.contains("inkscape");
+    assert_eq!(asked.iter().find(others), None, "{asked:?}");
 }
 
 #[tokio::test]
