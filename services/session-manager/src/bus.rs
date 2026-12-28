@@ -2,7 +2,8 @@
 
 use crate::machine::{Answer, Code, How, Refusal, Request};
 use crate::plan::{Kind, Plan};
-use crate::power::{Ask, seconds_until};
+use crate::power::{Ask, seconds_until, today};
+use doma_bus::types::StaysAwake;
 use doma_bus::{Error, types};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -270,6 +271,19 @@ impl Session {
 
     async fn stay_on(&self, #[zbus(header)] header: Header<'_>) -> Result<(), Error> {
         self.wish(Wish::Power(Ask::StayOn), &header).await.map(drop)
+    }
+
+    async fn stay_awake(
+        &self,
+        on: bool,
+        minutes: u32,
+        #[zbus(header)] header: Header<'_>,
+    ) -> Result<(), Error> {
+        let until = (minutes > 0).then(|| today() + i64::from(minutes) * 60);
+        let awake = on.then_some(StaysAwake { until });
+        self.wish(Wish::Power(Ask::StayAwake(awake)), &header)
+            .await
+            .map(drop)
     }
 
     #[zbus(signal)]

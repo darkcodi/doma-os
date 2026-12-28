@@ -8,7 +8,7 @@ use crate::error::{Error, Result};
 use crate::fake::{Script, Stage};
 use crate::follow::Task;
 use doma_bus::SessionProxy;
-use doma_bus::types::{BatteryLevel, BatteryWarning, PowerNow};
+use doma_bus::types::{BatteryLevel, BatteryWarning, PowerNow, StaysAwake};
 use doma_profile::{PowerAction, Speed};
 use futures_util::StreamExt;
 use std::time::Duration;
@@ -31,6 +31,9 @@ pub trait PowerControl: Send + Sync {
 
     /// **Stay on**, although the battery is nearly empty.
     async fn stay_on(&self) -> Result<()>;
+
+    /// **Stay awake**, for so many minutes or with `0` until somebody ends it, or not any longer.
+    async fn stay_awake(&self, on: bool, minutes: u32) -> Result<()>;
 }
 
 /// The session manager, on the session bus.
@@ -114,6 +117,10 @@ impl PowerControl for SessionPower {
     async fn stay_on(&self) -> Result<()> {
         ask(self.session.stay_on()).await
     }
+
+    async fn stay_awake(&self, on: bool, minutes: u32) -> Result<()> {
+        ask(self.session.stay_awake(on, minutes)).await
+    }
 }
 
 /// For tests and virtual screens.
@@ -167,7 +174,7 @@ impl FakePowerControl {
         self.stage.change(change);
     }
 
-    /// What it was asked, such as `save-power:on`, `charge-fully:off` or `stay-on`, and how it answers.
+    /// What it was asked, such as `save-power:on`, `charge-fully:off`, `stay-on` or `stay-awake:60 minutes`, and how it answers.
     pub fn script(&self) -> &Script {
         &self.stage.script
     }
@@ -214,6 +221,19 @@ impl PowerControl for FakePowerControl {
                 warning.seconds = None;
             }
         });
+        Ok(())
+    }
+
+    async fn stay_awake(&self, on: bool, minutes: u32) -> Result<()> {
+        let word = match (on, minutes) {
+            (false, _) => "off".into(),
+            (true, 0) => "on".into(),
+            (true, minutes) => format!("{minutes} minutes"),
+        };
+        self.stage.turn(format!("stay-awake:{word}")).await?;
+        // At 15:40 on the day of the design.
+        let until = (minutes > 0).then_some(1_798_213_200);
+        self.change(|now| now.awake = on.then_some(StaysAwake { until }));
         Ok(())
     }
 }

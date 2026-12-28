@@ -19,7 +19,7 @@ use crate::machine::{
 use crate::media;
 use crate::night::{self, NightLight};
 use crate::plan::{Kind, Plan, ReadyWhen, Role, Socket};
-use crate::power::{Ask, Lid, Order, Power};
+use crate::power::{Ask, Lid, Order, Power, today};
 use crate::process::{self, Environment, Program, Started};
 use crate::saved::Saved;
 use crate::setup::{self, Action, Away, Keyboard, Setup};
@@ -577,7 +577,7 @@ async fn session(
         follow_batteries(Arc::new(FakePower::pretend()), &news);
         follow_speeds(Arc::new(FakeSpeeds::pretend()), &news);
     }
-    let mut power = Power::go_on(before.power, Instant::now());
+    let mut power = Power::go_on(before.power, Instant::now(), today());
     power.set_wishes(setup.power.clone(), Instant::now());
     if let Some(seconds) = get("DOMA_LOW_BATTERY_SECONDS")
         && let Some(seconds) = seconds.to_str().and_then(|seconds| seconds.parse().ok())
@@ -2008,7 +2008,7 @@ impl Session {
     fn send_awake(&self) {
         if let Some((_, link)) = &self.link {
             link.send(&ToCompositor::KeepAwake {
-                displays: self.askers.wants(What::Everything),
+                displays: self.askers.wants(What::Everything) || self.power.stays_awake(),
                 sleep: self.askers.wants(What::Sleep) || self.sleep_blocked || self.plays,
             });
         }
@@ -2040,8 +2040,12 @@ impl Session {
                 Order::Tell => {
                     let (power, due) = self.power.answer();
                     let mut view = self.view();
+                    let same = view.power.awake == power.awake;
                     (view.power, view.due) = (power, due);
                     drop(view);
+                    if !same {
+                        self.send_awake();
+                    }
                     let _ = self.say.send(Say::Power);
                 }
                 // Whoever is there had a minute to stay on, and a battery doesn't wait for a program that asks to wait.
@@ -2101,7 +2105,7 @@ impl Session {
     }
 
     fn ask_about_power(&mut self, ask: Ask, answer: Answers) {
-        match self.power.ask(ask) {
+        match self.power.ask(ask, Instant::now(), today()) {
             Ok(()) => self.settle_power(Some((ask, answer))),
             Err(refusal) => drop(answer.send(Err(refusal))),
         }
@@ -2188,7 +2192,7 @@ impl Session {
             News::Login(LoginNews::ShuttingDown) => self.queue.push_back(Event::EndNow),
             News::Login(LoginNews::Woke) => {
                 self.woke = Some(Instant::now());
-                self.power.has_woken(Instant::now());
+                self.power.has_woken(Instant::now(), today());
                 if let Some(logind) = self.logind.clone() {
                     self.beside(async move {
                         News::Inhibitor(logind.delay("sleep", "The screen has to be locked").await)

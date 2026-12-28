@@ -792,6 +792,16 @@ pub struct PowerNow {
     pub charging_fully: bool,
     /// The battery is low. It goes away when the computer is plugged in.
     pub warning: Option<BatteryWarning>,
+    /// **Stay awake** is on. The times of the profile don't count meanwhile.
+    pub awake: Option<StaysAwake>,
+}
+
+/// Nothing happens because nobody is there. It ends with the session, or when somebody ends it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+pub struct StaysAwake {
+    /// Or at this time, in seconds since 1970.
+    pub until: Option<i64>,
 }
 
 /// It comes once for each level, until the computer has been plugged in.

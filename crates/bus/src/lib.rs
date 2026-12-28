@@ -304,6 +304,9 @@ pub trait Session {
     fn charge_fully(&self, on: bool) -> zbus::Result<()>;
     /// The computer stays on although its battery is nearly empty. For the other button there is `leave`.
     fn stay_on(&self) -> zbus::Result<()>;
+    /// **Stay awake**, or not any longer: no picture, no lock, no dark display and no sleep by themselves. After so many `minutes` it
+    /// ends by itself, and with `0` only when somebody ends it or signs out.
+    fn stay_awake(&self, on: bool, minutes: u32) -> zbus::Result<()>;
     /// [`Session::power`] has something new.
     #[zbus(signal)]
     fn power_changed(&self) -> zbus::Result<()>;

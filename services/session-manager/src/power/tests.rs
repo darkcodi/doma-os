@@ -173,18 +173,21 @@ fn it_stops_by_itself_when_it_is_plugged_in() {
 #[test]
 fn whoever_stays_on_isnt_asked_again() {
     let mut world = World::new(Wishes::default());
-    assert!(world.power.ask(Ask::StayOn).is_err(), "nothing warns");
+    assert!(
+        world.power.ask(Ask::StayOn, world.now, 0).is_err(),
+        "nothing warns"
+    );
     world.plug(false);
     world.percent(5);
     world.pass(59 * SECOND);
-    world.power.ask(Ask::StayOn).unwrap();
+    world.power.ask(Ask::StayOn, world.now, 0).unwrap();
     world.settle();
     assert_eq!(world.warning(), Some((EMPTY, None, true)));
     for percent in [4, 3] {
         world.percent(percent);
         world.pass(1000 * SECOND);
     }
-    world.power.has_woken(world.now);
+    world.power.has_woken(world.now, 0);
     world.pass(1000 * SECOND);
     assert_eq!((world.orders(), world.warning().unwrap().2), (vec![], true));
     // It is really empty, and that is news.
@@ -203,7 +206,7 @@ fn it_wakes_with_four_percent() {
     let mut world = World::new(Wishes::default());
     world.plug(false);
     world.percent(30);
-    world.power.has_woken(world.now);
+    world.power.has_woken(world.now, 0);
     world.settle();
     assert_eq!(world.warning(), None);
     world.percent(4);
@@ -211,13 +214,13 @@ fn it_wakes_with_four_percent() {
     world.pass(60 * SECOND);
     assert_eq!(world.orders(), GOES_TO_SLEEP);
     // Somebody opens it once more, or something in a bag does.
-    world.power.has_woken(world.now);
+    world.power.has_woken(world.now, 0);
     world.settle();
     assert_eq!(world.warning(), Some((EMPTY, Some(60), false)));
     world.pass(60 * SECOND);
     assert_eq!(world.orders(), GOES_TO_SLEEP);
     // Plugged in while it slept.
-    world.power.has_woken(world.now);
+    world.power.has_woken(world.now, 0);
     world.plug(true);
     world.pass(1000 * SECOND);
     assert_eq!((world.orders(), world.warning()), (vec![], None));
@@ -232,14 +235,14 @@ fn an_empty_battery_leaves_nothing_to_choose() {
     world.pass(60 * SECOND);
     assert_eq!(world.orders(), GOES_TO_SLEEP);
     // Some hours later, somebody opens the lid.
-    world.power.has_woken(world.now);
+    world.power.has_woken(world.now, 0);
     world.percent(2);
     assert_eq!(world.warning(), Some((GONE, None, false)));
     assert_eq!(world.power.answer().0.warning.unwrap().then, ShutDown);
     world.pass(1000 * SECOND);
     assert_eq!(world.orders(), []);
     // They have seen it.
-    world.power.ask(Ask::StayOn).unwrap();
+    world.power.ask(Ask::StayOn, world.now, 0).unwrap();
     world.settle();
     world.percent(1);
     world.wish(|wishes| wishes.when_nearly_empty = Nothing);
@@ -254,7 +257,7 @@ fn a_lid_that_closes_in_the_middle_of_the_minute_doesnt_use_it_up() {
     world.plug(false);
     world.percent(5);
     world.pass(50 * SECOND);
-    world.power.has_woken(world.now);
+    world.power.has_woken(world.now, 0);
     world.settle();
     assert_eq!(world.warning(), Some((EMPTY, Some(60), false)));
 }
@@ -271,7 +274,7 @@ fn the_levels_and_what_happens_are_those_of_the_profile() {
     world.plug(false);
     world.percent(20);
     assert_eq!(world.warning(), Some((LOW, Some(60), false)));
-    world.power.ask(Ask::StayOn).unwrap();
+    world.power.ask(Ask::StayOn, world.now, 0).unwrap();
     world.settle();
     world.percent(4);
     assert_eq!(world.warning(), Some((LOW, None, true)));
@@ -351,7 +354,12 @@ fn a_computer_without_a_battery_never_warns() {
     world.say();
     world.pass(1000 * SECOND);
     assert_eq!((world.orders(), world.warning()), (vec![], None));
-    assert!(world.power.ask(Ask::ChargeFully(true)).is_err());
+    assert!(
+        world
+            .power
+            .ask(Ask::ChargeFully(true), world.now, 0)
+            .is_err()
+    );
 }
 
 #[test]
@@ -478,7 +486,7 @@ impl World {
 #[test]
 fn the_speed_follows_the_plug_and_whoever_saves_power_now() {
     let mut world = World::new(Wishes::default());
-    let refused = world.power.ask(Ask::Save(true)).unwrap_err();
+    let refused = world.power.ask(Ask::Save(true), world.now, 0).unwrap_err();
     assert_eq!(refused.code, Code::Unavailable);
     world
         .power
@@ -488,14 +496,14 @@ fn the_speed_follows_the_plug_and_whoever_saves_power_now() {
     assert_eq!(world.runs(), Some(SavePower));
     world.plug(true);
     assert_eq!(world.runs(), Some(AsNeeded));
-    world.power.ask(Ask::Save(true)).unwrap();
+    world.power.ask(Ask::Save(true), world.now, 0).unwrap();
     assert_eq!(world.runs(), Some(SavePower));
     world.plug(false);
     world.plug(true);
     assert_eq!(world.runs(), None, "it saves power until somebody ends it");
     let (now, _) = world.power.answer();
     assert!(now.saving && now.speed == Some(SavePower));
-    world.power.ask(Ask::Save(false)).unwrap();
+    world.power.ask(Ask::Save(false), world.now, 0).unwrap();
     assert_eq!(world.runs(), Some(AsNeeded));
     // Another program has something else in mind. It isn't fought.
     world
@@ -515,7 +523,7 @@ fn the_speed_follows_the_plug_and_whoever_saves_power_now() {
         .speeds_are(speeds(&[AsNeeded, SavePower], AsNeeded));
     assert_eq!(world.runs(), Some(SavePower));
     // The computer has refused.
-    world.power.ask(Ask::Save(true)).unwrap();
+    world.power.ask(Ask::Save(true), world.now, 0).unwrap();
     world.power.take_back(Ask::Save(true));
     assert!(!world.power.answer().0.saving);
 }
@@ -543,7 +551,10 @@ fn charging_stops_early_except_for_once() {
         stop_charging_at_80: true,
         ..Wishes::default()
     });
-    let refused = world.power.ask(Ask::ChargeFully(true)).unwrap_err();
+    let refused = world
+        .power
+        .ask(Ask::ChargeFully(true), world.now, 0)
+        .unwrap_err();
     assert_eq!(refused.code, Code::Unavailable, "this computer can't");
     world.battery.charge_limit = can_stop(false);
     world.percent(60);
@@ -551,7 +562,10 @@ fn charging_stops_early_except_for_once() {
     world.battery.battery.as_mut().unwrap().charge = Charge::Holding;
     world.percent(80);
 
-    world.power.ask(Ask::ChargeFully(true)).unwrap();
+    world
+        .power
+        .ask(Ask::ChargeFully(true), world.now, 0)
+        .unwrap();
     assert_eq!(world.limits(), Some(false));
     assert!(world.power.answer().0.charging_fully);
     // As full as it was allowed to be. That isn't full.
@@ -564,29 +578,47 @@ fn charging_stops_early_except_for_once() {
     world.percent(100);
     assert_eq!(world.limits(), Some(true));
     assert!(!world.power.answer().0.charging_fully);
-    let refused = world.power.ask(Ask::ChargeFully(true)).unwrap_err();
+    let refused = world
+        .power
+        .ask(Ask::ChargeFully(true), world.now, 0)
+        .unwrap_err();
     assert_eq!(refused.code, Code::Refused, "it is full");
 
     // Asked for on battery, it waits for the plug, and ends with the next time that somebody takes it out.
     world.plug(false);
     world.percent(50);
-    world.power.ask(Ask::ChargeFully(true)).unwrap();
+    world
+        .power
+        .ask(Ask::ChargeFully(true), world.now, 0)
+        .unwrap();
     assert_eq!(world.limits(), Some(false));
     world.plug(true);
     world.percent(70);
     assert_eq!(world.limits(), None);
     world.plug(false);
     assert_eq!(world.limits(), Some(true));
-    world.power.ask(Ask::ChargeFully(true)).unwrap();
+    world
+        .power
+        .ask(Ask::ChargeFully(true), world.now, 0)
+        .unwrap();
     assert_eq!(world.limits(), Some(false));
-    world.power.ask(Ask::ChargeFully(false)).unwrap();
+    world
+        .power
+        .ask(Ask::ChargeFully(false), world.now, 0)
+        .unwrap();
     assert_eq!(world.limits(), Some(true));
 
-    world.power.ask(Ask::ChargeFully(true)).unwrap();
+    world
+        .power
+        .ask(Ask::ChargeFully(true), world.now, 0)
+        .unwrap();
     assert_eq!(world.limits(), Some(false));
     world.wish(|wishes| wishes.stop_charging_at_80 = false);
     assert_eq!(world.limits(), None);
-    let refused = world.power.ask(Ask::ChargeFully(true)).unwrap_err();
+    let refused = world
+        .power
+        .ask(Ask::ChargeFully(true), world.now, 0)
+        .unwrap_err();
     assert_eq!(refused.code, Code::Refused, "it always does");
 }
 
@@ -653,12 +685,12 @@ fn another_session_manager_goes_on() {
     world
         .power
         .speeds_are(speeds(&[AsNeeded, SavePower], AsNeeded));
-    world.power.ask(Ask::Save(true)).unwrap();
+    world.power.ask(Ask::Save(true), world.now, 0).unwrap();
     world.plug(false);
     world.percent(5);
     world.pass(20 * SECOND);
     let notes = serde_json::to_string(&world.power.notes(world.now)).unwrap();
-    world.power = Power::go_on(serde_json::from_str(&notes).unwrap(), world.now);
+    world.power = Power::go_on(serde_json::from_str(&notes).unwrap(), world.now, 0);
     world.power.set_wishes(Some(Wishes::default()), world.now);
     world.settle();
     assert_eq!(world.warning(), Some((EMPTY, Some(40), false)));
@@ -671,4 +703,48 @@ fn another_session_manager_goes_on() {
     // Notes from one that knew nothing of this.
     let old: Notes = serde_json::from_str("{}").unwrap();
     assert_eq!(old, Notes::default());
+}
+
+#[test]
+fn an_hour_awake_is_over_after_an_hour_also_if_the_computer_slept() {
+    const MINUTE: Duration = Duration::from_secs(60);
+    let mut world = World::new(Wishes::default());
+    let awake = |world: &World| world.power.answer().0.awake;
+    let forever = Some(StaysAwake { until: None });
+    world.told = 0;
+    let ask = |world: &mut World, awake: Option<StaysAwake>, today: i64| {
+        world.power.ask(Ask::StayAwake(awake), world.now, today)
+    };
+    ask(&mut world, forever, 1000).unwrap();
+    world.settle();
+    assert_eq!((awake(&world), world.told), (forever, 1));
+    world.pass(600 * MINUTE);
+    assert!(world.power.stays_awake() && world.power.deadline().is_none());
+
+    let hour = Some(StaysAwake { until: Some(4600) });
+    ask(&mut world, hour, 1000).unwrap();
+    world.pass(20 * MINUTE);
+    // Somebody has closed the lid for half an hour, which only the clock on the wall has noticed.
+    world.power.has_woken(world.now, 1000 + 50 * 60);
+    world.pass(9 * MINUTE);
+    assert_eq!(awake(&world), hour);
+    // Another session manager knows when it is over, too.
+    let notes = serde_json::to_string(&world.power.notes(world.now)).unwrap();
+    let notes = serde_json::from_str(&notes).unwrap();
+    world.power = Power::go_on(notes, world.now, 1000 + 59 * 60);
+    world.told = 0;
+    world.pass(30 * SECOND);
+    assert_eq!((awake(&world), world.told), (hour, 1));
+    world.pass(30 * SECOND);
+    assert_eq!((awake(&world), world.told), (None, 2));
+
+    // An empty battery counts as always.
+    ask(&mut world, forever, 0).unwrap();
+    world.power.set_wishes(Some(Wishes::default()), world.now);
+    world.plug(false);
+    world.percent(5);
+    world.pass(MINUTE);
+    assert_eq!(world.orders(), GOES_TO_SLEEP);
+    ask(&mut world, None, 0).unwrap();
+    assert!(!world.power.stays_awake());
 }

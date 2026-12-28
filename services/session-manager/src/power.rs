@@ -9,11 +9,11 @@
 
 use crate::machine::{Code, How, Refusal};
 use crate::setup;
-use doma_bus::types::{BatteryLevel, BatteryWarning, PowerNow};
+use doma_bus::types::{BatteryLevel, BatteryWarning, PowerNow, StaysAwake};
 use doma_platform::power::{Battery, Charge, Level, PowerState, SpeedState};
 use doma_profile::{Percent, PowerAction, Speed};
 use serde::{Deserialize, Serialize};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 /// How long somebody has to answer before an empty battery puts the computer to sleep or turns it off.
 pub const TO_ANSWER: Duration = Duration::from_secs(60);
@@ -27,6 +27,8 @@ pub enum Ask {
     ChargeFully(bool),
     /// **Stay on**, although the battery is nearly empty.
     StayOn,
+    /// **Stay awake** until then, or not any longer.
+    StayAwake(Option<StaysAwake>),
 }
 
 /// What to do now.
@@ -68,6 +70,7 @@ pub struct Notes {
     pub saving: bool,
     pub charging_fully: bool,
     pub warning: Option<BatteryWarning>,
+    pub awake: Option<StaysAwake>,
 }
 
 #[derive(Debug)]
@@ -85,6 +88,8 @@ pub struct Power {
     charging_fully: bool,
     /// The last one. It stays until the computer is plugged in, so that none comes twice.
     warning: Option<Warning>,
+    /// **Stay awake**, and when that ends by itself.
+    awake: Option<(StaysAwake, Option<Instant>)>,
     /// What was asked for, so that a computer that refuses isn't asked again and again.
     limit_asked: Option<bool>,
     /// The computer was told once that nobody wants charging to stop early.
@@ -96,13 +101,13 @@ pub struct Power {
 
 impl Default for Power {
     fn default() -> Power {
-        Power::go_on(Notes::default(), Instant::now())
+        Power::go_on(Notes::default(), Instant::now(), 0)
     }
 }
 
 impl Power {
-    /// Goes on from what another session manager knew.
-    pub fn go_on(notes: Notes, now: Instant) -> Power {
+    /// Goes on from what another session manager knew. `today` is what a clock on the wall says, in seconds since 1970.
+    pub fn go_on(notes: Notes, now: Instant, today: i64) -> Power {
         let warning = notes.warning.map(|warning| Warning {
             level: warning.level,
             then: warning.then,
@@ -121,6 +126,7 @@ impl Power {
             saving: notes.saving,
             charging_fully: notes.charging_fully,
             warning,
+            awake: notes.awake.map(|awake| ends(awake, now, today)),
             limit_asked: None,
             limit_cleared: false,
             speed_asked: None,
@@ -138,6 +144,7 @@ impl Power {
                 seconds: seconds_until(due, now),
                 ..warning
             }),
+            awake: told.awake,
         }
     }
 
@@ -200,7 +207,17 @@ impl Power {
 
     /// When to call [`Power::settle`], if nothing else happens first.
     pub fn deadline(&self) -> Option<Instant> {
+        let sleeps = self.awake.and_then(|(_, due)| due);
+        self.warning_due().into_iter().chain(sleeps).min()
+    }
+
+    fn warning_due(&self) -> Option<Instant> {
         self.warning.and_then(|warning| warning.due)
+    }
+
+    /// Whether nothing may happen because nobody is there.
+    pub fn stays_awake(&self) -> bool {
+        self.awake.is_some()
     }
 
     /// What `Power` answers, and when what the warning says happens.
@@ -218,8 +235,9 @@ impl Power {
             saving: self.saving,
             charging_fully: self.charging_fully,
             warning,
+            awake: self.awake.map(|(awake, _)| awake),
         };
-        (now, self.deadline())
+        (now, self.warning_due())
     }
 
     // ---- News ----
@@ -289,7 +307,9 @@ impl Power {
 
     /// The computer has slept. If it slept because of its battery and is still not plugged in, it asks again: somebody may want to
     /// save something, and in a bag it goes back to sleep. A minute that was cut short by a lid begins again, too.
-    pub fn has_woken(&mut self, now: Instant) {
+    pub fn has_woken(&mut self, now: Instant, today: i64) {
+        // An hour is over after an hour, also if the computer has slept through some of it.
+        self.awake = self.awake.map(|(awake, _)| ends(awake, now, today));
         if let Some(warning) = &mut self.warning
             && (warning.acted || warning.due.is_some())
         {
@@ -301,7 +321,7 @@ impl Power {
     // ---- What somebody asks for ----
 
     /// The rest happens in [`Power::settle`]. If that goes wrong, see [`Power::take_back`].
-    pub fn ask(&mut self, ask: Ask) -> Result<(), Refusal> {
+    pub fn ask(&mut self, ask: Ask, now: Instant, today: i64) -> Result<(), Refusal> {
         let refused = |text: &str| Err(Refusal::new(Code::Refused, text));
         let missing = |text: &str| Err(Refusal::new(Code::Unavailable, text));
         match ask {
@@ -339,6 +359,10 @@ impl Power {
                 }
                 None => refused("Nothing happens to this computer because of its battery."),
             },
+            Ask::StayAwake(awake) => {
+                self.awake = awake.map(|awake| ends(awake, now, today));
+                Ok(())
+            }
         }
     }
 
@@ -347,7 +371,7 @@ impl Power {
         match ask {
             Ask::Save(on) => self.saving = !on,
             Ask::ChargeFully(on) => self.charging_fully = !on,
-            Ask::StayOn => {}
+            Ask::StayOn | Ask::StayAwake(_) => {}
         }
     }
 
@@ -366,6 +390,9 @@ impl Power {
                 _ => Some(Order::Leave(How::Sleep)),
             });
         }
+        self.awake = self
+            .awake
+            .filter(|(_, due)| due.is_none_or(|due| due > now));
         orders.extend(self.lid_does().map(Order::Lid));
         orders.extend(self.limit().map(Order::LimitCharging));
         orders.extend(self.speed().map(Order::Run));
@@ -462,6 +489,14 @@ impl Power {
     }
 }
 
+/// When **Stay awake** ends, on the clock that stands still while the computer sleeps.
+fn ends(awake: StaysAwake, now: Instant, today: i64) -> (StaysAwake, Option<Instant>) {
+    let left = |until: i64| Duration::from_secs(until.saturating_sub(today).max(0) as u64);
+    // Nobody means a year that never comes.
+    let due = awake.until.and_then(|until| now.checked_add(left(until)));
+    (awake, due)
+}
+
 /// The battery, while the computer runs from it.
 fn running_from(computer: Option<&PowerState>) -> Option<Battery> {
     let state = computer.filter(|state| state.available && !state.plugged_in)?;
@@ -474,6 +509,12 @@ fn is_full(state: &PowerState) -> bool {
         return false;
     };
     battery.percent == 100 || battery.charge == Charge::Full && battery.percent >= 90
+}
+
+/// What a clock on the wall says, in seconds since 1970.
+pub fn today() -> i64 {
+    let since = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+    since.map_or(0, |since| since.as_secs() as i64)
 }
 
 /// Rounded up, so that a minute begins with 60.

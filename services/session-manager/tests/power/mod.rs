@@ -242,6 +242,34 @@ async fn power_is_saved_and_a_battery_charged_fully_when_somebody_asks() {
 }
 
 #[tokio::test]
+async fn the_compositor_hears_that_the_computer_stays_awake() {
+    let mut stage = Stage::new().await;
+    signed_in(&mut stage, json!({"power": {}})).await;
+    let session = stage.session().await;
+    session.stay_awake(true, 60).await.unwrap();
+    awake(&mut stage, true).await;
+    let now = until(&stage, "it stays awake", |now| now.awake.is_some()).await;
+    let until_then = now.awake.unwrap().until.unwrap();
+    let left = until_then - seconds_since_1970();
+    assert!((3500..=3600).contains(&left), "{left}");
+    session.stay_awake(false, 0).await.unwrap();
+    awake(&mut stage, false).await;
+    until(&stage, "it doesn't any more", |now| now.awake.is_none()).await;
+}
+
+async fn awake(stage: &mut Stage, displays: bool) {
+    let line = json!({"type": "keep-awake", "displays": displays, "sleep": false});
+    let what = line.to_string();
+    let told = |h: &Heard| h.who == "compositor" && h.data["line"] == line;
+    stage.find(&what, told).await;
+}
+
+fn seconds_since_1970() -> i64 {
+    let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    since.unwrap().as_secs() as i64
+}
+
+#[tokio::test]
 async fn a_computer_that_cant_says_so() {
     let mut stage = Stage::new().await;
     stage.has_no_battery();
