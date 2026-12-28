@@ -6,7 +6,7 @@ use crate::problems::{self, Order};
 use crate::{sheet, startup, view, words};
 use doma_bus::types::{Noticed, Watched};
 use doma_desktop::{LockState, ToCompositor, ToProgram, Topic, WindowAction};
-use doma_processes::{Desktop, Look, Process, Thread, shares};
+use doma_processes::{Desktop, Look, Process, Thread, cpu_usage};
 use doma_profile::Startup;
 use doma_screens::protocol::Window;
 use doma_taskbar::model::apps::{App as Installed, Catalog, Icon};
@@ -157,7 +157,7 @@ struct Saved {
 pub struct TaskManager {
     outside: Box<dyn Outside>,
     pub(crate) look: Option<Look>,
-    /// The share of all processors that each process has now, from 0 to 1.
+    /// How many logical processors each process used since the last look.
     pub(crate) shares: HashMap<i32, f64>,
     pub(crate) history: History,
     /// All windows, the oldest first.
@@ -368,9 +368,10 @@ impl TaskManager {
             now.at.saturating_duration_since(before.at) < pause.saturating_mul(4)
         });
         self.history.add(before.as_ref(), &now);
-        if let Some(before) = &before {
-            self.shares = shares(before, &now);
-        }
+        self.shares = before
+            .as_ref()
+            .map(|before| cpu_usage(before, &now))
+            .unwrap_or_default();
         self.sheets.retain(|sheet| {
             now.get(sheet.key.0)
                 .is_some_and(|process| process.start == sheet.key.1)

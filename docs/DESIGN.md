@@ -794,14 +794,14 @@ Task Manager shows what runs and what it uses, and ends what doesn't end by itse
 | Tab | What it shows |
 | --- | --- |
 | Applications | Every open window. **End task** closes it. The window that you came from is chosen already |
-| Processes | Every program with its number, its share of all processors, the time that it had of them, and its memory. A click on a column sorts by it. **View** adds threads and users |
+| Processes | Every program with its number, its use of the processors, the time that it had of them, and its memory. A click on a column sorts by it. **View** adds threads and users |
 | Performance | How busy each processor was, in green, with the part of the kernel in red. The memory. And **Waiting for**: how much of the last ten seconds some program had to wait, because there wasn't enough for all |
 | Startup | What your setup starts when you sign in. **Don't start** takes something out, **Start again** puts it back, and **Add…** has all your apps. A change counts from the next time, and shows in Your changes |
 | Problems | What Doma has [noticed](#when-something-is-stuck) by itself, with every reason, what Doma did, and the way back |
 
 **End task** asks the app to close its window, as its close button does. If the window is still there after six seconds and the app hasn't asked anything itself, Task Manager asks whether to end it. An app that [doesn't answer](#an-app-that-doesnt-answer) stands at the top in red, is chosen already, and that question comes at once.
 
-**Processes has only what you have opened:** apps, what they have started, and what runs in Terminal. **Show the system's processes** adds what Doma and the system start by themselves. The numbers below always count everything.
+**Processes has only what you have opened:** apps, what they have started, and what runs in Terminal. **Show the system's processes** adds what Doma and the system start by themselves. In the **CPU** column, **100.00%** means one logical processor was busy the whole time between two readings. A program can use several at once and show **200.00%** or more. The numbers below always count everything. **All CPUs** shows how busy the computer was as a whole, from 0% to 100%.
 
 **End process** asks first and says what that means: what isn't saved is lost, there is no sound for a second, or you will be signed out. **Nothing is forbidden,** also not for Doma's own parts and those of the system. The program then has three seconds to end by itself. A right-click also offers to end everything that a program has started, to stop it for now, and its **Properties**: where it is, who started it, its threads and its open files.
 

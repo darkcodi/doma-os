@@ -43,7 +43,9 @@ pub fn processes_columns(more: &BTreeSet<String>) -> Columns {
     let own = [
         Column::growing("name", "Name", sizes.name),
         Column::new("pid", "PID", sizes.pid).right(),
-        Column::new("cpu", "CPU", sizes.cpu).right(),
+        Column::new("cpu", "CPU", sizes.cpu)
+            .least(sizes.cpu)
+            .right(),
         Column::new("time", "CPU time", sizes.time).right(),
         Column::new("memory", "Memory", sizes.memory).right(),
     ];
@@ -116,7 +118,7 @@ fn status(app: &TaskManager) -> View {
     let look = app.look.as_ref();
     let count = look.map_or(0, |look| look.processes.len());
     let cpu = app.busy().map_or_else(String::new, |busy| {
-        format!("CPU usage: {:.0}%", busy * 100.0)
+        format!("All CPUs: {:.0}%", busy * 100.0)
     });
     let memory = look.map_or_else(String::new, |look| {
         let all = look.computer.memory;
@@ -211,11 +213,11 @@ fn processes(app: &TaskManager, cx: &ViewCx) -> View {
 fn cells(app: &TaskManager, process: &Process) -> Vec<View> {
     let figure = |words: String| text(words).text(Type::Clock);
     let share = app.shares.get(&process.pid);
-    let cpu = share.map_or_else(String::new, |share| format!("{:02.0}", share * 100.0));
+    let cpu = share.map_or_else(String::new, |share| format!("{:.2}%", share * 100.0));
     let mut cells = vec![
         text(&*process.name),
         figure(process.pid.to_string()),
-        figure(cpu),
+        figure(cpu).id(format!("tasks.cpu.{}", process.pid)),
         figure(time(process.used)),
         figure(megabytes(process.memory)),
     ];

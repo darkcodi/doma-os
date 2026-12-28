@@ -20,6 +20,7 @@ use std::time::Duration;
 
 /// The laptop, and what was done to it.
 struct Laptop {
+    start: std::time::Instant,
     proc: tempfile::TempDir,
     reader: Mutex<Reader>,
     looks: Mutex<u64>,
@@ -29,13 +30,14 @@ struct Laptop {
 }
 
 #[derive(Clone)]
-struct Pretended(Arc<Laptop>);
+struct Pretended(Arc<Laptop>, fn(&mut doma_processes::Look, u64));
 
 impl Laptop {
     fn new() -> Arc<Laptop> {
         let proc = tempfile::tempdir().unwrap();
         fake::laptop(proc.path()).unwrap();
         Arc::new(Laptop {
+            start: std::time::Instant::now(),
             reader: Mutex::new(Reader::new(proc.path())),
             proc,
             looks: Mutex::default(),
@@ -65,6 +67,7 @@ impl Laptop {
 impl Outside for Pretended {
     fn look(&mut self, cx: &mut Cx<Msg>) {
         let laptop = self.0.clone();
+        let sample = self.1;
         cx.work(move || {
             // The page and the compiler go on between two looks, which are a second apart.
             let looks = {
@@ -93,7 +96,8 @@ impl Outside for Pretended {
             )
             .unwrap();
             let mut look = laptop.reader.lock().unwrap().look();
-            look.at = std::time::Instant::now() + Duration::from_secs(looks);
+            look.at = laptop.start + Duration::from_secs(looks);
+            sample(&mut look, looks);
             Msg::Looked(Box::new(look))
         });
     }
@@ -221,7 +225,7 @@ fn window(id: u64, app: &str, title: &str, pid: u32) -> Window {
 
 fn started() -> (Arc<Laptop>, App) {
     let laptop = Laptop::new();
-    let outside = Pretended(laptop.clone());
+    let outside = Pretended(laptop.clone(), |_, _| {});
     let mut app = Harness::new(APP, move |start, cx| {
         TaskManager::with(outside.clone(), start, cx)
     });
@@ -300,6 +304,43 @@ fn an_app_is_asked_to_close_and_ended_if_it_stays() {
     assert!(!app.has("end.question"));
     app.click("tasks.switch");
     assert_eq!(sent(&mut app).last(), Some(&(3, WindowAction::Activate)));
+}
+
+#[test]
+fn process_cpu_counts_logical_processors_and_the_footer_counts_the_whole_computer() {
+    let laptop = Laptop::new();
+    let outside = Pretended(laptop, |look, looks| {
+        // Thirty-two processors and 80 ticks per processor between readings.
+        look.at -= Duration::from_millis(200 * looks);
+        look.computer.cores = look.computer.cores.repeat(8);
+        for process in &mut look.processes {
+            let ticks = match process.pid {
+                6460 => 1280,
+                4311 => 160,
+                4123 => 80,
+                4350 => 5,
+                _ => 0,
+            };
+            process.used = 10_000 + ticks * looks;
+        }
+    });
+    let mut app = Harness::new(APP, move |start, cx| {
+        TaskManager::with(outside.clone(), start, cx)
+    });
+    app.wait();
+    app.click("tasks.processes-tab");
+    pass(&mut app, 3);
+    assert_eq!(app.node("tasks.cpu.6460").name, "1600.00%");
+    assert!(app.has("tasks.processes.column.status"));
+    assert_eq!(app.node("tasks.cpu.4311").name, "200.00%");
+    assert_eq!(app.node("tasks.cpu.4123").name, "100.00%");
+    assert_eq!(app.node("tasks.cpu.4350").name, "6.25%");
+    assert_eq!(app.node("tasks.cpu.5532").name, "0.00%");
+    assert_eq!(app.node("tasks.status.cpu").name, "All CPUs: 62%");
+    let [width, height] = doma_toolkit::Look::built_in().size.tasks.least;
+    app.resize(MAIN, width, height);
+    app.set_scale(1.5);
+    assert_eq!(app.node("tasks.cpu.6460").name, "1600.00%");
 }
 
 #[test]
@@ -408,7 +449,7 @@ fn the_performance_of_the_computer_and_of_one_process() {
     app.click("tasks.performance-tab");
     pass(&mut app, 30);
     // (40 + 100 + 97 + 12) / 4
-    assert_eq!(app.node("tasks.status.cpu").name, "CPU usage: 62%");
+    assert_eq!(app.node("tasks.status.cpu").name, "All CPUs: 62%");
     assert_eq!(app.node("tasks.cpu.now").value.as_deref(), Some("62%"));
     picture(&mut app, "performance");
 
@@ -544,7 +585,7 @@ fn noticed(laptop: &Laptop) -> Watched {
 fn problems_say_why_and_what_doma_did_and_have_a_way_back() {
     let laptop = Laptop::new();
     *laptop.watched.lock().unwrap() = noticed(&laptop);
-    let outside = Pretended(laptop.clone());
+    let outside = Pretended(laptop.clone(), |_, _| {});
     let mut app = Harness::new(APP, move |start, cx| {
         TaskManager::with(outside.clone(), start, cx)
     });

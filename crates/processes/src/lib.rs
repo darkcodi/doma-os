@@ -98,14 +98,29 @@ impl Look {
 pub fn shares(before: &Look, now: &Look) -> HashMap<i32, f64> {
     let time = now.at.saturating_duration_since(before.at).as_secs_f64();
     let all = time * TICKS * now.computer.cores.len().max(1) as f64;
+    ticks_since(before, now)
+        .map(|(pid, ticks)| (pid, (ticks as f64 / all.max(1.0)).min(1.0)))
+        .collect()
+}
+
+/// Logical processors used between two looks. Two busy threads can use two processors.
+pub fn cpu_usage(before: &Look, now: &Look) -> HashMap<i32, f64> {
+    let elapsed = now.at.saturating_duration_since(before.at).as_secs_f64();
+    if elapsed == 0.0 {
+        return HashMap::new();
+    }
+    ticks_since(before, now)
+        .map(|(pid, ticks)| (pid, ticks as f64 / (elapsed * TICKS)))
+        .collect()
+}
+
+fn ticks_since<'a>(before: &Look, now: &'a Look) -> impl Iterator<Item = (i32, u64)> + 'a {
     let earlier: HashMap<_, _> = before.processes.iter().map(|p| (p.key(), p.used)).collect();
-    let share = |process: &Process| {
+    now.processes.iter().map(move |process| {
         // What is new has used all of its time since then.
         let from = earlier.get(&process.key()).copied().unwrap_or(0);
-        let share = process.used.saturating_sub(from) as f64 / all.max(1.0);
-        (process.pid, share.min(1.0))
-    };
-    now.processes.iter().map(share).collect()
+        (process.pid, process.used.saturating_sub(from))
+    })
 }
 
 /// What never changes about a process.

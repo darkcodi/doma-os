@@ -71,6 +71,8 @@ fn two_looks_say_who_uses_the_processors() {
     // One of four processors for the whole second.
     assert!((shares[&4311] - 0.25).abs() < 1e-6, "{shares:?}");
     assert_eq!(shares[&4123], 0.0);
+    assert_eq!(cpu_usage(&before, &now)[&4311], 1.0);
+    assert!(cpu_usage(&now, &now).is_empty());
     let cores: Vec<f32> = now
         .computer
         .cores
