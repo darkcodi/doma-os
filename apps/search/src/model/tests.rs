@@ -145,6 +145,26 @@ fn an_app_that_was_chosen_is_found_before_it_is_there() {
 }
 
 #[test]
+fn the_keyboard_and_the_language_are_found_by_what_people_call_them() {
+    let mut desktop = Desktop::new();
+    for (words, page) in [
+        ("keyboard", "Keyboard Properties"),
+        ("input locale", "Keyboard Properties"),
+        ("caps lock", "Keyboard Properties"),
+        ("repeat", "Keyboard Properties"),
+        ("layout", "Keyboard Properties"),
+        ("language", "Regional Options"),
+        ("region", "Regional Options"),
+        ("regional and language options", "Regional Options"),
+    ] {
+        desktop.search_for(words);
+        let rows = desktop.rows();
+        let found = rows.iter().take(3).any(|row| row.contains(page));
+        assert!(found, "{words}: {rows:?}");
+    }
+}
+
+#[test]
 fn the_menus_of_the_app_in_front_are_searched() {
     let mut desktop = Desktop::new();
     desktop.search_for("new f");
@@ -166,10 +186,12 @@ fn the_menus_of_the_app_in_front_are_searched() {
     let rows = [
         "System Properties | Apps",
         "Display Properties | Control Panel | Control Panel",
+        "Keyboard Properties | Control Panel | Control Panel",
         "Mouse Properties | Control Panel | Control Panel",
         "Properties | Doma Explorer, File | Commands",
     ];
     assert_eq!(desktop.rows(), rows);
+    desktop.press("Down");
     desktop.press("Down");
     desktop.press("Down");
     desktop.press("Down");
