@@ -515,7 +515,8 @@ async fn stay(service: &Arc<Service>) -> Result<()> {
                 service.start.network.notified().await;
             }
             Ok(Done::Built(_)) => return service.apart(|service| is_built(&service.places)).await,
-            done => drop(done?),
+            Err(failure) => return Err(failure),
+            Ok(Done::Starts(_)) => {}
         }
     }
     loop {
