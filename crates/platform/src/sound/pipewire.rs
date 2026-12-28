@@ -691,7 +691,7 @@ impl Sound for PipeWire {
 }
 
 /// An answer in words for people.
-fn understood(
+pub(super) fn understood(
     answer: std::result::Result<std::result::Result<(), Refusal>, tokio::time::error::Elapsed>,
     doing: &str,
 ) -> Result<()> {

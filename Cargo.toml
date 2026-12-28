@@ -13,6 +13,7 @@ publish = false
 [workspace.dependencies]
 doma-archives = { path = "crates/archives" }
 doma-beside = { path = "crates/beside" }
+doma-tunes = { path = "crates/tunes" }
 doma-bus = { path = "crates/bus" }
 doma-desktop = { path = "crates/desktop" }
 doma-log = { path = "crates/log" }

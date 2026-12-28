@@ -1,14 +1,10 @@
 //! A short sound to try a loudspeaker with: a bell at the left, then a higher one at the right.
 
-use super::link::{FIRST, Link};
+use super::clip::{self, Clip, To};
 use super::pipewire::Refusal;
-use super::wire::{self, LEFT_AND_RIGHT, Reader, Samples, Writer, command};
 use std::f32::consts::TAU;
 use std::path::Path;
 use std::time::Duration;
-
-const PLAY: u32 = FIRST;
-const END: u32 = FIRST + 1;
 
 const RATE: u32 = 48_000;
 /// When each bell begins, in seconds, and its tone.
@@ -21,53 +17,8 @@ pub const LENGTH: Duration = Duration::from_millis((SECONDS * 1000.0) as u64);
 
 /// Plays it on this device. Ends when it has been heard.
 pub(super) async fn play(socket: &Path, id: &str) -> Result<(), Refusal> {
-    let samples = samples();
-    let mut link = Link::open(socket).await?;
-    let request = request(id, samples.len() as u32);
-    link.send(&request.message(command::CREATE_PLAYBACK_STREAM, PLAY))
-        .await?;
-    let answer = link.answer(PLAY).await?;
-    let channel = Reader::new(&answer).number().ok_or(Refusal::Lost)?;
-    link.send(&wire::sound(channel, &samples)).await?;
-    let end = Writer::default().number(channel);
-    link.send(&end.message(command::DRAIN_PLAYBACK_STREAM, END))
-        .await?;
-    link.answer(END).await.map(drop)
-}
-
-fn request(id: &str, length: u32) -> Writer {
-    let writer = Writer::default()
-        .samples(Samples::Whole, RATE, LEFT_AND_RIGHT)
-        .number(wire::NONE)
-        .text(id)
-        .number(wire::NONE)
-        .flag(false)
-        // Room for all of it at once. When to begin and how much to ask for is up to PipeWire.
-        .number(length)
-        .number(wire::NONE)
-        .number(wire::NONE)
-        .number(0)
-        .volumes(&[wire::NORMAL; 2]);
-    // Channels stay as they are, format, rate and channels are ours, it stays on this device, and so does its rate.
-    let writer = [false, false, false, false, false, true, false]
-        .into_iter()
-        .fold(writer, Writer::flag);
-    writer
-        // Not muted, and no hurry
-        .flag(false)
-        .flag(false)
-        .properties(&[("media.name", "Test"), ("media.role", "test")])
-        // The volume above counts. Early requests, mute, keeping the device awake, failing if it sleeps, relative, passed
-        // through
-        .flag(true)
-        .flag(false)
-        .flag(true)
-        .flag(false)
-        .flag(false)
-        .flag(false)
-        .flag(false)
-        // No other formats
-        .small(0)
+    let bells = Clip::new(RATE, samples());
+    clip::play(socket, To::Device(id), &bells).await
 }
 
 /// Left and right by turns, 16 bits each.

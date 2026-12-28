@@ -85,6 +85,12 @@ impl Writer {
         self
     }
 
+    /// No text at all, which isn't the same as an empty one.
+    pub fn no_text(mut self) -> Self {
+        self.0.push(b'N');
+        self
+    }
+
     pub fn flag(mut self, flag: bool) -> Self {
         self.0.push(if flag { b'1' } else { b'0' });
         self

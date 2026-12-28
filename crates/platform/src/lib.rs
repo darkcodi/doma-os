@@ -47,6 +47,7 @@ pub mod keyboard_light;
 pub mod login;
 mod mirror;
 pub mod network;
+pub mod plugs;
 pub mod power;
 pub mod recent;
 pub mod region;

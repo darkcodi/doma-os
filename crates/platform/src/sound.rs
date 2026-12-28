@@ -4,6 +4,7 @@
 
 mod apps;
 mod chime;
+mod clip;
 mod fake;
 mod level;
 mod link;
@@ -11,6 +12,7 @@ mod pipewire;
 mod playing;
 mod wire;
 
+pub use clip::{Clip, LONGEST_CLIP, Unreadable, loudspeaker_within};
 pub use fake::FakeSound;
 pub use pipewire::PipeWire;
 pub use playing::Playing;

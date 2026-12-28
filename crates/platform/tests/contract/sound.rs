@@ -1,7 +1,7 @@
 use crate::{PATIENCE, SHORT, contract, until, when};
 use doma_platform::Error;
 use doma_platform::sound::{
-    FakeSound, LOUDEST, PipeWire, Sort, Sound, SoundApp, SoundDevice, SoundState,
+    Clip, FakeSound, LOUDEST, PipeWire, Sort, Sound, SoundApp, SoundDevice, SoundState,
 };
 use pulseaudio::protocol::port_info::{PortAvailable, PortDirection, PortInfo, PortType};
 use pulseaudio::protocol::{
@@ -716,10 +716,17 @@ async fn answer(
             }
         }
         Command::CreatePlaybackStream(params) => {
-            let name = params.sink_name.clone().unwrap();
-            assert!(room.sinks.iter().any(|sink| sink.name == name));
             assert_eq!(params.sample_spec.format, pulse::SampleFormat::S16Le);
-            assert!(params.flags.no_move && params.cvolume.is_some());
+            let volume = params.cvolume.unwrap().channels()[0].as_u32();
+            match params.sink_name.clone() {
+                Some(name) => {
+                    assert!(room.sinks.iter().any(|sink| sink.name == name));
+                    assert!(params.flags.no_move && volume == 0x10000);
+                }
+                // A sound for something that happens goes where everything goes.
+                None => assert!(!params.flags.no_move && volume < 0x10000),
+            }
+            assert!(params.buffer_attr.target_length <= 4 << 20);
             let stream = pulse::CreatePlaybackStreamReply {
                 channel: 3,
                 requested_bytes: params.buffer_attr.target_length,
@@ -875,6 +882,27 @@ impl World for Real {
 }
 
 // What only the real adapter has to deal with
+
+#[tokio::test]
+async fn plays_a_file_and_leaves_no_connection() {
+    crate::soon(async {
+        let real = Real::new().await;
+        // As much as PipeWire ever gets at once: ten seconds, with a quarter of the numbers.
+        let mut file = b"RIFF\0\0\0\0WAVEfmt \x10\0\0\0\x01\0\x02\0".to_vec();
+        file.extend(192_000u32.to_le_bytes());
+        file.extend((192_000u32 * 4).to_le_bytes());
+        file.extend([4, 0, 16, 0]);
+        file.extend(b"data\0\0\0\0");
+        file.resize(file.len() + 192_000 * 4 * 10, 1);
+        let clip = Clip::parse(&file).unwrap();
+        clip.play_at(&real.socket, 40).await.unwrap();
+        assert_eq!(real.room().heard, 48_000 * 4 * 10);
+        real.stop().await;
+        let gone = clip.play_at(&real.socket, 40).await.unwrap_err();
+        assert!(matches!(gone, Error::Unavailable(_)), "{gone:?}");
+    })
+    .await;
+}
 
 #[tokio::test]
 async fn keeps_the_balance() {
@@ -1376,6 +1404,47 @@ mod pipewire {
             level.until(|level| *level == Some(0)).await.unwrap();
             drop(level);
             when(|| world.listeners() == 0).await;
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    #[ignore = "needs PipeWire, and a computer without a sound card"]
+    async fn a_file_is_heard_as_loud_as_it_should_be_and_nothing_stays_open() {
+        crate::soon(async {
+            let world = PipeWireItself::new().await;
+            let socket = world.folder.path().join("pulse/native");
+            // As much as PipeWire ever gets at once.
+            let mut file = b"RIFF\0\0\0\0WAVEfmt \x10\0\0\0\x01\0\x02\0".to_vec();
+            file.extend(192_000u32.to_le_bytes());
+            file.extend((192_000u32 * 4).to_le_bytes());
+            file.extend([4, 0, 16, 0]);
+            file.extend(b"data\0\0\0\0");
+            for at in 0..192_000 * 10 {
+                let wave = (at as f32 * std::f32::consts::TAU / 400.0).sin() * 16_000.0;
+                file.extend([(wave as i16).to_le_bytes(); 2].concat());
+            }
+            let clip = Clip::parse(&file).unwrap();
+            let open = |what: &str| world.pactl(&["list", "short", what]).lines().count();
+            let before = open("clients");
+            let mut loud = Vec::new();
+            for percent in [100, 40] {
+                let mut level = world.sound().level(&format!("{SPEAKER}.monitor"));
+                level.until(|level| *level == Some(0)).await.unwrap();
+                let begun = std::time::Instant::now();
+                let watch = async {
+                    level.until(|level| *level > Some(5)).await.unwrap();
+                    level.next().await.unwrap();
+                    level.next().await.unwrap().unwrap()
+                };
+                let (played, heard) = tokio::join!(clip.play_at(&socket, percent), watch);
+                played.unwrap();
+                let took = begun.elapsed().as_secs_f32();
+                assert!((9.5..13.0).contains(&took), "{took} s");
+                loud.push(heard);
+            }
+            assert!(loud[0] > loud[1] + 20, "{loud:?}");
+            when(|| open("sink-inputs") == 0 && open("clients") == before).await;
         })
         .await;
     }
