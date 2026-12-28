@@ -9,6 +9,7 @@ use crate::folders::Folders;
 use crate::gallery;
 use crate::page::{AnyPage, Cx, Page};
 use crate::pages::devices::tests::system::{Computer, Kept};
+use crate::pages::display::Display;
 use crate::pages::of_the_profile;
 use crate::pages::tailscale::Tailscale;
 use crate::pages::time::DateAndTime;
@@ -17,6 +18,7 @@ use crate::testing::{Fake, NOW, PROFILE};
 use crate::words::Clock;
 use doma_bus::types::{Asking, Cleared, Repository, Uncommitted};
 use doma_look::LookPlace;
+use doma_platform::power::FakePower;
 use doma_platform::region::{FakeRegion, Region as _};
 use doma_platform::tailscale::{
     Exit, FakeTailscale, Offer, Status, Tailscale as _, TailscaleState,
@@ -46,13 +48,15 @@ impl Page for Other {
     }
 }
 
-pub(super) struct Screen {
+pub struct Screen {
     pub app: Harness<ControlPanel>,
     pub fake: Fake,
     home: TempDir,
     /// The clock of the computer.
     region: Arc<FakeRegion>,
     tailscale: Arc<FakeTailscale>,
+    /// Without a battery at first.
+    pub power: Arc<FakePower>,
     kept: Arc<Mutex<Kept>>,
 }
 
@@ -74,7 +78,7 @@ impl Screen {
             ..Computer::default()
         };
         let (region, tailscale) = (computer.region.clone(), computer.tailscale.clone());
-        let kept = computer.kept.clone();
+        let (kept, power) = (computer.kept.clone(), computer.power.clone());
         let system = Arc::new(computer);
         // Doma's own pictures come from the look. The profile starts without any.
         let folders = Folders {
@@ -91,9 +95,13 @@ impl Screen {
                 vec![Box::new(Other("wifi")), Box::new(Other("bluetooth"))];
             let tailscale = Tailscale::new(system.clone());
             pages.push(Box::new(tailscale));
-            pages.push(Box::new(Other("displays")));
+            pages.push(Box::new(Display::new(
+                folders.clone(),
+                gallery,
+                system.clone(),
+            )));
             pages.push(Box::new(DateAndTime::new(system.clone())));
-            pages.extend(of_the_profile(&folders, gallery));
+            pages.extend(of_the_profile(&folders));
             ControlPanel::new(
                 Arc::new(service.clone()),
                 Clock::fixed(NOW),
@@ -111,6 +119,7 @@ impl Screen {
             home,
             region,
             tailscale,
+            power,
             kept,
         }
     }
@@ -147,6 +156,10 @@ impl Screen {
         self.app.press("Ctrl+A");
         self.app.type_text(text);
         self.app.settle();
+    }
+
+    pub fn home(&self) -> PathBuf {
+        self.home.path().into()
     }
 
     fn name(&self, id: &str) -> String {
@@ -208,8 +221,8 @@ fn home() -> TempDir {
 /// The pages that aren't somebody else's in here.
 const PAGES: [&str; 8] = [
     "tailscale",
+    "display",
     "time",
-    "appearance",
     "shortcuts",
     "services",
     "storage",
@@ -232,7 +245,7 @@ fn what_isnt_committed_is_a_click_away() {
         files: Vec::new(),
         when: None,
     };
-    let mut screen = Screen::at(fake, "doma:settings/displays");
+    let mut screen = Screen::at(fake, "doma:settings/bluetooth");
     assert!(!screen.app.has("settings.changes"));
     screen.fake.world().status.uncommitted = vec![change("1"), change("2")];
     screen.fake.tell(News::Status);
@@ -332,7 +345,7 @@ fn only_on_this_computer_says_so_and_can_be_taken_back() {
 fn with_one_computer_nothing_asks_where_a_setting_belongs() {
     let one = Fake::with(PROFILE, &["desktop"]);
     let mut screen = Screen::new(one);
-    screen.go("appearance");
+    screen.go("display");
     assert!(!screen.app.has("settings.scope.wall"));
     screen.go("computers");
     screen.app.wait();
@@ -358,12 +371,12 @@ fn a_picture_of_ones_own() {
     );
     screen.picture("no-picture");
     screen.click("settings.wallpaper.choose");
-    assert_eq!(screen.app.active_window(), "appearance.chooser");
+    assert_eq!(screen.app.active_window(), "display.chooser");
     assert!(screen.app.node("settings.chooser.choose").disabled);
     screen.click("settings.chooser.item.family.jpg");
     screen.picture("choose-a-picture");
     screen.press("Return");
-    assert_eq!(screen.app.active_window(), "appearance");
+    assert_eq!(screen.app.active_window(), "display");
     assert!(screen.profile().contains("assets/family.jpg"));
     assert_eq!(
         screen.app.node("settings.wallpaper.family").checked,
@@ -375,7 +388,7 @@ fn a_picture_of_ones_own() {
     screen.picture("five-pictures");
     screen.click("settings.wallpaper.choose");
     screen.press("Escape");
-    assert_eq!(screen.app.active_window(), "appearance");
+    assert_eq!(screen.app.active_window(), "display");
 }
 
 #[test]

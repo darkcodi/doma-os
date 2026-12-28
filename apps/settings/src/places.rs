@@ -8,14 +8,20 @@ pub const PAGES: &[(&str, &str)] = &[
     ("wifi", "Wi-Fi"),
     ("bluetooth", "Bluetooth"),
     ("tailscale", "Tailscale"),
-    ("displays", "Displays"),
+    ("display", "Display Properties"),
     ("time", "Date and time"),
-    ("appearance", "Appearance"),
     ("shortcuts", "Shortcuts"),
     ("services", "Services"),
     ("storage", "Storage"),
     ("computers", "Computers"),
     ("git", "Git"),
+];
+
+/// Pages that are tabs of another window now, with that window and the place of the tab. Their addresses go on working, because
+/// keys, menus and other programs have them.
+const MOVED: &[(&str, &str, &str)] = &[
+    ("appearance", "display", "background"),
+    ("displays", "display", "settings"),
 ];
 
 /// Something that a person may look for.
@@ -100,13 +106,43 @@ pub const PLACES: &[Place] = &[
         &["tailscale", "firewall", "private network", "incoming"],
     ),
     place(
-        "displays",
+        "display",
         "",
+        "Display Properties",
+        &["desktop", "themes", "properties"],
+    ),
+    place(
+        "display",
+        "background",
+        "Appearance",
+        &["look", "desktop", "themes"],
+    ),
+    place(
+        "display",
+        "wallpaper",
+        "Wallpaper",
+        &["background", "picture", "desktop"],
+    ),
+    place(
+        "display",
+        "screen-saver",
+        "Screen saver",
+        &["lock screen", "slide show", "photos", "idle"],
+    ),
+    place(
+        "display",
+        "password",
+        "Lock screen",
+        &["password", "lock", "screen saver", "idle"],
+    ),
+    place(
+        "display",
+        "settings",
         "Displays",
         &["screen", "monitor", "resolution", "scale", "layout"],
     ),
     place(
-        "displays",
+        "display",
         "night-light",
         "Night light",
         &["warm", "blue light", "evening"],
@@ -128,13 +164,6 @@ pub const PLACES: &[Place] = &[
         "automatic",
         "Set the time from the internet",
         &["clock", "automatic", "ntp", "wrong time"],
-    ),
-    place("appearance", "", "Appearance", &["look", "desktop"]),
-    place(
-        "appearance",
-        "wallpaper",
-        "Wallpaper",
-        &["background", "picture", "desktop"],
     ),
     place(
         "shortcuts",
@@ -234,9 +263,21 @@ pub fn read(address: &str) -> Option<(String, Option<String>)> {
     let rest = rest.split(['?', '#']).next().unwrap_or_default();
     let mut parts = rest.trim_matches('/').splitn(2, '/');
     let page = parts.next().unwrap_or_default();
+    at(page, parts.next().unwrap_or_default())
+}
+
+/// A page and a place on it, by the names that they have now. Without a place, a page that is a tab now leads to that.
+fn at(page: &str, place: &str) -> Option<(String, Option<String>)> {
+    // Somebody may type its name as it was written on the window.
+    let page = page.to_lowercase();
+    let (page, place) = match MOVED.iter().find(|(old, ..)| *old == page) {
+        Some((_, now, tab)) if place.is_empty() => (*now, *tab),
+        Some((_, now, _)) => (*now, place),
+        None => (page.as_str(), place),
+    };
     page_name(page)?;
-    let place = parts.next().filter(|place| !place.is_empty());
-    Some((page.to_owned(), place.map(str::to_owned)))
+    let place = (!place.is_empty()).then(|| place.to_owned());
+    Some((page.to_owned(), place))
 }
 
 /// The part of a control's ID behind `settings.`. Some controls are named after a single thing and not after their page:
@@ -248,13 +289,12 @@ fn from_id(id: &str) -> Option<(String, Option<String>)> {
         "shortcut" => ("shortcuts", rest),
         "service" => ("services", rest),
         "computer" => ("computers", rest),
-        "wallpaper" => ("appearance", "wallpaper"),
-        "night-light" => ("displays", "night-light"),
+        "wallpaper" | "wallpapers" => ("display", "wallpaper"),
+        "night-light" => ("display", "night-light"),
+        "screen-saver" => ("display", "screen-saver"),
         page => (page, rest),
     };
-    page_name(page)?;
-    let place = (!place.is_empty()).then(|| place.to_owned());
-    Some((page.to_owned(), place))
+    at(page, place)
 }
 
 #[cfg(test)]
@@ -305,12 +345,17 @@ mod tests {
             profile: home.path().into(),
         };
         let gallery = std::sync::Arc::new(crate::gallery::Look(doma_look::LookPlace::built_in()));
-        let pages = crate::pages::of_the_profile(&folders, gallery);
+        let system = std::sync::Arc::new(crate::pages::devices::tests::system::Computer::default());
+        let display = crate::pages::display::Display::new(folders.clone(), gallery, system);
+        let mut pages = crate::pages::of_the_profile(&folders);
+        pages.push(Box::new(display));
         let mut bench = Bench::new(Fake::new(), pages);
         bench.settle();
         let ours: Vec<&str> = bench.frame.keys().collect();
         for place in PLACES {
-            if place.place.is_empty() || !ours.contains(&place.page) {
+            // A whole tab leaves the keyboard where it is.
+            let is_tab = MOVED.iter().any(|(_, _, tab)| *tab == place.place);
+            if place.place.is_empty() || is_tab || !ours.contains(&place.page) {
                 continue;
             }
             bench.focused = None;
@@ -337,13 +382,34 @@ mod tests {
         assert_eq!(read("settings.shortcut.add"), at("shortcuts", "add"));
         assert_eq!(
             read("settings.wallpaper.harbor"),
-            at("appearance", "wallpaper")
+            at("display", "wallpaper")
         );
         assert_eq!(
             read("settings.night-light.warm"),
-            at("displays", "night-light")
+            at("display", "night-light")
         );
         assert_eq!(read("settings.storage.versions"), at("storage", "versions"));
+    }
+
+    /// Keys, the tray, the desktop and what people have pinned still have these.
+    #[test]
+    fn the_addresses_of_pages_that_are_tabs_now_lead_to_the_tabs() {
+        for (old, place) in [
+            ("doma:settings/displays", "settings"),
+            ("doma:settings/displays/scale", "scale"),
+            ("doma:settings/displays/night-light", "night-light"),
+            ("doma:settings/appearance", "background"),
+            ("doma:settings/appearance/wallpaper", "wallpaper"),
+            ("settings.page.displays", "settings"),
+            ("settings.displays.resolution", "resolution"),
+            ("settings.wallpapers", "wallpaper"),
+            ("settings.screen-saver.wait", "screen-saver"),
+            ("Appearance", "background"),
+            ("Displays", "settings"),
+        ] {
+            let expected = Some(("display".to_owned(), Some(place.to_owned())));
+            assert_eq!(read(old), expected, "{old}");
+        }
     }
 
     #[test]

@@ -109,6 +109,10 @@ pub trait Service: Send + Sync + 'static {
     /// Temporary files of earlier boots that are still on the disk.
     fn cleared(&self) -> Answer<Vec<Cleared>>;
     fn open(&self, app: String, files: Vec<String>) -> Answer<()>;
+    /// Shows the screen saver of the profile on all displays, until somebody touches the computer. Asks for no password.
+    fn preview_screen_saver(&self) -> Answer<()>;
+    /// Locks the session now. Whoever comes back needs the password, also if it is turned off otherwise.
+    fn lock(&self) -> Answer<()>;
 
     /// Reports news for as long as it runs.
     fn watch(&self, tell: Sender<News>) -> Pin<Box<dyn Future<Output = ()> + Send>>;

@@ -9,6 +9,7 @@ use doma_bus::types::Access;
 use doma_bus::{ProfileProxy, SessionProxy, handler};
 use doma_platform::bluetooth::{BlueZ, Bluetooth};
 use doma_platform::network::{Network, NetworkManager};
+use doma_platform::power::{FakePower, Power, UPower};
 use doma_platform::region::{Region, SystemRegion};
 use doma_platform::tailscale::{Tailscale, Tailscaled};
 use doma_profile::Display;
@@ -101,6 +102,17 @@ impl System for Live {
             }
             let machine = live.machine().await?;
             Ok(Arc::new(Tailscaled::start(&machine).await) as Arc<dyn Tailscale>)
+        })
+    }
+
+    fn power(&self) -> Answer<Arc<dyn Power>> {
+        let live = self.clone();
+        Box::pin(async move {
+            if live.rehearsal.is_some() {
+                return Ok(Arc::new(FakePower::pretend()) as Arc<dyn Power>);
+            }
+            let machine = live.machine().await?;
+            Ok(Arc::new(UPower::start(&machine).await) as Arc<dyn Power>)
         })
     }
 

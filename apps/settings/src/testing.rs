@@ -462,6 +462,14 @@ impl Service for Fake {
         self.call("open", format!("{app} {}", files.join(" ")), |_| Ok(()))
     }
 
+    fn preview_screen_saver(&self) -> Answer<()> {
+        self.call("preview_screen_saver", "", |_| Ok(()))
+    }
+
+    fn lock(&self) -> Answer<()> {
+        self.call("lock", "", |_| Ok(()))
+    }
+
     fn watch(&self, tell: Sender<News>) -> Pin<Box<dyn Future<Output = ()> + Send>> {
         self.world().tell.push(tell);
         Box::pin(std::future::pending())

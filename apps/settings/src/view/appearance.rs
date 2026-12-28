@@ -1,14 +1,14 @@
+use super::monitor::{monitor, taskbar};
 use super::{chooser, parts};
 use crate::desk::Desk;
 use crate::page::{Cx, WINDOW};
 use crate::pages::appearance::{Appearance, LIST, Msg, Thumbnail};
 use doma_toolkit::{
-    Align, Choice, Control, DrawCx, Event, Fit, Flaw, Kit, Len, List, Paint, Part, Rect, Selection,
-    State, Value, View, ViewCx, What, WindowSpec, button, column, drop_down, heading, image, named,
-    row, stack, text,
+    Align, Choice, Event, Fit, Flaw, List, Part, Selection, Value, View, ViewCx, What, WindowSpec,
+    button, column, drop_down, heading, image, named, row, text,
 };
 
-const CHOOSER: &str = "appearance.chooser";
+pub const CHOOSER: &str = "display.chooser";
 const FIT: &str = "settings.wallpaper.fit";
 /// How wide the button and the menu beside the list are.
 const BESIDE: f32 = 128.0;
@@ -69,9 +69,30 @@ pub fn view(page: &Appearance, desk: &Desk, cx: &ViewCx) -> View {
 
 /// A small screen that shows the wallpaper as the desktop does.
 fn preview(shown: Option<&Thumbnail>, fit: doma_profile::Fit, cx: &ViewCx) -> View {
-    let [width, height] = cx.look().size.settings.preview;
-    let whole = |picture: &Thumbnail| image(picture.clone(), Fit::Fill).pinned(0.0, 0.0, 0.0, 0.0);
-    let pictures: Vec<View> = match (shown, fit) {
+    let size = cx.look().size.settings.preview;
+    let name = "How the desktop looks";
+    monitor(
+        "settings.wallpaper.preview",
+        name,
+        desktop(shown, fit, size),
+        size,
+    )
+}
+
+/// The desktop as it is now, for a glass of this size.
+pub fn desktop_now(page: &Appearance, desk: &Desk, size: [f32; 2]) -> Vec<View> {
+    let mut pictures = page.pictures().unwrap_or_default().iter();
+    let chosen = pictures.find(|picture| page.is_chosen(picture, desk));
+    let shown = chosen.and_then(|picture| page.thumbnail(picture));
+    desktop(shown, page.fit(desk), size)
+}
+
+fn desktop(
+    shown: Option<&Thumbnail>,
+    fit: doma_profile::Fit,
+    [width, height]: [f32; 2],
+) -> Vec<View> {
+    let mut pictures: Vec<View> = match (shown, fit) {
         (None, _) => Vec::new(),
         (Some(picture), doma_profile::Fit::Tile) => (0..9)
             .map(|at| {
@@ -89,116 +110,12 @@ fn preview(shown: Option<&Thumbnail>, fit: doma_profile::Fit, cx: &ViewCx) -> Vi
                 .size((width * 0.6).round(), (height * 0.6).round())
                 .at((width * 0.2).round(), (height * 0.2).round()),
         ],
-        (Some(picture), _) => vec![whole(picture)],
+        (Some(picture), _) => {
+            vec![image(picture.clone(), Fit::Fill).pinned(0.0, 0.0, 0.0, 0.0)]
+        }
     };
-    let bar = View {
-        control: Some(std::rc::Rc::new(SmallTaskbar)),
-        ..View::new()
-    }
-    .height(6.0);
-    let glass = stack(
-        pictures
-            .into_iter()
-            .chain([bar.pinned(0.0, Len::Auto, 0.0, 0.0)]),
-    )
-    .surface(Part::Preview)
-    .clip()
-    .size(width, height);
-    let screen = View {
-        control: Some(std::rc::Rc::new(SmallScreen)),
-        ..View::new()
-    }
-    .child(glass.margins(CASE, CASE, 0.0, CASE).rigid())
-    .size(width + 2.0 * CASE, height + CASE + CHIN + FOOT)
-    .align_self(Align::Center)
-    .rigid();
-    screen
-        .id("settings.wallpaper.preview")
-        .role(Kit::Image)
-        .name("How the desktop looks")
-}
-
-/// The case around the small screen, the part below the glass, and what it stands on.
-const CASE: f32 = 10.0;
-const CHIN: f32 = 18.0;
-const FOOT: f32 = 13.0;
-
-/// The case and the foot of the screen in [`preview`].
-#[derive(Debug, PartialEq)]
-struct SmallScreen;
-
-impl Control for SmallScreen {
-    fn draw(&self, cx: &mut DrawCx) {
-        let (rect, line) = (cx.rect(), cx.px(1.0));
-        let (foot, case) = (cx.px(FOOT), cx.px(CASE));
-        let body = Rect::new(rect.x, rect.y, rect.width, rect.height - foot);
-        let middle = rect.x + rect.width / 2;
-        // From the back to the front: the plate, the neck, the case, and the edge of the glass.
-        let (wide, high) = (cx.px(84.0), cx.px(7.0));
-        let plate = Rect::new(middle - wide / 2, rect.bottom() - high, wide, high);
-        cx.surface_as(Part::Button, State::Rest, plate);
-        let neck = Rect::new(
-            middle - cx.px(18.0),
-            body.bottom() - line,
-            cx.px(36.0),
-            foot - high + 2 * line,
-        );
-        let (face, shadow) = (cx.color(Paint::Face), cx.color(Paint::Shadow));
-        cx.fill(neck, shadow);
-        cx.fill(neck.inset_by(line, 0, 3 * line, 0), face);
-        cx.surface_as(Part::Button, State::Rest, body);
-        let glass = Rect::from_edges(
-            body.x + case - 2 * line,
-            body.y + case - 2 * line,
-            body.right() - case + 2 * line,
-            body.bottom() - cx.px(CHIN) + 2 * line,
-        );
-        cx.surface_as(Part::Sunk, State::Rest, glass);
-        // The button that switches it on, and its light.
-        let button = Rect::new(
-            body.right() - case - cx.px(8.0),
-            body.bottom() - cx.px(11.0),
-            cx.px(8.0),
-            cx.px(5.0),
-        );
-        cx.surface_as(Part::Button, State::Rest, button);
-        let light = Rect::new(button.x - cx.px(7.0), button.y + line, 3 * line, 2 * line);
-        let yes = cx.color(Paint::Yes);
-        cx.fill(light, yes);
-    }
-}
-
-/// The bar at the bottom of the small screen, too small for more than its button and its signs.
-#[derive(Debug, PartialEq)]
-struct SmallTaskbar;
-
-impl Control for SmallTaskbar {
-    fn draw(&self, cx: &mut DrawCx) {
-        let (rect, line) = (cx.rect(), cx.px(1.0));
-        let (face, light, shadow) = (
-            cx.color(Paint::Face),
-            cx.color(Paint::Light),
-            cx.color(Paint::Shadow),
-        );
-        cx.fill(rect, face);
-        cx.fill(Rect::new(rect.x, rect.y, rect.width, line), light);
-        let button = Rect::new(rect.x + line, rect.y + 2 * line, 11 * line, 3 * line);
-        cx.fill(button, shadow);
-        cx.fill(Rect::new(button.x, button.y, 10 * line, 2 * line), light);
-        cx.fill(
-            Rect::new(button.x + line, button.y + line, 9 * line, line),
-            face,
-        );
-        let signs = Rect::new(
-            rect.right() - 16 * line,
-            rect.y + 2 * line,
-            15 * line,
-            3 * line,
-        );
-        cx.fill(signs, shadow);
-        cx.fill(signs.inset_by(line, line, 0, 0), light);
-        cx.fill(signs.inset_by(line, line, line, line), face);
-    }
+    pictures.push(taskbar());
+    pictures
 }
 
 /// As the profile writes it: `fill`.

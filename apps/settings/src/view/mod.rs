@@ -4,14 +4,16 @@ pub mod appearance;
 pub mod chooser;
 pub mod computers;
 pub mod git;
+mod monitor;
 pub mod panel;
 #[cfg(test)]
 mod panel_tests;
 pub mod parts;
+pub mod saver;
 pub mod services;
 pub mod shortcuts;
 pub mod storage;
 pub mod tailscale;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 pub mod time;

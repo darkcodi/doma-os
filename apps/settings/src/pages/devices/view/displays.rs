@@ -15,7 +15,7 @@ use crate::pages::devices::displays_page::{DisplaysPage, Msg};
 use crate::view::parts::{self, warning};
 
 /// The key of the window **New display layout**.
-pub const LAYOUT: &str = "displays.layout";
+pub const LAYOUT: &str = "display.layout";
 
 /// How wide the menus are: the first in a line, the second, and the one with the hours.
 const FIRST: f32 = 130.0;
@@ -35,7 +35,7 @@ pub(crate) fn view(page: &DisplaysPage, tab: usize, desk: &Desk, cx: &ViewCx) ->
         return column([night(model, scope)].into_iter().chain(trouble));
     }
     let sizes = &cx.look().size;
-    let plane = (sizes.sheets.displays[0], sizes.settings.desk_plan);
+    let plane = (sizes.sheets.display[0], sizes.settings.desk_plan);
     // Without the edge, which has two lines on each side.
     model.set_plane(f64::from(plane.0) - 4.0, f64::from(plane.1) - 4.0);
     let screens = match model.words() {

@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use doma_look::LookPlace;
 use doma_platform::network::Network as _;
 use doma_profile::Display;
 use doma_toolkit::{Harness, MouseButton};
@@ -13,14 +14,16 @@ use tokio::sync::watch;
 
 use super::system::Computer;
 use crate::app::{APP, ControlPanel};
+use crate::folders::Folders;
+use crate::gallery;
 use crate::page::AnyPage;
 use crate::pages::devices::Known;
 use crate::pages::devices::bluetooth_page::BluetoothPage;
 use crate::pages::devices::displays::{Mode, SECONDS, Screen, Seen};
-use crate::pages::devices::displays_page::DisplaysPage;
 use crate::pages::devices::screens::Screens;
 use crate::pages::devices::view::displays::LAYOUT;
 use crate::pages::devices::wifi_page::WifiPage;
+use crate::pages::display::Display as Properties;
 use crate::service::{Answer, Fault};
 use crate::testing::{Fake, NOW};
 use crate::words::Clock;
@@ -161,10 +164,15 @@ impl Sheet {
         let service = Fake::new();
         let (system, services) = (Arc::new(computer.clone()), service.clone());
         let app = Harness::new(APP, move |mut start, cx| {
+            let folders = Folders {
+                home: "/nowhere".into(),
+                profile: "/nowhere".into(),
+            };
+            let gallery = Arc::new(gallery::Look(LookPlace::built_in()));
             let pages: Vec<Box<dyn AnyPage>> = vec![
                 Box::new(WifiPage::new(system.clone())),
                 Box::new(BluetoothPage::new(system.clone())),
-                Box::new(DisplaysPage::new(system.clone())),
+                Box::new(Properties::new(folders, gallery, system.clone())),
             ];
             start.args = vec![format!("doma:settings/{page}")];
             ControlPanel::new(
@@ -541,7 +549,7 @@ fn drags_a_screen_and_keeps_the_layout() {
             .file("hosts/desktop/hardware.toml")
             .contains("Studio 27")
     });
-    settings.app.activate_window("displays");
+    settings.app.activate_window("display");
     settings.picture("displays-4-kept");
 }
 
@@ -569,7 +577,7 @@ fn changes_a_screen_by_keyboard_and_goes_back() {
     assert_eq!(settings.desk.screens()[0].display.scale, 1.0);
 
     // With the arrow keys, the screen goes to the other side.
-    settings.app.activate_window("displays");
+    settings.app.activate_window("display");
     settings.app.click("settings.displays.screen.2");
     settings.app.press("Left");
     let desk = settings.desk.clone();

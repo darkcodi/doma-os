@@ -57,12 +57,6 @@ const fn item(
 /// Everything in Control Panel, by name.
 pub const ITEMS: &[Item] = &[
     item(
-        ("appearance", "Appearance", "appearance"),
-        Opens::Page("appearance"),
-        "The wallpaper of the desktop.",
-        &["display", "themes", "desktop background"],
-    ),
-    item(
         ("bluetooth", "Bluetooth", "bluetooth"),
         Opens::Page("bluetooth"),
         "Headphones, mice and other devices without a cable.",
@@ -87,10 +81,17 @@ pub const ITEMS: &[Item] = &[
         &["drivers", "hardware", "add hardware"],
     ),
     item(
-        ("displays", "Displays", "displays"),
-        Opens::Page("displays"),
-        "Where your screens stand, their resolution and scale, and the night light.",
-        &["display", "monitor", "screen"],
+        ("display", "Display Properties", "displays"),
+        Opens::Page("display"),
+        "The wallpaper, the screen saver, the night light, and your screens.",
+        &[
+            "appearance",
+            "displays",
+            "themes",
+            "desktop background",
+            "monitor",
+            "lock screen",
+        ],
     ),
     item(
         ("updates", "Doma Update", "updates"),
@@ -203,12 +204,16 @@ pub const CATEGORIES: &[Category] = &[
         name: "Appearance and Displays",
         icon: "appearance",
         about: "The wallpaper and your screens",
-        items: &["appearance", "displays"],
+        items: &["display"],
         tasks: &[
-            ("Change the wallpaper", At("appearance", "wallpaper")),
-            ("Change the resolution or the scale", Page("displays")),
-            ("Arrange several displays", Page("displays")),
-            ("Switch the night light on", At("displays", "night-light")),
+            ("Change the wallpaper", At("display", "wallpaper")),
+            ("Choose a screen saver", At("display", "screen-saver")),
+            (
+                "Change the resolution or the scale",
+                At("display", "settings"),
+            ),
+            ("Arrange several displays", At("display", "settings")),
+            ("Switch the night light on", At("display", "night-light")),
         ],
     },
     Category {
@@ -606,6 +611,9 @@ mod tests {
         assert_eq!(first("add or remove programs"), Some("Software"));
         assert_eq!(first("Printers"), Some("Printers"));
         assert_eq!(first("wallpaper"), Some("Wallpaper"));
+        for word in ["appearance", "displays", "lock screen", "themes"] {
+            assert_eq!(first(word), Some("Display Properties"), "{word}");
+        }
         assert_eq!(first("nothing like this"), None);
         assert_eq!(first(" "), None);
     }
@@ -615,9 +623,13 @@ mod tests {
         assert_eq!(typed(" control panel "), Typed::To(Where::Home));
         assert_eq!(typed("panel"), Typed::Words("panel".into()));
         assert_eq!(
-            typed("Control Panel/displays"),
-            Typed::Opens(Page("displays"))
+            typed("Control Panel/display properties"),
+            Typed::Opens(Page("display"))
         );
+        for (old, tab) in [("Displays", "settings"), ("appearance", "background")] {
+            let expected = Typed::Address("display".into(), Some(tab.into()));
+            assert_eq!(typed(old), expected);
+        }
         assert_eq!(
             typed("Programs"),
             Typed::To(Where::Category("programs".into()))

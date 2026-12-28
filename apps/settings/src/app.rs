@@ -2,6 +2,7 @@
 
 use crate::frame::{Frame, Msg};
 use crate::page::{self, AnyPage, Wish};
+use crate::pages::display;
 use crate::panel::{self, ITEMS, Opens, State, Typed, Where};
 use crate::places;
 use crate::service::Service;
@@ -38,7 +39,8 @@ impl ControlPanel {
         start: Start,
         cx: &mut Cx<Msg>,
     ) -> ControlPanel {
-        let saved = start.saved.as_ref();
+        let saved = start.saved.as_ref().map(display::brought_along);
+        let saved = saved.as_ref();
         let mut app = ControlPanel {
             frame: Frame::new(service, clock, pages),
             state: State::restored(saved).unwrap_or_default(),

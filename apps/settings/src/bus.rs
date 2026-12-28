@@ -94,6 +94,21 @@ impl Bus {
         })
     }
 
+    /// Asks the session manager for something that has no answer of its own.
+    fn ask_session<F>(
+        &self,
+        ask: impl FnOnce(SessionProxy<'static>) -> F + Send + 'static,
+    ) -> Answer<()>
+    where
+        F: Future<Output = zbus::Result<()>> + Send + 'static,
+    {
+        let bus = self.clone();
+        patient(async move {
+            let session = SessionProxy::new(bus.session().await?).await;
+            ask(session.map_err(fault)?).await.map_err(fault)
+        })
+    }
+
     async fn listen(&self, tell: &Sender<News>) -> Result<(), Fault> {
         let profile = ProfileProxy::new(self.session().await?)
             .await
@@ -337,6 +352,14 @@ impl Service for Bus {
         })
     }
 
+    fn preview_screen_saver(&self) -> Answer<()> {
+        self.ask_session(|session| async move { session.preview_screen_saver().await })
+    }
+
+    fn lock(&self) -> Answer<()> {
+        self.ask_session(|session| async move { session.lock().await })
+    }
+
     fn watch(&self, tell: Sender<News>) -> Pin<Box<dyn Future<Output = ()> + Send>> {
         let bus = self.clone();
         Box::pin(async move {
@@ -504,6 +527,14 @@ mod tests {
             assert_eq!(token, "");
             self.0.open(app, files).await.map(|()| 7).map_err(error)
         }
+
+        async fn preview_screen_saver(&self) -> Result<(), Error> {
+            self.0.preview_screen_saver().await.map_err(error)
+        }
+
+        async fn lock(&self) -> Result<(), Error> {
+            self.0.lock().await.map_err(error)
+        }
     }
 
     #[zbus::interface(name = "os.doma.Folders1")]
@@ -580,6 +611,10 @@ mod tests {
                 .await
                 .unwrap();
             assert_eq!(fake.sent("open"), ["explorer ~/x"]);
+            bus.preview_screen_saver().await.unwrap();
+            assert_eq!(fake.sent("preview_screen_saver"), [""]);
+            bus.lock().await.unwrap();
+            assert_eq!(fake.sent("lock"), [""]);
         };
         tokio::time::timeout(DEADLINE, test).await.unwrap();
     }

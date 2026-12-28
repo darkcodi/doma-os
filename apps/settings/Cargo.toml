@@ -15,6 +15,7 @@ async-trait = "0.1.92"
 base64 = "0.23"
 doma-bus.workspace = true
 doma-desktop.workspace = true
+doma-lock = { path = "../lock" }
 doma-look.workspace = true
 doma-pictures.workspace = true
 doma-platform.workspace = true

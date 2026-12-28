@@ -54,7 +54,7 @@ pub trait Page: 'static {
     fn message(&mut self, message: Self::Msg, desk: &Desk, cx: &mut Cx<Self::Msg>);
 
     /// Search or another program asks for one place on this page, by the last part of a control's ID:
-    /// `night-light` in `doma:settings/displays/night-light`. Called after [`Page::show`]. Returns the ID of the
+    /// `night-light` in `doma:settings/display/night-light`. Called after [`Page::show`]. Returns the ID of the
     /// control that gets the focus, or `None` if there is no such place.
     fn go_to(&mut self, _place: &str, _desk: &Desk, _cx: &mut Cx<Self::Msg>) -> Option<String> {
         None
@@ -106,7 +106,7 @@ pub trait Page: 'static {
         Vec::new()
     }
 
-    /// Windows that it opens itself, such as a question. Their keys begin with the key of the page, `displays.layout`, and
+    /// Windows that it opens itself, such as a question. Their keys begin with the key of the page, `display.layout`, and
     /// [`WINDOW`] is their parent. They close with the window of the page.
     fn windows(&self, _desk: &Desk) -> Vec<WindowSpec> {
         Vec::new()
