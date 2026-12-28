@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+<defs><linearGradient id="power-32-10" x2="1"><stop stop-color="#FFFFFF"/><stop offset="0.5" stop-color="#D5DFE8"/><stop offset="1" stop-color="#8FA3B8"/></linearGradient><linearGradient id="power-32-11" x2="1" y2="1"><stop offset="0.46" stop-color="#5A6E86"/><stop offset="0.54" stop-color="#141C28"/></linearGradient><linearGradient id="power-32-12" x2="1" y2="1"><stop stop-color="#B8F0B0"/><stop offset="0.5" stop-color="#3E9B46"/><stop offset="1" stop-color="#1F6B2A"/></linearGradient></defs>
+<g transform="translate(-7 -1)"><path d="M12.5 2.5h7v3h-7Z" fill="url(#power-32-10)" stroke="url(#power-32-11)" stroke-linejoin="round"/>
+<path d="M8.5 5.5h15v24h-15Z" fill="url(#power-32-10)" stroke="url(#power-32-11)" stroke-linejoin="round"/>
+<path d="M10 8h12v20h-12Z" fill="#2E3A4A"/>
+<path d="M11 9h10v18h-10Z" fill="#FFFFFF"/>
+<path d="M11 13h10v14h-10Z" fill="url(#power-32-12)"/>
+<path d="M11.5 27v-14" fill="none" stroke="#E3FBE0"/>
+<path d="M11 17.5h10M11 22.5h10" fill="none" stroke="#1F6B2A" opacity=".6"/>
+<path d="M9.5 29v-22.5h13.5" fill="none" stroke="#FFFFFF"/>
+
+</g>
+<defs><linearGradient id="power-32-a" x2="1"><stop stop-color="#FFF3B0"/><stop offset="0.5" stop-color="#F0B429"/><stop offset="1" stop-color="#9A6A08"/></linearGradient><linearGradient id="power-32-b" x2="1"><stop stop-color="#A9B4C2"/><stop offset="0.45" stop-color="#5A6675"/><stop offset="1" stop-color="#2A323D"/></linearGradient></defs>
+<path d="M16.500 11.500h2v6h-2ZM23.500 11.500h2v6h-2Z" fill="url(#power-32-a)" stroke="#5E3A00" stroke-linejoin="round"/>
+<path d="M21 26v3.500h9" fill="none" stroke="#141C28" stroke-width="3"/>
+<path d="M21 26v3.500h9" fill="none" stroke="#6C7888"/>
+<path d="M13.500 16.500h15v4q0 3-3 4.500l-1 2h-7l-1-2q-3-1.500-3-4.500Z" fill="url(#power-32-b)" stroke="#141C28" stroke-linejoin="round"/>
+<path d="M14.500 20.500v-3h13" fill="none" stroke="#DCE5EE"/>
+<path d="M16.500 20.500h9M17 22.500h8" fill="none" stroke="#141C28" opacity=".45"/>
+</svg>
