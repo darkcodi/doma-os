@@ -1,0 +1,94 @@
+# docs/DESIGN.md, "Mouse Properties": tabs that come and go with the devices, and changes that count at once, also in Explorer.
+schema = 1
+title = "Mouse Properties follows what is plugged in, and one click opens a folder"
+fixture = "ana"
+
+[[step]]
+do = "run"
+command = ["settings", "doma:settings/mouse"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { id = "settings.sheet.3" }
+until = { name = "TrackPoint" }
+timeout-ms = 20000
+
+# Out with the touchpad and the TrackPoint, and in with a mouse.
+[[step]]
+do = "run"
+command = ["bash", "-c", "echo '{\"touchpad\": false, \"trackpoint\": false, \"mouse\": true}' > ~/.local/state/doma/pointing"]
+
+[[step]]
+do = "wait"
+target = { id = "settings.sheet.2" }
+until = { name = "Hardware" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { id = "settings.sheet.2" }
+
+[[step]]
+do = "wait"
+target = { id = "settings.mouse.device.0" }
+until = { name = "Logitech USB Optical Mouse" }
+timeout-ms = 10000
+
+# And back.
+[[step]]
+do = "run"
+command = ["bash", "-c", "rm ~/.local/state/doma/pointing"]
+
+[[step]]
+do = "wait"
+target = { id = "settings.sheet.4" }
+until = { name = "Hardware" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { id = "settings.sheet.3" }
+
+[[step]]
+do = "click"
+target = { id = "settings.mouse.middle-button.1" }
+
+[[step]]
+do = "click"
+target = { id = "settings.sheet.0" }
+
+[[step]]
+do = "click"
+target = { id = "settings.mouse.opens.0" }
+
+[[expect]]
+do = "profile"
+key = "trackpoint.middle-button"
+is = "button"
+timeout-ms = 20000
+
+[[expect]]
+do = "profile"
+key = "mouse.one-click"
+is = true
+timeout-ms = 20000
+
+# Explorer runs already. It hears of it, and a single click opens the folder.
+[[expect]]
+do = "click"
+target = { id = "settings.sheet.close" }
+
+[[expect]]
+do = "settle"
+quiet-ms = 1000
+timeout-ms = 20000
+
+[[expect]]
+do = "click"
+target = { id = "desktop.item.Home" }
+
+[[expect]]
+do = "wait"
+target = { window = "explorer", role = "folder", name = "Documents" }
+timeout-ms = 10000

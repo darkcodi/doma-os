@@ -126,7 +126,7 @@ Keys do what their picture shows, on a laptop as on any other keyboard. They wor
 | Globe, envelope, note, calendar, calculator | Opens the app for it. If there is none, nothing happens |
 | Padlock, camera or scissors | Locks, or takes a picture of the screen |
 | Lit keyboard | The light of the keyboard. Where it has only one key, that goes from off to bright and round again |
-| Touchpad | Turns the touchpad off and on, until you sign out |
+| Touchpad | Turns the touchpad off and on, the same as in [Mouse Properties](#mouse-properties), so it stays like that |
 | Moon | Sleep |
 | House, star, arrows, copy and the like | For the app that has the keyboard |
 
@@ -312,7 +312,7 @@ Whoever has used Windows XP knows their way around: categories first, all icons 
 - **What is an app of its own** and still belongs here has an icon, too: Software, Doma Update, History, Your changes, Share, System Properties, Device Manager and Event Viewer.
 - **Search** in the tool bar finds pages and places on them, also by the names that they had in Windows XP. *Add or remove programs* finds Software.
 
-A change counts for all your [computers](PROFILES.md#several-computers), unless you choose **Only on this computer**. The setting then says so, and **Same as the others** takes it back. Displays and what is in Power Options always belong to one computer. With a single computer, none of this appears.
+A change counts for all your [computers](PROFILES.md#several-computers), unless you choose **Only on this computer**. The setting then says so, and **Same as the others** takes it back. Displays, what is in Power Options, and speeds and touchpads in Mouse Properties always belong to one computer. With a single computer, none of this appears.
 
 | Page | What you set |
 | --- | --- |
@@ -321,6 +321,7 @@ A change counts for all your [computers](PROFILES.md#several-computers), unless 
 | Display Properties | One window with the tabs **Background**, **Screen saver**, **Night light** and **Settings**, as in Windows 2000. Screen saver has what shows when nobody is there, when it comes and when the password is needed, and [a line of time](#when-nobody-is-there) says what happens when. Search finds each tab also as Appearance, Lock screen and Displays |
 | Power Options | [What the computer does](#power-options) by itself, with its lid and its buttons, and when the battery runs out |
 | Sounds and Multimedia | [Which loudspeaker plays and which microphone listens](#sounds-and-multimedia), how loud each is, and the sound devices. Volume Control has a column for each app |
+| Mouse Properties | [What the buttons, the touchpad and the TrackPoint do](#mouse-properties), and how fast the pointer is |
 | Date and time | The time zone, by the name of a city, a country or an abbreviation such as PST. Whether the time comes from the internet, which is on at first. When it is off, you set the date and the time yourself |
 | Shortcuts | Which keys open or do what |
 | Services | Switches for what runs in the background, such as printing. The one for Tailscale leads to its page |
@@ -347,6 +348,20 @@ At first the street at night shows, **Doma at night**. In the list are also a vi
 - **Nothing burns in.** The picture and the time move aside by one pixel each minute, for an hour, and then back.
 
 **Without a password, sleep doesn't lock either.** Whoever turns the password off isn't asked for it after opening the lid. `Super+L`, **Lock** in the Start menu and **Lock now** still lock, because somebody has asked for that.
+
+#### Mouse Properties
+
+The property sheet of Windows 2000, with a tab for the touchpad and one for the TrackPoint. Each of the two is only there while the computer has one, and comes and goes at once when something is plugged in or out. So a ThinkPad has **Buttons**, **Motion**, **Touchpad**, **TrackPoint** and **Hardware**, and a PC with a mouse has three of them.
+
+- **Buttons.** Right- or left-handed, with a drawing whose blue button is the one that chooses. That counts for the buttons of the touchpad and the TrackPoint, too, and not for taps. One click or a double-click opens files and folders, in Explorer and on the desktop. With one click, pointing at an item for a moment selects it, `Ctrl` and `Shift` still select more, and a second click does nothing, for whoever is used to two. Last, the speed of a double-click: a double-click on the houses switches their lights on or off. **The last two count in Doma's own windows,** also for the titles of all windows. Other apps have their own, and the window says so.
+- **Motion.** The speed of the mouse, acceleration, and which way the wheel goes.
+- **Touchpad.** Use it at all, off while a mouse is plugged in, ignore it while somebody types, its speed, whether a tap is a click, where the right button is, and which way two fingers scroll. **A TrackPoint is no mouse,** so it never turns the touchpad off. Whoever presses the key of the touchpad while a mouse is plugged in gets it anyway, until that mouse is gone.
+- **TrackPoint.** Use it at all, a speed of its own, and what the middle button does: held down, it scrolls, or it is only a button. Below that is a text to try it.
+- **Hardware.** The devices by the names that Device Manager has for them, more about the one that is chosen, and the way there.
+
+A speed is written when the knob is let go, everything else at once. While the window is closed, nobody watches the devices.
+
+Not there yet: other pointers, and showing where the pointer is.
 
 #### Power Options
 
