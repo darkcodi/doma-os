@@ -32,9 +32,10 @@ Since 27 December 2026, [apps are beside the system](ARCHITECTURE.md#the-app-lay
 | --- | --- |
 | An app is installed with one click and opens. The system and the menu before the start stay as they were. It goes away again, and 19 come at once. A service still goes through a build | `vm-switch`, passes |
 | The README's example, up to a second computer with the very same set of apps | `vm-story`, passes |
-| Three commits, two of them with the same system. Each was chosen in the menu, and had its app, its wallpaper and its service after signing in. A start without a choice, **Return** and changes that weren't committed led to the right place | `vm-commits`. It hasn't passed as a whole. Its last part, an update that doesn't start, is open |
-| The power fails right after an app was installed, and the app is there and complete | `vm-apps`. It hasn't passed. Open are a power cut while an app is on its way, removing one without a network, and clearing away |
-| Two computers with one profile get their apps | `vm-two-computers`. It hasn't passed since |
+| Four commits, three of them with the same system. Each was chosen in the menu, and had its app, its wallpaper and its service after signing in. A start without a choice, **Return** and changes that weren't committed led to the right place. An update that didn't start gave way, and the profile stayed the newer one | `vm-commits`, passes |
+| The power fails right after an app was installed, and six times while one is on its way. Each time, the computer has the apps from before or the new ones, all of them complete, and gets the rest after the sign-in. An app is removed without a network, although Nix has cleared away everything that nobody needs. Sets that are too old go | `vm-apps`, passes |
+| Two computers with one profile get their apps | `vm-two-computers`, passes |
+| After an installation from the offline image, apps come and go without a network | `vm-install`, passes |
 
 **It isn't as fast as it should be yet.** Right after a start, an app was installed [after 5.6 seconds](PERFORMANCE.md#what-an-app-costs), and later after 4.4. The budget is 3.
 
@@ -108,8 +109,8 @@ Two more tests failed now and then during the night, and nobody has found out wh
 | 28. Everything comes along | In part | Files, SSH key and Wi-Fi password arrived. The signed-in app was a plain file, and no radio used the password | |
 | 29. One profile, two computers | Passes | | `vm-two-computers` |
 | 30. Files that follow you | Passes | | `vm-two-computers` |
-| 31. An app at once, or not at all | In part | It opens without a build, a second computer got the same set, and a power cut right afterwards took nothing away. It takes longer than it should, and a power cut while an app is on its way is open | `vm-switch`, `vm-story`, `vm-apps` |
-| 32. Each commit starts | In part | All of it was seen, but the test as a whole hasn't passed yet | `vm-commits` |
+| 31. An app at once, or not at all | In part | It opens without a build, a second computer got the same set, and power cuts at any moment took nothing away. It takes longer than it should | `vm-switch`, `vm-story`, `vm-apps` |
+| 32. Each commit starts | Passes | In a virtual machine only | `vm-commits` |
 
 ## The milestones
 
