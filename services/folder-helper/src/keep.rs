@@ -304,15 +304,7 @@ impl Helper {
     ) -> Result<()> {
         let moves = self.moves()?;
         if wish != Wish::Click {
-            // If it was kept before, it looks as it did then.
-            let home = person.open_home(self.root()?)?;
-            let there = disk::open_folder(&home, path.relative().as_bytes(), Mounts::Refuse);
-            if there.is_err_and(|e| e == Errno::NOENT) {
-                let (storage, owner) = (self.storage(person)?, (person.uid, person.gid));
-                let relative = path.relative().as_bytes();
-                folders_like(&home, relative, Some(&storage), owner, false)
-                    .or_say(|| format!("{path} can't be made"))?;
-            }
+            self.make_missing(person, path)?;
         }
         let folder = match self.open_new(person, path) {
             Ok(folder) => folder,
@@ -363,6 +355,19 @@ impl Helper {
         let wait = wish != Wish::Early;
         self.finish(task, &mut note, Original::Hidden(folder), manifest, wait)
             .map_err(|e| self.explain(e, job))
+    }
+
+    /// Makes a folder of the list that isn't there. If it was kept before, it looks as it did then.
+    fn make_missing(&self, person: &Person, path: &HomePath) -> Result<()> {
+        let home = person.open_home(self.root()?)?;
+        let there = disk::open_folder(&home, path.relative().as_bytes(), Mounts::Refuse);
+        if there.is_err_and(|e| e == Errno::NOENT) {
+            let (storage, owner) = (self.storage(person)?, (person.uid, person.gid));
+            let relative = path.relative().as_bytes();
+            folders_like(&home, relative, Some(&storage), owner, false)
+                .or_say(|| format!("{path} can't be made"))?;
+        }
+        Ok(())
     }
 
     /// An error after the copy was complete. The owner has to know that nothing is lost and what happens next.
@@ -919,7 +924,8 @@ impl Helper {
     }
 
     /// Writes a note about every new folder of a list before the first one moves. If the computer restarts in the middle,
-    /// the next boot finishes them all.
+    /// the next boot finishes them all. A folder that isn't there yet is made for that: a program can save something in it
+    /// long before its turn comes.
     fn announce(&self, person: &Person, new: &[HomePath]) -> Result<()> {
         let (list, moves) = (self.list(person)?, self.moves()?);
         for path in topmost(new) {
@@ -927,8 +933,12 @@ impl Helper {
                 Some(top) => self.is_shown(person, &top)?,
                 None => false,
             };
-            // A folder that can't be kept gets its message when its turn comes, and one that doesn't exist has no files.
-            if is_kept || self.is_noted(person, &path)? || self.open_new(person, &path).is_err() {
+            if is_kept || self.is_noted(person, &path)? {
+                continue;
+            }
+            // A folder that can't be kept gets its message when its turn comes.
+            let there = self.make_missing(person, &path);
+            if there.and_then(|()| self.open_new(person, &path)).is_err() {
                 continue;
             }
             let note = self.new_note(person, &path, Wish::Entry)?;

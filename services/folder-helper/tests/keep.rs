@@ -645,6 +645,37 @@ fn a_restart_finishes_a_whole_list() {
 }
 
 #[test]
+fn a_restart_finishes_a_folder_that_was_filled_before_its_turn() {
+    /// As soon as the first folder moves, a program saves something in the last one, and the computer restarts.
+    struct Meanwhile<'a>(&'a common::World, Arc<Cancel>);
+    impl Report for Meanwhile<'_> {
+        fn moving(&self, path: &str, _: Phase, _: u64, _: u64, _: &str) {
+            assert_eq!(path, "~/Music");
+            self.0.put("~/.local/share/keyrings/login", "saved");
+            self.1.cancel(Why::Interrupted);
+        }
+    }
+    world(
+        "a_restart_finishes_a_folder_that_was_filled_before_its_turn",
+        |w| {
+            w.put("~/Music/song", "song");
+            let list = ["~/Music", "~/.local/share"];
+            let cancel = Arc::new(Cancel::new().unwrap());
+            let meanwhile = Meanwhile(w, cancel.clone());
+            w.helper()
+                .set_list(&w.person, &list.map(path), &meanwhile, &cancel)
+                .unwrap_err();
+            assert!(w.list().is_empty());
+            w.reboot();
+            assert_eq!(w.read("~/Music/song"), "song");
+            assert_eq!(w.read("~/.local/share/keyrings/login"), "saved");
+            assert_eq!(w.list(), list);
+            w.assert_tidy();
+        },
+    );
+}
+
+#[test]
 fn a_folder_that_leaves_the_list_before_its_turn_stays_temporary() {
     world(
         "a_folder_that_leaves_the_list_before_its_turn_stays_temporary",
