@@ -6,6 +6,8 @@ fixture = "ana"
 [[step]]
 do = "run"
 command = ["sh", "-c", '''
+# A place of its own: the profile service of this session writes the same file about its owner.
+export DOMA_PERSISTENT="$HOME/before-the-sign-in"
 mkdir -p "$DOMA_PERSISTENT/doma/greeter"
 echo '{"version":1,"users":[{"name":"amber","full-name":"Ana"}],"keyboard":"us,de"}' >"$DOMA_PERSISTENT/doma/greeter/greeter.json"
 export GREETD_SOCK="$XDG_RUNTIME_DIR/greetd.sock" WAYLAND_DISPLAY="$XDG_RUNTIME_DIR/doma/wayland-shell"
