@@ -307,8 +307,9 @@ async fn nothing_holds_a_closed_lid_once_the_computer_may_sleep_again() {
     });
     assert_eq!(now.await.awake.unwrap().minutes, 60);
     lid(&stage, &compositor, true);
-    settled(&stage).await;
-    assert!(!session.locked().await.unwrap());
+    // It goes on behind a lock.
+    stage.started("lock").await;
+    assert!(session.locked().await.unwrap());
     session.stay_awake(false, 0).await.unwrap();
     stage.let_go("handle-lid-switch").await;
 
