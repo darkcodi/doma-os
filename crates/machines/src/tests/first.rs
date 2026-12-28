@@ -87,27 +87,45 @@ pub fn test() {
     machine().fail("journalctl -b | grep -F 'the desktop has to share'");
 
     subtest("The app in front goes before the one behind it, and that one before a hidden one");
-    let explorer = app("doma-explorer");
+    // Doma's own apps are in the group of the desktop. Only Terminal isn't.
+    open_app("notepad");
+    shows("notepad", id("notepad.text").is("focused", true));
+    let notepad = machine().succeed("pgrep -u amber -x doma-notepad");
+    let notepad = notepad.trim();
+    assert_eq!(group(notepad), desktop);
+    let feet = |many| {
+        wait_until(SOON, "foot doesn't open", || {
+            let all = windows();
+            all.iter().filter(|window| window["app"] == "foot").count() == many
+        });
+    };
     open_app("foot");
-    wait_for_window("foot");
-    let foot = app("foot");
+    feet(1);
+    let behind = app("foot");
+    weighs("foot, alone in front", &behind, "1001");
+    open_app("foot");
+    feet(2);
+    let foot = app(&format!("foot | grep -vx {behind}"));
+    photo("01-behind");
     weighs("foot, in front", &foot, "1001");
-    weighs("Explorer, behind it", &explorer, "801");
+    weighs("another foot, behind it", &behind, "801");
     a_shell_tries("foot", 4321);
     open_app("terminal");
     shows("terminal", id("terminal.screen").is("focused", true));
     click("terminal", id("window.terminal.maximize"));
     a_shell_tries("terminal", 4322);
     let build = machine().succeed("pgrep -xf 'sleep 4322'");
-    let (terminal, build) = (app("doma-terminal"), build.trim());
+    let build = build.trim();
+    let terminal = app("doma-terminal");
     weighs("Terminal, in front", &terminal, "1001");
     weighs("a build in Terminal", build, "301");
     weighs("foot, hidden", &foot, "100");
-    weighs("Explorer, hidden", &explorer, "100");
+    weighs("another foot, hidden", &behind, "100");
 
     subtest("When memory runs out, a build ends first, then apps, and the desktop last");
     ends_at("the compositor", compositor, "0");
-    ends_at("Explorer", &explorer, "200");
+    ends_at("Notepad", notepad, "200");
+    ends_at("Terminal", &terminal, "300");
     ends_at("foot", &foot, "300");
     ends_at("a build in Terminal", build, "400");
 
