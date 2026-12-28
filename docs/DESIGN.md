@@ -158,7 +158,7 @@ The list of shortcuts in Control Panel has only keys without a picture. Any of t
 
 **The buttons in the middle** are the open windows, in the order in which they were opened. A click brings a window to the front. A click on the one in front minimizes it. **A right-click where the bar is empty** has **Task Manager**, **Show the desktop** and **Adjust date and time**.
 
-**The tray** is the lower right corner: small signs and the time. A sign is there only while it has something to say or to set.
+**The tray** is the lower right corner: small signs and the time. A sign is there only while it has something to say or to set. One for a [printer](#printers) comes and goes with what is printed.
 
 | Sign | A click opens |
 | --- | --- |
@@ -308,7 +308,7 @@ Whoever has used Windows XP knows their way around: categories first, all icons 
 - **Classic View** shows all icons at once, by name. A double-click opens one. **Switch to Classic View** and the way back are at the left, and Control Panel opens the next time as you left it.
 - **Each page has a window of its own,** like the properties of a file: as large as it needs to be, and with tabs if there is much on it. Several can be open at once. The tray and Search open only the page, without Control Panel.
 - **A change takes effect at once.** So there is no **OK** and no **Apply**, only **Close**. `Esc` closes the window too, unless there is something typed that it can take back. At the lower left, the window says how many changes aren't committed, and leads to them.
-- **What is an app of its own** and still belongs here has an icon, too: Software, Doma Update, History, Your changes, Share, System Properties, Device Manager and Event Viewer.
+- **What is an app of its own** and still belongs here has an icon, too: Software, Doma Update, History, Your changes, Share, System Properties, Device Manager, Event Viewer and Printers.
 - **Search** in the tool bar finds pages and places on them, also by the names that they had in Windows XP. *Add or remove programs* finds Software.
 
 A change counts for all your [computers](PROFILES.md#several-computers), unless you choose **Only on this computer**. The setting then says so, and **Same as the others** takes it back. Displays, what is in Power Options, and speeds and touchpads in Mouse Properties always belong to one computer. With a single computer, none of this appears.
@@ -323,7 +323,7 @@ A change counts for all your [computers](PROFILES.md#several-computers), unless 
 | Mouse Properties | [What the buttons, the touchpad and the TrackPoint do](#mouse-properties), and how fast the pointer is |
 | Date and time | The time zone, by the name of a city, a country or an abbreviation such as PST. Whether the time comes from the internet, which is on at first. When it is off, you set the date and the time yourself |
 | Shortcuts | Which keys open or do what |
-| Services | Switches for what runs in the background, such as printing. The one for Tailscale leads to its page |
+| Services | Switches for what runs in the background, such as printing. Printers has its own button for that one. The one for Tailscale leads to its page |
 | Storage | What fills the disk, and what is gone after the next restart although you may miss it: caches aren't in this list. **Keep after restart** and **Don't warn again** are below it. How long earlier versions stay, and how long temporary files of earlier starts stay. Both start at 7 days |
 | Computers | The names of your computers and what is different on each. Whether this one gets changes by itself, which is off at first. Here you also remove a computer you no longer have |
 | Git | The addresses of your private profile repository and of the public one for sharing, and the SSH key that opens them. Doma creates a key, and you can choose another. If strangers can read the private one, Doma warns you before the first push |
@@ -629,6 +629,20 @@ A double-click opens the properties of a device. **General** says what it is, wh
 **Driver** has the name of the driver, its version, its file and its firmware. **Details** has the numbers. **Copy as text** puts all of it on the clipboard, for a question on the web. Serial numbers and addresses are left out, unless you tick them.
 
 A device that is plugged in shows by itself, and at rest the window does nothing. It reads what everybody may read: the files of the kernel, what udev, UDisks and NetworkManager know, and the kernel's messages in the journal. It changes nothing. Wi-Fi and Bluetooth are switched in Control Panel.
+
+### Printers
+
+The folder of Windows 2000: **Add Printer** first, then an icon for each printer. The default one comes next and has the black tick, and one that needs you has a yellow mark. The pane at the left says what the selected printer does, such as *Printing page 2 of 5*, with links for what one does most. It opens from the Start menu under **Programs**, **System apps**, from Control Panel, and from Search, which finds it as *queue*, *spooler* and *printers and faxes*, too. `Alt+Up` and **Back** lead to Control Panel.
+
+- **While printing is off,** the folder says so and has one button, **Turn On…**. It writes the setting into the profile and opens Your changes, where the owner activates it, as with an app. Afterwards the folder fills by itself.
+- **Add Printer** lists what is switched on, in the network and on USB, and looks again every few seconds while the list shows. **What it needs** says **Nothing** or **A driver**. It never asks for a port or a maker. For a printer that isn't in the list, there is **By its address…**. Doma asks a printer what it can do before it calls it ready, and on the last page it gets its name, prints a test page, and becomes the default one if you want. **Cancel** there takes it away again.
+- **A printer that needs a driver can't be added yet.** Doma says that on a page of its own instead of trying. Somebody who knows Nix can add drivers with code of their own.
+- **What waits** has a window for each printer that can stay open. **Pause**, **Go on**, **Start again** and **Cancel** are for the document that is selected, and without one the first two are for the printer. **Start again** begins with the first page.
+- **Properties** has the name, the place, what the printer can do, the tick for the default one, and a test page. A name or a place counts as soon as one leaves the field.
+
+**The sign in the tray** is there only while something is printed or waits, with a yellow mark if the printer needs somebody. Its menu cancels the document, pauses the printer and opens the folder. **A balloon says what is wrong in plain words,** once for each thing: *Canon TS5300 has no paper. “Boarding pass” waits for it, and goes on by itself.* It goes away when that is over, and a click on it shows what waits.
+
+Not every printer says which page it is on, how many a document has, or how much toner is left. Then those words are missing. Notepad, Paint and Picture Viewer can't print yet, and scanning isn't part of Doma.
 
 ### Event Viewer
 

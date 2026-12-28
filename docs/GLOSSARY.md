@@ -49,6 +49,8 @@ On screen, Doma calls a commit and the system built from it a **version**. Versi
 
 **Event Viewer.** What the system, Doma and apps have written, line by line, from the journal of systemd. Its program is `doma-events`.
 
+**Printers.** The folder with the printers and what waits for them. Its program is `doma-printers`. The print service behind it is CUPS.
+
 **Doma build.** A version of Doma itself: a release or a branch, from the official repository or a fork, or a local source folder.
 
 **Doma Explorer.** Doma's app for files and folders. In a sentence, Explorer is enough. Its command, its name in a profile and on the bus are `explorer`.

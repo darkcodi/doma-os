@@ -192,6 +192,17 @@ The session manager, and nobody else. It is there all the time anyway, knows mos
 - **The sounds are files,** `share/doma/sounds/question.wav` and eleven more, 2.4 MB together. `crates/tunes` works them out while Doma is built. No program does that while somebody waits.
 - **A file of somebody's own** can come from a stranger, together with a profile. A small reader in `crates/platform/src/sound/clip.rs` believes nothing that its head says, and takes no more than 10 seconds of it. If it can't be read, Doma's own sound plays.
 - **At rest there is no connection to PipeWire.** Each sound opens one, sends everything at once, and closes it when it has been heard.
+## Printing
+
+CUPS prints. Doma's own programs talk to it in IPP over its socket, `/run/cups/cups.sock`, without its libraries (`crates/printing`). Three things make sure that a computer with a printer rests as well as one without:
+
+- **CUPS runs only while it is needed.** systemd starts it with the first question, and it ends a minute after the last document. Each question of Doma is a connection of its own, and none stays open.
+- **It says when something changes.** Doma asks it once to send a signal on the system bus for every change, and it remembers that across restarts. The taskbar and the folder listen there and look only then. The signal that CUPS starts or ends is ignored, or looking would start it again without an end. While it tries in vain to reach a printer, it says so every few seconds, and then Doma looks less and less often, at last every 20 seconds.
+- **Nothing looks for printers all the time.** `cups-browsed` is off. Only **Add Printer** looks, while its list shows, and so does an app while it asks where to print.
+
+A printer in the network that needs no driver is found over Avahi, which runs while printing is on. One on USB speaks the same language with `ipp-usb`, which udev starts when it is plugged in. CUPS asks each new printer what it can do and makes what it needs from the answer.
+
+With printing off, there is none of this in the system (`nix/modules/printing.nix`), and the taskbar only looks whether the socket is there.
 
 ## Where a setting can be
 
@@ -408,7 +419,7 @@ Doma starts every boot with a clean root filesystem.
 | --- | --- | --- |
 | `/` | No | Everything that isn't listed below |
 | `/nix` | Yes | Packages and system generations |
-| `/persistent` | Yes | Kept folders, the profile repository, and system state such as the machine ID, logs, the time zone, network connections and the sign-ins of services like Tailscale |
+| `/persistent` | Yes | Kept folders, the profile repository, and system state such as the machine ID, logs, the time zone, network connections, printers with what waits for them, and the sign-ins of services like Tailscale |
 | `/boot` | Yes | Kernels, boot entries and the menu. [Not encrypted](SECURITY.md#what-anybody-can-read) |
 
 [Impermanence](https://github.com/nix-community/impermanence) connects the system state in `/persistent` to its usual place, and the folder helper does the same for the folders in your profile. The profile repository is always kept. [Profiles](PROFILES.md#what-is-kept-without-an-entry) lists what else is kept, and which files right in Home the folder helper brings over.
@@ -486,7 +497,7 @@ The NixOS and Home Manager modules come with the Doma build and never from a pro
 The three kinds of code stay in separate crates: profile logic, apps, and adapters to the system. Rules such as folder inheritance can then be tested without a compositor or a running service. ([Proposed](DECISIONS.md#filled-in-by-these-docs) layout)
 
 ```text
-apps/           one crate each: explorer, taskbar, changes, settings, software, updates, history, search, about, devices, events, calculator, minesweeper, solitaire, notepad, paint, terminal, viewer, greeter, lock, welcome
+apps/           one crate each: explorer, taskbar, changes, settings, software, updates, history, search, about, devices, events, printers, calculator, minesweeper, solitaire, notepad, paint, terminal, viewer, greeter, lock, welcome
 cli/            the doma command
 compositor/     windows, input, displays, and the nested and headless modes
 crates/
@@ -495,6 +506,7 @@ crates/
   toolkit/      controls, layout and the look, shared by every app
   platform/     adapters for networking, Bluetooth, sound, sessions, Tailscale and Nix
   switches/     the kernel's switches for radios
+  printing/     what Doma asks CUPS, in IPP over its socket
   screens/      virtual screens, control tree and replays
   tunes/        the sounds, worked out from numbers while Doma is built
 design/         the approved design, as a picture that clicks
