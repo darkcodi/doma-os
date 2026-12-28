@@ -39,6 +39,26 @@ const BUILT_IN: &[(&str, &[&str], &str)] = &[
         &["Super+Down"],
         "Restore or minimize the window",
     ),
+    (
+        "Super+Shift+Left",
+        &["Super+Shift+Left"],
+        "Move the window to the display on the left",
+    ),
+    (
+        "Super+Shift+Right",
+        &["Super+Shift+Right"],
+        "Move the window to the display on the right",
+    ),
+    (
+        "Super+Shift+Up",
+        &["Super+Shift+Up"],
+        "Move the window to the display above",
+    ),
+    (
+        "Super+Shift+Down",
+        &["Super+Shift+Down"],
+        "Move the window to the display below",
+    ),
     ("Alt+F4", &["Alt+F4"], "Close the window"),
     ("Super+Q", &["Super+Q"], "Close the window"),
     ("Alt+Tab", &["Alt+Tab"], "Go to the next window"),
@@ -83,6 +103,7 @@ const ACTIONS: &[(&str, &str)] = &[
     ("next-window", "Go to the next window"),
     ("minimize-window", "Minimize the window"),
     ("maximize-window", "Maximize the window"),
+    ("other-display", "Move the window to the other display"),
     ("nothing", "Do nothing"),
 ];
 
@@ -412,6 +433,10 @@ fn in_use(setup: &Setup, keys: &str) -> Option<String> {
         "Super+D" => "shows the desktop",
         "Super+Up" => "maximizes the window",
         "Super+Down" => "restores or minimizes the window",
+        "Super+Shift+Left" => "moves the window to the display on the left",
+        "Super+Shift+Right" => "moves the window to the display on the right",
+        "Super+Shift+Up" => "moves the window to the display above",
+        "Super+Shift+Down" => "moves the window to the display below",
         "Alt+F4" | "Super+Q" => "closes the window",
         "Alt+Tab" => "goes to the next window",
         "Alt+Shift+Tab" => "goes back one window",
@@ -432,6 +457,7 @@ fn does_words(action: &str) -> String {
         "next-window" => "goes to the next window".into(),
         "minimize-window" => "minimizes the window".into(),
         "maximize-window" => "maximizes the window".into(),
+        "other-display" => "moves the window to the other display".into(),
         "nothing" => "does nothing".into(),
         other => format!("does something else: {}", other.replace('-', " ")),
     }
@@ -603,6 +629,16 @@ mod tests {
                 ("Super+D", "Show the desktop"),
                 ("Super+Up", "Maximize the window"),
                 ("Super+Down", "Restore or minimize the window"),
+                (
+                    "Super+Shift+Left",
+                    "Move the window to the display on the left"
+                ),
+                (
+                    "Super+Shift+Right",
+                    "Move the window to the display on the right"
+                ),
+                ("Super+Shift+Up", "Move the window to the display above"),
+                ("Super+Shift+Down", "Move the window to the display below"),
                 ("Alt+F4", "Close the window"),
                 ("Super+Q", "Close the window"),
                 ("Alt+Tab", "Go to the next window"),
@@ -687,6 +723,10 @@ mod tests {
             (
                 "Super+Down",
                 Some("Now restores or minimizes the window. Saving replaces that."),
+            ),
+            (
+                "Super+Shift+Right",
+                Some("Now moves the window to the display on the right. Saving replaces that."),
             ),
             ("Super+7", None),
             ("Super+B", None),

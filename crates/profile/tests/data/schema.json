@@ -1419,6 +1419,7 @@
                   "next-window",
                   "minimize-window",
                   "maximize-window",
+                  "other-display",
                   "lock",
                   "screenshot",
                   "project",

@@ -2731,6 +2731,7 @@ impl Session {
             "minimize-window" => "minimize",
             "maximize-window" => "maximize",
             "next-window" => "activate",
+            "other-display" => "other-display",
             _ => {
                 self.notify(
                     "Nothing happened".into(),

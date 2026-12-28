@@ -211,6 +211,7 @@ const ACTIONS: &[&str] = &[
     "next-window",
     "minimize-window",
     "maximize-window",
+    "other-display",
     "lock",
     "screenshot",
     // Goes on to the next of `Projection`.
