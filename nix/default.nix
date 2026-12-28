@@ -159,6 +159,16 @@ let
       { nixpkgs.hostPlatform = system; }
     ];
 
+  # Try Doma for this image, a folder with `doma.iso`.
+  tryDoma =
+    system: image:
+    import ./try {
+      pkgs = pkgsFor.${system};
+      program = buildFor.${system}.try;
+      inherit (buildFor.${system}.common) version;
+      inherit image;
+    };
+
   # The tests in `nix/tests`, for the example or for another computer.
   vmTestsFor =
     system: computer:
@@ -222,6 +232,11 @@ in
         folder = ./starter;
         place = "nix/starter";
       };
+    }
+    # The same Doma for whoever has another Linux: a small app that downloads this image and starts it (docs/INSTALLER.md,
+    # "Without a USB drive"). It knows the checksum of the image, so that is made first.
+    // lib.optionalAttrs (system == "x86_64-linux") {
+      try-doma = tryDoma system inputs.self.packages.${system}.image;
     }
   );
 
@@ -330,6 +345,12 @@ in
         inherit nixosSystem;
         package = buildFor.${system}.doma-system;
       };
+    }
+    // lib.optionalAttrs (system == "x86_64-linux") {
+      # The packages of Try Doma, with a file that is no image.
+      try-doma = tryDoma system (
+        pkgsFor.${system}.runCommand "no-image" { } "mkdir $out && head -c 5000 /dev/zero > $out/doma.iso"
+      );
     }
   );
 

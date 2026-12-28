@@ -281,10 +281,14 @@ let
       inherit package;
       inherit (bin) name;
     }) (lib.filter isWritten bins);
-  # greetd does the job of the login service.
-  programs = lib.filter (program: program.name != "doma-login-service") (
-    lib.concatMap programsOf crates
-  );
+  # greetd does the job of the login service, and Try Doma is for other systems (nix/try).
+  programs = lib.filter (
+    program:
+    !lib.elem program.name [
+      "doma-login-service"
+      "doma-try"
+    ]
+  ) (lib.concatMap programsOf crates);
   # Bus names that a program answers to. The session's own bus starts these programs when somebody asks for them:
   # through systemd in a session, and directly on a virtual screen.
   onDemand = {
@@ -642,6 +646,20 @@ let
     }
   ) (lib.groupBy (program: program.package) programs);
 
+  # What `nix/try` packs for other Linux systems.
+  tryWith =
+    deps: profile:
+    build {
+      pname = "doma-try";
+      wanted = [
+        {
+          package = "doma-try";
+          name = "doma-try";
+        }
+      ];
+      inherit deps profile;
+    };
+
   # Stands in for the owner while an image is made (`iso/from-source.nix`). It is beside Doma and never in it.
   fakeWith =
     deps: profile:
@@ -686,6 +704,8 @@ in
     dress
     ;
 
+  try = tryWith releaseToolkit "release";
+
   # The same, but for the part that reads photos of phones.
   without-heic =
     (import ./package.nix {
@@ -716,6 +736,7 @@ in
     ]
     // {
       fake = fakeWith devDeps "dev";
+      try = tryWith devDeps "dev";
     };
   # Only what the system itself needs: enough for tests about starting, signing in and kept folders.
   doma-system = forTests { extras = false; } [

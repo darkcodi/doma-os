@@ -59,5 +59,24 @@ in
       );
       target = "/start-from-linux.sh";
     }
+    # The same for Try Doma (apps/try).
+    {
+      source = pkgs.writeText "start-from-linux.toml" (
+        lib.concatStrings (
+          lib.mapAttrsToList
+            (choice: system: ''
+              [${choice}]
+              kernel = ${builtins.toJSON (entry choice system)."${choice}Kernel"}
+              initrd = ${builtins.toJSON (entry choice system)."${choice}Initrd"}
+              words = ${builtins.toJSON (entry choice system)."${choice}Words"}
+            '')
+            {
+              try = config;
+              install = config.specialisation.install.configuration;
+            }
+        )
+      );
+      target = "/start-from-linux.toml";
+    }
   ];
 }

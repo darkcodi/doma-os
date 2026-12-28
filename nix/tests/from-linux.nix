@@ -15,6 +15,19 @@ let
       passphrase
       ;
   };
+  # Try Doma, as its packages have it (nix/try), for this image. No window: this Linux has no desktop.
+  app = pkgs.runCommand "try-doma-for-the-test" { } ''
+    mkdir $out
+    cat > $out/image.toml <<END
+    version = "0.0.0"
+    address = ""
+    size = $(stat --dereference --format %s ${image}/doma.iso)
+    sha256 = "$(sha256sum < ${image}/doma.iso | cut -c 1-64)"
+    END
+    ln -s ${image}/doma.iso $out/doma-0.0.0.iso
+    printf '#!/bin/sh\nDOMA_TRY=%s exec %s "$@"\n' $out ${desktop.try}/bin/doma-try > $out/doma-try
+    chmod +x $out/doma-try
+  '';
 in
 {
   name = "doma-from-linux";
@@ -31,6 +44,8 @@ in
           pkgs.e2fsprogs
           pkgs.kexec-tools
         ];
+        # Somebody at this Linux types a password for the app. Here, the app only looks whether that is possible.
+        security.polkit.enable = true;
         virtualisation = {
           useEFIBoot = true;
           diskImage = null;
@@ -50,5 +65,5 @@ in
       };
   };
 
-  facts = { inherit image passphrase; };
+  facts = { inherit app image passphrase; };
 }
