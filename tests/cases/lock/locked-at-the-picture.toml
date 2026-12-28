@@ -1,0 +1,42 @@
+# Super ends the picture and locks. The new lock screen has to hear that it was let go, or letters are commands for it.
+schema = 1
+title = "Whoever locks while the picture shows can type the password afterwards"
+fixture = "ana"
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "tray.volume" }
+timeout-ms = 20000
+
+[[step]]
+do = "leave-alone"
+minutes = 6
+
+[[step]]
+do = "wait"
+target = { window = "lock", id = "lock.picture" }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Super+L"
+
+[[step]]
+do = "wait"
+target = { window = "lock", id = "lock.password" }
+until = { focused = true }
+timeout-ms = 20000
+
+[[step]]
+do = "type"
+text = "amber"
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[expect]]
+do = "wait"
+target = { window = "lock", id = "lock.password" }
+until = { gone = true }
+timeout-ms = 5000

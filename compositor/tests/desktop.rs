@@ -1382,6 +1382,63 @@ mod nobody {
         }
     }
 
+    /// The modifiers that an app takes for held.
+    fn held(app: &mut App) -> Option<u32> {
+        app.roundtrip();
+        let held = |seen| match seen {
+            Seen::Modifiers { depressed, .. } => Some(depressed),
+            _ => None,
+        };
+        app.take().into_iter().filter_map(held).next_back()
+    }
+
+    /// Neither the press nor the release of the key that ends the picture reaches an app. If that is Alt, and the app isn't told that
+    /// it was let go, the next letters open its menus or cut its text.
+    #[test]
+    fn a_modifier_that_ends_the_picture_isnt_held_afterwards() {
+        const ALT: u32 = 56;
+        for key in [keys::SUPER, keys::SHIFT, ALT] {
+            let (session, mut app, _desk) = alone([5, 0, 0, 0]);
+            session.click(50.0, 50.0);
+            app.roundtrip();
+            app.take();
+            pass(&session, 6);
+            let mut hands = Hands::new();
+            session.input(hands.key(key, true));
+            assert!(!covered(&session));
+            session.input(hands.wait(100).key(key, false));
+            assert_eq!(held(&mut app), Some(0), "{key}");
+            hands.wait(2000).types(&session, &[keys::A]);
+            assert_eq!(typed(&mut app), [(keys::A, true), (keys::A, false)]);
+        }
+    }
+
+    /// Whoever sees the picture and wants a lock presses `Super+L`. Super is still down when the lock screen gets the keyboard.
+    #[test]
+    fn a_modifier_that_ends_the_picture_isnt_held_on_the_lock_screen() {
+        let (session, _app, mut desk) = alone([5, 0, 0, 0]);
+        desk.client.send(&ToCompositor::SetShortcuts {
+            list: vec![Shortcut {
+                id: "Super+B".into(),
+                keys: "Super+B".into(),
+                locks: true,
+                always: false,
+            }],
+        });
+        desk.sync();
+        pass(&session, 6);
+        let mut hands = Hands::new();
+        session.input(hands.key(keys::SUPER, true));
+        session.input(hands.wait(50).key(keys::B, true));
+        let mut lock = Part::connect(&session.shell_socket());
+        lock.lock_and_cover(2, WHITE);
+        assert_eq!(last_state(&mut desk), Locked);
+        assert_ne!(held(&mut lock), Some(0), "it is down");
+        session.input(hands.wait(50).key(keys::B, false));
+        session.input(hands.wait(50).key(keys::SUPER, false));
+        assert_eq!(held(&mut lock), Some(0));
+    }
+
     #[test]
     fn after_a_click_keys_count_at_once() {
         let (session, mut app, _desk) = alone([5, 10, 0, 0]);

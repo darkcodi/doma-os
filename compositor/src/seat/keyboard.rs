@@ -115,6 +115,7 @@ impl State {
         };
         let held = keyboard.pressed_keys();
         let alone = held.iter().all(|other| *other == code);
+        let before = keyboard.modifier_state();
         // A lock screen gets every key, and so does a window that asked for it, such as a preview of another desktop.
         let ours = Ours {
             keys: !self.greeter && !self.is_covered() && !crate::thirdparty::wants_every_key(self),
@@ -130,9 +131,14 @@ impl State {
                 self.ask_for_answer(window);
             }
         }
-        if pressed && found.is_some() && keyboard.modifier_state().alt {
-            // The app saw Alt go down, but not this key. Told again that Alt is held, it doesn't take it for a tap on Alt
-            // alone, which opens its menus.
+        let now = keyboard.modifier_state();
+        // The app saw Alt go down, but not this key. Told again that Alt is held, it doesn't take it for a tap on Alt alone, which
+        // opens its menus.
+        let is_beside_alt = pressed && now.alt;
+        // Nobody gets the key that ends the picture. If it was Super or Alt, whoever has the keyboard by the time it is let go has to
+        // hear of that, or would take what is typed next for commands.
+        let is_modifier = now != before;
+        if found.is_some() && (is_beside_alt || is_modifier) {
             keyboard.advertise_modifier_state(self);
         }
         if let Some(Some(found)) = found {

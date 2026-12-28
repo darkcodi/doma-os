@@ -1,0 +1,50 @@
+# The app has to hear that Alt was let go, or it takes the next letters for its menus and shortcuts.
+schema = 1
+title = "Whoever ends the picture with Alt can type letters afterwards"
+fixture = "ana"
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "tray.volume" }
+timeout-ms = 20000
+
+[[step]]
+do = "run"
+command = ["notepad"]
+wait-ready = true
+
+[[step]]
+do = "type"
+text = "Dear Mum"
+
+[[step]]
+do = "leave-alone"
+minutes = 6
+
+[[step]]
+do = "wait"
+target = { window = "lock", id = "lock.picture" }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Alt"
+
+[[step]]
+do = "settle"
+quiet-ms = 1500
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "a"
+
+[[step]]
+do = "press"
+keys = "x"
+
+[[expect]]
+do = "wait"
+target = { window = "notepad", id = "notepad.text" }
+until = { value = "Dear Mumax" }
+timeout-ms = 5000
