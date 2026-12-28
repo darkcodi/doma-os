@@ -124,7 +124,7 @@ pub struct Field {
     pub key: String,
     #[serde(default)]
     pub required: bool,
-    /// A switch in the same table that has to be on before this one can be.
+    /// A field that must be present (and on if it is a switch) before this switch can be on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub only_with: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -844,6 +844,10 @@ fn current() -> Schema {
                 table(vec![
                     needs("name", text(Format::Wifi)),
                     may_have("password", text(Format::Secret)),
+                    Field {
+                        only_with: Some("password".into()),
+                        ..may_have("account", Kind::Switch)
+                    },
                 ]),
             ),
         ),

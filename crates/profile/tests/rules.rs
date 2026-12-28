@@ -1903,6 +1903,7 @@ mod sensitive_settings {
         new.system.formats = Some(evil.into());
         new.system.time_zone = evil.into();
         new.wifi.push(Wifi {
+            account: false,
             name: evil.into(),
             password: Some(evil.into()),
         });

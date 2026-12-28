@@ -226,6 +226,7 @@ impl System {
                     self.listed.retain(|other| other.name != entry.name);
                     self.listed.push(Listed {
                         name: entry.name,
+                        account: entry.account,
                         password: entry.password,
                         computers: computers.clone(),
                     });
@@ -704,7 +705,15 @@ fn networks_that_want_a_user_name_ask_for_it() {
     assert!(matches!(&asks[..], [Ask::Connect { user: Some(user), .. }] if user == "ada"));
     system.hear(&mut page, asks);
     assert_eq!(status(&page, "eduroam"), "Connected");
-    assert_eq!(page.details().unwrap().include, None);
+    assert!(!details(&page).include.expect("a tick box").on);
+    let asks = page.include(true);
+    system.hear(&mut page, asks);
+    assert!(
+        system
+            .listed
+            .iter()
+            .any(|entry| entry.name == "eduroam" && entry.account)
+    );
 }
 
 #[test]
@@ -920,6 +929,7 @@ fn the_password_of_every_network_that_is_remembered_can_be_included() {
     system.listed.retain(|listed| listed.name != "Summer House");
     system.listed.push(Listed {
         name: "Grandma".into(),
+        account: false,
         password: Some("wifi-grandma".into()),
         computers: Computers::All,
     });
@@ -934,6 +944,7 @@ fn a_password_that_only_the_repository_has_can_be_taken_out_again() {
     let mut system = System::new();
     system.listed.push(Listed {
         name: "Office".into(),
+        account: false,
         password: Some("wifi-office".into()),
         computers: Computers::All,
     });
@@ -971,7 +982,11 @@ fn where_there_is_nothing_to_include_the_page_says_why() {
     let mut page = page(&mut system);
     for (name, has_box, about) in [
         ("\u{fffd}", false, "Its name isn't text"),
-        ("Campus", false, "A sign-in with a user name can't"),
+        (
+            "Campus",
+            true,
+            "The user name and password are encrypted together.",
+        ),
         ("Train", false, "It has no password"),
         ("Attic", true, "It hides its name"),
         ("Atelier", true, "Doma then connects by itself after"),

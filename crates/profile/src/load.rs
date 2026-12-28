@@ -2111,6 +2111,21 @@ impl<'a> Checker<'a> {
             let on = |key: &str| out.get(key).and_then(Json::as_bool);
             if let Some(other) = &field.only_with
                 && on(&field.key) == Some(true)
+                && !there.contains(other.as_str())
+                && !fields
+                    .iter()
+                    .any(|parent| parent.key == *other && parent.required)
+            {
+                good = false;
+                self.refuse(
+                    "missing-key",
+                    source,
+                    line,
+                    format!("{} needs \"{other}\"", name.short),
+                );
+            }
+            if let Some(other) = &field.only_with
+                && on(&field.key) == Some(true)
                 && on(other) == Some(false)
             {
                 good = false;

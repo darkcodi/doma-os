@@ -298,6 +298,11 @@ async fn joins_a_network_with_personal_logins(world: &dyn World) {
     join.await.unwrap();
     until(&mut state, |s| s.link("login:Campus") == Link::On).await;
     assert!(state.borrow().network("login:Campus").unwrap().saved);
+    world.router_gone("login:Campus").await;
+    assert_eq!(
+        world.network().account("login:Campus").await.unwrap(),
+        ("ada".into(), "analytical".into())
+    );
 }
 
 async fn follows_the_cable(world: &dyn World) {
@@ -816,20 +821,26 @@ async fn answer(air: Arc<Mutex<Air>>, call: Call) {
             if let Some(part) = settings.get_mut(SECRETS) {
                 part.remove("psk");
             }
+            if let Some(part) = settings.get_mut("802-1x") {
+                part.remove("password");
+            }
             call.answer(&settings).await;
         }
         "Settings.Connection.GetSecrets" => {
+            let section: String = body.deserialize().unwrap();
+            let key = if section == "802-1x" {
+                "password"
+            } else {
+                "psk"
+            };
             let secret = {
                 let air = air.lock().unwrap();
-                let settings = air.saved.get(&call.path).unwrap();
-                settings
-                    .contains_key(SECRETS)
-                    .then(|| text(settings, SECRETS, "psk").unwrap())
+                text(air.saved.get(&call.path).unwrap(), &section, key)
             };
             match secret {
-                Some(psk) => {
-                    let part = values([("psk", psk.into())]);
-                    call.answer(&HashMap::from([(SECRETS, part)])).await;
+                Some(value) => {
+                    let part = values([(key, value.into())]);
+                    call.answer(&HashMap::from([(section, part)])).await;
                 }
                 None => {
                     call.refuse(

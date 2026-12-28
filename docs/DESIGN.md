@@ -535,6 +535,8 @@ At the right end of each line, a small lock says that a network needs a password
 
 Below **Not in range**, the page Wi-Fi has the other networks that this computer remembers, by their names. All of them can be forgotten there, and **Include the password in my repository** works for each one that has a password, connected or not. A password that only the repository has is there, too, so that it can be taken out again. The menu in the tray leaves these networks out.
 
+For a network that Doma joined with a user name and password, the same tick box includes [both in one encrypted file](PROFILES.md#wi-fi-sign-ins). Doma can restore PEAP with MSCHAPv2 as it set it up. If it can't reproduce a connection's settings, such as a certificate used to check the server, it says so and leaves the connection alone.
+
 #### Tailscale
 
 The page has one thing to do at a time: **Turn on**, **Your changes** until that is active, **Sign in…**, and then the devices.

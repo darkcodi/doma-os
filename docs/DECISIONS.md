@@ -203,6 +203,7 @@ New questions go here, with a recommendation and the milestone that needs an ans
 | The icon of Wi-Fi is the dot with three waves everywhere, as in the tray, and no router. The owner chose it on 26 December 2026 | [Design](DESIGN.md#the-taskbar) |
 | Wi-Fi networks are sorted by strength, the one in use always first, and the list doesn't move under the pointer. A small lock and the signal stand in every line, in the menu of the tray as in Control Panel. The password of every network that is remembered can be included, also out of range. The owner asked for all of that on 26 December 2026 | [Design](DESIGN.md#networks) |
 | Wi-Fi gets its waves at the signal strengths where Android has its steps: -77, -66 and -55 dBm | `crates/platform/src/network.rs` |
+| A Wi-Fi sign-in can be included with its user name. Each network has its own encrypted file, so the owner can remove one with a text editor and `rm`. The owner asked for this on 28 December 2026 | [Profiles](PROFILES.md#wi-fi-sign-ins) |
 | Disks are encrypted by default. Secure Boot has to be off, and dual boot isn't supported | [Installer](INSTALLER.md#installing) |
 | disko lays out disks | [Installer](INSTALLER.md#installing) |
 | The offline image carries the tools to build the last parts | [Below](#building-on-the-spot-offline) |

@@ -1729,6 +1729,14 @@
                 "is": "text",
                 "format": "secret"
               }
+            },
+            {
+              "key": "account",
+              "required": false,
+              "only-with": "password",
+              "value": {
+                "is": "switch"
+              }
             }
           ]
         },

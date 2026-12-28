@@ -64,6 +64,18 @@ There is no Nix code in here. Doma generates the small flake that reads a profil
 
 A single `doma.toml` without a lock file uses the versions that its Doma build was released with.
 
+### Wi-Fi sign-ins
+
+Each network that you include in Control Panel has its own `[[wifi]]` table and one encrypted file. For example, `name = "Campus"` and `password = "wifi-campus"` point to `secrets/wifi-campus.age`. If the table also says `account = true`, that file holds the user name and the password together for PEAP with MSCHAPv2. Neither goes into the text of the profile. A shared Wi-Fi password keeps its old format.
+
+To remove just Campus by hand, go to your profile folder, usually `~/.config/doma`.
+
+1. Open `nano doma.toml`. If the network is in an imported file, open that file instead. Find the `[[wifi]]` table with `name = "Campus"` and note what its `password` entry says.
+2. Delete that whole table, including its `[[wifi]]` line. Save the file.
+3. Run `rm secrets/wifi-campus.age` for this example. Use the exact name from `password` with `.age` added. It can have a number at the end. If you have shared a file between entries by hand, keep it until the last one is gone.
+
+This removes the sign-in from the current profile. Earlier commits keep their encrypted copies. Any connection saved separately on this computer stays until you choose **Forget**.
+
 ## One setup for one computer
 
 A setup is for one computer. Whoever has two gives each a repository of its own, and neither can change the other's setup or read its secrets.

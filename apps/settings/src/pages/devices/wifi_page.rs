@@ -197,6 +197,7 @@ impl WifiPage {
         let Some(setup) = desk.setup() else { return };
         let listed = setup.wifi.iter().map(|entry| Listed {
             name: entry.name.clone(),
+            account: entry.account,
             password: entry.password.clone(),
             computers: desk.this_computer(),
         });
@@ -317,9 +318,29 @@ async fn encrypt(
     id: &str,
     secret: String,
 ) -> Result<(), Failure> {
-    let password = network.password(id).await.map_err(failure)?;
-    let Some(password) = password.map(Zeroizing::new) else {
-        return Err(Failure::said("No password is saved for this network."));
+    let password = if id.starts_with("login:") {
+        let (user, password) = network.account(id).await.map_err(failure)?;
+        let (user, password) = (Zeroizing::new(user), Zeroizing::new(password));
+        // Three lines in one encrypted file. The reader in nix/modules/wifi-secret.sh checks the method too.
+        if user.contains(['\r', '\n'])
+            || password.contains(['\r', '\n'])
+            || user.len() + password.len() > 4000
+        {
+            return Err(Failure::said(
+                "Doma can't include this sign-in in your repository.",
+            ));
+        }
+        Zeroizing::new(format!(
+            "peap-mschapv2\n{}\n{}",
+            user.as_str(),
+            password.as_str()
+        ))
+    } else {
+        let password = network.password(id).await.map_err(failure)?;
+        let Some(password) = password.map(Zeroizing::new) else {
+            return Err(Failure::said("No password is saved for this network."));
+        };
+        password
     };
     let said = |fault: Fault| Failure::Said(fault.text);
     if system.needs_recovery_key().await.map_err(said)? {

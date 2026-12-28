@@ -42,6 +42,7 @@ let
     ../docs
     ../flake.lock
     ../nix/programs.sh
+    ../nix/modules/wifi-secret.sh
     ../nix/splash/doma.script
     ../profiles
     ../rust-toolchain.toml

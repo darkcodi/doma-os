@@ -13,7 +13,11 @@ let
   networks = lib.imap1 (number: network: network // { inherit number; }) setup.wifi;
   # A password that this computer can't open yet is no reason to do without the others.
   usable = lib.filter (
-    network: network.password or null == null || known ? ${network.password}
+    network:
+    if network.password or null == null then
+      !(network.account or false)
+    else
+      known ? ${network.password}
   ) networks;
 
   # As NetworkManager writes a text to a file.
@@ -75,19 +79,17 @@ in
             let
               file = ''"$folder/doma-${toString network.number}.nmconnection"'';
             in
-            ''
-              cat ${connection network} > ${file}
-            ''
-            + lib.optionalString (network.password or null != null) ''
-              if password=$(<${lib.escapeShellArg "/run/agenix/${network.password}"}); then
-                # A backslash has a meaning in this file, and so has a space at the beginning.
-                password=''${password//\\/\\\\}
-                case $password in " "*) password="\\s''${password# }" ;; esac
-                printf '\n[wifi-security]\nkey-mgmt=wpa-psk\npsk=%s\n' "$password" >> ${file}
-              else
-                rm ${file}
-              fi
-            ''
+            if network.password or null == null then
+              ''
+                cat ${connection network} > ${file}
+              ''
+            else
+              ''
+                ${pkgs.bash}/bin/bash ${./wifi-secret.sh} ${
+                  if network.account or false then "account" else "password"
+                } \
+                  ${connection network} ${file} < ${lib.escapeShellArg "/run/agenix/${network.password}"} || true
+              ''
           ) usable}
           if ${lib.getExe' config.systemd.package "systemctl"} --quiet is-active NetworkManager.service; then
             ${lib.getExe' pkgs.networkmanager "nmcli"} connection reload

@@ -688,6 +688,9 @@ pub struct Git {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", deny_unknown_fields)]
 pub struct Wifi {
+    /// PEAP with MSCHAPv2. The same encrypted file holds both the user name and the password.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub account: bool,
     pub name: String,
     /// The name of a file in `secrets/`, without `.age`.
     #[serde(default, skip_serializing_if = "Option::is_none")]

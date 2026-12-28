@@ -1492,10 +1492,10 @@ fn files(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
 }
 
 fn wifi(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
-    fn by_name(setup: &Setup) -> BTreeMap<&str, Option<&str>> {
+    fn by_name(setup: &Setup) -> BTreeMap<&str, (bool, Option<&str>)> {
         let networks = setup.wifi.iter();
         networks
-            .map(|w| (w.name.as_str(), w.password.as_deref()))
+            .map(|w| (w.name.as_str(), (w.account, w.password.as_deref())))
             .collect()
     }
     let (old, new) = (by_name(old), by_name(new));
@@ -1506,8 +1506,12 @@ fn wifi(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
             (before, now) if before == now => continue,
             (None, _) => format!("Wi-Fi network {shown} added"),
             (_, None) => format!("Wi-Fi network {shown} removed"),
-            (Some(None), _) => format!("The Wi-Fi password for {shown} is in the repo, encrypted"),
-            (_, Some(None)) => format!("The Wi-Fi password for {shown} is no longer in the repo"),
+            (Some((_, None)), _) => {
+                format!("The Wi-Fi password for {shown} is in the repo, encrypted")
+            }
+            (_, Some((_, None))) => {
+                format!("The Wi-Fi password for {shown} is no longer in the repo")
+            }
             _ => format!("The Wi-Fi password for {shown} changed"),
         };
         out.push(Said::new(format!("wifi.{name}"), rank::WIFI, what));

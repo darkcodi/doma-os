@@ -2260,3 +2260,82 @@ mod anything_at_all {
         }
     }
 }
+
+#[test]
+fn a_wifi_account_needs_its_own_secret() {
+    let entry = "[[wifi]]\nname = \"Campus\"\naccount = true\n";
+    assert!(problems_with(entry).contains("needs \"password\""));
+    let setup = setup_with(&format!(
+        "{entry}password = \"wifi-campus\"\n[[wifi]]\nname = \"Home\"\npassword = \"wifi-home\"\n"
+    ));
+    let campus = setup
+        .wifi
+        .iter()
+        .find(|network| network.name == "Campus")
+        .unwrap();
+    assert!(campus.account);
+    assert_eq!(campus.password.as_deref(), Some("wifi-campus"));
+    assert!(
+        !setup
+            .wifi
+            .iter()
+            .find(|network| network.name == "Home")
+            .unwrap()
+            .account
+    );
+}
+
+#[test]
+fn wifi_restore_keeps_the_method_and_escapes_both_fields() {
+    use std::process::{Command, Stdio};
+    let folder = Folder::new(&[("base", "[wifi]\nssid=Campus\n")]);
+    let file = folder.path().join("campus.nmconnection");
+    let render = |mode: &str, contents: &str| {
+        folder.write("secret", contents);
+        let output = Command::new("bash")
+            .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../nix/modules/wifi-secret.sh"))
+            .arg(mode)
+            .arg(folder.path().join("base"))
+            .arg(&file)
+            .stdin(Stdio::from(
+                fs::File::open(folder.path().join("secret")).unwrap(),
+            ))
+            .output()
+            .unwrap();
+        assert!(output.stderr.is_empty() && output.stdout.is_empty());
+        if !output.status.success() {
+            assert!(!file.exists(), "never publish an open network on failure");
+            return None;
+        }
+        assert_eq!(
+            fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        let contents = fs::read_to_string(&file).unwrap();
+        fs::remove_file(&file).unwrap();
+        Some(
+            contents
+                .strip_prefix("[wifi]\nssid=Campus\n")
+                .unwrap()
+                .to_owned(),
+        )
+    };
+    let record = "peap-mschapv2\n DOMAIN\\ada\n $example%\\key";
+    assert_eq!(
+        render("account", record).unwrap(),
+        "\n[wifi-security]\nkey-mgmt=wpa-eap\n\n[802-1x]\neap=peap;\nphase2-auth=mschapv2\nidentity=\\sDOMAIN\\\\ada\npassword=\\s$example%\\\\key\n"
+    );
+    assert_eq!(
+        render("password", "ordinary").unwrap(),
+        "\n[wifi-security]\nkey-mgmt=wpa-psk\npsk=ordinary\n"
+    );
+    assert_eq!(render("password", record), None);
+    for bad in [
+        "ordinary",
+        "tls\nada\nx",
+        "peap-mschapv2\nada\nx\nca-cert=bad",
+        "peap-mschapv2\n\nx",
+    ] {
+        assert_eq!(render("account", bad), None);
+    }
+}

@@ -26,6 +26,7 @@ struct Air {
     routers: HashMap<String, Router>,
     /// Passwords this computer knows, by ID.
     saved: HashMap<String, Option<String>>,
+    users: HashMap<String, String>,
     /// The state from before the service stopped.
     before: Option<NetworkState>,
     /// The IDs of those that don't tell their names.
@@ -388,7 +389,9 @@ impl Network for FakeNetwork {
             return Err(Error::NotFound(format!("{name} isn't in reach.")));
         };
         check_account(&network.name, Some(network.security), user, password)?;
-        self.enter(id, &network.name, Some(password)).await
+        self.enter(id, &network.name, Some(password)).await?;
+        self.air().users.insert(id.into(), user.into());
+        Ok(())
     }
 
     async fn join_hidden(&self, name: &str, password: Option<&str>) -> Result<()> {
@@ -455,6 +458,7 @@ impl Network for FakeNetwork {
         self.ready()?;
         self.stage.turn(format!("forget {id}")).await?;
         self.air().saved.remove(id);
+        self.air().users.remove(id);
         self.refresh(|state| {
             let networks = state.wifi.iter_mut().flat_map(|wifi| &mut wifi.networks);
             for network in networks.filter(|network| network.id == id) {
@@ -462,6 +466,16 @@ impl Network for FakeNetwork {
             }
         });
         Ok(())
+    }
+
+    async fn account(&self, id: &str) -> Result<(String, String)> {
+        let password = self.password(id).await?;
+        self.air()
+            .users
+            .get(id)
+            .cloned()
+            .zip(password)
+            .ok_or_else(|| Error::NotFound("No sign-in is saved for this network.".into()))
     }
 
     async fn password(&self, id: &str) -> Result<Option<String>> {

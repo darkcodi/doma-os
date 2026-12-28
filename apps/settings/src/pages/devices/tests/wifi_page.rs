@@ -206,3 +206,47 @@ async fn nothing_goes_on_out_of_sight() {
     assert!(bench.running() < running);
     assert_eq!(bench.running(), 0);
 }
+
+#[tokio::test]
+async fn a_wifi_sign_in_has_one_private_file_of_its_own() {
+    use doma_platform::network::{Network as _, Security};
+    let computer = Computer::new().await;
+    let mut bench = bench(&computer).await;
+    bench.settle();
+    act(&mut bench, |wifi| wifi.include(true));
+    bench.settle();
+    computer
+        .network
+        .router("Atelier!", Security::Login, Some("my secret"), 2);
+    computer
+        .network
+        .join_account("login:Atelier!", "ada@example.org", "my secret")
+        .await
+        .unwrap();
+    computer.network.router_gone("login:Atelier!");
+    bench.settle();
+    pick(&mut bench, "Atelier!");
+    act(&mut bench, |wifi| wifi.include(true));
+    bench.settle();
+    assert_eq!(
+        computer.kept().passwords["wifi-atelier-2"],
+        "peap-mschapv2\nada@example.org\nmy secret"
+    );
+    assert_eq!(computer.kept().passwords["wifi-atelier"], "in the drawer");
+    let toml = bench.fake.file("doma.toml");
+    assert!(toml.contains("account = true") && toml.contains("wifi-atelier-2"));
+    assert!(!toml.contains("ada@example.org") && !toml.contains("my secret"));
+    act(&mut bench, |wifi| wifi.include(false));
+    bench.settle();
+    let toml = bench.fake.file("doma.toml");
+    assert!(!toml.contains("Atelier!") && toml.contains("wifi-atelier"));
+    assert!(
+        computer
+            .network
+            .state()
+            .borrow()
+            .network("login:Atelier!")
+            .unwrap()
+            .saved
+    );
+}

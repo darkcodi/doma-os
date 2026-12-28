@@ -179,6 +179,8 @@ pub trait Network: Send + Sync {
 
     /// The stored password of a network, to put it into the owner's repository or to show it. `None` if it has none.
     async fn password(&self, id: &str) -> Result<Option<String>>;
+    /// The identity and password of a saved PEAP connection, only when it can be restored without losing settings.
+    async fn account(&self, id: &str) -> Result<(String, String)>;
 }
 
 /// The ID of a network. Names are any bytes, and a network with a password isn't the same as an open one that borrows its name.

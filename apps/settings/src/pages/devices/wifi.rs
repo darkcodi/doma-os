@@ -121,10 +121,21 @@ pub enum Ask {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Listed {
     pub name: String,
+    pub account: bool,
     /// The name of its password in the repository, if that is included.
     pub password: Option<String>,
     /// The computers it is for.
     pub computers: Computers,
+}
+
+impl Listed {
+    fn lock(&self) -> Lock {
+        if self.account {
+            Lock::Account
+        } else {
+            Lock::Password
+        }
+    }
 }
 
 /// A part of the list. They stand in this order.
@@ -539,9 +550,13 @@ impl Wifi {
             let Some(name) = network.listed_as.as_ref().filter(|_| !already) else {
                 return Vec::new();
             };
+            let mut value = serde_json::json!({"name": name, "password": secret});
+            if network.lock == Lock::Account {
+                value["account"] = true.into();
+            }
             return vec![Ask::Change(vec![Change::Set {
                 key: format!("wifi.{name}"),
-                value: serde_json::json!({"name": name, "password": secret}),
+                value,
                 computers: listed.map_or(Computers::All, |listed| listed.computers.clone()),
             }])];
         }
@@ -610,17 +625,21 @@ impl Wifi {
             .filter(|listed| listed.password.is_some());
         let listed = listed.filter(|listed| {
             let same = |network: &&Network| {
-                network.lock == Lock::Password && network.listed_as.as_ref() == Some(&listed.name)
+                network.lock == listed.lock() && network.listed_as.as_ref() == Some(&listed.name)
             };
             !seen.networks.iter().any(|network| same(&network))
         });
         let mut more: Vec<Network> = listed
             .map(|listed| Network {
-                id: format!("password:{}", listed.name),
+                id: format!(
+                    "{}:{}",
+                    if listed.account { "login" } else { "password" },
+                    listed.name
+                ),
                 name: listed.name.clone(),
                 listed_as: Some(listed.name.clone()),
                 waves: 0,
-                lock: Lock::Password,
+                lock: listed.lock(),
                 saved: false,
                 hidden: false,
                 in_range: false,
@@ -959,7 +978,8 @@ impl Wifi {
     fn include_switch(&self, network: &Network) -> Option<Switch> {
         let is_in = self.is_included(network);
         // Forgetting a network here leaves its password in the repository, for the other computers. That has to be seen.
-        let can_be_in = network.lock == Lock::Password && network.listed_as.is_some();
+        let can_be_in =
+            network.lock != Lock::Open && network.listed_as.is_some() && !self.other_kind(network);
         if !can_be_in || !(network.saved || is_in) {
             return None;
         }
@@ -971,7 +991,13 @@ impl Wifi {
     }
 
     fn about_include(&self, network: &Network) -> Option<&'static str> {
+        if network.saved && network.lock != Lock::Open && self.other_kind(network) {
+            return Some("A different network with this name is already in your repository.");
+        }
         if self.include_switch(network).is_some() {
+            if network.lock == Lock::Account {
+                return Some("The user name and password are encrypted together.");
+            }
             return Some(match network.hidden {
                 true => "It hides its name, so a new installation doesn't find it by itself.",
                 false => "Doma then connects by itself after a new installation.",
@@ -979,10 +1005,9 @@ impl Wifi {
         }
         network.saved.then_some(match network.lock {
             Lock::Open => "It has no password that could be in your repository.",
-            Lock::Account => {
-                "A sign-in with a user name can't be in your repository, only a password."
+            Lock::Account | Lock::Password => {
+                "Its name isn't text, so its password can't be in your repository."
             }
-            Lock::Password => "Its name isn't text, so its password can't be in your repository.",
         })
     }
 
@@ -1023,7 +1048,15 @@ impl Wifi {
 
     fn listed(&self, network: &Network) -> Option<&Listed> {
         let name = network.listed_as.as_ref()?;
-        self.listed.iter().find(|listed| listed.name == *name)
+        self.listed
+            .iter()
+            .find(|listed| listed.name == *name && network.lock == listed.lock())
+    }
+
+    fn other_kind(&self, network: &Network) -> bool {
+        self.listed.iter().any(|listed| {
+            network.listed_as.as_ref() == Some(&listed.name) && network.lock != listed.lock()
+        })
     }
 
     fn is_included(&self, network: &Network) -> bool {

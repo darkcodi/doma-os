@@ -34,6 +34,33 @@ const IP6: &str = "org.freedesktop.NetworkManager.IP6Config";
 const WIFI_PART: &str = part!("802-11-wireless");
 const SECURITY_PART: &str = part!("802-11-wireless-security");
 
+/// Only the form that join_new writes. In particular, never drop a CA, a server name or another EAP method.
+fn account_identity(settings: &HashMap<String, Values>) -> Option<String> {
+    let security = settings.get("802-11-wireless-security")?;
+    let account = settings.get("802-1x")?;
+    let text = |part: &Values, key: &str| match &**part.get(key)? {
+        Variant::Str(value) => Some(value.to_string()),
+        _ => None,
+    };
+    let Variant::Array(methods) = &**account.get("eap")? else {
+        return None;
+    };
+    if security.len() != 1
+        || text(security, "key-mgmt")? != "wpa-eap"
+        || methods.len() != 1
+        || !matches!(methods.iter().next(), Some(Variant::Str(method)) if method.as_str() == "peap")
+        || text(account, "phase2-auth")? != "mschapv2"
+        || !account.iter().all(|(key, value)| match key.as_str() {
+            "eap" | "phase2-auth" | "identity" => true,
+            "password-flags" => matches!(&**value, Variant::U32(0)),
+            _ => false,
+        })
+    {
+        return None;
+    }
+    text(account, "identity").filter(|user| !user.is_empty())
+}
+
 /// `NMDeviceState`
 const UNMANAGED: u64 = 10;
 const FAILED: u32 = 120;
@@ -722,6 +749,37 @@ fn path(path: &str) -> Result<ObjectPath<'_>> {
 
 #[async_trait::async_trait]
 impl Network for NetworkManager {
+    async fn account(&self, id: &str) -> Result<(String, String)> {
+        // Never pick another identity just because two connections have the same SSID.
+        let saved = self.saved(id);
+        let [path] = saved.as_slice() else {
+            return Err(Error::Refused(
+                "Doma needs one saved sign-in for this network.".into(),
+            ));
+        };
+        let doing = "read the sign-in of this network";
+        let settings: HashMap<String, Values> = self
+            .client
+            .ask(path, SAVED, "GetSettings", &(), doing)
+            .await?;
+        let user = account_identity(&settings).ok_or_else(|| {
+            Error::Refused(
+                "Doma can't include this sign-in without losing some of its settings.".into(),
+            )
+        })?;
+        let mut secrets: HashMap<String, Values> = self
+            .client
+            .ask(path, SAVED, "GetSecrets", &"802-1x", doing)
+            .await?;
+        let password = secrets
+            .get_mut("802-1x")
+            .and_then(|part| part.remove("password"))
+            .and_then(|value| String::try_from(value).ok())
+            .filter(|text| !text.is_empty())
+            .ok_or_else(|| Error::Refused("No password is saved for this network.".into()))?;
+        Ok((user, password))
+    }
+
     fn state(&self) -> watch::Receiver<NetworkState> {
         self.state.clone()
     }
@@ -1001,5 +1059,38 @@ pub(super) fn check_name(name: &str) -> Result<()> {
         _ => Err(Error::Refused(
             "The name of a network has 1 to 32 characters.".into(),
         )),
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn a_sign_in_never_loses_server_verification() {
+    use crate::mirror::values;
+    let mut settings = HashMap::from([
+        (
+            "802-11-wireless-security".into(),
+            values([("key-mgmt", "wpa-eap".into())]),
+        ),
+        (
+            "802-1x".into(),
+            values([
+                ("identity", "ada".into()),
+                ("eap", vec!["peap"].into()),
+                ("phase2-auth", "mschapv2".into()),
+            ]),
+        ),
+    ]);
+    assert_eq!(account_identity(&settings).as_deref(), Some("ada"));
+    for key in [
+        "ca-cert",
+        "domain-suffix-match",
+        "system-ca-certs",
+        "anonymous-identity",
+        "client-cert",
+    ] {
+        let extra = values([(key, "verification".into())]);
+        settings.get_mut("802-1x").unwrap().extend(extra);
+        assert_eq!(account_identity(&settings), None);
+        settings.get_mut("802-1x").unwrap().remove(key);
     }
 }
