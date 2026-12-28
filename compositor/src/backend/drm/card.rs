@@ -413,7 +413,7 @@ impl<W: Way> Card<W> {
             return Ok(nothing());
         }
         let place = same::place(&first_display, output);
-        let mut copied = None;
+        let mut copied: Option<Copied<W>> = None;
         if let Some(place) = place {
             let mut renderer = W::renderer(engine, None, Fourcc::Argb8888)?;
             let renderer: &mut W::Renderer<'_> = std::borrow::BorrowMut::borrow_mut(&mut renderer);
@@ -498,12 +498,15 @@ impl<W: Way> Card<W> {
     }
 }
 
+/// The picture of another display, and where it goes.
+type Copied<'a, W> = (&'a Sheet<<W as Way>::Paper>, Rectangle<i32, Physical>);
+
 /// Everything on a display, or the picture of another one that it shows, and where.
 fn content<'a, W: Way>(
     state: &mut State,
     renderer: &mut W::Renderer<'a>,
     view: &View,
-    copied: Option<(&Sheet<W::Paper>, Rectangle<i32, Physical>)>,
+    copied: Option<Copied<W>>,
 ) -> Result<Vec<Element<W::Renderer<'a>>>, BackendError> {
     let Some((sheet, place)) = copied else {
         return Ok(state.elements(renderer, view));

@@ -83,10 +83,7 @@ impl SharedPicture {
             )
         }
         .map_err(|_| Errno::INVAL)?;
-        let picture = SharedPicture {
-            image,
-            memory: memory,
-        };
+        let picture = SharedPicture { image, memory };
         Ok((picture, file))
     }
 }

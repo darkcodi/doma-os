@@ -77,12 +77,8 @@ fn a_display_with_the_same_pixels_shows_the_same() {
     let shared = session.call(|state| state.view_of_display(SECOND, false).is_err());
     assert!(shared, "there is a second desktop");
     app.paint("One", BLUE);
-    while let Notice::Drew { display, .. } =
-        session.until("a picture", |notice| matches!(notice, Notice::Drew { .. }))
-    {
-        assert_eq!(display, FIRST);
-        break;
-    }
+    let drew = session.until("a picture", |notice| matches!(notice, Notice::Drew { .. }));
+    assert!(matches!(drew, Notice::Drew { display, .. } if display == FIRST));
     session.rest();
     assert_eq!(session.panel(FIRST), session.panel(SECOND));
 }
