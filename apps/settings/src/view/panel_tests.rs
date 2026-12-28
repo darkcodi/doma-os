@@ -55,6 +55,8 @@ fn every_icon_opens_a_window_of_its_own() {
     let mut screen = open("");
     screen.classic();
     screen.picture("classic");
+    // High enough for all of them. In a new window, the last ones are below its edge.
+    screen.app.resize(MAIN, 752.0, 700.0);
     for item in ITEMS {
         screen.app.activate_window(MAIN);
         screen.app.double_click(&item.id());
