@@ -244,11 +244,26 @@ pub fn test() {
     open_app("paint");
     let middle = place("paint", id("paint.canvas"));
     draw((middle.0 - 80.0, middle.1 - 80.0));
+    // At the edge, the window gets the right half of the display. The picture in it comes along.
+    let corner = || {
+        let window = wait_for_window("paint");
+        let of = |side: &str| window["bounds"][side].as_f64().expect("no number");
+        (of("x"), of("y"))
+    };
+    let before = corner();
     let title = place("paint", id("window.paint.title"));
-    let edge = (DISPLAY.0 - 1.0, title.1);
-    drag(title, edge);
+    drag(title, (DISPLAY.0 - 1.0, title.1));
     screen_settles();
-    let line = (middle.0 - 80.0 + edge.0 - title.0, middle.1 - 80.0);
+    let after = corner();
+    assert_eq!(
+        after.0,
+        DISPLAY.0 / 2.0,
+        "Paint doesn't have the right half"
+    );
+    let line = (
+        middle.0 - 80.0 + after.0 - before.0,
+        middle.1 - 80.0 + after.1 - before.1,
+    );
     begin_lines("There");
     let ink = drawn(line);
     assert!(ink > 20, "only {ink} pixels of the line show");
