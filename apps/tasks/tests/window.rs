@@ -641,10 +641,7 @@ fn what_starts_at_sign_in_is_in_the_profile() {
     app.wait();
     assert_eq!(now().len(), 3);
     app.click("tasks.startup.services");
-    assert_eq!(
-        laptop.done(),
-        [r#"open services []"#]
-    );
+    assert_eq!(laptop.done(), [r#"open services []"#]);
 }
 
 #[test]
