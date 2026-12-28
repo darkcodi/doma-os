@@ -339,6 +339,9 @@ pub struct Origin {
     /// The system that the visit leads to. It may still wait for a restart.
     #[serde(default)]
     pub to: Option<PathBuf>,
+    /// The version that has this system. Doma 0.2.1 goes on to another one and changes nothing in here.
+    #[serde(default)]
+    pub visited: Option<String>,
     /// What a newer Doma has written.
     #[serde(flatten)]
     pub more: Map<String, Value>,
@@ -352,6 +355,16 @@ impl Origin {
     pub fn read(places: &Places) -> Option<Origin> {
         let text = std::fs::read(Origin::path(places)).ok()?;
         serde_json::from_slice(&text).ok()
+    }
+
+    /// The same for the version that the profile is at. If somebody has only written down where another one leads, nobody knows
+    /// where this one does.
+    pub fn of_visit(places: &Places, version: &str) -> Option<Origin> {
+        let mut origin = Origin::read(places)?;
+        if origin.visited.as_deref() != Some(version) {
+            origin.to = None;
+        }
+        Some(origin)
     }
 
     pub fn write(&self, places: &Places) -> Result<()> {
@@ -575,12 +588,19 @@ fn put_there(
         return Ok(None);
     }
     let visiting = service.visiting()?.map(|version| version.id);
-    let known = Origin::read(places).filter(|_| visiting.is_some());
+    let known = visiting
+        .as_ref()
+        .and_then(|visiting| Origin::of_visit(places, visiting));
     let before = known.clone();
     let was_going_to = known.as_ref().and_then(|origin| origin.to.clone());
     let to = Some(system.canonicalize().unwrap_or_else(|_| system.to_owned()));
+    let visited = Some(version.to_owned());
     let origin = match known {
-        Some(origin) => Some(Origin { to, ..origin }),
+        Some(origin) => Some(Origin {
+            to,
+            visited,
+            ..origin
+        }),
         None if visiting.is_none() => Some(Origin {
             running: Running::read(places, &*service.loaded()?)?,
             system: generation
@@ -589,6 +609,7 @@ fn put_there(
             generation: generation.map(|generation| generation.number),
             set: sets::present(places).map(|set| set.path),
             to,
+            visited,
             more: Map::new(),
         }),
         // Somebody has lost it. Return goes back with the profile alone.
@@ -641,8 +662,13 @@ fn take_back(service: &Service, before: Before) -> Result<()> {
     if before.visiting.is_none() {
         Origin::forget(places);
     } else if let Some(origin) = Origin::read(places) {
-        let to = before.to;
-        Origin { to, ..origin }.write(places)?;
+        let (to, visited) = (before.to, before.visiting);
+        Origin {
+            to,
+            visited,
+            ..origin
+        }
+        .write(places)?;
     }
     Ok(())
 }

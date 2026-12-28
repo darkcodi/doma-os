@@ -396,6 +396,38 @@ async fn on_a_visit_the_menu_leads_there_and_back() {
         .await;
 }
 
+/// Doma 0.2.1 goes on from one visit to the next and doesn't write down where that leads. What stands there is about the version
+/// before.
+#[tokio::test]
+async fn an_older_doma_can_go_on_with_a_visit() {
+    let mut session = Session::new().await;
+    session.commit_night_light().await;
+    let all: Vec<(u32, &str)> = [&[(5, "Night light")], &ALL[..]].concat();
+    session.helper.menu_is(5, &all).await;
+    session.visit(&session.id("Krita")).await;
+    session.helper.menu_is(3, &all).await;
+
+    // Its service, and then this one again.
+    session.computer.stop().await;
+    let profile = session.computer.home(".config/doma");
+    let options = doma_history::Options::default();
+    let repository = doma_history::Repository::open(&profile, options).unwrap();
+    repository.visit(&session.id("Printing")).unwrap();
+    drop(repository);
+    let helper = doma_bus::ActivationProxy::new(&session.computer.connection).await;
+    in_time(helper.unwrap().go_to(2, "now")).await.unwrap();
+    session.computer.start().await;
+    session.helper.menu_is(4, &all).await;
+    let its = &session.state("versions.json")["notes"][3];
+    assert_eq!(its["system"], json!(session.system(2)));
+    assert_eq!(its["set"], json!(session.computer.set()));
+
+    // The visit goes on after a start.
+    session.starts(None, None).await;
+    let status = session.computer.status().await;
+    assert_eq!(status.visiting.unwrap().message, "Printing");
+}
+
 /// After the first update, the helper of Doma 0.2.1 is still there for half a minute. The menu has everything as soon as the next
 /// one is.
 #[tokio::test]

@@ -236,7 +236,9 @@ impl Trip {
             visiting = self.go_back(&repository, visiting)?;
         }
 
-        let origin = visiting.as_ref().and(Origin::read(&places));
+        let origin = visiting
+            .as_ref()
+            .and_then(|visiting| Origin::of_visit(&places, visiting));
         let (way, why) = self.way(&repository, visiting.as_deref(), origin.as_ref())?;
         let from = Place {
             visiting: visiting.clone(),
@@ -263,11 +265,17 @@ impl Trip {
             Way::To(note) => {
                 self.is_at(Some(note.commit.clone()), Some(why), from)?;
                 let to = Some(self.booted.clone());
+                let visited = Some(note.commit.clone());
                 let new = match origin {
-                    Some(origin) => Some(Origin { to, ..origin }),
+                    Some(origin) => Some(Origin {
+                        to,
+                        visited,
+                        ..origin
+                    }),
                     None if visiting.is_none() => {
                         let new = Origin {
                             to,
+                            visited,
                             ..self.origin(by_default)?
                         };
                         // Without it, there would be no way back.
@@ -386,6 +394,7 @@ impl Trip {
             running,
             set: set.map(|set| set.path),
             to: None,
+            visited: None,
             more: Map::new(),
         })
     }

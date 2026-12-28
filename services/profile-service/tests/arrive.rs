@@ -228,6 +228,7 @@ impl Off {
             system: Some(system),
             set: None,
             to: Some(self.system(to)),
+            visited: Some(self.commit(name)),
             more: Map::new(),
         };
         origin.write(&self.places).unwrap();

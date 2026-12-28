@@ -329,9 +329,9 @@ fn note_present(
 ) {
     let version = all.current().and_then(|id| all.find(id));
     let running = || places.system.canonicalize().ok();
-    let leads_to = match all.visiting {
-        Some(_) => {
-            let to = Origin::read(places).and_then(|origin| origin.to);
+    let leads_to = match &all.visiting {
+        Some(visiting) => {
+            let to = Origin::of_visit(places, visiting).and_then(|origin| origin.to);
             to.or_else(|| running().filter(|_| is_active))
         }
         None => running().filter(|_| is_active),
