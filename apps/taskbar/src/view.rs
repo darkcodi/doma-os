@@ -472,6 +472,33 @@ impl Shown<'_> {
             ),
             Sort::Command => usable(marked(None, words), Kit::MenuItem),
             Sort::Slider(value, silent) => level(entry, *value, *silent),
+            Sort::Battery(sign, runs) => row([
+                icon(*sign, 32.0),
+                column([
+                    label(entry.id.as_str(), entry.text.as_str()).strong(),
+                    text(runs.as_str()).id("tray.battery.runs").soft(),
+                ]),
+            ])
+            .gap(8.0)
+            .paddings(6.0, 12.0, 4.0, 8.0),
+            Sort::Gauge(percent, does) => row([
+                text(entry.text.as_str()).width(54.0).rigid(),
+                progress(
+                    entry.id.as_str(),
+                    entry.text.as_str(),
+                    f64::from(*percent) / 100.0,
+                )
+                .value(format!("{percent}%, {does}"))
+                .height(13.0)
+                .width(76.0),
+                text(format!("{percent}%"))
+                    .text(Type::Number)
+                    .width(32.0)
+                    .rigid(),
+                text(*does).soft(),
+            ])
+            .gap(7.0)
+            .paddings(2.0, 12.0, 2.0, 10.0),
             Sort::Month(month) => calendar(month),
             Sort::Message {
                 text,
@@ -565,8 +592,10 @@ impl Shown<'_> {
         let buttons = question.buttons.iter().map(|choice| {
             let view = button(choice.id, choice.text.as_str())
                 .when(choice.default, |view| view.on_return().first_focus());
+            let sleeps = choice.id.starts_with("battery.") && self.model.falls_asleep();
+            let view = view.disabled(sleeps);
             match choice.id {
-                "alert.cancel" | "alert.ok" => view.on_escape(),
+                "alert.cancel" | "alert.ok" | "battery.stay-on" | "battery.ok" => view.on_escape(),
                 _ => view,
             }
         });

@@ -373,3 +373,40 @@ pub async fn notify(bus: &Connection, title: &str, text: &str) -> Result<(), Ref
     .map(drop)
     .map_err(why)
 }
+
+/// How long the balloon about the battery stays. Then it is in the list, until the computer is plugged in.
+const WARNS: i32 = 20_000;
+
+/// Says that the battery is low. A click leads to Power Options. Returns the number of the notification.
+pub async fn warn(bus: &Connection, title: &str, text: &str) -> Result<u32, Refusal> {
+    let nothing: &[&str] = &[];
+    let address = Variant::from("doma:settings/power");
+    let hints: HashMap<&str, Variant<'_>> = HashMap::from([("x-doma-address", address)]);
+    let sign = "tray-battery-empty";
+    let body = ("Battery", 0u32, sign, title, text, nothing, hints, WARNS);
+    let answer = bus
+        .call_method(
+            Some("org.freedesktop.Notifications"),
+            "/org/freedesktop/Notifications",
+            Some("org.freedesktop.Notifications"),
+            "Notify",
+            &body,
+        )
+        .await
+        .map_err(why)?;
+    answer.body().deserialize().map_err(why)
+}
+
+/// It isn't so any more.
+pub async fn take_back(bus: &Connection, id: u32) -> Result<(), Refusal> {
+    bus.call_method(
+        Some("org.freedesktop.Notifications"),
+        "/org/freedesktop/Notifications",
+        Some("org.freedesktop.Notifications"),
+        "CloseNotification",
+        &(id,),
+    )
+    .await
+    .map(drop)
+    .map_err(why)
+}

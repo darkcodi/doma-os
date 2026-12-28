@@ -1,6 +1,8 @@
 //! What the tray shows: network, Bluetooth, sound, night light, battery, and the icons of third-party apps.
 
 use super::apps::Icon;
+pub use super::battery::Battery;
+use doma_bus::types::PowerNow;
 pub use doma_platform::backlight::{DARKEST, next_brightness};
 pub use doma_platform::keyboard_light::Light;
 use std::sync::Arc;
@@ -15,6 +17,8 @@ pub struct System {
     pub tailscale: Option<Tailscale>,
     pub sound: Option<Sound>,
     pub battery: Option<Battery>,
+    /// What the session manager does with power. Empty while it hasn't said anything.
+    pub power: PowerNow,
     pub night: Option<Night>,
     /// Of the built-in screen, in percent. `None`: it can't be changed from here.
     pub brightness: Option<u8>,
@@ -177,38 +181,6 @@ pub struct Output {
     pub id: String,
     pub name: String,
     pub chosen: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct Battery {
-    pub percent: u8,
-    pub charging: bool,
-    /// Until it is empty, or full while it charges.
-    pub minutes: Option<u32>,
-}
-
-impl Battery {
-    /// `82%`, and how long that lasts.
-    pub fn words(&self) -> (String, Option<String>) {
-        let time = |minutes: u32| match (minutes / 60, minutes % 60) {
-            (0, 1) => "1 minute".to_owned(),
-            (0, minutes) => format!("{minutes} minutes"),
-            (1, 0) => "1 hour".into(),
-            (hours, 0) => format!("{hours} hours"),
-            (hours, minutes) => format!("{hours}:{minutes:02} hours"),
-        };
-        let more = match (
-            self.charging,
-            self.minutes.filter(|m| (1..6000).contains(m)),
-        ) {
-            (true, _) if self.percent >= 100 => Some("Full".into()),
-            (true, Some(minutes)) => Some(format!("Full in {}", time(minutes))),
-            (true, None) => Some("Charging".into()),
-            (false, Some(minutes)) => Some(format!("{} left", time(minutes))),
-            (false, None) => None,
-        };
-        (format!("{}%", self.percent.min(100)), more)
-    }
 }
 
 /// How warm the screen is in the evening. The profile has a temperature, and three of them have a name.
@@ -408,6 +380,10 @@ pub enum Wish {
     Tailscale(bool),
     /// Sends everything to the internet through this device, or through none.
     Exit(Option<String>),
+    /// **Save power now**, or not any longer.
+    SavePower(bool),
+    /// **Stay on**, although the battery is nearly empty.
+    StayOn,
 }
 
 impl Wish {
@@ -497,6 +473,12 @@ impl Wish {
                         (true, false) => Link::Connecting,
                         (true, true) => Link::On,
                     };
+                }
+            }
+            Wish::SavePower(on) => system.power.saving = *on,
+            Wish::StayOn => {
+                if let Some(warning) = &mut system.power.warning {
+                    warning.answered = true;
                 }
             }
             Wish::Exit(id) => {
@@ -696,15 +678,10 @@ pub fn signs(system: &System) -> Vec<Sign> {
             Some(more) => format!("{percent}, {}", super::uncapital(&more)),
             None => percent,
         };
-        let icon = match battery.percent {
-            _ if battery.charging => "tray-battery-charging",
-            0..=10 => "tray-battery-empty",
-            11..=25 => "tray-battery-low",
-            26..=60 => "tray-battery-half",
-            61..=90 => "tray-battery-high",
-            _ => "tray-battery",
-        };
-        signs.push(sign("tray.battery", icon, "Battery", value));
+        signs.push(Sign {
+            opens: Opens::Panel,
+            ..sign("tray.battery", battery.icon(), "Battery", value)
+        });
     }
     signs
 }
@@ -712,29 +689,6 @@ pub fn signs(system: &System) -> Vec<Sign> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn battery(percent: u8, charging: bool, minutes: Option<u32>) -> String {
-        let battery = Battery {
-            percent,
-            charging,
-            minutes,
-        };
-        let (percent, more) = battery.words();
-        more.map_or(percent.clone(), |more| format!("{percent} {more}"))
-    }
-
-    #[test]
-    fn says_how_long_the_battery_lasts() {
-        assert_eq!(battery(82, false, Some(192)), "82% 3:12 hours left");
-        assert_eq!(battery(82, false, Some(120)), "82% 2 hours left");
-        assert_eq!(battery(9, false, Some(1)), "9% 1 minute left");
-        assert_eq!(battery(70, true, Some(40)), "70% Full in 40 minutes");
-        assert_eq!(battery(70, true, None), "70% Charging");
-        assert_eq!(battery(100, true, Some(3)), "100% Full");
-        // Right after it was plugged out, nobody knows.
-        assert_eq!(battery(100, false, Some(0)), "100%");
-        assert_eq!(battery(50, false, Some(u32::MAX)), "50%");
-    }
 
     #[test]
     fn a_computer_without_parts_has_no_signs_for_them() {
@@ -784,9 +738,9 @@ mod tests {
             keyboard_light: None,
             battery: Some(Battery {
                 percent: 8,
-                charging: false,
-                minutes: None,
+                ..Battery::default()
             }),
+            power: PowerNow::default(),
         };
         let all: Vec<_> = signs(&system)
             .into_iter()

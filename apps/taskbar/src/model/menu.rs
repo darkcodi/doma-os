@@ -1,12 +1,14 @@
 //! The menus of the taskbar as plain data. What a line does is part of it, so tests can choose one without a window.
 
 use super::apps::{App, Catalog, Icon};
+use super::battery;
 use super::clock::{self, Month};
 use super::programs::{Folder, Named};
 use super::tray::{ItemEntry, Link, Night, Tailscale, Use, Wireless, Wish};
 use super::{Act, ItemUse, Recent, Taskbar};
 use doma_bus::types::{Missed, Shared};
 use doma_platform::network::signal_words;
+use doma_profile::Speed;
 
 /// Which menu.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -47,6 +49,10 @@ pub enum Kind {
     Note,
     /// The volume or the brightness, from 0 to 100, and whether it is silent for now.
     Slider(u8, bool),
+    /// How much is left in the battery. Its picture, and what the computer runs on.
+    Battery(&'static str, String),
+    /// How full one of several batteries is, and what it does.
+    Gauge(u8, &'static str),
     Month(Month),
     /// A missed notification: title, text, and when. Its children are its buttons, the close box last. The buttons and the
     /// whole text show while it is open.
@@ -539,14 +545,49 @@ impl Taskbar {
     }
 
     fn battery(&self) -> Vec<Entry> {
-        let Some(battery) = self.system().battery else {
+        let system = self.system();
+        let Some(battery) = system.battery else {
             return vec![Entry::note("This computer has no battery.")];
         };
-        let (percent, more) = battery.words();
-        std::iter::once(format!("Battery: {percent}"))
-            .chain(more)
-            .map(Entry::note)
-            .collect()
+        let warned = system.power.warning.is_some();
+        let runs = Kind::Battery(battery.picture(), battery.runs(warned));
+        let mut entries = vec![Entry {
+            id: "tray.battery.left".into(),
+            ..Entry::only(runs, battery.title())
+        }];
+        entries.push(Entry::separator());
+        // The only one has said everything already.
+        if battery.each.len() > 1 {
+            let each = (1..)
+                .zip(&battery.each)
+                .map(|(number, (percent, turn))| Entry {
+                    id: format!("tray.battery.{number}"),
+                    ..Entry::only(
+                        Kind::Gauge(*percent, battery::does(*turn)),
+                        format!("Battery {number}"),
+                    )
+                });
+            entries.extend(each);
+            entries.push(Entry::separator());
+        }
+        let saving = system.power.saving;
+        // Not every computer can.
+        if system.power.speeds.contains(&Speed::SavePower) {
+            entries.push(
+                Entry::new(
+                    "tray.battery.save",
+                    "Save power now",
+                    Act::Wish(Wish::SavePower(!saving)),
+                )
+                .kind(Kind::Check(saving)),
+            );
+        }
+        entries.push(Entry::new(
+            "tray.battery.settings",
+            "Power Options…",
+            Act::Settings("power".into()),
+        ));
+        entries
     }
 
     fn missed_menu(&self) -> Vec<Entry> {
@@ -811,6 +852,10 @@ fn by_letter(apps: Vec<Entry>, folder: &str) -> Vec<Entry> {
 /// The icon for an app that isn't installed, such as Doma itself, if the look has one of this name.
 fn look_icon(app: &str) -> Icon {
     let name = app.to_lowercase();
+    // Doma only speaks up about a battery when it is low.
+    if name == "battery" {
+        return Icon::look("tray-battery-empty");
+    }
     if doma_look::icon_names().any(|icon| icon == name) {
         Icon::look(&name)
     } else {

@@ -6,6 +6,7 @@
 //! true again and says why.
 
 pub mod apps;
+pub mod battery;
 pub mod changes;
 pub mod clock;
 pub mod menu;
@@ -18,7 +19,7 @@ mod tests;
 
 use apps::Catalog;
 use changes::{Changes, Known, Saying};
-use doma_bus::types::{Job, JobState, Missed, Shared, Status};
+use doma_bus::types::{BatteryLevel, Job, JobState, Missed, PowerNow, Shared, Status};
 use doma_platform::network::hold_still;
 use doma_profile::Change;
 use jiff::ZonedDateTime;
@@ -72,6 +73,8 @@ pub enum News {
     Tailscale(Option<Tailscale>),
     Sound(Option<Sound>),
     Battery(Option<Battery>),
+    /// What the session manager does with power. Its seconds count from now on.
+    Power(PowerNow),
     Brightness(Option<u8>),
     /// Whether the microphone hears.
     Microphone(Option<bool>),
@@ -109,6 +112,8 @@ pub enum Reply {
     Done,
     /// Temporary folders with new files in them, starting with `~/`.
     AtRisk(Vec<String>),
+    /// The number of the balloon that says so.
+    Warned(u32),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -178,6 +183,15 @@ pub enum Order {
         title: String,
         text: String,
     },
+    /// Goes to sleep now.
+    Sleep,
+    /// Says that the battery is low.
+    Warn {
+        title: String,
+        text: String,
+    },
+    /// Takes that back, by its number.
+    TakeBack(u32),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -239,6 +253,7 @@ pub enum Act {
     ToggleDesktop,
     Wish(Wish),
     Lock,
+    Sleep,
     /// The box behind `Ctrl+Alt+Del`.
     OpenBox,
     AskToSignOut,
@@ -405,6 +420,10 @@ pub struct Taskbar {
     /// The front window when that happened.
     front_before: Option<u64>,
     asking: Option<Asking>,
+    /// How long there still is to answer the message about the battery.
+    seconds: Option<u32>,
+    /// A balloon has said that the battery is low, and this is its number, or 0 if there is none any more.
+    warned: Option<u32>,
     still: Option<Still>,
     ticket: Ticket,
     waiting: BTreeMap<Ticket, Order>,
@@ -442,6 +461,8 @@ impl Taskbar {
             by_key: false,
             front_before: None,
             asking: None,
+            seconds: None,
+            warned: None,
             still: None,
             ticket: 0,
             waiting: BTreeMap::new(),
@@ -811,7 +832,15 @@ impl Taskbar {
             News::Bluetooth(bluetooth) => self.system.bluetooth = bluetooth,
             News::Tailscale(tailscale) => self.system.tailscale = tailscale,
             News::Sound(sound) => self.system.sound = sound,
-            News::Battery(battery) => self.system.battery = battery,
+            News::Battery(battery) => {
+                self.system.battery = battery;
+                return self.warn();
+            }
+            News::Power(power) => {
+                self.seconds = power.warning.and_then(|warning| warning.seconds);
+                self.system.power = power;
+                return self.warn();
+            }
             News::Brightness(brightness) => self.system.brightness = brightness,
             News::Microphone(on) => self.system.microphone = on,
             News::KeyboardLight(light) => self.system.keyboard_light = light,
@@ -862,8 +891,16 @@ impl Taskbar {
                     leaving.risk = match result {
                         Ok(Reply::AtRisk(folders)) if folders.is_empty() => Risk::Nothing,
                         Ok(Reply::AtRisk(folders)) => Risk::Folders(folders),
-                        Ok(Reply::Done) | Err(_) => Risk::Unknown,
+                        Ok(Reply::Done | Reply::Warned(_)) | Err(_) => Risk::Unknown,
                     };
+                }
+                Vec::new()
+            }
+            (Order::Warn { .. }, Ok(Reply::Warned(id))) => {
+                match &mut self.warned {
+                    Some(warned) => *warned = id,
+                    // It was plugged in meanwhile.
+                    None => return self.one(Order::TakeBack(id)),
                 }
                 Vec::new()
             }
@@ -932,6 +969,11 @@ impl Taskbar {
         Some(match order {
             Order::Open { app, .. } => format!("{} didn't open", self.apps.name_of(app)),
             Order::Lock => "The screen isn't locked".into(),
+            Order::Sleep => "The computer didn't go to sleep".into(),
+            Order::System(Wish::SavePower(on)) => {
+                format!("Saving power couldn't be turned {}", on_or_off(*on))
+            }
+            Order::System(Wish::StayOn) => "The computer may not stay on".into(),
             Order::End(_) => "The app is still there".into(),
             Order::Ssh(_) => "The terminal didn't open".into(),
             Order::System(Wish::Tailscale(true)) => "Tailscale didn't connect".into(),
@@ -999,6 +1041,8 @@ impl Taskbar {
             | Order::Item(..)
             | Order::ForgetMissed(_)
             | Order::SeenMissed
+            | Order::Warn { .. }
+            | Order::TakeBack(_)
             | Order::Tell { .. } => return None,
         })
     }
@@ -1045,6 +1089,7 @@ impl Taskbar {
             }),
             Act::Wish(wish) => self.wish(wish),
             Act::Lock => self.one(Order::Lock),
+            Act::Sleep => self.one(Order::Sleep),
             Act::Copy(text) => self.one(Order::Copy(text)),
             Act::Ssh(target) => self.one(Order::Ssh(target)),
             Act::StopSharing(id) => self.one(Order::StopSharing(id)),
@@ -1161,6 +1206,72 @@ impl Taskbar {
                 self.one(Order::ForgetMissed(ids))
             }
         }
+    }
+
+    /// Says that the battery is low, once, and takes that back when the computer is plugged in.
+    fn warn(&mut self) -> Vec<Sent> {
+        let Some(battery) = &self.system.battery else {
+            return Vec::new();
+        };
+        let power = &self.system.power;
+        // While nobody answers for the session, everything is empty, and that says nothing.
+        let over = power.warning.is_none() && *power != PowerNow::default();
+        if battery.plugged_in || over {
+            let id = self.warned.take().filter(|id| *id != 0);
+            return id.map_or_else(Vec::new, |id| self.one(Order::TakeBack(id)));
+        }
+        match (&power.warning, self.warned) {
+            (Some(warning), None) if battery::is_balloon(warning) && !warning.answered => {
+                let (title, text) = battery::balloon(battery);
+                self.warned = Some(0);
+                self.one(Order::Warn { title, text })
+            }
+            // The message says more than that.
+            (Some(warning), Some(id)) if warning.level == BatteryLevel::NearlyEmpty && id != 0 => {
+                self.warned = Some(0);
+                self.one(Order::TakeBack(id))
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// The balloon about the battery, for the next start.
+    pub fn warned(&self) -> Option<u32> {
+        self.warned
+    }
+
+    pub fn has_warned(&mut self, id: Option<u32>) {
+        self.warned = id;
+    }
+
+    /// What stands in front of everything while the battery is nearly empty and nobody has answered. Closing it is the last
+    /// button.
+    pub fn message(&self) -> Option<Question> {
+        let system = self.system();
+        let warning = system.power.warning.filter(|warning| !warning.answered)?;
+        if battery::is_balloon(&warning) || matches!(self.asking, Some(Asking::Going(_))) {
+            return None;
+        }
+        Some(battery::message(
+            &warning,
+            self.seconds,
+            system.battery.as_ref(),
+        ))
+    }
+
+    /// The computer is about to sleep, because somebody has asked for it.
+    pub fn falls_asleep(&self) -> bool {
+        self.waiting.values().any(|order| *order == Order::Sleep)
+    }
+
+    /// Whether the message counts seconds.
+    pub fn counts(&self) -> bool {
+        self.seconds.is_some_and(|seconds| seconds > 0) && self.message().is_some()
+    }
+
+    /// One second less.
+    pub fn count(&mut self) {
+        self.seconds = self.seconds.map(|seconds| seconds.saturating_sub(1));
     }
 
     /// What shows for a moment after this key, if this computer has it.

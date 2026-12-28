@@ -1,10 +1,12 @@
 //! The taskbar with its window, but without a compositor: real clicks and keys, and pictures. Everything outside is the test.
 
 use doma_bus::types::{
-    Job, JobState, Missed, Pending, PendingState, Reach, Status, Uncommitted, Version,
+    BatteryLevel, BatteryWarning, Job, JobState, Missed, Pending, PendingState, PowerNow, Reach,
+    Status, Uncommitted, Version,
 };
 use doma_desktop::{ToCompositor, ToProgram, WindowAction};
-use doma_profile::{Activation, Difference, Display};
+use doma_platform::power::Turn;
+use doma_profile::{Activation, Difference, Display, PowerAction, Speed};
 use doma_screens::protocol::{Rect, Window};
 use doma_taskbar::app::{APP, Bar, Msg};
 use doma_taskbar::model::apps::{App as Installed, Catalog, Icon, Kind};
@@ -477,8 +479,8 @@ fn laptop() -> Desk {
     let mut desk = Desk::new();
     desk.hear(News::Battery(Some(Battery {
         percent: 82,
-        charging: false,
         minutes: Some(190),
+        ..Battery::default()
     })));
     desk.hear(News::Items(vec![
         item(":1.5/a", "signal", [40, 90, 200, 255], false),
@@ -1423,8 +1425,8 @@ fn only_what_changed_is_drawn() {
     ));
     desk.hear(News::Battery(Some(Battery {
         percent: 82,
-        charging: false,
         minutes: Some(190),
+        ..Battery::default()
     })));
     assert_eq!(desk.app.counts().frames, after.frames);
     assert!(desk.app.repaint("taskbar").1 <= 2, "nothing was forgotten");
@@ -1545,4 +1547,292 @@ fn the_other_mouse_button_on_the_empty_taskbar_opens_its_menu() {
     desk.app.told_desktop.clear();
     desk.app.click("menu.show-desktop");
     assert_eq!(desk.app.told_desktop, [ToCompositor::ToggleDesktop]);
+}
+
+/// What the session manager says on a computer that can save power.
+fn power(warning: Option<BatteryWarning>) -> News {
+    News::Power(PowerNow {
+        speeds: vec![Speed::AsNeeded, Speed::SavePower],
+        speed: Some(Speed::AsNeeded),
+        warning,
+        ..PowerNow::default()
+    })
+}
+
+fn warning(level: BatteryLevel, then: PowerAction) -> Option<BatteryWarning> {
+    Some(BatteryWarning {
+        level,
+        then,
+        seconds: (then != PowerAction::Nothing).then_some(60),
+        answered: false,
+    })
+}
+
+/// The laptop of the pictures.
+fn thinkpad() -> Battery {
+    Battery {
+        percent: 62,
+        minutes: Some(190),
+        each: vec![(80, Turn::Waiting), (46, Turn::InUse)],
+        ..Battery::default()
+    }
+}
+
+fn low(percent: u8, minutes: u32) -> Battery {
+    Battery {
+        percent,
+        minutes: Some(minutes),
+        each: vec![(0, Turn::Empty), (percent * 2, Turn::InUse)],
+        ..Battery::default()
+    }
+}
+
+/// With nothing to say but about the battery.
+fn nearly_empty() -> Desk {
+    let mut desk = Desk::new();
+    desk.hear(News::Status(Box::default()));
+    desk.hear(News::Battery(Some(low(5, 14))));
+    desk
+}
+
+const PANEL: &str = "tray.battery.menu";
+
+#[test]
+fn a_click_on_the_battery_opens_what_there_is_to_know() {
+    let mut desk = Desk::new();
+    desk.hear(News::Battery(Some(thinkpad())));
+    desk.hear(power(None));
+    let name = |desk: &Desk, id: &str| desk.app.node(id).name;
+    desk.app.click("tray.battery");
+    assert_eq!(name(&desk, "tray.battery.left"), "62%, 3:10 hours left");
+    assert_eq!(name(&desk, "tray.battery.runs"), "Running on battery");
+    let gauge = |desk: &Desk, id: &str| desk.app.node(id).value.unwrap();
+    assert_eq!(gauge(&desk, "tray.battery.1"), "80%, waiting");
+    assert_eq!(gauge(&desk, "tray.battery.2"), "46%, in use");
+    desk.save("battery");
+
+    // It stays up to date while it is open.
+    let charging = Battery {
+        percent: 71,
+        plugged_in: true,
+        charging: true,
+        minutes: Some(20),
+        each: vec![(80, Turn::Charged), (62, Turn::Charging)],
+        stops_at: Some(80),
+    };
+    desk.hear(News::Battery(Some(charging.clone())));
+    assert_eq!(
+        name(&desk, "tray.battery.left"),
+        "71%, charged in 20 minutes"
+    );
+    desk.save("battery-charging");
+    desk.hear(News::Battery(Some(Battery {
+        percent: 80,
+        charging: false,
+        minutes: None,
+        each: vec![(80, Turn::Charged), (80, Turn::Charged)],
+        ..charging
+    })));
+    assert_eq!(
+        name(&desk, "tray.battery.runs"),
+        "Plugged in. Charging stops at 80%."
+    );
+    desk.save("battery-plugged-in");
+    desk.hear(News::Battery(Some(low(7, 20))));
+    desk.hear(News::Power(PowerNow {
+        speeds: vec![Speed::AsNeeded, Speed::SavePower],
+        saving: true,
+        ..PowerNow::default()
+    }));
+    assert_eq!(desk.app.node("tray.battery.save").checked, Some(true));
+    desk.save("battery-low");
+
+    // With the keyboard, as in every menu.
+    desk.orders();
+    desk.app.activate_window(PANEL);
+    desk.app.press("Down");
+    desk.app.press("Return");
+    assert_eq!(desk.orders(), [Order::System(Wish::SavePower(false))]);
+    assert_eq!(desk.app.windows().len(), 1, "it closes");
+    desk.app.click("tray.battery");
+    assert_eq!(desk.app.node("tray.battery.save").checked, Some(false));
+    desk.app.click("tray.battery.settings");
+    assert_eq!(
+        desk.orders(),
+        [Order::Open {
+            app: "settings".into(),
+            files: vec!["doma:settings/power".into()]
+        }]
+    );
+    desk.app.click("tray.battery");
+    desk.app.press("Escape");
+    assert_eq!(desk.app.windows().len(), 1);
+}
+
+#[test]
+fn what_a_computer_does_not_have_is_not_in_its_panel() {
+    let mut desk = Desk::new();
+    assert!(!desk.app.has("tray.battery"), "no battery, no sign");
+    let one = Battery {
+        each: vec![(62, Turn::InUse)],
+        ..thinkpad()
+    };
+    desk.hear(News::Battery(Some(one)));
+    // An older session manager, or a computer with a single speed.
+    desk.hear(News::Power(PowerNow::default()));
+    desk.app.click("tray.battery");
+    desk.save("battery-single");
+    assert!(!desk.app.has("tray.battery.1"));
+    assert!(!desk.app.has("tray.battery.save"));
+    assert!(desk.app.has("tray.battery.settings"));
+}
+
+#[test]
+fn a_low_battery_is_said_once_until_the_computer_was_plugged_in() {
+    let mut desk = Desk::new();
+    desk.orders();
+    let is_low = || power(warning(BatteryLevel::Low, PowerAction::Nothing));
+    // The session manager is faster than UPower.
+    desk.hear(is_low());
+    assert_eq!(desk.orders(), []);
+    desk.hear(News::Battery(Some(low(10, 25))));
+    let said = desk.sent.borrow_mut().split_off(0);
+    let [
+        Sent {
+            ticket,
+            order: Order::Warn { title, text },
+        },
+    ] = said.as_slice()
+    else {
+        panic!("{said:?}");
+    };
+    assert_eq!(title, "The battery is low: 10%");
+    assert_eq!(
+        text,
+        "About 25 minutes are left. Plug this computer in soon."
+    );
+    desk.hear(News::Answer(*ticket, Ok(Reply::Warned(7))));
+    desk.hear(News::Battery(Some(low(9, 20))));
+    desk.hear(is_low());
+    assert_eq!(desk.orders(), [], "once is enough");
+    assert_eq!(desk.app.windows().len(), 1, "and it needs no window");
+
+    // Another version of the taskbar knows about it, and nobody answers for the session at first.
+    desk.app.restart();
+    desk.hear(News::Power(PowerNow::default()));
+    desk.hear(News::Battery(Some(low(8, 18))));
+    desk.hear(is_low());
+    assert_eq!(desk.orders(), []);
+    desk.hear(News::Battery(Some(Battery {
+        plugged_in: true,
+        charging: true,
+        ..low(8, 60)
+    })));
+    assert_eq!(desk.orders(), [Order::TakeBack(7)], "it isn't so any more");
+    desk.hear(News::Battery(Some(low(8, 18))));
+    assert!(matches!(desk.orders().as_slice(), [Order::Warn { .. }]));
+}
+
+#[test]
+fn the_message_counts_and_takes_an_answer() {
+    let mut desk = nearly_empty();
+    let more = |desk: &Desk| desk.app.node("alert.more").name;
+    let there = |desk: &Desk| desk.app.has("alert.more");
+    let is_empty = |then| power(warning(BatteryLevel::NearlyEmpty, then));
+    desk.app.click("tray.battery");
+    desk.orders();
+    desk.hear(is_empty(PowerAction::Sleep));
+    assert_eq!(
+        desk.app.active_window(),
+        "battery",
+        "in front of everything"
+    );
+    assert!(
+        !desk.app.has("tray.battery.settings"),
+        "and nothing above it"
+    );
+    desk.app.pass(Duration::from_secs(8));
+    assert!(more(&desk).contains("in 52 seconds."), "{}", more(&desk));
+    assert_eq!(
+        desk.app.node("alert.question").name,
+        "The battery is nearly empty: 5%, about 14 minutes."
+    );
+    desk.save("battery-nearly-empty");
+    assert!(desk.app.node("battery.sleep-now").focused);
+
+    // The session manager says it again, with what is left.
+    let again = warning(BatteryLevel::NearlyEmpty, PowerAction::Sleep);
+    desk.hear(power(again.map(|again| BatteryWarning {
+        seconds: Some(40),
+        ..again
+    })));
+    desk.app.pass(Duration::from_secs(1));
+    assert!(more(&desk).contains("in 39 seconds."), "one clock, not two");
+    desk.app.press("Return");
+    let sent = desk.sent.borrow_mut().split_off(0);
+    assert_eq!(sent[0].order, Order::Sleep);
+    assert!(desk.app.node("battery.stay-on").disabled);
+    desk.hear(News::Answer(sent[0].ticket, Ok(Reply::Done)));
+    assert!(!desk.app.node("battery.stay-on").disabled);
+
+    desk.app.press("Escape");
+    let sent = desk.sent.borrow_mut().split_off(0);
+    assert_eq!(sent[0].order, Order::System(Wish::StayOn));
+    assert!(!there(&desk), "it goes at once");
+    // But not if nobody has heard it.
+    let why = Refusal {
+        busy: false,
+        text: "There was no answer.".into(),
+    };
+    desk.hear(News::Answer(sent[0].ticket, Err(why)));
+    assert!(there(&desk));
+    desk.app.close("battery");
+    assert!(!there(&desk));
+    let sent = desk.sent.borrow_mut().split_off(0);
+    let stays = sent
+        .iter()
+        .find(|sent| sent.order == Order::System(Wish::StayOn));
+    desk.hear(News::Answer(stays.unwrap().ticket, Ok(Reply::Done)));
+    assert!(!there(&desk));
+
+    // Whoever plugs the computer in needs no answer.
+    desk.hear(is_empty(PowerAction::Sleep));
+    desk.app.pass(Duration::from_secs(70));
+    assert!(more(&desk).contains("goes to sleep now."));
+    desk.hear(power(None));
+    assert!(!there(&desk));
+
+    desk.orders();
+    desk.hear(is_empty(PowerAction::ShutDown));
+    desk.save("battery-shuts-down");
+    assert!(desk.app.node("battery.stay-on").focused);
+    desk.app.click("battery.shut-down-now");
+    let how = How::ShutDown;
+    assert_eq!(desk.orders(), [Order::Leave { how, anyway: false }]);
+    assert!(!desk.app.has("battery.stay-on"));
+
+    let mut desk = nearly_empty();
+    desk.hear(is_empty(PowerAction::Nothing));
+    desk.save("battery-only-warns");
+    desk.orders();
+    desk.app.press("Return");
+    assert_eq!(desk.orders(), [Order::System(Wish::StayOn)]);
+}
+
+#[test]
+fn nothing_wakes_up_for_a_battery_at_rest() {
+    let mut desk = nearly_empty();
+    let level = BatteryLevel::NearlyEmpty;
+    desk.hear(power(warning(level, PowerAction::Sleep)));
+    desk.app.pass(Duration::from_secs(5));
+    desk.app.click("battery.stay-on");
+    desk.app.click("tray.battery");
+    desk.app.press("Escape");
+    // What a pointer and a balloon leave behind.
+    desk.app.pass(Duration::from_secs(60));
+    let before = desk.app.counts();
+    desk.app.pass(Duration::from_secs(3600));
+    let after = desk.app.counts();
+    assert_eq!(after.frames, before.frames);
+    assert_eq!(after.wakeups, before.wakeups);
 }
