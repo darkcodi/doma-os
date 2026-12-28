@@ -2,7 +2,7 @@
 
 On a phone, an app can't read your photos until you allow it. On a computer, every app you start can read everything that you can. Doma should be closer to the phone.
 
-**None of it is built yet.** On 27 December 2026, the owner agreed to [the sources](#where-apps-come-from) and [the order](#the-order). How the isolation works is [proposed](DECISIONS.md#filled-in-by-these-docs). It builds on the app layer, the first step to [fast changes](FAST_CHANGES.md#1-apps-get-a-layer-of-their-own).
+**None of it is built yet.** On 27 December 2026, the owner agreed to [the sources](#where-apps-come-from) and [the order](#the-order), and on 28 December to [what an app may do](#what-the-owner-decided). How the isolation works inside is [proposed](DECISIONS.md#filled-in-by-these-docs). It builds on the app layer, the first step to [fast changes](FAST_CHANGES.md#1-apps-get-a-layer-of-their-own).
 
 ## How it should feel
 
@@ -13,7 +13,24 @@ On a phone, an app can't read your photos until you allow it. On a computer, eve
 
 **You have the last word,** as [everywhere in Doma](SECURITY.md#rules). An app can be allowed everything with one click, and nothing asks for a password.
 
-What the question looks like is a choice for the owner, from pictures, before anyone writes code for it.
+What the windows look like is a choice for the owner, from pictures, before anyone writes code for them.
+
+## What the owner decided
+
+On 28 December 2026:
+
+- **A new app may do nothing, but it can ask.** At its first start, one window has all of it: internet, devices at home, folders, other programs, screen, camera and microphone, each with no, ask or yes.
+- **Ask means each one.** Each internet address, each file or folder and each program is a question of its own. You can give an app a single file, and only for reading.
+- **Other programs count too,** and not only links that open in another app. `ffmpeg`, `bash` and `grep` are programs like any other.
+- **Recording the screen** is asked each time, or allowed for good. A video call is the first kind, a recorder the second.
+- **Every answer can be changed,** at two places: in the properties of the app, and on a page in Control Panel that has the answers of all apps together. That page also says who can read a certain folder. Addresses can be added by hand, also with a wildcard such as `*.blender.org`.
+- **Open in VM** starts something suspicious in a [small virtual machine](#in-a-vm), which is gone afterwards.
+
+## In a VM
+
+Isolated apps still share one Linux kernel with everything else, and a mistake in there can let them out. A virtual machine has a kernel of its own. It has to be small and start in less than a second.
+
+**That looks realistic.** On 28 December 2026, QEMU with the normal kernel of Fedora took 0.7 seconds on the owner's computer from the command until the first program had run and the machine was off again. There was no window and no app in it yet. Which program runs the machine is [proposed](DECISIONS.md#filled-in-by-these-docs): crosvm, because it can show the windows of its apps among yours and use the graphics card. Firecracker starts as fast, but it is made for servers and has neither.
 
 ## What Doma has already
 

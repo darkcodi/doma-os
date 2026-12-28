@@ -141,6 +141,9 @@ New questions go here, with a recommendation and the milestone that needs an ans
 | **Each commit is an entry in the boot menu, with its system, its apps and its settings.** Installing an app, removing one and changing a setting, such as the wallpaper, are changes, and one commit can hold many of them. Starting an entry leads to the same place as going to that version in History. The owner decided it on 27 December 2026 | [Fast changes](FAST_CHANGES.md#a-commit-is-an-entry-in-the-boot-menu) |
 | **Apps come from nixpkgs, then from Flathub, then from downloaded files.** Not from the AUR and not from Homebrew. The owner agreed on 27 December 2026 | [App isolation](APP_ISOLATION.md#where-apps-come-from) |
 | **Downloads and apps from Flathub are isolated from the first day.** Apps from nixpkgs follow once the question at the first touch has proved itself. The owner agreed on 27 December 2026 | [App isolation](APP_ISOLATION.md) |
+| **A new app may do nothing, but it can ask,** for each address, file, folder and program by itself. Every answer can be changed later, in the properties of the app and for all apps together in Control Panel. The owner decided it on 28 December 2026 | [App isolation](APP_ISOLATION.md#what-the-owner-decided) |
+| **Something suspicious can be opened in a small VM,** which starts in less than a second and is gone afterwards. The owner decided it on 28 December 2026 | [App isolation](APP_ISOLATION.md#in-a-vm) |
+| **Software has only Install and Remove. Try goes away,** because trying is what people do with an installed app. The owner decided it on 28 December 2026, and it isn't done yet | [Design](DESIGN.md#software) |
 | **Doma's programs keep the libraries they were made with,** also when the owner's packages are newer. So nobody has to compile Doma after an update. The owner decided it on 26 December 2026 | [Architecture](ARCHITECTURE.md#finished-programs) |
 | **The source has the hashes of Doma's finished programs.** Computers refuse any other program, and notice before they compile when somebody forgot to upload them. The owner wished for it on 26 December 2026 | [Architecture](ARCHITECTURE.md#finished-programs), [Security](SECURITY.md#finished-programs) |
 | **A check for updates downloads nothing.** It says what is new, and everything large waits for a click on **Install**: downloading, building and trying it out. The internet can come from a phone. The owner decided it on 26 December 2026 | [Design](DESIGN.md#doma-update), [Architecture](ARCHITECTURE.md#what-a-check-for-updates-asks) |
@@ -325,7 +328,7 @@ These details needed a first value before anyone could write code. Nobody has re
 | How the app layer works inside, that it needs no root, and 3 seconds from **Install** to an app that can be opened | [Fast changes](FAST_CHANGES.md#1-apps-get-a-layer-of-their-own) |
 | How services and the remaining settings work without a build | [Fast changes](FAST_CHANGES.md#2-services-become-plain-switches) |
 | That uncommitted changes have one entry of their own in the boot menu, how long a commit stays in there, and what happens if its settings can't be put in place | [Fast changes](FAST_CHANGES.md#a-commit-is-an-entry-in-the-boot-menu) |
-| How app isolation works: a home folder for each app, and the question at the first touch | [App isolation](APP_ISOLATION.md) |
+| How app isolation works: a home folder for each app, and the question at the first touch. Also crosvm as the program for small VMs | [App isolation](APP_ISOLATION.md) |
 | Acceptance tests 14 to 30 | [Testing](TESTING.md#proposed-additions) |
 | What follows the design in milestone 0, and the order from milestone 4 on | [Roadmap](ROADMAP.md#the-milestones) |
 
