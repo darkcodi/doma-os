@@ -16,7 +16,7 @@ use smithay::{
     },
 };
 
-use crate::{clients, state::State};
+use crate::{clients, protocols::selection::Provider, state::State};
 use wire::doma_app_proxy_v1::{DomaAppProxyV1, Request};
 
 /// Made from the description that the proxy keeps.
@@ -111,7 +111,11 @@ impl Dispatch2<DomaAppProxyV1, State> for ForProxy {
         _: &mut DataInit<'_, State>,
     ) {
         match request {
-            Request::SetProcess { process } => clients::speaks_for(client, process),
+            Request::SetProcess { process } => {
+                if clients::speaks_for(client, process) {
+                    state.recognize_clipboard_helper(client);
+                }
+            }
             Request::SetWindow {
                 toplevel, number, ..
             } => {
@@ -135,7 +139,12 @@ impl State {
         let types = source.metadata().unwrap_or_default().mime_types;
         proxied.restored = Some(source.clone());
         let seat = self.seat.handle().clone();
-        set_data_device_selection(&self.display_handle, &seat, types, Restored(source));
+        set_data_device_selection(
+            &self.display_handle,
+            &seat,
+            types,
+            Provider::Restored(Restored(source)),
+        );
     }
 
     /// Its app has gone, and what it had copied with it.

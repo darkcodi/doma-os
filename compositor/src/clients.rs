@@ -89,13 +89,14 @@ pub fn is_proxy(client: &Client) -> bool {
 }
 
 /// The proxy says who is behind this connection. Counts once.
-pub(crate) fn speaks_for(client: &Client, process: i32) {
+pub(crate) fn speaks_for(client: &Client, process: i32) -> bool {
     if let Some(state) = client.get_data::<ClientState>()
         && state.is_proxy
         && process > 0
     {
-        let _ = state.behind.set(process);
+        return state.behind.set(process).is_ok();
     }
+    false
 }
 
 /// Whether a process is the app proxy: it runs that program, and the session manager started it, as it did this compositor.
@@ -152,6 +153,9 @@ impl State {
             Ok(client) => {
                 if let Ok(credentials) = client.get_credentials(&self.display_handle) {
                     let _ = state.pid.set(credentials.pid);
+                    if kind == Kind::App && !state.is_proxy {
+                        self.recognize_clipboard_helper(&client);
+                    }
                 }
                 Some(client)
             }

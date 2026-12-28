@@ -94,6 +94,9 @@
 // The documentation is for people who work on this crate, and leads them to functions that nobody else can call.
 #![allow(rustdoc::private_intra_doc_links)]
 
+#[cfg(test)]
+extern crate self as doma_compositor;
+
 pub mod answers;
 pub mod away;
 pub mod backend;

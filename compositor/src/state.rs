@@ -263,6 +263,9 @@ impl State {
             Ok(mut left) => std::mem::take(&mut *left),
             Err(_) => return,
         };
+        if !left.is_empty() {
+            self.protocols.helpers.remove_departed(&self.display_handle);
+        }
         for pid in left {
             self.tell(Notice::ClientLeft { pid });
         }

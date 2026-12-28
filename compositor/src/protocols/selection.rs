@@ -2,7 +2,7 @@
 //!
 //! The compositor only introduces two programs to each other. The data goes from one to the other and never through here.
 
-use std::os::fd::OwnedFd;
+use std::os::fd::{AsFd, OwnedFd};
 
 use smithay::{
     input::{
@@ -10,7 +10,10 @@ use smithay::{
         dnd::{DnDGrab, DndGrabHandler, DndTarget, GrabType, Source},
         pointer::Focus,
     },
-    reexports::wayland_server::protocol::wl_surface::WlSurface,
+    reexports::{
+        wayland_protocols::ext::data_control::v1::server::ext_data_control_source_v1::ExtDataControlSourceV1,
+        wayland_server::protocol::wl_surface::WlSurface,
+    },
     utils::{Logical, Point, Serial},
     wayland::{
         compositor::{SurfaceAttributes, with_states},
@@ -25,6 +28,13 @@ use smithay::{
 
 use crate::{state::State, thirdparty::proxy::Restored};
 
+/// The original app still serves the bytes, including when another connection requested the copy.
+#[derive(Debug, Clone)]
+pub enum Provider {
+    Restored(Restored),
+    Helper(ExtDataControlSourceV1),
+}
+
 /// The picture that follows the pointer during a drag between apps.
 #[derive(Debug, Clone)]
 pub struct Dragged {
@@ -34,11 +44,12 @@ pub struct Dragged {
 }
 
 impl SelectionHandler for State {
-    type SelectionUserData = Restored;
+    type SelectionUserData = Provider;
 
     fn new_selection(&mut self, kind: SelectionTarget, _: Option<SelectionSource>, _: Seat<Self>) {
         if matches!(kind, SelectionTarget::Clipboard) {
             self.thirdparty.proxy.somebody_copied();
+            self.protocols.helpers.cancel();
         }
     }
 
@@ -48,9 +59,15 @@ impl SelectionHandler for State {
         mime_type: String,
         fd: OwnedFd,
         _: Seat<Self>,
-        source: &Restored,
+        source: &Provider,
     ) {
-        source.send(mime_type, fd);
+        match source {
+            Provider::Restored(source) => source.send(mime_type, fd),
+            Provider::Helper(source) if self.protocols.helpers.current(source) => {
+                source.send(mime_type, fd.as_fd())
+            }
+            Provider::Helper(_) => {}
+        }
     }
 }
 

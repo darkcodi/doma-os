@@ -120,6 +120,10 @@ Third-party apps run through Wayland and XWayland. Browsers, editors and chat ap
 | Somewhere to store passwords | A [Secret Service](https://specifications.freedesktop.org/secret-service/latest/). [oo7](https://github.com/linux-credentials/oo7) provides one without GNOME or KDE. Doma uses it [on trial](DECISIONS.md#to-evaluate) |
 | An input method, for languages such as Japanese | The Wayland protocols that existing input methods use |
 
+**1Password copies through a second Wayland connection.** Doma recognizes the executable beside the system package’s launcher and checks that the connection and the window with the keyboard belong to the same running process. For an app behind the proxy, only the installed proxy can vouch for that process. An X11 window or a helper in another process does not qualify.
+
+Before clearing a password, 1Password checks what it copied. Its helper can ask only its own current source for those bytes, through a pipe. It learns nothing about other copies. A replacement invalidates the check and any outstanding request to clear, even when the new text is identical. Ordinary paste still goes through the window with the keyboard.
+
 **Firefox looks like Doma,** with nothing but what Firefox has for that: a policy that sets preferences and shows the menu bar, and two style sheets, for its window and for its own pages. `nix/firefox` makes them. Whenever Firefox makes a profile, `doma-firefox-look` puts links to the sheets into the folder `chrome` in it. Firefox itself isn't changed, so any version of it works. A part that a newer version calls something else looks like Mozilla's again, and `vm-firefox` says which.
 
 Doma's look stays when you choose a theme in Firefox or sign in and get one from Sync. Firefox keeps your choice and syncs it as usual. The sheets give the window and Firefox's own pages their colors, edges, icons and heights whatever the theme. They leave web pages and warnings about dangerous sites alone.

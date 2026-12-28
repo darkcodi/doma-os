@@ -879,7 +879,7 @@ impl App {
         text
     }
 
-    fn read(&mut self, from: &mut App, ask: impl FnOnce(&OwnedFd)) -> String {
+    pub fn read(&mut self, from: &mut App, ask: impl FnOnce(&OwnedFd)) -> String {
         let (reader, writer) = rustix::pipe::pipe().expect("a pipe");
         ask(&writer);
         drop(writer);

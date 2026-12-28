@@ -5,6 +5,7 @@
 //! `delegate_dispatch2!(State)` below serves all of them: a new protocol of Smithay's needs its state, a call that announces
 //! it and its handler trait on [`State`], and nothing here.
 
+mod clipboard;
 pub mod compositor;
 pub mod cursor;
 pub mod decoration;
@@ -58,6 +59,7 @@ pub struct Protocols {
     pub data_device: DataDeviceState,
     pub primary_selection: PrimarySelectionState,
     pub data_control: DataControlState,
+    pub(crate) helpers: clipboard::Helpers,
     pub viewporter: ViewporterState,
     pub fractional_scale: FractionalScaleManagerState,
     pub cursor_shape: CursorShapeManagerState,
@@ -80,6 +82,7 @@ impl Protocols {
             primary_selection: PrimarySelectionState::new::<State>(display),
             // Only for Doma's own parts. An app could read whatever anybody copies.
             data_control: DataControlState::new::<State, _>(display, None, is_part),
+            helpers: clipboard::Helpers::new(),
             viewporter: ViewporterState::new::<State>(display),
             fractional_scale: FractionalScaleManagerState::new::<State>(display),
             cursor_shape: CursorShapeManagerState::new::<State>(display),
