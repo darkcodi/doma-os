@@ -29,5 +29,14 @@ fn main() -> ExitCode {
         }
         _ => {}
     }
-    doma_toolkit::run(INFO, |_, cx| LockScreen::start(Start::here(), cx))
+    let mut tries = None;
+    let ended = doma_toolkit::run(INFO, |_, cx| {
+        let start = Start::here();
+        tries = Some(start.tries.clone());
+        LockScreen::start(start, cx)
+    });
+    if let Some(tries) = tries {
+        tries.was_asked_to_end();
+    }
+    ended
 }

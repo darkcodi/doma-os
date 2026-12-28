@@ -207,7 +207,7 @@ impl Tries {
     pub fn new(folder: Option<PathBuf>) -> Tries {
         let file = folder.map(|folder| folder.join("doma-lock-is-drawing"));
         let died = file.as_ref().and_then(|file| std::fs::metadata(file).ok());
-        // One can also have been unlocked while it was drawing.
+        // One can also have been killed while it was drawing.
         let given_up = died.is_some_and(|file| file.len() >= 2);
         if given_up {
             tracing::error!(
@@ -246,6 +246,26 @@ impl Tries {
         }
     }
 
+    /// Somebody has come back, or was quick to unlock. What was being made has done nothing wrong.
+    pub fn was_asked_to_end(&self) {
+        let Some(file) = &self.file else { return };
+        let running = self.running.lock().unwrap_or_else(PoisonError::into_inner);
+        if *running == 0 {
+            return;
+        }
+        let died = std::fs::metadata(file).map_or(0, |file| file.len());
+        let done = match died {
+            0 | 1 => std::fs::remove_file(file),
+            died => std::fs::File::options()
+                .write(true)
+                .open(file)
+                .and_then(|file| file.set_len(died - 1)),
+        };
+        if let Err(e) = done {
+            tracing::debug!("The next lock screen may do without a picture: {e}");
+        }
+    }
+
     fn worked(&self) {
         let Some(file) = &self.file else { return };
         let mut running = self.running.lock().unwrap_or_else(PoisonError::into_inner);
@@ -272,12 +292,29 @@ mod tests {
         let two_displays = start();
         two_displays.begin();
         two_displays.begin();
-        assert!(
-            start().may(),
-            "once can be somebody who was quick to unlock"
-        );
+        assert!(start().may(), "once can be an accident");
         start().begin();
         assert!(!start().may());
         assert!(start().may(), "the next time it gets another chance");
+    }
+
+    /// Every one of them ends while its picture is being made.
+    #[test]
+    fn somebody_who_always_comes_back_at_once_goes_on_having_pictures() {
+        let folder = tempfile::tempdir().unwrap();
+        let start = || Tries::new(Some(folder.path().into()));
+        for _ in 0..3 {
+            let quick = start();
+            assert!(quick.may());
+            quick.begin();
+            quick.was_asked_to_end();
+        }
+        // One that has really died still counts.
+        start().begin();
+        let quick = start();
+        quick.begin();
+        quick.was_asked_to_end();
+        start().begin();
+        assert!(!start().may());
     }
 }
