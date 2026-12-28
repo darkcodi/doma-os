@@ -20,15 +20,17 @@ sleep = 4
 /// Two minutes more than anything here takes.
 const MINUTES: Duration = Duration::from_secs(6 * 60);
 
+/// How many displays get a signal. `grep` ends with 1 if it counts none, which is no mistake here.
 fn lit() -> usize {
-    let command = "grep -lx enabled /sys/class/drm/card*-*/enabled | wc -l";
+    let command = "cat /sys/class/drm/card*-*/enabled | grep -cx enabled || true";
     machine().succeed(command).trim().parse().unwrap()
 }
 
+/// Counted to the end: a `grep -q` that has seen enough ends the command before it, and then the whole line counts as failed.
 fn is_locked() -> bool {
-    let hint = "loginctl list-sessions --no-legend | awk '$3 == \"amber\" { print $1 }' \
-                | xargs -n1 loginctl show-session -P LockedHint | grep -qx yes && echo yes || echo no";
-    machine().succeed(hint).trim() == "yes"
+    let hints = "loginctl list-sessions --no-legend | awk '$3 == \"amber\" { print $1 }' \
+                 | xargs -r -n1 loginctl show-session -P LockedHint | grep -cx yes || true";
+    machine().succeed(hints).trim() != "0"
 }
 
 fn is_asleep() -> bool {
@@ -71,7 +73,8 @@ pub fn test() {
         .qemu("system_wakeup", json!({}))
         .expect("the machine can wake up");
     shows("lock", id("lock.password").is("focused", true));
-    assert!(lit() > 0);
+    // While they are off, the first letter would only switch them on.
+    wait_until(SOON, "the displays stay off", || lit() > 0);
     machine().screenshot("02-awake");
     machine().send_chars("amber\n");
     wait_until(SOON, "it is still locked", || !is_locked());
