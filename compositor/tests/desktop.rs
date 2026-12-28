@@ -1328,6 +1328,40 @@ mod nobody {
         assert!(covered(&session));
     }
 
+    /// Somebody moves the mouse as soon as the picture comes. The lock screen was started for it and is only now ready.
+    #[test]
+    fn a_lock_screen_that_is_too_late_for_the_picture_asks_nobody_for_a_password() {
+        let (session, _app, mut desk) = alone([5, 10, 0, 0]);
+        pass(&session, 5);
+        session.input(motion(60.0, 60.0));
+        assert_eq!(last_state(&mut desk), Open);
+        let mut late = Part::connect(&session.shell_socket());
+        late.lock();
+        late.until("it hears no", |late| late.saw(&lock_finished()));
+        assert_eq!(last_state(&mut desk), Open);
+
+        // The same if its name comes last.
+        let pid = std::process::id();
+        for named in [pid + 1, pid] {
+            desk.client.send(&ToCompositor::LockScreen { pid: named });
+            desk.sync();
+            let mut late = Part::connect(&session.shell_socket());
+            late.lock();
+            late.roundtrip();
+            desk.client.send(&ToCompositor::LockScreen { pid });
+            desk.sync();
+            late.until("it hears no", |late| late.saw(&lock_finished()));
+            assert_eq!(last_state(&mut desk), Open);
+        }
+
+        // Once somebody locks, it is welcome.
+        desk.client.ask(|request| ToCompositor::Lock { request });
+        desk.sync();
+        let mut lock = Part::connect(&session.shell_socket());
+        lock.lock_and_cover(2, WHITE);
+        assert_eq!(last_state(&mut desk), Locked);
+    }
+
     /// It was told that it is over, and the session is locked again before it has ended.
     #[test]
     fn the_lock_screen_of_a_picture_opens_no_later_lock() {

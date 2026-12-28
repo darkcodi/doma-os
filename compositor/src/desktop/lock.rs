@@ -59,6 +59,9 @@ pub(super) struct Lock {
     /// Others that asked. The session manager may be about to say that one of them is the lock screen: that comes on another
     /// socket, so either can arrive first.
     waiting: Vec<SessionLocker>,
+    /// The session showed only a picture and is open again, and nobody has locked it since. The lock screen that was started for
+    /// the picture may just now have got as far as asking.
+    picture_is_over: bool,
     /// Who can unlock.
     holder: Option<ExtSessionLockV1>,
     surfaces: Vec<(Output, LockSurface)>,
@@ -96,6 +99,7 @@ impl Default for Lock {
             screen: None,
             asking: None,
             waiting: Vec::new(),
+            picture_is_over: false,
             holder: None,
             surfaces: Vec::new(),
         }
@@ -121,6 +125,8 @@ impl State {
     fn set_lock_state(&mut self, state: LockState) {
         if self.desktop.lock.state != state {
             tracing::info!("The session is {state:?} now");
+            self.desktop.lock.picture_is_over =
+                (self.desktop.lock.state, state) == (LockState::Picture, LockState::Open);
             self.desktop.lock.state = state;
             self.tell_lock_state();
             match state {
@@ -222,6 +228,7 @@ impl State {
         for locker in waiting {
             if process(locker.ext_session_lock()) == Some(pid)
                 && locker.ext_session_lock().is_alive()
+                && !self.desktop.lock.picture_is_over
             {
                 self.let_lock(locker);
             }
@@ -365,6 +372,9 @@ impl SessionLockHandler for State {
         if lock.holder.is_some() || lock.asking.is_some() {
             // Dropping it says no.
             tracing::warn!("The session is locked already.");
+        } else if lock.picture_is_over && (lock.screen.is_none() || lock.screen == pid) {
+            // It was started to draw a picture that is gone. Nobody wants to be asked for a password because of that.
+            tracing::info!("The lock screen came too late for the picture.");
         } else if lock.screen.is_none() || lock.screen == pid {
             self.let_lock(locker);
         } else {
