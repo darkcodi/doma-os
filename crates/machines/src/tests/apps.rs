@@ -26,6 +26,13 @@ fn is_whole(set: &str) {
     );
 }
 
+/// Whatever the system hadn't written to the disk by now is lost. It can restart afterwards.
+fn power_fails() {
+    machine().crash();
+    machine().start_and_let_it_restart();
+    started();
+}
+
 /// The sets that Nix keeps for the profile service.
 fn kept_sets() -> BTreeSet<String> {
     let sets = machine().succeed(format!("readlink -f {SETS}/doma/*"));
@@ -47,7 +54,7 @@ pub fn test() {
     subtest("The power fails right after an app was installed");
     install_app("foot");
     app_is_installed("foot", APP);
-    cut_the_power();
+    power_fails();
     // Software had said so.
     assert_eq!(apps_there(), ["foot"]);
     is_whole(&app_set());
@@ -66,7 +73,7 @@ pub fn test() {
         wanted.push(app);
         write_apps(&wanted);
         sleep(Duration::from_millis(wait));
-        cut_the_power();
+        power_fails();
         let there = apps_there();
         machine().log(&format!("{app}, after {wait} ms: {there:?}"));
         if app_set() == set {
@@ -93,7 +100,7 @@ pub fn test() {
     machine().succeed(format!(
         "sync && unshare --mount sh -c 'mount -o remount,rw,bind /nix/store && rm {plan}' && sync"
     ));
-    cut_the_power();
+    power_fails();
     machine().wait_for_unit("doma-whole-store.service");
     machine().log(&journal("doma-whole-store.service"));
     machine().fail(format!("nix-store --check-validity {plan}"));
