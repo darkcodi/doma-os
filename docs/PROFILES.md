@@ -139,6 +139,7 @@ A setting that declares no scope can't be exported.
 | Encrypted files | `private` | `secret` | `live` |
 | The SSH key for your Git host | `private` | `local` | `immediate` |
 | Your account name | `private` | `profile` | `rebuild` |
+| Your name and your picture | `private` | `profile` | `rebuild` and `live`. The sign-in and the lock screen have both at once |
 
 A clean root would forget your password at every boot. Its hash is therefore kept in persistent storage, and never in the profile.
 

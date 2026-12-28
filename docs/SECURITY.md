@@ -116,6 +116,18 @@ Doma's own apps still wait for your click before they change the system. If anot
 
 **The catch:** a harmful program that runs as you can change the system, and not just your files. A password prompt wouldn't protect those files either, and on a computer with one person they matter most.
 
+### A new password
+
+[Users and Passwords](DESIGN.md#users-and-passwords) in Control Panel changes it, and so does `passwd` in Terminal. The field for the old one is a courtesy and no wall: whoever sits at your unlocked computer can set a new one with `sudo passwd`.
+
+1. **The old one is checked first,** by the same small program that the lock screen uses. If it is wrong, nothing has changed.
+2. **The new one is typed twice.** An empty one isn't possible.
+3. **`passwd` swaps the two in one step.** PAM writes the new list of accounts beside the old one and puts it in its place, so one of the two always counts. In the same step, the place where apps keep their passwords gets the new one.
+4. **Doma tries the new one.** What `passwd` says isn't believed alone. If the new one doesn't sign you in, the old one is put back.
+5. **Doma waits until the disk has it.** The clean root forgets passwords, so a service stores the hash in persistent storage, where only root can read it. If the power fails before that, the old one works after the restart, and apps may then want the new one for what they have saved. So the dialog says to remember both until it is done.
+
+**Where the password goes:** from the dialog through one pipe to `doma-check-password` and through another to `passwd`. It is never in a command line, in the environment, on the bus, in a log, in the profile or in what Control Panel remembers. The memory it was in is wiped once it isn't needed any more. While the dialog is open, no other program of yours can look into the memory of Control Panel, and a crash leaves no copy of it on the disk. `passwd` gets an answer only to a question for the old or the new password. If it asks for anything else, it gets none, and the old one stays. No program of Doma has new rights for this: `passwd` is the one of NixOS.
+
 ## Secrets
 
 Some files and passwords are needed on all your computers and are nobody else's business. [Include them encrypted](PROFILES.md#files-in-your-repository). They are then in your private repository, and only your own computers can read them.

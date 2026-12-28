@@ -328,8 +328,20 @@ A change counts for all your [computers](PROFILES.md#several-computers), unless 
 | Storage | What fills the disk, and what is gone after the next restart although you may miss it: caches aren't in this list. **Keep after restart** and **Don't warn again** are below it. How long earlier versions stay, and how long temporary files of earlier starts stay. Both start at 7 days |
 | Computers | The names of your computers and what is different on each. Whether this one gets changes by itself, which is off at first. Here you also remove a computer you no longer have |
 | Git | The addresses of your private profile repository and of the public one for sharing, and the SSH key that opens them. Doma creates a key, and you can choose another. If strangers can read the private one, Doma warns you before the first push |
+| Users and Passwords | [Your name, your picture and your password](#users-and-passwords) |
 
 Moving a display applies the new layout at once and starts a countdown. Without a confirmation, the previous layout returns, so a layout you can't see is never a trap.
+
+#### Users and Passwords
+
+The window has the name and the parts of the one in Windows 2000. That one had a list of all users. A Doma computer has one person, so your name and your picture stand in its place, and the account and what it may do. The name of the account can't change, because the home folder and much more hang on it.
+
+- **Your name** counts as soon as the keyboard leaves the field: at once at the sign-in and on the lock screen, and everywhere else after the next activation.
+- **Your picture** is one of twelve that are drawn for Doma. The profile has its name, such as `picture = "sailing-boat"`. It stands beside your name at the sign-in and on the lock screen. Who has chosen none sees none there.
+- **Change Password…** opens a dialog with **OK** and **Cancel**, the only one in Control Panel: half a password can't count at once. It asks for the old one and twice for the new one, shows the keyboard layout and Caps Lock, and says how good the new one is. That is only a hint, and a weak one is allowed. What you type shows only while the tick is set at **Show what I type**. Text can be pasted, and never copied.
+- **At every moment, one of the two passwords works,** and [Security](SECURITY.md#a-new-password) says how. The dialog says when both have to be remembered, and that the change is done only when the new one signs you in and is stored for the next start. If a step fails, it says which password counts now.
+
+The passphrase of the disk is another secret and stays as it is. Starting without a password and a photo of your own aren't there yet. The box of `Ctrl+Alt+Del` has no **Change Password…**: it is for when something is stuck.
 
 #### When nobody is there
 
@@ -802,7 +814,7 @@ There is no mouse yet, so there are no buttons, and `Return` is enough. The dial
 
 ### Signing in, the lock screen and the first start
 
-One dialog in the middle of the screen signs you in: your name, your password, the computer and the keyboard layout, with **Restart** and **Shut down** beside it. If there are several layouts, a click on it goes on to the next. A balloon at the field says when the password was wrong or Caps Lock is on, and typing goes on meanwhile. Around the dialog is nothing but the blue of the desktop, from the unlock screen on. There is only one desktop, so nothing asks which session to start.
+One dialog in the middle of the screen signs you in: your name, your password, the computer and the keyboard layout, with **Restart** and **Shut down** beside it. If you have chosen [a picture](#users-and-passwords), it stands beside your name. If there are several layouts, a click on it goes on to the next. A balloon at the field says when the password was wrong or Caps Lock is on, and typing goes on meanwhile. Around the dialog is nothing but the blue of the desktop, from the unlock screen on. There is only one desktop, so nothing asks which session to start.
 
 **No display goes dark from the unlock screen until the computer is off.** Each picture stays until the next one is complete: the dialog until the desktop is there with its wallpaper and its taskbar, and the desktop until the screen for going down is there. `Ctrl+Alt+F1` to `Ctrl+Alt+F6` lead to a sign-in in text, and `Ctrl+Alt+F7` leads back. Everything has the same size from the unlock screen on: the scale that the profile has for the built-in display, or for the only one. Without that, it suits the display.
 
