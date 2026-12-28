@@ -19,6 +19,7 @@ use crate::machine::{
 use crate::media;
 use crate::night::{self, NightLight};
 use crate::plan::{Kind, Plan, ReadyWhen, Role, Socket};
+use crate::pointers;
 use crate::power::{Ask, Lid, Order, Power, today};
 use crate::process::{self, Environment, Program, Started};
 use crate::saved::Saved;
@@ -2077,6 +2078,26 @@ impl Session {
         }
     }
 
+    /// For apps that draw the pointer themselves. The compositor and whoever asks it for a pointer know it already.
+    fn tell_pointer_size(&mut self, before: Option<u32>, first: bool) {
+        let Some(size) = self.setup.pointing.map(|now| now.pointer_size) else {
+            return;
+        };
+        // A session in a window is a guest, and the desktop around it has its own pointers.
+        if self.tell.is_none() || !first && before == Some(size) {
+            return;
+        }
+        // Without it, X11 apps choose one that fits the display, and that isn't worse than the usual one.
+        let is_usual = size == pointers::USUAL && !self.variables.contains_key(pointers::VARIABLE);
+        if !is_usual {
+            let said = size.to_string();
+            self.variables.insert(pointers::VARIABLE.into(), said);
+            self.tell(Tell::Set(self.variables.clone()));
+        }
+        let bus = self.bus.clone().filter(|_| !first);
+        tokio::spawn(pointers::tell(size, self.environment(), bus));
+    }
+
     fn send_warmth(&self) {
         if let Some((_, link)) = &self.link {
             link.send(&ToCompositor::NightLight {
@@ -2532,6 +2553,7 @@ impl Session {
         if self.setup.pointing != before.pointing {
             self.send_pointing();
         }
+        self.tell_pointer_size(before.pointing.map(|before| before.pointer_size), first);
         let away = |setup: &Setup| (setup.away, setup.away_on_battery);
         if away(&self.setup) != away(&before) {
             self.send_away();

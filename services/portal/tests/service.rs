@@ -270,6 +270,53 @@ fn read<T: TryFrom<OwnedVariant>>(reply: &Reply, key: &str) -> T {
         .unwrap_or_else(|_| panic!("{key} is of another kind: {value:?}"))
 }
 
+/// A profile whose pointers have another size each time somebody asks.
+struct Profile(Mutex<Vec<&'static str>>);
+
+#[zbus::interface(name = "os.doma.Profile1")]
+impl Profile {
+    fn setup(&self) -> String {
+        let size = self.0.lock().unwrap().pop().unwrap_or("normal");
+        format!(r#"{{"mouse": {{"pointer-size": "{size}"}}}}"#)
+    }
+}
+
+#[tokio::test]
+async fn apps_hear_how_large_the_pointers_are_now() {
+    let desk = Desk::new(&["300x200"]).await;
+    let settings = "org.freedesktop.impl.portal.Settings";
+    let read = async || {
+        let asks = ("org.gnome.desktop.interface", "cursor-size");
+        let read = desk
+            .frontend
+            .call_method(Some(NAME), PATH, Some(settings), "Read", &asks);
+        let size: OwnedVariant = in_time(read).await.unwrap().body().deserialize().unwrap();
+        i32::try_from(size).unwrap()
+    };
+    assert_eq!(read().await, 24, "without a profile");
+
+    let profile = connect(&desk.address).await;
+    let sizes = Profile(Mutex::new(vec!["very-large", "large"]));
+    let server = profile.object_server();
+    server.at(doma_bus::PROFILE.path, sizes).await.unwrap();
+    profile.request_name(doma_bus::PROFILE.bus).await.unwrap();
+    assert_eq!(read().await, 48);
+
+    let proxy = zbus::Proxy::new(&desk.frontend, NAME, PATH, settings)
+        .await
+        .unwrap();
+    let mut changes = proxy.receive_signal("SettingChanged").await.unwrap();
+    let pointers = doma_bus::PointersProxy::new(&profile).await.unwrap();
+    in_time(pointers.look_again()).await.unwrap();
+    let change = in_time(changes.next()).await.unwrap();
+    let (space, key, size): (String, String, OwnedVariant) = change.body().deserialize().unwrap();
+    assert_eq!(
+        (&*space, &*key),
+        ("org.gnome.desktop.interface", "cursor-size")
+    );
+    assert_eq!(i32::try_from(size).unwrap(), 72);
+}
+
 #[tokio::test]
 async fn the_desktop_is_light_and_has_a_font() {
     let desk = Desk::new(&["300x200"]).await;

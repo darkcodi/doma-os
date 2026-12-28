@@ -2504,3 +2504,29 @@ async fn mice_and_touchpads_follow_the_profile_and_the_key_of_the_touchpad_write
     let sent = stage.wait("compositor", "set-pointing").await;
     assert_eq!(sent.data["line"]["touchpad"], true);
 }
+
+#[tokio::test]
+async fn apps_hear_how_large_the_pointer_is() {
+    let mut stage = Stage::new().await;
+    stage.build("a", LATE);
+    let setup = |size: &str| json!({"mouse": {"pointer-size": size}});
+    stage.setup(setup("normal"));
+    stage.sign_in("a").await;
+    stage.started("compositor").await;
+    let service = stage.started("profile-service").await;
+    let first = stage.wait("systemd", "environment").await.data.to_string();
+    assert!(!first.contains("XCURSOR_SIZE"), "{first}");
+    let sent = stage.wait("compositor", "set-pointing").await;
+    assert_eq!(sent.data["line"]["pointer-size"], 24);
+
+    stage.setup(setup("very-large"));
+    stage.order(&service, json!({"changed": ["mouse.pointer-size"]}));
+    let sent = stage.wait("compositor", "set-pointing").await;
+    assert_eq!(sent.data["line"]["pointer-size"], 72);
+    loop {
+        let heard = stage.wait("systemd", "environment").await.data.to_string();
+        if heard.contains("XCURSOR_SIZE=72") {
+            break;
+        }
+    }
+}

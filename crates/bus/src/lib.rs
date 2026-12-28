@@ -72,6 +72,12 @@ pub const SHARING: Name = Name {
     path: "/os/doma/Sharing",
     interface: "os.doma.Sharing1",
 };
+/// How large the pointers are, for apps that draw them themselves. The portal has it on the session bus, under its own name.
+pub const POINTERS: Name = Name {
+    bus: "org.freedesktop.impl.portal.desktop.doma",
+    path: "/os/doma/Pointers",
+    interface: "os.doma.Pointers1",
+};
 /// The watcher, on the session bus. Notices apps that are stuck.
 pub const WATCHER: Name = Name {
     bus: "os.doma.Watcher",
@@ -84,6 +90,17 @@ pub const CONFIRM: Name = Name {
     path: "/os/doma/Confirm",
     interface: "os.doma.Confirm1",
 };
+
+/// The portal's part of [`POINTERS`].
+#[zbus::proxy(
+    interface = "os.doma.Pointers1",
+    default_service = "org.freedesktop.impl.portal.desktop.doma",
+    default_path = "/os/doma/Pointers"
+)]
+pub trait Pointers {
+    /// The profile has another size now. The portal reads it and tells the apps.
+    fn look_again(&self) -> zbus::Result<()>;
+}
 
 /// Generated proxies: `ProfileProxy::new(&connection)`.
 #[zbus::proxy(

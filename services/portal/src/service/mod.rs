@@ -2,7 +2,7 @@
 //!
 //! | File | Interface |
 //! | --- | --- |
-//! | [`settings`] | Settings: the desktop is light |
+//! | [`settings`] | Settings: the desktop is light. And Doma's own, for the session manager: the pointers have another size |
 //! | [`chooser`] | FileChooser |
 //! | [`access`] | Access: a question with two answers |
 //! | [`screenshot`] | Screenshot |
@@ -12,7 +12,7 @@
 //! | [`request`] | Request and Session, the objects for a question that is open and for a screen that is shared |
 //! | [`options`] | Reads what apps send along |
 //!
-//! **Only xdg-desktop-portal is answered**, except by [`sharing`]. It knows which app is asking and what the owner has decided about it before. An
+//! **Only xdg-desktop-portal is answered**, except by [`sharing`] and [`settings`]. It knows which app is asking and what the owner has decided about it before. An
 //! app that called these methods directly could say that it is another one.
 
 pub mod access;
@@ -125,6 +125,8 @@ impl Portal {
         server
             .at(PATH, settings::Settings::new(self.clone()))
             .await?;
+        let pointers = settings::Pointers(self.clone());
+        server.at(doma_bus::POINTERS.path, pointers).await?;
         server.at(PATH, chooser::FileChooser(self.clone())).await?;
         server.at(PATH, access::Access(self.clone())).await?;
         server.at(PATH, inhibit::Inhibit(self.clone())).await?;

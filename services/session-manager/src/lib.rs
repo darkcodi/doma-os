@@ -52,6 +52,8 @@ pub mod openers;
 #[cfg(feature = "manager")]
 pub mod plan;
 #[cfg(feature = "manager")]
+pub mod pointers;
+#[cfg(feature = "manager")]
 pub mod power;
 #[cfg(feature = "manager")]
 pub mod process;

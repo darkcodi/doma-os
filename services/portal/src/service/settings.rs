@@ -1,11 +1,14 @@
 //! `org.freedesktop.impl.portal.Settings`: apps ask whether the desktop is light or dark, and which font and pointers it has.
 //! Doma is always light. What older apps read is the same, see `nix/modules/session.nix`.
+//!
+//! Only the size of the pointers can change. It is in the profile, and the session manager says when to look there again.
 
-use std::collections::HashMap;
+use std::{collections::HashMap, time::Duration};
 
-use zbus::{OwnedVariant, fdo};
+use doma_profile::PointerSize;
+use zbus::{Connection, OwnedVariant, Variant, fdo, object_server::SignalEmitter};
 
-use super::{Portal, value};
+use super::{PATH, Portal, value};
 
 const APPEARANCE: &str = "org.freedesktop.appearance";
 /// Where apps made with GTK look, on every desktop.
@@ -27,7 +30,19 @@ impl Settings {
     }
 }
 
-fn all() -> [(&'static str, &'static str, OwnedVariant); 10] {
+/// As the profile says it. Without an answer it is the usual one.
+async fn pointer_size(bus: &Connection) -> i32 {
+    let asked = async {
+        let setup = doma_bus::ProfileProxy::new(bus).await?.setup().await?;
+        zbus::Result::Ok(serde_json::from_str::<serde_json::Value>(&setup).unwrap_or_default())
+    };
+    let setup = tokio::time::timeout(Duration::from_secs(5), asked).await;
+    let setup = setup.ok().and_then(Result::ok).unwrap_or_default();
+    let size = serde_json::from_value::<PointerSize>(setup["mouse"]["pointer-size"].clone());
+    size.unwrap_or_default().pixels() as i32
+}
+
+fn all(pointer_size: i32) -> [(&'static str, &'static str, OwnedVariant); 10] {
     [
         (APPEARANCE, "color-scheme", value(LIGHT)),
         (APPEARANCE, "contrast", value(USUAL)),
@@ -37,7 +52,7 @@ fn all() -> [(&'static str, &'static str, OwnedVariant); 10] {
         (INTERFACE, "document-font-name", value("Tahoma 9")),
         (INTERFACE, "monospace-font-name", value("IBM Plex Mono 10")),
         (INTERFACE, "cursor-theme", value("doma")),
-        (INTERFACE, "cursor-size", value(24)),
+        (INTERFACE, "cursor-size", value(pointer_size)),
         // Every window has a title bar from Doma, so an app that draws its own needs no buttons in there.
         (FRAMES, "button-layout", value(":")),
         (
@@ -62,10 +77,14 @@ fn is_wanted(namespace: &str, wanted: &[String]) -> bool {
 
 #[zbus::interface(name = "org.freedesktop.impl.portal.Settings")]
 impl Settings {
-    fn read_all(&self, namespaces: Vec<String>) -> HashMap<String, HashMap<String, OwnedVariant>> {
+    async fn read_all(
+        &self,
+        namespaces: Vec<String>,
+        #[zbus(connection)] bus: &Connection,
+    ) -> HashMap<String, HashMap<String, OwnedVariant>> {
         let _busy = self.portal.busy();
         let mut found: HashMap<String, HashMap<String, OwnedVariant>> = HashMap::new();
-        for (namespace, key, value) in all() {
+        for (namespace, key, value) in all(pointer_size(bus).await) {
             if is_wanted(namespace, &namespaces) {
                 let values = found.entry(namespace.into()).or_default();
                 values.insert(key.into(), value);
@@ -74,17 +93,48 @@ impl Settings {
         found
     }
 
-    fn read(&self, namespace: &str, key: &str) -> fdo::Result<OwnedVariant> {
+    async fn read(
+        &self,
+        namespace: &str,
+        key: &str,
+        #[zbus(connection)] bus: &Connection,
+    ) -> fdo::Result<OwnedVariant> {
         let _busy = self.portal.busy();
-        let mut all = all().into_iter();
+        let size = match key {
+            "cursor-size" => pointer_size(bus).await,
+            _ => 0,
+        };
+        let mut all = all(size).into_iter();
         all.find(|(space, name, _)| *space == namespace && *name == key)
             .map(|(.., value)| value)
             .ok_or_else(|| fdo::Error::Failed("There is no such setting.".into()))
     }
 
+    #[zbus(signal)]
+    async fn setting_changed(
+        emitter: &SignalEmitter<'_>,
+        namespace: &str,
+        key: &str,
+        value: Variant<'_>,
+    ) -> zbus::Result<()>;
+
     #[zbus(property, name = "version")]
     fn version(&self) -> u32 {
         1
+    }
+}
+
+/// `os.doma.Pointers1`. Whoever calls it only makes the portal look at the profile once more.
+pub struct Pointers(pub(super) Portal);
+
+#[zbus::interface(name = "os.doma.Pointers1")]
+impl Pointers {
+    async fn look_again(&self, #[zbus(connection)] bus: &Connection) -> fdo::Result<()> {
+        let _busy = self.0.busy();
+        let size = pointer_size(bus).await.into();
+        let emitter = SignalEmitter::new(bus, PATH)?;
+        Settings::setting_changed(&emitter, INTERFACE, "cursor-size", size).await?;
+        Ok(())
     }
 }
 
