@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::num::NonZeroUsize;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
+use tokio::runtime::Handle;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 use zbus::message::{Message, Sequence, Type};
@@ -91,6 +92,12 @@ pub(crate) struct Task(JoinHandle<()>);
 impl Task {
     pub fn spawn(work: impl Future<Output = ()> + Send + 'static) -> Task {
         Task(tokio::spawn(work))
+    }
+
+    /// The same for somebody who isn't inside of the runtime, such as a window.
+    pub fn spawn_on(runtime: &Handle, work: impl Future<Output = ()> + Send + 'static) -> Task {
+        let _inside = runtime.enter();
+        Task::spawn(work)
     }
 }
 

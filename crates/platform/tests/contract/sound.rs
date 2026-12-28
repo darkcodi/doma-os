@@ -1080,6 +1080,22 @@ async fn nobody_looks_at_apps_that_nobody_follows() {
 }
 
 #[tokio::test]
+async fn a_window_can_ask_from_its_own_thread() {
+    crate::soon(async {
+        let real = Real::new().await;
+        real.plays(&[FILM]).await;
+        real.room().level = 50;
+        let sound = &real.sound;
+        let ask = || (sound.apps(), sound.level(MICROPHONE));
+        let asked = std::thread::scope(|threads| threads.spawn(ask).join());
+        let (mut apps, mut level) = asked.unwrap();
+        apps.until(|apps| apps.len() == 1).await.unwrap();
+        level.until(|level| *level == Some(50)).await.unwrap();
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn built_in_parts_have_names_that_people_know() {
     crate::soon(async {
         let real = Real::new().await;

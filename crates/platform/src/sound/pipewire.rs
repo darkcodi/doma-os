@@ -16,6 +16,7 @@ use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
+use tokio::runtime::Handle;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::Instant;
 
@@ -30,6 +31,8 @@ pub struct PipeWire {
     apps: Arc<Apps>,
     /// Whoever keeps the list of apps up to date, while somebody needs it.
     follows: Mutex<Weak<Task>>,
+    /// Windows ask from a thread of their own, where nothing can be started.
+    runtime: Handle,
     _task: Task,
 }
 
@@ -101,6 +104,7 @@ impl PipeWire {
             socket: socket.to_owned(),
             apps: Arc::default(),
             follows: Mutex::default(),
+            runtime: Handle::current(),
             _task: task,
         }
     }
@@ -620,7 +624,7 @@ impl Sound for PipeWire {
             );
             // What somebody saw earlier may be over.
             self.apps.tell(Vec::new());
-            Arc::new(Task::spawn(work))
+            Arc::new(Task::spawn_on(&self.runtime, work))
         });
         *follows = Arc::downgrade(&task);
         Follow {
@@ -663,7 +667,7 @@ impl Sound for PipeWire {
     fn level(&self, id: &str) -> Follow<Option<u8>> {
         let (tell, state) = watch::channel(None);
         let (socket, id) = (self.socket.clone(), id.to_owned());
-        let task = Task::spawn(async move {
+        let task = Task::spawn_on(&self.runtime, async move {
             if let Err(why) = level::listen(&socket, &id, &tell).await {
                 tracing::debug!("nothing comes from the microphone {id}: {why:?}");
             }
