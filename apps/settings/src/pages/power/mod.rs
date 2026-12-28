@@ -11,7 +11,7 @@ use crate::desk::{Desk, Reach};
 use crate::page::{Cx, Page, Watch};
 use crate::service::Fault;
 use crate::view;
-use doma_bus::types::PowerNow;
+use doma_bus::types::{PowerNow, StaysAwake};
 use doma_platform::power::{Battery, PowerControl, PowerState};
 use doma_profile::{
     Change, Computers, Minutes, NamedScheme, Percent, PowerAction, SCHEMES, SchemeValues, Setup,
@@ -144,7 +144,7 @@ pub enum Msg {
     Ready(Result<Parts, Fault>),
     State(Box<PowerState>),
     Now(PowerNow),
-    /// Charging fully was asked for.
+    /// Charging fully or staying awake was asked for.
     Asked(Result<(), String>),
     /// A scheme was kept under a name of its own.
     Saved(String, Result<(), Fault>),
@@ -312,7 +312,13 @@ impl Power {
         self.now.charging_fully
     }
 
-    pub fn can_charge_fully(&self) -> bool {
+    /// Whether **Stay awake** is on, and until when. The times of the schemes don't count meanwhile.
+    pub fn awake(&self) -> Option<StaysAwake> {
+        self.now.awake
+    }
+
+    /// Whether somebody answers for the session.
+    pub fn has_session(&self) -> bool {
         self.parts
             .as_ref()
             .is_some_and(|parts| parts.control.is_some())
@@ -537,6 +543,17 @@ impl Power {
         }
     }
 
+    /// Until somebody turns it off, or not any longer.
+    pub fn stay_awake(&mut self, on: bool, cx: &mut Cx<Msg>) {
+        let control = self.parts.as_ref().and_then(|parts| parts.control.clone());
+        if let Some(control) = control {
+            cx.ask(async move {
+                let asked = control.stay_awake(on, 0).await;
+                Msg::Asked(asked.map_err(|error| error.to_string()))
+            });
+        }
+    }
+
     /// The same whether it is plugged in or not.
     pub fn set_lid(&mut self, action: PowerAction, desk: &Desk, cx: &mut Cx<Msg>) {
         cx.apply(
@@ -657,7 +674,7 @@ impl Page for Power {
 
     fn go_to(&mut self, place: &str, _: &Desk, _: &mut Cx<Msg>) -> Option<String> {
         let id = match place {
-            "scheme" | "displays-off" | "sleep" | "power-button" | "moon-key" => place,
+            "scheme" | "awake" | "displays-off" | "sleep" | "power-button" | "moon-key" => place,
             "lid" if self.has_lid => place,
             "level" | "stop-charging" | "low" | "nearly-empty" if self.has_battery => match place {
                 "level" => "each",

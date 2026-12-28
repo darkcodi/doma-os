@@ -42,12 +42,19 @@ fn read(time: &str) -> Option<ZonedDateTime> {
     Some(at.to_zoned_datetime(zone))
 }
 
+/// `15:40`, from seconds since 1970.
+pub fn clock(at: i64, now: &ZonedDateTime) -> Option<String> {
+    let at = Timestamp::from_second(at).ok()?;
+    let at = at.to_zoned_datetime(now.time_zone().clone());
+    Some(format!("{:02}:{:02}", at.hour(), at.minute()))
+}
+
 /// `today 09:14`, `yesterday 22:31`, `2 December`, `2 December 2025`. `None` if it isn't a time.
 pub fn when(time: &str, now: &ZonedDateTime) -> Option<String> {
     let at = time.parse::<Timestamp>().ok()?;
     let at = at.to_zoned_datetime(now.time_zone().clone());
     let (day, today) = (at.date(), now.date());
-    let clock = format!("{:02}:{:02}", at.hour(), at.minute());
+    let clock = clock(at.timestamp().as_second(), now)?;
     Some(if day == today {
         format!("today {clock}")
     } else if day.tomorrow().is_ok_and(|next| next == today) {

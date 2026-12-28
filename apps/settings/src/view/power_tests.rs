@@ -570,3 +570,28 @@ fn focused(node: &doma_screens::protocol::Node) -> Option<String> {
         false => node.children.iter().find_map(focused),
     }
 }
+
+#[test]
+fn staying_awake_says_that_the_times_do_not_count() {
+    let mut screen = on(FakePower::laptop(), "doma:settings/power/awake");
+    let awake = "settings.power.awake";
+    assert!(screen.app.node(awake).focused);
+    assert!(!screen.app.has("settings.power.awake.note"));
+    screen.picture("power-not-awake");
+    screen.click(awake);
+    screen.until(
+        "awake.note",
+        "The times above don't count until you turn it off.",
+    );
+    assert_eq!(screen.app.node(awake).checked, Some(true));
+    screen.picture("power-awake");
+    screen.click(awake);
+    screen.app.wait_until("nothing is said", |app| {
+        !app.has("settings.power.awake.note")
+    });
+    let calls = screen.power_control.script().calls();
+    assert_eq!(calls, ["stay-awake:on", "stay-awake:off"]);
+    let awake = Some(doma_bus::types::StaysAwake { until: Some(0) });
+    screen.power_control.change(|now| now.awake = awake);
+    screen.until("awake.note", "The times above don't count until 01:00.");
+}

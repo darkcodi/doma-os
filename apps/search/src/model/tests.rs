@@ -226,6 +226,10 @@ fn other_words_and_slips_lead_there_too() {
         let expected = format!("{name} | Control Panel, Display Properties | Control Panel");
         assert_eq!(first(typed), expected, "{typed}");
     }
+    for typed in ["stay awake", "presentation", "caffeine", "don't sleep"] {
+        let expected = "Stay awake | Control Panel, Power Options | Control Panel";
+        assert_eq!(first(typed), expected, "{typed}");
+    }
     assert_eq!(first("blendr"), "Blender | Apps");
     assert_eq!(first("commit"), "Your changes | Apps");
     // What people type who don't know what the window is called.

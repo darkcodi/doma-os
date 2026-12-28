@@ -198,6 +198,21 @@ pub const PLACES: &[Place] = &[
     ),
     place(
         "power",
+        "awake",
+        "Stay awake",
+        &[
+            "presentation",
+            "caffeine",
+            "don't sleep",
+            "dont sleep",
+            "keep awake",
+            "screen",
+            "display",
+            "film",
+        ],
+    ),
+    place(
+        "power",
         "displays-off",
         "When the displays switch off",
         &[
@@ -215,7 +230,7 @@ pub const PLACES: &[Place] = &[
         "power",
         "sleep",
         "When this computer sleeps",
-        &["standby", "suspend", "stay awake", "power"],
+        &["standby", "suspend", "power"],
     ),
     place(
         "power",

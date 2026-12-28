@@ -6,6 +6,7 @@ use crate::pages::power::{
     ACTION, ADVANCED_TAB, ALARMS_TAB, Alarm, DELETE, METER_TAB, Msg, New, Power, SAVE_AS, When,
 };
 use crate::view::parts::{warning, words};
+use crate::words::clock;
 use doma_profile::{Minutes, PowerAction, Speed};
 use doma_toolkit::{
     Align, Choice, Event, Track, Value, View, What, WindowSpec, alert, button, check_box, column,
@@ -17,6 +18,7 @@ const SCHEME: &str = "settings.power.scheme";
 const SAVE: &str = "settings.power.save-as";
 const REMOVE: &str = "settings.power.delete";
 const NAME: &str = "settings.power.name";
+const AWAKE: &str = "settings.power.awake";
 const EACH: &str = "settings.power.each";
 const LIMIT: &str = "settings.power.stop-charging";
 const FULLY: &str = "settings.power.charge-fully";
@@ -96,7 +98,23 @@ fn schemes(page: &Power, desk: &Desk) -> View {
             [column([choose, below])],
         ),
         group("settings.power.settings", title, [values(page, desk)]),
+        awake(page, desk),
     ])
+}
+
+/// **Stay awake**, and in one line that the times above don't count now.
+fn awake(page: &Power, desk: &Desk) -> View {
+    let now = page.awake();
+    let says = now.map(|awake| {
+        let end = awake.until.and_then(|until| clock(until, &desk.now()));
+        let end = end.unwrap_or_else(|| "you turn it off".into());
+        let says = format!("The times above don't count until {end}.");
+        words("settings.power.awake.note", says)
+            .soft()
+            .margins(2.0, 0.0, 0.0, INDENT)
+    });
+    let tick = check_box(AWAKE, "Stay awake", now.is_some()).enabled(page.has_session());
+    column([tick].into_iter().chain(says)).margins(8.0, 0.0, 0.0, 0.0)
 }
 
 /// The times and the speed: one column, or two if there is a battery.
@@ -290,7 +308,7 @@ fn charging(page: &Power, desk: &Desk) -> View {
     let on = page.stops_charging(desk);
     let fully = page.charges_fully();
     // Beside a limit that is off, there is nothing to make an exception of.
-    let once = (on == Some(true) && page.can_charge_fully()).then(|| {
+    let once = (on == Some(true) && page.has_session()).then(|| {
         button(
             FULLY,
             match fully {
@@ -492,6 +510,7 @@ pub fn event(page: &mut Power, event: &Event, desk: &Desk, cx: &mut Cx<Msg>) {
         (EACH, What::Change(Value::Bool(on))) => page.each = *on,
         (LIMIT, What::Change(Value::Bool(on))) => page.set_stops_charging(*on, desk, cx),
         (FULLY, What::Activate) => page.charge_fully(!page.charges_fully(), cx),
+        (AWAKE, What::Change(Value::Bool(on))) => page.stay_awake(*on, cx),
         (DARKER, What::Change(Value::Bool(on))) => page.set_darker(*on, desk, cx),
         (LID | BUTTON | MOON | THEN, What::Change(Value::Choice(at))) => {
             let all: &[PowerAction] = match id {
