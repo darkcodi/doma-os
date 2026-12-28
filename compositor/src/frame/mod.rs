@@ -23,6 +23,7 @@ mod bar;
 mod edges;
 mod icons;
 pub mod menu;
+mod outline;
 mod pen;
 mod style;
 pub mod switch;
@@ -42,6 +43,7 @@ use self::{
     edges::{Edges, insets},
     icons::{Icons, News},
     menu::Menu,
+    outline::Outline,
     pen::Pen,
     style::Style,
     switch::{Entry, SwitchBox},
@@ -80,6 +82,8 @@ pub struct Frames {
     large: Icons,
     /// Pictures of the menu that was open last, by scale.
     menus: Vec<(Menu, f32, MemoryRenderBuffer)>,
+    /// The outline that was shown last, by scale.
+    outlines: Vec<Outline>,
 }
 
 /// Everything that a picture of the buttons depends on.
@@ -125,6 +129,7 @@ impl Frames {
             buttons: HashMap::new(),
             held: None,
             menus: Vec::new(),
+            outlines: Vec::new(),
             switches: Vec::new(),
         })
     }
@@ -338,6 +343,19 @@ impl Decor for Frames {
         answer
     }
 
+    fn paint_outline(&mut self, size: Size, scale: f64) -> Vec<Paint> {
+        let scale = scale as f32;
+        self.outlines.retain(|known| known.size == size);
+        let known = self.outlines.iter().find(|known| known.scale == scale);
+        if let Some(known) = known {
+            return known.paint();
+        }
+        let fresh = Outline::new(&self.style, size, scale);
+        let paints = fresh.paint();
+        self.outlines.push(fresh);
+        paints
+    }
+
     fn controls(&self, dress: &Dress) -> Vec<Node> {
         let named = |what: &str| match &*dress.app {
             "" => format!("window.{what}"),
@@ -474,6 +492,7 @@ impl Decor for Frames {
                 self.edges.clear();
                 self.buttons.clear();
                 self.menus.clear();
+                self.outlines.clear();
                 self.switches.clear();
             }
             Err(problem) => tracing::warn!("Frames stay as they are. {problem}"),

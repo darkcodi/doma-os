@@ -98,7 +98,7 @@ impl Menu {
     pub(super) fn new(dress: &Dress, minimized: bool, style: &Style, pen: &mut Pen) -> Menu {
         let away = dress.maximized || minimized;
         let all = [
-            (Choice::Restore, !away),
+            (Choice::Restore, !(away || dress.half)),
             (Choice::Move, away),
             (Choice::Size, away || !dress.can_resize),
             (Choice::Go, minimized),

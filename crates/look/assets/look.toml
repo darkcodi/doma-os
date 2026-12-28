@@ -263,6 +263,9 @@ like = "title"
 selected = { fill = { right = [["@preview-from", 0.0], ["@preview-to", 1.0]] } }
 [surface.title-button]
 like = "button"
+[surface.outline]                                      # where a window goes if it is let go now, as wide as size.window.frame
+fill = "@light"
+pattern = { checks = 1, color = "@ink" }
 
 # Menus
 [surface.menu-bar]

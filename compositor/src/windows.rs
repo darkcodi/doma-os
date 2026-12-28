@@ -31,7 +31,7 @@ use crate::{
     scene::{Item, Shown},
     state::State,
     thirdparty::icon::Icon,
-    wm::{self, Ask, Hints, Info, NewWindow, Part, Side, WindowId, Wm},
+    wm::{self, Ask, Half, Hints, Info, NewWindow, Part, Side, WindowId, Wm},
 };
 
 /// What an app asked for before its window had a picture.
@@ -342,6 +342,11 @@ impl State {
             for (told, on) in [
                 (Told::Activated, ask.active),
                 (Told::Maximized, ask.maximized),
+                // The frame is on all four sides, and beyond it is an edge of the screen or the other half.
+                (Told::TiledLeft, ask.tiled),
+                (Told::TiledRight, ask.tiled),
+                (Told::TiledTop, ask.tiled),
+                (Told::TiledBottom, ask.tiled),
                 (Told::Fullscreen, ask.fullscreen),
                 (Told::Resizing, ask.resizing),
                 (Told::Suspended, ask.hidden),
@@ -477,6 +482,7 @@ impl State {
             size: info.content.size(),
             front: info.active && !self.is_search_in_front(),
             maximized: info.maximized,
+            half: info.half.is_some(),
             dialog: !info.can_minimize || info.modal,
             can_maximize: info.can_maximize,
             can_resize: info.can_resize,
@@ -696,7 +702,17 @@ impl State {
         self.activate_window(id);
     }
 
-    /// Brings a minimized window back as it was, and takes a maximized one to its place.
+    /// Puts it onto this half of its display. Again, and it goes on to the next display on that side. The other half takes it back
+    /// to its place.
+    pub fn halve_window(&mut self, id: WindowId, half: Half) {
+        // Whoever holds it with the pointer decides where it is.
+        if self.windows.wm.dragging().is_none() {
+            self.windows.wm.to_half(id, half);
+            self.windows_changed();
+        }
+    }
+
+    /// Brings a minimized window back as it was, and takes one that is maximized or on a half to its place.
     pub fn restore_window(&mut self, id: WindowId) {
         self.windows.wm.restore_window(id);
         self.windows_changed();

@@ -3,10 +3,10 @@
 //! [`State::items`] is the one list of everything that shows. Drawing, pictures for tests, finding what is under the pointer,
 //! frame callbacks and the scale that surfaces are told all come from it.
 //!
-//! From the front: the cover, or else the menu of a window and the box of `Alt+Tab`, what is being dragged, the overlay layer,
-//! the top layer, windows with their frames, the bottom layer and the background. The top layer goes away on a display that a
-//! window fills, also while a dialog of that window is open. The pointer is on top of it all, and right below it the rings that
-//! show where it is.
+//! From the front: the cover, or else the menu of a window and the box of `Alt+Tab`, the outline of the place where a dragged
+//! window would go, what is being dragged, the overlay layer, the top layer, windows with their frames, the bottom layer and the
+//! background. The top layer goes away on a display that a window fills, also while a dialog of that window is open. The pointer
+//! is on top of it all, and right below it the rings that show where it is.
 //!
 //! What is open, such as a menu, a list or a tooltip, is above windows and layers, whoever it belongs to. [`State::pile`] is the
 //! same list with these in their places, and whatever depends on what covers what asks that one.
@@ -50,6 +50,7 @@ use smithay::{
 use crate::{
     decor::{Dress, Fill, Paint},
     state::State,
+    windows::from_rect,
     wm::WindowId,
 };
 
@@ -431,6 +432,19 @@ impl State {
                 Kind::Unspecified,
                 &mut elements,
             );
+        }
+        if let Some(outline) = self.windows.wm.outline().map(from_rect)
+            && view.only.is_none()
+            && self.cover.is_none()
+            && outline.overlaps(view.area)
+        {
+            let size = crate::wm::Size::new(outline.size.w, outline.size.h);
+            let mut part = 0;
+            for paint in self.decor.paint_outline(size, view.scale) {
+                // No window has this number.
+                let mark = mark(WindowId(0), &mut part);
+                self::paint(renderer, view, outline.loc, paint, mark, &mut elements);
+            }
         }
         for piece in self.pile() {
             let item = &*piece.item;

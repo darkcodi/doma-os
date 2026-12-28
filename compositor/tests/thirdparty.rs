@@ -1341,6 +1341,39 @@ mod real {
         }
     }
 
+    #[test]
+    fn an_x11_app_takes_half_of_the_display_and_goes_back() {
+        if !is_there("xwayland-satellite") || !is_there("glxgears") {
+            return;
+        }
+        let (session, display) = with_x11("800x600");
+        let _gears = Ends(
+            program(&session, "glxgears")
+                .env("DISPLAY", &display)
+                .spawn()
+                .unwrap(),
+        );
+        let id = opened(&session);
+        let place = |session: &Session| {
+            let content = session.call(move |state| state.windows.info(id).unwrap().content);
+            (content.x, content.y, content.width, content.height)
+        };
+        let before = place(&session);
+        // It has drawn that when its window has the size.
+        let until = |wanted| {
+            let deadline = Instant::now() + PATIENCE;
+            while place(&session) != wanted {
+                assert!(Instant::now() < deadline, "it is at {:?}", place(&session));
+                session.quiet(Duration::from_millis(20));
+            }
+        };
+        let right = doma_compositor::wm::Half::Right;
+        session.call(move |state| state.halve_window(id, right));
+        until((400, 0, 400, 600));
+        session.call(move |state| state.restore_window(id));
+        until(before);
+    }
+
     /// Everything of a session that stays while the desktop is replaced: the sockets, and the app proxy.
     struct Stays {
         folder: tempfile::TempDir,

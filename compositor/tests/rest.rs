@@ -102,6 +102,30 @@ fn windows_menus_and_the_pointer_rest() {
 }
 
 #[test]
+fn an_outline_and_a_half_rest() {
+    let session = Session::with(&["960x720*1.5"], |_| {});
+    session.call(|state| {
+        let look = doma_look::LookPlace::find();
+        let frames = doma_compositor::frame::Frames::new(&look).expect("the fonts are there");
+        state.set_decor(Box::new(frames));
+    });
+    let mut app = session.app();
+    app.window("One", (200, 120), RED);
+    session.put("One", 250, 200);
+    app.roundtrip();
+    let left = doma_compositor::seat::LEFT;
+    session.inputs([motion(300.0, 190.0), press(left), motion(0.0, 300.0)]);
+    app.roundtrip();
+    assert!(session.call(|state| state.windows.wm.outline().is_some()));
+    assert_rest(&session);
+    session.input(release(left));
+    app.roundtrip();
+    app.roundtrip();
+    assert!(session.place("One").3 > 400);
+    assert_rest(&session);
+}
+
+#[test]
 fn a_hidden_window_waits_for_its_frame_and_nobody_wakes_up() {
     let session = Session::start("800x600");
     let mut app = session.app();

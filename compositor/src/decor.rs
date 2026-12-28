@@ -66,6 +66,8 @@ pub struct Dress {
     /// It is the active window.
     pub front: bool,
     pub maximized: bool,
+    /// It has half of its display.
+    pub half: bool,
     /// It belongs to another window and can only be closed.
     pub dialog: bool,
     pub can_maximize: bool,
@@ -237,6 +239,13 @@ pub trait Decor {
     fn pointer(&mut self, dress: &Dress, spot: Spot, event: Pointer) -> Answer {
         let _ = dress;
         habits(spot, event)
+    }
+
+    /// The line around the place that a window gets if it is let go now, for one scale and with this size. Counted from its corner.
+    /// As with [`Decor::paint`], keep what was painted.
+    fn paint_outline(&mut self, size: Size, scale: f64) -> Vec<Paint> {
+        let _ = (size, scale);
+        Vec::new()
     }
 
     /// The controls on the frame.

@@ -6,7 +6,7 @@ use smithay::{
     input::keyboard::{Keysym, ModifiersState, keysyms, xkb},
 };
 
-use crate::wm::Side;
+use crate::wm::{Half, Side};
 
 /// What is held while the key goes down. Other modifiers, such as Caps Lock, don't matter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
@@ -120,8 +120,10 @@ pub enum BuiltIn {
     WindowMenu,
     /// Maximizes it.
     WindowUp,
-    /// Takes it back if it is maximized, and minimizes it otherwise.
+    /// Takes it back if it is maximized or on a half, and minimizes it otherwise.
     WindowDown,
+    /// Puts it onto this half of its display, or back if it has the other one.
+    WindowHalf(Half),
     /// Moves it to the display on this side.
     WindowTo(Side),
     /// Minimizes all windows, or brings them back.
@@ -183,6 +185,14 @@ impl Default for Shortcuts {
                 (combo(false, true, false, false, KEY_space), WindowMenu),
                 (combo(false, false, false, true, KEY_Up), WindowUp),
                 (combo(false, false, false, true, KEY_Down), WindowDown),
+                (
+                    combo(false, false, false, true, KEY_Left),
+                    WindowHalf(Half::Left),
+                ),
+                (
+                    combo(false, false, false, true, KEY_Right),
+                    WindowHalf(Half::Right),
+                ),
                 (super_shift(KEY_Left), WindowTo(Side::Left)),
                 (super_shift(KEY_Right), WindowTo(Side::Right)),
                 (super_shift(KEY_Up), WindowTo(Side::Up)),

@@ -183,6 +183,7 @@ names! {
         Title = "title",
         TitlePreview = "title-preview",
         TitleButton = "title-button",
+        Outline = "outline",
         MenuBar = "menu-bar",
         MenuTitle = "menu-title",
         Menu = "menu",
