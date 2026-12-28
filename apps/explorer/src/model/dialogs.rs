@@ -8,7 +8,6 @@ use std::path::Component;
 pub(super) enum Then {
     Nothing,
     /// A folder on its way should stay as it was.
-    StopKeeping(String),
     Include(Vec<PathBuf>),
     MoveInto(Vec<PathBuf>, PathBuf),
     /// Into the repository, encrypted, or out of it.
@@ -156,7 +155,6 @@ impl Explorer {
         self.close(key);
         match then {
             Then::Nothing => {}
-            Then::StopKeeping(folder) => self.cancel_keeping(&folder),
             Then::Include(paths) => self.ask_to_include(parent.as_deref(), paths, None),
             Then::MoveInto(paths, into) => self.move_into(paths, into),
             Then::SetFiles(paths, include) => {
@@ -169,18 +167,6 @@ impl Explorer {
             Then::EraseCleared(ids) => self.ask(Ask::EraseCleared(ids)),
             Then::EraseFiles(paths) => self.erase_files(parent.as_deref(), paths),
         }
-    }
-
-    /// The program has closed its files, so the message about it has nothing to say any more.
-    pub(super) fn close_waiting(&mut self, folder: &str) {
-        let about = |window: &Window| match &window.what {
-            Show::Alert(alert) => alert
-                .buttons
-                .iter()
-                .any(|b| b.then == Then::StopKeeping(folder.to_owned())),
-            _ => false,
-        };
-        self.windows.retain(|window| !about(window));
     }
 
     /// A link was opened, and what it leads to isn't there.

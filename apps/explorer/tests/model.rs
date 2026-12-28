@@ -757,32 +757,64 @@ fn a_job_that_ends_before_anybody_knows_its_name_counts() {
 }
 
 #[test]
-fn a_program_with_open_files_is_named() {
+fn a_folder_that_waits_lists_each_process_with_its_pid() {
     let mut s = home();
     s.service.quick = false;
     s.open("~");
     s.choose("~", "Scratch", "explorer.keep-after-restart");
-    s.moving("~/Scratch", Moving::Waiting(vec!["Blender".into()]), 0, 0);
-    let (text, more) = s.message().unwrap();
-    assert_eq!(text, "Blender has files open in Scratch.");
-    assert!(more.starts_with("Close it, and Doma goes on by itself."));
-    assert_eq!(s.status("~").0, "Waiting for Blender to close its files");
-    // It closes them, and the message goes without a click.
-    s.moving("~/Scratch", Moving::Switching, 0, 0);
+    let wait = |s: &mut Stage, all: &[&str]| {
+        let all = all.iter().map(|one| one.to_string()).collect();
+        s.moving("~/Scratch", Moving::Waiting(all), 0, 0);
+    };
+    wait(&mut s, &["Blender"]);
+    // No message box. The bar stays, and the rows hold the names.
     assert_eq!(s.message(), None);
-    // Or the owner has enough of it.
-    s.moving(
-        "~/Scratch",
-        Moving::Waiting(vec!["Blender".into(), "VLC".into()]),
-        0,
-        0,
+    assert_eq!(s.status("~").0, "Waiting for Blender to close its files");
+    assert_eq!(s.waits("~"), ["\u{2022} Blender"]);
+    // Names once, and the rows in the order they came.
+    wait(
+        &mut s,
+        &[
+            "rustc (43123)",
+            "cargo (38219)",
+            "rustc (43127)",
+            "Odd (name) (7)",
+        ],
     );
     assert_eq!(
-        s.message().unwrap().0,
-        "Blender and VLC have files open in Scratch."
+        s.status("~").0,
+        "Waiting for rustc, cargo and Odd (name) to close their files"
     );
-    let key = s.last().key.clone();
-    s.click(&key, "alert.stop");
+    assert_eq!(
+        s.waits("~"),
+        [
+            "\u{2022} rustc (43123)",
+            "\u{2022} cargo (38219)",
+            "\u{2022} rustc (43127)",
+            "\u{2022} Odd (name) (7)"
+        ]
+    );
+    wait(
+        &mut s,
+        &[
+            "a (1)", "a (2)", "b (3)", "c (4)", "d (5)", "e (6)", "f (7)", "g (8)", "h (9)",
+        ],
+    );
+    let rows = s.waits("~");
+    assert_eq!(rows.len(), 7);
+    assert_eq!(rows[5], "\u{2022} e (6)");
+    assert_eq!(rows[6], "\u{2022} and 3 more");
+    // None known.
+    wait(&mut s, &[]);
+    assert_eq!(s.status("~").0, "Waiting for a program to close its files");
+    assert!(s.waits("~").is_empty());
+    // It closes them, and the rows go.
+    wait(&mut s, &["cargo (1)"]);
+    s.moving("~/Scratch", Moving::Switching, 0, 0);
+    assert!(s.waits("~").is_empty());
+    // Or the owner has enough of it.
+    wait(&mut s, &["cargo (1)", "rustc (2)"]);
+    s.choose("~", "Scratch", "explorer.stop-copying");
     assert_eq!(s.sent, [Ask::Cancel("job-1".into())]);
     let stopped = s.service.job(1, JobState::Cancelled);
     s.hears(News::Job(stopped));
@@ -790,7 +822,7 @@ fn a_program_with_open_files_is_named() {
         s.status("~").0,
         "Temporary. It will be erased at the next restart."
     );
-    assert_eq!(s.message(), None);
+    assert!(s.waits("~").is_empty());
 }
 
 #[test]

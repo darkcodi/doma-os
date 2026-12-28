@@ -2,7 +2,8 @@
 //!
 //! Explorer asks the profile service, which asks the folder helper. The rule is written once every file is safe, so until then
 //! a folder stays **Temporary** and shows how far it is. Two sources say how it goes: the job of the profile service, and
-//! the folder helper itself, which names the programs that have files open. Either of them can be late, or end.
+//! the folder helper itself, which names the programs that have files open, each with its PID. They are rows under the bar, and
+//! no message box. Either of them can be late, or end.
 
 use super::*;
 use doma_bus::types::{Job, JobState};
@@ -50,10 +51,33 @@ impl Keeping {
                 "Waiting for a program to close its files".into()
             }
             Phase::Waiting(programs) => {
-                format!("Waiting for {} to close its files", words::names(programs))
+                let mut names: Vec<&str> = Vec::new();
+                for (name, _) in programs.iter().map(|entry| split_entry(entry)) {
+                    if !names.contains(&name) {
+                        names.push(name);
+                    }
+                }
+                let its = if programs.len() == 1 { "its" } else { "their" };
+                format!("Waiting for {} to close {its} files", words::names(&names))
             }
             Phase::Switching | Phase::Kept => format!("Switching over, {}%", self.percent),
         }
+    }
+
+    /// One row for each process that is waited for, as they came: `cargo (38219)`. At most 6, then how many more.
+    pub fn waits(&self) -> Vec<String> {
+        let Phase::Waiting(programs) = &self.phase else {
+            return Vec::new();
+        };
+        let mut rows: Vec<String> = programs
+            .iter()
+            .take(6)
+            .map(|entry| format!("\u{2022} {entry}"))
+            .collect();
+        if programs.len() > 6 {
+            rows.push(format!("\u{2022} and {} more", programs.len() - 6));
+        }
+        rows
     }
 
     /// Never goes back. A folder that changes meanwhile is copied more than once, and nobody has to watch that.
@@ -76,6 +100,19 @@ pub(super) struct Relocation {
 }
 
 use crate::words;
+
+/// `cargo (38219)` is the name and the PID. Names can have brackets and spaces, so the PID is taken from the end. An entry
+/// without a PID is only a name.
+fn split_entry(entry: &str) -> (&str, Option<u32>) {
+    let entry = entry.trim();
+    if let Some(rest) = entry.strip_suffix(')')
+        && let Some((name, pid)) = rest.rsplit_once(" (")
+        && let Ok(pid) = pid.parse::<u32>()
+    {
+        return (name.trim(), Some(pid));
+    }
+    (entry, None)
+}
 
 impl Explorer {
     pub fn keeping(&self) -> &BTreeMap<String, Keeping> {
@@ -220,7 +257,6 @@ impl Explorer {
             }
             JobState::Cancelled => {
                 self.keeping.remove(&folder);
-                self.close_waiting(&folder);
                 self.relocation_failed(&folder, "it was stopped");
             }
         }
@@ -238,7 +274,7 @@ impl Explorer {
         let (phase, percent) = match step {
             Moving::Copying => (Phase::Copying, part(62)),
             Moving::Checking => (Phase::Checking, 62 + part(34)),
-            Moving::Waiting(programs) => (Phase::Waiting(programs), 96),
+            Moving::Waiting(programs) => (Phase::Waiting(programs), 99),
             Moving::Switching => (Phase::Switching, 97),
         };
         keeping.reaches(percent);
@@ -246,39 +282,10 @@ impl Explorer {
             return;
         }
         keeping.phase = phase.clone();
-        self.close_waiting(folder);
-        if let Phase::Waiting(programs) = phase {
-            self.tell_who_waits(folder, &programs);
-        }
-    }
-
-    fn tell_who_waits(&mut self, folder: &str, programs: &[String]) {
-        let name = short_name(folder);
-        let (who, has, it) = match programs {
-            [] => ("Another program".to_string(), "has", "it"),
-            [one] => (one.clone(), "has", "it"),
-            several => (words::names(several), "have", "them"),
-        };
-        self.alert(
-            None,
-            Alert {
-                title: format!("Keep {name}"),
-                icon: "folder",
-                text: format!("{who} {has} files open in {name}."),
-                more: format!(
-                    "Close {it}, and Doma goes on by itself. Until then, everything stays as it is."
-                ),
-                buttons: vec![
-                    AlertButton::plain("Stop", Then::StopKeeping(folder.to_owned())),
-                    AlertButton::main("OK", Then::Nothing),
-                ],
-            },
-        );
     }
 
     /// The files are safe and the rule is written.
     fn is_kept(&mut self, folder: &str) {
-        self.close_waiting(folder);
         if let Some(keeping) = self.keeping.get_mut(folder) {
             // Shows Kept as soon as the profile says so, and nothing else in between.
             keeping.phase = Phase::Kept;
@@ -313,7 +320,6 @@ impl Explorer {
 
     fn keeping_failed(&mut self, folder: &str, why: &str) {
         self.keeping.remove(folder);
-        self.close_waiting(folder);
         if self.relocation_failed(folder, why) {
             return;
         }
@@ -335,7 +341,6 @@ impl Explorer {
         let lost: Vec<String> = std::mem::take(&mut self.keeping).into_keys().collect();
         self.early_jobs.clear();
         for folder in &lost {
-            self.close_waiting(folder);
             self.relocation_failed(folder, "the part of Doma that keeps folders has stopped");
         }
         if !lost.is_empty() {
@@ -538,5 +543,18 @@ pub(super) fn short_name(short: &str) -> String {
         "Home".into()
     } else {
         crate::home::shown(name.as_ref())
+    }
+}
+
+#[cfg(test)]
+mod waiting_tests {
+    use super::split_entry;
+
+    #[test]
+    fn name_and_pid_are_taken_apart_from_the_end() {
+        assert_eq!(split_entry("cargo (38219)"), ("cargo", Some(38219)));
+        assert_eq!(split_entry("Odd (name) (7)"), ("Odd (name)", Some(7)));
+        assert_eq!(split_entry("Blender"), ("Blender", None));
+        assert_eq!(split_entry("Tool (beta)"), ("Tool (beta)", None));
     }
 }

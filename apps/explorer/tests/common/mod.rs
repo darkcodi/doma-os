@@ -627,6 +627,11 @@ impl Stage {
         (kept.words, kept.value)
     }
 
+    /// The rows under the bar of a folder that waits.
+    pub fn waits(&self, key: &str) -> Vec<String> {
+        self.files.persistence(self.folder(key)).waits
+    }
+
     /// The bold sentence of the message that is open, and what follows.
     pub fn message(&self) -> Option<(String, String)> {
         self.files

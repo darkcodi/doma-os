@@ -1041,6 +1041,7 @@ struct Waiting<'a> {
     job: Job<'a>,
     watch: Option<Watch>,
     said: String,
+    said_names: String,
 }
 
 impl<'a> Waiting<'a> {
@@ -1050,6 +1051,7 @@ impl<'a> Waiting<'a> {
             job,
             watch: None,
             said: String::new(),
+            said_names: String::new(),
         }
     }
 
@@ -1060,12 +1062,16 @@ impl<'a> Waiting<'a> {
     fn wait(&mut self, held: &Held) -> Result<Woken> {
         let say = || format!("{} can't be watched", self.path);
         let names = held.names();
-        if names != self.said {
+        if names != self.said_names {
             tracing::info!("{} has to wait for open files of {names}.", self.path);
+            self.said_names = names;
+        }
+        let entries = held.entries();
+        if entries != self.said {
             self.job
                 .report
-                .moving(&self.path, Phase::Waiting, 0, 0, &names);
-            self.said = names;
+                .moving(&self.path, Phase::Waiting, 0, 0, &entries);
+            self.said = entries;
         }
         let watch = match &mut self.watch {
             Some(watch) => watch,

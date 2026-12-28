@@ -93,6 +93,31 @@ impl Held {
         self.holders.is_empty()
     }
 
+    /// One entry for each process, `name (pid)`, by PID and separated by commas. A name never has a comma or a line break
+    /// in it, so each entry is a row. Without a PID, the name stands alone.
+    pub fn entries(&self) -> String {
+        let mut all: Vec<(Option<i32>, String)> = self
+            .holders
+            .iter()
+            .map(|h| {
+                (
+                    h.pid.map(|p| p.as_raw_nonzero().get()),
+                    h.name.replace([',', '\n', '\r'], " "),
+                )
+            })
+            .collect();
+        all.sort_by(|a, b| (a.0.is_none(), &a.0, &a.1).cmp(&(b.0.is_none(), &b.0, &b.1)));
+        all.dedup();
+        let rows: Vec<String> = all
+            .into_iter()
+            .map(|(pid, name)| match pid {
+                Some(pid) => format!("{name} ({pid})"),
+                None => name,
+            })
+            .collect();
+        rows.join(", ")
+    }
+
     /// The programs to close, separated by commas, each one once.
     pub fn names(&self) -> String {
         let names: BTreeSet<&str> = self.holders.iter().map(|h| h.name.as_str()).collect();
@@ -763,6 +788,20 @@ mod tests {
             cancel.cancel(Why::Stopped);
             waiting.join().unwrap();
         });
+    }
+
+    #[test]
+    fn entries_have_pids_in_order_and_no_commas_in_names() {
+        let hold = vec![Hold::Place];
+        let mut held = Held::default();
+        held.add(Pid::from_raw(43123), || "rustc".into(), hold.clone());
+        held.add(Pid::from_raw(38219), || "cargo".into(), hold.clone());
+        held.add(None, || "odd".into(), hold.clone());
+        held.add(Pid::from_raw(50), || "a,b\nc".into(), hold);
+        assert_eq!(
+            held.entries(),
+            "a b c (50), cargo (38219), rustc (43123), odd"
+        );
     }
 
     #[test]

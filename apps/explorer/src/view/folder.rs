@@ -394,19 +394,40 @@ pub fn about(files: &Explorer, folder: &Folder, small: &Thumbnails, cx: &ViewCx)
         return lines;
     }
     let kept = files.persistence(folder);
-    let words = paragraph(kept.words)
+    let heading = match kept.waits.is_empty() {
+        true => kept.words.clone(),
+        false => "Waiting for the following processes to close their files:".into(),
+    };
+    let words = paragraph(heading)
         .id("explorer.persistence")
         .value(kept.value)
         .profile_key("keep.folders");
-    if !kept.temporary {
-        lines.push(words);
+    let waiting = !kept.waits.is_empty();
+    if waiting {
+        // The bar comes first, and the sentence and the rows follow it.
+    } else if !kept.temporary {
+        lines.push(words.clone());
     } else {
-        lines.push(row([clock(), words.grow()]).align(Align::Start));
+        lines.push(row([clock(), words.clone().grow()]).align(Align::Start));
         lines.push(link("explorer.pane.keep", "Keep after restart").margins(7.0, 0.0, 0.0, 0.0));
     }
     if let Some(percent) = kept.percent {
         let bar = progress("explorer.keeping", "Copying", f64::from(percent) / 100.0);
         lines.push(bar.margins(7.0, 8.0, 0.0, 0.0));
+        if waiting {
+            lines.push(words.margins(7.0, 0.0, 0.0, 0.0));
+        }
+        for (at, row) in kept.waits.iter().enumerate() {
+            let top = if at == 0 { 7.0 } else { 0.0 };
+            lines.push(
+                paragraph(row.clone())
+                    .id("explorer.waits")
+                    .margins(top, 0.0, 0.0, 0.0),
+            );
+        }
+        if waiting {
+            lines.push(gap(7.0));
+        }
     }
     if let [one] = chosen.as_slice() {
         let words = match folder.state_of(&one.name).1.words() {

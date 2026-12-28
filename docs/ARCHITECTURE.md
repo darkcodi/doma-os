@@ -555,7 +555,7 @@ Every boot starts with an [empty Btrfs subvolume](DECISIONS.md#how-the-root-is-r
 
 1. Note in `/persistent` that the folder is about to move.
 2. Copy it there. Compare the copy with the original, and copy again whatever changed in the meantime.
-3. If a program still has files open in the folder, ask you to close it. It would go on writing to the old copy.
+3. If a program still has files open in the folder, wait for it to close them, and name each such process with its PID instead of asking. It would go on writing to the old copy.
 4. Mount the copy in place of the original.
 5. Compare once more with the original, which is now hidden under the mount. This catches a file that was saved at the last moment.
 6. Write the rule to the profile and remove the note.

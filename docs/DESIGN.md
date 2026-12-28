@@ -242,7 +242,7 @@ An app has the menus **File**, **Edit**, **View**, **Tools** and **Help**, as fa
 To keep a folder:
 
 1. Right-click it and choose **Keep after restart**. The same is in the menu **File**, in Properties and at the left of the window.
-2. Doma copies the existing files into persistent storage and verifies them. The folder shows its progress.
+2. Doma copies the existing files into persistent storage and verifies them. The folder shows its progress. When a program still has files open, the bar waits at 99%, and under it the pane says "Waiting for the following processes to close their files:", with a row for each process: its name and PID, such as "cargo (38219)". Doma goes on by itself once they are closed.
 3. Doma switches over to the verified copy. The clock disappears, and the entry in the menu has a tick.
 4. The tray counts one new change: the rule. The files themselves never go into Git.
 

@@ -147,6 +147,8 @@ pub struct Persistence {
     pub temporary: bool,
     /// How far a folder is on its way to being kept.
     pub percent: Option<u8>,
+    /// While it waits for programs: one row for each, under the bar.
+    pub waits: Vec<String>,
 }
 
 /// What a folder's window is about.
@@ -426,6 +428,7 @@ impl Folder {
                         words: keeping.words(),
                         value: "temporary",
                         percent: Some(keeping.percent()),
+                        waits: keeping.waits(),
                         ..Persistence::default()
                     };
                 }
@@ -456,6 +459,7 @@ impl Folder {
                     value: states[0].value(),
                     temporary: temporary > 0,
                     percent: None,
+                    waits: Vec::new(),
                 }
             }
             _ => {
@@ -476,6 +480,7 @@ impl Folder {
                     value: value(&states),
                     temporary: temporary > 0,
                     percent: None,
+                    waits: Vec::new(),
                 }
             }
         }
