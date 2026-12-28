@@ -176,6 +176,8 @@ impl State {
 
     /// As if so much time had passed without a touch. For tests and virtual screens.
     pub fn pass_time(&mut self, time: Duration) {
+        // Keys carry the real time, and for them these minutes are a pause, too.
+        self.sees_what_is_there();
         // One moment after the other, as they would have come.
         let end = self.away_clock() + time;
         while let Some(next) = self.desktop.nobody.away.next().filter(|next| *next < end) {
