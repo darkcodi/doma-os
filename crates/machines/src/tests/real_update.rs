@@ -91,7 +91,9 @@ fn errors() -> BTreeSet<String> {
             number.replace_all(&message, "0")
         )
     };
-    lines.lines().map(read).collect()
+    // NixOS gives the bus every service twice, and each new one brings such a line. It means nothing.
+    let counts = |line: &String| !line.contains("Ignoring duplicate name");
+    lines.lines().map(read).filter(counts).collect()
 }
 
 /// A line with the pencil, from here to the upper left.
