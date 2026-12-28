@@ -675,6 +675,16 @@ track = 4
 knob = [11, 21]
 track-top = 10
 knob-top = 1
+upright = [44, 104]       # one that stands: its width and its height
+marks = 7                 # the lines beside it
+mark = [5, 3]             # how long they are at the ends, and between
+mark-beside = 12          # from the middle
+[size.meter]              # how loud it is right now
+thick = [12, 10]          # from the left to the right, and upright
+light = 3                 # one of the small lights
+gap = 1
+loud = 0.72               # yellow from here on
+too-loud = 0.9            # and red
 [size.progress]
 height = 16
 block = 8
@@ -962,6 +972,8 @@ storage = [466, 340]
 computers = [452, 372]
 git = [452, 308]
 power = [440, 300]
+sound = [336, 240]
+volume = [388, 180]
 
 [size.paint]
 tool = 25                 # a tool of the box at the left, as wide as high. There are two beside each other

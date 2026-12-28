@@ -104,7 +104,7 @@
 //!
 //! | You want | Look at |
 //! | --- | --- |
-//! | Boxes | [`row`], [`column()`], [`stack`], [`grid`], [`scroll`], [`spacer`], [`separator`], and the sizes in [`View`] |
+//! | Boxes | [`row`], [`column()`], [`stack`], [`grid`], [`scroll`], [`scroll_across`], [`spacer`], [`separator`], and the sizes in [`View`] |
 //! | Words and pictures | [`label`], [`text()`], [`paragraph`], [`note`], [`rich`], [`icon`], [`glyph`], [`image()`], [`key_caps`] |
 //! | Bars of a window | [`menu_bar`], [`menu_bar_with_logo`], [`tool_bar`] with [`tool`], [`address_bar`], [`status_bar`] |
 //! | Things to use | [`button`], [`icon_button`], [`link`], [`check_box`], [`drop_down`], [`text_field`]. Any box with [`View::clickable`], [`View::draggable`] or [`View::with_menu`] |

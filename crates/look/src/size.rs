@@ -42,7 +42,7 @@ sizes! {
     Sizes {
         unit: f32, control: f32, row: f32, icon_small: f32, icon: f32,
         window: WindowSize, menu: MenuSize, tool: ToolSize, button: ButtonSize,
-        field: FieldSize, check: CheckSize, slider: SliderSize, progress: ProgressSize, group: GroupSize,
+        field: FieldSize, check: CheckSize, slider: SliderSize, meter: MeterSize, progress: ProgressSize, group: GroupSize,
         sheet: SheetSize, scroll: ScrollSize, list: ListSize, cells: CellsSize, pane: PaneSize, balloon: BalloonSize,
         switcher: SwitcherSize,
         wizard: WizardSize, message: MessageSize, taskbar: TaskbarSize, desk: DeskSize, search: SearchSize,
@@ -94,7 +94,10 @@ sizes! {
     /// Sliders.
     SliderSize {
         height: f32, track: f32, knob: [f32; 2], track_top: f32, knob_top: f32,
+        upright: [f32; 2], marks: f32, mark: [f32; 2], mark_beside: f32,
     }
+    /// How loud it is right now.
+    MeterSize { thick: [f32; 2], light: f32, gap: f32, loud: f32, too_loud: f32 }
     /// Progress bars.
     ProgressSize {
         height: f32, block: f32, block_gap: f32, height_small: f32,
@@ -197,7 +200,7 @@ sizes! {
     SheetsSize {
         wifi: [f32; 2], bluetooth: [f32; 2], tailscale: [f32; 2], display: [f32; 2], time: [f32; 2],
         shortcuts: [f32; 2], services: [f32; 2], storage: [f32; 2], computers: [f32; 2], power: [f32; 2],
-        git: [f32; 2],
+        git: [f32; 2], sound: [f32; 2], volume: [f32; 2],
     }
     /// Signing in and the lock screen.
     SignInSize {
