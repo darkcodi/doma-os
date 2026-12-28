@@ -256,15 +256,12 @@ pub fn test() {
     subtest("Open the repository, and read what it would change");
     click("welcome", id("welcome.open-profile"));
     write_into("about", id("source.address"), &repository);
-    click("about", id("source.try"));
-    shows("about", id("review.use").is("disabled", false));
     photo("14-a-new-laptop");
-    click("about", id("review.use"));
-    click("about", id("alert.review"));
-    shows("about", id("use.confirm").is("disabled", false));
+    click("about", id("source.go"));
+    shows("about", id("use.confirm").is("disabled", false).patience(SOON));
     photo("15-the-review");
 
-    subtest("Use it here: the laptop builds the system from the commit, and switches to it");
+    subtest("Restore it: the laptop builds the system from the commit, and switches to it");
     let before = running();
     click("about", id("use.confirm"));
     shows("about", id("use.show-changes").patience(BUILD));
@@ -276,10 +273,7 @@ pub fn test() {
         id("changes.waiting").is("name", "Everything is active."),
     );
     close("changes", id("changes.message"));
-    place("about", id("use.cancel"));
-    press("meta_l-q");
-    shows("about", id("use.cancel").is("gone", true));
-    close("about", id("review.name"));
+    close("about", id("use.cancel"));
 
     subtest("New laptop, same desktop");
     wallpaper_is(WALLPAPER);
