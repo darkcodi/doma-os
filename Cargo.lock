@@ -1766,6 +1766,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "doma-printing"
+version = "0.2.1"
+dependencies = [
+ "doma-printing",
+ "futures-util",
+ "jiff",
+ "rustix 1.1.7",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "zbus",
+]
+
+[[package]]
 name = "doma-processes"
 version = "0.2.1"
 dependencies = [

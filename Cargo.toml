@@ -33,6 +33,7 @@ doma-picture-reader = { path = "services/picture-reader" }
 doma-pictures = { path = "crates/pictures" }
 doma-pointers = { path = "crates/pointers" }
 doma-preview = { path = "crates/preview" }
+doma-printing = { path = "crates/printing" }
 doma-profile = { path = "crates/profile" }
 doma-screens = { path = "crates/screens" }
 doma-secrets = { path = "crates/secrets" }
