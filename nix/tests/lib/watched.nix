@@ -17,7 +17,6 @@
     inherit pkgs;
     doma = desktop;
   };
-  doma.previews = false;
   # As on any other computer. The test driver wants every message of the kernel on the display as well, and those push the
   # question for the passphrase off it. They are in the log of the test anyway.
   boot.consoleLogLevel = lib.mkForce 4;

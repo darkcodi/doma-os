@@ -660,24 +660,8 @@ let
       inherit deps profile;
     };
 
-  # Stands in for the owner while an image is made (`iso/from-source.nix`). It is beside Doma and never in it.
-  fakeWith =
-    deps: profile:
-    build {
-      pname = "doma-fake";
-      wanted = [
-        {
-          package = "doma-fakes";
-          name = "doma-fake";
-        }
-      ];
-      inherit deps profile;
-    };
-
   # Doma as it is installed.
-  doma = whole { extras = true; } (lib.attrValues released) // {
-    fake = fakeWith releaseToolkit "release";
-  };
+  doma = whole { extras = true; } (lib.attrValues released);
 
   # What shows while the computer starts.
   splash = pkgs.callPackage ./splash { draw = drawing "doma-splash"; };
@@ -725,8 +709,7 @@ in
 
   # The same without the slow optimizations, for tests in a virtual machine while something is being written. One build makes
   # all of them, because nobody downloads them.
-  doma-quick =
-    forTests { extras = true; } [
+  doma-quick = forTests { extras = true; } [
       (build {
         pname = "doma-quick";
         wanted = programs;
@@ -735,7 +718,6 @@ in
       })
     ]
     // {
-      fake = fakeWith devDeps "dev";
       try = tryWith devDeps "dev";
     };
   # Only what the system itself needs: enough for tests about starting, signing in and kept folders.

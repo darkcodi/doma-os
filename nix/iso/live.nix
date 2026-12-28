@@ -24,10 +24,9 @@ in
         boot.kernelParams = [ "doma.install" ];
       };
 
-      # A shared desktop doesn't say whose it is.
+      # The profile on an image doesn't say whose it is.
       doma.owner = lib.mkIf (!setup ? account) "visitor";
       doma.computer = "live";
-      doma.previews = false;
 
       # Nobody knows the computer beforehand.
       hardware.enableAllHardware = true;

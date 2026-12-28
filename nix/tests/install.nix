@@ -8,15 +8,7 @@
   ...
 }:
 let
-  passphrase = "my passphrase";
-  image = import ./lib/image.nix {
-    inherit
-      inputs
-      pkgs
-      desktop
-      passphrase
-      ;
-  };
+  image = import ./lib/image.nix { inherit inputs pkgs desktop; };
 in
 {
   name = "doma-install";
@@ -24,7 +16,7 @@ in
   # The question for the passphrase comes before anything that could tell a test what is on the display.
   nodes.machine = import ./lib/empty-computer.nix;
   facts = {
-    inherit image passphrase;
+    inherit image;
     inherit (pkgs) hello foot;
     colors = builtins.hashFile "sha256" ./lib/drive/assets/two-colors.png;
   };

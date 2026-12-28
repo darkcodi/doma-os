@@ -81,12 +81,6 @@ in
       description = "Sources of this Doma build and of everything it is made with.";
     };
 
-    previews = mkOption {
-      type = types.bool;
-      default = true;
-      description = "Whether **Try** can start another desktop here.";
-    };
-
     owner = mkOption {
       type = types.str;
       default =

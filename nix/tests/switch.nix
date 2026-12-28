@@ -16,7 +16,5 @@
     { nodes }:
     {
       first = nodes.machine.system.build.installed;
-      # Doma itself, for somebody else's profile that comes with another one.
-      source = inputs.self;
     };
 }

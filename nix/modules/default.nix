@@ -50,7 +50,7 @@
   doma.finished =
     let
       programs = listed.${pkgs.stdenv.hostPlatform.system} or null;
-      # Those of `finished` in `../package.nix` that are in this system. A preview has no dialog for a passphrase, for example.
+      # Those of `finished` in `../package.nix` that are in this system. An image has no dialog for a passphrase, for example.
       needs = [
         config.doma.package
       ]

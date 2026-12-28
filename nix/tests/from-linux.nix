@@ -6,15 +6,7 @@
   ...
 }:
 let
-  passphrase = "my passphrase";
-  image = import ./lib/image.nix {
-    inherit
-      inputs
-      pkgs
-      desktop
-      passphrase
-      ;
-  };
+  image = import ./lib/image.nix { inherit inputs pkgs desktop; };
   # Try Doma, as its packages have it (nix/try), for this image. No window: this Linux has no desktop.
   app = pkgs.runCommand "try-doma-for-the-test" { } ''
     mkdir $out
@@ -65,5 +57,5 @@ in
       };
   };
 
-  facts = { inherit app image passphrase; };
+  facts = { inherit app image; };
 }

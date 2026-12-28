@@ -52,7 +52,7 @@ let
     };
 
   readFolder = import ./from-folder.nix { inherit lib; };
-  # What the profile service, the activation helper, the preview and the installer evaluate: the systems for a folder with
+  # What the profile service, the activation helper and the installer evaluate: the systems for a folder with
   # a checked profile as JSON.
   fromFolder = fromFolderWith [ ];
   # The same for a Doma build of one's own that brings modules, such as the one that tests go back and forth with.
@@ -102,7 +102,7 @@ let
                     // hardware;
                   }
                 ]
-                # What a shared setup never has, and the owner's own can bring: the password of a Wi-Fi network.
+                # What the profile on an image never has, and the owner's own can bring: the password of a Wi-Fi network.
                 ++ lib.optional private {
                   doma.setup = lib.mkForce (
                     read.settings.doma.setup
@@ -142,7 +142,6 @@ let
           ]
           ++ modules
         );
-        preview = other ./preview.nix;
       }
       // lib.mapAttrs (_: image) {
         installer = false;
@@ -230,7 +229,6 @@ in
         inherit inputs pkgs;
         desktop = build.doma;
         folder = ./starter;
-        place = "nix/starter";
       };
     }
     # The same Doma for whoever has another Linux: a small app that downloads this image and starts it (docs/INSTALLER.md,
@@ -339,11 +337,6 @@ in
         pkgs = pkgsFor.${system};
         inherit nixosSystem;
         package = buildFor.${system}.doma-quick;
-      };
-      preview = import ./checks/preview.nix {
-        pkgs = pkgsFor.${system};
-        inherit nixosSystem;
-        package = buildFor.${system}.doma-system;
       };
     }
     // lib.optionalAttrs (system == "x86_64-linux") {
