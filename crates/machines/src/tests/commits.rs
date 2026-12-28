@@ -268,6 +268,7 @@ pub fn test() {
         "An update that doesn't start gives way by itself, and the profile stays the newer one",
     );
     in_session("doma profile set services.bluetooth true");
+    in_session("doma profile build --no-wait");
     activate();
     commit("Bluetooth");
     let bad = running();
