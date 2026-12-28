@@ -25,6 +25,29 @@ until = { gone = true }
 timeout-ms = 10000
 
 [[step]]
+do = "open"
+target = { window = "explorer", role = "folder", name = "Local Disk" }
+
+[[step]]
+do = "wait"
+target = { window = "explorer", role = "folder", name = "etc" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { window = "explorer", name = "Go to Home" }
+
+[[step]]
+do = "wait"
+target = { window = "explorer", name = "shopping.txt" }
+timeout-ms = 10000
+
+# What is measured at the end is My Computer with a disk that is selected.
+[[step]]
+do = "click"
+target = { window = "explorer", id = "explorer.up" }
+
+[[step]]
 do = "click"
 target = { window = "explorer", role = "folder", name = "Local Disk" }
 
@@ -44,21 +67,3 @@ for-ms = 20000
 frames = 0
 wakeups = 0
 cpu-ms = 40
-
-[[step]]
-do = "open"
-target = { window = "explorer", role = "folder", name = "Local Disk" }
-
-[[step]]
-do = "wait"
-target = { window = "explorer", role = "folder", name = "etc" }
-timeout-ms = 10000
-
-[[step]]
-do = "click"
-target = { window = "explorer", name = "Go to Home" }
-
-[[step]]
-do = "wait"
-target = { window = "explorer", name = "shopping.txt" }
-timeout-ms = 10000
