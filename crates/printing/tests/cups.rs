@@ -193,3 +193,21 @@ async fn a_printer_that_is_switched_off_has_no_keyword_for_it() {
     service.wish("page brother");
     assert_eq!(does().await, "Printing page 2 of 2");
 }
+
+/// Whoever waits behind a long document isn't at fault, and neither is the printer.
+#[tokio::test]
+async fn only_a_printer_that_takes_long_to_connect_does_not_answer() {
+    let (_folder, service, cups) = studio(World::quiet());
+    service.wish("print hp 2 Notes");
+    service.change(|world| world.printers[0].reasons = vec!["connecting-to-device".into()]);
+    let does = async || {
+        let look = cups.look().await.unwrap();
+        words::does(&look, look.printer("HP_LaserJet_Pro_M404").unwrap())
+    };
+    let now = i32::try_from(jiff::Timestamp::now().as_second()).unwrap();
+    // It came long ago, and it is its turn only now.
+    service.change(|world| (world.jobs[0].since, world.jobs[0].begun) = (now - 3600, now));
+    assert_eq!(does().await, "Printing");
+    service.change(|world| world.jobs[0].begun = now - 120);
+    assert_eq!(does().await, "Doesn't answer");
+}

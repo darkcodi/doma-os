@@ -95,20 +95,16 @@ fn page(document: &Document) -> Option<u32> {
 
 /// The state of a document, as in the window with what waits.
 pub fn stage(document: &Document, printer: Option<&Printer>) -> String {
-    let waits = |why: &str| match why {
-        "" => "Waits".into(),
-        why => format!("Waits, the printer {why}"),
-    };
-    let wrong = printer.and_then(problem).map(|problem| problem.what);
+    // What is wrong stands at the bottom of the window.
+    let is_wrong = printer.and_then(problem).is_some();
     match document.stage {
         Stage::Held => "Paused".into(),
-        Stage::Prints => match (wrong, page(document)) {
-            (Some(why), _) => waits(why),
-            (None, Some(page)) => format!("Printing page {page}"),
-            (None, None) => "Printing".into(),
+        Stage::Prints => match (is_wrong, page(document)) {
+            (true, _) => "Waits".into(),
+            (_, Some(page)) => format!("Printing page {page}"),
+            (_, None) => "Printing".into(),
         },
-        Stage::Waits => waits(""),
-        Stage::Stopped => waits(wrong.unwrap_or_default()),
+        Stage::Waits | Stage::Stopped => "Waits".into(),
         Stage::Printed => "Printed".into(),
         Stage::Cancelled => "Cancelled".into(),
         Stage::Failed => "Not printed".into(),
@@ -261,6 +257,7 @@ mod tests {
             printed: 1,
             kilobytes: 3,
             since: None,
+            begun: None,
         }
     }
 

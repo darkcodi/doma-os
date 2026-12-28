@@ -102,8 +102,10 @@ pub struct Document {
     /// How many are printed.
     pub printed: u32,
     pub kilobytes: u32,
-    /// Seconds since 1970.
+    /// When it came, in seconds since 1970.
     pub since: Option<i64>,
+    /// When CUPS last began to print it.
+    pub begun: Option<i64>,
 }
 
 /// Everything at one moment.
@@ -139,6 +141,14 @@ pub struct Found {
     pub needs_driver: bool,
     /// Maker and model as small letters and digits, to see that two entries are the same printer.
     same: String,
+}
+
+impl Found {
+    /// Where it stands in a list: those that Doma can add come first.
+    pub fn order(&self) -> (bool, String, String) {
+        let name = self.name.to_lowercase();
+        (self.needs_driver, name, self.address.clone())
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -514,6 +524,7 @@ fn of_a_job() -> Attribute {
             "job-media-sheets-completed",
             "job-k-octets",
             "time-at-creation",
+            "time-at-processing",
         ],
     )
 }
@@ -596,7 +607,10 @@ fn does_not_answer(look: &Look, printer: &Printer, now: i64) -> bool {
         || says("is not responding")
         || says("is unreachable")
         || says("Unable to locate printer")
-        || (says("Connecting to printer") && document.since.is_some_and(|since| now - since > LONG))
+        // This one is for every document, for a moment. CUPS has a keyword for it, and the sentence can be in another language.
+        || (printer.reasons.iter().any(|reason| reason == "connecting-to-device")
+            || says("Connecting to printer"))
+            && document.begun.is_some_and(|begun| now - begun > LONG)
 }
 
 fn state_of(number: Option<i32>) -> State {
@@ -688,6 +702,7 @@ fn document(group: &Group) -> Option<Document> {
             .number(name)
             .and_then(|count| u32::try_from(count).ok())
     };
+    let time = |name: &str| group.number(name).filter(|time| *time > 0).map(i64::from);
     let printer = group.text("job-printer-uri").unwrap_or_default();
     let title = clean(group.text("job-name").unwrap_or_default());
     let printed = count("job-impressions-completed").max(count("job-media-sheets-completed"));
@@ -710,10 +725,8 @@ fn document(group: &Group) -> Option<Document> {
         pages: count("job-impressions").filter(|pages| *pages > 0),
         printed: printed.unwrap_or(0),
         kilobytes: count("job-k-octets").unwrap_or(0),
-        since: group
-            .number("time-at-creation")
-            .filter(|time| *time > 0)
-            .map(i64::from),
+        since: time("time-at-creation"),
+        begun: time("time-at-processing"),
     })
 }
 
@@ -748,7 +761,7 @@ fn devices(groups: &[Group]) -> Vec<Found> {
             None => all.push(found),
         }
     }
-    all.sort_by_key(|found| (found.needs_driver, found.name.to_lowercase()));
+    all.sort_by_key(Found::order);
     all
 }
 

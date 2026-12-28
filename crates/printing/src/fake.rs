@@ -45,6 +45,8 @@ pub struct Job {
     pub printed: i32,
     pub kilobytes: i32,
     pub since: i32,
+    /// Since when it prints, and 0 before that.
+    pub begun: i32,
 }
 
 /// What `CUPS-Get-Devices` finds.
@@ -113,6 +115,7 @@ impl World {
             printed: i32::from(state == 5 && printer == HP),
             kilobytes,
             since,
+            begun: if state == 5 { since } else { 0 },
         };
         World {
             printers: vec![
@@ -234,6 +237,7 @@ impl World {
             printed: 0,
             kilobytes: 2,
             since: 1_798_121_160,
+            begun: 0,
         });
         number
     }
@@ -249,6 +253,8 @@ impl World {
             let mut waits = self.jobs.iter_mut().filter(of).filter(|job| job.state == 3);
             if let Some(job) = waits.next() {
                 (job.state, job.printed) = (5, 0);
+                let now = jiff::Timestamp::now().as_second();
+                job.begun = i32::try_from(now).unwrap_or(0);
             }
         }
     }
@@ -414,6 +420,7 @@ fn about_job(job: &Job) -> Group {
         number("job-impressions-completed", job.printed),
         number("job-k-octets", job.kilobytes),
         number("time-at-creation", job.since),
+        number("time-at-processing", job.begun),
     ];
     all.extend(job.pages.map(|pages| number("job-impressions", pages)));
     Group::new(tag::JOB, all)
