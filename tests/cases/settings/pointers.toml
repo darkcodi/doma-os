@@ -1,0 +1,56 @@
+# docs/DESIGN.md, "Mouse Properties": the size of the pointers, and Ctrl twice.
+schema = 1
+title = "A larger pointer counts at once, and Ctrl twice shows where it is"
+fixture = "ana"
+
+[[step]]
+do = "run"
+command = ["settings", "doma:settings/mouse/pointers"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { id = "settings.mouse.pointer-size.0" }
+until = { checked = true }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "settings.mouse.pointer-size.2" }
+
+[[step]]
+do = "click"
+target = { id = "settings.mouse.ctrl" }
+
+[[expect]]
+do = "profile"
+key = "mouse.pointer-size"
+is = "very-large"
+timeout-ms = 20000
+
+[[expect]]
+do = "profile"
+key = "mouse.ctrl-shows-pointer"
+is = true
+timeout-ms = 20000
+
+# The rings are gone after half a second, and the window draws nothing for them. compositor/tests has the rest.
+[[expect]]
+do = "press"
+keys = "Ctrl"
+
+[[expect]]
+do = "press"
+keys = "Ctrl"
+
+[[expect]]
+do = "settle"
+quiet-ms = 3000
+timeout-ms = 30000
+
+[[expect]]
+do = "stats"
+program = "settings"
+for-ms = 10000
+frames = 0
+wakeups = 0

@@ -362,9 +362,10 @@ At first the street at night shows, **Doma at night**. In the list are also a vi
 
 #### Mouse Properties
 
-The property sheet of Windows 2000, with a tab for the touchpad and one for the TrackPoint. Each of the two is only there while the computer has one, and comes and goes at once when something is plugged in or out. So a ThinkPad has **Buttons**, **Motion**, **Touchpad**, **TrackPoint** and **Hardware**, and a PC with a mouse has three of them.
+The property sheet of Windows 2000, with a tab for the touchpad and one for the TrackPoint. Each of the two is only there while the computer has one, and comes and goes at once when something is plugged in or out. So a ThinkPad has **Buttons**, **Pointers**, **Motion**, **Touchpad**, **TrackPoint** and **Hardware**, and a PC with a mouse has four of them.
 
 - **Buttons.** Right- or left-handed, with a drawing whose blue button is the one that chooses. That counts for the buttons of the touchpad and the TrackPoint, too, and not for taps. One click or a double-click opens files and folders, in Explorer and on the desktop. With one click, pointing at an item for a moment selects it, `Ctrl` and `Shift` still select more, and a second click does nothing, for whoever is used to two. Last, the speed of a double-click: a double-click on the houses switches their lights on or off. **The last two count in Doma's own windows,** also for the titles of all windows. Other apps have their own, and the window says so.
+- **Pointers.** Normal, large or very large, and below that all pointers that Doma has, as they are then. The one that is chosen in the list is also in the box beside the sizes. A large one has each pixel of the drawing twice and a very large one three times, or as often as the scale of the display makes of that, but only whole times: the lines stay sharp, and on a second display with another scale the pointer is about as large. Last, **Show where the pointer is when I press Ctrl twice.** It is off at first.
 - **Motion.** The speed of the mouse, acceleration, and which way the wheel goes.
 - **Touchpad.** Use it at all, off while a mouse is plugged in, ignore it while somebody types, its speed, whether a tap is a click, where the right button is, and which way two fingers scroll. **A TrackPoint is no mouse,** so it never turns the touchpad off. Whoever presses the key of the touchpad while a mouse is plugged in gets it anyway, until that mouse is gone.
 - **TrackPoint.** Use it at all, a speed of its own, and what the middle button does: held down, it scrolls, or it is only a button. Below that is a text to try it.
@@ -372,7 +373,9 @@ The property sheet of Windows 2000, with a tab for the touchpad and one for the 
 
 A speed is written when the knob is let go, everything else at once. While the window is closed, nobody watches the devices.
 
-Not there yet: other pointers, and showing where the pointer is.
+**A new size of the pointers counts at once** in Doma's own windows, in every app that lets the desktop draw its pointer, and in apps made with GTK, such as Firefox. X11 apps and others that draw their own pointer have it only after they are started again, and the window says so. On a display with a scale, the pointers of X11 apps are smaller than the others, because those apps count in pixels of the display.
+
+**`Ctrl` twice shows where the pointer is.** Three rings close in on it for half a second, white with a dark line on both sides as the pointers are, on top of everything, also of an app that fills the display. It counts if `Ctrl` goes down and up twice within 0.6 seconds and nothing else happens in between: no other key, no click and no scrolling. The app gets its `Ctrl` as always. While the session is locked, on the sign-in screen, and in a window that gets every key, such as a preview, nothing shows.
 
 #### Power Options
 
