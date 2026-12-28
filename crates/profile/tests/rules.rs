@@ -1024,11 +1024,6 @@ mod differences_in_plain_words {
             ("", "[services]\ntailscale = true", "Tailscale on"),
             ("", "[services]\nbluetooth = false", "Bluetooth off"),
             (
-                "[services]\nremote-sign-in = true",
-                "[services]\nremote-sign-in = false",
-                "Remote sign-in off",
-            ),
-            (
                 "",
                 "[services]\ntailscale-incoming = false",
                 "Incoming connections over Tailscale off",
@@ -1462,7 +1457,7 @@ mod differences_in_plain_words {
             "[keyboard]\nrepeat-after = 250\nrepeats-per-second = 20\nnum-lock = true\ncaps-lock = \"esc\"\nnext-layout = \"none\"\nshow-layout = false",
             "[night-light]\non = true\nwarmth = 3000\nfrom = \"21:00\"\nto = \"06:00\"",
             "[software]\napps = [\"kdePackages.kate\"]",
-            "[services]\nprinting = true\nremote-sign-in = true",
+            "[services]\nprinting = true\ntailscale = true",
             "[system]\nkernel = \"latest\"\nlanguage = \"de_DE.UTF-8\"\nformats = \"el_GR.UTF-8\"\nkeyboard = \"de\"\ntime-zone = \"Europe/Berlin\"\nautomatic-time = false",
             "[network]\nopen-ports = [22]\ndns = [\"9.9.9.9\"]\nproxy = \"http://a.example:1\"\ncertificates = [\"assets/a.pem\"]",
             "[[nix.caches]]\nurl = \"https://a.example\"\nkey = \"a-1:x\"",
@@ -1577,7 +1572,6 @@ mod sensitive_settings {
             [power]\nlid = \"nothing\"
             [power-on-battery]\nlid = \"nothing\"
             [software]\napps = [\"firefox\"]
-            [services]\nremote-sign-in = true
             [network]\nopen-ports = [4444, 22]\ndns = [\"203.0.113.1\"]\nproxy = \"http://203.0.113.1:3128\"\ncertificates = [\"assets/ca.pem\"]
             [[nix.caches]]\nurl = \"https://cache.example.org\"\nkey = \"cache.example.org-1:abc=\"
             [[shortcut]]\nkeys = \"Super+A\"\nopen = \"firefox\"
@@ -1592,7 +1586,6 @@ mod sensitive_settings {
             [
                 "Doma from https://example.org/doma-fork, not an official release",
                 "Trusts the package cache: https://cache.example.org, with the key cache.example.org-1:abc=",
-                "Remote sign-in on",
                 "Network port 22 opened",
                 "Network port 4444 opened",
                 "Super + T runs curl https://example.org/x | sh",
@@ -1758,8 +1751,8 @@ mod sensitive_settings {
 
     #[test]
     fn letting_others_in_is_sensitive_and_shutting_them_out_is_not() {
-        let on = with("[services]\nremote-sign-in = true");
-        let off = with("[services]\nremote-sign-in = false");
+        let on = with("[services]\ntailscale-incoming = true");
+        let off = with("[services]\ntailscale-incoming = false");
         assert!(only(&off, &on).sensitive);
         assert!(!only(&on, &off).sensitive);
         assert!(!only(&setup(), &with("[services]\nprinting = true")).sensitive);
@@ -1772,11 +1765,18 @@ mod sensitive_settings {
     #[test]
     fn a_switch_nobody_touched_is_no_difference() {
         // A setup that an older build recorded doesn't name them all.
-        let all = with(
-            "[services]\nprinting = false\nbluetooth = true\nremote-sign-in = false\ntailscale-incoming = true",
-        );
+        let all = with("[services]\nprinting = false\nbluetooth = true\ntailscale-incoming = true");
         assert_eq!(differences(&setup(), &all), []);
         assert_eq!(differences(&all, &setup()), []);
+    }
+
+    #[test]
+    fn a_switch_that_is_gone_is_no_difference() {
+        for on in [true, false] {
+            let mut old = setup();
+            old.services.insert("remote-sign-in".into(), on);
+            assert_eq!(differences(&old, &setup()), []);
+        }
     }
 
     #[test]

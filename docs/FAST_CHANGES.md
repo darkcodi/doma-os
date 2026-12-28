@@ -81,9 +81,9 @@ These details are [proposed](DECISIONS.md#filled-in-by-these-docs):
 
 ### 2. Services become plain switches
 
-A profile has five switches that go through a build: `bluetooth`, `printing`, `remote-sign-in`, `tailscale` and `tailscale-incoming`. In this step, every system has all of these services, and a switch only turns them on or off.
+A profile has four switches that go through a build: `bluetooth`, `printing`, `tailscale` and `tailscale-incoming`. In this step, every system has all of these services, and a switch only turns them on or off.
 
-- **Off means off.** A service that is off doesn't run, doesn't wake up and opens no port. That has to hold from the first moment of a start, also for remote sign-in.
+- **Off means off.** A service that is off doesn't run, doesn't wake up and opens no port. That has to hold from the first moment of a start.
 - **The profile still decides.** The computer reads the switches at every start.
 - **The price is space on the disk.** Nobody has measured how much.
 

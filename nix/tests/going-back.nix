@@ -10,6 +10,9 @@
   test = "going-back";
   nodes.machine = import ./lib/installed.nix {
     inherit inputs pkgs desktop;
-    apps = [ "foot" ];
+    apps = [
+      "foot"
+      "tailscale"
+    ];
   };
 }

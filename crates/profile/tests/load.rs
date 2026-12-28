@@ -285,11 +285,32 @@ mod a_single_file {
             [
                 ("bluetooth", true),
                 ("printing", false),
-                ("remote-sign-in", false),
                 ("tailscale", false),
                 ("tailscale-incoming", true),
             ]
         );
+    }
+
+    /// Doma 0.1.0 to 0.2.2 had a switch for an SSH server.
+    #[test]
+    fn a_setting_that_is_gone_does_nothing() {
+        let rest = format!("{TOP}[services]\nprinting = true\n");
+        let without = Folder::new(&[("doma.toml", &rest)]).setup(None);
+        for on in [true, false] {
+            let line = format!("remote-sign-in = {on}\n");
+            let folder = Folder::new(&[
+                ("doma.toml", &format!("{rest}{line}")),
+                ("hosts/desktop/doma.toml", &format!("[services]\n{line}")),
+            ]);
+            assert_eq!(folder.problems(), "");
+            assert_eq!(folder.setup(Some("desktop")).services, without.services);
+        }
+        // Only there. Anywhere else it is a typo.
+        let folder = Folder::new(&[(
+            "doma.toml",
+            &format!("{TOP}[system]\nremote-sign-in = true\n"),
+        )]);
+        assert_eq!(folder.codes(), ["unknown-key"]);
     }
 
     #[test]

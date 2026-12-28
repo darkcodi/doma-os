@@ -62,7 +62,6 @@
   "services": {
     "bluetooth": true,
     "printing": true,
-    "remote-sign-in": false,
     "tailscale": false
   },
   "shortcut": [

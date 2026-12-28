@@ -17,8 +17,8 @@ build = "1.0"
 [software]
 apps = ["blender"]
 
-[services]
-remote-sign-in = true
+[network]
+open-ports = [22]
 
 [files]
 "~/notes.txt" = { include = true }

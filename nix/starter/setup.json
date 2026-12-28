@@ -98,7 +98,6 @@
   "services": {
     "bluetooth": true,
     "printing": false,
-    "remote-sign-in": false,
     "tailscale": false,
     "tailscale-incoming": true
   },

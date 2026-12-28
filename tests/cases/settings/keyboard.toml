@@ -36,7 +36,7 @@ keys = "Tab"
 
 [[step]]
 do = "wait"
-target = { id = "settings.service.ssh" }
+target = { id = "settings.service.tailscale" }
 until = { focused = true }
 timeout-ms = 20000
 
@@ -46,13 +46,13 @@ keys = "Space"
 
 [[step]]
 do = "wait"
-target = { id = "settings.service.ssh" }
+target = { id = "settings.service.tailscale" }
 until = { checked = true }
 timeout-ms = 20000
 
 [[expect]]
 do = "profile"
-key = "services.remote-sign-in"
+key = "services.tailscale"
 is = true
 timeout-ms = 10000
 

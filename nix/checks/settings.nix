@@ -62,7 +62,6 @@ let
         printing = true;
         bluetooth = true;
         tailscale = true;
-        remote-sign-in = true;
       };
       system = {
         kernel = "latest";
@@ -163,12 +162,10 @@ let
           config.services.printing.enable
           config.hardware.bluetooth.enable
           config.services.tailscale.enable
-          config.services.openssh.enable
         ]
       );
       expected = {
         plain = [
-          false
           false
           false
           false
@@ -177,9 +174,46 @@ let
           true
           true
           true
-          true
         ];
       };
+    };
+    # Also not for a setup that an earlier version of Doma has made. Only the owner's own Nix code turns one on.
+    no-ssh-server = {
+      expr =
+        map
+          (config: [
+            config.services.openssh.enable
+            (config.systemd.services ? sshd)
+            (lib.elem 22 config.networking.firewall.allowedTCPPorts)
+          ])
+          [
+            plain
+            full
+            (configWith { setup.services.remote-sign-in = true; })
+            (configWith { more.services.openssh.enable = true; })
+          ];
+      expected = [
+        [
+          false
+          false
+          false
+        ]
+        [
+          false
+          false
+          false
+        ]
+        [
+          false
+          false
+          false
+        ]
+        [
+          true
+          true
+          true
+        ]
+      ];
     };
     a-switch-that-isnt-there = {
       expr = refused (configWith { setup.services.telnet = true; }).services.printing.enable;

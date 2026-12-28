@@ -37,13 +37,6 @@ const SERVICES: &[(&str, &str, &str, &str, &str)] = &[
         "Finds printers on your network",
     ),
     (
-        "ssh",
-        "services.remote-sign-in",
-        "terminal",
-        "Sign-in from other computers",
-        "Lets you in with your key, from the terminal",
-    ),
-    (
         "tailscale",
         "services.tailscale",
         "tailscale",
@@ -216,7 +209,7 @@ mod tests {
         bench.fake.release("setup");
         bench.settle();
         assert_eq!(on(&bench, "printing"), Some(true));
-        assert_eq!(on(&bench, "ssh"), Some(false));
+        assert_eq!(on(&bench, "tailscale"), Some(false));
         assert!(bench.fake.sent("apply").is_empty());
     }
 
@@ -229,19 +222,6 @@ mod tests {
         assert_eq!(on(&bench, "tailscale"), Some(true));
         assert!(bench.fake.file("doma.toml").contains("tailscale = true"));
         assert_eq!(bench.fake.sent("build").len(), 1);
-    }
-
-    #[test]
-    fn sign_in_from_elsewhere_has_the_name_of_the_profile_behind_it() {
-        let mut bench = bench();
-        toggle(&mut bench, "ssh");
-        bench.settle();
-        assert!(
-            bench
-                .fake
-                .file("doma.toml")
-                .contains("remote-sign-in = true")
-        );
     }
 
     #[test]
@@ -354,10 +334,10 @@ mod tests {
             Fake::new(),
             vec![Box::new(Services::new())],
             None,
-            &["doma:settings/services/ssh"],
+            &["doma:settings/services/tailscale"],
         );
         bench.settle();
-        assert_eq!(bench.focused.as_deref(), Some("settings.service.ssh"));
+        assert_eq!(bench.focused.as_deref(), Some("settings.service.tailscale"));
     }
 
     #[test]

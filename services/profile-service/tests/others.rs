@@ -217,8 +217,10 @@ wallpaper = { file = "assets/harbor.jpg", fit = "center" }
 apps = ["blender", "firefox"]
 
 [services]
-remote-sign-in = true
 tailscale = true
+
+[network]
+open-ports = [22]
 
 [system]
 time-zone = "Asia/Tokyo"
@@ -285,9 +287,7 @@ fn opening_shows_the_risky_things_first_and_changes_nothing() {
     assert_eq!(sensitive.len(), 3, "{:#?}", opened.differences);
     assert!(sensitive[0].contains("cache.example.org"), "{sensitive:?}");
     assert!(
-        sensitive
-            .iter()
-            .any(|text| text.to_lowercase().contains("sign-in")),
+        sensitive.iter().any(|text| text.contains("port 22")),
         "{sensitive:?}"
     );
     assert!(
@@ -371,7 +371,7 @@ fn several_computers_and_a_branch_that_moves_while_the_owner_chooses() {
 
     write(
         theirs.join("hosts/studio/doma.toml"),
-        "[services]\nremote-sign-in = true\n",
+        "[services]\nprinting = true\n",
     );
     commit(&theirs);
     git(

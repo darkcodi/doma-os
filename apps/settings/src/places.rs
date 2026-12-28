@@ -580,12 +580,6 @@ pub const PLACES: &[Place] = &[
     place("services", "printing", "Switch for printing", &["cups"]),
     place(
         "services",
-        "ssh",
-        "Sign-in from other computers",
-        &["ssh", "remote", "terminal"],
-    ),
-    place(
-        "services",
         "tailscale",
         "Switch for Tailscale",
         &["vpn", "tailscale", "switch"],

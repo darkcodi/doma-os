@@ -35,7 +35,7 @@ Every test of an app also looks at the layout of each window it shows, without a
 ```
 The layout of the window "main" has mistakes. docs/TESTING.md says what to do about them.
 
-settings.service.ssh, “Lets you in with your key, from the terminal”, and “Only on this computer” lie on each other, 44 × 4 px
+settings.service.printing, “Finds printers on your network”, and “Only on this computer” lie on each other, 44 × 4 px
     at 560 × 397: 100% 125% 150% 200%
     Flaw::Covered, made at apps/settings/src/view/services.rs:27
 ```
@@ -166,8 +166,8 @@ These cover promises that tests 1 to 13 leave unproven.
 16. **Power cut.** Cut the power to the test VM at every step of **Keep after restart**. Every file is complete afterwards, in the kept folder or in the previous root.
 17. **A display you can't see.** Apply a layout that leaves no visible display and touch nothing. The previous layout returns.
 18. **Nothing personal in a share.** Include a folder that is a Git repository itself. Plant an encrypted file, a signed-in session, a file that isn't included, a kept folder with a telling name and a file that was deleted but is still in Git history. Share in every form and search the results. Wherever files can go along, the included folder is complete, without its history. None of the others appears, not even encrypted or by name. Then add a `.env` file and a file of 11 MB to the folder and share to a Git host. Doma warns about both, and doesn't stop you.
-19. **Hostile profile.** Open a profile that adds a package cache, allows remote sign-in and binds a shortcut to a shell command. Nothing runs. Choose **Use on This Machine**: the review lists all three first, and nothing is activated until you confirm.
-20. **Secrets on a new computer.** Install on a clean VM from a profile repository, with the recovery key. Secrets decrypt, and the host key is new. Install again without the key: Doma still works and asks for a sign-in.
+19. **Hostile profile.** Open a profile that adds a package cache, opens a network port and binds a shortcut to a shell command. Nothing runs. Choose **Use on This Machine**: the review lists all three first, and nothing is activated until you confirm.
+20. **Secrets on a new computer.** Install on a clean VM from a profile repository, with the recovery key. Secrets decrypt. Install again without the key: Doma still works and asks for a sign-in.
 21. **Locked stays locked.** Stop the lock screen program while the session is locked. The session stays covered until someone signs in.
 22. **There and back.** Commit a wallpaper, an app and a service as three versions, then change one more setting without committing it. In History, go to the first version and return, without a restart. The desktop matches the version at every stop. At the end the uncommitted change is back, and a folder kept in the last version was there the whole time.
 23. **A new desktop under open windows.** Open Explorer, and a third-party app with unsaved text in it. Update Doma's desktop, then go back to the version before. Both windows stay open in their place, and the text is still there. Repeat with the screen locked: the session stays covered throughout. The version before is [the last release](DEVELOPMENT.md#release-pages) with its finished programs, because two copies of the same version understand each other in any case.

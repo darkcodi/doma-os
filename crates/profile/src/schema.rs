@@ -203,7 +203,6 @@ const SERVICES: &[(&str, bool, bool)] = &[
     ("tailscale", false, false),
     // Whether other devices of that network may connect to this computer. Tailscale itself allows it, too.
     ("tailscale-incoming", true, true),
-    ("remote-sign-in", false, true),
 ];
 
 /// What Doma itself can do when a shortcut is pressed.
@@ -231,6 +230,14 @@ pub(crate) fn renamed(key: &str, name: &str) -> Option<&'static str> {
         }
         _ => return None,
     })
+}
+
+/// Settings that earlier versions of Doma had and this one hasn't. Old profiles have them, and so have the setups of old
+/// systems. So they are read forever, do nothing and are never written.
+const GONE: &[&str] = &["services.remote-sign-in"];
+
+pub(crate) fn gone(key: &str) -> bool {
+    GONE.contains(&key)
 }
 
 /// Settings that are never in a TOML file of the profile. They are known here so that a share can prove that it leaves
@@ -2032,7 +2039,6 @@ mod tests {
                 "power.lid",
                 "power-on-battery.lid",
                 "services.tailscale-incoming",
-                "services.remote-sign-in",
                 "network.open-ports",
                 "network.dns",
                 "network.proxy",

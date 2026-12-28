@@ -15,7 +15,9 @@ apps = [
 
 [services]
 printing = true
-remote-sign-in = true
+
+[network]
+open-ports = [22]
 
 [[nix.caches]]
 url = "https://cache.example.org"

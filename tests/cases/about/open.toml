@@ -28,7 +28,7 @@ target = { id = "review.name" }
 until = { name = "Music room" }
 timeout-ms = 20000
 
-# The first three lines below the heading: a package cache, remote sign-in and a command.
+# The first three lines below the heading: a package cache, an open port and a command.
 [[expect]]
 do = "check"
 target = { id = "review.list.1" }

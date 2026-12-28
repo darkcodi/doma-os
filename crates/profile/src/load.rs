@@ -1627,6 +1627,9 @@ impl<'a> Checker<'a> {
         line: Option<usize>,
         layer: &mut Layer,
     ) {
+        if !source.hardware && gone(&path.join(".")) {
+            return;
+        }
         let Some((key, section)) = path.split_last() else {
             return;
         };

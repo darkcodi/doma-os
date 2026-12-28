@@ -2122,7 +2122,6 @@ fn everything_that_goes_along_is_in_the_review() {
 warmth = 3600
 
 [services]
-remote-sign-in = true
 printing = true
 
 [system]
@@ -2145,7 +2144,6 @@ open = "explorer"
         "Animation studio",
         "1.0",
         "3600",
-        "emote sign-in",
         "rinting",
         "ernel",
         "8080",

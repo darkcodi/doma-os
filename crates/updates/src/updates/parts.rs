@@ -30,7 +30,7 @@ pub(super) const PARTS: &[Part] = parts! {
     "wpa_supplicant": "Wi-Fi sign-in",
     "bluez": "Bluetooth",
     "cups": "Printing",
-    "openssh": "Remote sign-in",
+    "openssh": "SSH",
     "tailscale": "Tailscale",
     "systemd": "System services",
     "linux-firmware": "Firmware of your devices",

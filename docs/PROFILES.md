@@ -506,5 +506,6 @@ doma.toml:7: unknown key "wallpapper" in [appearance]. Did you mean "wallpaper"?
 ## When the format changes
 
 - `schema` is required, and an unknown key is an error. A typo never goes unnoticed.
+- A setting that Doma no longer has isn't a typo. Its line in an older profile does nothing, and can stay or go.
 - A newer Doma can upgrade an older profile. The upgrade is a change like any other, which you review and commit.
 - An older Doma never edits a newer profile. This matters after you boot an earlier version: the session then uses the copy recorded in that generation and says so. Kept folders are still there, because the [folder helper](ARCHITECTURE.md#what-goes-through-a-build) has a list of its own.

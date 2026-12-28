@@ -209,10 +209,6 @@ fn somebody_elses_desktop_offline() {
         read(persistent.join("system/etc/machine-id")).trim().len(),
         32
     );
-    assert_eq!(
-        mode(persistent.join("system/etc/ssh/ssh_host_ed25519_key")),
-        0o600
-    );
 
     // The profile is a repository of the owner's own.
     let home = persistent.join("home/ana");

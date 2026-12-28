@@ -87,7 +87,6 @@ apps = [
 printing = true
 bluetooth = false
 tailscale = true
-remote-sign-in = true
 
 [system]
 kernel = "latest"

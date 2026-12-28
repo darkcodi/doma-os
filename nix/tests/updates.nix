@@ -13,7 +13,10 @@ in
   test = "updates";
   nodes.machine = import ./lib/installed.nix {
     inherit inputs pkgs desktop;
-    apps = [ "foot" ];
+    apps = [
+      "foot"
+      "tailscale"
+    ];
     installedApps = [ "foot" ];
     inherit (internet.old) revision;
     more = internet.module;

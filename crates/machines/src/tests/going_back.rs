@@ -14,7 +14,7 @@ fn has(app: bool, service: bool, warm: bool) {
     );
     let state = if service { "active" } else { "inactive" };
     machine().wait_until_succeeds_within(
-        format!("systemctl show -P ActiveState sshd.service | grep -x {state}"),
+        format!("systemctl show -P ActiveState tailscaled.service | grep -x {state}"),
         PATIENCE,
     );
     let light = if warm { "Warm" } else { "Off" };
@@ -54,8 +54,11 @@ pub fn test() {
 
     subtest("The third one: a service, and a folder that is kept");
     open_page("Services");
-    click("settings", id("settings.service.ssh"));
-    shows("settings", id("settings.service.ssh").is("checked", true));
+    click("settings", id("settings.service.tailscale"));
+    shows(
+        "settings",
+        id("settings.service.tailscale").is("checked", true),
+    );
     close_page();
     activate();
     fill("/home/amber/Sample", "Sample");
@@ -65,7 +68,7 @@ pub fn test() {
         "explorer",
         id("explorer.persistence").is("value", "persistent"),
     );
-    commit("Remote sign-in");
+    commit("Tailscale");
     let three = running();
     assert!(three != one && three != two, "{three}");
     has(true, true, false);
@@ -90,10 +93,7 @@ pub fn test() {
 
     subtest("In History, the first version is one click away");
     open_app("history");
-    shows(
-        "history",
-        id("history.version.0").is("name", "Remote sign-in"),
-    );
+    shows("history", id("history.version.0").is("name", "Tailscale"));
     shows("history", id("history.version.2").is("name", "Harbor"));
     click("history", id("history.version.2"));
     photo("02-history");

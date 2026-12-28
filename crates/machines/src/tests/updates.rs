@@ -174,11 +174,14 @@ pub fn test() {
 
     subtest("Another version, and a restart into it");
     open_page("Services");
-    click("settings", id("settings.service.ssh"));
-    shows("settings", id("settings.service.ssh").is("checked", true));
+    click("settings", id("settings.service.tailscale"));
+    shows(
+        "settings",
+        id("settings.service.tailscale").is("checked", true),
+    );
     close_page();
     activate();
-    commit("Remote sign-in");
+    commit("Tailscale");
     machine().succeed("sync");
     let last = *generations().keys().max().expect("no versions");
     restart_and_connect();
@@ -242,7 +245,7 @@ pub fn test() {
         .iter()
         .map(|entry| text(&entry["difference"]["key"]))
         .collect();
-    assert_eq!(keys, ["services.remote-sign-in"]);
+    assert_eq!(keys, ["services.tailscale"]);
     click("taskbar", id("taskbar.changes"));
     shows("changes", id("changes.activate").is("disabled", false));
     photo("09-side-by-side");

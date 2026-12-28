@@ -13,13 +13,14 @@ let
   switches = [
     "bluetooth"
     "printing"
-    "remote-sign-in"
     "tailscale"
     "tailscale-incoming"
   ];
   # And those that the session reads itself, so that they need no build.
   forTheSession = [ "search-index" ];
-  unknown = lib.subtractLists (switches ++ forTheSession) (lib.attrNames setup.services);
+  # Those that earlier versions of Doma had. Such a version names them while it puts this one together. They do nothing.
+  gone = [ "remote-sign-in" ];
+  unknown = lib.subtractLists (switches ++ forTheSession ++ gone) (lib.attrNames setup.services);
   service =
     name:
     if unknown != [ ] then
@@ -114,17 +115,14 @@ in
     partOf = [ "tailscaled.service" ];
     serviceConfig.RemainAfterExit = true;
   };
-  services.openssh = lib.mkIf (service "remote-sign-in") {
-    enable = true;
-    settings.PermitRootLogin = "no";
-    # Straight from persistent storage. A key of another age would look like another computer.
-    hostKeys = [
-      {
-        path = "/persistent/system/etc/ssh/ssh_host_ed25519_key";
-        type = "ed25519";
-      }
-    ];
-  };
+  # Doma has no SSH server. An owner who turns one on with Nix code of their own gets a key that outlives a restart: one of
+  # another age would look like another computer.
+  services.openssh.hostKeys = lib.mkDefault [
+    {
+      path = "/persistent/system/etc/ssh/ssh_host_ed25519_key";
+      type = "ed25519";
+    }
+  ];
 
   # The system.
   boot.kernelPackages =

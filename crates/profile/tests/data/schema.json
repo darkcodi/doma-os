@@ -1187,19 +1187,6 @@
       }
     },
     {
-      "key": "services.remote-sign-in",
-      "scope": "system",
-      "storage": "profile",
-      "activation": "rebuild",
-      "sensitive": true,
-      "required": false,
-      "place": "anywhere",
-      "default": false,
-      "value": {
-        "is": "switch"
-      }
-    },
-    {
       "key": "system.kernel",
       "scope": "system",
       "storage": "profile",

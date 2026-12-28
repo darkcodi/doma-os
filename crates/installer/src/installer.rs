@@ -724,7 +724,7 @@ impl Installer {
         job.say("Making the account and new keys");
         identity::write_password(places, &prepared.login, &order.account.password)?;
         let computer = order.wanted.which.name();
-        identity::write_machine(places, computer, job)?;
+        identity::write_machine(places)?;
 
         let state = home.kept().join(extra::STATE);
         copy_all(&self.new_state(), &state, |_| true)?;

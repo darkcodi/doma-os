@@ -18,7 +18,7 @@ fn ask(program: &str, differences: usize) -> Ask {
     let difference = |at: usize| Difference {
         key: format!("services.number-{at}"),
         text: match at {
-            0 => "Remote sign-in on".into(),
+            0 => "Network port 22 opened".into(),
             _ => format!("Service {at} on"),
         },
         activation: Activation::Rebuild,
@@ -227,7 +227,7 @@ fn a_long_list_scrolls_and_leaves_the_buttons_in_sight() {
     assert!(height < 400.0, "{height}");
     assert_eq!(
         app.node("confirm.changes").children[0].name,
-        "Remote sign-in on"
+        "Network port 22 opened"
     );
     picture(&mut app, "confirm-long");
 }

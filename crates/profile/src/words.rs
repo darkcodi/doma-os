@@ -6,7 +6,7 @@
 use crate::{
     Activation, ActsByItself, Difference, FileRule, Fit, FolderState, Format, Kernel, Minutes,
     Percent, PowerAction, Problems, Profile, Schema, Setup, Shortcut, SoundChoice, SoundEvent,
-    Wallpaper, acts_by_itself, check_folder, file_rule, folder_state, from_doma, setting_for,
+    Wallpaper, acts_by_itself, check_folder, file_rule, folder_state, from_doma, gone, setting_for,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -452,7 +452,9 @@ fn services(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
             .and_then(|entry| entry.default.as_ref()?.as_bool());
         let switch = |setup: &Setup| setup.services.get(name).copied().or(default);
         let now = switch(new);
-        if switch(old) == now {
+        // An older system still names a switch that is gone, and that is nothing to activate.
+        let settled = gone(&key) && now != Some(true);
+        if switch(old) == now || settled {
             continue;
         }
         // Nobody here can say what a switch from another build does. It could let someone in.
@@ -464,7 +466,6 @@ fn services(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
             rank::SERVICE
         };
         let title = match name.as_str() {
-            "remote-sign-in" => "Remote sign-in".into(),
             "tailscale-incoming" => "Incoming connections over Tailscale".into(),
             _ => capital(&name.replace('-', " ")),
         };

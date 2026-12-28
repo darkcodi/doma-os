@@ -73,7 +73,7 @@ Two more tests failed now and then during the night, and nobody has found out wh
 | 17. A display you can't see | In part | A layout that nobody confirmed went back. A layout that leaves no display visible wasn't tried | `vm-replace` |
 | 18. Nothing personal in a share | In part | Passes for a repository, folder, bundle and single file. Nobody searched an image for all of the planted files | |
 | 19. Hostile profile | Passes | On a virtual screen | `doma test --case about` |
-| 20. Secrets on a new computer | In part | With the key, secrets open and the host key is new. Without it, Doma works and they stay locked. Nobody looked at how it asks for a sign-in | |
+| 20. Secrets on a new computer | In part | With the key, secrets open. Without it, Doma works and they stay locked. Nobody looked at how it asks for a sign-in | |
 | 21. Locked stays locked | Passes | | `vm-replace` |
 | 22. There and back | Passes | | `vm-going-back` |
 | 23. A new desktop under open windows | Passes | From the release 0.2.1, with the programs that people have, to the present source, back in History and forward again: Explorer, Notepad, Terminal with a running program, Paint, Foot and an X11 app stayed, one of them minimized, one maximized and one half over the edge. **What was in Paint and in no file is lost when somebody leaves 0.2.1,** and only then: that release keeps no draft of it. While locked, only between two copies of the same programs | `vm-real-update`, `vm-replace` |

@@ -346,10 +346,6 @@ pub const CATEGORIES: &[Category] = &[
                 "Go to the internet through another device",
                 At("tailscale", "exit-node"),
             ),
-            (
-                "Let other computers sign in to this one",
-                At("services", "ssh"),
-            ),
         ],
     },
     Category {

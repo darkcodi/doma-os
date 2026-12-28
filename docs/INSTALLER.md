@@ -101,7 +101,7 @@ With your own repository, the installer also asks which [computer](PROFILES.md#s
 3. Show the destination disk and the partition plan. Doma takes the whole disk, because dual boot isn't supported.
 4. Ask for confirmation, and for the passphrase that will encrypt the disk.
 5. Partition the disk with [disko](https://github.com/nix-community/disko).
-6. Generate hardware settings from the detected hardware and the new disk IDs. Create your account and fresh host keys.
+6. Generate hardware settings from the detected hardware and the new disk IDs. Create your account.
 7. Install the system, copy the files that came along, and restart.
 
 **Until step 5, no disk has changed.** Canceling, a failed check or an interrupted download leaves the computer as it was.

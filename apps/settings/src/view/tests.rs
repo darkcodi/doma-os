@@ -720,11 +720,11 @@ fn what_is_only_here_says_so_in_its_line() {
     screen.go("services");
     screen.app.wait();
     screen.choose("settings.scope.svc", "settings.scope.here");
-    screen.click("settings.service.ssh");
+    screen.click("settings.service.printing");
     screen.choose("settings.scope.svc", "settings.scope.all");
     screen.click("settings.service.tailscale");
     assert_eq!(
-        screen.name("settings.service.ssh.only-here"),
+        screen.name("settings.service.printing.only-here"),
         "Only on this computer"
     );
     assert!(!screen.app.has("settings.service.tailscale.only-here"));
