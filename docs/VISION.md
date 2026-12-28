@@ -10,7 +10,7 @@ Configuration files remember, but somebody has to write them, and most of them c
 
 Doma joins the two. You click, and the configuration writes itself.
 
-## Three moments
+## Two moments
 
 ### Your laptop dies
 
@@ -55,7 +55,7 @@ Doma is made for one person and their computer. Whoever has two gives each a set
 - **Syncing files.** Small files can be in your repository and travel with commits. Doma moves nothing in the background.
 - **Nix code in a profile.** A profile is data. If it can't express what you need, that belongs in your own Doma build, which can be a fork or a local folder.
 - **Backups of large files.** Doma restores your setup and the files you included. Photos, films and the data of apps need a backup of their own.
-- **Sharing a setup.** Doma has no way to publish yours, and none to open or try that of somebody else.
+- **Sharing a setup.** Doma can't publish yours, and can't open or try somebody else's.
 - **Hosting.** Your repository is on the Git host of your choice.
 - **Agents controlling your live desktop.** Agents get screens of their own. You can [show one a single window](SECURITY.md#showing-an-agent-one-live-window), and it can only look.
 

@@ -43,9 +43,10 @@ flowchart TB
 | Activation helper | Root | Switches to a system you approved |
 | Folder helper | Root | Moves and mounts kept folders. Checks every path, because the list comes from a file you can edit |
 | Radio keeper | Root | Remembers which radios are off, whoever has turned them off, and turns them off again at the next start |
-| Login service | Root | Checks a sign-in from the greeter and starts your session |
+| Start words | Root | Says below the logo what the start waits for, if that takes long |
+| Login service, which is [greetd](https://sr.ht/~kennylevinsen/greetd/) | Root | Checks a sign-in from the greeter and starts your session |
 
-Four pieces run as root. Each has one job and no interface of its own.
+Five pieces run as root. Each has one job and no window of its own.
 
 Doma has its own compositor, session manager, greeter, lock screen, taskbar, notifications and core apps, all written in Rust. The compositor is built on [Smithay](https://github.com/Smithay/smithay), and the interface is drawn with [a toolkit of Doma's own](#the-toolkit).
 
@@ -375,7 +376,7 @@ When you choose **Get changes**, Doma takes these steps ([proposed](DECISIONS.md
 4. If a folder isn't kept there any more, go on keeping it here. Otherwise its files would be cleared away.
 5. Apply the settings that need no build, and build the rest. It then waits in **Your changes** like any other change.
 
-With `changes.automatic` in the profile, it takes these steps without a click and activates the result. It then waits for you only when both changed the same setting or file, or when a restart is needed.
+With `automatic = true` under `[changes]` in the profile, it takes these steps without a click and activates the result. No window has that setting. It then waits for you only when both changed the same setting or file, or when a restart is needed.
 
 A push that finds newer versions in the repository offers to get them first. It never overwrites them.
 

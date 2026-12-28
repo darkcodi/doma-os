@@ -111,8 +111,7 @@ New questions go here, with a recommendation and the milestone that needs an ans
 | **A closed lid locks the session while the computer stays awake,** and everything goes on running. The owner decided it on 27 December 2026, because nobody looks after a closed laptop. *Do nothing* for the lid in Power Options stays without a lock | [Design](DESIGN.md#stay-awake) |
 | **Doma asks before a program from outside lets the closed lid do nothing,** as it does for the password. The owner decided it on 27 December 2026. Every other choice for the lid, the way back and Power Options need no question | [Security](SECURITY.md#sensitive-settings), [Profiles](PROFILES.md#power) |
 | **The taskbar and the icons are on the first display and come back with it,** as on Windows. The panel of a laptop is the first one, whatever was plugged in and out since. Before that, they stayed where they had fled to | [Architecture](ARCHITECTURE.md#displays-that-come-and-go) |
-| **`Super+P` goes through the four ways to use several displays, as on Windows:** only the first, duplicate, extend, only the second. Each set of displays that is plugged in together remembers its own. The owner asked for the four on 27 December 2026 | [Design](DESIGN.md#several-displays) |
-| **`Super+P` opens a list,** with a drawing and a line for each of the four, and Display Properties has the same four in a drop-down list. The owner chose both on 27 December 2026 over a row of pictures as in Alt+Tab and over a dialog, and that no word assumes a laptop | [Design](DESIGN.md#several-displays) |
+| **`Super+P` opens a list with the four ways to use several displays, as on Windows:** only the first, duplicate, extend, only the second. Display Properties has the same four in a drop-down list, and each set of displays that is plugged in together remembers its own. The owner chose it on 27 December 2026 over a row of pictures as in Alt+Tab and over a dialog, and that no word assumes a laptop | [Design](DESIGN.md#several-displays) |
 | **`Super+Shift` with an arrow moves a window to the display on that side,** as in Windows. The owner asked for such keys on 27 December 2026 ([Proposed](#filled-in-by-these-docs): the words **Move to the other display** in the window menu, and that the size changes in proportion) | [Design](DESIGN.md#windows-on-several-displays) |
 | **Windows can have half of the screen, as in Windows since version 7,** with `Super+Left` and `Super+Right` or by dragging the title to an edge. The line that shows where the window goes is the plain one of Windows 2000, without glass or movement. The owner asked for it on 28 December 2026 ([Proposed](#filled-in-by-these-docs): in a corner the side counts, a window can be halved only if it can be maximized and isn't a question, and a new window opens on the half where that app was last) | [Design](DESIGN.md#windows) |
 | **Sounds and Multimedia is the one of Windows 2000** with Sounds, Audio and Hardware, and a Volume Control with a column for each app. The owner chose it on 27 December 2026 over one page and over the columns alone. The menu in the tray shows no level, so that the microphone is only on while a window shows it | [Design](DESIGN.md#sounds-and-multimedia) |
@@ -148,7 +147,7 @@ New questions go here, with a recommendation and the milestone that needs an ans
 | Where every byte costs, nothing happens without a click | [Architecture](ARCHITECTURE.md#what-a-check-for-updates-asks) |
 | A profile is TOML and holds no code. One Rust service checks and edits it for the GUI and the command line, and Doma generates the Nix code that reads it | [Below](#no-code-in-a-profile) |
 | Everything you set up is in the profile. Only what has to be installed goes through a build. Small settings, such as the wallpaper, shortcuts and kept folders, are read straight from the file | [Below](#small-settings-skip-the-build) |
-| One setup is for one computer. The owner decided that on 28 December 2026. A new installation from a repository takes the place of the computer in it, and whoever has two computers gives each a repository of its own. The format of the files still knows several until a later version | [Profiles](PROFILES.md#one-setup-for-one-computer) |
+| **One setup is for one computer.** The owner decided it on 28 December 2026, and it replaces one profile for several computers. A new installation from a repository takes the place of the computer in it, and whoever has two computers gives each a repository of its own. The format of the files still knows several until a later version | [Profiles](PROFILES.md#one-setup-for-one-computer) |
 | Changes from the repository arrive when the owner chooses **Get changes**. If the same setting was changed here and there, Doma asks | [Architecture](ARCHITECTURE.md#getting-changes-from-your-repository) |
 | Wi-Fi and Bluetooth stay on or off as they were turned last, whether in Doma, with a key or by another program. The computer remembers that and not the profile, because it belongs to this place and moment. The owner asked for it on 26 December 2026 | [Design](DESIGN.md#control-panel) |
 | The root filesystem is reset at every boot. Only chosen folders survive. The previous roots stay for 7 days, and Control Panel can change that | [Below](#how-the-root-is-reset) |
@@ -169,16 +168,15 @@ New questions go here, with a recommendation and the milestone that needs an ans
 | Decision | More |
 | --- | --- |
 | Any Doma build may run on any computer, a fork included. People are responsible for whom they trust, so there is no separate trust step | [Security](SECURITY.md#rules) |
-| Two switches decide about a file: `include` puts it into the repository, and `encrypted` makes it readable for the owner's own computers only. Nothing is included until the owner says so | [Profiles](PROFILES.md#files-in-your-repository) |
-| A new computer can read the secrets once another one allows it, or with the recovery key | [Security](SECURITY.md#secrets) |
+| Two switches decide about a file: `include` puts it into the repository, and `encrypted` makes it readable for the owner only. Nothing is included until the owner says so | [Profiles](PROFILES.md#files-in-your-repository) |
 | Doma doesn't sync files in the background, for now | [Vision](VISION.md#what-doma-leaves-out) |
 | Doma warns about files over 10 MB on their way to a Git host, and blocks nothing. Every host has its own limits | [Profiles](PROFILES.md#files-in-your-repository) |
 | Everything comes back from the repository: apps, settings, the included files, and secrets with the recovery key | [Installer](INSTALLER.md#getting-everything-back) |
 | There is one repository, and it has to be private, because everything is in it. Doma says so, and warns if strangers can read it | [Below](#one-private-repository) |
 | Doma comes from one of five sources: official releases, the official main branch, the releases of a fork, a fork's main branch, or a folder | [Installer](INSTALLER.md#where-doma-comes-from) |
 | One resolver makes the snapshot that is tested, activated and installed | [Architecture](ARCHITECTURE.md#one-resolver-one-snapshot) |
-| Secrets are encrypted with age and agenix, with a recovery key stored away from the devices | [Security](SECURITY.md#secrets) |
-| Doma signs in to your Git host with an SSH key it creates on each computer. Control Panel can change the key | [Design](DESIGN.md#control-panel) |
+| Secrets are encrypted with age and agenix. After a new installation, only the recovery key opens them, and its owner stores it away from the computer | [Security](SECURITY.md#secrets) |
+| Doma signs in to your Git host with an SSH key that it makes for the computer. Control Panel can change the key | [Design](DESIGN.md#control-panel) |
 | Agents have no access to the live desktop by default. You can show one a single window. Letting them control the desktop is deferred | [Security](SECURITY.md#showing-an-agent-one-live-window) |
 
 ### Computers and installation
@@ -297,15 +295,14 @@ These details needed a first value before anyone could write code. Nobody has re
 | Which folders can be kept, which ones a new profile keeps, and the rules for folders inside them | [Profiles](PROFILES.md#folders-to-keep) |
 | The rules for included files, and where they are stored | [Profiles](PROFILES.md#files-in-your-repository) |
 | **Earlier versions** in Explorer, and that History leaves files alone | [Design](DESIGN.md#explorer) |
-| The short code for letting in a computer, and that Doma decrypts files itself | [Security](SECURITY.md#secrets) |
-| Signing in once per computer to services such as Tailscale | [Security](SECURITY.md#secrets) |
+| That Doma decrypts files itself, and that services such as Tailscale want a new sign-in after a new installation | [Security](SECURITY.md#secrets) |
 | That a profile only says whether Tailscale is on and whether other devices may connect. Everything else about it stays with the computer | [Profiles](PROFILES.md#an-example) |
 | How a profile is split into several files | [Profiles](PROFILES.md#imports-and-assets) |
 | That a snapshot is for one computer, and leaves out its hardware settings | [Profiles](PROFILES.md#snapshots) |
 | A folder for the computer in the profile, and the rules for putting files together | [Profiles](PROFILES.md#one-setup-for-one-computer) |
 | When Doma looks for changes in the repository, the steps for getting them, and doing so without a click | [Architecture](ARCHITECTURE.md#getting-changes-from-your-repository) |
 | That a computer whose place was taken gets nothing more from the repository, and that Doma notices it by the disks | [Architecture](ARCHITECTURE.md#getting-changes-from-your-repository) |
-| Encrypting secrets again when a computer leaves the profile | [Security](SECURITY.md#secrets) |
+| Encrypting secrets again when a new installation takes the place of a computer | [Security](SECURITY.md#secrets) |
 | That the folders in the Start menu are in the profile, with one entry for each app that isn't where Doma puts it | [Profiles](PROFILES.md#the-start-menu) |
 | The key `[open-with]`, one line for each MIME type, and a list of its own for other programs | [Profiles](PROFILES.md#which-app-opens-a-file) |
 | How Doma edits a profile, and what happens when its format changes | [Profiles](PROFILES.md#how-doma-edits-a-profile) |

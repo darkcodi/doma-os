@@ -646,7 +646,7 @@ Some things stay as they are, whichever version you visit:
 
 The sign in the tray opens this window. It answers four questions, and keeps them apart because each has a different answer:
 
-- **What is new in my repository?** Commits in your repository that this computer doesn't have yet. **Get changes** shows what they would change here, and puts them together with your own. If you changed the same setting or file here and there, Doma asks which one to keep.
+- **What is new in my repository?** Commits that this computer doesn't have yet. **Get changes** shows what they would change here, and puts them together with your own. If you changed the same setting or file here and there, Doma asks which one to keep.
 - **What isn't active yet?** Changes that still need a build, a sign-in or a restart. After an update, a part such as the unlock screen can be left over that only shows at the next start. It waits here with **Restart…**, and nothing else has to wait for it.
 - **What isn't committed?** Edits to the profile, and to the files you included, since the last commit.
 - **What isn't pushed?** Commits your repository doesn't have yet.

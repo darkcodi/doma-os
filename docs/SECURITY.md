@@ -42,7 +42,7 @@ The numbers refer to the [acceptance tests](TESTING.md#acceptance-tests).
 | Letters of a password reach an app, because the lock screen isn't there yet, or because no password was needed yet | The compositor locks in the moment when the shortcut is pressed, and keeps what is typed after it for the lock screen. If a key ends the picture before a password is needed, no app gets what is typed in one go after it | |
 | Someone steals the computer | The disk is [encrypted](INSTALLER.md#installing), unless you turned that off. A few names [can be read](#what-anybody-can-read) all the same | |
 | Strangers can read your private repository | Doma checks before the first push, and warns you. Secrets in it are encrypted | 30 |
-| A stranger's computer asks for your secrets | You compare a short code on both screens before you choose **Allow** | 30 |
+| Somebody else with access to your repository wants your secrets | Only the recovery key opens them for a new installation, and it isn't in the repository | 20, 30 |
 
 Names can be private too. A list of apps or a folder called `~/Projects/secret-client` says something about you, and they are in the repository as they are. That is one more reason why it has to be private.
 
@@ -73,7 +73,6 @@ A profile without a line of code can still do harm. When it comes back from your
 A build isn't official because it is called `1.0`: GitHub also hands out the commits of forks under the address of the original. Once you have opened a profile, Doma therefore asks GitHub and NixOS which versions they released. It doesn't say who asks. You can go on before the answer is there.
 
 **System Properties and Doma Update ask the Git host** for its releases, branches and newest commits, without an account and without saying who asks.
-
 
 ### Pictures from strangers
 
@@ -134,12 +133,11 @@ Some files and passwords should be there again after a new installation and are 
 
 If a computer was lost or stolen, change the passwords as well, because it could already read them.
 
-
 **Some things are better left out of the repository:**
 
 - **Sign-ins**, such as those of a browser. They change all the time and belong to one computer. They survive restarts there, and never leave it. On a new computer you sign in again.
-- **SSH keys**, if you can use a separate one on each computer. When a laptop is stolen, you then block only that one. Doma does this for your Git host. You can still include one key, encrypted, and use it everywhere.
-- **Services you sign in to**, such as Tailscale. The profile installs and sets it up, and you sign in once on each computer. Tailscale has keys that could do this for you, but they [expire after 90 days at most](https://tailscale.com/kb/1085/auth-keys). One from your repository would usually be too old when you need it.
+- **SSH keys**, if a new installation can have a new one. When a laptop is stolen, you then block only its key. Doma does this for your Git host. You can still include a key, encrypted, and have it again.
+- **Services you sign in to**, such as Tailscale. The profile installs and sets it up, and you sign in again after a new installation. Tailscale has keys that could do this for you, but they [expire after 90 days at most](https://tailscale.com/kb/1085/auth-keys). One from your repository would usually be too old when you need it.
 
 **How it works.** Everything is encrypted with [age](https://age-encryption.org/). Passwords for services are decrypted by [agenix](https://github.com/ryantm/agenix) when a system is activated. The `agenix` command itself isn't used, because it reads its list of keys from a Nix file. Encrypted files from your home folder are decrypted by Doma, and only you can read them there. ([Proposed](DECISIONS.md#filled-in-by-these-docs))
 

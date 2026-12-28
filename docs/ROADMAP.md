@@ -8,10 +8,10 @@ What gets built, in what order, and how we know each step is done. The milestone
 2. **Then comes the core idea.** Doma stands or falls with a click in a window that becomes the right line in a profile. That needs only a virtual screen, so Explorer is built before the greeter. A greeter needs a system to sign in to, and there isn't one yet.
 3. **The way of working is next.** The test harness grows with the first window. Once two agents can work side by side without colliding, everything after that can be split up.
 4. **What runs in a VM comes before what needs real hardware.** Agents can build and test it without a person at the keyboard.
-5. **Installation comes after all of that.** It needs everything else: a reviewed export, hardware support and secrets.
+5. **Installation comes after all of that.** It needs everything else: a repository to restore from, hardware support and secrets.
 6. **Then Doma has to reach people.** Whoever is curious today would need a USB drive and a program to write it. A demo in the browser and an app that you download and open take that away. With them comes the first public release.
 7. **Loose ends come last.** M10 gathers what the other milestones left open, so that nothing gets lost.
-8. **Fast changes don't wait for that.** M11 to M13 need nothing from M9 or M10. The prototype of the app layer can begin at once.
+8. **Fast changes don't wait for that.** M11 to M13 need nothing from M9 or M10. So M11 comes next: version 0.3.0 brings apps without a build.
 
 ```mermaid
 flowchart LR
@@ -20,7 +20,7 @@ flowchart LR
     M2 --> M3["M3<br/>Two agents"]
     M3 --> M4["M4<br/>First boot"]
     M4 --> M5["M5<br/>Clicks become<br/>a commit"]
-    M5 --> M6["M6<br/>A desktop<br/>from a link"]
+    M5 --> M6["M6<br/>Sharing,<br/>taken out again"]
     M5 --> M7["M7<br/>Real hardware"]
     M6 --> M8["M8<br/>New laptop,<br/>same desktop"]
     M7 --> M8
@@ -30,8 +30,6 @@ flowchart LR
     M11 --> M12["M12<br/>One system<br/>for everybody"]
     M11 --> M13["M13<br/>Apps that ask"]
 ```
-
-M6 and M7 can be built in either order.
 
 ## At a glance
 
@@ -45,7 +43,7 @@ M6 and M7 can be built in either order.
 | [M5: Clicks become a commit](#m5-clicks-become-a-commit) | Taskbar, Your changes, Control Panel, Software, History and activation | Record the first demo |
 | [M6: Sharing](#m6-sharing) | Built, and taken out again on 28 December 2026 | |
 | [M7: Real hardware](#m7-real-hardware) | Support for the owner's PC and laptop, lock screen, updates and secrets | Use Doma every day |
-| [M8: New laptop, same desktop](#m8-new-laptop-same-desktop) | Installer, bootable images and a complete move | Give Doma to anyone, or move to a new computer |
+| [M8: New laptop, same desktop](#m8-new-laptop-same-desktop) | Installer, bootable images and a complete move | Put Doma on a computer, or move to a new one |
 | [M9: One click to Doma](#m9-one-click-to-doma) | A demo in the browser, an app for other Linux systems that starts Doma, and the first public release | Try Doma without a USB drive or a terminal |
 | [M10: Loose ends](#m10-loose-ends) | Everything the other milestones left open | Rely on Doma, without a list of exceptions |
 | [M11: Apps without a build](#m11-apps-without-a-build) | The app layer, beside the system | Install an app and open it seconds later |
@@ -69,12 +67,12 @@ M6 and M7 can be built in either order.
 | 11 | Folder helper | M4 | |
 | 12 | Taskbar and Your changes | M5 | M7: network, sound, battery, **Get changes** |
 | 13 | Search | M5: apps, open windows and settings | M7: files, sums, and commands in menus |
-| 14 | Control Panel | M5: wallpaper, shortcuts, services, storage and Git | M7: displays, Wi-Fi, Bluetooth. M10: hours of the night light, locking after a while |
+| 14 | Control Panel | M5: wallpaper, shortcuts, services, storage and Git | M7: displays, Wi-Fi, Bluetooth. M10: hours of the night light, when nobody is there |
 | 15 | Activation helper, confirmation prompt | M5 | M7: updates |
 | 16 | Software | M5: Try, Install, Remove | |
 | 17 | History | M5: settings, apps and services | M7: versions of the desktop itself |
 | 18 | Where Doma comes from | M6 | |
-| 19 | Lock screen, notifications | M7 | M10: locks after a while |
+| 19 | Lock screen, notifications | M7 | M10: locks by itself |
 | 20 | App proxy | M7 | |
 | 21 | Updates, secrets | M7 | |
 | 22 | Installer and images | M8 | M9: images of an official release |
@@ -189,13 +187,13 @@ This was about opening, trying and passing on a desktop. Doma had all of it, and
 9. App proxy: the desktop is [replaced in place](ARCHITECTURE.md#replacing-the-desktop-in-place), also from History, and every window stays open.
 10. [Secrets](SECURITY.md#secrets): **Encrypted** files and passwords, and the recovery key.
 11. All of it again on the ThinkPad T460s, plus battery, lid and docking.
-12. [**Get changes**](ARCHITECTURE.md#getting-changes-from-your-repository). One profile for several computers was there up to 0.2.2, and the owner took it out on 28 December 2026.
+12. [**Get changes**](ARCHITECTURE.md#getting-changes-from-your-repository). Up to 0.2.2, one profile could also hold several computers. The owner [took that out](DECISIONS.md#the-system) on 28 December 2026.
 
 **Done when** tests 4, 17, 21, 23, 29 and 30 pass, and the checks for graphics, sleep, hotplug, lock and the [performance budgets](PERFORMANCE.md#budgets) pass on both computers.
 
 ### M8: New laptop, same desktop
 
-**Goal:** anyone can put Doma on a computer.
+**Goal:** anyone can put Doma on a computer, and get their own setup back on it.
 
 1. Installer: checks, partition plan, encryption, hardware settings, account and fresh keys. It starts from the drive or from your own repository.
 2. Fully offline image.
@@ -231,21 +229,19 @@ New features:
 2. Reading the controls of third-party apps, so that an agent can press a button in Firefox by its name. The other way round, screen readers can read Doma's own controls.
 3. [When nobody is there](ARCHITECTURE.md#when-nobody-is-there), a picture comes, the session locks, displays switch off and the computer sleeps, but not while a video plays. [Display Properties and Power Options](DESIGN.md#when-nobody-is-there) change the times or turn them off. It works on virtual screens, and a real laptop still has to show that it does there.
 
-Smaller gaps:
-
-5. Control Panel changes the hours of the night light.
+4. Control Panel changes the hours of the night light. Done.
 
 Proof outside of virtual machines and stand-ins:
 
-6. Pushing and **Get changes** with a real Git host, and updates from the real internet.
-7. A build for ARM processors (`aarch64-linux`).
-8. The [acceptance tests](STATUS.md#the-acceptance-tests) that pass only in part.
+5. Pushing and **Get changes** with a real Git host, and updates from the real internet.
+6. A build for ARM processors (`aarch64-linux`).
+7. The [acceptance tests](STATUS.md#the-acceptance-tests) that pass only in part.
 
-**Done when** every acceptance test passes in full, an agent sees the one window it was given until the time is up and nothing else, and a second computer opens a profile from a real Git host and reviews its build as an official release.
+**Done when** every acceptance test passes in full, an agent sees the one window it was given until the time is up and nothing else, and a computer is installed from a repository on a real Git host, with a build that Doma recognizes as an official release.
 
 ### M11: Apps without a build
 
-**Goal:** installing an app takes as long as its download. [Fast changes](FAST_CHANGES.md#1-apps-get-a-layer-of-their-own) describes how.
+**Goal:** installing an app takes as long as its download. This is version 0.3.0. [Fast changes](FAST_CHANGES.md#1-apps-get-a-layer-of-their-own) describes how.
 
 1. A prototype of the app layer, on a virtual screen. It measures the time from the click on **Install** to the app's window, before and after.
 2. The app layer in the profile service, for installing, removing and updating, with History and the clean start. An app is there at once.
@@ -300,5 +296,5 @@ Proof outside of virtual machines and stand-ins:
 | A desktop you can get back | M5, M8 | 3, 20, 28 |
 | Your secrets stay yours | M8 | 20, 30 |
 | New laptop. Same desktop | M8 | 8, 20 |
-| Going offline? | M8 | 8 |
+| No network? | M8 | 8 |
 | Fast and quiet | M1, M5, M7 | 24, 25, 26 |

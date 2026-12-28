@@ -467,7 +467,6 @@ doma exclude ~/Projects/film/contract.pdf
 - **A symbolic link is only a link.** It never brings the file behind it along.
 - **A folder that is a Git repository itself** is stored as plain files, without its history. Git would otherwise store only a reference, and the folder would arrive empty.
 - **Entries don't travel in time.** Going to an older version in [History](DESIGN.md#history) never changes one.
-- **What only sharing needed is passed over.** Versions 0.1 and 0.2 could also have a public repository, as `public` in `[git]`. Doma reads a profile with it, says nothing about it and leaves it as it is.
 
 ([Proposed](DECISIONS.md#filled-in-by-these-docs): these rules, the commands and where the files are)
 
@@ -481,7 +480,7 @@ imports = ["shortcuts.toml"]
 
 - Imported files and assets are looked up relative to the file that names them.
 - Lists from several files are joined. Any other setting may appear in only one file, so there is no order to remember. The files of [a computer](#one-setup-for-one-computer) under `hosts/` are the exception.
-- A click changes the file that already holds the setting. New settings go into `doma.toml`, or into the computer's own file if they are only for this one.
+- A click changes the file that already holds the setting. New settings go into `doma.toml`.
 
 Doma refuses a profile when an input is missing, when imports form a cycle, or when a path leaves the source root, including through a symbolic link. This happens before anything on your computer changes.
 
@@ -515,6 +514,6 @@ doma.toml:7: unknown key "wallpapper" in [appearance]. Did you mean "wallpaper"?
 ## When the format changes
 
 - `schema` is required, and an unknown key is an error. A typo never goes unnoticed.
-- A setting that Doma no longer has isn't a typo. Its line in an older profile does nothing, and can stay or go.
+- A setting that Doma no longer has isn't a typo. Its line in an older profile does nothing, and can stay or go: `public` in `[git]`, for the repository of what somebody shared, and the switch for an SSH server.
 - A newer Doma can upgrade an older profile. The upgrade is a change like any other, which you review and commit.
 - An older Doma never edits a newer profile. This matters after you boot an earlier version: the session then uses the copy recorded in that generation and says so. Kept folders are still there, because the [folder helper](ARCHITECTURE.md#what-goes-through-a-build) has a list of its own.

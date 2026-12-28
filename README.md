@@ -12,7 +12,7 @@ Install an app, arrange your displays or choose which folders survive a restart.
 
 ![The Doma desktop. In Explorer, the Scratch folder is now kept after a restart. In front of it, Your changes lists Blender, its shortcut and the folder, ready to be committed as "Set up my animation studio"](docs/images/desktop.png)
 
-*Doma OS is being built. [Version 0.2.2](https://github.com/darkcodi/doma-os/releases/tag/v0.2.2) is the newest one to try, and its page shows what is new. It runs in virtual machines, and one laptop uses it so far. [Status](docs/STATUS.md) says what works today, and [the design](design/README.md) opens in any browser.*
+*Doma OS is being built. [Version 0.2.3](https://github.com/darkcodi/doma-os/releases/tag/v0.2.3) is the newest one to try, and its page shows what is new. It runs in virtual machines, and one laptop uses it so far. [Status](docs/STATUS.md) says what works today, and [the design](design/README.md) opens in any browser.*
 
 ## A desktop you can get back
 
@@ -40,6 +40,7 @@ Review them in **Your changes**, commit them as *Set up my animation studio* and
 - **Bad update?** Pick an earlier version in **History** and your desktop changes while you watch. If the update won't start at all, boot the last version that worked.
 - **A clean start at every boot.** Right-click a folder and choose **Keep after restart**. Doma clears away the rest.
 - **No network?** The image has the full system, to try or install it without a connection.
+- **Try it from the Linux you have.** [Try Doma](docs/INSTALLER.md#try-doma-the-app) is an app that starts Doma from memory, without a USB drive. A restart brings your old system back.
 - **Your secrets stay yours.** Keys and passwords can be in your repository, encrypted. Your recovery key opens them, and the Git host can't read them.
 - **Made as one piece.** The desktop, its core apps and the system underneath are built for each other, so there is nothing to assemble.
 - **Fast and quiet.** When nothing changes, Doma does nothing: no polling, no wasted frames, next to no CPU.
