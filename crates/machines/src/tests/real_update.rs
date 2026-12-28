@@ -300,7 +300,9 @@ pub fn test() {
         id("updates.title").is("name", "The updates are installed"),
     );
     click("updates", id("updates.close"));
-    assert_eq!(pending(), [""; 0]);
+    // The start screen shows with the next start, and it has another 9 than in 0.2.1. Nothing else waits for that.
+    let waits: &[&str] = if forgets { &["The start screen"] } else { &[] };
+    assert_eq!(pending(), waits);
     bring(&["explorer"]);
     shows("explorer", named("map.txt"));
     photo("05-explorer");
