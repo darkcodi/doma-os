@@ -267,9 +267,10 @@ Proof outside of virtual machines and stand-ins:
 **Goal:** an app reads your files only after you allowed it. [App isolation](APP_ISOLATION.md) describes how. The sources and the order are settled, and the way it works is [proposed](DECISIONS.md#filled-in-by-these-docs).
 
 1. A prototype of the question at the first touch, with a browser, GIMP and a game.
-2. Pictures of the question, for the owner to choose from.
+2. The windows. The owner has [chosen them](APP_ISOLATION.md#the-windows) already.
 3. Apps from Flathub and downloaded files in Software, isolated from the first day.
 4. Isolation for apps from nixpkgs.
+5. **Open in VM,** once crosvm has shown how quickly it opens a real app.
 
 **Done when** an app that looks into a folder by itself has to wait for the owner's answer, a no holds after a restart, and an app that was allowed everything works as it does today.
 
