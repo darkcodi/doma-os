@@ -802,6 +802,31 @@ pub struct PowerNow {
 pub struct StaysAwake {
     /// Or at this time, in seconds since 1970.
     pub until: Option<i64>,
+    /// How long that was when somebody chose it. `0`: there is no end.
+    pub minutes: u32,
+    /// Also while the lid is closed, whatever the profile says about the lid.
+    pub closed_lid: bool,
+}
+
+impl StaysAwake {
+    /// From `now` on, in seconds since 1970.
+    pub fn since(now: i64, minutes: u32) -> StaysAwake {
+        StaysAwake {
+            until: (minutes > 0).then(|| now + i64::from(minutes) * 60),
+            minutes,
+            closed_lid: false,
+        }
+    }
+
+    /// What `now` is once somebody has turned **Even with the lid closed** on or off. The time that is left stays. While nothing
+    /// stays awake, turning it on is the way in, without an end.
+    pub fn with_closed_lid(now: Option<StaysAwake>, on: bool) -> Option<StaysAwake> {
+        let now = now.or(on.then(StaysAwake::default))?;
+        Some(StaysAwake {
+            closed_lid: on,
+            ..now
+        })
+    }
 }
 
 /// It comes once for each level, until the computer has been plugged in.

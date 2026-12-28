@@ -32,6 +32,17 @@ pub fn when(then: &ZonedDateTime, now: &ZonedDateTime) -> String {
     }
 }
 
+/// When something will be: `15:05`, `tomorrow, 14:05`, `Monday, 00:30`.
+pub fn ahead(then: &ZonedDateTime, now: &ZonedDateTime) -> String {
+    let clock = time(then);
+    let span = now.date().until((Unit::Day, then.date()));
+    match span.map_or(0, |span| span.get_days()) {
+        ..=0 => clock,
+        1 => format!("tomorrow, {clock}"),
+        _ => then.strftime("%A, %H:%M").to_string(),
+    }
+}
+
 /// The present month, in weeks that begin on Monday.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Month {

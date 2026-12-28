@@ -591,7 +591,12 @@ fn staying_awake_says_that_the_times_do_not_count() {
     });
     let calls = screen.power_control.script().calls();
     assert_eq!(calls, ["stay-awake:on", "stay-awake:off"]);
-    let awake = Some(doma_bus::types::StaysAwake { until: Some(0) });
-    screen.power_control.change(|now| now.awake = awake);
-    screen.until("awake.note", "The times above don't count until 01:00.");
+    // 14:05 on the day of the design.
+    let now = 1_798_117_500;
+    for (minutes, end) in [(60, "15:05"), (24 * 60, "tomorrow, 14:05")] {
+        let awake = Some(doma_bus::types::StaysAwake::since(now, minutes));
+        screen.power_control.change(|now| now.awake = awake);
+        let says = format!("The times above don't count until {end}.");
+        screen.until("awake.note", &says);
+    }
 }

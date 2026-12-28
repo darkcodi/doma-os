@@ -4,7 +4,7 @@ use super::apps::{App, Catalog, Icon};
 use super::battery;
 use super::clock::{self, Month};
 use super::programs::{Folder, Named};
-use super::tray::{AWHILE, ItemEntry, Link, Night, Output, System, Tailscale, Use, Wireless, Wish};
+use super::tray::{AWAKE, ItemEntry, Link, Night, Output, System, Tailscale, Use, Wireless, Wish};
 use super::{Act, ItemUse, Recent, Taskbar};
 use doma_bus::types::{Missed, Shared, StaysAwake};
 use doma_platform::network::signal_words;
@@ -24,6 +24,8 @@ pub enum Menu {
     Volume,
     Night,
     Battery,
+    /// How long the computer stays awake.
+    Awake,
     /// Who sees displays or windows.
     Sharing,
     /// The month, which a click on the clock opens.
@@ -218,6 +220,7 @@ impl Taskbar {
             Menu::Volume => self.volume(),
             Menu::Night => self.night(),
             Menu::Battery => self.battery(),
+            Menu::Awake => self.awake(),
             Menu::Sharing => self.sharing_menu(),
             Menu::Clock => vec![
                 Entry::only(Kind::Month(clock::month(self.now())), ""),
@@ -566,7 +569,7 @@ impl Taskbar {
     fn battery(&self) -> Vec<Entry> {
         let system = self.system();
         let Some(battery) = &system.battery else {
-            return self.power(&system);
+            return vec![Entry::note("This computer has no battery.")];
         };
         let warned = system.power.warning.is_some();
         let runs = Kind::Battery(battery.picture(), battery.runs(warned));
@@ -589,13 +592,6 @@ impl Taskbar {
             entries.extend(each);
             entries.push(Entry::separator());
         }
-        entries.extend(self.power(&system));
-        entries
-    }
-
-    /// What there is to choose about power, with a battery or without one.
-    fn power(&self, system: &System) -> Vec<Entry> {
-        let mut entries = Vec::new();
         let saving = system.power.saving;
         // Not every computer can.
         if system.power.speeds.contains(&Speed::SavePower) {
@@ -608,25 +604,62 @@ impl Taskbar {
                 .kind(Kind::Check(saving)),
             );
         }
-        let awake = system.power.awake;
-        let in_an_hour = self.now().timestamp().as_second() + 60 * i64::from(AWHILE);
-        for (id, text, until) in [
-            ("tray.power.awake", "Stay awake", None),
-            (
-                "tray.power.awake-for-an-hour",
-                "Stay awake for one hour",
-                Some(in_an_hour),
-            ),
-        ] {
-            let on = awake.is_some_and(|awake| awake.until.is_some() == until.is_some());
-            let wish = Wish::StayAwake((!on).then_some(StaysAwake { until }));
-            entries.push(Entry::new(id, text, Act::Wish(wish)).kind(Kind::Check(on)));
-        }
+        // How long is at the cup.
+        let awake = system.power.awake.is_some();
+        let wish = Wish::StayAwake((!awake).then(StaysAwake::default));
+        entries.push(
+            Entry::new("tray.battery.awake", "Stay awake", Act::Wish(wish))
+                .kind(Kind::Check(awake)),
+        );
         entries.push(Entry::new(
             "tray.battery.settings",
             "Power Options…",
             Act::Settings("power".into()),
         ));
+        entries
+    }
+
+    fn awake(&self) -> Vec<Entry> {
+        let System { power, has_lid, .. } = self.system();
+        let awake = power.awake;
+        let closed_lid = awake.is_some_and(|awake| awake.closed_lid);
+        let now = self.now().timestamp().as_second();
+        let mut entries = vec![Entry::only(Kind::Heading, "Stay awake")];
+        // The one in force is there to be chosen again, and then its time begins anew.
+        entries.extend(AWAKE.map(|(minutes, text)| {
+            let wish = StaysAwake {
+                closed_lid,
+                ..StaysAwake::since(now, minutes)
+            };
+            let on = awake.is_some_and(|awake| {
+                (awake.minutes, awake.until.is_some()) == (minutes, wish.until.is_some())
+            });
+            let act = Act::Wish(Wish::StayAwake(Some(wish)));
+            Entry::new(format!("tray.awake.{minutes}"), text, act).kind(Kind::Radio(on))
+        }));
+        if has_lid {
+            let wish = Act::Wish(Wish::ClosedLid(!closed_lid));
+            let words = "Even with the lid closed";
+            entries.extend([
+                Entry::separator(),
+                Entry::new("tray.awake.closed-lid", words, wish).kind(Kind::Check(closed_lid)),
+            ]);
+        }
+        let sleep = match awake.and_then(|awake| self.awake_until(awake)) {
+            Some(until) => format!("Allow sleep (awake {until})"),
+            None => "Allow sleep".into(),
+        };
+        entries.extend([
+            Entry::separator(),
+            Entry::new("tray.awake.off", sleep, Act::Wish(Wish::StayAwake(None)))
+                .enabled(awake.is_some()),
+            Entry::separator(),
+            Entry::new(
+                "tray.awake.settings",
+                "Power Options…",
+                Act::Settings("power".into()),
+            ),
+        ]);
         entries
     }
 

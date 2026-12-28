@@ -252,6 +252,13 @@ async fn the_compositor_hears_that_the_computer_stays_awake() {
     let until_then = now.awake.unwrap().until.unwrap();
     let left = until_then - seconds_since_1970();
     assert!((3500..=3600).contains(&left), "{left}");
+    // Another time begins anew, and nothing cuts off a whole day.
+    session.stay_awake(true, 24 * 60).await.unwrap();
+    let now = until(&stage, "it is a day", |now| {
+        now.awake.is_some_and(|awake| awake.minutes == 24 * 60)
+    });
+    let left = now.await.awake.unwrap().until.unwrap() - seconds_since_1970();
+    assert!((86_300..=86_400).contains(&left), "{left}");
     session.stay_awake(false, 0).await.unwrap();
     awake(&mut stage, false).await;
     until(&stage, "it doesn't any more", |now| now.awake.is_none()).await;
@@ -279,4 +286,33 @@ async fn a_computer_that_cant_says_so() {
     let refused = session.charge_fully(true).await.unwrap_err().to_string();
     assert!(refused.contains("can't stop charging early"), "{refused}");
     assert!(!stage.has_heard(|h| h.who == "upower"));
+}
+
+/// logind looks at a closed lid again as soon as nothing holds it, see `crates/machines/src/tests/power.rs`.
+#[tokio::test]
+async fn nothing_holds_a_closed_lid_once_the_computer_may_sleep_again() {
+    let mut stage = Stage::new().await;
+    let (_, compositor) = signed_in(&mut stage, json!({"power": {}})).await;
+    let session = stage.session().await;
+    session.stay_awake(true, 60).await.unwrap();
+    session.stay_awake_with_closed_lid(true).await.unwrap();
+    held(&mut stage, "handle-lid-switch").await;
+    let now = until(&stage, "the lid does nothing", |now| {
+        now.awake.is_some_and(|awake| awake.closed_lid)
+    });
+    assert_eq!(now.await.awake.unwrap().minutes, 60);
+    lid(&stage, &compositor, true);
+    settled(&stage).await;
+    assert!(!session.locked().await.unwrap());
+    session.stay_awake(false, 0).await.unwrap();
+    stage.let_go("handle-lid-switch").await;
+
+    // The same if the session manager dies meanwhile, whoever else is left of the session.
+    session.stay_awake_with_closed_lid(true).await.unwrap();
+    held(&mut stage, "handle-lid-switch").await;
+    settled(&stage).await;
+    assert!(!stage.has_heard(|h| h.what == "suspend"));
+    let manager = rustix::process::Pid::from_raw(stage.pid() as i32).unwrap();
+    rustix::process::kill_process(manager, rustix::process::Signal::KILL).unwrap();
+    stage.let_go("handle-lid-switch").await;
 }

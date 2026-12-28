@@ -49,6 +49,19 @@ pub fn clock(at: i64, now: &ZonedDateTime) -> Option<String> {
     Some(format!("{:02}:{:02}", at.hour(), at.minute()))
 }
 
+/// When something will be: `15:40`, `tomorrow, 14:05`, `Monday, 00:30`.
+pub fn ahead(at: i64, now: &ZonedDateTime) -> Option<String> {
+    let clock = clock(at, now)?;
+    let at = Timestamp::from_second(at).ok()?;
+    let at = at.to_zoned_datetime(now.time_zone().clone());
+    let tomorrow = now.date().tomorrow().ok()?;
+    Some(match at.date() {
+        day if day < tomorrow => clock,
+        day if day == tomorrow => format!("tomorrow, {clock}"),
+        _ => at.strftime("%A, %H:%M").to_string(),
+    })
+}
+
 /// `today 09:14`, `yesterday 22:31`, `2 December`, `2 December 2025`. `None` if it isn't a time.
 pub fn when(time: &str, now: &ZonedDateTime) -> Option<String> {
     let at = time.parse::<Timestamp>().ok()?;

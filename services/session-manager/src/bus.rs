@@ -284,11 +284,19 @@ impl Session {
         minutes: u32,
         #[zbus(header)] header: Header<'_>,
     ) -> Result<(), Error> {
-        let until = (minutes > 0).then(|| today() + i64::from(minutes) * 60);
-        let awake = on.then_some(StaysAwake { until });
+        let awake = on.then(|| StaysAwake::since(today(), minutes));
         self.wish(Wish::Power(Ask::StayAwake(awake)), &header)
             .await
             .map(drop)
+    }
+
+    async fn stay_awake_with_closed_lid(
+        &self,
+        on: bool,
+        #[zbus(header)] header: Header<'_>,
+    ) -> Result<(), Error> {
+        let wish = Wish::Power(Ask::ClosedLid(on));
+        self.wish(wish, &header).await.map(drop)
     }
 
     async fn sound(&self, event: String, #[zbus(header)] header: Header<'_>) -> Result<(), Error> {

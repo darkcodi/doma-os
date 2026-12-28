@@ -706,11 +706,11 @@ fn another_session_manager_goes_on() {
 }
 
 #[test]
-fn an_hour_awake_is_over_after_an_hour_also_if_the_computer_slept() {
+fn a_time_awake_is_over_when_it_is_also_if_the_computer_slept() {
     const MINUTE: Duration = Duration::from_secs(60);
     let mut world = World::new(Wishes::default());
     let awake = |world: &World| world.power.answer().0.awake;
-    let forever = Some(StaysAwake { until: None });
+    let forever = Some(StaysAwake::default());
     world.told = 0;
     let ask = |world: &mut World, awake: Option<StaysAwake>, today: i64| {
         world.power.ask(Ask::StayAwake(awake), world.now, today)
@@ -721,7 +721,7 @@ fn an_hour_awake_is_over_after_an_hour_also_if_the_computer_slept() {
     world.pass(600 * MINUTE);
     assert!(world.power.stays_awake() && world.power.deadline().is_none());
 
-    let hour = Some(StaysAwake { until: Some(4600) });
+    let hour = Some(StaysAwake::since(1000, 60));
     ask(&mut world, hour, 1000).unwrap();
     world.pass(20 * MINUTE);
     // Somebody has closed the lid for half an hour, which only the clock on the wall has noticed.
@@ -738,6 +738,19 @@ fn an_hour_awake_is_over_after_an_hour_also_if_the_computer_slept() {
     world.pass(30 * SECOND);
     assert_eq!((awake(&world), world.told), (None, 2));
 
+    // A whole day, of which the computer sleeps through the night, and in the evening the desktop is replaced.
+    let day = Some(StaysAwake::since(0, 24 * 60));
+    ask(&mut world, day, 0).unwrap();
+    world.pass(9 * 60 * MINUTE);
+    let notes = world.power.notes(world.now);
+    assert_eq!(notes.awake, day);
+    world.power = Power::go_on(notes, world.now, 9 * 3600);
+    world.power.has_woken(world.now, 23 * 3600);
+    world.pass(59 * MINUTE);
+    assert_eq!(awake(&world), day);
+    world.pass(MINUTE);
+    assert_eq!(awake(&world), None);
+
     // An empty battery counts as always.
     ask(&mut world, forever, 0).unwrap();
     world.power.set_wishes(Some(Wishes::default()), world.now);
@@ -747,4 +760,122 @@ fn an_hour_awake_is_over_after_an_hour_also_if_the_computer_slept() {
     assert_eq!(world.orders(), GOES_TO_SLEEP);
     ask(&mut world, None, 0).unwrap();
     assert!(!world.power.stays_awake());
+}
+
+/// The same as `lid = "nothing"`, for as long as the computer stays awake.
+#[test]
+fn a_closed_lid_does_nothing_while_somebody_wants_that() {
+    const MINUTE: Duration = Duration::from_secs(60);
+    let ask = |world: &mut World, ask: Ask| {
+        world.power.ask(ask, world.now, 0).unwrap();
+        world.settle();
+    };
+    let lid = |world: &World| world.power.answer().0.awake.map(|awake| awake.closed_lid);
+    for (wish, then) in [(Sleep, vec![]), (Lock, vec![Order::Lid(Lock)])] {
+        let mut world = with_a_lid(Wishes {
+            lid: wish,
+            lid_on_battery: wish,
+            ..Wishes::default()
+        });
+        let held = world.power.holds_the_lid();
+        let awake = |minutes| Ask::StayAwake(Some(StaysAwake::since(0, minutes)));
+        let done = |world: &mut World| {
+            // logind has the lid again, and sees that it is closed.
+            assert_eq!(world.power.holds_the_lid(), held);
+            assert!(!world.power.stays_awake());
+            world.orders()
+        };
+
+        // Without the tick, it does what the profile says.
+        ask(&mut world, awake(60));
+        assert_eq!(
+            (lid(&world), world.power.holds_the_lid()),
+            (Some(false), held)
+        );
+
+        // The tick changes only the lid, and another time only the time.
+        world.pass(20 * MINUTE);
+        let due = world.power.deadline();
+        ask(&mut world, Ask::ClosedLid(true));
+        assert_eq!((lid(&world), world.power.deadline()), (Some(true), due));
+        ask(&mut world, awake(15));
+        assert_eq!(lid(&world), Some(true));
+        assert_eq!(world.lid(true), [Order::Lid(Nothing)]);
+        assert_eq!(world.power.holds_the_lid(), Some(true));
+
+        // The time ends in a bag.
+        world.pass(14 * MINUTE);
+        assert_eq!(world.power.holds_the_lid(), Some(true));
+        assert_eq!(world.orders(), []);
+        world.pass(MINUTE);
+        assert_eq!(done(&mut world), then);
+
+        // Somebody ends it in there. It isn't remembered for the next time.
+        world.lid(false);
+        ask(&mut world, Ask::ClosedLid(true));
+        assert_eq!(lid(&world), Some(true));
+        assert_eq!(world.power.deadline(), None, "until somebody ends it");
+        world.lid(true);
+        ask(&mut world, Ask::StayAwake(None));
+        assert_eq!(done(&mut world), then);
+        ask(&mut world, awake(0));
+        assert_eq!(
+            (lid(&world), world.power.holds_the_lid()),
+            (Some(false), held)
+        );
+
+        // Only the tick goes.
+        ask(&mut world, Ask::ClosedLid(true));
+        world.orders();
+        ask(&mut world, Ask::ClosedLid(false));
+        assert_eq!(
+            (lid(&world), world.power.holds_the_lid()),
+            (Some(false), held)
+        );
+        assert_eq!(world.orders(), then);
+        ask(&mut world, Ask::StayAwake(None));
+        ask(&mut world, Ask::ClosedLid(false));
+        assert_eq!(lid(&world), None, "turning it off begins nothing");
+    }
+}
+
+#[test]
+fn the_wish_for_the_lid_goes_on_with_another_session_manager_and_ends_during_sleep() {
+    let mut world = with_a_lid(Wishes::default());
+    world
+        .power
+        .ask(Ask::StayAwake(Some(StaysAwake::since(0, 60))), world.now, 0)
+        .unwrap();
+    world.power.ask(Ask::ClosedLid(true), world.now, 0).unwrap();
+    let notes = serde_json::to_string(&world.power.notes(world.now)).unwrap();
+    world.power = Power::go_on(serde_json::from_str(&notes).unwrap(), world.now, 600);
+    world.power.set_wishes(Some(Wishes::default()), world.now);
+    assert_eq!(world.power.holds_the_lid(), None, "it goes on being held");
+    world.lid(true);
+    assert_eq!(world.power.holds_the_lid(), Some(true));
+    // One of a version that knew nothing about the lid leaves it to logind.
+    let old = r#"{"awake":{"until":3600}}"#;
+    let old = Power::go_on(serde_json::from_str(old).unwrap(), world.now, 0);
+    assert_eq!(
+        old.answer().0.awake.map(|awake| awake.closed_lid),
+        Some(false)
+    );
+
+    // Its battery has put it to sleep, and it wakes up in the bag after the hour is over.
+    world.power.has_woken(world.now, 3600);
+    world.settle();
+    assert_eq!(world.power.holds_the_lid(), Some(false));
+    assert!(!world.power.stays_awake());
+}
+
+#[test]
+fn an_empty_battery_counts_also_with_a_closed_lid() {
+    let mut world = with_a_lid(Wishes::default());
+    world.power.ask(Ask::ClosedLid(true), world.now, 0).unwrap();
+    world.lid(true);
+    world.plug(false);
+    world.percent(5);
+    world.orders();
+    world.pass(TO_ANSWER);
+    assert_eq!(world.orders(), GOES_TO_SLEEP);
 }

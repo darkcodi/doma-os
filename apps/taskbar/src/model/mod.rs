@@ -19,7 +19,7 @@ mod tests;
 
 use apps::Catalog;
 use changes::{Changes, Known, Saying};
-use doma_bus::types::{BatteryLevel, Job, JobState, Missed, PowerNow, Shared, Status};
+use doma_bus::types::{BatteryLevel, Job, JobState, Missed, PowerNow, Shared, Status, StaysAwake};
 use doma_platform::network::hold_still;
 use doma_profile::Change;
 use jiff::ZonedDateTime;
@@ -73,8 +73,8 @@ pub enum News {
     Tailscale(Option<Tailscale>),
     Sound(Option<Sound>),
     Battery(Option<Battery>),
-    /// Whether this computer has no battery at all, as far as somebody knows.
-    OnlyPluggedIn(bool),
+    /// Whether this computer has a lid that can be closed.
+    HasLid(bool),
     /// What the session manager does with power. Its seconds count from now on.
     Power(PowerNow),
     Brightness(Option<u8>),
@@ -504,7 +504,7 @@ impl Taskbar {
     /// apps come before them.
     pub fn signs(&self) -> Vec<Sign> {
         let mut signs = Vec::from_iter(self.changes_sign());
-        signs.extend(self.awake_sign());
+        signs.push(self.awake_sign());
         signs.extend(tray::signs(&self.system()));
         signs.extend(self.missed_sign());
         signs
@@ -570,23 +570,35 @@ impl Taskbar {
         }
     }
 
-    /// Nobody should wonder tomorrow why the display is still on. `None` while it isn't.
-    fn awake_sign(&self) -> Option<Sign> {
-        let awake = self.system().power.awake?;
-        let until = awake
-            .until
-            .and_then(|until| jiff::Timestamp::from_second(until).ok())
-            .map(|until| until.to_zoned_datetime(self.now.time_zone().clone()));
-        let value = match until {
-            Some(until) => format!("until {}", clock::time(&until)),
-            None => "until you turn it off".into(),
+    /// It is always there, so that nobody has to look for it, and nobody wonders tomorrow why the display is still on.
+    fn awake_sign(&self) -> Sign {
+        let awake = self.system().power.awake;
+        let mut value = match awake {
+            Some(awake) => self.awake_until(awake).unwrap_or_else(|| "On".into()),
+            None => "Off".into(),
         };
-        let sign = Sign::new("tray.awake", "tray-awake", "Staying awake", value);
-        Some(Sign {
-            hint: format!("{} {}\nA click turns it off", sign.name, sign.value),
-            opens: Opens::Nothing,
-            ..sign
-        })
+        let mut hint = match awake {
+            Some(StaysAwake { until: Some(_), .. }) => format!("Staying awake {value}"),
+            Some(_) => "Staying awake".into(),
+            None => "Stay awake".into(),
+        };
+        if awake.is_some_and(|awake| awake.closed_lid) {
+            for words in [&mut value, &mut hint] {
+                words.push_str(", even with the lid closed");
+            }
+        }
+        Sign {
+            on: awake.is_some(),
+            hint,
+            ..Sign::new("tray.awake", "tray-awake", "Stay awake", value)
+        }
+    }
+
+    /// `until 15:05`. `None` if it has no end.
+    fn awake_until(&self, awake: StaysAwake) -> Option<String> {
+        let until = jiff::Timestamp::from_second(awake.until?).ok()?;
+        let until = until.to_zoned_datetime(self.now.time_zone().clone());
+        Some(format!("until {}", clock::ahead(&until, &self.now)))
     }
 
     /// `None` while there is nothing on the list. A notification that is on the screen is there as well, because its balloon
@@ -863,7 +875,7 @@ impl Taskbar {
                 self.system.power = power;
                 return self.warn();
             }
-            News::OnlyPluggedIn(only) => self.system.only_plugged_in = only,
+            News::HasLid(has_lid) => self.system.has_lid = has_lid,
             News::Brightness(brightness) => self.system.brightness = brightness,
             News::Microphone(on) => self.system.microphone = on,
             News::KeyboardLight(light) => self.system.keyboard_light = light,
@@ -997,6 +1009,7 @@ impl Taskbar {
                 format!("Saving power couldn't be turned {}", on_or_off(*on))
             }
             Order::System(Wish::StayOn) => "The computer may not stay on".into(),
+            Order::System(Wish::ClosedLid(_)) => "Stay awake couldn't be changed".into(),
             Order::System(Wish::StayAwake(awake)) => {
                 format!(
                     "Stay awake couldn't be turned {}",
@@ -1518,7 +1531,8 @@ impl Taskbar {
             "tray.tailscale" => Menu::Tailscale,
             "tray.volume" => Menu::Volume,
             "tray.night-light" => Menu::Night,
-            "tray.battery" | "tray.power" => Menu::Battery,
+            "tray.battery" => Menu::Battery,
+            "tray.awake" => Menu::Awake,
             "tray.sharing" => Menu::Sharing,
             "taskbar.clock" => Menu::AboutClock,
             "taskbar" => Menu::Bar,

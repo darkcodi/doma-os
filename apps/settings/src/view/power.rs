@@ -6,7 +6,7 @@ use crate::pages::power::{
     ACTION, ADVANCED_TAB, ALARMS_TAB, Alarm, DELETE, METER_TAB, Msg, New, Power, SAVE_AS, When,
 };
 use crate::view::parts::{warning, words};
-use crate::words::clock;
+use crate::words::ahead;
 use doma_profile::{Minutes, PowerAction, Speed};
 use doma_toolkit::{
     Align, Choice, Event, Track, Value, View, What, WindowSpec, alert, button, check_box, column,
@@ -106,7 +106,7 @@ fn schemes(page: &Power, desk: &Desk) -> View {
 fn awake(page: &Power, desk: &Desk) -> View {
     let now = page.awake();
     let says = now.map(|awake| {
-        let end = awake.until.and_then(|until| clock(until, &desk.now()));
+        let end = awake.until.and_then(|until| ahead(until, &desk.now()));
         let end = end.unwrap_or_else(|| "you turn it off".into());
         let says = format!("The times above don't count until {end}.");
         words("settings.power.awake.note", says)

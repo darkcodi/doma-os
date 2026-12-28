@@ -320,7 +320,7 @@ fn change(id: &str) -> Uncommitted {
 #[tokio::test]
 async fn without_any_service_there_is_still_a_clock() {
     let mut running = Running::start(None).await;
-    running.until(|bar| !bar.signs().is_empty()).await;
+    running.until(|bar| bar.signs().len() > 1).await;
     assert_eq!(running.bar.changes(), Changes::Loading);
     running.act(Act::Open("explorer".into()));
     // Nobody is there to open it, or to be told. Both are answered all the same.

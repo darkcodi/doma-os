@@ -307,6 +307,9 @@ pub trait Session {
     /// **Stay awake**, or not any longer: no picture, no lock, no dark display and no sleep by themselves. After so many `minutes` it
     /// ends by itself, and with `0` only when somebody ends it or signs out.
     fn stay_awake(&self, on: bool, minutes: u32) -> zbus::Result<()>;
+    /// As long as it stays awake, a closed lid does nothing, or does again what the profile says. If it doesn't stay awake, `true`
+    /// also begins that, until somebody ends it. Another time changes nothing about the lid, and the end of it ends this.
+    fn stay_awake_with_closed_lid(&self, on: bool) -> zbus::Result<()>;
     /// Something has happened that has a sound: the name of a `doma_profile::SoundEvent`, such as `question`. The session decides
     /// whether anybody hears it, and doesn't say so.
     fn sound(&self, event: &str) -> zbus::Result<()>;

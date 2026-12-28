@@ -301,7 +301,6 @@ impl Shown<'_> {
             .tooltip(sign.hint.as_str());
         match sign.opens {
             Opens::Menu => view.with_menu(),
-            Opens::Nothing => view,
             _ => view.expanded(self.open == Some(sign.id)),
         }
     }

@@ -34,6 +34,9 @@ pub trait PowerControl: Send + Sync {
 
     /// **Stay awake**, for so many minutes or with `0` until somebody ends it, or not any longer.
     async fn stay_awake(&self, on: bool, minutes: u32) -> Result<()>;
+
+    /// **Even with the lid closed**, or not. Without **Stay awake**, turning it on turns that on as well.
+    async fn stay_awake_with_closed_lid(&self, on: bool) -> Result<()>;
 }
 
 /// The session manager, on the session bus.
@@ -120,6 +123,10 @@ impl PowerControl for SessionPower {
 
     async fn stay_awake(&self, on: bool, minutes: u32) -> Result<()> {
         ask(self.session.stay_awake(on, minutes)).await
+    }
+
+    async fn stay_awake_with_closed_lid(&self, on: bool) -> Result<()> {
+        ask(self.session.stay_awake_with_closed_lid(on)).await
     }
 }
 
@@ -232,8 +239,22 @@ impl PowerControl for FakePowerControl {
         };
         self.stage.turn(format!("stay-awake:{word}")).await?;
         // At 15:40 on the day of the design.
-        let until = (minutes > 0).then_some(1_798_213_200);
-        self.change(|now| now.awake = on.then_some(StaysAwake { until }));
+        let until = (minutes > 0).then_some(1_798_123_200);
+        self.change(|now| {
+            let closed_lid = now.awake.is_some_and(|before| before.closed_lid);
+            now.awake = on.then_some(StaysAwake {
+                until,
+                minutes,
+                closed_lid,
+            });
+        });
+        Ok(())
+    }
+
+    async fn stay_awake_with_closed_lid(&self, on: bool) -> Result<()> {
+        let word = if on { "on" } else { "off" };
+        self.stage.turn(format!("closed-lid:{word}")).await?;
+        self.change(|now| now.awake = StaysAwake::with_closed_lid(now.awake, on));
         Ok(())
     }
 }

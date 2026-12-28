@@ -6,6 +6,8 @@
 //!
 //! **Sleep at a closed lid is logind's own work,** as it is where no session manager runs. The session only holds logind back while
 //! the owner wants something else. So a session manager that hangs or crashes leaves nobody with a hot computer in a bag.
+//! **Stay awake** can be such a wish, for as long as it is on, and then the lid is logind's again: if it is closed at that moment, the
+//! computer sleeps at once.
 
 use crate::machine::{Code, How, Refusal};
 use crate::setup;
@@ -29,6 +31,8 @@ pub enum Ask {
     StayOn,
     /// **Stay awake** until then, or not any longer.
     StayAwake(Option<StaysAwake>),
+    /// **Even with the lid closed**, or not.
+    ClosedLid(bool),
 }
 
 /// What to do now.
@@ -168,6 +172,9 @@ impl Power {
     }
 
     fn lid_wish(&self) -> Option<PowerAction> {
+        if self.awake.is_some_and(|(awake, _)| awake.closed_lid) {
+            return Some(PowerAction::Nothing);
+        }
         let wishes = self.wishes.as_ref()?;
         Some(match self.on_battery() {
             true => wishes.lid_on_battery,
@@ -360,7 +367,21 @@ impl Power {
                 None => refused("Nothing happens to this computer because of its battery."),
             },
             Ask::StayAwake(awake) => {
-                self.awake = awake.map(|awake| ends(awake, now, today));
+                // Another time says nothing about the lid.
+                let closed_lid = self.awake.is_some_and(|(before, _)| before.closed_lid);
+                self.awake = awake.map(|awake| {
+                    let awake = StaysAwake {
+                        closed_lid,
+                        ..awake
+                    };
+                    ends(awake, now, today)
+                });
+                Ok(())
+            }
+            Ask::ClosedLid(on) => {
+                let (awake, due) = self.awake.unzip();
+                let awake = StaysAwake::with_closed_lid(awake, on);
+                self.awake = awake.map(|awake| (awake, due.flatten()));
                 Ok(())
             }
         }
@@ -371,7 +392,7 @@ impl Power {
         match ask {
             Ask::Save(on) => self.saving = !on,
             Ask::ChargeFully(on) => self.charging_fully = !on,
-            Ask::StayOn | Ask::StayAwake(_) => {}
+            Ask::StayOn | Ask::StayAwake(_) | Ask::ClosedLid(_) => {}
         }
     }
 

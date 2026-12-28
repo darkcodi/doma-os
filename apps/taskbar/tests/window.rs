@@ -267,7 +267,8 @@ fn it_looks_like_the_design() {
     assert_eq!(place("taskbar.window.0"), (231.0, 4.0, 180.0, 34.0));
     assert_eq!(place("taskbar.window.3"), (780.0, 4.0, 180.0, 34.0));
     // The signs are 24 apart, and the last one is beside the time.
-    assert_eq!(place("tray.wifi").0, place("taskbar.changes").0 + 24.0);
+    assert_eq!(place("tray.awake").0, place("taskbar.changes").0 + 24.0);
+    assert_eq!(place("tray.wifi").0, place("tray.awake").0 + 24.0);
     assert_eq!(desk.app.node("taskbar.clock").name, "14:05");
     let node = desk.app.node("taskbar.changes");
     assert_eq!(
@@ -1842,36 +1843,21 @@ fn nothing_wakes_up_for_a_battery_at_rest() {
 }
 
 #[test]
-fn a_cup_in_the_tray_says_that_the_computer_stays_awake_and_ends_it() {
+fn the_cup_is_always_there_and_opens_its_menu_with_both_buttons_and_the_keyboard() {
     let mut desk = Desk::new();
-    desk.hear(News::Battery(Some(thinkpad())));
-    desk.hear(power(None));
-    desk.app.click("tray.battery");
-    desk.app.click("tray.power.awake");
-    let forever = Some(StaysAwake { until: None });
-    assert_eq!(desk.orders(), [Order::System(Wish::StayAwake(forever))]);
     let awake = |awake| PowerNow {
         speeds: vec![Speed::AsNeeded, Speed::SavePower],
         awake,
         ..PowerNow::default()
     };
-    desk.hear(News::Power(awake(forever)));
-    desk.app.click("tray.battery");
-    assert_eq!(desk.app.node("tray.power.awake").checked, Some(true));
-    desk.save("awake-battery");
+    desk.save("awake-off");
+    desk.app.click("tray.awake");
+    assert!(desk.app.node("tray.awake.off").disabled);
+    desk.save("awake-menu");
     desk.app.press("Escape");
     desk.on_the_bar();
-    desk.app.click("tray.awake");
-    assert_eq!(desk.orders(), [Order::System(Wish::StayAwake(None))]);
-    desk.hear(News::Power(awake(None)));
-    assert!(!desk.app.has("tray.awake"));
-
-    // On a computer without a battery.
-    desk.hear(News::Battery(None));
-    desk.hear(News::OnlyPluggedIn(true));
-    desk.app.click("tray.power");
-    desk.save("awake-power");
-    desk.app.click("tray.power.awake-for-an-hour");
+    desk.app.right_click("tray.awake");
+    desk.app.click("tray.awake.60");
     let sent = desk.orders();
     let [Order::System(Wish::StayAwake(Some(hour)))] = sent.as_slice() else {
         panic!("{sent:?}");
@@ -1879,5 +1865,37 @@ fn a_cup_in_the_tray_says_that_the_computer_stays_awake_and_ends_it() {
     desk.hear(News::Power(awake(Some(*hour))));
     let node = desk.app.node("tray.awake");
     assert_eq!(node.value.as_deref(), Some("until 15:05"));
+    desk.on_the_bar();
+    desk.app.click("tray.awake");
+    assert_eq!(desk.app.node("tray.awake.60").checked, Some(true));
     desk.save("awake-hour");
+    desk.app.click("tray.awake.off");
+    assert_eq!(desk.orders(), [Order::System(Wish::StayAwake(None))]);
+    desk.hear(News::Power(awake(None)));
+
+    // From the clock back to the cup, which is the first of the signs of the computer.
+    desk.hear(News::Called);
+    for _ in 0..20 {
+        desk.app.press("Shift+Tab");
+        if focused(&desk.app.tree()) == ["tray.awake"] {
+            break;
+        }
+    }
+    desk.app.press("Return");
+    assert!(desk.app.has("tray.awake.0"));
+    desk.app.press("Escape");
+
+    // The panel of the battery has one line, which turns it on and off.
+    desk.hear(News::Battery(Some(thinkpad())));
+    desk.on_the_bar();
+    desk.app.click("tray.battery");
+    desk.app.click("tray.battery.awake");
+    let always = Some(StaysAwake::default());
+    assert_eq!(desk.orders(), [Order::System(Wish::StayAwake(always))]);
+    desk.hear(News::Power(awake(always)));
+    desk.app.click("tray.battery");
+    assert_eq!(desk.app.node("tray.battery.awake").checked, Some(true));
+    desk.save("awake-battery");
+    desk.app.click("tray.battery.awake");
+    assert_eq!(desk.orders(), [Order::System(Wish::StayAwake(None))]);
 }

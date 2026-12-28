@@ -314,7 +314,7 @@ fn a_button_has_the_menu_of_its_window() {
 #[test]
 fn wifi_is_off_at_once_and_comes_back_if_it_is_refused() {
     let mut bar = bar();
-    let on = |bar: &Taskbar| bar.signs()[0].on;
+    let on = |bar: &Taskbar| sign(bar, "tray.wifi").unwrap().on;
     let (ticket, order) = one(bar.choose(&Menu::Wifi, "tray.wifi.on"));
     assert_eq!(order, Order::System(Wish::Wifi(false)));
     assert!(!on(&bar), "before anyone has answered");
@@ -341,7 +341,10 @@ fn a_change_stays_when_its_answer_comes_before_the_news() {
     let mut bar = bar();
     let (ticket, _) = one(bar.act(Act::Wish(Wish::Wifi(false))));
     bar.hear(News::Answer(ticket, Ok(Reply::Done)));
-    assert!(!bar.signs()[0].on, "nothing flickers back");
+    assert!(
+        !sign(&bar, "tray.wifi").unwrap().on,
+        "nothing flickers back"
+    );
 }
 
 #[test]
@@ -375,10 +378,11 @@ fn a_network_is_joined_or_asks_for_its_password_in_settings() {
     );
     let (ticket, order) = one(bar.choose(&Menu::Wifi, "tray.wifi.network.Harbor Cafe"));
     assert_eq!(order, Order::System(Wish::Join("net/Harbor Cafe".into())));
-    assert_eq!(bar.signs()[0].value, "Connecting to Harbor Cafe");
+    let wifi = |bar: &Taskbar| sign(bar, "tray.wifi").unwrap().value;
+    assert_eq!(wifi(&bar), "Connecting to Harbor Cafe");
     assert_eq!(lines(&bar.menu(&Menu::Wifi))[2], "Harbor Cafe (connecting)");
     let (_, order) = one(bar.hear(News::Answer(ticket, no("Wrong password."))));
-    assert_eq!(bar.signs()[0].value, "Atelier");
+    assert_eq!(wifi(&bar), "Atelier");
     assert_eq!(
         order,
         Order::Tell {
@@ -530,7 +534,8 @@ fn menus_of_things_that_are_gone_say_so() {
         bar.hear(news);
     }
     let signs: Vec<&str> = bar.signs().iter().map(|sign| sign.id).collect();
-    assert_eq!(signs, ["taskbar.changes"], "it says that nothing is known");
+    // The cup is always there, and the page says that nothing is known.
+    assert_eq!(signs, ["taskbar.changes", "tray.awake"]);
     assert_eq!(bar.changes(), Changes::Unavailable);
     assert_eq!(lines(&bar.menu(&Menu::Volume)), ["(Sound isn't running.)"]);
     assert_eq!(
@@ -1671,43 +1676,120 @@ fn the_empty_taskbar_has_a_menu() {
 }
 
 #[test]
-fn a_computer_stays_awake_for_an_hour_or_until_somebody_turns_it_off() {
+fn the_cup_keeps_the_computer_awake_for_a_time_or_until_somebody_turns_it_off() {
     let mut bar = bar();
-    let sign = |bar: &Taskbar| {
-        let signs = bar.signs();
-        let sign = signs.iter().find(|sign| sign.id == "tray.awake")?;
-        Some(sign.hint.replace('\n', " | "))
+    let hint = |bar: &Taskbar| sign(bar, "tray.awake").unwrap().hint;
+    let menu = bar.menu_of("tray.awake").unwrap();
+    let marked = |bar: &Taskbar| {
+        let lines = lines(&bar.menu(&menu)).into_iter();
+        Vec::from_iter(lines.filter(|line| line.starts_with("[x]")))
     };
-    // Without a battery, a plug has what is in its panel elsewhere.
-    assert!(bar.signs().iter().all(|sign| sign.id != "tray.power"));
-    bar.hear(News::OnlyPluggedIn(true));
-    assert_eq!(bar.signs().last().unwrap().id, "tray.power");
-    let menu = bar.menu_of("tray.power").unwrap();
+    assert!(!sign(&bar, "tray.awake").unwrap().on);
+    assert_eq!(hint(&bar), "Stay awake");
     assert_eq!(
         lines(&bar.menu(&menu)),
-        ["Stay awake", "Stay awake for one hour", "Power Options…"]
+        [
+            "(Stay awake)",
+            "Until I turn it off",
+            "15 minutes",
+            "1 hour",
+            "4 hours",
+            "1 day",
+            "-",
+            "Allow sleep (off)",
+            "-",
+            "Power Options…"
+        ]
     );
-    assert_eq!(sign(&bar), None);
-
-    let (ticket, order) = one(bar.choose(&menu, "tray.power.awake-for-an-hour"));
-    let until = Some(now().timestamp().as_second() + 3600);
-    let hour = Some(StaysAwake { until });
-    assert_eq!(order, Order::System(Wish::StayAwake(hour)));
-    assert_eq!(
-        lines(&bar.menu(&menu))[..2],
-        ["Stay awake", "[x] Stay awake for one hour"]
-    );
-    let words = "Staying awake until 15:05 | A click turns it off";
-    assert_eq!(sign(&bar).unwrap(), words);
+    // From one to the next, each from now on.
+    let mut last = None;
+    for (minutes, name, end) in [
+        (15, "15 minutes", Some("until 14:20")),
+        (60, "1 hour", Some("until 15:05")),
+        (4 * 60, "4 hours", Some("until 18:05")),
+        (24 * 60, "1 day", Some("until tomorrow, 14:05")),
+        (0, "Until I turn it off", None),
+    ] {
+        let (ticket, order) = one(bar.choose(&menu, &format!("tray.awake.{minutes}")));
+        let awake = StaysAwake::since(now().timestamp().as_second(), minutes);
+        assert_eq!(order, Order::System(Wish::StayAwake(Some(awake))));
+        assert_eq!(marked(&bar), [format!("[x] {name}")]);
+        let (says, sleep) = match end {
+            Some(end) => (
+                format!("Staying awake {end}"),
+                format!("Allow sleep (awake {end})"),
+            ),
+            None => ("Staying awake".into(), "Allow sleep".into()),
+        };
+        assert_eq!(hint(&bar), says);
+        assert!(lines(&bar.menu(&menu)).contains(&sleep), "{sleep}");
+        last = Some((ticket, awake));
+    }
+    // This one has no lid.
+    assert!(Entry::find(&bar.menu(&menu), "tray.awake.closed-lid").is_none());
+    // It was refused, so what the session manager says counts again.
+    let (ticket, awake) = last.unwrap();
     bar.hear(News::Answer(ticket, no("Nobody answers.")));
-    assert_eq!(sign(&bar), None);
-
+    assert_ne!(hint(&bar), "Staying awake");
     bar.hear(News::Power(PowerNow {
-        awake: Some(StaysAwake { until: None }),
+        awake: Some(awake),
         ..PowerNow::default()
     }));
-    let words = "Staying awake until you turn it off | A click turns it off";
-    assert_eq!(sign(&bar).unwrap(), words);
-    let (_, order) = one(bar.choose(&menu, "tray.power.awake"));
+    assert_eq!(hint(&bar), "Staying awake");
+    let (_, order) = one(bar.choose(&menu, "tray.awake.off"));
     assert_eq!(order, Order::System(Wish::StayAwake(None)));
+    assert_eq!(hint(&bar), "Stay awake");
+}
+
+#[test]
+fn a_time_awake_that_was_chosen_again_begins_anew_and_midnight_changes_its_words() {
+    let mut bar = bar();
+    let at = |text: &str| text.parse::<ZonedDateTime>().unwrap();
+    let hint = |bar: &Taskbar| sign(bar, "tray.awake").unwrap().hint;
+    bar.hear(News::Time(at("2026-12-24T23:30:00+01:00[Europe/Berlin]")));
+    bar.choose(&Menu::Awake, "tray.awake.60");
+    assert_eq!(hint(&bar), "Staying awake until tomorrow, 00:30");
+    bar.hear(News::Time(at("2026-12-25T00:00:00+01:00[Europe/Berlin]")));
+    assert_eq!(hint(&bar), "Staying awake until 00:30");
+    bar.choose(&Menu::Awake, "tray.awake.60");
+    assert_eq!(hint(&bar), "Staying awake until 01:00");
+}
+
+#[test]
+fn a_laptop_stays_awake_even_with_the_lid_closed_if_somebody_wants_that() {
+    let mut bar = bar();
+    bar.hear(News::HasLid(true));
+    let hint = |bar: &Taskbar| sign(bar, "tray.awake").unwrap().hint;
+    let after = |bar: &Taskbar| lines(&bar.menu(&Menu::Awake))[6..9].to_vec();
+    assert_eq!(after(&bar), ["-", "Even with the lid closed", "-"]);
+
+    // Alone, it is the way in, and the time comes after it.
+    let tick = |bar: &mut Taskbar| one(bar.choose(&Menu::Awake, "tray.awake.closed-lid"));
+    let (ticket, order) = tick(&mut bar);
+    assert_eq!(order, Order::System(Wish::ClosedLid(true)));
+    assert_eq!(hint(&bar), "Staying awake, even with the lid closed");
+    assert_eq!(after(&bar), ["-", "[x] Even with the lid closed", "-"]);
+    let (_, order) = one(bar.hear(News::Answer(ticket, no("Nobody answers."))));
+    let Order::Tell { title, .. } = order else {
+        panic!("{order:?}");
+    };
+    assert_eq!(title, "Stay awake couldn't be changed");
+    assert_eq!(hint(&bar), "Stay awake");
+
+    tick(&mut bar);
+    bar.choose(&Menu::Awake, "tray.awake.60");
+    let says = "Staying awake until 15:05, even with the lid closed";
+    assert_eq!(hint(&bar), says);
+    let menu = lines(&bar.menu(&Menu::Awake));
+    assert!(menu.contains(&"[x] 1 hour".into()), "{menu:?}");
+    assert!(menu.contains(&"Allow sleep (awake until 15:05)".into()));
+    let (_, order) = tick(&mut bar);
+    assert_eq!(order, Order::System(Wish::ClosedLid(false)));
+    assert_eq!(hint(&bar), "Staying awake until 15:05");
+
+    // The end takes it away.
+    tick(&mut bar);
+    bar.choose(&Menu::Awake, "tray.awake.off");
+    bar.choose(&Menu::Awake, "tray.awake.0");
+    assert_eq!(hint(&bar), "Staying awake");
 }

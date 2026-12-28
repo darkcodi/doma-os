@@ -1,26 +1,39 @@
 # docs/DESIGN.md, "The tray" and "When nobody is there". Minutes only pass on a virtual screen if a step says so.
 schema = 1
-title = "Stay awake holds back the picture, the lock and the sleep until a click on the cup"
+title = "The cup keeps the computer awake: no picture, no lock and no sleep until somebody allows it again"
 fixture = "studio"
 
-# Without a battery there is a plug with the same choice.
+# It is there on every computer, also while it is off.
 [[step]]
 do = "wait"
-target = { window = "taskbar", id = "tray.power" }
+target = { window = "taskbar", id = "tray.awake" }
+until = { value = "Off" }
 timeout-ms = 20000
 
 [[step]]
 do = "click"
-target = { window = "taskbar", id = "tray.power" }
+target = { window = "taskbar", id = "tray.awake" }
+
+# This computer has no lid.
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "tray.awake.off" }
+until = { disabled = true }
+timeout-ms = 10000
+
+[[step]]
+do = "check"
+target = { window = "taskbar", id = "tray.awake.closed-lid" }
+until = { gone = true }
 
 [[step]]
 do = "click"
-target = { id = "tray.power.awake" }
+target = { window = "taskbar", id = "tray.awake.0" }
 
 [[step]]
 do = "wait"
 target = { window = "taskbar", id = "tray.awake" }
-until = { value = "until you turn it off" }
+until = { value = "On" }
 timeout-ms = 10000
 
 [[step]]
@@ -66,16 +79,22 @@ keys = "Return"
 [[step]]
 do = "wait"
 target = { window = "taskbar", id = "tray.awake" }
+until = { value = "On" }
 timeout-ms = 20000
 
 [[step]]
 do = "click"
 target = { window = "taskbar", id = "tray.awake" }
+button = "right"
+
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "tray.awake.off" }
 
 [[step]]
 do = "wait"
 target = { window = "taskbar", id = "tray.awake" }
-until = { gone = true }
+until = { value = "Off" }
 timeout-ms = 10000
 
 [[step]]
