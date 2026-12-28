@@ -309,9 +309,9 @@ systemd-boot starts a system, and many versions can share one. So three things w
 
 Nobody has to choose anything for the third one to matter. At every start, it sees to it that the link leads to apps that fit the system that has started. That is also how the apps of an update come after a restart.
 
-**After you have signed in,** Doma makes that system the one that starts by default. So the next start leads to the same version, until you choose **Return** or **Keep this version**. If the computer starts again before anybody has signed in, the visit is over, and the start leads to where you were.
+**After you have signed in,** Doma makes that system the one that starts by default. So the next start leads to the same version, until you choose **Return** or **Keep this version**. If the computer starts again before anybody has signed in, the choice doesn't count any more, and the start leads to where you were. That can also be an earlier version that you were looking at.
 
-**Until then, one thing is different from History.** The system is the one that the version had back then. If a Wi-Fi password, the language or the keyboard has changed since, the old one counts at the greeter, and also for the passphrase of the disk. After the sign-in, Doma builds that version with those of today and switches to it. On a connection that costs, it waits for another one.
+**Until then, one thing is different from History.** The system is the one that the version had back then. If a Wi-Fi password, the language or the keyboard has changed since, the old one counts at the greeter, and also for the passphrase of the disk. After the sign-in, Doma builds that version with those of today and switches to it. Without a network, or on one that costs, it waits for another one, also beyond the next restart. If you have changed something in the meantime, it leaves everything as it is.
 
 **Some versions have no line in the menu,** and only History leads to them:
 

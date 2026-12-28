@@ -194,6 +194,9 @@ pub fn is_on_the_disk(places: &Places, system: &Path) -> bool {
 
 pub type Systems = BTreeMap<String, Ready>;
 
+/// Before the number of a generation, for a system that nobody knows the profile of.
+const BY_NUMBER: &str = "generation-";
+
 fn systems_path(places: &Places) -> PathBuf {
     places.state.join("systems.json")
 }
@@ -543,6 +546,21 @@ fn between(running: &Running, wanted: &Running) -> Vec<Difference> {
         });
     }
     found
+}
+
+/// Whether the running system was built with other files than those behind these keys. A profile only has the names of its Wi-Fi
+/// passwords and certificates, so [`not_active`] can't tell that one of them has changed. One that nothing is noted about, as from
+/// the installer, passes for right.
+pub fn has_other_files(places: &Places, keys: &Keys) -> bool {
+    let Ok(running) = places.system.canonicalize() else {
+        return false;
+    };
+    let systems = systems(places);
+    let its = systems
+        .iter()
+        .filter(|(key, ready)| ready.system == running && !key.starts_with(BY_NUMBER));
+    let its: Vec<&String> = its.map(|(key, _)| key).collect();
+    !its.is_empty() && its.iter().all(|key| *key != keys.of_system(&running))
 }
 
 /// The [`Keys`] of the system that the present profile leads to.
@@ -1198,7 +1216,7 @@ pub fn waits_again(service: &Service, before: &Generation, leads_there: bool) ->
         let key = match known.next() {
             Some((key, _)) => key.clone(),
             None if leads_there => keys.of_system(&system).to_owned(),
-            None => format!("generation-{}", before.number),
+            None => format!("{BY_NUMBER}{}", before.number),
         };
         let ready = systems.entry(key.clone()).or_insert_with(|| Ready {
             snapshot: before.snapshot.clone().unwrap_or_default(),
@@ -1236,7 +1254,7 @@ pub fn still_to_come(service: &Service, loaded: &Loaded) -> Result<Vec<PathBuf>>
 }
 
 /// Whether another system starts next than the one that runs.
-fn one_waits(places: &Places) -> bool {
+pub fn one_waits(places: &Places) -> bool {
     systems(places).values().any(Ready::waits)
 }
 

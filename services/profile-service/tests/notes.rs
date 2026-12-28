@@ -126,6 +126,18 @@ impl Session {
         assert_eq!(end.state, JobState::Done, "{end:?}");
     }
 
+    /// The next end of a way to a version.
+    async fn end_of_a_visit(&mut self) -> Job {
+        loop {
+            if let Signal::Job(job) = self.listener.next().await
+                && job.kind == "visit"
+                && job.state != JobState::Running
+            {
+                break job;
+            }
+        }
+    }
+
     /// The computer is started, and this is chosen in the menu. Then somebody signs in.
     async fn starts(&mut self, system: Option<u64>, number: Option<u32>) {
         self.computer
@@ -153,6 +165,12 @@ impl Session {
     /// Waits until nothing is left to do about this start.
     async fn is_told(&self) {
         self.says("arrival.json", |arrival| arrival["told"] == true)
+            .await;
+    }
+
+    /// Waits until the version has everything that is of today, and the job for that is over.
+    async fn is_built(&self) {
+        self.says("arrival.json", |arrival| arrival["to-build"].is_null())
             .await;
     }
 
@@ -483,6 +501,7 @@ async fn what_doesnt_travel_in_time_comes_after_the_sign_in() {
         .computer
         .status_until(|status| status.pending.is_empty())
         .await;
+    session.is_built().await;
     assert_eq!(
         session.helper.calls()[calls..],
         ["go to 1 next-boot", "prepare", "switch now"]
@@ -496,14 +515,7 @@ async fn what_doesnt_travel_in_time_comes_after_the_sign_in() {
     // With a network, the same job does it.
     let calls = session.helper.calls().len();
     session.starts(Some(1), Some(2)).await;
-    let ends = loop {
-        if let Signal::Job(job) = session.listener.next().await
-            && job.kind == "visit"
-            && job.state != JobState::Running
-        {
-            break job;
-        }
-    };
+    let ends = session.end_of_a_visit().await;
     assert_eq!(ends.state, JobState::Done, "{ends:?}");
     assert_eq!(ends.result.unwrap()["needs-restart"], false);
     assert_eq!(
@@ -542,6 +554,224 @@ async fn a_version_that_couldnt_be_reached_is_said_once() {
     assert_eq!(session.computer.status().await.notice, None);
     session.starts(None, None).await;
     assert_eq!(session.computer.status().await.notice, None);
+}
+
+/// The power goes when the helper has done its part, and before it has said so.
+#[tokio::test]
+async fn whoever_has_signed_in_once_comes_back_to_the_version() {
+    let mut session = Session::new().await;
+    let answers = session.helper.holds_answers();
+    session.starts(Some(1), Some(3)).await;
+    session.helper.is_called("go to 1 next-boot").await;
+    session.computer.stop().await;
+    answers();
+    session.starts(None, None).await;
+    let status = session.computer.status().await;
+    assert_eq!(status.visiting.unwrap().message, "Krita\n\nFor the poster");
+    assert!(status.pending.is_empty(), "{:?}", status.pending);
+}
+
+/// Something wasn't committed when a version was chosen. As soon as another system starts by default, the menu still has the way
+/// back to it, however long the rest takes.
+#[tokio::test]
+async fn the_way_back_is_in_the_menu_all_the_time() {
+    let mut session = Session::new().await;
+    session.change(&[set("system.keyboard", json!("de"))]).await;
+    session.activate().await;
+    session.commit("Keyboard").await;
+    session.change(&[add("gimp")]).await;
+    let all: Vec<(u32, &str)> = [&[(0, ""), (5, "Keyboard")], &ALL[..]].concat();
+    session.helper.menu_is(0, &all).await;
+    let said = session.said();
+    let (answers, builds) = (session.helper.holds_answers(), session.helper.holds());
+    session.starts(Some(1), Some(3)).await;
+    session.helper.is_called("go to 1 next-boot").await;
+    let offers = session.helper.offers.lock().unwrap()[said..].to_vec();
+    let last = offers.last().expect("the menu knows nothing of it");
+    let names: Vec<(u32, &str)> = last.versions.iter().map(|one| (one.0, &*one.1)).collect();
+    assert_eq!((last.here, &*names), (3, &*all));
+    assert_eq!(PathBuf::from(&last.versions[0].2), session.system(3));
+    answers();
+    session.helper.is_called("prepare").await;
+    builds();
+    session
+        .computer
+        .status_until(|status| status.pending.is_empty())
+        .await;
+    session.helper.menu_is(3, &all).await;
+    // As the helper takes it: with 0 for `here`, line 0 would be whatever starts by default.
+    let offers = session.helper.offers.lock().unwrap()[said..].to_vec();
+    assert!(offers.iter().all(|offer| offer.here != 0), "{offers:?}");
+}
+
+/// The same with a version from before there were sets. It has no line, and it is where the computer starts.
+#[tokio::test]
+async fn the_way_back_is_in_the_menu_without_the_version_itself() {
+    let mut session = Session::empty(|_| {}).await;
+    *session.helper.makes_older.lock().unwrap() = true;
+    session.change(&[add("steam")]).await;
+    session.activate().await;
+    session.commit("Steam").await;
+    *session.helper.makes_older.lock().unwrap() = false;
+    session
+        .change(&[set("services.printing", json!(true))])
+        .await;
+    session.activate().await;
+    session.commit("Printing").await;
+    session.change(&[add("gimp")]).await;
+    *session.helper.needs_restart.lock().unwrap() = true;
+    session.visit(&session.id("Steam")).await;
+    let on_the_visit = in_time(async {
+        loop {
+            let last = session.helper.offers.lock().unwrap().last().cloned();
+            if let Some(last) = last.filter(|last| last.here != 0) {
+                break last;
+            }
+            session.helper.offered.notified().await;
+        }
+    });
+    let last = on_the_visit.await;
+    let names: Vec<&str> = last.versions.iter().map(|one| &*one.1).collect();
+    assert_eq!(names, ["", "Printing", "Start"], "{last:?}");
+    assert_eq!(last.versions[0].0, 0);
+    assert_eq!(PathBuf::from(&last.versions[0].2), session.system(2));
+    assert!(
+        last.versions.iter().all(|one| one.0 != last.here),
+        "{last:?}"
+    );
+}
+
+/// A new password under the same name. The version names nothing else than before.
+#[tokio::test]
+async fn a_version_gets_the_wifi_password_of_today() {
+    let mut session = Session::empty(|_| {}).await;
+    session.computer.set_up_secrets().await;
+    session
+        .computer
+        .set_secret("wifi-home", b"correct horse")
+        .await;
+    let home = json!([{"name": "Home", "password": "wifi-home"}]);
+    session.change(&[set("wifi", home)]).await;
+    session.activate().await;
+    session.commit("Wi-Fi").await;
+    session
+        .computer
+        .set_secret("wifi-home", b"battery staple")
+        .await;
+    session
+        .change(&[set("services.printing", json!(true))])
+        .await;
+    session.activate().await;
+    session.commit("Printing").await;
+    session
+        .helper
+        .menu_is(3, &[(3, "Printing"), (2, "Wi-Fi"), (1, "Start")])
+        .await;
+    let calls = session.helper.calls().len();
+    let answers = session.helper.holds_answers();
+    session.starts(Some(1), Some(2)).await;
+    answers();
+    session.helper.is_called("go to 1 next-boot").await;
+    let end = session.end_of_a_visit().await;
+    assert_eq!(end.state, JobState::Done, "{end:?}");
+    assert_eq!(
+        session.helper.calls()[calls..],
+        ["go to 1 next-boot", "prepare", "switch now"]
+    );
+    let sent = session.helper.passwords.lock().unwrap().clone();
+    let [.., today, last] = &sent[..] else {
+        panic!("{sent:?}")
+    };
+    assert_eq!(last["secrets"]["wifi-home"], today["secrets"]["wifi-home"]);
+    assert_ne!(
+        last["secrets"]["wifi-home"],
+        sent[0]["secrets"]["wifi-home"]
+    );
+    session.is_built().await;
+    // That was all.
+    session.starts(None, None).await;
+    let status = session.computer.status().await;
+    assert_eq!(status.visiting.unwrap().message, "Wi-Fi");
+    assert_eq!(session.helper.calls().len(), calls + 3);
+}
+
+/// The system of a version doesn't have to know the Wi-Fi of today.
+#[tokio::test]
+async fn what_doesnt_travel_in_time_waits_for_a_network() {
+    let mut session = Session::new().await;
+    session.change(&[set("system.keyboard", json!("de"))]).await;
+    session.activate().await;
+    session.commit("Keyboard").await;
+    let no_network = "The version couldn't be built.\n\nerror: unable to download \
+                      'https://cache.nixos.org/x.narinfo': Could not resolve host: cache.nixos.org";
+    let is_built = |status: &Status| status.pending.is_empty() && status.visiting.is_some();
+    let calls = session.helper.calls().len();
+    let fails = |why: Option<&str>| *session.helper.fails.lock().unwrap() = why.map(str::to_owned);
+    fails(Some(no_network));
+    let answers = session.helper.holds_answers();
+    let helper = session.helper.clone();
+    session.starts(Some(1), Some(3)).await;
+    answers();
+    assert_eq!(session.end_of_a_visit().await.state, JobState::Failed);
+    *helper.fails.lock().unwrap() = None;
+    session.network.connected().await;
+    session.computer.status_until(is_built).await;
+    session.is_built().await;
+    assert_eq!(
+        helper.calls()[calls..],
+        ["go to 1 next-boot", "prepare", "prepare", "switch now"]
+    );
+    session.end_visit().await;
+
+    // It doesn't come before the next start.
+    *helper.fails.lock().unwrap() = Some(no_network.into());
+    let answers = helper.holds_answers();
+    session.starts(Some(1), Some(2)).await;
+    answers();
+    assert_eq!(session.end_of_a_visit().await.state, JobState::Failed);
+    *helper.fails.lock().unwrap() = None;
+    let calls = helper.calls().len();
+    // What the owner has begun to change by hand isn't put aside for that.
+    let text = session.computer.doma_toml();
+    let edited = text.replace("\"firefox\"", "\"firefox\", \"gimp\"");
+    let write = |session: &Session, text: &str| {
+        session.computer.write(".config/doma/doma.toml", text);
+    };
+    write(&session, &edited);
+    session.starts(None, None).await;
+    assert_eq!(session.computer.settled().await, ["firefox", "gimp"]);
+    assert_eq!(helper.calls().len(), calls);
+    assert_eq!(session.computer.doma_toml(), edited);
+    write(&session, &text);
+    session.starts(None, None).await;
+    let status = session.computer.status_until(is_built).await;
+    assert_eq!(status.visiting.unwrap().message, "Steam");
+    assert_eq!(helper.calls()[calls..], ["prepare", "switch now"]);
+    assert_eq!(session.computer.setup().await.system.keyboard, "de");
+    session.is_built().await;
+    session.starts(None, None).await;
+    session.computer.status_until(is_built).await;
+    assert_eq!(helper.calls().len(), calls + 2);
+}
+
+/// On a full disk, nothing can be done before the sign-in, and nobody could even write that down.
+#[tokio::test]
+async fn a_full_disk_is_said_as_well() {
+    let mut session = Session::new().await;
+    let (computer, helper) = (&mut session.computer, &session.helper);
+    computer.is_started(helper, Some(1), Some(3), "0").await;
+    computer.start().await;
+    let has_notice = |status: &Status| status.notice.is_some();
+    let status = computer.status_until(has_notice).await;
+    assert!(status.visiting.is_none());
+    assert_eq!(
+        status.notice.unwrap(),
+        "Doma couldn't go to \"Krita\", which was chosen before the start. Nothing could be written to the disk."
+    );
+    session.is_told().await;
+    // The next service in the same start has nothing to say any more.
+    let boot = fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap();
+    assert_eq!(session.state("arrival.json")["boot"], boot.trim());
 }
 
 /// The menu mustn't offer a version whose apps are gone.

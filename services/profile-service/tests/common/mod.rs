@@ -341,6 +341,18 @@ impl Computer {
         system: Option<u64>,
         number: Option<u32>,
     ) {
+        self.is_started(helper, system, number, "unlimited").await;
+        self.start().await;
+    }
+
+    /// The same, and nobody has signed in yet. `most` is how large the files can get that are written now, as for `ulimit`.
+    pub async fn is_started(
+        &mut self,
+        helper: &Activation,
+        system: Option<u64>,
+        number: Option<u32>,
+        most: &str,
+    ) {
         self.stop().await;
         helper.starts(system);
         let boot = fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap();
@@ -358,8 +370,8 @@ impl Computer {
             let bytes = [&[6, 0, 0, 0], number.to_string().as_bytes()].concat();
             fs::write(firmware.join(name), bytes).unwrap();
         }
-        assert!(self.command().arg("arrive").status().unwrap().success());
-        self.start().await;
+        let mut arrives = self.command(most);
+        assert!(arrives.arg("arrive").status().unwrap().success());
     }
 
     /// Starts the real program and waits until it has its name.
@@ -371,7 +383,7 @@ impl Computer {
             .receive_name_owner_changed_with_args(&[(0, name)])
             .await
             .unwrap();
-        self.service = Some(self.command().spawn().unwrap());
+        self.service = Some(self.command("unlimited").spawn().unwrap());
         // The end of the one before may only be told now.
         while in_time(owners.next())
             .await
@@ -383,7 +395,7 @@ impl Computer {
         {}
     }
 
-    fn command(&self) -> Command {
+    fn command(&self, most: &str) -> Command {
         // With the signal ignored, a write beyond the limit of [`Computer::disk_is_full`] fails like one to a full disk.
         let mut command = Command::new("sh");
         // Stand-ins of a test come first.
@@ -391,7 +403,10 @@ impl Computer {
         path.push(":");
         path.push(std::env::var_os("PATH").unwrap());
         command
-            .args(["-c", "trap '' XFSZ; exec \"$0\" \"$@\""])
+            .arg("-c")
+            .arg(format!(
+                "trap '' XFSZ; ulimit -f {most}; exec \"$0\" \"$@\""
+            ))
             .arg(env!("CARGO_BIN_EXE_doma-profile-service"))
             .env_clear()
             .env("PATH", path)
@@ -449,6 +464,25 @@ impl Computer {
         };
         let pid = Pid::from_raw(self.pid().try_into().unwrap());
         prlimit(pid, Resource::Fsize, limit).unwrap();
+    }
+
+    /// Stores a password, as Control Panel does.
+    pub async fn set_secret(&self, name: &str, value: &[u8]) {
+        use std::io::Write;
+        let (reader, mut writer) = std::io::pipe().unwrap();
+        writer.write_all(value).unwrap();
+        drop(writer);
+        let value = zbus::Fd::from(std::os::fd::OwnedFd::from(reader));
+        let service = doma_bus::PROFILE;
+        let body = (name, value);
+        let done = self.connection.call_method(
+            Some(service.bus),
+            service.path,
+            Some(service.interface),
+            "SetSecret",
+            &body,
+        );
+        in_time(done).await.unwrap();
     }
 
     /// Gives the profile a recovery key, which lets this computer in as well.
@@ -813,6 +847,8 @@ pub struct Activation {
     pub calls: Arc<Mutex<Vec<String>>>,
     /// If set, `Prepare` waits for this after it has told how far it is.
     pub wait: Arc<Mutex<Option<Arc<Notify>>>>,
+    /// If set, the answer to `GoTo` waits for this. Everything has happened by then.
+    pub answers: Arc<Mutex<Option<Arc<Notify>>>>,
     pub fails: Arc<Mutex<Option<String>>>,
     pub switch_fails: Arc<Mutex<Option<String>>>,
     /// The days of each call to clear away old versions.
@@ -919,7 +955,24 @@ impl Activation {
 
     /// `Prepare` waits until the returned function is called.
     pub fn holds(&self) -> impl FnOnce() + use<> {
-        let (wait, slot) = (Arc::new(Notify::new()), Arc::clone(&self.wait));
+        Activation::hold(&self.wait)
+    }
+
+    /// The same for the answer to `GoTo`.
+    pub fn holds_answers(&self) -> impl FnOnce() + use<> {
+        Activation::hold(&self.answers)
+    }
+
+    /// Waits until this was called.
+    pub async fn is_called(&self, call: &'static str) {
+        let calls = Arc::clone(&self.calls);
+        let is_it = move || calls.lock().unwrap().iter().any(|one| one == call);
+        let waits = tokio::task::spawn_blocking(move || kill_when(is_it, 0));
+        waits.await.unwrap();
+    }
+
+    fn hold(slot: &Arc<Mutex<Option<Arc<Notify>>>>) -> impl FnOnce() + use<> {
+        let (wait, slot) = (Arc::new(Notify::new()), Arc::clone(slot));
         *slot.lock().unwrap() = Some(Arc::clone(&wait));
         move || {
             *slot.lock().unwrap() = None;
@@ -1133,11 +1186,15 @@ impl Activation {
     }
 
     async fn go_to(&self, generation: u64, when: String) {
-        let call = format!("go to {generation} {when}");
-        self.calls.lock().unwrap().push(call);
         self.starts_next(generation);
         if when == "now" {
             self.run(generation);
+        }
+        let call = format!("go to {generation} {when}");
+        self.calls.lock().unwrap().push(call);
+        let wait = self.answers.lock().unwrap().clone();
+        if let Some(wait) = wait {
+            wait.notified().await;
         }
     }
 

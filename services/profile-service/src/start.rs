@@ -8,7 +8,8 @@
 //! - **It is never in the way of the start.** It builds nothing, asks no network, and ends after some seconds in any case. What
 //!   it can't do stays as it is, and the owner hears about that after signing in.
 //! - **Nobody has signed in yet,** so nothing says that the owner wants to stay with that version. If the computer starts once
-//!   more before anybody has, the visit ends. Otherwise [`follow`] sees to it that the next start leads here as well.
+//!   more before anybody has, the profile goes back to where it was before. Otherwise [`follow`] sees to it that the next start
+//!   leads here as well.
 //!
 //! `arrival.json` in the state folder:
 //!
@@ -18,27 +19,31 @@
 //! why        `chosen`, or `another-system`: the one that a visit leads to didn't start
 //! problem    why the chosen version couldn't be reached, for the owner
 //! told       nothing is left to do or to say about it
+//! from       where the profile was before that: the visited version and its `visit.json`, or neither
+//! signed-in  somebody has signed in since, so there is no way back to that any more
+//! to-build   a version that was chosen, and that may still need a system with the Wi-Fi and the keyboard of today
 //! ```
 
 use crate::builds::{self, Running, Switched, not_active};
 use crate::error::{Failure, Result};
 use crate::jobs::{Handle, Order};
-use crate::notes::{Note, Notes};
+use crate::notes::{self, Note, Notes};
 use crate::places::{Places, boot, write_whole};
 use crate::service::{Loaded, News, Now, Service};
 use crate::sets::{self, Set};
-use crate::visits::{self, HALFWAY, Origin, first_line};
-use doma_activation_helper::journal;
+use crate::visits::{self, Fits, HALFWAY, Origin, first_line};
+use doma_activation_helper::{error::Error as HelperError, journal};
 use doma_bus::ActivationProxy;
 use doma_bus::types::Generation;
 use doma_history::Repository;
+use doma_updates::updates::{Error as Trouble, trial};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::time::Duration;
-use tokio::sync::Notify;
+use tokio::sync::{Notify, oneshot};
 
 /// How long the way to a version may take. Then the computer goes on without it. systemd waits for twice as long.
 pub const PATIENCE: Duration = Duration::from_secs(10);
@@ -55,9 +60,21 @@ struct Arrival {
     why: Option<String>,
     problem: Option<String>,
     told: bool,
+    from: Place,
+    signed_in: bool,
+    to_build: Option<String>,
     /// What a newer Doma has written.
     #[serde(flatten)]
     more: Map<String, Value>,
+}
+
+/// Where the profile was before it was brought to another version.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+struct Place {
+    /// `None` without a visit.
+    visiting: Option<String>,
+    origin: Option<Origin>,
 }
 
 impl Arrival {
@@ -126,7 +143,7 @@ pub fn arrive(places: &Places, boot: &str, patience: Duration) {
 
 /// Lets it go. Returns whether it got to where it wanted to be.
 fn in_time(places: &Places, mut trip: Trip, patience: Duration) -> bool {
-    let complaint = trip.complaint();
+    let complaint = complaint(trip.note.as_ref(), trip.chosen);
     let (send, receive) = mpsc::channel();
     // If Git hangs, or the disk, this ends together with the program. Whatever was interrupted then is finished by the next one
     // who uses the repository.
@@ -170,30 +187,32 @@ struct Trip {
     arrival: Arrival,
 }
 
+/// What to say if it doesn't get there. `None` if nobody has chosen anything. `note` is the one with the number `chosen`.
+fn complaint(note: Option<&Note>, chosen: Option<u32>) -> Option<String> {
+    match (note, chosen) {
+        (Some(note), _) => Some(format!(
+            "Doma couldn't go to \"{}\", which was chosen before the start.",
+            note.title()
+        )),
+        (None, Some(0)) => Some("Doma couldn't return from the earlier version.".into()),
+        _ => None,
+    }
+}
+
 enum Way {
     Nowhere,
+    /// The visit goes on where it is, although `visit.json` says otherwise.
+    Stay,
     To(Note),
     /// Where the visit began.
     Back,
 }
 
 impl Trip {
-    /// What to say if it doesn't get there. `None` if nobody has chosen anything.
-    fn complaint(&self) -> Option<String> {
-        match (&self.note, self.chosen) {
-            (Some(note), _) => Some(format!(
-                "Doma couldn't go to \"{}\", which was chosen before the start.",
-                note.title()
-            )),
-            (None, Some(0)) => Some("Doma couldn't return from the earlier version.".into()),
-            _ => None,
-        }
-    }
-
     fn go(&mut self) -> Result<()> {
         let places = self.places.clone();
         if !places.profile.join(".git").exists() {
-            return self.is_at(None, None);
+            return self.is_at(None, None, Place::default());
         }
         // It has no bus and starts nothing. It only knows how to read a profile and who may change it.
         let (service, _) = Service::new(places.clone());
@@ -211,63 +230,71 @@ impl Trip {
             // A visit was interrupted before it began.
             Origin::forget(&places);
         }
-        let last = self.arrival.went_to.clone().filter(|_| !self.arrival.told);
-        if last.is_some() && visiting == last {
-            // Nobody has signed in since.
-            repository.end_visit()?;
-            Origin::forget(&places);
-            visiting = None;
+        let nobody_came = !self.arrival.told && !self.arrival.signed_in;
+        let last = self.arrival.went_to.as_deref().filter(|_| nobody_came);
+        if last.is_some() && last == repository.overview()?.current() {
+            visiting = self.go_back(&repository, visiting)?;
         }
 
         let origin = visiting.as_ref().and(Origin::read(&places));
-        let (way, why) = self.way(&repository, origin.as_ref())?;
+        let (way, why) = self.way(&repository, visiting.as_deref(), origin.as_ref())?;
+        let from = Place {
+            visiting: visiting.clone(),
+            origin: origin.clone(),
+        };
         let by_default = builds::by_default(&places);
         let starts_here = by_default
             .as_ref()
             .is_none_or(|(_, system)| *system == self.booted);
         match way {
-            Way::Nowhere => self.is_at(None, None),
+            Way::Nowhere => self.is_at(None, None, Place::default()),
+            Way::Stay => {
+                if let Some(origin) = origin {
+                    let to = Some(self.booted.clone());
+                    Origin { to, ..origin }.write(&places)?;
+                }
+                self.is_at(None, None, Place::default())
+            }
             Way::To(note) if visiting.as_ref() == Some(&note.commit) => {
                 // Only the next start may have to lead here.
                 let there = (!starts_here).then_some(note.commit);
-                self.is_at(there, Some(why))
+                self.is_at(there, Some(why), from)
             }
             Way::To(note) => {
-                self.is_at(Some(note.commit.clone()), Some(why))?;
+                self.is_at(Some(note.commit.clone()), Some(why), from)?;
                 let to = Some(self.booted.clone());
-                let new = match &origin {
-                    Some(origin) => Some(Origin {
-                        to,
-                        ..origin.clone()
-                    }),
-                    None if visiting.is_none() => Some(Origin {
-                        to,
-                        ..self.origin(by_default)?
-                    }),
+                let new = match origin {
+                    Some(origin) => Some(Origin { to, ..origin }),
+                    None if visiting.is_none() => {
+                        let new = Origin {
+                            to,
+                            ..self.origin(by_default)?
+                        };
+                        // Without it, there would be no way back.
+                        new.write(&places)?;
+                        Some(new)
+                    }
                     // Somebody has lost it. Return goes back with the profile alone.
                     None => None,
                 };
-                if let Some(new) = new {
-                    new.write(&places)?;
-                }
-                let arrived = repository.visit(&note.commit);
-                match (&arrived, origin) {
-                    (Err(_), Some(origin)) => origin.write(&places)?,
-                    (Err(_), None) if visiting.is_none() => Origin::forget(&places),
-                    (Err(_), None) => {}
-                    // It can have led to where the visit began, or to where the profile was already.
-                    (Ok(_), _) => {
-                        if let Ok(None) = repository.visiting() {
-                            Origin::forget(&places);
-                        }
+                if let Err(failure) = repository.visit(&note.commit) {
+                    if visiting.is_none() {
+                        Origin::forget(&places);
                     }
+                    return Err(failure.into());
                 }
-                arrived?;
+                match (repository.visiting(), new) {
+                    // It can have led to where the visit began, or to where the profile was already.
+                    (Ok(None), _) => Origin::forget(&places),
+                    // From one visit to another, that comes last: until the profile has moved, the visit leads to where it did.
+                    (_, Some(new)) if visiting.is_some() => new.write(&places)?,
+                    _ => {}
+                }
                 Ok(())
             }
             Way::Back => {
                 let home = repository.overview()?.head;
-                self.is_at(home, Some(why))?;
+                self.is_at(home, Some(why), from)?;
                 repository.end_visit()?;
                 Origin::forget(&places);
                 Ok(())
@@ -275,8 +302,38 @@ impl Trip {
         }
     }
 
+    /// Nobody has signed in since the last arrival. So the profile goes back to where it was before, and that can be a visit as
+    /// well. Returns the version that is visited then.
+    fn go_back(&self, repository: &Repository, visiting: Option<String>) -> Result<Option<String>> {
+        let Place {
+            visiting: before,
+            origin,
+        } = &self.arrival.from;
+        if *before == visiting {
+            return Ok(visiting);
+        }
+        match before {
+            None => {
+                repository.end_visit()?;
+                Origin::forget(&self.places);
+            }
+            Some(version) => {
+                if let Some(origin) = origin {
+                    origin.write(&self.places)?;
+                }
+                repository.visit(version)?;
+            }
+        }
+        Ok(before.clone())
+    }
+
     /// Where to go, and why.
-    fn way(&self, repository: &Repository, origin: Option<&Origin>) -> Result<(Way, &'static str)> {
+    fn way(
+        &self,
+        repository: &Repository,
+        visiting: Option<&str>,
+        origin: Option<&Origin>,
+    ) -> Result<(Way, &'static str)> {
         let is_home = origin.is_some_and(|origin| origin.system.as_ref() == Some(&self.booted));
         if let Some(note) = &self.note {
             return Ok((Way::To(note.clone()), CHOSEN));
@@ -289,10 +346,15 @@ impl Trip {
             // Also after an update that didn't start: nobody has chosen anything, and the profile stays the newer one.
             return Ok((Way::Nowhere, ANOTHER_SYSTEM));
         }
+        let notes = Notes::read(&self.places);
+        let its = visiting.and_then(|version| notes.of(version));
+        if its.is_some_and(|note| note.system == self.booted) {
+            // Somebody was on the way to another version, and has never left this one.
+            return Ok((Way::Stay, ANOTHER_SYSTEM));
+        }
         if is_home {
             return Ok((Way::Back, ANOTHER_SYSTEM));
         }
-        let notes = Notes::read(&self.places);
         let all = repository.overview()?.versions;
         let mut known = all.iter().filter_map(|version| notes.of(&version.id));
         let newest = known.find(|note| note.system == self.booted);
@@ -328,9 +390,12 @@ impl Trip {
         })
     }
 
-    /// Writes down where the profile is from now on. That comes first, so a step that was interrupted isn't forgotten.
-    fn is_at(&mut self, version: Option<String>, why: Option<&str>) -> Result<()> {
+    /// Writes down where the profile is from now on, and where it was. That comes first, so a step that was interrupted isn't
+    /// forgotten.
+    fn is_at(&mut self, version: Option<String>, why: Option<&str>, from: Place) -> Result<()> {
         self.arrival.told = version.is_none();
+        self.arrival.signed_in = false;
+        self.arrival.from = from;
         self.arrival.went_to = version;
         self.arrival.why = why.map(str::to_owned);
         self.arrival.write(&self.places)
@@ -428,84 +493,181 @@ struct There {
 }
 
 async fn stay(service: &Arc<Service>) -> Result<()> {
-    let Some(there) = service.apart(|service| look(service)).await? else {
+    let Some((there, starts_elsewhere)) = service.apart(|service| look(service)).await? else {
         return Ok(());
     };
-    let job = |service: &Arc<Service>, goes_on: bool| {
-        let (worker, there) = (Arc::clone(service), there.clone());
-        let order = Order::new("visit", format!("Going to \"{}\"", there.name));
-        service.jobs.start(order, |job| async move {
-            let done = match goes_on {
-                true => visits::go(&worker, &job, &there.id).await,
-                false => start_here_again(&worker, &job, &there).await,
-            };
-            worker.tell(News::Status);
-            done.map(|switched| switched.result())
-        })
-    };
-    job(service, false);
-    service.jobs.over(&["visit"]).await;
-    // Where every byte costs money, the rest waits for another network.
-    let mut has_waited = false;
-    while leads_elsewhere(service, &there).await? {
-        if !service.is_metered().await {
-            if has_waited && !service.jobs.is_running("visit") {
-                job(service, true);
+    if starts_elsewhere {
+        let done = as_a_job(service, &there, |service, job, there| async move {
+            start_here_again(&service, &job, &there).await
+        });
+        match done.await {
+            // The rest of it needs one.
+            Err(failure) if is_for_want_of_a_network(&failure) => {
+                service.start.network.notified().await;
             }
-            break;
+            Ok(Done::Built(_)) => return service.apart(|service| is_built(&service.places)).await,
+            done => drop(done?),
         }
-        has_waited = true;
+    }
+    loop {
+        // The owner may be on the way to somewhere else.
+        service.jobs.over(&["visit"]).await;
+        if !is_to_build(service, &there).await? {
+            return Ok(());
+        }
+        // Where every byte costs money, it waits for another network, as without any.
+        if !service.is_metered().await {
+            if service.jobs.is_running("visit") {
+                continue;
+            }
+            let done = as_a_job(service, &there, |service, job, there| async move {
+                let switched = visits::go(&service, &job, &there.id, Fits::WithItsFiles).await?;
+                Ok(Done::Built(switched))
+            });
+            match done.await {
+                Err(failure) if is_for_want_of_a_network(&failure) => {}
+                // Nothing repeats by itself, except once after each sign-in.
+                Err(failure) => return Err(failure),
+                Ok(_) => return service.apart(|service| is_built(&service.places)).await,
+            }
+        }
         service.start.network.notified().await;
     }
-    Ok(())
 }
 
-/// Finds out whether the next start has to be told about this version. In any other case, nothing is left to do.
-fn look(service: &Service) -> Result<Option<There>> {
+/// What has come of the way to a version.
+#[derive(Clone)]
+enum Done {
+    /// It starts by default now. Its system can be one from before the Wi-Fi of today.
+    Starts(Switched),
+    /// Its system has everything that is of today.
+    Built(Switched),
+}
+
+/// Does something about the way to this version that windows show, and waits for its end.
+async fn as_a_job<Work>(
+    service: &Arc<Service>,
+    there: &There,
+    work: impl FnOnce(Arc<Service>, Handle, There) -> Work + Send + 'static,
+) -> Result<Done>
+where
+    Work: Future<Output = Result<Done>> + Send + 'static,
+{
+    let (worker, there) = (Arc::clone(service), there.clone());
+    let (tell, told) = oneshot::channel();
+    let order = Order::new("visit", format!("Going to \"{}\"", there.name));
+    service.jobs.start(order, |job| async move {
+        let done = work(Arc::clone(&worker), job, there).await;
+        worker.tell(News::Status);
+        let _ = tell.send(done.clone());
+        done.map(|(Done::Starts(switched) | Done::Built(switched))| switched.result())
+    });
+    let broke = |_| {
+        Err(Failure::failed(
+            "Something in Doma's profile service broke.",
+        ))
+    };
+    told.await.unwrap_or_else(broke)
+}
+
+/// Whether something failed only because there is no network. The helper has no code for that, and says what Nix has said.
+fn is_for_want_of_a_network(failure: &Failure) -> bool {
+    let of_nix = || trial::of_nix(HelperError::build(failure.text.clone()));
+    failure.code == "not-reachable"
+        || failure.code == "build-failed" && matches!(of_nix(), Trouble::Offline(_))
+}
+
+/// Finds out what is left to do about the way here: the version, and whether another system starts by default. `None` if that is
+/// nothing.
+fn look(service: &Service) -> Result<Option<(There, bool)>> {
     let places = &service.places;
-    let arrival = Arrival::read(places);
-    if arrival.told || arrival.boot.is_empty() {
+    let mut arrival = Arrival::read(places);
+    let is_now = arrival.boot == boot();
+    if !is_now && let Some(problem) = what_was_missed(service)? {
+        say(service, problem);
+        // It is said once, if that can be written down by now.
+        (arrival.boot, arrival.told) = (boot(), true);
+        arrival.write(places)?;
         return Ok(None);
     }
-    let there = where_it_led(service, &arrival)?;
-    let is_now = arrival.boot == boot();
+    if arrival.boot.is_empty() {
+        return Ok(None);
+    }
+    if arrival.told {
+        // Without a network, there was no way to build it when somebody signed in for the first time.
+        let there = where_it_is(service, arrival.to_build.as_ref())?;
+        return Ok(there.map(|there| (there, false)));
+    }
+    let there = where_it_is(service, arrival.went_to.as_ref())?;
     if let Some(problem) = arrival
         .problem
         .as_ref()
         .filter(|_| is_now && there.is_none())
     {
-        let shown = service.start.problem.lock();
-        *shown.unwrap_or_else(PoisonError::into_inner) = Some(problem.clone());
-        service.tell(News::Status);
+        say(service, problem.clone());
     }
     let here = builds::on_the_disk(places);
     let booted = here.booted.canonicalize().ok();
     let starts_elsewhere =
         builds::by_default(places).is_some_and(|(_, system)| Some(&system) != booted.as_ref());
     let still_runs = booted.is_some() && here.running.canonicalize().ok() == booted;
-    if is_now && starts_elsewhere && still_runs && there.is_some() {
-        return Ok(there);
-    }
-    is_told(places)?;
-    Ok(None)
+    let there = there.filter(|_| is_now && still_runs);
+    // From now on, a start before all of this is done doesn't lead back to where the profile was before.
+    arrival.signed_in = true;
+    arrival.told = there.is_none() || !starts_elsewhere;
+    arrival.to_build = there.as_ref().map(|there| there.id.clone());
+    arrival.write(places)?;
+    Ok(there.map(|there| (there, starts_elsewhere)))
 }
 
-/// The version, if the profile is still there.
-fn where_it_led(service: &Service, arrival: &Arrival) -> Result<Option<There>> {
-    let Some(went_to) = &arrival.went_to else {
+fn say(service: &Service, problem: String) {
+    let shown = service.start.problem.lock();
+    *shown.unwrap_or_else(PoisonError::into_inner) = Some(problem);
+    service.tell(News::Status);
+}
+
+/// What to say if somebody has chosen something before this start, and [`arrive`] couldn't even write down that it began. That is
+/// so on a full disk.
+fn what_was_missed(service: &Service) -> Result<Option<String>> {
+    let places = &service.places;
+    let Some(chosen) = journal::chosen(&places.firmware) else {
+        return Ok(None);
+    };
+    let booted = builds::on_the_disk(places).booted.canonicalize().ok();
+    if booted.is_none() || !places.profile.join(".git").exists() {
+        return Ok(None);
+    }
+    let note = Notes::read(places).number(chosen).cloned();
+    let note = note.filter(|note| Some(&note.system) == booted.as_ref());
+    let all = service.repository()?.overview()?;
+    let is_there = match &note {
+        // What isn't committed would have been put aside.
+        Some(note) => {
+            all.current() == Some(&*note.commit) && (all.visiting.is_some() || all.is_clean)
+        }
+        None => all.visiting.is_none(),
+    };
+    let missed = complaint(note.as_ref(), Some(chosen)).filter(|_| !is_there);
+    Ok(missed.map(|missed| format!("{missed} Nothing could be written to the disk.")))
+}
+
+/// This version, if the profile is there.
+fn where_it_is(service: &Service, version: Option<&String>) -> Result<Option<There>> {
+    let Some(id) = version else {
         return Ok(None);
     };
     if !service.places.profile.join(".git").exists() {
         return Ok(None);
     }
     let all = service.repository()?.overview()?;
-    let version = all.find(went_to).filter(|_| all.current() == Some(went_to));
+    let version = all.find(id).filter(|_| all.current() == Some(id));
     Ok(version.map(|version| There {
         id: version.id.clone(),
         name: first_line(&version.message).to_owned(),
     }))
 }
 
+/// The next start leads here.
 fn is_told(places: &Places) -> Result<()> {
     let arrival = Arrival {
         told: true,
@@ -514,11 +676,20 @@ fn is_told(places: &Places) -> Result<()> {
     arrival.write(places)
 }
 
+/// The version has the system that it leads to today, or the profile isn't there any more.
+fn is_built(places: &Places) -> Result<()> {
+    let arrival = Arrival {
+        to_build: None,
+        ..Arrival::read(places)
+    };
+    arrival.write(places)
+}
+
 /// Lets the running system be the one that starts by default. If the version leads to another one, because something has
 /// changed since that doesn't travel in time, such as Wi-Fi or the keyboard, it goes there as from History.
-async fn start_here_again(service: &Arc<Service>, job: &Handle, there: &There) -> Result<Switched> {
+async fn start_here_again(service: &Arc<Service>, job: &Handle, there: &There) -> Result<Done> {
     let Some(bus) = service.helper(doma_bus::ACTIVATION).await? else {
-        return Ok(Switched::nothing());
+        return Ok(Done::Starts(Switched::nothing()));
     };
     let helper = ActivationProxy::new(&bus).await?;
     let list: Vec<Generation> = serde_json::from_str(&helper.generations().await?)?;
@@ -527,16 +698,41 @@ async fn start_here_again(service: &Arc<Service>, job: &Handle, there: &There) -
         Failure::not_found("The running version of the system isn't on the disk any more.")
     })?;
     job.keeps_going(HALFWAY)?;
+    // For the menu, what isn't committed is whatever starts by default, until it hears that this is a visit.
+    if let Err(failure) = notes::tell(service).await {
+        tracing::info!("The menu before the start isn't up to date: {failure}");
+    }
     helper.go_to(running.number, "next-boot").await?;
     service.apart(|service| is_told(&service.places)).await?;
     if leads_elsewhere(service, there).await? && !service.is_metered().await {
         job.can_be_cancelled();
-        return visits::go(service, job, &there.id).await;
+        let switched = visits::go(service, job, &there.id, Fits::WithItsFiles).await?;
+        return Ok(Done::Built(switched));
     }
-    Ok(Switched {
+    Ok(Done::Starts(Switched {
         generation: Some(running.number),
         needs_restart: false,
-    })
+    }))
+}
+
+/// Whether the version still has to be built with what is of today, and nothing stands against that now.
+async fn is_to_build(service: &Arc<Service>, there: &There) -> Result<bool> {
+    let id = there.id.clone();
+    let is_left =
+        service.apart(move |service| Ok(Arrival::read(&service.places).to_build == Some(id)));
+    if !is_left.await? {
+        return Ok(false);
+    }
+    if !leads_elsewhere(service, there).await? {
+        service.apart(|service| is_built(&service.places)).await?;
+        return Ok(false);
+    }
+    // Nobody puts something aside without a click that the owner has begun to change. And a system that waits for a restart may
+    // be the right one. After the next sign-in, somebody looks again.
+    let is_free = service.apart(|service| {
+        Ok(!builds::one_waits(&service.places) && service.repository()?.overview()?.is_clean)
+    });
+    is_free.await
 }
 
 /// Whether the profile is still at this version, and needs another system than the running one.
@@ -547,7 +743,12 @@ async fn leads_elsewhere(service: &Arc<Service>, there: &There) -> Result<bool> 
             return Ok(false);
         };
         let visiting = service.visiting()?.map(|version| version.id);
-        Ok(visiting.as_ref() == Some(&id) && !not_active(&service.places, &loaded)?.is_empty())
+        if visiting.as_ref() != Some(&id) {
+            return Ok(false);
+        }
+        let places = &service.places;
+        let keys = builds::present_keys(service, &loaded)?;
+        Ok(!not_active(places, &loaded)?.is_empty() || builds::has_other_files(places, &keys))
     });
     find.await
 }

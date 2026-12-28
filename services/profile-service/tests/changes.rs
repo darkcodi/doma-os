@@ -873,27 +873,13 @@ async fn the_prompt_shows_what_a_built_version_changes_and_not_what_the_profile_
 
 #[tokio::test]
 async fn stored_passwords_go_along_with_a_build() {
-    use std::io::Write;
     let computer = committed(PROFILE).await;
     let helper = Activation::default();
     let _bus = helper.on(&computer).await;
     let mut listener = computer.listen().await;
     computer.status().await;
     computer.set_up_secrets().await;
-    let (reader, mut writer) = std::io::pipe().unwrap();
-    writer.write_all(b"correct horse").unwrap();
-    drop(writer);
-    let value = zbus::Fd::from(std::os::fd::OwnedFd::from(reader));
-    let name = doma_bus::PROFILE;
-    in_time(computer.connection.call_method(
-        Some(name.bus),
-        name.path,
-        Some(name.interface),
-        "SetSecret",
-        &("wifi-home", value),
-    ))
-    .await
-    .unwrap();
+    computer.set_secret("wifi-home", b"correct horse").await;
     let wifi = Change::Set {
         key: "wifi".into(),
         value: json!([{"name": "Home", "password": "wifi-home"}]),

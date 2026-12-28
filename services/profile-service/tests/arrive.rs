@@ -266,6 +266,30 @@ impl Off {
             .arg("arrive");
         program
     }
+
+    /// The real program, killed after so many calls of Git. It ends by itself if it needs less.
+    fn killed_after(&self, calls: u32) -> std::process::Output {
+        let bin = self.folder.path().join("bin");
+        fs::create_dir(&bin).unwrap();
+        let git = Command::new("sh")
+            .args(["-c", "command -v git"])
+            .output()
+            .unwrap();
+        let git = String::from_utf8(git.stdout).unwrap();
+        let (git, count) = (git.trim(), bin.join("count"));
+        fs::write(&count, "0").unwrap();
+        let count = count.display();
+        let script = format!(
+            "#!/bin/sh\nn=$(($(cat {count}) + 1))\necho $n > {count}\n\
+             if [ $n = {calls} ]; then {git} \"$@\" >/dev/null 2>&1; kill -9 $PPID; exit 1; fi\nexec {git} \"$@\"\n"
+        );
+        fs::write(bin.join("git"), script).unwrap();
+        fs::set_permissions(bin.join("git"), fs::Permissions::from_mode(0o755)).unwrap();
+        let mut path = bin.into_os_string();
+        path.push(":");
+        path.push(std::env::var_os("PATH").unwrap());
+        self.program().env("PATH", path).output().unwrap()
+    }
 }
 
 /// Where the profile is before the start.
@@ -469,6 +493,18 @@ fn every_start_leads_to_where_it_should() {
                 false,
             ),
             ("krita", true, false, KRITA, another("krita")),
+        ),
+        // The way to a version with another system was interrupted before the profile had moved.
+        (
+            Case(
+                "it never left",
+                None,
+                "old",
+                "new",
+                Visit("first", "new", "new"),
+                false,
+            ),
+            ("first", true, false, FIRST, None),
         ),
         // Nobody has signed in since the last choice.
         (
@@ -932,26 +968,7 @@ fn a_kill_at_any_moment_leaves_one_version() {
         off.apps_are("new", &["firefox", "gimp"]);
         off.chooses(Some(2));
         off.starts("old", "new");
-        let bin = off.folder.path().join("bin");
-        fs::create_dir(&bin).unwrap();
-        let git = Command::new("sh")
-            .args(["-c", "command -v git"])
-            .output()
-            .unwrap();
-        let git = String::from_utf8(git.stdout).unwrap();
-        let (git, count) = (git.trim(), bin.join("count"));
-        fs::write(&count, "0").unwrap();
-        let count = count.display();
-        let script = format!(
-            "#!/bin/sh\nn=$(($(cat {count}) + 1))\necho $n > {count}\n\
-             if [ $n = {stop} ]; then {git} \"$@\" >/dev/null 2>&1; kill -9 $PPID; exit 1; fi\nexec {git} \"$@\"\n"
-        );
-        fs::write(bin.join("git"), script).unwrap();
-        fs::set_permissions(bin.join("git"), fs::Permissions::from_mode(0o755)).unwrap();
-        let mut path = bin.into_os_string();
-        path.push(":");
-        path.push(std::env::var_os("PATH").unwrap());
-        let ended = off.program().env("PATH", path).output().unwrap();
+        let ended = off.killed_after(stop);
         let is_there = off.repository().overview().unwrap();
         let is_there = is_there.visiting.as_ref() == Some(&off.commit("krita"));
         if ended.status.success() {
@@ -988,6 +1005,87 @@ fn a_kill_at_any_moment_leaves_one_version() {
         kills > 10 && ended_there > 0 && ended_there < kills,
         "{kills}, {ended_there}"
     );
+}
+
+/// The owner has signed in on a visit, and that is where the computer starts by default. Then something else is chosen in the menu,
+/// and nobody signs in.
+#[test]
+fn without_a_sign_in_a_start_leads_back_to_the_visit() {
+    for edited in [false, true] {
+        for (number, booted) in [(0, "new"), (1, "old"), (3, "new")] {
+            let off = Off::new();
+            if edited {
+                off.edit(&["firefox", "gimp"]);
+            }
+            off.visits("krita", "new", "old");
+            off.apps_are("old", APPS[1].1);
+            let last = json!({"boot": "last", "went-to": off.commit("krita"), "why": "chosen", "told": true});
+            off.state("arrival.json", &last);
+            let where_it_was = || (off.found(), Origin::read(&off.places));
+            let before = where_it_was();
+            // Twice, to see that the first start which leads back is no other place to go back to.
+            for round in ["one", "two"] {
+                off.chooses(Some(number));
+                off.starts(booted, "old");
+                off.arrives(&format!("chosen {round}"));
+                assert_ne!(off.found(), before.0, "{number}");
+                off.chooses(None);
+                off.starts("old", "old");
+                off.arrives(&format!("next {round}"));
+                assert_eq!(where_it_was(), before, "{number}: {}", off.arrival());
+                assert_eq!(off.arrival()["told"], true);
+            }
+
+            // Another choice instead of that start, and again nobody comes.
+            off.chooses(Some(number));
+            off.starts(booted, "old");
+            off.arrives("chosen");
+            off.chooses(Some(3));
+            off.starts("new", "old");
+            off.arrives("chosen again");
+            assert_eq!(off.found().0, "blender");
+            off.chooses(None);
+            off.starts("old", "old");
+            off.arrives("next");
+            assert_eq!(where_it_was(), before, "{number}: {}", off.arrival());
+            off.git(&["fsck", "--strict"]);
+            // Return still leads to everything that was there.
+            off.repository().end_visit().unwrap();
+            let text = fs::read_to_string(off.places.profile.join("doma.toml")).unwrap();
+            let home: &[&str] = if edited {
+                &["firefox", "gimp"]
+            } else {
+                APPS[2].1
+            };
+            assert_eq!(text, profile(home));
+        }
+    }
+}
+
+/// The same with a kill after each call of Git, on the way there. Nobody ends up at a version that nobody has chosen.
+#[test]
+fn a_kill_on_the_way_from_a_visit_leads_back_to_it() {
+    let mut kills = 0;
+    for stop in 1.. {
+        let off = Off::new();
+        off.visits("first", "new", "old");
+        off.apps_are("old", APPS[0].1);
+        let before = (off.found(), Origin::read(&off.places));
+        off.chooses(Some(3));
+        off.starts("new", "old");
+        if off.killed_after(stop).status.success() {
+            assert_eq!(off.found().0, "blender");
+            break;
+        }
+        kills += 1;
+        off.chooses(None);
+        off.starts("old", "old");
+        off.arrives("next");
+        let after = (off.found(), Origin::read(&off.places));
+        assert_eq!(after, before, "{stop}: {}", off.arrival());
+        off.git(&["fsck", "--strict"]);
+    }
+    assert!(kills > 10, "{kills}");
 }
 
 /// The number of versions doesn't matter, also if it has to look for the newest one with this system.
@@ -1033,6 +1131,10 @@ fn a_long_history_takes_no_longer() {
     origin.to = Some(off.system("new"));
     origin.system = Some(off.system("new"));
     origin.write(&off.places).unwrap();
+    let notes = off.places.state.join("versions.json");
+    let mut noted: Value = serde_json::from_slice(&fs::read(&notes).unwrap()).unwrap();
+    noted["notes"][0]["system"] = json!(off.system("new"));
+    fs::write(notes, noted.to_string()).unwrap();
     off.state("arrival.json", &json!({"boot": "this", "told": true}));
     off.chooses(None);
     let before = std::time::Instant::now();

@@ -382,7 +382,7 @@ pub async fn visit(service: &Arc<Service>, caller: &Caller, version: &str) -> Re
     Ok(service
         .jobs
         .start(Order::new("visit", text), |job| async move {
-            let switched = go(&traveller, &job, &id).await;
+            let switched = go(&traveller, &job, &id, Fits::WithItsSettings).await;
             // The disk may have changed even if the end was a failure.
             traveller.tell(News::Status);
             switched.map(|switched| switched.result())
@@ -400,8 +400,22 @@ pub fn first_line(message: &str) -> &str {
     message.lines().next().unwrap_or_default()
 }
 
+/// When the running system is the right one for a version.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Fits {
+    /// It has the same settings, as the timeline says.
+    WithItsSettings,
+    /// It was also built with the Wi-Fi passwords and other files of today.
+    WithItsFiles,
+}
+
 /// Goes there as a part of a job. The system and the apps are made ready first.
-pub(crate) async fn go(service: &Arc<Service>, job: &Handle, version: &str) -> Result<Switched> {
+pub(crate) async fn go(
+    service: &Arc<Service>,
+    job: &Handle,
+    version: &str,
+    fits: Fits,
+) -> Result<Switched> {
     // The profile can change while its system is built. Then the version has to be put together again.
     for _ in 0..3 {
         let id = version.to_owned();
@@ -416,8 +430,11 @@ pub(crate) async fn go(service: &Arc<Service>, job: &Handle, version: &str) -> R
         let laid = Arc::new(job.unless_cancelled(laid).await?);
         let same = {
             let laid = Arc::clone(&laid);
-            let same =
-                service.apart(move |service| is_running(service, laid.folder.path(), &laid.loaded));
+            let same = service.apart(move |service| {
+                let is_older = fits == Fits::WithItsFiles
+                    && builds::has_other_files(&service.places, &laid.keys);
+                Ok(!is_older && is_running(service, laid.folder.path(), &laid.loaded)?)
+            });
             same.await?
         };
         let ready = match same {
